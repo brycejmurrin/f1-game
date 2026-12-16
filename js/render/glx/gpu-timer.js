@@ -70,10 +70,12 @@ const GLXGpuTimer = (function () {
     }
     while (_gpuQPending.length) {
       const q = _gpuQPending[0];
-      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;   // ns → ms
-      if (Number.isFinite(ms) && ms >= 0) {
-        _gpuMs = ms; _gpuSampleAt = performance.now(); _gpuSamples++;
+      // Only false means pending. WebGL returns null on query errors.
+      const ready = gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE);
+      if (ready === false) break;
+      const ns = ready && gl.getQueryParameter(q, gl.QUERY_RESULT);
+      if (Number.isFinite(ns) && ns >= 0) {
+        _gpuMs = ns / 1e6; _gpuSampleAt = performance.now(); _gpuSamples++;
       }
       gl.deleteQuery(q);
       _gpuQPending.shift();

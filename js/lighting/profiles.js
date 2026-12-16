@@ -20,6 +20,7 @@ const LightStore = (() => {
   function create(G) {
     Log.info("game", "LightStore.create");
     const { TUNE_DEFS, LT } = LightTune;
+    const DEF = new Map(TUNE_DEFS.map((d) => [d.id, d]));
     const { store, clamp } = G;
 
     const APPLY_RACE_IDS = new Set(["sunTemp", "sunElev", "sunAzim", "cloudCover",
@@ -171,7 +172,7 @@ const LightStore = (() => {
     // layers — what Atmosphere divides out of a band-clamped fog density so the
     // player's FOG DENSITY scale survives every re-apply and a reload.
     function shipped(id) {
-      const d = TUNE_DEFS.find((t) => t.id === id);
+      const d = DEF.get(id);
       if (!d) return undefined;
       return shipVal(keyFor(id, key()), d);
     }
@@ -237,7 +238,7 @@ const LightStore = (() => {
     }
 
     function set(id, v) {
-      const d = TUNE_DEFS.find((t) => t.id === id);
+      const d = DEF.get(id);
       if (!d || typeof v !== "number" || !isFinite(v)) return false;
       v = clamp(v, d.min, d.max);
       // Skip liveEffects when the live value did not move: a no-op slider tick
@@ -346,7 +347,7 @@ const LightStore = (() => {
     // A mask: reset() pins the shipped value where the global "*" layer reaches.
     function isMask(kk, id) {
       if (typeof profiles["*"]?.[id] !== "number") return false;
-      const d = TUNE_DEFS.find((t) => t.id === id);
+      const d = DEF.get(id);
       return !!d && profiles[kk][id] === shipVal(kk, d);
     }
     function tuned() {

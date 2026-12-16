@@ -658,8 +658,12 @@ const CarBodyGeom = (function () {
   // both end poses (zAngle/xAngle) and drawAeroFlaps interpolates between them
   // at draw time. So the whole search is a pure function of (aLvl, recipe), and
   // memoising it is not an optimisation so much as fixing a category error.
-  // Bounded by five levels times the handful of aero recipes in the catalog.
+  // FIFO-capped (#12577): the garage editor mints a new recipe signature per
+  // slider step, so "five levels times the catalog" is not a bound. The cap sits
+  // above a full grid (22 cars x 5 levels = 110). An evicted key re-solves to
+  // records with the same cacheKey (`key|i`), so the mesh caches still hit.
   // Callers MUST treat the records as immutable — they are shared now.
+  const FLAP_SPEC_MAX = 128;
   const _flapSpecs = new Map();
   const _flapSig = new WeakMap();
   function flapSig(st0) {
@@ -694,6 +698,7 @@ const CarBodyGeom = (function () {
       hit = solveFlapsGeom(aLvl, st0);
       for (let i = 0; i < hit.length; i++) hit[i].cacheKey = key + "|" + i;
       _flapSpecs.set(key, hit);
+      while (_flapSpecs.size > FLAP_SPEC_MAX) _flapSpecs.delete(_flapSpecs.keys().next().value);
     }
     if (!byLvl) _flapByStyle.set(st0, byLvl = new Map());
     byLvl.set(aLvl, hit); return hit;
@@ -2848,7 +2853,7 @@ const CarBodyGeom = (function () {
     return {
       styledNoseStations, noseFlankX, bodySpan, haloHoopPath,
       endplateGeom, wingOf, wingFoilOf, frontCascade, frontBakedCount, frontHalf, frontPlateGeom,
-      aeroFlapsGeom, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift,
+      aeroFlapsGeom, flapSpecCount: () => _flapSpecs.size, FLAP_SPEC_MAX, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift,
       FIN_SHAPES, FIN_SHAPE_IDS, FIN, sharkFinRoot, sharkFinPanel, sharkFinBadge, finOf, finTop,
       COVER_VENT_IDS, SPINE_HEIGHT_IDS, spineRise, COVER_STACK,
       coverProfile, coverFlankX, coverSurfaceY,

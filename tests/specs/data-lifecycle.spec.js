@@ -124,8 +124,9 @@ async function installPickerApi(page, options = {}) {
       window.__life.driverCalls.push({ sessionKey, resolve: d.resolve });
       return d.promise;
     };
-    F1API.weather = (sessionKey) => {
-      if (!config.deferLive) return Promise.resolve(null);
+    // LIVE asks weather as a date>= delta (#12554 A2): {value, cursor}.
+    F1API.liveWeather = (sessionKey, cursor) => {
+      if (!config.deferLive) return Promise.resolve({ value: null, cursor: cursor || null });
       const d = deferred();
       window.__life.weatherCalls.push({ sessionKey, resolve: d.resolve });
       return d.promise;

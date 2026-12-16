@@ -106,7 +106,7 @@ test("#9550 m1: tuner-panel, flyby-editor and setup-sheet copies match Dom.rovin
 // lobby.js (net-lobby-lifecycle).
 const REPOINTED = {
   "js/career/career-setup-ui.js": 6, "js/career/season-ui.js": 2,
-  "js/editor/designer.js": 14, "js/data/live.js": 3, "js/data/telemetry-view.js": 4,
+  "js/editor/designer.js": 14, "js/data/live.js": 3, "js/data/telemetry-view.js": 5,
   "js/data/results.js": 1, "js/data/telemetry.js": 1,
   // #9618 m3 (the two whose VM tests load them with a Dom)
   "js/audio/panel.js": 1, "js/perf/phone-recorder.js": 1,
@@ -124,7 +124,7 @@ for (const [file, n] of Object.entries(REPOINTED)) {
 // hold #9618's ternary copies, so this table pins only the String form.
 const REPOINTED_9662 = {
   "js/camera/cockpit-preview.js": 1, "js/career/career-planning-ui.js": 2, "js/career/career-ui.js": 1,
-  "js/data/telemetry-player.js": 1, "js/data/telemetry-replay.js": 1,
+  "js/data/telemetry-player.js": 2, "js/data/telemetry-replay.js": 1,
   "js/editor/bridge-panel.js": 1, "js/editor/scenery-panel.js": 1, "js/editor/selection-panel.js": 1,
   "js/garage/arrival.js": 1, "js/garage/setup-camera.js": 5, "js/garage/setup-experiments.js": 2,
   "js/garage/setup-sheet.js": 4, "js/garage/surface-inspection.js": 1, "js/input/phone-pad-page.js": 8,

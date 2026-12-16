@@ -7,15 +7,27 @@ const WatchTransport = (function () {
     if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return sign + Dom.fmtRaceClock(s, 0);
     return sign + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   }
-  // THE PHONE BAR (UI scaling contract gap 19): below this window band the bar is ONE row —
+  // THE PHONE BAR (UI scaling contract gap 19): short landscape uses one row, narrow phones put the seek below —
   // play, prev, next, DRIVER, the seek with its clocks, and a ⋯ MORE chip whose popover holds
   // SPEED, CAMERA, AUTO, FOLLOW LOCK, PHOTO and the event chapters. Everywhere else the DOM is
   // the inline bar it always was. The same query css/watch-transport.css styles the row with.
-  const PHONE_BAR = "(max-height: 520px) and (min-width: 600px)";
+  const PHONE_BAR = "(max-height: 520px) and (min-width: 568px), (max-width: 567px)";
   function create(G, replay) {
     let root = null, refs = {}, desc = null, tickAt = 0, scrubbing = false;
     let pendingSeek = null, seekFrame = 0;   // the latest scrub value awaiting its frame
     let mq = null, onBand = null, ro = null;   // the phone-band watcher and the bar-height observer
+    /** @type {(() => void) | undefined} */
+    let releaseEscape;
+    // Only the visible disclosure owns Escape. Pause and photo mode hide the bar.
+    function closeMore(e) {
+      const more = refs.more;
+      if (!more?.open || more.hidden || !more.getClientRects().length) return false;
+      if (e && more.contains(e.target)) return false;
+      more.open = false;
+      if (!e) more.children[0].focus({ preventScroll: true });
+      return true;
+    }
+    function escapeMore(e) { return !e.defaultPrevented && closeMore(); }
     function flushSeek() {
       seekFrame = 0;
       if (pendingSeek == null || !root) { pendingSeek = null; return; }
@@ -54,6 +66,19 @@ const WatchTransport = (function () {
       desc = { ...desc, events: Array.isArray(desc.events) ? desc.events : [] };
       root = node("section"); root.className = "watch-transport";
       root.setAttribute("aria-label", "Race replay controls");
+      const view = action(root, "view", "Hide replay controls", "⌄", button => {
+        const clean = root.dataset.clean !== "true";
+        root.dataset.clean = String(clean);
+        refs.more.open = false;
+        if (refs.more.hidden) refs.chapters.open = false;
+        button.textContent = clean ? "⌃" : "⌄";
+        button.title = clean ? "Show replay controls" : "Hide replay controls";
+        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-expanded", String(!clean));
+      });
+      view.id = "watch-view";
+      view.title = "Hide replay controls";
+      view.setAttribute("aria-expanded", "true");
       const top = node("div", "controls");
       action(top, "play", "Pause replay", "❚❚", () => { const s = replay.status(); if (s) replay.setPaused(!s.paused); });
       action(top, "prev", "Previous race event", "Ⅰ‹", () => replay.eventStep(-1));
@@ -131,7 +156,7 @@ const WatchTransport = (function () {
         cancelScrub();
         replay.seekEvent(desc.events.indexOf(e));
       }
-      select(chapters, "chapter", "RACE EVENT", [["", "Choose a race event"], ...events.map((e, i) =>
+      select(chapters, "chapter", "RACE EVENT", [["", "Pick event"], ...events.map((e, i) =>
         [String(i), "L" + e.lap + " · " + clock(e.t) + " · " + e.text])], (v) => {
         refs["chapter-jump"].disabled = v === "" || !events[+v];
         seekChapter(v);   // retain the choice so native ArrowDown advances to the next chapter
@@ -148,14 +173,18 @@ const WatchTransport = (function () {
       caption.appendChild(radio); caption.appendChild(node("span", "director"));
       root.appendChild(caption); document.body.appendChild(root);
       document.body.classList.add("watch-controls-on");
+      if (typeof window !== "undefined") releaseEscape = window.TopModal?.claimEscape(escapeMore);
+      document.addEventListener?.("pointerdown", closeMore, true);
+      document.addEventListener?.("focusin", closeMore, true);
       watchBand(); paint();
     }
-    // ONE ROW ON A PHONE: move the secondary controls into the ⋯ popover and the timeline onto the
+    // COMPACT PHONE BAR: move the secondary controls into the ⋯ popover and the timeline onto the
     // controls row; undock puts every node back where the desktop bar builds it (the unit tests walk
     // that tree). The browser engines without matchMedia (the mini-dom tests) keep the desktop DOM.
     function dock(phone) {
       if (!root || !refs.more || typeof refs.controls.insertBefore !== "function") return;
       const top = refs.controls, box = refs["more-box"], chapters = refs.chapters;
+      const active = root.contains?.(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
       if (phone) {
         for (const k of ["speed-field", "camera-field", "auto", "lock", "photo"]) box.appendChild(refs[k]);
         box.appendChild(chapters); chapters.open = true;   // the popover is the disclosure; the chapter row shows inside it
@@ -167,6 +196,13 @@ const WatchTransport = (function () {
         for (const k of ["camera-field", "auto", "lock", "photo"]) top.appendChild(refs[k]);
         root.insertBefore(refs.timeline, refs.caption);
         chapters.open = false; root.insertBefore(chapters, refs.caption);
+      }
+      // Moving a focused node can drop focus to the page. Keep it or use its new disclosure.
+      if (active) {
+        const target = phone && (box.contains(active) || active === refs.radio) ? refs.more.children[0]
+          : !phone && chapters.contains(active) ? chapters.children[0]
+          : !phone && refs.more.contains(active) ? refs.play : active;
+        if (document.activeElement !== target) target.focus({ preventScroll: true });
       }
     }
     function watchBand() {
@@ -224,6 +260,9 @@ const WatchTransport = (function () {
         setText(option, d.code + " · " + d.name + (unavailable ? " · UNAVAILABLE" : ""));
       });
       if (s.follow) setVal(refs.driver, s.follow);
+      // Keep the full native option names while the compact bar displays the code.
+      const field = refs["driver-field"];
+      if (field.dataset.code !== refs.driver.value) field.dataset.code = refs.driver.value;
       const cams = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : [];
       const b = s.broadcast;
       const auto = !!(b && b.auto && !b.locked && !b.manual);
@@ -241,6 +280,11 @@ const WatchTransport = (function () {
       setDisabled(refs.next, !desc.events.some((e) => Math.max(desc.startT || 0, e.t - lead) > s.T + 1));
     }
     function stop() {
+      releaseEscape?.(); releaseEscape = undefined;
+      if (root) {
+        document.removeEventListener?.("pointerdown", closeMore, true);
+        document.removeEventListener?.("focusin", closeMore, true);
+      }
       if (root) root.remove(); root = null; refs = {}; desc = null; scrubbing = false; tickAt = 0; pendingSeek = null;
       // Drop a queued scrub rAF so flushSeek cannot hold the replay after teardown.
       if (seekFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(seekFrame);

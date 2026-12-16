@@ -7,6 +7,15 @@ TESTING.md and plans link here instead of restating a command. Merged
 ladder note `notes/PREPUSH-GATE-LADDER.md` and TESTING.md's §1 command blocks and
 §3 flake procedure.
 
+## Node version
+
+Use Node 22 like CI. Node 24 can round powers differently and change exact mesh hashes.
+With nvm, run `nvm install` once and `nvm use` in each new shell from the checkout.
+On Codex, prefix a command with `bash tools/env/codex-setup.sh --run`, for example
+`bash tools/env/codex-setup.sh --run node --test tests/unit/car-axles-pin.test.mjs`.
+This selects Node 22 for the command and its children, downloading it locally if needed.
+It skips dependency installation and hook configuration. Use the same prefix with Git to cover its hooks.
+
 ## By change
 
 What to run for each kind of change (AGENTS.md §Verification points here). Agents run no browser test locally: the

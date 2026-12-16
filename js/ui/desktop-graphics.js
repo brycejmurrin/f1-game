@@ -136,7 +136,8 @@ const DesktopGraphics = (() => {
       document.addEventListener("apex-graphics-shed", paint);
       paint();
     }
-    const fold = add(panel, "details");
+    const fold = document.createElement("details");
+    panel.insertBefore(fold, panel.querySelector("[data-reset-settings]"));
     fold.dataset.desktopGraphics = "";
     fold.className = "pm-renderer-sub";
     add(fold, "summary", "Graphics details").className = "adv-more-btn";
@@ -231,6 +232,7 @@ const DesktopGraphics = (() => {
       reset.onclick = () => save({});
       const reload = add(body, "button", "Reload to apply");
       reload.type = "button";
+      reload.dataset.reloadSettings = "";
       reload.onclick = () => {
         if (document.body.dataset.race === "1") status.textContent = "Return to the title screen before reloading.";
         else location.reload();

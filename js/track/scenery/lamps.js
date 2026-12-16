@@ -137,7 +137,7 @@ const SceneryLamps = (function () {
       track.hasAlwaysLamps = keptLamps.some((lamp) => lamp.always);
       return lensAlbedo;
     };
-    return { lampPost, selectCustomLamps, registerMastLamp, registerPitLamp, mastLamps, pitLamps, fixtures };
+    return { lampPost, registerMastLamp, registerPitLamp, pitLamps, fixtures };
   }
 
   function fillMasts(env) {

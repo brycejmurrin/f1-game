@@ -1,6 +1,8 @@
 # Phone perf hunt on the owner's path (2026-11-09)
 
-Kind: measurement · Re-measure-by: 2026-12-15
+Kind: measurement · Re-measure-by: 2027-01-15
+
+> Re-checked 2026-12-16: the live citers named in this note's filename references still exist on the tip; facts unchanged, date moved to 2027-01-15.
 
 Scope: Bryce's iPhone (Home Screen app, landscape 852×393, DPR 3, THREE PATH: WEBGPU) and what PR #5205's move
 from LOW to MED costs. Tree: deploy tip `e808230`. Session `claude:session_01BEw9UFCj24izwGTq9NShzE`, stopped at

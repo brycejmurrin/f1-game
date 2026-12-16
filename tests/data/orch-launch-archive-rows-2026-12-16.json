@@ -1,0 +1,383 @@
+{
+ "_source": "#12653: list_sessions rows of account w-i on 2026-12-16 (06:13-07:04Z), session_status put back to IDLE as they stood before the orchestrator archived them by hand; the #12627 row keeps its review_ready bucket and summary from the issue body. The sentinel row is constructed (the sentinel is not on this account's list). github: pr-line.mjs at 07:05Z (watched = the #1780 sentinel block of 07:02Z); #12566 as its worker left it (draft, needs-owner).",
+ "sessions": [
+  {
+   "id": "session_017YzwxyS3ecYe18vA4oCwae",
+   "title": "ISSUE 12649 — orchestrator anchor rotation",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:52:47.314288Z",
+   "tags": [
+    "apex:issue-12649"
+   ],
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxxkKEDD3kpQS2BF949",
+   "status_bucket": "SESSION_STATUS_BUCKET_WORKING"
+  },
+  {
+   "id": "session_017YzwxxkKEDD3kpQS2BF949",
+   "title": "Orchestrator w-i (lineage 3)",
+   "session_status": "SESSION_STATUS_RUNNING",
+   "created_at": "2026-12-16T06:48:02.400072Z",
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_WORKING"
+  },
+  {
+   "id": "session_017Yzwxvxdq4qK65yxExXsYH",
+   "title": "ISSUE 12638: shepherd ships green foreign drafts (grant)",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:36:23.368013Z",
+   "tags": [
+    "apex:issue-12638"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12646 is ready for review with the land label; GitHub merges it once the gate passes. Issue #12652 opened as the follow-up."
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxvNfRGU2CvqP7EAMwa",
+   "title": "ISSUE 12627: track scenery guards batch",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:18.104244Z",
+   "tags": [
+    "apex:issue-12627"
+   ],
+   "post_turn_summary": {
+    "recent_action": "Fixing that changes the order geometry is drawn in, so it needs its own parity check."
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_REVIEW_READY"
+  },
+  {
+   "id": "session_017YzwxvEWYHTvG8U2GzM72K",
+   "title": "ISSUE 12633: steer-tuning import skips migration",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:15.801146Z",
+   "tags": [
+    "apex:issue-12633"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12650 (fixes #12633) is green and marked ready; GitHub merges it once checks pass, and the PR sentinel is watching it"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017Yzwxwk3paxxyQ5A7d9ZWx",
+   "title": "ISSUE 12631: phone pad host ack cadence batch",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:13.318336Z",
+   "tags": [
+    "apex:issue-12631"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12642 (closes #12631) green, marked ready with land label; PR sentinel session now watching it to merge"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxzNtS6EAzPGuju9CXW",
+   "title": "ISSUE 12630: phone pad page private relay batch",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:10.985140Z",
+   "tags": [
+    "apex:issue-12630"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12641 (Closes #12630) marked ready with land label; GitHub merges once the ready run passes. The PR watcher now owns follow-up."
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxwYs7XihKXZJMMNnSb",
+   "title": "ISSUE 12629: input tilt calibrate on stale phone roll batch",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:08.515093Z",
+   "tags": [
+    "apex:issue-12629"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12644 marked ready with land label; GitHub merges it, sentinel watches"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxzH6v1xNYNFrKS7ac3",
+   "title": "ISSUE 12597: apex-bridge stale poll 401 kills relinked run",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:33:06.087059Z",
+   "tags": [
+    "apex:issue-12597"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12640 fixes #12597 (stale-run 401 deleting new token); ready for review with land, GitHub merges it"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxwHgZgo3DUYZLjVTRP",
+   "title": "TASK groom-unready-1216 · make 16 open issues launchable",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:26:55.062282Z",
+   "tags": [
+    "apex:task-groom-unready-1216"
+   ],
+   "post_turn_summary": {
+    "recent_action": "15 issues ready on tip d59fc741 (7 singles, 8 in batches #12634/#12635/#12636); #12325 closed stale; ledger on #1780"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxyBpQJ8nibrhGgnUDr",
+   "title": "ISSUE 12576: brief.mjs owned directory names no tests",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:22:46.110472Z",
+   "tags": [
+    "apex:issue-12576"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12637 for #12576 is ready with the land label and will merge once checks pass; the orchestrator still needs to add config-ok for tools/ci/brief.mjs"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxyJtYm9pLPw6RsjhnG",
+   "title": "Orchestrator w-i · R2 (lineage 2/8)",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T06:13:03.387123Z",
+   "post_turn_summary": {
+    "recent_action": "Workers report to the new orchestrator; this session idles as backup until a SPAWN ORCH request arrives"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017Yzwxzh2pzVA1BoLQ6ydzw",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017Yzwxzh2pzVA1BoLQ6ydzw",
+   "title": "Orchestrator w-i · R1 (lineage 1/8)",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T05:51:28.811030Z",
+   "tags": [
+    "apex:orchestrator-w-i"
+   ],
+   "post_turn_summary": {
+    "recent_action": "Session kept live as orchestrator anchor per R3's relayed decision; idle until R3 sends SPAWN ORCH after its PR merges"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017Yzwxz5sjhKxsPkaEH8Bve",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_017YzwxzaYesUm7WsqWdvyjC",
+   "title": "PR shepherd w-i · 18",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T05:47:10.634616Z",
+   "tags": [
+    "apex:task-pr-shepherd-18"
+   ],
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017Yzwxz5sjhKxsPkaEH8Bve",
+   "status_bucket": "SESSION_STATUS_BUCKET_REVIEW_READY"
+  },
+  {
+   "id": "session_017YzwxxDGvRaZ86NanWpNao",
+   "title": "ISSUE 12554: batch: Data Hub LIVE/API — weather full refetch + cache write every 30 s, latestByDriver double parse, dea…",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T04:43:07.495592Z",
+   "tags": [
+    "apex:issue-12554"
+   ],
+   "post_turn_summary": {
+    "recent_action": "PR #12566 draft at dd1b74cb, labelled needs-owner; CI verdict pending, next owner to tick Plan and ship"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017Yzwxz5sjhKxsPkaEH8Bve",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  },
+  {
+   "id": "session_01SentinelFixtureRowXX",
+   "title": "PR sentinel w-i · 9",
+   "session_status": "SESSION_STATUS_IDLE",
+   "created_at": "2026-12-16T05:00:00.000000Z",
+   "tags": [
+    "apex:task-pr-sentinel-9"
+   ],
+   "post_turn_summary": {
+    "recent_action": "Watching 15 PRs; block posted on #1780"
+   },
+   "environment_kind": "anthropic_cloud",
+   "parent_session_id": "session_017Yzwxz5sjhKxsPkaEH8Bve",
+   "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED"
+  }
+ ],
+ "github": {
+  "prs": [
+   {
+    "number": 12646,
+    "head": "c656f9fb",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude",
+     "config-ok"
+    ],
+    "closes": [
+     12638
+    ],
+    "watched": "sentinel@c656f9fb"
+   },
+   {
+    "number": 12645,
+    "head": "df4eee0c",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12627
+    ],
+    "watched": "sentinel@df4eee0c"
+   },
+   {
+    "number": 12650,
+    "head": "f016cf8d",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12633
+    ],
+    "watched": "sentinel@f016cf8d"
+   },
+   {
+    "number": 12642,
+    "head": "ac90cc29",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12631
+    ],
+    "watched": "sentinel@ac90cc29"
+   },
+   {
+    "number": 12641,
+    "head": "1c589bca",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12630
+    ],
+    "watched": "sentinel@1c589bca"
+   },
+   {
+    "number": 12644,
+    "head": "6b5f88fe",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12629
+    ],
+    "watched": "sentinel@6b5f88fe"
+   },
+   {
+    "number": 12640,
+    "head": "4fa3bde9",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude"
+    ],
+    "closes": [
+     12597
+    ],
+    "watched": "sentinel@4fa3bde9"
+   },
+   {
+    "number": 12637,
+    "head": "2ed625c2",
+    "state": "ready",
+    "draft": false,
+    "merged": false,
+    "labels": [
+     "land",
+     "lane:claude",
+     "config-ok"
+    ],
+    "closes": [
+     12576
+    ],
+    "watched": "sentinel@2ed625c2"
+   },
+   {
+    "number": 12566,
+    "head": "dd1b74cb",
+    "state": "draft",
+    "draft": true,
+    "merged": false,
+    "labels": [
+     "lane:claude",
+     "needs-owner"
+    ],
+    "closes": [
+     12554
+    ],
+    "watched": "NONE"
+   }
+  ],
+  "issues": {}
+ },
+ "want": [
+  "session_017Yzwxvxdq4qK65yxExXsYH",
+  "session_017YzwxvNfRGU2CvqP7EAMwa",
+  "session_017YzwxvEWYHTvG8U2GzM72K",
+  "session_017Yzwxwk3paxxyQ5A7d9ZWx",
+  "session_017YzwxzNtS6EAzPGuju9CXW",
+  "session_017YzwxwYs7XihKXZJMMNnSb",
+  "session_017YzwxzH6v1xNYNFrKS7ac3",
+  "session_017YzwxwHgZgo3DUYZLjVTRP",
+  "session_017YzwxyBpQJ8nibrhGgnUDr"
+ ]
+}

@@ -4289,12 +4289,11 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 // RendererBoot.start() itself, booted in a VM: the canary's strike ledger
 // across cold boots that share one localStorage. `bindPick` = the deferred
 // backend's create() succeeds; GLX always attaches.
-function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
+function rendererBootRun(ls, { bindPick = true, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
     sessionStorage: makeStorage(ss),
-    ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
     location: { reload() { throw new Error("no reload expected"); } },
@@ -4324,7 +4323,6 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
     sessionStorage: makeStorage(ss),
-    ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },
     document: { createElement: () => ({}), head: { appendChild() {} } },
@@ -4344,22 +4342,6 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   assert.equal(boot.bound, false, "no-adapter unset boot stays on GLX");
   assert.deepEqual(calls, ["GLX.init"], "must not fetch TLX / three.webgpu");
   assert.equal(ls.has("apex26.gfxBackend"), false, "must not persist webgl2 over unset");
-});
-
-test("XR's resolved backend reaches Gfx without changing the saved 2D renderer", async () => {
-  for (const saved of [null, "webgl2", "webgpu", "three"]) {
-    const ls = new Map(saved ? [["apex26.gfxBackend", saved]] : []), calls = [];
-    const rb = rendererBootRun(ls, { xrPick: "three", realGfx: true, calls });
-    const boot = await rb.start();
-    assert.equal(boot.bound, true, "XR binds TLX over saved " + saved);
-    assert.equal(boot.gfx.api, "three");
-    assert.deepEqual(calls, ["tlx.js", "TLX.create"]);
-    assert.equal(ls.get("apex26.gfxBackend") ?? null, saved, "the 2D choice survives XR");
-  }
-  const ls = new Map([["apex26.gfxBackend", "three"]]), calls = [];
-  assert.equal((await rendererBootRun(ls, { xrPick: "webgl2", realGfx: true, calls }).start()).bound, false);
-  assert.deepEqual(calls, ["GLX.init"], "ordinary VR still selects GLX without loading TLX");
-  assert.equal(ls.get("apex26.gfxBackend"), "three");
 });
 
 test("a GLX fallback boot that proves itself does not erase the pick's crash strike", async () => {
@@ -6753,6 +6735,31 @@ test("GLX keeps sampling when results take longer than the query ring", () => {
   h.timer(false);
   assert.equal(deleted, created);
 });
+
+for (const invalid of ["availability", "result"]) {
+  test(`GLX discards null query ${invalid} and resumes sampling`, () => {
+    const deleted = [];
+    let next = 0;
+    const h = glxTimerFixture({
+      createQuery() { return { id: ++next }; },
+      deleteQuery(q) { deleted.push(q.id); },
+      getQueryParameter(q, key) {
+        if (key === this.QUERY_RESULT_AVAILABLE) return q.id === 2 && invalid === "availability" ? null : true;
+        if (q.id === 2) {
+          assert.equal(invalid, "result", "never read a query with unknown availability");
+          return null;
+        }
+        return q.id === 1 ? 4e6 : 0;
+      },
+    });
+    h.timer(true); h.begin(); h.end();
+    h.clock(120); h.begin(); h.end();
+    assert.deepEqual(deleted, [1, 2]);
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [1, 4, 100]);
+    h.clock(130); h.begin(); h.end();
+    assert.deepEqual([h.timer().samples, h.ms(), h.timer().sampleAt], [2, 0, 130], "a real zero still counts");
+  });
+}
 
 test("GLX timing serial counts completed queries, not cached reads, and survives invalidation", () => {
   const h = glxTimerFixture();

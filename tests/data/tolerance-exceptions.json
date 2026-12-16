@@ -132,6 +132,78 @@
       "line": "assert.equal(revision, C.slotRevision(f, i));",
       "removed": true,
       "reason": "#12467: moved verbatim with careerStub into tests/helpers/career-ui-vm.mjs (still asserted there; setup-screens-state imports it)"
+    },
+    {
+      "file": "tests/specs/xr-plan.spec.js",
+      "line": "expect(info.pick, JSON.stringify(info)).toBe(\"three\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.equal(boot.bound, true, \"XR binds TLX over saved \" + saved);",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.equal(boot.gfx.api, \"three\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.deepEqual(calls, [\"tlx.js\", \"TLX.create\"]);",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.equal(ls.get(\"apex26.gfxBackend\") ?? null, saved, \"the 2D choice survives XR\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.equal((await rendererBootRun(ls, { xrPick: \"webgl2\", realGfx: true, calls }).start()).bound, false);",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.deepEqual(calls, [\"GLX.init\"], \"ordinary VR still selects GLX without loading TLX\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-canary.test.mjs",
+      "line": "assert.equal(ls.get(\"apex26.gfxBackend\"), \"three\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-pref.test.mjs",
+      "line": "assert.equal(xr.pref, \"three\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-pref.test.mjs",
+      "line": "assert.equal(xr.unset, false);",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-pref.test.mjs",
+      "line": "assert.equal(ls.get(KEY), \"webgl2\", \"an XR pick does not write the saved 2D renderer\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/gfx-backend-pref.test.mjs",
+      "line": "assert.deepEqual(ls.reads, [], \"an XR pick does not read the saved renderer\");",
+      "removed": true,
+      "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
     }
   ]
 }

@@ -4536,3 +4536,10 @@ Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
 `(tree) assertPins` 8710 → **8711** (+1). Deliberate raise past the absorb: one source pin in `tests/unit/tlx-recovery-lifecycle.test.mjs` that forbids regressing to per-frame fallback arrays.
 `(tree) assertPinsAll` 11284 → **11286** (+2). The same test's `doesNotMatch`/`match` pair; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--tlx-post-fallback-hoist-26dd.json`.
+
+## 2026-12-16 — PR #12672 (codex/class-studio): restore stock F1 cockpit gloves (pick A, #12672); payback #12725
+
+`js/game.js codeLines` 5589 → **5590** (+1). Deliberate raise past the absorb: the `classOn()` gate that keeps F2/F3/GT out of Time Trial, championships, daily and netplay (pick A).
+`js/game.js lines` 9718 → **9720** (+2). Deliberate raise past the absorb: the same gate and its comment.
+`(tree) eagerCodeBytes` 4098810 → **4100566** (+1756). Deliberate raise past the absorb (Bryce's `ratchet-raise`, 2026-12-16 09:49Z): the stock F1 `_wheelHands`/`_rigEllipsoid`/`_W_GLOVE` code in `js/car/cockpit-rig.js` comes back (it is on the tip; db608081 had removed it), plus the gate. Payback: #12725.
+Fragment: `ratchets.d/codex--class-studio.json`.

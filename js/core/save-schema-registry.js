@@ -59,8 +59,10 @@ const SaveSchemaRegistry = (function () {
   const AUTHORED_ID = "[A-Za-z0-9_-]{1,64}$";   // an authored garage row the mirror keeps: a bounded id
 
   const PREFIX = [
-    // Pre-row behaviour kept (#12672): grouped as other data, not mirrored, as the pre-#6602 rules place it.
-    { re: /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/, section: "garage", fam: { health: OTHER, mirror: null }, owner: "car-studio/profiles.mjs", lane: "json", v: 1, validate: validators.json },
+    // Class designs (#12672) recover and mirror like parts (store.js LEGACY_AUTHORED).
+    { re: /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/, section: "garage", mirrorRe: /^carDesign\./, owner: "car-studio/profiles.mjs", lane: "json", v: 1, validate: validators.json },
+    { re: /^trackPhoto\./, section: "device", owner: "js/ui/photo-library.js", lane: "raw", v: 1,
+      validate: v => typeof v === "string" && v.length <= 84000 && v.startsWith("data:image/jpeg;base64,") },
     { re: /^parts\./, section: "garage", mirrorRe: new RegExp("^parts\\." + AUTHORED_ID), owner: "js/garage/setup-sheet.js", lane: "json", v: 1, validate: validators.json },
     { re: /^livery\./, section: "garage", mirrorRe: new RegExp("^livery\\.(?:custom\\.)?" + AUTHORED_ID), owner: "js/car/custom-liveries.js", lane: "json", v: 1, validate: validators.json },
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
@@ -80,6 +82,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];
 
+  const photoSlot = () => entry("js/ui/photo-studio.js", "raw", 1, "string");
   const EXACT = {
     "badges": entry("js/career/badges.js", "json", 1, "json"),
     "bcPip": entry("js/render/shared/mirror-pass.js", "json", 1, "json"),
@@ -246,11 +249,11 @@ const SaveSchemaRegistry = (function () {
     lastSession: entry("js/ui/share-code.js", "json", 1, "json"),
     logLevel: entry("js/core/log.js", "raw", 1, "rawScalar"),
     panelDock: entry("js/ui/panel-dock.js", "raw", 1, "string"),   // #10923 JSON text {replay|frame: "top|bottom[:f]"}
-    photoBackground: entry("js/ui/photo-studio.js", "raw", 1, "string"),   // landscape slot (the original key)
-    photoBackgroundPortrait: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    photoBackground: photoSlot(),   // landscape slot (the original key)
+    photoBackgroundPortrait: photoSlot(),
     // #10272 ADJUST BACKGROUND: "x,y,zoom" per slot; PhotoStudio.parseFrame reads it strictly, a new image deletes it.
-    photoBackgroundFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
-    photoBackgroundPortraitFrame: entry("js/ui/photo-studio.js", "raw", 1, "string"),
+    photoBackgroundFrame: photoSlot(),
+    photoBackgroundPortraitFrame: photoSlot(),
     photoDepthFocus: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // Photo Studio opt-in depth focus ("1" on)
     photoDock: entry("js/ui/photo-studio-ui.js", "raw", 1, "rawScalar"),   // #7017 "top" | "bottom"
     rendezvous: entry("js/net/rendezvous.js", "raw", 1, "rawScalar"),

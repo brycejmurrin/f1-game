@@ -3,8 +3,8 @@ const DataTelemetryPlayer = (function () {
   "use strict";
 
   function create({ el, cssColor }, renderer) {
-    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt,
-            PADL, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
+    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt, rowSample,
+            chartLeft, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
 
     // Unchanged feed samples must not replace text nodes every frame: those
     // mutations also make AriaState rescan the containing Data Hub controls.
@@ -18,9 +18,16 @@ const DataTelemetryPlayer = (function () {
           button.setAttribute("aria-pressed", selected);
         }
       });
+      if (view.chartRate && view.chartRate.value !== String(view.rate)) view.chartRate.value = String(view.rate);
       const replayOpen = view.replay && view.replay.element && !view.replay.element.hidden;
       if (view.replay) view.replay.draw();
       if (!replayOpen) {
+        if (view.chartTime) {
+          setText(view.chartTime, summaryTime(view.cursorT));
+          const sector = sectorAtCursor(view);
+          if (sector && view.chartTime.getAttribute("data-sector") !== sector) view.chartTime.setAttribute("data-sector", sector);
+          if (!sector && view.chartTime.hasAttribute("data-sector")) view.chartTime.removeAttribute("data-sector");
+        }
         renderer.paintFrame(view);
         updateGauges(view);
       }
@@ -37,30 +44,40 @@ const DataTelemetryPlayer = (function () {
       if (!view.trackOnly) paintFrame(view);
     }
 
+    function sectorAtCursor(view) {
+      if (!view.multi || !view.sectors) return "";
+      const t = view.cursorT ?? 0;
+      const end = view.primary.lap?.lapDuration || view.primary.car.at(-1)?.t;
+      return t > end ? "" : t < view.sectors[0] ? "S1" : t < view.sectors[1] ? "S2" : "S3";
+    }
+
     function updateTextSummary(view) {
       if (!view || !view.a11ySummary) return;
+      const code = t => dcode(t.d) + (view._dup ? DataTabUtils.sessionSuffix(view._dup, t.d.num, t.sessionLabel) : "");
       const selected = view.laps.map(function (t, i) {
-        return dcode(t.d) + " (" + laneRole(i).toLowerCase() + ")";
+        return code(t) + " (" + laneRole(i).toLowerCase() + ")";
       }).join(", ");
       const bits = ["Selected drivers: " + (selected || "none") + ".",
         "Time " + summaryTime(view.cursorT) + "."];
+      const sector = sectorAtCursor(view);
+      if (sector) bits.push("Reference sector " + sector + ".");
       view.laps.forEach(function (lane, i) {
         // The full text is useful to assistive technology and also gives the
         // parent CSS a stable, concise diagnostic line without putting dynamic
         // values into the canvas bitmap.
-        const c = sampleAt(lane.car, view.cursorT === null ? 0 : view.cursorT);
+        const c = (view.multi ? rowSample : sampleAt)(lane.car, view.cursorT ?? 0);
         if (!c) {
-          bits.push(dcode(lane.d) + ": no current sample.");
+          bits.push(code(lane) + ": no current sample.");
           return;
         }
-        bits.push(dcode(lane.d) + " " + laneRole(i).toLowerCase() + ": " +
+        bits.push(code(lane) + " " + laneRole(i).toLowerCase() + ": " +
           "speed " + speedText(c.speed) + ", gear " +
           (typeof c.gear === "number" && isFinite(c.gear) ? (c.gear ? "G" + c.gear : "N") : "—") +
           ", throttle " + summaryValue(c.throttle, "%") + ", brake " + summaryValue(c.brake, "%") +
           ", rpm " + summaryValue(c.rpm, "") +
           (view.hasDrs === false ? "" : ", DRS " + (c.drs == null ? "—" : (drsOpen(c.drs) ? "open" : "closed"))) + ".");
       });
-      if (view.laps.length > 2) bits.push("Additional lanes are speed markers only.");
+      if (view.laps.length > 2) bits.push("Speed, Pedals and Gears compare every driver. Each channel shows all visible laps. Braking Zone Duel compares the first pair.");
       view.a11ySummary.textContent = bits.join(" ");
     }
 
@@ -71,11 +88,12 @@ const DataTelemetryPlayer = (function () {
       play.addEventListener("click", function () { if (view.playing) pauseAnim(view); else playAnim(view); });
       view.playBtn = play;
       const restart = el("button", "dh-tbtn dh-trestart", "⏮");
-      restart.type = "button"; restart.title = "Restart lap";
+      restart.type = "button"; restart.title = "Restart lap"; restart.setAttribute("aria-label", restart.title);
       restart.addEventListener("click", function () { view.cursorT = 0; view._last = 0; paintFrame(view); if (view.updateSummary) view.updateSummary(); });
-      bar.appendChild(play); bar.appendChild(restart);
+      bar.append(play, restart, chartSeek(view));
 
       const rates = el("div", "dh-trates");
+      rates.setAttribute("role", "group"); rates.setAttribute("aria-label", "Playback speed");
       view.rateButtons = [];
       [1, 2, 4].forEach(function (r) {
         const b = el("button", "dh-ratebtn" + (r === view.rate ? " active" : ""), r + "×");
@@ -90,18 +108,36 @@ const DataTelemetryPlayer = (function () {
         rates.appendChild(b);
       });
       bar.appendChild(rates);
+      if (view.multi) {
+        // Compact charts share this rate with the full-size buttons and Replay.
+        const select = el("select", "dh-pick-select");
+        select.setAttribute("data-chart-rate", "");
+        select.setAttribute("aria-label", "Chart playback speed");
+        for (const { rate } of view.rateButtons) {
+          const option = el("option", null, rate + "×");
+          option.value = String(rate);
+          select.appendChild(option);
+        }
+        select.value = String(view.rate);
+        select.addEventListener("change", () => { view.rate = +select.value; paintFrame(view); });
+        view.chartRate = select;
+        bar.appendChild(select);
+      }
 
       const hasLocations = view.primary.loc && view.primary.loc.length > 8;
       if (hasLocations) {
         const ob = el("button", "dh-tbtn dh-onboard", "ONBOARD");
         ob.type = "button";
+        ob.setAttribute("aria-pressed", "false");
         ob.title = "Rotate the map so the car always points up";
         ob.addEventListener("click", function () {
           view.onboard = !view.onboard;
+          Dom.paintPressed(ob, view.onboard);
           ob.classList.toggle("dh-tplaying", view.onboard);
           paintFrame(view);
         });
-        bar.appendChild(ob);
+        if (view.replay) view.onboardButton = ob;
+        else bar.appendChild(ob);
       }
       if (hasLocations && !view.replay) {
         const focus = el("button", "dh-tbtn", "TRACK VIEW");
@@ -128,43 +164,57 @@ const DataTelemetryPlayer = (function () {
         scrub.appendChild(seek); scrub.appendChild(view.seekTime); bar.appendChild(scrub);
       }
 
-      bar.appendChild(el("span", "dh-thint", "drag chart to scrub"));
-      if (view.compare) bar.appendChild(buildBrakingDuel(view));
       return bar;
     }
 
     function buildBrakingDuel(view) {
-      const panel = el("details", "dh-thint"); panel.appendChild(el("summary", null, "BRAKING ZONE DUEL"));
-      panel.appendChild(el("p", null, "Speed-integrated distance estimate. Two loaded lanes, sampled at equal distance. Brake: 10% → 20%; throttle after braking: 70% → 90%; two distinct consecutive feed samples required. Observed changes do not isolate their cause."));
-      const inputs = [];
-      ["Zone start (metres)", "Zone end (metres)"].forEach(function (label, i) {
-        const wrap = el("label"); wrap.appendChild(el("span", null, label));
-        const input = el("input"); input.type = "number"; input.min = "0"; input.step = "1";
-        input.value = i ? "300" : "0"; input.setAttribute("aria-label", label); wrap.appendChild(input); panel.appendChild(wrap); inputs.push(input);
+      const panel = el("details"), range = el("div");
+      panel.setAttribute("data-braking-duel", "");
+      panel.appendChild(el("summary", null, "BRAKING ZONE DUEL"));
+      panel.appendChild(range);
+      const inputs = ["Zone start", "Zone end"].map(function (label, i) {
+        const wrap = el("label"), input = el("input", "dh-pick-select");
+        input.type = "number"; input.min = "0"; input.step = "1"; input.inputMode = "numeric";
+        input.value = i ? "300" : "0"; input.setAttribute("aria-label", label + " (metres)");
+        wrap.appendChild(el("span", null, label + " (m)")); wrap.appendChild(input); range.appendChild(wrap);
+        return input;
       });
       const result = el("div"); result.setAttribute("role", "status"); panel.appendChild(result);
+      panel.appendChild(el("small", null, "Select a marker to seek by estimated distance from the start line. Brake 10% → 20% and throttle recovery 70% → 90% require two consecutive samples. A dash means no marker was detected."));
+      const same = view.primary.d.num === view.compare.d.num;
+      const names = [view.primary, view.compare].map(lane => dcode(lane.d) + (same && lane.sessionLabel ? " " + lane.sessionLabel : ""));
       // A cleared number field (or an incomplete number) is empty, distinct from a start at 0 m.
       const metres = (input) => input.value === "" ? NaN : Number(input.value);
       function refresh() {
         while (result.firstChild) result.removeChild(result.firstChild);
         const analysis = DataTelemetryModel.brakingDuel(view.primary, view.compare, metres(inputs[0]), metres(inputs[1]));
         if (!analysis.available) { result.appendChild(el("p", null, analysis.reason)); return; }
-        result.appendChild(el("p", null, "Observed delta change (comparison minus primary): " + signed(analysis.change, 3) + "s"));
-        analysis.lanes.forEach(function (lane, i) {
-          result.appendChild(el("p", null, dcode((i ? view.compare : view.primary).d)));
-          [["Brake onset", lane.brake], ["Minimum speed", lane.minSpeed], ["Throttle recovery", lane.throttle]].forEach(function (entry) {
-            if (!entry[1]) { result.appendChild(el("span", null, entry[0] + ": unavailable. ")); return; }
-            const metric = entry[1], button = el("button", "dh-tbtn", entry[0] + ": " + Math.round(metric.distance) + "m" + (metric.value === undefined ? "" : " · " + speedText(metric.value)));
-            button.type = "button";
+        const change = +analysis.change.toFixed(3);
+        const gain = change === 0 ? "No change to 0.001 s" : names[1] + (change < 0 ? " gained " : " lost ") + Math.abs(change).toFixed(3) + " s vs " + names[0];
+        result.appendChild(el("strong", null, gain));
+        result.appendChild(el("p", null, names[1] + " gap (+ behind) · Entry " + signed(analysis.deltaBefore, 3) + " s · Exit " + signed(analysis.deltaAfter, 3) + " s"));
+        const table = el("table"), head = el("thead"), header = el("tr"), body = el("tbody");
+        table.setAttribute("aria-label", "Braking zone markers");
+        for (const label of ["Marker", ...names]) header.appendChild(el("th", null, label));
+        head.appendChild(header); table.appendChild(head); table.appendChild(body); result.appendChild(table);
+        for (const [key, label] of [["brake", "Brake onset"], ["minSpeed", "Minimum speed"], ["throttle", "Throttle recovery"]]) {
+          const row = el("tr"); row.appendChild(el("th", null, label)); body.appendChild(row);
+          analysis.lanes.forEach(function (lane, i) {
+            const cell = el("td"), metric = lane[key]; row.appendChild(cell);
+            if (!metric) { cell.textContent = "—"; return; }
+            const value = Math.round(metric.distance) + " m" + (metric.value === undefined ? "" : " · " + speedText(metric.value));
+            const button = el("button", "dh-tbtn", value); button.type = "button";
+            button.setAttribute("aria-label", "Seek to " + names[i] + " " + label + " at " + value);
             button.addEventListener("click", function () {
               pauseAnim(view);
               // The shared chart/map cursor is the primary lane's clock.
               view.cursorT = timeAtDist(view.primary.cum, metric.distance); view._last = 0; paintFrame(view);
               if (view.updateSummary) view.updateSummary();
+              view.chart?.scrollIntoView?.({ block: "nearest" });
             });
-            result.appendChild(button);
+            cell.appendChild(button);
           });
-        });
+        }
       }
       inputs.forEach(function (input) { input.addEventListener("change", refresh); }); refresh(); return panel;
     }
@@ -205,6 +255,40 @@ const DataTelemetryPlayer = (function () {
         card.appendChild(w); return out;
       }
       const g = {};
+      if (view.multi) {
+        const board = el("div", "dh-laneboard");
+        board.appendChild(el("small", "dh-glabel", speedUnit() + " · GEAR · GAP (s)"));
+        board.appendChild(el("small", "dh-glabel", "THR % · BRK % · RPM"));
+        g.board = view.laps.map(function (lane, i) {
+          const row = el("div", "dh-laneboard-row"), top = el("div"), inputs = el("div");
+          const badge = DataTabUtils.sessionSuffix(view._dup, lane.d.num, lane.sessionLabel);
+          const code = el("span", "dh-laneboard-code", dcode(lane.d) + badge);
+          code.style.color = cssColor(view.laneCols[i]);
+          const spd = el("span", "dh-laneboard-spd", "—");
+          const dl = el("span", "dh-laneboard-dl", i === 0 ? "REF" : "—");
+          function gauge(parent, key, color) {
+            const cell = el("span"), value = el("span", null, "—");
+            value.setAttribute("data-gauge", key); value.title = key;
+            cell.appendChild(value); parent.appendChild(cell);
+            if (!color) return value;
+            const track = el("span", "dh-gbar"), fill = el("span", "dh-gfill");
+            fill.style.background = color; track.appendChild(fill); cell.appendChild(track);
+            return { value, fill };
+          }
+          top.append(code, spd);
+          const gear = gauge(top, "gear");
+          top.appendChild(dl);
+          const throttle = gauge(inputs, "throttle", "#3fb950"), brake = gauge(inputs, "brake", "#ff4d4d");
+          const rpm = gauge(inputs, "rpm", "#c084fc");
+          const drs = view.hasDrs ? el("small", "dh-glabel") : null;
+          if (drs) top.insertBefore(drs, dl);
+          row.append(top, inputs); board.appendChild(row);
+          return { spd, dl, gear, throttle, brake, rpm, drs, ref: i === 0 };
+        });
+        card.appendChild(board);
+        view.g = g;
+        return card;
+      }
       g.speed = valCell("dh-gspeed", "SPEED " + speedUnit());
       g.gear = valCell("dh-ggear", "GEAR");
       g.thr = barCell("dh-gthr", "THROTTLE", "#3fb950");
@@ -227,23 +311,6 @@ const DataTelemetryPlayer = (function () {
         g.delta = el("div", "dh-gval dh-gdelta", "—");
         dcell.appendChild(g.delta); card.appendChild(dcell);
       }
-      if (view.multi) {
-        const board = el("div", "dh-laneboard");
-        g.board = [];
-        view.laps.forEach(function (t, i) {
-          const row = el("div", "dh-laneboard-row");
-          const dot = el("span", "dh-legend-dot dh-mapdot"); dot.style.background = cssColor(view.laneCols[i]);
-          row.appendChild(dot);
-          const badge = DataTabUtils.sessionSuffix(view._dup, t.d.num, t.sessionLabel);
-          row.appendChild(el("span", "dh-laneboard-code", dcode(t.d) + badge));
-          const spd = el("span", "dh-laneboard-spd", "—");
-          const dl = el("span", "dh-laneboard-dl", i === 0 ? "REF" : "—");
-          row.appendChild(spd); row.appendChild(dl);
-          board.appendChild(row);
-          g.board.push({ spd: spd, dl: dl, ref: i === 0 });
-        });
-        card.appendChild(board);
-      }
       view.g = g;
       return card;
     }
@@ -252,6 +319,29 @@ const DataTelemetryPlayer = (function () {
     function updateGauges(view) {
       const g = view.g; if (!g) return;
       const t = view.cursorT === null ? 0 : view.cursorT;
+      // Once the reference finishes, its distance and gap clock must stop together.
+      const refT = Math.min(t, view.primary.lap && view.primary.lap.lapDuration || view.primary.cum.t[view.primary.cum.t.length - 1]);
+      if (g.board) {
+        const dRef = distAtT(view.primary.cum, refT);
+        view.laps.forEach(function (lane, i) {
+          const cell = g.board[i]; if (!cell) return;
+          const cc = rowSample(lane.car, t);
+          setText(cell.spd, cc ? speedValue(cc.speed) : "—");
+          setText(cell.gear, cc?.gear == null ? "—" : cc.gear ? "G" + cc.gear : "N");
+          if (cell.drs) setText(cell.drs, cc?.drs != null && drsOpen(cc.drs) ? "DRS" : "");
+          for (const key of ["throttle", "brake", "rpm"]) {
+            const n = cc?.[key], rpm = key === "rpm";
+            setText(cell[key].value, summaryValue(n, rpm ? "" : "%"));
+            setScale(cell[key].fill, Number.isFinite(n) ? clamp(n / (rpm ? view.rpmMax || 1 : 100), 0, 1) : 0);
+          }
+          if (cell.ref) return;
+          const dl = timeAtDist(lane.cum, dRef) - refT;   // >0: this lane is behind the ref
+          setText(cell.dl, isFinite(dl) ? signed(dl, 2) : "—");
+          cell.dl.classList.toggle("dh-pos", dl > 0.02);
+          cell.dl.classList.toggle("dh-neg", dl < -0.02);
+        });
+        return;
+      }
       const cars = [sampleAt(view.primary.car, t),
                     view.compare ? sampleAt(view.compare.car, t) : null];
       if (!cars[0]) return;
@@ -268,8 +358,6 @@ const DataTelemetryPlayer = (function () {
           g.drs[i].classList.toggle("dh-on", open);
         }
       }
-      // Once the reference finishes, its distance and gap clock must stop together.
-      const refT = Math.min(t, view.primary.lap && view.primary.lap.lapDuration || view.primary.cum.t[view.primary.cum.t.length - 1]);
       if (g.delta && view.compare) {
         const dP = distAtT(view.primary.cum, refT);
         const delta = timeAtDist(view.compare.cum, dP) - refT;   // >0: compare is behind
@@ -277,61 +365,109 @@ const DataTelemetryPlayer = (function () {
         g.delta.classList.toggle("dh-pos", delta > 0.02);
         g.delta.classList.toggle("dh-neg", delta < -0.02);
       }
-      // lane board (3-4 lanes): live speed + gap to the reference for every lane
-      if (g.board) {
-        const dRef = distAtT(view.primary.cum, refT);
-        view.laps.forEach(function (lane, i) {
-          const cell = g.board[i]; if (!cell) return;
-          const cc = sampleAt(lane.car, t);
-          setText(cell.spd, cc ? speedValue(cc.speed) : "—");
-          if (cell.ref) return;
-          const dl = timeAtDist(lane.cum, dRef) - refT;   // >0: this lane is behind the ref
-          setText(cell.dl, isFinite(dl) ? signed(dl, 2) : "—");
-          cell.dl.classList.toggle("dh-pos", dl > 0.02);
-          cell.dl.classList.toggle("dh-neg", dl < -0.02);
-        });
+
+    }
+
+    // Walk the reference feed, including its clipped lap boundaries. Beyond
+    // its finish use the longest lane so the slower lap can still be studied.
+    function seekChart(view, key) {
+      const t = view.cursorT || 0, ref = view.primary.car;
+      const forward = key === "ArrowRight" || key === "ArrowUp";
+      let next = key === "Home" ? 0 : view.tMax;
+      if (key !== "Home" && key !== "End") {
+        const finish = ref[ref.length - 1].t;
+        const car = t > finish || (forward && t === finish)
+          ? view.laps.find(l => l.car[l.car.length - 1].t === view.tMax)?.car || ref : ref;
+        const i = DataTelemetryModel.bracket(0, car.length, m => forward ? car[m].t <= t : car[m].t < t);
+        next = forward ? car[i]?.t ?? view.tMax : Math.max(t > finish ? finish : 0, car[i - 1]?.t ?? 0);
       }
+      view.cursorT = next;
+      pauseAnim(view);
+      paintFrame(view);
+      view.updateSummary?.();
+    }
+
+    function chartSeek(view) {
+      const row = el("div");
+      row.setAttribute("data-chart-seek", "");
+      function step(label, icon, key) {
+        const button = el("button", "dh-tbtn", icon);
+        button.type = "button"; button.title = label;
+        button.setAttribute("aria-label", label);
+        button.addEventListener("click", () => seekChart(view, key));
+        row.appendChild(button);
+        return button;
+      }
+      view.previousSample = step("Previous sample", "‹", "ArrowLeft");
+      view.chartTime = el("span", null, summaryTime(0));
+      view.chartTime.setAttribute("data-chart-time", "");
+      row.appendChild(view.chartTime);
+      step("Next sample", "›", "ArrowRight");
+      return row;
     }
 
     // drag the trace chart to scrub (pauses playback)
     function attachScrub(canvas, view) {
       let srect = null;   // measured once per drag: the canvas is pointer-captured, it cannot move mid-gesture
+      canvas.tabIndex = 0;
+      canvas.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight Home End");
+      canvas.addEventListener("keydown", (ev) => {
+        if (ev.altKey || ev.ctrlKey || ev.metaKey || pid !== null) return;
+        if (!["Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key)) return;
+        ev.preventDefault();
+        // MenuNav leaves all canvas keys to us. The pad has no Tab to leave.
+        if (ev.isTrusted === false && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+          (ev.key === "ArrowUp" ? view.playBtn : view.previousSample)?.focus();
+          return;
+        }
+        seekChart(view, ev.key);
+      });
       function at(ev) {
         const r = srect || (window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect();
         // map into bitmap px, then invert the plot-area (axis gutter) transform
         // view.cw, NOT canvas.width: the buffer is layout x ratio now, while
-        // PADL/PADR and chartX speak layout px. Chart and delta share one width.
+        // chartLeft, PADR and chartX speak layout px. Chart and delta share one width.
         const bx = (ev.clientX - r.left) / (r.width || 1) * view.cw;
-        view.cursorT = clamp((bx - PADL) / ((view.cw - PADL - PADR) || 1), 0, 1) * view.tMax;
+        const left = chartLeft(view);
+        view.cursorT = clamp((bx - left) / ((view.cw - left - PADR) || 1), 0, 1) * view.tMax;
         paintFrame(view);
       }
-      /* ONE POINTER OWNS THE SCRUB, AND IT HAS TO SURVIVE A CANCEL.
-         `ev.buttons` is the mouse's question — a touch drag reports 1 while down,
-         which worked, but nothing here released the capture or noticed the drag
-         being taken away. On iPadOS the hub's own scroller claims a vertical drag
-         over the chart and Safari answers with `pointercancel` and no
-         `pointerup`, so the scrub died mid-gesture and the panel scrolled
-         instead. `touch-action: none` on the canvas (css/data.css) is what
-         actually stops that claim — setPointerCapture never did — and tracking
-         the pointerId is what keeps a second finger from yanking the cursor. */
-      let pid = null;
+      // Tall Rows charts allow native vertical scrolling. Wait for a tap or
+      // horizontal drag before pausing, since scrolling can end in pointercancel.
+      let pid = null, pending = null;
+      function scrub(ev) {
+        if (ev.pointerId !== pid) return;
+        if (pending) {
+          const dx = Math.abs(ev.clientX - pending.x), dy = Math.abs(ev.clientY - pending.y);
+          if (Math.max(dx, dy) < 8) {
+            if (ev.type !== "pointerup") return;
+          } else if (dy >= dx) pending.scrolling = true;
+          if (pending.scrolling) return;
+          pending = null;
+          pauseAnim(view);
+        }
+        at(ev);
+      }
       canvas.addEventListener("pointerdown", function (ev) {
         if (pid !== null) return;
         pid = ev.pointerId;
-        pauseAnim(view);
         try { canvas.setPointerCapture && canvas.setPointerCapture(pid); } catch (e) {}
         srect = (window.CssZoom && CssZoom.viewportRect(canvas)) || canvas.getBoundingClientRect();
+        if (canvas.style.touchAction === "pan-y" && ev.pointerType === "touch") {
+          pending = { x: ev.clientX, y: ev.clientY, scrolling: false };
+          return;
+        }
+        pauseAnim(view);
         at(ev);
       });
-      canvas.addEventListener("pointermove", function (ev) {
-        if (ev.pointerId !== pid) return;
-        at(ev);
-      });
+      canvas.addEventListener("pointermove", scrub);
       function endScrub(ev) {
-        if (pid === null || (ev && ev.pointerId !== pid)) return;
+        if (pid === null || ev.pointerId !== pid) return;
+        if (ev.type === "pointerup" && Number.isFinite(ev.clientX)) scrub(ev);
         try { canvas.releasePointerCapture && canvas.releasePointerCapture(pid); } catch (e) {}
         pid = null; srect = null;
-        if (view.updateSummary) view.updateSummary();
+        if (!pending) view.updateSummary?.();
+        pending = null;
       }
       canvas.addEventListener("pointerup", endScrub);
       canvas.addEventListener("pointercancel", endScrub);
@@ -369,7 +505,7 @@ const DataTelemetryPlayer = (function () {
       if (view.updateSummary) view.updateSummary();
     }
 
-    return { buildTransport, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
+    return { buildTransport, buildBrakingDuel, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
   }
 
   return { create };

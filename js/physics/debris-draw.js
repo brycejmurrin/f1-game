@@ -63,6 +63,11 @@ const DebrisDraw = (function () {
       p = { id: ++_poseId, version: 0, body: null, scale: 0, generation: -1, asleep: false, pose: [0, 0, 0, 0, 0, 0, 0], mat: new Float32Array(16) };
       _poses.set(slot, p);
     }
+    // Same step, same body, same scale: nothing moved since the last pack, awake
+    // or asleep (both W.posed() and the world step bump poseGen). An awake body
+    // used to repack over WASM and bump `version` on every render frame, which
+    // re-uploaded the whole batch while anything was awake (#12615).
+    if (generation !== undefined && p.generation === generation && p.body === body && p.scale === scale) return p;
     const asleep = generation !== undefined && body.isSleeping && body.isSleeping();
     const same = asleep && p.asleep && p.body === body && p.scale === scale;
     // poseGen bumps every world step: a sleeper repacks only if its own pose moved (#11838 P2).

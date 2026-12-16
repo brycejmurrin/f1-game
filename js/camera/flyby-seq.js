@@ -512,6 +512,7 @@ const FlybySeq = (function () {
     } : null;
   }
   const _heroSmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 10 };
+  const _heroLane = {};  // Tracks.pitLaneAt scratch: rollHero() runs per frame
   function driveHero(track, apexS, t, seconds, cars) {
     if (cars !== undefined) setHeroCars(cars);
     if (!_hero || !track || typeof DrivingLine === "undefined" || !DrivingLine.speedAt ||
@@ -537,7 +538,7 @@ const FlybySeq = (function () {
     if (cars !== undefined) setHeroCars(cars);
     if (!_hero || !track || !track.pit || !isFinite(track.pit.sOut) || typeof TrackLine === "undefined" || typeof Tracks === "undefined") return null;
     const s = wrapS(track, track.pit.sOut - 30 + 58 * clamp(t, 0, 1));
-    const lane = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s) : null;
+    const lane = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s, _heroLane) : null;
     return placeHero(track, s, lane && isFinite(lane.centre) ? lane.centre : 0, 22);
   }
 
@@ -895,7 +896,18 @@ const FlybySeq = (function () {
     }
     return worst;
   }
+  // A look planLook returned is planned: planning it again would cut its lead
+  // from the already-cut one, down to SIGHT_MIN² of the author's (#12557 F1).
+  // `replans` counts such calls; the unit test holds it at 0.
+  const _planned = new WeakSet(), _lookStats = { calls: 0, replans: 0 };
   function planLook(track, eye, look) {
+    _lookStats.calls++;
+    if (_planned.has(look)) _lookStats.replans++;
+    const out = planLookRaw(track, eye, look);
+    if (out !== look) _planned.add(out);   // a look it CUT; one it passed through is still the author's
+    return out;
+  }
+  function planLookRaw(track, eye, look) {
     if (!(FlybyClear.onRoadPose(eye[0]) && FlybyClear.onRoadPose(eye[1]) && trackAnchored(look[0]) && trackAnchored(look[1]) &&
           look[0].at !== "corner" && look[1].at !== "corner")) return look;
     if (sightOff(track, eye, look) <= SIGHT_EDGE) return look;
@@ -1151,6 +1163,14 @@ const FlybySeq = (function () {
       const lo = Math.min(rel(anchorS(track, a)), rel(anchorS(track, b)), 0) - 30;
       const hi = Math.max(rel(anchorS(track, a)), rel(anchorS(track, b)), 0) + 30;
       subj = { pts: road(sc + lo, sc + hi, 8, [-0.85, 0, 0.85]), strip: 3 };
+    } else if (a.at === "pitexit") {
+      // The car rolling out of the lane: the road round the look, not the grid
+      // a kilometre away (#12557 F2).
+      const sa = anchorS(track, a);
+      let d = anchorS(track, b) - sa;
+      while (d > L / 2) d -= L;
+      while (d < -L / 2) d += L;
+      subj = { pts: road(sa + Math.min(0, d) - 20, sa + Math.max(0, d) + 20, 8, [-0.85, 0, 0.85]), strip: 3 };
     } else {
       // The standing field: one point mid-car and one at each end, every slot.
       const pts = [];
@@ -1464,9 +1484,12 @@ const FlybySeq = (function () {
       }
       return best;
     };
-    // The squeezed look keeps the sightline rule: re-plan it against the eye.
-    const finish = (c) => ({ pe: c.pe, k: c.k, fast: c.fast, look: c.look !== shot.look ? planLook(track, c.pe.eye, c.look) : c.look });
-    let fin = finish(yield* ladder({ eye: shot.eye, look: planLook(track, shot.eye, shot.look) })), framing = 0, fovK = 1;
+    // The squeezed look keeps the sightline rule: re-plan it against the eye —
+    // from the AUTHOR'S look squeezed the same, never the planned one. At k === 1
+    // squeeze hands back the ladder's own planned look, and planning a planned
+    // look cut its lead twice, to ~SIGHT_MIN² of the author's (#12557 F1).
+    const finish = (c, raw) => ({ pe: c.pe, k: c.k, fast: c.fast, look: c.k === 1 ? c.look : planLook(track, c.pe.eye, squeeze(track, raw, c.k)) });
+    let fin = finish(yield* ladder({ eye: shot.eye, look: planLook(track, shot.eye, shot.look) }), shot.look), framing = 0, fovK = 1;
     // THE FRAMING (see NEAR_SUBJ above): the plan as it will play, judged; an
     // alternative eye is planned at the same squeeze (down the ladder while it
     // is still too fast) and judged the same way.
@@ -1532,10 +1555,11 @@ const FlybySeq = (function () {
             // A move still too fast at the ladder's last rung is a whip pan however
             // well framed: it pays like a missed framing.
             for (let m = 0; m < Math.min(FRAME_PLANS, screened.length); m++) {
-              const i = screened[m].i, src = { eye: cands[i], look: aimed(track, cands[i], planLook(track, cands[i], shot.look), cands[i].aim) };
+              // aimed() lifts only a "centre" look and planLook moves only a track-anchored one: raw is the unplanned twin.
+              const i = screened[m].i, raw = aimed(track, cands[i], shot.look, cands[i].aim), src = { eye: cands[i], look: planLook(track, cands[i], raw) };
               let n = n0, c = yield* at(src, k);
               while (c.fast && n < PAN_RUNGS && canSqueeze(src)) c = yield* at(src, Math.pow(PAN_K, ++n));
-              const f = finish(c), j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
+              const f = finish(c, raw), j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
               tried.push(j);
               const loss = lapLoss(ref, j, cands[i], LAP_LOSS, false) + subjectFlag(j, subj.box);
               const ground = subj.box ? frameGround(j) : 0;
@@ -1670,7 +1694,7 @@ const FlybySeq = (function () {
   return {
     solve: viaStore(solve), shotAt, warmProgress, airCorner, reset,
     landmarks, bounds, lmBase, landmarkFallback: viaStore(landmarkFallback), planShot: viaStore(planShot),
-    anchorS, posePoint, cornerS, cornerSide,
+    anchorS, posePoint, cornerS, cornerSide, planLook, subjectOf, lookStats: () => Object.assign({}, _lookStats),
     poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,
     bindCorners: viaStore(bindCorners), warm: viaStore(warm), cancelWarm, setDuration, planSteps: viaStore(planSteps),
     boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero),

@@ -1428,6 +1428,8 @@ const escFiles = () => ESC_DIRS.flatMap((d) => fs.readdirSync(path.join(ROOT, "j
 // consumes: the site calls preventDefault + stop*Propagation on Escape.
 const ESC_TABLE = [
   // "claim": TopModal.claimEscape (#7924 m8), asked from modal.js's one window-capture listener, ahead of the door.
+  { file: "watch-transport.js", phase: "claim", consumes: true, reads: 0, why: "dismiss More before pausing a watched race",
+    listen: /window\.TopModal\?\.claimEscape\(escapeMore\);/ },
   { file: "select-screen.js", phase: "claim", consumes: true, reads: 0, why: "typed track search clears first",
     listen: /window\.TopModal\?\.claimEscape\(\(e\) => \{[\s\S]*?t\.id !== "sel-track-search"[\s\S]*?return true;\s*\}\);/ },
   { file: "settings-search.js", phase: "claim", consumes: true, why: "typed FIND A SETTING clears first (pad B `cancel` stays a window listener)",
@@ -1450,6 +1452,8 @@ const ESC_TABLE = [
     listen: /document\.addEventListener\("keydown", onPauseKey, true\);/ },
   { file: "select-screen.js", phase: "document", consumes: false, why: "a pending wait is flagged cancelled",
     listen: /document\.addEventListener\("keydown", cancel, true\);/ },
+  { file: "touch-button-settings.js", phase: "element", consumes: true, why: "Cancel profile deletion and return focus to Delete",
+    listen: /row\.onkeydown = e => \{[^}]*e\.key !== "Escape"[^}]*e\.preventDefault\(\); e\.stopPropagation\(\); cancel\.click\(\)/ },
   { file: "setting-row.js", phase: "element", consumes: true, why: "a typed number field restores its value",
     listen: /field\.onkeydown = \(event\) => \{/ },
   { file: "title-menu.js", phase: "element", consumes: true, why: "the title HELP sheet closes before boot",

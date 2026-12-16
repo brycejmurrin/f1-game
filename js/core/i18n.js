@@ -317,6 +317,7 @@ const I18n = (function () {
     fmtCache = Object.create(null);
   }
 
+  /** Test-only (i18n-lint.mjs keeps its own copy). */
   function pluralCategories(lang) {
     return new Intl.PluralRules(safeLocale(baseLang(lang))).resolvedOptions().pluralCategories;
   }
@@ -330,8 +331,9 @@ const I18n = (function () {
   return {
     t, raw, n, date,
     lang, set, ready, onChange, boot,
-    pluralCategories, SHIPPED_LANGS,
-    _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
+    SHIPPED_LANGS,
+    // Test seams (#12604), read only by tests:
+    pluralCategories, _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
   };
 })();
 

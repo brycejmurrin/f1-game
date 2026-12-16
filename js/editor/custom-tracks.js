@@ -399,6 +399,7 @@ const CustomTracks = (function () {
    *  (the registry loads alone in a unit test) and a failed clear never blocks
    *  the save / delete. */
   function dropRuns(id) {
+    try { if (/^custom-/.test(id)) store.rawDel("trackPhoto." + id); } catch (_) { /* optional still */ }
     try { store.rawDel("ttlb." + id); } catch (_) { /* never had one */ }
     for (const M of [typeof Ghost !== "undefined" ? Ghost : null, typeof InputGhost !== "undefined" ? InputGhost : null]) {
       try { if (M && typeof M.clear === "function") M.clear(id); } catch (e) { Log.warn("track", "customTracks: ghost not cleared for " + id + ": " + (e && e.message || e)); }
@@ -430,7 +431,7 @@ const CustomTracks = (function () {
     const sel = selectedId();
     const items = load().items.filter((x) => x.id !== id);
     const r = write(items);
-    // Its time-trial board (GameStore.ttBoard key shape) and ghosts go with it.
+    // Its circuit still, time-trial board and ghosts go with it.
     dropRunsOnceDurable(r, id);
     // Re-resolve by id: the tail re-syncs, so the removed circuit's index now
     // names its successor (or nothing) and every later custom slid down one.
@@ -662,12 +663,12 @@ const CustomTracks = (function () {
     // An armed test-drive return goes first: mid-race it waits (kept armed),
     // else it is taken once and the designer reopens on the same point.
     if (_ret || _retLost) {
-      if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) return Promise.resolve(null);
+      if (racing()) return Promise.resolve(null);
       const lost = !_ret, r = _ret || _retLost; _ret = _retLost = null;
       const keep = () => { if (!_ret && !_retLost) _retLost = r; };
       return ensureEditor().then((ok) => {
         // Mid-race after the await: re-arm and wait; do not open the designer.
-        if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) {
+        if (racing()) {
           if (lost) keep(); else _ret = r;
           return null;
         }
@@ -680,7 +681,7 @@ const CustomTracks = (function () {
     }
     const hash = typeof location !== "undefined" ? String(location.hash || "") : "";
     if (!/[#&]track=/.test(hash)) { staleSweep(); return Promise.resolve(false); }
-    if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) { Log.info("track", "share link deferred: racing"); return Promise.resolve(null); }
+    if (racing()) { Log.info("track", "share link deferred: racing"); return Promise.resolve(null); }
     return ensureEditor().then(async (ok) => {
       if (!ok || typeof TrackCodec === "undefined" || typeof TrackDesigner === "undefined") {
         if (generation === hashGeneration && location.hash === hash && !racing()) loseLink(hash);
@@ -691,7 +692,7 @@ const CustomTracks = (function () {
       try { code = TrackCodec.fromHash(hash); } catch (_) { code = null; }
       const r = code ? await TrackCodec.decode(code) : { ok: false, reason: "malformed" };
       // A race that started while we awaited keeps the fragment (the pre-await gate).
-      if (typeof UiLayers !== "undefined" && UiLayers.inRace && UiLayers.inRace()) {
+      if (racing()) {
         Log.info("track", "share link deferred: racing after decode");
         return null;
       }

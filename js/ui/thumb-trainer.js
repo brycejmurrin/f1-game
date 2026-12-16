@@ -339,9 +339,35 @@ const ThumbTrainer = (function () {
       }
       return shapeMemo;
     }
+    // Road, target colours and labels depend only on the corner, the canvas size and the colours: painted once to
+    // an offscreen layer, then each drill frame blits it and draws the moving dot (#12510 U10).
+    let layer = null, layerKey = null, layerColors = null;
     function drawSketch(tNow) {
       const W = sketch.clientWidth, H = sketch.clientHeight;
       if (!W || !H) return;
+      const key = name + "|" + W + "x" + H + "|" + sketch.width + "x" + sketch.height;
+      if (!layer || layerKey !== key || layerColors !== colors) {
+        const off = document.createElement("canvas"), ox = off.getContext?.("2d");
+        layer = null;
+        if (ox) {
+          off.width = sketch.width; off.height = sketch.height;   // sized ≥ 1 by the fit pass
+          const d = off.width / W;
+          ox.setTransform?.(d, 0, 0, d, 0, 0);
+          layer = { off, ...paintStatic(ox, W, H) };
+          layerKey = key; layerColors = colors;
+        }
+      }
+      let view = layer;
+      sx.clearRect(0, 0, W, H);
+      if (view) sx.drawImage(view.off, 0, 0, W, H);
+      else view = paintStatic(sx, W, H);
+      if (tNow != null) {
+        const { g, X, Y } = view, p = g.pt(g.dAt(tNow));
+        sx.fillStyle = colors.brake; sx.strokeStyle = colors.bg; sx.lineWidth = 2;
+        sx.beginPath(); sx.arc(X(p), Y(p), 7, 0, 7); sx.fill(); sx.stroke();
+      }
+    }
+    function paintStatic(sx, W, H) {
       const { C, g, pts } = sketchShape();
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
@@ -383,11 +409,7 @@ const ThumbTrainer = (function () {
       mark(C.tOut, colors.dim, "arrow off", -14);
       sx.fillStyle = colors.text; sx.font = font(13);
       sx.fillText(C.name + " · " + (C.dir < 0 ? "LEFT" : "RIGHT"), 6, 15);
-      if (tNow != null) {
-        const p = g.pt(g.dAt(tNow));
-        sx.fillStyle = colors.brake; sx.strokeStyle = colors.bg; sx.lineWidth = 2;
-        sx.beginPath(); sx.arc(X(p), Y(p), 7, 0, 7); sx.fill(); sx.stroke();
-      }
+      return { g, X, Y };
     }
     function drawTime() {
       const C = script(name), W = time.clientWidth, H = time.clientHeight;
@@ -597,6 +619,8 @@ const ThumbTrainer = (function () {
       cue.hidden = false; nodes["tt-explore"].hidden = true; nodes["tt-drill"].hidden = false; nodes["tt-view"].textContent = "PEDALS";
       nodes["tt-view"].setAttribute("aria-label", "Pedal explorer");
       observer?.disconnect();
+      // Free the offscreen sketch layer's backing store (iOS counts canvas memory against the page).
+      if (layer) { layer.off.width = 0; layer.off.height = 0; layer = null; layerKey = null; }
       cancelAnimationFrame(pending);
       cancelAnimationFrame(chartFrame);
       pending = 0; chartFrame = 0;

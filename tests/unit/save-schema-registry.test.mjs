@@ -19,6 +19,7 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const WRITE_OPS = new Set(["set", "write", "rawSet", "setItem", "remove", "removeItem"]);   // removes count: a stale or unregistered key is dropped or migrated by name
 const PREFIX_WRITES = [
+  { prefix: "trackPhoto.", re: /localStorage\.(?:setItem|removeItem)\(trackPhotoKey\b|rawDel\("trackPhoto\."\s*\+\s*id\)/ },
   { prefix: "parts.", re: /["']parts\.["']\s*\+/ },
   { prefix: "livery.", re: /["']livery\.["']\s*\+/ },
   { prefix: "livery.custom.", re: /["']livery\.custom\.["']\s*\+/ },
@@ -397,4 +398,11 @@ test("Object.prototype names resolve to nothing, so family() answers null instea
     assert.equal(R.family(k), null, k);
     assert.equal(R.validateKey(k, {}), false, k);
   }
+});
+
+test("circuit photo schema accepts only bounded JPEG data URLs", () => {
+  const R = loadRegistry(), key = "trackPhoto.spa", photo = "data:image/jpeg;base64,ZmFrZQ==";
+  assert.equal(R.validateKey(key, photo), true);
+  assert.equal(R.validateKey(key, "https://example.invalid/"), false);
+  assert.equal(R.validateKey(key, photo + "A".repeat(84000)), false);
 });
