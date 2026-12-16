@@ -310,5 +310,6 @@ test("setUserTier clears a latched extras verdict so the next extras step is all
   assert.equal(shedAfter(kept), 0, "control: the latch holds the extras ladder shut under the same preset");
   const moved = latched();
   moved.PerfGov.setUserTier(moved.PerfGov.userTier() === 1 ? 0 : 1);
+  assert.equal(moved.PerfGov.scaleFutile(), false, "the scale latch expires with the preset too");
   assert.ok(shedAfter(moved) > 0, "after a preset change the extras ladder steps again");
 });
