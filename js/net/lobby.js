@@ -1481,9 +1481,7 @@ const NetLobby = (function () {
       try { res = await NetHandshake.createInvite(pending, localProfile()); }
       catch (err) { res = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again."); }
       if (!operationCurrent(gen) || transport !== pending) return cancelledResult();
-      // No invite was handed out, so nobody can answer it: close the half-built WebRTC transport, as codeHost does (#12500).
-      // A transport with no RTCPeerConnection (the loopback __apex.lobbyFake and the unit harnesses build) needs no invite:
-      // createInvite fails it no_transport, then watchForOpen connects it as-is (multiplayer-room/-lobby/-seats specs). Keep it.
+      // No invite handed out (#12500): close the half-built WebRTC transport, as codeHost does; keep a pc-less one (__apex.lobbyFake, harnesses): watchForOpen connects it.
       if (!res.ok) { say(res.message || "Could not create an invite.", true); if (pending.pc) dropPending(); return res; }
       const e = els();
       if (e.invite) e.invite.value = res.code;
