@@ -202,7 +202,7 @@ const Car3D = (function () {
   });
 
   const body = CarBodyGeom.create({
-    SURFACES, CARBON, DARK, INTAKE, PANEL,
+    SURFACES, CARBON, DARK, INTAKE,
     TYRE_BAND, BRAKE_CALIPER,
     AXLES, CHASSIS, DEFAULT_STYLE, DEFAULT_WING, TEAM_STYLE, BODY_STYLES, teamStyleOf,
     geometry, shadeFlags,
@@ -210,7 +210,7 @@ const Car3D = (function () {
   const {
     styledNoseStations, noseFlankX, bodySpan, haloHoopPath,
     endplateGeom, wingOf, wingFoilOf, frontCascade, frontBakedCount, frontHalf, frontPlateGeom,
-    aeroFlapsGeom, solveFlapsGeom, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift, rearMainOf,
+    aeroFlapsGeom, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift,
     FIN_SHAPES, FIN_SHAPE_IDS, FIN, sharkFinRoot, sharkFinPanel, sharkFinBadge, finOf, finTop,
     COVER_VENT_IDS, SPINE_HEIGHT_IDS, spineRise, COVER_STACK,
     coverProfile, coverFlankX, coverSurfaceY, COVER_CROWN,
