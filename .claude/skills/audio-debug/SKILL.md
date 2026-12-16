@@ -5,8 +5,8 @@ description: "Use when iPhone is silent after a tap, engine pitch is wrong, gear
 
 # Debug and tune the audio engine
 
-WebAudio synth in `js/audio/engine.js` (`GameAudio`). Sample core (CC0 MP3s in
-`assets/sfx/`) plus synth fallback. Three **independent** toggles under one
+WebAudio synth in `js/audio/engine.js` (`GameAudio`). Sample core (`assets/sfx/f1_engine.mp3`,
+licence unknown per `assets/sfx/CREDITS.txt`) plus synth fallback. Three **independent** toggles under one
 master:
 
 | Bus | API | Carries |

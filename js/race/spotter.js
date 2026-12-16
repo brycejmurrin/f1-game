@@ -105,25 +105,25 @@ var Spotter = (() => {
       if (key !== "still there" && G.radio.yieldToSpotter) G.radio.yieldToSpotter();
       if (pack.busy() || (synth && synth.speaking) || (G.radio.busy && G.radio.busy())) return false;
       const state = st, before = { ...st };
-      let validated = false;
+      let started = false;
       const rollback = () => { if (st === state) st = { ...before, t: st.t, lastCallT: st.lastCallT }; };
       const expected = key === "clear" ? 0 : key === "three wide" ? 3 : key === "car left" ? LEFT : key === "car right" ? RIGHT : st.cur;
       spoke = true;
-      const spokeOk = pack.speak(voice, KEYS[key], { channel: "spotter", volume: G.radio.volume ? G.radio.volume() : 1,
-        // Decode failure/watchdog calls onEnd without valid(): roll back the
-        // unheard transition so it can retry, retaining any earlier heard side
-        // and the attempt's call gap to avoid decoding again every physics tick.
-        onEnd: () => { if (!validated) rollback(); },
-        // Recheck after decoding: a late "car left" is worse than silence.
-        valid: () => { const valid = G.state === "race" && !G.paused && G.player === p && !p.finished && !p.retired && on() && G.soundOn
-          && !(p.pitState && p.pitState !== "none") && Math.abs(p.speed || 0) >= G.vTop() * 0.12
-          && G.track && occupancy(p, G.cars, G.track.total, occupied) === expected;
-          // Discard this unheard call, retaining any earlier heard warning
-          // so a late still-there/side change cannot swallow its clear.
+      const spokeOk = pack.speak(voice, KEYS[key], { channel: "spotter", volume: G.radio.volume ? G.radio.volume("radio") : 1,
+        // A valid decode can still fail to schedule on an interrupted context.
+        // Commit the warning and spoken-only caption together when it starts.
+        onStart: () => {
+          started = true;
+          if (typeof Captions !== "undefined" && Captions.onSpotter) Captions.onSpotter(KEYS[key], key, true);
+        },
+        onEnd: () => { if (!started) rollback(); },
+        valid: () => {
+          const valid = st === state && G.state === "race" && !G.paused && G.player === p && !p.finished && !p.retired && on() && G.soundOn
+            && !(p.pitState && p.pitState !== "none") && Math.abs(p.speed || 0) >= G.vTop() * 0.12
+            && !!G.track && occupancy(p, G.cars, G.track.total, occupied) === expected;
           if (!valid) rollback();
-          validated = !!valid;
-          return validated; } });
-      if (spokeOk && typeof Captions !== "undefined" && Captions.onSpotter) Captions.onSpotter(KEYS[key], key, true);
+          return valid;
+        } });
       return spokeOk;
     };
 
@@ -153,7 +153,7 @@ var Spotter = (() => {
       }
       // SOUND off or VOICE VOLUME 0: nothing is voiced, but CAPTIONS ON is the fallback such a player relies
       // on, so the call is still stepped and captioned (heard=false: CAPTIONS SPOKEN ONLY stays silent).
-      if (!G.soundOn || (G.radio.volume && G.radio.volume() <= 0)) {
+      if (!G.soundOn || (G.radio.volume && G.radio.volume("radio") <= 0)) {
         if (spoke) reset(pack);
         return step(st, occupied, dt, (key) => {
           if (typeof Captions !== "undefined" && Captions.onSpotter) Captions.onSpotter(KEYS[key], key, false);

@@ -254,6 +254,7 @@ const TUNE_IDENTITY = Object.freeze({
   pitch: 1, idle: 1, revRange: 1, curve: 1, detune: 1, brightness: 1, gravel: 1, sub: 1,
   limiter: 1, limRate: 1, limPitch: 1, boost: 1, boostPitch: 1,
   whine: 1, harvest: 1, wind: 1, screech: 1, brakes: 1, shift: 1, rivals: 1, reverb: 1, overrun: 1,
+  engine: 1, kerb: 1, kerbPitch: 1, crowd: 1, weather: 1, impact: 1, alerts: 1, alertPitch: 1, menu: 1, menuPitch: 1,
 });
 async function neutralEngine(opts) {
   const A = await sampleEngine(opts);
@@ -543,8 +544,8 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // shown-but-disabled CUSTOM; the row itself is #as-p in the shell.
   const profiles = [...panel.matchAll(/\["(team|broadcast|trackside|cockpit|v10)", "[A-Z0-9]+"\]/g)].map((m) => m[1]);
   assert.match(panel, /\["custom", "CUSTOM", true\]/, "CUSTOM is listed but unpickable");
-  assert.equal(sliders.length, 22, "expected the twenty-two tuner sliders — the table shape changed, so does this check");
-  assert.equal(layers.length, 12, "expected the twelve layer switches");
+  assert.equal(sliders.length, 32, "expected the thirty-two tuner sliders — the table shape changed, so does this check");
+  assert.equal(layers.length, 15, "expected the fifteen layer switches");
   assert.equal(profiles.length, 5, "expected the five sound profiles");
 
   const missing = [];
@@ -750,7 +751,7 @@ test("every slider spans its trim's FULL range and can land exactly on 1.0", () 
   const range = A.tuneRange();
 
   const rows = toneTables().sliders;
-  assert.equal(rows.length, 22, "expected twenty-two tuner sliders");
+  assert.equal(rows.length, 32, "expected thirty-two tuner sliders");
   for (const { k: key, id, lo, step } of rows) {
     const m = shell.match(new RegExp(`<input id="${id}" type="range" min="0" max="(\\d+)" step="1" value="(\\d+)"`));
     assert.ok(m, `${id} is missing from the shell, or its attributes changed shape`);
@@ -1549,6 +1550,25 @@ test("the wastegate dumps once per lift, and only after a real pull", async () =
   assert.equal(fired(), 2, "and back with it");
 });
 
+test("HARVEST level and mute control both braking sounds while ERS stays enabled", async () => {
+  const A = await sampleEngine({ realErs: true });
+  const brake = () => {
+    A.setEngine(0.7, 0, false, 0.8, 5, { brake: 1, ax: -22, energy: 0.5 });
+    return [A.probe.harvestLevel(), A.probe.ersAudio().harvest];
+  };
+  const stock = brake();
+  assert.ok(stock.every(g => g > 0));
+  A.setTune({ harvest: 0.5 });
+  assert.equal(brake()[1], stock[1] / 2);
+  A.setTune({ harvest: 0 });
+  assert.deepEqual(brake(), [0, 0]);
+  A.setTune({ harvest: 1 });
+  A.setLayer("harvest", false);
+  assert.deepEqual(brake(), [0, 0]);
+  A.setEngine(0.7, 1, false, 0.8, 5, { deploy: 1, energy: 0.5 });
+  assert.ok(A.probe.ersLevel() > 0, "deployment is independent of the harvest switch");
+});
+
 test("the SHIFT trim scales the gear-change crack", async () => {
   const A = await sampleEngine();
   A.setTune(TUNE_IDENTITY);   // a KNOB is measured from neutral, not from the shipped voice
@@ -1559,7 +1579,9 @@ test("the SHIFT trim scales the gear-change crack", async () => {
   A.shift(true);
   assert.ok(Math.abs(A.probe.shiftState().peak - stock * 2.5) < 1e-9, "the trim is a multiplier on the crack");
   A.setTune({ shift: 0 });
+  const nodes = live.size;
   A.shift(false);
+  assert.equal(live.size, nodes, "silent shift creates no gearbox nodes");
   assert.equal(A.probe.shiftState().peak, 0, "zero is a silent gearbox");
   // The rev-cut is the ENGINE's behaviour and must survive a silent gearbox:
   // the next frame still dips.
@@ -3350,7 +3372,7 @@ test("a context rebuild drops the cached IRs: the new graph builds its own", asy
 // #9575 m2: the probe getters live under GameAudio.probe.*, and __apex.audio()
 // reads them there. Its answer is pinned to the bytes it gave BEFORE the move
 // (captured on 393a9e08), so the hook's names and values cannot drift.
-const APEX_AUDIO_PIN = "{\"ok\":true,\"profile\":\"team\",\"profiles\":[\"team\",\"broadcast\",\"trackside\",\"cockpit\",\"v10\"],\"voice\":\"default\",\"voices\":[\"default\",\"Mercedes\",\"Ferrari\",\"Red Bull Ford\",\"Honda\",\"Audi\"],\"tune\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1},\"range\":{\"pitch\":[0.6,1.8],\"idle\":[0.5,1.6],\"revRange\":[0.2,4],\"curve\":[0.4,2.5],\"detune\":[0,4],\"brightness\":[0.3,2.5],\"gravel\":[0,4],\"sub\":[0,4],\"limiter\":[0,3],\"limRate\":[0.4,3],\"limPitch\":[0,4],\"boost\":[0,4],\"boostPitch\":[0,4],\"whine\":[0,4],\"harvest\":[0,4],\"wind\":[0,4],\"screech\":[0,4],\"brakes\":[0,4],\"shift\":[0,3],\"rivals\":[0,4],\"reverb\":[0,4],\"overrun\":[0,4]},\"defaults\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1},\"layers\":{\"whine\":true,\"harvest\":true,\"ers\":true,\"wind\":true,\"limiter\":true,\"screech\":true,\"sub\":true,\"gravel\":true,\"brakes\":true,\"rivals\":true,\"reverb\":true,\"overrun\":true},\"rate\":0.6205326400000001,\"limiterDepth\":0,\"windLevel\":0.028890625000000003,\"gravelDepth\":0.015707999999999993,\"brakeLevel\":0,\"wastegate\":{\"fired\":0,\"pullT\":0},\"debug\":{\"contextState\":\"running\",\"samplesReady\":true,\"usingSamples\":true,\"engineOn\":true,\"voice\":\"default\",\"limSwing\":0,\"surfSched\":0,\"loop\":{\"s\":0,\"e\":2,\"win\":[0,2]}}}";
+const APEX_AUDIO_PIN = "{\"ok\":true,\"profile\":\"team\",\"profiles\":[\"team\",\"broadcast\",\"trackside\",\"cockpit\",\"v10\"],\"voice\":\"default\",\"voices\":[\"default\",\"Mercedes\",\"Ferrari\",\"Red Bull Ford\",\"Honda\",\"Audi\"],\"tune\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1,\"engine\":1,\"kerb\":1,\"kerbPitch\":1,\"crowd\":1,\"weather\":1,\"impact\":1,\"alerts\":1,\"alertPitch\":1,\"menu\":1,\"menuPitch\":1},\"range\":{\"pitch\":[0.6,1.8],\"idle\":[0.5,1.6],\"revRange\":[0.2,4],\"curve\":[0.4,2.5],\"detune\":[0,4],\"brightness\":[0.3,2.5],\"gravel\":[0,4],\"sub\":[0,4],\"limiter\":[0,3],\"limRate\":[0.4,3],\"limPitch\":[0,4],\"boost\":[0,4],\"boostPitch\":[0,4],\"whine\":[0,4],\"harvest\":[0,4],\"wind\":[0,4],\"screech\":[0,4],\"brakes\":[0,4],\"shift\":[0,3],\"rivals\":[0,4],\"reverb\":[0,4],\"overrun\":[0,4],\"engine\":[0,2],\"kerb\":[0,2],\"kerbPitch\":[0.5,2],\"crowd\":[0,2],\"weather\":[0,2],\"impact\":[0,2],\"alerts\":[0,2],\"alertPitch\":[0.5,2],\"menu\":[0,2],\"menuPitch\":[0.5,2]},\"defaults\":{\"pitch\":0.85,\"idle\":1,\"revRange\":1.3,\"curve\":1,\"detune\":0,\"brightness\":1,\"gravel\":1,\"sub\":0.25,\"limiter\":2.25,\"limRate\":0.8,\"limPitch\":0,\"boost\":1.12,\"boostPitch\":1,\"whine\":0.62,\"harvest\":1,\"wind\":1,\"screech\":1,\"brakes\":1,\"shift\":1,\"rivals\":1,\"reverb\":1,\"overrun\":1,\"engine\":1,\"kerb\":1,\"kerbPitch\":1,\"crowd\":1,\"weather\":1,\"impact\":1,\"alerts\":1,\"alertPitch\":1,\"menu\":1,\"menuPitch\":1},\"layers\":{\"whine\":true,\"harvest\":true,\"ers\":true,\"wind\":true,\"limiter\":true,\"screech\":true,\"sub\":true,\"gravel\":true,\"brakes\":true,\"rivals\":true,\"reverb\":true,\"overrun\":true,\"kerb\":true,\"crowd\":true,\"weather\":true},\"rate\":0.6205326400000001,\"limiterDepth\":0,\"windLevel\":0.028890625000000003,\"gravelDepth\":0.015707999999999993,\"brakeLevel\":0,\"wastegate\":{\"fired\":0,\"pullT\":0},\"debug\":{\"contextState\":\"running\",\"samplesReady\":true,\"usingSamples\":true,\"engineOn\":true,\"voice\":\"default\",\"limSwing\":0,\"surfSched\":0,\"loop\":{\"s\":0,\"e\":2,\"win\":[0,2]}}}";
 function apexOn(vctx) {
   vctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] };
   vctx.LightTune = { TUNE_DEFS: [], LT: {} };
@@ -3375,4 +3397,28 @@ test("the documented trio debug/rate/centroidHz are thin aliases that read throu
   }
   const moved = Object.keys(A.probe).filter((k) => !["debug", "rate", "centroidHz"].includes(k) && k in A);
   assert.deepEqual(moved, [], "no other probe getter is left top-level");
+});
+
+test("kerb, weather and engine trims reach separate audio targets at a fixed speed", async () => {
+  const A = await sampleEngine();
+  const frame = () => {
+    A.setEngine(0.5, 0, false, 0.5, 4, { onKerb: true, wet: true });
+    return A.kerbSpray();
+  };
+  const base = frame();
+  assert.ok(base.kerb > 0 && base.spray > 0);
+  A.setTune({ kerb: 0.5, kerbPitch: 1.5, weather: 0.5 });
+  const changed = frame();
+  assert.equal(changed.kerbRate, base.kerbRate);
+  assert.equal(changed.kerbHz, base.kerbHz * 1.5);
+  assert.ok(Math.abs(changed.kerb * 2 - base.kerb) < 0.00002);
+  assert.ok(Math.abs(changed.spray * 2 - base.spray) < 0.00002);
+  A.setLayer("weather", false);
+  assert.equal(frame().spray, 0);
+  assert.equal(frame().kerb, changed.kerb);
+  A.setLayer("kerb", false);
+  assert.equal(frame().kerb, 0);
+  A.setTune({ engine: 0 });
+  frame();
+  assert.equal(A.probe.engineLevel(), 0);
 });

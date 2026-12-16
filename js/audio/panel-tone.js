@@ -45,6 +45,16 @@ var AudioPanelTone = (() => {
       { k: "rivals",     lo: 0,    step: 0.05 },
       { k: "reverb",     lo: 0,    step: 0.25 },
       { k: "overrun",    lo: 0,    step: 0.25 },
+      { k: "engine", lo: 0, step: 0.05 },
+      { k: "kerb", lo: 0, step: 0.05 },
+      { k: "kerbPitch", lo: 0.5, step: 0.05 },
+      { k: "crowd", lo: 0, step: 0.05 },
+      { k: "weather", lo: 0, step: 0.05 },
+      { k: "impact", lo: 0, step: 0.05 },
+      { k: "alerts", lo: 0, step: 0.05 },
+      { k: "alertPitch", lo: 0.5, step: 0.05 },
+      { k: "menu", lo: 0, step: 0.05 },
+      { k: "menuPitch", lo: 0.5, step: 0.05 },
     ];
     const TONE_LAYERS = [
       { k: "whine" },   { k: "harvest" },
@@ -53,9 +63,21 @@ var AudioPanelTone = (() => {
       { k: "sub" },     { k: "gravel" },
       { k: "brakes" },  { k: "rivals" },
       { k: "reverb" },  { k: "overrun" },
+      { k: "kerb" }, { k: "crowd" }, { k: "weather" },
     ];
     // The DOM ids stay in panel.js, the #pmsettings owner (dom-ownership.test.mjs): ids.tone / ids.layer by key.
-    for (const t of TONE) t.id = ids.tone[t.k];
+    // Build the repeated row wrappers when the audio panel loads. Leave the
+    // labelled inputs and factory values in the shell for search and restore.
+    for (const t of TONE) {
+      t.id = ids.tone[t.k];
+      const el = toneSlider(t), value = toneValue(t);
+      if (!el || !value || !el.dataset?.toneLabel || el.parentElement?.tagName === "LABEL") continue;
+      const row = Dom.el("label", "tune-row");
+      const caption = Dom.el("span", "tune-label", el.dataset.toneLabel + " ");
+      value.parentNode.insertBefore(row, value);
+      caption.append(value);
+      row.append(caption, el);
+    }
     for (const l of TONE_LAYERS) l.id = ids.layer[l.k];
     // PROFILE setting row; CUSTOM is shown, not pickable — it is the state the
     // trim sliders leave behind.
@@ -75,6 +97,7 @@ var AudioPanelTone = (() => {
     // from. "custom" is not in profiles(), so the row simply lights nothing.
     const toneProfile = () => GameAudio.profile();
 
+    function toneValue(t) { return $(t.id + "-v"); }
     function toneSlider(t) { return $(t.id); }
 
     function applyStoredTone() {
@@ -96,7 +119,9 @@ var AudioPanelTone = (() => {
         const el = toneSlider(t);
         if (!el) continue;
         setValue(el, String(Math.round((tune[t.k] - t.lo) / t.step)));
-        setText($(t.id + "-v"), String(Math.round(tune[t.k] * 100)));
+        const percent = String(Math.round(tune[t.k] * 100));
+        setText(toneValue(t), percent);
+        setAttr(el, "aria-valuetext", percent + "%");
       }
       const layers = GameAudio.layers();
       for (const l of TONE_LAYERS) {
@@ -142,7 +167,12 @@ var AudioPanelTone = (() => {
         setText($(t.id + "-v"), String(Math.round(GameAudio.tune()[t.k] * 100)));
         syncTonePanel();   // the engine may have just flipped itself to "custom"
       };
-      el.onchange = persistTone;
+      el.onchange = () => {
+        persistTone();
+        if (!G.soundOn) return;
+        if (t.k === "menu" || t.k === "menuPitch") GameAudio.uiTick();
+        if (t.k === "alerts" || t.k === "alertPitch") GameAudio.lightOn(0);
+      };
     }
     for (const l of TONE_LAYERS) {
       const b = $(l.id);

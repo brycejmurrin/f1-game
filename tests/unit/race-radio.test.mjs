@@ -1789,3 +1789,52 @@ test("#11721 R2b: TV \"returns the favour\" only for a recent reverse pass", () 
     assert.equal(repass, want === "tv.repass", `gap ${gap}: ${JSON.stringify(said)}`);
   }
 });
+
+test("all TV mix cameras allow TV commentary, but queued copy stays out of the cockpit", () => {
+  const { ctx, RR } = load();
+  for (const id of ["trackside", "rival", "pitwall", "drone", "tv"]) {
+    ctx.CamModes.CAM_MODES[2] = { id };
+    const { G } = race({ cam: 2 });
+    const radio = RR.create(G), cards = [];
+    G.announce = (msg, dur, kind, still) => { cards.push({ kind, still }); return true; };
+    G.raceT = .1; radio.update(.1);
+    const card = cards.find(c => c.kind === "comm");
+    assert.ok(card?.still(), id);
+    G.camMode = 1;
+    assert.equal(card.still(), false);
+  }
+});
+
+test("Key drops Normal attack advice both before and after banner acceptance", () => {
+  for (const blocked of [true, false]) {
+    const r = race(), cards = [];
+    r.G.announce = (msg, dur, kind, still) => { cards.push(still); return true; };
+    r.G.player.brakeDemand = blocked ? .8 : 0;
+    r.step(.05, 230);
+    if (blocked) assert.ok(r.radio.debug().pending.eng.some(id => id === "attack"));
+    else assert.ok(cards[0]());
+    r.radio.setChat("key"); r.G.player.brakeDemand = 0; r.step(.05, 10);
+    assert.equal(cards.filter(still => still()).length, 0);
+  }
+});
+
+test("a last-lap call waiting behind the banner updates after losing the lead", () => {
+  const r = raceSaturated();
+  r.G.announce("BLOCK", 3, "race"); r.step(.1);
+  r.G.player.prog = 19 * LAP + 340; r.G.player.lap = 20; r.step(.1);
+  assert.ok(RL.POOLS["eng.lastLead"].some(line => line === r.radio.debug().log.at(-1).text));
+  r.cars[0].prog = 19 * LAP + 365; r.cars[0].lap = 20; r.step(.1, 60);
+  assert.equal(r.said.length, 2);
+  assert.ok(RL.POOLS["eng.lastAttack"].some(line => RL.fill(line, { ahead: "AAA", gap: RL.gapText(0.3) }) === r.said[1].msg), r.said[1].msg);
+});
+
+test("a queued pass call waits out braking at banner drain", () => {
+  const r = raceSaturated(); r.step(.05, 100);
+  r.G.announce("BLOCK", 3, "race");
+  r.cars[2].prog = r.cars[1].prog + 5; r.step(.05, 45);
+  assert.ok(r.radio.debug().log.some(c => c.id === "pos"));
+  r.G.player.brakeDemand = .9; r.step(.05, 40);
+  assert.equal(r.said.length, 1);
+  r.G.player.brakeDemand = 0; r.step(.05, 10);
+  assert.ok(RL.POOLS["eng.gain"].some(line => RL.fill(line, { pos: 2, passed: "BBB" }) === r.said[1].msg), r.said[1].msg);
+});

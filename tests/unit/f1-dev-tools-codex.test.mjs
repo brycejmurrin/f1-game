@@ -254,7 +254,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "lighting-tuner": "7dec1074df223a1795b0d2cd94e51bac2b4ddd0ec27bcc55b383fbb9bf9ce015",
     "career-mode": "6359eded058364c2321529741a26e912a23370ea0570e65dd4b7ded7d5652794",
     "input-controls": "705ccfbd0220c36ec6adb09f111b5c3c024d26ee5fd3fe14334069675a02f685",
-    "audio-debug": "48be32d755e8a859402aa41a3c5e0e85f3a425711bd39fa5d7812ad7b5f1e4d1",
+    "audio-debug": "6c8ab7432f4f63f1671cd11ce00164d057d8d50c222e67f2b8d0d673d7874559",
     "asset-pack": "72fd3d39d444680d6c0c85d9915644a19cbe2231608feeb38ae9e3a3a31c83e7",
     "data-hub": "aa086ac2d8522e49544396bb3c648dd074f1b024e457ce77d72543427ab8170c",
     "ui-menu-a11y": "fa68ebe079121758c0a3c6843fe9830f62638d18a7c471c02701575633009e1d",

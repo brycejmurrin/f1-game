@@ -324,6 +324,7 @@ var AudioPanel = (() => {
         // note must describe DEFAULT, not the disabled MY TRACKS button.
         setText(note, on === "spotify"
             ? "Spotify is driving the music. The controls above drive it too."
+          : on === "user" && !counts.user ? "Add a track or choose another music source."
           : on === "user" ? "Playing your " + counts.user + " uploaded track" + (counts.user === 1 ? "" : "s") + " only."
           : on === "builtin" ? "Playing the " + counts.builtin + " shipped tracks only."
           : counts.user === 0
@@ -339,13 +340,15 @@ var AudioPanel = (() => {
 
     function syncNowPlaying(pauseOnly = false) {
       const stalled = musicStalled();
-      const musicLive = G.musicEnabled && G.soundOn && !stalled;
+      const empty = G.musicEnabled && G.soundOn && srcOn() === "user" && GameAudio.sourceCounts?.()?.user === 0;
+      const musicLive = G.musicEnabled && G.soundOn && !stalled && !empty;
       // The master gate is what silences music when SOUND is off, and the MUSIC
       // switch still reads ON then — so the readout names the gate that is
       // actually shut instead of contradicting the switch beside it. The title
       // line ellipsises (css/tuner.css .as-now-title), so the way out goes on
       // the caption under it, which wraps.
       const nowText = musicLive ? (GameAudio.trackName() || "—")
+        : empty ? "No uploaded tracks"
         : stalled ? (typeof navigator !== "undefined" && navigator.onLine === false ? "Music needs a connection" : "Music could not load")
         : G.soundOn ? "Music off" : "Sound off";
       // Same words as the SOURCE row (ALL / DEFAULT / MY TRACKS / SPOTIFY):
@@ -368,6 +371,7 @@ var AudioPanel = (() => {
         setText(now, nowText);
         if (now.title !== nowText) now.title = nowText;
         setText(src, srcText);
+        setDisabled(play, empty);
         setText(play, musicLive ? "\u275a\u275a" : "\u25b6");
         setAttr(play, "aria-label", musicLive ? "Pause music" : G.soundOn ? "Play music" : "Turn sound on and play music");
         for (const id of [p + "-prev", p + "-skip"]) setDisabled($(id), !musicLive);
@@ -423,7 +427,7 @@ var AudioPanel = (() => {
       const vh = $("as-voices");
       if (vh && vh.classList) vh.classList.toggle("tune-off", !(G.soundOn && radioReady));
       if (vh && typeof vh.querySelectorAll === "function") {
-        for (const el of vh.querySelectorAll("select,input,button")) setDisabled(el, !(G.soundOn && radioReady) || (packNow() === "rec" && el.tagName === "INPUT"));
+        for (const el of vh.querySelectorAll("select,input,button")) setDisabled(el, !(G.soundOn && radioReady) || (packNow() === "rec" && el.tagName === "INPUT" && !el.id.endsWith("-level")));
       }
       // WHY IT IS SILENT, IN A SENTENCE THE PLAYER CAN READ.
       //
@@ -482,7 +486,7 @@ var AudioPanel = (() => {
       const ah = $("as-ann-voice");
       if (ah && ah.classList) ah.classList.toggle("tune-off", !annLive);
       if (ah && typeof ah.querySelectorAll === "function") {
-        for (const el of ah.querySelectorAll("select,input,button")) setDisabled(el, !annLive || (recordedFor("announcer") && el.tagName === "INPUT"));
+        for (const el of ah.querySelectorAll("select,input,button")) setDisabled(el, !annLive || (recordedFor("announcer") && el.tagName === "INPUT" && !el.id.endsWith("-level")));
       }
       SettingRow.paint($("as-chat"), chatNow(), CHAT_VALUES);
       SettingRow.paint($("as-comm"), commNow(), COMM_VALUES);
@@ -560,7 +564,12 @@ var AudioPanel = (() => {
         scrollOpenedAudioFold(det);
       }, true);
     }
-    spotify()?.onChange?.(() => { if (!$("audioset").hidden) syncMusicSrcRow(); });
+    function musicChanged() {
+      syncNowPlaying();
+      if (!$("audioset").hidden) syncMusicSrcRow();
+    }
+    spotify()?.onChange?.(musicChanged);
+    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("apex:music-change", musicChanged);
     SettingRow.wire("as-src", { values: SRC_VALUES, read: srcOn,
       write: (v) => { setMusicSrc(v); if (G.soundOn) GameAudio.uiTick(); } });
     $("as-sp-open").onclick = () => spotify()?.openPanel?.();
@@ -743,7 +752,8 @@ var AudioPanel = (() => {
       testRow.className = "set-row";
       testRow.appendChild(test);
 
-      wrap.append(head, slider(ch, "pitch", "PITCH", tune.pitch, RadioVoice.PITCH_MIN, RadioVoice.PITCH_MAX),
+      wrap.append(head, slider(ch, "level", "LEVEL", tune.level ?? 1, 0, 1),
+                  slider(ch, "pitch", "PITCH", tune.pitch, RadioVoice.PITCH_MIN, RadioVoice.PITCH_MAX),
                   slider(ch, "rate", "RATE", tune.rate, RadioVoice.RATE_MIN, RadioVoice.RATE_MAX), testRow);
       const note = document.createElement("p");
       note.className = "as-note"; note.textContent = blurb;
@@ -910,11 +920,13 @@ var AudioPanel = (() => {
           boostPitch: "as-t-boostlift", whine: "as-t-whine", harvest: "as-t-harvest", wind: "as-t-wind",
           screech: "as-t-tyres", brakes: "as-t-brakes", shift: "as-t-shift", rivals: "as-t-rivals",
           reverb: "as-t-rev", overrun: "as-t-ovr",
+          engine: "as-t-engine", kerb: "as-t-kerb", kerbPitch: "as-t-kerb-pitch", crowd: "as-t-crowd", weather: "as-t-weather", impact: "as-t-impact", alerts: "as-t-alerts", alertPitch: "as-t-alert-pitch", menu: "as-t-menu", menuPitch: "as-t-menu-pitch",
         },
         layer: {
           whine: "as-l-whine", harvest: "as-l-harvest", ers: "as-l-ers", wind: "as-l-wind",
           limiter: "as-l-limiter", screech: "as-l-screech", sub: "as-l-sub", gravel: "as-l-gravel",
           brakes: "as-l-brakes", rivals: "as-l-rivals", reverb: "as-l-reverb", overrun: "as-l-overrun",
+          kerb: "as-l-kerb", crowd: "as-l-crowd", weather: "as-l-weather",
         },
       } });
 
@@ -958,7 +970,10 @@ var AudioPanel = (() => {
       // setMusic BEFORE setSound: setSound starts the menu track, and the
       // soundtrack's own switch defaults ON — a MUSIC OFF player would fetch and
       // decode menu.mp3 at boot before the switch was ever set.
-      setMusic(G.musicEnabled, false);
+      // Keep the gesture unlock synchronous, but wait for IndexedDB before starting a saved uploads-only playlist.
+      const waitForUploads = musicSrc === "user" && G.musicEnabled && typeof MusicLib !== "undefined" && MusicLib.init;
+      if (waitForUploads) GameAudio.setMusicEnabled(false);
+      else setMusic(G.musicEnabled, false);
       setSound(G.soundOn, false);
       // A STORED "spotify" IS NOT WHAT IS PLAYING. Spotify never auto-connects,
       // so the restore below deliberately skips it — but `musicSrc` was left
@@ -973,7 +988,9 @@ var AudioPanel = (() => {
       // chance to restore user:<n> entries (music-library reload poll).
       const applySrc = () => {
         if (musicSrc && musicSrc !== "spotify") musicSrc = GameAudio.setMusicSource(musicSrc);
+        if (waitForUploads && G.musicEnabled) GameAudio.setMusicEnabled(true, G.soundOn && !G.paused);
         syncMusicSrcRow();
+        syncNowPlaying();
       };
       if (typeof MusicLib !== "undefined" && MusicLib.init) MusicLib.init().then(applySrc, applySrc);
       else applySrc();

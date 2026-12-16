@@ -122,6 +122,9 @@ const SettingDeps = (function () {
     layer("as-t-wind", "as-l-wind", "WIND"),
     layer("as-t-tyres", "as-l-screech", "TYRES"),
     layer("as-t-brakes", "as-l-brakes", "BRAKES"),
+    { key: "layer-as-l-kerb", ids: ["as-t-kerb", "as-t-kerb-pitch"], parent: "as-l-kerb", reason: "KERB layer is off" },
+    layer("as-t-crowd", "as-l-crowd", "CROWD"),
+    layer("as-t-weather", "as-l-weather", "WEATHER"),
     layer("as-t-rivals", "as-l-rivals", "RIVALS"),
     layer("as-t-rev", "as-l-reverb", "SPACE"),
     layer("as-t-ovr", "as-l-overrun", "OVERRUN"),
@@ -166,9 +169,9 @@ const SettingDeps = (function () {
     // MUSIC & SOUND
     { key: "why-battle", ids: ["as-battle-ahead-closing", "as-battle-ahead-opening", "as-battle-behind-closing", "as-battle-behind-opening"],
       why: (s) => (soundOff(s) ? "Turn SOUND on" : "Turn BATTLE TONES on"), link: "as-battle-status" },
-    { key: "why-voice", ids: ["as-v-control-pitch", "as-v-control-rate", "as-v-coach-pitch", "as-v-coach-rate", "as-v-radio-pitch", "as-v-radio-rate"],
+    { key: "why-voice", ids: ["as-v-control-level", "as-v-coach-level", "as-v-radio-level", "as-v-control-pitch", "as-v-control-rate", "as-v-coach-pitch", "as-v-coach-rate", "as-v-radio-pitch", "as-v-radio-rate"],
       why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-voices-note" },
-    { key: "why-ann-voice", ids: ["as-v-announcer-pitch", "as-v-announcer-rate"], why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-ann-note" },
+    { key: "why-ann-voice", ids: ["as-v-announcer-level", "as-v-announcer-pitch", "as-v-announcer-rate"], why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-ann-note" },
     { key: "why-mix-test", ids: ["as-mix-test"], why: (s) => (soundOff(s) ? "Turn SOUND on" : "Test already playing") },
     { key: "why-mix-stop", ids: ["as-mix-stop"], why: "No test playing" },
     // SPOTIFY (MUSIC & SOUND fold and the sheet; spotify.js paints #as-sp-wrap data-sp-state)

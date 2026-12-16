@@ -2413,58 +2413,80 @@
         <p id="as-p-note" class="as-note"></p>
         <h3 class="adv-sec">PITCH CURVE</h3>
         <p class="as-note">How the note climbs with the revs. Each readout is a trim percentage on that control (100&nbsp;=&nbsp;1&times;). TEAM profile is your manufacturer&rsquo;s factory mix, so the numbers are not all 100&nbsp;&mdash; PITCH, REV&nbsp;RANGE, SUB and DEPTH follow the team sound. RESET&nbsp;TO&nbsp;TEAM&nbsp;SOUND restores that profile. IDLE is the bottom, PITCH shifts the whole note, REV&nbsp;RANGE the spread to the limiter, CURVE how early it rises.</p>
-        <label class="tune-row"><span class="tune-label">IDLE <b id="as-t-idle-v">100</b></span>
-          <input id="as-t-idle" type="range" min="0" max="22" step="1" value="10" aria-label="Idle pitch"></label>
-        <label class="tune-row"><span class="tune-label">PITCH <b id="as-t-pitch-v">85</b></span>
-          <input id="as-t-pitch" type="range" min="0" max="120" step="1" value="25" aria-label="Engine pitch"></label>
-        <label class="tune-row"><span class="tune-label">REV RANGE <b id="as-t-range-v">130</b></span>
-          <input id="as-t-range" type="range" min="0" max="380" step="1" value="110" aria-label="Rev range"></label>
-        <label class="tune-row"><span class="tune-label">CURVE <b id="as-t-curve-v">100</b></span>
-          <input id="as-t-curve" type="range" min="0" max="42" step="1" value="12" aria-label="Rev curve bend: low hangs low and climbs late, high rises early"></label>
+        <b id="as-t-idle-v">100</b>
+          <input id="as-t-idle" type="range" min="0" max="22" step="1" value="10" aria-label="Idle pitch" data-tone-label="IDLE">
+        <b id="as-t-pitch-v">85</b>
+          <input id="as-t-pitch" type="range" min="0" max="120" step="1" value="25" aria-label="Engine pitch" data-tone-label="PITCH">
+        <b id="as-t-range-v">130</b>
+          <input id="as-t-range" type="range" min="0" max="380" step="1" value="110" aria-label="Rev range" data-tone-label="REV RANGE">
+        <b id="as-t-curve-v">100</b>
+          <input id="as-t-curve" type="range" min="0" max="42" step="1" value="12" aria-label="Rev curve bend: low hangs low and climbs late, high rises early" data-tone-label="CURVE">
         <h3 class="adv-sec">CHARACTER</h3>
         <p class="as-note">The engine&rsquo;s timbre: GRAVEL is low-rev roughness, DETUNE a thicker, less pure note, BRIGHTNESS the treble, SUB the low-octave weight.</p>
-        <label class="tune-row"><span class="tune-label">GRAVEL LEVEL <b id="as-t-gravel-v">100</b></span>
-          <input id="as-t-gravel" type="range" min="0" max="80" step="1" value="20" aria-label="Low-rev roughness"></label>
-        <label class="tune-row"><span class="tune-label">DETUNE <b id="as-t-detune-v">0</b></span>
-          <input id="as-t-detune" type="range" min="0" max="80" step="1" value="0" aria-label="Engine detune"></label>
-        <label class="tune-row"><span class="tune-label">BRIGHTNESS <b id="as-t-bright-v">100</b></span>
-          <input id="as-t-bright" type="range" min="0" max="220" step="1" value="70" aria-label="Engine brightness"></label>
-        <label class="tune-row"><span class="tune-label">SUB LEVEL <b id="as-t-sub-v">25</b></span>
-          <input id="as-t-sub" type="range" min="0" max="80" step="1" value="5" aria-label="Sub-octave weight"></label>
+        <b id="as-t-gravel-v">100</b>
+          <input id="as-t-gravel" type="range" min="0" max="80" step="1" value="20" aria-label="Low-rev roughness" data-tone-label="GRAVEL LEVEL">
+        <b id="as-t-detune-v">0</b>
+          <input id="as-t-detune" type="range" min="0" max="80" step="1" value="0" aria-label="Engine detune" data-tone-label="DETUNE">
+        <b id="as-t-bright-v">100</b>
+          <input id="as-t-bright" type="range" min="0" max="220" step="1" value="70" aria-label="Engine brightness" data-tone-label="BRIGHTNESS">
+        <b id="as-t-sub-v">25</b>
+          <input id="as-t-sub" type="range" min="0" max="80" step="1" value="5" aria-label="Sub-octave weight" data-tone-label="SUB LEVEL">
         <h3 class="adv-sec">LIMITER</h3>
         <p class="as-note">The rev-limiter cut: DEPTH is how hard it chops, RATE how fast, PITCH SAG how far the note dips on each cut.</p>
-        <label class="tune-row"><span class="tune-label">DEPTH <b id="as-t-lim-v">225</b></span>
-          <input id="as-t-lim" type="range" min="0" max="60" step="1" value="45" aria-label="Rev limiter chop depth"></label>
-        <label class="tune-row"><span class="tune-label">RATE <b id="as-t-limrate-v">80</b></span>
-          <input id="as-t-limrate" type="range" min="0" max="26" step="1" value="4" aria-label="Rev limiter chop rate"></label>
-        <label class="tune-row"><span class="tune-label">PITCH SAG <b id="as-t-limsag-v">0</b></span>
-          <input id="as-t-limsag" type="range" min="0" max="80" step="1" value="0" aria-label="Rev limiter pitch sag on each cut"></label>
+        <b id="as-t-lim-v">225</b>
+          <input id="as-t-lim" type="range" min="0" max="60" step="1" value="45" aria-label="Rev limiter chop depth" data-tone-label="DEPTH">
+        <b id="as-t-limrate-v">80</b>
+          <input id="as-t-limrate" type="range" min="0" max="26" step="1" value="4" aria-label="Rev limiter chop rate" data-tone-label="RATE">
+        <b id="as-t-limsag-v">0</b>
+          <input id="as-t-limsag" type="range" min="0" max="80" step="1" value="0" aria-label="Rev limiter pitch sag on each cut" data-tone-label="PITCH SAG">
         <h3 class="adv-sec">BOOST</h3>
         <p class="as-note">While ERS deploys: LEVEL is the electric whine and whoosh, REV LIFT how far the note rises.</p>
-        <label class="tune-row"><span class="tune-label">LEVEL <b id="as-t-boost-v">112</b></span>
-          <input id="as-t-boost" type="range" min="0" max="400" step="1" value="112" aria-label="ERS deploy whine and whoosh level"></label>
-        <label class="tune-row"><span class="tune-label">REV LIFT <b id="as-t-boostlift-v">100</b></span>
-          <input id="as-t-boostlift" type="range" min="0" max="16" step="1" value="4" aria-label="Engine pitch lift while deploying"></label>
+        <b id="as-t-boost-v">112</b>
+          <input id="as-t-boost" type="range" min="0" max="400" step="1" value="112" aria-label="ERS deploy whine and whoosh level" data-tone-label="LEVEL">
+        <b id="as-t-boostlift-v">100</b>
+          <input id="as-t-boostlift" type="range" min="0" max="16" step="1" value="4" aria-label="Engine pitch lift while deploying" data-tone-label="REV LIFT">
         <h3 class="adv-sec">LAYERS</h3>
         <p class="as-note">The sounds stacked on the engine. The sliders set their levels; the switches under them mute a layer entirely.</p>
-        <label class="tune-row"><span class="tune-label">TURBO LEVEL <b id="as-t-whine-v">62</b></span>
-          <input id="as-t-whine" type="range" min="0" max="400" step="1" value="62" aria-label="Turbo whine and wastegate level"></label>
-        <label class="tune-row"><span class="tune-label">HARVEST LEVEL <b id="as-t-harvest-v">100</b></span>
-          <input id="as-t-harvest" type="range" min="0" max="80" step="1" value="20" aria-label="MGU-K harvest whirr level"></label>
-        <label class="tune-row"><span class="tune-label">WIND LEVEL <b id="as-t-wind-v">100</b></span>
-          <input id="as-t-wind" type="range" min="0" max="80" step="1" value="20" aria-label="Airflow level"></label>
-        <label class="tune-row"><span class="tune-label">TYRES LEVEL <b id="as-t-tyres-v">100</b></span>
-          <input id="as-t-tyres" type="range" min="0" max="80" step="1" value="20" aria-label="Tyre screech level"></label>
-        <label class="tune-row"><span class="tune-label">BRAKES LEVEL <b id="as-t-brakes-v">100</b></span>
-          <input id="as-t-brakes" type="range" min="0" max="80" step="1" value="20" aria-label="Brake roar level"></label>
-        <label class="tune-row"><span class="tune-label">SHIFT LEVEL <b id="as-t-shift-v">100</b></span>
-          <input id="as-t-shift" type="range" min="0" max="60" step="1" value="20" aria-label="Gear-shift crack level"></label>
-        <label class="tune-row"><span class="tune-label">RIVALS LEVEL <b id="as-t-rivals-v">100</b></span>
-          <input id="as-t-rivals" type="range" min="0" max="80" step="1" value="20" aria-label="Rival engine level"></label>
-        <label class="tune-row"><span class="tune-label">SPACE LEVEL <b id="as-t-rev-v">100</b></span>
-          <input id="as-t-rev" type="range" min="0" max="16" step="1" value="4" aria-label="Circuit reverb amount"></label>
-        <label class="tune-row"><span class="tune-label">OVERRUN LEVEL <b id="as-t-ovr-v">100</b></span>
-          <input id="as-t-ovr" type="range" min="0" max="16" step="1" value="4" aria-label="Off-throttle crackle"></label>
+        <b id="as-t-whine-v">62</b>
+          <input id="as-t-whine" type="range" min="0" max="400" step="1" value="62" aria-label="Turbo whine and wastegate level" data-tone-label="TURBO LEVEL">
+        <b id="as-t-harvest-v">100</b>
+          <input id="as-t-harvest" type="range" min="0" max="80" step="1" value="20" aria-label="MGU-K harvest whirr level" data-tone-label="HARVEST LEVEL">
+        <b id="as-t-wind-v">100</b>
+          <input id="as-t-wind" type="range" min="0" max="80" step="1" value="20" aria-label="Airflow level" data-tone-label="WIND LEVEL">
+        <b id="as-t-tyres-v">100</b>
+          <input id="as-t-tyres" type="range" min="0" max="80" step="1" value="20" aria-label="Tyre screech level" data-tone-label="TYRES LEVEL">
+        <b id="as-t-brakes-v">100</b>
+          <input id="as-t-brakes" type="range" min="0" max="80" step="1" value="20" aria-label="Brake roar level" data-tone-label="BRAKES LEVEL">
+        <b id="as-t-shift-v">100</b>
+          <input id="as-t-shift" type="range" min="0" max="60" step="1" value="20" aria-label="Gear-shift crack level" data-tone-label="SHIFT LEVEL">
+        <b id="as-t-rivals-v">100</b>
+          <input id="as-t-rivals" type="range" min="0" max="80" step="1" value="20" aria-label="Rival engine level" data-tone-label="RIVALS LEVEL">
+        <b id="as-t-rev-v">100</b>
+          <input id="as-t-rev" type="range" min="0" max="16" step="1" value="4" aria-label="Circuit reverb amount" data-tone-label="SPACE LEVEL">
+        <b id="as-t-ovr-v">100</b>
+          <input id="as-t-ovr" type="range" min="0" max="16" step="1" value="4" aria-label="Off-throttle crackle" data-tone-label="OVERRUN LEVEL">
+        <h3 class="adv-sec">TRACK &amp; MENU SOUNDS</h3>
+        <p class="as-note">Kerb pitch changes the entry thud and rumble tone. The bumps still follow car speed. Use TEST RACE MIX to hear a kerb before the upshift. Weather covers rain, spray and thunder. Race alerts include start lights, lap, finish and penalty tones.</p>
+        <b id="as-t-engine-v">100</b>
+          <input id="as-t-engine" type="range" min="0" max="40" step="1" value="20" aria-label="Engine core level" data-tone-label="ENGINE CORE LEVEL">
+        <b id="as-t-kerb-v">100</b>
+          <input id="as-t-kerb" type="range" min="0" max="40" step="1" value="20" aria-label="Kerb level" data-tone-label="KERB LEVEL">
+        <b id="as-t-kerb-pitch-v">100</b>
+          <input id="as-t-kerb-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Kerb pitch" data-tone-label="KERB PITCH">
+        <b id="as-t-crowd-v">100</b>
+          <input id="as-t-crowd" type="range" min="0" max="40" step="1" value="20" aria-label="Crowd level" data-tone-label="CROWD LEVEL">
+        <b id="as-t-weather-v">100</b>
+          <input id="as-t-weather" type="range" min="0" max="40" step="1" value="20" aria-label="Weather level" data-tone-label="WEATHER LEVEL">
+        <b id="as-t-impact-v">100</b>
+          <input id="as-t-impact" type="range" min="0" max="40" step="1" value="20" aria-label="Impact level" data-tone-label="IMPACT LEVEL">
+        <b id="as-t-alerts-v">100</b>
+          <input id="as-t-alerts" type="range" min="0" max="40" step="1" value="20" aria-label="Race alerts level" data-tone-label="RACE ALERTS LEVEL">
+        <b id="as-t-alert-pitch-v">100</b>
+          <input id="as-t-alert-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Race alerts pitch" data-tone-label="RACE ALERTS PITCH">
+        <b id="as-t-menu-v">100</b>
+          <input id="as-t-menu" type="range" min="0" max="40" step="1" value="20" aria-label="Menu clicks level" data-tone-label="MENU CLICKS LEVEL">
+        <b id="as-t-menu-pitch-v">100</b>
+          <input id="as-t-menu-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Menu clicks pitch" data-tone-label="MENU CLICKS PITCH">
         <!-- Layer switches. Each names a real node in the engine graph, so an
              off layer is silent rather than merely quiet. -->
         <div id="as-layer-row" class="opt-row" role="group" aria-label="Engine layers">
@@ -2480,6 +2502,9 @@
           <button id="as-l-rivals" class="opt-btn" type="button" aria-pressed="true">RIVALS</button>
           <button id="as-l-reverb" class="opt-btn" type="button" aria-pressed="true">SPACE</button>
           <button id="as-l-overrun" class="opt-btn" type="button" aria-pressed="true">OVERRUN</button>
+          <button id="as-l-kerb" class="opt-btn" type="button" aria-pressed="true">KERB</button>
+          <button id="as-l-crowd" class="opt-btn" type="button" aria-pressed="true">CROWD</button>
+          <button id="as-l-weather" class="opt-btn" type="button" aria-pressed="true">WEATHER</button>
         </div>
         <button id="as-t-reset" class="adv-more-btn" type="button">RESET TO TEAM SOUND</button>
       </details>

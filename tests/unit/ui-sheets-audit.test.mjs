@@ -671,7 +671,7 @@ function bootAudio({ soundOn, musicEnabled, followPause = false }) {
     setRadioFx: (v) => v,
   };
   const GameAudio = new Proxy({}, { get: (_, k) => (k === "trackName" ? () => track.name : k === "musicStalled" ? () => !!track.stalled : k === "musicSource" ? () => track.source
-    : k === "sourceCounts" ? () => ({ builtin: 4, user: 0 }) : k === "setMusicSource" ? (v) => v
+    : k === "sourceCounts" ? () => ({ builtin: 4, user: track.source === "user" ? 1 : 0 }) : k === "setMusicSource" ? (v) => v
     : TONE_STUB[k] ? TONE_STUB[k]
     : k === "setMusicVolume" || k === "setSfxVolume" ? (v) => v : (...a) => { calls.push([k, ...a]); }) });
   const sb = { Math, JSON, Object, Array, String, Number, console, document: dom.document, GameAudio };

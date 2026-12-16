@@ -140,3 +140,19 @@ test("detach() stops every source after the fade settles, and silence() zeroes t
   assert.deepEqual(stopLog.map((s) => s.kind).sort(), ["const", "osc", "src"], "rattle, mod osc and bias all stopped");
   for (const s of stopLog) assert.ok(s.t - t0 >= 0.3, `${s.kind} stops ${(s.t - t0).toFixed(3)} s after t0; the 50 ms fade needs >= 0.3 s`);
 });
+
+test("Kerb pitch transposes the entry and rattle without changing the stripe cadence", () => {
+  const { step, entryThuds, KerbRumble } = bootKerb();
+  const st = { speed01: 0.5, vTopMps: 80, onKerb: true, level: 0.5, pitch: 1.5 };
+  step(st, 0.02);
+  assert.equal(entryThuds[0].hz, 142.5);
+  assert.equal(entryThuds[0].g, 0.055);
+  assert.equal(KerbRumble.inspect().brightnessHz, 810);
+  assert.equal(KerbRumble.inspect().thumpHz, 40);
+  step({ ...st, pitch: 0.5 }, 0.02);
+  assert.equal(KerbRumble.inspect().brightnessHz, 270);
+  assert.equal(entryThuds.length, 1);
+  step({ ...st, level: 0 }, 0.02);
+  assert.equal(KerbRumble.inspect().level, 0);
+  assert.equal(KerbRumble.live(), false);
+});

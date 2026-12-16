@@ -47,6 +47,7 @@ window.SpotifyMusic = (function () {
   let deviceId = null;
   let track = null;           // "Track — Artist"
   let paused = true;
+  const AUTOPLAY_HINT = "Spotify playback was blocked by the browser. Press PLAY in Spotify to retry.";
   // A play WE sent has landed on the remote device since the last release.
   // Until it has, the music there is the user's own: a refused play must not
   // pause it on the way back to the built-in soundtrack (#10166 F-M1).
@@ -470,12 +471,18 @@ window.SpotifyMusic = (function () {
       player.addListener("playback_error", () => {
         if (gen === sessionGen) setStatus("connected", "Spotify could not play that track. Try SKIP TRACK.");
       });
+      player.addListener("autoplay_failed", () => {
+        if (gen !== sessionGen || !ready) return;
+        paused = true;
+        setStatus("connected", AUTOPLAY_HINT);
+      });
       player.addListener("player_state_changed", (s) => {
         if (gen !== sessionGen) return;
         if (!s) { track = null; paused = true; emit(); return; }
         const t = s.track_window && s.track_window.current_track;
         track = t ? (t.name + " — " + (t.artists || []).map((a) => a.name).join(", ")) : null;
         paused = !!s.paused;
+        if (!paused && message === AUTOPLAY_HINT) message = "Playing.";
         emit();
       });
       return player.connect();
@@ -495,6 +502,7 @@ window.SpotifyMusic = (function () {
 
   function teardown() {
     sessionGen++;
+    paused = true;
     bootPlayerInFlight = null;
     playedForUs = false;
     stopPolling();
@@ -614,7 +622,7 @@ window.SpotifyMusic = (function () {
       if (gen !== sessionGen) return;
       if (!r) return;
       if (r.ok || r.status === 204) {
-        setStatus("connected", "Playing.");
+        if (message !== AUTOPLAY_HINT) setStatus("connected", "Playing.");
         lastPlayError = null;
         premiumSeen = "yes";              // only Premium can start playback
         playedForUs = true;
