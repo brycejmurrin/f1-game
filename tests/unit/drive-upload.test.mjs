@@ -1,7 +1,8 @@
 /* drive-upload.test.mjs — the pure parts of tools/env/drive-login.mjs and tools/env/drive-upload.mjs.
  * No network and no gcloud: URL extraction from the gcloud log, proxy-placeholder token detection,
- * Content-Range / chunk math, 308 Range parsing, argument parsing, and the directory refusal that
- * happens before any token is read. Usage lives in the two tools' headers.
+ * Content-Range / chunk math, 308 Range parsing, argument parsing, the directory refusal that
+ * happens before any token is read, the session-URL host check, and the retry loop driven by a fake fetch
+ * (a failed status probe spends a retry instead of aborting). Usage lives in the two tools' headers.
  * Run: node --test tests/unit/drive-upload.test.mjs
  */
 import { test } from "node:test";
@@ -15,7 +16,7 @@ import {
   extractLoginUrl, isPlaceholderToken, gcloudEnv, parseLoginArgs,
 } from "../../tools/env/drive-login.mjs";
 import {
-  CHUNK, chunkPlan, contentRange, folderUrl, nextOffset, parseUploadArgs, resolveInputs,
+  CHUNK, checkSessionUrl, chunkPlan, contentRange, folderUrl, nextOffset, parseUploadArgs, resolveInputs, uploadFile,
 } from "../../tools/env/drive-upload.mjs";
 
 const GCLOUD_LOG = `Go to the following link in your browser, and complete the sign-in prompts:
@@ -136,4 +137,79 @@ test("CLIs: --help exits 0 with usage; bad args and a bare directory exit 2 befo
   const r = run("drive-upload.mjs", ["--folder", "1AbCdEfGhIjKlMnOp", "tools"]);
   assert.equal(r.status, 2);
   assert.equal(r.stderr.trim(), "tools is a directory: pass --tar to upload it as <name>.tar.gz");
+});
+
+test("checkSessionUrl accepts only https on googleapis.com", () => {
+  for (const ok of ["https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=x",
+    "https://content.googleapis.com/upload/x", "HTTPS://WWW.GOOGLEAPIS.COM/upload/x"]) {
+    assert.equal(checkSessionUrl(ok), null, ok);
+  }
+  for (const bad of ["http://www.googleapis.com/upload/x", "https://evil.example/upload/x",
+    "https://googleapis.com.evil.example/x", "https://evilgoogleapis.com/x", "https://www.googleapis.com:8443/x",
+    "https://user:pw@www.googleapis.com/x", "/upload/drive/v3/files", "", null, undefined]) {
+    assert.ok(checkSessionUrl(bad) instanceof Error, String(bad));
+  }
+});
+
+/** A fake Response for the scripted fetch. */
+const resp = (status, { headers = {}, body = {} } = {}) => ({
+  status, ok: status >= 200 && status < 300,
+  headers: { get: (k) => headers[k.toLowerCase()] ?? null },
+  json: async () => body, text: async () => JSON.stringify(body),
+});
+const SESSION = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc";
+
+/** Run uploadFile on a small temp file with fetch answered from `script` in order; returns { out|err, calls }. */
+async function scripted(script) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drive-upload-"));
+  const file = path.join(dir, "f.bin");
+  fs.writeFileSync(file, "0123456789");
+  const calls = [];
+  const sleeps = [];
+  const fetchFn = async (url, init) => {
+    calls.push({ url, method: init.method, range: init.headers["Content-Range"] ?? null });
+    const step = script.shift();
+    if (!step) throw new Error("unexpected extra fetch");
+    if (step instanceof Error) throw step;
+    return step;
+  };
+  try {
+    const out = await uploadFile("1AbCdEfGhIjKlMnOp", file, { fetchFn, token: () => "fake-token", sleep: async (ms) => { sleeps.push(ms); } });
+    return { out, calls, sleeps };
+  } catch (err) {
+    return { err, calls, sleeps };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("uploadFile refuses a session Location off googleapis.com before any PUT", async () => {
+  const r = await scripted([resp(200, { headers: { location: "https://evil.example/upload?id=1" } })]);
+  assert.match(r.err.message, /not https on googleapis\.com.*refusing to send the token/);
+  assert.equal(r.calls.length, 1, "only the session-start POST went out");
+});
+
+test("uploadFile: a network error in the status probe spends a retry, then the upload resumes", async () => {
+  const net = () => new TypeError("fetch failed");
+  const r = await scripted([
+    resp(200, { headers: { location: SESSION } }),
+    net(), // chunk PUT fails
+    net(), // status probe fails: retry, do not abort
+    resp(308, { headers: { range: "bytes=0-3" } }), // probe: Drive holds 4 bytes
+    resp(201, { body: { id: "file1", size: "10" } }),
+  ]);
+  assert.equal(r.err, undefined, r.err?.message);
+  assert.deepEqual(r.out, { id: "file1", size: "10" });
+  assert.deepEqual(r.calls.map((c) => c.range), [null, "bytes 0-9/10", "bytes */10", "bytes */10", "bytes 4-9/10"]);
+  assert.deepEqual(r.sleeps, [2000, 4000], "each failure backs off longer");
+});
+
+test("uploadFile: probes that keep failing stop after 4 retries; a non-transient probe error stops at once", async () => {
+  const net = () => new TypeError("fetch failed");
+  const r = await scripted([resp(200, { headers: { location: SESSION } }), resp(503), net(), net(), net(), net()]);
+  assert.match(r.err.message, /upload status: fetch failed/);
+  assert.equal(r.calls.length, 6, "start + PUT + 4 probes");
+  const gone = await scripted([resp(200, { headers: { location: SESSION } }), resp(500), resp(404)]);
+  assert.match(gone.err.message, /upload status: HTTP 404/);
+  assert.equal(gone.calls.length, 3);
 });

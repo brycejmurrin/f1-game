@@ -14,6 +14,11 @@
  * State lives under artifacts/ (never /tmp): the fifo and pid in artifacts/tmp/drive-login/, the gcloud log in
  * artifacts/logs/drive-login.log. Nothing here prints a token, the code, or an account email.
  *
+ * SCOPE: `--enable-gdrive-access` grants the FULL `https://www.googleapis.com/auth/drive` scope, so the refresh
+ * token gcloud stores (~/.config/gcloud) can read, change and delete EVERY file in the account's Drive, not only
+ * what drive-upload.mjs creates. gcloud has no `drive.file` (app-created files only) option. The owner accepted
+ * this trade-off on 2026-12-16. Revoke after use: `gcloud auth revoke`, or the account's third-party access page.
+ *
  * GOTCHA: the cloud env sets CLOUDSDK_AUTH_ACCESS_TOKEN to a proxy placeholder, so a plain
  * `gcloud auth print-access-token` returns the placeholder and Drive answers 401. Every gcloud call here drops
  * the variable (`gcloudEnv()`; by hand: `env -u CLOUDSDK_AUTH_ACCESS_TOKEN gcloud auth print-access-token`), and
@@ -42,6 +47,8 @@ export const USAGE = `usage: node tools/env/drive-login.mjs [--code <code> | --s
   --code <code>  write the pasted verification code to the waiting login; confirm the account
   --status       report signed-in state, token validity, pending login (exit 0 = ready to upload)
   --cancel       stop the pending login this tool started
+  Grants the FULL Drive scope (auth/drive: read, change, delete all Drive files); gcloud has no drive.file
+  option. Owner-accepted 2026-12-16; revoke with gcloud auth revoke.
   Token, code and account email are never printed. Then: node tools/env/drive-upload.mjs --help`;
 
 /** Parse argv into { mode, code }. Throws an Error with a one-line message on bad input. */

@@ -17,7 +17,9 @@
  * (+ `parents` from --parent). A file opens a resumable session (`POST /upload/drive/v3/files?uploadType=resumable`,
  * metadata name + parents, `X-Upload-Content-Length`), then PUTs 64 MiB chunks with `Content-Range: bytes a-b/size`.
  * HTTP 308 means continue from Drive's `Range` header; 200/201 ends with the file resource. A 5xx, 429 or network
- * error retries up to 4 times after asking Drive how much it holds (an empty PUT whose Content-Range has `*` for the range).
+ * error retries up to 4 times after asking Drive how much it holds (an empty PUT whose Content-Range has `*` for the
+ * range); a probe that fails the same way spends one of those retries. The session `Location` must be https on
+ * googleapis.com (`checkSessionUrl`), or the upload stops before the token is sent there.
  * Tests: tests/unit/drive-upload.test.mjs (no network).
  */
 import fs from "node:fs";
@@ -134,23 +136,55 @@ async function mkdir(name, parent) {
   return (await res.json()).id;
 }
 
-/** Ask Drive how much of an interrupted upload it holds. Returns { done, offset, result }. */
-async function uploadStatus(session, size) {
-  const res = await fetch(session, {
-    method: "PUT", redirect: "manual",
-    headers: { Authorization: `Bearer ${accessToken()}`, "Content-Range": `bytes */${size}` },
-  });
-  if (res.status === 308) return { done: false, offset: nextOffset(res.headers.get("range")) };
-  if (res.ok) return { done: true, result: await res.json() };
-  throw new Error(`upload status: HTTP ${res.status} ${await errorText(res)}`);
+/**
+ * The resumable-session URL from Drive's `Location` header, or an Error when it is not https on googleapis.com
+ * (www.googleapis.com or a *.googleapis.com host, default port, no userinfo). Every chunk PUT carries the Bearer
+ * token to this URL, so anything else is refused before a byte is sent.
+ */
+export function checkSessionUrl(location) {
+  let u;
+  try { u = new URL(String(location || "")); } catch { return new Error("session URL is not a URL"); }
+  const host = u.hostname.toLowerCase();
+  const google = host === "www.googleapis.com" || host.endsWith(".googleapis.com");
+  if (u.protocol !== "https:" || !google || u.port || u.username || u.password) {
+    return new Error(`session URL is not https on googleapis.com (host ${host || "none"}); refusing to send the token`);
+  }
+  return null;
 }
 
-async function uploadFile(folder, file) {
+/** A failed request worth retrying: a network error (status 0), a 5xx or a 429. */
+const isTransient = (status) => status === 0 || status >= 500 || status === 429;
+
+/** Ask Drive how much of an interrupted upload it holds. Returns { done, offset, result }; an Error carries .status. */
+async function uploadStatus(session, size, { fetchFn, token }) {
+  let res;
+  try {
+    res = await fetchFn(session, {
+      method: "PUT", redirect: "manual",
+      headers: { Authorization: `Bearer ${token()}`, "Content-Range": `bytes */${size}` },
+    });
+  } catch (e) {
+    throw Object.assign(new Error(`upload status: ${e.message}`), { status: 0 });
+  }
+  if (res.status === 308) return { done: false, offset: nextOffset(res.headers.get("range")) };
+  if (res.ok) return { done: true, result: await res.json() };
+  throw Object.assign(new Error(`upload status: HTTP ${res.status} ${await errorText(res)}`), { status: res.status });
+}
+
+const MAX_RETRIES = 4;
+
+/**
+ * Upload one file into `folder` through a resumable session. Returns Drive's file resource.
+ * `fetchFn`, `token` and `sleep` are injectable for the offline unit test. After a transient failure the next
+ * step is a status probe (after a backoff); a probe that fails transiently consumes a retry like a failed PUT.
+ */
+export async function uploadFile(folder, file, { fetchFn = fetch, token = accessToken,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const size = fs.statSync(file).size;
-  const start = await fetch(`${API}/upload/drive/v3/files?uploadType=resumable&fields=id,name,size&supportsAllDrives=true`, {
+  const start = await fetchFn(`${API}/upload/drive/v3/files?uploadType=resumable&fields=id,name,size&supportsAllDrives=true`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${accessToken()}`,
+      Authorization: `Bearer ${token()}`,
       "Content-Type": "application/json; charset=UTF-8",
       "X-Upload-Content-Length": String(size),
     },
@@ -159,19 +193,35 @@ async function uploadFile(folder, file) {
   if (!start.ok) throw new Error(`start ${file}: HTTP ${start.status} ${await errorText(start)}`);
   const session = start.headers.get("location");
   if (!session) throw new Error(`start ${file}: no session URL`);
+  const bad = checkSessionUrl(session);
+  if (bad) throw new Error(`start ${file}: ${bad.message}`);
   const fd = fs.openSync(file, "r");
   try {
     let offset = 0;
     let retries = 0;
+    let probe = false;
     for (;;) {
+      if (probe) {
+        await sleep(1000 * 2 ** retries);
+        let st;
+        try {
+          st = await uploadStatus(session, size, { fetchFn, token });
+        } catch (e) {
+          if (!isTransient(e.status) || ++retries > MAX_RETRIES) throw new Error(`upload ${file}: ${e.message}`);
+          continue; // probe again after a longer backoff
+        }
+        probe = false;
+        if (st.done) return st.result;
+        offset = st.offset;
+      }
       const len = Math.min(CHUNK, size - offset);
       const buf = Buffer.alloc(len);
       if (len) fs.readSync(fd, buf, 0, len, offset);
       let res;
       try {
-        res = await fetch(session, {
+        res = await fetchFn(session, {
           method: "PUT", redirect: "manual",
-          headers: { Authorization: `Bearer ${accessToken()}`, "Content-Range": contentRange(offset, len, size) },
+          headers: { Authorization: `Bearer ${token()}`, "Content-Range": contentRange(offset, len, size) },
           body: buf,
         });
       } catch (e) {
@@ -181,20 +231,16 @@ async function uploadFile(folder, file) {
       if (res.status === 308) {
         const next = nextOffset(res.headers.get("range"));
         if (next > offset) retries = 0;
-        else if (++retries > 4) throw new Error(`upload ${file}: Drive kept no bytes past ${offset}`);
+        else if (++retries > MAX_RETRIES) throw new Error(`upload ${file}: Drive kept no bytes past ${offset}`);
         offset = next;
         process.stderr.write(`  ${file}: ${offset}/${size}\n`);
         continue;
       }
-      const transient = res.status === 0 || res.status >= 500 || res.status === 429;
-      if (!transient || ++retries > 4) {
+      if (!isTransient(res.status) || ++retries > MAX_RETRIES) {
         const why = res.err ? res.err.message : `HTTP ${res.status} ${await errorText(res)}`;
         throw new Error(`upload ${file}: ${why}`);
       }
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** retries));
-      const st = await uploadStatus(session, size);
-      if (st.done) return st.result;
-      offset = st.offset;
+      probe = true;
     }
   } finally {
     fs.closeSync(fd);
