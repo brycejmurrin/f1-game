@@ -91,7 +91,7 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
 /** Bryce's design B (2026-12-12): every launched fleet role loads ONE skill, `fleet`, then reads its own page
  *  `.claude/skills/fleet/references/<page>.md`; the brief carries only per-launch facts. The page per role. */
 export const FLEET_SKILL = "fleet";
-export const FLEET_PAGES = Object.freeze({ sentinel: "sentinel", shepherd: "shepherd", sync: "sync", planner: "planner", hunter: "hunter" });
+export const FLEET_PAGES = Object.freeze({ sentinel: "sentinel", shepherd: "shepherd", sync: "sync", planner: "planner", hunter: "hunter", groomer: "groomer", retro: "retro" });
 /** `skill fleet references/<page>.md`, for a page key of FLEET_PAGES (a report line or a `next:` act); null for any
  *  other key. Pure. */
 export const fleetRef = (key) => (Object.hasOwn(FLEET_PAGES, key) ? `skill ${FLEET_SKILL} references/${FLEET_PAGES[key]}.md` : null);
