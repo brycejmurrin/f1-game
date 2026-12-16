@@ -414,17 +414,54 @@ export function trainLeftOut({ comments = [], number, sha = "", headAt } = {}) {
   }).sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
   return hits.length ? String(hits[0].body).split(/\r?\n/, 1)[0] : null;
 }
+/* PROBE-PINNED CARS (orchestrator R11, train #12797, #12672): a red train's per-car close comment reads "merge-train:
+ * train #T (N cars) closed red — …  This PR rode it at `<head8>`. … a car red alone is left out until its head
+ * changes" but names no culprit; merge-train.mjs readProbes pins one by its SUSPECT PROBE, a base-run.yml run titled
+ * `base-run <base> train #T car #N` (probeTitle). So a car is red here when a CI-bot close comment rode its CURRENT
+ * head (the rode-at sha, or, with none, newer than the head commit) and either the train was that car alone or its
+ * probe run concluded red (failure / timed_out). A green probe, a pending one, an older head or another author never
+ * counts. The failed-spec match readProbes adds needs job logs; a red probe with none still blocks that car's ride. */
+const CLOSED_RED = /^merge-train: train #(\d+) \((\d+) cars?\) closed red — /;
+const RODE_AT = /This PR rode it at `([a-f0-9]{7,40})`/;
+const headMatch = (sha, mark) => !!sha && (sha.startsWith(mark) || mark.startsWith(sha)) && Math.min(sha.length, mark.length) >= 7;
+/** CI-bot close comments of red trains this PR rode at its CURRENT head, newest first → [{ train, cars, line }]. Pure. */
+export function closedRedAtHead({ comments = [], sha = "", headAt } = {}) {
+  const at = Date.parse(headAt || "");
+  return (Array.isArray(comments) ? comments : []).flatMap((c) => {
+    if (c?.user?.type !== "Bot" || !CI_BOT.test(c?.user?.login || "")) return [];
+    const body = String(c.body || ""), m = CLOSED_RED.exec(body);
+    if (!m) return [];
+    const rode = RODE_AT.exec(body);
+    const ok = rode ? headMatch(sha, rode[1]) : Number.isFinite(at) && Date.parse(c.created_at || "") > at;
+    return ok ? [{ train: Number(m[1]), cars: Number(m[2]), at: Date.parse(c.created_at || "") || 0, line: body.split(/\r?\n/, 1)[0] }] : [];
+  }).sort((a, b) => b.at - a.at);
+}
+/** Why a car the merge train pinned red alone at its current head is red (closedRedAtHead + its probe run among
+ *  `runs`, base-run.yml workflow runs); null when none. Pure. */
+export function trainProbeRed({ comments = [], number, sha = "", headAt, runs = [] } = {}) {
+  for (const t of closedRedAtHead({ comments, sha, headAt })) {
+    if (t.cars === 1) return `${t.line.replace(/ — .*$/, "")} with this car alone at ${String(sha).slice(0, 7)} (a car alone in a red train waits for a new head)`;
+    const title = new RegExp(`^base-run [0-9a-f]{40} train #${t.train} car #${Number(number)}$`);
+    const run = (Array.isArray(runs) ? runs : []).filter((r) => title.test(String(r?.display_title || "")))
+      .sort((a, b) => Number(b.id) - Number(a.id))[0];
+    if (run?.status === "completed" && RED_CONCLUSIONS.includes(run.conclusion)) {
+      return `merge-train: train #${t.train} closed red and its suspect probe pinned #${number} red alone at ${String(sha).slice(0, 7)} (run ${run.id} ${run.conclusion}), left out until its head changes`;
+    }
+  }
+  return null;
+}
 /** Why a `landing` PR is a red car steward §After land lets a new owner re-own before the lease's until-time: a
  *  conflict, a failed check on the head, a refused (failure / error) newest `gate` status, or a red train car (a CI-bot
- *  left-out comment at the current head, trainLeftOut); null when green. Pure. */
-export function redLandingReason({ pr = {}, checkRuns = [], statuses = [], comments = [], headAt } = {}) {
+ *  left-out comment at the current head, trainLeftOut, or a probe-pinned car, trainProbeRed); null when green. Pure. */
+export function redLandingReason({ pr = {}, checkRuns = [], statuses = [], comments = [], headAt, probeRuns = [] } = {}) {
   if (pr.mergeable_state === "dirty" || pr.mergeable === false) return "conflict (mergeable_state dirty)";
   const failed = (Array.isArray(checkRuns) ? checkRuns : []).filter((c) => RED_CONCLUSIONS.includes(c?.conclusion));
   if (failed.length) return `failed check ${failed.map((c) => `${c.name} (${c.conclusion})`).join(", ")}`;
   const gate = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate")
     .sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0))[0];
   if (gate && ["failure", "error"].includes(gate.state)) return `refused gate (${gate.state}${gate.description ? `: ${gate.description}` : ""})`;
-  const left = trainLeftOut({ comments, number: pr.number, sha: pr.head?.sha, headAt });
+  const left = trainLeftOut({ comments, number: pr.number, sha: pr.head?.sha, headAt })
+    || trainProbeRed({ comments, number: pr.number, sha: pr.head?.sha, headAt, runs: probeRuns });
   return left ? `red train car: ${left}` : null;
 }
 
@@ -513,7 +550,7 @@ export function standDownMain(v, seq, { get, log }) {
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
  *  (a Codex owner's excepted, and a Cursor or Grok owner quiet 60 min by its head commit time, #11975; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }), foreignGreen = false, readyGate = () => 3 }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }), probeRuns = () => ({ json: [] }), foreignGreen = false, readyGate = () => 3 }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
   const extra = seq.filter((s) => !["--adopt", "--owner", "--lease", "--foreign-green"].includes(s.name));
   if (extra.length) return log(`gh-body: --adopt takes only --owner, --lease and --foreign-green (drop ${extra.map((s) => s.name).join(" ")})`), 1;
@@ -565,7 +602,14 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     let hc = null;
     try { hc = commit(sha); } catch { /* unreadable: marked comments only */ }
     const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
-    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt });
+    // The base-run probe runs are read only when a red train's close comment rode this head (trainProbeRed).
+    let probes = [];
+    if (closedRedAtHead({ comments: c.json, sha, headAt }).length) {
+      const pb = probeRuns();
+      if (pb.error) return log(`gh-body: reading base-run probe runs failed: ${pb.error}; nothing written`), 3;
+      probes = pb.json;
+    }
+    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt, probeRuns: probes });
     if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
     log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
@@ -773,6 +817,9 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   checks = (sha) => readRows(request, `commits/${sha}/check-runs`, (j) => j?.check_runs),
   statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j),
   commit = (sha) => request(`commits/${sha}`),
+  // One page, newest first: a probe runs minutes after its train, and the whole history would hit getAll's page cap.
+  probeRuns = () => { const r = request("actions/workflows/base-run.yml/runs?event=workflow_dispatch&per_page=100");
+    return r.error ? r : Array.isArray(r.json?.workflow_runs) ? { json: r.json.workflow_runs } : { error: "not a list" }; },
   readyGate = (n) => spawnSync(process.execPath, [fileURLToPath(new URL("./ready-gate.mjs", import.meta.url)), "--pr", String(n)], { stdio: "inherit" }).status ?? 3 } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
@@ -783,7 +830,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
-    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, foreignGreen: a.flags.has("--foreign-green"), readyGate });
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, probeRuns, foreignGreen: a.flags.has("--foreign-green"), readyGate });
   }
   if (a.flags.has("--foreign-green")) { log("gh-body: --foreign-green goes with --adopt"); return 1; }
   if (a.flags.has("--stand-down")) return standDownMain(v, a.seq, { get, log });
