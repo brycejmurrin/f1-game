@@ -4,7 +4,7 @@
 // @skill dispatcher
 //
 //   node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <list_sessions.json> [--ask "<Bryce's words>"] [--dir <d>]
-//   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]
+//   node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--blocks <comments>] [--keep <session_…>]…
 //   node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]
 //
 // Why (#10548, fleet transcript review 2026-12-10 finding 2): an orchestrator compacted every 16 to 23 minutes. In
@@ -27,18 +27,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fleetRole, isArchived, normalizeSessionBucket } from "./lib/roles.mjs";
+import { fleetRole, isArchived, normalizeSessionBucket, anchorIds, blockTexts, routableBlocks } from "./lib/roles.mjs";
+import { fetchBoardTexts } from "./brief.mjs";
 import { extractPage } from "./session-transcript.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
 const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +
-  "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…]\n" +
+  "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--blocks <comments>] [--keep <session_…>]…\n" +
   "       node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]\n" +
   "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each\n" +
   "  archive  one ARCHIVE line of UNOWNED / finished session ids from the saved list_sessions pages (the orchestrator\n" +
   "           hands that list to the subagent; it never calls archive_session itself)\n" +
+  "           never an orchestrator anchor or its backup (#12649: the Board's blocks, or --blocks <saved #1780\n" +
+  "           comments>) nor a --keep id\n" +
   "  digest   a saved create_session / archive_session / ReadNotifications result → one line each (kind from --kind, else the\n" +
   "           file name: issue-<n>.result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
   `  --dir    default ${DEFAULT_DIR} (prep writes there; archive names it in the next line)\n` +
@@ -203,12 +206,12 @@ function summaryOf(s) {
 /** The orchestrator's own session: its title leads with the role, or a tag names that role. A worker whose
  *  issue title merely contains the word (launchTitle: `ISSUE n: … orchestrator …`) is not one. Pure. */
 function isOrchestrator(s) {
-  if (/^orchestrator\b/i.test(String(s?.title || "").trim())) return true;
+  if (/^orchestrator\b|\borchestrator anchor\b/i.test(String(s?.title || "").trim())) return true;
   return (s?.tags || []).some((t) => /^(?:apex:)?orchestrator$/i.test(String(t)) || /env-role:\s*orchestrator\b/i.test(String(t)));
 }
 
 /** A row the archive list must leave out: already archived, mid-turn, failed or disconnected, or a fleet
- *  session the orchestrator does not archive (itself, the sentinel, the shepherd). Pure. */
+ *  session the orchestrator does not archive (itself, an anchor, the sentinel, the shepherd). Pure. */
 function archiveSkip(s) {
   if (isArchived(s)) return true;
   const bucket = normalizeSessionBucket(s?.status_bucket);
@@ -226,12 +229,13 @@ function archiveSignal(s) {
   return /^finished$/i.test(String(s?.post_turn_summary?.status_category || ""));
 }
 
-/** Session ids to archive, in page order, once each. Pure. */
-export function archiveIds(rows) {
-  const out = [], seen = new Set();
+/** Session ids to archive, in page order, once each. `keep`: ids never listed whatever their summary or status
+ *  (the orchestrator anchor and its backup, #12649). Pure. */
+export function archiveIds(rows, { keep = [] } = {}) {
+  const out = [], seen = new Set(), kept = new Set(keep);
   for (const s of rows || []) {
     const id = String(s?.id || "");
-    if (!ID_RE.test(id) || seen.has(id) || archiveSkip(s) || !archiveSignal(s)) continue;
+    if (!ID_RE.test(id) || seen.has(id) || kept.has(id) || archiveSkip(s) || !archiveSignal(s)) continue;
     seen.add(id);
     out.push(id);
   }
@@ -239,19 +243,30 @@ export function archiveIds(rows) {
 }
 
 /** The one `ARCHIVE` line (the list) and the `= orch-launch archive` next line. Pure. */
-export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR } = {}) {
-  const ids = archiveIds(rows);
+export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR, keep = [] } = {}) {
+  const ids = archiveIds(rows, { keep });
   const list = ids.length ? `ARCHIVE ${ids.join(" ")}` : "ARCHIVE none";
   const tally = `= orch-launch archive ${ids.length}${unread ? `, ${unread} unread` : ""} — next: ONE subagent archive_session each id, saves each result to ${dir}/archive-<id>.txt, returns \`node tools/ci/orch-launch.mjs digest ${dir}/archive-*.txt\` only`;
   return { ids, lines: [list, tally] };
 }
 
-function archive(argv, { log, read }) {
-  const files = [];
+/** The anchor and backup ids (#12649) the Board's routable blocks name, of EVERY account: no account's orchestrator
+ *  archives an anchor. `texts`/`authors` as routableBlocks. Pure. */
+export function boardAnchors(texts, authors = null) {
+  return [...anchorIds(routableBlocks(texts, { authors }).blocks)];
+}
+
+function archive(argv, { log, read, board }) {
+  const files = [], keep = [];
+  let blocksFile = null;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--sessions") {
+    if (["--sessions", "--blocks", "--keep"].includes(argv[i])) {
       if (!argv[i + 1] || argv[i + 1].startsWith("--")) { log(USAGE); return 2; }
-      files.push(argv[++i]);
+      const v = argv[++i];
+      if (argv[i - 1] === "--sessions") files.push(v);
+      else if (argv[i - 1] === "--blocks") blocksFile = v;
+      else if (ID_RE.test(v)) keep.push(v);
+      else { log(USAGE); return 2; }
     } else { log(USAGE); return 2; }
   }
   if (!files.length) { log(USAGE); return 2; }
@@ -261,7 +276,14 @@ function archive(argv, { log, read }) {
     try { rows.push(...sessionRows(read(f))); }
     catch (e) { unread++; log(`UNREAD ${f} — ${clip(e.message, 80)}`); }
   }
-  for (const l of archiveReport(rows, { unread }).lines) log(l);
+  // #12649: never archive an orchestrator anchor or its backup. A Board that cannot be read is UNREAD (exit 3): the
+  // list then leaves out only --keep ids and the anchor-titled rows archiveSkip drops.
+  try {
+    const b = blocksFile ? { texts: blockTexts(read(blocksFile)), authors: null } : board();
+    if (b.error) throw new Error(b.error);
+    keep.push(...boardAnchors(b.texts, b.authors));
+  } catch (e) { unread++; log(`UNREAD ${blocksFile || "board #1780"} — ${clip(e.message, 80)}; anchors not excluded: pass --blocks or --keep`); }
+  for (const l of archiveReport(rows, { unread, keep }).lines) log(l);
   return unread ? 3 : 0;
 }
 
@@ -330,6 +352,7 @@ export function main(argv, deps = {}) {
     read: (f) => fs.readFileSync(f, "utf8"),
     write: (f, t) => fs.writeFileSync(f, t),
     mkdir: (dir) => fs.mkdirSync(dir, { recursive: true }),
+    board: () => fetchBoardTexts(),
     run: (args) => { const r = spawnSync(process.execPath, [BRIEF, ...args], { encoding: "utf8", maxBuffer: 16 << 20 }); return `${r.stdout || ""}\n${r.stderr || ""}`; },
     ...deps,
   };

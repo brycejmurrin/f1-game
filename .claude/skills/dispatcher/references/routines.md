@@ -181,7 +181,8 @@ the orchestrator sees one line per session. That route is for WORKER waves only:
 an orchestrator successor come from the orchestrator's own `create_session` (dispatcher SKILL §Session or subagent). The ids to archive come from
 `node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page>`: one `ARCHIVE <id>…` line (a row
 whose summary says `UNOWNED #<n>` or `DONE`, or whose status category is `finished`; not already archived, not
-mid-turn, never the orchestrator, sentinel or shepherd). Pass that one list to the subagent; never call
+mid-turn, never the orchestrator, sentinel or shepherd, nor the orchestrator anchor or its backup: it reads them from
+the Board's blocks, or `--blocks <saved #1780 comments>`, plus any `--keep <id>`; #12649). Pass that one list to the subagent; never call
 `archive_session` yourself.
 
 1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs
