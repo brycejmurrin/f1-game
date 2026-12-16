@@ -111,7 +111,7 @@ const TrackRandom = (function () {
 
   /** Generate until `accept(pts)` is true (≤ tries seeds); returns the last attempt either way. */
   function generateValid(seed, accept, tries = 12, opts) {
-    let s = seed >>> 0, last = null;
+    let s = (seed >>> 0) || 1, last = null;   // as generate(): try 2 is never seed 1 again
     for (let i = 0; i < tries; i++) {
       last = generate(s, opts);
       if (!accept || accept(last.pts, last)) { last.ok = true; return last; }

@@ -271,6 +271,11 @@ test("RANDOMISE seed 0 is seed 1: one loop, one seed label (#12611)", () => {
   assert.equal(a.seed, b.seed);
   assert.equal(a.seed, 1);
   assert.deepEqual(plain(a.pts), plain(b.pts));
+  // generateValid(0): try 2 steps on from seed 1, never rebuilds seed 1's loop.
+  const seen = [];
+  TR.generateValid(0, (pts, g) => { seen.push(g.seed); return false; }, 2);
+  assert.equal(seen[0], 1);
+  assert.notEqual(seen[1], 1);
 });
 
 // Heights are parallel to pts by index and props are arc-fraction keyed: a remedy
