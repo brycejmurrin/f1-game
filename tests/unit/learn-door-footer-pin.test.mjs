@@ -36,3 +36,16 @@ test("footer carve stays on #learn in menus.css", () => {
   assert.doesNotMatch(block[0], /#pmsettings|#race-settings|#overlay/,
     "must not retarget another screen's sheet");
 });
+
+test("Learn catalog follows menu zoom while framed lessons use unscaled pointer coordinates", () => {
+  const dialog = cssRules(fs.readFileSync(path.join(ROOT, "css/dialog-platform.css"), "utf8"));
+  const sheet = "#learn > .sheet";
+  const lesson = sheet + "[data-lesson]";
+  for (const prop of ["zoom", "--sheet-scale"]) {
+    assert.equal(decl(dialog, sheet, prop), null, "catalog inherits the common sheet scale");
+    assert.equal(decl(dialog, lesson, prop), "1", "only the lesson needs the 1:1 override");
+  }
+  // At the phone's default 70%, keep the catalog as wide as the Settings sheet.
+  const settings = cssRules(fs.readFileSync(path.join(ROOT, "css/settings.css"), "utf8"));
+  assert.equal(decl(dialog, sheet, "--sheet-w"), decl(settings, "#pmsettings", "--sheet-w"));
+});
