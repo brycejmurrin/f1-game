@@ -760,3 +760,12 @@ test("#11701: Broadcast.chooseShot probes never overwrite the audio listener bas
     assert.equal(JSON.stringify(GameCams.getListenerBasis()), before, label + ": listener basis unchanged");
   }
 });
+
+test("Broadcast.battles drops a NaN gap: a malformed trace row is no battle (#12506 R3)", () => {
+  const ctx = vm.createContext({ Math, Object, Array, Number, isFinite });
+  vm.runInContext(src("js/race/broadcast.js"), ctx, { filename: absSrc("js/race/broadcast.js") });
+  const B = vm.runInContext("Broadcast", ctx);
+  assert.deepEqual([...B.battles([{ key: "a", prog: NaN, speed: 50 }, { key: "b", prog: 10, speed: 50 }])], []);
+  assert.deepEqual([...B.battles([{ key: "a", prog: 30, speed: 50 }, { key: "b", prog: undefined, speed: 50 }])], []);
+  assert.equal(B.battles([{ key: "a", prog: 30, speed: 50 }, { key: "b", prog: 10, speed: 50 }]).length, 1, "a real gap still counts");
+});
