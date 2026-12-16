@@ -32,6 +32,7 @@ export const STAGE_DIRS = Object.freeze([
   "vendor",
   "locales",
   "learn",
+  "car-studio",
 ]);
 
 /**

@@ -2615,6 +2615,14 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
 #hud-rel[data-hl-width] > div { justify-content: space-between; }
 #pm-hudlayout input[type="number"] { box-sizing: border-box; width: 100%; min-height: 44px; padding: .4em .65em; border: 1px solid var(--dim); border-radius: .4em; background: var(--panel); color: var(--text); font: inherit; }
 
+/* The six-speed classes have no hybrid deployment. GT also has a fixed wing. */
+#hud:is([data-powertrain="formula"],[data-powertrain="fixed"]) :is(#hud-energy,#hud-ot),
+#hud[data-powertrain="fixed"] #hud-aero { display: none; }
+/* The Garage CAR picker (car-studio/garage.mjs) joins the title row. That row is `flex: 0 0 auto`, so at UI SIZE 50 %
+   on a landscape phone it grew past #cs-inner's hidden overflow and cut the picker off (ui-scale.spec). Cap the row
+   at its header so the picker wraps under the title, and let it shrink where a nowrap tier keeps it on one line. */
+#carsetup #cs-titlebar { max-width: 100%; }
+#carsetup #cs-titlebar > #cs-model { flex-shrink: 1; min-width: 0; max-width: 100%; }
 } /* @layer hud */
 
 /* STABLE HOMES, ONE LAYER LATER (#11857 L2, #11853 D8). Stable homes keep the saved screen-share offsets meaningful
