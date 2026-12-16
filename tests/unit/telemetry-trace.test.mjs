@@ -1428,6 +1428,69 @@ test("the onboard map draws a base rendered at the onboard zoom, not the upsampl
   assert.deepEqual([made.length, drawn[0]], [count + 1, mapBase], "no budget left above the map ratio: the plain base");
 });
 
+// #12553 V2: a GPS gap left paintMap with no pose for a frame, which drew the unzoomed map and freed the onboard
+// bitmap; the next frame allocated and rendered a fresh one (up to 8M px). The last measured pose now holds.
+test("an onboard view played across a GPS gap keeps one zoomed bitmap and its heading-up pose (#12553 V2)", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: () => "lane" });
+  const p = driver(80);
+  p.loc = p.loc.filter((_, i) => i <= 20 || i >= 40);
+  const inert = new Proxy({}, { get: () => () => {} });
+  let canvases = 0, rotates = 0;
+  const drawn = [];
+  const canvasDoc = { createElement: (tag) => { if (tag === "canvas") canvases++; return { width: 0, height: 0, getContext: () => inert }; } };
+  const mapCtx = new Proxy({}, { get: (_, k) => k === "drawImage" ? (img) => drawn.push(img) : k === "rotate" ? () => { rotates++; } : () => {} });
+  const mapBase = { ownerDocument: canvasDoc, getContext: () => inert };
+  const view = {
+    primary: p, compare: null, laps: [p], laneCols: [[1, 1, 1]], onboard: true, cursorT: 3,
+    visible: {}, visibleC: {}, tMax: 80, speedMax: 1, rpmMax: 1, ratio: 2, mapRatio: 2,
+    cw: 320, ch: 200, mw: 320, mh: 320,
+    chart: { getContext: () => inert }, map: { getContext: () => mapCtx },
+    chartBase: { getContext: () => inert }, mapBase
+  };
+  renderer.buildBases(view);
+  let gapFrames = 0, lastPose = -Infinity;
+  for (let i = 0; i <= 110; i++) {
+    const t = 3 + i * 0.1;
+    view.cursorT = t; drawn.length = 0; rotates = 0;
+    const gap = M.locAt(view, p, t) === null || M.locAt(view, p, Math.min(80, t + 0.6)) === null;
+    if (gap) gapFrames++; else lastPose = t;
+    renderer.paintFrame(view);
+    const zoomed = !gap || t - lastPose <= 2;
+    assert.deepEqual([drawn[0] !== mapBase, rotates], [zoomed, zoomed ? 1 : 0],
+      `t=${t.toFixed(1)}: ${zoomed ? "the held heading-up zoom" : "a long outage shows the full map"}`);
+  }
+  assert.ok(gapFrames > 30, `the walk crosses the ~5 s gap (${gapFrames} gap frames)`);
+  assert.equal(canvases, 1, "one onboard bitmap across the gap");
+  view.cursorT = 40; renderer.paintFrame(view);
+  view.cursorT = 8; drawn.length = 0; renderer.paintFrame(view);
+  assert.equal(drawn[0], mapBase, "a backward seek into the gap shows the full map, not a stale pose");
+  assert.equal(canvases, 1, "still the same bitmap");
+  view.onboard = false;
+  renderer.paintFrame(view);
+  assert.deepEqual([view.mapBaseOnboard, view.onboardPose], [null, null], "leaving onboard frees the bitmap and the pose");
+});
+
+// #12553 V3: one frame locates the primary at T and at T+0.5 (heading), usually in the next GPS segment, so a
+// one-pair cache missed on every call and redid tAtDate x2 + distAtT x2.
+test("locAt's segment cache holds both the cursor's and the heading's segment (#12553 V3)", () => {
+  const tel = lap10392(80);
+  let distCalls = 0;   // distAtT reads cum.endCovered once per call
+  tel.cum = new Proxy(tel.cum, { get: (o, k) => { if (k === "endCovered") distCalls++; return o[k]; } });
+  const view = { primary: tel, tMax: 80 };
+  const perPair = [];
+  // T in (10.80, 11.07) and T+0.5 in (11.07, 11.34): two segments, the same two each pair
+  for (const T of [10.81, 10.82, 10.83, 10.835]) {
+    distCalls = 0;
+    M.locAt(view, tel, T); M.locAt(view, tel, T + 0.5);
+    perPair.push(distCalls);
+  }
+  assert.deepEqual(perPair, [6, 2, 2, 2], "two misses on the first pair, then only the cursor's own distAtT per call");
+  for (const t of [10.835, 11.335]) {
+    const fresh = lap10392(80), got = M.locAt(view, tel, t), want = M.locAt({ primary: fresh, tMax: 80 }, fresh, t);
+    assert.deepEqual([got.x, got.y], [want.x, want.y], `cached position at ${t}s matches an uncached lane`);
+  }
+});
+
 test("Telemetry Detective aligns each frozen lane once across repeated readAt and series calls (#11225 H8)", () => {
   let builds = 0;
   const spy = { ...M, cumDist: (car) => { builds++; return M.cumDist(car); } };
