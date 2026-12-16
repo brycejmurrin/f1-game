@@ -815,3 +815,29 @@ test("adaptive models leave mobile, disabled preferences, and the master LOD ove
     assert.equal(FieldLod.tier(at(145)), opts.masterOff ? 0 : 2);
   }
 });
+
+// #12462 H7: a read before the ladder exists returns the fallback without pinning it.
+test("m2 read before a LodLadder exists does not cache the fallback; the ladder value wins once installed", () => {
+  const ctx = loadLod();
+  assert.equal(ctx.FieldLod.m2("ring"), 40 * 40, "no ladder yet: the literal");
+  ctx.GfxQuality = { LodLadder: { car: { ring: 55 } } };
+  assert.equal(ctx.FieldLod.m2("ring"), 55 * 55, "the installed ladder's value, not the cached fallback");
+  ctx.GfxQuality = { LodLadder: { car: { ring: 70 } } };
+  assert.equal(ctx.FieldLod.m2("ring"), 55 * 55, "a ladder value is cached (frozen once read)");
+});
+
+// #12462 H14a: setEnabled is a test seam that refreshes the reach the way init does.
+test("setEnabled re-reads the GRAPHICS reach: disable, change the tier, re-enable", () => {
+  const ctx = loadLod();
+  let detail = 0;
+  ctx.GfxQuality = { detail: () => detail };
+  ctx.FieldLod.init({ get: (_k, d) => d });
+  assert.equal(ctx.FieldLod.mirrorCap(), 6);
+  assert.equal(ctx.FieldLod.tier(at(80)), 1);
+  ctx.FieldLod.setEnabled(false);
+  detail = 1;
+  ctx.FieldLod.setEnabled(true);
+  assert.equal(ctx.FieldLod.mirrorCap(), 12, "the new tier's 2x reach");
+  assert.equal(ctx.FieldLod.tier(at(80)), 0, "50 m lite-wheel cut moved to 100 m");
+  assert.equal(ctx.FieldLod.lensK2(), 0.25);
+});
