@@ -76,16 +76,39 @@ const CarMaterials = (function () {
   }
   // Smooth a curved skin by averaging coincident face normals, before caps.
   // Stays with materials/shading (normals only); not part of the body-geom extract.
+  // Weld = EXACTLY equal finite positions (=== per axis, so -0 welds 0), as the old "x,y,z" string keys did: an open-addressed
+  // table hashed on the 1e-4-quantised position (CarShade.smooth's quantum) only buckets, and every probe compares the
+  // raw coordinates, so two distinct positions inside one quantum never merge. Sums run in vertex order in doubles,
+  // as before, so the normals are bit-identical to the string weld (#12463) without two slices + a string per vertex.
   function smoothSkin(out, start) {
-    const normals = new Map();
-    for (let i = start; i < out.pos.length / 3; i++) {
-      const k = out.pos.slice(i * 3, i * 3 + 3).join(","), n = normals.get(k) || [0, 0, 0];
-      for (let j = 0; j < 3; j++) n[j] += out.nrm[i * 3 + j];
-      normals.set(k, n);
+    const P = out.pos, N = out.nrm, n = P.length / 3 - start;
+    if (!(n > 0)) return;
+    let cap = 16;
+    while (cap < n * 2) cap *= 2;
+    const mask = cap - 1, slot = new Int32Array(cap).fill(-1), head = new Int32Array(n), grp = new Int32Array(n);
+    const acc = new Float64Array(n * 3);
+    let groups = 0;
+    for (let v = 0; v < n; v++) {
+      const o = (start + v) * 3, x = P[o], y = P[o + 1], z = P[o + 2];
+      const h = Math.imul(Math.round(x * 1e4) | 0, 73856093) ^ Math.imul(Math.round(y * 1e4) | 0, 19349663) ^
+        Math.imul(Math.round(z * 1e4) | 0, 83492791);
+      let g;
+      for (let s = h & mask; ; s = (s + 1) & mask) {
+        g = slot[s];
+        if (g < 0) { g = slot[s] = groups++; head[g] = o; break; }
+        const r = head[g];
+        if (P[r] === x && P[r + 1] === y && P[r + 2] === z) break;
+      }
+      grp[v] = g;
+      acc[g * 3] += N[o]; acc[g * 3 + 1] += N[o + 1]; acc[g * 3 + 2] += N[o + 2];
     }
-    for (let i = start; i < out.pos.length / 3; i++) {
-      const n = normals.get(out.pos.slice(i * 3, i * 3 + 3).join(",")), L = Math.hypot(...n);
-      for (let j = 0; j < 3; j++) out.nrm[i * 3 + j] = n[j] / (L || 1);
+    for (let g = 0; g < groups; g++) {
+      const a = g * 3, L = Math.hypot(acc[a], acc[a + 1], acc[a + 2]) || 1;
+      acc[a] /= L; acc[a + 1] /= L; acc[a + 2] /= L;
+    }
+    for (let v = 0; v < n; v++) {
+      const o = (start + v) * 3, a = grp[v] * 3;
+      N[o] = acc[a]; N[o + 1] = acc[a + 1]; N[o + 2] = acc[a + 2];
     }
   }
   function applyBodySplit(out, i0, i1, leftC, rightC) {
