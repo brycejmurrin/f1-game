@@ -15,7 +15,6 @@ const RealReplay = (function () {
   const FINISH_S = 6;     // the results come this long after the winner's last sample
   // 1:21.163, 0:45.100, "—"; +t keeps "58.4" → 0:58.400 (pin: replay-fmtlap-pin.test.mjs)
   const fmtLap = (t) => Dom.fmtLap(+t, "—", 3, true);
-  const MAX_X = 3;        // a car this far outside the road edge (the pit lane) is drawn at the edge
   const REEL_KINDS = { pass: 1, out: 1, sc: 1, ending: 1, green: 1, fastest: 1, pit: 1 };
   const REEL_PIT_TOP = 8;   // a stop makes the reel only for the top classified drivers
   const KEY_SPEED_UP = "Equal", KEY_SPEED_DOWN = "Minus", KEY_NEXT = "Period", KEY_PREV = "Comma", KEY_SKIP = "KeyN";
@@ -195,6 +194,132 @@ const RealReplay = (function () {
     return out;
   }
 
+  // ── Lateral fit (pure with Tracks): the real road's width onto the game's (#12754) ──
+  // A trace's lateral offset is measured from the GAME centreline, but the real road is wider in
+  // places and the frame fit leaves metres of residual (Baku 2024: rms 4.7 m), so the raw offset
+  // put a sixth of Baku's field inside the barriers. Per WIDTH_BIN_M of arc, the field's own
+  // spread (the WIDTH_TRIM..1-WIDTH_TRIM quantiles of every racing sample) is squeezed into, or
+  // moved inside, the band the game lets a car centre use: the road less EDGE_IN, inside the wall
+  // limits less WALL_IN.
+  const WIDTH_BIN_M = 25, WIDTH_TRIM = 0.03, WIDTH_MIN_N = 24, WIDTH_GAP_M = 2;
+  const EDGE_IN = 0.3, WALL_IN = 0.15;
+  const PIT_BEYOND_M = 3;   // a sample this far past both the field's spread and the band, beside a pit lane, is in the lane
+  /** {total, nb, lo, hi}: the field's lateral spread per arc bin, from every trace sample after lights out; null when no bin has enough. */
+  function widthMap(total, traces) {
+    const nb = Math.max(1, Math.ceil(total / WIDTH_BIN_M));
+    const bins = Array.from({ length: nb }, () => []);
+    for (const tr of traces) for (let i = 0; i < tr.n; i++) {
+      if (tr.t[i] < 0 || !Number.isFinite(tr.x[i])) continue;
+      const s = ((tr.prog[i] % total) + total) % total;
+      bins[Math.min(nb - 1, Math.floor(s / total * nb))].push(tr.x[i]);
+    }
+    const lo = new Float32Array(nb), hi = new Float32Array(nb), ok = new Uint8Array(nb);
+    for (let b = 0; b < nb; b++) {
+      const all = bins[(b + nb - 1) % nb].concat(bins[b], nb > 2 ? bins[(b + 1) % nb] : []).sort((p, q) => p - q);
+      if (all.length < WIDTH_MIN_N) continue;
+      // The pit lane and the garages are not the road: keep the run of samples round the median
+      // with no empty WIDTH_GAP_M strip across it (a pit wall leaves one), drop the rest.
+      let i0 = all.length >> 1, i1 = i0;
+      while (i0 > 0 && all[i0] - all[i0 - 1] < WIDTH_GAP_M) i0--;
+      while (i1 < all.length - 1 && all[i1 + 1] - all[i1] < WIDTH_GAP_M) i1++;
+      const m = i1 - i0 + 1;
+      if (m < WIDTH_MIN_N) continue;
+      lo[b] = all[i0 + Math.floor(WIDTH_TRIM * (m - 1))]; hi[b] = all[i0 + Math.ceil((1 - WIDTH_TRIM) * (m - 1))]; ok[b] = 1;
+    }
+    // A bin too thin to read takes the line between the nearest bins that could, round the lap:
+    // the spread never steps where the data thins (a step there is a sideways jump on screen).
+    const have = [];
+    for (let b = 0; b < nb; b++) if (ok[b]) have.push(b);
+    if (!have.length) return null;
+    for (let k = 0; k < have.length; k++) {
+      const a = have[k], z = have[(k + 1) % have.length], gap = ((z - a + nb - 1) % nb) + 1;
+      for (let m = 1; m < gap; m++) {
+        const b = (a + m) % nb, w = m / gap;
+        lo[b] = lo[a] + (lo[z] - lo[a]) * w; hi[b] = hi[a] + (hi[z] - hi[a]) * w;
+      }
+    }
+    return { total, nb, lo, hi };
+  }
+  /** The field's spread at s, lerped between bin centres into `out` ({lo, hi}); false with no map. */
+  function spreadAt(map, s, out) {
+    if (!map) return false;
+    const nb = map.nb, f = (((s % map.total) + map.total) % map.total) / map.total * nb - 0.5;
+    const i = ((Math.floor(f) % nb) + nb) % nb, j = (i + 1) % nb, w = f - Math.floor(f);
+    out.lo = map.lo[i] + (map.lo[j] - map.lo[i]) * w; out.hi = map.hi[i] + (map.hi[j] - map.hi[i]) * w;
+    return true;
+  }
+  const _spread = { lo: 0, hi: 0 }, _lim = { r: 0, l: 0, laneMin: 0, side: 0 }, _post = { r: 0, l: 0, minOut: 0, side: 0 }, _lane = {};
+  /** A raw lateral offset → the car centre's x on the game road at s (smp: Tracks.sample at s). Fills
+   *  `band` ({l, r}: the half-widths a car centre may use there) and returns x inside it, or in the pit lane. */
+  function fitLateral(map, track, s, x, smp, band) {
+    let r = smp.hw - EDGE_IN, l = smp.hw - EDGE_IN;
+    if (track.barR) {   // a built circuit (race tier: ContactGeometry is loaded); a test stub track has none
+      ContactGeometry.wallLimits(track, s, 0, _lim, _post);
+      r = Math.min(r, _lim.r - WALL_IN); l = Math.min(l, _lim.l - WALL_IN);
+    }
+    band.l = l; band.r = r; band.pit = false;
+    if (spreadAt(map, s, _spread)) {
+      const lane = (x > Math.max(_spread.hi, r) + PIT_BEYOND_M || x < Math.min(_spread.lo, -l) - PIT_BEYOND_M) && Tracks.pitLaneAt
+        ? Tracks.pitLaneAt(track, s, _lane) : null;
+      if (lane && Math.sign(lane.centre) === Math.sign(x)) { band.pit = true; return lane.centre; }
+      // A spread wider than the band is squeezed into it; a narrower one is only moved inside it
+      // (never stretched: that would turn the data's noise into weaving).
+      const k = Math.min(1, (l + r) / Math.max(1e-3, _spread.hi - _spread.lo));
+      const lo = _spread.lo * k, hi = _spread.hi * k;
+      x = x * k + Math.max(0, -l - lo) + Math.min(0, r - hi);
+    }
+    return clamp(x, -l, r);
+  }
+
+  // ── Bodies apart (pure): the data's noise never puts two cars in one place (#12754) ──
+  // Every car is posed from its own recording, so position noise and the lateral fit can lay two
+  // bodies over each other. Cars within CAR_L along the road are held CAR_W apart across it (the
+  // contact box, js/physics/contact-geometry.js); the gap fades out to SEP_FADE_L so nothing jumps.
+  // Each pair keeps the side it held last frame, so two lines that cross in the data never swap
+  // through each other. Moves stay inside each car's band.
+  // A push lets go at most SEP_RELEASE m per replay second: a partner that braked away (or whose
+  // data stopped) must not snap its neighbour sideways (Monza lap 1: 3.8 m in a quarter second).
+  const CAR_L = 4.8, CAR_W = 2.05, SEP_FADE_L = 6.5, SEP_ITERS = 12, SEP_RELEASE = 4;
+  /** list: [{prog, x, l, r, pit, prev, sep}] (prev: last frame's x, sep: last frame's push; NaN for none);
+   *  moves x and writes sep. total: the lap length; dT: replay seconds since the last pose (0: a cut). */
+  function separate(list, n, total, dT) {
+    for (let i = 0; i < n; i++) list[i].fit = list[i].x;
+    for (let it = 0; it < SEP_ITERS; it++) {
+      let moved = false;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = list[i], b = list[j];
+        if (a.pit || b.pit) continue;
+        let ds = b.prog - a.prog;
+        ds -= total * Math.round(ds / total);   // a lapped car beside its leader shares the road too
+        const ads = Math.abs(ds);
+        if (ads >= SEP_FADE_L) continue;
+        const need = CAR_W * clamp((SEP_FADE_L - ads) / (SEP_FADE_L - CAR_L), 0, 1);
+        const dx = b.x - a.x;
+        if (Math.abs(dx) >= need) continue;
+        const pdx = b.prev - a.prev;
+        const dir = Number.isFinite(pdx) && Math.abs(pdx) > 0.05 ? Math.sign(pdx) : dx ? Math.sign(dx) : (ds >= 0 ? 1 : -1);
+        const want = need - dx * dir;   // how much further apart, along dir
+        let pa = want / 2, pb = want / 2;
+        // Each takes its half; a car at its band edge hands the rest to the other.
+        const roomA = dir > 0 ? a.x + a.l : a.r - a.x, roomB = dir > 0 ? b.r - b.x : b.x + b.l;
+        if (pa > roomA) { pb += pa - Math.max(0, roomA); pa = Math.max(0, roomA); }
+        if (pb > roomB) { pa = Math.min(Math.max(0, roomA), pa + pb - Math.max(0, roomB)); pb = Math.max(0, roomB); }
+        a.x -= dir * pa; b.x += dir * pb;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    const k = SEP_RELEASE * dT;
+    for (let i = 0; i < n; i++) {
+      const f = list[i];
+      let off = f.x - f.fit;
+      if (k > 0 && Number.isFinite(f.sep) && Math.abs(off) < Math.abs(f.sep)) off = f.sep + clamp(off - f.sep, -k, k);
+      f.x = f.pit ? f.x : clamp(f.fit + off, -f.l, f.r);
+      f.sep = f.x - f.fit;
+    }
+    return list;
+  }
+
   // ── The highlights (pure): every moment of the race, in time order ───────
   /** [{t, lap, kind, text, num, url?}] from a v4 script (real-race-tab.js). */
   function highlightsFor(script) {
@@ -247,7 +372,7 @@ const RealReplay = (function () {
     const out = new Map(), cars = traces.cars || {};
     if (traces.frame === "track") {
       for (const k of Object.keys(cars)) out.set(+k, fromTrack(cars[k]));
-      return { fit: null, byNum: out };
+      return { fit: null, byNum: out, width: widthMap(track.total, [...out.values()]) };
     }
     let fit = traces.fit || null;
     if (!fit) {
@@ -272,7 +397,7 @@ const RealReplay = (function () {
       if (!fit) return null;
     }
     for (const k of Object.keys(cars)) { const d = (script.drivers || []).find((x) => +x.num === +k); out.set(+k, trackTrace(track, fit, cars[k], d && d.lapStart)); }
-    return { fit, byNum: out };
+    return { fit, byNum: out, width: widthMap(track.total, [...out.values()]) };
   }
 
   // ── The engine ────────────────────────────────────────────────────────────
@@ -334,7 +459,7 @@ const RealReplay = (function () {
       if (o.startLap > 1 && lead && Array.isArray(lead.lapStart) && lead.lapStart[o.startLap - 1] != null) T = lead.lapStart[o.startLap - 1];
       if (reel && reel.length) T = reel[0].t - LEAD_S;
       T = clamp(T, startT, duration);
-      run = { script, cars, T, speed: o.rate > 0 ? clamp(o.rate, SPEEDS[0], SPEEDS[SPEEDS.length - 1]) : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, finished: false, onKey: null };
+      run = { script, cars, T, speed: o.rate > 0 ? clamp(o.rate, SPEEDS[0], SPEEDS[SPEEDS.length - 1]) : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, width: built.width, posed: [], finished: false, onKey: null };
       run.startT = startT; run.duration = duration; run.events = events; run.onTimeline = o.onTimeline;
       run.savedCamera = G.camMode;
       run.cameraOwner = {};
@@ -630,34 +755,46 @@ const RealReplay = (function () {
     }
     /** Pose every car at the clock. */
     function pose(discontinuous) {
-      const track = G.track, total = track.total;
+      const track = G.track, total = track.total, posed = run.posed;
+      let n = 0;
       for (const [c, f] of run.cars) {
         if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
         f.cameraSpeed = Number.isFinite(at.speed) ? at.speed : 0;
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
-        if (at.before && !discontinuous) { if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
-        if (at.ended && !discontinuous) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
+        if (at.before && !discontinuous) { f.prev = NaN; f.sep = NaN; if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
+        if (at.ended && !discontinuous) { f.prev = NaN; f.sep = NaN; if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
+        // A parked car still sits on the road: it is posed (and kept clear of) with the rest.
+        if (discontinuous || !f.posed) { f.prev = NaN; f.sep = NaN; } else f.prev = f.x;
         f.posed = true; f.parked = false;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
         Tracks.sample(track, s, smp);
-        const x = clamp(at.x, -(smp.hw + MAX_X), smp.hw + MAX_X);
-        c.lap = lap; c.prog = at.prog; c.s = s; c.x = x; c.xVis = x;
+        f.prog = at.prog; f.x = fitLateral(run.width, track, s, at.x, smp, f);   // on the game's road, not the real one (#12754)
+        c.lap = lap; c.prog = at.prog; c.s = s;
         // c.speed is the trace's m/s during playback. Only the engine note uses c.speed × c.replayRate
         // (rpmFor caps redline), and transport pause silences it without changing the sampled camera pace.
         c.speed = at.speed; c.replayRate = run.speed;
-        const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
-        c.px = smp.p[0] + smp.r[0] / rl * x; c.pz = smp.p[2] + smp.r[2] / rl * x;
-        c.head = Math.atan2(smp.t[0], smp.t[2]);
-        if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
         c.finished = false;
         if (at.ended) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); }
         else CarFields.unretire(c);
         const v = at.speed / (G.vTop ? G.vTop() : PaceMath.V_FALLBACK);   // a fraction of the top speed: the tacho reads the real car's pace, whatever PACE the sim runs at
         c.gear = v > 0.7 ? 8 : v > 0.45 ? 6 : v > 0.2 ? 4 : 2;
         c.braking = false;
+        f.car = c; posed[n++] = f;
+      }
+      posed.length = n;
+      separate(posed, n, total, discontinuous || run.poseT == null ? 0 : Math.abs(run.T - run.poseT));
+      run.poseT = run.T;
+      for (let i = 0; i < n; i++) {
+        const f = posed[i], c = f.car, x = f.x;
+        Tracks.sample(track, c.s, smp);
+        c.x = x; c.xVis = x;
+        const rl = Math.hypot(smp.r[0], smp.r[2]) || 1;
+        c.px = smp.p[0] + smp.r[0] / rl * x; c.pz = smp.p[2] + smp.r[2] / rl * x;
+        c.head = Math.atan2(smp.t[0], smp.t[2]);
+        if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
       }
     }
 
@@ -774,7 +911,7 @@ const RealReplay = (function () {
     return api;
   }
 
-  return { create, fitFrame, trackTrace, buildTraces, sampleAt, highlightsFor, reelFor,
+  return { create, fitFrame, trackTrace, buildTraces, sampleAt, widthMap, fitLateral, separate, highlightsFor, reelFor,
     fmtLap,
     LEAD_S, HOLD_S, ENDED_S };
 })();
