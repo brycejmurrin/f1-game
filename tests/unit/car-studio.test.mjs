@@ -6,7 +6,7 @@ import { build, cars, cabinTrim } from '../../car-studio/models.mjs';
 import { geometry, fittedModel } from '../../car-studio/garage.mjs';
 
 for (const id of Object.keys(cars)) {
-  test(id + ' concept has finite geometry, grounded tyres and an in-cabin wheel', () => {
+  test(`${id} concept has finite geometry, grounded tyres and an in-cabin wheel`, () => {
     const {root,paint} = build(id);
     const bounds = new Box3().setFromObject(root,true);
     assert.ok(Math.abs(bounds.min.y)<1e-6);
@@ -96,7 +96,7 @@ function checkEnclosure(id,model,interior) {
 }
 
 for (const id of Object.keys(cars)) {
-  test(id+' races with planted wheels, animated steering, native helmet and live dash',()=>{
+  test(`${id} races with planted wheels, animated steering, native helmet and live dash`,()=>{
     const model = raceModel(id,api);
     assert.equal(model.drive,handling[id]);
     const calls = [], live = new Set();
@@ -185,7 +185,7 @@ test('cockpit, helmet, bonnet and roof cameras follow the selected seat and rese
 });
 
 for (const id of ['F2','F3']) {
-  test(id+' refreshes the on-track and parked model when fitted parts change',()=>{
+  test(`${id} refreshes the on-track and parked model when fitted parts change`,()=>{
     const team=api.teams.find(t=>t.id==='mercedes');
     const factory=api.parts.getFactorySetup(team);
     let selected=factory, livery={};

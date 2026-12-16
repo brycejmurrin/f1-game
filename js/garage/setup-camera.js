@@ -1091,6 +1091,28 @@ function _stampRect(out, r) {
 }
 const BAY_MIN_MS = 24, BAY_GAP_MS = 250;
 let _bayAt = 0, _bayAcc = 0, _bayBusy = true, refusal = "";   // refusal: why the last bay frame drew nothing (the curtain's hold reason, #7908)
+let pickCar = (_update = false) => null;
+// Load on the first menu visit, independent of renderer readiness or a trip to the bay.
+const modelBay = $("carsetup");
+if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
+  const menus = [modelBay, G.els.select, $("race-settings")].filter(Boolean);
+  const loadPicker = () => {
+    if (menus.every(el => el.hidden)) return;
+    bayWatch.disconnect();
+    const base = new URL("car-studio/", document.baseURI);
+    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
+      .then(([m, race]) => { pickCar = m.install(modelBay, G.dashKph, {
+        previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
+        setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
+        fixed: () => G.daily?.current()?.class === "standard",
+      }, race.raceModel); })
+      .catch(err => Log.warn("game", "Model picker unavailable", err));
+  };
+  const bayWatch = new MutationObserver(loadPicker);
+  for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
+  loadPicker();
+}
+
 // SEQUENCE LIGHTING and CINEMA BARS (GARAGE ENTER & LEAVE): a playing sequence's
 // pose names a GarageScene mood and the bars; the garage's own mood comes back
 // (mood(), never setMood: nothing is saved) on the first frame without one.
@@ -1118,27 +1140,6 @@ function sequenceLook(p) {
 }
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
-}
-let pickCar = (_update = false) => null;
-// Load on the first menu visit, independent of renderer readiness or a trip to the bay.
-const modelBay = $("carsetup");
-if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
-  const menus = [modelBay, G.els.select, $("race-settings")].filter(Boolean);
-  const loadPicker = () => {
-    if (menus.every(el => el.hidden)) return;
-    bayWatch.disconnect();
-    const base = new URL("car-studio/", document.baseURI);
-    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
-      .then(([m, race]) => { pickCar = m.install(modelBay, G.dashKph, {
-        previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
-        setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
-        fixed: () => G.daily?.current()?.class === "standard",
-      }, race.raceModel); })
-      .catch(err => Log.warn("game", "Model picker unavailable", err));
-  };
-  const bayWatch = new MutationObserver(loadPicker);
-  for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
-  loadPicker();
 }
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);

@@ -68,6 +68,8 @@ const PlayerForces = (function () {
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
   //   modsBraking (optional: car braking mod, non-finite = 1), axTarget (optional: wanted
   //   long. accel for the WheelState shortfall back-force, non-finite = 0)
+  //   drive (optional: a car-studio class's handling bag; coast scales COAST_DRAG,
+  //   inertia scales YAW_INERTIA; null = F1)
   //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
   // delta is derived after muF via GripSteer.forPlayer (identity at OFF).
   function step(c, ctx) {
