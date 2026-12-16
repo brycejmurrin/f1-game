@@ -899,3 +899,41 @@ test("CustomTracks.q is the one 0.25 m lattice, exported beside LIMITS (#8338 ro
   assert.equal(keys[keys.indexOf("LIMITS") + 1], "q");
   for (const v of [0, 0.1, 0.125, 0.13, -0.13, 1.2, 7.9, -10000.2]) assert.equal(C.q(v), Math.round(v * 4) / 4);
 });
+
+test("sanitize caps node-height grade: a 0/60 m zigzag on 8 m chords cannot reach the engine as a wall (#12607 A1)", () => {
+  const { C } = boot();
+  // 200 nodes on a circle with ~8.3 m chords (lattice rounding keeps every chord ≥ the 8 m spacing).
+  const q = (v) => Math.round(v * 4) / 4, R = 265, pts = [];
+  for (let i = 0; i < 200; i++) { const t = (i / 200) * Math.PI * 2; pts.push([q(R * Math.cos(t)), q(R * Math.sin(t))]); }
+  const heights = pts.map((_, i) => (i % 2 ? 60 : 0));
+  const it = C.sanitize(design({ pts, heights }));
+  assert.ok(it, "the loop itself is legal");
+  let worst = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = it.pts[i], b = it.pts[(i + 1) % pts.length];
+    worst = Math.max(worst, Math.abs(it.heights[(i + 1) % pts.length] - it.heights[i]) / Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  assert.ok(worst <= C.LIMITS.gradeMax, "steepest chord " + worst + " is under the cap");
+  // Idempotent: the capped record sanitizes to the same heights and id (share code round trip).
+  const again = C.sanitize(plain(it));
+  assert.deepEqual(plain(again.heights), plain(it.heights));
+  assert.equal(again.id, it.id);
+});
+
+test("a legal designed hill keeps its heights and its content id under the grade cap (#12607 A1)", () => {
+  const { C } = boot();
+  const q = (v) => Math.round(v * 4) / 4, pts = ellipse();
+  const heights = pts.map((_, i) => q(12 * Math.sin((i / pts.length) * Math.PI * 2)));
+  const it = C.sanitize(design({ heights }));
+  assert.deepEqual(plain(it.heights), heights);
+  assert.equal(it.id, "custom-c7b75e96", "pinned from the tree before the cap (af341bf9)");
+});
+
+test("sanitize refuses non-number points: [null, null] and [\"\", \"1\"] are not the origin (#12607 A2)", () => {
+  const { C } = boot();
+  for (const bad of [[null, null], ["", "1"], ["5", "5"], [true, 0]]) {
+    const pts = ellipse(); pts[3] = bad;
+    assert.equal(C.sanitize(design({ pts })), null, JSON.stringify(bad));
+  }
+  assert.ok(C.sanitize(design()), "a numeric design still sanitizes");
+});

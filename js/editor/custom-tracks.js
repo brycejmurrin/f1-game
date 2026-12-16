@@ -35,6 +35,11 @@ const CustomTracks = (function () {
     // 388 MB). The loose ceiling lets a red work-in-progress draft restore while
     // still refusing the tab-freezing ones.
     loopMax: 14000, loopMaxLoose: 20000,
+    // Steepest node-to-node chord a stored design keeps (capGrade). Well above
+    // the validator's 15 % red (a 40 m window on the BUILT road), so a sound
+    // design keeps its heights and its content id; a 0/60 m zigzag on 8 m
+    // chords (750 %) is rescaled. Presets emit under ElevPresets' 12 %.
+    gradeMax: 0.25,
   });
   // Road-edge styles the designer authors (mesh.js buildKerbs). Default flat
   // matches the engine's historic ribbon so older saves keep their look + id.
@@ -74,22 +79,52 @@ const CustomTracks = (function () {
     const out = [];
     for (const p of pts) {
       if (!Array.isArray(p) || p.length < 2) return null;
-      const x = +p[0], z = +p[1];
+      // Numbers only: `+null` and `+""` are a finite 0, which moved a corrupt or
+      // hostile point to the map origin instead of refusing the design (#12607).
+      const x = p[0], z = p[1];
+      if (typeof x !== "number" || typeof z !== "number") return null;
       if (!fin(x) || !fin(z) || Math.abs(x) > LIMITS.coord || Math.abs(z) > LIMITS.coord) return null;
       out.push([q(x), q(z)]);
     }
     return out;
   }
+  /** One height onto the ±rise lattice (ElevPresets.clampH is this). */
+  const clampRise = (h) => q(Math.min(LIMITS.rise, Math.max(-LIMITS.rise, h))) || 0;
+  /** Steepest node-to-node grade of heights h over pts, closing chord included. */
+  function steepestChord(pts, h) {
+    let worst = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d > 0) worst = Math.max(worst, Math.abs(h[(i + 1) % pts.length] - h[i]) / d);
+    }
+    return worst;
+  }
+  /** The grade rule for node heights, the same one ElevPresets.sample applies
+   *  to presets at its 12 % (keep the two in step): rescale the whole profile so the steepest chord stays at or
+   *  under max. The 0.25 m re-quantise after a rescale can push a short chord
+   *  back over, so rescale until it holds and fall back to flat, which always
+   *  passes, if it never does. A profile already under max is returned as is. */
+  function capGrade(pts, h, max) {
+    let out = h;
+    for (let pass = 0; pass < 8; pass++) {
+      const worst = steepestChord(pts, out);
+      if (!(worst > max)) return out;
+      const k = max / worst;
+      out = out.map((v) => clampRise(v * k));
+    }
+    return steepestChord(pts, out) > max ? out.map(() => 0) : out;
+  }
   /** Parallel node heights (metres). Missing / short → zeros (old saves load flat).
-   *  Same ±rise lattice as a cosine bump's rise. Always length === pts.length. */
+   *  Same ±rise lattice as a cosine bump's rise. Always length === pts.length.
+   *  Grade-capped at LIMITS.gradeMax per chord, as BUMP caps a cosine bump: the
+   *  validator's 15 % wall runs only in the designer, and a share code or lobby
+   *  design goes from here straight to TrackDef.fromRaw (#12607). */
   function sanitizeHeights(pts, heights) {
     const n = pts.length, out = new Array(n);
     const src = Array.isArray(heights) ? heights : null;
-    for (let i = 0; i < n; i++) {
-      const h = src && i < src.length && fin(+src[i]) ? +src[i] : 0;
-      out[i] = q(Math.min(LIMITS.rise, Math.max(-LIMITS.rise, h))) || 0;
-    }
-    return out;
+    for (let i = 0; i < n; i++) out[i] = clampRise(src && i < src.length && fin(+src[i]) ? +src[i] : 0);
+    return capGrade(pts, out, LIMITS.gradeMax);
   }
   const heightsFlat = (h) => { for (let i = 0; i < h.length; i++) if (h[i]) return false; return true; };
 
