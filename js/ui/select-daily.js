@@ -15,7 +15,7 @@ const SelectDaily = Object.freeze((function () {
     const extra = document.createElement("span");
     extra.textContent = " · " + extraBits.join(" · ");
     b.appendChild(extra);
-    b.setAttribute("aria-label", "Today: " + p.trackName + " · " + extraBits.join(" · "));
+    b.setAttribute("aria-label", "Today's challenge, Daily Standard, fixed McLaren · " + p.trackName + " · " + extraBits.join(" · "));
     Dom.paintPressed(b, selected);
     b.title = "Today's challenge (" + p.day + ", local date): fixed McLaren works build and physics; input assists are recorded separately";
     b.onclick = (e) => { e.stopPropagation(); activate(); };

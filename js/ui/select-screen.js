@@ -547,7 +547,7 @@ const favList = () => {
 };
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
-const trackFilters = [["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"]];
+const trackFilters = [["daily-open", "DAILY OPEN · YOUR CAR"], ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"]];
 let trackFilter = store.get("trackFilter", "all");
 if (!trackFilters.some(([id]) => id === trackFilter)) trackFilter = "all";
 let trackQuery = "", filterExplicit = false;
@@ -656,7 +656,7 @@ const seasonIds = () => calendarIdSet(typeof SeasonCal !== "undefined" ? SeasonC
 const classicBadge = (t, ids) => !!t.classic && calendarGroup(t, ids) === "classic";
 
 // plan() rehashes per call: a roster pass reads the daily id once (#11676 T4).
-const dailyTrackId = () => (G.daily ? G.daily.plan().trackId : null);
+const dailyTrackId = () => G.daily?.plan().trackId ?? null;
 function trackInFilter(t, filter, favs, ids, dailyId) {
   if (!t) return false;
   if (filter === "season" || filter === "classic") return calendarGroup(t, ids === undefined ? seasonIds() : ids) === filter;
@@ -693,7 +693,7 @@ function setTrackFilter(id, focus, keepDaily = false) {
   keepActiveId = null;
   stagedTrackId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
-  if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
+  if (!keepDaily && G.daily?.isActive()) G.daily.stop();
   if (G.soundOn) dep.GameAudio?.uiSelect();
   buildSelect({ inPlace: true });
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
