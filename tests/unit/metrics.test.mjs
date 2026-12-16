@@ -79,6 +79,22 @@ test("frametime reset counts only long tasks starting in its current window", ()
   assert.equal(resets, 2);
 });
 
+test("a focused BUTTON does not swallow the F9 / backtick toggle; a text field does (#12617)", () => {
+  const handlers = [];
+  const { M } = load({
+    window: { addEventListener(type, fn) { if (type === "keydown") handlers.push(fn); } },
+    document: { readyState: "complete" },
+    panel: false,   // the toggle is the contract here, not the painter
+  });
+  assert.equal(handlers.length, 1, "initUI bound the hotkeys");
+  const key = (k, target) => { const e = { key: k, code: "", target, preventDefault() {} }; handlers[0](e); return M.on(); };
+  assert.equal(M.on(), false);
+  assert.equal(key("F9", { tagName: "BUTTON" }), true, "F9 with a button focused flips the overlay");
+  assert.equal(key("`", { tagName: "BUTTON" }), false, "backtick with a button focused flips it back");
+  assert.equal(key("F9", { tagName: "INPUT" }), false, "a text field still owns its keys");
+  assert.equal(key("F9", { tagName: "DIV", isContentEditable: true }), false);
+});
+
 test("METRICS defaults off and persists on toggle", () => {
   const { M, disk } = load({});
   assert.equal(M.on(), false);
