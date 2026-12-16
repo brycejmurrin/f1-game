@@ -93,14 +93,15 @@ export function heldReport(conds, { printTail = 0, read = (p) => { try { return 
 
 /** The ONE waiter line a launcher prints (tooling-fast --bg, test-bg --spec): arm it instead of hand-rolling
  *  pgrep / tail / sleep loops (#8052 R1). `log` is repo-relative or absolute.
- *  Claude arms the `--background` form as a run_in_background task. A Cursor worker (`CURSOR_AGENT` set) gets the
- *  9-minute foreground form: its shell guard denies `--background`. Exit 124 means run that command once more, then report. */
+ *  Claude arms the `--background` form as a run_in_background task. A Cursor worker (`CURSOR_AGENT` set) or a Codex
+ *  worker (`CODEX_THREAD_ID` set) gets the 9-minute foreground form: neither host has Claude's background-task
+ *  wake (Cursor's shell guard denies `--background`; #12798 L1). Exit 124 means run that command once more, then report. */
 export function waiterCommand(log, re, { timeoutMin = 45 } = {}) {
   const rel = path.isAbsolute(log) ? path.relative(ROOT, log) || log : log;
   const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
   const logArg = /^[\w./-]+$/.test(rel) ? rel : q(rel);
   const quotedRe = q(re);
-  if (process.env.CURSOR_AGENT) {
+  if (process.env.CURSOR_AGENT || process.env.CODEX_THREAD_ID) {
     return `node tools/ci/wait-for.mjs --log-matches ${logArg} ${quotedRe} --timeout 9 # exit 124: run once more, then report`;
   }
   return `node tools/ci/wait-for.mjs --background --timeout ${timeoutMin} --log-matches ${logArg} ${quotedRe}`;
