@@ -79,6 +79,7 @@ function careerStub(career, state) {
                { key: "ambitious", name: "PROMISE MORE", delta: -3 }],
     calls: [], free: false,
     slots: () => [{ flavour: "driver", i: 0, used: true, live: true }], slot: () => ({ flavour: "driver", i: 0 }),
+    usedCount: () => 1,
     active: () => true, data: () => career, load: () => career, state: () => state,
     conflicted: () => false, seasonDone: () => false,
     grant: (n) => { C.calls.push(["grant", n]); },

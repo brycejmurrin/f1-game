@@ -1184,6 +1184,7 @@ function bootBackupUi(options = {}) {
     slot: () => ({ ...ptr }),
     useSlot: (f, i) => { ptr = { flavour: f, i }; },
     firstFree: (f) => data[f].findIndex((s) => !s.used),
+    usedCount: (fl) => Career.slots(fl).filter((s) => s.used).length,
     slotRevision: (f, i) => `${f}:${i}:1`,
     deleteSlot: () => ({ ok: true, durable: true, reason: null }),
     active: () => true, data: () => ({ flavour: "driver" }), load: () => null,

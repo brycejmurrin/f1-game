@@ -1536,3 +1536,39 @@ test("removing the current round does not spend the next circuit's sprint or qua
   assert.equal(b.S.save(s).reason, "unknown circuit");
   assert.equal(b.stored.get("season").stage, "race");
 });
+
+// #12468 P2: rank() is a comparator; with `drop` set netPts allocated and sorted
+// per compare. A sort now runs the dropped-score path once per id: count the
+// per-round reads through a Proxy row (the gross-only fast path reads none).
+test("#12468 P2: a standings sort with drop reads each driver's rounds once, same order", () => {
+  const { S } = load({ seasonCfg: { drop: 2 } });        // 8 rounds → the best 6 count
+  S.engage("season");
+  const ids = Array.from({ length: 12 }, (_, k) => "d" + k);
+  const plain = { round: 8, pts: {}, roundPts: {}, finishes: {}, config: { drop: 2, trackIds: Array.from({ length: 8 }, (_, r) => "t" + r) } };
+  ids.forEach((id, k) => {
+    const row = Array.from({ length: 8 }, (_, r) => ((k * 7 + r * 5) % 26));
+    plain.roundPts[id] = row;
+    plain.pts[id] = row.reduce((a, b) => a + b, 0);
+  });
+  const expected = ids.slice().sort((a, b) => S.netPts(plain, b) - S.netPts(plain, a) || (a < b ? -1 : 1));
+  const reads = new Map(ids.map((id) => [id, 0]));
+  const counted = { ...plain, roundPts: {} };
+  for (const id of ids) counted.roundPts[id] = new Proxy(plain.roundPts[id], {
+    get(t, k) { if (typeof k === "string" && /^\d+$/.test(k)) reads.set(id, reads.get(id) + 1); return t[k]; },
+  });
+  const got = ids.slice().reverse().sort((a, b) => S.rank(counted, a, b));
+  assert.deepEqual(got, expected, "the dropped-score order is unchanged");
+  for (const id of ids) assert.equal(reads.get(id), 8, id + ": its 8 rounds are read once per sort, not per compare");
+});
+
+test("#12468 P2: an award between two sorts in one turn re-ranks; a null season still ranks by id", () => {
+  const { S } = load({ seasonCfg: { drop: 2 } });
+  S.engage("season");
+  const season = { round: 8, pts: { a: 60, b: 50 }, roundPts: { a: [10, 10, 10, 10, 10, 10, 0, 0], b: [25, 25, 0, 0, 0, 0, 0, 0] },
+    finishes: {}, config: { drop: 2, trackIds: ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"] } };
+  assert.deepEqual(["b", "a"].sort((x, y) => S.rank(season, x, y)), ["a", "b"], "a: 60 net, b: 50");
+  season.roundPts.b.push(25); season.pts.b += 25; season.round = 9;   // same turn, b scores again
+  season.config.trackIds.push("t8");
+  assert.deepEqual(["a", "b"].sort((x, y) => S.rank(season, x, y)), ["b", "a"], "b: 75 net now leads");
+  assert.deepEqual(["b", "a"].sort((x, y) => S.rank(null, x, y)), ["a", "b"], "no season: the id order");
+});
