@@ -1,4 +1,4 @@
-/* Apex 26 — DATA HUB RACE IT tab. DataRealRace.create paints the lap board, the seat pick and JUMP IN / WATCH, and re-exports the script builder and the position cache. */
+/* Apex 26 — DATA HUB WATCH & DRIVE tab. DataRealRace.create paints the lap board, the seat pick and JUMP IN / WATCH, and re-exports the script builder and the position cache. */
 const DataRealRace = (function () {
   "use strict";
 

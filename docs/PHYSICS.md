@@ -167,13 +167,14 @@ all 19 pace notches, two brake strengths and fresh/worn tyres; `offtrack-vm`
 retains the 80→below-60 m/s full-throttle excursion requirement. This remains a
 bounded game surface model rather than a soil simulation.
 
-**Brake bias** (the SETUP sheet,
-`js/garage/setup-tune.js`) splits that budget per axle UNDER BRAKING only:
-the front spends `bb / BB_REF` of it and the rear `(1 − bb) / (1 − BB_REF)`
-(`BB_REF = 0.56`, `js/physics/consts.js`), so `muF`/`muR` carry their own
-`slipF`/`slipR`. At `BB_REF` both scales are exactly 1 and the ellipse is the
-single `slipFactor` it always was — AI and remote cars carry no `brakeBias` and
-read `BB_REF`, so nothing outside the player's sheet moves. Forward bias spends
+**Brake bias** on the SETUP sheet scales pedal demand under braking.
+The front scale is `bb / BB_REF` and the rear scale is
+`(1 − bb) / (1 − BB_REF)` (`BB_REF = 0.56`, `js/garage/setup-tune.js`).
+At the reference bias both scales are 1. The axle fractions can still differ
+because of brake stability, engine braking and throttle demand. In the
+legacy grip calculation in `js/physics/player-forces.js`, `bbSlipF` and
+`bbSlipR` are the front and rear grip multipliers. `c.slipFactor` reports
+the rear value. Forward bias spends
 the front's circle (entry understeer); rearward lightens the rear (rotation).
 
 **Load sensitivity** (2026-09-16, `LOAD_SENS` in `js/physics/consts.js`).

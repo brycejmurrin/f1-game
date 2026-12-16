@@ -647,7 +647,7 @@ a renamed id falls back). Treat it as an enhancement and always keep the
 procedural fallback:
 
 ```js
-if (!bakedModel("grandstand_tifosi", K(0.12), -1, 14, { scale: 1.2 }))
+if (!bakedModel("k_grandstandawning", K(0.12), -1, 14, { scale: 1.2 }))
   grandstand(0.12, -1, 14, 40);             // procedural fallback: a lap fraction, not K()
 ```
 
