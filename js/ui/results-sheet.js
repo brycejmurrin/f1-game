@@ -14,7 +14,12 @@ const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocale
 
 const { appendCoachCards } = ResultsCoach;   // results-coach.js, LAZY_RESULTS_SHEET_EDGES
 
-const medalName = (medal) => tr("results.medal." + medal, null, medal.toUpperCase());
+// Literal keys, so gen-locales puts each one in en.json (#12436 M1).
+const MEDAL_NAMES = {
+  platinum: () => tr("results.medal.platinum", null, "PLATINUM"), gold: () => tr("results.medal.gold", null, "GOLD"),
+  silver: () => tr("results.medal.silver", null, "SILVER"), bronze: () => tr("results.medal.bronze", null, "BRONZE"),
+};
+const medalName = (medal) => (Object.prototype.hasOwnProperty.call(MEDAL_NAMES, medal) ? MEDAL_NAMES[medal]() : medal.toUpperCase());
 // #10895: platinum is time-trial only (#10754). A daily session shows a stored platinum as gold.
 function medalShown(medal, dailyActive) {
   return dailyActive && medal === "platinum" ? "gold" : medal;
