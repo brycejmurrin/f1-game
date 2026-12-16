@@ -1450,6 +1450,8 @@ const ESC_TABLE = [
     listen: /document\.addEventListener\("keydown", onPauseKey, true\);/ },
   { file: "select-screen.js", phase: "document", consumes: false, why: "a pending wait is flagged cancelled",
     listen: /document\.addEventListener\("keydown", cancel, true\);/ },
+  { file: "touch-button-settings.js", phase: "element", consumes: true, why: "Cancel profile deletion and return focus to Delete",
+    listen: /row\.onkeydown = e => \{[^}]*e\.key !== "Escape"[^}]*e\.preventDefault\(\); e\.stopPropagation\(\); cancel\.click\(\)/ },
   { file: "setting-row.js", phase: "element", consumes: true, why: "a typed number field restores its value",
     listen: /field\.onkeydown = \(event\) => \{/ },
   { file: "title-menu.js", phase: "element", consumes: true, why: "the title HELP sheet closes before boot",

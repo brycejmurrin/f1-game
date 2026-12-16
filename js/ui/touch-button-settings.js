@@ -37,12 +37,37 @@ const TouchButtonSettings = (() => {
     });
     const save = button("Save as new", () => write());
     const update = button("Update selected", () => write(selected));
+    let review;
     const remove = button("Delete", () => {
-      const result = presets.remove(mode.id, selected);
-      if (!result) return;
-      selected = ""; name.value = ""; refresh();
-      say(result.durable ? "Profile deleted." : "Profile deleted for this session.");
+      const bank = mode.id, id = selected;
+      const read = () => presets.list(bank).find(p => p.id === id);
+      const profile = read();
+      if (!profile) return;
+      const question = "Delete “" + profile.name + "” from " + mode.name + "?";
+      say(question);
+      const row = review = element("div", "", "balanced-row");
+      const cancel = button("Cancel", () => { say(""); remove.focus(); });
+      const confirm = button("Confirm delete", () => {
+        if (review !== row || mode.id !== bank || selected !== id) return;
+        // The same id can be reused after an import or deletion.
+        if (JSON.stringify(read()) !== JSON.stringify(profile)) {
+          say("Profile changed. Select it again."); refresh(); return;
+        }
+        const result = presets.remove(bank, id);
+        if (!result) { say("Could not delete this profile."); remove.focus(); return; }
+        selected = ""; name.value = ""; refresh(); profileSelect.focus();
+        say(result.durable ? "Profile deleted." : "Profile deleted for this session.");
+      });
+      row.setAttribute("role", "group"); row.setAttribute("aria-label", question);
+      cancel.dataset.editEscape = confirm.dataset.editEscape = "cancel";
+      row.onkeydown = e => {
+        if (e.key !== "Escape" || e.isComposing) return;
+        e.preventDefault(); e.stopPropagation(); cancel.click();
+      };
+      row.append(cancel, confirm); fold.append(row); cancel.focus();
     });
+    fold.ontoggle = () => { if (!fold.open && review) say(""); };
+    name.oninput = () => { if (review) say(""); };
     const actions = element("div", "", "balanced-row");
     actions.append(apply, save, update, remove);
     fold.append(element("summary", "Button profiles"));
@@ -54,8 +79,12 @@ const TouchButtonSettings = (() => {
     fold.append(row("Saved profile", profileSelect), row("Profile name", name), actions, note);
     host.insertBefore(fold, host.firstChild);
 
-    function say(text) { note.textContent = text; }
+    function say(text) {
+      review?.remove(); review = null;
+      note.textContent = text;
+    }
     function refresh() {
+      if (review) say("");
       const rows = presets.list(mode.id);
       profileSelect.replaceChildren(option("", "Select a profile"), ...rows.map(p => option(p.id, p.name)));
       if (!rows.some(p => p.id === selected)) selected = "";
