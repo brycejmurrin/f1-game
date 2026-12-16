@@ -46,7 +46,8 @@ test("signedArea: the reversed loop builds anticlockwise (Σk > 0) and reads neg
 // style's score (TrackRandom.rate, which TrackInsight.rate still delegates to); mutate() is MORE LIKE THIS's nudge. Both
 // are deterministic per seed, so a card is a seed and a test can pin one.
 const DZ = (() => {
-  const b = bootEditor(), I = b.ctx.TrackInsight, base = design({ pts: [] });
+  // The timed search can skip VM global proxies. It never redefines a script binding.
+  const b = bootEditor(undefined, { nativeGlobal: true }), I = b.ctx.TrackInsight, base = design({ pts: [] });
   const opts = { check: b.V.check, score: I.rate, base };
   return Object.assign(b, { I, base, opts, run: (seed, style) => b.TR.design(seed, style, opts) });
 })();
@@ -156,4 +157,19 @@ test("#8338: design(7, style) keeps its recorded top four, and rate() its record
   const r = I.rate(V.check(design({ pts: TR.generate(3).pts })), "MIXED");
   pinNear(r.score, PIN_RATE3.score, "rate score");
   for (const k of Object.keys(PIN_RATE3.feats)) pinNear(r.feats[k], PIN_RATE3.feats[k], "feat " + k);
+});
+
+test("rating a validated design reuses its speed profile and computes one for older verdicts", () => {
+  const { TR, V, ctx } = bootEditor();
+  const verdict = V.check(design({ pts: TR.generate(3).pts }));
+  assert.equal(verdict.v.length, verdict.tr.n);
+  const insight = ctx.TrackInsight;
+  let builds = 0;
+  ctx.TrackInsight = { ...insight, speedProfile(tr) { builds++; return insight.speedProfile(tr); } };
+  const rated = TR.rate(verdict, "MIXED");
+  assert.equal(builds, 0, "validation already computed speeds");
+  for (const v of [null, verdict.v.slice(1)]) {
+    assert.deepEqual(TR.rate({ ...verdict, v }, "MIXED"), rated);
+  }
+  assert.equal(builds, 2, "absent and truncated profiles are rebuilt");
 });

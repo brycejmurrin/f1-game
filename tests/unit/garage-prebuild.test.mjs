@@ -1011,6 +1011,35 @@ test("quiet gate: the title prebuild waits QUIET_MS after the title shows, and a
   assert.deepEqual([...h.GP.blockers({ ...GO, quietMs: 0, want: "settings", surface: "settings" })], [], "race settings never waits on quiet");
 });
 
+// #12461 H6: create() adds 10 window listeners; stop() takes every one back, so a stopped instance keeps no
+// closure over G alive and no input resets its quiet clock.
+test("stop() removes all 10 window listeners: a pointerdown after stop moves no listener-driven state (#12461 H6)", () => {
+  const live = new Map(), counts = { add: 0, remove: 0 };
+  const win = {
+    addEventListener(ev, fn) { counts.add++; if (!live.has(ev)) live.set(ev, new Set()); live.get(ev).add(fn); },
+    removeEventListener(ev, fn) { counts.remove++; if (live.has(ev)) live.get(ev).delete(fn); },
+  };
+  const dispatch = (ev, e = {}) => { for (const fn of [...(live.get(ev) || [])]) fn({ type: ev, pointerId: 1, pointerType: "touch", clientX: 0, clientY: 0, ...e }); };
+  const h = page({ extra: win });
+  assert.equal(counts.add, 10, "create() adds 10 window listeners");
+  h.G.gfx.isMobile = true;   // a phone on the menu: pagehide would release the garage
+  assert.deepEqual([...h.pre.state().blockers], [], "quiet before the stop");
+  h.pre.stop();
+  assert.deepEqual(counts, { add: 10, remove: 10 }, "stop() removes every one it added");
+  assert.equal([...live.values()].reduce((n, set) => n + set.size, 0), 0, "no listener left on the window");
+  dispatch("pointerdown"); dispatch("keydown"); dispatch("pagehide");
+  assert.deepEqual([...h.pre.state().blockers], [], "the quiet clock did not move");
+  assert.equal(h.cam.released, 0, "pagehide released nothing");
+  h.pre.stop();
+  assert.deepEqual(counts, { add: 10, remove: 10 }, "a second stop() removes nothing twice");
+  h.pre.start();
+  assert.equal(counts.add, 20, "start() puts them back");
+  dispatch("pointerdown");
+  assert.deepEqual([...h.pre.state().blockers], ["input-recent"], "and input resets the clock again");
+  h.pre.start();
+  assert.equal(counts.add, 20, "a second start() adds nothing twice");
+});
+
 test("quiet gate: input mid-sequence abandons the rest of a title prebuild, and it never starts on the input", async () => {
   const listeners = {};
   const h = page({ listeners });

@@ -303,6 +303,25 @@ test("ghJson retries a transient 502 then returns JSON (process-dashboard run 39
   }
 });
 
+test("ghJson and readPriorDashboard retry curl's transient exits thrown by proxyFetch (#12170)", async () => {
+  for (const code of [56, 52, 35, 28, 7]) {
+    let n = 0;
+    const fetch = async () => {
+      n += 1;
+      if (n === 1) throw new Error(`curl: curl: (${code}) Recv failure: Connection reset by peer`);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ n: 2 }), json: async () => ({ n }) };
+    };
+    try {
+      setProcessDashboardTestHooks({ fetch, delay: async () => {} });
+      assert.deepEqual(await ghJson("https://example.test/x", "t"), { n: 2 }, `ghJson curl ${code}`);
+      n = 0;
+      assert.deepEqual(await readPriorDashboard("t"), { n: 2 }, `readPriorDashboard curl ${code}`);
+    } finally {
+      setProcessDashboardTestHooks();
+    }
+  }
+});
+
 test("ghJson does not retry a permanent 404", async () => {
   let n = 0;
   const fetch = async () => {

@@ -47,3 +47,17 @@ test("a saved thermal-drift opt-in arms the detector when the perf rig lands", a
     assert.ok(ev("PerfGov.thermalDrift()"), "PerfGov.thermalDrift() reads a state after the lazy load");
   } finally { g.close(); }
 });
+
+test("CircuitLore.forId answers own circuit ids only, never Object.prototype members (#12556)", () => {
+  const fs = require("node:fs");
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/circuit-lore.js"), "utf8") + "\n;globalThis.CircuitLore = CircuitLore;", ctx,
+    { filename: path.join(ROOT, "js/data/circuit-lore.js") });
+  const lore = ctx.CircuitLore;
+  for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assert.equal(lore.forId(k), null, k);
+  assert.equal(lore.forId(""), null);
+  assert.equal(lore.forId(undefined), null);
+  const ids = lore.ids();
+  assert.ok(ids.length > 0 && ids.includes("monza"));
+  for (const id of ids) assert.equal(lore.forId(id), lore.LORE[id], id);
+});

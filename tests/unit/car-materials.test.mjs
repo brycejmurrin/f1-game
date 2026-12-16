@@ -761,3 +761,88 @@ test("#10499: every real surface and finish id keeps headroom under VertexPack.M
       assert.ok(id <= VP.WGX_CAR_ID_MAX, `${name}=${id} is past the WGX car-id gate ${VP.WGX_CAR_ID_MAX}: raise VertexPack.WGX_CAR_ID_MAX (lane ceiling ${VP.WGX_CAR_ID_CEIL})`);
   }
 });
+
+// #12463 (H10): smoothSkin welds through a quantised hash, not "x,y,z" strings. The old string weld is kept here
+// only as the reference: the new one must give the same normals (bit-identical in practice, pinned at 1e-6).
+const OLD_SMOOTH_SKIN = `function smoothSkin(out, start) {
+    const normals = new Map();
+    for (let i = start; i < out.pos.length / 3; i++) {
+      const k = out.pos.slice(i * 3, i * 3 + 3).join(","), n = normals.get(k) || [0, 0, 0];
+      for (let j = 0; j < 3; j++) n[j] += out.nrm[i * 3 + j];
+      normals.set(k, n);
+    }
+    for (let i = start; i < out.pos.length / 3; i++) {
+      const n = normals.get(out.pos.slice(i * 3, i * 3 + 3).join(",")), L = Math.hypot(...n);
+      for (let j = 0; j < 3; j++) out.nrm[i * 3 + j] = n[j] / (L || 1);
+    }
+  }
+  `;
+const withOldSmoothSkin = (src) => {
+  const out = src.replace(/function smoothSkin\(out, start\) \{[\s\S]*?\n  \}\n  (?=function applyBodySplit)/, OLD_SMOOTH_SKIN);
+  assert.notEqual(out, src, "the reference swap found smoothSkin");
+  return out;
+};
+const oldSmoothSkin = vm.runInNewContext(`(${OLD_SMOOTH_SKIN})`, { Map, Math }, { filename: absSrc("tests/unit/car-materials.test.mjs") });
+
+function maxNormalDelta(a, b) {
+  assert.equal(a.length, b.length);
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+  return d;
+}
+
+test("#12463: smoothSkin matches the old string weld on a synthetic mesh with seams, -0 and sub-quantum neighbours", () => {
+  const { CarMaterials } = loadMaterials();
+  assert.ok(!/\.join\(","\)/.test(read("js/car/car-materials.js")), "the two-pass string-key weld is gone");
+  let seed = 12463;
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296) - 0.5;
+  const pos = [], nrm = [];
+  const push = (p) => { pos.push(...p); const n = [rnd(), rnd(), rnd()]; nrm.push(...n); };
+  for (let i = 0; i < 40; i++) push([rnd(), rnd(), rnd()]);                      // pre-`start` verts: untouched
+  const seams = Array.from({ length: 300 }, () => [rnd() * 3, rnd(), rnd() * 5]);
+  for (let r = 0; r < 4; r++) for (const p of seams) push(p);                    // each seam position 4x
+  for (const p of seams.slice(0, 50)) push([p[0] + 1e-9, p[1], p[2]]);           // same 1e-4 quantum, distinct float
+  for (const p of seams.slice(50, 80)) push([p[0], p[1] + 3e-5, p[2]]);          // a neighbour across no seam
+  push([0, 0.5, 1]); push([-0, 0.5, 1]); push([0, 0.5, -0]);                     // -0 welds 0, like "0" did
+  for (let i = 0; i < 200; i++) push([rnd(), rnd(), rnd()]);                      // singletons
+  const start = 40;
+  const a = { pos: pos.slice(), nrm: nrm.slice() }, b = { pos: pos.slice(), nrm: nrm.slice() };
+  oldSmoothSkin(a, start);
+  CarMaterials.smoothSkin(b, start);
+  assert.deepEqual(b.pos, pos, "positions untouched");
+  assert.deepEqual(b.nrm.slice(0, start * 3), nrm.slice(0, start * 3), "verts before start untouched");
+  assert.ok(maxNormalDelta(a.nrm, b.nrm) <= 1e-6, "same normals as the string weld");
+  assert.deepStrictEqual(b.nrm, a.nrm, "bit-identical in practice (same sums, same order)");
+  // Sub-quantum neighbours stayed apart: vertex 40+1200+i (offset by 1e-9) is not its seam's normal.
+  const seamN = (i) => b.nrm.slice((start + i) * 3, (start + i) * 3 + 3);
+  const offN = b.nrm.slice((start + 1200) * 3, (start + 1200) * 3 + 3);
+  assert.notDeepEqual(offN, seamN(0), "a distinct float inside one quantum does not weld");
+  CarMaterials.smoothSkin({ pos: [1, 2, 3], nrm: [0, 0, 2] }, 1);                // nothing after start: no-op
+});
+
+test("#12463: a built car body has the same normals with the quantised weld as with the old string weld", async () => {
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const FILES = ["js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/helmets.js", "js/car/car-geometry.js",
+    "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js",
+    "js/car/car-body-geom.js", "js/car/car3d.js"];
+  const buildWith = (swap) => {
+    const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
+    seedLog(ctx);
+    for (const f of FILES) {
+      const src = read(f);
+      vm.runInContext(swap && f === "js/car/car-materials.js" ? withOldSmoothSkin(src) : src, ctx, { filename: absSrc(f) });
+    }
+    const Car3D = vm.runInContext("Car3D", ctx);
+    assert.equal(String(vm.runInContext("CarMaterials.smoothSkin", ctx)).includes('.join(",")'), swap, "the build runs the weld asked for");
+    // smoothSkin runs only on the cockpit build (bolsters) and an own-halo build (halo skin + stem): build those.
+    return [{ cockpit: true }, { ownHalo: true, halo: 4 }, { ownHalo: true, halo: 1 }].map((o) =>
+      Car3D.build([0.8, 0.1, 0.1], [0.1, 0.1, 0.8], o));
+  };
+  const now = buildWith(false), old = buildWith(true);
+  assert.ok(read("js/car/car3d.js").match(/CarMaterials\.smoothSkin\(/g).length >= 4, "car3d still welds through smoothSkin");
+  for (let i = 0; i < now.length; i++) {
+    assert.ok(now[i].pos.length > 3000, "a real body built");
+    assert.deepEqual(Array.from(now[i].pos), Array.from(old[i].pos), "same geometry");
+    assert.ok(maxNormalDelta(Array.from(now[i].nrm), Array.from(old[i].nrm)) <= 1e-6, `build ${i}: normals within 1e-6`);
+  }
+});

@@ -67,10 +67,12 @@ const SceneryIdentity = (function () {
       }
       // Overhead slab intentionally spans tarmac (cars pass under) → RAW.
       const span = hw[k] * 2 + (pierGap + pierW) * 2 + 1.5;
-      overheadSpan({
+      // A refused deck (invalid frame, supportClear) returns false: no soffit
+      // either, or a plate floats over the road where no deck stands (#12627 A2).
+      if (!overheadSpan({
         id: `underpass-${k}`, frac: s, clearance: clearH,
         thickness: thick, depth, span, color: col,
-      });
+      })) return;
       // Underside soffit — slightly lighter so the portal mouth reads. It
       // hangs just BELOW the deck (the deck occupies clearance..+thickness);
       // centred inside the slab it could never render.
@@ -305,7 +307,7 @@ const SceneryIdentity = (function () {
       let box = [depth, h, len], c = vadd(a.c, a.u, top - h / 2 - a.c[1]);
       if (rejBox(c, box, b)) {
         box = [depth, thick, len]; c = vadd(a.c, a.u, thick / 2);
-        if (rejBox(a.c, box, b)) {
+        if (rejBox(c, box, b)) {   // test the box where it draws (#12437 M3)
           ctx.noteSuppressed("runoffApron", `runoffApron SUPPRESSED at k=${k} side=${side}: gap=${gap}`);
           return;
         }

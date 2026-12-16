@@ -371,10 +371,10 @@ const HudRelative = (function () {
   /** The words a screen reader says for one row. */
   function rowLabel(pos, code, self, gap, ahead, tyre, laps) {
     const g = gap.slice(1);
-    const side = ahead ? "ahead" : "behind";
+    // Literal keys, so gen-locales puts each one in en.json (#12436 M1).
     const dist = g === "--" ? I18n.t("hud.rel.gapUnknown", null, "gap unknown")
-      : g === "99+" ? I18n.t("hud.rel.over99." + side, null, "over 99 seconds " + side)
-      : I18n.t("hud.rel.gap." + side, { s: g }, "{s} seconds " + side);
+      : g === "99+" ? (ahead ? I18n.t("hud.rel.over99.ahead", null, "over 99 seconds ahead") : I18n.t("hud.rel.over99.behind", null, "over 99 seconds behind"))
+      : ahead ? I18n.t("hud.rel.gap.ahead", { s: g }, "{s} seconds ahead") : I18n.t("hud.rel.gap.behind", { s: g }, "{s} seconds behind");
     const lapWord = (n) => I18n.t("hud.rel.laps", { n }, "{n, plural, one {# lap} other {# laps}}");
     return pos + " " + (code || "") + (self ? ", " + I18n.t("hud.rel.you", null, "you") : ", " + dist)
       + ", " + I18n.t("hud.rel.tyre", { tyre }, "tyre {tyre}")

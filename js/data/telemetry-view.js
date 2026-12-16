@@ -7,7 +7,7 @@ const DataTelemetryView = (function () {
     const { laneRole, dcode, CHANNELS, cumDist, mapSpeedMax, mapSpeedColor, mapGearColor, speedText } = DataTelemetryModel;
     const { laneColors } = DataTelemetryModel.create(ctx);
     const renderer = DataTelemetryRender.create(ctx);
-    const { buildBases } = renderer;
+    const { buildBases, buildTraceBase } = renderer;
     const player = DataTelemetryPlayer.create(ctx, renderer);
     const { buildTransport, buildGauges, attachScrub, pauseAnim, paintFrame, updateTextSummary } = player;
     const fmtLap = (sec) => Dom.fmtLap(sec, "—");
@@ -130,7 +130,7 @@ const DataTelemetryView = (function () {
         tMax: 0, speedMax: 1, rpmMax: 1,
         playing: false, rate: 1, _raf: 0, _last: 0, onboard: false,
         chart: null, map: null, delta: null,
-        chartBase: null, mapBase: null, mapBaseOnboard: null, deltaBase: null, mapT: null,
+        chartBase: null, mapBase: null, mapBaseOnboard: null, onboardPose: null, deltaBase: null, mapT: null,
         sectors: null, mapMode: "speed", g: null, playBtn: null, a11ySummary: null, updateSummary: null
       };
       view.updateSummary = function () { updateTextSummary(view); };
@@ -252,7 +252,7 @@ const DataTelemetryView = (function () {
           item.addEventListener("click", function () {
             view.visible[ch.id] = !view.visible[ch.id];
             setState(item, view.visible[ch.id]);
-            buildBases(view); paintFrame(view);
+            buildTraceBase(view); paintFrame(view);   // traces only: map + delta keep their bases
           });
           legend.appendChild(item);
           return;
@@ -276,7 +276,7 @@ const DataTelemetryView = (function () {
           setState(b1, view.visible[ch.id]);
           setState(b2, view.visibleC[ch.id]);
           setState(lbl, view.visible[ch.id] || view.visibleC[ch.id]);
-          buildBases(view); paintFrame(view);
+          buildTraceBase(view); paintFrame(view);   // traces only: map + delta keep their bases
         }
         b1.addEventListener("click", function () { view.visible[ch.id] = !view.visible[ch.id]; repaint(); });
         b2.addEventListener("click", function () { view.visibleC[ch.id] = !view.visibleC[ch.id]; repaint(); });

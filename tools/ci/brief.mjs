@@ -141,7 +141,7 @@ import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--account <key>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -159,6 +159,15 @@ export const messageTarget = (account) => {
 };
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
+/** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
+ *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
+export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
+/** #12302: the tail of an attended brief, addressed to its reader. Pure. */
+export const attendedTail = (paths = []) => `ATTENDED:${paths.length ? ` ${paths.join(", ")}.` : ""} You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.`;
+/** #12302: an attended brief's STOP AND TELL ME: the default stop loses its PROTECTED clause (the brief owns a
+ *  PROTECTED path, so the clause fired every time); any other stop text is kept. Pure. */
+export const attendedStop = (stop) => (stop === DEFAULT_STOP ? ATTENDED_STOP : stop);
+export const ATTENDED_STOP = "the Done-when cannot be met inside OWNED: send the facts, change nothing";
 /** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
 export const STEWARD_LINE = "Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.";
 export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.";
@@ -300,6 +309,24 @@ export function attendedPaths(owned = []) {
   }
   return [...protectedPaths];
 }
+/** Is an OWNED entry a directory or wildcard pathspec (not one file)? A trailing `/`, a glob character, or a directory on
+ *  disk. Pure given `isDir`. */
+export const isDirEntry = (p, isDir = (f) => { try { return fs.statSync(path.join(REPO_ROOT, f)).isDirectory(); } catch { return false; } }) =>
+  /\/$/.test(p) || /[*?\[]/.test(p) || isDir(p);
+/** The tracked files one directory or wildcard pathspec names (`git ls-files`); [] when none or git fails. */
+export function lsOwned(spec) {
+  const r = gitRun(["ls-files", "-z", "--", spec], { trim: false });
+  return r.code === 0 ? r.out.split("\0").filter(Boolean) : [];
+}
+/** Each OWNED entry with the files it names (#12576): a file entry is itself; a directory or wildcard entry is its
+ *  tracked files (`ls`), or itself when it names none yet (a new directory). Pure given `ls` and `isDir`. */
+export function expandOwned(owned = [], { ls = lsOwned, isDir } = {}) {
+  return (owned || []).map((p) => String(p).replace(/^\.\//, "")).map((entry) => {
+    if (!isDirEntry(entry, isDir)) return { entry, files: [entry] };
+    const files = ls(entry);
+    return { entry, files: files.length ? files : [entry] };
+  });
+}
 export const ADMIT_ENV = "APEX_ADMIT";
 /** The admit count the caller passed: --admit=<n> / --admit <n> (a bare number or status-board's `admit N (…)` line),
  *  else $APEX_ADMIT; null when neither (no gate), NaN when unreadable. Pure. */
@@ -360,8 +387,8 @@ export function unitTests(dir = TEST_DIR) {
  *  Pure given `tests` ([{file, text}]). */
 /** Roster and hub files nearly every test names: never a reason to widen a carve's OWNED (#9584 field row 4). */
 export const CARVE_HUBS = ["tools/manifest.cjs", "tests/groups.json", "types/game-ctx.d.ts"];
-export function carveTests(owned = [], tests = unitTests()) {
-  const src = (owned || []).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+export function carveTests(owned = [], tests = unitTests(), expand = {}) {
+  const src = expandOwned(owned, expand).flatMap((e) => e.files).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
   const needles = [...new Set(src.flatMap((p) => [p, path.basename(p)]))];
   return tests.filter((t) => needles.some((n) => t.text.includes(n))).map((t) => t.file).filter((f) => !owned.includes(f));
 }
@@ -374,9 +401,11 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   return extra.filter((x) => !(s.owned || []).includes(x));
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
-export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p))) {
+export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
   if (!isCarve(s)) return null;
-  const added = (s.owned || []).filter((p) => /^js\/.*\.js$/.test(p) && !exists(p));
+  // A directory entry counts by its files; a js/ directory not on disk yet adds files too (#12576).
+  const added = expandOwned(s.owned, expand).flatMap((e) => e.files)
+    .filter((p) => (/^js\/.*\.js$/.test(p) || (/^js\//.test(p) && isDirEntry(p, () => false))) && !exists(p));
   const text = [s.scope, s.task, s.state, s.evidence, ...(s.humanSteps || [])].join(" ");
   if (!added.length || !/no ratchet raise/i.test(text) || /eagerCodeBytes|\blazy\b/i.test(text)) return null;
   return `a carve that adds ${added.join(", ")} asserts "No ratchet raise": a new js/ file is eager until the manifest says lazy; name its eagerCodeBytes booking in the branch fragment (or say it loads lazy)`;
@@ -425,14 +454,19 @@ export function readDoneTipRun({ api = ghApi } = {}) {
 export const specId = (s) => (s.kind === "TASK" ? (s.slug ?? s.number) : s.number);
 export const address = (kind, n) => `${kind} ${n}`;
 
-/** Human steps the owned paths predict. Pure. */
-export function predictSteps(owned = []) {
-  const files = (owned || []).map((p) => String(p).replace(/^\.\//, ""));
-  const prot = files.filter(isProtectedConfigPath), routine = files.filter((f) => isConfigPath(f) && !isProtectedConfigPath(f));
-  const ratchet = files.filter((f) => RATCHET_FILE.test(f));
+/** Human steps the owned paths predict. A directory entry is judged by its files (#12576): PROTECTED names each
+ *  protected file in it, routine and ratchet name the entry. Pure given `expand` ({ ls, isDir }). */
+export function predictSteps(owned = [], { attended = false, expand = {} } = {}) {
+  const entries = expandOwned(owned, expand);
+  const isRoutine = (f) => isConfigPath(f) && !isProtectedConfigPath(f);
+  const prot = [...new Set(entries.flatMap((e) => e.files.filter(isProtectedConfigPath)))];
+  const routine = entries.filter((e) => e.files.some(isRoutine)).map((e) => e.entry);
+  const ratchet = entries.filter((e) => e.files.some((f) => RATCHET_FILE.test(f))).map((e) => e.entry);
   const out = [];
   if (routine.length) out.push(`config-ok (routine: ${routine.join(", ")}): the orchestrator adds it after reading the diff; send the head sha once pushed`);
-  if (prot.length) out.push(`PROTECTED (${prot.join(", ")}): only Bryce's own config-ok tap covers it; propose the change instead of making it`);
+  if (prot.length) out.push(attended
+    ? `PROTECTED (${prot.join(", ")}): make the edit; Bryce's own config-ok tap on the PR covers it (#12302)`
+    : `PROTECTED (${prot.join(", ")}): only Bryce's own config-ok tap covers it; propose the change instead of making it`);
   if (ratchet.length) out.push(`ratchet-raise (${ratchet.join(", ")}): Bryce's own click; send the raise and its CEILING-HISTORY reason`);
   return out;
 }
@@ -601,10 +635,12 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
   const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
   const protectedPaths = attendedPaths(s.owned);
-  const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
+  const att = attended || protectedPaths.length > 0;
+  const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
+  const stop = att ? attendedStop(s.stopAndTell) : s.stopAndTell;
   const lines = [
-    BRIEF_HEADER,
+    att ? ATTENDED_HEADER : BRIEF_HEADER,
     `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? surveyLine(s) : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
@@ -620,11 +656,11 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
-    ...(s.stopAndTell ? [`STOP AND TELL ME: ${s.stopAndTell}`] : []),
+    ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
-    `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap`,
+    `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
@@ -635,9 +671,8 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
   ];
-  if (attended || protectedPaths.length) {
-    const paths = protectedPaths.length ? ` ${protectedPaths.join(", ")}.` : "";
-    lines.push(`ATTENDED ONLY:${paths} Hand this brief to Bryce's attended session. The required edit and config approvals still apply.`);
+  if (att) {
+    lines.push(attendedTail(protectedPaths));
     return lines.join("\n");
   }
   lines.push(

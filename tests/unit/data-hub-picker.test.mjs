@@ -107,9 +107,9 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
     sessionDrivers: () => defer("drivers", drivers),
     fastestLap: (sessionKey, num) => { fastestKeys.push({ sessionKey, num }); return defer("fastestLap", null); },
     driverStandings: () => defer("driverStandings", []), constructorStandings: () => defer("constructorStandings", []),
-    weather: () => defer("weather", null), livePositions: () => defer("pos", { values: [], cursor: null }),
+    liveWeather: () => defer("weather", { value: null, cursor: null }), livePositions: () => defer("pos", { values: [], cursor: null }),
     liveIntervals: () => defer("int", { values: {}, cursor: null }),
-    cancelAll() { cancels++; }, cacheEntryT: () => null,
+    cancelAll() { cancels++; },
   };
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
   const ctx = vm.createContext({ I18n: i18nStub(),  document, F1API, Log: { info() {}, warn() {} }, navigator: { onLine: true }, queueMicrotask, console,
@@ -1168,7 +1168,7 @@ test("an OpenF1 404 'No results found' is held for 10 min at most, even under a 
 // blank panel and an unhandled rejection. The refresh must end on the error card.
 test("a LIVE paint that throws on a malformed row shows the refresh error card", async () => {
   const h = harness();
-  h.api.weather = () => Promise.resolve({ get airT() { throw new Error("malformed weather row"); } });
+  h.api.liveWeather = () => Promise.resolve({ value: { get airT() { throw new Error("malformed weather row"); } }, cursor: null });
   h.DataHub.open("live"); await h.drain(); await h.flush();
   const card = h.content().querySelector(".dh-error");
   assert.ok(card, "the panel shows an error card, not a blank body");

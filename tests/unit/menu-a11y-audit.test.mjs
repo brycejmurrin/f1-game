@@ -1524,6 +1524,16 @@ test("the door itself is document capture, installed in TopModal.init (after loa
   assert.deepEqual(claimers, claims, "every claimEscape caller is a claim row");
 });
 
+test("IME cancellation reaches neither an Escape claim nor the screen door", () => {
+  const { TopModal } = bootTopModal(["select"]);
+  TopModal.claimEscape(() => assert.fail("a search claim would clear the query"));
+  for (const ime of [{ isComposing: true }, { isComposing: false, keyCode: 229 }]) {
+    const event = { key: "Escape", ...ime, preventDefault() { assert.fail("the IME owns this key"); } };
+    TopModal.onEscapeClaim(event);
+    TopModal.onEscape(event);
+  }
+});
+
 test("claimEscape: claims run in order, every claim is asked, a taken key is prevented and stopped; false and non-Escape pass", () => {
   const { TopModal } = bootTopModal(["select"]);
   const seen = [];

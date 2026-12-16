@@ -68,3 +68,26 @@ test("one CarDraw frame: draw-call count and digest are pinned (#9284 m3 carve m
 });
 
 const PIN = { count: 350, digest: "1cf38478d9c05b63" };
+
+test("the fixed hubs reuse wheel centres and axles without inheriting tyre spin", () => {
+  const { G, field, ctx, rec, carDraw } = carDrawVm();
+  field(() => 0);
+  const base = new Float32Array([0.8, 0.36, 0.48, 0, 0, 0.8, -0.6, 0, -0.6, 0.48, 0.64, 0, 7, 3, 51, 1]);
+  Object.assign(G.player, { speed: 59, steerVis: -0.72, wheelLock: 0.3, flatSpot: 0.4 });
+  G.STEER_SPEED_REF = 0;
+  carDraw.advanceWheelPhases(1 / 60);
+  const mul = ctx.M4.mulTo;
+  let calls = 0;
+  ctx.M4 = { ...ctx.M4, mulTo(...args) { calls++; return mul(...args); } };
+  carDraw.drawPlayerWheels(G.player, base, 0, {}, false, 0, 1.4, false);
+  assert.equal(rec.mats.length, 8);
+  for (let i = 0; i < 4; i++) {
+    const angle = i < 2 ? G.player.steerVis * ctx.PhysicsConsts.WHEEL_STEER_VIS : 0;
+    const s = Math.sin(angle), c = Math.cos(angle);
+    const local = new Float32Array([c * 1.4, 0, -s * 1.4, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
+    const expected = mul(new Float32Array(16), base, local);
+    assert.deepEqual(rec.mats[i + 4].slice(0, 12), Array.from(expected.slice(0, 12)));
+    assert.deepEqual(rec.mats[i + 4].slice(12), rec.mats[i].slice(12));
+  }
+  assert.ok(calls <= 4, `expected at most one full matrix product per wheel, got ${calls}`);
+});

@@ -610,6 +610,23 @@ test("clearing an exact context key preserves sibling contexts and clears the se
   assert.equal(saved["v2:monza:wet"].time, 42);
 });
 
+// #12459 H5: clear(id) called id.startsWith on any non-null id, so a number threw.
+test("clear() with a non-string id throws nothing and changes no store (#12459 H5)", () => {
+  const h = createHarness({ deferWrites: true });
+  h.Ghost.setTrack("monza", "dry");
+  recordLap(h.Ghost, 42);
+  h.Ghost.flush();
+  recordLap(h.Ghost, 40);   // a pending, faster PB
+  const disk = JSON.stringify([...h.disk]);
+  for (const id of [5, {}, true]) assert.equal(h.Ghost.clear(id), false, String(id));
+  assert.equal(JSON.stringify([...h.disk]), disk, "nothing written");
+  assert.equal(h.Ghost.bestTime(), 40, "the selected ghost stays");
+  h.Ghost.flush();
+  const cold = createHarness({ disk: Object.fromEntries(h.disk) });
+  cold.Ghost.setTrack("monza", "dry");
+  assert.equal(cold.Ghost.bestTime(), 40, "the pending save survived");
+});
+
 test("refused ghost deletion preserves the disk PB and a faster pending lap until retry", () => {
   for (const id of ["monza", "v2:monza:dry", null]) {
     const opts = { deferWrites: true };

@@ -658,7 +658,7 @@ test("spec-timings.yml yields the last 150 calls of the shared token before any 
   const fetch = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/spec-timings.yml"), "utf8")).jobs.merge.steps[0];
   const read = fetch.run.indexOf("gh api rate_limit");
   assert.ok(read >= 0, "the fetch step reads the budget");
-  for (const spend of ["gh run list", "gh run download"]) {
+  for (const spend of ["actions/workflows/ci.yml/runs", "gh run download"]) {
     assert.ok(read < fetch.run.indexOf(spend), `the read comes before ${spend}`);
   }
   const { spawnSync } = await import("node:child_process");
@@ -679,5 +679,40 @@ test("spec-timings.yml yields the last 150 calls of the shared token before any 
     assert.equal(ran(149), false, "under the 150-call reserve: no fetch, the job ends cleanly");
     assert.equal(ran(150), true, "at the reserve it fetches");
     assert.equal(ran("unknown"), true, "an unreadable budget fails open");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #12399 T3: the workflow_run gate keeps a fork's train/ branch out (head_repository == repository); the
+// dispatch fallback picks its own run, so it must apply the same filter. `gh run list --json` carries no head
+// repository, so the fallback reads the REST runs list and filters on head_repository.full_name.
+test("spec-timings.yml's dispatch fallback takes only a same-repository train run (#12399)", async () => {
+  const { parse } = await import("yaml");
+  const fetch = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/spec-timings.yml"), "utf8")).jobs.merge.steps[0];
+  // Run the step with RUN_ID unset (a dispatch) against a fake gh that applies the step's own --jq with jq.
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkTmpDir("timings-dispatch-");
+  try {
+    const out = path.join(dir, "out"), calls = path.join(dir, "calls"), runs = path.join(dir, "runs.json");
+    fs.writeFileSync(runs, JSON.stringify({ workflow_runs: [
+      { id: 1, head_branch: "train/evil", head_repository: { full_name: "fork/f1-game" } },
+      { id: 2, head_branch: "feature/x", head_repository: { full_name: "o/r" } },
+      { id: 3, head_branch: "train/20261215", head_repository: { full_name: "o/r" } },
+    ] }));
+    fs.writeFileSync(out, ""); fs.writeFileSync(calls, "");
+    fs.writeFileSync(path.join(dir, "gh"), [
+      "#!/bin/sh",
+      'if [ "$1 $2" = "api rate_limit" ]; then echo 5000; exit 0; fi',
+      `if [ "$1" = api ]; then echo "$2" >> "${calls}"; exec jq -r "$4" "${runs}"; fi`,
+      `echo "$*" >> "${calls}"`,
+    ].join("\n") + "\n", { mode: 0o755 });
+    const r = spawnSync("bash", ["-eo", "pipefail", "-c", fetch.run], { encoding: "utf8",
+      env: { PATH: `${dir}:/usr/bin:/bin`, RUNNER_TEMP: dir, GITHUB_OUTPUT: out, GH_REPO: "o/r" } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.split("\n").find((l) => l.startsWith("dispatch:")), "dispatch: newest successful train CI run is 3",
+      "the fork's train/evil (newest) is passed over");
+    assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
+      "repos/o/r/actions/workflows/ci.yml/runs?status=success&event=pull_request&per_page=100",
+      `run download 3 --pattern spec-timings-junit-* --dir ${dir}/junit-in`,
+    ], "one REST read of this repository's runs, then the download of the same-repository train run");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1413,6 +1413,38 @@ test("default settings ship DEBRIS off, so the stopped-car source must not depen
   assert.equal(D.get("debris"), "0");
 });
 
+test("StoppedCars: a career driver sharing a rival's number has an independent grid and stop timer", () => {
+  const scan = stoppedCars().create(), track = { total: 3000 };
+  const cars = [runner(44, 2940), runner(44, 2950)];
+  for (const c of cars) c.speed = 0;
+  const tick = seconds => {
+    let picture = null;
+    for (let i = 0; i < seconds * 4; i++) picture = scan.picture(cars, track, 0.25);
+    return picture;
+  };
+  assert.equal(tick(4), null, "neither car left its grid slot");
+  cars[0].s = 1500;
+  assert.equal(tick(2), null, "the stationary rival contributes no dwell time");
+  cars.reverse();
+  const yellow = tick(1);
+  assert.equal(yellow.n, 1);
+  assert.equal(yellow.sector, 1);
+  assert.equal(tick(11).level, 1);
+  assert.equal(tick(1).level, 2);
+  cars[1].speed = 20;
+  assert.equal(tick(1), null, "the other car never moved");
+});
+
+test("StoppedCars: fresh snapshots with duplicate numbers keep separate timers by seat", () => {
+  const scan = stoppedCars().create(), track = { total: 3000 };
+  const snapshot = s => [s, 2500].map((at, i) => ({ ...runner(44, at), speed: 0, driverId: "custom:" + i }));
+  scan.picture(snapshot(100), track, 0);
+  assert.equal(scan.picture(snapshot(105), track, 2), null);
+  const yellow = scan.picture(snapshot(105).reverse(), track, 1);
+  assert.equal(yellow.n, 1);
+  assert.equal(yellow.sector, 0);
+});
+
 test("StoppedCars: creeping across s=0 is not a move; a real 3 m move is (#10720 R4)", () => {
   const track = { total: 3000, def: { sectors: [0.3, 0.7] } };
   // 4 s at speed 0; s moves from s0 to s1 after the first frame. Returns the last non-null picture.
@@ -2108,6 +2140,22 @@ test("#10866 G022: a storm easing under a RED flag owes no SC-in cue when RED dr
   assert.equal(r.rc.level, 0, "the restart brings the race back to GREEN");
   r.adv(3);
   assert.equal(stormIns(r.notes), 0, "no STORM EASING — SAFETY CAR IN THIS LAP under GREEN");
+});
+
+test("a penalty runs inside the post-finish wait without truncating corrected time", () => {
+  const { finishDelay } = load(), POST_FINISH_CAP = 75;
+  for (const net of [false, true]) {
+    for (const penalty of [10, POST_FINISH_CAP + 5]) {
+      const post = { solo: !net, net, since: -1 };
+      const cars = [{ human: true, finished: true, finishT: 100, penalty }, { _nHuman: net }];
+      const delay = t => finishDelay(cars, t, 3, 0, post);
+      assert.equal(delay(100), 0);
+      assert.equal(post[net ? "first" : "since"], 100);
+      const end = 100 + Math.max(POST_FINISH_CAP, penalty);
+      assert.equal(delay(end - 0.01), 0);
+      assert.equal(delay(end), 0.1);
+    }
+  }
 });
 
 // #12246 (#11255 A5 decision A): practice keeps its cautions but tops out at VSC.

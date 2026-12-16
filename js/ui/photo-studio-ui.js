@@ -60,7 +60,7 @@ function create(G, deps) {
   const DEPTH_KEY = "apex26.photoDepthFocus";
   let depthFocus = (() => { try { return localStorage.getItem(DEPTH_KEY) === "1"; } catch (_) { return false; } })();
   const E = {}, session = [];
-  let last = null, raw = null, capturedOptions = null, focus = null, libraryPaint = 0, releaseCar = null, downloading = false;
+  let last = null, raw = null, capturedOptions = null, focus = null, libraryPaint = 0, releaseCar = null, downloading = false, pickingBackground = false;
   const mk = (tag, props, kids) => {
     const el = document.createElement(tag);
     if (props) for (const k in props) {
@@ -1122,9 +1122,15 @@ function create(G, deps) {
           finally { downloading = false; }
         }),
         button("MENU BACKGROUND", async () => {
-          let img = p.background;
-          if (!img) { try { img = await library("background", p.id); } catch (_) { /* session-only or storage unavailable */ } }
-          chooseBackground(img || p.thumb, p.aspect);
+          if (p.background) return chooseBackground(p.background, p.aspect);   // a visit-only row carries its image
+          if (pickingBackground) return;   // a double tap runs one read and one write (#12508)
+          const gen = st.generation; pickingBackground = true;
+          let img = null;
+          try { img = await library("background", p.id); } catch (_) { img = null; } finally { pickingBackground = false; }
+          if (gen !== st.generation || !st.open) return;   // closed or reopened while the read was pending
+          // Never save the low-res list thumb as the permanent menu background.
+          if (!img) return say("Full-size photo unavailable. The menu background is unchanged.");
+          chooseBackground(img, p.aspect);
         }),
         button("DELETE", async () => {
           const gen = st.generation, i = session.findIndex((x) => x.id === p.id);

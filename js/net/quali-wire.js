@@ -18,8 +18,8 @@ const QualiWire = (function () {
     // from ONE bucket per connection (RATES.quali): a real client sends
     // ~2.5 QLIVE/s plus one QUALI, and a GUEST's one link is the host relaying
     // the whole room, so it gets four drivers' worth (#5012).
-    const { validQuali, validQualiLive, QUALI_MIN_S, QUALI_MAX_S, EVENT_WINDOW_MS } = NetWire;
-    const QUALI_RATE = NetWire.RATES.quali.host, QUALI_GUEST_RATE = NetWire.RATES.quali.guest;
+    // The rate lives in NetWire.RATES.quali alone: no copy here to drift (#12492 N4).
+    const { validQuali, QUALI_MAX_S } = NetWire;
     // Register the QUALI/QLIVE receivers on a session. `ownsDriver(d)` is the
     // caller's sender binding — the lobby keys it on the HELLO profile filed
     // under the connection, NetPlay on the remote car it seated — because the
@@ -58,10 +58,8 @@ const QualiWire = (function () {
         },
       };
     }
-    return {
-      validQuali, validQualiLive, bindQuali, qualiReporters,
-      QUALI_MIN_S, QUALI_MAX_S, QUALI_RATE, QUALI_GUEST_RATE, EVENT_WINDOW_MS,
-    };
+    // Exactly what netplay.js destructures.
+    return { validQuali, bindQuali, qualiReporters, QUALI_MAX_S };
   }
   return { create };
 })();

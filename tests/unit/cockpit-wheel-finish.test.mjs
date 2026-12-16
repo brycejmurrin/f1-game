@@ -259,3 +259,41 @@ test("livery wheel finish follows paint material, preserves gloves and LCD, and 
   for (const i of structure) assert.equal(second.d.mat[i], M.FINISH_SURFACE.chrome);
   assert.equal(C.getCockpitWheel(chrome, "f1"), second);
 });
+
+// The rig's private builders, read by splicing one test-only hand-out before the IIFE's return (the module
+// exports none of them); rigX() reads no CarHero here, so the plain (non-hero) segment counts apply.
+function rigPrivates() {
+  const src = read("js/car/cockpit-rig.js"), at = "\n  return { init,";
+  assert.equal(src.split(at).length, 2, "one CockpitRig return to splice before");
+  const ctx = vm.createContext({ Log: { info() {}, warn() {}, error() {} } });
+  vm.runInContext(src.replace(at, "\n  globalThis.__rig = { _rigLiner, _rigTube };" + at), ctx, { filename: absSrc("js/car/cockpit-rig.js") });
+  return ctx.__rig;
+}
+
+// #12460 H3: _rigLiner's end-cap fan is triangles through _rigTri (3 vertices each), so no vertex is left
+// unreferenced; the old _rigQuad-and-truncate cap left one orphan per cap triangle.
+test("a _rigLiner build references every vertex it adds (no orphan cap vertices)", () => {
+  const ctx = rigPrivates();
+  const ring = (z) => [[0, 0, z], [1, 0, z], [1.2, 0.5, z], [1, 1, z], [0, 1, z], [-0.2, 0.5, z]];
+  const rings = [ring(0), ring(1), ring(2)], n = 6;
+  const out = { pos: [0, 0, 0], nrm: [0, 0, 1], col: [0, 0, 0], idx: [0, 0, 0] }, start = 1, idx0 = out.idx.length;
+  ctx._rigLiner(out, rings, [0.1, 0.1, 0.1]);
+  const verts = out.pos.length / 3, used = new Set(out.idx.slice(idx0));
+  for (let v = start; v < verts; v++) assert.ok(used.has(v), "vertex " + v + " is indexed");
+  const sideQuads = (rings.length - 1) * n, capTris = 2 * (n - 2);
+  assert.equal(out.idx.length - idx0, sideQuads * 6 + capTris * 3, "index count unchanged: 6 per side quad, 3 per cap triangle");
+  assert.equal(verts - start, sideQuads * 4 + capTris * 3, "3 vertices per cap triangle, not _rigQuad's 4");
+  assert.ok(out.pos.every(Number.isFinite) && out.nrm.every(Number.isFinite));
+});
+
+// #12460 H4: _rigTube's unit() guards a zero length (as _rigBeam's) so a duplicated path point stays finite.
+test("_rigTube with a duplicated path point yields only finite positions and normals", () => {
+  const ctx = rigPrivates();
+  for (const path of [[[0, 0, 0], [0, 0, 0], [0, 0, 1]], [[0, 0, 0], [0, 0, 1], [0, 0, 1]], [[0, 0, 0], [0, 0, 0]]]) {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    ctx._rigTube(out, path, 0.02, [0.1, 0.1, 0.1]);
+    assert.ok(out.pos.length > 0, "the tube is built");
+    assert.ok(out.pos.every(Number.isFinite), "pos finite for " + JSON.stringify(path));
+    assert.ok(out.nrm.every(Number.isFinite), "nrm finite for " + JSON.stringify(path));
+  }
+});

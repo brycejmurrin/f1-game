@@ -161,7 +161,7 @@ test.describe("mobile helmet visor budget", () => {
       CockpitOpts.setVisorReflections("light");
       CockpitOpts.setVisorRefraction("medium");
       PerfGov.setUserTier(2);
-      VisorOptics.tick(1 / 60, true, 30, false);
+      VisorOptics.tick(1 / 60, true, false);
       const port = document.body.style.getPropertyValue("--visor-port");
       const read = () => ({
         paints: VisorOptics.stats().paints, shed: VisorOptics.stats().shed,
@@ -179,13 +179,13 @@ test.describe("mobile helmet visor budget", () => {
       const minimalFilter = read().filter;
       document.body.removeAttribute("data-visor-budget");
       PerfGov.setUserTier(4);   // controlled pressure input; selected preset stays MEDIUM
-      for (let i = 0; i < 600; i++) VisorOptics.tick(1 / 60, true, 30, false);
+      for (let i = 0; i < 600; i++) VisorOptics.tick(1 / 60, true, false);
       const shed = read();
       PerfGov.setUserTier(2);
-      VisorOptics.tick(0, true, 30, false);
+      VisorOptics.tick(0, true, false);
       const restored = read();
       __apex.camera("chase");
-      VisorOptics.tick(0, true, 30, false);
+      VisorOptics.tick(0, true, false);
       return { before, shed, restored, reducedFilter, minimalFilter, mobile: GLX.isMobile, preset: GfxQuality.current(), exitShed: document.body.hasAttribute("data-visor-shed") };
     });
     expect([result.mobile, result.preset, result.exitShed]).toEqual([true, "medium", false]);

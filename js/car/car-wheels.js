@@ -884,7 +884,7 @@ const CarWheels = (function () {
     ];
     const _wheelLocal = new Float32Array(16);
     const _wheelWorld = new Float32Array(16);
-    const _fixedWheelLocal = new Float32Array(16);
+    const round32 = Math.fround;
     // Scratch opts for AI brake rings — mutated in place per frame so the car loop
     // doesn't allocate a fresh literal per ring (up to ~40/frame in a braking pack).
     const _ringOpts = { emissive: 0, roughness: 0.9, specular: 0, alpha: 1, noAlphaWrite: true };
@@ -1178,19 +1178,22 @@ const CarWheels = (function () {
           if (flareA > 0 && wd.front) farFlare(side, heatF, flareA);
           continue;   // brake rings are already off past 40 m
         }
-        const F = _fixedWheelLocal;
-        F[0] = cs*ws; F[1] = 0; F[2] = -ss*ws; F[3] = 0;
-        F[4] = 0; F[5] = 1; F[6] = 0; F[7] = 0;
-        F[8] = ss; F[9] = 0; F[10] = cs; F[11] = 0;
-        F[12] = L[12]; F[13] = L[13]; F[14] = L[14]; F[15] = 1;
         // DEFERRED, not drawn here. Interleaving rotating/fixed per wheel gives the
         // VAO sequence F,FFixed,F,FFixed,R,RFixed,R,RFixed — every consecutive pair
         // differs, so bindVAO's cache collapses NOTHING (the alternating-toggle
         // shape PERF-FINDINGS 1 already documents). Queued and flushed below in two
         // runs, the wheels are opaque (alpha 1 => depth write on, blend off) and
         // non-coplanar, so any order resolves identically under LEQUAL.
-        _wq[_wqN] || (_wq[_wqN] = new Float32Array(16));
-        M4.mulTo(_wq[_wqN], base, F);
+        // The fixed hub shares the rotating tyre's axle and centre. Its up
+        // axis follows the body and only its forward axis needs the steer.
+        const F = _wq[_wqN] || (_wq[_wqN] = new Float32Array(16));
+        const sx = round32(ss), sz = round32(cs); // same precision as the local matrix
+        for (let i = 0; i < 4; i++) {
+          F[i] = _wheelWorld[i];
+          F[4 + i] = base[4 + i];
+          F[8 + i] = base[i] * sx + base[8 + i] * sz;
+          F[12 + i] = _wheelWorld[12 + i];
+        }
         _wqMesh[_wqN] = wd.rear ? wm.RFixed : wm.FFixed;
         _wqN++;
         // Hot brake discs: an emissive ring floating just off the outer wheel face,

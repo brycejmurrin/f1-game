@@ -456,6 +456,32 @@ test("EVENT cap: non-critical drops above the outbound buffer; criticals arrive 
   }
 });
 
+test("EVENT send OperationError below the cap keeps criticals in order until drain", () => {
+  const { ep, event, state, done } = pcHarness();
+  try {
+    const go = '{"t":"go"}', start = '{"t":"start"}', sent = [];
+    event.bufferedAmount = 50000;
+    event.send = state.send = (data) => {
+      if (event.bufferedAmount) throw new DOMException("SCTP buffer full", "OperationError");
+      sent.push(data);
+    };
+    assert.equal(ep.send("state", "snapshot"), false);
+    assert.equal(ep.send("event", '{"t":"qlive"}'), false);
+    assert.equal(ep.send("event", go), true);
+    assert.equal(ep.send("event", start), true);
+    event.bufferedAmount = 10;
+    event.onbufferedamountlow();
+    assert.deepEqual(sent, [], "the first drain notification still had too little space");
+    event.bufferedAmount = 0; // no second threshold crossing and no incoming messages
+    assert.equal(ep.pump(), 0);
+    assert.deepEqual(sent, [go, start]);
+    event.onbufferedamountlow();
+    assert.deepEqual(sent, [go, start], "no duplicate on a late notification");
+    event.send = () => { throw new TypeError("oversized"); };
+    assert.equal(ep.send("event", go), false, "permanent errors are not backpressure");
+  } finally { done(); }
+});
+
 test("EVENT critical backlog is capped; a late BYE displaces the oldest", () => {
   class FakePC {
     constructor() {
@@ -892,6 +918,26 @@ test("a local close under backpressure sends the queued BYE before pc.close(), w
       await new Promise((r) => setTimeout(r, 450));
       assert.equal(g.pcClosed(), 1, "released by the ~500 ms cap");
     } finally { g.done(); }
+  } finally { h.done(); }
+});
+
+test("local close retries an SCTP-rejected BYE during the bounded linger", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const h = pcHarness(), sent = [];
+  try {
+    h.event.bufferedAmount = 50000;
+    h.event.send = (data) => {
+      if (h.event.bufferedAmount) throw new DOMException("full", "OperationError");
+      sent.push(data);
+    };
+    const bye = '{"t":"bye"}';
+    assert.equal(h.ep.send("event", bye), true);
+    h.ep.close();
+    assert.deepEqual(sent, []);
+    h.event.bufferedAmount = 0;
+    t.mock.timers.tick(50);
+    assert.deepEqual(sent, [bye]);
+    assert.equal(h.pcClosed(), 1);
   } finally { h.done(); }
 });
 

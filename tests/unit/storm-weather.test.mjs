@@ -210,6 +210,36 @@ test("lightning: LIGHTNING FLASH scales the sky dome; 0 = no sky flash, reduced 
   assert.deepEqual([reduced.maxSky, reduced.maxExp], [0, 0], "reduced motion zeroes it all");
 });
 
+test("thunder gain is clamp(strike.near, .15, 1) across the delay range (#12507 R6)", () => {
+  const ctx = context();
+  run(ctx, "js/core/hash32.js");
+  run(ctx, "js/race/storm.js");
+  run(ctx, "js/race/storm-flash.js");
+  const S = ctx.Storm, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const strikes = [];
+  for (let seed = 1; strikes.length < 200 && seed < 400; seed++) strikes.push(...S.schedule(seed, 0, 600, 1, "storm"));
+  const delays = strikes.map(s => s.delay);
+  assert.ok(Math.min(...delays) < S.THUNDER_MIN + 0.5 && Math.max(...delays) > S.THUNDER_MAX - 0.5,
+    "the sweep spans the delay range " + Math.min(...delays) + "–" + Math.max(...delays));
+  // A retuned range (delay 2 s now reads as near .3) must move the gain with it.
+  strikes.unshift({ t: 1, delay: 2, near: 0.3 });
+  for (const strike of strikes.slice(0, 201)) {
+    // Drive the real step() through one strike: the gain comes from the strike record, not a copy of the range.
+    const fx = ctx.StormFlash.create(); fx._ltBase = { ambientSky: [0, 0, 0], ambientGround: [0, 0, 0], exposure: 1 };
+    const heard = [], once = { done: false };
+    const Storm0 = ctx.Storm;
+    ctx.Storm = Object.create(Storm0, { strikeIn: { value: () => (once.done ? null : (once.done = true, strike)) } });
+    try {
+      const frame = { ambientSky: [0, 0, 0], ambientGround: [0, 0, 0], exposure: 1 };
+      const env = { raining: true, state: "race", raceT: 0, seed: 1, weather: "storm", reduced: true, frame,
+        LT: { lightning: 1 }, audio: { thunder: v => heard.push(v) }, clamp };
+      for (let t = 0; t < strike.delay + 1; t += 0.25) { env.raceT = t; fx.step(0.25, env); }
+    } finally { ctx.Storm = Storm0; }
+    assert.equal(heard.length, 1, "one thunder per strike");
+    assert.equal(heard[0], clamp(strike.near, .15, 1), "gain follows Storm's near for delay " + strike.delay);
+  }
+});
+
 test("Storm no longer exports asRain (WeatherArc / TyreModel own the storm→rain map)", () => {
   const { S } = bootArc();
   assert.equal(Object.prototype.hasOwnProperty.call(S, "asRain"), false);

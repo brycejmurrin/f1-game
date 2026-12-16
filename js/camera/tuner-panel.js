@@ -201,7 +201,7 @@ function buildTools(host) {
   allBtn.textContent = "HERE → ALL";
   allBtn.title = "Copy this camera's per-mode edits onto every other camera. Click twice to confirm.";
   // Two clicks to confirm (Dom.armSlot, #9576 m1): a 20 s window, the lighting tuner's measured reason.
-  let allArm = null, flashT = 0;
+  // allArm / flashT live in create() scope so closeCamTuner can disarm them (#12558 T1).
   allBtn.onclick = () => {
     clearTimeout(flashT);
     allArm = allArm || Dom.armSlot({ ms: 20000, cls: "on" });
@@ -453,9 +453,13 @@ function openCamTuner() {
   if (visualPage) visualPage.hidden = true;
   applyLive();
 }
+// HERE → ALL's arm and its "COPIED n ✓" flash timer (buildTools); create() scope so close can drop them.
+let allArm = null, flashT = 0;
 function closeCamTuner(showPauseMenu) {
   Log.info("game", "CamTunerPanel.close");
   resetArm?.disarm();   // a stale arm must not outlive the panel (one click would wipe on reopen)
+  allArm?.disarm();     // likewise HERE → ALL: one click on reopen would overwrite every mode
+  if (flashT) { clearTimeout(flashT); flashT = 0; const b = $("ct-copy-all-btn"); if (b) b.textContent = "HERE → ALL"; }
   $("camtune").hidden = true;
   document.body.classList.remove("lt-open");
   if (showPauseMenu && G.paused) {

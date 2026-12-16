@@ -36,7 +36,7 @@
 import { chromium } from "playwright";
 import http from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
-import { join, extname, resolve, dirname } from "node:path";
+import { join, extname, resolve, dirname, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 // The spike-train verdict, shared with tools/gfx/frame-hitch.mjs rather than
 // reimplemented: it is unit-tested both ways in
@@ -311,6 +311,23 @@ const beats = Math.max(1, Math.round(Number(flag("--beats", 15))) || 15);
 const drive = !process.argv.includes("--no-drive");
 const glErrDrainEveryPresent = argv.includes("--gl-err-drain");
 
+// The static server's path rule, kept pure (only node:path names) so
+// tests/unit/gpu-game-check-static.test.mjs can lift it out of this file and
+// run it: the script itself cannot be imported, it races at top level (#12399).
+// A file under root, or null. `f.startsWith(root)` was the old containment test
+// and it passed a SIBLING `<root>-x`, since the prefix carries no separator;
+// path.relative is exact. Dot segments (.git/, .env) are refused too, and a
+// malformed %-escape is a 404, not an exception thrown out of the handler.
+function resolveStatic(root, rawUrl) {
+  let url;
+  try { url = decodeURIComponent(String(rawUrl || "/").split("?")[0]); } catch (_) { return null; }
+  const f = join(root, url === "/" ? "index.html" : url.replace(/^[\\/]+/, ""));
+  const rel = relative(root, f);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+  if (rel.split(sep).some((seg) => seg.startsWith("."))) return null;
+  return f;
+}
+
 function serve() {
   // A server rooted at the wrong directory answers 404 to everything, which is
   // INDISTINGUISHABLE from a slow boot: both are silence until a timeout. Fail
@@ -322,11 +339,8 @@ function serve() {
   }
   return new Promise((res, rej) => {
     const s = http.createServer((req, rp) => {
-      const url = decodeURIComponent((req.url || "/").split("?")[0]);
-      const f = join(ROOT, url === "/" ? "index.html" : url.replace(/^\/+/, ""));
-      // Path containment: a static server that follows ../ out of the repo is a
-      // hazard even in CI, and it costs one comparison to refuse.
-      if (!f.startsWith(ROOT) || !existsSync(f)) { rp.writeHead(404); rp.end("nope"); return; }
+      const f = resolveStatic(ROOT, req.url);
+      if (!f || !existsSync(f)) { rp.writeHead(404); rp.end("nope"); return; }
       try {
         rp.writeHead(200, { "content-type": MIME[extname(f)] || "application/octet-stream" });
         rp.end(readFileSync(f));

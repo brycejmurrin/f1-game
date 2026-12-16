@@ -12,7 +12,6 @@ const {
   maxWallAtStep,
   summariseTrack,
   syntheticCliff,
-  featherBarrierEnds,
 } = require(path.join(ROOT, "tools/track/barrier-jumps.cjs"));
 const {
   assertFleetCaps,
@@ -34,6 +33,17 @@ function withTrack(env, def, check) {
     env.trim(0);
     env.release(track);
   }
+}
+
+// The one featherBarrierEnds body is the engine's (build-props.js); the tool copy is gone (#12437 M1).
+let engineFeather;
+function featherBarrierEnds(arr, hw, cliff, nodes, protect) {
+  if (!engineFeather) {
+    const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
+    engineFeather = buildContext().sandbox.TrackBuildProps.featherBarrierEnds;
+    assert.equal(typeof engineFeather, "function", "engine featherBarrierEnds is exported");
+  }
+  return engineFeather(arr, hw, cliff, nodes, protect);
 }
 
 function measuredFleet() {
@@ -95,38 +105,67 @@ test("featherBarrierEnds turns a 7.9 cliff into steps under 1.5 m (would fail be
   for (let i = 0; i < n; i++) arr[i] = hw[i] + 9;
   arr[10] = hw[10] + 1.1;
   assert.ok(maxAdjOver(arr, hw) > 7.5, "precondition: cliff present");
-  featherBarrierEnds(arr, hw, { nodes: 5, cliff: 1.5 });
+  featherBarrierEnds(arr, hw, 1.5, 5, null);
   assert.ok(maxAdjOver(arr, hw) < 1.5, `after feather maxOver=${maxAdjOver(arr, hw)}`);
   // Tight face must not rise.
   assert.ok(Math.abs((arr[10] - hw[10]) - 1.1) < 1e-5, `tight face raised to ${arr[10] - hw[10]}`);
 });
 
-test("featherBarrierEnds: engine copy (build-props.js) matches the tool copy on one cliff fixture", () => {
-  // build-props.js keeps a hand-synced copy ("Keep in lockstep with
-  // tools/track/barrier-jumps.cjs"); this pins the lockstep (#10154 m3).
-  const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
-  const engine = buildContext().sandbox.TrackBuildProps.featherBarrierEnds;
-  assert.equal(typeof engine, "function", "engine featherBarrierEnds is exported");
-  const n = 48;
-  const hw = new Float32Array(n);
-  for (let i = 0; i < n; i++) hw[i] = 7 + (i % 5) * 0.3;
-  const base = new Float32Array(n);
-  for (let i = 0; i < n; i++) base[i] = hw[i] + 9;
-  base[10] = hw[10] + 1.1;                                       // drop then rise (one-node cliff)
-  for (let i = 30; i < 36; i++) base[i] = hw[i] + 2;             // a wider tight stretch
-  base[47] = hw[47] + 0.8;                                       // wraps across the seam
-  // Pit-keep stand-in: 28..30 hits the outer skip (k=29 protected); 7..8 sit
-  // inside the node-10 ramp, so the inner per-node skip must leave them alone.
-  const protect = (k) => (k >= 28 && k <= 30) || k === 7 || k === 8;
-  for (const [cliff, nodes, prot] of [[1.5, 5, null], [2, 3, protect], [null, null, protect]]) {
-    const a = Float32Array.from(base), b = Float32Array.from(base);
-    engine(a, hw, cliff, nodes, prot);
-    featherBarrierEnds(b, hw, { cliff: cliff == null ? undefined : cliff, nodes: nodes == null ? undefined : nodes, protect: prot });
-    assert.ok(a.some((v, i) => v !== base[i]), `fixture feathers something (cliff=${cliff})`);
-    // The copies order the ramp sum differently ((hw+oJ)+x vs hw+(oJ+x)): allow 1 ulp-ish.
-    for (let i = 0; i < n; i++)
-      assert.ok(Math.abs(a[i] - b[i]) < 1e-5, `copies diverge at ${i}: ${a[i]} vs ${b[i]} (cliff=${cliff}, nodes=${nodes}, protect=${!!prot})`);
-    if (prot) for (const k of [7, 8]) assert.equal(a[k], base[k], `protected node ${k} lowered`);
+// Three shapes the engine body must keep (#12437 M1: terminus, protected pit keep, short array).
+test("featherBarrierEnds shapes: terminus, protected pit keep, short array", () => {
+  // 1. Terminus: a run-off end across the seam, ramp on both sides, never raises a node.
+  {
+    const n = 48;
+    const hw = new Float32Array(n);
+    for (let i = 0; i < n; i++) hw[i] = 7 + (i % 5) * 0.3;
+    const base = new Float32Array(n);
+    for (let i = 0; i < n; i++) base[i] = hw[i] + 9;
+    for (let i = 30; i < 36; i++) base[i] = hw[i] + 2;           // a wider tight stretch
+    base[47] = hw[47] + 0.8;                                       // wraps across the seam
+    const a = Float32Array.from(base);
+    for (let pass = 0; pass < 3; pass++) featherBarrierEnds(a, hw, null, null, null);
+    assert.ok(maxAdjOver(base, hw) > 6, "precondition: termini present");
+    assert.ok(maxAdjOver(a, hw) < 1.5 + 1e-5, `terminus maxOver=${maxAdjOver(a, hw)}`);
+    for (let i = 0; i < n; i++) assert.ok(a[i] <= base[i], `node ${i} raised ${base[i]} -> ${a[i]}`);
+    assert.equal(a[47], base[47], "tight face at the seam held");
+    assert.ok(a[46] < base[46] && a[0] < base[0], "both sides of the seam ramp");
+  }
+  // 2. Protected pit keep: the outer skip (k protected) and the inner per-node skip both hold.
+  {
+    const n = 48;
+    const hw = new Float32Array(n).fill(7);
+    const base = new Float32Array(n);
+    for (let i = 0; i < n; i++) base[i] = hw[i] + 9;
+    base[10] = hw[10] + 1.1;                                       // one-node cliff
+    for (let i = 30; i < 36; i++) base[i] = hw[i] + 2;
+    const keep = (k) => (k >= 27 && k <= 29) || k === 7 || k === 8;
+    const a = Float32Array.from(base);
+    featherBarrierEnds(a, hw, 2, 3, keep);
+    for (const k of [7, 8, 27, 28, 29]) assert.equal(a[k], base[k], `protected node ${k} lowered`);
+    assert.ok(a[9] < base[9], "unprotected ramp node 9 still feathered");
+    assert.ok(a[36] < base[36], "far side of the tight stretch still feathered");
+    const open = Float32Array.from(base);
+    featherBarrierEnds(open, hw, 2, 3, null);
+    assert.ok(open[29] < base[29] && open[8] < base[8], "same fixture without keep lowers those nodes");
+  }
+  // 3. Short arrays: under 2 nodes or mismatched lengths are no-ops; a 3-node ring wraps without raising.
+  {
+    const one = new Float32Array([16]);
+    featherBarrierEnds(one, new Float32Array([7]), null, null, null);
+    assert.equal(one[0], 16);
+    const mis = new Float32Array([16, 8.5, 16]);
+    featherBarrierEnds(mis, new Float32Array([7, 7]), null, null, null);
+    assert.deepEqual(Array.from(mis), [16, 8.5, 16]);
+    const hw = new Float32Array([7, 7, 7]);
+    const base = new Float32Array([16, 8.1, 16]);
+    const a = Float32Array.from(base);
+    featherBarrierEnds(a, hw, null, 5, null);                      // nodes > n: the ramp wraps the ring
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Number.isFinite(a[i]) && a[i] <= base[i], `node ${i}: ${base[i]} -> ${a[i]}`);
+      assert.ok(a[i] - hw[i] >= base[1] - hw[1] - 1e-5, `node ${i} pulled below the tight face`);
+    }
+    assert.equal(a[1], base[1], "tight face held");
+    assert.ok(a[0] < base[0] && a[2] < base[2], "both wide nodes lowered");
   }
 });
 

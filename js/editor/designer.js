@@ -1746,6 +1746,7 @@ const TrackDesigner = (function () {
       onClose = opts?.onClose || null;
     }
     if (cv) cv.reset();
+    if (prof) prof.reset();   // a drag or live height from the last visit must not carry in (#12419 M1)
     // A fresh page has the player's unsaved draft only on disk: bring it in
     // first, so a share link's design replaces it through stash(), not over it.
     if (!design && opts && opts.design) {
@@ -1794,6 +1795,7 @@ const TrackDesigner = (function () {
     cancelLibraryImport(false);
     if (repair) repair.cancel();
     if (cv) cv.reset();
+    if (prof) prof.reset();
     hideCtx();
     // An unanswered KEEP MINE / USE THEIRS sheet is fixed to body: leaving drops the save (G431).
     dismissLabel();

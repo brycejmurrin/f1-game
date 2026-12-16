@@ -526,6 +526,67 @@ test("optional colour inheritance and palette selection stay accessible through 
   assert.equal(none.getAttribute("aria-pressed"), "true", "history/restore also synchronizes the NONE state");
 });
 
+test("a colour drag tick moves at most two chip marks across 45 palette rows (#12477 R7)", () => {
+  const dom = makeDom(), draft = {}, cols = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"];
+  for (let i = 0; i < 45; i++) draft["k" + i] = cols[i % cols.length];
+  const ctx = vm.createContext({ document: dom.document, d: draft, LIV_ROW_HINT: {},
+    palRows: [], deps: [], surfaceControls: null, flushLivPreview() {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/livery-design-editor.js"), "utf8"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
+  const sheet = source("js/garage/setup-sheet.js");
+  loadDom(ctx);
+  ctx.COLS = cols;
+  vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
+    + 'let paletteKey = null; const paletteColours = () => new Map(COLS.map((c) => [c, c]));'
+    + fnSource(sheet, "const refreshPalettes = (drag) => {")
+    + ';\nfunction applyPreview(drag) { refreshPalettes(drag); }\n'
+    + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+  const rows = [];
+  const colorRow = vm.runInContext("colorRow", ctx);
+  for (let i = 0; i < 45; i++) rows.push(colorRow("ROW " + i, "k" + i, false));
+  vm.runInContext("refreshPalettes(false)", ctx);
+  const allChips = rows.flatMap((r) => r.querySelectorAll("button").filter((b) => b.dataset.csColour));
+  assert.equal(allChips.length, 45 * cols.length);
+  let toggles = 0;
+  for (const chip of allChips) {
+    const toggle = chip.classList.toggle.bind(chip.classList);
+    chip.classList.toggle = (...a) => { toggles++; return toggle(...a); };
+  }
+  const state = () => allChips.map((b) => b.classList.contains("active") + ":" + b.getAttribute("aria-pressed")).join(",");
+  const input = rows[0].querySelector("input");
+  input.value = "#0000ff"; input.oninput();
+  assert.ok(toggles <= 2, `one drag tick toggled ${toggles} chips`);
+  toggles = 0;
+  input.value = "#123456"; input.oninput();
+  assert.ok(toggles <= 2, `an off-palette drag tick toggled ${toggles} chips`);
+  input.value = "#00ff00"; input.oninput();
+  const dragged = state();
+  // The drag's end: what the full walk paints is what the drag left (today's final state).
+  input.onchange();
+  assert.equal(state(), dragged, "the drag left the same marks as the full walk");
+  for (let i = 0; i < 45; i++) {
+    const want = draft["k" + i];
+    for (const b of rows[i].querySelectorAll("button").filter((x) => x.dataset.csColour))
+      assert.equal(b.classList.contains("active"), b.dataset.csColour === want, `row ${i} ${b.dataset.csColour}`);
+  }
+});
+
+test("needDeflectors runs appearanceParts once while the style fields stay put (#12477 R7)", () => {
+  const sheet = source("js/garage/setup-sheet.js");
+  const from = sheet.indexOf("let deflKey"), to = sheet.indexOf("const finArtLive");
+  let calls = 0;
+  const ctx = vm.createContext({ d: { wheelsShape: "fitted", c1: "#ff0000" }, wheelParts: { _visual: { wheels: { deflector: 1 } } },
+    Car3D: { PART_STYLE_FIELDS: { wheelsShape: "wheels", aeroShape: "aero" },
+      appearanceParts: (p, liv) => { calls++; return liv.wheelsShape === "bare" ? { _visual: {} } : p; } } });
+  vm.runInContext(sheet.slice(from, to) + ";globalThis.needDeflectors = needDeflectors;", ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+  assert.equal(ctx.needDeflectors(), true);
+  ctx.d.c1 = "#00ff00";
+  assert.equal(ctx.needDeflectors(), true);
+  assert.equal(calls, 1, "two ticks with the same parts ran appearanceParts twice");
+  ctx.d.wheelsShape = "bare";
+  assert.equal(ctx.needDeflectors(), false, "a style change is seen");
+  assert.equal(calls, 2);
+});
+
 test("2026-motif designs: named, registered in their colour/line lists, and each paints distinct art", () => {
   const { D } = load();
   const motifs = ["keylineSplit", "halftone", "chevronStack", "gradBands", "slashBlock", "lineFade"];
@@ -773,4 +834,25 @@ test("numeric pattern fields pass through value(), so a stored 0 taper stays 0 (
   assert.equal(D.value({ patternWidth: 40 }, "patternWidth"), 40);
   assert.equal(D.value({ patternWidth: "40" }, "patternWidth"), 40, "editor strings still parse");
   assert.equal(D.value({ patternWidth: NaN }, "patternWidth"), D.value({}, "patternWidth"), "non-finite → default");
+});
+
+// #12522 review: the SHARE CODE block's own chip helper shadowed the module-level mk(), so the row's mk() call hit the
+// TDZ and the TEAM & DRIVER options build threw whenever ShareCode loaded.
+test("the SHARE CODE block builds its row with ShareCode loaded (#12522)", () => {
+  const sheet = source("js/garage/setup-sheet.js");
+  const from = sheet.indexOf('if (typeof ShareCode !== "undefined" && ShareCode.encode)');
+  const to = sheet.indexOf("// BACK stays only when DONE");
+  assert.ok(from > 0 && to > from, "share block found");
+  const mkDef = sheet.slice(sheet.indexOf("const mk = (t, c) =>"), sheet.indexOf("\n", sheet.indexOf("const mk = (t, c) =>")));
+  assert.match(mkDef, /^const mk = \(t, c\) =>/);
+  const dom = makeDom(), opts = dom.document.createElement("div");
+  const ctx = vm.createContext({
+    document: dom.document, ShareCode: { encode: () => ({ ok: false }) }, Teams: { LIST: [{ id: "t1" }] }, G: { teamIdx: 0 },
+    csLabel: (t) => { const e = dom.document.createElement("div"); e.textContent = t; return e; }, opts,
+  });
+  vm.runInContext(`${mkDef}\nfunction share(optsEl) {\n${sheet.slice(from, to)}\nshare(opts);`, ctx,
+    { filename: absSrc("js/garage/setup-sheet.js") });
+  const row = opts.children.find((e) => e.id === "cs-share-code-row");
+  assert.ok(row, "#cs-share-code-row built");
+  assert.deepEqual(row.children.map((b) => b.id), ["cs-share-setup", "cs-share-livery"]);
 });

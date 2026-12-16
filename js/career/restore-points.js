@@ -131,18 +131,22 @@ const CareerRestorePoints = (function () {
       if (d.flavour && d.flavour !== f) return true;
       try { const m = SaveMigrate.migrateCareer(SaveMigrate.cloneJson(Object.assign({}, d, { v }))); return !m || m.flavour !== f; } catch (_) { return true; }
     }
-    function summary(json) {
-      const d = JSON.parse(json), season = d.season || {};
+    // validItems keeps each point's parse so list() never parses a row twice (#12466 P3).
+    const parsedOf = new WeakMap();
+    function summary(json, row) {
+      const d = row && parsedOf.has(row) ? parsedOf.get(row) : JSON.parse(json), season = d.season || {};
       return { year: d.year, round: Number.isInteger(season.round) ? season.round : 0,
         team: typeof d.team === "string" ? d.team.slice(0, 64) : "", money: Number(d.money) || 0 };
     }
     async function capture(flavour, i, data, options) {
       const writer = store?.careerWriteStatus?.();
       if (writer && !writer.ok) return writer;
-      const key = slotKey(flavour, i), json = key && clean(data, flavour);
+      const key = slotKey(flavour, i);
       if (!key) return refused("invalid-or-too-large");
       const reason = options?.reason;
+      // The cheap boundary check runs before clean() serialises and migrates the save (#12466 P3).
       if (!["round", "before-import", "before-restore"].includes(reason)) return refused("explicit-boundary-required");
+      const json = clean(data, flavour);
       const owner = (captureOwners.get(key) || 0) + 1; captureOwners.set(key, owner);
       captureHealth.set(key, { state: "saving", at: now(), boundary: reason, reason: null });
       const finish = (result) => {
@@ -177,12 +181,13 @@ const CareerRestorePoints = (function () {
         if (!remaining || !x || typeof x.id !== "string" || x.id.length > 96 ||
             !Number.isFinite(x.at) || typeof x.json !== "string" || x.json.length * 2 > SNAPSHOT_BYTES ||
             (x.setups !== undefined && parseSheets(x.setups) === null) ||
-            parse(x.json) === null) return false;
+            !keepParse(x)) return false;
         remaining--;
         return true;
       });
     }
     function parse(json) { try { return JSON.parse(json); } catch (_) { return null; } }
+    function keepParse(x) { const d = parse(x.json); if (d === null) return false; parsedOf.set(x, d); return true; }
     async function read(flavour, i) {
       const key = slotKey(flavour, i); if (!key) return { ok: false, reason: "invalid-slot", items: [] };
       const failed = { ok: false, reason: "history-read-failed", items: [] };
@@ -194,7 +199,7 @@ const CareerRestorePoints = (function () {
     }
     async function list(flavour, i) {
       const r = await read(flavour, i);
-      return { ok: r.ok, reason: r.reason || null, items: r.items.map((x) => ({ id: x.id, at: x.at, reason: x.reason, bytes: x.json.length * 2, summary: summary(x.json) })) };
+      return { ok: r.ok, reason: r.reason || null, items: r.items.map((x) => ({ id: x.id, at: x.at, reason: x.reason, bytes: x.json.length * 2, summary: summary(x.json, x) })) };
     }
     function engaged() {
       return opts.inCareer ? opts.inCareer() : typeof Career !== "undefined" && Career.inCareer && Career.inCareer();
@@ -209,7 +214,7 @@ const CareerRestorePoints = (function () {
         const raw = disk.getItem("apex26." + key), current = store.get(key, null);
         const currentDamaged = damaged(current, flavour);
         const token = Object.freeze({ ok: true, flavour, slot: i, id, currentDamaged,
-          current: current && !currentDamaged ? summary(JSON.stringify(current)) : null, point: summary(row.json), at: row.at, reason: row.reason });
+          current: current && !currentDamaged ? summary(JSON.stringify(current)) : null, point: summary(row.json, row), at: row.at, reason: row.reason });
         previews.set(token, { key, revision: store.keyRevision(key), raw, session: JSON.stringify(current), json: row.json,
           setups: row.setups, sheets: sheetRevs(flavour, i) });
         return token;

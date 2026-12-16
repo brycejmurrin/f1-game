@@ -61,6 +61,15 @@ When a local `--changed` run widens, it starts the selected documentation and fi
 
 While a background floor runs, `node tools/ci/tooling-fast.mjs --last` shows its latest progress, including active test files and completed and failed counts. The waiter still uses the terminal verdict.
 
+On Linux containers where PID 1 leaves orphaned zombies, a dead process group can still answer signal zero.
+Check `ps -eo pid,ppid,pgid,stat,comm` for members in state `Z` with PPID 1. Prefer a container init that reaps
+children. For an existing workspace, prefix the test command with `python3 tools/env/with-subreaper.py`
+to collect orphaned descendants while the command runs. For example, use
+`python3 tools/env/with-subreaper.py node --test tests/unit/mcp-listing-cost.test.mjs`.
+For the background floor, keep `--await` so the wrapper lives through the run. It cannot collect earlier
+zombies or supervise jobs that outlive the foreground command. For scripted termination, signal only the
+wrapper PID. It forwards TERM, INT and HUP, so sending to the whole group may deliver a signal twice.
+
 A green local `--changed` floor seeds the pre-commit guard cache automatically
 when every selected test file ran, every guard file passed in full, and
 the checkout tree matched at the start and end of the run. Look for the
@@ -106,6 +115,11 @@ one pre-board leg with up to two top-ranked eligible specs within 180 seconds of
 (D-069). Eligible specs run whole with one worker and no retries. If none fits, there is no pre-board
 leg. A pre-board failure blocks boarding. The train runs the full deferred plan on its fold, and the gate
 lands a deferred PR only as a train car (`ci=TRAIN` when gated alone).
+A ready flip whose newest earlier run on the same head passed the draft fast tier on attempt 1 on the same base
+(`reuse-draft-fast.sh`) stands on that draft run (D-078): the ready-only jobs (smoke, sweeps, staged-boot,
+driving-model, renderer-macos, the page/slow node slices) skip, the verdict job marks the run, and merge-gate
+re-checks the draft run and lands the PR only as a train car, whose fold runs those jobs. A moved base, a red,
+cancelled or retried draft, or a push after the flip runs the full ready tier.
 A PR with `priority` or `deploy:red` on its ready run (or on a later push) runs its legs itself. The browser exemption applies only when every changed path qualifies as
 documentation or an audited Node-only path. A mixed diff containing a runtime
 change or an unknown path takes the normal browser route. Draft deferral

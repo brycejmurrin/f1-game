@@ -19,11 +19,13 @@ import { ROOT } from "../helpers/root.mjs";
 
 const FILE = "js/lighting/frame-lights.js";
 
-function load() {
+function load(lt = {}) {
   const clock = { now: 0 };
   const ctx = vm.createContext({
     performance: { now: () => clock.now },
-    LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampCull: 40, lampBehindBias: 5.25, lampCullFade: 0.35, lampReach: 1 } },
+    LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, lampCull: 40, lampBehindBias: 5.25, lampCullFade: 0.35, lampReach: 1,
+      tailLightMul: 1, brakeGlowMul: 1, ...lt } },
+    Tracks: { sample: (_t, s, o) => { o.p[0] = 0; o.p[1] = 0; o.p[2] = s; } },
     LightBudget: { MAX: 48, MOBILE: 24, TAIL_RESERVE: 5, slots: () => 48 },
     PerfGov: { tier: () => 0 },
   });
@@ -125,4 +127,58 @@ test("the spill reserve is latched: an autoTier flicker of brakeSpillEnabled pop
     for (const [k, v] of prev) assert.ok((cur.get(k) ?? 0) >= v - 0.05, `lamp ${k} holds its level (${v} -> ${cur.get(k)})`);
     prev = cur;
   }
+});
+
+// Hunt #12531 H1: paint mode rewrote the whole lit set into the glow buffer on
+// every call. A steady set (flicker 0, ranks reused, entry ramp settled) now
+// leaves _tlGlowBuf untouched; a set that moves rewrites what moved. H2: tailStart is one integer write.
+test("paint mode: the glow copy runs only when the lit set changed", () => {
+  const { FL, clock } = load();
+  const track = { _lights: street(12), total: 6000 }, eye = [0, 1.2, 500], fwd = [0, 0, 1];
+  const player = { s: 500, x: 0 }, cars = [player, { s: 520, x: 1 }, { s: 540, x: -1 }];
+  const frame = {};
+  const step = (e) => {
+    clock.now += 16;
+    FL.setFrameLights(frame, track, cars, e, 1, fwd, 0);
+    const lamps = frame.lights.slice();
+    FL.appendCarTailLights(frame, track, cars, player, false, null, null);
+    return lamps;
+  };
+  for (let f = 0; f < 90; f++) step(eye);               // ramp settles
+  // Trap every lamp slot of the glow buffer: a setter call is a write.
+  let writes = 0;
+  const g0 = frame.glowLights, nLamp = frame.tailStart * 15;
+  for (let i = 0; i < nLamp; i++) {
+    let v = g0[i];
+    Object.defineProperty(g0, i, { get: () => v, set: (x) => { writes++; v = x; }, configurable: true, enumerable: true });
+  }
+  for (let f = 0; f < 10; f++) {
+    const lamps = step(eye);
+    const g = frame.glowLights;
+    assert.notEqual(g, frame.lights, "paint mode draws the glow from its own copy");
+    assert.deepEqual(g.slice(0, lamps.length), lamps, "the glow copy's lamp prefix matches this frame's set");
+    assert.equal(g.length, lamps.length + 3 * 15, "lamps + three tail records, no stale tails");
+    assert.equal(frame.tailStart, lamps.length / 15);
+    assert.ok(Number.isInteger(frame.tailStart));
+  }
+  assert.equal(g0, frame.glowLights, "one reused buffer");
+  assert.equal(writes, 0, "an unchanged lit set writes nothing into the glow buffer");
+  const moved = step([0, 1.2, 800]);                    // a rank rebuild moves the set
+  assert.ok(writes > 0, "a changed set is written");
+  assert.deepEqual(frame.glowLights.slice(0, moved.length), moved);
+});
+
+test("emit mode: tailStart names the first tail record, as an integer", () => {
+  const { FL, clock } = load({ tailLightEmit: 1 });
+  const track = { _lights: street(12), total: 6000 }, eye = [0, 1.2, 500], fwd = [0, 0, 1];
+  const player = { s: 500, x: 0 }, cars = [player, { s: 520, x: 1 }];
+  const frame = {};
+  clock.now = 16;
+  FL.setFrameLights(frame, track, cars, eye, 1, fwd, 0);
+  FL.appendCarTailLights(frame, track, cars, player, false, null, null);
+  assert.equal(frame.glowLights, frame.lights);
+  assert.equal(frame.tailCount, 2);
+  assert.ok(Number.isInteger(frame.tailStart));
+  assert.equal(frame.tailStart, frame.lights.length / 15 - 2);
+  assert.equal(frame.lights[frame.tailStart * 15 + 2], 500 - 2.4, "the first tail record is the player's");
 });

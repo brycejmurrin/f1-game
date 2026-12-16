@@ -913,7 +913,7 @@ let _skyT = 0, _skyHold = false;   // hold: __apex.renderClock(t, true) freezes 
 // Cloud cover target for the current session: set once in applyRaceSettings()
 // and held constant so the sky doesn't shift mid-race (only the shader animates).
 const stormFx = StormFlash.create();
-const feel = { shake: 0, camRoll: 0, hitStop: 0, startHold: 0, restartPending: false };
+const feel = { shake: 0, camRoll: 0, hitStop: 0, startHold: 0, countHold: false, restartPending: false };
 let _cloudBase = 0.4;
 // OS REDUCE MOTION for GAME-WORLD motion, which no stylesheet can reach (the
 // CSS already honours it for menus; the shake that causes trouble is the 3D
@@ -1759,7 +1759,7 @@ function redFlagRestart() {
   scPassCall(scWatch.settle());   // a place owed under the caution is charged, not wiped by the reset (#10711 R4)
   Scopes.exit("race", { why: "restart-red", phase: "grid" });   // pass watches: teleported grid — a give-back or blue-flag clock from before the flag must not run on
   feel.camRoll = 0; camSlipSm = 0; feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1;
-  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
+  setState("count", "red-flag-restart"); countT = 0; feel.countHold = false; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
   els.lights.hidden = false;
   for (const l of els.lights.children) l.classList.remove("on");
   lapRec.sectorIdx = player ? sectorAt(player.s) : 0; lapRec.sectorStartT = player ? player.lapTime : 0; lapRec.sectorValid = false;
@@ -2597,7 +2597,7 @@ async function startRaceBody() {
   // Break the remaining sync legs (settings → car meshes) into separate tasks.
   // Skip in game-vm: its setTimeout queue is only flushed by hand, not by settle().
   if (!vmNoFramePump) await yieldMain(); if (stale()) return false;
-  if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; } if (isCareer()) Career.markWeekendStarted();   // session loaded, no save conflict, track built: the round's brief locks
+  if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
   // PRACTICE IS PER-SESSION. Armed from the pause menu inside one session, it
   // must never survive into the next — a race that silently did not count
   // because the last one was practice is the worst possible failure here. The
@@ -2654,7 +2654,7 @@ async function startRaceBody() {
   const order = friendGrid ? friendGrid.map((id) => byId.get(id)) : gridFromQuali() ? quali.order(cars) : null;
   if (friendGrid && (!gridFromQuali() || order.length !== cars.length || order.some((c) => !c) ||
       new Set(order).size !== cars.length)) throw new Error("Friend race grid does not match the field");
-  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; }
+  if (!isQuali() && gridFromQuali() && !order) { loadingScreen.stop(); await openQuali(); return false; } if (isCareer()) Career.markWeekendStarted();   // loaded, no conflict, built, no quali redirect: the brief locks
   if (typeof LastOut !== "undefined") cars = LastOut.start(G, friendGrid ? cars : order || cars, player, !!room);
   RaceEntryProfile.mark("gridCountdown:start");
   gridUp(aeroDrill ? cars : friendGrid ? order : gridOrderFor(gridFromQuali() ? quali.order(cars) : null));
@@ -2713,7 +2713,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; feel.countHold = true; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2771,7 +2771,7 @@ async function startRaceBody() {
   const entryPlayer = player;
   if (!headlessMode && !document.hidden)
     await RaceEntryProfile.spanAsync("mirrorPrepare", () => mirrorPass.prepareRace());
-  if (stale()) return false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }
+  feel.countHold = false; if (stale()) return false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
@@ -4468,8 +4468,6 @@ function rankByProg(a) {
 // `ranked` stays in progress order (collisions and traffic scans read it). PERF-HUNT-4 B-F2.
 const _finRanked = [];
 function rankFinishers() {
-  _finRanked.length = 0;
-  for (let i = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked.push(ranked[i]);
   _finRanked.sort(RaceControl.finishOrder);
   for (let i = 0, k = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked[k++].rank = i + 1;
 }
@@ -4477,7 +4475,7 @@ function rankFinishers() {
 // Cutting _lk.track (a cache: lk.track !== track rebuilds it) leaves any other stale scratch holding a car, not a circuit.
 function releaseFieldScratch(quit) {
   if (quit && typeof HudReadouts !== "undefined") HudReadouts.gaps.reset();
-  ranked.length = 0; parked.length = 0; stillCars.length = 0; _colField.length = 0; _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
+  ranked.length = parked.length = _stopped.length = stillCars.length = _colField.length = _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
   _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = _tfSamp.px = NaN;
   for (let i = 0; i < cars.length; i++) if (cars[i] && cars[i]._lk) cars[i]._lk.track = null;
 }
@@ -4514,7 +4512,7 @@ function update(dt) {
     Log.info("game", "manual recover");
   }
   if (state === "count") {
-    if (drills?.active()?.staging) return; // hold until the rolling start is ready
+    if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start
     // In a session the countdown is driven by the SHARED clock rather than by
     // accumulated dt, and the random hold is dictated by the host. Both matter
     // for fairness: accumulating dt independently lets the two grids drift
@@ -4625,21 +4623,20 @@ function update(dt) {
   _atmo.tick(dt);   // the lighting cross-fade a weather-arc step started (no-op otherwise)
   checkRetirements(dt);
   if (typeof LastOut !== "undefined" && LastOut.tick(dt)) { G.endRace(); return; }   // LAST OUT (#9563): one car left ends the race, as the flag's endRace below does
-  // ranks by progress (reuse module-scope buffer, no per-step allocation).
   // RETIREMENTS ARE NOT IN THE FIELD. Dropping them here is one exclusion that
   // does four jobs: the HUD position stops counting a parked car, the AI stops
   // treating it as a blocker, resolveCollisions leaves it where it was put, and
   // the overtake target walks past it — all of which would otherwise need their
   // own `c.retired` check and one of them would eventually be forgotten.
-  ranked.length = 0;
-  for (let i = 0; i < cars.length; i++) if (!cars[i].retired) ranked.push(cars[i]);   // indexed, not for-of: update() runs unoptimized enough that each for-of allocated its iterator results (PERF-SCENE-CPU-2026-10-20)
-  rankByProg(ranked);
-  let nFin = 0;
+  // Refill by index before trimming. Clearing then pushing discards the backing store on V8.
+  let nRun = 0, nFin = 0;
+  for (let i = 0; i < cars.length; i++) if (!cars[i].retired) ranked[nRun++] = cars[i];
+  ranked.length = nRun; rankByProg(ranked);
   for (let i = 0; i < ranked.length; i++) {
     ranked[i].rank = i + 1;
-    if (ranked[i].finished) nFin++;
+    if (ranked[i].finished) _finRanked[nFin++] = ranked[i];
   }
-  if (nFin > 1) rankFinishers();
+  if (nFin > 1) { _finRanked.length = nFin; rankFinishers(); }
   if (!isPractice() && !isQuali() && !realRace.owns(player)) {
     scPassCall(scWatch.tick(player, ranked, raceCtl.level, 0));
     // Race only (TT/quali already gated): blue-flag compliance for the player.
@@ -4664,13 +4661,14 @@ function update(dt) {
   // walk: a lapped car is a lap away in ranked[] and beside you on the road.
   if (track && ranked.length) Collide.fillArcBuckets(ranked, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
   RaceControl.beginLineStep(cars, raceCtl.level !== RaceControl.RED); pits.stepBegin();
-  parked.length = 0; _stopped.length = 0; stillCars.length = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
+  let nParked = 0, nSlow = 0, nStill = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
   for (let i = 0; i < cars.length; i++) {
     const o = cars[i];
-    if (o.retired) { if (o.parkedOnRoad) parked.push(o); continue; }
-    if (AiDrive.slowHazard(o, vTop())) _stopped.push(o);
-    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars.push(o);
+    if (o.retired) { if (o.parkedOnRoad) parked[nParked++] = o; continue; }
+    if (AiDrive.slowHazard(o, vTop())) _stopped[nSlow++] = o;
+    if ((o.stillT = AiDrive.stallStep(o.stillT, o.speed, dt, state === "race" && !o.finished && !SportingRegs.inPit(o) && !o.inPitLane)) >= 1.5) stillCars[nStill++] = o;
   }
+  parked.length = nParked; _stopped.length = nSlow; stillCars.length = nStill;
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
   if (aiLod) aiLod.step(cars, state === "race" && session === "race" && !isPractice() && !netPlay.active(), raceCtl.level, raceT, player, track ? track.total : 0);
   PerfSpans.begin("ai"); raceCtl.stepGrip(true); try { for (let i = 0; i < cars.length; i++) updateCar(cars[i], dt, ranked); } finally { raceCtl.stepGrip(false); } PerfSpans.end("ai");   // per-car step: AI + player
@@ -4680,8 +4678,10 @@ function update(dt) {
   }
   RaceControl.settleLineStep();   // finishers cannot be promoted to a new incident
 
-  PerfSpans.begin("collide"); let field = ranked; if (parked.length) { field = _colField; field.length = 0; for (let i = 0; i < ranked.length; i++) field.push(ranked[i]); for (let i = 0; i < parked.length; i++) field.push(parked[i]); }
-  collide.resolveCollisions(field, dt); PerfSpans.end("collide");
+  PerfSpans.begin("collide"); if (nParked) {
+    for (let i = 0; i < nRun + nParked; i++) _colField[i] = i < nRun ? ranked[i] : parked[i - nRun];
+    _colField.length = nRun + nParked; }
+  collide.resolveCollisions(nParked ? _colField : ranked, dt); PerfSpans.end("collide");
 
   // Rapier debris side-world: reads car poses (kinematic mirrors), owns only
   // its own shards, writes NOTHING back to gameplay. Inert unless enabled.
@@ -8302,7 +8302,7 @@ function render(dt) {
   marshalPanels.update(fxDt);   // the posts' light panels: a held pause must not spend the 4 s green (#11414)
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
-  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(fxDt, onboard && !photoState.mode, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
   Droplets.tick(fxDt, onboard && !photoState.mode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
@@ -8670,7 +8670,7 @@ function tickBody(now) {
     const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc
     PerfGov.recordSimulation(stepped.steps, dropped);
     if ((state === "count" || state === "race") && typeof carDraw !== "undefined") carDraw.drainDeferredCarWarm(4, state === "count");   // rear grid atlases + casters, a budget a frame under the lights or after a green that skips them (go, goRolling; #5830); no CarDraw: results-cam.test
-    if (state === "count" && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
+    if (state === "count" && !feel.countHold && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
     _poseAt = now - physAcc * 1000;   // the stepped pose lags this frame by the unspent remainder
   } else _poseAt = null;
   renderAlpha = clamp(physAcc / PHYS_DT, 0, 1);   // 0..1 leftover fraction for render interp
@@ -9409,7 +9409,7 @@ els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
 function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
 function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults(quitting, settleNow = false) { if (!settleNow && !postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
+function skipToResults(quitting, settleNow = false) { if (!settleNow && !postFinishWait()) return false; resultT = 0; replayBuf.endScrub(); G.endRace(undefined, quitting); return true; }   // RealRace's wrap; a scrub skips it
 $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.

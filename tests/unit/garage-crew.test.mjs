@@ -599,3 +599,20 @@ test("workshop crew uploads ordered geometry with independent arrays in High and
     assert.equal(createHash("sha256").update(JSON.stringify(columns)).digest("hex"), hash, quality + " ordered mesh columns");
   }
 });
+
+test("alternating two crew styles builds the base meshes once (#12477 R8)", () => {
+  const { Crew, Arrival, meshes, freed } = load();
+  const liv = { c1: [0.7, 0.2, 0.1], c2: [0.1, 0.2, 0.7] }, eye = [-3, 2, -4];
+  const pose = Arrival.poseOut(1.8, Arrival.DEFAULT, true);
+  const print = (m) => createHash("sha1").update(Float32Array.from(m.d.pos)).update(Float32Array.from(m.d.col)).digest("hex");
+  Crew.setLook("classic"); meshes.length = 0;
+  Crew.draw(liv, eye, pose);   // classic: mechanics, body and the lollipop only
+  assert.equal(meshes.length, 3);
+  const base = meshes.slice(), basePrints = new Set(base.map(print));
+  for (let i = 0; i < 4; i++) Crew.draw(liv, eye, { ...pose, crew: i % 2 ? "welcome" : "guides" });
+  assert.ok(meshes.length > 3, "a style change still rebuilds the look");
+  assert.equal(meshes.filter((m) => basePrints.has(print(m))).length, 3, "the base meshes were built more than once");
+  assert.ok(base.every((m) => !freed.includes(m)), "a style change freed a base mesh");
+  Crew.draw({ c1: [0.2, 0.7, 0.1], c2: liv.c2 }, eye, pose);
+  assert.ok(base.every((m) => freed.includes(m)), "a new palette frees the old base");
+});

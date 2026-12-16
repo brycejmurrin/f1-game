@@ -25,7 +25,7 @@ function inputs(g) {
   return { w, wet: M4.isWet(w), rain: M4.isRain(w), storm: M4.isStorm(w), overcast: w === "overcast", fog: w === "fog" };
 }
 const { LT, buildTrackLights } = LightTune;
-const TUNE_DEFS = LightTune.TUNE_DEFS || [];
+const TUNE_DEFS = LightTune.TUNE_DEFS;
 
 const CLEAR_FOG_SCALE = 0.45;
 // FOG-weather EFFECTIVE density band (frame.fogDensity x LT.fogDensityMul, what the shaders
@@ -666,7 +666,7 @@ function _applyRaceBody() {
   }
   // Live lighting-tuner overrides on the CONDITION-derived values
   // Re-derived fresh from the branch values every call (applyRaceSettings re-runs
-  // whenever one of these knobs changes — see _APPLY_RACE_IDS), so they never
+  // whenever one of these knobs changes — see APPLY_RACE_IDS), so they never
   // compound. All default to a no-op.
   {
     // SUN / MOON WARMTH — white-balance the final direct key colour.
@@ -724,7 +724,7 @@ function _applyRaceBody() {
   };
   // Arm lightning timing (first strike after a random 3-8 s delay) — but only
   // when no countdown is already pending: applyRaceSettings re-runs on EVERY
-  // tuner drag tick for the _APPLY_RACE_IDS knobs, and unconditionally
+  // tuner drag tick for the APPLY_RACE_IDS knobs, and unconditionally
   // re-arming here kept pushing the strike 3-8 s away, so lightning never
   // fired while a sun/ambient slider was being dragged in the rain.
   if (!(G._ltNextT > 0)) { G._ltFlash = 0; G._ltNextT = 0; }   // a strike window opens at clock 0 — Storm.strikeIn is seeded, never Math.random (peers/replays agree)

@@ -41,7 +41,7 @@ const RaceControl = (function () {
   }
   function finishDelay(cars, raceT, lapsTarget, raceT0, post) {
     const ran = raceT - (raceT0 > 0 ? raceT0 : 0);
-    let anyHuman = false, allHumansDone = true, anyFinished = false, running = false, humanFinished = false;
+    let anyHuman = false, humansDone = true, anyFinished = false, running = false, humanFinished = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
       if (c.finished) anyFinished = true;
@@ -49,7 +49,7 @@ const RaceControl = (function () {
       if (!c.human && !c._nHuman) continue;
       anyHuman = true;
       if (c.finished && !c.retired) humanFinished = true;
-      if (!isOut(c)) allHumansDone = false;
+      if (!isOut(c)) humansDone = false;
     }
     // A time penalty is served on the CLOCK (classification sorts finishers by
     // finishT + penalty, game.js endRace), so a finisher carrying one is not
@@ -58,12 +58,22 @@ const RaceControl = (function () {
     // rival 3 s back with a +5 s penalty against it was filed as "still
     // running" — behind, on a result it had won. Bounded by the penalty
     // itself; the hard cap below still wins.
-    if (finishPending(cars, raceT, lapsTarget, raceT0)) return 0;
-    if (post) { if (!(anyHuman && allHumansDone)) post.since = -1; else if (post.since < 0) post.since = raceT; }
-    if (anyHuman && allHumansDone && post && post.solo && running) return raceT - post.since < POST_FINISH_CAP ? 0 : 0.1;
-    if (post && post.net) { if (!humanFinished) post.first = -1; else if (!(post.first >= 0)) post.first = raceT; }
-    if (humanFinished && !allHumansDone && post && post.net) return raceT - post.first < POST_FINISH_CAP ? 0 : 0.1;
-    if (anyHuman && allHumansDone) return 2.2;
+    // The penalty window and the wait for the field run concurrently. Only
+    // settlement waits on corrected time, even if that exceeds the usual cap.
+    const pending = finishPending(cars, raceT, lapsTarget, raceT0);
+    const done = anyHuman && humansDone;
+    if (post && (post.solo || !pending)) {
+      if (!done) post.since = -1;
+      else if (post.since < 0) post.since = raceT;
+    }
+    if (post?.net) {
+      if (!humanFinished) post.first = -1;
+      else if (!(post.first >= 0)) post.first = raceT;
+    }
+    if (pending) return 0;
+    if (done && post?.solo && running) return raceT - post.since < POST_FINISH_CAP ? 0 : 0.1;
+    if (humanFinished && !done && post?.net) return raceT - post.first < POST_FINISH_CAP ? 0 : 0.1;
+    if (done) return 2.2;
     if (!anyHuman && anyFinished) return 3.5;
     if (ran > 360 * lapsTarget) return 0.1;
     return 0;

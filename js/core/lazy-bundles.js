@@ -1050,18 +1050,20 @@ function ensureLightPresets() {
 // SETTINGS and RACE!; strict, so a second ask never re-evaluates the const. A
 // failed load is forgotten and the next ask fetches again; until it lands the
 // rigs play the "cut" cameras and the crews the shipped crew.
-let garageLoad = null;
+// GarageData can land before a sibling (e.g. scene-moods.js) fails. Keep the
+// core tables usable, but let the strict loader retry missing files next visit.
+let garageLoad = null, garageRetry = false;
 const garageReady = () => typeof GarageData !== "undefined" && !!GarageData;
 function ensureGarageData() {
   ensureSavesData();   // the GARAGE FILE row rides the same doors (setup-sheet reads garageRow synchronously)
-  if (garageReady() || !GARAGE_FILES.length) return Promise.resolve(garageReady());
   if (garageLoad) return garageLoad;
-  garageLoad = loadBackendScripts(GARAGE_FILES, [], { strict: true }).catch(() => false).then(() => {
+  if (!GARAGE_FILES.length || (garageReady() && !garageRetry)) return Promise.resolve(garageReady());
+  return (garageLoad = loadBackendScripts(GARAGE_FILES, [], { strict: true }).catch(() => false).then((ok) => {
+    garageRetry = !ok;
     garageLoad = null;
-    if (!garageReady()) Log.warn("game", "the garage's Blender tables did not load — the next garage visit asks again");
+    if (!garageReady()) Log.warn("game", "retry garage tables");
     return garageReady();
-  });
-  return garageLoad;
+  }));
 }
 // SAVES & DATA body (LAZY_SAVES_DATA, #4748): SettingsExportBody behind the FULL SettingsExport
 // façade. Asked for with the garage tables (idle, garage door, SETTINGS, RACE!), the agent surface

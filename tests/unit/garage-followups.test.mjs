@@ -1009,3 +1009,16 @@ test('a new podium or title repaints the live atlas but keeps the room geometry 
   const w = c.roomKeyStrings(team, liv, {}, { ...ctxOf(3), achievements: { ...ctxOf(3).achievements, wins: 2 } });
   assert.notEqual(a.geom, w.geom, 'a win must still rebuild the trophy shelf');
 });
+
+test('boardKey changes with the driver name, code and budget the boards paint (#12477 R4)', () => {
+  const c = vm.createContext({ GaragePrims: {}, Log: { warn() {} } });
+  vm.runInContext(read('js/garage/scene-dress.js') + '\n;globalThis.GarageDress = GarageDress;', c, { filename: absSrc('js/garage/scene-dress.js') });
+  const { boardKey } = c.GarageDress;
+  const info = (over = {}) => ({ unlimited: false, left: 10, budget: 100, stats: [{ value: 1 }], spec: [{ label: 'A' }],
+    ...over, driver: { num: 4, code: 'NOR', name: 'Lando Norris', ...over.driver } });
+  const base = boardKey(info());
+  assert.equal(boardKey(info()), base, 'the key is stable');
+  assert.notEqual(boardKey(info({ driver: { name: 'Other Driver' } })), base, 'a new name kept the stale DRIVER board');
+  assert.notEqual(boardKey(info({ driver: { code: 'OTH' } })), base, 'a new code kept the stale DRIVER board');
+  assert.notEqual(boardKey(info({ budget: 120 })), base, 'a new budget kept the stale BUDGET board');
+});

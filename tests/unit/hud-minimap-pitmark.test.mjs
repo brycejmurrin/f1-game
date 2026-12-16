@@ -322,3 +322,11 @@ test("a race (not a time trial) with a ghost loaded never resolves the replay gh
   h.G.timeTrial = true; h.map.draw();
   assert.equal(h.calls.replayGhost, 1, "a time trial with a ghost still resolves it");
 });
+
+test("a 0- or 1-point map draws nothing instead of throwing every frame (#12398 U1)", () => {
+  for (const map of [[], [[0.5, 0.5]]]) {
+    const h = minimap(); h.G.track.map = map;
+    assert.doesNotThrow(() => h.map.draw(), map.length + "-point map");
+    assert.equal(h.canvases.length, 0, "no background cached for a " + map.length + "-point map");
+  }
+});

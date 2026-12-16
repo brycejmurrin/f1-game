@@ -5,7 +5,6 @@ const SceneryNature = (function () {
   // Opt-in opaque broadleaf silhouettes, in a 12 m canonical frame. Each
   // [x,z,y,radius,lowerRise,capRise] lobe intersects the trunk/other lobes.
   // Heights/tints belong to placements, never to the model cache key.
-  const _treeOcc = new Set();
   const LOBED_CROWNS = [
     [[-0.6, -0.2, 3.8, 2.55, 2.4, 3.0], [0.7, 0.45, 4.3, 2.45, 2.7, 3.4], [-0.05, -0.65, 5.2, 2.05, 3.0, 3.8]],
     [[-0.7, 0.35, 3.5, 2.4, 2.5, 3.2], [0.6, -0.5, 4.8, 2.55, 2.2, 3.2], [0.2, 0.3, 5.4, 1.9, 2.8, 3.8]],
@@ -365,6 +364,7 @@ const SceneryNature = (function () {
     // so a later row cannot move its matching facet planes into that tree.
     // Numeric cell key (as cellKey above, #9055): a string key cost ~3x per Map.get.
     const TREE_CELL = 24, placedTrees = new Map(), treeKey = (x, z) => x * 100003 + z;
+    const _treeOcc = new Set();   // treeOccupied's visited-site scratch, one per create() (#12423 E3)
     const treeOccupied = (f, relocated) => {
       _treeOcc.clear();
       for (let x = Math.floor((f.c[0] - f.ex) / TREE_CELL); x <= Math.floor((f.c[0] + f.ex) / TREE_CELL); x++)
@@ -776,8 +776,11 @@ const SceneryNature = (function () {
       const c2 = [col[0] * 0.86, col[1] * 0.92, col[2] * 0.82];
       const vr = hash(k * 6.7 + side * 2.3 + dist), j = 0.85 + hash(k * 3.1 + side * 1.7 + dist) * 0.3;
       const lean = vr > 0.6 ? (vr - 0.6) * 1.3 * side : 0;
+      const span = 2 * (2.1 + h * 0.06) * j;   // the lowest tier's crown diameter
+      const rec = ctx.note("conifer", [a.c[0], a.c[1] + h * 0.55, a.c[2]], [span, h * 1.1, span], { k, side });
       out._mat = MAT.WOOD;
-      if (addCyl(out, vadd(a.c, a.u, -0.5), 0.3, h * 0.20 + 0.5, [0.34, 0.24, 0.15], 5, b) === false) { out._mat = 0; return; }   // no trunk, no crown (the pit complex keeps footings out)
+      // No trunk, no crown, no record (cypress's order, #12423 E1): the pit complex keeps footings out.
+      if (addCyl(out, vadd(a.c, a.u, -0.5), 0.3, h * 0.20 + 0.5, [0.34, 0.24, 0.15], 5, b) === false) { refuseNote(rec); return; }
       out._mat = MAT.FOLIAGE;
       swayOn(a.c, a.u, h * 0.20, h * 1.1);
       addCone(out, vadd(vadd(a.c, a.u, h * 0.14), a.r, lean * 0.14), (2.1 + h * 0.06) * j, h * 0.44, col, 7, b);
@@ -1102,7 +1105,10 @@ const SceneryNature = (function () {
       // Nominal envelope: lobes are radius ~1.1-2.0 spread over a ~0.6-1.1 m
       // offset, standing 2.2-3.2 m tall. A bush takes no size argument, so this
       // is the clump's typical extent rather than a measured bound.
-      ctx.note("bush", [p.c[0], p.c[1] + 1.4, p.c[2]], [3, 2.8, 3], { k, side });
+      const rec = ctx.note("bush", [p.c[0], p.c[1] + 1.4, p.c[2]], [3, 2.8, 3], { k, side });
+      // A bush whose every cone the guards refused drew nothing: take its record back (#12423 E2).
+      let landed = false;
+      const done = () => { out._mat = previousMat; if (!landed && ctx.unnote) ctx.unnote(rec); };
       const bc = col || [0.20, 0.38, 0.18];
       const c2 = [bc[0] * 0.90, bc[1] * 0.94, bc[2] * 0.88];
       const jh = hash(k * 4.3 + side * 2.1 + dist);
@@ -1117,10 +1123,10 @@ const SceneryNature = (function () {
         for (let i = 0; i < 6; i++) {
           const ang = i / 6 * 6.2832;
           const tip = vadd(vadd(vadd(p.c, p.u, 1.5), p.r, Math.cos(ang) * 1.3), p.t, Math.sin(ang) * 1.3);
-          addCone(out, vadd(p.c, p.u, 0.2), 0.34, 1.9, bc, 4,
-            [p.r, norm([tip[0] - p.c[0], 1.3, tip[2] - p.c[2]]), p.t]);
+          if (addCone(out, vadd(p.c, p.u, 0.2), 0.34, 1.9, bc, 4,
+            [p.r, norm([tip[0] - p.c[0], 1.3, tip[2] - p.c[2]]), p.t]) !== false) landed = true;
         }
-        out._mat = previousMat;
+        done();
         return;
       }
       if (bform === "grass") { lobes = 1; }   // a single low tussock
@@ -1131,9 +1137,9 @@ const SceneryNature = (function () {
         const lx = Math.cos(ang) * off, lz = Math.sin(ang) * off;
         const lc = vadd(vadd(p.c, p.r, lx), p.t, lz);
         const rad = (1.1 + lh * 0.9) * (lobes > 1 ? 0.82 : 1.15);
-        addCone(out, vadd(lc, p.u, -0.3 + lh * 0.1), rad, 2.2 + lh * 1.0, i === 0 ? bc : c2, DF.density ? 9 : 6, b);
+        if (addCone(out, vadd(lc, p.u, -0.3 + lh * 0.1), rad, 2.2 + lh * 1.0, i === 0 ? bc : c2, DF.density ? 9 : 6, b) !== false) landed = true;
       }
-      out._mat = previousMat;
+      done();
     };
 
     return { anchor, groundUnder, pine, tree, palm, conifer,

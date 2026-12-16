@@ -27,7 +27,7 @@ const VisorOptics = (function () {
   const HZ_REDUCED = 8;              // prefers-reduced-motion: the glints still follow the heading, more slowly
   // The light model and the port geometry load first (tools/manifest.cjs LAZY_RACE_SESSION edges, #9278 m2).
   const { MAX_GLINTS, clampTo, lightMap, lightField, clearLightField, publishLightField, warmWorld, copyLightMap } = VisorLight;
-  const { portBox, portPath, portImage, r2 } = VisorPort;
+  const { portBox, portPath, portImage, bezel, r2 } = VisorPort;
   const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
   const BUDGETS = [
     { name: "full", hz: HZ, glints: MAX_GLINTS, beams: true },
@@ -154,32 +154,16 @@ const VisorOptics = (function () {
     const n = typeof v === "string" && BEAMS[v] != null ? BEAMS[v] : +v;
     return Number.isFinite(n) ? clampTo(n, 0, 2) : 1;
   }
-  // Droplets (FULL, earlier) owns low() and the canvas finder. A harness that evals
-  // this file first still answers the same way.
+  // Droplets (FULL, earlier in the manifest) owns low() and the canvas finder: one copy of the insertion rule.
+  // With no owner (a harness that evals this file alone) the visor is not low and finds no canvas.
   function _fxOwner() { return typeof Droplets !== "undefined" ? Droplets : null; }
   function _fxLow() {
     const owner = _fxOwner();
-    if (owner && owner.low) return owner.low();
-    return typeof GfxQuality !== "undefined" && GfxQuality.current && GfxQuality.current() === "low";
+    return !!(owner && owner.low && owner.low());
   }
   function _fxFind(id, after) {
     const owner = _fxOwner();
-    if (owner && owner.lookupFxCanvas) return owner.lookupFxCanvas(id, { after: after });
-    let cv = null;
-    if (typeof document !== "undefined" && document.getElementById) {
-      cv = id === "fx-visor" ? document.getElementById("fx-visor") : document.getElementById("fx-droplets");
-    }
-    if (!cv && typeof document !== "undefined" && document.createElement && document.getElementById) {
-      const anchor = (after[0] === "fx-droplets" && document.getElementById("fx-droplets")) || document.getElementById("game");
-      if (anchor && anchor.parentNode) {
-        cv = document.createElement("canvas");
-        cv.id = id;
-        cv.setAttribute("aria-hidden", "true");
-        cv.hidden = true;
-        anchor.parentNode.insertBefore(cv, anchor.nextSibling);
-      }
-    }
-    return cv;
+    return owner && owner.lookupFxCanvas ? owner.lookupFxCanvas(id, { after: after }) : null;
   }
   // Read measured/crash pressure, never the user's tier floor: a healthy MEDIUM phone stays full.
   // Reuse the governor's settling/latch policy; resizing this canvas on each step would add allocation hitches.
@@ -547,8 +531,8 @@ const VisorOptics = (function () {
   }
 
   /** Once per rendered frame (game.js render, just before Droplets.tick). on: an onboard camera, racing, not photo mode. dt 0 = paused
-   *  (the last paint stays). vs is unused today (kept for the airflow/heat ideas); reduced: prefers-reduced-motion. */
-  function tick(dt, on, vs, reduced) {
+   *  (the last paint stays). reduced: prefers-reduced-motion. */
+  function tick(dt, on, reduced) {
     const helmet = _helmet();
     if (!helmet) { VisorLight.unblock(); _syncBend(false); _syncBudget(0); _show(false); return; }
     const visor = _opt("visor", "off");
@@ -714,18 +698,17 @@ const VisorOptics = (function () {
     return copyLightMap(m);
   }
   // The helmet's eye-port bezel painted into a HELMET photo: the live --visor-port layer is DOM,
-  // so a canvas readback never carries it. Same two layers as portImage: a soft inner falloff, then the edge.
+  // so a canvas readback never carries it. VisorPort.bezel is the one recipe portImage paints too: a soft inner falloff, then the edge.
   function capturePort(canvas, opts = {}) {
     const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
     if (!g || !w || !h || typeof Path2D !== "function") return false;
-    const shape = opts.shape || _savedShape(), soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
-    const frame = "M-400,-400H" + (w + 400) + "V" + (h + 400) + "H-400Z";
+    const bz = bezel(w, h, opts.shape || _savedShape());
     g.save();
     try {
-      g.fillStyle = "#07070c";
-      for (const [inset, alpha, blur] of [[soft * 0.9, 0.55, soft], [0, 0.93, sharp]]) {
-        if ("filter" in g) g.filter = "blur(" + r2(blur) + "px)";
-        g.globalAlpha = alpha; g.fill(new Path2D(frame + portPath(w, h, inset, shape)), "evenodd");
+      g.fillStyle = bz.color;
+      for (const l of bz.layers) {
+        if ("filter" in g) g.filter = "blur(" + r2(l.blur) + "px)";
+        g.globalAlpha = l.alpha; g.fill(new Path2D(bz.frame + l.d), "evenodd");
       }
     } finally { g.restore(); }
     return true;

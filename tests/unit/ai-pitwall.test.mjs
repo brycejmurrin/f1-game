@@ -108,6 +108,25 @@ test("the pit-call scratch keeps its key shape across the first think", () => {
   assert.ok(Object.hasOwn(ctx, "treadGain") && Object.hasOwn(ctx, "treadLapsLeft"));
 });
 
+test("an extra weather stop does not consume a later recorded Real Race stop", () => {
+  const c = car({ lap: 3, pitPlan: { scripted: true, stops: 2, lapsAt: [8, 14],
+    seq: ["medium", "hard", "soft"], realFrom: [9, 15], pitLossLaps: 0.2 } });
+  const rain = world({ wantTread: 2, wetness: 1 });
+  assert.equal(W.think(c, rain), "weather");
+  c.pitStops++;
+  c.tyre = { tread: 2, code: "W" };
+  W.alignPlan(c, rain.laps);
+  c.lap = 8;
+  assert.equal(W.think(c, rain), "plan", "the recorded lap 8 stop is still due");
+  assert.deepEqual(c.pitPlan.lapsAt, [3, 8, 14]);
+  assert.deepEqual(c.pitPlan.seq, ["medium", "wet", "hard", "soft"]);
+  assert.deepEqual(c.pitPlan.realFrom, [9, 15], "jump-in history is the original recording");
+  c.pitStops++;
+  assert.equal(W.alignPlan(c, rain.laps), false, "a wet stop on its scheduled lap consumes the slot");
+  c.lap = 14;
+  assert.equal(W.think(c, rain), "plan");
+});
+
 test("scripted stops and a spent rival call skip the field scan without losing caution checks", () => {
   const c = car({ lap: 7, experience: 1, awareness: 1 });
   const boxed = car({ prog: 75, pitState: "box" });

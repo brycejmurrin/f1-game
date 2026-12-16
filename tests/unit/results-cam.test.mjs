@@ -33,9 +33,24 @@ function boot(globals = {}, perfTier = 0) {
   return { ...R, ReplayBuf: vm.runInContext("ReplayBuf", ctx), M4: vm.runInContext("M4", ctx) };
 }
 
+test("orbitPose(..., out) writes into out and reuses its arrays (#12575)", () => {
+  const R = boot();
+  const out = { eye: [0, 0, 0], target: [0, 0, 0], fov: 0 };
+  const eye = out.eye, target = out.target;
+  assert.equal(R.orbitPose(10, 1, -5, 0, out), out);
+  assert.deepEqual([...out.eye], [10, 7, 13], "eye: ORBIT_RADIUS 18 out on yaw 0, ORBIT_HEIGHT 6 up");
+  assert.deepEqual([...out.target], [10, 2.2, -5]);
+  assert.equal(out.fov, 55);
+  assert.equal(R.orbitPose(-3, 2, 4, Math.PI / 2, out), out);
+  assert.equal(out.eye, eye, "second call reuses the eye array");
+  assert.equal(out.target, target, "second call reuses the target array");
+  assert.ok(Math.abs(out.eye[0] - 15) < 1e-9 && Math.abs(out.eye[2] - 4) < 1e-9 && out.eye[1] === 8, "second call moved the eye");
+  assert.deepEqual([...out.target], [-3, 3.2, 4]);
+});
+
 test("orbitPose is finite and highlightsReel respects budget + order", () => {
   const R = boot();
-  const pose = R.orbitPose(10, 1, -5, Math.PI / 4);
+  const pose = R.orbitPose(10, 1, -5, Math.PI / 4, { eye: [], target: [] });
   assert.ok(pose.eye.every(Number.isFinite));
   assert.ok(pose.target.every(Number.isFinite));
 

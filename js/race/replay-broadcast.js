@@ -466,8 +466,6 @@ const ReplayBroadcast = (function () {
       camTo(chooseWatchShot(G.player, kind, onAirShot, cuts));
     }
 
-    /** Every frame from RealReplay.tick: dt wall seconds; st = {script, T, speed, list, reel, followNum,
-     *  missingFootage(num), carOf(num), colourOf(num), running() -> [{key, prog, speed}] by progress}. */
     function pipLabelEl() {
       const e = typeof document !== "undefined" ? document.getElementById("bc-pip") : null;
       return e && e.querySelector ? e.querySelector(".bc-pip-label") : null;
@@ -501,6 +499,8 @@ const ReplayBroadcast = (function () {
       setPip({ key: pick.key, cam: pick.cam, label, at: wall, seen: wall });
     }
 
+    /** Every frame from RealReplay.tick: dt wall seconds; st = {script, T, speed, list, reel, followNum,
+     *  missingFootage(num), carOf(num), colourOf(num), running() -> [{key, prog, speed}] by progress}. */
     function tick(dt, st) {
       if (!on || !st) return;
       wall += dt;

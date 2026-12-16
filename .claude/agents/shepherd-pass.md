@@ -7,7 +7,7 @@ maxTurns: 40
 background: true
 skills: [fleet]
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_hover, Bash, Read, Grep, Glob, ToolSearch, mcp__claude-code-remote__get_session
+tools: mcp__apex-lsp__lsp, mcp__apex-lsp__lsp_diagnostics, Bash, Read, Grep, Glob, ToolSearch, mcp__claude-code-remote__get_session
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -33,16 +33,21 @@ A PR number (optionally the head sha the parent expects).
 
 ## The job
 
-1. Read the PR with `gh api` GETs (no `-f`/`-F`: query parameters in the URL): `pulls/<n>` (draft, head sha, body
-   Hand-off, labels) and `pulls/<n>/files?per_page=100`. A head that differs from the parent's sha: report it and
+1. Read the PR with `node tools/ci/pr-review-read.mjs <n> --patch` (head sha, draft, labels, files, the check tally
+   with skipped apart from passed, each hunk, then the body; exit 3 = a short read: say so, never call CI green off
+   it), or `gh api` GETs (no `-f`/`-F`). A head that differs from the parent's sha: report it and
    stop. A `train` or `hold` label, or a PROTECTED_CONFIG_PATH file in the diff: verdict `NO-SHIP` with that reason
    (the page's §Rules Never).
 2. Same-head review (the page's §Rules): a Hand-off `review: REVIEW <sha7> blockers=0 …` on the current head covers the
    review: skip to step 4 and say so.
 3. Review it yourself, read-only, as the card the shepherd would spawn: a diff touching `js/`, `css/`, `index.html` or
    `sw.js` → the agent `pr-reviewer` method (`.claude/agents/pr-reviewer.md` §The job: route the tests, read around
-   each hunk, trace changed `js/` symbols through apex-lsp); otherwise check the body's claims (Plan ticks, Done-when
-   evidence) against the tree as agent `finding-verifier` does. You spawn no subagent.
+   each hunk, trace changed `js/` symbols through apex-lsp). Then, on EVERY PR, attack the body's claims as skill
+   `challenge` steps 2-3 do: each ticked Plan item, verdict line, "no player-facing change", "CI green" (holds only if
+   the groups it needs ran; skipped is not passed) and not-run line, at most 10; refute each against the tree at the
+   head with a cheap proof (a read, a grep, one `node --test <file>`). A refuted ticked Plan item or "no
+   player-facing change" is a blocker-candidate row; a claim only a browser settles is a nit naming the check. You
+   spawn no subagent.
 4. Gates, read-only: `node tools/ci/ready-gate.mjs --pr <n>` and `node tools/ci/merge-gate.mjs --pr <n> --trusted`
    (exit codes and the refusing row).
 5. Owner: the lease line in the body and the head commit time; for a `cloud:` (Claude) owner, `get_session`

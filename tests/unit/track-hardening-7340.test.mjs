@@ -91,3 +91,51 @@ test("a corner-free track (|k| < K_ON everywhere) still bakes lineK: pathK is th
   assert.ok(t.attackQ && t.toTurnIn, "the attack tables are baked too");
   for (const s of [0, 333, 1000, 1999]) assert.ok(Math.abs(TL.pathK(t, s) - k) < 1e-6, `pathK(${s}) = ${TL.pathK(t, s)}, road k = ${k}`);
 });
+
+// #12419 M1: open() and close() reset the map canvas but not the elevation
+// profile, so a drag left live by closing the screen carried into the next visit.
+// The TRACK DESIGNER booted over the real engine and a minimal DOM (the
+// track-designer-dom harness, trimmed to what the profile needs).
+test("closing the designer mid profile-drag leaves the profile idle on reopen (#12419 M1)", async () => {
+  const { bootEditor } = await import("../helpers/editor-vm.mjs");
+  const { makeDom } = await import("../helpers/mini-dom.mjs");
+  const files = ["js/editor/followup-tools.js", "js/ui/dom.js", "js/data/settings-defaults.js", "js/ui/scale.js", "js/editor/scenery-preview.js", "js/editor/canvas.js", "js/editor/elev-presets.js", "js/editor/zones.js", "js/editor/profile.js", "js/editor/scenery-panel.js", "js/editor/selection-panel.js", "js/editor/bridge-panel.js", "js/editor/workspace.js", "js/editor/designer-share-card.js", "js/editor/designer.js"];
+  const b = bootEditor(), dctx = b.ctx;
+  const dom = makeDom({ tagFor: (id) => (id === "trackdesigner" ? "dialog" : id === "td-close" ? "button" : "div") });
+  const arcs = [];
+  const noop2d = new Proxy({}, { get: (t, k) => (k === "measureText" ? (s) => ({ width: String(s).length * 6 }) : k === "arc" ? (x, y, r) => arcs.push({ x, y, r }) : k === "clearRect" ? () => { arcs.length = 0; } : () => {}), set: () => true });
+  const mkEl = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = mkEl(tag);
+    if (String(tag).toLowerCase() === "canvas") { el.getContext = () => noop2d; el._rect = { left: 0, top: 0, right: 640, bottom: 400, width: 640, height: 400 }; }
+    return el;
+  };
+  dom.document.createTextNode = (s) => ({ nodeType: 3, tagName: "#text", textContent: String(s), children: [], dataset: {}, classList: { contains: () => false }, getAttribute: () => null, hasAttribute: () => false });
+  Object.assign(dctx, { document: dom.document, requestAnimationFrame: (fn) => setTimeout(fn, 0), queueMicrotask: (fn) => Promise.resolve().then(fn), setTimeout, clearTimeout, devicePixelRatio: 1, addEventListener: () => {} });
+  for (const f of files) vm.runInContext(readFileSync(new URL(f, root), "utf8").replace(/^const\b/gm, "var"), dctx, { filename: absSrc(f) });
+  let prof = null, canvas = null;
+  const real = dctx.DesignerProfile;
+  dctx.DesignerProfile = Object.assign({}, real, { create(c, hooks) {
+    canvas = c; c._rect = { left: 0, top: 0, right: 640, bottom: 72, width: 640, height: 72 };
+    prof = real.create(c, hooks); return prof;
+  } });
+  const D = dctx.TrackDesigner;
+  D.init({ soundOn: false, trackIdx: 0 }, { custom: b.C, root: dom.byId("trackdesigner") });
+  D.open(); D.randomise(7); D.preview(); D.setMode("elevation");
+  assert.ok(prof, "the screen mounted its elevation profile");
+  prof.resize();
+  const grips = arcs.slice(-D.state().design.pts.length);
+  assert.ok(grips.length > 4, `the profile drew its grips (${grips.length})`);
+  const fire = (type, x, y) => dom.dispatch(canvas, { type, pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y });
+  fire("pointerdown", grips[4].x, grips[4].y);
+  fire("pointermove", grips[4].x, grips[4].y - 20);
+  assert.equal(prof.busy(), true, "the drag is live before close");
+  D.close();
+  assert.equal(prof.busy(), false, "close drops the live drag");
+  fire("pointerdown", grips[4].x, grips[4].y);
+  fire("pointermove", grips[4].x, grips[4].y - 20);
+  assert.equal(prof.busy(), true);
+  D.open();
+  assert.equal(prof.busy(), false, "open starts the profile idle");
+  D.close();
+});

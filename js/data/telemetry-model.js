@@ -208,7 +208,7 @@ const DataTelemetryModel = (function () {
 
   // Loaded GPS traces are immutable; the map and its animated dots share the cadence threshold.
   const gapLimits = new WeakMap();
-  const segDists = new WeakMap();   // lane -> its last GPS segment's travelled distances (locAt)
+  const segDists = new WeakMap();   // lane -> its two latest GPS segments' travelled distances (locAt)
   function locAt(view, tel, t) {
     const own = !!(tel.loc && tel.loc.length);
     const loc = own ? tel.loc : (view.primary.loc || []);
@@ -242,13 +242,18 @@ const DataTelemetryModel = (function () {
     const cum = tel.cum || (tel.cum = cumDist(tel.car || []));
     if (cum.t.length > 1) {
       // dA/dB depend only on the (lo, hi) fix pair: a playing cursor stays in one
-      // segment for several frames, so keep the last pair's distances per lane.
-      let seg = segDists.get(tel);
-      if (!seg || seg.lo !== lo || seg.loc !== loc || seg.car !== tel.car || seg.cum !== cum) {
-        seg = { lo, loc, car: tel.car, cum,
+      // segment for several frames. One map frame locates the primary at T and
+      // again at T+0.5 / T+0.6 (heading, onboard), usually the next segment, so a
+      // lane keeps its two most recent pairs, newest first (#12553 V3).
+      let slots = segDists.get(tel);
+      if (!slots) segDists.set(tel, slots = []);
+      let seg = slots[0];
+      const hit = (s) => s && s.lo === lo && s.loc === loc && s.car === tel.car && s.cum === cum;
+      if (!hit(seg)) {
+        seg = hit(slots[1]) ? slots[1] : { lo, loc, car: tel.car, cum,
           dA: distAtT(cum, tAtDate(tel.car, +loc[lo].date)),
           dB: distAtT(cum, tAtDate(tel.car, +loc[hi].date)) };
-        segDists.set(tel, seg);
+        slots[1] = slots[0]; slots[0] = seg;
       }
       const dA = seg.dA, dB = seg.dB;
       // Past the last car sample distAtT is NaN: keep the time-based f (#7315).

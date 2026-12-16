@@ -791,6 +791,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 | **env/install-browsers.sh** | Idempotent Chromium bootstrap: reuse an installed browser or choose a writable Playwright cache; --plan never installs. | — |
 | **env/install-lint-bins.sh** | Pinned, checksummed install of actionlint, shellcheck, zizmor, glslang and naga into artifacts/bin. | — |
 | **env/mirror-skills.sh** | Repair the tracked .agents/skills/ Codex mirror: one symlink per skill dir (--check drift, --copy fallback). | agent-config |
+| **env/with-subreaper.py** | Reap orphaned descendants during a foreground test command in a Linux container without a working init. | — |
 
 ### `tools/desktop/`
 

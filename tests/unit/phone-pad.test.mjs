@@ -242,12 +242,12 @@ test("the pairing URL lands on controller.html beside the game with the code in 
     "https://brycejmurrin.github.io/f1-game/controller.html#pad=ABC234");
   assert.equal(PhonePad.padUrl("ABC234", "https://brycejmurrin.github.io/f1-game/"),
     "https://brycejmurrin.github.io/f1-game/controller.html#pad=ABC234", "a directory URL gets the same page");
-  assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html#pad=ABC234"), "ABC234");
-  assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html?x=1#other=1&pad=ABC234"), "ABC234");
-  assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html"), null);
+  assert.equal(PhonePadCodec.pairingFromUrl("https://x.test/f1-game/controller.html#pad=ABC234").code, "ABC234");
+  assert.equal(PhonePadCodec.pairingFromUrl("https://x.test/f1-game/controller.html?x=1#other=1&pad=ABC234").code, "ABC234");
+  assert.equal(PhonePadCodec.pairingFromUrl("https://x.test/f1-game/controller.html"), null);
 });
 
-test("#9206 I7: pairingFromUrl keeps the private relay in the no-# `&pad=…&relay=…` form codeFromUrl accepts", () => {
+test("#9206 I7: pairingFromUrl keeps the private relay in the no-# `&pad=…&relay=…` form the code parser accepts", () => {
   const relay = encodeURIComponent("https://relay.test/pair");
   const bare = PhonePadCodec.pairingFromUrl("&pad=ABC234&relay=" + relay);
   assert.equal(bare.code, "ABC234");
@@ -2577,7 +2577,7 @@ test("last-touch fallback releases fingers while preserving keyboard pedals and 
     for (const type of ["touchend", "touchcancel"]) documentEvent(type, { touches: [] });
     host.pump(0);
     assert.equal(samples.length, 0, "idle touch cleanup sends no state");
-    t.mock.timers.tick(PhonePad.HEARTBEAT_MS);
+    t.mock.timers.tick(PhonePadPage.HEARTBEAT_MS);
     host.pump(0);
     assert.equal(samples.length, 1, "the periodic heartbeat still sends while idle");
 

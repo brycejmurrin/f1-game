@@ -968,10 +968,11 @@ const ApexBridge = (function () {
     if (a.go !== false) {
       go.push(() => step("rs-go", () => tapEl({ id: "rs-go" }), () => raced() || screenNow() === "quali", NAV_GO_MS));
       // Qualifying on (the setup's QUALIFYING row, or a saved profile that keeps it on) opens the sheet before the
-      // grid: SIMULATE takes the model's lap, then TO THE GRID builds the race, as a thumb would. `quali:"stop"` stays on it.
+      // grid: SIMULATE takes the model's lap, then TO THE GRID builds the race (__apex.qualiSheet presses them). `quali:"stop"` stays on it.
+      const sheet = (op) => window.__apex.qualiSheet(op);
       go.push(async () => screenNow() !== "quali" || a.quali === "stop" ? true
-        : (await step("q-sim", () => tapEl({ id: "q-sim" }), () => { const q = byId("q-go"); return shown(q) && !q.disabled; }))
-          && step("q-go", () => tapEl({ id: "q-go" }), raced, NAV_GO_MS));
+        : (await step("quali:sim", () => { sheet("sim"); }, () => { const q = sheet(); return q.done && q.go; }))
+          && step("quali:go", () => { sheet("go"); }, raced, NAV_GO_MS));
     }
     for (const g of go) if (!(await g())) return done(false);
     return done(true);
@@ -1415,6 +1416,7 @@ const ApexBridge = (function () {
     if (_run !== run) return -1;
     // `since` (run.since) walks forward; `cutoff` stays the hello's time, the floor a command must be created after.
     const r = await gh("/comments?per_page=100&since=" + encodeURIComponent(run.since), { etag: run.etag });
+    if (_run !== run) return -1;   // #12597: stopped or relinked during the read; a stale 401 must not end the new link
     run.lastRes = r;
     run.errors = r.status === 200 || r.status === 304 ? 0 : run.errors + 1;
     if (r.status === 304) return 0;

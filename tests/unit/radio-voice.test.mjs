@@ -1588,6 +1588,51 @@ test("a recorded radio TEST rechecks the mixer after loading", async () => {
   assert.equal(plays, 1);
 });
 
+// #12400: a pack fetch that failed stays `failed` for RETRY_MS (30 s); load() resolves false and ready() stays false.
+// The TEST press used to return true and then play nothing for that whole window.
+test("a recorded TEST whose pack cannot load speaks through the system voice instead of nothing (#12400)", async () => {
+  const { v, ctx } = packRig();
+  const synth = ctx.window.speechSynthesis;
+  let plays = 0;
+  v.pack.ready = () => false;
+  v.pack.load = async () => false;
+  v.pack.speak = () => { plays++; return true; };
+  assert.equal(v.preview("radio"), true, "the press is accepted while the pack is asked for");
+  assert.equal(synth.calls.some((c) => c.m === "speak"), false, "nothing speaks before load() settles");
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  assert.equal(plays, 0, "the failed pack never plays");
+  assert.ok(synth.calls.some((c) => c.m === "speak"), "true is never returned over silence: the synthesiser speaks the sample");
+});
+
+test("a failed pack with no synthesiser refuses the TEST up front (#12400)", () => {
+  const { ctx, G } = packRig();
+  delete ctx.window.speechSynthesis;
+  const bare = vm.runInContext("RadioVoice", ctx).create(G);
+  bare.pack.ready = () => false;
+  bare.pack.load = async () => false;
+  bare.pack.debug = () => ({ voices: { [bare.recordedPack("radio")]: "failed" } });
+  assert.ok(!bare.preview("radio"), "nothing can speak: the press is refused, so the panel can say so");
+});
+
+test("panel TEST gives feedback when the preview is refused (#12400)", () => {
+  const src = read("js/audio/panel.js");
+  const start = src.indexOf("const preview = (ch) => {");
+  assert.ok(start > 0, "panel.js keeps its TEST preview arrow");
+  const body = src.slice(start, src.indexOf("\n    };", start) + 7);
+  const button = { textContent: "TEST" };
+  const run = (radio) => {
+    const ctx = vm.createContext({ G: { radio }, $: (id) => (id === "as-v-radio-test" ? button : null), recordedFor: () => true,
+      voicePreview: null });
+    vm.runInContext(body + "\npreview('radio');", ctx, { filename: absSrc("js/audio/panel.js") });
+    return ctx;
+  };
+  run({ preview: () => false });
+  assert.notEqual(button.textContent, "TEST", "a refused TEST must change what the button shows");
+  const ok = run({ preview: () => true, previewGeneration: () => 7, stopPreviewIfGeneration() {} });
+  assert.equal(button.textContent, "TEST", "the next accepted TEST restores the label");
+  assert.equal(ok.voicePreview.generation, 7, "an accepted TEST still registers its handle");
+});
+
 test("recordedOn is one rule: announcer channel vs engineer channels (#6865 row 9)", () => {
   const synth = { speak() {}, cancel() {}, resume() {}, getVoices: () => [] };
   const fakePack = { stop() {}, busy: () => false, remaining: () => 0, ensure() {}, ready: () => true, speak: () => true, debug: () => ({}) };

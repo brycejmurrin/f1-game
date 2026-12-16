@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
-import { testcases, normaliseSpec, isSpecFile, testcaseCount } from "../lib/junit.mjs";
+import { withoutCdata, testcases, normaliseSpec, isSpecFile, testcaseCount } from "../lib/junit.mjs";
 
 export { testcaseCount };
 
@@ -50,7 +50,7 @@ export function unattributedFailuresFrom(xml) {
 export function testedSpecsFrom(xml) {
   const out = new Set();
   // A tag scan, not testcases(): an opening tag counts even when the file is cut off before its close.
-  for (const m of String(xml).matchAll(/<testcase\b[^>]*?\bclassname="([^"]*)"/g)) {
+  for (const m of withoutCdata(xml).matchAll(/<testcase\b[^>]*?\bclassname="([^"]*)"/g)) {
     const file = normaliseSpec(m[1]);
     if (isSpecFile(file)) out.add(file);
   }

@@ -220,13 +220,23 @@ export function lintLocalePair(en, locale, lang, opts = {}) {
         errors.push({ code: "empty", lang, key: k, msg: `empty pool: ${k}` });
         continue;
       }
-      const sets = lv.map((v, i) => {
+      // en's own pools mix placeholder sets across variants (e.g. radio.eng.attack), so each variant is
+      // compared with en's variant at the same index; a variant past en's length must match one of en's
+      // variant sets (#12436 M2).
+      const enSets = ev.map((s) => [...new Set(extractPlaceholders(s))].sort().join(","));
+      const badIdx = [];
+      lv.forEach((v, i) => {
         checkOne(v, `[${i}]`);
-        return extractPlaceholders(v).join(",");
+        const s = [...new Set(extractPlaceholders(v))].sort().join(",");
+        if (i < enSets.length ? s !== enSets[i] : !enSets.includes(s)) badIdx.push(i);
       });
-      const first = sets[0];
-      if (sets.some((s) => s !== first)) {
-        errors.push({ code: "pool-slots", lang, key: k, msg: `pool variants have unequal placeholder sets: ${k}` });
+      if (badIdx.length) {
+        errors.push({
+          code: "pool-slots",
+          lang,
+          key: k,
+          msg: `pool variant placeholder set differs from en's same-index variant: ${k}[${badIdx.join(",")}]`,
+        });
       }
       // Compare placeholder unions across all variants in each pool.
       const enAll = new Set();
@@ -407,6 +417,7 @@ function snippetOf(src, n, max = 48) {
 }
 
 const ATTR_SINKS = new Set(["aria-label", "title", "placeholder"]);
+const STRING_ASSIGN = new Set(["=", "+=", "??=", "||=", "&&="]);
 
 /** Literal user-facing strings reaching sinks in one source. */
 export function guardSource(src, file = "<src>") {
@@ -416,7 +427,8 @@ export function guardSource(src, file = "<src>") {
   const sites = [];
 
   each(ast, (n) => {
-    if (n.type === "AssignmentExpression" && (n.operator === "=" || n.operator === "+=")) {
+    // `=`, `+=` and the logical `??=`, `||=`, `&&=` all store a string (#12435 M1).
+    if (n.type === "AssignmentExpression" && STRING_ASSIGN.has(n.operator)) {
       const p = propName(n.left);
       if (p !== "textContent") return;
       if (isI18nOnly(n.right)) return;

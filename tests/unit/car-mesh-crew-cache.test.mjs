@@ -432,3 +432,63 @@ test("a backend without createTexMesh still answers null without building", () =
   assert.equal(CarMesh.getMirrorGlass(QUADS), null);
   assert.equal(CarMesh.getMirrorGlass(QUADS), null);
 });
+
+// #12479 R5: a lost-context null from createMesh/createTexMesh was never a cache
+// hit, so getMirrorFallback (every frame) and getCockpitDecalMesh rebuilt their
+// CPU geometry on every call. Now no build runs while ctxLost() reads true, a
+// null while it reads false builds once until the lost state flips, and the
+// first call after a restore returns the new mesh.
+function lossGfx() {
+  const st = { lost: false, nullMesh: false, built: 0, tex: 0 };
+  const gfx = {
+    ctxLost: () => st.lost,
+    createMesh(d) { st.built++; return st.lost || st.nullMesh ? null : { d }; },
+    createTexMesh(d) { st.tex++; return st.lost || st.nullMesh ? null : { d }; },
+    freeMesh() {},
+  };
+  return { st, gfx };
+}
+const Q1 = [[[-0.5, 0, 0], [-0.6, 0, 0.01], [-0.6, 0.1, 0.01], [-0.5, 0.1, 0]]];
+
+test("mirror fallback: no CPU build while lost, one per window, mesh after restore (#12479)", () => {
+  const { CarMesh } = load();
+  const { st, gfx } = lossGfx();
+  CarMesh.init(gfx);
+  st.lost = true;
+  for (let i = 0; i < 50; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), null);
+  assert.equal(st.built, 0, "no build while the context is lost");
+  st.lost = false; st.nullMesh = true;   // restore flagged, but createMesh still null
+  for (let i = 0; i < 50; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), null);
+  assert.equal(st.built, 1, "a null outside a loss builds once, not per call");
+  st.lost = true; CarMesh.getMirrorFallback(Q1, false);
+  st.lost = false; st.nullMesh = false;
+  const m = CarMesh.getMirrorFallback(Q1, false);
+  assert.ok(m, "the getter returns the mesh once createMesh does");
+  assert.equal(st.built, 2);
+  for (let i = 0; i < 10; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), m);
+  assert.equal(st.built, 2, "the mesh is a cache hit");
+});
+
+test("cockpit decal: no CPU build while lost, one per window, mesh after restore (#12479)", () => {
+  const P = loadReal({ shade: true });
+  const { team, parts } = factoryParts(P);
+  const { st, gfx } = lossGfx();
+  P.CarMesh.init(gfx);
+  st.lost = true;
+  for (let i = 0; i < 50; i++) assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), null);
+  assert.equal(st.tex, 0, "no build while the context is lost");
+  st.lost = false; st.nullMesh = true;
+  for (let i = 0; i < 50; i++) assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), null);
+  assert.equal(st.tex, 1, "a null outside a loss builds once, not per call");
+  st.lost = true; P.CarMesh.getCockpitDecalMesh(parts, team.id);
+  st.lost = false; st.nullMesh = false;
+  const m = P.CarMesh.getCockpitDecalMesh(parts, team.id);
+  assert.ok(m, "the getter returns the mesh once createTexMesh does");
+  assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), m);
+  assert.equal(st.tex, 2);
+});
+
+test("CarMesh no longer re-exports CockpitRig.wheelFinishPass (#12479 R12)", () => {
+  const { CarMesh } = load();
+  assert.equal(CarMesh.wheelFinishPass, undefined);
+});

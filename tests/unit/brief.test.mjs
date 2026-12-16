@@ -6,8 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -71,6 +71,32 @@ test("predictSteps: routine config → orchestrator config-ok, protected → pro
   assert.deepEqual(predictSteps(["./.github/workflows/ci.yml"]), ["config-ok (routine: .github/workflows/ci.yml): the orchestrator adds it after reading the diff; send the head sha once pushed"]);
   const b = renderBrief({ ...SPEC, humanSteps: ["config-ok: send me the head sha"] });
   assert.equal(b.split("config-ok").length - 1, 1, "a step the spec already names is not predicted twice");
+});
+
+test("predictSteps: a directory in OWNED is judged by its files (#12576)", () => {
+  // The real tree: tools/ci/ holds merge-gate.mjs (PROTECTED), so a directory entry predicts Bryce's tap, not only a routine config-ok.
+  const steps = predictSteps(["tools/ci/"]);
+  const att = attendedPaths(["tools/ci/"]);
+  assert.deepEqual(att.filter((f) => f === "tools/ci/merge-gate.mjs"), ["tools/ci/merge-gate.mjs"]);
+  assert.equal(steps.find((x) => x.startsWith("PROTECTED (")), `PROTECTED (${att.join(", ")}): only Bryce's own config-ok tap covers it; propose the change instead of making it`);
+  assert.ok(steps.some((x) => x.startsWith("config-ok (routine: tools/ci/)")), "the routine step names the entry, not every file");
+  // Injected (hypothetical paths, joined so docs-integrity's path scan sees no literal): a directory with no protected
+  // file stays routine; a wildcard expands; a new directory is itself.
+  const dir = ["tools/ci", "x", ""].join("/"), file = `${dir}a.mjs`, glob = ["tools/ci", "*.mjs"].join("/"), jsDir = ["js", "newdir", ""].join("/");
+  const ls = (e) => ({ [dir]: [file], [glob]: ["tools/ci/merge-gate.mjs"] }[e] || []);
+  const expand = { ls, isDir: () => false };
+  assert.deepEqual(predictSteps([dir], { expand }), [`config-ok (routine: ${dir}): the orchestrator adds it after reading the diff; send the head sha once pushed`]);
+  assert.equal(predictSteps([glob], { expand }).at(-1), "PROTECTED (tools/ci/merge-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it");
+  assert.deepEqual(expandOwned([`./${jsDir}`, "js/ui/hud.js"], expand), [{ entry: jsDir, files: [jsDir] }, { entry: "js/ui/hud.js", files: ["js/ui/hud.js"] }]);
+  // The full-file case is unchanged.
+  assert.deepEqual(predictSteps(["tools/ci/ready-gate.mjs"]), ["PROTECTED (tools/ci/ready-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it"]);
+  // carveTests and carveRatchetProblem read a directory entry's files too.
+  const ta = ["tests/unit", "a.test.mjs"].join("/"), tests = [{ file: ta, text: `import '../../${file}'` }, { file: ["tests/unit", "b.test.mjs"].join("/"), text: "nothing" }];
+  assert.deepEqual(carveTests([dir], tests, expand), [ta]);
+  assert.deepEqual(carveTests([file], tests, expand), [ta], "the file entry is unchanged");
+  const carve = { carve: true, owned: [jsDir], scope: "No ratchet raise" };
+  assert.notEqual((carveRatchetProblem(carve, () => false, expand) || "").indexOf(`adds ${jsDir}`), -1);
+  assert.equal(carveRatchetProblem(carve, () => true, expand), null);
 });
 
 test("lint: a brief without STOP AT or the tip state is refused, line by line", () => {
@@ -964,7 +990,8 @@ test("F8: routine launches carry send_message; a protected edit has only an atte
   for (const spec of Object.values(KIND_SPECS)) assert.equal(lineOf(launchOf(spec), "  extra_allowed_tools:"), '  extra_allowed_tools: ["mcp__claude-code-remote__send_message"]', spec.kind);
   const protectedSpec = { ...SPEC, owned: [".claude/hooks/x.py", "tools/ci/brief.mjs"] };
   const { brief, launch } = splitLaunch(renderBrief(protectedSpec));
-  assert.equal(lineOf(brief, "ATTENDED ONLY:"), "ATTENDED ONLY: .claude/hooks/x.py. Hand this brief to Bryce's attended session. The required edit and config approvals still apply.");
+  assert.equal(lineOf(brief, "ATTENDED:"), "ATTENDED: .claude/hooks/x.py. You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.");
+  assert.ok(!brief.includes("ATTENDED ONLY"), "no hand-it-on tail (#12302)");
   assert.equal(launch, "");
   const out = [];
   const run = (extra) => main(["render", "--spec", "s.json", ...extra], { read: () => JSON.stringify(protectedSpec), log: (l) => out.push(l) });
@@ -979,6 +1006,28 @@ test("F8: routine launches carry send_message; a protected edit has only an atte
   assert.ok(attendedPaths([".claude/h*/brand-new-hook.sh"]).length > 0);
   const paths = [".claude/hooks/x.py", ".claude/settings.json", "tools/ci/merge-gate.mjs", "tools/ci/brief.mjs", "js/core/log.js"];
   assert.deepEqual(attendedPaths(paths), paths.filter(isProtectedConfigPath), "merge-gate's predicate, never a copied regex");
+});
+
+test("#12302: an attended brief tells its reader to make the PROTECTED edit, never to stop on it or hand it on", () => {
+  const spec = { ...SPEC, owned: ["tools/ci/merge-gate.mjs"], stopAndTell: DEFAULT_STOP };
+  const { brief, launch } = splitLaunch(renderBrief(spec, undefined, { attended: true }));
+  const lines = brief.split("\n");
+  assert.equal(lines[0], ATTENDED_HEADER, "line 1 names Bryce's attended session");
+  assert.ok(ATTENDED_HEADER.length <= 240, `${ATTENDED_HEADER.length} chars`);
+  assert.ok(!lines.includes(BRIEF_HEADER), "not a launch brief from the orchestrator");
+  assert.match(ATTENDED_HEADER, /Make that edit yourself; do not propose it/);
+  assert.equal(lineOf(brief, "STOP AND TELL ME:"), "STOP AND TELL ME: the Done-when cannot be met inside OWNED: send the facts, change nothing");
+  assert.ok(!lineOf(brief, "STOP AND TELL ME:").includes("PROTECTED_CONFIG_PATH"), "the default stop loses its PROTECTED clause");
+  assert.ok(!lineOf(brief, "FORBIDDEN:").includes("without Bryce's tap"), "FORBIDDEN does not forbid the OWNED PROTECTED edit");
+  assert.equal(lineOf(brief, "HUMAN STEPS:"), "HUMAN STEPS: PROTECTED (tools/ci/merge-gate.mjs): make the edit; Bryce's own config-ok tap on the PR covers it (#12302)");
+  assert.ok(!brief.includes("propose the change"), "no line tells the reader to propose instead of edit");
+  assert.equal(lineOf(brief, "ATTENDED:"), "ATTENDED: tools/ci/merge-gate.mjs. You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.");
+  assert.equal(launch, "");
+  const custom = splitLaunch(renderBrief({ ...spec, stopAndTell: "a collision with #1" }, undefined, { attended: true })).brief;
+  assert.equal(lineOf(custom, "STOP AND TELL ME:"), "STOP AND TELL ME: a collision with #1", "other stop text is kept");
+  const routine = splitLaunch(renderBrief({ ...SPEC, stopAndTell: DEFAULT_STOP })).brief;
+  assert.equal(routine.split("\n")[0], BRIEF_HEADER, "a routine brief is unchanged");
+  assert.equal(lineOf(routine, "STOP AND TELL ME:"), `STOP AND TELL ME: ${DEFAULT_STOP}`);
 });
 
 test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), an admitOverride renders with its line, DEPLOY-RED never waits", () => {

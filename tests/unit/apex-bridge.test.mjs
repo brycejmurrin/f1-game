@@ -700,7 +700,12 @@ function menuDom({ state = "menu", dailyLocked = false, quali = false } = {}) {
     if (quali) setTimeout(() => { qs.hidden = false; }, 30); else toGrid();
   };
   const document = { getElementById: (id) => els.get(id) || null };
-  const apex = { info: () => ({ state: game.state }), menuPrep: () => ({ door: plain(game.door) }) };
+  // QualiNet.sheet (js/race/quali-net.js), the #quali owner's API the bridge presses through (dom-ownership).
+  const qualiSheet = (op) => {
+    if (op === "sim") qSim.click(); else if (op === "go" && !qGo.disabled) qGo.click();
+    return { open: !qs.hidden, done: !qGo.hidden, go: !qGo.disabled };
+  };
+  const apex = { info: () => ({ state: game.state }), menuPrep: () => ({ door: plain(game.door) }), qualiSheet };
   const extra = { document, setTimeout, Date, Tracks: { LIST: [{ id: "spa" }, { id: "monza" }] },
     Event: class { constructor(type) { this.type = type; } },
     MouseEvent: class { constructor(type, init = {}) { this.type = type; this.bubbles = !!init.bubbles; this.cancelable = !!init.cancelable; this.detail = init.detail == null ? 0 : init.detail; } } };
@@ -785,7 +790,7 @@ test("nav race with qualifying on: RACE → the quali sheet → SIMULATE → TO 
   const r = await b.api.handle({ cmd: "nav", args: { flow: "race", track: "spa" } });
   assert.equal(r.value.ok, true, JSON.stringify(r.value.steps));
   assert.deepEqual(plain(r.value.steps.map((x) => x.step + "@" + x.screen)),
-    ["mb-race@select", "tile:spa@select", "sel-go@setup", "rs-go@quali", "q-sim@quali", "q-go@drive-out"]);
+    ["mb-race@select", "tile:spa@select", "sel-go@setup", "rs-go@quali", "quali:sim@quali", "quali:go@drive-out"]);
   assert.equal(r.value.door.built, "spa");
   const stay = menuDom({ quali: true });
   const bs = load({ search: "", apex: stay.apex, extra: stay.extra });
@@ -2553,6 +2558,33 @@ test("#11369 A3: a stale run's hello 401 after a re-link leaves the new token st
   assert.equal(b.store.get("apex26.bridgeToken"), "tok", "the new link's token survives");
   assert.equal(b.api.active(), true, "the new link stays up");
   assert.deepEqual(asks, [], "no token dialog");
+});
+
+test("#12597: a stale run's poll 401 after a re-link leaves the new run live and its token stored", async () => {
+  const gh = fakeGitHub();
+  let hold = false, release = null;
+  const fetch = (url, opts) => {
+    const old = opts.headers.Authorization === "Bearer old";
+    if (old && hold && opts.method !== "POST" && /\/comments\?/.test(url)) {
+      return new Promise((r) => { release = () => r({ status: 401, ok: false, json: async () => ({ message: "Bad credentials" }), headers: { get: () => null } }); });
+    }
+    return gh.fetch(url, old ? { ...opts, headers: { ...opts.headers, Authorization: "Bearer tok" } } : opts);
+  };
+  const b = load({ tok: "old", gh: { fetch } });
+  await flush();
+  assert.equal(b.api.active(), true, "the old link is up");
+  hold = true;
+  const stale = b.api.pollOnce();
+  await flush();
+  assert.ok(release, "the old run's poll is in flight");
+  b.api.stop("re-link");
+  b.store.set("apex26.bridgeToken", "tok");
+  assert.equal(await b.api.start(42, "tok"), true);
+  release();
+  assert.equal(await stale, -1, "the stale poll bows out");
+  await flush();
+  assert.equal(b.store.get("apex26.bridgeToken"), "tok", "the new link's token survives");
+  assert.equal(b.api.active(), true, "the new link stays up");
 });
 
 test("#11369 A2 review: a perf rig that never lands times out on its own ceiling, and a timed-out drive gives the car back", async () => {
