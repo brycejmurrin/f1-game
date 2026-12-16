@@ -2,7 +2,9 @@
 // Injected brief runner and file reads, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows } from "../../tools/ci/orch-launch.mjs";
+import { readFileSync } from "node:fs";
+import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows, gatherGithub, githubDone, handbackIds } from "../../tools/ci/orch-launch.mjs";
+import { sentinelBlock } from "../../tools/ci/pr-line.mjs";
 
 /** A prefix check that is not a source-text pin (the pin ratchet counts regex matches). */
 const starts = (s, p) => assert.equal(String(s).slice(0, p.length), p);
@@ -158,6 +160,78 @@ test("archive: an unreadable page is UNREAD and the rest still list; usage witho
   assert.equal(main(["archive", "--sessions", "bad.json"], bad.d), 3);
   assert.equal(bad.out[1], "ARCHIVE none");
   for (const argv of [["archive"], ["archive", "--sessions"], ["archive", "sessions.json"]]) assert.equal(main(argv, harness().d), 2, argv.join(" "));
+});
+
+// #12653: the 2026-12-16 rows (paraphrased summaries, bucket `completed`, never `finished`) gave [] before.
+const REAL = JSON.parse(readFileSync(new URL("../data/orch-launch-archive-rows-2026-12-16.json", import.meta.url), "utf8"));
+const byTitle = (head) => REAL.sessions.find((s) => s.title.slice(0, head.length) === head).id;
+
+test("archive on the real 2026-12-16 rows: the eight sentinel-held PR workers and the completed TASK, nothing else", () => {
+  const got = archiveIds(REAL.sessions, { gh: REAL.github });
+  assert.deepEqual(got, REAL.want);
+  assert.equal(got.length, 9);
+  const LEFT = ["ISSUE 12554", "ISSUE 12649", "PR shepherd", "PR sentinel", "Orchestrator w-i · R1", "Orchestrator w-i · R2", "Orchestrator w-i (lineage 3)"];
+  const left = LEFT.map(byTitle);
+  assert.equal(left.length, 7);
+  assert.deepEqual(got.filter((id) => left.includes(id)), [], "the draft-PR worker, the working one, the fleet and the orchestrators stay open");
+  assert.deepEqual(archiveIds(REAL.sessions), [byTitle("TASK groom-unready")], "no GitHub facts: only the completed TASK");
+  const h = harness({}, { "s.json": JSON.stringify({ ccr: { data: REAL.sessions } }), "gh.json": JSON.stringify(REAL.github) });
+  assert.equal(main(["archive", "--sessions", "s.json", "--github", "gh.json"], h.d), 0);
+  assert.equal(h.out[0], `ARCHIVE ${REAL.want.join(" ")}`);
+});
+
+test("githubDone: an issue closed, a PR merged or closed; never a draft, an unheld ready PR or a running task", () => {
+  const issue = { tags: ["apex:issue-7"], status_bucket: "completed" }, pr = { tags: ["apex:pr-9"], status_bucket: "idle" };
+  assert.equal(githubDone(issue, { issues: { 7: "closed" } }), "issue #7 closed");
+  assert.equal(githubDone(issue, { prs: [{ number: 8, state: "merged", closes: [7] }] }), "PR #8 merged");
+  assert.equal(githubDone(issue, { prs: [{ number: 8, state: "ready", labels: ["land"], closes: [7], watched: "NONE" }] }), null);
+  assert.equal(githubDone(issue, { prs: [{ number: 8, state: "ready", labels: [], closes: [7], watched: "sentinel@abcdef12" }] }), null);
+  assert.equal(githubDone(pr, { prs: [{ number: 9, state: "closed" }] }), "PR #9 closed");
+  assert.equal(githubDone(pr, { prs: [{ number: 9, state: "draft", labels: ["land"], watched: "sentinel@abcdef12" }] }), null);
+  assert.equal(githubDone({ tags: ["apex:task-x"], status_bucket: "idle" }, {}), null);
+  assert.equal(githubDone({ tags: ["apex:sync-worker"], status_bucket: "completed" }, {}), null);
+  const mid = { id: "session_runningAAAA", tags: ["apex:issue-7"], status_bucket: "completed", session_status: "SESSION_STATUS_RUNNING" };
+  assert.deepEqual(archiveIds([mid], { gh: { issues: { 7: "closed" } } }), [], "mid-turn stays");
+});
+
+test("gatherGithub reads open PRs, the sentinel block, then only the pulls and issues still unknown", () => {
+  const calls = [];
+  const block = sentinelBlock([[8, "abcdef12"]], { session: "cse_01Sentinel", at: "2026-12-16T07:02Z" });
+  const resp = {
+    "pulls?state=open&per_page=100&page=1": [{ number: 8, state: "open", draft: false, head: { sha: "abcdef12".padEnd(40, "0") }, labels: [{ name: "land" }], body: "## Goal\nCloses #7" }],
+    "issues/1780": { comments: 1 },
+    "issues/1780/comments?per_page=100&page=1": [{ user: { login: "brycejmurrin" }, body: block }],
+    "pulls/9": { number: 9, state: "closed", merged_at: "2026-12-16T07:00:00Z", head: { sha: "1".repeat(40) }, labels: [], body: "" },
+    "issues/11": { state: "open" },
+  };
+  const request = (p) => { calls.push(p); return p in resp ? { json: resp[p] } : { error: "404" }; };
+  const rows = [
+    { id: "session_issueSevenA", tags: ["apex:issue-7"], status_bucket: "completed" },
+    { id: "session_prNineBBBBB", tags: ["apex:pr-9"], status_bucket: "completed" },
+    { id: "session_issue11CCCC", tags: ["apex:issue-11"], status_bucket: "completed" },
+    { id: "session_workingDDDD", tags: ["apex:issue-12"], status_bucket: "working" },
+  ];
+  const { gh, errors } = gatherGithub(rows, request);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(calls, ["pulls?state=open&per_page=100&page=1", "issues/1780", "issues/1780/comments?per_page=100&page=1", "pulls/9", "issues/11"]);
+  assert.deepEqual(archiveIds(rows, { gh }), ["session_issueSevenA", "session_prNineBBBBB"]);
+  assert.deepEqual(gatherGithub([{ id: "session_taskEEEEEE", tags: ["apex:task-x"], status_bucket: "completed" }], () => { throw new Error("no read"); }).errors, []);
+  const h = harness({}, { "s.json": JSON.stringify(rows) });
+  assert.equal(main(["archive", "--sessions", "s.json"], { ...h.d, request: () => ({ error: "HTTP 502" }) }), 3);
+  starts(h.out[0], "UNREAD github — open PRs page 1: HTTP 502");
+});
+
+test("archive --handbacks: a ledger line archives a session GitHub cannot place; a missing ledger is no error", () => {
+  const ledger = "session_ledgerAAAAA UNOWNED #12641 1c589bc\nsession_ledgerBBBBB waiting\n  session_ledgerCCCCC DONE hunt filed\n";
+  assert.deepEqual([...handbackIds(ledger)], ["session_ledgerAAAAA", "session_ledgerCCCCC"]);
+  const rows = ["AAAAA", "BBBBB", "CCCCC"].map((x) => ({ id: `session_ledger${x}`, title: "SYNC w-i", tags: ["apex:sync-worker"], status_bucket: "completed" }));
+  const h = harness({}, { "s.json": JSON.stringify(rows), "h.txt": ledger });
+  assert.equal(main(["archive", "--sessions", "s.json", "--handbacks", "h.txt"], h.d), 0);
+  assert.equal(h.out[0], "ARCHIVE session_ledgerAAAAA session_ledgerCCCCC");
+  const m = harness({}, { "s.json": JSON.stringify(rows) });
+  assert.equal(main(["archive", "--sessions", "s.json", "--handbacks", "none.txt"], m.d), 0);
+  assert.equal(m.out[0], "ARCHIVE none");
+  for (const argv of [["archive", "--sessions", "s.json", "--handbacks"], ["archive", "--sessions", "s.json", "--bogus", "x"]]) assert.equal(main(argv, harness().d), 2, argv.join(" "));
 });
 
 test("usage: an unknown command or digest flag exits 2", () => {
