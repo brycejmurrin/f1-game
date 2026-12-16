@@ -245,6 +245,16 @@ test("stall: ?stallwatch=0 turns it off for a probe browser that is not flagged 
   assert.deepEqual(forced.calls.tier, [4], "an explicit force-on still wins");
 });
 
+test("stallWatch(null) removes the key so watching() returns to the auto default (#12620 Q2)", () => {
+  const h = loadStall();
+  assert.equal(h.LoopHealth.stallWatch(), true);
+  assert.equal(h.LoopHealth.stallWatch(false), false);
+  assert.equal(h.ls.get("apex26.stallWatch"), "0");
+  assert.equal(h.LoopHealth.stallWatch(null), true, "auto default on a normal browser");
+  assert.equal(h.ls.has("apex26.stallWatch"), false, "null removes the key, not a 0");
+  assert.equal(h.LoopHealth.state().stall.watching, true);
+});
+
 test("stallWatch(false) persists an explicit OFF choice through a fresh module load", () => {
   const h = loadStall();
   assert.equal(h.LoopHealth.stallWatch(), true);

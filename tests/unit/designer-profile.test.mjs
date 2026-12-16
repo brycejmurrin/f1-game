@@ -29,7 +29,7 @@ function boot(heights, hooks = {}) {
   const DP = ctx.DesignerProfile;
   const canvas = dom.document.createElement("canvas");
   canvas._rect = { left: 0, top: 0, right: W, bottom: H, width: W, height: H };
-  const rec = { arcs: [], texts: [], draws: [] };
+  const rec = { arcs: [], texts: [], draws: [], renders: 0 };
   canvas.getContext = () => new Proxy({}, {
     get: (t, k) => {
       if (k === "arc") return (x, y, r) => rec.arcs.push({ x, y, r });
@@ -38,7 +38,7 @@ function boot(heights, hooks = {}) {
         rec.draws.push({ s: String(s), x, y, align: t.textAlign, base: t.textBaseline });
       };
       if (k === "measureText") return (s) => ({ width: String(s).length * 6 });
-      if (k === "clearRect") return () => { rec.arcs.length = 0; rec.texts.length = 0; rec.draws.length = 0; };
+      if (k === "clearRect") return () => { rec.renders++; rec.arcs.length = 0; rec.texts.length = 0; rec.draws.length = 0; };
       return k in t ? t[k] : () => {};
     },
     set: (t, k, v) => { t[k] = v; return true; },
@@ -487,4 +487,34 @@ test("portrait rail end pad is a full chip row and wins the cascade over the bas
   assert.equal(last.decls.get("padding-bottom"), "calc(var(--tap-paint) + var(--gap))", "pad ≥ one chip row plus a gap");
   const base = rail.filter((r) => !r.context.length);
   for (const b of base) assert.ok(last.i > b.i, "the portrait pad comes after the base pad (same specificity)");
+});
+
+// #12608 B2: a grip drag painted synchronously on every pointermove.
+test("a grip drag's pointermove burst paints once per frame; release paints now", () => {
+  const h = boot();
+  const queue = new Map();
+  let rid = 1;
+  h.ctx.requestAnimationFrame = (fn) => { const id = rid++; queue.set(id, fn); return id; };
+  h.ctx.cancelAnimationFrame = (id) => { queue.delete(id); };
+  const flush = () => { const due = [...queue.values()]; queue.clear(); for (const fn of due) fn(); return due.length; };
+  h.pr.render();
+  const g = h.grips()[0];
+  h.fire("pointerdown", { x: g.x, y: g.y }, 1, { pointerType: "mouse" });
+  const before = h.rec.renders, lives = h.ev.changes.length;
+  for (let k = 1; k <= 5; k++) h.fire("pointermove", { x: g.x, y: g.y - 10 * k }, 1, { pointerType: "mouse" });
+  assert.equal(h.rec.renders, before, "zero synchronous renders during the moves");
+  assert.ok(h.ev.changes.length - lives >= 4, "the live height hook still fires per move");
+  assert.equal(queue.size, 1, "one frame pending, not five");
+  assert.equal(flush(), 1);
+  assert.equal(h.rec.renders, before + 1, "five moves, one render");
+  h.fire("pointermove", { x: g.x, y: g.y - 70 }, 1, { pointerType: "mouse" });
+  assert.equal(queue.size, 1);
+  h.fire("pointerup", { x: g.x, y: g.y - 70 }, 1, { pointerType: "mouse" });
+  assert.equal(queue.size, 0, "release renders now and drops the pending frame");
+  assert.equal(commits(h.ev).length, 1);
+  h.fire("pointerdown", { x: g.x, y: g.y }, 1, { pointerType: "mouse" });
+  h.fire("pointermove", { x: g.x, y: g.y - 40 }, 1, { pointerType: "mouse" });
+  assert.equal(queue.size, 1);
+  h.pr.destroy();
+  assert.equal(queue.size, 0, "destroy() cancels a pending frame");
 });

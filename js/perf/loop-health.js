@@ -303,7 +303,8 @@ const LoopHealth = (() => {
       if (on !== undefined) {
         try {
           // Removing the key restores the auto default (ON outside automation).
-          localStorage.setItem("apex26.stallWatch", on ? "1" : "0");
+          if (on === null) localStorage.removeItem("apex26.stallWatch");
+          else localStorage.setItem("apex26.stallWatch", on ? "1" : "0");
           watchOn = null;
         } catch (_) { /* blocked storage */ }
       }

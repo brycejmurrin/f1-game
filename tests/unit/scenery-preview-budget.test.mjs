@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { createHash } from "node:crypto";
 import { bootEditor, ellipse, design, read } from "../helpers/editor-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 function planMeasured(radius, trees) {
   const b = bootEditor();
@@ -84,4 +85,31 @@ test("authored hill and mountain props draw the race's round w × w footprint", 
   const ground = plan([{ kind: "hill", s: 0.25, side: 1, gap: 60 }, { kind: "mountain", s: 0.75, side: 1, gap: 60 }]);
   const authored = JSON.parse(JSON.stringify(ground.slice(before).map((g) => [g.kind, g.w, g.d])));
   assert.deepEqual(authored, [["hill", 100, 100], ["hill", 160, 160]]);
+});
+
+// #12608 B1: the ground layer re-hashed its 180 flecks (360 Hash32.unit calls) per draw.
+test("the ground layer hashes its flecks once per plan, not once per draw", () => {
+  const b = bootEditor();
+  vm.runInContext(read("js/editor/scenery-preview.js").replace(/^const\b/gm, "var"), b.ctx, { filename: absSrc("js/editor/scenery-preview.js") });
+  const d = b.C.sanitize(design({ theme: "parkland" }));
+  const SP = b.ctx.DesignerSceneryPreview, scene = SP.plan(d, b.V.check(d).tr);
+  const g = canvasCtx();
+  const view = { scale: 0.5, cx: scene.bounds.cx, cz: scene.bounds.cz, w: 640, h: 480 };
+  const draws = (n) => {
+    const orig = b.ctx.Hash32;
+    let calls = 0;
+    b.ctx.Hash32 = Object.assign({}, orig, { unit: (...a) => { calls++; return orig.unit(...a); } });
+    try { for (let i = 0; i < n; i++) { SP.draw(g, scene, view, "ground"); SP.draw(g, scene, view, "items"); } }
+    finally { b.ctx.Hash32 = orig; }
+    return calls;
+  };
+  const first = draws(1);
+  assert.equal(first, 360, "the first draw hashes the plan's 180 flecks once");
+  assert.equal(draws(8), 0, "later draws of the same plan hash nothing (was 8 × 360)");
+  const again = SP.plan(d, b.V.check(d).tr);
+  const orig = b.ctx.Hash32;
+  let calls = 0;
+  b.ctx.Hash32 = Object.assign({}, orig, { unit: (...a) => { calls++; return orig.unit(...a); } });
+  try { SP.draw(g, again, view, "ground"); SP.draw(g, again, view, "ground"); } finally { b.ctx.Hash32 = orig; }
+  assert.equal(calls, 360, "a new plan is a new fleck set, hashed once");
 });

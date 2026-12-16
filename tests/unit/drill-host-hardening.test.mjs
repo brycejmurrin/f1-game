@@ -99,6 +99,20 @@ test("DrillCard: Escape/R are inert under the pause menu and in inputs; NaN keep
   assert.equal(C.read(store)["a|b"].best, 5);
 });
 
+// #12616: a non-finite score prints "—", never "NO MEDAL · NaN".
+test("DrillCard.show: a non-finite value prints a dash, not NaN", () => {
+  const { ctx } = load(["js/learn-drills/drill-card.js"]);
+  let card = null;
+  ctx.document.body.append = (c) => { card = c; };
+  const medalText = (value) => {
+    ctx.DrillCard.show({ title: "x", value, unit: "m" }, { retry() {}, back() {} });
+    const find = (n) => !n || typeof n !== "object" ? null : n.id === "drill-card-medal" ? n : (n.children || []).map(find).find(Boolean) || null;
+    return find(card)?.textContent;
+  };
+  for (const value of [NaN, Infinity, undefined]) assert.equal(medalText(value), "NO MEDAL · —", String(value));
+  assert.equal(medalText(2.25), "NO MEDAL · 2.3 m", "a finite value still prints");
+});
+
 test("registry tick: a throwing sample does not propagate and drops the run", () => {
   const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
   ctx.DrillRegistry.define({ id: "t", lesson: "t", goal: "g", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },

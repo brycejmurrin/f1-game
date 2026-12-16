@@ -144,4 +144,3 @@ const WakeDrill = (function () {
 
   return Object.freeze({ define, sample, score, MEDALS, LEAD_M, GAP_M, WIN_IN, WIN_OUT });
 })();
-Object.freeze(WakeDrill);

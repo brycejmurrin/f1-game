@@ -30,7 +30,22 @@ const MenuTeardown = (function () {
     if (!software()) return;
     mask |= QUIT;
     clearTimer();
-    timer = setTimeout(() => { mask &= ~QUIT; timer = 0; }, MAX_MS);
+    const gen = quitGen;
+    const armedAt = now();
+    // Re-arm when performance.now() lags wall time (iOS sleep, throttled tabs); an early return left QUIT stuck (#12767).
+    function onGuard() {
+      const left = MAX_MS - (now() - armedAt);
+      if (left > 0) {
+        timer = setTimeout(onGuard, left);
+        return;
+      }
+      timer = 0;
+      mask &= ~QUIT;
+      if (gen !== quitGen) { if (!quitInProgress) flush(); return; }
+      quitInProgress = false;
+      flush();
+    }
+    timer = setTimeout(onGuard, MAX_MS);
   }
   function release() {
     mask = 0;
