@@ -182,12 +182,13 @@ test("keepFlow: a quit that throws before quit-session still consumes the kept f
 // #10641 P5 + P4: the GARAGE bit was never armed, so its two release-only exports went; QUIT is the only bit,
 // so arm() takes no bit and the one timer is QUIT's 180 s safety.
 test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover", () => {
+  let nowMs = 0;
   const timers = [];
   const ctx = {
     PerfGov: { softwareRaster: () => true },
     requestAnimationFrame: () => {},
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
-    performance: { now: () => 0 },
+    performance: { now: () => nowMs },
     document: { getElementById: () => null },
   };
   const src = readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8");
@@ -200,7 +201,40 @@ test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover",
   assert.notEqual(MT.report().mask, 0, "a quit arms the teardown mask");
   const guard = timers.at(-1);
   assert.equal(guard.ms, 180000);
+  nowMs = 180000;
   guard.fn();   // a quit whose endQuit never ran: the safety releases it
+  assert.equal(MT.report().mask, 0);
+  assert.equal(MT.quitRenderHold(), false, "the guard clears quitInProgress, not only the mask (#12620 Q1)");
+});
+
+// #12620 Q1: quitInProgress held quitRenderHold() true after the 180 s guard cleared only the mask.
+test("MenuTeardown: advancing 180 s on the QUIT guard clears quitRenderHold without endQuit", () => {
+  let now = 0;
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => {
+      const row = { fn, ms, id: timers.length + 1 };
+      timers.push(row);
+      return row.id;
+    },
+    clearTimeout: (id) => {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    performance: { now: () => now },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  MT.beginQuit();
+  assert.equal(MT.quitRenderHold(), true);
+  const guard = timers.find((t) => t.ms === 180000);
+  assert.ok(guard, "the 180 s safety is armed");
+  now = 180000;
+  guard.fn();
+  assert.equal(MT.quitRenderHold(), false);
   assert.equal(MT.report().mask, 0);
 });
 

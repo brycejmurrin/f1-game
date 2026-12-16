@@ -30,7 +30,16 @@ const MenuTeardown = (function () {
     if (!software()) return;
     mask |= QUIT;
     clearTimer();
-    timer = setTimeout(() => { mask &= ~QUIT; timer = 0; }, MAX_MS);
+    const gen = quitGen;
+    const armedAt = now();
+    timer = setTimeout(() => {
+      if (now() - armedAt < MAX_MS) return;
+      mask &= ~QUIT;
+      timer = 0;
+      if (gen !== quitGen) { if (!quitInProgress) flush(); return; }
+      quitInProgress = false;
+      flush();
+    }, MAX_MS);
   }
   function release() {
     mask = 0;
