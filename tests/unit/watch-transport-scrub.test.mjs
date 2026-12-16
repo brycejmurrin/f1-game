@@ -30,9 +30,14 @@ function element(tag) {
     addEventListener(k, fn) { listeners[k] = fn; }, dispatch(k) { if (listeners[k]) listeners[k](); } };
 }
 
-function setup({ raf, events = [], startT, duration = 100 }) {
+function setup({ raf, events = [], startT, duration = 100, hooks }) {
   const body = element("body"), frames = [], cancelled = [];
   const sandbox = { document: { body, createElement: element, activeElement: null }, RealReplay: { LEAD_S: 8 } };
+  if (hooks) {
+    sandbox.window = { TopModal: { claimEscape(fn) { hooks.escape = fn; return () => { delete hooks.escape; }; } } };
+    sandbox.document.addEventListener = (type, fn) => { hooks[type] = fn; };
+    sandbox.document.removeEventListener = (type, fn) => { if (hooks[type] === fn) delete hooks[type]; };
+  }
   if (raf) {
     sandbox.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
     sandbox.cancelAnimationFrame = (id) => { cancelled.push(id); if (frames[id - 1]) frames[id - 1] = null; };
@@ -309,4 +314,31 @@ test("WATCH chapter lead-in includes available footage before lights-out", () =>
   const chapter = t.find("chapter"); chapter.value = "0"; chapter.dispatch("change");
   assert.deepEqual(t.seeks, [-5]);
   t.ui.stop();
+});
+
+test("WATCH More yields to hidden layers and dismisses on Escape, outside tap or tab away", () => {
+  const hooks = {};
+  const { ui, find } = setup({ hooks });
+  const more = find("more"), summary = more.children[0];
+  let focused = 0;
+  summary.focus = () => { focused++; };
+  more.hidden = false; more.open = true;
+  more.contains = node => node === summary;
+  more.getClientRects = () => [];
+  assert.equal(hooks.escape({}), false, "a hidden transport leaves Escape to the foreground screen");
+  more.getClientRects = () => [{}];
+  assert.equal(hooks.escape({ defaultPrevented: true }), false);
+  hooks.pointerdown({ target: summary });
+  assert.equal(more.open, true, "a native summary click still toggles normally");
+  assert.equal(hooks.escape({}), true);
+  assert.equal(more.open, false);
+  assert.equal(hooks.escape({}), false, "the next Escape can pause the race");
+  for (const type of ["pointerdown", "focusin"]) {
+    more.open = true;
+    hooks[type]({ target: find("play") });
+    assert.equal(more.open, false);
+  }
+  assert.equal(focused, 1, "only Escape returns focus to the summary");
+  ui.stop();
+  assert.deepEqual(hooks, {}, "teardown releases the claims and document listeners");
 });

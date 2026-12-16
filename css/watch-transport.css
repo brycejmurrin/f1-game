@@ -134,6 +134,34 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
   .watch-transport [data-wt="camera-field"] { flex: 1 1 120px; }
   .watch-transport [data-wt="name"] { display: none; }
 }
+/* Collapse the replay chrome without changing the current camera or playback. */
+.watch-transport [data-wt="view"] {
+  position: absolute; bottom: var(--gap); left: var(--gap); width: var(--tap);
+  display: grid; place-items: center; padding: 0; font: 700 var(--fs-3)/1 var(--font-ui);
+}
+.watch-transport:not([data-clean="true"]) > [data-wt="view"] {
+  top: var(--gap); bottom: auto;
+}
+.watch-transport [data-wt="controls"] { margin-left: calc(var(--tap) + var(--gap)); }
+.watch-transport[data-clean="true"] { right: auto; padding: 0; border: none; }
+.watch-transport[data-clean="true"] > :not([data-wt="view"]) { display: none; }
+.watch-transport[data-clean="true"] [data-wt="view"] { position: static; }
+body[data-spectator="watch"]:has(#watch-view[aria-expanded="false"]) :is(#bc-tower, #bc-pip, #bc-viewer, #tvg),
+body[data-spectator="watch"]:has(#watch-more[open]) #bc-pip { display: none; }
+@media (max-height: 360px), (max-width: 567px) {
+  body[data-spectator="watch"] #bc-pip { display: none; }
+}
+@media (min-width: 568px) and (min-height: 521px) {
+  .watch-transport:not([data-clean="true"]) {
+    display: grid; grid-template-columns: var(--tap) minmax(0, 1fr); column-gap: var(--gap);
+  }
+  .watch-transport:not([data-clean="true"]) > [data-wt="view"] { position: static; align-self: end; }
+  .watch-transport [data-wt="controls"] { margin-left: 0; }
+  .watch-transport > :is([data-wt="timeline"], [data-wt="chapters"], [data-wt="caption"]) { grid-column: 1 / -1; }
+  .watch-transport [data-wt="chapters"]::details-content { display: flex; align-items: end; gap: var(--gap); }
+  .watch-transport [data-wt="chapter-field"] { flex: 1; }
+}
+
 /* THE PHONE BAR — one row (UI scaling contract gap 19). MEASURED 2026-11-06 at the
    owner's export with insets: the three-row bar (controls 52 + timeline 52 +
    chapters 52 + pads) was 172.7 px — 44 % of the 852×393 Home Screen window and
@@ -145,11 +173,11 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
    (matchMedia); desktop windows keep the inline bar untouched. The target:
    the closed bar ≤ 35 % of the shortest window; the open popover never covers
    the bar's own row. */
-@media (max-height: 520px) and (min-width: 568px) {
+@media (max-height: 520px) and (min-width: 568px), (max-width: 567px) {
   .watch-transport { padding: calc(var(--gap) * 2 / 3) var(--gap); }
   .watch-transport [data-wt="caption"], .watch-transport label > span { display: none; }
   .watch-transport [data-wt="controls"] { flex-wrap: nowrap; align-items: center; gap: calc(var(--gap) / 3); }
-  .watch-transport [data-wt="driver-field"] { flex: 0 1 150px; }
+  .watch-transport [data-wt="driver-field"] { flex: 0 0 5em; }
   .watch-transport button, .watch-transport select { padding-inline: calc(var(--gap) * 2 / 3); font-size: var(--fs-micro); }
   /* The seek joins the row and takes what the buttons leave; the clocks shrink to captions. */
   .watch-transport [data-wt="timeline"] { flex: 1 1 0; min-width: 120px; margin-top: 0; gap: calc(var(--gap) / 2); order: 0; }
@@ -188,6 +216,42 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
   .watch-transport [data-wt="chapters"]::details-content { display: flex; align-items: end; gap: calc(var(--gap) / 3); }
   .watch-transport [data-wt="chapter-field"] { flex: 1 1 0; }
   .watch-transport [data-wt="chapter-jump"] { flex: 0 0 auto; }
+  .watch-transport:not([data-clean="true"]) > [data-wt="view"] { top: calc(var(--gap) * 2 / 3); }
+}
+@media (max-height: 520px), (max-width: 900px) {
+  .watch-transport [data-wt="driver-field"] { position: relative; }
+  .watch-transport [data-wt="driver-field"]::after {
+    content: attr(data-code) "  ▾"; position: absolute; left: var(--gap); bottom: 0;
+    line-height: var(--tap); pointer-events: none; white-space: pre;
+  }
+  .watch-transport [data-wt="driver"] { color: transparent; }
+  .watch-transport [data-wt="driver"] option { color: var(--text); }
+}
+@media (max-height: 520px), (max-width: 567px) {
+  .watch-transport [data-wt="more-box"] {
+    --tap: 44px; --tap-paint: 44px; padding: calc(var(--gap) / 2);
+    max-height: calc(100svh - var(--wt-h, 64px) - var(--sat) - max(var(--gap), var(--sab)) - 2 * var(--gap));
+  }
+}
+@media (max-height: 520px) and (min-width: 568px) {
+  .watch-transport [data-wt="more-box"] label > span { display: none; }
+  .watch-transport [data-wt="more-box"] { width: min(400px, 69vw); }
+  .watch-transport [data-wt="more-box"] :is([data-wt="speed-field"], [data-wt="camera-field"]) { flex-basis: 45%; }
+}
+@media (max-height: 350px) and (min-width: 740px) {
+  /* Two rows clear the broadcast labels even with Safari's toolbars showing. */
+  .watch-transport [data-wt="more-box"] { width: min(530px, calc(100vw - var(--sal) - var(--sar) - 6 * var(--gap))); }
+  .watch-transport [data-wt="more-box"] [data-wt="speed-field"] { flex-basis: 4em; }
+  .watch-transport [data-wt="more-box"] [data-wt="camera-field"] { flex-basis: 7em; }
+}
+@media (max-width: 567px) {
+  .watch-transport [data-wt="controls"] { margin-left: 0; }
+  .watch-transport [data-wt="timeline"] { margin-left: calc(var(--tap) + var(--gap)); }
+  .watch-transport:not([data-clean="true"]) > [data-wt="view"] { top: auto; bottom: calc(var(--gap) * 2 / 3); }
+  .watch-transport [data-wt="more-box"] label > span { display: block; }
+  .watch-transport [data-wt="more-box"] :is([data-wt="speed-field"], [data-wt="camera-field"]) { flex-basis: 45%; }
+  .watch-transport [data-wt="driver-field"]::after { left: calc(var(--gap) / 2); }
+  body[data-spectator="watch"]:has(#watch-more[open]) #bc-tower { max-height: 32svh; }
 }
 @media (max-width: 480px) {
   .watch-transport { left: max(calc(var(--gap) * 2 / 3), var(--sal)); right: max(calc(var(--gap) * 2 / 3), var(--sar)); padding: calc(var(--gap) * 2 / 3); }
@@ -195,7 +259,10 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
   .watch-transport [data-wt="caption"] { gap: calc(var(--gap) / 3); }
   .watch-transport [data-wt="director"] { display: none; }
 }
-/* Below PHONE_BAR min-width only. Was max-width:740 and undid phone-bar nowrap on 600–740×≤520. */
+@media (min-width: 568px) and (max-width: 640px) and (max-height: 520px) {
+  .watch-transport { --tap: 44px; --tap-paint: 44px; }
+}
+/* The narrow grid below takes precedence over the general wrapping rules. */
 @media (max-height: 520px) and (max-width: 567px) {
   .watch-transport [data-wt="controls"] { flex-wrap: wrap; }
 }
@@ -208,5 +275,26 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
 }
 .watch-transport [data-wt="chapter-field"] { max-width: 100%; }
 .watch-transport [data-wt="chapter"] { min-height: var(--tap); }
+
+/* Narrow phones keep the controls in thumb reach and give the scrubber its own row.
+   Anchor More to the inset bar, so the panel clears both rows and the home indicator. */
+@media (max-width: 567px) {
+  .watch-transport [data-wt="controls"] {
+    display: grid; grid-template-columns: repeat(3, var(--tap)) minmax(0, 1fr) var(--tap);
+  }
+  .watch-transport [data-wt="timeline"] { grid-column: 1 / -1; order: 2; }
+  .watch-transport [data-wt="driver"] { padding-inline: calc(var(--gap) / 3); text-overflow: ellipsis; }
+  .watch-transport [data-wt="more"] { position: static; }
+  .watch-transport [data-wt="more-box"] {
+    width: 100%; max-height: calc(100svh - var(--wt-h, 128px) - var(--sat) - max(var(--sab), var(--gap)) - 2 * var(--gap));
+  }
+}
+@media (max-width: 360px) {
+  .watch-transport [data-wt="more-box"] :is(select, button) { padding-inline: calc(var(--gap) / 3); font-size: var(--fs-micro); }
+  body[data-spectator="watch"] #bc-viewer { max-width: calc(100vw - var(--sal) - var(--sar) - 136px - 3 * var(--gap)); }
+  body[data-spectator="watch"]:has(#watch-more[open]) #tvg { display: none; }
+  .watch-transport [data-wt="controls"] { grid-template-columns: repeat(3, 44px) minmax(0, 1fr) 44px; }
+  .watch-transport [data-wt="controls"] > button, .watch-transport [data-wt="more"] > summary { min-width: 44px; }
+}
 
 }

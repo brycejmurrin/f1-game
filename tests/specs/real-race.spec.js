@@ -15,6 +15,7 @@
  * real seat, and a 3-lap distance keeps the run inside the group's budget.
  */
 import { test, expect } from "@playwright/test";
+import { PORTRAIT } from "../helpers/iphone15.mjs";
 import { BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 const SCRIPT = {
@@ -216,8 +217,10 @@ test.describe("real race, mid-race", () => {
 });
 
 test.describe("real race, watched", () => {
+  test.use({ hasTouch: true });
   test("launch() with the positions loaded recreates the field as puppets: the camera on the seat, follow and speed keys, nobody driving", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
+    await page.setViewportSize(PORTRAIT);
     await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     // Two synthetic track-frame traces (2 Hz): Russell 50 m/s from 14 m behind the line, Leclerc 48 m/s a metre right.
@@ -229,6 +232,10 @@ test.describe("real race, watched", () => {
     }, Object.assign({}, SCRIPT, { t0: 1, drivers: SCRIPT.drivers.map((d) => Object.assign({}, d, { lapStart: [0, 112, 222, 331, 440, 549] })) }));
     expect(staged).toEqual({ trackId: "baku", laps: 6, seat: "LEC", startLap: 1, watch: true, reel: false });
     await page.waitForFunction(() => window.__apex.info().track === "baku" && window.__apex.info().state === "count", null, { polling: 100, timeout: BOOT_MS });
+    // WATCH opens on a fresh portrait phone without opting future driving sessions into portrait.
+    await expect(page.locator("#rotate-device")).toBeHidden();
+    await expect(page.locator("#rotate-device")).toHaveAttribute("aria-hidden", "true");
+    expect(await page.evaluate(() => localStorage.getItem("apex26.portraitOk"))).not.toBe("1");
     await page.evaluate(() => window.__apex.step(1 / 60, 2));
     // eslint-disable-next-line no-undef
     const armed = await page.evaluate(() => RealRace.status());

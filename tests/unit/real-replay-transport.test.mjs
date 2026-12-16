@@ -1017,12 +1017,12 @@ test("WATCH bar docks its secondary controls into the ⋯ popover on the phone b
     status: () => state, setPaused() {}, setSpeed() {}, follow: () => true, setLocked() {}, setAuto() {}, seek() {}, eventStep() {}, seekEvent() {} };
   const ui = W.create({ camMode: 0, setCamMode() {}, snapGameCam() {}, openWatchPhoto() {} }, api); ui.start();
   const css = fs.readFileSync(path.join(ROOT, "css/watch-transport.css"), "utf8");
-  assert.equal(mq.query, "(max-height: 520px) and (min-width: 568px)", "the JS band is the stylesheet's phone branch");
+  assert.equal(mq.query, "(max-height: 520px) and (min-width: 568px), (max-width: 567px)", "the JS band is the stylesheet's phone branch");
   // Same assert.ok pin: band media + nowrap, no short+740 wrap fight, wrap only
   // below 568, inset focus with the tokens ui-scale floor (was outset 2px).
   assert.ok(
     css.includes("@media " + mq.query + " {")
-      && /@media \(max-height: 520px\) and \(min-width: 568px\) \{[\s\S]*?\[data-wt="controls"\] \{ flex-wrap: nowrap/.test(css)
+      && /@media \(max-height: 520px\) and \(min-width: 568px\), \(max-width: 567px\) \{[\s\S]*?\[data-wt="controls"\] \{ flex-wrap: nowrap/.test(css)
       && !/@media \(max-height: 520px\) and \(max-width: 7\d{2}px\)/.test(css)
       && /@media \(max-height: 520px\) and \(max-width: 567px\) \{[\s\S]*?flex-wrap: wrap/.test(css)
       && /\.watch-transport :is\(button, select, input\):focus-visible \{[\s\S]*?outline:\s*max\(2px,\s*calc\(2px \/ var\(--ui-scale/.test(css)
@@ -1046,11 +1046,20 @@ test("WATCH bar docks its secondary controls into the ⋯ popover on the phone b
   assert.match(css, /\[data-wt="more-box"\]\s*\{[^}]*position:\s*absolute;[^}]*right:\s*0;[^}]*bottom:\s*calc\(100% \+ var\(--gap\)\)/, "the popover hangs above the chip, right-aligned");
   // every control still answers: the DOM walk the toolbar test does finds each key
   for (const k of ["play", "prev", "next", "speed", "driver", "camera", "auto", "lock", "photo", "seek", "time", "duration", "chapter", "chapter-jump", "event", "director"]) assert.ok(find(k), "key " + k);
+  more.open = true;
+  const view = find("view");
+  view.dispatch("click");
+  assert.equal(more.open, false);
+  assert.equal(view.getAttribute("aria-expanded"), "false");
+  assert.equal(root.dataset.clean, "true");
+  view.dispatch("click");
+  assert.equal(view.getAttribute("aria-expanded"), "true");
+  assert.equal(root.dataset.clean, "false");
   // OFF the band: the desktop bar, node for node.
   mq.matches = false; listener();
   assert.equal(more.hidden, true);
   assert.deepEqual(keys(top), ["play", "prev", "next", "speed-field", "driver-field", "more", "camera-field", "auto", "lock", "photo"]);
-  assert.deepEqual(keys(root), ["controls", "timeline", "chapters", "caption"], "timeline and chapters are root rows again");
+  assert.deepEqual(keys(root), ["view", "controls", "timeline", "chapters", "caption"], "timeline and chapters are root rows again");
   assert.equal(find("chapters").open, false, "the chapter drawer is closed again, as it is built");
   mq.matches = true; listener();
   assert.deepEqual(keys(top), ["play", "prev", "next", "driver-field", "timeline", "more"], "re-docks on a rotate");
