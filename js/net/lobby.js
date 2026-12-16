@@ -1481,7 +1481,8 @@ const NetLobby = (function () {
       try { res = await NetHandshake.createInvite(pending, localProfile()); }
       catch (err) { res = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again."); }
       if (!operationCurrent(gen) || transport !== pending) return cancelledResult();
-      if (!res.ok) { say(res.message || "Could not create an invite.", true); return res; }
+      // No invite handed out (#12500): close the half-built WebRTC transport, as codeHost does; keep a pc-less one (__apex.lobbyFake, harnesses): watchForOpen connects it.
+      if (!res.ok) { say(res.message || "Could not create an invite.", true); if (pending.pc) dropPending(); return res; }
       const e = els();
       if (e.invite) e.invite.value = res.code;
       const scannable = drawQr(res.code);
