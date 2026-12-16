@@ -49,7 +49,7 @@ Tracks.buildSteps (js/track/tracks.js — every driver below runs these):
   3. TrackSurface.profile     // ribbon rails + heightAt (ground carve)
   4. Upload road / floor
   5. buildTerrain             // left/right ribbons (mesh.js) → keep terrainGeo
-  6. buildProps               // theme dressing + scenery(api) + lamps + pits furniture
+  6. TrackBuildProps.buildSteps               // theme dressing + scenery(api) + lamps + pits furniture
   7. TrackPit.openBoundary    // AFTER props
   8. Graph batches, glass, water, gate, startline, pit signs
 ```
@@ -60,18 +60,20 @@ The steps above are one generator, `Tracks.buildSteps(def, opts)`. Three
 drivers run it; all need the def hydrated and the closure on
 `window.TrackScenery[id]` first (game.js awaits `ensureScenery`):
 
-- **Paced, main thread** — `Tracks.buildPaced` (via `loadTrackStepped`): ~8 ms
-  slices with a paint between them (under the race cover it keeps one frame in
-  `rafEvery`). This is the cold race entry from the menu and every fallback.
+- **Paced, main thread** — `loadTrackStepped` calls `Tracks.buildPaced` for cold entry and worker fallback.
+  The picker budgets 8 ms per slice and requests a frame after each slice.
+  Under the race loading screen the budget rises to 16 ms, with a frame
+  every third slice. The builder checks the pace before each slice.
 - **Worker** — `TrackBuildClient.build` (`js/track/build-client.js` →
   `js/track/build-worker.js`) for an IN-SESSION track switch (state race/count),
   default ON on a multi-core device (`apex26.buildWorker` "1"/"0" forces it).
   The worker posts back its recorded uploads and `replay()` makes the real gfx
   calls on the main thread. Any failure (no worker, a timeout, a missing model,
   a replay that throws) answers null and the paced build runs instead.
-- **Synchronous** — `Tracks.build(def, opts)` drains the same generator in one
-  call: `loadTrack` when the built world already fits, the VM harnesses
-  (`tools/track/verify-track.cjs`), and tests.
+- **Synchronous** — `loadTrack` reuses a matching world. It calls
+  `Tracks.build(def, opts)` only when the world does not fit and no prebuilt
+  replacement was supplied. This drains the same generator in one call.
+  The VM harnesses and tests also use this path.
 
 ### `buildCenterline` highlights
 
@@ -101,10 +103,11 @@ not ride the flyover.
 
 ---
 
-## 3. `buildProps` — two layers of dressing
+## 3. `TrackBuildProps.buildSteps` — two layers of dressing
 
-`buildProps(track)` (`js/track/scenery/build-props.js`, via `TrackBuildProps.build`) fills one shared props buffer (`out`)
-from `Tracks.buildSteps` (as `TrackBuildProps.buildSteps` when stepped).
+All build paths use `Tracks.buildSteps`, which delegates to
+`TrackBuildProps.buildSteps` in `js/track/scenery/build-props.js`.
+It fills one shared props buffer (`out`)
 plus glass/water. Order matters:
 
 ### A. Setup

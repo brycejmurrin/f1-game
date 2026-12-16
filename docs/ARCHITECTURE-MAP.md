@@ -6,9 +6,11 @@ in [`AGENTS.md`](../AGENTS.md). This page is the mental model.
 
 ## What you are looking at
 
-Unofficial 3D F1 fan game (three.js on WebGPU or WebGL2; WebGL2 fallback). **No bundler, no framework.** Static files on
-GitHub Pages. Every runtime JS file is a `"use strict"` IIFE that assigns **one
-global**. The file you edit is the file the browser runs.
+Apex 26 is an unofficial 3D F1 fan game served as static files on GitHub
+Pages. The local server generates required files without a bundler. Most
+runtime scripts use a strict-mode IIFE and expose one global. For example,
+the math utilities in `js/core/mat4.js` are an exception and expose both
+`M4` and `V3`.
 
 ```
 index.html          static DOM + <script> tags (?v=dev; Pages rewrites hashes)
@@ -31,8 +33,9 @@ assets/pack/        baked PBR material arrays (ships ON; failures degrade)
    through `G`. Boot injection and payload retries live in `ScriptLoader` and
    `LazyBundles` (`js/core/`). `TitleFlow` and `PlatformSession` own menu entry
    and platform/phone lifecycle wiring.
-3. Renderer pick (`js/render/renderer-boot.js`, `RendererBoot`): default **TLX**
-   (three.js), explicit WebGL2 **GLX**, opt-in **WGX** (WebGPU);
+3. `RendererBoot` in `js/render/renderer-boot.js` prefers **TLX** (three.js).
+   With no saved choice, an unavailable WebGPU adapter selects **GLX**
+   (WebGL2). **WGX** (native WebGPU) is opt-in.
    `js/render/gfx.js` is only the `Gfx.create` factory. All three are **DEFERRED** — injected
    at boot for the resolved choice, never tagged.
 4. First race builds a circuit: `js/circuits/<id>.js` data +
@@ -114,10 +117,10 @@ never hand-edit those (see `AGENTS.md` rule 11).
 | `node tools/ci/deploy.mjs --gate-only` | Optional: the deploy's node half, to reproduce a gate-only red (no push) |
 
 Ship branch: `claude/f1-game-project-26h3ng` → Pages release train (`pages.yml`)
-→ reusable CI release gate → publication at
-https://brycejmurrin.github.io/f1-game/. Feature work: `cursor/<topic>-<hash>`
-branches; sync with `node tools/ci/sync-pr.mjs`, not hand merges.
-See [VERIFICATION.md](VERIFICATION.md#ci-and-pages) for PR, Pages, and live-site evidence.
+https://brycejmurrin.github.io/f1-game/. Follow the
+[branch rules for your host](../.claude/skills/steward/references/vendors.md)
+and sync with `node tools/ci/sync-pr.mjs`.
+See [CI and Pages](VERIFICATION.md#6-ci-and-pages) for release evidence.
 
 The pre-push floor is `AGENTS.md` rule 3. Verification scales to the change —
 one browser group is expensive on SwiftShader. Details: [TESTING.md](TESTING.md).

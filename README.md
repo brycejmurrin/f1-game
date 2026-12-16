@@ -2,13 +2,14 @@
 
 **[Play live on GitHub Pages &rarr;](https://brycejmurrin.github.io/f1-game/)**
 
-An unofficial Formula 1 fan game and data hub in pure JS/CSS/HTML — no app
-framework, no build step. The default renderer is [three.js](https://threejs.org/)
-(vendored under `vendor/`), which draws with WebGPU where the browser has it —
-iPhone Safari included — and three's WebGL2 backend where it does not; a
-hand-written WebGL2 renderer is the universal fallback, and a raw WebGPU renderer
-is opt-in (Settings → Graphics → RENDERER). Runs in any modern browser on desktop or mobile. A
-sibling of [Neon Drift](https://github.com/brycejmurrin/driving-game): same
+An unofficial Formula 1 fan game and data hub built with plain JS, CSS and HTML.
+The local server generates the files needed to run the static site.
+With no saved renderer choice, the game tries [three.js](https://threejs.org/)
+on WebGPU. If the browser has no WebGPU adapter or the request fails, it
+selects the built-in WebGL2 renderer. You can also choose three.js (with its
+own WebGL2 fallback) or native WebGPU in **Settings → Graphics → Renderer**.
+
+A sibling of [Neon Drift](https://github.com/brycejmurrin/driving-game): same
 static-site spirit, this time in true 3D.
 
 Recent merges: [CHANGELOG.md](CHANGELOG.md).
@@ -48,8 +49,9 @@ Night races run under floodlights.
   when you may deploy.
 - **Pit stops & tyre wear** — **RACE SETTINGS › TYRE WEAR** defaults to
   **REAL** (full wear; stops matter). **LIGHT** wears about half as fast;
-  **OFF** removes the pit lane entirely. There is no pit button—hold the car
-  in the pit lane at the entry for about half a second to call the stop.
+  **OFF** disables tyre changes. The lane stays open in Time Trial and for
+  repair-only stops with damage handling enabled. To call a stop, hold the
+  car in the pit lane at the entry for about half a second.
 - **Race control** — yellow flags, virtual safety car, safety car and red flag
   are **off** by default. Turn them on in **RACE SETTINGS › CAUTIONS**.
 - **Manual gearbox** (optional, SETTINGS › DRIVING AIDS › GEARS: MANUAL) — an
@@ -68,11 +70,9 @@ Menu routes and regression journeys: [docs/ARCHITECTURE-MAP.md](docs/ARCHITECTUR
   R&D and prize money across seasons ([docs/CAREER.md](docs/CAREER.md)).
 - **Multiplayer** — private **RACE A FRIEND** sessions for 2–4 players over
   WebRTC ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
-- **WATCH** — broadcast-style replays and real-race playback from the title
-  menu; **DATA HUB › RACE IT** loads a real Grand Prix to **WATCH**,
-  **HIGHLIGHTS**, or **JUMP IN** as a real driver.
-- **REAL RACE (Data Hub RACE IT)** — OpenF1 timing drives the grid, gaps,
-  stops and safety-car windows while you drive one real driver's seat
+- **WATCH** opens **DATA HUB › WATCH & DRIVE**. Pick a real Grand Prix to
+  **WATCH**, see **HIGHLIGHTS**, or **JUMP IN** as a driver.
+  OpenF1 timing drives the grid, gaps, stops and safety-car windows
   ([docs/notes/REAL-RACE-2026-09-27.md](docs/notes/REAL-RACE-2026-09-27.md)).
 - **Photo Studio** — frame and capture stills from Home, the garage, a paused
   race or a replay, with optional backgrounds (**CAPTURE & BACKGROUNDS** on
@@ -182,7 +182,7 @@ your car across **12 upgrade categories** before each race:
 | **TYRES** | Grip level and degradation rate |
 | **ERS** | Battery deployment curve and harvest efficiency |
 | **GEARBOX** | Shift speed and ratio spread |
-| **FUEL** | Fuel load trade-off (weight vs. range) |
+| **FUEL** | Fuel blends affect speed, acceleration, cornering and braking |
 | **EXHAUST** | Tailpipe layout — pipe count, bore, wastegate |
 | **FLOOR** | Floor edge, fences and skid block |
 | **COCKPIT** | Halo, mirrors and driver furniture |
@@ -195,7 +195,7 @@ Ford, Honda, or Audi).
 
 ## The data hub
 
-The **F1 DATA HUB** button opens a live data view powered by two free,
+The **DATA HUB** button opens a live data view powered by two free,
 open APIs, fetched straight from your browser with polite caching:
 
 - **[Jolpica F1](https://github.com/jolpica/jolpica-f1)** (the Ergast
@@ -215,7 +215,7 @@ APIs aren't hammered.
 
 ## Running it
 
-From the repository root, start the local server with Node.js 22 or newer.
+From the repository root, start the local server with Node.js 22.12 or newer.
 It builds the generated site files before serving them.
 
 ```sh
@@ -248,37 +248,37 @@ viewport and safe-area assumptions. [Apple display specifications](https://suppo
 
 The project ships a **Playwright test suite** — 130+ Playwright specs — plus
 1000+ `node --test` unit suites, covering rendering, physics, UI across screens,
-multiplayer, career and visual regression. The whole thing is ~40
-minutes of software rendering, so the workflow is: ask which groups a change
-needs, run those in the background, tail the log.
+multiplayer, career and visual regression. Install dependencies with `npm ci`
+before running checks. See [Testing](docs/TESTING.md) for the test groups
+and [Verification](docs/VERIFICATION.md) for the checks each change needs.
+
+Local checks include the change planner and a browser-free circuit build.
 
 ```sh
-node tools/ci/pick-tests.mjs                    # which test:<group>s does this change need? (they run on the PR)
-node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # attended: ONE spec in the background
-node tools/ci/test-bg.mjs --status              # running / how it ended
-
-npm run test:tiny                            # start here: page loads, __apex responds
-npm run test:physics-core                    # the driving model (browser; 42 tests, mostly fast)
-npm run test:collisions                      # car-to-car + wall contact (browser; ~32 tests, the slowest set)
-npm run test:aero                            # aero-zones, active-aero, drift, understeer (browser; ~37 tests)
-npm test -- tests/specs/autopilot.spec.js          # single file
-node tools/track/verify-track.cjs --all            # headless build check, all 52 circuits (no browser)
+node tools/ci/pick-tests.mjs
+node tools/track/verify-track.cjs --all
 ```
 
-`docs/TESTING.md` is the full reference: every group, every spec, the fixtures
-and the philosophy.
+CI runs the selected browser groups on ready PRs. Agents leave browser
+tests to CI. For an attended local run of a single spec, use the background
+runner and check its status.
 
-For the development server, see [Running it](#running-it).
+```sh
+node tools/ci/test-bg.mjs --spec tests/specs/autopilot.spec.js
+node tools/ci/test-bg.mjs --status
+```
 
-Development happens on `cursor/<topic>-<hash>` feature branches; the deploy branch is
-`claude/f1-game-project-26h3ng`. No new `claude/<topic>` feature heads.
+The deploy branch is `claude/f1-game-project-26h3ng`. Follow the
+[host-specific branch rules](.claude/skills/steward/references/vendors.md)
+for feature work, including `codex/<slug>` on Codex.
 
-A debug scripting API — `window.__apex` — is available at runtime (devtools
-console or headless harness). Full reference in
-[docs/DEBUG-HOOKS.md](docs/DEBUG-HOOKS.md). Quick example:
+The [debug API](docs/DEBUG-HOOKS.md) loads automatically on localhost and
+in the test harness. On the public site, append `?apex` to the URL before
+opening the console. Wait for the circuit to finish loading before using
+track-relative commands.
 
 ```js
-__apex.race("monza");        // load Monza, skip menus
+await __apex.race("monza");  // wait until Monza is built
 __apex.park(0.1);            // stationary at 10% lap for a screenshot
 __apex.probe();              // player telemetry
 __apex.eyeAt(0.116, 0, 2.5); // track-relative free-cam (frac, lateral, height)

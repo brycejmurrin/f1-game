@@ -643,7 +643,7 @@ const DataHub = (function () {
     invalidateOther, COMPOUND, findTeam, cssColor, textColorOn, NO_TELEM_MSG,
     loadCircuit: (index) => loadCircuit(index)
   });
-  // Implementation: js/data/real-race-tab.js — the RACE IT tab: one real Grand
+  // Implementation: js/data/real-race-tab.js — the WATCH & DRIVE tab: one real Grand
   // Prix's timing as a script, and every real driver's seat as a JUMP IN.
   function backToSchedule() {
     doorTab = "schedule";
