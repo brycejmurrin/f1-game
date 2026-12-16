@@ -29,6 +29,7 @@ const PhonePad = (function () {
     teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS, pairFailReason,
   } = PhonePadCodec;
   // The phone half (pad, padSession) is the page's; this file re-exports it so no caller changes name.
+  // TEST SEAM: the padSession re-export is read only by unit tests (#12630).
   const { DASH, paintHud, pad, padSession, HEARTBEAT_MS } = PhonePadPage;
   const HUD_MS = 66;               // the dash refreshes ~15 Hz, like the game's own HUD tick
   const FRESH_PAIR_MS = 5 * 60000; // a code this screen minted admits its first phone without ALLOW this long

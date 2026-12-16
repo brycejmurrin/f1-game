@@ -353,6 +353,8 @@ const PhonePadPage = (function () {
     // anywhere on the pedal is full travel, and sliding the thumb UP from where
     // it landed eases it off. An absolute "height on the pedal" mapping gave a
     // thumb aimed at the label of a ~150 px pedal half a brake (R3-PHONE-2).
+    // TEST SEAM: track()/globalListeners and dispose() exist for the unit tests
+    // (phone-pad-page-hunt, phone-pad); controller.html never disposes its pad (#12630).
     const globalListeners = [];
     function track(root, type, fn, opts) {
       root.addEventListener(type, fn, opts);
@@ -1184,6 +1186,11 @@ const PhonePadPage = (function () {
       if (!isRedial) stopRedial();   // a CONNECT tap replaces any pending retry
       const incoming = PhonePadCodec.pairingFromUrl(codeIn);
       if (incoming) { pairing = incoming; codeIn = incoming.code; if (dom.codeIn) dom.codeIn.value = codeIn; paintCodeInput(); }
+      else if (pairing && deps.normalise(codeIn) !== deps.normalise(pairing.code)) {
+        // A typed bare code is public: drop the relay an earlier pairing link selected,
+        // as the scan path does (#9467, #12630).
+        pairing = null; deps.setSessionUrl(null); paintCodeInput();
+      }
       if (pairing && (pairing.invalid || !deps.setSessionUrl(pairing.relay))) {
         say("That pairing link has an invalid relay address. Scan a new code from the game.", true);
         return { ok: false, error: "bad_relay" };
@@ -1523,9 +1530,10 @@ const PhonePadPage = (function () {
   function normalisePlace(raw) {
     const out = {};
     if (!raw || typeof raw !== "object") return out;
-    for (const id of Object.keys(raw).filter((k) => PLACE_IDS.has(k)).slice(0, 40)) {
+    // Filtered by PLACE_IDS (18 ids), so junk keys can't crowd a real entry out.
+    for (const id of Object.keys(raw).filter((k) => PLACE_IDS.has(k))) {
       const p = raw[id];
-      if (!PLACE_IDS.has(id) || !p || typeof p !== "object") continue;
+      if (!p || typeof p !== "object") continue;
       const r1 = (v) => Math.round(v * 10) / 10;
       const q = { x: r1(PhonePadCodec.num(p.x, -90, 90)), y: r1(PhonePadCodec.num(p.y, -90, 90)), s: Math.round(clampN(p.s, 40, 250, 100)) };
       for (const axis of ["w", "h"]) {
