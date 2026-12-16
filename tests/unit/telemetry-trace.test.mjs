@@ -1448,16 +1448,23 @@ test("an onboard view played across a GPS gap keeps one zoomed bitmap and its he
     chartBase: { getContext: () => inert }, mapBase
   };
   renderer.buildBases(view);
-  let frames = 0, gapFrames = 0;
-  for (let t = 3; t <= 14; t += 0.1) {
-    view.cursorT = t; drawn.length = 0;
-    if (M.locAt(view, p, t) === null) gapFrames++;
-    renderer.paintFrame(view); frames++;
-    assert.notEqual(drawn[0], mapBase, `t=${t.toFixed(1)}: the zoomed bitmap, never the full map`);
+  let gapFrames = 0, lastPose = -Infinity;
+  for (let i = 0; i <= 110; i++) {
+    const t = 3 + i * 0.1;
+    view.cursorT = t; drawn.length = 0; rotates = 0;
+    const gap = M.locAt(view, p, t) === null || M.locAt(view, p, Math.min(80, t + 0.6)) === null;
+    if (gap) gapFrames++; else lastPose = t;
+    renderer.paintFrame(view);
+    const zoomed = !gap || t - lastPose <= 2;
+    assert.deepEqual([drawn[0] !== mapBase, rotates], [zoomed, zoomed ? 1 : 0],
+      `t=${t.toFixed(1)}: ${zoomed ? "the held heading-up zoom" : "a long outage shows the full map"}`);
   }
-  assert.ok(gapFrames > 10, `the walk crosses the gap (${gapFrames} gap frames)`);
+  assert.ok(gapFrames > 30, `the walk crosses the ~5 s gap (${gapFrames} gap frames)`);
   assert.equal(canvases, 1, "one onboard bitmap across the gap");
-  assert.equal(rotates, frames, "every frame keeps the heading-up view");
+  view.cursorT = 40; renderer.paintFrame(view);
+  view.cursorT = 8; drawn.length = 0; renderer.paintFrame(view);
+  assert.equal(drawn[0], mapBase, "a backward seek into the gap shows the full map, not a stale pose");
+  assert.equal(canvases, 1, "still the same bitmap");
   view.onboard = false;
   renderer.paintFrame(view);
   assert.deepEqual([view.mapBaseOnboard, view.onboardPose], [null, null], "leaving onboard frees the bitmap and the pose");

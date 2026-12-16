@@ -65,6 +65,7 @@ const DataTelemetryRender = (function () {
       dgx.strokeStyle = "rgba(255,255,255,0.55)"; dgx.lineWidth = 1;
       dgx.beginPath(); dgx.moveTo(dx, 0); dgx.lineTo(dx, DH); dgx.stroke();
     }
+    const POSE_HOLD = 2;   // s of forward play an onboard frame may reuse the last measured pose across a GPS gap
     function paintMap(view, T, R) {
       const mg = view.map.getContext("2d");
       const MW = view.mw, MH = view.mh;
@@ -76,12 +77,14 @@ const DataTelemetryRender = (function () {
       const here = view.onboard && view.mapT && (view.laps[0] === view.primary ? lane0 : locAt(view, view.primary, T));
       const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
       // A GPS gap leaves no pose for a frame or two while the view stays onboard: hold the last measured one
-      // rather than flash the full map and drop the zoomed bitmap (#12553 V2). No pose yet: the full map.
+      // rather than flash the full map and drop the zoomed bitmap (#12553 V2). Held only up to POSE_HOLD s of
+      // forward play: a seek or a long outage shows the full map (the zoomed bitmap stays cached while onboard).
       let pose = null;
+      const held = view.onboardPose;
       if (ahead) {
         const p0 = mapPoint(view, here), p1 = mapPoint(view, ahead);
-        pose = view.onboardPose = { p0, ang: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), mapT: view.mapT };
-      } else if (view.onboard && view.onboardPose && view.onboardPose.mapT === view.mapT) pose = view.onboardPose;
+        pose = view.onboardPose = { p0, ang: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), mapT: view.mapT, t: T };
+      } else if (view.onboard && held && held.mapT === view.mapT && T >= held.t && T - held.t <= POSE_HOLD) pose = held;
       if (pose) {
         const p0 = pose.p0, ang = pose.ang;
         const ZOOM = 2.6;
