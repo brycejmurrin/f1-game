@@ -25,7 +25,7 @@ const ApexClipboard = (function () {
       if (ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
       let ok = false;
       try { ok = !!(document.execCommand && document.execCommand("copy")); } catch (_) { ok = false; }
-      return ok !== false && !!ok;
+      return ok;
     } catch (_) { return false; }
     finally {
       // Selection/focus APIs may throw after insertion. Always remove the
