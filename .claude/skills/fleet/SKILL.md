@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: "Use when running or launching a fleet session: PR sentinel (watches shipped or ownerless PRs, a missed red PR), PR shepherd (review and ship green drafts), sync, planner, hunter. Not for: owning one PR → steward; planning a wave → dispatcher."
+description: "Use when running or launching a fleet session: PR sentinel (watches shipped or ownerless PRs, a missed red PR), PR shepherd (review and ship green drafts), sync, planner, hunter, issue groomer, retro. Not for: owning one PR → steward; planning a wave → dispatcher."
 ---
 
 # Fleet — the shared core of every launched session
@@ -16,6 +16,8 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | sync worker: the wave's one standing `SYNC <n>` session | [`references/sync.md`](references/sync.md) | `apex:sync-worker` |
 | planner: a read-only plan on a hunt staging issue | [`references/planner.md`](references/planner.md) | `apex:task-plan-…` |
 | hunter: a read-only bug or dead-code hunt on one slice | [`references/hunter.md`](references/hunter.md) | `apex:task-hunt-…` |
+| groomer: re-checks open issues, closes or relabels with evidence, one ledger | [`references/groomer.md`](references/groomer.md) | `apex:task-groom-…` |
+| retro: measures a window with `retro-stats.mjs`, one retro issue and report | [`references/retro.md`](references/retro.md) | `apex:task-retro-…` |
 | worker (`ISSUE`, `CONTINUE PR`, `DEPLOY-RED`) | skill `steward` §Lane | `apex:issue-<n>` |
 
 One-shot helpers inside the orchestrator's turn (agents `sentinel-pass`, `shepherd-pass`) never stand in for a
@@ -41,7 +43,7 @@ Only the orchestrator asks or notifies Bryce: its home is D-076 and skill `dispa
 [orchestrator-brief.md](../dispatcher/references/orchestrator-brief.md) §Durable state (Asking Bryce). A fleet
 session never asks or notifies Bryce itself (the tools per host: skill `dispatcher`
 [other-hosts.md](../dispatcher/references/other-hosts.md) §Claude). A PR owner asks with `needs-decision` and one comment
-(skill `steward` §Lane 6); the sentinel, the shepherd, sync, planner and hunter put the question in a report line
+(skill `steward` §Lane 6); the sentinel, the shepherd, sync, planner, hunter, groomer and retro put the question in a report line
 to the orchestrator, which decides it or relays it.
 
 ## OWNED and FORBIDDEN
