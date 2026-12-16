@@ -123,7 +123,8 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
   vm.runInContext(TITLE, ctx, { filename: absSrc("js/ui/title-fx.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });
   return {
-    A: vm.runInContext("A11yOpts", ctx),
+    // The public surface plus the panel internals behind the _test seam (#12511).
+    A: ((a) => Object.assign({}, a, a._test))(vm.runInContext("A11yOpts", ctx)),
     T: vm.runInContext("TitleFx", ctx),
     html, written, wired, ids, panel, document, stored, holds, dom,
   };

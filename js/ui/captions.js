@@ -19,7 +19,6 @@ const Captions = (function () {
     ["40", "40%"], ["55", "55%"], ["70", "70%"], ["82", "DEFAULT"], ["90", "90%"], ["100", "100%"],
   ]);
 
-  const RING_MAX = 12;
   const TEXT_CH_MAX = 38;
   const WHO = Object.freeze({
     spotter: "SPOTTER",
@@ -36,7 +35,10 @@ const Captions = (function () {
   let pos = "auto";
   let bg = 82;
   let speakerInk = "on";
-  const ring = [];
+  // Test seam only (#12511): production keeps no caption history, so nothing is
+  // allocated per line unless a unit test installs a hook.
+  /** @type {null | ((rec: { who: string, text: string, kind: string }) => void)} */
+  let emitHook = null;
 
   function readStore() {
     const s = store();
@@ -61,9 +63,8 @@ const Captions = (function () {
   }
 
   function push(rec) {
-    if (!rec || !rec.text) return;
-    ring.push({ t: rec.t || Date.now(), who: rec.who || "", text: String(rec.text), kind: rec.kind || "" });
-    while (ring.length > RING_MAX) ring.shift();
+    if (!emitHook || !rec || !rec.text) return;
+    emitHook({ who: rec.who || "", text: String(rec.text), kind: rec.kind || "" });
   }
 
   function stripVisible() {
@@ -264,11 +265,12 @@ const Captions = (function () {
   // Store keys, option tables, WHO, applyDom, and mode getters stay
   // module-local — only the live/test surface is public.
   return {
-    RING_MAX, TEXT_CH_MAX,
-    radioWho, push, ring: () => ring.slice(),
+    TEXT_CH_MAX,
+    radioWho,
     onRadio, onSpotter, onAnnouncerLine, announcerDone, clear,
     setMode, setSize, setPos, setBg, setSpeakerInk,
     initAppearanceRows,
+    _test: Object.freeze({ onEmit(fn) { emitHook = typeof fn === "function" ? fn : null; } }),
   };
 })();
 Object.freeze(Captions);
