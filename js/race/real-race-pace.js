@@ -118,7 +118,10 @@ const RealRacePace = (function () {
       if (inLap <= prev) {
         // No lap left to put it on: the car finishes on the LATER compound,
         // which is the one it really took the flag on.
-        seq[seq.length - 1] = classOf(stints[i]);
+        // A jump-in owes the retained stop until that compound was fitted.
+        const last = seq.length - 1, compound = classOf(stints[i]);
+        if (last > 0 && seq[last] !== compound) realFrom[last - 1] = stints[i].from;
+        seq[last] = compound;
         continue;
       }
       lapsAt.push(inLap); realFrom.push(stints[i].from); seq.push(classOf(stints[i]));
