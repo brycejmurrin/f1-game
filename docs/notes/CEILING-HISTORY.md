@@ -4539,7 +4539,7 @@ Fragment: `ratchets.d/cursor--tlx-post-fallback-hoist-26dd.json`.
 
 ## 2026-12-16 — PR #12672 (codex/class-studio): playable F2, F3 and GT cars (pick A, #12672); payback #12725
 
-Measured on 7ab5201a merged with tip 0529c9e7 (net, whole PR). Bryce's `ratchet-raise` (2026-12-16 09:49Z) covered `eagerCodeBytes` +1756 and game.js +1/+2; the rows past that are the class feature's eager integration and await his raise.
+Measured on 7ab5201a merged with tip 0529c9e7 (net, whole PR). Bryce's `ratchet-raise` (2026-12-16 09:49Z) was first recorded as `eagerCodeBytes` +1756 and game.js +1/+2; the orchestrator's decision (#12672 comment 7777758965, 16:21Z) accepts the full raise below, which is the class feature's eager integration.
 `(tree) eagerCodeBytes` 4097973 → **4103526** (+5553). The eager hooks the lazy `car-studio/` modules plug into: game.js +2098 (class drive hooks in `updateCar`/longitudinal/bicycle for six-speed gearing, braking, coast, lock and aero; `classOn()`/`raceModel()` gate; per-class parts owner; player model draw), `js/garage/setup-camera.js` +1526 (lazy model-picker loader, bay concept preview and departure), `js/car/car-draw.js` +641 (class body shadow, decals and cockpit), `js/garage/setup-sheet.js` +472 (per-model paint catalogue swap), the rest ≤ 175 each (vantage seat, save schema, settings export, custom liveries, select screen, player-forces, brake-cue, store, car-mesh). Payback: #12725.
 `js/game.js codeLines` 5570 → **5594** (+24); `lines` 9700 → **9729** (+29). The same game.js hooks.
 `css/hud.css codeLines` 2363 → **2365** (+2); `lines` 2648 → **2651** (+3). The `data-powertrain` HUD rule: no energy or overtake readout on F2/F3/GT, no aero readout on GT's fixed wing.
