@@ -123,8 +123,7 @@ const HomeWorld = (function () {
       if (typeof FlybySeq !== "undefined" && FlybySeq.posePoint) {
         for (let i = 0; i < 2; i++) {
           const eye = Object.assign({}, spec[0]), look = Object.assign({}, spec[1]);
-          if (eye.at === "centre") eye.bear += i ? 0.06 : -0.06;
-          else eye.off += i ? 6 : -6;
+          eye.off += i ? 6 : -6;   // every TRACK_POSES eye is "start" or "corner": slide along the arc
           FlybySeq.posePoint(track, eye, e[i]); FlybySeq.posePoint(track, look, t[i]);
         }
       } else {
