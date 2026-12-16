@@ -2060,7 +2060,7 @@ void main() {
     } else if (finishId == 62) {   // fluoro: re-emits absorbed light -> glows in its hue, in shade too (an emissive floor); a
       // near-neutral livery cannot fluoresce in its own hue, so it takes safety yellow-green
       float flS = max(pvHue.r, max(pvHue.g, pvHue.b)) - min(pvHue.r, min(pvHue.g, pvHue.b));
-      vec3 flH = mix(vec3(0.80, 1.0, 0.06), pow(pvHue, vec3(2.6)), smoothstep(0.20, 0.50, flS));
+      vec3 flH = mix(vec3(0.80, 1.0, 0.06), pow(max(pvHue, vec3(1e-4)), vec3(2.6)), smoothstep(0.20, 0.50, flS));
       float flK = smoothstep(0.05, 0.14, pvA);   // black panels stay black
       color = color * mix(vec3(1.0), flH, 0.6 * flK) + flH * (uAmbSky * 1.6 + uSunColor * 0.55 * pvSun + vec3(0.22)) * flK;
     } else if (finishId == 63) {   // burnt titanium on the satin metal: silver nose -> straw -> gold -> bronze -> purple -> blue tail
@@ -2127,7 +2127,7 @@ void main() {
       float bL = pvA;
       float bLit = min(pvLit, 1.6);
       float bSun = pvSun;
-      float bNH = pvNH;
+      float bNH = max(pvNH, 1e-4);
       if (finishId == 81) {   // ghostpearl: livery face; a strong complementary pearl over a wide sheen skirt and mid flop (violet on
         // a neutral livery, so it shows on white), never the silhouette
         vec3 gpK = vec3(1.0) - pvHue;
