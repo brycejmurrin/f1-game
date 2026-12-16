@@ -825,17 +825,17 @@ const TyreModel = (function () {
     function on() { return LEVELS[level] > 0; }
     function setLevel(v) { if (isLevel(v)) level = v; return level; }
     // How many laps a set ACTUALLY lasts at the setting in force — the number a
-    // STRATEGY has to plan against. lifeLaps() is the nominal, level-free life,
-    // and wear then accrues at LEVELS[level]/lifeLaps per lap, so a set survives
-    // lifeLaps / LEVELS[level] laps. lifeLaps() direct is only right at `real`
+    // STRATEGY has to plan against. The nominal, level-free life (life·laps,
+    // floored) accrues wear at LEVELS[level]/life per lap, so a set survives
+    // life / LEVELS[level] laps. The nominal life alone is only right at `real`
     // (1.0); at `light` (0.55) a set lasts 1.82x longer, and a plan blind to the
     // setting measured identical first stops (lap 7) at light and real. At `off` nothing wears, so the
     // honest answer is "the whole race".
     // …AND BY THE CIRCUIT. update() charges wear at load·severity()·level /
-    // lifeLaps, so a set lasts lifeLaps / (level·severity) laps. Dividing by the
+    // life, so a set lasts life / (level·severity) laps. Dividing by the
     // level alone, at Austria (1.97) a medium planned for 7.4 laps of a 10-lap
     // race is gone in 3.8 and the plan says NO STOP.
-    // …AND THE FLOOR COMES AFTER THE CIRCUIT. Dividing a floored lifeLaps by
+    // …AND THE FLOOR COMES AFTER THE CIRCUIT. Dividing a floored life by
     // severity took Austria's (1.97) sets in a 5-lap race to ~2 laps — the very
     // race MIN_LIFE_LAPS exists to cover. effLifeLaps is the one number both the
     // wear and the plan read, so they cannot disagree.
