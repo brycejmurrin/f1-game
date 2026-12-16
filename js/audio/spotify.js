@@ -70,6 +70,8 @@ window.SpotifyMusic = (function () {
   let shuffleOn = false, repeatMode = "off";
   let devVol = null, devSupportsVol = true, devName = "";
   let results = [];            // playlist search hits
+  let renderedResults = null; // preserve focus across now-playing polls
+  let searchMessage = "";
   let searched = false;        // a non-empty search has answered: only then is an empty box "no match"
   let title = "", artist = "";
   const subs = [];
@@ -82,6 +84,7 @@ window.SpotifyMusic = (function () {
   // Teardown invalidates callbacks from the former connection, including
   // requests that already passed through fetch before sign-out.
   let sessionGen = 0;
+  let sourceRevision = 0; // a later source choice wins over pending discovery or play
   let searchT = null;
   let searchRevision = 0;
   const commandTimers = new Set();
@@ -102,7 +105,7 @@ window.SpotifyMusic = (function () {
   // TWO WAYS TO PLAY, and remote is the default because it works everywhere.
   //   "browser" — this tab becomes a Spotify device via the Web Playback SDK.
   //               Needs EME/DRM, needs a user gesture to unmute its own <audio>,
-  //               and cannot work at all on iOS Safari (no FairPlay in the SDK).
+  //               and on iOS may need a tap after transfer.
   //   "remote"  — plain Web API: the game drives Spotify running on a phone or
   //               desktop the account already has. No DRM, no SDK, no gesture
   //               rules, works on every browser. The music comes out of that
@@ -399,6 +402,7 @@ window.SpotifyMusic = (function () {
     if (player) { installBackend(); return Promise.resolve(); }
     if (bootPlayerInFlight) return bootPlayerInFlight;
     const gen = sessionGen;
+    const revision = sourceRevision;
     explained = false;
     setStatus("connecting", "Loading the Spotify player…");
     bootPlayerInFlight = loadSdk().then(() => {
@@ -435,8 +439,9 @@ window.SpotifyMusic = (function () {
         ready = true;
         explained = false;
         setStatus("connected", "Connected. Apex 26 is now a Spotify device.");
-        transfer(device_id).then(() => { if (gen === sessionGen) installBackend(); },
-          () => { if (gen === sessionGen) installBackend(); });
+        if (revision === sourceRevision) transfer(device_id).then(() => {
+          if (gen === sessionGen && revision === sourceRevision) installBackend();
+        });
         loadPlaylists();
       });
       player.addListener("not_ready", () => {
@@ -465,17 +470,22 @@ window.SpotifyMusic = (function () {
         explained = true;
         teardown();
         setStatus("error", "This browser can't run the Spotify player (no encrypted-" +
-          "media support). iOS Safari is the usual case — try desktop Chrome, Edge or Firefox.");
+          "media support). Try REMOTE to control the Spotify app.");
+      });
+      player.addListener("autoplay_failed", () => {
+        if (gen === sessionGen && ready) {
+          paused = true;
+          setStatus("connected", "Your browser blocked autoplay. Tap PLAY here to start Spotify.");
+        }
       });
       player.addListener("playback_error", () => {
         if (gen === sessionGen) setStatus("connected", "Spotify could not play that track. Try SKIP TRACK.");
       });
       player.addListener("player_state_changed", (s) => {
         if (gen !== sessionGen) return;
-        if (!s) { track = null; paused = true; emit(); return; }
-        const t = s.track_window && s.track_window.current_track;
-        track = t ? (t.name + " — " + (t.artists || []).map((a) => a.name).join(", ")) : null;
-        paused = !!s.paused;
+        const t = s && s.track_window && s.track_window.current_track;
+        updateTrack(t, s?.position, s?.duration, !s || s.paused);
+        devName = "this browser";
         emit();
       });
       return player.connect();
@@ -495,6 +505,7 @@ window.SpotifyMusic = (function () {
 
   function teardown() {
     sessionGen++;
+    paused = true;
     bootPlayerInFlight = null;
     playedForUs = false;
     stopPolling();
@@ -573,7 +584,7 @@ window.SpotifyMusic = (function () {
         return [];
       }
       if (!r.ok) return [];
-      return readJson(r).then((j) => (j && j.items || []).map((p) => ({ name: p.name, uri: p.uri })), () => []);
+      return readJson(r).then((j) => (j && j.items || []).filter(Boolean).map((p) => ({ name: p.name, uri: p.uri })), () => []);
     }).then((ls_) => {
       if (gen !== sessionGen) return [];
       lists = ls_ || []; render(); return lists;
@@ -583,7 +594,7 @@ window.SpotifyMusic = (function () {
   // PUT /me/player/play, aimed at THIS device, with whatever the player chose.
   // Reports the refusals that otherwise look like "connected but silent".
   function playChosen() {
-    const gen = sessionGen;
+    const gen = sessionGen, revision = sourceRevision;
     const q = mode() === "remote" ? remoteQuery()
       : (deviceId ? "?device_id=" + encodeURIComponent(deviceId) : "");
     const ctx = contextUri();
@@ -591,8 +602,8 @@ window.SpotifyMusic = (function () {
     if (ctx === "liked") {
       return api("/me/tracks?limit=50")
         .then((r) => (r && r.ok ? readJson(r).then((j) => { if (j === null) Log.warn("audio", "Spotify liked-songs response unreadable"); return j; }) : null)).then((j) => {
-        if (gen !== sessionGen) return;
-        const uris = j && j.items ? j.items.map((i) => i.track && i.track.uri).filter(Boolean) : [];
+        if (gen !== sessionGen || revision !== sourceRevision) return;
+        const uris = j && j.items ? j.items.map((i) => i?.track?.uri).filter(Boolean) : [];
         if (!uris.length) { releaseToBuiltIn("No liked songs found to play."); return; }
         return sendPlay(q, JSON.stringify({ uris: uris }));
       });
@@ -609,20 +620,27 @@ window.SpotifyMusic = (function () {
   }
 
   function sendPlay(q, body, retried) {
-    const gen = sessionGen;
+    const gen = sessionGen, revision = sourceRevision;
     return api("/me/player/play" + q, { method: "PUT", body: body }).then((r) => {
-      if (gen !== sessionGen) return;
-      if (!r) return;
+      if (gen !== sessionGen || revision !== sourceRevision) return;
+      if (!r) { releaseToBuiltIn("Could not reach Spotify."); return; }
+      if (r.status === 429) {
+        const wait = retryAfterMs(r);
+        pollHoldUntil = Date.now() + wait;
+        releaseToBuiltIn("Spotify is busy. Try again in " + Math.ceil(wait / 1000) + " seconds.");
+        return;
+      }
       if (r.ok || r.status === 204) {
-        setStatus("connected", "Playing.");
+        paused = false;
         lastPlayError = null;
         premiumSeen = "yes";              // only Premium can start playback
         playedForUs = true;
-        installBackend();                 // it works — Spotify may own the music
+        installBackend();
+        setStatus("connected", "Playing.");
         return;
       }
       return readBody(r, "text").then((txt) => {
-        if (gen !== sessionGen) return;
+        if (gen !== sessionGen || revision !== sourceRevision) return;
         let reason = "";
         try { const j = JSON.parse(txt); reason = (j.error && (j.error.reason || j.error.message)) || ""; }
         catch (e) { reason = (txt || "").slice(0, 120); }
@@ -631,23 +649,23 @@ window.SpotifyMusic = (function () {
         if (r.status === 404 && !retried && mode() === "remote") {
           setStatus("connected", "Waking your Spotify device…");
           return loadDevices().then((ds) => {
-            if (gen !== sessionGen) return;
+            if (gen !== sessionGen || revision !== sourceRevision) return;
             const d = deviceId2();
             if (!d || !ds.length) {
               releaseToBuiltIn("No Spotify device is available. Open Spotify on your phone or " +
-                "computer and play anything for a second.");
+                "computer, or switch to IN BROWSER.");
               return;
             }
             return api("/me/player", { method: "PUT", body: JSON.stringify({ device_ids: [d], play: true }) })
               .then((t) => {
-                if (gen !== sessionGen) return;
+                if (gen !== sessionGen || revision !== sourceRevision) return;
                 if (t && t.ok) playedForUs = true;   // play:true started that device for us
                 return sendPlay(remoteQuery(), body, true);
               });
           });
         }
         const hint = r.status === 404
-            ? " Open Spotify on a device and play something for a second, then press REFRESH DEVICES."
+            ? " Choose a playlist in OPEN PLAYER or switch to IN BROWSER."
           : r.status === 403 ? " Full Premium is required to play here."
           : r.status === 401 ? " Press CONNECT to sign in again."
           : "";
@@ -676,6 +694,7 @@ window.SpotifyMusic = (function () {
     const gen = sessionGen;
     return devicesList().then((ds) => {
       if (gen !== sessionGen) return [];
+      ds = Array.isArray(ds) ? ds.filter(d => d && d.id && !d.is_restricted) : [];
       devices = ds;
       const known = deviceId2();
       if (known && !ds.some((d) => d.id === known)) lsDel(K_DEV);
@@ -686,11 +705,11 @@ window.SpotifyMusic = (function () {
       }
       if (!ds.length) {
         setStatus("connected", "No Spotify device found. Open Spotify on your phone or " +
-          "computer (play anything for a second), then press REFRESH.");
+          "computer and tap PLAY here, or switch to IN BROWSER.");
       } else if (/No Spotify device found|Looking for your Spotify devices|Waking your Spotify device/.test(message)) {
         const cur = ds.filter((d) => d.id === deviceId2())[0] || ds[0];
         setStatus("connected", cur
-          ? (cur.name + " is ready. Pick a playlist and press PLAY.")
+          ? (cur.name + " is ready.")
           : "Connected. Pick a device and a playlist, then press PLAY.");
       }
       render();
@@ -713,8 +732,19 @@ window.SpotifyMusic = (function () {
     if (!Number.isFinite(ms)) ms = 30000;
     return Math.max(1000, Math.min(600000, ms));
   }
-  function pollNowPlaying() {
-    if (mode() !== "remote" || state !== "connected") return Promise.resolve();
+  function updateTrack(item, progress, duration, isPaused) {
+    title = item?.name || "";
+    artist = (item?.artists || []).map(a => a.name).join(", ");
+    track = title ? title + " — " + artist : null;
+    const images = item?.album?.images || [];
+    art = images.at(-1)?.url || null;
+    progressMs = progress || 0;
+    durationMs = duration || item?.duration_ms || 0;
+    paused = !!isPaused;
+  }
+
+  function pollNowPlaying(initial = false) {
+    if (mode() !== "remote" || (!initial && state !== "connected")) return Promise.resolve();
     // One flight at a time, none while hidden — a slow /me/player otherwise
     // stacks against the 10 s interval into a request pile-up.
     if (pollBusy || document.hidden) return Promise.resolve();
@@ -727,8 +757,8 @@ window.SpotifyMusic = (function () {
       if (gen !== sessionGen) return;
       if (!r) return;
       if (r.status === 204) {   // nothing playing: clear what renderPlayer paints, not just `track`
-        track = null; title = ""; artist = ""; art = null; progressMs = 0; durationMs = 0;
-        paused = true; emit(); return;
+        updateTrack(null, 0, 0, true);
+        devName = ""; devVol = null; emit(); return;
       }
       if (r.status === 429) { pollHoldUntil = Date.now() + retryAfterMs(r); return; }
       if (!r.ok) return;
@@ -736,23 +766,15 @@ window.SpotifyMusic = (function () {
       // API fetch timer has already been cleared, so bound this read as well.
       return readJson(r, bodyController).then((j) => {
         if (j === null || gen !== sessionGen) return;
-        const it = j && j.item;
-        track = it ? (it.name + " — " + (it.artists || []).map((a) => a.name).join(", ")) : null;
-        title = it ? it.name : "";
-        artist = it ? (it.artists || []).map((a) => a.name).join(", ") : "";
-        const imgs = (it && it.album && it.album.images) || [];
-        art = imgs.length ? (imgs[imgs.length - 1] || imgs[0]).url : null;
-        progressMs = (j && j.progress_ms) || 0;
-        durationMs = (it && it.duration_ms) || 0;
+        updateTrack(j.item, j.progress_ms, 0, !j.is_playing);
         shuffleOn = !!(j && j.shuffle_state);
         repeatMode = (j && j.repeat_state) || "off";
-        paused = !(j && j.is_playing);
         if (j && j.device) {
           devName = j.device.name || "";
           devVol = typeof j.device.volume_percent === "number"
             ? Math.max(0, Math.min(100, j.device.volume_percent)) : null;
           devSupportsVol = j.device.supports_volume !== false;
-          if (j.device.id && !deviceId2()) lsSet(K_DEV, j.device.id);
+          if (j.device.id && !j.device.is_restricted && !deviceId2()) lsSet(K_DEV, j.device.id);
         }
         emit();
       }, () => {});
@@ -761,13 +783,13 @@ window.SpotifyMusic = (function () {
 
   function startPolling() {
     stopPolling();
-    pollNowPlaying();
+    pollNowPlaying(true);
     pollTimer = setInterval(pollNowPlaying, 10000);
   }
   function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
-  function connectRemote() {
-    const gen = sessionGen;
+  function connectRemote(restore = false) {
+    const gen = sessionGen, revision = sourceRevision;
     setStatus("connecting", "Looking for your Spotify devices…");
     return validToken().then((t) => {
       if (gen !== sessionGen) return;
@@ -777,11 +799,22 @@ window.SpotifyMusic = (function () {
           : "No Spotify session. Press CONNECT to sign in.");
         return;
       }
-      state = "connected";
-      setStatus("connected", "Connected. Pick a device and a playlist, then press PLAY.");
-      installBackend();
+      // setMusicBackend can synchronously start playback. Resolve stale IDs first.
+      const saved = deviceId2();
       startPolling();
-      return Promise.all([loadDevices(), loadPlaylists()]);
+      const discovery = loadDevices().then(ds => {
+        if (gen !== sessionGen) return [];
+        const target = ds.find(d => d.id === deviceId2());
+        const safe = target && (target.is_active || target.id === saved);
+        if (!connected()) setStatus("connected", "Connected. Press PLAY to start Spotify.");
+        if (revision === sourceRevision && (!restore || safe)) installBackend();
+        else if (restore && !safe && target) {
+          lsDel(K_DEV);
+          setStatus("connected", "Choose a Spotify device in OPEN PLAYER, then press PLAY.");
+        }
+        return ds;
+      });
+      return Promise.all([discovery, loadPlaylists()]);
     });
   }
 
@@ -867,10 +900,13 @@ window.SpotifyMusic = (function () {
     const queryRevision = revision == null ? ++searchRevision : revision;
     const term = (q || "").trim();
     if (!term) { results = []; searched = false; render(); return Promise.resolve([]); }
+    let failure = "Could not load playlists. Check your connection and try again.";
     return api("/search?type=playlist&limit=10&q=" + encodeURIComponent(term)).then((r) => {
+      if (r?.status === 429) failure = "Spotify is busy. Try again in " + Math.ceil(retryAfterMs(r) / 1000) + " seconds.";
       if (!r || !r.ok) return [];
       return readJson(r).then((j) => {
-        if (!j) return [];
+        if (!Array.isArray(j?.playlists?.items)) return [];
+        failure = "No playlists matched that search.";
         // Spotify has been known to return null entries in this array.
         const items = ((j.playlists && j.playlists.items) || []).filter(Boolean);
         return items.map((p) => ({ name: p.name, uri: p.uri,
@@ -878,6 +914,7 @@ window.SpotifyMusic = (function () {
       }, () => []);
     }).then((rs) => {
       if (gen !== sessionGen || queryRevision !== searchRevision) return [];
+      searchMessage = failure;
       results = rs || []; searched = true; render(); return results;
     });
   }
@@ -902,12 +939,7 @@ window.SpotifyMusic = (function () {
       if (!BACKEND.active()) return;
       if (!paused) return;                     // already playing: no-op
       if (mode() === "remote") {
-        if (track) {
-          const gen = sessionGen;
-          api("/me/player/play" + remoteQuery(), { method: "PUT", body: "{}" })
-            .then((r) => { if (r && r.ok && gen === sessionGen) playedForUs = true; pollAfterCommand(gen); });
-          return;
-        }
+        if (track) { sendPlay(remoteQuery(), "{}"); return; }
         playChosen();
         return;
       }
@@ -986,8 +1018,16 @@ window.SpotifyMusic = (function () {
       try { ga.setSessionType(remoteBackend ? "ambient" : "playback"); } catch (e) { /* broken GameAudio */ }
     }
   }
-  function installBackend() { setBackend(BACKEND); syncSession(); }
+  function installBackend() {
+    setBackend(BACKEND);
+    syncSession();
+    if (sourceActive() && GameStore.store.get("musicSource") !== "spotify") {
+      GameStore.store.set("musicSource", "spotify");
+    }
+    emit();
+  }
   function useAsMusic(on) {
+    sourceRevision++;
     if (on) {
       if (!BACKEND.active()) return false;
       installBackend();
@@ -1131,6 +1171,7 @@ window.SpotifyMusic = (function () {
     // stored token outlives its app by an hour, so without this a corrected
     // Client ID (a typo, or the secret pasted by mistake) stays broken until
     // DISCONNECT is pressed, with nothing on screen saying why.
+    if (v === clientId() && (connected() || state === "connecting")) return v;
     if (v !== clientId()) endSession();
     lsSet(K_ID, v);
     setStatus("configured", "Client ID saved. Press CONNECT to sign in to Spotify.");
@@ -1181,7 +1222,7 @@ window.SpotifyMusic = (function () {
   }
 
   function el(id) { return document.getElementById(id); }
-  function txt(id, s) { const e = el(id); if (e) e.textContent = s; }
+  function txt(id, s) { const e = el(id); if (e && e.textContent !== s) e.textContent = s; }
   function dis(id, b) { const e = el(id); if (e) e.disabled = !!b; }
 
   function fillSelect(id, opts, value, disabled) {
@@ -1200,7 +1241,7 @@ window.SpotifyMusic = (function () {
     sel.disabled = !!disabled;
   }
   function playlistOpts() {
-    const o = [[lists.length ? "— pick a playlist —" : "— connect to load playlists —", ""], ["♥ Liked Songs", "liked"]];
+    const o = [[lists.length ? "Choose a playlist" : connected() ? "Liked Songs or search below" : "Connect to load playlists", ""], ["♥ Liked Songs", "liked"]];
     for (const p of lists) o.push([p.name, p.uri]);
     return o;
   }
@@ -1211,13 +1252,14 @@ window.SpotifyMusic = (function () {
   }
 
   function transportLabel() {
-    if (!devName) return "";
+    if (!devName || !track) return "";
     return paused ? "Paused on " + devName : "Playing on " + devName;
   }
 
   function renderPlayer() {
     if (!el("spotifypanel")) return;
     const live = BACKEND.active();
+    const remote = mode() === "remote";
     const img = el("sp-art");
     if (img) {
       const current = img.dataset.apexArt || "";
@@ -1265,16 +1307,17 @@ window.SpotifyMusic = (function () {
     if (typeof SettingRow !== "undefined") {
       SettingRow.paint(el("sp-shuffle"), shuffleOn ? "on" : "off");
       SettingRow.paint(el("sp-repeat"), repeatMode);
-      SettingRow.disable(el("sp-shuffle"), !live);
-      SettingRow.disable(el("sp-repeat"), !live);
+      SettingRow.disable(el("sp-shuffle"), !live || !remote);
+      SettingRow.disable(el("sp-repeat"), !live || !remote);
     }
     const volEl = el("sp-vol");
     if (volEl && document.activeElement !== volEl) {
       volEl.value = devVol === null ? "" : String(devVol);
     }
     txt("sp-vol-v", devVol === null ? "—" : String(devVol));
-    if (volEl) volEl.disabled = !live || !devSupportsVol;
+    if (volEl) volEl.disabled = !live || !remote || !devSupportsVol;
     txt("sp-vol-note", !live ? ""
+      : !remote ? "Use the music slider in Music & Sound or your device volume buttons."
       : devSupportsVol ? "Sets the volume on " + (devName || "the device") + " itself."
       : "This device does not accept remote volume — use its own volume buttons. " +
         "(Spotify reports supports_volume: false, usually a phone.)");
@@ -1282,13 +1325,13 @@ window.SpotifyMusic = (function () {
     fillSelect("sp-playlist2", playlistOpts(), contextUri(), !live);
     // The device row only means anything in REMOTE mode (IN BROWSER plays in
     // this tab), so it is disabled, never hidden, elsewhere.
-    const remote = mode() === "remote";
-    fillSelect("sp-device2", deviceOpts(), deviceId2(), !live || !remote);
+    fillSelect("sp-device2", remote ? deviceOpts() : [["This browser", ""]], remote ? deviceId2() : "", !live || !remote);
     dis("sp-refresh2", !live || !remote);
     txt("sp-status2", message || (live ? "" : "Not connected — open MUSIC & SOUND to set Spotify up."));
 
     const box = el("sp-results");
-    if (box) {
+    if (box && renderedResults !== results) {
+      renderedResults = results;
       box.textContent = "";
       for (const r of results) {
         const row = document.createElement("div");
@@ -1299,7 +1342,7 @@ window.SpotifyMusic = (function () {
         const b = document.createElement("button");
         b.type = "button"; b.className = "music-play"; b.textContent = "▶";
         b.setAttribute("aria-label", "Play " + r.name);
-        b.onclick = () => playUri(r.uri);
+        b.onclick = () => { activate(); playUri(r.uri); };
         row.append(n, b);
         box.appendChild(row);
       }
@@ -1311,7 +1354,7 @@ window.SpotifyMusic = (function () {
       if (searched && !box.childElementCount) {
         const none = document.createElement("div");
         none.className = "dh-empty";
-        none.textContent = "No tracks matched that search.";
+        none.textContent = searchMessage;
         box.appendChild(none);
       }
     }
@@ -1322,7 +1365,7 @@ window.SpotifyMusic = (function () {
 
   function pauseMenuNowText() {
     if (state !== "connected") return "—";
-    if (!track) return "Nothing playing yet.";
+    if (!track) return "Choose a playlist in OPEN PLAYER or tap PLAY to resume.";
     return paused ? "Paused — " + track : track;
   }
 
@@ -1353,8 +1396,11 @@ window.SpotifyMusic = (function () {
     // MODE. The playlist and device pickers live in the player sheet only.
     const remote = mode() === "remote";
     const b1 = el("as-sp-mode-remote"), b2 = el("as-sp-mode-browser");
-    if (b1) b1.classList.toggle("active", remote);
-    if (b2) b2.classList.toggle("active", !remote);
+    for (const [button, selected] of [[b1, remote], [b2, !remote]]) {
+      if (!button) continue;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
     const live = state === "connected" && (remote ? !!readToken() : ready);
     dis("as-sp-play", !live);
     dis("as-sp-pause", !live);
@@ -1374,8 +1420,13 @@ window.SpotifyMusic = (function () {
     });
     on("as-sp-connect", "click", () => { connect(); });
     on("as-sp-check", "click", () => { check(); });
-    on("as-sp-mode-remote", "click", () => setMode("remote"));
-    on("as-sp-mode-browser", "click", () => setMode("browser"));
+    for (const transport of ["remote", "browser"]) {
+      on("as-sp-mode-" + transport, "click", () => {
+        if (mode() === transport) return;
+        setMode(transport);
+        if (available() && readToken()) connect();
+      });
+    }
 
     on("sp-prev", "click", prev);
     on("sp-toggle", "click", () => { activate(); toggle(); });
@@ -1395,6 +1446,7 @@ window.SpotifyMusic = (function () {
       const p = el("spotifypanel"); if (p) p.hidden = true;
       const settings = el("pmsettings"); if (settings) settings.hidden = false;
       if (typeof SettingsNav !== "undefined" && SettingsNav.show) SettingsNav.show("audio", false);
+      el("as-sp-open")?.focus?.();
     });
     on("sp-search", "input", (e) => {
       const q = e.target.value;
@@ -1411,30 +1463,45 @@ window.SpotifyMusic = (function () {
     on("as-sp-play", "click", () => {
       activate();                       // must happen inside the click itself
       if (!BACKEND.active()) return;
-      if (track) BACKEND.start(); else playChosen();
+      if (!track) playChosen();
+      else if (!paused && !sourceActive()) installBackend();
+      else BACKEND.start();
     });
     on("as-sp-pause", "click", () => BACKEND.stop());
     on("as-sp-next", "click", () => BACKEND.skip());
     on("as-sp-disconnect", "click", () => { disconnect(); });
   }
 
+  function restoreSource() {
+    const store = GameStore.store;
+    if (state !== "configured" || !available() || store.get("musicSource", "all") !== "spotify" ||
+        !store.get("sound", true) || !store.get("music", true) || !readToken()) return;
+    if (mode() === "remote") connectRemote(true);
+    else bootPlayer();
+  }
+
   let initialized = false;
   function init() {
     if (initialized) return;
     initialized = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && connected()) pollNowPlaying();
+    });
     if (typeof SettingsNav !== "undefined") SettingsNav.onLeave?.(page => {
       if (page === "audio") arrangeAfterLogin = false;
     });
     Log.info("audio", "SpotifyMusic.init");
-    // Adopt the stored config FIRST, so the redirect handler and the first
-    // render agree about whether the feature exists at all. Note we never
-    // auto-connect here even with a live token: booting the SDK is exactly the
-    // "runs for someone who did not ask for it" case this feature must avoid.
+    // Only restore a previously selected source. Never launch OAuth on boot.
     state = available() ? "configured" : "off";
     message = available() ? "Press CONNECT to sign in to Spotify." : copyOff();
     bind();
     render();
-    try { handleRedirect(); } catch (e) { /* silent — MP3 music continues */ }
+    try {
+      const params = new URLSearchParams(location.search);
+      const returning = ss(S_VERIFY) && (params.has("code") || params.has("error"));
+      if (returning) handleRedirect();
+      else restoreSource();
+    } catch (e) { /* silent — MP3 music continues */ }
   }
 
   // Lazy scripts can arrive after DOMContentLoaded but before window.load.
@@ -1452,7 +1519,7 @@ window.SpotifyMusic = (function () {
     return mode() === "remote" && sourceActive();
   }
   return {
-    status, onChange, connected, sourceActive, useAsMusic, syncAudioSession: syncSession, remoteMusicActive,
+    status, onChange, connected, sourceActive, useAsMusic, restoreSource, syncAudioSession: syncSession, remoteMusicActive,
     openPanel() {
       if (arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;
@@ -1464,7 +1531,7 @@ window.SpotifyMusic = (function () {
       if (p) p.hidden = false;
       Log.info("audio", "SpotifyMusic.openPanel");
       render();
-      if (BACKEND.active()) { pollNowPlaying(); loadDevices(); }
+      if (BACKEND.active() && mode() === "remote") { pollNowPlaying(); loadDevices(); }
     },
     _test: {
       available, configured, setClientId, connect, disconnect, check,

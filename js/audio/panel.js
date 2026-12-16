@@ -45,7 +45,10 @@ var AudioPanel = (() => {
       // sound back on (not in a promise or the boot restore below), otherwise
       // iOS/Safari may leave it suspended. Setting the master first also makes
       // createCtx() build the gain graph at the right level immediately.
-      if (b && fromGesture) GameAudio.init();
+      if (b && fromGesture) {
+        GameAudio.init();
+        if (G.musicEnabled) spotify()?.restoreSource?.();
+      }
       if (b && G.radio && G.radio.soundOn) G.radio.soundOn();   // the voice packs a muted race entry did not fetch
       // "♪ ON" read as ambiguous — the state of what? The word makes it a
       // labelled state (this is the MASTER gate: engine and SFX too, so
@@ -194,6 +197,7 @@ var AudioPanel = (() => {
       if (b && !G.soundOn && fromGesture) { setSound(true, true); }
       G.musicEnabled = b; store.set("music", b);
       GameAudio.setMusicEnabled(b);
+      if (b && fromGesture) spotify()?.restoreSource?.();
       syncAudioPanel();
     }
 
@@ -296,7 +300,7 @@ var AudioPanel = (() => {
       let spKind = "off", spWord = "OFF";
       const st = spotify()?.status().state;
       if (st === "connected") { spKind = "on"; spWord = "ON"; }
-      else if (st === "configured" || st === "connecting") { spKind = "val"; spWord = "SAVED"; }
+      else if (st === "configured" || st === "connecting") { spKind = "val"; spWord = st === "connecting" ? "CONNECTING" : "SAVED"; }
       else if (st === "error") { spKind = "off"; spWord = "ERR"; }
       Dom.paintFold($("as-sp-sum"), [["k", "SPOTIFY"], [spKind, spWord]]);
     }
@@ -960,13 +964,7 @@ var AudioPanel = (() => {
       // decode menu.mp3 at boot before the switch was ever set.
       setMusic(G.musicEnabled, false);
       setSound(G.soundOn, false);
-      // A STORED "spotify" IS NOT WHAT IS PLAYING. Spotify never auto-connects,
-      // so the restore below deliberately skips it — but `musicSrc` was left
-      // holding the stored word, and the now-playing caption reads it: after a
-      // reload it said "Spotify" while the source row lit ALL and the built-in
-      // soundtrack played. Follow the audio engine for the caption instead, and
-      // leave the STORED preference alone so it still means something the next
-      // time the player connects.
+      // While Spotify reconnects, show the actual fallback without overwriting the preference.
       if (musicSrc === "spotify" && !spotify()?.connected()) musicSrc = GameAudio.musicSource();
       // Always rehydrate IndexedDB → playlist once LAZY_AUDIO is resident. The
       // title wall boots without MusicLib; openSettings/ensureAudio is the first
