@@ -144,6 +144,11 @@ function paintPostHealth(summary) {
     row.setAttribute("role", "status"); details.appendChild(row);
   }
   row.hidden = false;
+  // TLX also reports zero attempts after a manual retry. Only its initial reason means startup.
+  if (health.state === "recovering" && health.attempts === 0 && health.reason === "Waiting for first completed post frame") {
+    row.textContent = "Post-processing is waiting for the first frame.";
+    return;
+  }
   row.textContent = health.state === "recovering"
     ? "Post-processing recovering (" + health.attempts + "/" + health.maxAttempts + ")"
     : "Post-processing reduced: " + (health.reason || "Recovery unavailable");
@@ -497,7 +502,7 @@ function presentStatus() {
       if (shot === "blit") {
         return "THREE.JS is pinned to WebGPU, 2D BLIT: the LDR target is copied onto #game (copyTextureToBuffer, never getCurrentTexture)." + live;
       }
-      return "THREE.JS is pinned to WebGPU. AUTO 2D-blits the LDR target on software GPUs so screenshots work. SCREENSHOTS: NATIVE leaves the swapchain black." + live;
+      return "THREE.JS is pinned to WebGPU. On software GPUs keep screenshots on AUTO. NATIVE gives a black screen." + live;
     }
     const api = liveThreeApi();
     if (api === "webgpu") {
@@ -508,11 +513,7 @@ function presentStatus() {
     }
     return "THREE.JS AUTO can be WebGPU or three WebGL2. It tries WebGPU when the browser offers it (Safari/iOS included) and stays on three WebGL2 if GPU is missing, this tab already lost WebGPU, or WebGPU failed on this device in the last 7 days (RESET RENDERER clears that; THREE PATH: WEBGPU pins it).";
   }
-  try {
-    if (typeof GLX !== "undefined" && typeof GLX.softPresent === "function" && GLX.softPresent()) {
-      return "WEBGL2 paints via #game-soft under HeadlessChrome — screenshots read the 2D blit, not the WebGL swapchain. Headed players see #game." + live;
-    }
-  } catch (_) { /* no live backend yet */ }
+  if (live) return "WEBGL2 screenshots use the 2D copy under HeadlessChrome." + live;
   return "WEBGL2 paints the GPU canvas. HeadlessChrome presents via #game-soft; headed players see #game. Screenshots just work.";
 }
 function paintPresent() {
@@ -756,13 +757,14 @@ function initReset() {
   // its SETTINGS rows — the shell's DOM-node ratchet counts tags in the file,
   // and this button mints no new CSS class.
   const btn = document.createElement("button");
+  const resetLabel = "RESET RENDERER & RELOAD";
   btn.id = "pm-renderer-reset";
-  btn.textContent = "RESET RENDERER";
-  btn.title = "Forget the saved renderer pick, THREE PATH, SCREENSHOTS, and crash/fallback flags, then reload on the default Three.js renderer. Pick WEBGL2 directly if THREE.JS or WEBGPU will not load.";
+  btn.textContent = resetLabel;
+  btn.title = "Clear renderer, THREE PATH, SCREENSHOTS and crash flags. Reload on Three.js. Pick WEBGL2 directly if THREE.JS or WEBGPU will not load.";
   if (typeof host.appendChild === "function") host.appendChild(btn);
   btn.onclick = () => {
     uiSelect();
-    if (!raceGuard(btn, "RESET RENDERER: END THIS RACE & RELOAD?", () => { btn.textContent = "RESET RENDERER"; })) return;
+    if (!raceGuard(btn, "RESET RENDERER: END THIS RACE & RELOAD?", () => { btn.textContent = resetLabel; })) return;
     clearRendererStorage();
     btn.textContent = "RESET RENDERER — RELOADING…";
     reloadSoon();

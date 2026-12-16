@@ -4,7 +4,7 @@
  * - the medal tiers are the VM ladder's (tests/data/learn-drill-refs.json "wake"; regenerate with
  *   node tests/helpers/wake-drill-vm.mjs --write), and the shipped MEDALS equal them;
  * - one seed, two runs (RETRY, and a second boot): the same score and medal, to the bit;
- * - centred scores below a 2 m offset, and the score IS the time-weighted mean of the c._dirtyAirMul sampled;
+ * - centred scores below a 2 m offset, and the score IS the time-weighted mean of the grip kept (PlayerForces.wakeGripRatio, #12434) sampled;
  * - the guide is render-only: the player's trace is identical with its draw() stubbed out;
  * - drillEnd restores the player's dirty air and practice goal.
  *
@@ -55,12 +55,12 @@ test("one seed, two runs: a centred follow scores the same, bit for bit, and its
 
 test("a 2 m offset keeps more grip than centred, takes gold, and the score is the sampled multiplier's mean", () => {
   assert.ok(run.retry());
-  const G = run.G, apex = G.track.def.turns[2] * G.track.total, W = vm.runInContext("WakeDrill", run.g.ctx, FN);
+  const G = run.G, apex = G.track.def.turns[2] * G.track.total, W = vm.runInContext("WakeDrill", run.g.ctx, FN), PF = vm.runInContext("PlayerForces", run.g.ctx, FN);
   let sum = 0, t = 0, last = null;
   const sampleOff = run.g.apex.act.bind(run.g.apex);
   run.g.apex.act = (input, dt, n) => {   // sample what player-forces applied, frame by frame, inside the window
     const out = sampleOff(input, dt, n), p = G.player;
-    if (last != null && p.s >= apex - W.WIN_IN && p.s <= apex + W.WIN_OUT) { sum += p._dirtyAirMul * (G.raceT - last); t += G.raceT - last; }
+    if (last != null && p.s >= apex - W.WIN_IN && p.s <= apex + W.WIN_OUT) { sum += PF.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p)) * (G.raceT - last); t += G.raceT - last; }
     last = G.raceT;
     return out;
   };

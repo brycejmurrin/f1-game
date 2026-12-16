@@ -547,7 +547,7 @@ const favList = () => {
 };
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
-const trackFilters = [["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"]];
+const trackFilters = [["daily-open", "DAILY OPEN · YOUR CAR"], ["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"]];
 let trackFilter = store.get("trackFilter", "all");
 if (!trackFilters.some(([id]) => id === trackFilter)) trackFilter = "all";
 let trackQuery = "", filterExplicit = false;
@@ -656,7 +656,7 @@ const seasonIds = () => calendarIdSet(typeof SeasonCal !== "undefined" ? SeasonC
 const classicBadge = (t, ids) => !!t.classic && calendarGroup(t, ids) === "classic";
 
 // plan() rehashes per call: a roster pass reads the daily id once (#11676 T4).
-const dailyTrackId = () => (G.daily ? G.daily.plan().trackId : null);
+const dailyTrackId = () => G.daily?.plan().trackId ?? null;
 function trackInFilter(t, filter, favs, ids, dailyId) {
   if (!t) return false;
   if (filter === "season" || filter === "classic") return calendarGroup(t, ids === undefined ? seasonIds() : ids) === filter;
@@ -693,7 +693,7 @@ function setTrackFilter(id, focus, keepDaily = false) {
   keepActiveId = null;
   stagedTrackId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
-  if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
+  if (!keepDaily && G.daily?.isActive()) G.daily.stop();
   if (G.soundOn) dep.GameAudio?.uiSelect();
   buildSelect({ inPlace: true });
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
@@ -1088,7 +1088,6 @@ watchHero(document.getElementById("sel-hero"));
 // guards a slow decode landing after the player has already moved on.
 let stillToken = 0;
 // Hero ~ full width: a DPR-3 phone takes the 1600 px file (#5223). STILL_1X_ONLY have no 2x file.
-const STILL_SIZES = "100vw";
 const STILL_1X_ONLY = [];
 /** "" = the 800 px file only (no 2x file, Save-Data, 2G). */
 function stillSrcset(id, conn) {
@@ -1096,26 +1095,27 @@ function stillSrcset(id, conn) {
   const base = "assets/stills/" + id;
   return base + ".webp 800w, " + base + "-1600.webp 1600w";
 }
-function showStill(t) {
+function showStill(t, fallback = false) {
   const img = document.getElementById("sel-still");
   if (!img) return;
-  // A custom circuit has no still (nothing to fetch, nothing to 404): the hero
-  // keeps its gradient and the outline carries the preview.
-  if (t.custom) { img.hidden = true; img.dataset.id = t.id; stillToken++; return; }
-  const src = "assets/stills/" + t.id + ".webp";
-  if (img.dataset.id === t.id && !img.hidden) return;
+  let photo;
+  try { if (!fallback) photo = localStorage.getItem(PhotoStudio.TRACK_PHOTO + t.id); } catch (_) { /* blocked */ }
+  if (!photo?.startsWith("data:image/jpeg;base64,") || photo.length > 84000) photo = "";
+  const src = photo || "assets/stills/" + t.id + ".webp";
+  if (!img.hidden && img.dataset.id === t.id && img.src.endsWith(src)) return;
   const token = ++stillToken;
-  img.hidden = true;
-  img.dataset.id = t.id;
+  img.hidden = true; img.dataset.id = t.id;
+  if (t.custom && !photo) return;   // a custom circuit has no shipped still
   img.onload = () => { if (token === stillToken) img.hidden = false; };
   // A failed 2x load retries the 800 px file once; only a second failure hides the still.
   img.onerror = () => {
     if (token !== stillToken) return;
+    if (photo) return showStill(t, true);
     if (img.getAttribute("srcset")) { img.removeAttribute("srcset"); img.removeAttribute("sizes"); img.src = src; return; }
     img.hidden = true;
   };
-  const set = stillSrcset(t.id, typeof navigator !== "undefined" ? navigator.connection : null);
-  if (set) { img.sizes = STILL_SIZES; img.srcset = set; }
+  const set = !photo && stillSrcset(t.id, typeof navigator !== "undefined" ? navigator.connection : null);
+  if (set) { img.sizes = "100vw"; img.srcset = set; }
   else { img.removeAttribute("srcset"); img.removeAttribute("sizes"); }
   img.src = src;
 }

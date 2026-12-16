@@ -534,21 +534,39 @@ test("debris draw: unchanged sleeping cones retain poses and upload once while d
 test("debris draw: wake, reseat generation, body replacement and scale each invalidate a sleeping pose", () => {
   const h = debrisDrawHarness(), s = h.slot(1), list = [s];
   h.draw(list, 1);
-  s.state.asleep = false; s.state.x = 2; h.draw(list, 1);
-  assert.equal(h.calls.uploads.at(-1)[12], 2, "wake updates even before a generation changes");
-  s.state.asleep = true; h.draw(list, 1);
+  // Every pose write bumps poseGen (the world step, W.posed(), buildWorld), so a
+  // body that woke and moved always arrives with a new generation (#12615).
+  s.state.asleep = false; s.state.x = 2; h.draw(list, 2);
+  assert.equal(h.calls.uploads.at(-1)[12], 2, "a woken body that moved updates on its step");
+  s.state.asleep = true; h.draw(list, 3);
   const reads = h.calls.translations;
-  h.draw(list, 1); assert.equal(h.calls.translations, reads);
-  s.state.x = 3; h.draw(list, 2);
+  h.draw(list, 3); assert.equal(h.calls.translations, reads);
+  s.state.x = 3; h.draw(list, 4);
   assert.equal(h.calls.uploads.at(-1)[12], 3, "a solve/reseat can wake, move and sleep between renders");
-  s.scale = 2; h.draw(list, 2);
+  s.scale = 2; h.draw(list, 4);
   assert.equal(h.calls.uploads.at(-1)[0], 2);
   const replacement = h.slot(4); s.body = replacement.body;
-  h.draw(list, 2); assert.equal(h.calls.uploads.at(-1)[12], 4);
+  h.draw(list, 4); assert.equal(h.calls.uploads.at(-1)[12], 4);
   // Without a producer generation, the helper remains conservative for legacy callers.
   replacement.state.x = 5; h.draw(list, undefined);
   replacement.state.x = 6; h.draw(list, undefined);
   assert.equal(h.calls.uploads.at(-1)[12], 6);
+});
+
+test("debris draw: awake bodies repack and upload once per poseGen, not once per render frame (#12615)", () => {
+  const h = debrisDrawHarness(), list = Array.from({ length: 5 }, (_, i) => h.slot(i));
+  for (const s of list) s.state.asleep = false;
+  h.draw(list, 7);
+  const reads = h.calls.translations, uploads = h.calls.uploads.length;
+  assert.equal(uploads, 1);
+  // Render frames outrun the 60 Hz step: the same poseGen draws again with no WASM read and no upload.
+  for (let frame = 0; frame < 4; frame++) h.draw(list, 7);
+  assert.equal(h.calls.translations, reads, "an awake body at an unchanged poseGen must not re-read its pose");
+  assert.equal(h.calls.uploads.length, uploads, "an awake body at an unchanged poseGen must not re-upload the batch");
+  assert.equal(h.calls.draws, 5, "every frame still draws");
+  list[2].state.x = 9; h.draw(list, 8);
+  assert.equal(h.calls.uploads.length, uploads + 1, "the next step's pose uploads");
+  assert.equal(h.calls.uploads.at(-1)[2 * 16 + 12], 9);
 });
 
 test("debris draw: removals, reordering, pooled-slot reuse and capacity rebuilds update batch membership", () => {
@@ -783,4 +801,42 @@ test("updatePanels despawns a panel that fell below floorY on the next step", as
   y = -31;
   d.M.step(1 / 60);
   assert.equal(panel.live, false, "below floorY it despawns on the next step");
+});
+
+// #12613 row 3: the spawn loop stops when the pool runs dry, so the stat must count bodies, not the ask.
+test("a wall impact into an empty shard pool reports spawned 0, not the requested count (#12613)", async () => {
+  const d = lateRapier();
+  const ready = d.M.ready(); d.finish(); await ready;
+  d.G.player = null;
+  const car = { s: 0, x: 0, px: 5000, pz: 0, speed: 0, num: 7 };
+  d.G.cars = [car];
+  assert.equal(d.M.prime(), true);   // the rig's buildWorld seats no shard slots: cap 0
+  const before = d.M.status().spawned;
+  d.M.wallImpact(car, 1, 12);        // sev 12 asks for the most shards (8)
+  assert.equal(d.M.status().queued, 1);
+  d.M.step(1 / 60);
+  const imp = d.M.status().lastImpact;
+  assert.equal(imp && imp.kind, "wall");
+  assert.equal(imp.spawned, 0, "no slot, no shard");
+  assert.equal(d.M.status().spawned, before, "the running total agrees");
+});
+
+// #12613 row 2: drop() emptied _furn but kept the sorted-arc cache pointing at the dead world's cone list.
+test("drop() releases the furniture arc cache with the dropped world's cones (#12613)", () => {
+  const ctx = vm.createContext({ PhysicsConsts });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });
+  const src = POOLS.replace("return { build, drop,",
+    "return { __seatFurn(list) { _furn = list; }, __arcs: () => _furnArcs(), __sorted: () => [_furnSortedFor, _furnSortedN, _furnS.length], build, drop,");
+  assert.notEqual(src, POOLS, "DebrisPools' return line moved — update this rig");
+  vm.runInContext(src + "; this.DebrisPools = DebrisPools;", ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const P = vm.runInContext("DebrisPools", ctx).create({ G: { track: {}, cars: [] } });
+  const cones = [{ s: 40 }, { s: 10 }];
+  P.__seatFurn(cones);
+  assert.deepEqual(Array.from(P.__arcs()), [10, 40]);
+  assert.equal(P.__sorted()[0], cones, "the cache holds the live cone list");
+  P.drop();
+  const [forList, n, len] = P.__sorted();
+  assert.equal(forList, null, "the dropped world's cones are no longer referenced");
+  assert.equal(n, -1);
+  assert.equal(len, 0);
 });

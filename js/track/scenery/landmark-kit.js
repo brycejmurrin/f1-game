@@ -313,7 +313,8 @@ const LandmarkKit = (function () {
       if (!finiteVector(p0, 3) || !finiteVector(p1, 3) || !finiteVector(radial, 3) ||
           !(spec.thick > 0) || !finiteVector(spec.color, 3)) return false;
       const d0 = p1[0] - p0[0], d1 = p1[1] - p0[1], d2 = p1[2] - p0[2];
-      const len = Math.hypot(d0, d1, d2) || 1;
+      const len = Math.hypot(d0, d1, d2);
+      if (!(len > 1e-9)) return false;   // p0 == p1: no axis, no face (#12627 A3)
       const axis = [d0 / len, d1 / len, d2 / len];
       const face = [
         radial[1] * axis[2] - radial[2] * axis[1],

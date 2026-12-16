@@ -16,6 +16,10 @@
 // the live sessions under ANY orchestrator the blocks name, and `lineage: n/8` records the create_session depth so the
 // hand-off asks for a fresh root before the platform cap (`freshRootNeed`).
 //
+// Anchor rotation (D-081). A block's `anchor:` line names an idle depth-1 session (and a backup) that spawns
+// every successor on `SPAWN ORCH <url>`, so each orchestrator sits at anchor depth + 1 (`nextDepth`) and the lineage
+// never reaches FRESH_ROOT_AT. Anchors are orchestrators of the chain (never workers), and never reaped or archived.
+//
 // Readers: tools/ci/brief.mjs (role, reap, orchestrator, lineage), tools/ci/child-health.mjs (--blocks),
 // tests/unit/brief.test.mjs. Every function is pure except
 // loadRoles, which reads the data file.
@@ -129,7 +133,8 @@ const SESSION_TOKEN_RE = /\bsession_[A-Za-z0-9]+\b/;
 /** Every ```orchestrator block in one or more texts (comment bodies, oldest first). A block reads
  *      session: session_…        account: <tag>        env-role: orchestrator
  *      triggers: trig_…, trig_…  at: <ISO UTC>
- *  and optionally `lineage: <n>/8` (the session's depth in its create_session chain), `watch: #n, #m` (the PRs the
+ *  and optionally `anchor: session_… (depth 1; …); backup session_…` (D-081: `anchor`, `anchorBackup`, `anchorDepth`),
+ *  `lineage: <n>/8` (the session's depth in its create_session chain), `watch: #n, #m` (the PRs the
  *  predecessor was subscribed to and handed to the sentinel), `predecessor: session_…`, and `sentinel: session_…` /
  *  `shepherd: session_…` (the live PR sentinel and PR shepherd; `brief.mjs send sentinel|shepherd` resolves from them;
  *  a `reviewer:` line still reads as `shepherd:`, drop after 2026-12-26). A parenthesised note after
@@ -159,6 +164,10 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         const id = from.map((f) => (SESSION_TOKEN_RE.exec(kv[f] || "") || [""])[0]).find(Boolean);
         if (id) b[k] = id;
       }
+      // Anchor rotation (D-081): `anchor: session_… (depth 1; …); backup session_…` names the idle depth-1 session
+      // that spawns every successor; only when the block names one, so a block without it keeps its old shape.
+      const anchor = parseAnchor(kv.anchor);
+      if (anchor.anchor) Object.assign(b, anchor);
       const bad = (why) => problems.push(`block ${index}: ${why}`);
       for (const k of KEYS) if (!(k in kv)) bad(`missing ${k}:`);
       if (b.session && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);
@@ -172,6 +181,17 @@ export function parseOrchestratorBlocks(texts, roles = null) {
     }
   }
   return { blocks, problems };
+}
+
+/** An `anchor:` line's value → { anchor, anchorBackup, anchorDepth }: the first session token, the token after
+ *  `backup`, and the `depth <n>` note (null when unstated). Empty fields for a blank or tokenless line. Pure. */
+export function parseAnchor(value) {
+  const v = String(value || "");
+  const anchor = (SESSION_TOKEN_RE.exec(v) || [""])[0];
+  if (!anchor) return { anchor: "", anchorBackup: "", anchorDepth: null };
+  const backup = (/\bbackup\b[^\n]*?\b(session_[A-Za-z0-9]+)\b/i.exec(v) || [])[1] || "";
+  const d = /\bdepth\s*(\d+)\b/i.exec(v);
+  return { anchor, anchorBackup: backup !== anchor ? backup : "", anchorDepth: d ? Number(d[1]) : null };
 }
 
 /** Comment bodies from a saved file: a JSON array of comments or strings ({comments|data:[…]} too), else plain text. Pure. */
@@ -247,11 +267,29 @@ export function newestBlock(blocks) {
   return best;
 }
 
+/** The depth an anchor that names no `depth <n>` is taken to have: Bryce's anchor is depth 1 (D-081). */
+export const ANCHOR_DEPTH = 1;
+/** Does the block name an anchor whose successor would stay under FRESH_ROOT_AT? Then rotation never needs a fresh
+ *  root: the anchor spawns the successor at anchor depth + 1 (D-081). Pure. */
+export const anchorCovers = (block) => !!block?.anchor && (block.anchorDepth ?? ANCHOR_DEPTH) + 1 < FRESH_ROOT_AT;
+
+/** The `lineage:` depth the successor of `block` writes (D-081): its LAUNCHER's depth + 1. With an `anchor:`
+ *  line the anchor launches it (anchor depth + 1, 2 for Bryce's depth-1 anchor, whatever this block's depth); without
+ *  one this block's session does (its depth + 1). null when neither depth is known. Pure.
+ *  @returns {{ depth: number, cap: number, launcher: "anchor" | "predecessor", session: string } | null} */
+export function nextDepth(block) {
+  const cap = block?.lineage?.cap || LINEAGE_CAP;
+  if (block?.anchor) return { depth: (block.anchorDepth ?? ANCHOR_DEPTH) + 1, cap, launcher: "anchor", session: block.anchor };
+  const d = block?.lineage?.depth;
+  return d == null ? null : { depth: d + 1, cap, launcher: "predecessor", session: block.session || "" };
+}
+
 /** The Needs line a hand-off posts instead of a create_session at depth >= FRESH_ROOT_AT, else null (#8019 B1).
- *  A block with no `lineage:` is judged unknown: null. Pure. */
+ *  A block with no `lineage:` is judged unknown: null. A block whose `anchor:` spawns the successor under
+ *  FRESH_ROOT_AT needs no fresh root (D-081): null. Pure. */
 export function freshRootNeed(block) {
   const d = block?.lineage?.depth;
-  if (d == null || d < FRESH_ROOT_AT) return null;
+  if (d == null || d < FRESH_ROOT_AT || anchorCovers(block)) return null;
   return `start a fresh orchestrator from claude.ai: lineage ${d}/${block.lineage.cap || LINEAGE_CAP} (at ${LINEAGE_CAP} the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780`;
 }
 
@@ -260,13 +298,22 @@ export function lineageLine(block) {
   if (!block) return "lineage unknown (no ```orchestrator block)";
   if (!block.lineage) return "lineage unknown (the newest block has no lineage: line)";
   const { depth, cap } = block.lineage;
-  return `lineage ${depth}/${cap}${depth >= FRESH_ROOT_AT ? " — fresh root due (skill handoff, Orchestrator ending)" : ""}`;
+  const anchor = block.anchor ? `; anchor ${block.anchor} spawns the successor at ${nextDepth(block).depth}` : "";
+  return `lineage ${depth}/${cap}${depth >= FRESH_ROOT_AT && !anchorCovers(block) ? " — fresh root due (skill handoff, Orchestrator ending)" : ""}${anchor}`;
 }
 
-/** Every orchestrator session the block chain names: each block's session and predecessor. Pure. */
+/** Every orchestrator session the block chain names: each block's session, predecessor, anchor and backup anchor,
+ *  so `lineageSessions` never lists an anchor as a worker (D-081). Pure. */
 export function lineageOrchestrators(blocks) {
   const ids = new Set();
-  for (const b of blocks || []) for (const id of [b.session, b.predecessor]) if (id && SESSION_RE.test(id)) ids.add(id);
+  for (const b of blocks || []) for (const id of [b.session, b.predecessor, b.anchor, b.anchorBackup]) if (id && SESSION_RE.test(id)) ids.add(id);
+  return ids;
+}
+
+/** The anchor and backup-anchor ids every block names (D-081): never reaped, archived or listed as a worker. Pure. */
+export function anchorIds(blocks) {
+  const ids = new Set();
+  for (const b of blocks || []) for (const id of [b.anchor, b.anchorBackup]) if (id && SESSION_RE.test(id)) ids.add(id);
   return ids;
 }
 
@@ -287,10 +334,12 @@ export const isArchived = (s) => !!s && (s.archived === true || [s.status, s.ses
 export function reapActs({ blocks = [], triggers = [], sessions = [] }) {
   const newest = newestBlock(blocks);
   const byId = new Map((sessions || []).map((s) => [s.id, s]));
+  const anchors = anchorIds(blocks);
   const acts = [];
   for (const t of triggers || []) {
     if (!t || t.enabled === false || !t.persistent_session_id) continue;
     const sid = t.persistent_session_id;
+    if (anchors.has(sid)) continue; // D-081: an anchor is never reaped, whatever its trigger or state.
     let why = "";
     if (isArchived(byId.get(sid))) why = `bound to archived session ${sid}`;
     else if (newest && t.cron_expression && sid !== newest.session) why = `recurring, bound to ${sid}, not the newest orchestrator block's ${newest.session}`;
@@ -306,17 +355,49 @@ export const parentOf = (s) => String(s?.parent_session_id || s?.session_context
  *  one. `list_sessions {children:true}` sees a session's own children; a rotation (or a fresh root Bryce starts)
  *  breaks that chain, and 16 live workers under archived orchestrators were invisible on 2026-12-01. The block chain's
  *  own orchestrators are left out (each is a child of its predecessor). `sessions`: list_sessions {mine:true} rows.
- *  @returns {{ id, title, parent, bucket, current: boolean, updated_at }[]}  current = its parent is the newest block's session. Pure. */
+ *  #12654: a session the newest block names on its `sentinel:` or `shepherd:` line is `fleet` (that line, not its
+ *  parent, is its link: a fleet session outlives the orchestrator that launched it), and is listed even when its parent
+ *  is outside the chain; every other row is `worker`.
+ *  @returns {{ id, title, parent, bucket, current: boolean, updated_at, role: "worker"|"fleet", fleet?: string }[]}
+ *  current = its parent is the newest block's session. Pure. */
 export function lineageSessions({ blocks = [], sessions = [] }) {
   const orch = lineageOrchestrators(blocks);
-  const newest = newestBlock(blocks)?.session || "";
+  const nb = newestBlock(blocks);
+  const newest = nb?.session || "";
+  const fleet = fleetIds(nb);
   const out = [];
   for (const s of sessions || []) {
     if (!s || isArchived(s) || orch.has(s.id)) continue;
     const parent = parentOf(s);
-    if (!orch.has(parent)) continue;
+    const role = fleet.get(s.id);
+    if (!orch.has(parent) && !role) continue;
     out.push({ id: s.id, title: String(s.title || ""), parent, bucket: normalizeSessionBucket(s.status_bucket) || String(s.status || "-"),
-      current: parent === newest, updated_at: s.updated_at || "" });
+      current: parent === newest, updated_at: s.updated_at || "", role: role ? "fleet" : "worker", ...(role ? { fleet: role } : {}) });
+  }
+  return out;
+}
+
+/** #12654: the newest block's fleet sessions, id → `sentinel` | `shepherd`. Pure. */
+export function fleetIds(block) {
+  const m = new Map();
+  for (const k of ["sentinel", "shepherd"]) if (block?.[k] && SESSION_RE.test(block[k])) m.set(block[k], k);
+  return m;
+}
+
+/** #12654: the newest block's anchors (D-081) against the saved session rows, primary first. `state` is `live`,
+ *  `archived`, `failed`, `disconnected` or `absent` (not in the saved pages). Anchors are orchestrators, so
+ *  lineageSessions never lists them; this is their own view. Pure.
+ *  @returns {{ id: string, slot: "primary"|"backup", state: string, bucket: string, title: string }[]} */
+export function anchorRows({ blocks = [], sessions = [] }) {
+  const nb = newestBlock(blocks);
+  const byId = new Map((sessions || []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const out = [];
+  for (const [slot, id] of [["primary", nb?.anchor], ["backup", nb?.anchorBackup]]) {
+    if (!id || !SESSION_RE.test(id)) continue;
+    const s = byId.get(id);
+    const bucket = s ? normalizeSessionBucket(s.status_bucket) || String(s.status || "-") : "-";
+    const state = !s ? "absent" : isArchived(s) ? "archived" : bucket === "failed" ? "failed" : s.connection_status === "disconnected" ? "disconnected" : "live";
+    out.push({ id, slot, state, bucket, title: String(s?.title || "") });
   }
   return out;
 }

@@ -3208,7 +3208,11 @@ test("#6263: resetRow with focus:false shows the confirmation without moving foc
   assert.ok(confirm, "the prompt is shown");
   assert.equal(b.dom.document.activeElement === other, true, "focus stays where the player put it");
   b.SettingsExport.resetRow("controls", launcher);
-  assert.equal(b.dom.document.activeElement?.textContent, "CONFIRM RESET & RELOAD", "the default still focuses the confirmation");
+  const cancel = b.dom.document.activeElement;
+  assert.equal(cancel?.textContent, "CANCEL", "a second Enter must not reset settings");
+  cancel.click();
+  assert.equal(b.reloads(), 0);
+  assert.equal(b.dom.document.activeElement === launcher, true, "cancel returns to the reset launcher");
 });
 
 for (const v of ["auto", "off", "on"]) test(`#6907 cbCues ${v} round-trips through an all-keys settings file`, () => {
@@ -3437,4 +3441,16 @@ test("#11027 G420: an empty or all-foreign appearanceShapes park imports as null
   }
   b.loadSettings(file({ v: 2, mode: "separate", live: "wide", park: { uiScale: 90, career: 1 } }));
   assert.deepEqual(JSON.parse(b.disk.get("apex26.appearanceShapes")).park, { uiScale: 90 }, "a park with one perShape key is kept");
+});
+
+test("changing Saves & Data tabs dismisses the pending all-preferences reset", () => {
+  const b = bootImportUI();
+  const launcher = b.dom.document.createElement("button");
+  b.dom.byId("pm-panel-files").appendChild(launcher);
+  b.SettingsExport.resetRow("files", launcher);
+  const prompt = () => [...b.dom.document.querySelectorAll("button")].find(x => x.textContent === "CONFIRM RESET & RELOAD");
+  assert.ok(prompt());
+  b.dom.byId("pm-files-show-restore").click();
+  assert.equal(Boolean(prompt()), false);
+  assert.equal(b.reloads(), 0);
 });

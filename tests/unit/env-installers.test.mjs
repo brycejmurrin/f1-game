@@ -41,6 +41,7 @@ test("codex-setup.sh exits 0 with a WARN when the checkout has no origin", (t) =
   stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
   const bin = path.join(dir, "stub-bin");
   const cache = path.join(dir, "npm-cache");
+  stub(bin, "node", "echo v22.12.0");
   stub(bin, "npm", `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; fi\nexit 0`);
   assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
   const r = spawnSync("bash", [script], {
@@ -67,17 +68,22 @@ test("codex-setup.sh persists Node 22 for later shells, idempotently, and warns 
   const dir = fixtureDir(t, "codex-node22-");
   const script = copyScript(dir, "tools/env/codex-setup.sh");
   stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
+  const pin = fs.readFileSync(copyScript(dir, ".nvmrc"), "utf8").trim();
+  assert.equal(pin, "22.23.5");
   const bin = path.join(dir, "stub-bin");
   const cache = path.join(dir, "npm-cache");
-  // The image's Node 24, and an npm whose `install --prefix X node-linux-*@v` lays down a Node 22 stub.
+  // The image's Node 24, and an npm whose `install --prefix X ... node-linux-x64@<pin>` lays down a Node 22 stub.
   stub(bin, "node", 'echo v24.22.3');
-  stub(bin, "npm", [
-    `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; exit 0; fi`,
-    'if [[ "$1" == install ]]; then prefix="$3"; pkg="${@: -1}"; pkg="${pkg%@*}"',
-    '  mkdir -p "$prefix/node_modules/$pkg/bin"; printf \'#!/usr/bin/env bash\\necho v22.23.5\\n\' > "$prefix/node_modules/$pkg/bin/node"',
-    '  chmod +x "$prefix/node_modules/$pkg/bin/node"; fi',
-    "exit 0",
-  ].join("\n"));
+  stub(bin, "uname", "echo x86_64");
+  stub(bin, "npm", `if [[ "$*" == "config get cache" ]]; then echo "${cache}"; exit 0; fi
+if [[ "$1" == install ]]; then
+  [[ "$6" == "node-linux-x64@${pin}" ]] || exit 45
+  target="$3/node_modules/node-linux-x64/bin"
+  mkdir -p "$target"
+  printf '#!/usr/bin/env bash\\necho v${pin}\\n' > "$target/node"
+  chmod +x "$target/node"
+fi
+exit 0`);
   assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
   const env = cleanEnv({ PATH: `${bin}:${process.env.PATH}`, ...sandboxEnv(dir, "sleep") });
   fs.writeFileSync(path.join(env.HOME, ".bashrc"), "# the image's own bashrc\n");
@@ -85,7 +91,7 @@ test("codex-setup.sh persists Node 22 for later shells, idempotently, and warns 
   const run = () => spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env });
   const r = run();
   assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-  assert.deepEqual(lines(r.stdout, "Codex setup: using Node"), ["Codex setup: using Node v22.23.5."]);
+  assert.deepEqual(lines(r.stdout, "Codex setup: using Node"), ["Codex setup: using Node v22.23.5. For new shells use bash tools/env/codex-setup.sh --run <command>."]);
   assert.deepEqual(lines(r.stdout, "Codex setup: node -v in a new login shell"), ["Codex setup: node -v in a new login shell: v22.23.5"], r.stderr);
   assert.deepEqual(lines(r.stderr, "WARN: PID 1"),
     ["WARN: PID 1 is sleep, which does not reap zombies; tooling-fast re-execs under tools/env/with-subreaper.py"]);
@@ -104,6 +110,35 @@ test("codex-setup.sh persists Node 22 for later shells, idempotently, and warns 
   assert.ok(fs.readFileSync(path.join(env.HOME, ".bashrc"), "utf8").startsWith("# the image's own bashrc\n"), "appends, never replaces");
   const shell = spawnSync("bash", ["-c", '. "$HOME/.bashrc"; node -v'], { encoding: "utf8", env });
   assert.equal(shell.stdout.trim(), "v22.23.5", "a later shell that reads ~/.bashrc runs Node 22 ahead of the stub Node 24");
+});
+
+test("Codex --run selects the local Node 22 across fresh shells and passes arguments and status through", (t) => {
+  const dir = fixtureDir(t, "codex-run-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  const pin = fs.readFileSync(copyScript(dir, ".nvmrc"), "utf8").trim();
+  const bin = path.join(dir, "stub-bin");
+  stub(bin, "git", `[[ "$*" == "rev-parse --absolute-git-dir" ]] || exit 44
+echo "${dir}/git"`);
+  stub(bin, "node", "echo v24.0.0");
+  stub(bin, "uname", "echo x86_64");
+  stub(bin, "npm", `if [[ "$*" == "config get cache" ]]; then echo "${dir}/cache"; exit; fi
+[[ "$1" == install && "$6" == "node-linux-x64@${pin}" ]] || exit 45
+target="$3/node_modules/node-linux-x64/bin"
+mkdir -p "$target"
+printf '#!/usr/bin/env bash\necho v${pin}\n' > "$target/node"
+chmod +x "$target/node"
+echo install >> "${dir}/calls"`);
+  const run = (...args) => spawnSync("bash", [script, "--run", ...args], {
+    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}` }),
+  });
+  assert.equal(run().status, 2);
+  const first = run("node", "--version");
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stdout.trim(), `v${pin}`);
+  const second = run("bash", "-c", 'echo "$(node --version) $1"; exit 19', "_", "two words");
+  assert.equal(second.status, 19, second.stderr);
+  assert.equal(second.stdout.trim(), `v${pin} two words`);
+  assert.equal(fs.readFileSync(path.join(dir, "calls"), "utf8"), "install\n");
 });
 
 const LINT_BINS = "tools/env/install-lint-bins.sh";

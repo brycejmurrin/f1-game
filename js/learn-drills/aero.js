@@ -212,7 +212,7 @@ const AeroDrill = (function () {
       const angle = Math.atan2(wind.wx, wind.wz) - player.head;
       // The road's right vector is the negative angular direction from heading.
       const arrow = windArrows[(Math.round(-angle * 4 / Math.PI) % 8 + 8) % 8];
-      const loss = gripLossPct(player);   // A5: the wake's corner cost, beside the tow it buys
+      const loss = gripLossPct(player, G);   // A5: the wake's corner cost, beside the tow it buys
       const status = [player.towing > 0.08 ? "Tow active" : "Clear of tow", loss > 0 ? "grip −" + loss + " %" : "", wing,
         wind.on ? "Wind " + arrow + " " + AppearanceOpts.speed(wind.kmh) + " " + AppearanceOpts.unitLabel() : ""].filter(Boolean).join(" · ");
       if (readout.textContent !== status) readout.textContent = status;
@@ -256,8 +256,10 @@ const AeroDrill = (function () {
   // silver the furthest a run got before it dropped out of the wake, gold the shortest clean finish in the wake.
   const AERO_MEDALS = Object.freeze({ bronze: 7.1, silver: 9.2, gold: 15.7, goldClean: true });
 
-  /** A5 (#6555): the grip the wake costs this car now, in whole %: 1 − the multiplier player-forces applied. */
-  const gripLossPct = c => (Number.isFinite(c._dirtyAirMul) ? Math.max(0, Math.round(100 * (1 - c._dirtyAirMul))) : 0);
+  /** A5 (#6555): the grip the wake costs this car now, in whole %: 1 − wakeAeroGrip / clearGrip, the share
+   *  player-forces actually took (#12434: the wake comes off the aero term only, so the raw 1 − _dirtyAirMul
+   *  overstates the X-mode loss). */
+  const gripLossPct = (c, G) => Math.max(0, Math.round(100 * (1 - PlayerForces.wakeGripRatio(c, G.vTop(), G.aeroDfMult(c)))));
 
   // Read-only on the cars (#6559 §1e rule 1): the gap to the rival, its nearest point and the tow actually felt.
   function sampleAero(G, acc) {
@@ -267,7 +269,7 @@ const AeroDrill = (function () {
     if (acc.gap0 == null) { acc.gap0 = gap; acc.gapMin = gap; acc.towS = 0; acc.t = G.raceT; }
     acc.gapMin = Math.min(acc.gapMin, gap);
     acc.towS += Math.max(0, G.raceT - acc.t) * (p.towing || 0);
-    acc.gripLoss = Math.max(acc.gripLoss || 0, gripLossPct(p));
+    acc.gripLoss = Math.max(acc.gripLoss || 0, gripLossPct(p, G));
     acc.t = G.raceT;
   }
 

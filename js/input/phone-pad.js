@@ -29,6 +29,7 @@ const PhonePad = (function () {
     teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS, pairFailReason,
   } = PhonePadCodec;
   // The phone half (pad, padSession) is the page's; this file re-exports it so no caller changes name.
+  // TEST SEAM: the padSession re-export is read only by unit tests (#12630).
   const { DASH, paintHud, pad, padSession, HEARTBEAT_MS } = PhonePadPage;
   const HUD_MS = 66;               // the dash refreshes ~15 Hz, like the game's own HUD tick
   const FRESH_PAIR_MS = 5 * 60000; // a code this screen minted admits its first phone without ALLOW this long
@@ -90,6 +91,9 @@ const PhonePad = (function () {
   // Wires an OPEN (or opening) transport to Input and streams the dash back.
   // `opts.input`, `opts.now` and `opts.pump: false` are the test seams;
   // `opts.hud` is a sampler returning the dash fields (null = nothing to show).
+  // Half the phone's beat: a beat that lands a little early (jitter) is still acked, so an
+  // idle phone's acked age stays near its RTT instead of sawtoothing past 200 ms (#12631).
+  const ACK_GAP_MS = HEARTBEAT_MS / 2;
   function link(transport, opts) {
     opts = opts || {};
     const input = opts.input || (typeof Input !== "undefined" ? Input : null);
@@ -190,7 +194,7 @@ const PhonePad = (function () {
         if (fenceSeq !== undefined && !s.camera && s.driveEcho !== undefined &&
             (fenceSeq === null || fenceGen !== input.remoteDriveGeneration?.() || s.driveEcho < fenceSeq)) { s.driveFenced = true; fenced++; }
         const accepted = input.remoteSample(s);
-        if (accepted !== false && peerAck && now() - ackAt >= HEARTBEAT_MS) { ackAt = now(); transport.send(T.STATE, encodeAck(s.seq)); }
+        if (accepted !== false && peerAck && now() - ackAt >= ACK_GAP_MS) { ackAt = now(); transport.send(T.STATE, encodeAck(s.seq)); }
         return;
       }
       const ev = decodeEvent(data);
@@ -665,10 +669,11 @@ const PhonePad = (function () {
     return { cancel, state: () => ({ phase, code, recovery: recoveryState(), stats: active ? active.stats() : null }) };
   }
 
-  // The wire (encode*/decode*, EVENTS, HELD, DASH, the ack, fmtLap, codeFromUrl) is
-  // PhonePadCodec's: read it there. askOnScreen is this file's own test seam; HEARTBEAT_MS is the page's, re-exported.
+  // The wire (encode*/decode*, EVENTS, HELD, DASH, the ack, fmtLap, pairingFromUrl) is
+  // PhonePadCodec's, and HEARTBEAT_MS is PhonePadPage's: read them there. askOnScreen is
+  // exported only as a test seam (its one production caller is host()'s confirm above).
   return {
-    DASH, HEARTBEAT_MS, teamHex, paintHud, padUrl,
+    DASH, teamHex, paintHud, padUrl,
     link, host, padSession, pad, askOnScreen,
   };
 })();

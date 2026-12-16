@@ -270,3 +270,29 @@ test("trainLeftOut: newest matching comment's first line; marker prefix match ne
   assert.equal(trainLeftOut({ comments: [older], number: 7, sha: "" }), null);
   assert.equal(redLandingReason({ pr: { number: 7, head: { sha: "feedc0de1122" } }, comments: [older] }), TRAIN_WHY);
 });
+
+// #12669: #11958's landing lease lapsed while trains left it out red; a lapsed lease on a `land` car takes the same red test.
+test("--adopt re-owns a lapsed landing lease on a red `land` car (train left out at its head), reason recorded; green refuses", () => {
+  const lapsed = "landing cloud:session_old until 2026-12-09T01:00Z";
+  const f = fixture(lapsed, { labels: ["land"], comments: [leftOut("feedc0de1122")], pr: { number: 7, mergeable_state: "clean" },
+    checkRuns: [{ name: "unit", conclusion: "success" }] });
+  assert.equal(adoptCheck({ body: body(lapsed), labels: ["land"], comments: [], number: 7, self: ME }, NOW).state, "lapsed");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+  assert.ok(f.writes[0][2].includes(`red:${encodeURIComponent(TRAIN_WHY)} -->`));
+  assert.equal(f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${TRAIN_WHY}`);
+  assert.ok(f.out.some((l) => l === `gh-body: #7 lapsed lease re-owned on a red car: ${TRAIN_WHY}`), f.out.join("\n"));
+
+  for (const owner of [lapsed, "cloud:session_old until 2026-12-09T01:00Z"]) {
+    const g = fixture(owner, { labels: ["land"], pr: { number: 7, mergeable_state: "clean" }, checkRuns: [{ name: "unit", conclusion: "success" }] });
+    assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
+    assert.deepEqual(g.writes, []);
+    const shown = owner === lapsed ? "landing cloud:session_old" : "cloud:session_old";
+    assert.equal(g.out.at(-1), `gh-body refused: PR #7 lease is lapsed (owner: ${shown} until 2026-12-09T01:00Z); it carries \`land\`: ` +
+      "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land; a green car's lapsed lease is a nudge, not an adopt); " +
+      "the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.");
+  }
+  const held = fixture(lapsed, { labels: ["land", "hold"], comments: [leftOut("feedc0de1122")], pr: { number: 7, mergeable_state: "clean" } });
+  assert.equal(main(["--adopt", "--pr", "7"], held.deps), 1, "hold still vetoes");
+  assert.deepEqual(held.writes, []);
+});

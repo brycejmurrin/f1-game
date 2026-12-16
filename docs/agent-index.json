@@ -762,6 +762,7 @@
         "tests/unit/pre-commit-guards.test.mjs",
         "tests/unit/readonly-bash-write-flags.test.mjs",
         "tests/unit/rulebook-guards.test.mjs",
+        "tests/unit/settings-coordination-allows.test.mjs",
         "tests/unit/skill-descriptions.test.mjs",
         "tests/unit/skill-progressive.test.mjs",
         "tests/unit/skill-routing-eval.test.mjs",

@@ -4,6 +4,17 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+# --run reuses the setup runtime in a new shell, including for child processes and hooks.
+if (( $# )) && [[ "$1" != --run || $# -lt 2 ]]; then
+  echo "usage: bash tools/env/codex-setup.sh [--run command [args...]]" >&2
+  exit 2
+fi
+
+compatible_node() {
+  local version
+  version=$("$1" --version) && [[ "$version" =~ ^v22\.([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 12 ))
+}
+
 setup_dir="$(git rev-parse --absolute-git-dir)/codex-setup"
 if [[ "$PWD" == /workspace/f1-game ]]; then
   setup_dir=/workspace/.f1-game-dev
@@ -19,10 +30,10 @@ fi
 
 # Codex runs each later command in a fresh `bash -lc`, so an `export PATH` here dies with this process: those
 # shells ran the image's Node 24 and failed the mesh-hash snapshots on unchanged code (18 of 18 archived threads).
-# Persist Node 22 three ways, each idempotent and skipped when not writable: a node symlink in the bin dir
-# (default /usr/local/bin; a real file there is kept as node.pre-apex), a profile.d snippet for login shells,
-# and one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login or
-# ~/.profile). CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
+# Setup (not --run) persists Node 22 three ways, each idempotent and skipped when not writable: a node symlink in
+# the bin dir (default /usr/local/bin; a real file there is kept as node.pre-apex), a profile.d snippet for login
+# shells, and one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login
+# or ~/.profile). CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
 persist_node22() {
   local bin="$1" env_file="$setup_dir/node22-env.sh" marker='# apex-node22 (tools/env/codex-setup.sh)'
   local bin_dir="${CODEX_SETUP_BIN_DIR-/usr/local/bin}" profile_dir="${CODEX_SETUP_PROFILE_DIR-/etc/profile.d}"
@@ -46,39 +57,34 @@ persist_node22() {
   done
 }
 
-if [[ "$(node --version)" != v22.* ]]; then
+node_dir=''
+if ! compatible_node node; then
   node_dir="$setup_dir/node22"
-  if [[ ! -x "$node_dir/bin/node" ]] || [[ "$("$node_dir/bin/node" --version)" != v22.* ]]; then
+  if [[ ! -x "$node_dir/bin/node" ]] || ! compatible_node "$node_dir/bin/node"; then
     case "$(uname -m)" in
       x86_64) node_package=node-linux-x64 ;;
       aarch64) node_package=node-linux-arm64 ;;
       *) echo 'Activate Node 22 before running Codex setup on this architecture.' >&2; exit 1 ;;
     esac
-    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@22.23.5"
+    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@$(<.nvmrc)"
     mkdir -p "$node_dir/bin"
     ln -sfn "../node_modules/$node_package/bin/node" "$node_dir/bin/node"
   fi
+  compatible_node "$node_dir/bin/node" || { echo 'Codex setup requires Node 22.12 or later in the 22.x series.' >&2; exit 1; }
   export PATH="$node_dir/bin:$PATH"
+fi
+if (( $# )); then
+  shift
+  exec "$@"
+fi
+if [[ -n "$node_dir" ]]; then
   persist_node22 "$node_dir/bin"
 fi
-printf 'Codex setup: using Node %s.\n' "$(node --version)"
+printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
 npm ci
 git config core.hooksPath .githooks
 bash tools/env/mirror-skills.sh
-
-deploy_branch=claude/f1-game-project-26h3ng
-# Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
-if ! git fetch origin "$deploy_branch"; then
-  printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
-else
-  behind=$(git rev-list --count HEAD..FETCH_HEAD)
-  if (( behind > 0 )); then
-    printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
-  else
-    printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
-  fi
-fi
 
 # Informational: a PID 1 that does not reap leaves a zombie behind every orphaned tool process.
 pid1="$(cat "${CODEX_SETUP_PID1_COMM:-/proc/1/comm}" 2>/dev/null || true)"
@@ -88,8 +94,22 @@ case "$pid1" in
 esac
 
 # What the agent's later commands run: a fresh login shell, as Codex starts one.
-login_node="$(bash -lc 'node -v' 2>/dev/null || true)"
+login_node_bin="$(bash -lc 'command -v node' 2>/dev/null || true)"
+login_node="$([[ -n "$login_node_bin" ]] && "$login_node_bin" --version 2>/dev/null || true)"
 printf 'Codex setup: node -v in a new login shell: %s\n' "${login_node:-none}"
-if [[ "$login_node" != v22.* ]]; then
-  printf 'WARN Codex setup: a new login shell does not run Node 22; prefix commands with PATH=%s:$PATH\n' "$(dirname "$(command -v node)")" >&2
+if [[ -z "$login_node_bin" ]] || ! compatible_node "$login_node_bin" 2>/dev/null; then
+  printf 'WARN Codex setup: a new login shell does not run Node 22.12+; use bash tools/env/codex-setup.sh --run <command>\n' >&2
+fi
+
+deploy_branch=claude/f1-game-project-26h3ng
+# Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
+if ! git fetch origin "$deploy_branch"; then
+  printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
+  exit 0
+fi
+behind=$(git rev-list --count HEAD..FETCH_HEAD)
+if (( behind > 0 )); then
+  printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
+else
+  printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
 fi

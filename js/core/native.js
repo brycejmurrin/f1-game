@@ -46,6 +46,7 @@ const Native = (function () {
     return "web";
   }
 
+  // Test seam (#12604): read only by tests; worker/rendezvous.js mirrors it.
   function canonicalOrigin() {
     const p = platform();
     if (p === "desktop") return "app://apex";
@@ -74,6 +75,6 @@ const Native = (function () {
     return w && w.location ? w.location.origin + w.location.pathname : "";
   }
 
-  return { isNative, platform, canonicalOrigin, plugins, shareBase };
+  return { isNative, platform, plugins, shareBase, canonicalOrigin };
 })();
 Object.freeze(Native);
