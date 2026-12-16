@@ -444,3 +444,40 @@ test("sentinel-pass and shepherd-pass: header, gates and verdict lines; shepherd
   blocks(stop("shepherd-pass", sh.replace(TU, "")), /tools used/, "no tools-used line");
   passes(stop("shepherd-pass", sh.replace(/^VERDICT .*$/m, "VERDICT NO-SHIP — unfinished: gates")), "the last-turns NO-SHIP");
 });
+
+// #12318: pr-reviewer hand-backs refused when reporters copied card rows that failed the hook regex.
+const FINDING_CARD_ROWS_PY = String.raw`
+import ast, json, os, re, sys
+hook, root = sys.argv[1], sys.argv[2]
+cards = sys.argv[3:]
+tree = ast.parse(open(hook, encoding="utf8").read())
+C = next(ast.literal_eval(n.value) for n in tree.body
+         if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
+pat = re.compile(C["pr-reviewer"]["row"])
+bad, checked = [], 0
+for name in cards:
+    for i, raw in enumerate(open(os.path.join(root, name), encoding="utf8"), 1):
+        s = raw.strip().strip("\x60").strip()
+        if not s.startswith("FINDING"):
+            continue
+        checked += 1
+        if not pat.match(s):
+            bad.append("%s:%d %s" % (name, i, s))
+print(json.dumps({"checked": checked, "bad": bad}))
+`;
+
+test("#12318: every literal FINDING line in pr-reviewer and shepherd-pass matches the pr-reviewer row regex", () => {
+  const card = fs.readFileSync(path.join(ROOT, ".claude/agents/pr-reviewer.md"), "utf8");
+  assert.match(card, /Every numbered row must[\s\S]*`test: none` when no spec or unit test pins the claim/,
+    "pr-reviewer card must state test: is mandatory with a test: none example");
+  const cards = [
+    ".claude/agents/pr-reviewer.md",
+    ".claude/agents/shepherd-pass.md",
+    ".codex/agents/pr-reviewer.toml",
+  ];
+  const r = spawnSync("python3", ["-c", FINDING_CARD_ROWS_PY, HOOK, ROOT, ...cards], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const { checked, bad } = JSON.parse(r.stdout);
+  assert.equal(checked, 12, `expected 12 FINDING sample lines across the three cards, found ${checked}`);
+  assert.deepEqual(bad, [], "these FINDING lines fail the pr-reviewer row regex:\n" + bad.join("\n"));
+});
