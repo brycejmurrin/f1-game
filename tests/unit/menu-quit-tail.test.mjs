@@ -96,7 +96,7 @@ test("MenuTeardown.deferQuitTail runs its continuation after the deferred tail",
   const ctx = {
     PerfGov: { softwareRaster: () => true },
     requestAnimationFrame: (fn) => raf.push(fn),
-    setTimeout: (fn) => timers.push(fn), clearTimeout: () => {},
+    setTimeout: (fn, ms = 0) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
     performance: { now: () => 0 },
     document: { getElementById: () => null },
   };
@@ -105,7 +105,12 @@ test("MenuTeardown.deferQuitTail runs its continuation after the deferred tail",
   MT.beginQuit();
   assert.equal(MT.deferQuitTail(() => order.push("tail"), () => order.push("then")), true);
   assert.deepEqual(order, [], "nothing runs in the click's task");
-  while (raf.length || timers.length) { while (raf.length) raf.shift()(); while (timers.length) timers.shift()(); }
+  while (raf.length) raf.shift()();
+  for (;;) {
+    const i = timers.findIndex((t) => t.ms !== 180000);
+    if (i < 0) break;
+    timers.splice(i, 1)[0].fn();
+  }
   assert.deepEqual(order, ["tail", "then"]);
 });
 
@@ -182,12 +187,13 @@ test("keepFlow: a quit that throws before quit-session still consumes the kept f
 // #10641 P5 + P4: the GARAGE bit was never armed, so its two release-only exports went; QUIT is the only bit,
 // so arm() takes no bit and the one timer is QUIT's 180 s safety.
 test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover", () => {
+  let nowMs = 0;
   const timers = [];
   const ctx = {
     PerfGov: { softwareRaster: () => true },
     requestAnimationFrame: () => {},
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
-    performance: { now: () => 0 },
+    performance: { now: () => nowMs },
     document: { getElementById: () => null },
   };
   const src = readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8");
@@ -200,8 +206,108 @@ test("MenuTeardown: QUIT is the only bit, and its 180 s guard clears the cover",
   assert.notEqual(MT.report().mask, 0, "a quit arms the teardown mask");
   const guard = timers.at(-1);
   assert.equal(guard.ms, 180000);
+  nowMs = 180000;
   guard.fn();   // a quit whose endQuit never ran: the safety releases it
   assert.equal(MT.report().mask, 0);
+  assert.equal(MT.quitRenderHold(), false, "the guard clears quitInProgress, not only the mask (#12620 Q1)");
+});
+
+// #12620 Q1: quitInProgress held quitRenderHold() true after the 180 s guard cleared only the mask.
+test("MenuTeardown: advancing 180 s on the QUIT guard clears quitRenderHold without endQuit", () => {
+  let now = 0;
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => {
+      const row = { fn, ms, id: timers.length + 1 };
+      timers.push(row);
+      return row.id;
+    },
+    clearTimeout: (id) => {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    performance: { now: () => now },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  MT.beginQuit();
+  assert.equal(MT.quitRenderHold(), true);
+  const guard = timers.find((t) => t.ms === 180000);
+  assert.ok(guard, "the 180 s safety is armed");
+  now = 180000;
+  guard.fn();
+  assert.equal(MT.quitRenderHold(), false);
+  assert.equal(MT.report().mask, 0);
+});
+
+// #12767 review: an early timer fire (lagging performance.now) must re-arm, not leave QUIT stuck.
+test("MenuTeardown: the QUIT guard re-arms when performance.now() is behind the deadline", () => {
+  let nowMs = 0;
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => {
+      const row = { fn, ms, id: timers.length + 1 };
+      timers.push(row);
+      return row.id;
+    },
+    clearTimeout: (id) => {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    performance: { now: () => nowMs },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  MT.beginQuit();
+  const guard = timers.find((t) => t.ms === 180000);
+  guard.fn();   // wall fires early while nowMs is still 0
+  assert.equal(MT.quitRenderHold(), true, "re-arms instead of clearing in progress");
+  assert.notEqual(MT.report().mask, 0);
+  const rearms = timers.filter((t) => t.ms === 180000);
+  assert.ok(rearms.length >= 1, "scheduled the remaining delay");
+  nowMs = 180000;
+  rearms.at(-1).fn();
+  assert.equal(MT.quitRenderHold(), false);
+  assert.equal(MT.report().mask, 0);
+});
+
+// #12767 review: lagging clock + stale carried tail — guard re-arms, then releases and flush.
+test("MenuTeardown: guard expiry flushes carried continuations when performance.now() lags", () => {
+  let nowMs = 5;
+  const timers = [];
+  const rafs = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: (fn) => { rafs.push(fn); },
+    setTimeout: (fn, ms) => { const row = { fn, ms, id: timers.length + 1 }; timers.push(row); return row.id; },
+    clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    performance: { now: () => nowMs },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  const ran = [];
+  MT.beginQuit();
+  MT.deferQuitTail(() => ran.push("tail1"), () => ran.push("then1"));
+  MT.beginQuit();
+  rafs.shift()();
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.deepEqual(ran, []);
+  const guard = timers.filter((t) => t.ms === 180000).at(-1);
+  assert.ok(guard, "quit 2 armed the 180 s safety");
+  guard.fn();   // wall elapsed; performance.now() still at 5 → re-arm
+  assert.equal(MT.quitRenderHold(), true);
+  nowMs = 5 + 180000;
+  timers.filter((t) => t.ms === 180000).at(-1).fn();
+  assert.equal(MT.quitRenderHold(), false);
+  assert.equal(MT.report().mask, 0);
+  assert.deepEqual(ran, ["then1"], "the guard flushes the carried continuation");
 });
 
 function teardownVm(extra = {}) {
