@@ -2746,3 +2746,60 @@ test("Spotify browser autoplay failure shows a gesture retry and clears on confi
   handlers.autoplay_failed();
   assert.notEqual(SpotifyMusic.status().message, hint);
 });
+
+// #12600 S1: a superseded boot's finally must not clear its replacement's
+// in-flight handle while the SDK script is still loading.
+test("#12600 S1: connect, sign-out, connect, connect during one SDK load builds one Spotify.Player", async () => {
+  let players = 0;
+  const { SpotifyMusic, window, disk } = load(() => Promise.resolve(jsonResponse({ devices: [], items: [] })), {
+    disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]],
+  });
+  const first = SpotifyMusic._test.connect();
+  await settle();
+  SpotifyMusic._test.disconnect();      // A stays parked on the same SDK load
+  disk.set(TOKEN_KEY, liveToken("again"));
+  const second = SpotifyMusic._test.connect();
+  await settle();
+  const third = SpotifyMusic._test.connect();
+  await settle();
+  window.Spotify = {
+    Player: class {
+      constructor() { players++; this._handlers = {}; }
+      addListener(evt, fn) { this._handlers[evt] = fn; }
+      connect() { return Promise.resolve(true); }
+      disconnect() {}
+    },
+  };
+  window.onSpotifyWebPlaybackSDKReady();
+  await Promise.all([first, second, third]);
+  await settle();
+  assert.equal(players, 1, "the third call must share the second boot, not start a duplicate player");
+});
+
+// #12600 S2: check()'s /me takes the same forced refresh + one retry on a 401 as apiWith.
+test("#12600 S2: a 401 on /me forces one refresh and the retried check() reads the account", async () => {
+  const seen = [];
+  const { SpotifyMusic } = load((url, opts) => {
+    const u = String(url);
+    seen.push([u.includes("/api/token") ? "token" : u.split("/v1")[1], bearer(opts)]);
+    if (u.includes("/api/token")) return Promise.resolve(jsonResponse({ access_token: "fresh", refresh_token: "r-2", expires_in: 3600 }));
+    if (bearer(opts) === "Bearer revoked") return Promise.resolve(jsonResponse({ error: { status: 401 } }, 401));
+    return Promise.resolve(jsonResponse({ display_name: "Player", product: "premium" }));
+  }, { disk: [[TOKEN_KEY, liveToken("revoked")]] });
+  const result = await SpotifyMusic._test.check();
+  assert.deepEqual(seen, [["/me", "Bearer revoked"], ["token", undefined], ["/me", "Bearer fresh"]]);
+  assert.equal(seen.filter(([k]) => k === "token").length, 1, "exactly one refresh POST");
+  assert.equal(result.ok, true, result.reason);
+});
+
+test("#12600 S2: a second 401 on /me after the refresh still reads token-rejected", async () => {
+  let me = 0;
+  const { SpotifyMusic } = load((url) => {
+    if (String(url).includes("/api/token")) return Promise.resolve(jsonResponse({ access_token: "also-bad", refresh_token: "r-3", expires_in: 3600 }));
+    me++;
+    return Promise.resolve(jsonResponse({ error: { status: 401 } }, 401));
+  }, { disk: [[TOKEN_KEY, liveToken("revoked")]] });
+  const result = await SpotifyMusic._test.check();
+  assert.equal(me, 2, "one request, one retry");
+  assert.equal(result.reason, "token-rejected");
+});
