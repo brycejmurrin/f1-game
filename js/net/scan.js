@@ -5,6 +5,11 @@ const NetScan = (function () {
   const VENDOR = "vendor/jsqr-1.4.0/jsQR.js";
   const DECODE_EVERY_MS = 120;      // ~8 Hz: fast enough to feel instant, cheap
   const MAX_EDGE = 640;             // decode at 640px; more pixels buys nothing
+  // A detector that advertises qr_code but rejects every detect() (a missing
+  // or broken platform barcode service) would otherwise scan forever with no
+  // decode and no message. After this many CONSECUTIVE rejections (~1.2 s of
+  // ticks) the scan drops it and carries on with jsQR (#12493).
+  const DETECT_FAILS_BEFORE_FALLBACK = 10;
 
   let loading = null;               // the in-flight script load, shared by callers
 
@@ -80,6 +85,38 @@ const NetScan = (function () {
     let generation = 0;
     let detector = null;              // BarcodeDetector when the platform has one
     let detecting = false;            // one detect() in flight at a time
+    let detectFails = 0;              // consecutive detect() rejections this scan
+    let fallbackTried = false;        // at most one jsQR swap per scan
+
+    // Build the jsQR canvas once; false when the page cannot give a 2D context.
+    function ensureCanvas() {
+      if (!canvas) {
+        canvas = document.createElement("canvas");
+        ctx = canvas.getContext("2d", { willReadFrequently: true });
+      }
+      return !!ctx;
+    }
+
+    // The platform detector kept rejecting: swap to jsQR mid-scan. tick() skips
+    // decoding while the script loads (detector null, jsQR still undefined).
+    // A load or canvas failure restores the detector (the scan keeps its camera
+    // and the old behaviour) and is not retried this scan: an offline page must
+    // not re-inject the script and re-log every ~1.2 s.
+    function fallBackToJsQR(gen) {
+      const failed = detector;
+      detector = null;
+      fallbackTried = true;
+      const restore = () => {
+        if (stopped || gen !== generation) return;
+        detector = failed;
+        Log.warn("net", "scan detector fallback failed");
+      };
+      loadDecoder().then(() => {
+        if (stopped || gen !== generation) return;
+        if (!ensureCanvas()) { restore(); return; }
+        Log.warn("net", "scan detector fallback");
+      }, restore);
+    }
 
     function stopTracks(s) {
       if (!s) return;
@@ -128,11 +165,19 @@ const NetScan = (function () {
           // detect(). Only that replacement may release its in-flight guard.
           if (stopped || gen !== generation) return;
           detecting = false;
+          detectFails = 0;
           const hit = Array.isArray(codes) && codes.find((c) => c && c.rawValue);
           if (hit) found(gen, hit.rawValue);
-        }, () => { if (gen === generation) detecting = false; }); // a detector throw is not a scan failure
+        }, () => {
+          // One throw is not a scan failure; a run of them is a dead detector.
+          if (gen !== generation) return;
+          detecting = false;
+          if (stopped || detector !== activeDetector) return;
+          if (++detectFails >= DETECT_FAILS_BEFORE_FALLBACK && !fallbackTried) fallBackToJsQR(gen);
+        });
         return;
       }
+      if (!ctx || typeof jsQR === "undefined") return;   // mid-fallback: decoder still loading
       const scale = Math.min(1, MAX_EDGE / Math.max(w, h));
       const cw = Math.max(1, Math.round(w * scale));
       const ch = Math.max(1, Math.round(h * scale));
@@ -198,11 +243,9 @@ const NetScan = (function () {
       onCode = cb;
       detector = platform;
       detecting = false;
-      if (!platform && !canvas) {
-        canvas = document.createElement("canvas");
-        ctx = canvas.getContext("2d", { willReadFrequently: true });
-      }
-      if (!platform && !ctx) {
+      detectFails = 0;
+      fallbackTried = false;
+      if (!platform && !ensureCanvas()) {
         stop();
         Log.warn("net", "scan fail no_canvas");
         return NetBytes.ERR(NetBytes.CODE.NO_CANVAS, "Could not start the QR reader — paste the code instead.");

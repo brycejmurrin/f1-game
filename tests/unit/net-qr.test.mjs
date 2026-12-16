@@ -245,3 +245,88 @@ for (const oldResult of ["resolve", "reject"]) {
     } finally { sc.stop(); }
   });
 }
+
+// #12493: a BarcodeDetector that advertises qr_code but rejects every detect()
+// must not scan forever — after the threshold the scan carries on with jsQR.
+test("a BarcodeDetector whose detect() always rejects falls back to jsQR after the threshold", async () => {
+  const intervals = new Map(), got = [], warns = [];
+  let timerId = 0, detects = 0, jsqrCalls = 0;
+  const context = vm.createContext({
+    Log: { info() {}, warn(cat, msg) { warns.push(msg); } },
+    window: { BarcodeDetector: class {
+      static async getSupportedFormats() { return ["qr_code"]; }
+      detect() { detects++; return Promise.reject(new Error("barcode service unavailable")); }
+    } },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
+    document: {
+      head: { appendChild() {} },
+      createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }) }) }),
+    },
+    jsQR: () => { jsqrCalls++; return { data: "APEX1.s.FALLBACK" }; },
+    setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
+    clearInterval(id) { intervals.delete(id); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
+  const sc = context.Scan.create();
+  const video = { videoWidth: 4, videoHeight: 4, srcObject: null, setAttribute() {}, play: async () => {} };
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = async () => { for (const fn of intervals.values()) fn(); await flush(); };
+  try {
+    assert.equal((await sc.start(video, (t) => got.push(t))).ok, true);
+    assert.equal(sc.decoder(), "barcode");
+    for (let i = 0; i < 9; i++) await tick();
+    assert.equal(detects, 9, "one detect() per tick, never stacked");
+    assert.equal(sc.decoder(), "barcode", "below the threshold the detector is kept");
+    assert.equal(jsqrCalls, 0);
+    await tick();                                       // the 10th rejection
+    assert.equal(detects, 10);
+    assert.equal(sc.decoder(), "jsqr", "the dead detector is dropped");
+    assert.deepEqual(warns, ["scan detector fallback"], "the fallback logs once");
+    await tick();
+    assert.equal(detects, 10, "the dropped detector is not consulted again");
+    assert.equal(jsqrCalls, 1);
+    assert.deepEqual(got, ["APEX1.s.FALLBACK"], "the jsQR path decodes the frame");
+    assert.equal(sc.active(), false, "a hit stops the scan");
+    assert.equal(intervals.size, 0);
+  } finally { sc.stop(); }
+});
+
+test("a failed jsQR load mid-fallback keeps the detector, decodes nothing meanwhile, and is not retried", async () => {
+  const intervals = new Map(), scripts = [], warns = [];
+  let timerId = 0, detects = 0;
+  const context = vm.createContext({
+    Log: { info() {}, warn(cat, msg) { warns.push(msg); } },
+    window: { BarcodeDetector: class {
+      static async getSupportedFormats() { return ["qr_code"]; }
+      detect() { detects++; return Promise.reject(new Error("barcode service unavailable")); }
+    } },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
+    document: {                                         // no jsQR global: the script must load
+      head: { appendChild(s) { scripts.push(s); } },
+      createElement: () => ({ remove() {} }),
+    },
+    setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
+    clearInterval(id) { intervals.delete(id); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
+  const sc = context.Scan.create();
+  const video = { videoWidth: 4, videoHeight: 4, srcObject: null, setAttribute() {}, play: async () => {} };
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = async () => { for (const fn of intervals.values()) fn(); await flush(); };
+  try {
+    assert.equal((await sc.start(video, () => assert.fail("nothing decodes"))).ok, true);
+    for (let i = 0; i < 10; i++) await tick();
+    assert.equal(scripts.length, 1, "the threshold injects the jsQR script");
+    await tick(); await tick();                         // ticks while the script loads
+    assert.equal(detects, 10, "the dropped detector is idle during the load");
+    assert.equal(sc.active(), true);
+    scripts[0].onerror();
+    await flush();
+    assert.equal(sc.decoder(), "barcode", "a failed load restores the detector");
+    assert.deepEqual(warns, ["scan detector fallback failed"]);
+    for (let i = 0; i < 25; i++) await tick();
+    assert.equal(detects, 35, "the restored detector keeps scanning");
+    assert.equal(scripts.length, 1, "no re-inject every threshold");
+    assert.equal(warns.length, 1, "no re-log");
+  } finally { sc.stop(); }
+});
