@@ -54,7 +54,7 @@ test("StormFlash decays a flash that is still up after the rain stops", () => {
 });
 
 test("StormFlash in the rain: a strike sets exposure FROM the base, thunder follows its drawn delay, and the scene restores", () => {
-  let strikes = [{ delay: 1.2 }];
+  let strikes = [{ delay: 1.2, near: .96 }];   // Storm.strikeAt's near for a 1.2 s delay
   const StormFlash = load("../../js/race/storm-flash.js", "StormFlash", {
     Storm: { strikeIn: () => strikes.shift() || null, flashOk: () => true },
   });
@@ -80,7 +80,7 @@ test("StormFlash in the rain: a strike sets exposure FROM the base, thunder foll
   assert.equal(frame.exposure, base.exposure, "the scene is back to its base after the strike");
   assert.equal(frame.ambientGround[0], base.ambientGround[0]);
   assert.equal(thunder.length, 1, "one strike, one thunder");
-  assert.ok(Math.abs(thunder[0] - (1 - (1.2 - 1) / 5)) < 1e-12, "thunder volume from the DRAWN delay: " + thunder[0]);
+  assert.ok(Math.abs(thunder[0] - .96) < 1e-12, "thunder volume from the strike's near: " + thunder[0]);
 });
 
 test("GradeTint wet paint is never less lacquered than dry (#4751 row 14, decision A): every clearcoat base, scaled by LT", () => {
@@ -230,7 +230,7 @@ test("StormFlash transition tails honor pause, explicit OFF, current atmosphere 
     LT: { lightning: 1, lightningDecay: 8 }, audio: { thunder: v => heard.push(v) },
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
   s._ltBase = { ambientSky: [.1, .2, .3], ambientGround: [.05, .06, .07], exposure: 1 };
-  s._ltFlash = 1; s._thunderT = s._thunderDelay = 2;
+  s._ltFlash = 1; s._thunderT = s._thunderDelay = 2; s._thunderNear = .8;
   s.step(0, env);
   assert.equal(s._thunderT, 2); assert.equal(s._ltFlash, 1);
   s.step(.25, env);

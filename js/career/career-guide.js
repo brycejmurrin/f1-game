@@ -16,12 +16,27 @@ const CareerGuide = (function () {
   // hire — and a guide that hedged between them would describe neither.
   //
   // Every figure below is READ FROM THE RULES (Career.PRIZE, RESEARCH_MULT,
-  // BUDGET_MULT, OBJ_BONUS, Career.SLOTS, the free-agent asks), never typed out.
+  // BUDGET_MULT, OBJ_BONUS, Career.SLOTS, the free-agent asks, the grid from Teams.LIST and the
+  // cap rungs from Career.state().budgetMax), never typed out.
   // A guide that quotes the economy is a guide that goes stale the first time
   // the economy is tuned, and a wrong number here is worse than no number.
   const guideSection = (title, paras) => ({ title, paras });
 
   const cr = (n) => `${I18n.n(n)} cr`;
+
+  // The grid and the cap, read at call time (#12467 D2). A driver takes a seat on a real team; MY TEAM adds one.
+  const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+    "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const words = (n) => (n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? "-" + ONES[n % 10] : "") : String(n));
+  const ORD = { one: "first", two: "second", three: "third", five: "fifth", eight: "eighth", nine: "ninth", twelve: "twelfth" };
+  const nth = (n) => words(n).replace(/([a-z]+)$/, (w) => ORD[w] || (w.endsWith("y") ? w.slice(0, -1) + "ieth" : w + "th"));
+  const realTeams = () => Teams.LIST.filter(Teams.isReal).length;
+  const gridLen = (my) => 2 * (realTeams() + (my ? 1 : 0));
+  // Career.state().budgetMax: the RAISE THE CAP rungs; null outside a career, and the copy then states no count.
+  const capRaises = () => { const st = Career.state(); return st && Number.isFinite(st.budgetMax) ? st.budgetMax : null; };
+  const raiseRow = () => { const k = capRaises(); return k == null ? "from the hub" : `${words(k)}, from the hub`; };
+  const raiseTimes = () => { const k = capRaises(); return k == null ? "" : ` ${k === 1 ? "once" : words(k) + " times"}`; };
 
   function sharedSections(my) {
     const out = [];
@@ -39,7 +54,7 @@ const CareerGuide = (function () {
       + "likely to put the whole lap together on the one run that counts.",
     ]));
     out.push(guideSection("THE GRID YOU RACE", [
-      "The twenty-one other drivers are not interchangeable. Each has five "
+      `The ${words(gridLen(my) - 1)} other drivers are not interchangeable. Each has five `
       + `ratings — ${DriverRatings.AXES.join(", ")} — and they decide who is `
       + "quick, who defends well, who keeps it clean, and who is repeatable.",
       "CONSISTENCY is a spread, not a speed. A rookie is not slower than a "
@@ -111,7 +126,7 @@ const CareerGuide = (function () {
       + "converts straight into most of a new front wing.",
       ["Win a race", cr(Career.PRIZE[0])],
       ["Podium", `${cr(Career.PRIZE[2])} – ${cr(Career.PRIZE[1])}`],
-      ["Last place", cr(Career.prizeFor(22))],
+      ["Last place", cr(Career.prizeFor(gridLen(false)))],
       ["Meet the round's brief", `+${cr(Career.OBJ_BONUS)}`],
       ["Salary, per round", "your contract"],
       "Finishing last still pays. A career that can go bankrupt in one bad "
@@ -126,11 +141,11 @@ const CareerGuide = (function () {
       + "then on.",
       ["Research costs", `${Career.RESEARCH_MULT}x the part's price`],
       ["You may FIT", "your team's own works car, at level 0"],
-      ["Cap upgrades", "three, from the hub"],
+      ["Cap upgrades", raiseRow()],
       "Two limits, on purpose. Your BALANCE is what you can spend; the FITTED CAP "
       + "is what you may run at once. You will own more than you can fit, so "
-      + "every weekend is a choice about which car to bring. RAISE THE CAP three "
-      + "times to widen that choice — it is the only way a fully researched "
+      + `every weekend is a choice about which car to bring. RAISE THE CAP${raiseTimes()} `
+      + "to widen that choice — it is the only way a fully researched "
       + "garage turns into lap time.",
     ]));
     out.push(guideSection("THE FACTORY", [
@@ -201,7 +216,7 @@ const CareerGuide = (function () {
     const pays = Career.SPONSOR_KINDS.map((k) => k.pay);
     const out = [];
     out.push(guideSection("THE IDEA", [
-      "You own the twelfth team, and you drive one of its two cars. The other "
+      `You own the ${nth(realTeams() + 1)} team, and you drive one of its two cars. The other `
       + "seat is a driver you hire and pay.",
       "So there are two championships in play at once: yours, and the "
       + "constructors' — which your team-mate scores in as well as you.",
@@ -259,10 +274,10 @@ const CareerGuide = (function () {
       + "grid, and entirely yours to fix.",
       ["Research costs", Career.RESEARCH_MULT + "x the part's price"],
       ["Your fitted cap", "your team's own works car, at level 0"],
-      ["Cap upgrades", "three, from the hub"],
+      ["Cap upgrades", raiseRow()],
       "Buy a part once and it is yours for good. You will own more than you can "
       + "fit at one time, which is the point: the car you bring to a circuit is a "
-      + "decision, not an inventory. RAISE THE CAP three times to widen it.",
+      + `decision, not an inventory. RAISE THE CAP${raiseTimes()} to widen it.`,
       "Both cars run your build.",
     ]));
     out.push(guideSection("THE FACTORY", [

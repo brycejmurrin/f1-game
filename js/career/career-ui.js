@@ -762,8 +762,8 @@ function create(G) {
       else card.append(
         row("Team", team ? team.name : c.deal.team),
         row("Seasons left", String(c.deal.left)),
-        row("Salary", `${c.deal.salary} cr / round`),
-        row("Points bonus", `${c.deal.bonusPt} cr / point`));
+        row("Salary", `${I18n.n(c.deal.salary)} cr / round`),
+        row("Points bonus", `${I18n.n(c.deal.bonusPt)} cr / point`));
       left.appendChild(card);
     }
 
@@ -790,7 +790,7 @@ function create(G) {
       teamCard.appendChild(row("Car 1", c.driver.name + " (you)"));
       for (const d of c.roster) {
         teamCard.appendChild(row("Car 2", d.name));
-        teamCard.appendChild(row("Salary", d.salary + " cr / round"));
+        teamCard.appendChild(row("Salary", I18n.n(d.salary) + " cr / round"));
         teamCard.appendChild(row("Contract", d.left + (d.left === 1 ? " season" : " seasons")));
       }
       left.appendChild(teamCard);
@@ -905,11 +905,9 @@ function create(G) {
     const guideBtn = el("button", "cr-card cr-record");
     guideBtn.id = "cr-guide";
     guideBtn.setAttribute("data-cr-read", "");
-    guideBtn.append(
-      el("span", "cr-record-line", c.flavour === "myteam"
-        ? "Running a team: money, the hire, the car"
-        : "Contracts, money, upgrades and the climb"),
-      el("span", "cr-record-cta", c.flavour === "myteam" ? "HOW MY TEAM WORKS" : "HOW CAREER WORKS"));
+    // One copy for every door into the guide: the modes-screen card, this button and setup (#12467 D1).
+    const guideCopy = CareerGuide.CARD[c.flavour === "myteam" ? "myteam" : "driver"];
+    guideBtn.append(el("span", "cr-record-line", guideCopy.line), el("span", "cr-record-cta", guideCopy.cta));
     guideBtn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openGuide(c.flavour); };
     left.appendChild(guideBtn);
 

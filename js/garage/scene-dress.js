@@ -87,7 +87,10 @@ function boardInfo(team, getParts, driverIdx, ctx) {
 // — the texture would never be repainted.
 function boardKey(info) {
   if (!info) return "-";
-  let k = `${info.unlimited ? "U" : info.left}|${info.driver.num == null ? "-" : info.driver.num}`;
+  // The boards also paint the driver's name and code and the budget: a seat change that keeps the number
+  // must still repaint (#12477 R4).
+  const d = info.driver;
+  let k = `${info.unlimited ? "U" : info.left}/${info.budget}|${d.num == null ? "-" : d.num}|${d.code || ""}|${d.name || ""}`;
   for (let i = 0; i < info.stats.length; i++) k += `|${info.stats[i].value}`;
   for (let i = 0; i < info.spec.length; i++) k += `|${info.spec[i].label}`;
   return k;
