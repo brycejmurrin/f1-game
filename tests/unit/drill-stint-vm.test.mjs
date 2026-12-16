@@ -147,6 +147,23 @@ test("fail → RETRY → succeed clears the failure's why (#10372)", () => {
   assert.equal(anyFrozen(), false);
 });
 
+// #12614 row 1: next() ran startRound bare; a throw on round 2 left the old result panel up and no failure card.
+test("NEXT ROUND into a round that cannot start shows the failure card", () => {
+  assert.ok(d.retry(), "RETRY: round 1 again");
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  named(form, "No crossing").click();
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: named(form, "No crossing") }));
+  assert.equal(d.V.drain().phase, "result");
+  const tyres = d.G.tyres, fit = tyres.fit;
+  tyres.fit = () => { throw new Error("planted round-2 failure"); };
+  try { assert.equal(d.V.next(), true, "NEXT ROUND does not throw"); } finally { tyres.fit = fit; }
+  const st = d.V.state();
+  assert.equal(st.phase, "failed");
+  assert.equal(st.why, "Could not start round 2: planted round-2 failure");
+  assert.match(panel().textContent || children(panel()).map((el) => el.textContent || "").join(" "), /COULD NOT RUN/);
+  assert.equal(anyFrozen(), false, "the failure leaves no freeze");
+});
+
 test("measure the first crossing after a fuel lead and grade relative error and lap error", () => {
   const V = d.V;
   assert.equal(V.slope([1, 2, 3, 4]), 1);
