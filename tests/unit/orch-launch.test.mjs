@@ -196,7 +196,7 @@ test("the harness's own ReadNotifications shape: header origin, preamble dropped
   assert.equal(kindOf("d/notif-1.txt", HARNESS, null), "notif");
 });
 
-// #12649: the orchestrator anchor and its backup are never archived, whatever their summary says.
+// D-081: the orchestrator anchor and its backup are never archived, whatever their summary says.
 const ANCHOR = "session_017Yzwxzh2pzVA1BoLQ6ydzw", BACKUP = "session_017YzwxyJtYm9pLPw6RsjhnG";
 const ANCHOR_BLOCK = `\`\`\`orchestrator\nsession: session_orchNEW1\naccount: acct\nenv-role: orchestrator\ntriggers: none\nlineage: 2/8\nanchor: ${ANCHOR} (depth 1); backup ${BACKUP}\nat: 2026-12-16T07:00:00Z\n\`\`\`\n`;
 const ANCHOR_ROWS = JSON.stringify([

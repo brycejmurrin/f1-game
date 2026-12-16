@@ -54,12 +54,12 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    THEN `unsubscribe_pr_activity`; list them as the block's `watch:`.
 3. **Depth.** `lineage: <n>/8` is a session's depth in its `create_session` chain (a root Bryce started is 0; a
    successor writes its LAUNCHER's depth plus one: the anchor's with an `anchor:` line, else its predecessor's;
-   `node tools/ci/brief.mjs lineage --next` prints it, #12649). With no anchor, at 6 or more in your own block
+   `node tools/ci/brief.mjs lineage --next` prints it, D-081). With no anchor, at 6 or more in your own block
    (`brief.mjs orchestrator` prints the `needs:` line), do NOT `create_session`: post that line on the Needs comment
    and the status page and keep working (compacting in place) until Bryce starts a fresh root from claude.ai (at 8
    the platform refuses `create_session`, `create_trigger` and `send_later`). A live depth-1 anchor keeps every
    successor at depth 2, so no fresh root is due.
-4. **Successor.** With an `anchor:` line in the newest block (#12649), do NOT `create_session`: send
+4. **Successor.** With an `anchor:` line in the newest block (D-081), do NOT `create_session`: send
    `SPAWN ORCH <hand-off comment url>` to the session `node tools/ci/brief.mjs send anchor "SPAWN ORCH <url>"` prints;
    if that send fails with `inactive session`, re-run it with `--backup` and send the same line once to the backup.
    Wait for `SPAWNED <title>`. Without an anchor line, launch it with `create_session` into the `orchestrator` role's
@@ -70,7 +70,7 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
 
-**The anchor's side** (#12649; Bryce, 2026-12-16). The anchor is an idle depth-1 session (and a backup) the block's
+**The anchor's side** (D-081; Bryce, 2026-12-16). The anchor is an idle depth-1 session (and a backup) the block's
 `anchor:` line names. On `SPAWN ORCH <url>` it calls `create_session` into the env `brief.mjs role orchestrator`
 prints (permission_mode `auto`) with the standard successor prompt linking `<url>`, replies `SPAWNED <title>` to the
 sender, and goes idle again. It runs no routines, holds no triggers, and never archives itself; no orchestrator,
@@ -110,4 +110,4 @@ stray SHIP/OPEN lines): it forwards to the successor only worker lines that arri
 `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,
 disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
 archived by the successor, its unread messages forwarded first. Neither rule ever applies to the anchor or its backup
-(#12649): they are not predecessors and stay live.
+(D-081): they are not predecessors and stay live.

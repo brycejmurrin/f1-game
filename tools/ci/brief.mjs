@@ -14,7 +14,7 @@
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
-//   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, #12649)
+//   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
 //
@@ -79,7 +79,7 @@
 // `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
 // rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
 // session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
-// `sentinel` / `shepherd` are the newest block's `sentinel:` / `shepherd:` line; `anchor` (#12649) is its `anchor:`
+// `sentinel` / `shepherd` are the newest block's `sentinel:` / `shepherd:` line; `anchor` (D-081) is its `anchor:`
 // line's primary, or with `--backup` its backup (a send to the primary that failed with `inactive session` re-resolves
 // so); an anchor id passes through as given, never redirected as a retired orchestrator.
 // `lineage --next` prints the `lineage:` the successor writes: its launcher's depth + 1 (lib/roles.mjs nextDepth).
@@ -1009,7 +1009,7 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
     return { session: newest.session, why: `the newest orchestrator (${where})` };
   }
   if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
-  if (anchorIds(blocks).has(to)) return { session: to, why: "an orchestrator anchor (#12649): sent as given" };
+  if (anchorIds(blocks).has(to)) return { session: to, why: "an orchestrator anchor (D-081): sent as given" };
   if (newest?.session && to !== newest.session && lineageOrchestrators(blocks).has(to))
     return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
@@ -1169,7 +1169,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
     if (next) {
-      // #12649: the successor's depth is its launcher's + 1 (the anchor's when the block names one).
+      // D-081: the successor's depth is its launcher's + 1 (the anchor's when the block names one).
       const nd = nextDepth(newest);
       if (!nd) { log(`= brief lineage-unknown — the newest block (${newest.session}) has no lineage: line and no anchor: line`); notes(); return 1; }
       log(`${nd.depth}/${nd.cap}`);

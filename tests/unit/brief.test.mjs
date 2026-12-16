@@ -1711,7 +1711,7 @@ test("#11894 m2: orch-restore counts compactions per session and prints ROTATE o
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// #12649: an idle depth-1 anchor spawns every successor, so the lineage stays at depth 2.
+// D-081: an idle depth-1 anchor spawns every successor, so the lineage stays at depth 2.
 const ANCHOR_LINE = "anchor: session_017Yzwxzh2pzVA1BoLQ6ydzw (depth 1; spawns every successor); backup session_017YzwxyJtYm9pLPw6RsjhnG\n";
 test("anchor rotation: a block with anchor: parses anchor and anchorBackup; one without keeps its old shape", () => {
   const { blocks, problems } = parseOrchestratorBlocks(fullBlock("session_s", "2026-12-16T07:00:00Z", `lineage: 3/8\n${ANCHOR_LINE}`));

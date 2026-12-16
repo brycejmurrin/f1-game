@@ -40,7 +40,7 @@ const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n
   "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each\n" +
   "  archive  one ARCHIVE line of UNOWNED / finished session ids from the saved list_sessions pages (the orchestrator\n" +
   "           hands that list to the subagent; it never calls archive_session itself)\n" +
-  "           never an orchestrator anchor or its backup (#12649: the Board's blocks, or --blocks <saved #1780\n" +
+  "           never an orchestrator anchor or its backup (D-081: the Board's blocks, or --blocks <saved #1780\n" +
   "           comments>) nor a --keep id\n" +
   "  digest   a saved create_session / archive_session / ReadNotifications result → one line each (kind from --kind, else the\n" +
   "           file name: issue-<n>.result.* is a launch, archive-*.* an archive, notif-*.* notifications; else sniffed)\n" +
@@ -230,7 +230,7 @@ function archiveSignal(s) {
 }
 
 /** Session ids to archive, in page order, once each. `keep`: ids never listed whatever their summary or status
- *  (the orchestrator anchor and its backup, #12649). Pure. */
+ *  (the orchestrator anchor and its backup, D-081). Pure. */
 export function archiveIds(rows, { keep = [] } = {}) {
   const out = [], seen = new Set(), kept = new Set(keep);
   for (const s of rows || []) {
@@ -250,7 +250,7 @@ export function archiveReport(rows, { unread = 0, dir = DEFAULT_DIR, keep = [] }
   return { ids, lines: [list, tally] };
 }
 
-/** The anchor and backup ids (#12649) the Board's routable blocks name, of EVERY account: no account's orchestrator
+/** The anchor and backup ids (D-081) the Board's routable blocks name, of EVERY account: no account's orchestrator
  *  archives an anchor. `texts`/`authors` as routableBlocks. Pure. */
 export function boardAnchors(texts, authors = null) {
   return [...anchorIds(routableBlocks(texts, { authors }).blocks)];
@@ -276,7 +276,7 @@ function archive(argv, { log, read, board }) {
     try { rows.push(...sessionRows(read(f))); }
     catch (e) { unread++; log(`UNREAD ${f} — ${clip(e.message, 80)}`); }
   }
-  // #12649: never archive an orchestrator anchor or its backup. A Board that cannot be read is UNREAD (exit 3): the
+  // D-081: never archive an orchestrator anchor or its backup. A Board that cannot be read is UNREAD (exit 3): the
   // list then leaves out only --keep ids and the anchor-titled rows archiveSkip drops.
   try {
     const b = blocksFile ? { texts: blockTexts(read(blocksFile)), authors: null } : board();
