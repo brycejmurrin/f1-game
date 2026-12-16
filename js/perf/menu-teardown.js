@@ -32,14 +32,19 @@ const MenuTeardown = (function () {
     clearTimer();
     const gen = quitGen;
     const armedAt = now();
-    timer = setTimeout(() => {
-      if (now() - armedAt < MAX_MS) return;
-      mask &= ~QUIT;
+    function onGuard() {
+      const left = MAX_MS - (now() - armedAt);
+      if (left > 0) {
+        timer = setTimeout(onGuard, left);
+        return;
+      }
       timer = 0;
+      mask &= ~QUIT;
       if (gen !== quitGen) { if (!quitInProgress) flush(); return; }
       quitInProgress = false;
       flush();
-    }, MAX_MS);
+    }
+    timer = setTimeout(onGuard, MAX_MS);
   }
   function release() {
     mask = 0;

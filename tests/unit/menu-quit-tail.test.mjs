@@ -96,7 +96,7 @@ test("MenuTeardown.deferQuitTail runs its continuation after the deferred tail",
   const ctx = {
     PerfGov: { softwareRaster: () => true },
     requestAnimationFrame: (fn) => raf.push(fn),
-    setTimeout: (fn) => timers.push(fn), clearTimeout: () => {},
+    setTimeout: (fn, ms = 0) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
     performance: { now: () => 0 },
     document: { getElementById: () => null },
   };
@@ -105,7 +105,12 @@ test("MenuTeardown.deferQuitTail runs its continuation after the deferred tail",
   MT.beginQuit();
   assert.equal(MT.deferQuitTail(() => order.push("tail"), () => order.push("then")), true);
   assert.deepEqual(order, [], "nothing runs in the click's task");
-  while (raf.length || timers.length) { while (raf.length) raf.shift()(); while (timers.length) timers.shift()(); }
+  while (raf.length) raf.shift()();
+  for (;;) {
+    const i = timers.findIndex((t) => t.ms !== 180000);
+    if (i < 0) break;
+    timers.splice(i, 1)[0].fn();
+  }
   assert.deepEqual(order, ["tail", "then"]);
 });
 
@@ -236,6 +241,66 @@ test("MenuTeardown: advancing 180 s on the QUIT guard clears quitRenderHold with
   guard.fn();
   assert.equal(MT.quitRenderHold(), false);
   assert.equal(MT.report().mask, 0);
+});
+
+// #12767 review: an early timer fire (lagging performance.now) must re-arm, not leave QUIT stuck.
+test("MenuTeardown: the QUIT guard re-arms when performance.now() is behind the deadline", () => {
+  let nowMs = 0;
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: () => {},
+    setTimeout: (fn, ms) => {
+      const row = { fn, ms, id: timers.length + 1 };
+      timers.push(row);
+      return row.id;
+    },
+    clearTimeout: (id) => {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    performance: { now: () => nowMs },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  MT.beginQuit();
+  const guard = timers.find((t) => t.ms === 180000);
+  guard.fn();   // wall fires early while nowMs is still 0
+  assert.equal(MT.quitRenderHold(), true, "re-arms instead of clearing in progress");
+  assert.notEqual(MT.report().mask, 0);
+  const rearms = timers.filter((t) => t.ms === 180000);
+  assert.ok(rearms.length >= 1, "scheduled the remaining delay");
+  nowMs = 180000;
+  rearms.at(-1).fn();
+  assert.equal(MT.quitRenderHold(), false);
+  assert.equal(MT.report().mask, 0);
+});
+
+// #12767 review: expiry flush runs carried continuations from a stale deferred tail.
+test("MenuTeardown: guard expiry flushes carried continuations after a stuck quit", () => {
+  let nowMs = 0;
+  const timers = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimeout: () => {},
+    performance: { now: () => nowMs },
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  const order = [];
+  MT.beginQuit();
+  MT.deferQuitTail(() => order.push("tail1"), () => order.push("then1"));
+  MT.beginQuit();
+  timers.filter((t) => t.ms === 0).map((t) => t.fn)[0]();   // stale tail1 carries then1
+  assert.deepEqual(order, []);
+  nowMs = 180000;
+  timers.filter((t) => t.ms === 180000).at(-1).fn();
+  assert.deepEqual(order, ["then1"], "flush runs the carried continuation");
+  assert.equal(MT.quitRenderHold(), false);
 });
 
 function teardownVm(extra = {}) {
