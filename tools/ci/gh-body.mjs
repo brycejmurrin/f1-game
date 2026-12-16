@@ -517,8 +517,13 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const existing = ADOPTION.exec(cur);
   // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
   let red = chk.mine ? redReasonOf(existing) : null;
-  if (chk.error && chk.state === "landing") {
-    if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`gh-body ${chk.error}`), 1;
+  // #12669: a lapsed (or released/ownerless) lease on a `land` car is re-owned on the same red test; a green one refuses.
+  const landCar = !chk.mine && (chk.error ? chk.state === "landing" : labels.includes("land"));
+  const greenRefusal = chk.error ? `gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}` :
+    `gh-body refused: PR #${n} lease is ${chk.state}${chk.owner ? ` (owner: ${chk.owner}${chk.until ? ` until ${chk.until}` : ""})` : ""}; it carries \`land\`: ` +
+    "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land; a green car's lapsed lease is a nudge, not an adopt)";
+  if (landCar) {
+    if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`${greenRefusal}. Nothing written.`), 1;
     const runs = checks(sha), sts = statuses(sha);
     if (runs.error || sts.error) return log(`gh-body: reading #${n} checks failed: ${runs.error || sts.error}; nothing written`), 3;
     // The head commit's date dates a markerless left-out comment; unreadable, only a marked one counts.
@@ -526,8 +531,8 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     try { hc = commit(sha); } catch { /* unreadable: marked comments only */ }
     const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
     red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt });
-    if (!red) return log(`gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
-    log(`gh-body: #${n} landing lease re-owned on a red car: ${red}`);
+    if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
+    log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
   const latest = ownerEvents(c.json, n).at(-1);
   const otherOwnerEvent = latest && (latest.kind === "release" || !sameOwner(leaseOwnerKey(latest.session), owner));
