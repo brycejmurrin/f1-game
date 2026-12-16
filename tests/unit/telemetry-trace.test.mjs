@@ -31,6 +31,20 @@ for (const file of [
 const T = vm.runInContext("DataTelemetry", ctx);
 const M = vm.runInContext("DataTelemetryModel", ctx);   // the model owns dropStrays / locBounds / gapLimitMs / isGap / locAt / cumDist
 
+for (const base of ["ffffff", "45d1ff"]) test(`six lanes stay distinct with repeated #${base} liveries`, () => {
+  const { laneColors } = M.create({ findTeam: () => null });
+  // A reserved accent in the final lane must survive five matching teammates.
+  // Six identical accent-coloured liveries need five alternatives besides that accent.
+  const drivers = [base, base, base, base, base, "45d1ff"].map(color => ({ d: { color } }));
+  const colors = laneColors(drivers);
+  assert.equal(colors.length, 6);
+  assert.deepEqual(colors[0], laneColors([drivers[0]])[0]);
+  if (base === "ffffff") assert.deepEqual(colors[5], laneColors([drivers[5]])[0]);
+  for (const [i, c] of colors.entries()) {
+    for (const other of colors.slice(i + 1)) assert.ok(Math.hypot(...c.map((v, k) => v - other[k])) > 0.18);
+  }
+});
+
 test("the map can locate a sampled start line without extending a partial trace", () => {
   const { clipLocations, locationAtDate } = vm.runInContext("DataTelemetryModel", ctx);
   const loc = [-250, 250, 500, 750, 1000, 6000, 6250].map((date) => ({ date, x: date, y: date / 2 }));
@@ -738,10 +752,14 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
   const popup = dom.document.querySelector(".dh-tpopup");
   assert.ok(popup && popup.open);
   if (sampleCount === 801) {
-    const duel = popup.querySelector(".dh-transport").querySelector("details");
+    const duel = popup.querySelector("[data-braking-duel]");
     const [start, end] = duel.querySelectorAll("input");
     const result = duel.querySelector('[role="status"]');
     const original = result.firstChild.textContent;
+    assert.equal(result.querySelector("p").textContent, "CMP gap (+ behind) · Entry +0.000 s · Exit +0.000 s");
+    const markers = result.querySelector("tbody");
+    assert.deepEqual(markers.querySelectorAll("th").map(n => n.textContent), ["Brake onset", "Minimum speed", "Throttle recovery"]);
+    assert.equal(markers.querySelectorAll("td").length, 6, "two drivers per marker");
     assert.ok(result.querySelector("button"), "the initial zone has seek targets");
     for (const input of [start, end]) {
       const saved = input.value;

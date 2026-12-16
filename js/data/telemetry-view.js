@@ -37,16 +37,18 @@ const DataTelemetryView = (function () {
     // its own line. It scrolls anyway, so it gets a taller trace instead.
     function tallNarrow(w) {
       const v = viewportSize();
-      return w < 480 && v.h > v.w * 1.2;
+      return w < 600 && v.h > v.w * 1.2;
     }
     function chartH(w, compact) {
       const base = Math.round(w * (tallNarrow(w) ? 0.56 : w < 480 ? 190 / 600 : 220 / 600));
-      if (compact && shortLS()) return Math.min(base, Math.round(viewportSize().h * 0.38));
+      const v = viewportSize();
+      if (v.h > 0 && v.w > v.h) return Math.min(base, Math.round(v.h * (compact ? 0.38 : 0.5)));
       return base;
     }
     function deltaH(w) {
       const base = Math.round(tallNarrow(w) ? Math.max(64, w * 0.2) : w * (72 / 600));
-      if (shortLS()) return Math.min(base, Math.round(viewportSize().h * 0.12));
+      const v = viewportSize();
+      if (v.h > 0 && v.w > v.h) return Math.min(base, Math.round(v.h * 0.12));
       return base;
     }
 
@@ -93,9 +95,22 @@ const DataTelemetryView = (function () {
       // Side column: gauges + map
       const sideArea = el("div", "dh-telem-side");
 
+      const strip = el("div"), lapDetail = el("div");
+      strip.setAttribute("data-lap-strip", "");
+      lapDetail.setAttribute("data-lap-detail", "");
+      mainArea.appendChild(strip);
       tels.forEach(function (t, i) {
         const li = laps.indexOf(t);
-        mainArea.appendChild(laneHeader(t, laneCols[i], dupNum, function (ht) {
+        const entry = el("span"), swatch = el("span", "dh-swatch");
+        swatch.style.background = cssColor(laneCols[i]);
+        entry.setAttribute("data-lane", String(li));
+        const session = DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel);
+        const time = li < 0 ? "NO DATA" : fmtLap(t.lap?.lapDuration);
+        entry.title = (t.d.name || dcode(t.d)) + session + (li < 0 ? "" : " · " + laneRole(li));
+        entry.appendChild(swatch);
+        entry.appendChild(document.createTextNode(dcode(t.d) + session + " " + time));
+        strip.appendChild(entry);
+        lapDetail.appendChild(laneHeader(t, laneCols[i], dupNum, function (ht) {
           if (t.car && t.car.length && t.car[0].t > 0) ht.appendChild(el("span", "dh-tsect", "Start telemetry missing · distance comparison unavailable"));
           if (!t.lap) {
             ht.appendChild(el("span", "dh-tsect", "No timed lap found in this session."));
@@ -112,7 +127,7 @@ const DataTelemetryView = (function () {
         }, li < 0 ? "NO CAR DATA" : laneRole(li)));
       });
 
-      tels.filter((t) => t.lap && t.sessionKey != null).forEach((t) => mainArea.appendChild(DataTelemetryContext.panel(t, el)));
+      tels.filter((t) => t.lap && t.sessionKey != null).forEach((t) => lapDetail.appendChild(DataTelemetryContext.panel(t, el)));
 
       const view = {
         laps: laps,
@@ -138,7 +153,7 @@ const DataTelemetryView = (function () {
       view.visibleC = {};
       view.hasDrs = DataTelemetryModel.hasDrs(view.laps);
       CHANNELS.forEach(function (ch) {
-        view.visible[ch.id] = view.visibleC[ch.id] = !ch.off && (ch.id !== "drs" || view.hasDrs);
+        view.visible[ch.id] = view.visibleC[ch.id] = ch.id === "speed";
       });
       view.colP = view.laneCols[0]; view.colC = view.laneCols[1] || null;
       view._dup = dupNum;   // the gauge lane board reads it (built later, out of this scope)
@@ -176,9 +191,21 @@ const DataTelemetryView = (function () {
       textSummaryBody.setAttribute("aria-atomic", "true");
       textSummary.appendChild(textSummaryBody);
       view.a11ySummary = textSummaryBody;
-      mainArea.appendChild(textSummary);
+      lapDetail.appendChild(textSummary);
       view.replay = DataTelemetryReplay.create(view, ctx, player);
-      mainArea.appendChild(buildTransport(view));
+      const transport = buildTransport(view);
+      const preset = el("select", "dh-pick-select");
+      preset.setAttribute("data-chart-preset", "");
+      preset.setAttribute("aria-label", "Chart preset");
+      const presets = { speed: ["speed"], pedals: ["throttle", "brake"], gears: ["gear", "rpm"] };
+      for (const [id, name] of [["speed", "Speed"], ["pedals", "Pedals"], ["gears", "Gear + RPM"], ["all", "All channels"], ["custom", "Custom"]]) {
+        const option = el("option", null, name);
+        option.value = id; option.disabled = id === "custom";
+        preset.appendChild(option);
+      }
+      preset.value = "speed";
+      transport.appendChild(preset);
+      mainArea.appendChild(transport);
 
       const isLS = shortLS();
       const sideW = isLS ? 225 : 0;
@@ -191,7 +218,7 @@ const DataTelemetryView = (function () {
       c1.style.touchAction = "none";
       c1.setAttribute("role", "img");
       c1.setAttribute("aria-label", "Telemetry trace chart for " + view.laps.map(function (t, i) {
-        return dcode(t.d) + " (" + laneRole(i).toLowerCase() + ")";
+        return dcode(t.d) + DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel) + " (" + laneRole(i).toLowerCase() + ")";
       }).join(", ") + "; drag to scrub.");
       c1.setAttribute("aria-describedby", "dh-telem-summary");
       mainArea.appendChild(c1);
@@ -224,14 +251,28 @@ const DataTelemetryView = (function () {
         // driver key: each lane's code chip in its own trace/dot colour
         view.laps.forEach(function (t, i) {
           const badge = DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel);
-          const chip = el("span", "dh-codechip", dcode(t.d) + badge + " · " + laneRole(i));
-          chip.setAttribute("aria-label", dcode(t.d) + " " + laneRole(i).toLowerCase());
+          const chip = el("span", "dh-codechip", dcode(t.d) + badge);
+          chip.title = dcode(t.d) + badge + " · " + laneRole(i);
+          chip.setAttribute("aria-label", chip.title);
           const col = view.laneCols[i];
           chip.style.background = cssColor(col);
           chip.style.color = textColorOn(col);
           legend.appendChild(chip);
         });
       }
+      const syncLegend = [];
+      function redrawChannels(manual) {
+        if (manual) preset.value = "custom";
+        syncLegend.forEach((sync) => sync());
+        buildTraceBase(view); paintFrame(view);
+      }
+      preset.addEventListener("change", function () {
+        for (const { id } of CHANNELS) {
+          const enabled = preset.value === "all" || presets[preset.value]?.includes(id);
+          view.visible[id] = view.visibleC[id] = !!enabled && (id !== "drs" || view.hasDrs);
+        }
+        redrawChannels(false);
+      });
       CHANNELS.forEach(function (ch) {
         if (ch.id === "drs" && !view.hasDrs) return;   // no DRS in the data (2026): no toggle for it
         function toggleBtn(cls, on, title) {
@@ -249,10 +290,10 @@ const DataTelemetryView = (function () {
           const dot = el("span", "dh-legend-dot"); dot.style.background = ch.color;
           item.appendChild(dot);
           item.appendChild(document.createTextNode(ch.label));
+          syncLegend.push(() => setState(item, view.visible[ch.id]));
           item.addEventListener("click", function () {
             view.visible[ch.id] = !view.visible[ch.id];
-            setState(item, view.visible[ch.id]);
-            buildTraceBase(view); paintFrame(view);   // traces only: map + delta keep their bases
+            redrawChannels(true);
           });
           legend.appendChild(item);
           return;
@@ -272,23 +313,24 @@ const DataTelemetryView = (function () {
         const d2 = el("span", "dh-legend-dot");
         d2.style.background = "repeating-linear-gradient(90deg, " + cC + " 0 3px, transparent 3px 6px)";
         b2.appendChild(d2);
-        function repaint() {
+        syncLegend.push(() => {
           setState(b1, view.visible[ch.id]);
           setState(b2, view.visibleC[ch.id]);
           setState(lbl, view.visible[ch.id] || view.visibleC[ch.id]);
-          buildTraceBase(view); paintFrame(view);   // traces only: map + delta keep their bases
-        }
-        b1.addEventListener("click", function () { view.visible[ch.id] = !view.visible[ch.id]; repaint(); });
-        b2.addEventListener("click", function () { view.visibleC[ch.id] = !view.visibleC[ch.id]; repaint(); });
+        });
+        b1.addEventListener("click", function () { view.visible[ch.id] = !view.visible[ch.id]; redrawChannels(true); });
+        b2.addEventListener("click", function () { view.visibleC[ch.id] = !view.visibleC[ch.id]; redrawChannels(true); });
         lbl.addEventListener("click", function () {
           const on = !(view.visible[ch.id] || view.visibleC[ch.id]);
           view.visible[ch.id] = on; view.visibleC[ch.id] = on;
-          repaint();
+          redrawChannels(true);
         });
         grp.appendChild(lbl); grp.appendChild(b1); grp.appendChild(b2);
         legend.appendChild(grp);
       });
       mainArea.appendChild(legend);
+      if (view.compare) mainArea.appendChild(player.buildBrakingDuel(view));
+      mainArea.appendChild(lapDetail);
 
       // Gauges + map → side column
       sideArea.appendChild(buildGauges(view));
@@ -425,7 +467,9 @@ const DataTelemetryView = (function () {
           detail.scrollTop = 0;
           if (show) {
             view.replay.resize();
-            view.laps.forEach((l) => { if (l.lap && l.sessionKey != null) DataTelemetryContext.ensure(l); });
+            // A context bundle includes an all-car traffic query. Other lanes
+            // request it only when followed or when their context is opened.
+            if (primary.lap && primary.sessionKey != null) DataTelemetryContext.ensure(primary);
           }
           // The first Charts state is applied before buildBases, so a lap with a
           // map has no view.mapT yet. Painting then throws in mapPoint and aborts
@@ -472,11 +516,9 @@ const DataTelemetryView = (function () {
             const mainW = mainArea.clientWidth - 32; // minus padding
             if (mainW <= 0) return;
 
-            // Mirror buildTelemetryView's cap and css .dh-canvas's 600 max-width:
-            // an 800 cap allocates buffers the stylesheet then downscales,
-            // softening the DPR-crisp charts, and a formula mismatch makes the
-            // observer's first fire rebuild every layer a second time per open.
-            const newCW = Math.min(600, Math.max(260, mainW));
+            // Wide layouts lift the CSS 600px cap. Match the live trace so the
+            // canvas aspect ratio keeps the gap in view, even at UI zoom.
+            const newCW = Math.min(1024, Math.max(260, view.chart.clientWidth || mainW));
             const newCH = chartH(newCW, !!view.compare);
             // The ratio joins the change test — the house lesson from the circuit
             // detail canvas: a DPR/zoom change under an unchanged box produced an
@@ -487,7 +529,7 @@ const DataTelemetryView = (function () {
             // a DPR change under an unchanged box would otherwise leave the map at the old ratio.
             const ratioChanged = view.ratio !== newR;
             let resized = false;
-            if (view.cw !== newCW || view.ch !== newCH || ratioChanged) {
+            if (view.cw !== newCW || view.ch !== newCH || (view.delta && view.dh !== deltaH(newCW)) || ratioChanged) {
               view.ratio = newR;
               view.cw = newCW; view.ch = newCH;
               sizeCanvas(view.chart, newCW, newCH, newR);

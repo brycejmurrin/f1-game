@@ -120,7 +120,20 @@ const DataTelemetryReplay = (function () {
   }
   function create(view, { el, cssColor }, player) {
     if (typeof Path2D === "undefined") return null;
-    const box = el("section", "dh-livecard"), heading = el("h3", "dh-section", "TRACK REPLAY");
+    const box = el("section", "dh-livecard");
+    box.setAttribute("aria-label", "Track replay");
+    const options = el("div"), toggle = el("button", "bigbtn alt", "Options");
+    options.setAttribute("data-replay-options", ""); options.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", () => {
+      options.hidden = !options.hidden;
+      toggle.setAttribute("aria-expanded", String(!options.hidden));
+    });
+    const names = view.laps.map((lane) => {
+      const suffix = view._dup ? DataTabUtils.sessionSuffix(view._dup, lane.d.num, lane.sessionLabel) : "";
+      const code = DataTelemetryModel.dcode(lane.d);
+      return { label: (lane.d.name || code) + suffix, code: code + suffix };
+    });
     box.setAttribute("data-telemetry-replay", "");
     const controls = el("div", "dh-transport"), fields = el("div", "dh-pick-fields"), play = el("button", "bigbtn", "PLAY");
     const restart = el("button", "bigbtn alt", "RESTART"), expand = el("button", "bigbtn alt", "EXPAND");
@@ -130,18 +143,24 @@ const DataTelemetryReplay = (function () {
     for (const select of [rate, mode, zoom, focus, trail, overlay]) select.className = "dh-pick-select";
     const label = (title, input) => { const l = el("label", "dh-pick-field"); l.appendChild(el("span", "dh-pick-label", title.toUpperCase())); input.setAttribute("aria-label", title); l.appendChild(input); fields.appendChild(l); };
     [[rate, [[1, "1×"], [2, "2×"], [4, "4×"]]], [mode, [["follow", "Follow car"], ["overview", "Whole circuit"]]],
-      [zoom, [[80, "Close"], [140, "Medium"], [300, "Wide"], ["custom", "Custom"]]], [focus, view.laps.map((l, i) => [i, l.d.name || "#" + l.d.num])],
+      [zoom, [[80, "Close"], [140, "Medium"], [300, "Wide"], ["custom", "Custom"]]], [focus, names.map((n, i) => [i, n.label])],
       [trail, [[0, "Off"], [3, "3 seconds"], [8, "8 seconds"]]], [overlay, [["both", "Gear + inputs"], ["gear", "Gear"], ["inputs", "Throttle + brake"], ["off", "Off"]]]].forEach(([select, values]) => {
       values.forEach(([value, title]) => { const o = el("option", "", title); o.value = String(value); select.appendChild(o); });
     });
     zoom.value = "140";
     zoom.options[3].disabled = true; // Dynamic readout, not a stale preset to select after reset.
     trail.value = "3";
-    for (const button of [play, restart, expand]) { button.type = "button"; controls.appendChild(button); }
+    for (const button of [play, restart, expand, toggle]) { button.type = "button"; controls.appendChild(button); }
     label("Speed", rate); label("View", mode); label("Zoom", zoom); label("Follow", focus);
     label("Trail", trail); label("Telemetry", overlay);
     const canvas = el("canvas", "dh-canvas"), seek = el("input"), seekLabel = el("label", "dh-pick-field");
-    seekLabel.appendChild(el("span", "dh-pick-label", "LAP TIME"));
+    const timeline = el("div"), map = el("div"), empty = el("span"), status = el("div"), origin = el("span");
+    timeline.setAttribute("data-replay-seek", ""); map.setAttribute("data-replay-map", "");
+    empty.setAttribute("data-replay-empty", ""); empty.setAttribute("role", "status");
+    status.setAttribute("data-replay-status", ""); origin.setAttribute("data-replay-source", "");
+    const stopMove = el("button", "dh-tbtn", "Stop moving");
+    stopMove.type = "button"; stopMove.hidden = true; stopMove.setAttribute("data-replay-stop", "");
+    status.appendChild(origin); map.append(canvas, empty, stopMove);
     canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", "Telemetry replay with circuit overview and following car detail");
     canvas.tabIndex = 0;
     const mapTools = el("div", "dh-transport"), zoomIn = el("button", "bigbtn alt", "+"), zoomOut = el("button", "bigbtn alt", "−");
@@ -149,31 +168,43 @@ const DataTelemetryReplay = (function () {
     mapTools.setAttribute("data-replay-actions", "");
     for (const button of [zoomIn, zoomOut, resetMap, gestures]) { button.type = "button"; mapTools.appendChild(button); }
     zoomIn.setAttribute("aria-label", "Zoom in on map"); zoomOut.setAttribute("aria-label", "Zoom out on map"); gestures.setAttribute("aria-pressed", "false");
-    const mapHint = el("p", "dh-live-sub", "Use + / − to zoom. Enable Move map to drag or pinch; turn it off to scroll the panel. Keyboard: + / −, arrows, 0 to reset. Short maps show the followed driver's gauges.");
+    const mapHint = el("p", "dh-live-sub", "Enable Move map to drag or pinch. Turn it off to scroll. On the map, use + / − to zoom, arrows to pan and 0 to reset.");
     seek.type = "range"; seek.min = "0"; seek.max = String(view.tMax); seek.step = "0.01"; seek.value = "0";
     seek.setAttribute("aria-label", "Replay lap time in seconds"); seekLabel.appendChild(seek);
     const clock = el("output", "dh-live-title", "0.00 s"), note = el("p", "dh-live-sub"), rows = el("div", "dh-livecontrols");
     rows.setAttribute("data-replay-lanes", "");
     const cells = view.laps.map((lane, i) => {
-      const cell = el("div", "dh-livecard"), title = el("strong", "dh-live-title", lane.d.name || "#" + lane.d.num);
+      const cell = el("div", "dh-livecard"), title = el("strong", "dh-live-title", names[i].label);
+      const gap = el("span");
+      gap.setAttribute("data-replay-gap", ""); gap.style.color = cssColor(view.laneCols[i]);
+      gap.title = names[i].label + (i ? " · Gap to " + names[0].code + " at equal distance (+ behind)" : " · Reference lap");
+      status.appendChild(gap);
       title.style.color = cssColor(view.laneCols[i]); cell.appendChild(title);
       const telemetry = el("p", "dh-live-sub"), context = el("p", "dh-live-sub"), event = el("p", "dh-live-sub");
       cell.append(telemetry, context, event); rows.appendChild(cell);
-      return { telemetry, context, event };
+      return { gap, telemetry, context, event };
     });
     const source = el("a", "dh-live-sub", "Geometry source and method"); source.href = "assets/telemetry/README.md"; source.target = "_blank"; source.rel = "noopener";
-    box.append(heading, controls, fields, mapTools, canvas, mapHint, clock, seekLabel, note, rows, source);
+    options.append(fields, mapTools, mapHint); timeline.append(clock, seekLabel);
+    box.append(controls, timeline, options, status, map, note, rows, source);
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
     let w = 320, h = 320, ratio = 1, drawable = true;
     let theme = null, palette = null, lastTrailKey = "", lastTrails = null;
     let magnification = 1, panX = 0, panY = 0, lastScale = 1, moving = false;
     const pointers = new Map();
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-    const raw = view.primary.loc || [], fallbackLine = raw.map((p) => [p.x, p.y]);
-    let linePath = fallbackLine.length ? path(fallbackLine, false) : null, road = null, edges = null;
+    // Use the first usable feed path even if the reference lap lacks positions.
+    const raw = view.laps.find((lane) => lane.loc?.length > 1)?.loc || [], fallbackLine = raw.map((p) => [p.x, p.y]);
+    let linePath = raw.length ? new Path2D() : null, road = null, edges = null;
+    raw.forEach((p, i) => {
+      if (!i || DataTelemetryModel.isGap(raw, i, 1500)) linePath.moveTo(p.x, p.y);
+      else linePath.lineTo(p.x, p.y);
+    });
     function position(lane, i, t) {
       if (geometry) return models[i] ? point(geometry, interpolate(models[i], Math.min(t, lane.lap.lapDuration))) : null;
-      const p = DataTelemetryModel.locationAtDate(lane.loc || [], DataTelemetryModel.dateAtLapT(lane.lap, t));
+      const loc = lane.loc;
+      if (!(loc?.length > 1)) return null;
+      const p = DataTelemetryModel.locationAtDate(loc, DataTelemetryModel.dateAtLapT(lane.lap, t));
       return p ? [p.x, p.y] : null;
     }
     let bounds = measureBounds(fallbackLine);
@@ -215,12 +246,19 @@ const DataTelemetryReplay = (function () {
         trails = view.laps.map((lane, i) => trailAt(lane, trailT, +trail.value, (at) => position(lane, i, at)));
         lastTrails = trails;
       }
+      const followed = +focus.value, others = positions.map((_, i) => i).filter(i => i !== followed);
+      const badgeW = Math.min(160, w * .55), badgeH = overlay.value === "gear" ? 32 : 48;
+      const narrow = w < 480 || w < h;
+      const overview = mode.value === "overview" || !positions[followed];
       if (bounds && linePath) {
-        const [x0, y0, x1, y1] = bounds, extent = Math.max(x1 - x0, y1 - y0, 1), selected = positions[+focus.value];
-        const overview = mode.value === "overview" || !selected;
+        const [x0, y0, x1, y1] = bounds, extent = Math.max(x1 - x0, y1 - y0, 1), selected = positions[followed];
         const target = overview ? [(x0 + x1) / 2, (y0 + y1) / 2] : selected;
         const center = [target[0] + panX, target[1] + panY];
-        const scale = magnification * (overview ? Math.min((w - 24) / Math.max(1, x1 - x0), (h - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : extent / 10));
+        // Fit the overview beside the badges, or below one focused badge on narrow maps.
+        const badges = overview && overlay.value !== "off";
+        const mapW = w - (badges && !narrow ? badgeW + 8 : 0);
+        const top = badges && narrow ? badgeH + 8 : 0;
+        const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : extent / 10));
         lastScale = scale;
         function scene(cx, cy, s, ox, oy, mini) {
           if (s <= 0) return;
@@ -233,18 +271,26 @@ const DataTelemetryReplay = (function () {
             c.beginPath(); let connected = false;
             for (const p of points) { if (!p) { connected = false; continue; } connected ? c.lineTo(...p) : c.moveTo(...p); connected = true; }
             if (connected && positions[i] && trailT < t) c.lineTo(...positions[i]);
-            c.strokeStyle = cssColor(view.laneCols[i]); c.lineWidth = (mini ? 1 : 2 + (view.laps.length - i) * 2) / s; c.stroke();
+            c.strokeStyle = cssColor(view.laneCols[i]); c.lineWidth = (mini ? 1 : 2 + (view.laps.length - i) * Math.min(2, 6 / view.laps.length)) / s; c.stroke();
           });
-          positions.forEach((p, i) => {
+          // The start and finish can coincide for all lanes on the same line.
+          function marker(i) {
+            const p = positions[i];
             if (!p) return; c.save(); c.translate(...p); c.fillStyle = cssColor(view.laneCols[i]); c.strokeStyle = c.fillStyle;
             if (geometry && !mini && !overview) {
               const f = interpolate(models[i], Math.min(t, view.laps[i].lap.lapDuration)), next = point(geometry, Math.min(1, f + .0005)), prev = point(geometry, Math.max(0, f - .0005));
               c.rotate(Math.atan2(next[1] - prev[1], next[0] - prev[0])); c.lineWidth = 1.5 / s; c.strokeRect(-3, -1, 6, 2); c.fillRect(1.5, -.65, 1.5, 1.3);
             } else { c.beginPath(); c.arc(0, 0, (i ? 3 : 5) / s, 0, Math.PI * 2); i ? c.fill() : c.stroke(); }
+            if (i === followed) {
+              const radius = geometry && !mini && !overview ? Math.max(7, 3.5 * s + 2) : mini ? 7 : 8;
+              c.beginPath(); c.arc(0, 0, radius / s, 0, Math.PI * 2);
+              c.strokeStyle = ink; c.lineWidth = 1.5 / s; c.stroke();
+            }
             c.restore();
-          }); c.restore();
+          }
+          others.forEach(marker); marker(followed); c.restore();
         }
-        scene(center[0], center[1], scale, w / 2, h / 2, false);
+        scene(center[0], center[1], scale, mapW / 2, (h + top) / 2, false);
         if (!overview) {
           const size = Math.min(100, w * .27), s = Math.min((size - 12) / Math.max(1, x1 - x0), (size - 12) / Math.max(1, y1 - y0));
           c.clearRect(0, 0, size, size); scene((x0 + x1) / 2, (y0 + y1) / 2, s, size / 2, size / 2, true);
@@ -254,14 +300,14 @@ const DataTelemetryReplay = (function () {
           c.fillStyle = ink; c.fillRect(12, h - 18, metres * scale, 2); c.font = "12px system-ui"; c.fillText(metres + " m · approximate geometry", 12, h - 26);
         }
       }
-      if (overlay.value !== "off") {
-        const shown = h < 220 ? [+focus.value] : view.laps.map((_, i) => i);
-        const badgeW = Math.min(160, w * .55), badgeH = overlay.value === "gear" ? 32 : 48;
-        shown.slice(0, Math.max(1, Math.floor((h - 48) / badgeH))).forEach((i, row) => {
+      if (linePath && overlay.value !== "off") {
+        const space = narrow ? badgeH : h - (moving ? 68 : 16);
+        const capacity = Math.max(1, Math.floor(space / badgeH));
+        [followed, ...others].slice(0, capacity).forEach((i, row) => {
           const lane = view.laps[i], state = sampleLaneAt(lane, t), x = w - badgeW - 8, y = 8 + row * badgeH;
           c.fillStyle = palette.surf; c.globalAlpha = .94; c.fillRect(x, y, badgeW, badgeH - 3); c.globalAlpha = 1;
           c.fillStyle = cssColor(view.laneCols[i]); c.fillRect(x, y, 3, badgeH - 3); c.font = "bold 12px system-ui";
-          const name = lane.d.code || "#" + lane.d.num, gear = overlay.value === "inputs" ? "" : "  G" + (state?.gear ?? "—");
+          const name = names[i].code, gear = overlay.value === "inputs" ? "" : "  G" + (state?.gear ?? "—");
           c.fillText(name + gear, x + 8, y + 15);
           if (overlay.value !== "gear") {
             const throttle = finite(state?.throttle) ? clamp(state.throttle, 0, 100) : null;
@@ -273,26 +319,32 @@ const DataTelemetryReplay = (function () {
           }
         });
       }
+      // Compare at the same speed-integrated distance as Charts, independent of map mode.
+      const refT = Math.min(t, view.primary.lap.lapDuration || view.primary.cum?.t.at(-1) || t);
+      const distance = view.primary.cum ? DataTelemetryModel.distAtT(view.primary.cum, refT) : NaN;
       view.laps.forEach((lane, i) => {
+        const delta = i && lane.cum ? DataTelemetryModel.timeAtDist(lane.cum, distance) - refT : NaN;
+        const value = finite(delta) ? DataTelemetryModel.signed(delta, 2) + "s" : "—";
+        setText(cells[i].gap, names[i].code + (i ? " " + value : view.laps.length > 1 ? " REF" : ""));
         const date = DataTelemetryModel.dateAtLapT(lane.lap, t), samples = lane.nativeCar || lane.car;
         const sample = samples[lower(samples, date, "date")];
         const state = sample && finite(sample.date) ? sample : null;
         const age = state ? (date - state.date) / 1000 : null;
         setText(cells[i].telemetry, state ? DataTelemetryModel.speedText(state.speed) + " · gear " + (state.gear ?? "—") +
           " · throttle " + (state.throttle ?? "—") + "% · brake " + (state.brake == null ? "unknown" : state.brake ? "ON" : "off") +
-          " · RPM " + (state.rpm ?? "—") + (view.hasDrs === false ? "" : " · DRS " + (state.drs == null ? "unknown" : DataTelemetryModel.drsOpen(state.drs) ? "open" : "closed")) +
+          " · RPM " + (finite(state.rpm) ? Math.round(state.rpm) : "—") + (view.hasDrs === false ? "" : " · DRS " + (state.drs == null ? "unknown" : DataTelemetryModel.drsOpen(state.drs) ? "open" : "closed")) +
           " · sample " + age.toFixed(2) + " s old" + (Number.isFinite(lane.lap.lapDuration) && t >= lane.lap.lapDuration ? " · finished" : "") +
-          (geometry && !models[i] ? " · estimated position unavailable" : "") : "Native telemetry sample unavailable");
+          (!positions[i] ? " · position unavailable" : "") : "Native telemetry sample unavailable");
       });
-      const key = Math.floor(t * 4) + ":" + view.laps.map((l) => !!l.context).join();
+      const key = Math.floor(t * 4) + ":" + view.laps.map((l) => l.context ? 2 : l.contextPromise ? 1 : 0).join();
       if (key !== lastContext) {
         lastContext = key;
         view.laps.forEach((lane, i) => {
           const state = contextAt(lane, Math.min(t, lane.lap?.lapDuration || t)), weather = state?.weather;
           setText(cells[i].context, state ? (state.tyre?.compound || "Tyres unknown") + " · tyre age at stint start " + (state.tyre?.ageAtStintStart ?? "—") +
             " · track " + (weather?.track_temperature ?? "—") + " °C · air " + (weather?.air_temperature ?? "—") + " °C · rain " +
-            (weather?.rainfall == null ? "unknown" : weather.rainfall ? "yes" : "no") + " · wind " + (weather?.wind_speed ?? "—") + " m/s" : "Lap context loading or unavailable");
-          setText(cells[i].event, state?.event ? "Race control: " + state.event.message : "No in-lap race-control message available");
+            (weather?.rainfall == null ? "unknown" : weather.rainfall ? "yes" : "no") + " · wind " + (weather?.wind_speed ?? "—") + " m/s" : lane.contextPromise ? "Lap context loading or unavailable" : "Open Lap context in Charts to load details.");
+          setText(cells[i].event, !state ? "" : state.event ? "Race control: " + state.event.message : "No in-lap race-control message available");
         });
       }
     }
@@ -305,12 +357,25 @@ const DataTelemetryReplay = (function () {
     function resetView() { clearPointers(); magnification = 1; panX = panY = 0; zoom.value = "140"; draw(true); }
     zoomIn.addEventListener("click", () => zoomBy(1.3)); zoomOut.addEventListener("click", () => zoomBy(1 / 1.3)); resetMap.addEventListener("click", resetView);
     zoom.addEventListener("change", () => { if (zoom.value !== "custom") magnification = 140 / +zoom.value; draw(true); });
-    [mode, focus].forEach((s) => s.addEventListener("change", resetView));
+    mode.addEventListener("change", resetView);
+    focus.addEventListener("change", () => {
+      if (!linePath || !focus.options[+focus.value] || focus.options[+focus.value].disabled) return;
+      clearPointers(); panX = panY = 0; mode.value = "follow";
+      const lane = view.laps[+focus.value];
+      if (lane.lap && lane.sessionKey != null) DataTelemetryContext.ensure(lane);
+      draw(true);
+    });
     [trail, overlay].forEach((s) => s.addEventListener("change", () => draw(true)));
-    gestures.addEventListener("click", () => { moving = !moving; clearPointers(); Dom.paintPressed(gestures, moving); gestures.classList.toggle("alt", !moving); canvas.setAttribute("data-map-gestures", String(moving)); });
-    canvas.addEventListener("wheel", (e) => { if (!moving && document.activeElement !== canvas) return; e.preventDefault(); zoomBy(Math.exp(-clamp(e.deltaY, -100, 100) * .005)); }, { passive: false });
+    function setMoving(enabled) {
+      moving = enabled && !!linePath; clearPointers(); stopMove.hidden = !moving;
+      Dom.paintPressed(gestures, moving); gestures.classList.toggle("alt", !moving);
+      canvas.setAttribute("data-map-gestures", String(moving)); draw(true);
+    }
+    gestures.addEventListener("click", () => setMoving(!moving));
+    stopMove.addEventListener("click", () => { setMoving(false); canvas.focus(); });
+    canvas.addEventListener("wheel", (e) => { if (!linePath || (!moving && document.activeElement !== canvas)) return; e.preventDefault(); zoomBy(Math.exp(-clamp(e.deltaY, -100, 100) * .005)); }, { passive: false });
     canvas.addEventListener("keydown", (e) => {
-      if (["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      if (linePath && ["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
         e.preventDefault();
         if (e.key === "0") resetView(); else if (["+", "=", "-"].includes(e.key)) zoomBy(e.key === "-" ? 1 / 1.3 : 1.3);
         else { panX += (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0) * 30 / lastScale; panY += (e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0) * 30 / lastScale; draw(true); }
@@ -350,19 +415,42 @@ const DataTelemetryReplay = (function () {
     });
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     observer?.observe(canvas);
-    const fallback = (raw.length > 1 ? "Feed-position replay · track width unavailable for this circuit." : "Location data unavailable for this lap.") + " Lap clocks aligned, not simultaneous race positions.";
-    note.textContent = fallback;
-    if (view.laps.every(supports)) {
-      note.textContent = "Loading sourced Silverstone geometry…";
+    function showSource(loading = false) {
+      const available = !!linePath;
+      origin.textContent = geometry ? "Estimated shared line" : available ? "Feed positions" : loading ? "Loading track…" : "Timing only";
+      empty.hidden = available;
+      empty.textContent = loading ? "Loading track…" : "Position unavailable for this lap";
+      canvas.tabIndex = available ? 0 : -1;
+      canvas.setAttribute("aria-hidden", String(!available));
+      for (const control of [mode, zoom, focus, trail, overlay, zoomIn, zoomOut, resetMap, gestures]) control.disabled = !available;
+      const missing = [];
+      view.laps.forEach((lane, i) => {
+        const absent = geometry ? !models[i] : !(lane.loc?.length > 1);
+        focus.options[i].disabled = absent;
+        if (absent) missing.push(names[i].code);
+      });
+      if (available && focus.options[+focus.value]?.disabled) focus.value = String(Array.from(focus.options).findIndex((o) => !o.disabled));
+      if (available && missing.length) note.textContent += " Position unavailable for " + missing.join(", ") + ".";
+      if (view.laps.length > 1) note.textContent += " Gaps use equal estimated distance. Positive values mean behind.";
+    }
+    const fallback = (linePath ? "Feed-position replay · track width unavailable for this circuit." : "Location data unavailable for this lap.") + " Lap clocks aligned, not simultaneous race positions.";
+    const supported = view.laps.every(supports);
+    note.textContent = supported ? "Loading Silverstone geometry…" : fallback;
+    showSource(supported);
+    if (supported) {
       loadGeometry().then((built) => {
         if (disposed) return;
         models = view.laps.map((lane) => motion(lane, built.data));
         if (!models.some(Boolean)) throw new Error("Insufficient telemetry coverage");
         geometry = built.data; linePath = built.linePath; edges = built.edges; road = built.road; bounds = built.bounds;
-        lastTrailKey = ""; // positions now come from the geometry: the cached trails are stale
+        clearPointers(); panX = panY = 0; lastTrailKey = ""; // Feed offsets and trails use different units.
         note.textContent = "Estimated shared line · satellite-derived widths (TUM / OpenStreetMap). Speed-integrated progress anchored to recorded sectors. Not measured lateral positions. Lap clocks aligned.";
-        resize();
-      }).catch(() => { if (!disposed) { note.textContent = "Width-aware replay unavailable; showing feed positions. " + fallback; draw(true); } });
+        showSource(); resize();
+      }).catch(() => {
+        if (disposed) return;
+        note.textContent = "Width-aware replay unavailable. " + fallback;
+        showSource(); draw(true);
+      });
     }
     const redraw = () => draw(true);
     // A Dark/Light switch (data-ui-theme / data-ui-contrast on :root) or an OS scheme change under SYSTEM

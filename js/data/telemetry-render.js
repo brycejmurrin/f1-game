@@ -3,6 +3,7 @@ const DataTelemetryRender = (function () {
   "use strict";
 
   function create({ cssColor }) {
+    const extraPatterns = [[2, 3], [8, 3, 2, 3], [12, 4], [5, 3, 2, 3, 2, 3]];
     const { clamp, CHANNELS, PADL, PADR, PADY, chartX, chanNorm, sampleAt,
             distAtT, timeAtDist, locAt, locationAtDate, locBounds, gapLimitMs, isGap,
             dcode, speedUnit, speedValue, mapSpeedMax, mapSpeedColor, mapGearColor } = DataTelemetryModel;
@@ -28,7 +29,7 @@ const DataTelemetryRender = (function () {
       const X = chartX(view, T, W);
       cg.strokeStyle = "rgba(255,255,255,0.55)"; cg.lineWidth = 1;
       cg.beginPath(); cg.moveTo(X, PADY); cg.lineTo(X, H - PADY); cg.stroke();
-      // a speed dot per lane at the cursor (extra lanes 3-4 too), reference last
+      // A speed dot per lane at the cursor, reference last.
       if (view.multi && view.visible.speed) {
         for (let i = 2; i < view.laps.length; i++) {
           const cm = sampleAt(view.laps[i].car, T);
@@ -266,8 +267,10 @@ const DataTelemetryRender = (function () {
         g.setLineDash([]);
       }
       if (view.multi && view.visible.speed) {
-        g.setLineDash([2, 3]);
-        for (let i = 2; i < view.laps.length; i++) line(view.laps[i].car, CHANNELS[0], cssColor(view.laneCols[i]), 1.6);
+        for (let i = 2; i < view.laps.length; i++) {
+          g.setLineDash(extraPatterns[i - 2]);
+          line(view.laps[i].car, CHANNELS[0], cssColor(view.laneCols[i]), 1.6);
+        }
         g.setLineDash([]);
       }
       for (let k = CHANNELS.length - 1; k >= 0; k--) {
@@ -323,7 +326,9 @@ const DataTelemetryRender = (function () {
           const x = X(car[i].t), y = Y(ds.d[i]);
           if (!started) { g.moveTo(x, y); started = true; } else g.lineTo(x, y);
         }
+        if (si) g.setLineDash(extraPatterns[si - 1]);
         g.strokeStyle = laneCol; g.lineWidth = 1.5; g.lineJoin = "round"; g.stroke();
+        if (si) g.setLineDash([]);
       });
       g.fillStyle = "rgba(255,255,255,0.45)"; g.font = "9px system-ui, sans-serif";
       g.textBaseline = "top";
