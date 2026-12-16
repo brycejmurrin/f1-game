@@ -3005,6 +3005,58 @@ test("#11010 G341: a failed private-relay codeHost acceptAnswer clears the pendi
   } finally { h.lobby.cancel(); }
 });
 
+// #12495: a room service that resolves !ok before settling (NetNostr.directExchange
+// UNSUPPORTED / NO_MODULE / CRYPTO) never calls onFail, so the pending host
+// transport must be dropped on the returned failure itself.
+function countClosedTransports(h) {
+  const made = [];
+  h.lobby.setTransportFactory(({ role }) => {
+    const t = { role, closed: 0, status: "new", onClose() {}, close() { t.closed++; } };
+    made.push(t);
+    return t;
+  });
+  return made;
+}
+
+test("#12495: codeHost drops its host transport when hostRoom resolves !ok without onFail", async () => {
+  const h = harness({
+    scanFactory: () => ({ stop() {}, start() {} }),
+    handshake: { createInvite: async () => ({ ok: true, code: "invite-1" }) },
+    rendezvous: {
+      usingPrivateRelay: () => false,
+      makeCode: () => "ABC234",
+      hostRoom: async () => ({ ok: false, error: "no_module", message: "The room service did not load." }),
+    },
+  });
+  for (const id of ["vs-code-share", "vs-code-copy", "vs-code-value"]) {
+    h.elements.set(id, { id, hidden: false, disabled: false, value: "", textContent: "", focus() {}, setAttribute() {}, removeAttribute() {} });
+  }
+  const made = countClosedTransports(h);
+  try {
+    const res = await h.lobby.codeHost();
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "no_module");
+    assert.equal(made.length, 1, "codeHost built one host transport");
+    assert.equal(made[0].closed, 1, "the transport codeHost built is closed");
+    assert.equal(h.lobby.status().pending, false, "no handshake is left pending");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#12495: host() drops its transport when createInvite resolves !ok", async () => {
+  const h = harness({
+    scanFactory: () => ({ stop() {}, start() {} }),
+    handshake: { createInvite: async () => ({ ok: false, error: "invite_failed", message: "invite failed" }) },
+  });
+  const made = countClosedTransports(h);
+  try {
+    const res = await h.lobby.host();
+    assert.equal(res.ok, false);
+    assert.equal(made.length, 1, "host() built one transport");
+    assert.equal(made[0].closed, 1, "the transport host() built is closed");
+    assert.equal(h.lobby.status().pending, false, "no handshake is left pending");
+  } finally { h.lobby.cancel(); }
+});
+
 test("#11010: guest in friend quali releases on host qabort; a later QGO does not double-start", async () => {
   const { h, made } = closableHarness();
   let finishStarts = 0;

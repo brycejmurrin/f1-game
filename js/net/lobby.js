@@ -1482,7 +1482,9 @@ const NetLobby = (function () {
       try { res = await NetHandshake.createInvite(pending, localProfile()); }
       catch (err) { res = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again."); }
       if (!operationCurrent(gen) || transport !== pending) return cancelledResult();
-      if (!res.ok) { say(res.message || "Could not create an invite.", true); return res; }
+      // Drop the half-built transport, as codeHost does: leaving it kept the
+      // RTCPeerConnection open and status().pending true until the next act (#12495).
+      if (!res.ok) { say(res.message || "Could not create an invite.", true); dropPending(); return res; }
       const e = els();
       if (e.invite) e.invite.value = res.code;
       const scannable = drawQr(res.code);
@@ -1708,7 +1710,7 @@ const NetLobby = (function () {
       if (!newTransport("host")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
       const initialTransport = transport;
       const code = opts.code || NetRendezvous.makeCode();
-      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); return NetBytes.ERR(NetBytes.CODE.CRYPTO); }
+      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); dropPending(); return NetBytes.ERR(NetBytes.CODE.CRYPTO); }
       // The room is CLOSED while our own ICE runs and reopened afterwards (see
       // onJoiner), so this path runs twice per guest. The second time we are
       // already in the waiting room and must not drag the player back to the
@@ -1866,7 +1868,10 @@ const NetLobby = (function () {
           if (sub && sub.stop) { try { sub.stop(); } catch (e) { /* cancellation is already complete locally */ } }
           return cancelledResult();
         }
-        if (!sub.ok) { say(sub.message || "Could not open that room.", true); return sub; }
+        // directExchange can resolve !ok (UNSUPPORTED, NO_MODULE, CRYPTO) without
+        // ever calling onFail, so onFail's dropPending never ran: the invite
+        // transport stayed open and status().pending stayed true (#12495).
+        if (!sub.ok) { say(sub.message || "Could not open that room.", true); stopCodeWait(); dropPending(); return sub; }
         codeRoom = sub; codeRoomCode = code;
         if (!opts.quiet) { codeParked = null; codeRotateDue = false; }   // a new code replaces a parked one
         // First publish path returned ok — safe to share the code now.
