@@ -544,7 +544,7 @@ const F1Transport = (function () {
       try { effects.remove(CACHE_PREFIX + url); } catch (e) { /* no storage */ }
     }
 
-    return { request, cancelAll, cacheEntryT, staleMark, staleSince, forget };
+    return { request, cancelAll, staleMark, staleSince, forget };
   }
 
   return { create };

@@ -207,7 +207,10 @@ async function dataReady(page) {
       num: d.num, pos: i + 1, laps: 57, duration: 5670 + i, gap: i * 2.1,
       points: i < 10 ? 25 - i : 0, dnf: false, dns: false, dsq: false,
     })));
-    F1API.weather = () => Promise.resolve({ airT: 31.4, trackT: 53.3, humidity: 21.4, rainfall: 0, windSpeed: 2.2 });
+    F1API.liveWeather = () => Promise.resolve({   // LIVE's weather delta (#12554 A2)
+      value: { airT: 31.4, trackT: 53.3, humidity: 21.4, rainfall: 0, windSpeed: 2.2 },
+      cursor: "2026-09-13T06:10:00Z",
+    });
     F1API.livePositions = () => Promise.resolve({
       values: drivers.map((d, i) => ({ num: d.num, pos: i + 1, timeDiff: i * 1.5 })),
       cursor: "2026-09-13T06:10:00Z",
