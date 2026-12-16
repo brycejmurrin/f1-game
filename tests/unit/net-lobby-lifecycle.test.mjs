@@ -384,6 +384,25 @@ test("#12526 R2: BACK from a guestless host step opens a deferred link instead o
   } finally { h.lobby.cancel(); }
 });
 
+test("#12526 R2: BACK does not open a deferred link the URL no longer holds", async () => {
+  let hash = null;
+  const handshake = { inviteFromUrl: () => hash, consumeInviteUrl: () => false };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    assert.equal(h.lobby.open(), true);
+    assert.equal((await h.lobby.host()).ok, true);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    hash = null;                                      // the fragment went away without a hashchange
+    h.click("vs-back");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.elements.get("vs-open-incoming").hidden, true, "the stale button is gone on PICK");
+    assert.deepEqual(h.transports, ["host"], "no JOIN for a link that is no longer in the URL");
+  } finally { h.lobby.cancel(); }
+});
+
 test("a newer join operation prevents a late host continuation", async () => {
   const ice = deferred();
   const h = harness({ prefetchIce: () => ice.promise, scanFactory: () => ({ stop() {}, start() {} }) });
