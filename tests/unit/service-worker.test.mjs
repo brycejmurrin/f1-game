@@ -1145,11 +1145,6 @@ test("a quota-refused cache write must not discard a good response", async () =>
   assert.equal(await asset.text(), "fresh");
 });
 
-// The committed shell reads `?v=dev` for every asset (tools/gen/gen-shell.mjs);
-// hashes exist only in the deploy's staged copy. A cache-first worker on a
-// dev host would therefore pin the first js/css it saw for the life of the
-// cache generation, so sw.js goes network-first there and keeps the cache as
-// the offline fallback. Playwright pages run on 127.0.0.1 and exercise it.
 test("a hosted preview updates Spotify code and styles without a build bump, keeping the latest offline", async () => {
   let revision = "old";
   const preview = createHarness({
@@ -1175,6 +1170,11 @@ test("a hosted preview updates Spotify code and styles without a build bump, kee
   }
 });
 
+// The committed shell reads `?v=dev` for every asset (tools/gen/gen-shell.mjs);
+// hashes exist only in the deploy's staged copy. A cache-first worker on a
+// dev host would therefore pin the first js/css it saw for the life of the
+// cache generation, so sw.js goes network-first there and keeps the cache as
+// the offline fallback. Playwright pages run on 127.0.0.1 and exercise it.
 test("a dev host fetches assets network-first and falls back to the cache offline", async () => {
   // install: the stock fixture precaches js/game.js?v=321 as "asset";
   // live: the network serves a newer copy; offline: the network throws.
