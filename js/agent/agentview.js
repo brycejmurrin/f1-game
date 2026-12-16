@@ -1121,7 +1121,7 @@ const AgentView = (function () {
     function propPos(p) {
       if (p.k != null) {
         const k = ((p.k % G.track.n) + G.track.n) % G.track.n;
-        return { s: k / G.track.n * G.track.total, lat: null, sideSel: p.side != null ? p.side : null };
+        return { s: k / G.track.n * G.track.total, lat: null };
       }
       const pr = Tracks.project(G.track, p.x, p.z, null, p.y);   // p.y: see js/track/core/spline.js on self-crossing circuits
       return pr ? { s: pr.s, lat: pr.lat } : { s: 0, lat: null };
@@ -1465,11 +1465,10 @@ const AgentView = (function () {
         if (kinds && kinds.indexOf(p.kind) < 0) continue;
         const cached = posByP.get(p);
         if (!cached || !inWindow(cached.s)) continue;
-        const pos = { s: cached.s, lat: cached.lat, sideSel: p.side != null ? p.side : null };
         const dx = p.x - px, dz = p.z - pz;
         const d = Math.hypot(dx, dz);
         if (nearM != null && d > nearM) continue;
-        hits.push({ i, p, pos, d,
+        hits.push({ i, p, pos: cached, d,
                     bearingDeg: bearingDegTo(dx, dz, head) });
       }
       hits.sort((a, b) => (nearM != null ? a.d - b.d : a.pos.s - b.pos.s));
