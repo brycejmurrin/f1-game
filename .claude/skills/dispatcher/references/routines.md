@@ -76,7 +76,10 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
+   launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and tell Bryce. Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act

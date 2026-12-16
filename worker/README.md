@@ -10,11 +10,11 @@ the token or decrypt/forge signalling contents from its HTTP traffic.
 
 A relay can still drop traffic or replay an existing same-slot envelope; AES-GCM
 authenticates contents, not freshness. Slot AAD prevents offer-as-answer replay.
-The ordinary public Nostr room-code path remains six characters and is a
-separate protocol with a smaller shared secret.
+Public Nostr rooms generate eight-character codes and accept six-character
+codes from older hosts. Private rooms require a 32-character token.
 
-Once WebRTC connects, every byte of gameplay goes **directly** between the two
-players. The relay never sees another packet.
+Once WebRTC connects, the signaling Worker leaves the gameplay path.
+Peers can exchange game data directly or through a configured TURN relay.
 
 ## Why it exists
 
@@ -28,7 +28,7 @@ POST offer  ─────────────▶  [held, 2 min]
                             ◀──────── GET offer ──────────   pastes the token
                             ◀──────── POST answer ────────
 GET answer  ◀─────────────
-...direct P2P from here...
+...WebRTC gameplay (direct or via TURN)...
 ```
 
 It is **not** a username system. A token is disposable: nothing is stored past

@@ -39,7 +39,7 @@ var CrowdAudio = (function () {
 
   let host = null;
   let G = null, photoState = null;
-  let actx = null, bus = null;
+  let actx = null, bus = null, trim = null;
   let bedSrc = null, bedFilt = null, bedGain = null;
   let cheers = null;             // { src, filt, g, freeAt }[]
   let cheerPool = 0;
@@ -109,7 +109,8 @@ var CrowdAudio = (function () {
     }
     try { if (bedFilt) bedFilt.disconnect(); } catch (e) { /* torn */ }
     try { if (bedGain) bedGain.disconnect(); } catch (e) { /* torn */ }
-    bedSrc = bedFilt = bedGain = null;
+    try { if (trim) trim.disconnect(); } catch (e) { /* torn */ }
+    bedSrc = bedFilt = bedGain = trim = null;
     cheers = null;
     cheerPool = 0;
     // Clock stamps from the old context: left, cheers are refused and a swell stays pinned on the new clock (#6886 row 4).
@@ -126,7 +127,7 @@ var CrowdAudio = (function () {
     const outs = [bedGain];
     if (cheers) for (let i = 0; i < cheers.length; i++) outs.push(cheers[i].g);
     for (let i = 0; i < outs.length; i++) {
-      try { if (on) outs[i].disconnect(); else outs[i].connect(bus); } catch (e) { /* torn down */ }
+      try { if (on) outs[i].disconnect(); else outs[i].connect(trim); } catch (e) { /* torn down */ }
     }
     idled = !!on;
   }
@@ -151,6 +152,10 @@ var CrowdAudio = (function () {
     return attach(c, d);
   }
 
+  function crowdLevel() {
+    return host && host.crowdLevel ? host.crowdLevel() : 1;
+  }
+
   function attach(ac, dest) {
     const c = ac || context();
     const d = dest || sfxBus();
@@ -162,6 +167,10 @@ var CrowdAudio = (function () {
     if (!sfxOk()) return false;
     actx = c;
     bus = d;
+    // Trim after the individual envelopes so a change also reaches cheers already playing.
+    trim = c.createGain();
+    trim.gain.value = crowdLevel();
+    trim.connect(d);
     const noise = GameAudioSignal.noiseBuffer(c);
     bedSrc = c.createBufferSource();
     bedSrc.buffer = noise;
@@ -174,7 +183,7 @@ var CrowdAudio = (function () {
     bedGain.gain.value = 0;
     bedSrc.connect(bedFilt);
     bedFilt.connect(bedGain);
-    bedGain.connect(d);
+    bedGain.connect(trim);
     try { bedSrc.start(0); } catch (e) { /* already */ }
 
     cheerPool = lowPower() ? CHEER_POOL_MOBILE : CHEER_POOL_DESKTOP;
@@ -191,7 +200,7 @@ var CrowdAudio = (function () {
       g.gain.value = EMPTY;
       src.connect(filt);
       filt.connect(g);
-      g.connect(d);
+      g.connect(trim);
       try { src.start(0); } catch (e) { /* already */ }
       cheers.push({ src, filt, g, freeAt: 0, played: false, held: 0 });
     }
@@ -259,7 +268,7 @@ var CrowdAudio = (function () {
     standN = 0;
     standTrack = G && G.track ? G.track : null;
     if (!standTrack || !standTrack.props) return;
-    const props = standTrack.props;
+    const props = standTrack.props.list || standTrack.props;
     const max = 48;
     if (!standX) { standX = new Float32Array(max); standZ = new Float32Array(max); }
     for (let i = 0; i < props.length && standN < max; i++) {
@@ -366,6 +375,7 @@ var CrowdAudio = (function () {
   function update() {
     if (!ensureAttached()) return;
     const t = now();
+    aim(trim.gain, crowdLevel(), t, 0.04);
     if (G && G.track !== standTrack) cacheStands();
 
     const live = liveOk();

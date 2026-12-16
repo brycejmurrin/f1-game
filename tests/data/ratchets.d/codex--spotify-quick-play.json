@@ -5,6 +5,7 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 18
+    "eagerCodeBytes": 18,
+    "shellNodes": -19
   }
 }

@@ -42,7 +42,7 @@ var RecordedAnnouncer = (() => {
         if (gen !== generation) return false;
         // Explicit editor/settings auditions may run over a paused race.
         // Automatic introductions and results reads still end on pause.
-        if (RadioVoice.canSpeak({ soundOn: G.soundOn, volume: G.radio.volume(), paused: G.paused,
+        if (RadioVoice.canSpeak({ soundOn: G.soundOn, volume: G.radio.volume("announcer"), paused: G.paused,
           allowPaused: !!options && options.allowPaused === true, hidden: typeof document !== "undefined" && document.hidden })) return true;
         stop(); return false;
       };
@@ -65,7 +65,7 @@ var RecordedAnnouncer = (() => {
           timer = setTimeout(() => {
             timer = null;
             if (!valid()) return;
-            const volume = G.radio.volume();
+            const volume = G.radio.volume("announcer");
             if (!(volume > 0)) { stop(); return; }
             let captioned = false;
             const ok = p.speak(id, row.text, { channel: "intro", fx: "announcer", volume,

@@ -67,3 +67,7 @@ test("settings accordion caret ::before keeps a gap before its label (G537)", ()
     .map((r) => r.decls.get("margin-inline-end")).find(Boolean);
   assert.ok(m && !/^0(px|em)?$/.test(m), "caret margin-inline-end set: " + m);
 });
+
+test("cross-page settings shortcuts never advertise an inline dropdown", () => {
+  assert.equal(decl(controls, "#pmsettings-inner button[data-settings-jump]::after", "content"), "none");
+});

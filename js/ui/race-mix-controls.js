@@ -14,7 +14,7 @@ const RaceMixControls = (function () {
       const playing = RaceMixAudition.active();
       stop.disabled === playing && (stop.disabled = !playing);   // only on change: a store write fires this per key
       start.disabled = !G.soundOn || playing;
-      note.textContent = playing ? "Testing the current race mix. STOP ends it immediately." : !G.soundOn ? "Sound is muted. Enable sound to test the mix." : "A short engine, tyre and radio sample at your current levels. Muted voices and effects stay muted.";
+      note.textContent = playing ? "Testing the current race mix. STOP ends it immediately." : !G.soundOn ? "Sound is muted. Enable sound to test the mix." : "A short engine, kerb, tyre and radio sample at your current levels. Muted voices and effects stay muted.";
     };
     const stopNow = () => { RaceMixAudition.stop(); refresh(); };
     start.onclick = () => {

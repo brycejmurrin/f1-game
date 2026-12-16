@@ -17,6 +17,10 @@
  *
  * Plus one mini-dom UI pin: slot cards expose EXPORT / IMPORT buttons.
  *
+ * CareerBackup.apply / writeSlot are a test seam (#12680): production imports
+ * go through applyWithUndo. Most tests here call the seam with
+ * CareerRestorePoints unloaded; the #12680 X1 test drives applyWithUndo with it.
+ *
  * Run: node --test tests/unit/career-backup.test.mjs
  *      (npm run test:tooling-fast / test:state-unit)
  */
@@ -2960,4 +2964,56 @@ test("#12464 B1: the EXPORT toast names the extras left out", async () => {
   G.$("cr-left").querySelector('[data-cr-act="export"]').onclick({ stopPropagation() {} });
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(notices.slice(-1), ["CAREER BACKUP SAVED — DAILY LEFT OUT"]);
+});
+
+// #12680 X1: the tests above drive the apply/writeSlot test seam with CareerRestorePoints unloaded. This one
+// loads the real restore points (over a minimal fake IndexedDB) and drives the production applyWithUndo path
+// onto a saved slot: the seam refuses it, applyWithUndo captures a "before-import" point and then writes.
+function fakeIdb() {
+  const dbs = new Map();
+  return { dbs, open(name) {
+    if (!dbs.has(name)) dbs.set(name, new Map());
+    const stores = dbs.get(name);
+    const db = {
+      objectStoreNames: { contains: (n) => stores.has(n) }, createObjectStore(n) { stores.set(n, new Map()); }, close() {},
+      transaction(n) {
+        const tx = { oncomplete: null, onerror: null, onabort: null }, rows = stores.get(n);
+        let pending = 0;
+        const req = (fn) => { const r = {}; pending++; setImmediate(() => { r.result = fn(); if (r.onsuccess) r.onsuccess(); if (--pending === 0) setImmediate(() => tx.oncomplete && tx.oncomplete()); }); return r; };
+        tx.objectStore = () => ({ get: (k) => req(() => structuredClone(rows.get(k))), put: (v) => req(() => { rows.set(v.k, structuredClone(v)); return v.k; }) });
+        return tx;
+      },
+    };
+    const r = { result: db };
+    setImmediate(() => { if (r.onupgradeneeded) r.onupgradeneeded(); if (r.onsuccess) r.onsuccess(); });
+    return r;
+  } };
+}
+
+test("#12680 X1: with restore points loaded, applyWithUndo captures the saved slot before replacing it", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  vm.runInContext(src("js/career/restore-points.js"), h.ctx, { filename: absSrc("js/career/restore-points.js") });
+  const idb = fakeIdb();
+  h.ctx.CareerRestorePoints = vm.runInContext("CareerRestorePoints", h.ctx)
+    .create({ store: h.store, indexedDB: idb, localStorage: h.ctx.localStorage, inCareer: () => false });
+  const key = "apex26.career.driver.1";
+  const before = h.disk.get(key);
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [{ flavour: "driver", i: 1, data: save({ money: 4242, seed: 4242 }) }] };
+
+  // The test seam refuses a saved slot once restore points are loaded: production never calls it.
+  const seam = h.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)));
+  assert.equal(seam.ok, false);
+  assert.equal(seam.reason, "undo-required");
+  assert.equal(h.disk.get(key), before, "the refused seam write leaves the slot byte-equal");
+
+  const text = JSON.stringify(envelope);
+  const r = await h.CareerBackup.applyWithUndo(JSON.parse(text), { rawText: text });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(Array.from(r.written), ["driver:1"]);
+  assert.equal(JSON.parse(h.disk.get(key)).money, 4242);
+  const items = idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].reason, "before-import");
+  assert.equal(JSON.parse(items[0].json).money, 120, "the restore point holds the replaced save");
 });

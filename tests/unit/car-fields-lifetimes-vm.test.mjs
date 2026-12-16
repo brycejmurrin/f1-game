@@ -146,7 +146,8 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #10446 F5 (see DIGEST_GRID): the three green-lap keys, and
 // their stamped values once a car has crossed the line. DIGEST_REDFLAG again after reset() set neutralSeq = 0
 // instead of ++ (replay determinism): the stamped _glSeq values change; DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "bcc0d044e99be02654f3c0c7b412ec93e0d544a260a3a2ff86c56032bacd0e80";
+// DIGEST_REDFLAG re-recorded for #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake: the 90 s Monza field reaches the flag in a different state (APEX_PRINT_DIGEST=1). DIGEST_GRID, DIGEST_RESCUE and DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "f60e54c6d2c21291e2cd92f4e548f7890817b373cc7c619131a7800b931c6785";
 // DIGEST_EPISODE re-recorded for #11753 (reset() starts the player on lap 1): setting G.player.lap back to 0 after the
 // final reset reproduces the old value 8b3ac309…7a37 exactly, so player.lap is the only field that moved. Re-recorded
 // again (reset() also sets player._recross and incidentInvalidLap true): setting both back to undefined reproduces 574d428f….

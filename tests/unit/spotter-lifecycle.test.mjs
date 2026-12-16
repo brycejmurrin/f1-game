@@ -27,7 +27,7 @@ function fixture() {
   const tick = (count = 10) => { for (let i = 0; i < count; i++) spotter.update(0.1); };
   const finish = (audible = false) => {
     const old = live; assert.ok(old, "a warning was scheduled");
-    if (audible) assert.equal(old.options.valid(), true);
+    if (audible) { assert.equal(old.options.valid(), true); old.options.onStart(); }
     live = null; old.options.onEnd?.(); return old;
   };
   return { G, rival, tick, finish, requests, pack, captions };
@@ -172,4 +172,17 @@ test("speak is built once in create(), not per update() call (#7746)", () => {
   assert.equal((src.match(/const speak\s*=/g) || []).length, 1);
   // and it still speaks with the tick's pack/voice/player
   const f = fixture(); f.tick(); assert.equal(f.requests[0].text, "Car left.");
+});
+
+test("only a started warning commits its side and spoken-only caption", () => {
+  const f = fixture(); f.tick();
+  assert.equal(f.requests[0].options.valid(), true);
+  f.finish(); // valid decode, but radioVoice returned no playback handle
+  assert.deepEqual(f.captions, []);
+  f.tick();
+  assert.equal(f.requests[1].text, "Car left.");
+  f.finish(true);
+  assert.deepEqual(f.captions.map(c => [c.key, c.heard]), [["car left", true]]);
+  f.rival.s += 30; f.tick(); f.finish(true);
+  assert.deepEqual(f.captions.map(c => c.key), ["car left", "clear"]);
 });

@@ -453,3 +453,24 @@ test("the pause title opens the live Spotify player by tap, Enter or Space only 
     assert.equal(title.getAttribute(attr), null);
   }
 });
+
+test("MY TRACKS waits for the saved library and the cards follow playlist changes", async () => {
+  const { calls, GameAudio, dom } = boot({ soundOn: true, musicEnabled: true, data: { musicSource: "user" },
+    extra: { MusicLib: { init: () => Promise.resolve() } } });
+  assert.deepEqual(calls.filter(c => c === "setMusicEnabled:true"), []);
+  GameAudio.setMusicSource = (s) => { calls.push(s); return s; };
+  GameAudio.sourceCounts = () => ({ builtin: 6, user: 1 });
+  GameAudio.trackName = () => "My mix";
+  await Promise.resolve();
+  assert.deepEqual(calls.filter(c => c === "user" || c === "setMusicEnabled:true"), ["user", "setMusicEnabled:true"]);
+  assert.equal(dom.byId("as-now").textContent, "My mix");
+  GameAudio.trackName = () => "Second song";
+  dom.document.dispatchEvent({ type: "apex:music-change" });
+  assert.equal(dom.byId("as-now").textContent, "Second song");
+  GameAudio.sourceCounts = () => ({ builtin: 6, user: 0 });
+  dom.document.dispatchEvent({ type: "apex:music-change" });
+  for (const p of ["as", "pm"]) {
+    assert.equal(dom.byId(p + "-now").textContent, "No uploaded tracks");
+    assert.equal(dom.byId(p + "-play").disabled, true);
+  }
+});

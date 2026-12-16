@@ -277,8 +277,16 @@ const QualiNet = (function () {
     };
   }
 
-  // Module surface is create only — WAIT_MS lives on the instance; the other
-  // two timeouts are internal (no QualiNet.X reader outside this file).
-  return { create };
+  // __apex.qualiSheet: the bridge's nav presses SIMULATE / TO THE GRID here (dom-ownership: #quali is ours).
+  // Stateless, so it is module surface: "sim" (once) / "go" press (a gated GRID presses nothing), any op reads.
+  function sheet(op) {
+    const box = document.getElementById("quali"), go = document.getElementById("q-go");
+    if (op === "sim" && !box.classList.contains("q-done")) document.getElementById("q-sim").click();
+    else if (op === "go" && !go.disabled) go.click();
+    return { open: !box.hidden, done: box.classList.contains("q-done"), go: !go.disabled };
+  }
+
+  // WAIT_MS lives on the instance; the other two timeouts are internal (no QualiNet.X reader outside this file).
+  return { create, sheet };
 })();
 Object.freeze(QualiNet);

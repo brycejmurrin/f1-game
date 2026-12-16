@@ -5,9 +5,10 @@ contract no longer costs every visitor ~15 KB of boot parse; edit it here.
 
 ```text
 THREE backends stand behind this seam:
-  GLX  (WebGL2)          explicit pick and fallback backend.
-  TLX  (three.js/TSL)    DEFAULT when apex26.gfxBackend is unset; also the
-                         explicit apex26.gfxBackend="three" pick.
+  GLX  (WebGL2)          explicit pick, fallback and automatic choice
+                         when no WebGPU adapter is available.
+  TLX  (three.js/TSL)    preferred with a WebGPU adapter. Explicit "three"
+                         also supports the three.js WebGL2 backend.
   WGX  (WebGPU)          opt-in via apex26.gfxBackend="webgpu". Ships the
                          GLX draw-API surface (gpuTimer, texture arrays,
                          lamp shadows, instancing, particles, MSAA 4× on
@@ -18,6 +19,9 @@ THREE backends stand behind this seam:
                          rule, wgx.js _wgxMsaa4).
                          pcss() returns true (Poisson-8 + blocker search).
 
+With apex26.gfxBackend unset, RendererBoot probes for a WebGPU adapter.
+A missing API, a rejected request or a null adapter selects GLX directly.
+A slow probe alone leaves TLX eligible.
 All three implementations are DEFERRED and have NO <script> tags; the
 stable GLX facade is eager for eval-time device-tier consumers.
 `RendererBoot.start()` (`js/render/renderer-boot.js`, awaited from
@@ -27,7 +31,7 @@ interface below — or `null` on absence or ANY failure, and THE BOOT PATH
 falls back to GLX. This module deliberately does NOT reference GLX — the
 fallback decision lives in renderer-boot.js, not here.
 
-NO build step, no ES modules: "use strict" IIFE assigning one global `Gfx`.
+The classic script uses a strict-mode IIFE exposing one global, `Gfx`.
 `Gfx` is inert until `RendererBoot.start()` calls it; nothing here runs at
 load time.
 
@@ -217,7 +221,9 @@ Frame protocol (per rendered frame, in this order):
   noEnv:bool                     disable env-cube sheen (menu preview)
   tune:object                    live LIGHTING TUNER knobs (LT.*); defaults in
                                  the backend MUST mirror LightKnobs.TUNE_DEFS
-  lights:Float32Array            flat stride-15 point lights, pre-culled <=48:
+  lights:Float32Array            flat stride-15 point lights, capped by the
+                                 active budget (normally up to 48, up to 128
+                                 on desktop TLX WebGPU with lightsHi):
     [x,y,z, r,g,b, rad, dirX,dirY,dirZ, cosInner,cosOuter, bleed, volW, glareW]
   allLights:Float32Array         FULL baked track-lamp set (same stride) for
                                  per-chunk lamp binding; null by day

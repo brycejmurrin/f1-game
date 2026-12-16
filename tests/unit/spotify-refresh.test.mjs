@@ -2393,3 +2393,34 @@ test("Remote resumes a paused queue when Spotify briefly returns 204 and ignores
   await intervals[0]();
   assert.equal(SpotifyMusic.status().paused, false);
 });
+
+test("Spotify browser autoplay failure shows a gesture retry and clears on confirmed playback", async () => {
+  const handlers = {}, actions = [];
+  const { SpotifyMusic, window, element } = load(() => Promise.resolve(jsonResponse({ devices: [], items: [] })), {
+    disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]], dom: "player",
+  });
+  window.Spotify = { Player: class {
+    addListener(evt, fn) { handlers[evt] = fn; }
+    connect() { return Promise.resolve(true); }
+    activateElement() { actions.push("activate"); }
+    resume() { actions.push("resume"); }
+    disconnect() {}
+  } };
+  await SpotifyMusic._test.connect();
+  await settle();
+  handlers.ready({ device_id: "test" });
+  const playing = { track_window: { current_track: { name: "Song" } }, paused: false };
+  handlers.player_state_changed(playing);
+  handlers.autoplay_failed();
+  const hint = "Your browser blocked autoplay. Tap PLAY here to start Spotify.";
+  assert.equal(SpotifyMusic.status().message, hint);
+  element("sp-toggle").click();
+  // The tap unlocks the browser player; the resume itself goes through the Web
+  // API play call ("IN BROWSER … a Play tap unlocks blocked autoplay").
+  assert.equal(actions[0], "activate");
+  handlers.player_state_changed(playing);
+  assert.equal(SpotifyMusic.status().message, "Playing.");
+  SpotifyMusic._test.disconnect();
+  handlers.autoplay_failed();
+  assert.notEqual(SpotifyMusic.status().message, hint);
+});

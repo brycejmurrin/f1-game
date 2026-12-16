@@ -779,7 +779,6 @@
           kind, wall: wallCol, window: [0.30, 0.52, 0.60], floor: 4.2,
           lit: true, windowCol: WIN_AMBER,
           // The neon eyebrow — the one detail every Ocean Drive photograph has.
-          roof: (K(s) % 2) ? TEAL : PINK,
           neon: 0.55,
         });
       }
@@ -793,7 +792,6 @@
         building(K(s), 1, 36, 14, h, 12, {
           kind, wall: wallCol, window: GLASS, floor: 3.6,
           lit: true, windowCol: WIN_COOL, neon: 0.4,
-          roof: PASTELS[Math.floor(s * 20) % PASTELS.length],
         });
       }
 

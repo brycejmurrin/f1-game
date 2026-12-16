@@ -64,7 +64,7 @@ var ErsLayer = (function () {
     if (clamp01(deploy) >= 0.05) return 0;
     const b = clamp01(brake);
     if (!(b > HARVEST_GATE)) return 0;
-    return (0.008 + 0.022 * b) * socK(energy);
+    return (0.008 + 0.022 * b) * socK(energy) * (o.harvestTune ?? 1);
   }
 
   function sustainGain(on, energy, opts) {

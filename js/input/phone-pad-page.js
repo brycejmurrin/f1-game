@@ -11,7 +11,7 @@ const PhonePadPage = (function () {
     PROTO, EVENTS, NAV_REPEAT, hudOf, ackOf, encodeSample, encodeEvent, encodeHello, encodeSuspend, decodeEvent,
     EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
   } = PhonePadCodec;
-  const HEARTBEAT_MS = 100;        // a sample at least this often, moving or not (PhonePad's link acks at it too)
+  const HEARTBEAT_MS = 100;        // a sample at least this often, moving or not (PhonePad link acks every HEARTBEAT_MS/2; phone-pad.js ACK_GAP_MS)
   const MIN_SAMPLE_GAP_MS = 15;    // and at most ~66 Hz — the sensor's own rate
   const REPEAT_DELAY_MS = 380, REPEAT_RATE_MS = 110;
   const LATCH_KEY_PULSE_MS = 80;  // native keyboard/AT click (detail 0): bounded ON then OFF

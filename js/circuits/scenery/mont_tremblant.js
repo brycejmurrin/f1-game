@@ -512,7 +512,7 @@
       // control tower that faces back toward Namerow
       // (en.wikipedia.org/wiki/Circuit_Mont-Tremblant — "Control Tower and
       // start-finish straight, looking west … towards the Namerow corner").
-      building(K(sl(0.005)), 1, 14, 15, 7.5, 118, { wall: CONC, roof: ROOF, floor: 2, window: WIN });
+      building(K(sl(0.005)), 1, 14, 15, 7.5, 118, { wall: CONC, floor: 2, window: WIN });
       groundPatch(K(sl(0.005)), 1, 26, [52, 0.35, 96], [0.31, 0.31, 0.33]);
       // Hand-seated vans on terrainY (motorhome() sank 0.4–0.5 m into the grade).
       const seatVan = (sf, gap, w, h, d, wall) => {
@@ -789,8 +789,8 @@
       // The required landmark is the outfield abutment marker.
       {
         const BR = K(0.589);
-        building(BR, 1, 7.5, 9, 6.5, 14, { wall: CONC, roof: ROOF });
-        building(BR, -1, 7.5, 9, 6.5, 14, { wall: CONC, roof: ROOF });
+        building(BR, 1, 7.5, 9, 6.5, 14, { wall: CONC });
+        building(BR, -1, 7.5, 9, 6.5, 14, { wall: CONC });
         overheadSpan({
           id: "tremblant-bridge-deck", frac: 0.589, clearance: 6.2, thickness: 1.8,
           depth: 8.0, span: 28, supportGap: 2.5, color: CONC, supportColor: ROCK,

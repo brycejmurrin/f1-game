@@ -23,7 +23,7 @@
     street: true,
     // The pit complex (TrackPit): the STREET one on the inside (left), where
     // the purpose-built Paddock Building and this def's paddock kits stand.
-    pit: { mode: "street", side: -1, exitM: 145 },
+    pit: { side: -1, exitM: 145 },
     sceneryCoordinates: "racing",
     // The Strip's street furniture follows fixed blocks in plan view.
     planarScenerySpacing: true,

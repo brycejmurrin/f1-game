@@ -15,7 +15,7 @@ placeholder (cap sync needs a web dir) and `offline.html` (`server.errorPath`, s
 cannot load). Capacitor documents `server.url` as meant for live reload; it is used here on purpose
 for a sideloaded, single-owner app. The phone shell in `mobile/` is the bundled alternative.
 
-Because the Capacitor bridge is injected into the live page, `Native.isNative()` reports `android`
+Because the Capacitor bridge is injected into the live page, `Native.isNative()` returns `true` and `Native.platform()` reports `"android"`
 inside this app. The game's native paths fall back cleanly: no Filesystem or Share plugin is
 installed, so exports use the web route, and share links already point at the hosted URL.
 

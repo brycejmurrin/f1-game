@@ -772,6 +772,30 @@ test("multi-driver samples recover after a feed outage but distance gaps stay un
   assert.equal(M.distAtT(M.cumDist(car, 3.5), 3.5), 35, "default distance integration remains unchanged");
 });
 
+test("pair overlay draws the sixth driver over the reference and ignores hidden gaps", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const view = sixLaneView(), g = canvasCtx(), gap = canvasCtx(), labels = [], strokes = [];
+  const visible = { speed: true };
+  Object.assign(view, { overlay: true, pairIndex: 5, visible, visibleC: visible,
+    laneVisible: [true, false, false, false, false, true], cw: 610, ch: 220, dw: 610, dh: 100,
+    chartBase: { getContext: () => g }, delta: {}, deltaBase: { getContext: () => gap } });
+  let pattern = "";
+  g.setLineDash = values => { pattern = values.join(","); };
+  g.stroke = () => { if (view.laneCols.includes(g.strokeStyle)) strokes.push([g.strokeStyle, pattern]); };
+  gap.fillText = text => labels.push(text);
+  const ys = [];
+  gap.lineTo = (_, y) => ys.push(y);
+  renderer.buildBases(view);
+  assert.deepEqual(strokes.map(([code]) => code), ["D0", "D5"]);
+  assert.equal(strokes[0][1], "");
+  assert.ok(strokes[1][1].length > 0);
+  assert.ok(labels.some(label => label.includes("D5 vs D0")));
+  const before = ys.splice(0);
+  view.laps[1].cum = { t: [0, 60], d: [0, 1] };
+  renderer.buildBases(view);
+  assert.deepEqual(ys, before, "an outlier outside the pair cannot change the gap scale");
+});
+
 test("overlay presets and custom channel combinations keep the six drivers' colours and dashes", () => {
   const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
   const view = sixLaneView(), g = canvasCtx(), labels = [], lines = [];
