@@ -1464,6 +1464,35 @@ test('PREVIEW phase marks: the beats of the timeline on the scrub, JUMP TO in ED
   assert.ok(Math.abs(out[1].t - (To.door + To.hold + Arrival.duration(h.playing().cfg, 'out') - To.base)) < 1e-9);
   assert.equal(out[out.length - 1].id, 'gone');
 });
+test('PREVIEW: PLAY at the end replays with the wheel travel reset, as a scrub does (#12476 R2)', () => {
+  const h = previewHarness();
+  const fn = h.fn;
+  assert.equal(h.start('in'), true);
+  fn('previewSeek')(Arrival.DURATION + 5);   // held at the end
+  h.step(0.1); h.step(0.1);
+  h.playing().travel = { primed: true, distance: 42 };   // primed by the held frames' accumulator
+  fn('previewPause')(false);   // PLAY: back to the top
+  assert.equal(h.playing().t, 0, 'replays from the top');
+  assert.equal(h.playing().travel.primed, false, 'the end-to-start jump never reaches the wheel spin');
+});
+test('PREVIEW phase marks are built once per cfg, not every previewSync frame (#12476 R6)', () => {
+  let saved = { angle: 'left', hold: 1 };
+  const h = previewHarness();
+  h.G.store.get = (k, d) => (k === 'garageArrival' ? saved : d);
+  const fn = h.fn;
+  assert.equal(h.start('in'), true);
+  const real = fn('previewPhases');
+  let calls = 0;
+  h.c.previewPhases = (p) => { calls++; return real(p); };
+  const marks = h.$('ga-marks').innerHTML, phase = h.$('ga-phase').innerHTML;
+  fn('previewSync')(); fn('previewSync')(); h.step(0.1);
+  assert.equal(calls, 0, 'the same cfg reuses the marks');
+  assert.equal(h.$('ga-marks').innerHTML, marks); assert.equal(h.$('ga-phase').innerHTML, phase);
+  saved = { angle: 'left', hold: 0 };
+  fn('refreshPreview')(); fn('previewSync')();
+  assert.equal(calls, 1, 'a new cfg rebuilds them once');
+  assert.ok(!h.$('ga-marks').innerHTML.includes('data-phase="pause"'), 'and they move with it');
+});
 test('bindSettings tells a running preview about every saved edit and RESET', () => {
   const { $ } = harness(); let n = 0;
   Arrival.bindSettings($, { get: () => null, set() {} }, { preview() {}, changed: () => n++ });
