@@ -63,9 +63,22 @@ function instruments(T, width, cy) {
   return {digits,slots};
 }
 
-export function steering(kit, id, race=false) {
+// The same anodised hardware and suede palette fits the formula yoke and the GT rim.
+// Keep instrument and switch colours independent of the cosmetic finish.
+const trims = {
+  ice:   {grip:0x183659, plate:0x1b3049, tape:0x45ddff, stripe:0xe6faff},
+  ember: {grip:0x5a161a, plate:0x39191d, tape:0xff5423, stripe:0xffc051},
+  lime:  {grip:0x193d36, plate:0x172c29, tape:0xb8fa2b, stripe:0x36e6ae}
+};
+
+export function steering(kit, id, race=false, profile) {
   const {T, mesh, paint, carbon, rubber, metal, mat} = kit;
   const gt = id === 'GT';
+  const trim = Object.hasOwn(trims,profile?.trim) ? trims[profile.trim] : null;
+  const suede = trim ? mat(trim.grip,0,.85) : rubber;
+  const tape = trim ? mat(trim.tape,.08,.38) : gt ? kit.accent : paint;
+  const stripe = trim ? mat(trim.stripe,.1,.39) : kit.accent;
+  const anodised = trim ? mat(trim.tape,.45,.31) : null;
   const shell = mat(0x273039, .45, .37);
   const caps = [0xff3732, 0x42bcff, 0xffc428, 0x32ed96].map(color => mat(color));
   // Local dimensions in millimetres, independent of the parent steering column.
@@ -82,6 +95,17 @@ export function steering(kit, id, race=false) {
   function rim(points, radius, material, closed = false) {
     const path = new T.CatmullRomCurve3(points.map(([x,y]) => new T.Vector3(x,y,0)), closed);
     part(new T.TubeGeometry(path, points.length * 6, radius, 12, closed), material, 0, 0, 0);
+    return path;
+  }
+  // Lay each tape band along the actual grip curve. Arc lengths in mm keep
+  // the twin pinstripes the same gauge on both wheel shapes.
+  function wrap(path, radius, from, to, material) {
+    const length = path.getLength();
+    const steps = Math.max(2,Math.ceil((to-from)/6));
+    const points = Array.from({length:steps+1},(_,i) =>
+      path.getPointAt((from+(to-from)*i/steps+length)%length/length));
+    const curve = new T.CatmullRomCurve3(points);
+    part(new T.TubeGeometry(curve,steps,radius+.8,12),material,0,0,0);
   }
   // Pad-printed legends and detent marks share one flat mesh. The garage and
   // race passes both bake vertex colours, so these marks must survive without UVs.
@@ -115,29 +139,38 @@ export function steering(kit, id, race=false) {
   const outline = gt
     ? [[-105,30],[-65,30],[-55,52],[55,52],[65,30],[105,30],[105,-19],[55,-34],[32,-91],[-32,-91],[-55,-34],[-105,-19]]
     : [[-93,23],[-71,55],[71,55],[93,23],[93,-28],[53,-64],[-53,-64],[-93,-28]];
-  panel(outline,19,3,carbon,0,0,-10);
+  panel(outline,19,3,trim ? mat(trim.plate,.3,.46) : carbon,0,0,-10);
   const bezel = mat(0x10141b,.38,.34);
   const alloy = mat(0x757d86,.64,.27);
   disc(0,0,28,32,33,metal);
   disc(0,0,73,20,60,carbon);
   if (gt) {
-    rim([[0,117],[91,95],[138,25],[125,-48],[68,-97],[0,-99],[-68,-97],[-125,-48],[-138,25],[-91,95]], 15, rubber, true);
-    kit.rod([-.009,.117,0],[.009,.117,0],.016,kit.accent);
+    const path = rim([[0,117],[91,95],[138,25],[125,-48],[68,-97],[0,-99],[-68,-97],[-125,-48],[-138,25],[-91,95]], 15, suede, true);
+    if (trim) {
+      wrap(path,15,-14,14,tape);
+      for (const s of [-1,1]) {
+        wrap(path,15,18*s-2,18*s+2,stripe);
+        wrap(path,15,124*s-17,124*s+17,tape);
+      }
+    } else kit.rod([-.009,.117,0],[.009,.117,0],.016,kit.accent);
   }
   for (const side of [-1, 1]) {
     if (!gt) {
       // F3 2025 uses the F2 wheel. Keep class colours on the grip tape.
       const grip = [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
-      rim(grip.map(([x,y]) => [x * side,y]), 14, rubber);
-      // Moulded sleeve follows the tangent of the rim at the top of the grip.
-      const path = new T.CatmullRomCurve3(grip.map(([x,y]) => new T.Vector3(x*side,y,0)));
-      for (const [a,b,m] of [[.11,.18,paint],[.19,.21,kit.accent]]) {
+      const path = rim(grip.map(([x,y]) => [x * side,y]), 14, suede);
+      if (trim) {
+        wrap(path,14,22,49,tape);
+        wrap(path,14,52,56,stripe);
+        wrap(path,14,-47,-43,stripe);
+        wrap(path,14,-40,-19,tape);
+      } else for (const [a,b,m] of [[.11,.18,paint],[.19,.21,kit.accent]]) {
         const p = path.getPoint(a).multiplyScalar(.001);
         const q = path.getPoint(b).multiplyScalar(.001);
         kit.rod(p.toArray(),q.toArray(),.0146,m);
       }
     } else {
-      kit.box(.112 * side,0,0,.049,.038,.022,shell);
+      kit.box(.112 * side,0,0,.049,.038,.022,anodised ?? shell);
     }
     // Shift paddles sit forward of the thumb controls.
     kit.box(side * .071,0,.034,.088,.017,.008,metal);
@@ -149,7 +182,7 @@ export function steering(kit, id, race=false) {
     }
     const keys = gt ? [[75,16],[85,-5],[65,-13]] : [[66,30],[79,12],[66,-5],[81,-21]];
     keys.forEach(([x,y], i) => {
-      disc(side*x,y,-14.5,8.2,3.5,alloy);
+      disc(side*x,y,-14.5,8.2,3.5,anodised ?? alloy);
       disc(side*x,y,-16,7.3,2.6,bezel);
       const cap = new T.CylinderGeometry(6,5.2,4,16).rotateX(Math.PI/2);
       part(cap,caps[(i + side + 1) % 4],side*x,y,-18);
@@ -170,6 +203,10 @@ export function steering(kit, id, race=false) {
       disc(side*(w+2),y,-21,.75,.4,bezel);
     }
   }
+  if (trim) {
+    // Mill a coloured line into each horizontal lip of the LCD bezel.
+    for (const sign of [-1,1]) kit.box(0,(cy+sign*(h+1.7))*.001,-.0206,.096,.0018,.0005,anodised);
+  }
   const display = race ? new T.MeshBasicMaterial({color:0x09131e}) : screen(T,id);
   part(new T.PlaneGeometry(width, width/2).rotateY(Math.PI), display, 0,cy,-21);
   if (race) {
@@ -189,7 +226,7 @@ export function steering(kit, id, race=false) {
   for (const [x,y] of dials) {
     const r = gt ? 19 : 13;
     disc(x,y,-14.5,r+1,4,alloy);
-    disc(x,y,-17,r,3.5,x === 0 ? paint : caps[x < 0 ? 1 : 2]);
+    disc(x,y,-17,r,3.5,anodised ?? (x === 0 ? paint : caps[x < 0 ? 1 : 2]));
     disc(x,y,-21,r-3,9,rubber);
     for (let i=0; i<12; i++) {
       const a = i*Math.PI/6;

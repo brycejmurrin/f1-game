@@ -36,3 +36,28 @@ test("#5044: an ordinary career fit still saves", () => {
   assert.equal(h.bag.fitted.aero, "a2");
   assert.equal(h.saves(), 1);
 });
+
+test("free-play class fits survive model changes and leave the fixed daily and other teams alone", () => {
+  const data = new Map();
+  const ctx = vm.createContext({
+    garageBuild: { model: "" }, teamIdx: 0, Teams: { LIST: [{ id: "ferrari" }, { id: "mercedes" }] },
+    careerFitted: () => null, daily: { current: () => null },
+    store: { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) },
+    Parts: { getFactorySetup: () => ({ aero: "factory" }) }
+  });
+  vm.runInContext(["function partsOwner(teamId)", "function getTeamParts(teamId)", "function saveTeamParts(teamId, parts)"]
+    .map(s => symbolSource(s)).join("\n"), ctx, { filename: absSrc(GAME_REL) });
+  for (const id of ["", "F2", "F3", "GT"]) {
+    ctx.garageBuild.model = id;
+    assert.equal(ctx.getTeamParts("ferrari").aero, "factory");
+    ctx.saveTeamParts("ferrari", { aero: id || "F1" });
+  }
+  for (const id of ["F2", "F3", "GT", ""]) {
+    ctx.garageBuild.model = id;
+    assert.equal(ctx.getTeamParts("ferrari").aero, id || "F1");
+    assert.equal(ctx.getTeamParts("mercedes").aero, "factory");
+  }
+  ctx.garageBuild.model = "GT";
+  ctx.daily.current = () => ({ class: "standard" });
+  assert.equal(ctx.getTeamParts("ferrari").aero, "F1");
+});

@@ -1,6 +1,6 @@
 // Class proportions for the native Car3D lofts. The fitted setup and its IDs
 // remain authoritative. Only visual recipes are copied, never performance data.
-export function classParts(id, parts = {}) {
+export function classParts(id, parts = {}, profile = {}) {
   if (id !== 'F2' && id !== 'F3') return parts;
   const junior = id === 'F3';
   const visual = {...parts._visual};
@@ -64,5 +64,62 @@ export function classParts(id, parts = {}) {
     finSZ: bias(gearbox.finSZ, .28, .315, .23),
     strakeH: bias(gearbox.strakeH, .13, .141, .104)
   };
+  // These are independent visual kits. Keep lvl, the shared wing level,
+  // untouched so a new nose never changes the rear endplate or flap count.
+  const wing = visual.aero;
+  if (profile.front === 'sprint') {
+    // Thin, nearly straight blades, short endplates and exposed slot gaps.
+    Object.assign(wing, {
+      frontSweep: junior ? -.025 : .054, frontTaper: junior ? 1.025 : .94,
+      frontRise: junior ? .004 : .025, fwCurve: junior ? 0 : .023,
+      fwGap: .015, fwStep: 0, wsFlat: true, fwBridge: 0,
+      epShape: junior ? 4 : 1, epTip: 0, arch: 0, casc: 0, gill: 0
+    });
+  } else if (profile.front === 'endurance') {
+    // Curved outer sections and a bank of vanes inside the taller plates.
+    Object.assign(wing, {
+      frontSweep: junior ? .074 : .15, frontTaper: junior ? .94 : .84,
+      frontRise: junior ? .073 : .106, fwCurve: junior ? .065 : .112,
+      fwGap: .011, fwStep: 0, wsFlat: false, fwBridge: 0,
+      epShape: junior ? 3 : 2, epTip: 3, arch: 1, casc: junior ? 2 : 3, gill: 3
+    });
+  }
+
+  if (profile.rear === 'sprint') {
+    // Short plates, open slot, no auxiliary tier. Keep F2's centre arch.
+    Object.assign(wing, {
+      epChord: .66, rearSweep: junior ? -.018 : .052, rearTaper: junior ? .97 : .84,
+      rwBowl: junior ? 0 : -.111, rwPlanes: 1, rwGap: .038,
+      rwRise: 0, rwCurve: 0, rwSpoon: 0, swan: 0, tvane: 0
+    });
+  } else if (profile.rear === 'endurance') {
+    // Full-chord louvred endplates (epChord 0), broad tips and a T-wing.
+    Object.assign(wing, {
+      epChord: 0, rearSweep: junior ? .082 : .137, rearTaper: junior ? 1.04 : .99,
+      rwBowl: junior ? 0 : -.163, rwPlanes: junior ? 2 : 1, rwGap: 0,
+      rwRise: 0, rwCurve: junior ? .036 : .012, rwSpoon: 0, swan: junior ? 1 : 0, tvane: 1
+    });
+  }
+
+  const shell = visual.engine;
+  if (profile.body === 'sprint') {
+    // Low shoulders, pinched waist and flush cooling outlets.
+    Object.assign(shell, {
+      podWidth: junior ? .86 : .975, shoulderHeight: junior ? .875 : .952,
+      undercut: junior ? 1.19 : 1.37, coke: junior ? 1.1 : 1.32,
+      tailWidth: junior ? .905 : .815, coverHeight: junior ? .82 : .985,
+      outlet: 0, chimney: 0, scoopLip: 0
+    });
+    wing.duct = 0;
+  } else if (profile.body === 'endurance') {
+    // Roomier radiator shoulders, a wider tail and raised cooling ducts.
+    Object.assign(shell, {
+      podWidth: junior ? 1.038 : 1.105, shoulderHeight: junior ? 1.08 : 1.17,
+      undercut: junior ? .92 : 1.15, coke: junior ? .8 : .98,
+      tailWidth: junior ? 1.11 : 1.025, coverHeight: junior ? .975 : 1.16,
+      outlet: 2, chimney: junior ? 1 : 2, scoopLip: 2
+    });
+    wing.duct = junior ? 1 : 2;
+  }
   return {...parts, _visual:visual};
 }

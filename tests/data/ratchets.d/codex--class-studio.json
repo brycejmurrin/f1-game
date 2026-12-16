@@ -1,14 +1,16 @@
 {
   "files": {
     "js/game.js": {
-      "codeLines": 8,
-      "lines": 8
+      "codeLines": 13,
+      "lines": 15
     },
     "js/ui/select-screen.js": {
       "lines": 1
     }
   },
   "tree": {
-    "eagerCodeBytes": 1065
+    "assertPins": -1,
+    "assertPinsAll": -1,
+    "eagerCodeBytes": 2393
   }
 }

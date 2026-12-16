@@ -3438,3 +3438,22 @@ test("#11027 G420: an empty or all-foreign appearanceShapes park imports as null
   b.loadSettings(file({ v: 2, mode: "separate", live: "wide", park: { uiScale: 90, career: 1 } }));
   assert.deepEqual(JSON.parse(b.disk.get("apex26.appearanceShapes")).park, { uiScale: 90 }, "a park with one perShape key is kept");
 });
+
+test("the garage file restores class paint and hardware without replacing the F1 fit", () => {
+  const design={body:"sprint",rim:"gold"};
+  const paint={id:"custom_1",name:"Night",c1:[0,0,0],c2:[1,1,0]};
+  const file=boot({disk:{
+    "apex26.carDesign.GT.ferrari":JSON.stringify(design),
+    "apex26.livery.custom.GT_ferrari":JSON.stringify([paint]),
+    "apex26.livery.GT_ferrari":JSON.stringify(paint.id),
+    "apex26.livery.ferrari":JSON.stringify("default")
+  }}).garage();
+  file.garage["carDesign.F1.ferrari"]=design;
+  file.garage["carDesign.F3.ferrari"]=[1];
+  const next=boot();
+  assert.equal(next.loadGarage(file).skipped,2);
+  assert.deepEqual(JSON.parse(next.disk.get("apex26.carDesign.GT.ferrari")),design);
+  assert.equal(JSON.parse(next.disk.get("apex26.livery.GT_ferrari")),paint.id);
+  assert.equal(JSON.parse(next.disk.get("apex26.livery.ferrari")),"default");
+  assert.equal(JSON.parse(next.disk.get("apex26.livery.custom.GT_ferrari"))[0].name,paint.name);
+});

@@ -1,7 +1,25 @@
 // Compact front-mid-engine endurance coupe. All stations in metres.
-export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, mesh, mat }) {
+export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box, rod, mesh, mat }, profile={}, livery={}) {
+  const {front,rear,body} = profile
+  // Map the native editor's paint zones onto the coupe's corresponding panels.
+  function zone(rgb,fallback) {
+    if (!Array.isArray(rgb)) return fallback
+    const m=fallback.clone()
+    m.color.setRGB(...rgb,T.SRGBColorSpace)
+    return m
+  }
+  const split=livery?.bodySplit==='lr'
+  const striped=!split && (livery?.stripe || livery?.noseStripe)
+  const stripe=zone(livery?.stripe,accent), nose=zone(livery?.noseStripe,stripe)
+  const mirrorPaint=zone(livery?.mirrorTint,accent), plates=zone(livery?.endplate,carbon)
+  const lowerPaint=zone(livery?.lower,accent)
+  const highWing = rear === 'sprint', lowWing = rear === 'endurance'
+  const wingY = highWing ? 1.194 : lowWing ? .967 : 1.128
+  const span = highWing ? 1.017 : lowWing ? .882 : .969
+  const chord = highWing ? .385 : lowWing ? .251 : .345
   const dark = mat(0x090a10, .1, .68)
   const white = new T.MeshBasicMaterial({color:0xf3ffff})
+  const runningLight = front === 'endurance' ? new T.MeshBasicMaterial({color:0xffc732}) : white
   const red = new T.MeshBasicMaterial({color:0xff1939})
   const trim = mat(0x384050)
   const skins = new Map()
@@ -55,12 +73,19 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
   })
   for (const s of [-1,1]) {
     reverse = s>0
+    const paint = split && s>0 ? accent : primary
+    const pin = split ? (s>0 ? primary : accent) : accent
     const point = ({z,w},f,y) => [s*f*w,y,z-Math.sign(z)*Math.max(0,Math.abs(z)-1.82)*.28*f*f]
     const strip = (list,a,b,m) => sheet(list.map(r=>[point(r,a,r.h),point(r,b,r.h)]),m)
     for (const list of [sections.filter(r=>r.z<=-1.37),sections.filter(r=>r.z>=.9)]) {
-      strip(list,0,.088,carbon)
-      strip(list,.088,.122,accent)
-      strip(list,.122,.138,carbon)
+      if (striped) {
+        strip(list,0,.025,paint)
+        strip(list,.025,.138,list[0].z>0 ? nose : stripe)
+      } else {
+        strip(list,0,.088,carbon)
+        strip(list,.088,.122,pin)
+        strip(list,.122,.138,carbon)
+      }
       if (list[0].z<0) {
         strip(list,.138,.585,paint)
       } else {
@@ -124,6 +149,15 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
       const arch = sections.filter(r=>Math.abs(r.z-axle)<=.3901)
       sheet(arch.map(r=>[point(r,.998,r.bottom+.018),point(r,1.006,r.bottom+.006),
         point(r,.995,r.bottom)]),paint)
+      if (body === 'sprint') {
+        // Bolt-on arch extensions follow the original tyre aperture.
+        sheet(arch.map(r=>[point(r,.994,r.bottom+.057),point(r,1.04,r.bottom+.038),
+          point(r,1.047,r.bottom+.013),point(r,1.004,r.bottom+.006)]),carbon)
+        sheet(arch.map(r=>[point(r,1.041,r.bottom+.038),point(r,1.048,r.bottom+.023)]),pin)
+        for (const r of arch.filter((_,i)=>i%5===2)) {
+          rod(point(r,1.043,r.bottom+.019),point(r,1.052,r.bottom+.019),.007,metal)
+        }
+      }
       sheet(arch.map(r=>[point(r,.666,r.bottom),point(r,.666,.115)]),dark)
     }
     sheet(sections.map(r=>[point(r,.995,r.bottom),point(r,.69,r.bottom)]),dark)
@@ -145,11 +179,31 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     const cap = roof.slice(2,6)
     const roofStrip = (a,b,m) => sheet(cap.map(([z,y,,w])=>[a,b].map(f=>
       [s*f*w,y-.013*f/.74,z])),m)
-    roofStrip(0,.14,carbon)
-    roofStrip(.14,.197,accent)
+    if (striped) {
+      roofStrip(0,.041,paint)
+      roofStrip(.041,.197,stripe)
+    } else {
+      roofStrip(0,.14,carbon)
+      roofStrip(.14,.197,pin)
+    }
     roofStrip(.197,.74,paint)
     sheet(crown.slice(2,6).map(row=>row.slice(1)),paint)
     sheet(crown.slice(5,7),carbon)
+    if (body === 'endurance') {
+      // Shallow roof duct flares into the roof skin behind the driver.
+      sheet([[-.58,.077,1.241,1.25],[-.28,.154,1.264,1.344],
+        [-.048,.184,1.265,1.369],[.026,.175,1.251,1.358]].map(([z,w,base,top])=>
+        [[0,top,z],[s*w*.82,top-.008,z],[s*w,top-.023,z],[s*(w+.033),base,z]]),paint)
+      sheet([[[0,1.356,.026],[s*.144,1.348,.026],[s*.175,1.335,.026]],
+        [[0,1.261,.026],[s*.15,1.257,.026],[s*.207,1.251,.026]]],dark)
+      rod([0,1.356,.027],[s*.145,1.348,.027],.008,pin)
+      // Rear quarter-window vents stay behind the driver.
+      for (let j=0;j<4;j++) {
+        const y=.809+j*.078
+        const x=s*(.825-j*.037)
+        box(x,y,-.603,.092,.019,.161,carbon).rotation.z=-s*.28
+      }
+    }
     // Ceramic header and perimeter seals leave the driver's eye line clear.
     const header = crown[6].map((p,i)=>p.map((v,j)=>v+.071*(crown[7][i][j]-v)))
     sheet([crown[6],header],dark)
@@ -181,20 +235,26 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     // Mirrors on twin stalks and full-length skirts.
     rod([s*.854,.73,.535],[s*1.042,.879,.438],.022,carbon)
     rod([s*.86,.69,.444],[s*1.042,.879,.438],.014,carbon)
-    const mirror = mesh(new T.SphereGeometry(1,16,10),accent)
+    const mirror = mesh(new T.SphereGeometry(1,16,10),mirrorPaint)
     mirror.position.set(s*1.071,.883,.436)
     mirror.scale.set(.126,.064,.081)
     box(s*1.071,.884,.382,.163,.069,.021,metal)
     box(s*.897,.108,0,.172,.064,1.98,carbon)
-    box(s*.982,.133,0,.014,.018,1.94,accent)
+    box(s*.982,.133,0,.014,.018,1.94,lowerPaint)
+    if (body === 'sprint') {
+      box(s*.98,.108,-.32,.117,.049,1.32,carbon)
+      for (let j=0;j<3;j++) {
+        box(s*(1.026-j*.018),.17,-.882+j*.158,.018,.161,.127,pin).rotation.x=-.53
+      }
+    }
     // Rising sill graphic, brake inlet, and slanted door lockup.
     const flank = (z,h,offset=0) => [s*(.896+Math.max(0,Math.abs(z)-.30)*(z>0 ? .121 : .094)+offset),h,z]
     const slash = (a,b,m) => sheet([-.95,-.52,-.30,.3,.80].map(z=>{
       const rise = .205+(.8-z)**2*.15
       return [flank(z,a*rise),flank(z,b*rise)]
     }),m)
-    slash(.62,.9,carbon)
-    slash(.9,1,accent)
+    slash(.62,.9,striped ? accent : carbon)
+    slash(.9,1,striped ? carbon : pin)
     sheet([-.95,-.52,-.30,.3,.80].map(z=>[flank(z,.127),flank(z,(.205+(.8-z)**2*.15)*.62)]),carbon)
     sheet([[flank(-.90,.21,.009),flank(-.90,.53,.009)],
       [flank(-.51,.192,.009),flank(-.42,.337,.009)]],dark)
@@ -208,7 +268,7 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     sheet([[lamp(.51,.479,2.309),lamp(.59,.604,2.089)],
       [lamp(.854,.504,2.224),lamp(.903,.68,2.021)]],carbon)
     for (const h of [0,.032]) {
-      rod(lamp(.566,.517+h,2.269-h*1.7),lamp(.85,.569+h,2.164-h*1.2),.011,white)
+      rod(lamp(.566,.517+h,2.269-h*1.7),lamp(.85,.569+h,2.164-h*1.2),.011,runningLight)
     }
     for (let j=0;j<3;j++) {
       const x=.622+.082*j
@@ -218,12 +278,37 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     const duct = box(s*.706,.298,2.254,.332,.256,.068,dark)
     duct.rotation.y=s*.22
     for (let j=0;j<3;j++) box(s*.713,.205+j*.074,2.285,.32,.018,.04,carbon).rotation.y=s*.22
-    for (const y of [.219,.347]) box(s*.908,y,2.112,.135,.021,.36,carbon).rotation.x=.22
+    if (front === 'sprint') {
+      for (let j=0;j<3;j++) {
+        const y=.184+j*.108, width=.223-j*.029
+        box(s*.926,y,2.112,width,.019,.401,carbon).rotation.x=.257
+        box(s*(.926+width/2),y,2.112,.014,.047,.401,pin).rotation.x=.257
+      }
+      rod(lamp(.483,.403,2.355),lamp(.606,.102,2.476),.011,metal)
+    } else if (front === 'endurance') {
+      // Night package recesses paired projectors inside each brake intake.
+      for (const x of [.625,.775]) {
+        const z=2.325-(x-.625)*.22
+        rod(lamp(x,.307,z-.06),lamp(x,.307,z),.074,carbon)
+        rod(lamp(x,.307,z),lamp(x,.307,z+.009),.061,metal)
+        rod(lamp(x,.307,z+.009),lamp(x,.307,z+.015),.05,runningLight)
+      }
+      box(s*.911,.203,2.109,.149,.022,.362,carbon).rotation.x=.15
+    } else {
+      for (const y of [.219,.347]) box(s*.908,y,2.112,.135,.021,.36,carbon).rotation.x=.22
+    }
     // Swan neck supports, side plates and rear lamps.
-    rod(lamp(.439,.738,-1.988),lamp(.439,1.176,-1.889),.032,carbon)
-    rod(lamp(.439,1.176,-1.889),lamp(.439,1.162,-2.142),.032,carbon)
-    box(s*.969,1.146,-2.14,.023,.19,.399,carbon).rotation.x=.105
-    box(s*.985,1.189,-2.14,.011,.027,.396,accent).rotation.x=.105
+    rod(lamp(.439,.738,-1.988),lamp(.439,wingY+.048,-1.889),.032,carbon)
+    rod(lamp(.439,wingY+.048,-1.889),lamp(.439,wingY+.034,-2.142),.032,carbon)
+    const plate = highWing ? .291 : lowWing ? .133 : .19
+    box(s*span,wingY+.018,-2.14,.023,plate,chord+.054,plates).rotation.x=.105
+    box(s*(span+.016),wingY+plate*.32,-2.14,.011,.027,chord+.051,pin).rotation.x=.105
+    if (highWing) {
+      rod(lamp(.439,.815,-1.977),lamp(.66,wingY-.014,-2.081),.021,carbon)
+    } else if (lowWing) {
+      sheet([[0,.758,-2.201],[.781,.75,-2.192],[.933,.731,-2.128]].map(([x,y,z])=>
+        [lamp(x,y-.042,z),lamp(x,y+.076,z-.088),lamp(x,y+.076,z-.123),lamp(x,y-.044,z-.1)]),paint)
+    }
     box(s*.539,.57,-2.28,.719,.133,.065,dark).rotation.y=-s*.169
     for (const y of [.555,.602]) rod(lamp(.226,y,-2.384),lamp(.883,y,-2.272),.012,red)
     // Underfloor exit and splayed diffuser vanes, clearing both tailpipes.
@@ -246,6 +331,9 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
   for (const s of [-1,1]) {
     reverse = s>0
     const sweep = [[0,2.409],[.535,2.401],[.852,2.337],[.964,2.238],[.995,2.068],[.998,1.832]]
+    if (front === 'sprint') {
+      for (const station of sweep) station[1] += .11*(station[1]-1.832)/.577
+    }
     const lip = (h,d,m) => sheet(sweep.map(([x,z])=>[[s*x,h,z],[s*x,h+d,z]]),m)
     lip(.061,.035,carbon)
     lip(.096,.015,accent)
@@ -259,7 +347,7 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     for (let j=0;j<3;j++) box(s*.271,.24+j*.044,-2.348,.265,.012,.018,dark)
   }
   reverse = false
-  wordmark((x,y)=>[x*.206,1.165-y*.018,-2.225+y*.175],white)
+  wordmark((x,y)=>[x*.206,wingY+.037-y*.018,-2.225+y*.175],white)
   box(0,.109,.22,1.301,.079,4.08,dark)
 
   box(0,.276,2.313,1.061,.308,.089,dark)
@@ -270,8 +358,10 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
   box(0,.411,2.383,.055,.055,.008,accent).rotation.z=.785
   box(0,.577,-2.329,.119,.06,.015,red)
   box(0,.292,-2.297,1.684,.21,.096,carbon)
-  box(0,1.128,-2.14,1.94,.047,.345,carbon).rotation.x=.105
-  box(0,1.175,-2.302,1.94,.033,.034,accent)
+  const wingPaint=zone(livery?.rearWing || livery?.wing,carbon)
+  box(0,wingY,-2.14,2*span+.002,.047,chord,wingPaint).rotation.x=.105
+  box(0,wingY+.047,-2.14-chord*.47,2*span+.002,.033,.034,accent)
+  if (highWing) box(0,wingY+.104,-2.235,2*span,.029,.156,wingPaint).rotation.x=.24
   // Cabin, shoulder straps, steering column and switch panel.
   box(0,.521,-.963,1.59,.789,.204,dark)
   box(.355,.603,-.474,.448,.797,.098,rubber).rotation.x=-.183
@@ -327,7 +417,7 @@ export function gt({ T, paint, accent, carbon, rubber, metal, glass, box, rod, m
     geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
     geo.setIndex(faces)
     geo.computeVertexNormals()
-    const finish = material === paint ? paint : material.clone()
+    const finish = material === primary ? primary : material.clone()
     finish.side = T.DoubleSide
     const panel = mesh(geo,finish)
     if (material === glass) {

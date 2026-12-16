@@ -281,3 +281,70 @@ test('2025 F3 tyres have 640 mm outside diameter and the F2 wheel fits both cars
   const f2=wheel('F2'), f3=wheel('F3');
   assert.deepEqual(geometry(f2,api.surfaces).pos,geometry(f3,api.surfaces).pos);
 });
+
+import {profiles} from '../../car-studio/profiles.mjs';
+
+function garageStore() {
+  const saved=new Map();
+  return {rev:0,get:(k,d)=>saved.get(k)??d,
+    set(k,v){ saved.set(k,v); this.rev++; return true; },
+    keyRevision(){return this.rev;}};
+}
+
+test('native livery save, fit, draft and deletion stay with the model and team',()=>{
+  const store=garageStore();
+  const ctx=vm.createContext({});
+  runFiles(ctx,['js/car/liveries.js','js/car/custom-liveries.js']);
+  const custom=vm.runInContext('CustomLiveries',ctx);
+  const team=api.teams.find(t=>t.id==='ferrari');
+  const open=model=>custom.create({store,model});
+  const ids=['','F2','F3','GT'];
+  for (const [i,id] of ids.entries()) {
+    const paint=open(id);
+    assert.equal(paint.getLiveryId(team.id),'default');
+    assert.equal(paint.getCustomLiveries(team.id).length,0);
+    const liv={id:'custom_one',name:id||'F1',c1:[i/4,.2,.1],c2:[.2,.3,.5]};
+    assert.ok(paint.saveAndFitLivery(team.id,null,liv).ok);
+    assert.equal(paint.getLiveryId('mercedes'),'default');
+  }
+  for (const [i,id] of ids.entries()) {
+    const paint=open(id);
+    assert.equal(paint.getCustomLiveries(team.id)[0].name,id||'F1');
+    assert.equal(paint.resolveLivery(team).c1[0],i/4);
+    paint.livDraftOverride={teamId:team.id,liv:{id:'draft',c1:[1,0,0],c2:[0,1,0]}};
+    assert.equal(paint.resolveLivery(team).id,'draft');
+    assert.equal(open(id).resolveLivery(team).id,'custom_one');
+  }
+  assert.ok(open('F3').removeCustomLivery(team.id,'custom_one'));
+  assert.equal(open('F3').getLiveryId(team.id),'default');
+  for (const id of ['','F2','GT']) assert.equal(open(id).getLiveryId(team.id),'custom_one');
+});
+
+test('class hardware reloads independently and invalidates a parked and playable build',()=>{
+  const store=garageStore(), designs=profiles(store);
+  const team=api.teams.find(t=>t.id==='mercedes');
+  const parts=api.parts.getFactorySetup(team), original=JSON.stringify(parts);
+  const setup={profiles:designs,team:()=>team,garageSeat:()=>team.drivers[0],
+    getTeamParts:()=>parts,previewKey:()=>team.id,livery:()=>team.livery};
+  for (const id of ['F2','F3','GT']) {
+    const current=fittedModel(raceModel,setup,api,id);
+    const standard=current();
+    assert.equal(designs.read(id,team.id).front,'standard');
+    designs.change(id,team.id,{front:'sprint',rear:'sprint',body:'endurance',trim:'lime',band:'red',rim:'gold'});
+    const next=current();
+    assert.notEqual(next.key,standard.key);
+    assert.equal(current(),next);
+    assert.equal(profiles(store).read(id,team.id).trim,'lime');
+    assert.equal(designs.read(id,'ferrari').front,'standard');
+    assert.notDeepEqual(next.build().pos,standard.build().pos);
+    assert.ok(next.build().pos.every(Number.isFinite));
+    next.release();
+  }
+  designs.change('GT',team.id,null);
+  assert.equal(designs.read('GT',team.id).trim,'standard');
+  assert.equal(designs.read('F2',team.id).trim,'lime');
+  store.set('carDesign.F3.mercedes',{front:'bad',rim:42});
+  assert.equal(designs.read('F3',team.id).front,'standard');
+  assert.equal(designs.read('F3',team.id).rim,'standard');
+  assert.equal(JSON.stringify(parts),original);
+});

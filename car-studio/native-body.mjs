@@ -6,16 +6,24 @@ function profile(id,api) {
   return id==='F2' ? 'vantrel' : 'lowline';
 }
 
-// Build the same chassis as the garage, including the closed wing elements.
-// The class fit runs on F1 coordinates before the driver and moving wheels join.
-export function nativeBody(id, api, parts, cockpit=false) {
-  const {wheelKit:car,team,num}=api;
+// Keep the garage's resolved livery immutable. Native zones follow the fitted
+// nose and sidepods, including Car3D's own near-camera stripe and glare rules.
+function classPaint(id,api) {
+  const {team}=api;
   const livery={...(api.livery ?? team?.livery),bodyStyle:profile(id,api)};
   // The garage has already resolved these onto the fitted parts. Replaying
   // them inside Car3D would overwrite the subsequent F2/F3 adjustments.
-  for(const key of Object.keys(car.PART_STYLE_FIELDS)) delete livery[key];
+  for(const key of Object.keys(api.wheelKit.PART_STYLE_FIELDS)) delete livery[key];
   const primary=livery.c1 ?? team?.color ?? (id==='F3' ? [.078,.808,.839] : [1,.282,.153]);
   const secondary=livery.c2 ?? team?.color2 ?? (id==='F3' ? [.863,1,.275] : [.965,.965,.929]);
+  return {primary,secondary,livery};
+}
+
+// Build the same chassis as the garage, including the closed wing elements.
+// The class fit runs on F1 coordinates before the driver and moving wheels join.
+export function nativeBody(id, api, parts, cockpit=false, paint=classPaint(id,api)) {
+  const {wheelKit:car,team,num}=api;
+  const {primary,secondary,livery}=paint;
   const {pos,nrm,idx,mat,col}=car.buildComplete(primary,secondary,{
     teamId:team?.id ?? "custom", num:num ?? team?.drivers?.[0]?.num ?? (id==="F3" ? 3 : 2), livery, parts,
     noWheels:true, noDriver:true, cockpit, halo:cockpit, ...car.garageDetail()
@@ -26,6 +34,7 @@ export function nativeBody(id, api, parts, cockpit=false) {
 // Use one body transform for paint, cabin and silhouette. Changing wheel
 // radius moves the uprights, never the driver's eye or the entire floor.
 export function fitChassis(id,spec,api,parts) {
+  const paint=classPaint(id,api);
   const {frontZ,rearZ,wheelY}=api.wheelKit.AXLES;
   const length=(spec.front[0]-spec.rear[0])/(frontZ-rearZ);
   const offset=spec.rear[0]-rearZ*length;
@@ -55,7 +64,7 @@ export function fitChassis(id,spec,api,parts) {
   }
   function point(y,z) { return [0,y*height,z*length+offset]; }
   function shell(cockpit) {
-    const data=nativeBody(id,api,parts,cockpit);
+    const data=nativeBody(id,api,parts,cockpit,paint);
     const {pos,nrm}=data;
     // Some factory ride/plank combinations put the skid blocks below zero.
     // Fit that last 45 mm independently so the tyres remain the contact patch.
@@ -77,5 +86,7 @@ export function fitChassis(id,spec,api,parts) {
     }
     return data;
   }
-  return {shell,point,hubPoint,transform,decals:{classBody:profile(id,api),parts,val:api.wheelKit.aeroLevelOf(parts)}};
+  const decals={classBody:paint.livery.bodyStyle,parts,val:api.wheelKit.aeroLevelOf(parts)};
+  decals.classLivery=paint.livery;
+  return {shell,point,hubPoint,transform,decals};
 }

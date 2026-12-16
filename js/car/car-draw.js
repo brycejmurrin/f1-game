@@ -692,7 +692,7 @@ const CarDraw = (function () {
     }
     const _decalPrefixCache = new Map();
     function decalKeyEntry(team) {
-      const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag ? "" : draftTag(team);
+      const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag && !team.classPaint ? "" : draftTag(team);
       if (c && c.rev === G.store.rev && c.tag === tag) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
       const e = { val, tag, rev: G.store.rev, full: new Map(), fullP: new Map() };
@@ -1261,7 +1261,7 @@ const CarDraw = (function () {
       // A loaded GLB is a static body and does not consume procedural part recipes;
       // keep its overlay on stable default/legacy anchors as setup options change.
       const legacyBody = !!carModelBuf && !state.classBody;
-      const rl = livOf(team);
+      const rl = state.classLivery || livOf(team);
       return cockpit ? getCockpitDecalMesh(legacyBody ? null : state.parts, team.id, rl.bodyStyle) :
         getCarDecalMesh(state.val, state.parts, legacyBody, team.id, rl.finShape, rl.spineHeight, state.classBody || rl.bodyStyle);
     }
@@ -1277,7 +1277,7 @@ const CarDraw = (function () {
       //
       // NOT folded into usePlayerSetup: that argument selects the player's
       // SETUP for teamDecalState above and means something else entirely.
-      const tex = decalTextureFor(team, num, usePlayerSetup);
+      const tex = decalTextureFor(setup?.classTeam || team, num, usePlayerSetup);
       if (mesh && tex) { _decalOpts.glow = night ? 0.35 : 0; V.gfx.drawDecal(mesh, modelMat, tex, _decalOpts); }
       // The race frees the parked previews once per frame, after its whole decal
       // queue (flushDecals). The garage draws one car straight through here and

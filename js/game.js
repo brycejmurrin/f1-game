@@ -1216,15 +1216,21 @@ function careerFitted(teamId) {
   const c = Career.inCareer() ? Career.data() : null;
   return c && teamId === c.team ? c : null;
 }
+// Career fits stay with the owned car. Free-play models have independent
+// builds in the existing parts namespace, including garage export and reset.
+const garageBuild = { model: "" };
+function partsOwner(teamId) {
+  return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && daily.current()?.class !== "standard" ? garageBuild.model + "_" : "") + teamId;
+}
 function getTeamParts(teamId) {
   const c = careerFitted(teamId);
   if (c) return { ...c.fitted };   // a COPY: the garage edits it, and a conflicted save must not mutate the live build (#5044)
-  return { ...Parts.getFactorySetup(Teams.LIST.find((t) => t.id === teamId)), ...store.get("parts." + teamId, {}) };   // unset = the works part
+  return { ...Parts.getFactorySetup(Teams.LIST.find((t) => t.id === teamId)), ...store.get("parts." + partsOwner(teamId), {}) };   // unset = the works part
 }
 function saveTeamParts(teamId, parts) {
   const c = careerFitted(teamId);
   if (c) { if (Career.conflicted && Career.conflicted()) return false; c.fitted = parts; Career.save(); return true; }
-  store.set("parts." + teamId, parts); return true;
+  store.set("parts." + partsOwner(teamId), parts); return true;
 }
 
 // ---------- liveries (custom paint jobs) ----------
@@ -3493,7 +3499,8 @@ const updateHud = hud.updateHud;
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
-const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
+const { buildSetup, openSetup, lookRowSpecs, setModelPaint, openPaint } = SetupUI.create(G, customLiv, {
+  modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
   teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
@@ -3514,7 +3521,7 @@ _pitCrewDrawn = pitCrewDrawn;   // __apex.pit() reads G.pitCrewDrawn to prove th
 // (js/garage/setup-camera.js). Constructed HERE rather than with the other
 // panels further down: CustomTeam.create() takes spMeshBust as a value, so
 // the module has to exist by then.
-const setupCam = SetupCamera.create(G, { resolveLivery, partsVisualKey, drawAeroFlaps,
+const setupCam = SetupCamera.create(G, { resolveLivery, partsVisualKey, drawAeroFlaps, setModelPaint, openPaint,
   prepareExterior: async (id) => {
     const idx = Tracks.LIST.findIndex((t) => t.id === id); if (idx < 0) return null;
     const ok = await Promise.all([ensureGarageExterior(), ensureScenery(idx), ensureLightPresets()]);

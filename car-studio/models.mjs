@@ -91,13 +91,13 @@ export function cabinTrim(id,transform) {
   return root;
 }
 
-export function build(id,{race=false,parts,num,column,paint,accent}={}) {
+export function build(id,{race=false,parts,num,column,paint,accent,profile,livery}={}) {
   const spec=cars[id], root=new T.Group(), k=kit(root,spec);
   if(id==='GT') {
     // The race and garage use the selected team. Standalone study keeps its palette.
     if(paint) k.paint.color.setRGB(...paint,T.SRGBColorSpace);
     if(accent) k.accent.color.setRGB(...accent,T.SRGBColorSpace);
-    gt(k);
+    gt(k,profile,livery);
   }
   else if (!race) {
     k.parts=parts;
@@ -110,7 +110,7 @@ export function build(id,{race=false,parts,num,column,paint,accent}={}) {
   wheel.userData.steering=true;
   wheel.position.set(...(column ?? (id==='GT'?[.355,.795,.325]:[0,.655,.395])));
   wheel.rotation.x=.30;
-  const dash=steering(kit(wheel,spec),id,race);
+  const dash=steering(kit(wheel,spec),id,race,profile);
   root.add(wheel);
   return {root,paint:k.paint,dash};
 }

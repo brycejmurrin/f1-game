@@ -35,11 +35,24 @@ export function attach(out, layer, x=0, y=0, z=0) {
   for (const index of layer.idx) out.idx.push(offset+index);
 }
 
+// Vertex colours for the existing alloy and rubber materials. Standard
+// (or an unknown stored preset) falls through to the fitted wheel recipe.
+const rimColours = new Map([
+  ['silver', [.86,.89,.94]],
+  ['gold', [.94,.61,.19]],
+  ['black', [.085,.095,.12]]
+]);
+const bandColours = new Map([
+  ['red', [1,.055,.085]],
+  ['yellow', [1,.87,.025]],
+  ['white', [1,1,1]]
+]);
+
 export function runningGear(api,id,spec,parked,parts) {
   const gt=id==='GT', junior=id==='F3';
   const kit=api.wheelKit;
   const fitted=parts?._visual || {};
-  const tint=gt ? {} : api.wheels.tints(api.livery);
+  const tint=api.wheels.tints(api.livery);
   const brakes=fitted.brakes || {};
   const rim=gt ? [.52,.45,.31] : junior ? [.61,.63,.67] : [.28,.29,.33];
   const band=gt ? [.96,.78,.15] : junior ? [.96,.96,.92] : [.95,.19,.12];
@@ -47,11 +60,13 @@ export function runningGear(api,id,spec,parked,parts) {
   // and sidewall rings belong to the selected tyre or livery.
   const tyre={bandWidth:.065,...fitted.tyres};
   const style={spokes:gt?6:junior?8:5,spokeSplit:!junior,gunNut:true,tape:true,...fitted.wheels};
+  const rimColour=rimColours.get(api.profile?.rim) || tint.rim || style.rim || brakes.rim || rim;
+  const bandColour=bandColours.get(api.profile?.band) || tyre.band || band;
   const axles=[];
   for (const front of [true,false]) {
     const [z,track,y,width]=front?spec.front:spec.rear;
-    const {rotating,fixed}=kit.buildWheelLayers(width,tyre.band||band,
-      tint.cal||brakes.cal||[.78,.19,.07],tint.rim||style.rim||brakes.rim||rim,false,
+    const {rotating,fixed}=kit.buildWheelLayers(width,bandColour,
+      tint.cal||brakes.cal||[.78,.19,.07],rimColour,false,
       tyre,{...brakes,rotorScale:(junior ? .92 : 1)*(brakes.rotorScale||1)},
       style,tint.ink,tint.surf,1);
     for (const layer of [rotating,fixed]) fit(layer,y,spec.rim*.0127,kit.AXLES.wheelY,tyre.sipes);

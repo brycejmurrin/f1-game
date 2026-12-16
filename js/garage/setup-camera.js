@@ -1130,7 +1130,8 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     const base = new URL("car-studio/", document.baseURI);
     Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
       .then(([m, race]) => { modelPicker = m.install(modelBay, G.dashKph, {
-        previewKey, garageSeat, getTeamParts, livery: _spLiv, team: () => Teams.LIST[G.teamIdx],
+        previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
+        setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
         fixed: () => G.daily?.current()?.class === "standard",
       }, race.raceModel); })
       .catch(err => Log.warn("game", "Model picker unavailable", err));

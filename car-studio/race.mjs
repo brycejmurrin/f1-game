@@ -25,15 +25,23 @@ function bake(group, surfaces, exterior=false) {
 export function raceModel(id, api, parts) {
   const {surfaces,helmets,wheels,roll,mul,speed} = api;
   const spec = cars[id];
-  const tiers=classParts(id,parts);
+  const tiers=classParts(id,parts,api.profile);
   const fit=id==='GT' ? null : fitChassis(id,spec,api,tiers);
+  // Reuse the renderer’s isolated livery path for the class-specific sponsor
+  // atlas. A bounded per-team prefix entry keeps the F1 and AI caches intact.
+  if (fit?.decals.classLivery && api.team) {
+    const peerLivery=fit.decals.classLivery;
+    const peerKey=api.team.id+'~'+id;
+    const peerTag='~'+id+'-'+peerLivery.id;
+    fit.decals.classTeam={...api.team,peerLivery,peerKey,peerTag,classPaint:true};
+  }
   const eye=fit?.point(.82,-.20);
   const seat = id === 'GT'
     ? {right:-.355, up:1.043, forward:-.23, hood:.98, roof:1.65, back:.68, drop:2.3}
     : {right:0, up:eye[1], forward:eye[2], hood:.55, roof:1.38, back:1.17, drop:3.55};
   const tint=api.livery?.c1 ?? api.team?.color;
   const accent=api.livery?.c2 ?? api.team?.color2;
-  const {root,dash} = build(id,{race:true,column:fit?.point(.68,.26),paint:tint,accent});
+  const {root,dash} = build(id,{race:true,column:fit?.point(.68,.26),paint:tint,accent,profile:api.profile,livery:api.livery});
   const suit=tint ? tint.reduce((c,x)=>c*256+Math.round(Math.max(0,Math.min(x,1))*255),0) : spec.paint;
   const {body,head,hands} = driver(id,suit,fit);
   const steering = root.children.find(o=>o.userData.steering);
@@ -115,7 +123,7 @@ export function raceModel(id, api, parts) {
 
   function draw(gfx,c,base,ground,dt,paint,inside,livery) {
     gfx.draw(upload(gfx,inside ? cabin : shell),base,paint);
-    if (!inside) gfx.draw(upload(gfx,helmet(c,livery)),base,paint);
+    if (!inside) gfx.draw(upload(gfx,helmet(c,api.livery ?? livery)),base,paint);
     const steer = Math.max(-1,Math.min(1,c.steerVis || 0));
     const phase = wheels.phaseStep(c.speed,dt,spec.front[2],c.wheelLock || 0);
     front = wheels.wrapPhase(front+phase.front);
