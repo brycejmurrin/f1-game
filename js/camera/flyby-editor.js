@@ -542,19 +542,21 @@ function refreshRows() {
   }
 }
 
-/** CORNER_NS stops at T18, but Jeddah has 27 turns: grow the select to the built
- *  circuit's corner count and to the pose's own n, so T19+ shows and can be picked (#12560 E1). */
+/** CORNER_NS stops at T18, but Jeddah has 27 turns: fit the select to the built
+ *  circuit's corner count and the pose's own n, so T19+ shows and can be picked (#12560 E1). */
 function growCorners(el, n) {
-  let top = 0;
-  try { if (G.track && G.track.def && typeof TrackMaps !== "undefined") top = (TrackMaps.corners(G.track.def) || []).length; } catch (_) { top = 0; }
+  const base = +CORNER_NS[CORNER_NS.length - 1];
+  let top = base;
+  try { top = Math.max(top, TrackMaps.corners(G.track.def).length); } catch (_) { /* no circuit built: T1-T18 */ }
   if (typeof n === "number" && n === Math.floor(n) && n <= 99) top = Math.max(top, n);   // no circuit has 99 turns
-  const was = +(el.dataset.top || CORNER_NS[CORNER_NS.length - 1]);
-  for (let k = was + 1; k <= top; k++) {
+  if (+(el.dataset.top || base) === top) return;
+  for (const o of Array.from(el.children)) if (+o.value > base) el.removeChild(o);
+  for (let k = base + 1; k <= top; k++) {
     const o = document.createElement("option");
     o.value = o.textContent = String(k);
     el.appendChild(o);
   }
-  el.dataset.top = String(Math.max(top, was));
+  el.dataset.top = String(top);
 }
 
 function setU(v) {

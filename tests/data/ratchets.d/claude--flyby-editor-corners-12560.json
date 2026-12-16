@@ -1,7 +1,6 @@
 {
   "tree": {
     "assertPins": 1,
-    "assertPinsAll": 1,
-    "typeofGuards": 1
+    "assertPinsAll": 1
   }
 }

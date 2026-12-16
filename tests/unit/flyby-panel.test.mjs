@@ -348,12 +348,12 @@ function openEditor({ turns = 0, list = goodList(), extra = {} } = {}) {
     store: { get: (k, d) => (map.has(k) ? map.get(k) : d), set: (k, v) => { map.set(k, v); return true; } } });
   api.setApiLoader(() => {});
   api.openFlyby();
-  return { api, editor, byId, calls, map };
+  return { api, editor, byId, calls, map, sb };
 }
 
 test("#12560 E1: a 27-turn circuit's CORNER select shows and offers T20", () => {
   const list = goodList(); list[1].look[0] = { at: "corner", n: 20, off: 0, x: 0, y: 0.8 };
-  const { api, editor, byId } = openEditor({ turns: 27, list });
+  const { api, editor, byId, sb } = openEditor({ turns: 27, list });
   const sel = byId("fb-in-look0-n");
   // A real <select> ignores a value no option carries, and shows blank — the defect.
   const has = (v) => sel.children.some((o) => o.value === v);
@@ -363,6 +363,9 @@ test("#12560 E1: a 27-turn circuit's CORNER select shows and offers T20", () => 
   editor.refresh();
   assert.equal(sel.value, "20");
   assert.ok(has("27") && !has("28"), "options run to the circuit's last turn");
+  sb.TrackMaps = { corners: () => new Array(19) };   // a 19-turn circuit: the select shrinks back, n 20 kept
+  editor.refresh();
+  assert.ok(has("20") && !has("21"), "a smaller circuit drops the old circuit's extra turns");
   assert.equal(api.isOpen(), true);
 });
 
