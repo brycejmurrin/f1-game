@@ -447,9 +447,9 @@
    (measured 844px wide, 2026-09-18).
    So the button is built out of the cluster's own parts rather than a width:
    a ::before phantom stands in for the `‹` chip, #rs-duel-value sits on the
-   select's 7rem column, and the trailing glyph carries the `›` chip's terms.
+   select's 7.75rem column, and the trailing glyph carries the `›` chip's terms.
    NOT a fixed `calc(...)` width, and not rigid padding for the phantom: the
-   selects are 7rem here (the #rs-body override further down), and at UI SIZE
+   selects are 7.75rem here (the #rs-body override further down), and at UI SIZE
    200% on a 393px phone the cluster's chips shrink to their --tap-min floor —
    a constant width matches at one viewport and rigid padding put the value
    12.8px off at that zoom (both measured 2026-09-18).
@@ -474,8 +474,10 @@
      the three real boxes add up to, so the button meets row pressure exactly as
      they do — but a long value then squeezes ::before instead of pushing the
      plate's left edge out past the column (it ran 43px wide on the longest
-     legend name before this basis was pinned). */
-  flex: 0 1 calc(7rem + 2 * var(--chip-h) + var(--gap) * 0.7);
+     legend name before this basis was pinned). The terms are the live ones:
+     the selects' 7.75rem floor (#11110) and --rs-step, the row's step-chip
+     square (set on #rs-body with the Cycle 6 block below). */
+  flex: 0 1 calc(7.75rem + 2 * var(--rs-step) + var(--gap) * 0.7);
   /* The shared chip rule's `width: var(--chip-h)` still applies here and the
      button collapsed to one 40px square without this. */
   width: auto;
@@ -497,17 +499,17 @@
 /* The `‹` chip's square, with nothing drawn in it: DUEL has no step-back, but
    the column it would sit in is what puts the value under the selects. It is
    also the row's SLACK — shrink 200 against the value's 0, so a label too long
-   for a 7rem column eats this square instead of an ellipsis. Its floor is the
+   for a 7.75rem column eats this square instead of an ellipsis. Its floor is the
    select's own padding-inline, so the text never touches the plate edge. */
 #rs-body #rs-duel-open::before {
   content: "";
-  flex: 0 200 var(--chip-h);
-  width: var(--chip-h);
+  flex: 0 200 var(--rs-step);
+  width: var(--rs-step);
   min-width: calc(var(--gap) * 0.3);
 }
 #rs-duel-value {
-  /* 7rem is the floor and the common case — matching the #rs-body select
-     override further down this file, NOT the shared component's 8rem — so OFF
+  /* 7.75rem is the floor and the common case — matching the #rs-body select
+     override further down this file (#11110), NOT the shared component's 8rem — so OFF
      sits dead centre of the selects' column. The basis is the CONTENT above
      that, capped at one borrowed chip square: FASTEST RIVAL, the ON label, is
      115px against a 112px column and was the one value the row shows most
@@ -518,8 +520,8 @@
      — the square empties first, and only a value too long for even that
      truncates. */
   flex: 0 0 auto;
-  min-width: 7rem;
-  max-width: calc(7rem + var(--chip-h) - var(--gap) * 0.3);
+  min-width: 7.75rem;
+  max-width: calc(7.75rem + var(--rs-step) - var(--gap) * 0.3);
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
@@ -530,8 +532,8 @@
 }
 /* …and the trailing chevron matches the `›` chip it stands in for. */
 #rs-duel-open > [aria-hidden="true"] {
-  flex: 0 1 var(--chip-h);
-  width: var(--chip-h);
+  flex: 0 1 var(--rs-step);
+  width: var(--rs-step);
   min-width: var(--tap-min);
   text-align: center;
   font-size: calc(var(--fs-5) * 1.3);
@@ -844,21 +846,6 @@ body:not(.desktop) #mb-career-sub { font-size: var(--fs-micro); }
 #rs-body #rs-pocket { grid-column: 1 / -1; }
 #rs-body {
   --rs-step: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
-}
-#rs-body #rs-duel-open {
-  flex: 0 1 calc(7.75rem + 2 * var(--rs-step) + var(--gap) * 0.7);
-}
-#rs-body #rs-duel-open::before {
-  flex: 0 200 var(--rs-step);
-  width: var(--rs-step);
-}
-#rs-duel-value {
-  min-width: 7.75rem;
-  max-width: calc(7.75rem + var(--rs-step) - var(--gap) * 0.3);
-}
-#rs-duel-open > [aria-hidden="true"] {
-  flex: 0 1 var(--rs-step);
-  width: var(--rs-step);
 }
 @media (max-width: 480px) {
   @container sheet (max-width: 559.98px) {
