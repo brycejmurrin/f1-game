@@ -72,7 +72,7 @@ const NetLobby = (function () {
     // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
     let myRank = Infinity;
     const joinRank = (id) => Number(String(id).slice(1)) || 0;   // "gN" (mintGuestId) -> N
-    const { TEAM_OF, span, replace, summaryRow, rosterDriverName, rosterTeamShort } = LobbyRoster;
+    const { TEAM_OF, span, replace, summaryRow } = LobbyRoster;
     let friendQualifying = false;
     const sessions = new Map();
     let session = null;
@@ -316,7 +316,6 @@ const NetLobby = (function () {
             // waiting room, free the seat, and rotate the room code so the
             // evicted player cannot walk back in on the old one.
             selfReady = false;
-            _verify.delete(id); _verified.delete(id);
             if (rs().setNetRoom) rs().setNetRoom(true);
             // Only a CODE room rotates: a link/QR room never advertised one, and
             // minting it here left a public code up to expire later (H3-7).
@@ -813,7 +812,7 @@ const NetLobby = (function () {
       NetWire.on(made, QABORT, () => {
         if (role === "guest") {
           if (!friendQualifying) return;
-          if (qabortIngressGate && !qabortIngressGate.take()) return;
+          if (!qabortIngressGate.take()) return;
           releaseFriendQualiUI();
           return;
         }
