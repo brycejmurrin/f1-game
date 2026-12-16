@@ -134,6 +134,7 @@ var ParcFerme = (function () {
       G.dbgCam = cam;
     }
 
+    // Returns the shared poseScratch: publish it at once, never hold it across ticks.
     function poseNow() {
       const a = parkAnchor(G, subjectCar, anchorOut, sampleScratch);
       if (!a) return null;

@@ -26,9 +26,9 @@ const Broadcast = (function () {
       const a = cars[i - 1], b = cars[i];
       const v = Math.max(b.speed || 0, floor);
       const g = (a.prog - b.prog) / v;
-      if (!(g >= 0 && g < BATTLE_S)) continue; // NaN prog (a malformed trace row) fails too
+      if (!(g >= 0) || g >= BATTLE_S) continue; // NaN fails g >= 0 too
       let f = _fights[n];
-      if (!f) { f = { key: null, ahead: null, gapS: 0, score: 0 }; _fights[n] = f; }
+      if (!f) f = _fights[n] = { key: null, ahead: null, gapS: 0, score: 0 };
       f.key = b.key; f.ahead = a.key; f.gapS = g; f.score = g + i * 0.08;
       n++;
     }
