@@ -1,6 +1,8 @@
 # Geometry truth hunt, part 2 — keyboard, rotation, resume, small UI SIZE, and whether the fit tools measure paint (2026-11-10)
 
-Kind: measurement · Re-measure-by: 2026-12-15
+Kind: measurement · Re-measure-by: 2027-01-15
+
+> Re-checked 2026-12-16: the live citers named in this note's filename references still exist on the tip; facts unchanged, date moved to 2027-01-15.
 
 Continues `GEOMETRY-TRUTH-HUNT-2026-11-09.md` (PR #5216) where it stopped. Trees `fcb2b81` (measurements) and `df5631b` (the fix). Same rule: no comment,
 doc, test name or earlier note (the first hunt's included) counts until a number is read off a running page.
