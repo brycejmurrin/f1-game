@@ -439,6 +439,41 @@ const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
 const adoptionBlocked = (labels, red = false) => labels.some((label) => ["hold", ...(red ? [] : ["land"]), ...PARK_LABELS].includes(label));
 const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
+const RELEASE_OWNER_RE = /^releases PR #(\d+) — (\S+)/;
+
+/** The owner named on the newest `releases PR #<n> — <owner>` comment, else null. */
+function newestReleaseOwner(comments, number) {
+  let owner = null, at = -Infinity;
+  for (const c of comments || []) {
+    const line = String(c?.body || "").split(/\r?\n/, 1)[0];
+    const m = RELEASE_OWNER_RE.exec(line);
+    if (!m || Number(m[1]) !== Number(number)) continue;
+    const t = Date.parse(c?.created_at || 0);
+    if (t >= at) { at = t; owner = ownerKey(m[2]); }
+  }
+  return owner;
+}
+
+/** True when the newest owner act is another session's adopt, or a release not by `owner`. */
+function latestOwnerConflict(comments, number, owner) {
+  const latest = ownerEvents(comments, number).at(-1);
+  if (!latest) return false;
+  if (latest.kind === "adopt") return !sameOwner(leaseOwnerKey(latest.session), owner);
+  if (latest.kind === "release") {
+    const rel = newestReleaseOwner(comments, number);
+    return !(rel && sameOwner(rel, owner));
+  }
+  return false;
+}
+
+/** Same owner released after adopting: the saved marker may remain, but the lease cycle ended (#12720). */
+function ownReleaseEndedAdoption(comments, number, owner) {
+  const latest = ownerEvents(comments, number).at(-1);
+  if (latest?.kind !== "release") return false;
+  const rel = newestReleaseOwner(comments, number);
+  return !!(rel && sameOwner(rel, owner));
+}
+
 /** The --foreign-green gate (#12638): the PR is a draft, every check run on its head is completed green, ready-gate
  *  exits 0, and the head did not move while ready-gate ran. → { ok } or { error, rc }. */
 function foreignGreenGate({ n, pr, owner, state, labels, checks, readyGate, get }) {
@@ -534,8 +569,8 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
     log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
-  const latest = ownerEvents(c.json, n).at(-1);
-  const otherOwnerEvent = latest && (latest.kind === "release" || !sameOwner(leaseOwnerKey(latest.session), owner));
+  const otherOwnerEvent = latestOwnerConflict(c.json, n, owner);
+  const freshAfterOwnRelease = ownReleaseEndedAdoption(c.json, n, owner);
   const owned = `gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`;
   if (chk.mine && !existing) {
     if (otherOwnerEvent) return log(`gh-body: #${n} saved lease conflicts with ownership history; adoption unresolved.`), 3;
@@ -547,7 +582,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const hasReceipt = (rows, line) => rows.some((row) => row?.body?.split(/\r?\n/, 1)[0] === line);
   if (chk.mine && hasReceipt(c.json, receiptLine(existing[1], existing[3]))) {
     if (otherOwnerEvent) return log(`gh-body: #${n} ownership changed since the adoption receipt.`), 3;
-    return log(owned), 0;
+    if (!freshAfterOwnRelease) return log(owned), 0;
   }
 
   if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels, !!red)) {
@@ -557,7 +592,19 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   let expected = existing?.[2];
   let id = existing?.[3];
   if (chk.mine) {
-    if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
+    if (freshAfterOwnRelease) {
+      const res = leaseWord(handoffLease(cur).owner) === "released" || !chk.until || Date.parse(chk.until) <= now()
+        ? applyOp(cur, "lease", dur, { owner, now: now() })
+        : { body: cur, change: null };
+      if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+      id = randomUUID();
+      expected = adoptionState(res.body, c.json, n);
+      const marker = `<!-- adoption: ${sha} ${expected} ${id}${red ? ` red:${encodeURIComponent(red)}` : ""} -->`;
+      prepared = res.body.replace(ADOPTION, marker);
+      const w = patch("pulls", n, prepared, false, cur);
+      if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+      if (res.change) { log(`- ${res.change.was}`); log(`+ ${res.change.now}`); }
+    } else if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
         chk.owner !== owner || adoptionState(cur, c.json, n) !== expected) {
       return log(`gh-body: #${n} pending adoption no longer matches the head, lease or ownership history.`), 3;
     }
