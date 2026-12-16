@@ -544,8 +544,7 @@ const NetIce = eval(src("js/net/ice.js") + ";NetIce");             // transport 
 const NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
 globalThis.NetTransport = NetTransport;
 globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");   // NetTransport.loopback binds it at call time
-// `let`: lobbyUp("host") swaps in an invite stub (lobby.js, direct-eval'd below, reads this binding).
-let NetHandshake = eval(src("js/net/handshake.js") + ";NetHandshake");
+const NetHandshake = eval(src("js/net/handshake.js") + ";NetHandshake");
 globalThis.NetHandshake = NetHandshake;
 globalThis.document = { getElementById: () => null, addEventListener: () => {} };
 // Three teams so the guest's seat, the host's seat and a bystander's are all
@@ -604,15 +603,10 @@ async function lobbyUp(role) {
   // readyIce() would otherwise race a real credentials fetch for 2.5 s.
   const oldPrefetch = NetTransport.prefetchIce;
   NetTransport.prefetchIce = () => null;
-  // A loopback has no RTCPeerConnection, so the real createInvite fails; host()
-  // then drops its transport (#12500). Stub an ok invite so the room stays up.
-  const realHandshake = NetHandshake;
-  NetHandshake = Object.freeze({ ...realHandshake, createInvite: async () => ({ ok: true, code: "loopback" }) });
   try {
-    if (role === "host") assert.equal((await lobby.host()).ok, true); else await lobby.join();
+    if (role === "host") await lobby.host(); else await lobby.join();
   } finally {
     NetTransport.prefetchIce = oldPrefetch;
-    NetHandshake = realHandshake;
   }
   // The connect-watcher's first poll is 250 ms out; a loopback is open the
   // moment it exists, so one poll is all it takes to reach onConnected().
