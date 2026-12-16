@@ -552,3 +552,26 @@ test("legacy recovery does not turn a rejected career's season alias into standa
   assert.equal(plan.envelope, null);
   assert.equal(plan.skipped[0].reason, "nan-money");
 });
+
+// #12466 B5: a career section read() accepts is never refused too-large by CareerBackup.validate on apply.
+// The door re-wraps (slot wrappers) and migrates each row (v0 → CAREER_V adds defaults) before validate's
+// 5 MiB check, so the section cap keeps headroom: at the cap, with the oldest rows, the door still applies.
+test("career section at its cap applies through the door; over it, read() refuses it up front (#12466 B5)", async () => {
+  const h = await boot();
+  const file = plain(fixture("career-v1.json"));
+  for (const k of Object.keys(file.careers)) if (/^career\./.test(k)) file.careers[k] = { ...file.careers[k], v: 0 };
+  const sized = (bytes) => {
+    const f = plain(file); f.careers["career.driver.1"].notes = "";
+    f.careers["career.driver.1"].notes = "n".repeat(bytes - new Blob([JSON.stringify(f.careers)]).size);
+    return { format: h.SF.FORMAT, v: h.SF.V, sections: { career: { v: h.CAREER_V, data: f.careers } } };
+  };
+  const at = sized(h.SF.SECTION_CAP.career);
+  assert.ok(plain(h.SF.read(at)).sections.career, "read() accepts the section at its cap");
+  const r = plain(await h.SF.applyDoor("career", at));
+  assert.equal(r.ok, true, "accepted by read(), applied by the door: " + r.reason);
+  assert.equal(h.slot("driver", 1).notes.length > 5e6, true, "the padded slot landed");
+  const over = sized(h.SF.SECTION_CAP.career + 1);
+  assert.equal(plain(h.SF.read(over)).sections.career, undefined, "one byte over: read() leaves it out");
+  const h2 = await boot(), o = plain(await h2.SF.applyDoor("career", over));
+  assert.deepEqual([o.applied, o.skipped, h2.slot("driver", 1)], [0, 1, null], "skipped and named, nothing written");
+});

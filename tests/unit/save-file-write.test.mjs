@@ -230,3 +230,26 @@ test("pin: only SaveFile.write builds a save file and SaveFile.download saves it
   assert.match(rec, /SaveFile\.write\([\s\S]*kind: "recovery"/, "the recovery export writes through SaveFile.write");
   assert.match(rec, /SaveFile\.download\(w\.file/, "and saves through its sink");
 });
+
+// #12466 B5: the career door re-wraps and migrates the section, then CareerBackup.validate holds it to the
+// same 5 MiB. A ~4.99 MB section that read() accepted was refused too-large on apply; read() now refuses it
+// up front (the end-to-end boundary through applyDoor lives in save-file-golden.test.mjs).
+test("read: a ~4.99 MB career section is refused up front, never accepted then refused on apply", () => {
+  const SF = boot();
+  const CAREER_FILE_CAP = SF.FILE_CAP["apex26-career-v1"];
+  assert.ok(SF.SECTION_CAP.career < CAREER_FILE_CAP, "the section cap keeps headroom below CareerBackup.MAX_BYTES");
+  const career = fixture("career-v1.json");
+  const pad = (bytes) => { const f = plain(career); f.careers["career.driver.1"].notes = ""; f.careers["career.driver.1"].notes = "n".repeat(bytes - new Blob([JSON.stringify(f.careers)]).size); return f; };
+  const near = pad(Math.floor(4.99 * 1024 * 1024));   // 4.99 MiB: under the 5 MiB file cap, over the section cap
+  const env = { format: SF.FORMAT, v: SF.V, sections: { career: { v: career.careers["career.driver.0"].v, data: near.careers } } };
+  assert.ok(new Blob([JSON.stringify(env.sections.career.data)]).size <= CAREER_FILE_CAP);
+  const r = plain(SF.read(env));
+  assert.equal(r.sections.career, undefined, "envelope: the section is left out");
+  assert.deepEqual(r.skipped, [{ section: "career", key: null, reason: "too-large" }]);
+  const legacy = plain(SF.read(near));
+  assert.equal(legacy.ok, true);
+  assert.equal(legacy.sections.career, undefined, "legacy career-v1: the section is left out too");
+  assert.deepEqual(legacy.skipped, [{ section: "career", key: null, reason: "too-large" }]);
+  // Under the section cap it reads as before.
+  assert.ok(plain(SF.read(pad(SF.SECTION_CAP.career - 4096))).sections.career);
+});

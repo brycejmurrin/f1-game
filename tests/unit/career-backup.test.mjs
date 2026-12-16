@@ -889,6 +889,18 @@ test("import merges the daily challenge per day and keeps the later streak; reco
   assert.equal(JSON.parse(d.disk.get("apex26.daily.v1")).streak.count, 2);
 });
 
+// #12466 B4: merging two lap-less day entries invented `laps: 0`; a side with laps keeps the larger count.
+test("daily merge invents no laps key when neither day has one", () => {
+  const h = loadHarness({ settingsExport: false });
+  const m = vm.runInContext("CareerBackupMerge", h.ctx).create({ cleanExtra: (_, v) => ({ ok: true, value: v }), DAY_RE: /^\d{4}-\d{2}-\d{2}$/ });
+  const days = (l, i) => JSON.parse(JSON.stringify(m.mergeDaily({ days: { "2026-12-01": l } }, { days: { "2026-12-01": i } }).days["2026-12-01"]));
+  const none = days({ best: 80 }, { best: 81, classes: { open: { best: 79 } } });
+  assert.equal("laps" in none, false, "no side has laps: none invented");
+  assert.equal("laps" in none.classes.open, false, "per class too");
+  assert.equal(days({ best: 80, laps: 2 }, { best: 81, laps: 5 }).laps, 5, "both sides: the larger count");
+  assert.equal(days({ best: 80 }, { best: 81, laps: 3 }).laps, 3, "one side: its count");
+});
+
 // #8161: the later streak used to win outright, so a Nov 26–30 file restored into a
 // Dec 1 profile read streak 1 (not 6) and the next day's lap missed DAILY DEVOTION.
 // Restore unions both runs of played days; a real gap still breaks the run.
