@@ -6,10 +6,14 @@
     "js/game.js": {
       "codeLines": 18,
       "lines": 14
+    },
+    "js/ui/hud.js": {
+      "codeLines": 1,
+      "lines": 1
     }
   },
   "tree": {
-    "eagerCodeBytes": 590,
+    "eagerCodeBytes": 635,
     "typeofGuards": 1
   }
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {field,score} from '../../car-studio/series.mjs';
+import {field,score,classPosition,createSeries} from '../../car-studio/series.mjs';
 
 const cars=Array.from({length:22},(_,i)=>({team:{id:'team'+(i>>1)},driverId:'car'+i}));
 test('mixed teams keep their class from qualifying to a reordered grid',()=>{
@@ -29,4 +29,58 @@ test('cup scores official order once per round, with no DNF or DSQ points',()=>{
   assert.deepEqual(second.tracks,['monza','spa']);
   assert.equal(second.table[0].points,43);
   assert.equal(second.table[0].wins,1);
+});
+
+test('equal points use finishing positions and shared ranks, never driver IDs',()=>{
+  const [a,b,c,d]=cars;
+  const first=score(null,[d,b,a,c],'spa');
+  // P2 + P4 ties P3 + P3 on 30 points. The runner-up finish breaks the tie.
+  const next=score(JSON.parse(JSON.stringify(first)),[d,c,a,b],'monza');
+  assert.deepEqual(next.table.map(r=>r.id),[d,b,c,a].map(r=>r.driverId));
+  assert.deepEqual(next.table.map(r=>r.rank),[1,2,2,4]);
+  assert.equal(score(next,cars,'spa'),next);
+  assert.equal(first.table[0].wins,1);
+  const legacy=score({tracks:['spa'],table:[{id:b.driverId,wins:1,points:25}]},[a],'monza');
+  assert.deepEqual(legacy.table.map(r=>r.rank),[1,1]);
+});
+
+test('class position responds to overtakes, retirement and disqualification',()=>{
+  const p=cars[0], get=field(cars,p,'GT','mixed');
+  assert.equal(classPosition([cars[2],cars[1],p],p,get),'GT P2');
+  assert.equal(classPosition([p,cars[2],cars[1]],p,get),'GT P1');
+  assert.equal(classPosition([{...cars[1],retired:true},{...cars[6],dsq:true},p],p,get),'GT P1');
+  assert.equal(classPosition([],p,get),'');
+});
+
+test('field choices follow the car, season qualifying and HUD use the effective field',t=>{
+  const label={textContent:'POS'},row={append(){}};
+  let controls;
+  globalThis.SettingRow={build:()=>({row}),wire:(_,c)=>controls=c,paint(){}};
+  globalThis.document={createElement:()=>({}),querySelector:()=>label};
+  t.after(()=>{ delete globalThis.document; delete globalThis.SettingRow; });
+  const game={session:'race',ranked:[cars[1],cars[0]]};
+  const series=createSeries({after(){}},{game,fixed:()=>false});
+  series.fit({id:'F3'});
+  controls.write('mixed');
+  series.fit({id:'GT'});
+  assert.equal(controls.read(),'same');
+  series.fit({id:'F3'});
+  assert.equal(controls.read(),'mixed');
+  const race=series.start(cars,cars[0],false,false);
+  race.hud();
+  assert.equal(label.textContent,'F3 P2');
+  race.release();
+  assert.equal(label.textContent,'POS');
+  game.seasonMode=true;
+  series.sync();
+  assert.equal(row.hidden,true);
+  assert.equal(series.key(),'F3/same');
+  game.seasonMode=false;
+  assert.equal(series.key(),'F3/mixed');
+  const trial=series.start(cars,cars[0],false,true);
+  [65,0,Infinity,61].forEach(trial.lap);
+  trial.hud();
+  assert.equal(label.textContent,'2/3');
+  trial.release();
+  assert.equal(label.textContent,'POS');
 });

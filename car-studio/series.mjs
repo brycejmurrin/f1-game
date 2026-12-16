@@ -16,31 +16,86 @@ export function field(cars,player,id,mode) {
   return c=>c?.driverId == null ? handling[id] : entries.get(c.driverId);
 }
 
+// Count back through wins, seconds and lower finishes. Older saves only
+// recorded wins, so retain those without inventing missing classifications.
+function compare(a,b) {
+  const diff=b.points-a.points || b.wins-a.wins;
+  if (diff) return diff;
+  for (let i=1;i<Math.max(a.finishes.length,b.finishes.length);i++) {
+    const places=(b.finishes[i] || 0)-(a.finishes[i] || 0);
+    if (places) return places;
+  }
+  return 0;
+}
+
 export function score(previous,cars,track) {
-  const table = new Map(previous?.table?.map(row=>[row.id,{...row}]));
+  if (previous?.tracks.includes(track)) return previous;
+  const table=new Map(previous?.table.map(row=>[row.id,{...row,finishes:[...row.finishes || []]}]));
   for (const [i,c] of cars.entries()) {
     const id=c.driverId;
-    const result=table.get(id) || {id,name:c.name || c.code,points:0,wins:0};
+    const result=table.get(id) || {id,name:c.name || c.code,points:0,wins:0,finishes:[]};
     if (!c.retired && !c.dsq) {
       result.points+=points[i] || 0;
       if (!i) result.wins++;
+      result.finishes[i]=(result.finishes[i] || 0)+1;
     }
     table.set(id,result);
   }
-  return {tracks:[...previous?.tracks || [],track],table:[...table.values()].sort((a,b)=>
-    b.points-a.points || b.wins-a.wins || String(a.id).localeCompare(String(b.id)))};
+  const rows=[...table.values()].sort(compare);
+  rows.forEach((row,i)=>{ row.rank=i && !compare(rows[i-1],row) ? rows[i-1].rank : i+1; });
+  return {tracks:[...previous?.tracks || [],track],table:rows};
 }
 
-function report(title,lines) {
+export function classPosition(ranked,player,get) {
+  const drive=get(player);
+  if (!drive || player.retired || player.dsq) return '';
+  let pos=0;
+  for (const c of ranked) {
+    if (get(c)!==drive || c.retired || c.dsq) continue;
+    pos++;
+    if (c===player) return drive.id+' P'+pos;
+  }
+  return '';
+}
+
+// Keep the main number and its position-change flash in overall race order.
+// The short label above it gives the class place or accepted trial lap count.
+function timing(game,player,get,mode,laps,tt) {
+  const label=(tt || mode==='mixed') && document.querySelector('#hud-box-pos .hud-label');
+  if (!label) return {};
+  const original=label.textContent;
+  let last=original;
+  function paint(text) {
+    if (text!==last) label.textContent=last=text;
+  }
+  return {
+    hud() {
+      if (tt) paint(laps.length+'/3');
+      else paint(game.session==='race' && !game.practice ? classPosition(game.ranked,player,get) || original : original);
+    },
+    restore() { if (label.textContent===last) paint(original); }
+  };
+}
+
+function report(title,lines,extra=[]) {
   const box=document.createElement('section');
   box.style.cssText='padding:12px;border-left:3px solid currentColor;margin-bottom:12px;background:#101821;color:#ecf6ff;font:14px/1.6 system-ui';
   const name=document.createElement('strong');
   name.textContent=title;
   box.append(name);
-  for (const line of lines) {
+  let parent=box;
+  for (const [i,line] of [...lines,...extra].entries()) {
+    if (i===lines.length) {
+      parent=document.createElement('details');
+      const toggle=document.createElement('summary');
+      toggle.textContent='Full standings';
+      toggle.style.cursor='pointer';
+      parent.append(toggle);
+      box.append(parent);
+    }
     const row=document.createElement('div');
     row.textContent=line;
-    box.append(row);
+    parent.append(row);
   }
   document.getElementById('results-table').prepend(box);
 }
@@ -55,15 +110,34 @@ function cupResult(id,player,cars,track) {
   const repeated=prev?.tracks?.includes(track.id);
   const cup=repeated ? prev : score(prev,cars,track.id);
   const saved=repeated || GameStore.store.set(key,cup);
-  const rows=cup.table.flatMap((r,i)=>i<3 || r.id===player.driverId ? [`P${i+1} ${r.name} · ${r.points} pts`] : []);
+  const lines=cup.table.map((r,i)=>`P${r.rank || i+1} ${r.name}${r.id===player.driverId?' (YOU)':''} · ${r.points} pts`);
+  const rows=lines.filter((_,i)=>i<3 || cup.table[i].id===player.driverId);
+  rows.push(cup.tracks.map(t=>Tracks.LIST.find(track=>track.id===t)?.name || t).join(' · '));
   if (repeated) rows.push('Already scored here. Choose another circuit.');
   if (!saved) rows.push('Standings could not be saved.');
-  else if (cup.tracks.length===3) rows.push('Cup complete · '+cup.table[0].name+' wins');
-  report(id+' CUP · '+cup.tracks.length+' / 3',rows);
+  if (cup.tracks.length===3) {
+    const leaders=cup.table.filter(r=>r.rank===1);
+    rows.push(leaders.length>1 ? 'Joint winners · '+leaders.map(r=>r.name).join(', ') : 'Cup complete · '+cup.table[0].name+' wins');
+  }
+  report(id+' CUP · '+cup.tracks.length+' / 3',rows,lines);
 }
 
 export function createSeries(anchor,setup,make) {
-  let id='',api,selected='same';
+  let id='',api;
+  const game=setup.game, choicesByClass=new Map();
+  const selected=()=>choicesByClass.get(id) || 'same';
+  const modeForSession=()=>game.seasonMode || game.timeTrial ? 'same' : selected();
+  function cupHint() {
+    const driver=GameStore.seasonDriverId(setup.team().id,game.driverIdx);
+    const cup=GameStore.store.get(cupKey(id,{driverId:driver}),null);
+    if (!cup?.tracks?.length) return 'Score on three different circuits with the same driver. Change field to pause.';
+    if (cup.tracks.length===3) return 'Cup complete. Your next cup race starts a fresh competition.';
+    const current=Tracks.LIST[game.trackIdx];
+    const points=cup.table.find(r=>r.id===driver)?.points || 0;
+    const venues=cup.tracks.map(t=>Tracks.LIST.find(track=>track.id===t)?.name || t);
+    return cup.tracks.length+'/3 · '+points+' pts · '+venues.join(', ')+
+      (cup.tracks.includes(current?.id) ? ' · Already scored here. Choose another circuit.' : ' · Next round available.');
+  }
   const choices=[['same','SAME CLASS'],['mixed','MULTICLASS'],['cup','3-RACE CUP'],['open','F1 RIVALS']];
   const {row}=SettingRow.build('rs-class-grid','RACE FIELD',choices);
   const help=document.createElement('p');
@@ -71,23 +145,25 @@ export function createSeries(anchor,setup,make) {
   row.append(help);
   anchor.after(row);
   function sync() {
-    row.hidden=!id || setup.fixed();
+    row.hidden=!id || setup.fixed() || game.seasonMode || game.timeTrial || game.netPlay?.active() || game.daily?.isActive();
     if (row.hidden) return;
-    SettingRow.paint(row,selected);
-    const hint=selected==='mixed' ? 'F2, F3 and GT · separate class results.'
-      : selected==='cup' ? 'Score in 3 one-off races on different circuits with the same driver. Select another field to pause.'
-      : selected==='open' ? 'Take on the faster F1 field.' : 'All teams race '+id+'.';
+    const choice=selected();
+    SettingRow.paint(row,choice);
+    const hint=choice==='mixed' ? 'F2, F3 and GT · separate class results.'
+      : choice==='cup' ? cupHint()
+      : choice==='open' ? 'Take on the faster F1 field.' : 'All teams race '+id+'.';
     help.textContent=hint+' '+(id==='GT' ? 'Try the Endurance preset.' : 'Full Weekend includes qualifying.')+
       ' Time Trial · set three clean laps for a consistency score.';
   }
-  SettingRow.wire(row,{read:()=>selected,write:value=>{selected=value;sync();}});
+  SettingRow.wire(row,{read:selected,write:value=>{choicesByClass.set(id,value);sync();}});
   function start(cars,player,season,tt) {
-    const car=id, kit=api, mode=season || tt ? 'same' : selected;
+    const car=id, kit=api, mode=season || tt ? 'same' : selected();
     const get=field(cars,player,car,mode);
     const rivals=new Map(), laps=[];
+    const clock=timing(game,player,get,mode,laps,tt);
     let scored=false;
     return {
-      get,
+      get, hud:clock.hud || (()=>{}),
       model(c) {
         const drive=get(c);
         if (!drive || c.human || !c.team) return null;
@@ -100,8 +176,8 @@ export function createSeries(anchor,setup,make) {
         }
         return rivals.get(team.id);
       },
-      release() { for (const rival of rivals.values()) rival.release(); rivals.clear(); },
-      lap(t) { if (t>0 && laps.length<3) laps.push(t); },
+      release() { clock.restore?.(); for (const rival of rivals.values()) rival.release(); rivals.clear(); },
+      lap(t) { if (Number.isFinite(t) && t>0 && laps.length<3) laps.push(t); },
       report() {
         const spread=Math.max(...laps)-Math.min(...laps);
         report(car+' · CONSISTENCY · '+laps.length+' / 3',laps.length===3 ?
@@ -123,7 +199,7 @@ export function createSeries(anchor,setup,make) {
       }
     };
   }
-  const series={sync,start,key:()=>id+'/'+selected,fit(model,kit) {
+  const series={sync,start,key:()=>id+'/'+modeForSession(),fit(model,kit) {
     const changed=id!==(model?.id || '');
     id=model?.id || '';
     api=kit;
