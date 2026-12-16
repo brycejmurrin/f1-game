@@ -415,7 +415,7 @@ var AudioPanel = (() => {
             setAttr(now, "aria-haspopup", "dialog");
             setAttr(now, "aria-controls", "spotifypanel");
             setAttr(now, "aria-label", nowText + " — Open Spotify player");
-          } else if (now.getAttribute("role") === "button") {
+          } else if (now.getAttribute?.("role") === "button") {
             for (const name of ["role", "tabindex", "aria-haspopup", "aria-controls", "aria-label"]) now.removeAttribute(name);
           }
         }

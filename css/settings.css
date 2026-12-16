@@ -581,8 +581,13 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   background: var(--plate); color: var(--text); border: 1px solid var(--plate-line); border-radius: var(--r-sm);
   font: inherit; font-size: var(--fs-micro); font-weight: 700; white-space: normal; cursor: pointer;
 }
-#spotifypanel :is([data-result-part="from"], [data-result-part="queue"]):enabled:is(:hover, :focus-visible) {
+#spotifypanel :is([data-result-part="from"], [data-result-part="queue"]):enabled:focus-visible {
   background: var(--plate-hover); border-color: var(--red);
+}
+@media (hover: hover) and (pointer: fine) {
+  #spotifypanel :is([data-result-part="from"], [data-result-part="queue"]):enabled:hover {
+    background: var(--plate-hover); border-color: var(--red);
+  }
 }
 #sp-queue-items { list-style: decimal inside; padding: 0; margin: 0; }
 #sp-queue-items > li.music-row {
