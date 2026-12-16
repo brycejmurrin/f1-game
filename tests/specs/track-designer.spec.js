@@ -141,7 +141,8 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   // #12195 / #12006 run 49354808275: the page navigated mid-test and boundingBox hung on "waiting for navigation to
   // finish" with no cause. Record any main-frame navigation from here, and the page's reload latches as it lands
   // (a context-loss self-heal sets apex26.ctxLostNotice; a module repair sets apex26.scriptRetry*), so the next one names its source.
-  // An annotation only, never an assert: the quarantine row's boundingBox signature must keep matching (#12275 decision 1, #12280).
+  // An annotation only, never an assert (#12275 decision 1). A tripwire since #12280 dropped the quarantine row after
+  // 38 first-try passes; a failure carrying this annotation reopens the cause hunt.
   const navs = [];
   page.on("framenavigated", (f) => { if (f === page.mainFrame()) navs.push(f.url()); });
   page.on("domcontentloaded", () => { if (navs.length) page.evaluate(() => Object.keys(sessionStorage).filter((k) => /ctxLost|gfxClaim|Retry|retry|Reload/.test(k)))

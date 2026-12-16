@@ -2255,6 +2255,7 @@
     "test:agent-contract": {
       "files": [
         "tests/unit/agentview-api-contract.test.mjs",
+        "tests/unit/chat-gateway-queue.test.mjs",
         "tests/unit/free-design-tools.test.mjs"
       ],
       "kind": "node"
