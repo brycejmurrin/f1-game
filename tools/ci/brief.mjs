@@ -194,13 +194,15 @@ export const SHEPHERD_LINE = fleetLoadLine("shepherd", " (skill `steward` refere
  *  SURVEY_LINE either): its one protocol is skill `fleet` references/sentinel.md (lib/roles.mjs fleetLoadLine). Pure. */
 export const SENTINEL_LINE = fleetLoadLine("sentinel");
 /** Design B (Bryce 2026-12-12; orchestrator decision 03:47Z): a hunter or planner TASK loads skill `fleet` and reads
- *  its role page, keeping the survey output rule; any other read-only TASK keeps SURVEY_LINE. Pure. */
+ *  its role page, keeping the survey output rule; a groomer or retro TASK (#12728, Bryce 2026-12-16) loads it too, and
+ *  its role page names its own output, so no survey clause; any other read-only TASK keeps SURVEY_LINE. Pure. */
 export const SURVEY_OUTPUT = "with the output rule `.claude/skills/steward/references/labels.md` §Hunt and survey output unless this brief names another output";
 /** #11896 P1: a hunter TASK's TASK: line ends on the owner/duplicate check (the planner's is its plannerTask step 2). */
 export const isHunter = (s) => s.kind === "TASK" && String(s.role || "").toLowerCase() === "hunter";
 export const surveyLine = (s) => {
   const k = String(s.role || "").toLowerCase();
-  return k === "hunter" || k === "planner" ? fleetLoadLine(k, `, ${SURVEY_OUTPUT}`) : SURVEY_LINE;
+  if (k === "hunter" || k === "planner") return fleetLoadLine(k, `, ${SURVEY_OUTPUT}`);
+  return k === "groomer" || k === "retro" ? fleetLoadLine(k) : SURVEY_LINE;
 };
 /** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. The
  *  shepherd is not one: it ships (SHEPHERD_LINE). Pure. */
