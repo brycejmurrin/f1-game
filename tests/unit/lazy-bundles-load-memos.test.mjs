@@ -288,6 +288,28 @@ test("a failed saves-data load drops the agent memo: the next loadAgentSurface r
   assert.ok(agentLoads >= 1);
 });
 
+// #12606: net, real-race and saves-data are independent doors; __apex boot waited for their sum, one after another.
+test("loadAgentSurface asks net, real-race and saves-data together, before any of them resolves (#12606)", async () => {
+  const SAVES = ["js/ui/settings-export-body.js"];
+  const pending = [];
+  const w = world({
+    load: (files) => {
+      if (files[0] === AGENT[0]) return Promise.resolve(true);
+      return new Promise((resolve) => pending.push({ file: files[0], resolve }));
+    },
+    roster: { LAZY_SAVES_DATA: SAVES, LAZY_SAVES_DATA_EDGES: [], LAZY_REAL_RACE: ["js/race/real-race.js"] },
+    globals: { NetPlay: {}, NetLobby: {}, RealRace: {} },
+    deps: { createNetwork: () => ({ wire() {} }), bindAgent() { w.ctx.__apex = {}; } },
+  });
+  const done = w.lb.loadAgentSurface();
+  await turns();
+  assert.deepEqual(pending.map((p) => p.file).sort(), [NET[0], "js/race/real-race.js", SAVES[0]].sort(),
+    "the three doors must all be asked before the first one answers");
+  w.ctx.SettingsExport = { loaded: () => true };
+  for (const p of pending) p.resolve(true);
+  await done;
+});
+
 // #11626 R4: with the REAL ScriptLoader, a presets fetch that never answers hits its deadline; the tag is removed but
 // can still evaluate. The next ensureLightPresets() must wait for it, not append a second <script> (redeclared const).
 test("a presets fetch stranded at the deadline is not re-injected by the next ensureLightPresets() (#11626 R4)", async () => {

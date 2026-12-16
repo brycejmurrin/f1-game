@@ -103,7 +103,10 @@ const M4 = (function () {
     if (l < 1e-12) { zx = 0; zy = 0; zz = 1; }
     else { zx/=l; zy/=l; zz/=l; }
     let xx=up[1]*zz-up[2]*zy,xy=up[2]*zx-up[0]*zz,xz=up[0]*zy-up[1]*zx;
-    l=Math.hypot(xx,xy,xz)||1; xx/=l; xy/=l; xz/=l;
+    l=Math.hypot(xx,xy,xz);
+    // up ∥ view (orbit el 90) zeroed x: cross with +Z; forward along Z takes x = +X.
+    if (l<1e-9) { xx=-zy; xy=zx; xz=0; l=Math.hypot(xx,xy)||(xx=1); }
+    xx/=l; xy/=l; xz/=l;
     const yx=zy*xz-zz*xy,yy=zz*xx-zx*xz,yz=zx*xy-zy*xx;
     out[0]=xx;out[1]=yx;out[2]=zx;out[3]=0;
     out[4]=xy;out[5]=yy;out[6]=zy;out[7]=0;
@@ -129,13 +132,7 @@ const M4 = (function () {
     const b06=a20*a31-a21*a30,b07=a20*a32-a22*a30,b08=a20*a33-a23*a30;
     const b09=a21*a32-a22*a31,b10=a21*a33-a23*a31,b11=a22*a33-a23*a32;
     let det=b00*b11-b01*b10+b02*b09+b03*b08-b04*b07+b05*b06;
-    if (!det) {
-      out[0]=1;out[1]=0;out[2]=0;out[3]=0;
-      out[4]=0;out[5]=1;out[6]=0;out[7]=0;
-      out[8]=0;out[9]=0;out[10]=1;out[11]=0;
-      out[12]=0;out[13]=0;out[14]=0;out[15]=1;
-      return out;
-    }
+    if (!det) { out.fill(0); out[0]=out[5]=out[10]=out[15]=1; return out; }
     det=1/det;
     out[0]=(a11*b11-a12*b10+a13*b09)*det;out[1]=(a02*b10-a01*b11-a03*b09)*det;
     out[2]=(a31*b05-a32*b04+a33*b03)*det;out[3]=(a22*b04-a21*b05-a23*b03)*det;

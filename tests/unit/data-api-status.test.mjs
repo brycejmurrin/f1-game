@@ -1053,11 +1053,11 @@ test("meetings(null) uses the clock season, never ?year=null", async () => {
   assert.match(path, /year=2024$/);
 });
 
-test("#11523 H3: F1API carries no cacheEntryT re-export (nothing in js/ reads it)", () => {
+test("#11523 H3 / #12554 K1: the transport exports only what api.js reads, and F1API re-exports none of its cache internals", () => {
   const context = vm.createContext({ AbortController, localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} }, Date, setTimeout, clearTimeout });
   seedLog(context);
   vm.runInContext(apiSource + ";globalThis.api=F1API", context, { filename: absSrc("js/data/api.js") });
-  assert.equal("cacheEntryT" in context.api, false);
+  assert.deepEqual(Object.keys(context.__transport).sort(), ["cancelAll", "forget", "request", "staleMark", "staleSince"]);
   assert.equal(typeof context.api.isoMicros, "function", "isoMicros is the shared export LIVE reads");
 });
 
@@ -1916,6 +1916,75 @@ test("G276: the LIVE delta cursors advance by parsed time and never to an undate
   live._mergeIntervalBatch(state, { values: {}, cursor: "2026-10-04T13:00:00.250123+00:00" });
   assert.equal(state.intervalCursor, "2026-10-04T13:00:00.250789+00:00", "sub-millisecond order is kept");
   assert.ok(calls.includes("2026-10-04T13:00:00.250123+00:00"), "the sub-ms order came from the shared F1API.isoMicros");
+});
+
+// #12554 A2: LIVE's 30 s refresh re-downloaded the whole session's /weather with ttl 0
+// and still wrote it to the cache. It is now a date>= delta like positions, never cached.
+test("#12554 A2: two LIVE refreshes ask weather as a date>= delta and never write it to the cache", async () => {
+  const rows = [
+    { air_temperature: 20, track_temperature: 30, humidity: 50, rainfall: 0, wind_speed: 1, date: "2026-10-04T12:58:00.000100+00:00" },
+    { air_temperature: 21, track_temperature: 31, humidity: 51, rainfall: 0, wind_speed: 2, date: "2026-10-04T12:59:00.000200+00:00" },
+  ];
+  let second = [];
+  const h = cacheTsHarness((url) => /\/weather/.test(url) ? (/date%3E=/.test(url) ? second : rows) : []);
+  const context = vm.createContext({ console, Map, Object, Array, Date, F1API: h.api });
+  vm.runInContext(liveTsSource + ";globalThis.__live=DataLive", context, { filename: absSrc("js/data/live.js") });
+  const live = context.__live;
+  const state = { positions: new Map(), positionCursor: null, intervals: {}, intervalCursor: null, weatherCursor: null, weather: null };
+  const refresh = async () => {
+    const feed = live._liveFeedRequests(h.api, 7, state, "LIVE");
+    await Promise.all([feed.position, feed.interval]);
+    return live._mergeWeatherBatch(state, await feed.weather);
+  };
+  assert.equal((await refresh()).airT, 21, "the first refresh paints the last row");
+  assert.equal((await refresh()).airT, 21, "a delta with no new row keeps the last reading");
+  const weatherUrls = h.urls.filter((u) => /\/weather/.test(u));
+  assert.equal(weatherUrls.length, 2);
+  assert.doesNotMatch(weatherUrls[0], /date%3E=/);
+  assert.equal(weatherUrls[1], "https://api.openf1.org/v1/weather?session_key=7&date%3E=" + encodeURIComponent(rows[1].date),
+    "the second weather URL carries the date>= cursor");
+  second = [{ air_temperature: 22, date: "2026-10-04T13:00:00Z" }];
+  assert.equal((await refresh()).airT, 22, "a new row replaces the reading");
+  assert.equal(state.weatherCursor, "2026-10-04T13:00:00Z");
+  assert.deepEqual([...h.store.keys()].filter((k) => /weather/.test(k)), [], "no weather body reaches localStorage");
+  await h.api.request(weatherUrls[0], 7 * 24 * 3600e3);
+  assert.equal(h.urls.filter((u) => /\/weather/.test(u)).length, 4, "nor the memory cache: a week-long read refetches");
+});
+
+// #12554 A1: latestByDriver parsed the previous row's stamp again on every row, and
+// cursorOf parsed every row a third time. One pass now parses each row once.
+test("#12554 A1: positions and intervals parse each row's stamp once and keep their output", async () => {
+  const rows = [];
+  for (let i = 0; i < 60; i++) {
+    const n = [1, 4, 16, 44][i % 4];
+    rows.push({ driver_number: n, position: (i * 7) % 20 + 1, gap_to_leader: i % 9 === 0 ? "+1 LAP" : i / 10,
+      date: new Date(Date.parse("2026-10-04T13:00:00Z") + ((i * 37) % 60) * 1000).toISOString().replace("Z", "0" + (i % 10) + "+00:00") });
+  }
+  rows.push({ driver_number: 4, position: 2, date: "" }, { driver_number: null, date: "2026-10-04T14:00:00Z" }, null);
+  const dated = rows.filter((r) => r && typeof r.date === "string");
+  const latest = new Map(), micros = (s) => { const ms = Date.parse(s); return ms * 1000 + +((/\.(\d+)/.exec(s) || [0, "0"])[1] + "000000").slice(3, 6); };
+  for (const r of rows) {
+    if (!r || r.driver_number == null) continue;
+    const p = latest.get(r.driver_number), t = micros(r.date);
+    if (!p || (!(micros(p.date) > t) && (Number.isFinite(t) || !Number.isFinite(micros(p.date))))) latest.set(r.driver_number, r);
+  }
+  const top = dated.reduce((a, r) => (Number.isFinite(micros(r.date)) && !(micros(a.date) >= micros(r.date)) ? r : a));
+  for (const method of ["livePositions", "liveIntervals", "sessionPositions", "sessionIntervals"]) {
+    const h = cacheTsHarness(() => rows);
+    let parses = 0;
+    h.FakeDate.parse = (v) => { parses++; return Date.parse(v); };
+    const out = await h.api[method](9);
+    assert.ok(parses <= rows.length, method + ": " + parses + " parses for " + rows.length + " rows");
+    assert.equal(out.cursor, top.date, method + " cursor");
+    if (/Positions/.test(method)) {
+      const want = [...latest.values()].map((r) => ({ num: r.driver_number, pos: r.position })).sort((a, b) => a.pos - b.pos);
+      assert.deepEqual(JSON.parse(JSON.stringify(out.values)), want, method);
+    } else {
+      const want = {};
+      for (const r of latest.values()) want[r.driver_number] = typeof r.gap_to_leader === "string" ? r.gap_to_leader : r.gap_to_leader;
+      assert.deepEqual(JSON.parse(JSON.stringify(out.values)), JSON.parse(JSON.stringify(want)), method);
+    }
+  }
 });
 
 test("G277: a 0-second or negative lap is not the fastest lap", async () => {

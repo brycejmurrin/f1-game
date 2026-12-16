@@ -27,15 +27,18 @@ function driver(dur = 80, r = 1600, speedKmh = 200) {
 async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false) {
   const dom = makeDom();
   const net = { urls: [], cancels: 0, hang: false };
-  const timers = new Map(), frames = new Map(), observers = [];
+  const timers = new Map(), frames = new Map(), observers = [], canvases = [];
   let nextId = 0;
   const makeElement = dom.document.createElement;
   dom.document.createElement = (tag) => {
     const node = makeElement(tag);
     node.ownerDocument = dom.document;
     if (tag === "canvas") {
-      const drawing = new Proxy({}, { get: (target, key) => target[key] || (() => {}) });
+      // per canvas: count its 2D calls, so a test can tell which bitmap a repaint touched
+      node._calls = 0;
+      const drawing = new Proxy({}, { get: (target, key) => target[key] || (() => { node._calls++; }) });
       node.getContext = () => drawing;
+      canvases.push(node);
       node.currentCSSZoom = 2;
       node._rect = { left: 0, top: 0, width: 330, height: 100 };
     }
@@ -124,7 +127,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
   for (const [id, fn] of timers) { timers.delete(id); fn(); }
   await Promise.resolve();
 
-  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context, dom, api, net };
+  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context, dom, api, net, canvases };
 }
 
 test("a DPR change under unchanged boxes refits the map canvas as well as the chart", async () => {
@@ -161,6 +164,71 @@ test("a lap with no DRS values gets no DRS gauge or legend toggle; a lap with th
   const some = (await openPopup(12)).popup;
   assert.ok(some.querySelector(".dh-gdrscell"), "a 2025 lap keeps the pill");
   assert.equal(labels(some).filter((t) => t === "DRS").length, 1);
+});
+
+test("a scrollable chart ignores vertical touch scrolling while preserving taps and horizontal scrubs", async () => {
+  const { popup, dom } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), clock = popup.querySelector("[data-chart-time]");
+  chart.style.touchAction = "pan-y";
+  const touch = (type, clientX, clientY, pointerId = 1) =>
+    dom.dispatch(chart, { type, pointerType: "touch", pointerId, clientX, clientY });
+  const play = popup.querySelector(".dh-tplay"), start = clock.textContent;
+  play.click();
+  const playing = play.textContent;
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 168, 52);
+  touch("pointermove", 170, 85);
+  touch("pointercancel", 170, 85);
+  assert.equal(clock.textContent, start);
+  assert.equal(play.textContent, playing);
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 160, 20);
+  touch("pointerup", 100, 28);
+  assert.equal(clock.textContent, start, "a vertical gesture stays locked even without pointercancel");
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 50, 52, 2);
+  assert.equal(clock.textContent, start, "a second finger cannot claim the scrub");
+  touch("pointermove", 220, 52);
+  assert.notEqual(play.textContent, playing);
+  assert.notEqual(clock.textContent, start);
+  const scrubbed = clock.textContent;
+  touch("pointerup", 220, 52);
+  touch("pointerdown", 90, 50);
+  assert.equal(clock.textContent, scrubbed);
+  touch("pointerup", 91, 50);
+  assert.notEqual(clock.textContent, scrubbed, "a tap seeks on release");
+});
+
+test("presets replace both drivers' channel selections without moving the scrubber", async () => {
+  const { popup, dom } = await openPopup();
+  const preset = popup.querySelector("[data-chart-preset]");
+  const chart = popup.querySelector(".dh-canvas");
+  const summary = popup.querySelector("#dh-telem-summary");
+  const choose = (value) => {
+    preset.value = value;
+    dom.dispatch(preset, { type: "change" });
+  };
+  const lines = popup.querySelectorAll(".dh-leg-line");
+  const active = () => lines.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.title.split(" ")[4]);
+  assert.equal(preset.value, "speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  const beforeScrub = summary.textContent;
+  dom.dispatch(chart, { type: "pointerdown", pointerId: 5, clientX: 165 });
+  dom.dispatch(chart, { type: "pointerup", pointerId: 5 });
+  const at = summary.textContent;
+  assert.notEqual(at, beforeScrub, "scrubbing advances the summary before presets change");
+  choose("pedals");
+  assert.deepEqual(active(), ["THR", "THR", "BRAKE", "BRAKE"]);
+  choose("gears");
+  assert.deepEqual(active(), ["GEAR", "GEAR", "RPM", "RPM"]);
+  lines[0].click();
+  assert.equal(preset.value, "custom");
+  assert.deepEqual(active(), ["SPEED", "GEAR", "GEAR", "RPM", "RPM"]);
+  choose("all");
+  assert.equal(active().length, 12, "six available channels per driver, including DRS");
+  choose("speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  assert.equal(summary.textContent, at);
 });
 
 test("column-only resizing refits the telemetry map", async () => {
@@ -280,4 +348,54 @@ test("lap context waits for its panel to open, and leaving the tab cancels a con
   assert.equal(net.urls.filter((u) => u.includes("/location?")).length, 1, "opening the panel starts the context load");
   assert.equal(api.closeTelemPopup(true), true, "a pending context load counts as in-flight work");
   assert.equal(net.cancels, 1, "leaving the tab cancels it");
+});
+
+// #12553 V1: a legend toggle ran buildBases, which re-rendered the whole track map (and dropped the onboard bitmap)
+// and the delta chart, though only the traces read view.visible / visibleC. The offscreen bases are the canvases
+// outside the DOM: a toggle may repaint the chart's base only.
+test("a legend toggle repaints the trace base only, never the map or delta base", async () => {
+  const { popup, canvases } = await openPopup();
+  const offscreen = () => canvases.filter((c) => !c.parentNode);
+  const touched = () => offscreen().filter((c) => c._calls > 0);
+  const buttons = popup.querySelectorAll(".dh-legend-item");
+  const line = buttons.find((b) => / \(solid\)$/.test(b.title)), both = buttons.find((b) => / for both drivers$/.test(b.title));
+  assert.ok(line && both, "the compare legend has per-driver and both-driver toggles");
+  assert.ok(offscreen().length >= 3, "chart, map and delta bases are offscreen");
+  for (const button of [line, both, line, both]) {
+    canvases.forEach((c) => { c._calls = 0; });
+    button.click();
+    assert.equal(touched().length, 1, "one offscreen base repainted: the traces (" + button.title + ")");
+    assert.ok(canvases.some((c) => c.parentNode && c._calls > 0), "and the visible frame composites again");
+  }
+});
+
+test("trace, gap and touch controls share one clock and pause on a sample", async () => {
+  const { popup, dom, frames } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), gap = popup.querySelector(".dh-delta");
+  const time = popup.querySelector("[data-chart-time]");
+  const [prev, next] = popup.querySelector("[data-chart-seek]").querySelectorAll("button");
+  assert.equal(time.parentNode.parentNode, popup.querySelector(".dh-transport"));
+  assert.equal(prev.getAttribute("aria-label"), "Previous sample");
+  assert.equal(next.getAttribute("aria-label"), "Next sample");
+  const press = (node, key) => dom.dispatch(node, { type: "keydown", key, preventDefault() {} });
+  assert.equal(chart.tabIndex, 0);
+  assert.equal(gap.tabIndex, 0);
+  prev.click();
+  assert.equal(time.textContent, "0:00.00");
+  popup.querySelector(".dh-tplay").click();
+  assert.equal(frames.size, 1);
+  press(chart, "ArrowRight");
+  assert.equal(frames.size, 0);
+  assert.equal(time.textContent, "0:00.10");
+  next.click();
+  assert.equal(time.textContent, "0:00.20");
+  press(gap, "ArrowLeft");
+  assert.equal(time.textContent, "0:00.10");
+  press(chart, "End");
+  next.click();
+  assert.equal(time.textContent, "1:20.00");
+  prev.click();
+  assert.equal(time.textContent, "1:19.90");
+  press(gap, "Home");
+  assert.equal(time.textContent, "0:00.00");
 });

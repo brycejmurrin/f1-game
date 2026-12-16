@@ -56,12 +56,6 @@ function strikesFor(raw, backend) {
 }
 function storedBackendPreference() {
   try {
-    if (typeof ApexXR !== "undefined" && ApexXR.bootPick) {
-      const xrPick = ApexXR.bootPick();
-      if (xrPick) return { pref: xrPick, unset: false }; // VR arm: non-persisted; never writes gfxBackend
-    }
-  } catch (_) { /* plan advisory */ }
-  try {
     const pref = readBackendPref();
     if (pref == null) return { pref: "three", unset: true };
     if (pref === "webgl2" || pref === "three" || pref === "webgpu") return { pref, unset: false };
@@ -234,11 +228,11 @@ let pref = "webgl2", pick = "", why = "";   // the resolved pick, the explicit o
 try {
   const stored = storedBackendPreference();
   pref = stored.pref; pick = stored.unset ? "" : stored.pref;
-  // Refresh apex26.xrCaps before sync bootPick (ms). ApexXR is LAZY_XR and is only
-  // fetched by XrBoot.mountUi, after this runs, so on a real boot it is undefined
-  // here and both ApexXR guards (this and storedBackendPreference) fall through to
-  // the 2D pick; they act only when the bundle is already resident (a spec that
-  // preloads it). Loading it earlier is NOT a drop-in: XRPlan's webgl2 path maps
+  // Refresh apex26.xrCaps (ms). ApexXR is LAZY_XR and is only fetched by
+  // XrBoot.mountUi, after this runs, so on a real boot it is undefined here and
+  // this guard is skipped; it acts only when the bundle is already resident (a
+  // spec that preloads it). The boot pick never reads the XR plan (#12574).
+  // Loading ApexXR earlier to steer the pick is NOT a drop-in: XRPlan's webgl2 path maps
   // to GLX, which has no attachXrSession, so an armed boot would land on a
   // renderer ENTER VR cannot use (the legacy XrBoot.ensureXrBackend TLX pin is
   // what works today). Fix the plan's backend first.

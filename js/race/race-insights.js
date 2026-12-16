@@ -18,11 +18,11 @@ const RaceInsights = (function () {
   // ── the rival drills' constants ────────────────────────────────────────────
   // Metres, all of them. The PACE rule governs SPEEDS — a metre is a metre at
   // every PACE — and these match the numbers the engine already races by:
-  // TOW_RANGE 34 is where the wake starts (js/physics/consts.js), 12 is the
+  // PhysicsConsts.TOW_RANGE (read live, never copied: #12621) is where the wake starts, 12 is the
   // window an AI defends in and 9 the one it concedes in (js/game.js
   // letPassCase), 2.4 is AiDrive.sideLevel(), and 8 is inside the 6 m where the
   // wake saturates, so "you have the whole tow" is true rather than nearly true.
-  const TOW_RANGE = 34, ATTACK_M = 12, SIDE_M = 2.4, WAKE_DONE_M = 8, LANE_M = 4;
+  const ATTACK_M = 12, SIDE_M = 2.4, WAKE_DONE_M = 8, LANE_M = 4;
   // PARITY IS NOT A FAIRNESS GESTURE — it is what makes the overtake real. An AI
   // concedes (js/game.js letPassCase) once a chaser holds +2.5·PACE m/s inside
   // 9 m for AiDrive.letPassDelay(awareness) seconds.
@@ -118,7 +118,7 @@ const RaceInsights = (function () {
           }
         } else {
           if (placeOf(c) === 1) { return refuse("YOU ARE LEADING — THERE IS NOBODY TO PASS"); }
-          if (!rival || gap > TOW_RANGE) { return refuse(mode === "overtake" ? "CLOSE ON THE CAR AHEAD FIRST" : "GET INTO THE WAKE OF THE CAR AHEAD"); }
+          if (!rival || gap > PhysicsConsts.TOW_RANGE) { return refuse(mode === "overtake" ? "CLOSE ON THE CAR AHEAD FIRST" : "GET INTO THE WAKE OF THE CAR AHEAD"); }
         }
         if (mode === "slipstream" && gap < WAKE_DONE_M) { return refuse("ALREADY THERE — DROP BACK FIRST"); }
         if (mode === "overtake") {
@@ -426,7 +426,7 @@ const RaceInsights = (function () {
         drill.closed = drill.gap0 - Math.abs(gap);
         if (gap > 0 && Math.abs(gap) <= WAKE_DONE_M) { finishDrill(current, c); return; }
         if (gap < -SIDE_M) { finishDrill(current, c); return; }   // went by: not the goal, not a failure
-        if (Math.abs(gap) > TOW_RANGE) { failDrill("dropped out of the wake"); finishDrill(current, c); return; }
+        if (Math.abs(gap) > PhysicsConsts.TOW_RANGE) { failDrill("dropped out of the wake"); finishDrill(current, c); return; }
         if (!moving) { failDrill("the car stopped"); finishDrill(current, c); return; }
         if (now - drill.time > 45) { failDrill("never closed the gap"); finishDrill(current, c); }
         return;
@@ -448,7 +448,7 @@ const RaceInsights = (function () {
         if (drill.phase2 === 1 && Math.abs((r.x || 0) - drill.rivalX0) > 0.6) drill.gifted = true;
         if (gap < -SIDE_M) { drill.clearT += step; if (drill.clearT >= CLEAR_S) { finishDrill(current, c); return; } }
         else drill.clearT = 0;
-        if (gap > TOW_RANGE) { drill.escapeT += step; if (drill.escapeT > 3) { failDrill("lost touch with the car ahead"); finishDrill(current, c); return; } }
+        if (gap > PhysicsConsts.TOW_RANGE) { drill.escapeT += step; if (drill.escapeT > 3) { failDrill("lost touch with the car ahead"); finishDrill(current, c); return; } }
         else drill.escapeT = 0;
         if (now - drill.time > 60) { failDrill("never got the move done"); finishDrill(current, c); }
         return;
@@ -490,7 +490,7 @@ const RaceInsights = (function () {
       // Losing the place to a genuinely faster car is a RESULT, not a failure:
       // the seconds you survived still bank.
       if (drill.placeNow > drill.place0) { finishDrill(current, c); return; }
-      if (Math.abs(gap) > TOW_RANGE) { drill.escapeT += step; if (drill.escapeT > 3) { finishDrill(current, c); return; } }
+      if (Math.abs(gap) > PhysicsConsts.TOW_RANGE) { drill.escapeT += step; if (drill.escapeT > 3) { finishDrill(current, c); return; } }
       else drill.escapeT = 0;
       // A defence against a car that never tried is not a result. Same shape as
       // the start drill's "the car never got away".

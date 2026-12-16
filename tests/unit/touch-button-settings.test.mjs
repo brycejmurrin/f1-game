@@ -643,6 +643,19 @@ test("changing absolute crossover on the phone leaves relative crossover intact"
   assert.equal(field("sliderEntry").value, "stay");
 });
 
+test("Controls keeps driving choices before profiles, including after reopening", () => {
+  const { dom, editor } = boot({ Input: {}, SettingRow: { paint() {} }, window: { addEventListener() {} } });
+  const panel = dom.document.createElement("div");
+  panel.id = "pm-panel-controls"; dom.body.appendChild(panel);
+  const steer = dom.document.createElement("div"), phone = dom.document.createElement("button");
+  steer.id = "pm-steer-item"; phone.id = "pm-phonepad";
+  panel.append(steer, phone);
+  const store = { get: (k, d) => d };
+  editor.mountControls(store);
+  editor.mountControls(store);
+  assert.deepEqual(Array.from(panel.children, el => el.id), [steer.id, "pm-button-profiles", phone.id]);
+});
+
 test("applying a Gamepad preset leaves the legacy pad key alone while a device profile is active (#6446)", () => {
   const bindings = { throttle: [7, 0], brake: [6, 1] };
   for (const profiled of [true, false]) {

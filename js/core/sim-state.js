@@ -274,6 +274,7 @@ var SimState = (function () {
     clear: (G) => { const m = pitMemo(G); if (m) m.clear(); },
   });
 
-  return Object.freeze({ register, names, has, describe, capture, restore, clear, VERSION, LIFE,
-    jsonClone, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
+  return Object.freeze({ register, capture, restore, clear, // the runtime API
+    // Test seams (#12604), read only by tests:
+    names, has, describe, VERSION, LIFE, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
 })();

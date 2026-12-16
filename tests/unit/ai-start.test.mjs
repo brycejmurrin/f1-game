@@ -67,3 +67,11 @@ test("startCalm: full while launching, fades out by calmUntil, never for a car t
   assert.equal(A.startCalm(false, 32, 30), 0.2, "calm fades over 10 s, not a step");
   assert.equal(A.START_ATTACK, 0.45);
 });
+
+test("#12618 launchPlan returns a fresh plan per call (no shared scratch)", () => {
+  const t = { awareness: 0.5, craft: 0.5, skill: 0.95 };
+  const a = A.launchPlan(t, 0.2), b = A.launchPlan(t, 0.8);
+  assert.notEqual(a, b);
+  assert.deepEqual(Object.keys(a), ["react", "grip"]);
+  assert.deepEqual(A.launchPlan(t, 0.2), a, "the first plan is not overwritten by the second call");
+});

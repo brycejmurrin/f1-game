@@ -1,6 +1,8 @@
 # Orchestration review — 2026-11-09
 
-Kind: design · Re-measure-by: 2026-12-15
+Kind: design · Re-measure-by: 2027-01-15
+
+> Re-checked 2026-12-16: the live citers named in this note's filename references still exist on the tip; facts unchanged, date moved to 2027-01-15.
 
 A PROPOSAL. Nothing here is a rule; no skill, hook, workflow or setting changes in this PR. Bryce, relayed by the
 orchestrator session: "deeply read our skills, mcps, tools, agents Md, and really consider how we should re design

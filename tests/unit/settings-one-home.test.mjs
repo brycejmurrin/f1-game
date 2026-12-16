@@ -52,3 +52,13 @@ test("DRIVING HELP and STEER ASSIST: one name each, the FINE sliders and their D
     assert.match(SHELL, new RegExp(`id="${from}"[^>]*data-settings-jump="${page}"[^>]*data-jump-target="${to}"`), `${from} → ${page} #${to}`);
   }
 });
+
+test("Controls leads with driving choices before tuning and phone pairing", () => {
+  const panel = SHELL.split('id="pm-panel-controls"')[1].split("</section>")[0];
+  let last = -1;
+  for (const id of ["pm-steer", "pm-throttlemode", "adv-feel-details", "pm-feel", "pm-tiltsimple", "pm-advanced", "pm-phonepad"]) {
+    const pos = panel.indexOf('id="' + id + '"');
+    assert.ok(pos > last, id + " in driving order");
+    last = pos;
+  }
+});

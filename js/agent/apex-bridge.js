@@ -1406,6 +1406,7 @@ const ApexBridge = (function () {
     if (_run !== run) return -1;
     // `since` (run.since) walks forward; `cutoff` stays the hello's time, the floor a command must be created after.
     const r = await gh("/comments?per_page=100&since=" + encodeURIComponent(run.since), { etag: run.etag });
+    if (_run !== run) return -1;   // #12597: stopped or relinked during the read; a stale 401 must not end the new link
     run.lastRes = r;
     run.errors = r.status === 200 || r.status === 304 ? 0 : run.errors + 1;
     if (r.status === 304) return 0;

@@ -1629,7 +1629,7 @@ const AiDrive = (function () {
   try { Log.info("game", "AiDrive ready"); } catch (_) { /* Log absent in isolated VM */ }
   if (typeof AiStrategy !== "undefined") AiStrategy.bindTraits(traits);   // the one bind (ai-strategy.js loads first); a racecraft-only VM has no AiStrategy
   return {
-    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, PACE_REF, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
+    lateralScale, paceTrim, diffCorner, laneClear, slowHazard, aiErs, aeroGrip, lateralScales, sbsLimits, cornerSpeed, traits, houseStyle, stuckThreshold, followGap, towGain, queueBrake, queueReach, sepClamp,
     humanInvMass, contactGive, steerDamp, unstuckPull,
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
     hungerOf,
@@ -1644,7 +1644,7 @@ const AiDrive = (function () {
     // Internals pinned only by the unit tests (ai-drive, ai-pass-complete) — no js/ reader outside this file
     // (audit4 P4/F8, #11719). Not API; ai-drive.test pins that every public key above has a js/ reader.
     _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
-      PACE_GAIN, passHunger, coverConcede, softPairEdgeN, pullReachM, lapperReach, otSide, passReach,
+      PACE_GAIN, PACE_REF, passHunger, coverConcede, softPairEdgeN, pullReachM, lapperReach, otSide, passReach,
       yawScale, otFireRate, PASS_EDGE, digOutBudget, queuePress }),
   };
 })();

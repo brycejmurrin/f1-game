@@ -179,10 +179,14 @@ the brief read back and then sent). Their results land in the caller's context a
 so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
 the orchestrator sees one line per session. That route is for WORKER waves only: the PR sentinel, the PR shepherd and
 an orchestrator successor come from the orchestrator's own `create_session` (dispatcher SKILL §Session or subagent). The ids to archive come from
-`node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page>`: one `ARCHIVE <id>…` line (a row
-whose summary says `UNOWNED #<n>` or `DONE`, or whose status category is `finished`; not already archived, not
-mid-turn, never the orchestrator, sentinel or shepherd). Pass that one list to the subagent; never call
-`archive_session` yourself.
+`node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page> [--handbacks <ledger>]`: one
+`ARCHIVE <id>…` line, judged on GitHub by the session's tag (#12653: the platform paraphrases the row's summary and
+never sets `finished`): an `apex:issue-<n>` or `apex:pr-<n>` whose PR is merged, closed, or ready + `land` +
+`watched=sentinel@…` (or whose issue is closed), an `apex:task-<slug>` once `completed`; else a `<session> UNOWNED #n
+<head7>` / `<session> DONE` line you wrote to the ledger on reading that message; else the row's own `UNOWNED`/`DONE`
+text. Never one already archived, mid-turn, failed, the orchestrator, sentinel or shepherd, nor the orchestrator anchor
+or its backup: it reads them from the Board's blocks, or `--blocks <saved #1780 comments>`, plus any `--keep <id>`;
+D-081. Pass that one list to the subagent; never call `archive_session` yourself.
 
 1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs
    `brief.mjs launch` per issue, writes `artifacts/tmp/orch/launch/issue-<n>.json` (the create_session args, as is)

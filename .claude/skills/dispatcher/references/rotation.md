@@ -1,5 +1,10 @@
 # Context thresholds and orchestrator rotation
 
+## Contents
+
+- Threshold
+- Orchestrator rotation
+
 ## Threshold
 
 The one home of every context number a brief, a hand-off or a skill states (D-068; others link here, never restate).
@@ -9,8 +14,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
   turn's context (~100k for an orchestrator) plus N. With #11904 (PROTECTED, awaiting Bryce's tap) it clamps that sum
   to 20k under the autocompact point (204k on this window), so a cap always fires before autocompact.
-- **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the newest
-  ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
+- **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the
+  newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
   compaction, the 3rd compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
   its last line reads `ROTATE` from the 3rd on;
   Bryce, 2026-12-14 06:41Z, #11894), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
@@ -48,17 +53,29 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 2. **Subscriptions.** Send `WATCH #<n>` to the PR sentinel for every PR you are subscribed to, wait for its `ok`,
    THEN `unsubscribe_pr_activity`; list them as the block's `watch:`.
 3. **Depth.** `lineage: <n>/8` is a session's depth in its `create_session` chain (a root Bryce started is 0; a
-   successor writes its predecessor's plus one). At 6 or more in your own block (`brief.mjs orchestrator` prints the
-   `needs:` line), do NOT `create_session`: post that line on the Needs comment and the status page and keep working
-   (compacting in place) until Bryce starts a fresh root from claude.ai (at 8 the platform refuses `create_session`,
-   `create_trigger` and `send_later`).
-4. **Successor.** Otherwise launch it with `create_session` into the `orchestrator` role's environment
-   (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links the comment.
-   Then step 5.
+   successor writes its LAUNCHER's depth plus one: the anchor's with an `anchor:` line, else its predecessor's;
+   `node tools/ci/brief.mjs lineage --next` prints it, D-081). With no anchor, at 6 or more in your own block
+   (`brief.mjs orchestrator` prints the `needs:` line), do NOT `create_session`: post that line on the Needs comment
+   and the status page and keep working (compacting in place) until Bryce starts a fresh root from claude.ai (at 8
+   the platform refuses `create_session`, `create_trigger` and `send_later`). A live depth-1 anchor keeps every
+   successor at depth 2, so no fresh root is due.
+4. **Successor.** With an `anchor:` line in the newest block (D-081), do NOT `create_session`: send
+   `SPAWN ORCH <hand-off comment url>` to the session `node tools/ci/brief.mjs send anchor "SPAWN ORCH <url>"` prints;
+   if that send fails with `inactive session`, re-run it with `--backup` and send the same line once to the backup.
+   Wait for `SPAWNED <title>`. Without an anchor line, launch it with `create_session` into the `orchestrator` role's
+   environment (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links
+   the comment. Then step 5.
 
 5. **One pointer.** Once the successor is launched, tell Bryce its title ONCE (one message, no id), then act on no
    further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
+
+**The anchor's side** (D-081; Bryce, 2026-12-16). The anchor is an idle depth-1 session (and a backup) the block's
+`anchor:` line names. On `SPAWN ORCH <url>` it calls `create_session` into the env `brief.mjs role orchestrator`
+prints (permission_mode `auto`) with the standard successor prompt linking `<url>`, replies `SPAWNED <title>` to the
+sender, and goes idle again. It runs no routines, holds no triggers, and never archives itself; no orchestrator,
+reaper or `orch-launch archive` archives it or its backup (`reapActs` and `archiveIds` skip both), and `lineage`
+never lists them as workers. Every successor carries the `anchor:` line forward unchanged.
 
 No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
 never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
@@ -72,7 +89,8 @@ session: session_01ExampleSuccessor
 account: brycejmurrin
 env-role: orchestrator
 triggers: trig_01ExampleFull, trig_01ExampleLight
-lineage: 3/8
+lineage: 2/8
+anchor: session_01ExampleAnchor (depth 1); backup session_01ExampleBackup
 watch: #7971, #7958
 sentinel: session_01ExampleSentinel
 shepherd: session_01ExampleShepherd
@@ -91,4 +109,5 @@ worker environment of a non-default account sets `APEX_ACCOUNT` to its key, or i
 stray SHIP/OPEN lines): it forwards to the successor only worker lines that arrive in that window (never Bryce's: step 5), each message verbatim as
 `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,
 disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
-archived by the successor, its unread messages forwarded first.
+archived by the successor, its unread messages forwarded first. Neither rule ever applies to the anchor or its backup
+(D-081): they are not predecessors and stay live.

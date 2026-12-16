@@ -41,6 +41,7 @@ test("codex-setup.sh exits 0 with a WARN when the checkout has no origin", (t) =
   stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
   const bin = path.join(dir, "stub-bin");
   const cache = path.join(dir, "npm-cache");
+  stub(bin, "node", "echo v22.12.0");
   stub(bin, "npm", `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; fi\nexit 0`);
   assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
   const r = spawnSync("bash", [script], {
@@ -49,6 +50,35 @@ test("codex-setup.sh exits 0 with a WARN when the checkout has no origin", (t) =
   assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
   assert.deepEqual(lines(r.stderr, "WARN "), ["WARN Codex setup: could not fetch claude/f1-game-project-26h3ng from origin; skipped the behind check."]);
   assert.equal(spawnSync("git", ["-C", dir, "config", "core.hooksPath"], { encoding: "utf8" }).stdout.trim(), ".githooks");
+});
+
+test("Codex --run selects the local Node 22 across fresh shells and passes arguments and status through", (t) => {
+  const dir = fixtureDir(t, "codex-run-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  const pin = fs.readFileSync(copyScript(dir, ".nvmrc"), "utf8").trim();
+  const bin = path.join(dir, "stub-bin");
+  stub(bin, "git", `[[ "$*" == "rev-parse --absolute-git-dir" ]] || exit 44
+echo "${dir}/git"`);
+  stub(bin, "node", "echo v24.0.0");
+  stub(bin, "uname", "echo x86_64");
+  stub(bin, "npm", `if [[ "$*" == "config get cache" ]]; then echo "${dir}/cache"; exit; fi
+[[ "$1" == install && "$6" == "node-linux-x64@${pin}" ]] || exit 45
+target="$3/node_modules/node-linux-x64/bin"
+mkdir -p "$target"
+printf '#!/usr/bin/env bash\necho v${pin}\n' > "$target/node"
+chmod +x "$target/node"
+echo install >> "${dir}/calls"`);
+  const run = (...args) => spawnSync("bash", [script, "--run", ...args], {
+    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}` }),
+  });
+  assert.equal(run().status, 2);
+  const first = run("node", "--version");
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stdout.trim(), `v${pin}`);
+  const second = run("bash", "-c", 'echo "$(node --version) $1"; exit 19', "_", "two words");
+  assert.equal(second.status, 19, second.stderr);
+  assert.equal(second.stdout.trim(), `v${pin} two words`);
+  assert.equal(fs.readFileSync(path.join(dir, "calls"), "utf8"), "install\n");
 });
 
 const LINT_BINS = "tools/env/install-lint-bins.sh";

@@ -750,7 +750,7 @@ const TrackBuildProps = (function () {
       // read undefined rx/ry (NaN face) and wrote arr[-k] as a silent no-op, so
       // the pre-seam part of the span got no limit tightening and no index.
       const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
-      const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
+      const span = SceneryStructures.fullLap(s0, s1, n) ? n - 1 : ((k1 - k0) + n) % n;
       const arr = side > 0 ? track.barR : track.barL;
       let prev = null;                  // previous recorded face point, for segments
       for (let i = 0; i <= span; i++) {
@@ -782,7 +782,7 @@ const TrackBuildProps = (function () {
       const halfW = Math.max(0, (width || 0) / 2);
       // Same sign-safe wrap as scanBarrier — negative s0 crossed the seam.
       const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
-      const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
+      const span = SceneryStructures.fullLap(s0, s1, n) ? n - 1 : ((k1 - k0) + n) % n;
       let prev = null;
       for (let i = 0; i <= span; i++) {
         const k = (k0 + i) % n;

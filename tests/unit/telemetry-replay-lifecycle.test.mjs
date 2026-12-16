@@ -64,7 +64,7 @@ function lane(num, extra = {}) {
 
 function create(h, laps) {
   h.ctx.view = { playing: false, cursorT: 5, tMax: 10, rate: 1, primary: laps[0], laps, laneCols: laps.map((_, i) => i), hasDrs: false };
-  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: () => '#f00' }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
+  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
   h.dom.document.body.appendChild(replay.element);
   return replay;
 }
@@ -156,6 +156,107 @@ test("#10292 T3: a failed geometry fetch is retried by the next create()", async
   await new Promise((r) => setImmediate(r));
   assert.equal(fetches, 2, "the failure cleared the memo; the retry is shared");
   [a, b, c].forEach((r) => r.dispose());
+});
+
+test("replay measures the gap at the reference distance and clamps it at the reference finish", () => {
+  const h = harness();
+  const laps = [
+    lane(1, { d: { code: "PRI" }, cum: { t: [0, 10], d: [0, 500] } }),
+    lane(2, { d: { code: "CMP" }, cum: { t: [0, 12], d: [0, 500] } }),
+  ];
+  const replay = create(h, laps);
+  h.ctx.view.tMax = 12;
+  replay.resize();
+  const gaps = () => replay.element.querySelectorAll("[data-replay-gap]").map(n => n.textContent);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +1.00s"]);
+  h.ctx.view.cursorT = 11;
+  replay.draw(true);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +2.00s"]);
+  replay.dispose();
+});
+
+test("overlapping replay markers show one count on the main map and keep the followed trail on top", () => {
+  const h = harness(), laps = Array.from({ length: 6 }, (_, i) => lane(i + 1));
+  // At 5 s all six overlap. At 6 s only the first five overlap.
+  laps[5].loc[6].x += 10;
+  const replay = create(h, laps), ctx = canvasCtx(), badges = [], trails = [];
+  replay.element.querySelector("canvas").getContext = () => ctx;
+  ctx.fillText = text => { if (text.startsWith("×")) badges.push(text); };
+  ctx.stroke = () => { if (ctx.strokeStyle.startsWith("lane")) trails.push(ctx.strokeStyle); };
+  h.ctx.view.laneCols = laps.map((_, i) => "lane" + i);
+  replay.resize();
+  assert.deepEqual(badges, ["×6"]);
+  assert.equal(trails[5], "lane0");
+  h.ctx.view.cursorT = 6;
+  replay.draw(true);
+  assert.deepEqual(badges, ["×6", "×5"]);
+  trails.length = 0;
+  replay.element.querySelectorAll("[data-replay-gap]")[5].click();
+  assert.equal(trails[5], "lane5");
+  assert.deepEqual(badges, ["×6", "×5"], "an isolated followed car has no count");
+  replay.dispose();
+});
+
+test("replay gap buttons and Follow select share one driver without changing the reference or clock", () => {
+  const h = harness(), loaded = [];
+  h.ctx.DataTelemetryContext = { ensure: l => loaded.push(l.d.num) };
+  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, { sessionKey: 123, car: [{ t: 0, date: START, speed: 100, throttle: 50 + i, brake: 0 }] }));
+  const replay = create(h, laps), box = replay.element;
+  const select = name => box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === name);
+  const gaps = box.querySelectorAll("[data-replay-gap]");
+  const current = () => gaps.filter(b => b.getAttribute("aria-current") === "true");
+  replay.resize();
+  assert.deepEqual(gaps.map(gap => gap.getAttribute("data-inputs")), laps.map((_, i) => "T " + (50 + i) + "%  B 0%"));
+  assert.deepEqual(current(), [gaps[0]]);
+  select("View").value = "overview";
+  h.dom.dispatch(select("View"), { type: "change" });
+  assert.deepEqual(current(), []);
+  select("Zoom").value = "80";
+  h.dom.dispatch(select("Zoom"), { type: "change" });
+  assert.equal(gaps[5].getAttribute("aria-label"), "Follow Driver 6");
+  gaps[5].click();
+  assert.deepEqual(current(), [gaps[5]]);
+  assert.equal(select("Follow").value, "5");
+  assert.equal(select("View").value, "follow");
+  assert.equal(select("Zoom").value, "80");
+  assert.equal(h.ctx.view.cursorT, 5);
+  assert.equal(h.ctx.view.primary, laps[0]);
+  select("Follow").value = "2";
+  h.dom.dispatch(select("Follow"), { type: "change" });
+  assert.deepEqual(current(), [gaps[2]]);
+  assert.deepEqual(loaded, [6, 3]);
+  replay.dispose();
+});
+
+test("missing reference positions leave the next driver followable and preserve both timing readouts", () => {
+  const h = harness(), replay = create(h, [lane(1, { loc: [] }), lane(2)]);
+  replay.resize();
+  const [first, second] = replay.element.querySelectorAll("[data-replay-gap]");
+  assert.equal(first.disabled, true);
+  h.dom.dispatch(first, { type: "click" });
+  assert.equal(first.getAttribute("aria-current"), "false");
+  assert.equal(second.getAttribute("aria-current"), "true");
+  assert.equal(first.textContent, "#1 REF");
+  assert.equal(second.textContent, "#2 —");
+  replay.dispose();
+});
+
+test("insufficient Silverstone coverage with no feed positions keeps timing and disables map actions", async () => {
+  const h = harness({ fetch: async () => ({ ok: true, json: async () => structuredClone(GEOMETRY) }) });
+  const replay = create(h, [lane(1, { circuit: "Silverstone", loc: [] })]);
+  await new Promise(resolve => setImmediate(resolve));
+  const box = replay.element;
+  const empty = box.querySelector("[data-replay-empty]");
+  assert.equal(empty.hidden, false);
+  assert.equal(empty.textContent, "Position unavailable for this lap");
+  assert.equal(box.querySelector("[data-replay-source]").textContent, "Timing only");
+  assert.equal(box.querySelector("[data-replay-gap]").disabled, true);
+  assert.equal(box.querySelector("[data-replay-gap]").getAttribute("aria-current"), "false");
+  assert.equal(box.querySelectorAll("button").find(b => b.textContent === "MOVE MAP").disabled, true);
+  assert.equal(box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === "Zoom").disabled, true);
+  assert.ok(!box.querySelector("input").disabled);
+  assert.ok(!box.querySelectorAll("button").find(b => b.textContent === "PLAY").disabled);
+  replay.dispose();
 });
 
 test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the replay back", () => {

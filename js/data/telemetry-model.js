@@ -208,7 +208,7 @@ const DataTelemetryModel = (function () {
 
   // Loaded GPS traces are immutable; the map and its animated dots share the cadence threshold.
   const gapLimits = new WeakMap();
-  const segDists = new WeakMap();   // lane -> its last GPS segment's travelled distances (locAt)
+  const segDists = new WeakMap();   // lane -> its two latest GPS segments' travelled distances (locAt)
   function locAt(view, tel, t) {
     const own = !!(tel.loc && tel.loc.length);
     const loc = own ? tel.loc : (view.primary.loc || []);
@@ -242,13 +242,18 @@ const DataTelemetryModel = (function () {
     const cum = tel.cum || (tel.cum = cumDist(tel.car || []));
     if (cum.t.length > 1) {
       // dA/dB depend only on the (lo, hi) fix pair: a playing cursor stays in one
-      // segment for several frames, so keep the last pair's distances per lane.
-      let seg = segDists.get(tel);
-      if (!seg || seg.lo !== lo || seg.loc !== loc || seg.car !== tel.car || seg.cum !== cum) {
-        seg = { lo, loc, car: tel.car, cum,
+      // segment for several frames. One map frame locates the primary at T and
+      // again at T+0.5 / T+0.6 (heading, onboard), usually the next segment, so a
+      // lane keeps its two most recent pairs, newest first (#12553 V3).
+      let slots = segDists.get(tel);
+      if (!slots) segDists.set(tel, slots = []);
+      let seg = slots[0];
+      const hit = (s) => s && s.lo === lo && s.loc === loc && s.car === tel.car && s.cum === cum;
+      if (!hit(seg)) {
+        seg = hit(slots[1]) ? slots[1] : { lo, loc, car: tel.car, cum,
           dA: distAtT(cum, tAtDate(tel.car, +loc[lo].date)),
           dB: distAtT(cum, tAtDate(tel.car, +loc[hi].date)) };
-        segDists.set(tel, seg);
+        slots[1] = slots[0]; slots[0] = seg;
       }
       const dA = seg.dA, dB = seg.dB;
       // Past the last car sample distAtT is NaN: keep the time-based f (#7315).
@@ -304,13 +309,9 @@ const DataTelemetryModel = (function () {
     return isFinite(dt) && dt > limit;
   }
 
-  // Four lanes remain selectable for a useful field overview. Only the first
-  // two receive full channel traces; lanes three and four are intentionally
-  // speed-marker comparisons on the primary chart (and remain visible in the
-  // map/gauge lane board). Naming that distinction in the DOM keeps the picker
-  // affordance honest without discarding the extra-driver comparison.
+  // All lanes share channel controls. The braking duel uses the first pair.
   function laneRole(i) {
-    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "SPEED MARKER";
+    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "EXTRA TRACE";
   }
 
   function summaryTime(t) {
@@ -380,7 +381,11 @@ const DataTelemetryModel = (function () {
   ];
 
   const PADL = 36, PADR = 8, PADY = 6;
-  function chartX(view, t, W) { return PADL + (t / view.tMax) * (W - PADL - PADR); }
+  function chartLeft(view) { return view.multi && !view.overlay ? 94 : PADL; }
+  function chartX(view, t, W) {
+    const left = chartLeft(view);
+    return left + (t / view.tMax) * (W - left - PADR);
+  }
   function chanRaw(ch, c) {
     const v = ch.get(c);
     return (v == null || isNaN(v)) ? null : v;
@@ -405,23 +410,24 @@ const DataTelemetryModel = (function () {
     }
 
     function laneColors(entries) {
-      const seen = {};
-      return entries.map(function (e) {
-        let base = driverColor(e.d || e);
-        const key = base.map(function (v) { return Math.round(v * 16); }).join(",");
-        const n = seen[key] || 0; seen[key] = n + 1;
-        if (n > 0) {
-          const f = Math.min(0.66, n * 0.30);   // lighten each repeat of a colour
-          base = [base[0] * (1 - f) + f, base[1] * (1 - f) + f, base[2] * (1 - f) + f];
-        }
-        return base;
+      // Reserve every original colour first. A teammate's alternate should
+      // never collide with a later lane, even for white or unknown teams.
+      const colors = entries.map(e => driverColor(e.d || e));
+      const accents = [[0.27, 0.82, 1], [1, 0.84, 0.25], [0.74, 0.52, 1], [0.36, 0.95, 0.53],
+        [1, 0.45, 0.66], [1, 0.55, 0.26], [0.88, 0.92, 1]];
+      const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const separation = c => Math.min(...colors.map(other => distance(c, other)));
+      colors.forEach((base, i) => {
+        if (colors.slice(0, i).some(c => distance(c, base) < 0.18))
+          colors[i] = accents.reduce((best, c) => separation(c) > separation(best) ? c : best);
       });
+      return colors;
     }
     return { driverColor, laneColors };
   }
 
   return { create, bracket, lapStartMs, dateAtLapT, speedUnit, speedValue, speedText, clamp, laneRole, summaryTime, signed, summaryValue, dcode, sessionShort, drsOpen, hasDrs,
-           CHANNELS, PADL, PADR, PADY, chartX, chanNorm, sampleAt, clipCar, cumDist,
+           CHANNELS, PADL, PADR, PADY, chartLeft, chartX, chanNorm, sampleAt, clipCar, cumDist,
            distAtT, timeAtDist, brakingDuel, locAt, locationAtDate, clipLocations, mapSpeedMax, mapSpeedColor, mapGearColor, mapLapFractions,
            dropStrays, locBounds, gapLimitMs, isGap };
 })();

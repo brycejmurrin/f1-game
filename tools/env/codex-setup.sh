@@ -4,6 +4,17 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+# --run reuses the setup runtime in a new shell, including for child processes and hooks.
+if (( $# )) && [[ "$1" != --run || $# -lt 2 ]]; then
+  echo "usage: bash tools/env/codex-setup.sh [--run command [args...]]" >&2
+  exit 2
+fi
+
+compatible_node() {
+  local version
+  version=$("$1" --version) && [[ "$version" =~ ^v22\.([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 12 ))
+}
+
 setup_dir="$(git rev-parse --absolute-git-dir)/codex-setup"
 if [[ "$PWD" == /workspace/f1-game ]]; then
   setup_dir=/workspace/.f1-game-dev
@@ -17,21 +28,26 @@ else
   mkdir -p "$npm_config_cache"
 fi
 
-if [[ "$(node --version)" != v22.* ]]; then
+if ! compatible_node node; then
   node_dir="$setup_dir/node22"
-  if [[ ! -x "$node_dir/bin/node" ]] || [[ "$("$node_dir/bin/node" --version)" != v22.* ]]; then
+  if [[ ! -x "$node_dir/bin/node" ]] || ! compatible_node "$node_dir/bin/node"; then
     case "$(uname -m)" in
       x86_64) node_package=node-linux-x64 ;;
       aarch64) node_package=node-linux-arm64 ;;
       *) echo 'Activate Node 22 before running Codex setup on this architecture.' >&2; exit 1 ;;
     esac
-    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@22.23.5"
+    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@$(<.nvmrc)"
     mkdir -p "$node_dir/bin"
     ln -sfn "../node_modules/$node_package/bin/node" "$node_dir/bin/node"
   fi
+  compatible_node "$node_dir/bin/node" || { echo 'Codex setup requires Node 22.12 or later in the 22.x series.' >&2; exit 1; }
   export PATH="$node_dir/bin:$PATH"
 fi
-printf 'Codex setup: using Node %s.\n' "$(node --version)"
+if (( $# )); then
+  shift
+  exec "$@"
+fi
+printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
 npm ci
 git config core.hooksPath .githooks
