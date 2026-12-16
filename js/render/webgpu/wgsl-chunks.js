@@ -2032,11 +2032,11 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
       let frF = clamp(0.5 / (90.0 * fnPx) - 0.5, 0.0, 1.0);
       color = min((mix(color, vec3<f32>(pvL), vec3<f32>(0.6)) * vec3<f32>(0.80, 0.82, 0.86) + vec3<f32>(0.02))
         * (1.0 + (hash21(frC.xy + frC.z * 19.7) - 0.5) * 0.35 * frF), vec3<f32>(0.26)) * vec3<f32>(0.90, 0.94, 1.0);
-      color = color + F.sunColor.xyz * mix(pvHue, vec3<f32>(1.0), vec3<f32>(0.6)) * ((pvA * 0.25 + 0.03) * pow(pvNH, 2.0) * pvSun);
+      color = color + F.sunColor.xyz * mix(pvHue, vec3<f32>(1.0), vec3<f32>(0.6)) * ((pvA * 0.25 + 0.03) * pow(max(pvNH, 1e-4), 2.0) * pvSun);
       color = color + (F.ambSky.xyz + F.sunColor.xyz * 0.25) * vec3<f32>(0.78, 0.80, 0.86) * (smoothstep(0.15, 0.8, pvG) * 0.40 * pvEdge);
     } else if (finishId == 62) {
       let flS = max(pvHue.r, max(pvHue.g, pvHue.b)) - min(pvHue.r, min(pvHue.g, pvHue.b));
-      let flH = mix(vec3<f32>(0.80, 1.0, 0.06), pow(pvHue, vec3<f32>(2.6)), vec3<f32>(smoothstep(0.20, 0.50, flS)));
+      let flH = mix(vec3<f32>(0.80, 1.0, 0.06), pow(max(pvHue, vec3<f32>(1e-4)), vec3<f32>(2.6)), vec3<f32>(smoothstep(0.20, 0.50, flS)));
       let flK = smoothstep(0.05, 0.14, pvA);
       color = color * mix(vec3<f32>(1.0), flH, vec3<f32>(0.6 * flK)) + flH * (F.ambSky.xyz * 1.6 + F.sunColor.xyz * (0.55 * pvSun) + vec3<f32>(0.22)) * flK;
     } else if (finishId == 63) {
@@ -2056,7 +2056,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
         + (F.ambSky.xyz * 0.6 + F.sunColor.xyz * 0.2) * vec3<f32>(0.95, 0.97, 1.0) * (smoothstep(0.35, 0.9, pvG) * abY * 0.5);
     } else if (finishId == 66) {
       color = (vec3<f32>(pvL) * 1.7 + vec3<f32>(0.030)) * vec3<f32>(0.66, 0.68, 0.74)
-        + F.sunColor.xyz * vec3<f32>(0.80, 0.84, 0.92) * (0.22 * pow(pvNH, 4.0) * pvSun);
+        + F.sunColor.xyz * vec3<f32>(0.80, 0.84, 0.92) * (0.22 * pow(max(pvNH, 1e-4), 4.0) * pvSun);
     } else if (finishId == 67) {
       let fvN = abs(Ngeo);
       let fvC = select(in.objPos.y, in.objPos.x, fvN.y > max(fvN.x, fvN.z));
@@ -2074,7 +2074,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
         + sin(in.objPos.z * 61.0 + in.objPos.x * 29.0) * 0.35 + (hash21(floor(in.objPos.zx * 40.0)) - 0.5) * 0.6;
       let cfM = smoothstep(0.585, 0.615, in.objPos.y + cfN * 0.08);
       let cfC = vec3<f32>(min(pvLit, 3.0) * 0.11) * (0.62 + 0.76 * cfWv) * vec3<f32>(0.95, 0.97, 1.05)
-        + F.sunColor.xyz * (0.30 * pow(pvNH, 6.0) * pvSun * (0.5 + cfWv));
+        + F.sunColor.xyz * (0.30 * pow(max(pvNH, 1e-4), 6.0) * pvSun * (0.5 + cfWv));
       color = mix(cfC, color, vec3<f32>(cfM));
     } else if (finishId == 69) {
       let sfT = clamp(0.5 - in.objPos.z * 0.28, 0.0, 1.0);
@@ -2100,7 +2100,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
       let bL = pvA;
       let bLit = min(pvLit, 1.6);
       let bSun = pvSun;
-      let bNH = pvNH;
+      let bNH = max(pvNH, 1e-4);
       if (finishId == 81) {   // ghostpearl
         let gpK0 = vec3<f32>(1.0) - pvHue;
         let gpK = gpK0 / max(max(gpK0.r, max(gpK0.g, gpK0.b)), 0.04);
@@ -2145,7 +2145,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
         let jgH = hash21(jgC.xy + jgC.z * 19.7);
         let jg = smoothstep(0.975, 1.0, jgH) * smoothstep(0.55, 1.0, fract(jgH * 37.0 + pvNH * 3.0));
         color = color + vec3<f32>(1.0, 0.78, 0.32) * ((F.sunColor.xyz * pvSun + F.ambSky.xyz) * mix(0.010, jg * 6.0, clamp(0.5 / (180.0 * fnPx) - 0.5, 0.0, 1.0)))
-          + F.sunColor.xyz * (0.30 * pow(pvNH, 40.0) * pvSun);
+          + F.sunColor.xyz * (0.30 * pow(max(pvNH, 1e-4), 40.0) * pvSun);
       }
     }
   }
