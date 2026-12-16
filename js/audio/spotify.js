@@ -448,7 +448,11 @@ window.SpotifyMusic = (function () {
     const revision = sourceRevision;
     explained = false;
     setStatus("connecting", "Loading the Spotify player…");
-    bootPlayerInFlight = loadSdk().then(() => {
+    // `boot` is this call's own handle: its finally clears the slot only while
+    // the slot still holds it, so a superseded boot (teardown, then a new
+    // boot) can never wipe its replacement's handle (#12600 S1).
+    let boot;
+    boot = bootPlayerInFlight = loadSdk().then(() => {
       if (gen !== sessionGen || mode() !== "browser") return;
       const gaVol = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
       if (gaVol && gaVol.volumes) {
@@ -580,8 +584,8 @@ window.SpotifyMusic = (function () {
       setStatus("error", e && e.message === "blocked"
         ? "Could not load the Spotify player script — offline, or blocked by an extension."
         : "The Spotify player did not start (timed out). Check your connection and retry.");
-    }).finally(() => { if (gen === sessionGen) bootPlayerInFlight = null; });
-    return bootPlayerInFlight;
+    }).finally(() => { if (bootPlayerInFlight === boot) bootPlayerInFlight = null; });
+    return boot;
   }
 
   function teardown() {
@@ -1550,11 +1554,22 @@ window.SpotifyMusic = (function () {
       // The same deadline api() applies: a hung /me otherwise left
       // the panel on its last status ("…checking why…" on the auth-error path)
       // and never settled this promise.
-      const o = { headers: { Authorization: "Bearer " + t } };
-      const { ac, timer } = startRequestDeadline(o);
-      const done = () => { if (timer) clearTimeout(timer); };
-      return fetch(API + "/me", o)
-        .then((r) => { done(); return readJson(r, ac).then((j) => ({ code: r.status, j: j || {} })); })
+      // A 401 forces one refresh and one retry, as apiWith does: a token
+      // revoked before its local expires_at otherwise read "Press CONNECT"
+      // (#12600 S2).
+      const me = (tok, refused) => {
+        const o = { headers: { Authorization: "Bearer " + tok } };
+        const { ac, timer } = startRequestDeadline(o);
+        const done = () => { if (timer) clearTimeout(timer); };
+        return fetch(API + "/me", o).then((r) => {
+          done();
+          if (r && r.status === 401 && !refused && gen === sessionGen) {
+            return validToken(tok).then((t2) => (t2 && gen === sessionGen ? me(t2, tok) : readJson(r, ac).then((j) => ({ code: r.status, j: j || {} }))));
+          }
+          return readJson(r, ac).then((j) => ({ code: r.status, j: j || {} }));
+        }, (e) => { done(); throw e; });
+      };
+      return me(t)
         .then(({ code, j }) => {
           if (gen !== sessionGen) return { ok: false, reason: "stale", debug: d };
           if (!j || !Object.keys(j).length) {
@@ -1604,7 +1619,6 @@ window.SpotifyMusic = (function () {
           return out;
         })
         .catch((e) => {
-          done();
           if (gen !== sessionGen) return { ok: false, reason: "stale", debug: d };
           Log.warn("audio", "Spotify account check failed:", e && (e.name + ": " + e.message));
           setStatus(connected() ? "connected" : "error", "Could not reach Spotify's API — offline, or blocked.");
