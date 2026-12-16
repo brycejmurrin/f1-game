@@ -242,14 +242,9 @@ const TelemetryDrill = (function () {
   /** Live: Δ vs the reference at this distance, while the run is on. Render-only; the card gets the scrub panel. */
   function guide(G) {
     S = { ref: null, solved: null, panel: null, pending: null };
-    const root = document.createElement("div");
-    root.id = "learn-telemetry-guide";
-    root.hidden = true;
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
-    root.append(task, readout);
-    document.body.append(root);
+    // The shared chrome (#12622): #learn-telemetry-guide, text only (the trace is the result card's scrub panel), no RETRY.
+    const { root, scope, task, readout } = DrillCard.liveCard("telemetry", null);
+    scope.remove();
     let next = 0;
     function draw() {
       if (S.pending && typeof document !== "undefined") {

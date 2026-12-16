@@ -590,7 +590,7 @@ test("#11663 H3: the pit duel's out-lap ends (no stale \"out-lap\") when a new r
 
 // #12619: the grip sample ran a second RaceInsights summary() each tick; the host now hands it the tick's own.
 test("registry tick + grip sample: one summary() per tick, and sample reads the host's summary", () => {
-  const { ctx } = load(["js/learn-drills/registry.js", "js/learn-drills/grip.js"],
+  const { ctx } = load(["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/grip.js"],
     { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
   ctx.document.createElement = () => Object.assign(el(), { getContext: () => null });   // the grip widget's canvas
   let calls = 0;
@@ -608,4 +608,46 @@ test("registry tick + grip sample: one summary() per tick, and sample reads the 
   const acc = host.active().run.acc;
   assert.equal(acc.n, 3, "the grip sample ran each tick");
   assert.ok(acc.zoneS > 0, "the zone opened on the host's summary (apexProg)");
+});
+
+// #12622: torque, grip, telemetry and rain build their live card through DrillCard.liveCard: one set of ids and aria.
+test("#12622: the torque, grip, telemetry and rain live cards are DrillCard.liveCard's chrome", () => {
+  const attached = [];
+  const dom = (tag) => {
+    const e = el(), attrs = {};
+    Object.assign(e, { tagName: tag.toUpperCase(), getContext: () => ({}), setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? null, remove() { e.removed = true; for (const p of attached) p.children = p.children.filter((c) => c !== e); } });
+    e.append = (...c) => { if (!attached.includes(e)) attached.push(e); e.children.push(...c); };
+    return e;
+  };
+  const files = ["registry", "drill-card", "torque", "grip", "telemetry", "rain-groove"].map((f) => `js/learn-drills/${f}.js`);
+  const { ctx } = load(files, { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} },
+    PhysicsConsts: {}, AppearanceOpts: { speed: (k) => Math.round(k), units: () => "kmh" } });
+  ctx.document.createElement = dom;
+  const roots = [];
+  ctx.document.body.append = (r) => roots.push(r);
+  const kids = (n) => n.children.flatMap((c) => [c, ...kids(c)]);
+  for (const [id, name, retries] of [["torque", "torque", true], ["grip", "grip", true], ["telemetry", "telemetry", false], ["rain", "rain", false]]) {
+    let retried = 0;
+    const port = { retry: () => retried++, rerun() {}, variant: () => null, physState: () => null };
+    const d = ctx.DrillRegistry.get(id);
+    assert.ok(d, id + " is defined");
+    assert.match(src(`js/learn-drills/${id === "rain" ? "rain-groove" : id}.js`), /DrillCard\.liveCard\(/, id + " builds through liveCard");
+    const g = d.guide({ state: "menu" }, port);
+    const root = roots.at(-1), all = kids(root);
+    assert.equal(root.id, "learn-" + name + "-guide", id + ": the root id");
+    assert.equal(root.hidden, true, id + ": hidden until the race");
+    const task = all.find((n) => n.tagName === "STRONG");
+    assert.equal(task?.getAttribute("role"), "status", id + ": the task line is the role=status live region");
+    const canvas = all.find((n) => n.tagName === "CANVAS");
+    if (id === "grip") {
+      assert.deepEqual([canvas?.width, canvas?.height, canvas?.getAttribute("aria-hidden")], [148, 148, "true"], "grip: the 148 px circle, aria-hidden");
+      assert.equal(task.id, "learn-grip-task");
+    } else assert.equal(canvas, undefined, id + ": a text-only card drops the chrome's canvas");
+    const retry = all.find((n) => n.id === "learn-" + name + "-retry");
+    assert.equal(!!retry, retries, id + ": RETRY " + (retries ? "placed" : "not placed"));
+    if (retry) { assert.equal(retry.textContent, "RETRY"); retry.click(); assert.equal(retried, 1, id + ": RETRY calls port.retry"); }
+    g.remove();
+    assert.equal(root.removed, true, id + ": remove() takes the card off the body");
+  }
 });
