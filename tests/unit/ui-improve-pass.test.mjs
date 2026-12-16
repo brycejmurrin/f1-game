@@ -1030,7 +1030,8 @@ test("extreme-scale journeys use local-width and compact-chrome contracts", () =
     assert.doesNotMatch(r.decls.get("max-height"), /\d+svh\b/, "and never a raw viewport svh");
   }
   assert.ok(ruleFor(tuner, /#lt-head h2, #ct-head/), "tuner heads share one rule");
-  assert.ok(decl(career, /^#cr-inner\[data-density="compact"\] #cr-foot\b/, "grid-template-columns"));
+  assert.equal(decl(career, /^#cr-inner\[data-density="compact"\] #cr-foot$/, "grid-auto-flow"), "column",
+    "compact career foot lays its buttons out as one row of equal columns");
   assert.equal(decl(data, /^body\[data-density="compact"\] \.dh-tab\b/, "min-height"), "var(--tap-paint)");
   assert.ok(ruleFor(data, /^body\[data-density="compact"\] \.dh-overlay\b/));
   assert.ok(!data.some((r) => r.context.some((c) => /orientation:\s*landscape\) and \(max-height:/.test(c))),

@@ -666,20 +666,8 @@
           else if (lg && freedGeos.has(lg)) parkCasterForGeo(m, lg);
         }
       }
-      for (let i = 0; i < iCast.length; i++) {
-        const m = iCast[i];
-        if (!m) continue;
-        const g = m.geometry, lg = m.__lastGeo;
-        if (freedGeos.has(g)) parkCasterForGeo(m, g);
-        else if (lg && freedGeos.has(lg)) parkCasterForGeo(m, lg);
-      }
-      for (let i = 0; i < castScene.children.length; i++) {
-        const m = castScene.children[i];
-        if (!m || !m.isMesh) continue;
-        const g = m.geometry, lg = m.__lastGeo;
-        if (g && freedGeos.has(g)) parkCasterForGeo(m, g);
-        else if (lg && freedGeos.has(lg)) parkCasterForGeo(m, lg);
-      }
+      // #12699 R2: batch casters (iCast / iByBatch) hold a casterGeo() clone, never a freed lit geometry, and are
+      // released through freeInstanced; castScene's other meshes are the pools walked above.
       if (_probePrev) {
         for (const m of _probePrev.meshes) {
           if (!m || !m.isMesh) continue;
@@ -1069,9 +1057,19 @@
     }
     // fresh = right after its static render (the VP may be new); otherwise a car-only refresh, which needs the live
     // map to hold exactly the static map's VP. false: no copy ran, the caller takes the direct pass.
+    // #12699 R1: a live target no endPass has rendered takes no copy (the _lampRendered rule). An empty pass (clear
+    // only, no casters) renders it once, so the first build's static props are not cast a second time directly.
+    function primeX(rt, vp, dst) {
+      if (_xRendered.has(rt)) return true;
+      S.castCullVP = null;
+      beginPass(rt, vp, dst);
+      endPass(rt);
+      return _xRendered.has(rt);
+    }
     function csmCarsBegin(i, fresh) {
       const rt = csmRT[i], srt = csmStaticRT[i];
-      if (!csmCarsOn || !S.csm.on || !rt || !srt || !_csmStaticValid[i] || !_xRendered.has(rt)) return false;
+      if (!csmCarsOn || !S.csm.on || !rt || !srt || !_csmStaticValid[i]) return false;
+      if (!(fresh ? primeX(rt, _csmStaticVP[i], S.csm.vp[i]) : _xRendered.has(rt))) return false;
       if (!fresh && !(S.csm.valid[i] && _vpEq(_csmStaticVP[i], S.csm.vp[i]))) return false;
       try {
         renderer.copyTextureToTexture(srt.depthTexture, rt.depthTexture);
@@ -1123,8 +1121,9 @@
     }
     function lampXCarsBegin(k, vp, idx) {
       const rt = lampXRT[k], srt = lampXStaticRT[k], sl = S.lampX.slots[k];
-      if (!S.lampX.staticOn || !rt || !srt || !_lxStaticValid[k] || !_xRendered.has(rt) || !sl || !sl.enabled) return false;
+      if (!S.lampX.staticOn || !rt || !srt || !_lxStaticValid[k] || !sl || !sl.enabled) return false;
       if (!_vpEq(vp, _lxStaticVP[k])) return false;   // the props were drawn under another VP
+      if (!primeX(rt, vp, sl.lightVP)) return false;
       try {
         renderer.copyTextureToTexture(srt.depthTexture, rt.depthTexture);
       } catch (e) {
