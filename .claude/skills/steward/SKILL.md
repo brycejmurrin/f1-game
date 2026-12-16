@@ -40,7 +40,8 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
-3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you:
+3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you. You boot on the deploy
+   tip, not the PR branch (#12831): the brief's STATE names the `git fetch` + `git switch` ([`references/lease.md`](references/lease.md) §Start). Adopt:
    `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h` (`--owner <host>:<id>` off Claude). It writes your lease,
    then the `adopts` comment, and refuses a live owner, a green `land` car (the sentinel's: report, write nothing),
    `hold` or a park label; a plain `--lease --owner` checks none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block

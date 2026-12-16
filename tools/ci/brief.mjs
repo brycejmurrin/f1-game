@@ -28,7 +28,7 @@
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
-//   branch (create_session source_revision), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
+//   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
 //   a red, so admit 0 does not refuse it), admitOverride: { words, at } }.
 // #9189 (from #9173): the LAUNCH block always carries source_url (F4: two workers launched with no repository) and
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
@@ -553,7 +553,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
-  if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision)");
+  if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
@@ -597,6 +597,15 @@ export function countFirstLine(s, isDir = isRepoDir) {
 }
 /** #8584 B2: the adoption comment as lib/gh-rows.mjs ADOPT_RE reads it, the owner right after the dash and the head
  *  sha after the owner (32 of 60 adoptions put `at <sha>` before the dash and named no owner). Pure. */
+/** #12831 (#12724 fix A): the create_session source_revision of a spec. A CONTINUE PR boots on the deploy tip, so the
+ *  worker runs the tip's tools/ci (a branch that predates a tools fix once lacked `gh-body --foreign-green`); its
+ *  brief's STATE names the branch to fetch instead (continueFetch). Every other kind keeps the spec's `branch`. Pure. */
+export const sourceRevision = (s) => (s?.kind === "CONTINUE PR" ? null : s?.branch || null);
+/** The STATE clause a CONTINUE PR brief carries when its spec names the branch (null otherwise). Pure. */
+export const continueFetch = (s) => (s?.kind === "CONTINUE PR" && s.branch
+  ? `you boot on the deploy tip: \`git fetch origin ${s.branch} && git switch ${s.branch}\`, and run tools/ci from the tip copy when the branch's is older (skill steward references/lease.md)`
+  : null);
+
 export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
   `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
@@ -661,7 +670,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
     ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
-    ...(s.state ? [`STATE: ${s.state}`] : []),
+    ...(s.state || continueFetch(s) ? [`STATE: ${[s.state, continueFetch(s)].filter(Boolean).join("; ")}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
@@ -688,7 +697,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
     `  model: ${modelOf(s, env) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s, env)} (create_session model)`}`,
     ...(String(s.modelWhy || "").trim() ? [`  model why: ${String(s.modelWhy).trim()}`] : []),
-    `  source_url: ${s.sourceUrl || REPO_URL}${s.branch ? ` · source_revision ${s.branch}` : ""}`,
+    `  source_url: ${s.sourceUrl || REPO_URL}${sourceRevision(s) ? ` · source_revision ${sourceRevision(s)}` : s.kind === "CONTINUE PR" && s.branch ? " · deploy tip (no source_revision; STATE names the branch)" : ""}`,
     `  extra_allowed_tools: ${JSON.stringify(EXTRA_ALLOWED_TOOLS)}`,
     ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
     ...(s.admitOverride ? [`  admit override (Bryce's words, ${s.admitOverride.at}): "${s.admitOverride.words}"`] : []),
@@ -1298,7 +1307,7 @@ export function launchArgs(spec, title, rendered, { account = "", roles } = {}) 
     ...(env?.id ? { environment_id: env.id } : {}),
     permission_mode: spec.permissionMode || env?.permissionMode || "auto",
     ...(model === "inherited" ? {} : { model }),
-    source_url: spec.sourceUrl || REPO_URL, ...(spec.branch ? { source_revision: spec.branch } : {}),
+    source_url: spec.sourceUrl || REPO_URL, ...(sourceRevision(spec) ? { source_revision: sourceRevision(spec) } : {}),
     extra_allowed_tools: [...EXTRA_ALLOWED_TOOLS],
   };
 }
