@@ -1037,17 +1037,19 @@ test("a sprint's STRATEGY and FORECAST preview the sprint distance; the GP after
 test("Daily Standard paints the fixed car during setup before the bundle prepares the selection", () => {
   const G = g.G;
   const prevTeam = G.teamIdx;
+  const picker = G.$("cs-model"), previousCar = picker.value;
   const tracks = G.$("sel-tracks");
   const shelf = g.sandbox.document.createElement("div");
   shelf.appendChild(tracks);
   try {
     const personal = g.sandbox.Teams.LIST.findIndex(t => t.id === "ferrari");
+    picker.value = "F3";
     G.teamIdx = personal;
     const plan = G.daily.select("2026-12-04");
     G.teamIdx = personal; // simulate the unprepared selection while the session stub is live
     G.buildSelect({ inPlace: true });
     assert.equal(G.$("sel-car").disabled, true);
-    assert.match(G.$("sel-car-current").textContent, /mclaren/i);
+    assert.equal(G.$("sel-car-current").textContent, "MCLAREN", "the fixed challenge suppresses the personal F3 choice");
     G.openRaceSettings("select");
     assert.equal(G.$("rs-go").textContent, "START DAILY STANDARD");
     assert.match(G.$("rs-summary").textContent, /2026-12-04.*mclaren.*works car.*4 LAPS/i);
@@ -1056,12 +1058,14 @@ test("Daily Standard paints the fixed car during setup before the bundle prepare
     const openPlan = G.daily.select("2026-12-04", "open");
     G.buildSelect({ inPlace: true });
     assert.equal(G.$("sel-car").disabled, false);
-    assert.match(G.$("sel-car-current").textContent, /ferrari/i);
+    assert.equal(G.$("sel-car-current").textContent, "F3 · SCUDERIA FERRARI");
+    assert.equal(G.$("sel-car").getAttribute("aria-label"), "Change car, F3, Scuderia Ferrari");
     G.openRaceSettings("select");
     assert.equal(G.$("rs-go").textContent, "START DAILY OPEN");
     assert.match(G.$("rs-summary").textContent, /ferrari/i);
     assert.deepEqual([openPlan.trackId, openPlan.weather, openPlan.tod], [plan.trackId, plan.weather, plan.tod]);
   } finally {
+    picker.value = previousCar;
     tracks.parentNode = tracks.parentElement = null;
     G.daily.stop();
     G.teamIdx = prevTeam;

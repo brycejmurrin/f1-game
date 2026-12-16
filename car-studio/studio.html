@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Car Studio · Apex 26</title>
+<link rel="icon" href="../icons/icon-180.png">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<canvas tabindex="0" aria-label="3D car. Drag or use arrow keys to look around. Use plus and minus to zoom."></canvas>
+<header>
+  <strong>APEX <em>26</em></strong>
+  <nav id="classes" aria-label="Car class">
+    <button aria-pressed="true">F2</button><button>F3</button><button>GT</button>
+  </nav>
+  <a href="../index.html"><span>Back to </span>game</a>
+</header>
+<main aria-live="polite">
+  <div id="category"></div>
+  <h1></h1>
+  <div id="stats"></div>
+</main>
+<section aria-label="Body colour"></section>
+<p role="status">Loading studio…</p>
+<footer>
+  <small>Drag to rotate</small>
+  <nav id="views" aria-label="Camera">
+    <button aria-pressed="true">Exterior</button><button>Side</button><button>Rear</button><button>Cockpit</button>
+  </nav>
+  <button id="reset" aria-label="Reset camera" title="Reset camera">&#8634;</button>
+</footer>
+<script type="module" src="studio.mjs"></script>
+</body>
+</html>

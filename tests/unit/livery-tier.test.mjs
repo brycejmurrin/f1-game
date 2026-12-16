@@ -119,7 +119,8 @@ test("photo mode routes every drawn car through the lazy full-tier picker", () =
   // The close-up escape hatch. Without it the downshift is visible in exactly
   // the place players look hardest at a car.
   const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
-  assert.match(src, /const tex = decalTextureFor\(team, num, usePlayerSetup\);/,
+  // A class car (setup.classTeam) wears its class atlas; the picker is still decalTextureFor.
+  assert.match(src, /const tex = decalTextureFor\((?:setup\?\.classTeam \|\| )?team, num, usePlayerSetup\);/,
     "drawCarDecals must take its atlas from decalTextureFor (the photo-mode picker)");
   // And photoState.mode must NOT have been folded into usePlayerSetup, which selects
   // the player's SETUP for teamDecalState and means something else entirely.
@@ -424,7 +425,7 @@ test("the decal cache keys on the tier, which is what makes the upgrade cheap", 
 test("drawCarDecals re-reads _decalTexCache every frame via decalTextureFor", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
   const draw = src.slice(src.indexOf("function drawCarDecals("), src.indexOf("function flushDecals("));
-  assert.match(draw, /const tex = decalTextureFor\(team, num, usePlayerSetup\)/);
+  assert.match(draw, /const tex = decalTextureFor\((?:setup\?\.classTeam \|\| )?team, num, usePlayerSetup\)/);
   assert.match(draw, /V\.gfx\.drawDecal\(mesh, modelMat, tex/);
   const flush = src.slice(src.indexOf("function flushDecals("), src.indexOf("function setPlayerParts("));
   assert.match(flush, /drawCarDecals\(/);
