@@ -149,3 +149,7 @@ moved from `dispatcher`), two `fleet-roles.json` rows, and the `surveyLine()` lo
 skills: about daily, orchestrator-launched jobs do not earn always-on description budget. Keeping the status quo
 leaves failure modes 1–4 in every launch. If only one can be done, do the groomer: it has no page today, and its
 write powers (closing issues) carry the most risk.
+
+Decision: Bryce picked A on 2026-12-16 at about 10:01Z (relayed on #12728 in comment 7766647486). It is implemented on #12728. The groomer
+and retro pages are in skill `fleet`, the `groomer` and `retro` rows are in `fleet-roles.json`, the two keys are in
+`FLEET_PAGES`, and `surveyLine()` carries the load line.
