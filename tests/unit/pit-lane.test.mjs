@@ -72,6 +72,22 @@ function fakeTrack({ total = 5386, n = 1346, hw = 7, runoff = 9, def = {} } = {}
   return t;
 }
 
+test("PitGeom.EXIT_WALL_W is TrackPit.EXIT_WALL_W, and its bare-VM fallback agrees (#12507 R7)", () => {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
+  seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/track/core/pit.js"), "utf8"), ctx, { filename: absSrc("js/track/core/pit.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  const [geomW, pitW] = vm.runInContext("[PitGeom.EXIT_WALL_W, TrackPit.EXIT_WALL_W]", ctx);
+  assert.equal(geomW, pitW);
+  // A bare VM (no TrackPit) must not see a different exit wall.
+  const bare = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
+  seedLog(bare);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), bare, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), bare, { filename: absSrc("js/race/pit-geom.js") });
+  assert.equal(vm.runInContext("PitGeom.EXIT_WALL_W", bare), pitW, "fallback = TrackPit's value");
+});
+
 test("pit wall limits retain the strict threshold and cap a taper across the lap seam on either side", () => {
   for (const side of [-1, 1]) {
     const reads = [];
