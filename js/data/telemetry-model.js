@@ -309,9 +309,9 @@ const DataTelemetryModel = (function () {
     return isFinite(dt) && dt > limit;
   }
 
-  // All six have speed and gap traces. Only the first pair has the other channels.
+  // All lanes share channel controls. The braking duel uses the first pair.
   function laneRole(i) {
-    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "SPEED TRACE";
+    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "EXTRA TRACE";
   }
 
   function summaryTime(t) {
@@ -381,7 +381,11 @@ const DataTelemetryModel = (function () {
   ];
 
   const PADL = 36, PADR = 8, PADY = 6;
-  function chartX(view, t, W) { return PADL + (t / view.tMax) * (W - PADL - PADR); }
+  function chartLeft(view) { return view.multi && !view.overlay ? 94 : PADL; }
+  function chartX(view, t, W) {
+    const left = chartLeft(view);
+    return left + (t / view.tMax) * (W - left - PADR);
+  }
   function chanRaw(ch, c) {
     const v = ch.get(c);
     return (v == null || isNaN(v)) ? null : v;
@@ -423,7 +427,7 @@ const DataTelemetryModel = (function () {
   }
 
   return { create, bracket, lapStartMs, dateAtLapT, speedUnit, speedValue, speedText, clamp, laneRole, summaryTime, signed, summaryValue, dcode, sessionShort, drsOpen, hasDrs,
-           CHANNELS, PADL, PADR, PADY, chartX, chanNorm, sampleAt, clipCar, cumDist,
+           CHANNELS, PADL, PADR, PADY, chartLeft, chartX, chanNorm, sampleAt, clipCar, cumDist,
            distAtT, timeAtDist, brakingDuel, locAt, locationAtDate, clipLocations, mapSpeedMax, mapSpeedColor, mapGearColor, mapLapFractions,
            dropStrays, locBounds, gapLimitMs, isGap };
 })();

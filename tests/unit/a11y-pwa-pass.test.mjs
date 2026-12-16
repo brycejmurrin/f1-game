@@ -25,7 +25,7 @@ import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function bootInput({ coarse = false, orientation, pads = null, listeners = null } = {}) {
+function bootInput({ dataset = {}, coarse = false, orientation, pads = null, listeners = null } = {}) {
   const el = () => ({
     addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
@@ -45,7 +45,7 @@ function bootInput({ coarse = false, orientation, pads = null, listeners = null 
       addEventListener() {}, removeEventListener() {},
       getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false,
       activeElement: null, dispatchEvent: () => true,
-      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { dataset, classList: { add() {}, remove() {}, toggle() {} } },
     },
   };
   sb.window = sb;
@@ -146,6 +146,16 @@ test("lockLandscape locks only on a touch device, and unlock releases only its o
   phone.unlockLandscape();
   phone.unlockLandscape();
   assert.deepEqual(calls, ["lock:landscape", "unlock"], "one lock, one unlock — the second unlock is a no-op");
+});
+
+test("fullscreen Watch allows rotation, then driving can lock the same phone", async () => {
+  const calls = [], dataset = { watchReplay: "" };
+  const phone = bootInput({ coarse: true, dataset, orientation: { lock: o => calls.push(o) } });
+  assert.equal(await phone.lockLandscape(), false);
+  assert.deepEqual(calls, []);
+  delete dataset.watchReplay;
+  assert.equal(await phone.lockLandscape(), true);
+  assert.deepEqual(calls, ["landscape"]);
 });
 
 test("an unlock (quit) that lands while the lock is still pending still releases it (B·H11 hunt)", async () => {

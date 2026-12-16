@@ -173,6 +173,10 @@
     ]
   },
   "autoMode": {
+    "allow": [
+      "$defaults",
+      "Shipping a PR in Apex 26 is allowed for its owner, the PR shepherd and the orchestrator: `node tools/ci/ship-pr.mjs --pr <n> --apply` (flips the draft ready and adds the `land` label), `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review`, and adding the `land` label to a PR. Each is a REQUEST to the gated merge train: merge-gate, ready-gate and CI still decide and nothing merges directly, so it does not undermine oversight. Still blocked: merging, adding or removing `hold`, adding `config-ok`, or touching a PR carrying `hold`."
+    ],
     "environment": [
       "$defaults",
       "Apex 26 coordinates on GitHub (AGENTS.md §Coordination): sessions never merge. Flipping a draft PR ready and adding the `land` label (node tools/ci/ship-pr.mjs) is a REQUEST to the gated merge train, which re-tests and lands it; merge-gate, ready-gate and CI still decide. It is routine work for a PR's owner, the PR shepherd and the orchestrator.",

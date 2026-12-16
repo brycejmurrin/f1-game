@@ -15,6 +15,7 @@
  * real seat, and a 3-lap distance keeps the run inside the group's budget.
  */
 import { test, expect } from "@playwright/test";
+import { PORTRAIT } from "../helpers/iphone15.mjs";
 import { BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 const SCRIPT = {
@@ -34,7 +35,7 @@ const SCRIPT = {
   cautions: [{ level: 3, from: 2, to: 2, cause: "SAFETY CAR" }],
 };
 
-test("WATCH director buttons expose their visible names and retain keyboard control", async ({ page }) => {
+test("WATCH keeps the fastest lap compact and director buttons named and keyboard accessible", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.addInitScript(() => {
     localStorage.setItem("apex26.gfxBackend", "three");
@@ -53,13 +54,25 @@ test("WATCH director buttons expose their visible names and retain keyboard cont
     RealRace.launch(script, { seat: "LEC", watch: true, camera: "heli", traces: {
       frame: "track", cars: { 63: line(-14, 0), 16: line(-22, 1) },
     } });
-  }, SCRIPT);
+  }, { ...SCRIPT, fastest: { num: 16, t: -5 } });
   await page.waitForFunction(() => __apex.info().track === "baku" && __apex.info().state !== "menu", null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => { __apex.go(); __apex.step(1 / 60, 3); });
   await expect(page.getByRole("region", { name: "On-camera driver" })).toContainText("Charles LECLERC");
   await expect(page.locator("#bc-tower")).toBeVisible();
   await expect(page.locator("#hud-gearbox")).toBeHidden();
   await expect(page.locator("#hud-inputs")).toBeHidden();
+  // The broadcast bottom inset used to stretch this one-line card down behind the seek bar.
+  const record = page.locator("#tvg-fastest");
+  await expect(record).toBeVisible();
+  await expect(record).toContainText("LEC");
+  const card = await record.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const content = rect.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return { content, line: parseFloat(style.lineHeight), bottom: rect.bottom, viewport: innerHeight };
+  });
+  expect(card.content).toBeCloseTo(card.line, 0);
+  expect(card.bottom).toBeLessThan(card.viewport / 3);
   // The compact More popover docks the camera controls and covers the driver card.
   const more = page.locator("#watch-more > summary");
   await more.click();
@@ -204,6 +217,7 @@ test.describe("real race, mid-race", () => {
 });
 
 test.describe("real race, watched", () => {
+  test.use({ viewport: PORTRAIT, hasTouch: true, isMobile: true });
   test("launch() with the positions loaded recreates the field as puppets: the camera on the seat, follow and speed keys, nobody driving", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
     await bootApex(page);
@@ -217,16 +231,22 @@ test.describe("real race, watched", () => {
     }, Object.assign({}, SCRIPT, { t0: 1, drivers: SCRIPT.drivers.map((d) => Object.assign({}, d, { lapStart: [0, 112, 222, 331, 440, 549] })) }));
     expect(staged).toEqual({ trackId: "baku", laps: 6, seat: "LEC", startLap: 1, watch: true, reel: false });
     await page.waitForFunction(() => window.__apex.info().track === "baku" && window.__apex.info().state === "count", null, { polling: 100, timeout: BOOT_MS });
+    // startRace resets freeze. Stop the page clock before the UI waits so only step() advances it.
+    await page.evaluate(() => window.__apex.freeze(true));
+    expect(await page.evaluate(() => matchMedia(
+      "(orientation: portrait) and (pointer: coarse) and (max-width: 743px) and (max-height: 956px)"
+    ).matches), "the phone matches the driving rotation gate").toBe(true);
+    // WATCH opens on a fresh portrait phone without opting future driving sessions into portrait.
+    await expect(page.locator("#rotate-device")).toBeHidden();
+    await expect(page.locator("#rotate-device")).toHaveAttribute("aria-hidden", "true");
+    expect(await page.evaluate(() => localStorage.getItem("apex26.portraitOk"))).not.toBe("1");
     await page.evaluate(() => window.__apex.step(1 / 60, 2));
     // eslint-disable-next-line no-undef
     const armed = await page.evaluate(() => RealRace.status());
     expect(armed.watch).toBe(true);
     expect(armed.replay.follow).toBe("LEC");
     expect(armed.replay.cars).toBe(2);
-    // FROZEN from here: the page's own loop must not advance the replay clock between the scripted
-    // frames (on the CI runner it added 0.08 s to a one-second step). startRace() resets the flag, so
-    // it is set once the race exists; step() drives update() directly, frozen or not.
-    await page.evaluate(() => { window.__apex.freeze(true); window.__apex.go(); });
+    await page.evaluate(() => window.__apex.go());
     await page.evaluate(() => window.__apex.step(1 / 60, 60));
     const st = await page.evaluate(() => {
       // eslint-disable-next-line no-undef
@@ -260,7 +280,9 @@ test.describe("real race, watched", () => {
     expect(later.replay.speed).toBe(2);
     expect(later.replay.T).toBeGreaterThanOrEqual(faster.replay.T);
   });
+});
 
+test.describe("real race, driving intro", () => {
   // THE DATA HUB'S JUMP IN goes through the pre-race screen (launch's `intro`),
   // as RACE! does. The suite pins reduced motion, so this is the screen's card
   // path (no flyby, no voice): the card names the REAL event, the race starts
