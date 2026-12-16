@@ -140,6 +140,22 @@ for (const vp of CELLS) {
       await expect(play).toBeVisible();
       await expect(battle).toBeVisible();
       await expect(fastest).toBeVisible();
+
+      if (upright) {
+        // Widening the viewport moves the focused camera picker out of More and into the inline bar.
+        await more.click();
+        const camera = page.locator('.watch-transport [data-wt="camera"]');
+        await camera.focus();
+        await expect(camera).toBeFocused();
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await expect(more).toBeHidden();
+        await expect(camera).toBeVisible();
+        await expect(camera).toBeFocused();
+        // The same picker is inside a closed disclosure when returning to the phone layout.
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await expect(camera).toBeHidden();
+        await expect(more).toBeFocused();
+      }
     });
   });
 }

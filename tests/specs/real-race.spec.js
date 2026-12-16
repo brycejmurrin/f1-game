@@ -217,10 +217,9 @@ test.describe("real race, mid-race", () => {
 });
 
 test.describe("real race, watched", () => {
-  test.use({ hasTouch: true });
+  test.use({ viewport: PORTRAIT, hasTouch: true, isMobile: true });
   test("launch() with the positions loaded recreates the field as puppets: the camera on the seat, follow and speed keys, nobody driving", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
-    await page.setViewportSize(PORTRAIT);
     await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     // Two synthetic track-frame traces (2 Hz): Russell 50 m/s from 14 m behind the line, Leclerc 48 m/s a metre right.
@@ -232,6 +231,11 @@ test.describe("real race, watched", () => {
     }, Object.assign({}, SCRIPT, { t0: 1, drivers: SCRIPT.drivers.map((d) => Object.assign({}, d, { lapStart: [0, 112, 222, 331, 440, 549] })) }));
     expect(staged).toEqual({ trackId: "baku", laps: 6, seat: "LEC", startLap: 1, watch: true, reel: false });
     await page.waitForFunction(() => window.__apex.info().track === "baku" && window.__apex.info().state === "count", null, { polling: 100, timeout: BOOT_MS });
+    // startRace resets freeze. Stop the page clock before the UI waits so only step() advances it.
+    await page.evaluate(() => window.__apex.freeze(true));
+    expect(await page.evaluate(() => matchMedia(
+      "(orientation: portrait) and (pointer: coarse) and (max-width: 743px) and (max-height: 956px)"
+    ).matches), "the phone matches the driving rotation gate").toBe(true);
     // WATCH opens on a fresh portrait phone without opting future driving sessions into portrait.
     await expect(page.locator("#rotate-device")).toBeHidden();
     await expect(page.locator("#rotate-device")).toHaveAttribute("aria-hidden", "true");
@@ -242,10 +246,7 @@ test.describe("real race, watched", () => {
     expect(armed.watch).toBe(true);
     expect(armed.replay.follow).toBe("LEC");
     expect(armed.replay.cars).toBe(2);
-    // FROZEN from here: the page's own loop must not advance the replay clock between the scripted
-    // frames (on the CI runner it added 0.08 s to a one-second step). startRace() resets the flag, so
-    // it is set once the race exists; step() drives update() directly, frozen or not.
-    await page.evaluate(() => { window.__apex.freeze(true); window.__apex.go(); });
+    await page.evaluate(() => window.__apex.go());
     await page.evaluate(() => window.__apex.step(1 / 60, 60));
     const st = await page.evaluate(() => {
       // eslint-disable-next-line no-undef
@@ -279,7 +280,9 @@ test.describe("real race, watched", () => {
     expect(later.replay.speed).toBe(2);
     expect(later.replay.T).toBeGreaterThanOrEqual(faster.replay.T);
   });
+});
 
+test.describe("real race, driving intro", () => {
   // THE DATA HUB'S JUMP IN goes through the pre-race screen (launch's `intro`),
   // as RACE! does. The suite pins reduced motion, so this is the screen's card
   // path (no flyby, no voice): the card names the REAL event, the race starts

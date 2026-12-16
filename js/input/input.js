@@ -2496,13 +2496,13 @@ const Input = (function () {
      (The permission prompt Chrome announced for 131 was cancelled, so this
      needs no gesture beyond the fullscreen request that precedes it.) */
   function lockEscape() {
-    const kb = typeof navigator !== "undefined" && navigator.keyboard;
-    if (!kb || typeof kb.lock !== "function") return Promise.resolve(false);
+    const kb = globalThis.navigator?.keyboard;
+    if (typeof kb?.lock !== "function") return Promise.resolve(false);
     return Promise.resolve(kb.lock(["Escape"])).then(() => true).catch(() => false);
   }
   function unlockEscape() {
-    const kb = typeof navigator !== "undefined" && navigator.keyboard;
-    if (kb && typeof kb.unlock === "function") { try { kb.unlock(); } catch (_) { /* not locked */ } }
+    const kb = globalThis.navigator?.keyboard;
+    try { kb?.unlock?.(); } catch (_) { /* not locked */ }
   }
   /* LANDSCAPE LOCK, the touch half of the same fullscreen request. Android
      Chrome honours screen.orientation.lock() only while the document is in
@@ -2517,12 +2517,12 @@ const Input = (function () {
   // stayed pinned to landscape until the next race (B·H11 hunt).
   let _landscapeLocked = false, _landscapeWanted = false;
   function landscapeUnlockNow() {
-    const o = typeof screen !== "undefined" && screen.orientation;
-    if (o && typeof o.unlock === "function") { try { o.unlock(); } catch (_) { /* not locked */ } }
+    const o = globalThis.screen?.orientation;
+    try { o?.unlock?.(); } catch (_) { /* not locked */ }
   }
   function lockLandscape() {
-    const o = typeof screen !== "undefined" && screen.orientation;
-    if (!o || typeof o.lock !== "function" || !touchControlsNeeded()) return Promise.resolve(false);
+    const o = globalThis.screen?.orientation;
+    if (typeof o?.lock !== "function" || !touchControlsNeeded() || globalThis.document?.body?.dataset?.watchReplay !== undefined) return Promise.resolve(false);
     _landscapeWanted = true;
     return Promise.resolve(o.lock("landscape")).then(() => {
       if (!_landscapeWanted) { landscapeUnlockNow(); return false; }   // unlocked while the lock was pending
@@ -2914,8 +2914,7 @@ const Input = (function () {
       }
     } catch (_) { /* opt-in dev overlay only; blocked localStorage or a detached document must not break input init */ }
 
-    if (typeof screen !== "undefined" && screen.orientation &&
-        typeof screen.orientation.addEventListener === "function") {
+    if (typeof globalThis.screen?.orientation?.addEventListener === "function") {
       screen.orientation.addEventListener("change", onScreenRotate);
     } else {
       window.addEventListener("orientationchange", onScreenRotate);

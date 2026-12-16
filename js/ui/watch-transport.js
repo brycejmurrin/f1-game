@@ -156,7 +156,7 @@ const WatchTransport = (function () {
         cancelScrub();
         replay.seekEvent(desc.events.indexOf(e));
       }
-      select(chapters, "chapter", "RACE EVENT", [["", "Choose event"], ...events.map((e, i) =>
+      select(chapters, "chapter", "RACE EVENT", [["", "Pick event"], ...events.map((e, i) =>
         [String(i), "L" + e.lap + " · " + clock(e.t) + " · " + e.text])], (v) => {
         refs["chapter-jump"].disabled = v === "" || !events[+v];
         seekChapter(v);   // retain the choice so native ArrowDown advances to the next chapter
@@ -184,6 +184,7 @@ const WatchTransport = (function () {
     function dock(phone) {
       if (!root || !refs.more || typeof refs.controls.insertBefore !== "function") return;
       const top = refs.controls, box = refs["more-box"], chapters = refs.chapters;
+      const active = root.contains?.(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
       if (phone) {
         for (const k of ["speed-field", "camera-field", "auto", "lock", "photo"]) box.appendChild(refs[k]);
         box.appendChild(chapters); chapters.open = true;   // the popover is the disclosure; the chapter row shows inside it
@@ -195,6 +196,13 @@ const WatchTransport = (function () {
         for (const k of ["camera-field", "auto", "lock", "photo"]) top.appendChild(refs[k]);
         root.insertBefore(refs.timeline, refs.caption);
         chapters.open = false; root.insertBefore(chapters, refs.caption);
+      }
+      // Moving a focused node can drop focus to the page. Keep it or use its new disclosure.
+      if (active) {
+        const target = phone && (box.contains(active) || active === refs.radio) ? refs.more.children[0]
+          : !phone && chapters.contains(active) ? chapters.children[0]
+          : !phone && refs.more.contains(active) ? refs.play : active;
+        if (document.activeElement !== target) target.focus({ preventScroll: true });
       }
     }
     function watchBand() {
