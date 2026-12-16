@@ -204,6 +204,18 @@
       "line": "assert.deepEqual(ls.reads, [], \"an XR pick does not read the saved renderer\");",
       "removed": true,
       "reason": "#12574: exercised only the deleted ApexXR.bootPick boot branch in renderer-boot storedBackendPreference (dead: ApexXR is LAZY_XR, loaded after the renderer)"
+    },
+    {
+      "file": "tests/unit/audio-mix-improvements.test.mjs",
+      "line": "input({ target: { value: 'old' } }); fire(); input({ target: { value: 'new' } }); await resolve(0, 'OLD'); assert.equal(ctx.results.length, 0, 'stale response during debounce is ignored');",
+      "removed": true,
+      "reason": "Moved, not dropped (#12707): searchPlaylists/playUri no longer exist to slice, so the same stale-search contract (a late reply during the debounce, and after the input is cleared, is ignored) is pinned against the real module in tests/unit/spotify-refresh.test.mjs 'Spotify actual input invalidates pending searches synchronously, including clear'."
+    },
+    {
+      "file": "tests/unit/audio-mix-improvements.test.mjs",
+      "line": "fire(); input({ target: { value: '' } }); assert.equal(ctx.results.length, 0); await resolve(1, 'REAPPEARED'); assert.equal(ctx.results.length, 0);",
+      "removed": true,
+      "reason": "Moved, not dropped (#12707): searchPlaylists/playUri no longer exist to slice, so the same stale-search contract (a late reply during the debounce, and after the input is cleared, is ignored) is pinned against the real module in tests/unit/spotify-refresh.test.mjs 'Spotify actual input invalidates pending searches synchronously, including clear'."
     }
   ]
 }
