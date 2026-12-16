@@ -238,6 +238,36 @@ test("MenuTeardown: advancing 180 s on the QUIT guard clears quitRenderHold with
   assert.equal(MT.report().mask, 0);
 });
 
+// #12767 review: performance.now() lags wall time across iOS sleep or a throttled tab, so the guard can fire while
+// the monotonic clock reads under 180 s. It must still release the hold and run a stale tail's carried continuation.
+test("MenuTeardown: the QUIT guard releases even when performance.now() lags, and flushes carried tails", () => {
+  const timers = [];
+  const rafs = [];
+  const ctx = {
+    PerfGov: { softwareRaster: () => true },
+    requestAnimationFrame: (fn) => { rafs.push(fn); },
+    setTimeout: (fn, ms) => { const row = { fn, ms, id: timers.length + 1 }; timers.push(row); return row.id; },
+    clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    performance: { now: () => 5 },   // the clock stalled: barely moved since beginQuit
+    document: { getElementById: () => null },
+  };
+  const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
+    { filename: absSrc("js/perf/menu-teardown.js") });
+  const ran = [];
+  MT.beginQuit();
+  MT.deferQuitTail(() => ran.push("tail1"), () => ran.push("then1"));
+  MT.beginQuit();   // a newer quit makes the first tail stale before it runs
+  rafs.shift()();   // the stale tail's frame: its continuation is carried while quit 2 is in progress
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.deepEqual(ran, [], "a stale tail runs neither its body nor (yet) its continuation");
+  const guard = timers.find((t) => t.ms === 180000);
+  assert.ok(guard, "quit 2 armed the 180 s safety");
+  guard.fn();   // fires with performance.now() far below 180000
+  assert.equal(MT.quitRenderHold(), false, "the guard clears the hold whatever performance.now() reads");
+  assert.equal(MT.report().mask, 0);
+  assert.deepEqual(ran, ["then1"], "the guard flushes the carried continuation");
+});
+
 function teardownVm(extra = {}) {
   const raf = [], timers = [];
   const ctx = {

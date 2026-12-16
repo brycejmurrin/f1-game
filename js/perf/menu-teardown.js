@@ -31,9 +31,8 @@ const MenuTeardown = (function () {
     mask |= QUIT;
     clearTimer();
     const gen = quitGen;
-    const armedAt = now();
+    // No elapsed-time check: performance.now() lags wall time across iOS sleep, so one would kill the guard (#12767).
     timer = setTimeout(() => {
-      if (now() - armedAt < MAX_MS) return;
       mask &= ~QUIT;
       timer = 0;
       if (gen !== quitGen) { if (!quitInProgress) flush(); return; }
