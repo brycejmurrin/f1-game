@@ -27,7 +27,7 @@
     // OSM way 1121870473 runs the real lane. bays: false is kept from the old
     // 190 m window (tests pin the bay-less row): the boxes are painted and the
     // kit building in scenery/jeddah.js stands behind the garage line.
-    pit: { mode: "street", side: -1, bays: false },
+    pit: { side: -1, bays: false },
     barrierGap: 3.4,
     terrainOuter: 28,
     sceneryCoordinates: "racing",

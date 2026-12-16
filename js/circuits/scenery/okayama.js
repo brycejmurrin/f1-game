@@ -67,7 +67,7 @@
       const { n, hash, every, anchor, onTrack, groundAt,
         tree: rawTree, bush, hedge, forestEdge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower, billboard,
-        sponsorHoarding, place, ridge, groundPatch,
+        sponsorHoarding, place, ridge,
         modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addCyl,
         bakedModel } = api;
 
