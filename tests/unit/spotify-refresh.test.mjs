@@ -1325,6 +1325,19 @@ test("a 204 from the now-playing poll clears the painted track, art and bar (#94
 });
 
 const savedSource = ["apex26.musicSource", JSON.stringify("spotify")];
+const savedMusic = [savedSource, ["apex26.sound", "true"], ["apex26.music", "true"]];
+
+test("saved Spotify does not start when the game has no saved sound or music setting", async () => {
+  for (const setting of [[], [["apex26.sound", "true"]], [["apex26.music", "true"]]]) {
+    const calls = [];
+    const { SpotifyMusic } = load(async url => calls.push(url), {
+      disk: [savedSource, [TOKEN_KEY, liveToken("live")], ...setting],
+    });
+    await settle();
+    assert.deepEqual(calls, []);
+    assert.equal(SpotifyMusic.connected(), false);
+  }
+});
 
 test("saved Spotify waits for discovery and starts once on the usable active device", async () => {
   const audio = fakeAudio(), plays = [];
@@ -1336,7 +1349,7 @@ test("saved Spotify waits for discovery and starts once on the usable active dev
     if (url.endsWith("/devices")) return devices;
     if (url.includes("/player/play")) plays.push([new URL(url).searchParams.get("device_id"), opts.body]);
     return jsonResponse({ items: [] });
-  }, { disk: [savedSource, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "stale"],
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "stale"],
     ["apex26.spotify.context", "spotify:playlist:saved"]], globals: { GameAudio: audio.GameAudio } });
   await settle();
   assert.equal(audio.backend, null);
@@ -1350,13 +1363,13 @@ test("saved Spotify waits for discovery and starts once on the usable active dev
 
 test("saved Spotify never launches sign-in or takes over an unfamiliar idle speaker", async () => {
   const calls = [];
-  const signedOut = load(async url => calls.push(url), { disk: [savedSource, [TOKEN_KEY, ""]] });
+  const signedOut = load(async url => calls.push(url), { disk: [...savedMusic, [TOKEN_KEY, ""]] });
   await settle();
   assert.equal(signedOut.window.location.href, "https://game.test/");
   assert.deepEqual(calls, []);
   const audio = fakeAudio();
   const { SpotifyMusic } = load(async () => jsonResponse({ devices: [{ id: "other" }], items: [] }),
-    { disk: [savedSource, [TOKEN_KEY, liveToken("live")]], globals: { GameAudio: audio.GameAudio } });
+    { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")]], globals: { GameAudio: audio.GameAudio } });
   await settle();
   assert.equal(SpotifyMusic.connected(), true);
   assert.equal(audio.backend, null);
@@ -1430,7 +1443,7 @@ test("unmuting restores a saved Spotify source once and saving the same ID keeps
   const { SpotifyMusic, window } = load(async url => {
     if (url.endsWith("/devices")) discoveries++;
     return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
-  }, { disk: [savedSource, [TOKEN_KEY, liveToken("live")], ["apex26.music", "false"]],
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.music", "false"]],
     globals: { GameAudio: audio.GameAudio } });
   await settle();
   assert.equal(discoveries, 0);
@@ -1449,7 +1462,7 @@ test("Remote remembers an offline phone and restores it without choosing an idle
   let devices = [{ id: "other", name: "Kitchen" }];
   const { SpotifyMusic, disk, element } = load(async url => url.endsWith("/devices")
     ? jsonResponse({ devices }) : new Response(null, { status: 204 }),
-    { disk: [savedSource, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]],
+    { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]],
       dom: "player", intervals, globals: { GameAudio: audio.GameAudio } });
   await settle();
   SpotifyMusic.openPanel();
@@ -1516,7 +1529,7 @@ test("switching music sources cancels discovery recovery before the phone return
       return jsonResponse({ devices: requests === 1 ? [] : [{ id: "phone", is_active: true }] });
     }
     return new Response(null, { status: 204 });
-  }, { disk: [savedSource, [TOKEN_KEY, liveToken("live")]], intervals, globals: { GameAudio: audio.GameAudio } });
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")]], intervals, globals: { GameAudio: audio.GameAudio } });
   await settle();
   SpotifyMusic.useAsMusic(false);
   await intervals[0]();
@@ -1884,7 +1897,7 @@ test("a delayed player state on restore does not restart a phone's playing queue
     if (opts.method === "PUT") writes.push(url);
     if (url.endsWith("/player")) return playback;
     return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
-  }, { disk: [savedSource, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:old"]],
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:old"]],
     globals: { GameAudio: audio.GameAudio } });
   await settle();
   finish(jsonResponse({ is_playing: true, item: { name: "Current", artists: [{ name: "Band" }] },

@@ -1293,7 +1293,7 @@ details[open] > .adv-more-btn::after { content: "\25B4"; }
 }
 .sp-now-txt { min-width: 0; }              /* lets the ellipsis below actually engage */
 .sp-title, .sp-artist, .sp-on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-title { font-size: var(--fs-4); font-weight: 700; }
+.sp-title { font-size: var(--fs-micro); font-weight: 700; }
 .sp-artist { font-size: var(--fs-micro); opacity: 0.75; }
 .sp-on { font-size: var(--fs-micro); opacity: 0.9; letter-spacing: var(--ls-2); margin-top: calc(var(--gap) / 6); }
 #as-sp-now, #as-sp-status, #sp-status2 { overflow-wrap: anywhere; }

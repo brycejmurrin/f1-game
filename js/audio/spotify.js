@@ -1471,7 +1471,7 @@ window.SpotifyMusic = (function () {
     installingBackend = true;
     try { setBackend(BACKEND); } finally { installingBackend = false; }
     syncSession();
-    if (sourceActive() && GameStore.store.get("musicSource") !== "spotify") {
+    if (sourceActive() && GameStore.store.get("musicSource", "all") !== "spotify") {
       GameStore.store.set("musicSource", "spotify");
     }
     emit();
@@ -2097,7 +2097,7 @@ window.SpotifyMusic = (function () {
   function restoreSource() {
     const store = GameStore.store;
     if (state !== "configured" || !available() || store.get("musicSource", "all") !== "spotify" ||
-        !store.get("sound", true) || !store.get("music", true) || !readToken()) return;
+        !store.get("sound", false) || !store.get("music", false) || !readToken()) return;
     if (mode() === "remote") connectRemote(true);
     else bootPlayer();
   }
