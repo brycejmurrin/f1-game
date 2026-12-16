@@ -393,8 +393,8 @@ const SettingsNav = (function () {
       // loading, and before focus resolves newly mounted page controls.
       const badges = dep.Badges;
       if (id === "progress" && badges) badges.render();
-      mountReset(id, pages[id]);
       fireEnter(id);
+      mountReset(id, pages[id]);
       const body = document.getElementById("pm-settings-body");
       if (body) body.scrollTop = 0;
       // A callback may disable/reflow controls (KeyBinds and audio do this),

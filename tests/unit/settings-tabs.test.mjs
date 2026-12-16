@@ -621,6 +621,17 @@ test("section reset launchers are unique and do not open a prompt after navigati
   assert.equal(prompts, 0); assert.equal(buttons[0].disabled, false);
 });
 
+test("page reset follows the settings mounted on first entry", () => {
+  const { nav, dom, ctx } = boot({ ensure: () => true });
+  ctx.SettingsExport = { ready: async () => true };
+  const panel = dom.byId("pm-panel-controls");
+  ctx.SettingsNav.onEnter(page => {
+    if (page === "controls") panel.appendChild(dom.document.createElement("section"));
+  });
+  nav.show("controls");
+  assert.equal(panel.children[panel.children.length - 1].getAttribute("data-reset-settings"), "controls");
+});
+
 test("closing Settings while the reset bundle loads does not focus a hidden confirmation", async () => {
   const { nav, dom, ctx } = boot({ ensure: () => true });
   let resolve, prompts = 0;
