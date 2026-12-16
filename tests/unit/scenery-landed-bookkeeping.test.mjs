@@ -263,7 +263,7 @@ test("A1: recordBarrier(0, 1-ε) tightens the same nodes as recordBarrier(0, 1) 
   const { buildContext } = createRequire(import.meta.url)("../../tools/track/verify-track.cjs");
   const lim = (s1) => {
     const Tracks = buildContext();
-    const def = Tracks.LIST.find((d) => !d.reverse && d.sceneryCoordinates !== "source");
+    const def = Tracks.LIST.find((d) => d.id === "montreal");   // a full-lap-barrier circuit, pinned
     let changed = null, n = 0;
     def.scenery = (api) => {
       n = api.n;
