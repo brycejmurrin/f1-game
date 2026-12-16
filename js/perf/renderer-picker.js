@@ -227,12 +227,15 @@ function uiSelect() {
   try { if (typeof GameAudio !== "undefined" && GameAudio.uiSelect) GameAudio.uiSelect(); } catch (_) { /* audio optional */ }
 }
 
-// Shared by every control that reloads after writing a renderer/backend
-// preference: disarm the crash sentinel (a settings reload must not count as
-// a crash strike) and reload once the new pref has painted.
+// The one reload path for every SETTINGS control that reloads after writing a
+// preference (the RENDERER picks here and GRAPHICS in js/perf/quality-preset.js,
+// which calls RendererPicker.reloadSoon): disarm the crash sentinel (a settings
+// reload must not count as a crash strike) and reload once the new label has
+// painted. One delay for both: the controls used to differ (260 / 350 ms) for no reason (#12623).
+const RELOAD_DELAY_MS = 350;
 function reloadSoon() {
   try { if (typeof PerfGov !== "undefined" && PerfGov.sentinelArm) PerfGov.sentinelArm(false); } catch (_) { /* no governor in a harness */ }
-  setTimeout(() => { try { location.reload(); } catch (_) { /* file:// / test host */ } }, 350);
+  setTimeout(() => { try { location.reload(); } catch (_) { /* file:// / test host */ } }, RELOAD_DELAY_MS);
 }
 
 const RENDERER_LS_KEYS = [
@@ -883,7 +886,8 @@ return { init,
   showUnavailable: (o) => GfxRecovery.showUnavailable(o), setUnavailableDefaults: (d) => GfxRecovery.setUnavailableDefaults(d),
   clearGfxBootRecovery: (o) => GfxRecovery.clearGfxBootRecovery(o),
   RENDERER_LS_KEYS, RENDERER_SS_KEYS,
-  THREE_PATHS, SHOT_MODES, readThreePath, applyThreePath, threePathLabel, liveThreeApi,
-  ENV_PROBES, readEnvProbe, applyEnvProbe, envProbeLabel,
-  readShotMode, applyShotMode, shotModeLabel, presentStatus, saveScreenshot, ARM_MS };
+  readThreePath, applyThreePath, threePathLabel, liveThreeApi,
+  readShotMode, applyShotMode, presentStatus, ARM_MS,
+  // The shared settings-reload helpers GfxQuality (loaded earlier) calls at tap time.
+  reloadSoon, uiSelect, RELOAD_DELAY_MS };
 })();
