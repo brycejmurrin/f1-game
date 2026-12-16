@@ -35,11 +35,10 @@ const CustomTracks = (function () {
     // 388 MB). The loose ceiling lets a red work-in-progress draft restore while
     // still refusing the tab-freezing ones.
     loopMax: 14000, loopMaxLoose: 20000,
-    // Steepest node-to-node chord a stored design keeps (capGrade). Well above
-    // the validator's 15 % red (a 40 m window on the BUILT road), so a sound
-    // design keeps its heights and its content id; a 0/60 m zigzag on 8 m
-    // chords (750 %) is rescaled. Presets emit under ElevPresets' 12 %.
-    gradeMax: 0.25,
+    // Steepest chord a stored design keeps (capGrade, #12607): the validator's
+    // red, 15 % over 40 m, allows at most 6 m on one 8 m chord, so a sound
+    // design keeps its id; a 0/60 m zigzag (750 %) is rescaled.
+    gradeMax: 0.75,
   });
   // Road-edge styles the designer authors (mesh.js buildKerbs). Default flat
   // matches the engine's historic ribbon so older saves keep their look + id.
@@ -100,11 +99,9 @@ const CustomTracks = (function () {
     }
     return worst;
   }
-  /** The grade rule for node heights, the same one ElevPresets.sample applies
-   *  to presets at its 12 % (keep the two in step): rescale the whole profile so the steepest chord stays at or
-   *  under max. The 0.25 m re-quantise after a rescale can push a short chord
-   *  back over, so rescale until it holds and fall back to flat, which always
-   *  passes, if it never does. A profile already under max is returned as is. */
+  /** ElevPresets.sample's grade rule (keep in step): rescale the profile until
+   *  the steepest chord is ≤ max (re-quantising can push one back over), else
+   *  flat. A profile already under max is returned as is. */
   function capGrade(pts, h, max) {
     let out = h;
     for (let pass = 0; pass < 8; pass++) {
@@ -117,14 +114,12 @@ const CustomTracks = (function () {
   }
   /** Parallel node heights (metres). Missing / short → zeros (old saves load flat).
    *  Same ±rise lattice as a cosine bump's rise. Always length === pts.length.
-   *  Grade-capped at LIMITS.gradeMax per chord, as BUMP caps a cosine bump: the
-   *  validator's 15 % wall runs only in the designer, and a share code or lobby
-   *  design goes from here straight to TrackDef.fromRaw (#12607). */
+   *  No grade cap: sanitize() applies capGrade on the strict path. */
   function sanitizeHeights(pts, heights) {
     const n = pts.length, out = new Array(n);
     const src = Array.isArray(heights) ? heights : null;
     for (let i = 0; i < n; i++) out[i] = clampRise(src && i < src.length && fin(+src[i]) ? +src[i] : 0);
-    return capGrade(pts, out, LIMITS.gradeMax);
+    return out;
   }
   const heightsFlat = (h) => { for (let i = 0; i < h.length; i++) if (h[i]) return false; return true; };
 
@@ -242,12 +237,18 @@ const CustomTracks = (function () {
     if (!loose && L < LIMITS.loopMin) return null;
     // Before anything walks this design: a loop thousands of km long is refused here.
     if (perimeter > (loose ? LIMITS.loopMaxLoose : LIMITS.loopMax)) return null;
-    const heights = sanitizeHeights(pts, raw.heights);
+    const rawHeights = sanitizeHeights(pts, raw.heights);
+    // Grade-capped like BUMP: a share code or lobby design goes from here to
+    // TrackDef.fromRaw unvalidated (#12607). Loose (draft, validator preview)
+    // keeps the authored profile so CHECKS shows the wall red.
+    const heights = loose ? rawHeights : capGrade(pts, rawHeights, LIMITS.gradeMax);
     // Node heights and cosine elevations both raise the built road. The designer
     // clears elevations whenever it writes heights (elev:node / elev:span /
     // presets); enforce the same on load / share so a mixed record cannot stack
     // both and launch the car over a wall the strip never showed.
-    const elevations = heightsFlat(heights) ? sanitizeZones(raw.elevations, BUMP) : null;
+    // Judged on the authored heights: a wall capped all the way to flat must
+    // not bring its stacked elevations back.
+    const elevations = heightsFlat(rawHeights) ? sanitizeZones(raw.elevations, BUMP) : null;
     const it = {
       name: sanitizeName(raw.name),
       seed: fin(raw.seed) ? (Math.floor(raw.seed) >>> 0) : 1,

@@ -918,6 +918,20 @@ test("sanitize caps node-height grade: a 0/60 m zigzag on 8 m chords cannot reac
   const again = C.sanitize(plain(it));
   assert.deepEqual(plain(again.heights), plain(it.heights));
   assert.equal(again.id, it.id);
+  // A loose draft / validator preview keeps the authored wall, so the CHECKS list can show it red.
+  assert.deepEqual(plain(C.sanitize(design({ pts, heights }), { loose: true }).heights), heights);
+  // Capped or not, authored node heights still drop stacked cosine elevations.
+  const mixed = C.sanitize(design({ pts, heights, elevations: [{ s: 0.5, halfM: 400, rise: 10 }] }));
+  assert.equal(mixed.elevations, null);
+});
+
+test("a sharp but validator-legal step (6 m on one 8 m chord, 15 % over 40 m) is kept as authored (#12607 A1)", () => {
+  const { C } = boot();
+  const q = (v) => Math.round(v * 4) / 4, R = 265, pts = [];
+  for (let i = 0; i < 200; i++) { const t = (i / 200) * Math.PI * 2; pts.push([q(R * Math.cos(t)), q(R * Math.sin(t))]); }
+  const heights = pts.map((_, i) => (i >= 50 && i < 150 ? 2.5 : 0));   // 2.5 m on ~8.3 m: ~30 %
+  const it = C.sanitize(design({ pts, heights }));
+  assert.deepEqual(plain(it.heights), heights);
 });
 
 test("a legal designed hill keeps its heights and its content id under the grade cap (#12607 A1)", () => {
