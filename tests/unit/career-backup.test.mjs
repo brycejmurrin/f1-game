@@ -2938,3 +2938,14 @@ test("#12464 B2: a myteam row without data.flavour lands as a myteam career", ()
   assert.equal(r.ok, true);
   assert.equal(JSON.parse(h.disk.get("apex26.career.myteam.1")).flavour, "myteam");
 });
+
+test("#12464 B1: the EXPORT toast names the extras left out", async () => {
+  const { G, notices } = bootBackupUi({ CareerBackup: {
+    MAX_BYTES: 5 * 1024 * 1024,
+    exportAll: async () => ({ ok: true, skipped: [], dropped: [{ key: "daily", reason: "daily-too-large" }] }),
+    validate: () => ({ ok: true }), apply: () => ({ ok: true, written: [], needsConfirm: false }),
+  } });
+  G.$("cr-left").querySelector('[data-cr-act="export"]').onclick({ stopPropagation() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(notices.slice(-1), ["CAREER BACKUP SAVED — DAILY LEFT OUT"]);
+});
