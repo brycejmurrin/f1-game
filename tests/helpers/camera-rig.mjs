@@ -21,8 +21,19 @@ export function runFiles(ctx, files) {
     vm.runInContext(source, ctx, { filename: absSrc(f) });
   }
 }
+// The REAL CamTune.aim (offsets.js): CamFeel's free-look and onboard shake turn the aim through it (#12561).
+let realAim = null;
+function cameraAim() {
+  if (realAim) return realAim;
+  const c = vm.createContext({ Log: { info() {}, warn() {} },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v), isNum: (v) => typeof v === "number" && isFinite(v) },
+    GameStore: { store: { get: (_k, d) => d, set: () => true, raw: () => null, rawSet: () => true } } });
+  runFiles(c, ["js/camera/offsets.js"]);
+  realAim = vm.runInContext("CamTune.aim", c);
+  return realAim;
+}
 export function camTune(state) {
-  return { get: () => 0, cornerLead: () => (state.lead == null ? null : state.lead), cornerHang: () => (state.hang == null ? null : state.hang),
+  return { get: () => 0, aim: (...a) => cameraAim()(...a), cornerLead: () => (state.lead == null ? null : state.lead), cornerHang: () => (state.hang == null ? null : state.hang),
     speedFov: () => (state.spFov == null ? 1 : state.spFov), bob: () => 1,
     apply: (_m, _e, _t, fov) => (state.fovAdd ? Math.max(20, Math.min(110, fov + state.fovAdd)) : fov) };
 }

@@ -29,15 +29,13 @@ const ResultsCam = (function () {
     };
   }
 
-  /** Pure: orbit eye/target around a world point (winner). */
-  function orbitPose(cx, cy, cz, yaw) {
-    const eye = [
-      cx + Math.sin(yaw) * ORBIT_RADIUS,
-      cy + ORBIT_HEIGHT,
-      cz + Math.cos(yaw) * ORBIT_RADIUS,
-    ];
-    const target = [cx, cy + 1.2, cz];
-    return { eye, target, fov: 55 };
+  /** Orbit eye/target around a world point (winner), written into o.eye/o.target (3-arrays): no per-frame pose (#12575). */
+  function orbitPose(cx, cy, cz, yaw, o) {
+    const e = o.eye, t = o.target, r = ORBIT_RADIUS;
+    e[0] = cx + Math.sin(yaw) * r; e[1] = cy + ORBIT_HEIGHT; e[2] = cz + Math.cos(yaw) * r;
+    t[0] = cx; t[1] = cy + 1.2; t[2] = cz;
+    o.fov = 55;
+    return o;
   }
 
   /** Pure: pick highlight windows from ReplayBuf-shaped tags inside [t0,t1]. */
@@ -158,14 +156,14 @@ const ResultsCam = (function () {
         y = anchor.p[1] + (bank ? bank.dy : 0);
       }
       const pos = pose && pose.carPos;
-      return orbitPose(pos ? pos[0] : (p.px || 0), y, pos ? pos[1] : (p.pz || 0), orbitYaw);
+      return orbitPose(pos ? pos[0] : (p.px || 0), y, pos ? pos[1] : (p.pz || 0), orbitYaw, _cam);   // publish() self-copies
     }
     function onFlag() {
       reset();
       if (!allowed()) return false;
       phase = "chequered"; age = 0;
       const pose = cheqPose();
-      if (pose) publish(pose);
+      publish(pose);
       ensureHighlightsButton();
       return true;
     }
@@ -174,7 +172,7 @@ const ResultsCam = (function () {
       endHighlights();
       phase = "orbit"; age = 0; orbitYaw = 0;
       const pose = doOrbit();
-      if (pose) publish(pose);
+      publish(pose);
       return true;
     }
     function startHighlights() {
@@ -204,7 +202,7 @@ const ResultsCam = (function () {
       // only for the flag/orbit and tags whose car is no longer available.
       const p = (G.cars || [])[clip.car] || subject();
       const pose = cheqPose(p) || doOrbit(p);
-      if (pose) publish(pose);
+      publish(pose);
     }
     function tick(dt) {
       if (!live()) return false;
@@ -216,14 +214,14 @@ const ResultsCam = (function () {
       age += step;
       if (phase === "chequered") {
         const pose = cheqPose();
-        if (pose) publish(pose);
+        publish(pose);
         if (age >= CHEQ_S) startOrbit();
         return true;
       }
       if (phase === "orbit") {
         orbitYaw += (Math.PI * 2 / ORBIT_PERIOD_S) * step;
         const pose = doOrbit();
-        if (pose) publish(pose);
+        publish(pose);
         return true;
       }
       if (phase === "highlights") {

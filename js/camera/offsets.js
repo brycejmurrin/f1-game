@@ -714,6 +714,32 @@ function importText(text) {
     tracks: r.tracks, cars: r.cars };
 }
 
+/** Turn the aim about the eye: yaw (deg) about +Y, then pitch (deg) on the elevation, clamped to ±1.45 rad.
+ *  One copy for CamTune.apply and CamFeel's free-look (#12561). A straight up/down aim re-seats on the
+ *  horizontal view axis (fx, fz); omitted, it is the eye→target heading, +Z when that is straight down. */
+function aim(eye, tgt, yawDeg, pitchDeg, fx, fz) {
+  if (!yawDeg && !pitchDeg) return;
+  let dx = tgt[0] - eye[0], dy = tgt[1] - eye[1], dz = tgt[2] - eye[2];
+  if (fx == null) {
+    const fl = Math.hypot(dx, dz);
+    if (fl < 1e-4) { fx = 0; fz = 1; } else { fx = dx / fl; fz = dz / fl; }
+  }
+  if (yawDeg) {
+    const c = Math.cos(yawDeg * DEG), s = Math.sin(yawDeg * DEG);
+    const nx = dx * c - dz * s, nz = dz * c + dx * s;
+    dx = nx; dz = nz;
+  }
+  if (pitchDeg) {
+    const L = Math.hypot(dx, dz), len = Math.hypot(L, dy) || 1;
+    const el = clamp(Math.atan2(dy, L) + pitchDeg * DEG, -1.45, 1.45);
+    const nl = Math.cos(el) * len;
+    dy = Math.sin(el) * len;
+    if (L > 1e-6) { const k = nl / L; dx *= k; dz *= k; }
+    else { dx = fx * nl; dz = fz * nl; }   // was aiming straight up/down — re-seat on the view axis
+  }
+  tgt[0] = eye[0] + dx; tgt[1] = eye[1] + dy; tgt[2] = eye[2] + dz;
+}
+
 const DIST_GAP = 0.5;   // metres the DISTANCE push-in keeps between the eye and the target (horizontal)
 function apply(mode, eye, tgt, fov) {
   const prof = mergedProf(mode);
@@ -743,23 +769,7 @@ function apply(mode, eye, tgt, fov) {
       eye[1] += h;
       eye[2] += -fz * d + rz * sd;
     }
-    if (ya || pi) {
-      let dx = tgt[0] - eye[0], dy = tgt[1] - eye[1], dz = tgt[2] - eye[2];
-      if (ya) {
-        const c = Math.cos(ya * DEG), s = Math.sin(ya * DEG);
-        const nx = dx * c - dz * s, nz = dz * c + dx * s;
-        dx = nx; dz = nz;
-      }
-      if (pi) {
-        const L = Math.hypot(dx, dz), len = Math.hypot(L, dy) || 1;
-        const el = clamp(Math.atan2(dy, L) + pi * DEG, -1.45, 1.45);
-        const nl = Math.cos(el) * len;
-        dy = Math.sin(el) * len;
-        if (L > 1e-6) { const k = nl / L; dx *= k; dz *= k; }
-        else { dx = fx * nl; dz = fz * nl; }   // was aiming straight up/down — re-seat on the view axis
-      }
-      tgt[0] = eye[0] + dx; tgt[1] = eye[1] + dy; tgt[2] = eye[2] + dz;
-    }
+    if (ya || pi) aim(eye, tgt, ya, pi, fx, fz);
   }
   // A lens outside [FOV_MIN, FOV_MAX] (trackside's 18° long lens) keeps its own floor/ceiling,
   // as drive() does, so a "tighten" bias never widens it.
@@ -769,7 +779,7 @@ function apply(mode, eye, tgt, fov) {
 return { CAM_TUNE_DEFS, COMFORT_DEFS, PRESETS, FOV_MIN, FOV_MAX, GLOBAL_MODE, SHARE_MAGIC,
          MAX_SHARE_CHARS, MAX_DECODED_BYTES,
          KEY, KEY_GLOBAL, KEY_COMFORT,
-         apply, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, storedScoped, cornerLead, cornerHang,
+         apply, aim, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, storedScoped, cornerLead, cornerHang,
          exportEdits, exportPack,
          set, setGlobal, setScoped, reset, resetGlobal, resetScoped, resetAll,
          count, countGlobal, countScoped, tunedModes, load, loadGlobal, loadComfort, loadTrack, loadCar, persist,
