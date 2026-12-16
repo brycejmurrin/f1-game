@@ -32,6 +32,10 @@ const BenchCapture = (function () {
   // Strip query strings and hashes from anything that looks like a URL, and keep it short.
   function clean(s, n) { return String(s == null ? "" : s).replace(/(https?:\/\/[^\s?#)]*)[?#][^\s)]*/g, "$1").slice(0, n || CAP.msg); }
   function push(a, v, cap) { a.push(v); if (a.length > cap) a.shift(); }
+  // rAF gaps arrive every frame for a whole leg: a fixed-size ring keeps the newest GAP_CAP with no per-frame shift().
+  const GAP_CAP = 20000;
+  function gapRing(cap) { return { buf: new Float64Array(cap || GAP_CAP), n: 0, i: 0 }; }
+  function gapPush(r, v) { r.buf[r.i] = v; r.i = (r.i + 1) % r.buf.length; if (r.n < r.buf.length) r.n++; }
 
   // Keep every warn/error, the first CAP.info info lines and every 5th after, newest CAP.logs overall.
   function sampleLogs(records, seen) {
@@ -44,8 +48,9 @@ const BenchCapture = (function () {
     }
     return out.slice(-CAP.logs);
   }
-  // rAF gap histogram: counts over each GAPS threshold plus the max.
+  // rAF gap histogram: counts over each GAPS threshold plus the max. Takes an array or a gapRing (order-free).
   function gapStats(gaps) {
+    if (gaps && gaps.buf) gaps = gaps.buf.subarray(0, gaps.n);
     const o = { frames: gaps.length, max: 0 };
     for (const t of GAPS) o["over" + t] = 0;
     for (const g of gaps) { if (g > o.max) o.max = g; for (const t of GAPS) if (g > t) o["over" + t]++; }
@@ -237,7 +242,7 @@ const BenchCapture = (function () {
     const m = memory(), t = r2((now() - L.t0) / 1000);
     return { t, st: _G ? _G.state : null, heap: m.heapMB, geo: m.rGeo, tex: m.rTex, progs: m.progs, calls: m.calls, draws: m.draws,
       gpuMs: r2(safe(() => { for (const g of gfx()) if (g.gpuMs) return g.gpuMs(); return null; }, null)),
-      err: L.errors.length, lt: L.lt.n, gaps: L.gaps.length };
+      err: L.errors.length, lt: L.lt.n, gaps: L.gaps.n };
   }
   function crumb(L) {
     const c = { v: VERSION, label: L.label, at: new Date().toISOString(), t: r2((now() - L.t0) / 1000), last: L.timeline.slice(-6),
@@ -255,7 +260,7 @@ const BenchCapture = (function () {
     if (G) _G = G;
     const L = _leg = { on: true, t0: now(), label: leg && leg.label, undo: [], compiles: [], errors: [], events: [], logs: [], logSeen: { info: 0 },
       logSince: safe(() => { const r = Log.records(); return r.length ? r[r.length - 1].id : 0; }, 0),
-      lt: { n: 0, ms: 0, top: [] }, loaf: { n: 0, ms: 0, blockMs: 0, top: [] }, gaps: [], timeline: [], raceAt: null, stepFrom: 0, stepErr: 0, stepLt: 0,
+      lt: { n: 0, ms: 0, top: [] }, loaf: { n: 0, ms: 0, blockMs: 0, top: [] }, gaps: gapRing(), timeline: [], raceAt: null, stepFrom: 0, stepErr: 0, stepLt: 0,
       out: { v: VERSION, device: device(), gpu: {}, start: memory() } };
     asyncFacts(L.out);
     L.undo.push(wrapCompiles(L));
@@ -285,7 +290,7 @@ const BenchCapture = (function () {
     L.gpuTimer = timer; L.gpuRenderer = renderer();
     L.gpuStartFrame = L.gpuStepFrame = gpuBoundary(L.gpuRenderer);
     let prev = 0;
-    const raf = (ts) => { if (!L.on) return; if (prev) push(L.gaps, ts - prev, 20000); prev = ts; requestAnimationFrame(raf); };
+    const raf = (ts) => { if (!L.on) return; if (prev) gapPush(L.gaps, ts - prev); prev = ts; requestAnimationFrame(raf); };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(raf);
     const tick = () => {
       if (!L.on) return;
@@ -349,7 +354,7 @@ const BenchCapture = (function () {
   function clearCrumb() { PerfSpans.rawStore(CRUMB).del(); }
 
   // GAPS / clean stay module-local (gapStats + log/error paths use them; no external callers).
-  return { VERSION, CRUMB, CAP, sampleLogs, gapStats, passTimes, compileStats, budget,
+  return { VERSION, CRUMB, CAP, GAP_CAP, sampleLogs, gapStats, gapRing, gapPush, passTimes, compileStats, budget,
     legStart, step, legEnd, recover, active: () => !!_leg };
 })();
 
