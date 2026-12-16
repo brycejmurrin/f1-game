@@ -52,7 +52,7 @@ var RaceRadio = (function () {
   const POS_HOLD_S = 8;         // a position call waits this long after the last one, then says the net change
   const RETRY_S = 0.25;         // a card announce() refused retries this often, not every tick (#11721)
   const REPASS_TV_S = 120;      // a TV "returns the favour" needs the reverse pass this recent (#11721)
-  const TV_CAMS = Object.freeze(["heli", "side", "cinematic", "low", "overhead"]);
+  const TV_CAMS = Object.freeze(["heli", "side", "cinematic", "low", "overhead", "trackside", "rival", "pitwall", "drone", "tv"]);
   // THE CORNER RULE. Braking, or leaning on the tyres through a corner, is
   // where the driver has no attention to spare: below tier 5 the line waits for
   // the straight. Fractions of the car's own lateral limit (G.LAT_MAX).
@@ -201,6 +201,7 @@ var RaceRadio = (function () {
     function best(ch) {
       let out = null;
       for (const [id, c] of queue[ch]) {
+        if (ch === "eng" && (c.chat || 2) > lvl()) { queue[ch].delete(id); continue; }
         if (t > c.exp) { drop(c, "expired"); queue[ch].delete(id); continue; }
         if (c.still && !c.still()) { drop(c, "stale"); queue[ch].delete(id); continue; }
         if (c.hold && m.said.has(c.cdKey) && t - m.said.get(c.cdKey) < c.hold) continue;   // waits, is not dropped
@@ -217,9 +218,26 @@ var RaceRadio = (function () {
       if (!text) { queue[c.ch].delete(c.id); return false; }
       // Accepted cards may wait across a seek or the start of another race.
       const gen = timeline, field = G.cars, watching = watch, cg = commentaryGeneration, eg = engineerGeneration, still = c.still;
-      const valid = () => gen === timeline && field === G.cars && watch === watching
-        && (c.ch !== "tv" || (cg === commentaryGeneration && comm !== "off"))
-        && (c.ch !== "eng" || (eg === engineerGeneration && chat !== "off")) && (!still || still());
+      // A card can spend several seconds behind the display floor. Check the
+      // current camera, workload and last-lap battle when its turn actually comes.
+      let defer = false;
+      const valid = () => {
+        defer = false;
+        if (gen !== timeline || field !== G.cars || watch !== watching || (still && !still())) return false;
+        const f = f2();
+        if (c.ch === "tv") return cg === commentaryGeneration && tvLive(f);
+        if (eg !== engineerGeneration || (c.chat || 2) > lvl()) return false;
+        if (c.id === "last") {
+          if (f.finished || f.retired) return false;
+          const now = {};
+          refreshLastLap(now, f);
+          defer = now.key !== c.key || now.vars.pos !== c.vars.pos || now.vars.gap !== c.vars.gap
+            || (c.key === "eng.lastAttack" && now.vars.ahead !== c.vars.ahead)
+            || (c.key === "eng.lastDefend" && now.vars.behind !== c.vars.behind);
+        } else if (c.tier < 5) defer = underLoad(G.player) || (spotter && spotter.occupied()) || filmShot();
+        return !defer;
+      };
+      valid.onInvalid = () => { if (defer) valid.onDrop("defer"); };
       // Refused (camera drop or a full card queue): tier 5 and every engineer
       // line stay queued and retry until ttl — dropping here was the
       // announce-refused storm on chatty + commentary, and "LAST LAP" is a once
@@ -239,7 +257,7 @@ var RaceRadio = (function () {
       // The banner may still prune this card as a stale report after the floor of the ones ahead (#11846 R1):
       // un-spend what is spent here and queue the line once more, so a once line ("10 TO GO") is not lost.
       const mem = m, at = t, prevSaid = m.said.get(c.cdKey), prevCh = m[c.ch];
-      valid.onDrop = () => {
+      valid.onDrop = (reason) => {
         if (mem !== m || gen !== timeline) return;   // a new race or a replay cut: the line is history
         drop(c, "banner-stale");
         if (c.once) m.once.delete(c.once);
@@ -247,7 +265,9 @@ var RaceRadio = (function () {
         if (m[c.ch] === at) m[c.ch] = prevCh;
         // Only a once line is queued again (a cooled line re-picks on its own): once only, never over a newer card.
         const card = c;   // a radio card, not a car (car-field-writes scans the receiver `c`)
-        if (!card.once || card.requeued || queue[card.ch].has(card.id)) return;
+        if (queue[card.ch].has(card.id)) return;
+        if (reason === "defer") { queue[card.ch].set(card.id, card); return; }   // retain original expiry
+        if (!card.once || card.requeued) return;
         card.requeued = true; card.born = t; card.exp = t + (card.ttl || 6);
         queue[card.ch].set(card.id, card);
       };
@@ -267,6 +287,7 @@ var RaceRadio = (function () {
       const cm = cams && cams[G.camMode];
       return cm ? cm.id : "";
     }
+    const filmShot = () => TV_CAMS.indexOf(camId()) >= 0 && G.hudPrefs?.hudProfile !== "broadcast";
     function tvLive(f) {
       if (comm === "off") return false;
       if (comm === "on" || watch) return true;   // a WATCH is a broadcast, whatever the director's shot
@@ -685,8 +706,7 @@ var RaceRadio = (function () {
           || (!traffic && t - m.eng >= GAP_S[lvl()] * (e.tier >= 3 ? 0.5 : 1) && !underLoad(p) && !(f.pitting && e.tier < 4));
         // In a TV camera an "info" card is dropped by announce() (a film shot is
         // not captioned); the commentator speaks there instead, so hold it.
-        const tvCam = TV_CAMS.indexOf(camId()) >= 0 && G.hudPrefs?.hudProfile !== "broadcast";
-        if (ok && !(tvCam && !urgent) && speak(e, kind)) return;
+        if (ok && (urgent || !filmShot()) && speak(e, kind)) return;
       }
       if (!tv || traffic) return;
       const c = best("tv");

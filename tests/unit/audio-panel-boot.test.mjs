@@ -323,3 +323,24 @@ test("PLAY on a stalled music card retries instead of disabling music", () => {
   assert.equal(G.musicEnabled, false, "a live card's PLAY still toggles music off");
   assert.equal(calls.filter((c) => c === "setMusicEnabled:false").length, 1, calls.join(" "));
 });
+
+test("MY TRACKS waits for the saved library and the cards follow playlist changes", async () => {
+  const { calls, GameAudio, dom } = boot({ soundOn: true, musicEnabled: true, data: { musicSource: "user" },
+    extra: { MusicLib: { init: () => Promise.resolve() } } });
+  assert.deepEqual(calls.filter(c => c === "setMusicEnabled:true"), []);
+  GameAudio.setMusicSource = (s) => { calls.push(s); return s; };
+  GameAudio.sourceCounts = () => ({ builtin: 6, user: 1 });
+  GameAudio.trackName = () => "My mix";
+  await Promise.resolve();
+  assert.deepEqual(calls.filter(c => c === "user" || c === "setMusicEnabled:true"), ["user", "setMusicEnabled:true"]);
+  assert.equal(dom.byId("as-now").textContent, "My mix");
+  GameAudio.trackName = () => "Second song";
+  dom.document.dispatchEvent({ type: "apex:music-change" });
+  assert.equal(dom.byId("as-now").textContent, "Second song");
+  GameAudio.sourceCounts = () => ({ builtin: 6, user: 0 });
+  dom.document.dispatchEvent({ type: "apex:music-change" });
+  for (const p of ["as", "pm"]) {
+    assert.equal(dom.byId(p + "-now").textContent, "No uploaded tracks");
+    assert.equal(dom.byId(p + "-play").disabled, true);
+  }
+});

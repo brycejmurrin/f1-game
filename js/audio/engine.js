@@ -393,7 +393,12 @@ var GameAudio = (function () {
       if (_onInterrupted) { try { _onInterrupted(); } catch (_) { /* a listener must not stop the resume below */ } }
       applySfxDuck(false);
     },
-    running() { applyMusicDuck(); refreshFocus(); },
+    running() {
+      // A delayed resume may land after the hide handler or mute timer.
+      if (document.hidden) suspendHiddenContext();
+      else if (!isEnabled && !muteSuspendTimer) syncMuteSuspend();
+      applyMusicDuck(); refreshFocus();
+    },
     gestureSeen: () => soundtrack.retryStreamUnlock(),
     attachLayers() { attachRivalPassBy(); attachErsLayer(); },
     restartEngine() {
@@ -431,6 +436,7 @@ var GameAudio = (function () {
     context: () => ctx, master: () => master, sfxBus: () => sfxBus, bus: () => sfxBus, focusBus: () => focusBus,
     ctxGen: lc.ctxGen, now, sfxOk, oneShotOk, enabled, lowTier: lowPower, clamp01, resumeRejected,
     engineRunning: () => engineOn, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
+    crowdLevel: () => layers.crowd ? tune.crowd : 0,
     soundtrackRadioDuck: (on) => soundtrackRadioDuck(on),
     setSpotterDuck: (on) => setSpotterDuck(on),
     setVoiceFocusHold: (on, owner) => setVoiceFocusHold(on, owner),
@@ -449,7 +455,7 @@ var GameAudio = (function () {
     if (_poolHost) return _poolHost;
     _poolHost = {
       ctx: () => ctx, sfxBus: () => sfxBus, focusBus: () => focusBus, revSend: () => revSend,
-      engineOn: () => engineOn, sfxOk, now, lowPower,
+      engineOn: () => engineOn, sfxOk, now, lowPower, impactLevel: () => tune.impact,
       usingSamples: () => usingSamples, engBuf: () => engBuf, engLoop: () => engLoop,
       tune: () => tune, layers: () => layers, camMix: () => camMix, engineVoices: () => ENGINE_VOICES,
       aimGain, aimGainRel, env, clamp01, baseRate, synthHz,
@@ -665,6 +671,16 @@ var GameAudio = (function () {
     { const p = ev(); if (p) p.setFieldArmed(false); }
   }
 
+  // Stopping sources alone leaves the render thread running in the background.
+  // The device can close between the state check and the suspend request.
+  function suspendHiddenContext() {
+    if (!ctx || ctx.state !== "running" || !ctx.suspend) return;
+    try {
+      const p = ctx.suspend();
+      if (p && p.catch) p.catch((e) => { Log.debug("audio", "context suspend on hide rejected:", e && e.message); });
+    } catch (_) { /* a context mid-teardown must not break the hide path */ }
+  }
+
   function onVisibility() {
     if (document.hidden) {
       resumeMusic = soundtrack.isPlaying() ? soundtrack.musicPlaybackGeneration() : null;
@@ -673,30 +689,7 @@ var GameAudio = (function () {
       soundtrack.suspendMusic();
       if (engineOn) stopEngineGraph();
       if (rainWanted) stopRain(true);
-      // SUSPEND THE CONTEXT, not only its sources. Stopping the nodes leaves
-      // master, the DynamicsCompressor, sfxBus, tiltEq, the voice formant and
-      // the whole rival voice bank wired up, and an AudioContext in `running`
-      // keeps its render thread going at 128 frames a quantum with the audio
-      // hardware unit powered — on a backgrounded iOS tab that is a battery and
-      // eviction trigger, and `grep "\.suspend("` over js/ found NOTHING.
-      //
-      // The file already knows the platform half of this: it handles iOS
-      // suspending the context on lock and never resuming it by itself. It just
-      // never did so deliberately. resumeIfNeeded() in the else branch below is
-      // already the matching resume, so this needs no new machinery.
-      //
-      // The stops above are still right: they are what makes the resume a clean
-      // restart rather than a graph re-entering mid-note.
-      // suspend() returns a Promise, so the catch below sees only a synchronous
-      // throw. The `state === "running"` read cannot close the race it looks
-      // like it closes — iOS interrupts or closes the context on lock, which is
-      // precisely when this branch runs — and a rejection here reaches
-      // index.html's unhandledrejection overlay. Swallow both forms.
-      try {
-        if (ctx && ctx.state === "running" && ctx.suspend) {
-          const p = ctx.suspend(); if (p && p.catch) p.catch((e) => { Log.debug("audio", "context suspend on hide rejected:", e && e.message); });
-        }
-      } catch (_) { /* a context mid-teardown must not break the hide path */ }
+      suspendHiddenContext();
     } else {
       // A devicechange / sampleRate request that arrived while hidden (see
       // scheduleOutputDeviceRebuild): the tab is back, so serve it now, before
@@ -1459,7 +1452,7 @@ var GameAudio = (function () {
     // a brief intake/turbo suck quality via a subtler filter lift.
     const slipLoad  = slip01 * 0.12;          // up to +12% filter open under slide
     const brakeLoad = brakeFrac * 0.08;        // up to +8% under hard braking
-    const kerbLoad  = onKerb ? 0.04 : 0;      // small gain bump over a kerb
+    const kerbLoad = onKerb && layers.kerb ? 0.04 * tune.kerb : 0;      // small gain bump over a kerb
     // LOAD: longitudinal acceleration (`pull`, standard scale; PhysicsConsts.ACCEL,
     // 7 m/s², is a full-throttle launch) opens the lowpass and lifts the level, so
     // a car PULLING reads brighter and fuller than one coasting at the same rev.
@@ -1510,7 +1503,7 @@ var GameAudio = (function () {
     const lvl = (usingSamples
       ? (0.3 + s * 0.3 + rev * 0.08 + b * 0.08 + (offroad ? 0.03 : 0) + slipLoad * 0.8 + kerbLoad)
       : (0.05 + s * 0.05 + rev * 0.02 + b * 0.025 + (offroad ? 0.012 : 0) + slipLoad * 0.2 + kerbLoad * 0.3))
-      * (1 + 0.08 * loadLift) * (1 - 0.08 * overrunAmt);
+      * (1 + 0.08 * loadLift) * (1 - 0.08 * overrunAmt) * tune.engine;
     // REV LIMITER. Above 98.5% the ignition cut chops the note at ~13 Hz —
     // the loudest "shift now" cue in F1 and functional feedback, not
     // decoration. limOsc feeds engGain.gain through limDepth on the audio
@@ -1683,7 +1676,7 @@ var GameAudio = (function () {
       e.t = t; e.deploy = deploy; e.energy = energy; e.brake = brkDem; e.ax = ph.ax || 0; e.speed = s;
       e.layerOn = layers.ers; e.ersOn = ph.ersOn !== false;
       e.boost = deploy > 0 || !!ph.boostOn || !!ph.otOn; e.otOn = !!ph.otOn;
-      e.boostTune = tune.boost; e.partBias = partBias;
+      e.boostTune = tune.boost; e.partBias = partBias; e.harvestTune = layers.harvest ? tune.harvest : 0;
       ErsLayer.update(e);
     }
 
@@ -1761,14 +1754,15 @@ var GameAudio = (function () {
 
     // KERB RUMBLE (Radio r9). KerbRumble thump train — onKerb + speed01, no game.js change.
     if (typeof KerbRumble !== "undefined" && KerbRumble.update) {
-      const k = _kerbArg; k.t = t; k.onKerb = onKerb; k.speed01 = s; k.sfxOn = sfxOk();
+      const k = _kerbArg; k.t = t; k.onKerb = onKerb; k.speed01 = s; k.sfxOn = sfxOk() && layers.kerb;
+      k.level = tune.kerb; k.pitch = tune.kerbPitch;
       k.vTopMps = (typeof G !== "undefined" && typeof G.vTop === "function") ? G.vTop() : 85;
       KerbRumble.update(k);   // one record rewritten in place (the _scrubArg pattern): every frame
       kerbLive = !!KerbRumble.live();
     } else {
-      kerbLive = onKerb;
+      kerbLive = onKerb && layers.kerb && tune.kerb > 0;
       if (kerbGain) {
-        aimGain(kerbGain, onKerb ? (0.010 + 0.070 * s) : 0, t, 0.05);
+        aimGain(kerbGain, kerbLive ? tune.kerb * (0.010 + 0.070 * s) : 0, t, 0.05);
       }
     }
 
@@ -1778,7 +1772,7 @@ var GameAudio = (function () {
     if (sprayGain) {
       const own = wet ? Math.min(0.045, 0.055 * s * s) : 0;
       const wake = wet && layers.rivals ? sprayAhead * 0.018 * Math.min(1, 0.35 + s) * tune.rivals : 0;
-      aimGain(sprayGain, own + wake, t, 0.08);
+      aimGain(sprayGain, (own + wake) * weatherLevel(), t, 0.08);
       if ((own + wake) > 0 && sprayFilter) {
         const shz = 1600 + 1400 * s;
         if (Math.abs((sprayFilter.frequency._apexHz ?? -1) - shz) > 20) {
@@ -1854,8 +1848,8 @@ var GameAudio = (function () {
   // resetReplayScrub so a resume never inherits that one-shot.
   let _scrubWas = false, _scrubGear = null, _scrubRpm = null;
   const _ersArg = { t: 0, deploy: 0, energy: 1, brake: 0, ax: 0, speed: 0, layerOn: true, ersOn: true,
-    boost: false, otOn: false, boostTune: 1, partBias: 1 };
-  const _skidQ = { gain: 0, hz: 0, lfo: 0 }, _kerbArg = { t: 0, onKerb: false, speed01: 0, vTopMps: 85, sfxOn: true };
+    boost: false, otOn: false, boostTune: 1, partBias: 1, harvestTune: 1 };
+  const _skidQ = { gain: 0, hz: 0, lfo: 0 }, _kerbArg = { t: 0, onKerb: false, speed01: 0, vTopMps: 85, sfxOn: true, level: 1, pitch: 1 };
   const _scrubArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0, deploy: 0, energy: 1, ersDeploy: 0, throttle: 0, brake: 0, regen: 0.5 };
   // Every car's rpm from its replayed speed in its natural gear (no ring field
   // for revs). replay-buf's applyPose calls this so a seek re-revs at once.
@@ -1898,13 +1892,18 @@ var GameAudio = (function () {
   let rainWanted = false;   // wanted even when nodes are torn down (rebuildCtx / tab hide)
   let rainLastGain = 0.065; // last requested level, survives teardown/restore
 
+  const weatherLevel = () => layers.weather ? tune.weather : 0;
+  function applyRainLevel() {
+    if (rainGain) rainGain.gain.setTargetAtTime(rainLastGain * weatherLevel(), now(), 0.08);
+  }
+
   function startRain(gain) {
     // Remember the last requested level: the tab-return and ctx-rebuild paths
     // call startRain() with no argument, and the bare 0.065 default reset a
     // heavy-rain session to drizzle until the next weather flip.
     const g = gain == null ? rainLastGain : (rainLastGain = gain);
     rainWanted = true;
-    if (rainSrc) { if (rainGain) rainGain.gain.setTargetAtTime(g, now(), 0.8); return; }
+    if (rainSrc) { if (rainGain) rainGain.gain.setTargetAtTime(g * weatherLevel(), now(), 0.8); return; }
     if (!sfxOk()) return;
     // A start landing inside stopRain's 1.2 s teardown must not be dropped: the
     // callers only fire on discrete weather FLIPS (race start, setWeatherLive),
@@ -1926,7 +1925,7 @@ var GameAudio = (function () {
     rainGain.gain.value = 0;
     rainSrc.connect(rainHp).connect(rainLp).connect(rainGain).connect(sfxBus);
     rainSrc.start();
-    rainGain.gain.setTargetAtTime(g, now(), 1.2);
+    rainGain.gain.setTargetAtTime(g * weatherLevel(), now(), 1.2);
   }
 
   function stopRain(keepWant) {
@@ -2086,6 +2085,9 @@ var GameAudio = (function () {
       if (!isUp) { revFlare = 1; revFlareT = t0; }   // heel-and-toe: the note flares, then settles
     }
 
+    shiftPeak = (isUp ? 0.12 : 0.1) * tune.shift;
+    if (!(shiftPeak > 0)) return;   // retain the engine transient without creating a gearbox voice
+    shiftFired++;
     const osc = ctx.createOscillator();
     const f = ctx.createBiquadFilter();
     const g = ctx.createGain();
@@ -2105,32 +2107,34 @@ var GameAudio = (function () {
     // The SHIFT trim scales the crack and its click together; the rev-cut
     // (shiftDuck) is left alone, because that is the engine's behaviour and
     // this is how loud the gearbox is over it.
-    shiftPeak = (isUp ? 0.12 : 0.1) * tune.shift;
-    shiftFired++;
-    env(g, t0, Math.max(0.0001, shiftPeak), 0.004, dur);
+    env(g, t0, shiftPeak, 0.004, dur);
     osc.connect(f).connect(g).connect(sfxBus);
     osc.start(t0);
     osc.stop(t0 + dur + 0.05);
     osc.onended = () => { osc.disconnect(); f.disconnect(); g.disconnect(); };
 
     // a touch of mechanical click via short filtered noise
-    if (tune.shift > 0) noise((isUp ? 0.05 : 0.045) * tune.shift, 0.05, (isUp ? 2600 : 1800) * voice.cutTrim);
+    noise((isUp ? 0.05 : 0.045) * tune.shift, 0.05, (isUp ? 2600 : 1800) * voice.cutTrim);
+  }
+
+  function raceBlip(hz, type, peak, attack, decay, slide = null, delay = 0) {
+    if (tune.alerts) blip(hz * tune.alertPitch, type, peak * tune.alerts, attack, decay, slide && slide * tune.alertPitch, delay);
   }
 
   // i 0..4 — each start light a touch higher than the last
   function lightOn(i) {
     const n = Math.max(0, Math.min(4, i | 0));
-    blip(440 + n * 80, "square", 0.2, 0.01, 0.14);
+    raceBlip(440 + n * 80, "square", 0.2, 0.01, 0.14);
   }
 
   function lightsOut() {
-    blip(1245, "square", 0.26, 0.01, 0.12);
-    blip(1245, "square", 0.24, 0.01, 0.22, null, 0.13);
+    raceBlip(1245, "square", 0.26, 0.01, 0.12);
+    raceBlip(1245, "square", 0.24, 0.01, 0.22, null, 0.13);
   }
 
   function overtakeReady() {
-    blip(880, "square", 0.16, 0.008, 0.08);
-    blip(1109, "square", 0.16, 0.008, 0.14, null, 0.09);
+    raceBlip(880, "square", 0.16, 0.008, 0.08);
+    raceBlip(1109, "square", 0.16, 0.008, 0.14, null, 0.09);
   }
 
   // Active-aero X-mode latch: rising pair when the wing sheds load, falling
@@ -2138,11 +2142,11 @@ var GameAudio = (function () {
   // an alert.
   function xMode(on) {
     if (on) {
-      blip(740, "triangle", 0.10, 0.006, 0.06);
-      blip(988, "triangle", 0.10, 0.006, 0.10, null, 0.07);
+      raceBlip(740, "triangle", 0.10, 0.006, 0.06);
+      raceBlip(988, "triangle", 0.10, 0.006, 0.10, null, 0.07);
     } else {
-      blip(988, "triangle", 0.08, 0.006, 0.06);
-      blip(740, "triangle", 0.08, 0.006, 0.10, null, 0.07);
+      raceBlip(988, "triangle", 0.08, 0.006, 0.06);
+      raceBlip(740, "triangle", 0.08, 0.006, 0.10, null, 0.07);
     }
   }
 
@@ -2188,6 +2192,7 @@ var GameAudio = (function () {
     // either.) Set once per tune change, not per frame.
     if (limOsc) limOsc.frequency.setTargetAtTime(13 * tune.limRate, t, 0.05);
     applyRivalMix();
+    applyRainLevel();
     applyVenue();   // the REVERB trim and its layer switch both land here
   }
 
@@ -2212,7 +2217,9 @@ var GameAudio = (function () {
   function setProfile(name) {
     const key = Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name) ? name : "team";
     profileName = key;
-    tune = Object.assign({}, TUNE_DEF, SOUND_PROFILES[key] || {});
+    const mix = {};
+    for (const k of GameAudioToneModel.MIX_KEYS) mix[k] = tune[k];
+    tune = Object.assign({}, TUNE_DEF, SOUND_PROFILES[key] || {}, mix);
     applyTuneNodes();
     return key;
   }
@@ -2237,10 +2244,8 @@ var GameAudio = (function () {
 
   function setLayer(name, on) {
     if (Object.prototype.hasOwnProperty.call(LAYER_DEF, name)) layers[name] = !!on;
-    // Every other layer is gated inside setEngine, so the next frame picks the
-    // switch up on its own. The reverb return is NOT — it is set when the venue
-    // or the tune changes, so without this the SPACE switch did nothing at all
-    // until something else happened to move the tune.
+    // These persistent nodes need a refresh outside the per-frame engine mix.
+    if (name === "weather") applyRainLevel();
     if (name === "reverb") applyVenue();
     if (name === "rivals") applyRivalMix();
     return Object.assign({}, layers);
@@ -2275,6 +2280,7 @@ var GameAudio = (function () {
   // Optional `side` (−1 left … +1 right): 0 (default) keeps the centred blip
   // path byte-identical; non-zero routes through the contact voice pool + panner.
   function collision(impact, scrape, side) {
+    if (!tune.impact) return;
     const k = clamp01(impact != null ? impact : 0.6);
     const panSide = side == null || !Number.isFinite(+side) ? 0 : Math.max(-1, Math.min(1, +side));   // NaN pan throws (#11006 G356)
     const pool = ev();
@@ -2282,10 +2288,10 @@ var GameAudio = (function () {
       _lastPlayerContactPan = panSide;
       return;
     }
-    if (scrape) { scrapeNoise(0.12 + 0.22 * k, 0.22 + 0.18 * k); return; }
-    blip(150, "sine", 0.34 * (0.4 + 0.6 * k), 0.005, 0.25, 45);
-    noise(0.26 * (0.4 + 0.6 * k), 0.18, 900);
-    if (k > 0.6) blip(70, "sine", 0.3 * (k - 0.6) / 0.4, 0.004, 0.3, 40);   // the bang under a real hit
+    if (scrape) { scrapeNoise((0.12 + 0.22 * k) * tune.impact, 0.22 + 0.18 * k); return; }
+    blip(150, "sine", 0.34 * (0.4 + 0.6 * k) * tune.impact, 0.005, 0.25, 45);
+    noise(0.26 * (0.4 + 0.6 * k) * tune.impact, 0.18, 900);
+    if (k > 0.6) blip(70, "sine", 0.3 * (k - 0.6) / 0.4 * tune.impact, 0.004, 0.3, 40);   // the bang under a real hit
   }
 
   function fieldContact(kind, impact, wx, wz, carKey) {
@@ -2305,40 +2311,37 @@ var GameAudio = (function () {
   // Legacy kerb one-shot. KerbRumble owns kerb SFX when attached (setEngine runs
   // after updateCar in game.js, so kerbLive is not set yet on the entry frame).
   function rumble() {
-    if (kerbLive) return;
+    if (kerbLive || !layers.kerb || !tune.kerb) return;
     if (kerbGain && typeof KerbRumble !== "undefined" && sfxOk()) return;
-    noise(0.09, 0.05, 320);
+    noise(0.09 * tune.kerb, 0.05, 320 * tune.kerbPitch);
   }
 
   function thunder(near) {
+    const level = weatherLevel();
+    if (!level) return;
     const n = Math.max(0, Math.min(1, near == null ? 0.6 : near));
-    noise(0.10 + n * 0.22, 0.9 + n * 0.7, 170 + n * 150);      // rolling body
-    noise(0.04 + n * 0.12, 0.25, 650 + n * 700, 0.05);          // closer crack
-    noise(0.03 + n * 0.06, 1.7, 85);                            // long low tail
+    noise((0.10 + n * 0.22) * level, 0.9 + n * 0.7, 170 + n * 150);      // rolling body
+    noise((0.04 + n * 0.12) * level, 0.25, 650 + n * 700, 0.05);          // closer crack
+    noise((0.03 + n * 0.06) * level, 1.7, 85);                            // long low tail
   }
 
   function lap() {
-    blip(988, "square", 0.2, 0.01, 0.1);
-    blip(1319, "square", 0.2, 0.01, 0.2, null, 0.1);
+    raceBlip(988, "square", 0.2, 0.01, 0.1);
+    raceBlip(1319, "square", 0.2, 0.01, 0.2, null, 0.1);
   }
 
   function finish() {
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => {
-      blip(f, "square", 0.2, 0.01, 0.2, null, i * 0.11);
+      raceBlip(f, "square", 0.2, 0.01, 0.2, null, i * 0.11);
     });
   }
 
-  // MENU SOUNDS (apex26.menuSfx, js/audio/panel.js): the three ui* blips have
-  // their own switch, because a player who wants the engine and the tyres can
-  // still want silent menus. ONE CLICK, ONE SOUND: a handler that blips and then
-  // calls a helper that blips again (the track tile's uiSelect + tickUi) is a
-  // double click in the ear, so a second ui blip inside UI_GAP_MS is dropped.
-  // performance.now(), not ctx.currentTime: a suspended context's clock stands
-  // still and would swallow every blip after the first.
+  // Deduplicate UI sounds from nested handlers on wall time because the
+  // context clock stops during suspension.
   let uiEnabled = true, uiLast = -1e9;
   const UI_GAP_MS = 60;
   function uiOk() {
-    if (!uiEnabled || !oneShotOk()) return false;
+    if (!uiEnabled || !tune.menu || !oneShotOk()) return false;
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (t - uiLast < UI_GAP_MS) return false;
     uiLast = t;
@@ -2348,30 +2351,27 @@ var GameAudio = (function () {
 
   function uiTick() {
     if (!uiOk()) return;
-    blip(660, "square", 0.08, 0.004, 0.05);
+    blip(660 * tune.menuPitch, "square", 0.08 * tune.menu, 0.004, 0.05);
   }
 
   function uiSelect() {
     if (!uiOk()) return;
-    blip(880, "square", 0.13, 0.005, 0.09);
+    blip(880 * tune.menuPitch, "square", 0.13 * tune.menu, 0.005, 0.09);
   }
 
-  // "No" — a rejected purchase must not play the SAME 660 Hz uiTick as a
-  // successful tab switch, or an over-budget part sounds exactly like a
-  // fitted one. A short low sawtooth (the penalty() family's timbre, UI-
-  // sized) is unmistakably not a confirmation.
+  // A low sawtooth distinguishes rejection from a successful selection.
   function uiReject() {
     if (!uiOk()) return;
-    blip(220, "sawtooth", 0.12, 0.006, 0.14);
+    blip(220 * tune.menuPitch, "sawtooth", 0.12 * tune.menu, 0.006, 0.14);
   }
 
   function penalty() {
-    blip(330, "sawtooth", 0.22, 0.01, 0.45, 116);
-    blip(165, "square", 0.14, 0.01, 0.45, 58);
+    raceBlip(330, "sawtooth", 0.22, 0.01, 0.45, 116);
+    raceBlip(165, "square", 0.14, 0.01, 0.45, 58);
   }
 
   /*
-   * Music is real, downloaded CC0 tracks (see assets/music/CREDITS.txt),
+   * Music uses owner-provided tracks (licences unknown, see assets/music/CREDITS.txt),
    * streamed and looped through the AudioContext. startMusic(trackIdx) -> a
    * race loop; startMusic(-1) -> menu loop.
    */

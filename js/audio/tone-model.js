@@ -66,6 +66,7 @@ var GameAudioToneModel = (function () {
     pitch: 0.85, idle: 1, revRange: 1.3, curve: 1, detune: 0, brightness: 1, gravel: 1, sub: 0.25,
     limiter: 2.25, limRate: 0.8, limPitch: 0, boost: 1.12, boostPitch: 1,
     whine: 0.62, harvest: 1, wind: 1, screech: 1, brakes: 1, shift: 1, rivals: 1, reverb: 1, overrun: 1,
+    engine: 1, kerb: 1, kerbPitch: 1, crowd: 1, weather: 1, impact: 1, alerts: 1, alertPitch: 1, menu: 1, menuPitch: 1,
   });
   // WIDER THAN IS SENSIBLE, on purpose. The first cut of these ranges was
   // conservative enough that several trims could not be pushed far enough to
@@ -85,13 +86,14 @@ var GameAudioToneModel = (function () {
     boost:      [0, 4],       boostPitch: [0, 4],
     whine:      [0, 4],       harvest: [0, 4],     wind:     [0, 4],    screech: [0, 4],
     brakes:     [0, 4],       shift: [0, 3],       rivals:   [0, 4],    reverb:  [0, 4],   overrun: [0, 4],
+    engine: [0, 2], kerb: [0, 2], kerbPitch: [0.5, 2], crowd: [0, 2], weather: [0, 2], impact: [0, 2], alerts: [0, 2], alertPitch: [0.5, 2], menu: [0, 2], menuPitch: [0.5, 2],
   });
 
   // Layer switches. Each names a node that already exists, so muting one is a
   // gain target of 0 — and because every muted layer goes through aimGain, its
   // steady state costs no per-frame scheduling at all (the _apexAimTgt guard,
   // the same idiom limGain/lfoG use further down).
-  const LAYER_DEF = Object.freeze({ whine: true, harvest: true, ers: true, wind: true, limiter: true, screech: true, sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true });
+  const LAYER_DEF = Object.freeze({ whine: true, harvest: true, ers: true, wind: true, limiter: true, screech: true, sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true, kerb: true, crowd: true, weather: true });
 
   // Named tune presets the player picks INSTEAD of inheriting the team's
   // engine. "team" is the shipped behaviour: identity trims, and ENGINE_VOICES
@@ -110,6 +112,11 @@ var GameAudioToneModel = (function () {
     v10:       { pitch: 1.07, detune: 2.2, revRange: 1.60, brightness: 1.28, whine: 0.10, sub: 0.70, limiter: 1.15, idle: 0.85, curve: 1.25, gravel: 0.30, brakes: 0.80, shift: 1.20, limRate: 1.30, limPitch: 1.50, boost: 0.15, boostPitch: 0.50, harvest: 0.20 },
   });
 
+  // Per-voice MIX levels share the tune object but are not engine tone: a
+  // profile neither sets nor resets them (setProfile carries them over), and
+  // nameForTune ignores them, so moving MENU does not turn a preset CUSTOM.
+  const MIX_KEYS = Object.freeze(["engine", "kerb", "kerbPitch", "crowd", "weather", "impact", "alerts", "alertPitch", "menu", "menuPitch"]);
+
   function patchTune(tune, patch) {
     if (patch) for (const k of Object.keys(TUNE_DEF)) {
       const v = patch[k];
@@ -127,12 +134,12 @@ var GameAudioToneModel = (function () {
     const fits = (name) => {
       if (!Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name)) return false;
       const want = Object.assign({}, TUNE_DEF, SOUND_PROFILES[name] || {});
-      return Object.keys(TUNE_DEF).every((k) => Math.abs(tune[k] - want[k]) < 1e-9);
+      return Object.keys(TUNE_DEF).every((k) => MIX_KEYS.includes(k) || Math.abs(tune[k] - want[k]) < 1e-9);
     };
     if (fits(profileName)) return profileName;
     return Object.keys(SOUND_PROFILES).find(fits) || "custom";
   }
 
-  return { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES, patchTune, nameForTune };
+  return { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES, MIX_KEYS, patchTune, nameForTune };
 })();
 Object.freeze(GameAudioToneModel);

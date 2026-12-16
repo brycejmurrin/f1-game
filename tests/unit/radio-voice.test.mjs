@@ -351,6 +351,20 @@ test("every channel has a preview line, and it survives speakable()", () => {
 // use. The VM game harness cannot reach any of this: it has no speechSynthesis,
 // so create() hands back inert() and every setter is a no-op that returns false.
 
+test("voice master scales each speaker independently and silent channels never duck", () => {
+  const { RV, G, synth } = load({ stored: { radioVoice: true, radioPack: false } });
+  const r = RV.create(G);
+  r.setTune("radio", { level: 0.5 });
+  assert.equal(r.volume("radio"), 0.4);
+  assert.equal(r.volume("control"), 0.8);
+  assert.equal(r.preview("radio"), true);
+  assert.equal(synth.calls.filter((c) => c.m === "speak").at(-1).volume, 0.4);
+  r.setTune("radio", { level: 0 });
+  assert.equal(r.say("Box now", 5, "info"), false);
+  assert.equal(r.preview("radio"), false);
+  assert.equal(r.volume(), 0.8);
+});
+
 const LOCAL = (name, lang = "en-GB") => ({ name, lang, localService: true });
 
 test("a tune round-trips through the store, per channel, and resets", () => {
@@ -1658,6 +1672,8 @@ test("recordedOn is one rule: announcer channel vs engineer channels (#6865 row 
   const v = mk();
   assert.equal(v.recordedOn("announcer"), true);
   assert.equal(v.recordedOn("coach"), true);
+  v.setTune("announcer", { level: 0.5 });
+  assert.equal(v.recordedOn("announcer"), true, "level preserves the presenter source");
   v.setTune("announcer", { name: "System presenter" });
   assert.equal(v.recordedOn("announcer"), false);
   assert.equal(v.recordedOn("radio"), true);

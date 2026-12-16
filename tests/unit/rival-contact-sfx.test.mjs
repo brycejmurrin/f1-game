@@ -3,7 +3,7 @@
  * AI / rival bump, scrape and squeal: pooled voices (cap 3), per-car cooldown
  * ≥250 ms, distance falloff, silent when fieldArmed is false (countdown /
  * pause via stopEngine / setGridIdle), and SFX-off silences. Player
- * GameAudio.collision() is not exercised here.
+ * GameAudio.collision() shares this pool for panned hits.
  *
  * Run: node --test tests/unit/rival-contact-sfx.test.mjs
  *      npm run test:audio-unit
@@ -121,6 +121,26 @@ test("fieldContact: a bump fires a voice and arms the pool (≤3)", () => {
   assert.ok(st.voices >= 2 && st.voices <= 3, `voice cap 2..3, got ${st.voices}`);
   assert.equal(st.fired, 1);
   assert.equal(counts.src, beforeSrc, "no BufferSource alloc on fire (osc pool, no loop PCM)");
+});
+
+test("impact trim scales pooled rival and player hits independently of tyre squeal", () => {
+  const { GameAudio: A, ctx, gains } = boot();
+  function peak(level, fire) {
+    ctx.currentTime++;
+    A.setTune({ impact: level });
+    const before = gains.map(n => n.gain.calls.length);
+    fire();
+    const ramps = gains.flatMap((n, i) => n.gain.calls.slice(before[i]).filter(c => c[0] === "linear"));
+    assert.ok(ramps.length <= 1);
+    return ramps.length ? ramps[0][1] : 0;
+  }
+  for (const fire of [() => A.fieldContact("bump", 0.7, 5, 2, 3), () => A.collision(0.7, true, -1)]) {
+    const base = peak(1, fire);
+    assert.ok(base > 0);
+    assert.equal(peak(2, fire), 2 * base);
+    assert.equal(peak(0, fire), 0);
+  }
+  assert.ok(peak(0, () => A.fieldContact("squeal", 0.7, 5, 2, 3)) > 0);
 });
 
 test("fieldContact: per-car cooldown ≥250 ms holds a second bump", () => {

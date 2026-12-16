@@ -65,8 +65,9 @@ function countingContext(sandbox) {
   return { audio, created: () => creates };
 }
 
-function load() {
+function load(basis) {
   const sb = { Math, Array, Object, Number, console, Float32Array, isFinite, parseFloat };
+  if (basis) sb.GameCams = { getListenerBasis: () => basis };
   sb.window = sb;
   const count = countingContext(sb);
   const ctx = vm.createContext(sb);
@@ -78,8 +79,8 @@ function load() {
   return { RivalAudio, AudioContext: sb.AudioContext, created: count.created };
 }
 
-function boot(cars) {
-  const { RivalAudio, AudioContext, created } = load();
+function boot(cars, basis) {
+  const { RivalAudio, AudioContext, created } = load(basis);
   const G = { track: { total: LAP }, cars };
   const R = RivalAudio.create(G);
   const ac = new AudioContext();
@@ -95,6 +96,23 @@ function boot(cars) {
     RivalAudio,
   };
 }
+
+test("pass-by pan follows external camera yaw, with player-frame fallback", () => {
+  const basis = { external: true, x: 0, z: 0, fwdX: 1, fwdZ: 0, rightX: 0, rightZ: 1 };
+  const me = car({ s: 500 });
+  const rival = car({ s: 500, x: 3, px: 0, pz: -3, speed: 90 });
+  const { collect, state } = boot([me, rival], basis);
+  function pan() { collect(me); return state().find(v => v.gain > 0).pan; }
+  assert.ok(pan() < 0, "visually left even when right of the player");
+  basis.fwdX = basis.rightZ = -1;
+  assert.ok(pan() > 0, "camera turned around");
+  basis.fwdX = basis.rightZ = 1;
+  basis.external = false;
+  assert.ok(pan() > 0, "chase");
+  basis.external = true;
+  rival.px = rival.pz = null;
+  assert.ok(pan() > 0, "no world coordinates");
+});
 
 test("gain falls with distance on the attached pass-by pool", () => {
   const me = car({ s: 500, x: 0 });
