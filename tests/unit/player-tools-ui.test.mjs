@@ -373,7 +373,9 @@ test("garage contour borrows the current decal mesh adapter for procedural and l
   const getter = vm.runInContext("(" + callback[1] + ")", h.sb);
   h.sb.deps = { previewDecalMesh: getter }; h.sb.team = team; h.sb.arrivalCar = model;
   h.sb.surfaceOutline = { draw: (mesh, matrix) => draws.push({ mesh, matrix }) }; h.sb.GarageSurfaceInspection = { field: () => "sideTint" };
-  const start = camera.indexOf('  if (surfaceOutline && typeof GarageSurfaceInspection'), end = camera.indexOf('  // AFTER the car:', start);
+  // A car-studio concept car has no decal anchors, so the outline is F1-only (concept = null here).
+  h.sb.concept = null;
+  const start = camera.lastIndexOf('\n', camera.indexOf('surfaceOutline && typeof GarageSurfaceInspection')) + 1, end = camera.indexOf('  // AFTER the car:', start);
   const draw = () => vm.runInContext(camera.slice(start, end), h.sb);
   draw(); assert.equal(draws[0].mesh, procMesh); assert.equal(draws[0].matrix, model);
   h.sb.carDraw.modelBuf = { loaded: true }; draw(); assert.equal(draws[1].mesh, glbMesh, "a runtime GLB switch uses the existing pass's legacy anchors");

@@ -846,8 +846,9 @@ function paintPickerCar(hidden = false) {
   selCar.disabled = fixed;
   if (selCar.firstElementChild) selCar.firstElementChild.textContent = fixed ? "FIXED CAR" : "CHANGE CAR";
   const current = $("sel-car-current"), name = team ? team.name : "Current car";
-  if (current) current.textContent = name.toUpperCase();
-  selCar.setAttribute("aria-label", fixed ? "Fixed car, " + name + " works build" : "Change car, " + name);
+  const model = !fixed && $("cs-model")?.value;
+  if (current) current.textContent = (model ? model + " · " : "") + name.toUpperCase();
+  selCar.setAttribute("aria-label", fixed ? "Fixed car, " + name + " works build" : "Change car, " + (model ? model + ", " : "") + name);
 }
 
 function buildSelect(opts) {

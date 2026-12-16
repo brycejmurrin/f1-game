@@ -78,6 +78,8 @@ const PlayerForces = (function () {
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
   //   modsBraking (optional: car braking mod, non-finite = 1), axTarget (optional: wanted
   //   long. accel for the WheelState shortfall back-force, non-finite = 0)
+  //   drive (optional: a car-studio class's handling bag; coast scales COAST_DRAG,
+  //   inertia scales YAW_INERTIA; null = F1)
   //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
   // delta is derived after muF via GripSteer.forPlayer (identity at OFF).
   function step(c, ctx) {
@@ -114,7 +116,7 @@ const PlayerForces = (function () {
 
     const LONG_GRIP = PC.LONG_GRIP;
     const THR_VK = PC.THR_VK, THR_FLOOR = PC.THR_FLOOR, THR_CAP = PC.THR_CAP;
-    const COAST_DRAG = PC.COAST_DRAG;
+    const COAST_DRAG = PC.COAST_DRAG * (ctx.drive?.coast ?? 1);
     const DOWNFORCE = PC.DOWNFORCE;
     const LAT_MAX = PC.LAT_MAX;
     const LOAD_SENS = PC.LOAD_SENS;
@@ -124,7 +126,7 @@ const PlayerForces = (function () {
     const PLAYER_GRIP = tune.PLAYER_GRIP;
     const FRONT_GRIP = tune.FRONT_GRIP;
     const DRIFT = tune.DRIFT;
-    const YAW_INERTIA = tune.YAW_INERTIA;
+    const YAW_INERTIA = tune.YAW_INERTIA * (ctx.drive?.inertia ?? 1);
     const YAW_DAMP = tune.YAW_DAMP;
 
     // --- combined slip (traction circle), PER AXLE: grip already spent
