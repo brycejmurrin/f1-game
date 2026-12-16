@@ -2914,3 +2914,27 @@ test("#11820: an array ended.reason at the destination is not an ended slot", ()
   const real = run({ reason: "cap", year: 2030 });
   assert.ok(real.r.rejected.some((x) => x.slot === "driver:0" && x.reason === "ended"), "a real ended slot is still skipped");
 });
+
+// #12464 B1: one oversized local extra used to fail the whole EXPORT; it is dropped and named, the slots still export.
+test("#12464 B1: an oversized local daily is dropped from EXPORT, every slot still exported", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  h.disk.set("apex26.daily.v1", JSON.stringify({ days: { "2026-10-16": { classes: Object.fromEntries(
+    Array.from({ length: 2000 }, (_, i) => [JSON.stringify({ id: i, tune: "x".repeat(3000) }), { best: 90, laps: 1 }])) } } }));
+  const exported = await h.CareerBackup.exportAll();
+  assert.equal(exported.ok, true);
+  assert.equal(exported.envelope.slots.filter((r) => r.data != null).length, 6, "every slot exported");
+  assert.equal(exported.envelope.daily, undefined, "the bad daily is not in the file");
+  assert.deepEqual(JSON.parse(JSON.stringify(exported.dropped.map((d) => d.key))), ["daily"]);
+  assert.equal(exported.dropped[0].reason, "daily-too-large");
+});
+
+// #12464 B2: a MY TEAM row whose payload has no flavour used to migrate to a driver career in that slot.
+test("#12464 B2: a myteam row without data.flavour lands as a myteam career", () => {
+  const h = loadHarness();
+  const data = save({ flavour: "myteam", team: "custom" });
+  delete data.flavour;
+  const r = h.CareerBackup.apply({ format: "apex26-career-backup-v1", slots: [{ flavour: "myteam", i: 1, data }] });
+  assert.equal(r.ok, true);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.myteam.1")).flavour, "myteam");
+});

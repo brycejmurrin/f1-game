@@ -383,8 +383,11 @@ test("save-side caps: every file format checks its load cap on SAVE (#6478-8)", 
   await h.download({ format: "apex26-garage-v1", garage: {} }, "small.json");
   assert.deepEqual(h.saved.map((s) => s.name), ["small.json"], "only the file that fits its load cap saves");
   h.store.set("badges", { pad: OVERSIZE(h.CB.MAX_BYTES) });
+  // #12464 B1: an extra over its cap is dropped and named, never a whole-file refusal and never in the file.
   const r = plain(await h.CB.exportAll());
-  assert.equal(r.ok, false, "CareerBackup.exportAll refuses a backup over its own load cap");
+  assert.equal(r.ok, true, "CareerBackup.exportAll exports the slots without the oversize extra");
+  assert.deepEqual(r.dropped.map((d) => d.key), ["badges"]);
+  assert.equal(r.envelope.badges, undefined, "the oversize extra is not in the file");
 });
 
 // ── #7933 m3: SaveFile.apply, the one policy over the per-section writers ───

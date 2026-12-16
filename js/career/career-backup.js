@@ -262,19 +262,21 @@ const CareerBackup = (function () {
     const envelope = build(skipped);
     // Preserve raw future careers for recovery, but never download extras that
     // this reader would reject or truncate. Export has no destination checks.
+    // One bad extra drops only itself, named in `dropped` (#12464 B1), as collectCareer does: the slots still export.
+    const dropped = [];
     for (const k of EXTRA_KEYS) {
       if (envelope[k] == null) continue;
       const checked = cleanExtra(k, envelope[k]);
-      if (!checked.ok) return checked;
+      if (!checked.ok) { delete envelope[k]; dropped.push({ key: k, reason: checked.reason }); log("warn", "Career backup: " + k + " left out (" + checked.reason + ")"); }
     }
     if (new Blob([serialize(envelope)]).size > MAX_BYTES) return { ok: false, reason: "too-large" };
     // The ONE writer and sink (#8404): this backup is SaveFile.write's input, the download is its apex26-save
     // envelope (LOAD FILE reads it; old career-backup-v1 files stay loadable). `envelope` stays the collector's file.
     if (!(await saveFileReady())) return { ok: false, reason: "saves-bundle" };
     const w = SaveFile.write({ career: envelope }, { exportedAt: envelope.exportedAt, build: envelope.build });
-    if (!w.ok) return { ok: false, reason: w.reason, envelope: envelope, skipped: skipped };
+    if (!w.ok) return { ok: false, reason: w.reason, envelope: envelope, skipped: skipped, dropped: dropped };
     const r = await SaveFile.download(w.file, "apex26-career-backup-" + Date.now() + ".json");
-    return Object.assign({ envelope: envelope, file: w.file, skipped: skipped }, r);
+    return Object.assign({ envelope: envelope, file: w.file, skipped: skipped, dropped: dropped }, r);
   }
 
   // Each payload is measured once (#10224 C19): a string is sized before the parse, and the object parsed
@@ -414,7 +416,6 @@ const CareerBackup = (function () {
         const clean = cleanSeasonConfig(config);
         if (Object.keys(config).some((k) => JSON.stringify(config[k]) !== JSON.stringify(clean[k]))) return { ok: false, reason: "unsupported-calendar" };
       }
-      if (clone.season.qualiOrder != null && typeof cleanQualifying !== "function") return { ok: false, reason: "unsupported-qualifying" };
       envelope.season = clone.season;
     }
     // A recovery file restores ONE slot: a rejected row refuses it whole.
@@ -881,7 +882,11 @@ const CareerBackup = (function () {
       // after earlier destination slots have already been replaced.
       let data;
       try {
-        data = migrate(SaveMigrate.cloneJson(row.data));
+        // A row with no data.flavour takes its row's (#12464 B2): migrateCareer would default it to driver
+        // and write a driver career into this MY TEAM slot. Old myteam backups without the field stay importable.
+        const copy = SaveMigrate.cloneJson(row.data);
+        if (isObj(copy) && copy.flavour == null) copy.flavour = f;
+        data = migrate(copy);
         if (data && f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = CareerTeamIdentity.sanitize(data.myTeamIdentity || envelope.myTeam || CareerTeamIdentity.capture(s));
       } catch (_) { data = null; }
       if (!data) { reject(id, "migrate-failed"); continue; }
