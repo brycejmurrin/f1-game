@@ -2165,7 +2165,7 @@ void main() {
       if (finishId == 71) {   // truematte (RB matte navy): no gloss at all -- capped well below any highlight, greyed, shadows
         // lifted (a rough surface scatters light back) and a chalky grey lift toward the edges
         vec3 tmAlb = mix(vec3(pvA), albedo, 0.55);
-        color = tmAlb * pow(min(pvLit, 0.85), 0.55) * 0.82 + vec3(dot(uAmbSky, vec3(0.299, 0.587, 0.114)) * 0.10 + 0.03)
+        color = tmAlb * pow(clamp(pvLit, 1e-4, 0.85), 0.55) * 0.82 + vec3(dot(uAmbSky, vec3(0.299, 0.587, 0.114)) * 0.10 + 0.03)
           + mix(vec3(0.62), albedo, 0.35) * 0.55 * smoothstep(0.25, 0.95, pvG) * pvEdge;
       } else if (finishId == 72) {   // pearlwhite: tri-coat white, a cream face, a faint pink pearl band, a cool blue edge; livery ignored
         vec3 pwT = mix(vec3(1.0, 0.92, 0.80), vec3(0.70, 0.82, 1.05), smoothstep(0.10, 0.70, pvG));
