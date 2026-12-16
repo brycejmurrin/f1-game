@@ -8,7 +8,7 @@ const GhostShare = (function () {
   const MAX_DECODED_BYTES = 512 * 1024;
   const MIN_SAMPLES = 8;
   const CORRUPT = Object.freeze({ ok: false, reason: "corrupt" });
-  let guestSlot = null;
+  let guestSlot = null, checkedContext = null, sameVehicle = true;
   const atOut = { s: 0, x: 0, done: false };
 
   // THE CLAIMED TIME IS THE TRACE'S OWN. validGhost checked `time > 0` and
@@ -234,6 +234,7 @@ const GhostShare = (function () {
   function installGuest(decoded) {
     if (!decoded || decoded.ok === false || !validGhost(decoded.ghost, trackDef(decoded.track)) ||
         typeof decoded.track !== "string") return false;
+    checkedContext = null;
     guestSlot = {
       ghost: decoded.ghost,
       track: decoded.track,
@@ -248,16 +249,31 @@ const GhostShare = (function () {
   // One-shot: RACE SETTINGS stages the link's conditions once, so a guest left over from an earlier
   // link never pins them onto later drafts on that circuit (#7063 review F1).
   function takeCond(trackId) {
-    const c = hasGuest(trackId) ? guestSlot.cond : null;
+    // Conditions are staged before the next car exists. Ignore the last
+    // session's powertrain here, then check the fitted car at lap start.
+    const c = guestSlot && guestSlot.track === trackId ? guestSlot.cond : null;
     if (c) guestSlot.cond = null;
     return c;
   }
   function guest() { return guestSlot; }
+  function vehicleOf(context) {
+    try { return JSON.parse(context)?.vehicle ?? "F1"; }
+    catch (_) { return "F1"; }   // legacy links with an opaque class key
+  }
   function hasGuest(trackId) {
     if (!guestSlot) return false;
     let current = trackId;
     if (current == null && typeof Ghost !== "undefined" && typeof Ghost.track === "function") current = Ghost.track();
-    return current == null || current === guestSlot.track;
+    if (current != null && current !== guestSlot.track) return false;
+    // HUD, minimap and race draw all sample the same rival. Parse only on
+    // a class change and retain the guest for a return to its vehicle.
+    const context = typeof Ghost !== "undefined" && Ghost.context?.();
+    if (!context) return true;
+    if (context !== checkedContext) {
+      sameVehicle = vehicleOf(context) === vehicleOf(guestSlot.context);
+      checkedContext = context;
+    }
+    return sameVehicle;
   }
 
   // Context is optional on older links. Compare only recorded values with
@@ -275,7 +291,7 @@ const GhostShare = (function () {
       };
       const groups = [
         ["weather", ["weather", "weatherPlan", "tod", "wind"]],
-        ["car setup", ["car"]],
+        ["car setup", ["car", "vehicle"]],
         ["driving model", ["physics", "tune", "difficulty", "tyreWear", "damage"]],
         ["controls", ["controls"]],
         ["circuit version", ["layout"]],
@@ -285,8 +301,8 @@ const GhostShare = (function () {
       for (const [label, keys] of groups) {
         let missing = false, differs = false;
         for (const k of keys) {
-          // SessionRecords omits REAL wind and disabled damage from class keys.
-          if (k === "wind" || k === "damage") {
+          // SessionRecords omits REAL wind, disabled damage and the default F1 car.
+          if (k === "wind" || k === "damage" || k === "vehicle") {
             if (a[k] !== b[k]) differs = true;
             continue;
           }

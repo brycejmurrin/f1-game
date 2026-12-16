@@ -38,7 +38,7 @@ function screen(T, id) {
 
 // The race renderer bakes the glyph meshes once, then selects instances per frame.
 // Coordinates here are from the driver's point of view, so screen right is -X.
-function instruments(T, width, cy) {
+function instruments(T, width, cy, gearColor, minimal) {
   const material = new T.MeshBasicMaterial({color:0xffffff, toneMapped:false});
   const strokes = [
     [-.18,.44,.18,.44], [-.215,.38,-.215,.055], [-.215,-.055,-.215,-.38],
@@ -58,10 +58,17 @@ function instruments(T, width, cy) {
     }
     return group;
   });
+  const gear = new T.MeshBasicMaterial({color:gearColor,toneMapped:false});
+  const gears = digits.map(g=>{
+    const glyph=g.clone();
+    for (const segment of glyph.children) segment.material=gear;
+    return glyph;
+  });
   const slots = [.31,.035,-.15,-.335].map((x,i) => ({
-    x:x*width*.001, y:cy*.001, z:-.022, size:(i===0 ? .315 : .245)*width*.001
+    x:x*width*.001, y:cy*.001, z:-.022,
+    size:(i===0 ? (minimal ? .40 : .315) : minimal ? .29 : .245)*width*.001
   }));
-  return {digits,slots};
+  return {digits,gears,slots};
 }
 
 // The same anodised hardware and suede palette fits the formula yoke and the GT rim.
@@ -79,6 +86,9 @@ export function trimPalette(profile) {
 export function steering(kit, id, race=false, profile) {
   const {T, mesh, paint, carbon, rubber, metal, mat} = kit;
   const gt = id === 'GT';
+  const sport = profile?.wheel==='sport', endurance = profile?.wheel==='endurance';
+  const contrast = profile?.dash==='contrast', minimal = profile?.dash==='minimal';
+  const signature = gt ? 0xcbff63 : id==='F3' ? 0x4ce7ff : 0xff9745;
   const trim = trimPalette(profile);
   const suede = trim ? mat(trim.grip,0,.85) : rubber;
   const tape = trim ? mat(trim.tape,.08,.38) : gt ? kit.accent : paint;
@@ -153,20 +163,34 @@ export function steering(kit, id, race=false, profile) {
   disc(0,0,40,35,6,anodised ?? alloy);
   disc(0,0,49,25,8,shell);
   disc(0,0,73,20,60,carbon);
-  if (gt) {
-    const path = rim([[0,117],[91,95],[138,25],[125,-48],[68,-97],[0,-99],[-68,-97],[-125,-48],[-138,25],[-91,95]], 15, suede, true);
+  if (gt && sport) {
+    // Open-top rim with two capped horns and a flat heel.
+    const path=rim([[114,68],[135,32],[137,-20],[105,-76],[0,-94],
+      [-105,-76],[-137,-20],[-135,32],[-114,68]],15,suede);
+    for (const side of [-1,1]) {
+      part(new T.SphereGeometry(15,16,10),suede,114*side,68,0);
+      const offset=side>0 ? 0 : path.getLength()-23;
+      wrap(path,15,offset+3,offset+20,tape);
+    }
+  } else if (gt) {
+    const points=endurance
+      ? [[0,104],[97,90],[137,33],[133,-47],[87,-102],[0,-103],[-87,-102],[-133,-47],[-137,33],[-97,90]]
+      : [[0,117],[91,95],[138,25],[125,-48],[68,-97],[0,-99],[-68,-97],[-125,-48],[-138,25],[-91,95]];
+    const path = rim(points, 15, suede, true);
     if (trim) {
       wrap(path,15,-14,14,tape);
       for (const s of [-1,1]) {
         wrap(path,15,18*s-2,18*s+2,stripe);
         wrap(path,15,124*s-17,124*s+17,tape);
       }
-    } else kit.rod([-.009,.117,0],[.009,.117,0],.016,kit.accent);
+    } else wrap(path,15,-10,10,kit.accent);
   }
   for (const side of [-1, 1]) {
     if (!gt) {
       // F3 2025 uses the F2 wheel. Keep class colours on the grip tape.
-      const grip = [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
+      const grip = sport ? [[58,40],[107,42],[121,24],[120,-22],[106,-43],[60,-41]]
+        : endurance ? [[58,44],[102,62],[121,30],[120,-24],[100,-69],[44,-58]]
+        : [[58,40],[106,53],[121,30],[120,-24],[112,-55],[56,-49]];
       const path = rim(grip.map(([x,y]) => [x * side,y]), 14, suede);
       if (trim) {
         wrap(path,14,22,49,tape);
@@ -180,6 +204,13 @@ export function steering(kit, id, race=false, profile) {
       }
     } else {
       kit.box(.112 * side,0,0,.049,.038,.022,anodised ?? shell);
+    }
+    if (endurance) {
+      // Guarded thumb roller just inboard of each grip.
+      const x=side*(gt ? 111 : 99);
+      kit.box(x*.001,0,0,.021,.036,.025,bezel);
+      kit.rod([x*.001,-.012,-.012],[x*.001,.012,-.012],.007,anodised ?? alloy);
+      for (let i=-2;i<=2;i++) kit.box(x*.001,i*.0045,-.019,.009,.0016,.002,bezel);
     }
     // Shift paddles sit forward of the thumb controls.
     kit.box(side * .071,0,.034,.088,.017,.008,metal);
@@ -232,16 +263,20 @@ export function steering(kit, id, race=false, profile) {
   const display = race ? new T.MeshBasicMaterial({color:0x09131e}) : screen(T,id);
   part(new T.PlaneGeometry(width, width/2).rotateY(Math.PI), display, 0,cy,-21);
   if (race) {
-    // Coloured wells remain legible when only one speed digit is lit.
-    for (const [x,len,color] of [[.31,.30,0x342217],[-.165,.62,0x102535]]) {
-      const cell = new T.MeshBasicMaterial({color,toneMapped:false});
-      part(new T.PlaneGeometry(width*len,width*.46).rotateY(Math.PI),cell,x*width,cy,-21.15);
-    }
-    legend('GEAR',.31*width,cy+.192*width,-21.6,.011*width);
-    legend('KPH',-.335*width,cy+.192*width,-21.6,.011*width);
-    for (const [x,len,color] of [[.31,.24,0xff8633],[-.15,.52,0x42d7ff]]) {
-      const strip = new T.MeshBasicMaterial({color,toneMapped:false});
-      kit.box(x*width*.001,(cy-.211*width)*.001,-.02135,len*width*.001,.0016,.0003,strip);
+    // Preserve a unit mark in every layout, even with the optional legends hidden.
+    if (minimal) {
+      kit.box(.015,cy*.001,-.0213,.001,.037,.0003,shell);
+    } else {
+      for (const [x,len,color] of [[.31,.30,0x342217],[-.165,.62,0x102535]]) {
+        const cell = new T.MeshBasicMaterial({color:contrast ? 0x010205 : color,toneMapped:false});
+        part(new T.PlaneGeometry(width*len,width*.46).rotateY(Math.PI),cell,x*width,cy,-21.15);
+      }
+      legend('GEAR',.31*width,cy+.192*width,-21.6,.011*width);
+      legend(gt ? 'GT' : 'SPD',.041*width,cy+.192*width,-21.6,.011*width);
+      for (const [x,len,color] of [[.31,.24,signature],[-.15,.52,0x42d7ff]]) {
+        const strip = new T.MeshBasicMaterial({color:contrast ? 0xffffff : color,toneMapped:false});
+        kit.box(x*width*.001,(cy-.211*width)*.001,-.02135,len*width*.001,.0016,.0003,strip);
+      }
     }
   }
   const leds = [0x3bff90,0x34404e,0x606575].map(color => new T.MeshBasicMaterial({color, toneMapped:false}));
@@ -293,5 +328,20 @@ export function steering(kit, id, race=false, profile) {
     strip.add(lamp);
     return strip.clone();
   });
-  return {...instruments(T,width,cy),lights};
+  const dash = instruments(T,width,cy,contrast ? 0xffef57 : signature,minimal);
+  // These small legends ride on the last digit in digit-local coordinates.
+  // Keep the units on the same emissive pass so night lighting cannot hide them.
+  const units = {};
+  const slot=dash.slots[3];
+  for (const label of ['KPH','MPH']) {
+    ink.length=0;
+    legend(label,0,.193*width,0,.0125*width);
+    const glyph=new T.BufferGeometry();
+    glyph.setAttribute('position',new T.Float32BufferAttribute(ink,3));
+    glyph.computeVertexNormals();
+    const scale=.001/slot.size;
+    glyph.scale(scale,scale,scale);
+    units[label]=new T.Mesh(glyph,new T.MeshBasicMaterial({color:0xf6faff}));
+  }
+  return {...dash,lights,units};
 }

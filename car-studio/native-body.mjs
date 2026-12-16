@@ -8,9 +8,14 @@ function profile(id,api) {
 
 // Keep the garage's resolved livery immutable. Native zones follow the fitted
 // nose and sidepods, including Car3D's own near-camera stripe and glare rules.
-function classPaint(id,api) {
+function classPaint(id,api,parts) {
   const {team}=api;
   const livery={...(api.livery ?? team?.livery),bodyStyle:profile(id,api)};
+  // The native horizontal outlets already occupy the flank. Give those
+  // covers a spine slot, reserving the paired gill banks for raised exits.
+  // An explicit livery choice (including "none") always wins.
+  const outlet=parts?._visual?.engine?.outlet;
+  livery.coverVents ??= !outlet ? 'none' : outlet===3 && id==='F2' ? 'gills' : 'spine';
   // The garage has already resolved these onto the fitted parts. Replaying
   // them inside Car3D would overwrite the subsequent F2/F3 adjustments.
   for(const key of Object.keys(api.wheelKit.PART_STYLE_FIELDS)) delete livery[key];
@@ -21,12 +26,13 @@ function classPaint(id,api) {
 
 // Build the same chassis as the garage, including the closed wing elements.
 // The class fit runs on F1 coordinates before the driver and moving wheels join.
-export function nativeBody(id, api, parts, cockpit=false, paint=classPaint(id,api)) {
+export function nativeBody(id, api, parts, cockpit=false, paint=classPaint(id,api,parts)) {
   const {wheelKit:car,team,num}=api;
   const {primary,secondary,livery}=paint;
   const {pos,nrm,idx,mat,col}=car.buildComplete(primary,secondary,{
     teamId:team?.id ?? "custom", num:num ?? team?.drivers?.[0]?.num ?? (id==="F3" ? 3 : 2), livery, parts,
-    noWheels:true, noDriver:true, cockpit, feederCockpit:true, halo:cockpit, ...car.garageDetail()
+    noWheels:true, noDriver:true, cockpit, feederCockpit:true, halo:cockpit,
+    ...(api.rival ? {field:true} : car.garageDetail())
   });
   return {pos,nrm,idx,mat,col};
 }
@@ -34,7 +40,7 @@ export function nativeBody(id, api, parts, cockpit=false, paint=classPaint(id,ap
 // Use one body transform for paint, cabin and silhouette. Changing wheel
 // radius moves the uprights, never the driver's eye or the entire floor.
 export function fitChassis(id,spec,api,parts) {
-  const paint=classPaint(id,api);
+  const paint=classPaint(id,api,parts);
   const {frontZ,rearZ,wheelY}=api.wheelKit.AXLES;
   const length=(spec.front[0]-spec.rear[0])/(frontZ-rearZ);
   const offset=spec.rear[0]-rearZ*length;

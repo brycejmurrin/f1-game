@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/audio/engine.js": {
+      "lines": 1
+    },
+    "js/game.js": {
+      "codeLines": 18,
+      "lines": 14
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 590,
+    "typeofGuards": 1
+  }
+}

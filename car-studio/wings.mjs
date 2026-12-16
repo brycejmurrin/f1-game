@@ -53,15 +53,16 @@ export function wings(kit,junior) {
     mesh(geo,m).position.x=x-width/2;
   }
 
-  // The F2 stack curls down at the outer edge. The F3 carries two wider
-  // flaps and leaves a longer unloaded section either side of the nose.
+  // Three elements on both cars. Curl the F2 tip up and leave a longer
+  // unloaded section either side of the F3 nose.
   const sweep=.056+.42*(aero.frontSweep ?? .04);
-  const flapCount=junior ? 2 : 3;
+  const flapCount=2;
+  const gap=aero.fwGap ?? (junior ? .012 : .016);
   const root=junior ? .146 : .101;
   const cuts=[root,.19,.29,.43,.58,.69,.77,.84,.89,span];
   function main(x) {
     const t=x/span;
-    return [x,.117-.035*Math.sin(t*Math.PI)+.007*t,tip-sweep*t*t,
+    return [x,.117-.035*Math.sin(t*Math.PI)+(junior ? .007 : .035)*t*t,tip-sweep*t*t,
       (.231-.029*t)*(1+t*((aero.frontTaper ?? .98)-1)),.016+.025*Math.sin(t*Math.PI)];
   }
   across([0,...cuts].map(main),carbon);
@@ -69,9 +70,9 @@ export function wings(kit,junior) {
     const [,y,z,chord,rise]=main(x);
     const t=(x-root)/(span-root);
     const arch=Math.sin(t*Math.PI)**(junior ? 1.5 : .75);
-    const step=(junior ? .112 : .085)*(1-.24*t*t);
+    const step=(junior ? .112 : .124)*(1-.24*t*t);
     const lift=(.052+.06*load+.28*(aero.frontRise ?? .04)+.07*arch)/flapCount;
-    return [x,y+rise+.008+i*lift,z-chord+.019-step*i,step+.018,lift-.006];
+    return [x,y+rise+gap+i*(lift+gap),z-chord+.019-step*i,step+.018,lift-.006];
   }
   for (let i=0;i<flapCount;i++) {
     const rows=cuts.map(x=>flap(x,i));
@@ -81,19 +82,20 @@ export function wings(kit,junior) {
   }
 
   // Swan-neck pylons, beam elements and rake follow the fitted aero recipe.
-  // The F2 rear section is a deep bowl with rolled-up tips. The F3 has
-  // straighter shoulders, a shorter span and a lower DRS blade.
-  const bow=junior ? .036 : .144;
+  // Crown the F2 section over the rear support, level at the endplates.
+  // The F3 has straighter shoulders and a shorter span.
+  const bow=junior ? 0 : .131;
   const rearRise=.058+.046*load;
   const rearChord=.345+.046*load;
   const rearY=junior ? .748 : .764;
-  const endY=rearY+bow+rearRise*2+.031;
+  const rearGap=aero.rwGap ?? (junior ? .033 : .012);
+  const endY=rearY+rearRise*2+rearGap+.022;
   const rearCuts=[0,.18,.38,.56,.68,.77,.85,.91,.95,.98,1];
   function rear(t,upper) {
-    const curl=bow*(junior ? t*t : 1-Math.sqrt(1-t**4));
+    const curl=bow*(1-t*t);
     const c=rearChord*(1+t*t*((aero.rearTaper ?? .98)-1));
     const z=-tip+c+.009+(aero.rearSweep ?? .03)*.22*t*t;
-    return [tail*t,rearY+curl+(upper ? rearRise+.017 : 0),
+    return [tail*t,rearY+curl+(upper ? rearRise+rearGap : 0),
       upper ? z-.585*c : z,upper ? .415*c : .605*c,rearRise];
   }
   across(rearCuts.map(t=>rear(t,false)),paint);
@@ -125,9 +127,9 @@ export function wings(kit,junior) {
       nose(span+.012,.027,[[.225,y],[.4,y+.045],[.391,y+.058],[.231,y+.01]],carbon);
     }
     if (aero.swan) {
-      aft(.091,.026,[[.31,.363],[.435,.775],[.43,.837],[.307,.845],[.258,.808],[.356,.793],[.208,.363]],carbon);
+      aft(.091,.026,[[.31,.363],[.435,.775+bow],[.43,.837+bow],[.307,.845+bow],[.258,.808+bow],[.356,.793+bow],[.208,.363]],carbon);
     } else {
-      aft(.091,.026,[[.307,.35],[.157,.771],[.292,.786],[.288,.72],[.403,.35]],carbon);
+      aft(.091,.026,[[.307,.35],[.157,.771+bow],[.292,.814+bow],[.288,.72+bow],[.403,.35]],carbon);
     }
     rod([s*.117,.337,-tip+.372],[s*tail,.577,-tip+.305],.013,carbon);
     aft(tail,.022,[[.003,endY-.008],[.04,endY],[rearChord-.031,endY-.018],
@@ -153,9 +155,9 @@ export function wings(kit,junior) {
   }
   if (aero.tvane) across([[0,.674,-tip+.41,.113,.028],[.39,.672,-tip+.392,.091,.043]],carbon);
   if (aero.drs!==0) {
-    const y=rearY+rearRise;
-    plate(0,.046,[[.035,y+.086],[.071,y+.112],[.39,rearY+.059],[.426,rearY+.01],
-      [.292,rearY+.019],[.139,y+.047]].map(([d,h])=>[-tip+d,h]),carbon);
+    const y=rearY+bow+rearRise+rearGap;
+    plate(0,.046,[[.035,y+.086],[.071,y+.112],[.39,rearY+bow+.059],[.426,rearY+bow+.01],
+      [.292,rearY+bow+.019],[.139,y+.047]].map(([d,h])=>[-tip+d,h]),carbon);
     rod([0,y+.095,-tip+.061],[0,y+.019,-tip+.142],.012,metal);
   }
 }
