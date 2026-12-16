@@ -3796,7 +3796,7 @@ async function studioDone(live, n) {
   const prog = { f: null, at: 0 };
   while (_studio && _studio.n === n && !_studio.skip && live() && (_studio.cardUp || setupCam.driveOutLeft() > 0)) {
     if (_studio.error) throw _studio.error;
-    const driveCap = Math.max(_studio.ms, _studio.ms * 3);
+    const driveCap = _studio.ms * 3;
     const elapsed = introNow() - _studio.at;
     const sinceOpen = introNow() - (_studio.openAt || _studio.at);
     if (_studio.cardUp) {
@@ -4462,13 +4462,18 @@ const ranked = [], parked = [], _stopped = [], stillCars = [], _colField = [];  
 function rankByProg(a) {
   for (let i = 1; i < a.length; i++) { const c = a[i], p = c.prog; let j = i - 1; while (j >= 0 && a[j].prog < p) { a[j + 1] = a[j]; j--; } a[j + 1] = c; }
 }
+// The same STABLE in-place insertion for a comparator (equal keys keep input order, as Array.prototype.sort does), so
+// the post-flag finisher sort allocates no work array either (#12688 R3).
+function sortStable(a, cmp) {
+  for (let i = 1; i < a.length; i++) { const c = a[i]; let j = i - 1; while (j >= 0 && cmp(a[j], c) > 0) { a[j + 1] = a[j]; j--; } a[j + 1] = c; }
+}
 // AFTER THE FLAG a finished car keeps accruing prog in coast(), so a later but faster finisher out-progressed an
 // earlier one and took its c.rank (the HUD position, the relative board). The finishers' rank SLOTS are handed
 // back out in classification order (RaceControl.finishOrder: laps, then the clock); running cars keep theirs and
 // `ranked` stays in progress order (collisions and traffic scans read it). PERF-HUNT-4 B-F2.
 const _finRanked = [];
 function rankFinishers() {
-  _finRanked.sort(RaceControl.finishOrder);
+  sortStable(_finRanked, RaceControl.finishOrder);
   for (let i = 0, k = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked[k++].rank = i + 1;
 }
 // A finished race's cars hold their track (car._lk.track): step scratch that outlives the race kept it in the heap (LIVE-MEMORY-H12-2026-10-20).
@@ -4508,8 +4513,10 @@ function update(dt) {
     // No banner: rescuePlayer() is the one place a recovery is reported, so one
     // keypress never gets the same word from two speakers (COACH and RADIO).
     // Pit lane / box: x = 0 would strand the car on the racing surface, still pitState lane/box (as the auto-rescue refuses).
-    if (!coach.retry() && !playerForces.recoverBlocked(player, pits.inLane(player))) rescuePlayer(player);
-    Log.info("game", "manual recover");
+    // Log only a recovery that happened: a refused press logs why, so "recover did nothing" triage reads true (#12688 R4).
+    if (coach.retry()) Log.info("game", "manual recover refused: coach retry");
+    else if (playerForces.recoverBlocked(player, pits.inLane(player))) Log.info("game", `manual recover refused: ${player.pitState === "box" ? "box" : "pit"}`);
+    else { rescuePlayer(player); Log.info("game", "manual recover"); }
   }
   if (state === "count") {
     if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start
