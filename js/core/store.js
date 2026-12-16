@@ -1068,7 +1068,7 @@ const GameStore = (function () {
   function seasonDriverId(teamId, driverIndex) { return teamId + ":" + driverIndex; }
 
   function migrateSeasonPoints(season) {
-    return SaveMigrate.migrateSeasonPoints(store, season);
+    return SaveMigrate.migrateSeasonPoints(season);
   }
 
   function pitKey(G, id) {
