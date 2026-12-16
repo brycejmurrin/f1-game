@@ -32,6 +32,9 @@ const GLXGpuTimer = (function () {
   // open). Called from begin(); the matching endQuery is in present().
   function _gpuTimerBegin() {
     if (!_gpuTimerOn || !_gpuTimerExt || _gpuQActive) return;
+    // Keep the existing peak of five live queries. When full, let end()
+    // poll the oldest instead of evicting it before a slow GPU can answer.
+    if (_gpuQPending.length >= 5) return;
     const q = gl.createQuery();
     if (!q) return;
     gl.beginQuery(_gpuTimerExt.TIME_ELAPSED_EXT, q);
@@ -67,16 +70,16 @@ const GLXGpuTimer = (function () {
     }
     while (_gpuQPending.length) {
       const q = _gpuQPending[0];
-      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;   // ns → ms
-      if (Number.isFinite(ms) && ms >= 0) {
-        _gpuMs = ms; _gpuSampleAt = performance.now(); _gpuSamples++;
+      // Only false means pending. WebGL returns null on query errors.
+      const ready = gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE);
+      if (ready === false) break;
+      const ns = ready && gl.getQueryParameter(q, gl.QUERY_RESULT);
+      if (Number.isFinite(ns) && ns >= 0) {
+        _gpuMs = ns / 1e6; _gpuSampleAt = performance.now(); _gpuSamples++;
       }
       gl.deleteQuery(q);
       _gpuQPending.shift();
     }
-    // Backstop: never let the ring grow unbounded if results stall.
-    while (_gpuQPending.length > 4) { gl.deleteQuery(_gpuQPending.shift()); }
   }
 
   // gpuTimer(true|false) toggles timing (returns whether it's supported + on);

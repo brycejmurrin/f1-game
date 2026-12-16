@@ -232,11 +232,18 @@ const ShadowPass = (function () {
     function _castPlayer() {
       G.gfx.castShadow(_playerCockpit || deps.teamMesh(G.player.team, G.player, true), _playerMat());
     }
-    // Pooled AI caster i reaches the car map's box (r2 = _csR², see sunPass). The
-    // player's pooled entry is stale and never cast: _castPlayer draws it live.
-    function _carCastable(i, r2) {
-      const m = _shadowMats[i], dx = m[12] - _shadowCtr[0], dz = m[14] - _shadowCtr[2];
-      return dx * dx + dz * dz <= r2 && !!_shadowCast[i] && _shadowCars[i] !== G.player;
+    // Light-view metres: a low sun can project a distant car inside the map,
+    // while a much nearer car can miss the sides. Keep the 8 m mesh margin
+    // on all six planes. The view looks down -Z, from near 1 to CAR_FAR.
+    function _inCarMap(m, edge) {
+      const v = _mCView, x = m[12], y = m[13], z = m[14];
+      if (Math.abs(v[0] * x + v[4] * y + v[8] * z + v[12]) > edge ||
+          Math.abs(v[1] * x + v[5] * y + v[9] * z + v[13]) > edge) return false;
+      const depth = -(v[2] * x + v[6] * y + v[10] * z + v[14]);
+      return depth >= 1 - 8 && depth <= CAR_FAR + 8;
+    }
+    function _carCastable(i, edge) {
+      return !!_shadowCast[i] && _shadowCars[i] !== G.player && _inCarMap(_shadowMats[i], edge);
     }
     // Flush all accumulated car shadows in one pass — shadowProg+shadowVAO+blend+
     // depthMask are set once for the whole field instead of ping-ponging with the
@@ -442,43 +449,11 @@ const ShadowPass = (function () {
             // so the bias needs to grow proportionally or the car self-shadows into acne
             // (uCarBiasScale, applied in glsl-lit.js). cBox/42 == 1 at the default, matching the
             // originally-tuned bias exactly.
-            // Skip casters that CANNOT reach the shadow volume. gfx.castShadow does
-            // no culling of its own (js/render/glx/shadow.js): it binds the VAO,
-            // uploads uModel and draws, ~22k verts per silhouette car (wheels +
-            // unsplit helmet; paint-edge splits stay on the colour body), so a
-            // caster outside the
-            // volume costs a full mesh for zero texels — and at night the field pays
-            // it twice, once here and once in the lamp pass.
-            //
-            // The radius is the box's own HORIZONTAL reach, not cBox. The ortho
-            // above is ±cBox on the light's x and y, and along the sun axis spans
-            // CAR_BACK-1 toward the sun to CAR_FAR-CAR_BACK (170 m) away from it,
-            // so a car far away but nearly aligned with a low sun legitimately
-            // lands in frame; culling at cBox would delete exactly those. The test
-            // below is a horizontal distance, and the largest horizontal distance
-            // of any box point from the anchor is reached at one of its 8 corners
-            // (a convex function over a box), so beyond that reach + 8 a caster is
-            // provably outside — no visible change, only skipped draws. The old
-            // hypot(cBox, 170) dropped one ±cBox axis: it is short of the corner
-            // by more than the +8 margin above ~108 m SHADOW DISTANCE, so rivals
-            // inside the box lost their car-map shadow; and it was loose at a high
-            // sun, where the box stands upright and reaches ~hypot(cBox, cBox).
-            let _csH2 = 0;
-            for (let v = 0; v < 8; v++) {
-              const a = v & 1 ? cBox : -cBox, b = v & 2 ? cBox : -cBox, c = v & 4 ? CAR_BACK - 1 : CAR_BACK - CAR_FAR;
-              const hx = a * xx + b * yx + c * zx, hz = a * xz + b * yz + c * zz;
-              if (hx * hx + hz * hz > _csH2) _csH2 = hx * hx + hz * hz;
-            }
-            const _csR = Math.sqrt(_csH2) + 8;   // +8: car length + mesh extent
-            const _csR2 = _csR * _csR;
-            // THE PLAYER IS GATED TOO, by the same bound. It was cast
-            // unconditionally, so a TV / broadcast / replay camera far from it
-            // still drew it, clipped, into an otherwise empty map.
-            const _cpm = _playerMat();
-            const _cpdx = _cpm[12] - _shadowCtr[0], _cpdz = _cpm[14] - _shadowCtr[2];
-            const _carPlayerIn = _hasLivePlayerShadow && _cpdx * _cpdx + _cpdz * _cpdz <= _csR2;
+            // Reject before resolving the silhouette and submitting its vertices.
+            const edge = cBox + 8;
+            const _carPlayerIn = _hasLivePlayerShadow && _inCarMap(_playerMat(), edge);
             let _carAny = _carPlayerIn;
-            for (let i = 0; i < _shadowCount && !_carAny; i++) _carAny = _carCastable(i, _csR2);
+            for (let i = 0; i < _shadowCount && !_carAny; i++) _carAny = _carCastable(i, edge);
             // NO CASTER, NO PASS: no clear, no submit, and no arm, so the lit
             // shaders skip the car-map taps — exactly what an empty map returns
             // (cleared depth 1 passes every compare, and min(sh, 1) = sh). The
@@ -489,7 +464,7 @@ const ShadowPass = (function () {
               G.gfx.carShadowBegin(_mCVP, cBox / 42);
               if (_carPlayerIn) _castPlayer();
               for (let i = 0; i < _shadowCount; i++) {
-                if (_carCastable(i, _csR2)) G.gfx.castShadow(deps.teamMesh(_shadowTeams[i], _shadowCars[i], true), _shadowMats[i]);
+                if (_carCastable(i, edge)) G.gfx.castShadow(deps.teamMesh(_shadowTeams[i], _shadowCars[i], true), _shadowMats[i]);
               }
               G.gfx.carShadowEnd();
             }

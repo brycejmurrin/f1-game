@@ -953,7 +953,8 @@ const NetPlay = (function () {
       remotes.clear();
       // Reserve named seats first, including guests whose HELLO was relayed by
       // the host. A connected driver whose HELLO is late gets a remaining seat.
-      const joining = (opts.peers || []).slice();
+      // First row per id: a repeat overwrote peerCar and orphaned a human car (#11948 D3).
+      const joining = (opts.peers || []).filter((p, i, a) => a.findIndex((q) => (q.id ?? PEER_ONE) === (p.id ?? PEER_ONE)) === i);
       for (const entry of opts.sessions || []) {
         const id = entry.id != null ? entry.id : PEER_ONE;
         if (!joining.some((peer) => (peer.id ?? PEER_ONE) === id)) {
@@ -1094,9 +1095,10 @@ const NetPlay = (function () {
       named: null,                  // host: the START already sent ({at, hold}), for late ARMEDs
       held: null,                   // guest: a START heard before the clock synced ({at: peer ms, hold}) (#3516)
       armedPeers: new Set(),        // host: session ids that said ARMED
+      startToldAt: new Map(),       // host: session id -> when a late ARMED was last answered (#12492 N3)
       leftWires: new Map(),         // host: wire id -> reason, for every rival that left this race
       reset() {
-        startSync.armedPeers.clear(); startSync.leftWires.clear();
+        startSync.armedPeers.clear(); startSync.leftWires.clear(); startSync.startToldAt.clear();
         startSync.since = startSync.saidAt = startSync.deadline = startSync.holdUntil = 0;
         startSync.armedSentAt = -Infinity;
         startSync.seen = false;
@@ -1179,7 +1181,10 @@ const NetPlay = (function () {
       // LOBBY session, which has no handler for it — so it sat on the
       // grid until HOLD_MAX_MS and counted down alone. The moment is kept
       // and told again to whoever arms after it was named.
-      else if (startSync.named) {
+      // At most twice per ARMED_RESEND_MS per peer (half the guest's re-send cadence, so a
+      // jittered honest re-send is never refused): an ARMED loop must not get a START per frame (#12492 N3).
+      else if (startSync.named && !(nowMs() - (startSync.startToldAt.get(id) ?? -Infinity) < ARMED_RESEND_MS / 2)) {
+        startSync.startToldAt.set(id, nowMs());
         const { at, hold } = startSync.named;   // host clock; the guest converts (nameTheMoment)
         try { s.sendEvent(EV.START, { at, hold }); } catch (e) { /* a dead session must not stop naming it for the rest */ }
       }

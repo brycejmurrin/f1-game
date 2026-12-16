@@ -114,9 +114,12 @@ var AiPitWall = (function () {
    */
   function alignPlan(c, laps) {
     const plan = c && c.pitPlan, t = c && c.tyre, i = ((c && c.pitStops) | 0) - 1;
-    if (!plan || plan.scripted || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
+    if (!plan || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
     const slot = plan.lapsAt[i], planned = TyreModel.AI_CLASS[plan.seq[i + 1]], lap = c.lap || 0;
-    if ((planned && (planned.tread || 0) === (t.tread || 0)) || (slot != null && lap >= slot)) return false;
+    // A scripted AI can box early only for weather. Keep every future recorded
+    // stop even when it calls for the same tread. realFrom stays the jump-in history.
+    if (slot != null && lap >= slot) return false;
+    if (plan.scripted ? slot == null || c.human : planned && (planned.tread || 0) === (t.tread || 0)) return false;
     const cls = (t.tread || 0) > 0 ? TyreModel.classForTread(t.tread) : classOfCode(t.code);
     plan.lapsAt = plan.lapsAt.slice(0, i).concat([lap], plan.lapsAt.slice(i));
     plan.seq = plan.seq.slice(0, i + 1).concat([cls || plan.seq[i]], plan.seq.slice(i + 1));
@@ -203,14 +206,15 @@ var AiPitWall = (function () {
     let lapsToStop = nextAt == null ? 99 : nextAt - (c.lap || 0);
     if (wetRun && !plan.scripted) { lapsToStop = wetLapsToStop(c, wantTread, world); stopsLeft = lapsToStop < 99 ? 1 : 0; }
     const wear = world.tyres.spent(c);
-    const near = AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
+    // Scripted stops ignore rivals and cautions. An ordinary wall can react to a rival only once.
+    const near = !plan.scripted && !c._rivalStop && AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c, world) : null;
     const temper = near ? AiStrategy.strategyTemper(c) : null;
     if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
     else c._stuckFrom = null;
     const stuckLong = c._stuckFrom != null && (c.prog || 0) - c._stuckFrom >= AiStrategy.STRAT.STUCK_LAPS * world.track.total;
     const caution = world.caution;
     let fits = true;
-    if (near || AiStrategy.cautionReach(caution, stopsLeft, lapsToStop)) {
+    if (near || (!plan.scripted && AiStrategy.cautionReach(caution, stopsLeft, lapsToStop))) {
       const nextCls = wetRun ? TyreModel.classForTread(wantTread) : plan.seq[(c.pitStops || 0) + 1];
       const nextStop = wetRun ? null : plan.lapsAt[(c.pitStops || 0) + 1];
       const life = nextCls && TyreModel.AI_CLASS[nextCls] ? world.tyres.planLaps(TyreModel.AI_CLASS[nextCls].life, world.laps) / (plan.loadK || 1) : Infinity;

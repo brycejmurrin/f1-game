@@ -85,17 +85,20 @@ test("MCP client: manifest edges page in both directions without a TypeScript wo
   t.after(() => c.close());
   await c.req("initialize", { protocolVersion: "2025-06-18" });
   const { result: { tools } } = await c.req("tools/list", {});
-  const tool = tools.find(entry => entry.name === "lsp_script_edges");
-  assert.equal(tool.annotations.readOnlyHint, true);
-  assert.deepEqual(tool.inputSchema.required, ["file"]);
+  // #12228: the listing carries the `lsp` router; `edges` is one of its ops and the old name still resolves.
+  const router = tools.find(entry => entry.name === "lsp");
+  assert.equal(router.annotations.readOnlyHint, true);
+  assert.deepEqual(router.inputSchema.required, ["op"]);
+  assert.deepEqual(router.inputSchema.properties.op.enum.filter(op => op === "edges"), ["edges"]);
+  const tool = { name: "lsp_script_edges" };
 
   const file = "js/ui/settings-export.js";
   let finished = false;
-  const scanning = c.call(tool.name, { file, limit: 1 }).then(result => { finished = true; return result; });
+  const scanning = c.call("lsp", { op: "edges", file, limit: 1 }).then(result => { finished = true; return result; });
   await delay(75);
   const [ping, list, invalid] = await Promise.all([c.req("ping", {}), c.req("tools/list", {}), c.call("lsp_symbols", {})]);
   assert.deepEqual(ping.result, {});
-  assert.ok(list.result.tools.some(entry => entry.name === tool.name));
+  assert.ok(list.result.tools.some(entry => entry.name === "lsp"));
   assert.equal(invalid.content[0].text, "Missing argument: query");
   assert.equal(finished, false, "metadata and independent typed calls do not wait for cold graph scanning");
   const first = await scanning;
@@ -200,6 +203,18 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
   w(manifest, catalog(b));
   assert.deepEqual((await page()).rows, afterEdit.rows, "the next query starts a clean graph worker");
 
+  // A late writer is evidence, never a guaranteed load-time provider.
+  w(deferred, "function install() { window.LateApi = {}; }\n");
+  w(reader, "const hasApi = typeof LateApi !== 'undefined', missing = typeof AbsentApi;\n");
+  const guarded = await page({ kind: "guarded" });
+  const late = guarded.rows.find(row => row.global === "LateApi");
+  assert.deepEqual(late.candidates, [deferred]);
+  assert.equal(late.reason, "call-time-providers");
+  assert.equal(late.provider, undefined);
+  assert.equal(guarded.rows.find(row => row.global === "AbsentApi").reason, "no-eval-provider");
+  const readers = await page({ file: deferred, direction: "dependents", kind: "guarded" });
+  assert.deepEqual(readers.rows, [late]);
+
   fs.unlinkSync(path.join(dir, reader));
   const partial = await page();
   assert.equal(partial.scanErrorCount, 1);
@@ -266,7 +281,7 @@ test("a batch refreshes once and clips aggregate output without retrying actions
 test("MCP client: definition, references and symbols on the real tree", { timeout: 60000 }, async () => {
   const c = await sharedMcp();
   const list = await c.req("tools/list", {});
-  assert.equal(list.result.tools.length, TOOLS.length);
+  assert.deepEqual(list.result.tools.map(t => t.name), ["lsp", "lsp_diagnostics"], "#12228: the listing is the two routers; the lsp_* calls below go by their unlisted names");
 
   // Warm the project with a cheap symbols call, then pipeline independent
   // lookups so the case stays well under the timeout on a contended runner.

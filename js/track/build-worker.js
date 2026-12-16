@@ -215,8 +215,16 @@ async function build(m, job) {
     trackDetail: { detail: m.detail | 0, detailFeatures: m.detailFeatures || {} },
   };
   const hydrating = circuitOnce(m);
-  if (hydrating) await hydrating;
-  if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
+  // A permit can be revoked during an import retry. Let the shared import
+  // finish for other builds, but do not start another load for this one.
+  if (hydrating) {
+    await hydrating;
+    if (job.cancelled) return;
+  }
+  if (m.scenery && !_scenery.has(m.scenery)) {
+    await sceneryOnce(m.scenery);
+    if (job.cancelled) return;
+  }
   const def = requireRequestedDef(m);
   if (def._metaOnly) throw new Error("worker holds only the picker stub for " + m.id + " (no circuit file posted)");
   adoptTeam(m.team);
@@ -237,7 +245,7 @@ async function build(m, job) {
   const track = Tracks.build(def, Object.assign({}, m.opts, { gfx, retainRibbonCpu: true }));
   const ms = performance.now() - t0;
   track._gfx = null; track.surface = null; track._nodeGrid = null; track.graph = null; track.def = null;
-  // track._terrGrid (tracks.js terrainGrid) rides along: flat typed arrays, so
+  // track._terrGrid (core/terrain-query.js terrainGrid) rides along: flat typed arrays, so
   // it transfers for free, and its geo still IS track.terrainGeo after the clone
   // (structured clone keeps shared references) — the page's first terrainY
   // (flyby groundAt, lamp bake) no longer rebuilds it in a 10-60 ms long task.

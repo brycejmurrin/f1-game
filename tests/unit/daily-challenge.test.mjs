@@ -16,6 +16,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -498,6 +499,41 @@ test("a damaged save normalises instead of throwing", () => {
   assert.deepEqual(host(d.data().streak), { count: 0, last: null });
 });
 
+test("another tab's challenge PB survives a lap before the storage event arrives", () => {
+  for (const variant of [undefined, "evening", "weekly"]) {
+    const disk = new Map();
+    let blocked = false;
+    function tab() {
+      const { ctx, G, D } = load();
+      ctx.localStorage = {
+        getItem: key => disk.get(key) ?? null,
+        setItem(key, value) {
+          if (blocked) throw new Error("quota");
+          disk.set(key, value);
+        },
+      };
+      seedStore(ctx);
+      G.store = ctx.GameStore.store;
+      const run = D.create(G, { ttDistance: 4 });
+      run.select("2026-09-03", "open", variant);
+      return run;
+    }
+    const a = tab(), b = tab();
+    a.record(90, "dry");
+    b.record(80, "wet");
+    const row = a.record(86, "dry");
+    assert.deepEqual(host(row), { best: 80, laps: 3, classes: {
+      dry: { best: 86, laps: 2 }, wet: { best: 80, laps: 1 },
+    } });
+    assert.equal(tab().shareResult().best, 80);
+    blocked = true;
+    a.record(75, "dry");
+    blocked = false;
+    assert.equal(a.record(85, "dry").best, 75, "retain the faster session-only lap");
+    assert.equal(tab().shareResult().best, 75);
+  }
+});
+
 test("an invalid saved best cannot block the next valid lap or appear in a shared result", () => {
   for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
     const { d, G, stored } = load();
@@ -604,6 +640,13 @@ test("stop() resumes the sim stream where the Daily found it (G.simSeed(seed, st
   assert.equal(stream, 123456, "the stream is back where race 1 left it");
 });
 
+// ShareCard.extension from the real module, so the daily stubs name files the way the game does.
+const realExtension = (() => {
+  const sb = vm.createContext({ Object, Array, String, Number, Math, Promise, setTimeout, clearTimeout });
+  vm.runInContext(readFileSync(join(ROOT, "js/share/share-card.js"), "utf8"), sb, { filename: absSrc("js/share/share-card.js") });
+  return vm.runInContext("ShareCard", sb).extension;
+})();
+
 // #5821: the share-card stack rides LAZY_RESULTS_SHEET (off the boot wall). Daily shareCard() loads that
 // group through GameResults.ensureLoaded before painting, instead of throwing "unavailable" at the title.
 test("shareCard() loads the lazy share-card group before rendering, and the stack is off the boot wall", async () => {
@@ -613,7 +656,7 @@ test("shareCard() loads the lazy share-card group before rendering, and the stac
   ctx.GameResults = { ensureLoaded: () => {
     loads++;
     ctx.ShareCardData = { fromDaily: () => ({ link: null }) };
-    ctx.ShareCard = { render: () => Promise.resolve({ type: "image/png" }), deliver: (blob, name) => { delivered.push(name); return Promise.resolve("shared"); } };
+    ctx.ShareCard = { render: () => Promise.resolve({ type: "image/png" }), extension: realExtension, deliver: (blob, name) => { delivered.push(name); return Promise.resolve("shared"); } };
     return Promise.resolve(true);
   } };
   assert.equal(await d.shareCard("gold"), "shared");
@@ -637,6 +680,7 @@ test("shareCard passes retry and reports a blocked Web Share (#7923)", async () 
   ctx.ShareCardData = { fromDaily: () => ({ link: "https://example.test/daily" }) };
   ctx.ShareCard = {
     render: () => Promise.resolve({ type: "image/png" }),
+    extension: realExtension,
     deliver: (_blob, name, opts) => { delivered.push({ name, opts }); return Promise.resolve("blocked"); },
   };
   assert.equal(await d.shareCard("gold"), "blocked");
@@ -646,6 +690,25 @@ test("shareCard passes retry and reports a blocked Web Share (#7923)", async () 
   assert.equal(delivered[0].opts.url, "https://example.test/daily");
   assert.equal(delivered[0].opts.text.split(" · ").at(-1), "GOLD");
   assert.equal(delivered[0].name.slice(0, 12), "apex26-daily");
+});
+
+// #12544: ShareCard.render re-encodes a card over its byte budget as JPEG; the daily card must
+// then be delivered under a .jpg name, not the hard-coded .png it used to carry.
+test("shareCard names the file by the rendered blob's type: JPEG → .jpg, PNG → .png (#12544)", async () => {
+  for (const [type, ext] of [["image/jpeg", ".jpg"], ["image/png", ".png"]]) {
+    const { d, ctx } = load();
+    const names = [];
+    ctx.ShareCardData = { fromDaily: () => ({ link: null }) };
+    ctx.ShareCard = {
+      render: () => Promise.resolve(new Blob([new Uint8Array(4)], { type })),
+      extension: realExtension,
+      deliver: (_blob, name) => { names.push(name); return Promise.resolve("shared"); },
+    };
+    assert.equal(await d.shareCard("gold"), "shared");
+    assert.equal(names.length, 1);
+    assert.equal(names[0].startsWith("apex26-daily-"), true, names[0]);
+    assert.equal(names[0].endsWith(ext), true, type + " → " + names[0]);
+  }
 });
 
 // #8619 PIN, captured on tip 4802e27d before the Evening Run landed: the daily plan and its
@@ -808,4 +871,17 @@ test("weekly history keeps a window of weeks and drops a week older than that wi
   assert.equal(days["2026-W40"].best, 80);
   assert.equal(days["2026-W41"].best, 70);
   assert.equal(stored.get("daily.v1"), undefined);
+});
+
+test("a delayed lap targets the captured challenge even after switching or stopping", () => {
+  for (const [variant, key] of [[undefined, "daily.v1"], ["evening", "evening.v1"], ["weekly", "weekly.v1"]]) {
+    const { d, stored } = load();
+    const plan = d.select("2026-12-28", "open", variant);
+    d.select("2026-12-29", "open");
+    d.stop();
+    stored.set(key, "[]");
+    assert.equal(d.record(81, "wet", plan).best, 81);
+    assert.deepEqual(Object.keys(JSON.parse(stored.get(key)).days), [plan.week || plan.day]);
+    assert.equal(d.record(82, "wet"), null);
+  }
 });

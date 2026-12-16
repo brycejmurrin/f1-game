@@ -325,8 +325,10 @@ const NetWire = (function () {
     return v === undefined ? null : v;
   }
   // The full ingress check on one raw frame (string or bytes length `bytes`).
-  // Returns {t, d} or {drop: reason}. Order: size, parse, type, decode, role.
-  function accept(raw, bytes, role) {
+  // Returns {t, d} or {drop: reason}. Order: size, parse, type, rate, decode, role.
+  // `admit(t, row)` (optional) is the receiver's rate gate: it runs BEFORE the
+  // decode, so a flood costs one parse per frame and never a 64 KB copy (#12492 N2).
+  function accept(raw, bytes, role, admit) {
     if (!(bytes <= MAX_FRAME_BYTES)) return { drop: "oversize" };
     let msg;
     try { msg = JSON.parse(raw); } catch (e) { return { drop: "malformed" }; }
@@ -334,6 +336,7 @@ const NetWire = (function () {
     const r = row(msg.t);
     if (!r) return { drop: "undeclared" };
     if (bytes > r.maxBytes) return { drop: "oversize" };
+    if (admit && !admit(msg.t, r)) return { drop: "rate" };
     const v = r.decode(msg.d);
     if (v === null || v === undefined) return { drop: "invalid" };
     if (!roleOk(r, role)) return { drop: "role" };

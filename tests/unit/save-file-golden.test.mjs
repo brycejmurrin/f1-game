@@ -102,6 +102,7 @@ async function boot({ desktop = false } = {}) {
     disk, saved, SE, CB, SF, store, G, slot, download,
     core: vm.runInContext("SettingsExport._core", ctx),
     CAREER_V: vm.runInContext("SaveMigrate.CAREER_V", ctx),
+    ST: vm.runInContext("SteerTuning", ctx),
     SPEC: vm.runInContext("SettingsExport.SPEC", ctx),
     // Each door, exactly as the UI calls it: SAVES & DATA and RECOVER SLOT read through SaveFile (#7933 m3).
     settings: (file) => plain(SF.applyDoor("settings", file, { G })),
@@ -382,8 +383,11 @@ test("save-side caps: every file format checks its load cap on SAVE (#6478-8)", 
   await h.download({ format: "apex26-garage-v1", garage: {} }, "small.json");
   assert.deepEqual(h.saved.map((s) => s.name), ["small.json"], "only the file that fits its load cap saves");
   h.store.set("badges", { pad: OVERSIZE(h.CB.MAX_BYTES) });
+  // #12464 B1: an extra over its cap is dropped and named, never a whole-file refusal and never in the file.
   const r = plain(await h.CB.exportAll());
-  assert.equal(r.ok, false, "CareerBackup.exportAll refuses a backup over its own load cap");
+  assert.equal(r.ok, true, "CareerBackup.exportAll exports the slots without the oversize extra");
+  assert.deepEqual(r.dropped.map((d) => d.key), ["badges"]);
+  assert.equal(r.envelope.badges, undefined, "the oversize extra is not in the file");
 });
 
 // ── #7933 m3: SaveFile.apply, the one policy over the per-section writers ───
@@ -433,6 +437,21 @@ test("doors: an older steering sheet is migrated once, the same as the direct ap
   a.SE.applySettings(plain(file), a.G);
   b.settings(plain(file));
   assert.deepEqual(diskOf(b), diskOf(a));
+});
+
+// #12404 S1: a combined backup's settings section climbs the same ladder as the legacy file. envelope() copied it
+// raw and settingsFile stamped it current, so an old PACE imported unmigrated.
+test("apply: an envelope's older steering sheet is migrated once, the same as the legacy file", async () => {
+  const steering = { steerSchema: 2, pace: 3 };
+  const env = { format: "apex26-save", v: 1, kind: "backup", sections: { settings: { v: 1, mode: "changes", data: { steering } } } };
+  const a = await boot(), b = await boot();
+  const r = plain(a.SF.apply(a.SF.read(JSON.stringify(env)), { G: a.G }));
+  assert.equal(r.ok, true, r.reason);
+  const want = plain(a.ST.migrateValues(2, plain(steering)));
+  assert.notEqual(want.pace, 3, "schema 2 PACE rescales on today's grid");
+  assert.equal(JSON.parse(a.disk.get("apex26.pace")), want.pace, "the applied PACE is SteerTuning.migrateValues's");
+  b.SE.applySettings({ format: "apex26-settings-v1", mode: "changes", settings: { steering: plain(steering) } }, b.G);
+  assert.deepEqual(diskOf(a), diskOf(b), "the envelope applies what the legacy file applies");
 });
 
 test("recovery: a bad career row is skipped and named; a standalone season in the file still restores", async () => {
@@ -535,4 +554,27 @@ test("legacy recovery does not turn a rejected career's season alias into standa
   assert.equal(plan.ok, true);
   assert.equal(plan.envelope, null);
   assert.equal(plan.skipped[0].reason, "nan-money");
+});
+
+// #12466 B5: a career section read() accepts is never refused too-large by CareerBackup.validate on apply.
+// The door re-wraps (slot wrappers) and migrates each row (v0 → CAREER_V adds defaults) before validate's
+// 5 MiB check, so the section cap keeps headroom: at the cap, with the oldest rows, the door still applies.
+test("career section at its cap applies through the door; over it, read() refuses it up front (#12466 B5)", async () => {
+  const h = await boot();
+  const file = plain(fixture("career-v1.json"));
+  for (const k of Object.keys(file.careers)) if (/^career\./.test(k)) file.careers[k] = { ...file.careers[k], v: 0 };
+  const sized = (bytes) => {
+    const f = plain(file); f.careers["career.driver.1"].notes = "";
+    f.careers["career.driver.1"].notes = "n".repeat(bytes - new Blob([JSON.stringify(f.careers)]).size);
+    return { format: h.SF.FORMAT, v: h.SF.V, sections: { career: { v: h.CAREER_V, data: f.careers } } };
+  };
+  const at = sized(h.SF.SECTION_CAP.career);
+  assert.ok(plain(h.SF.read(at)).sections.career, "read() accepts the section at its cap");
+  const r = plain(await h.SF.applyDoor("career", at));
+  assert.equal(r.ok, true, "accepted by read(), applied by the door: " + r.reason);
+  assert.equal(h.slot("driver", 1).notes.length > 5e6, true, "the padded slot landed");
+  const over = sized(h.SF.SECTION_CAP.career + 1);
+  assert.equal(plain(h.SF.read(over)).sections.career, undefined, "one byte over: read() leaves it out");
+  const h2 = await boot(), o = plain(await h2.SF.applyDoor("career", over));
+  assert.deepEqual([o.applied, o.skipped, h2.slot("driver", 1)], [0, 1, null], "skipped and named, nothing written");
 });

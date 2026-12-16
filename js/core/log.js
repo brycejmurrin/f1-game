@@ -103,9 +103,8 @@ const Log = (function () {
     } catch { /* no URL host (Node VM) */ }
   })();
 
-  function threshold(table, fallback, ns) {
-    const level = table[ns];
-    return level === undefined ? fallback : level;
+  function threshold(table, defaultLogLevel, ns) {
+    return table[ns] ?? defaultLogLevel;
   }
 
   const consoleAt = (ns) => threshold(consoleNs, consoleDefault, ns);
@@ -209,7 +208,7 @@ const Log = (function () {
       return out;
     },
 
-    clear() { bufHead = 0; bufLen = 0; return true; },
+    clear() { buf.fill(null, 0, bufLen); bufHead = bufLen = 0; return true; },
   };
 })();
 

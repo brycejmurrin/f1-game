@@ -878,7 +878,11 @@ const Assets = (function () {
       try {
         const m = await manifest();
         if (generation !== _loadGeneration) { if (early) early.cancel(); return null; }
-        const rec = m?.models?.[id];
+        // No manifest: a content-addressed hint still names cached bytes. A
+        // manifest that omits the id stays a memoised miss (m is set).
+        let rec = m?.models?.[id];
+        if (!rec?.file && !m && early && early.file === guess.file && early.md5 === guess.md5
+          && /^[0-9a-f]{32}$/.test(early.md5 || "")) rec = early;
         if (!rec?.file) { if (early) early.cancel(); if (m) _models[id] = null; return null; }
         let body = null;
         if (early && early.file === rec.file && early.md5 === rec.md5) {
@@ -957,7 +961,9 @@ const Assets = (function () {
     }
     const m = await manifest();
     if (generation !== _loadGeneration) return 0;
-    const ids = _idsNamedIn(m, text);
+    // Manifest down: the remembered index is the set, so a cached model is
+    // awaited and kept. A live manifest still decides which ids exist.
+    const ids = _idsNamedIn(m || packIndex(), text);
     // Decoded models stay for this set and the one before only (#9038): _models
     // kept every visited circuit's arrays for the session. Two sets, not one, so a
     // prefetch of another circuit (title, flyby, garage preview) overlapping this

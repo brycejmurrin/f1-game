@@ -505,9 +505,9 @@ const SceneryStands = (function () {
           const row = curveTier(a, kn, 0, tierDepth * 0.465, 0.98, spacing, side, gap + t * tierDepth, k);
           if (row.seg <= 0) continue;
           const b = row.b, ac = tierAt(a.c, row);
-          seg = row.seg;
           const h = base + t * rise;
-          if (rejBox(vadd(ac, a.u, h / 2), [tierDepth * 0.93, h, seg], b)) continue;
+          if (rejBox(vadd(ac, a.u, h / 2), [tierDepth * 0.93, h, row.seg], b)) continue;
+          seg = row.seg; // #12422 D1: only a landed tier arms the roof below
           out._mat = MAT.CONCRETE;
           addBox(out, vadd(ac, a.u, h * 0.5), [tierDepth * 0.93, h, seg],
                  t % 2 ? shell[0] : shell[1], b);                                        // riser
@@ -669,7 +669,7 @@ const SceneryStands = (function () {
       if (SceneryGuards.refuseOnRoad(ctx, "grandstand", ifx, ifz, 0, () => `grandstand SUPPRESSED at s=${s} side=${side}: gap=${gap} (inner face on track)`)) {
         return;
       }
-      const standRec = ctx.note("grandstand", [px[k] + r[0] * oInner, groundYAt(k, gap) + 6, pz[k] + r[2] * oInner],
+      const standRec = ctx.note("grandstand", [px[k] + r[0] * oInner, groundYAt(k, gap, side) + 6, pz[k] + r[2] * oInner],
                [10, 12, len], { k, side });
       // Per-call MIN_SEP slot, as spectatorHill's hillSeq: circuits lay stands
       // end to end (fuji's run() of 150 m walls) and over each other, and on a
@@ -948,7 +948,7 @@ const SceneryStands = (function () {
         // piece down to the lowest run grew into the taller runs and the end
         // walls (coplanar faces, #7887). One run is the old single fascia.
         const pieces = fullShell && f1 <= SHELL_OUT ? fullShell.runs
-          : [{ along: 0, len, top: groundYAt(k, gap + fm) - 0.8 }];
+          : [{ along: 0, len, top: groundYAt(k, gap + fm, side) - 0.8 }];
         // Each piece reads the slab's underside at ITS along (the slab climbs
         // with t): pieces sized off the centre's height left adjacent tilted
         // tops in one plane (bahrain, 6.8 mm). Its bottom stays 0.1 under the

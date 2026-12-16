@@ -805,13 +805,15 @@ function recordedCaptions() {
   seedDom(b.context);   // captions.js reads mode through Dom.oneOf at eval
   vm.runInContext(read("js/ui/captions.js"), b.context, { filename: absSrc("js/ui/captions.js") });
   const captions = vm.runInContext("Captions", b.context);
+  const emitted = [];
+  captions._test.onEmit((rec) => emitted.push(rec));   // the test-only emission seam (#12511)
   let volume = 0.8, recorded = true, accepts = true;
   const pack = { stop() {}, load: () => Promise.resolve(true), plan: () => ({ secs: 1 }),
     speak(_id, text, options) { spoken.push({ text, options, accepted: accepts }); return accepts; } };
   b.G.radio = { stop() {}, announcerPackOn: () => recorded, recordedVoice: () => "bella",
     volume: () => volume, pack };
   const a = vm.runInContext("RecordedAnnouncer", b.context).create(b.G);
-  return { ...b, a, ann: b.A.create(b.G), clock, spoken, pack, captions, loading, parts, document,
+  return { ...b, a, ann: b.A.create(b.G), clock, spoken, pack, captions, emitted, loading, parts, document,
     setVolume: (v) => { volume = v; }, setRecorded: (v) => { recorded = v; },
     setAccepts: (v) => { accepts = v; } };
 }
@@ -822,13 +824,13 @@ test("recorded captions start with scheduled speech, once, using its actual adap
   f.a.play(["unknown story", "the sprint. 19 laps, let's go racing"], 0, false);
   await Promise.resolve(); f.clock.tick(0);
   assert.equal(f.spoken.length, 1, "unsupported copy stays written, not synthesized");
-  assert.equal(f.captions.ring().length, 0, "accepted pending audio is not yet captioned");
+  assert.equal(f.emitted.length, 0, "accepted pending audio is not yet captioned");
   const row = f.spoken[0];
   assert.equal(row.text, "the sprint, let's go racing");
   row.options.onStart(); row.options.onStart();
-  assert.equal(f.captions.ring().length, 1, "duplicate start notification cannot duplicate a caption");
-  assert.equal(f.captions.ring()[0].text, row.text);
-  assert.equal(f.captions.ring()[0].who, "ANNOUNCER");
+  assert.equal(f.emitted.length, 1, "duplicate start notification cannot duplicate a caption");
+  assert.equal(f.emitted[0].text, row.text);
+  assert.equal(f.emitted[0].who, "ANNOUNCER");
   assert.equal(f.parts.who.textContent, "ANNOUNCER");
   assert.equal(f.parts.text.textContent, row.text);
   assert.equal(f.loading.hidden, false);
@@ -841,17 +843,17 @@ test("recorded closing captions wait for the reserved audio cue and stale callba
   const first = f.spoken[0]; first.options.onStart(); first.options.onEnd();
   f.clock.tick(3399);
   assert.equal(f.spoken.length, 1);
-  assert.equal(f.captions.ring().length, 1);
+  assert.equal(f.emitted.length, 1);
   f.clock.tick(1);
   const last = f.spoken[1];
   assert.equal(last.text, "closing");
-  assert.equal(f.captions.ring().length, 1, "caption waits through decode too");
+  assert.equal(f.emitted.length, 1, "caption waits through decode too");
   f.a.play(["replacement"], 0, false);
   await Promise.resolve(); f.clock.tick(0);
   last.options.onStart();
-  assert.equal(f.captions.ring().length, 1, "old generation must not caption");
+  assert.equal(f.emitted.length, 1, "old generation must not caption");
   f.spoken[2].options.onStart();
-  assert.equal(f.captions.ring().at(-1).text, "replacement");
+  assert.equal(f.emitted.at(-1).text, "replacement");
 });
 
 test("recorded caption feed respects caption preference, unavailable playback and audio lifecycle gates", async (t) => {
@@ -869,7 +871,7 @@ test("recorded caption feed respects caption preference, unavailable playback an
       if (state === "stopped") f.a.stop();
       if (state === "volume-zero-during-decode") f.setVolume(0);
       if (f.spoken[0]?.accepted) f.spoken[0].options.onStart();
-      assert.equal(f.captions.ring().length, 0);
+      assert.equal(f.emitted.length, 0);
       assert.equal(f.loading.hidden, true);
       if (["sound-off", "volume-zero", "hidden", "paused"].includes(state)) assert.equal(f.spoken.length, 0);
     });
@@ -881,12 +883,12 @@ test("recorded selection never double-captions through TTS, while selecting synt
   f.ann.sample(); await Promise.resolve(); f.clock.tick(0);
   assert.equal(spoken(f.synth).length, 0);
   f.spoken[0].options.onStart();
-  assert.equal(f.captions.ring().length, 1);
+  assert.equal(f.emitted.length, 1);
   f.ann.stop(); f.setRecorded(false);
   f.ann.sample();
   assert.equal(spoken(f.synth).length, 1);
-  assert.equal(f.captions.ring().length, 2, "one caption per selected speech path");
-  assert.equal(f.captions.ring()[1].text, spoken(f.synth)[0]);
+  assert.equal(f.emitted.length, 2, "one caption per selected speech path");
+  assert.equal(f.emitted[1].text, spoken(f.synth)[0]);
 });
 
 test("recorded preview aborts release ownership at every asynchronous gate", async (t) => {
@@ -1703,6 +1705,99 @@ test("the golden is not trivial: every builder said something, and the branches 
 });
 
 // ── #10912 G189: a read that ends on its own clears the loading caption ─────
+
+test("synchronous speech completion keeps both captions in order", () => {
+  const f = recordedCaptions();
+  f.setRecorded(false);
+  const speak = f.synth.speak.bind(f.synth);
+  f.synth.speak = (u) => {
+    speak(u);
+    if (spoken(f.synth).length === 1) u.onend();
+  };
+  assert.equal(f.ann.play(info(), 16000), true);
+  const lines = spoken(f.synth);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(Array.from(f.emitted, (r) => r.text), lines);
+  assert.equal(f.parts.text.textContent, lines[1]);
+});
+
+for (const mode of ["spoken", "on"]) {
+  test(`announcer error before vs after speech acceptance (${mode})`, () => {
+    for (const sync of [false, true]) {
+      const f = recordedCaptions();
+      f.setRecorded(false);
+      f.G.store.set("sound", true);
+      f.captions.setMode(mode);
+      const speak = f.synth.speak.bind(f.synth);
+      let first;
+      f.synth.speak = (u) => {
+        speak(u);
+        if (first) return;
+        first = u;
+        if (sync) u.onerror({ error: "not-allowed" });
+      };
+      assert.equal(f.ann.play(info(), 16000), true);
+      // A late failure can't tell how much the player heard. Keep that line.
+      if (!sync) first.onerror({ error: "synthesis-failed" });
+      first.onend();  // a duplicate terminal event must not advance again
+      const lines = spoken(f.synth);
+      assert.equal(lines.length, 2);
+      assert.deepEqual(Array.from(f.emitted, (r) => r.text),
+        sync && mode === "spoken" ? lines.slice(1) : lines);
+      assert.equal(f.parts.text.textContent, lines[1]);
+      assert.equal(f.loading.hidden, false);
+    }
+  });
+
+  test(`announcer cancellation ends the read without advancing (${mode})`, () => {
+    for (const error of ["interrupted", "canceled"]) {
+      const f = recordedCaptions();
+      f.setRecorded(false);
+      f.G.store.set("sound", true);
+      f.captions.setMode(mode);
+      f.ann.play(info(), 16000);
+      const first = f.synth.calls.find((c) => c.m === "speak").u;
+      first.onerror({ error });
+      first.onend();
+      assert.deepEqual(spoken(f.synth), [first.text]);
+      assert.deepEqual(Array.from(f.emitted, (r) => r.text), [first.text]);
+      assert.equal(f.ann.speaking(), false);
+      assert.equal(f.loading.hidden, true);
+    }
+  });
+
+  test(`announcer first-line throw keeps only the text fallback (${mode})`, () => {
+    const f = recordedCaptions();
+    f.setRecorded(false);
+    f.G.store.set("sound", true);
+    f.captions.setMode(mode);
+    let line;
+    f.synth.speak = (u) => { line = u.text; throw new Error("synth gone"); };
+    assert.equal(f.ann.play(info(), 16000), false);
+    assert.ok(line);
+    assert.deepEqual(Array.from(f.emitted, (r) => r.text), mode === "spoken" ? [] : [line]);
+    assert.equal(f.loading.hidden, mode === "spoken");
+    f.ann.stop();
+    assert.equal(f.loading.hidden, true);
+  });
+}
+
+test("a rejected synthesis line is captioned in ON but never in SPOKEN ONLY", () => {
+  for (const mode of ["spoken", "on"]) {
+    const f = recordedCaptions();
+    f.setRecorded(false);
+    f.G.store.set("sound", true);
+    f.captions.setMode(mode);
+    assert.equal(f.ann.play(info(), 16000), true);
+    assert.equal(f.emitted.length, 1);
+    assert.equal(f.loading.hidden, false);
+    f.synth.speak = () => { throw new Error("synth gone"); };
+    finishLine(f.synth);
+    assert.equal(f.ann.speaking(), false);
+    assert.equal(f.emitted.length, mode === "spoken" ? 1 : 2, mode);
+    assert.equal(f.loading.hidden, mode === "spoken", mode);
+  }
+});
 
 test("#10912 G189: a synthesised read that finishes naturally clears its caption", () => {
   const clock = fakeClock();

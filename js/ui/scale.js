@@ -107,7 +107,7 @@ const UiScale = (() => {
     const PHONE_BTN_DEFAULT = 143.25;
     const PHONE_UI_DEFAULT = 70;
     const coarseUi = UiShape.coarsePointer;
-    const phoneUi = UiShape.phoneUi;
+    const phoneUi = UiShape.phone;
     const roomyDesktop = UiShape.media("(pointer: fine) and (min-width: 1600px) and (min-height: 900px)");
     const scaleSnap = (v, k) => {
       const n = Math.max(minFor(k), Math.min(maxFor(k), +v));

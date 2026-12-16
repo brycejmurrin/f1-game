@@ -107,9 +107,9 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
     sessionDrivers: () => defer("drivers", drivers),
     fastestLap: (sessionKey, num) => { fastestKeys.push({ sessionKey, num }); return defer("fastestLap", null); },
     driverStandings: () => defer("driverStandings", []), constructorStandings: () => defer("constructorStandings", []),
-    weather: () => defer("weather", null), livePositions: () => defer("pos", { values: [], cursor: null }),
+    liveWeather: () => defer("weather", { value: null, cursor: null }), livePositions: () => defer("pos", { values: [], cursor: null }),
     liveIntervals: () => defer("int", { values: {}, cursor: null }),
-    cancelAll() { cancels++; }, cacheEntryT: () => null,
+    cancelAll() { cancels++; },
   };
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
   const ctx = vm.createContext({ I18n: i18nStub(),  document, F1API, Log: { info() {}, warn() {} }, navigator: { onLine: true }, queueMicrotask, console,
@@ -1040,6 +1040,38 @@ test("LIVE's updated stamp is the last position/interval answer, not the paint",
   h.DataHub.close();
 });
 
+test("LIVE: a discarded lockout batch cannot date the old classification on the next partial refresh", async () => {
+  const clock = { now: Date.parse("2026-10-04T15:00:00Z"), setTimeout() { return 1; }, clearTimeout() {} };
+  const h = harness({ clock });
+  const positions = pos => async () => ({ values: [{ num: 1, pos }], cursor: null });
+  const fail = status => () => Promise.reject(Object.assign(new Error("HTTP " + status), { status }));
+  const stamp = () => h.content().querySelector(".dh-live-updated").textContent;
+  const position = () => h.content().querySelector(".dh-pos").textContent;
+  const refresh = async () => {
+    clock.now += 60000;
+    h.content().find(n => n.tagName === "BUTTON" && n.textContent === "↻ REFRESH").dispatch("click");
+    await h.drain();
+  };
+  h.api.livePositions = positions(4);
+  h.DataHub.open("live"); await h.drain();
+  const original = stamp();
+  assert.ok(original);
+  h.api.livePositions = positions(3);
+  h.api.liveIntervals = fail(403);
+  await refresh();
+  assert.ok(reasonCard(h, "live-auth"));
+  assert.equal(position(), "4");
+  h.api.livePositions = h.api.liveIntervals = fail(500);
+  await refresh();
+  assert.equal(position(), "4");
+  assert.equal(stamp(), original, "the discarded P3 never reached the table");
+  h.api.livePositions = positions(2);
+  await refresh();
+  assert.equal(position(), "2");
+  assert.notEqual(stamp(), original, "an accepted partial update advances the stamp");
+  h.DataHub.close();
+});
+
 // Hunt #5694 B2: offline, a request that falls back to its stale cache copy
 // settles ok — the batch must not stamp "updated <now>" over an old payload.
 test("LIVE: a batch served from a stale cache copy keeps the old stamp and says offline copy", async () => {
@@ -1136,7 +1168,7 @@ test("an OpenF1 404 'No results found' is held for 10 min at most, even under a 
 // blank panel and an unhandled rejection. The refresh must end on the error card.
 test("a LIVE paint that throws on a malformed row shows the refresh error card", async () => {
   const h = harness();
-  h.api.weather = () => Promise.resolve({ get airT() { throw new Error("malformed weather row"); } });
+  h.api.liveWeather = () => Promise.resolve({ value: { get airT() { throw new Error("malformed weather row"); } }, cursor: null });
   h.DataHub.open("live"); await h.drain(); await h.flush();
   const card = h.content().querySelector(".dh-error");
   assert.ok(card, "the panel shows an error card, not a blank body");

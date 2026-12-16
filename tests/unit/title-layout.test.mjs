@@ -26,7 +26,7 @@ const SHELL = read("index.html");
 const CSS = read("css/responsive.css");
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
-function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {} } = {}) {
+function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = false, viewport = {}, exposeEditor = false } = {}) {
   const dom = makeDom();
   const panel = dom.byId("pm-panel-appearance");
   // The shell's TITLE SCREEN fold: summary + body, REPLAY INTRO last in the body.
@@ -75,7 +75,11 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
   const ctx = vm.createContext(sb);
   loadUiShape(ctx);
   loadUiScale(ctx);   // HudEnv (#7924): title-layout reads UiScale
-  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) {
+    let src = read(f).replace(/^const\b/gm, "var");
+    if (exposeEditor && f === "js/ui/title-layout.js") src = src.replace("return Object.freeze({", "window.__tlEd = ed; window.__tlNudge = nudge; return Object.freeze({");
+    vm.runInContext(src, ctx, { filename: absSrc(f) });
+  }
   const M = vm.runInContext("TitleLayout", ctx);
   /** Flip body[data-shape] the way sheet-shape.js does, and run the observer. */
   const rotate = (to) => {
@@ -465,6 +469,35 @@ test("editor width nudges reach the minimum before Auto from an off-step percent
   assert.equal(M.current().btns.width, 20);
   dom.byId("tl-width-dn").click();
   assert.equal(M.current().btns.width, 0);
+});
+
+test("nudge at the x limit leaves ed.history unchanged", () => {
+  const { M, ctx } = boot({}, { editor: true, shape: "tall", exposeEditor: true });
+  assert.equal(M.enter(), true);
+  M.set({ btns: { x: M.LIM.x[0] } });
+  assert.equal(M.current().btns.x, M.LIM.x[0]);
+  const ed = ctx.window.__tlEd, nudge = ctx.window.__tlNudge;
+  const before = ed.history;
+  for (let i = 0; i < 60; i++) nudge("x", -1);
+  assert.equal(ed.history, before);
+  assert.equal(ed.history.length, 0);
+  assert.equal(M.current().btns.x, M.LIM.x[0]);
+  nudge("x", 1);
+  assert.equal(ed.history.length, 1);
+  assert.equal(M.current().btns.x, M.LIM.x[0] + 1);
+});
+
+test("a width nudge on another piece does not push ed.history", () => {
+  const { dom, M, ctx } = boot({}, { editor: true, shape: "tall", exposeEditor: true });
+  assert.equal(M.enter(), true);
+  key(dom, "]");
+  key(dom, "]");
+  assert.equal(dom.byId("tl-art").hasAttribute("data-tl-sel"), true);
+  const ed = ctx.window.__tlEd, nudge = ctx.window.__tlNudge;
+  const before = ed.history;
+  nudge("width", -1);
+  assert.equal(ed.history, before);
+  assert.equal(ed.history.length, 0);
 });
 
 test("editor: DONE gives the settings page back, opens the fold and focuses its button; mid-race it cannot open", () => {

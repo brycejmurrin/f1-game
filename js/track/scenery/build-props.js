@@ -44,7 +44,7 @@ const TrackBuildProps = (function () {
   // Feather steep clearance cliffs on barL/barR so wallAt / the clamp do not
   // teleport a car ~7–9 m sideways at run-off termini (DEFECT-LEDGER 2026-09-26).
   // Only LOWERs the wide side toward the tight face — never raises a barrier.
-  // Keep in lockstep with tools/track/barrier-jumps.cjs featherBarrierEnds.
+  // The only copy: tests/unit/barrier-runoff-jumps.test.mjs pins its shapes (#12437 M1).
   // cliff=1.5 so residual mid-size jumps are ramped; three passes (caller)
   // settle overlapping termini under the 1.5 m one-step clamp budget.
   // `protect(k)` — when true, node k is never lowered (pit keep / openBoundary).
@@ -1346,8 +1346,7 @@ const TrackBuildProps = (function () {
           }
         }
       }
-      const off = def.barrierGap != null ? def.barrierGap : 0.35;
-      for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, off);
+      for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, barrierOffset);
       // barrier.fence (#7704): a mesh debris fence wherever the panels stand;
       // visual only, the driving limit stays the panel's. #8104 (Bryce's
       // Singapore photo): it is MOUNTED on the panel, posts rising out of the
@@ -1551,6 +1550,9 @@ const TrackBuildProps = (function () {
               Math.max(0, Math.min(1, base[1] * lift + warm * 0.3)),
               Math.max(0, Math.min(1, base[2] * lift - warm * 0.7))];
     };
+    // Species and crown forms plantTree accepts; hoisted out of the per-tree call.
+    const SPECIES = { cypress: 1, stonePine: 1, broadleafFall: 1, acacia: 1, plane: 1 };
+    const CROWNS = { vase: 1, weeping: 1, columnar: 1, lobed: 1 };
     const plantTree = (k, side, dist, h) => {
       if (!fz.tree || fz.tree === "none") return;   // "none" must never fall through to "broad"
       const seed = k * 1.7 + side * 0.9 + dist;
@@ -1558,8 +1560,6 @@ const TrackBuildProps = (function () {
       const autumn = fz.autumn === false ? 0 : fz.autumn != null ? fz.autumn : 0.22;
       if (fz.tree === "broad" && hash(seed * 5.5) < autumn)
         col = [0.60 + hash(seed) * 0.28, 0.34 + hash(seed * 2.1) * 0.22, 0.10 + hash(seed * 3.3) * 0.10];
-      const SPECIES = { cypress: 1, stonePine: 1, broadleafFall: 1, acacia: 1, plane: 1 };
-      const CROWNS = { vase: 1, weeping: 1, columnar: 1, lobed: 1 };
       const crownForm = CROWNS[fz.treeCrown] ? fz.treeCrown : "round";
       const kind = SPECIES[fz.tree] ? fz.tree
         : fz.tree === "palm" ? "palm" : fz.tree === "fir" ? "fir"
@@ -2070,7 +2070,11 @@ const TrackBuildProps = (function () {
       const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, terrainYAt, curvature: (s) => curvature(track, s),
                        night: NIGHT, lensAlbedo, registerLamp: registerPitLamp };
       // Stepped (perf hunt 7: the complex was one 100-380 VM ms step); build() is the same generator drained.
-      const pits = yield* SceneryPits.buildSteps(pitCtx);
+      // The build's own tier empties a phone's bay cache (#12437 M2: no Tracks.build wrap); pits.js's own
+      // no-argument clear still runs first, on the game's backend.
+      let pits;
+      try { pits = yield* SceneryPits.buildSteps(pitCtx); }
+      finally { if (typeof SceneryPitBays !== "undefined") SceneryPitBays.clearLowTier(G ? !!G.mobileTier : undefined); }
       // The mast/custom concat above has run; nothing reads lampPosts before
       // buildProps returns (the bake is per frame), so the canopy goes on last.
       for (const lamp of pitLamps) track.lampPosts.push(lamp);

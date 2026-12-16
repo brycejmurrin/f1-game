@@ -88,7 +88,8 @@ const PhotoStudio = (function () {
   // Image aspect (w / h) for a data URL: 0 until decoded, then every `ready` asked meanwhile runs once; later reads are cached.
   const aspects = new Map(), waiting = new Map();
   function imageAspect(src, ready) {
-    const key = src ? src.length + ":" + src.slice(-48) : "";
+    // Different crops can encode to the same length and end in identical JPEG padding.
+    const key = src;
     if (!key) return 0;
     if (aspects.has(key)) return aspects.get(key);
     if (waiting.has(key)) { if (ready) waiting.get(key).add(ready); return 0; }

@@ -175,3 +175,71 @@ test("3d: two wall() runs that differ only in alt both emit", () => {
   assert.ok(h.instances.length > first, "the alt run is a different wall and emits");
   assert.ok(h.instances.slice(first).some((i) => i.key.startsWith("wall|0.56|")), "with its thicker alternate slabs");
 });
+
+// #12422: a dependent piece is emitted only once the guard that decides its
+// parent has passed (D1 bowl roof, D2 marshalPost-hi, D3 fence run start).
+test("#12422 D1: a tieredBowl whose every tier is refused builds no roof", () => {
+  const boxes = [];
+  const h = structures((_rec, TG) => ({
+    // Refuse every riser (tierDepth 5.6 * 0.93 wide); let anything else through,
+    // so the roof's own independent rejBox would pass.
+    rejBox: (_c, sz) => Math.abs(sz[0] - 5.6 * 0.93) < 1e-6, indexSolid() {},
+    addBox: (o, c, sz, ...rest) => { boxes.push(sz.slice()); return TG.addBox(o, c, sz, ...rest); },
+  }));
+  h.S.tieredBowl(0.2, 0.3, 1, 6, { tiers: 3, roof: true });
+  assert.equal(boxes.filter((sz) => Math.abs(sz[0] - 5.6 * 1.3) < 1e-6).length, 0, "no roof over no seating");
+  assert.equal(boxes.length, 0, "and nothing else either");
+
+  const roofBoxes = [];
+  const landed = structures((_rec, TG) => ({
+    indexSolid() {},
+    addBox: (o, c, sz, ...rest) => { roofBoxes.push(sz.slice()); return TG.addBox(o, c, sz, ...rest); },
+  }));
+  landed.S.tieredBowl(0.2, 0.3, 1, 6, { tiers: 3, roof: true });
+  assert.ok(roofBoxes.some((sz) => Math.abs(sz[0] - 5.6 * 1.3) < 1e-6), "a bowl with seating keeps its roof");
+});
+
+function structuresHi(over) {
+  const sb = sandbox(["js/track/scenery/data.js", "js/track/scenery/stands.js", "js/track/scenery/structures.js"],
+    { TrackModels: { propsHi: () => true } });
+  const h = harness(over), ctx = h.ctx(sb.TrackGeom);
+  return { S: sb.SceneryStructures.create(ctx), ctx, ...h.rec };
+}
+
+test("#12422 D2: a marshalPost whose hut is refused under HI ships no marshalPost-hi", () => {
+  const dropped = structuresHi((rec) => ({
+    instance: (key, _place, _build, meta) => { rec.instances.push({ key, meta }); return key.startsWith("marshalPost|") ? 0 : 1; },
+  }));
+  dropped.S.marshalPost(10, 1, 4);
+  assert.equal(dropped.instances.filter((i) => i.key.startsWith("marshalPost-hi|")).length, 0, "no HI extras for a dropped hut");
+  assert.deepEqual(dropped.unnoted, dropped.notes, "and the record goes back");
+
+  const landed = structuresHi();
+  landed.S.marshalPost(10, 1, 4);
+  assert.equal(landed.instances.filter((i) => i.key.startsWith("marshalPost-hi|")).length, 1, "a landed hut keeps its HI extras");
+});
+
+test("#12422 D3: a fence whose first node is on the road records no run-start end on an interior node", () => {
+  // A street-style strided fence line (one strideAt, so one fence tag): 20 m
+  // strides before k=30, 4 m from there. Run B starts at k=30, which is on the
+  // road; its first SURVIVING node is the interior k=31. Run C then ends at
+  // k=29 and its end sheet reaches up to 5 nodes ahead, trimming against the
+  // first run-start (`back`) end it finds there. B started nowhere, so C's last
+  // sheet must be as long as with no B at all.
+  const strideAt = (k) => (k < 30 ? 20 : 4);
+  const lastSheet = (withB) => {
+    let road = false;
+    const h = structures((rec) => ({
+      onTrack: (_x, z) => road && Math.abs(z - 30 * 4) < 1e-6,
+      instance: (key, place, _build, meta) => { rec.instances.push({ key, place, meta }); return 1; },
+    }));
+    if (withB) { road = true; h.S.fence(0.30, 0.40, 1, 3, 2, null, { strideAt }); road = false; }
+    const before = h.instances.length;
+    h.S.fence(0.19, 0.29, 1, 3, 2, null, { strideAt });
+    const sheets = h.instances.slice(before).filter((i) => i.key.startsWith("fence-mesh|"));
+    return sheets[sheets.length - 1];
+  };
+  const alone = lastSheet(false), afterRefused = lastSheet(true);
+  assert.equal(afterRefused.meta.k, 29);
+  assert.equal(afterRefused.place.s[2], alone.place.s[2], "C's end sheet is not trimmed against B's interior node");
+});

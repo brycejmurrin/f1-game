@@ -532,7 +532,7 @@ test("TopModal.scanLayers wires every non-dialog UiLayers layer except the ones 
   const s = code("js/ui/modal.js");
   assert.match(s, /if \(selfFocus\(id\)\) continue;/, "the selfFocus DEFS flag (layer-flags-pin.test.mjs pins the list)");
   assert.match(s, /el\.tagName !== "DIALOG"\) wireLayer\(el\)/, "dialogs keep showModal()/close() focus handling");
-  assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield \}/);
+  assert.match(s, /return \{ wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield \}/);
 });
 
 test("TopModal isolates the title menu behind dialog and non-dialog sheets", () => {
@@ -1522,6 +1522,16 @@ test("the door itself is document capture, installed in TopModal.init (after loa
   const claims = ESC_TABLE.filter((r) => r.phase === "claim").map((r) => r.file).sort();
   const claimers = escFiles().filter((f) => f !== "modal.js" && /TopModal\?\.claimEscape\(/.test(escSrc(f))).sort();
   assert.deepEqual(claimers, claims, "every claimEscape caller is a claim row");
+});
+
+test("IME cancellation reaches neither an Escape claim nor the screen door", () => {
+  const { TopModal } = bootTopModal(["select"]);
+  TopModal.claimEscape(() => assert.fail("a search claim would clear the query"));
+  for (const ime of [{ isComposing: true }, { isComposing: false, keyCode: 229 }]) {
+    const event = { key: "Escape", ...ime, preventDefault() { assert.fail("the IME owns this key"); } };
+    TopModal.onEscapeClaim(event);
+    TopModal.onEscape(event);
+  }
 });
 
 test("claimEscape: claims run in order, every claim is asked, a taken key is prevented and stopped; false and non-Escape pass", () => {

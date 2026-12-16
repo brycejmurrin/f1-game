@@ -75,8 +75,8 @@ function bootFlipHarness(o = {}) {
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
-    setTimeout: () => 1, clearTimeout: () => {},
-    performance: { now: () => 1000 }, ResizeObserver: o.ResizeObserver,
+    setTimeout: o.setTimeout || (() => 1), clearTimeout: o.clearTimeout || (() => {}),
+    performance: o.performance || { now: () => 1000 }, ResizeObserver: o.ResizeObserver,
     matchMedia: (q) => {
       const query = String(q || "");
       const maxW = /max-width:\s*(\d+)/.exec(query);
@@ -1026,4 +1026,101 @@ test("clearGearSpeed: the painted gear left is >= limitLeft at any band zoom (#1
     const painted = gearR.left + parseFloat(css) * z, limit = dockR + 6;
     assert.ok(painted >= limit - 1e-9, `z ${z}: painted left ${painted} crosses limitLeft ${limit} (${css})`);
   }
+});
+
+// #11844 A1: phoneFitStampSync used `refit(force) || fitRows()`. refit returns undefined,
+// so every phone tick fell through to fitRows and re-measured.
+test("phoneFitStampSync: a steady tick after the first does not call fitRows (#11844)", () => {
+  const source = read("js/ui/hud-fit.js");
+  const start = source.indexOf("function phoneFitStampSync(");
+  const end = source.indexOf("\nfunction fitHud()", start);
+  assert.ok(start >= 0 && end > start);
+  let rows = 0, seen = null;
+  const rel = {
+    fitKey: () => "steady",
+    fitRows() { rows++; },
+    refit(force) { if (force || rel.fitKey() !== seen) { seen = rel.fitKey(); rel.fitRows(); } },
+  };
+  const root = { style: { getPropertyValue: () => "" }, dataset: {} };
+  const ctx = vm.createContext({
+    Math, document: { documentElement: root }, Dom: { isDesktop: () => false },
+    HudRelative: rel,
+    _hudTop: {}, _hudBottom: {}, _fitStamped: false, _fitClearSeq: 0, _fitPending: false, _fitKey: "k",
+    _stampKey: "", _stampWait: 0, _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 5,
+    pickDocks() {}, els: {}, radioPaintedKey: () => "a", _boostOnRightHalf: () => null,
+    gapPaintedDrop: () => false, gapMirrorDrop: () => false, nudgeAero() {},
+    phonePaintedClash: () => false, hStyle() {},
+  });
+  ctx.fitLets = ctx;
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud-fit.js") });
+  vm.runInContext("phoneFitStampSync(1)", ctx);
+  assert.equal(rows, 1, "the first tick fits once through refit");
+  for (let i = 0; i < 8; i++) vm.runInContext("phoneFitStampSync(1)", ctx);
+  assert.equal(rows, 1, "a steady tick does not call fitRows");
+});
+
+// #11844 A2: each schedulePackFollowUp more than one frame apart armed its own 120 ms packNow.
+test("schedulePackFollowUp keeps one trailing pack timer across frame-spaced bursts (#11844)", () => {
+  const timers = [], frames = [];
+  let packs = 0, seq = 0;
+  const sb = {
+    Object, Math,
+    requestAnimationFrame(fn) { frames.push(fn); return frames.length; },
+    setTimeout(fn) { const id = ++seq; timers.push({ id, fn, live: true }); return id; },
+    clearTimeout(id) { const t = timers.find((x) => x.id === id); if (t) t.live = false; },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(read("js/ui/hud-layout-pack.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });
+  const pack = vm.runInContext("HudLayoutPack", ctx).create({
+    doc: {}, vp: () => [844, 390], screenBounds: () => ({ left: 0, top: 0, right: 844, bottom: 390 }),
+    ELEMENTS: [], manuallyPlaced: () => false, resetClearance() { packs++; }, clearReadouts() {},
+    clampAxis: () => 0, store: null, visitPackReadouts() {},
+  });
+  const flush = () => { const batch = frames.splice(0, frames.length); for (const fn of batch) fn(); };
+  for (let burst = 0; burst < 4; burst++) {
+    pack.schedulePackFollowUp();
+    pack.schedulePackFollowUp();
+    flush();
+    flush();
+  }
+  const pending = timers.filter((t) => t.live);
+  assert.equal(pending.length, 1, "frame-spaced bursts leave one trailing pack timer");
+  assert.equal(packs, 4, "each burst packs once before the trailing timer");
+  pending[0].fn();
+  assert.equal(packs, 5, "the one trailing timer packs once");
+});
+
+// #11844 A3: the ResizeObserver armed one settle timer per changed entry, and each set dirty
+// even after a full fit had already cleared it.
+test("fitHud: five settle-window resizes arm one timer and a following fit does not refit (#11844)", () => {
+  const observers = [], timers = [];
+  let seq = 0;
+  const clock = { t: 5000 };
+  class MockRO { constructor(cb) { this.cb = cb; this.els = []; observers.push(this); } observe(el) { this.els.push(el); } disconnect() {} }
+  const h = bootFlipHarness({
+    ResizeObserver: MockRO,
+    performance: { now: () => clock.t },
+    setTimeout(fn) { const id = ++seq; timers.push({ id, fn, live: true }); return id; },
+    clearTimeout(id) { const t = timers.find((x) => x.id === id); if (t) t.live = false; },
+  });
+  assert.equal(observers.length, 1, "the boot fit starts the ResizeObserver");
+  const targets = [0, 1, 2, 3, 4].map((id) => ({ id }));
+  const entries = (w) => targets.map((target) => ({ target, contentRect: { width: w, height: 10 } }));
+  const before = timers.length;
+  observers[0].cb(entries(10));
+  observers[0].cb(entries(40));
+  const pending = timers.filter((t) => t.live);
+  assert.equal(timers.length - before, 1, "five changed entries inside the window arm one timer");
+  assert.equal(pending.length, 1);
+  clock.t += 80;
+  let fits = 0;
+  h.sb.HudLayout = { fit() { fits++; } };
+  h.invalidate();
+  h.tick();
+  const fitted = fits;
+  assert.ok(fitted >= 1, "the following fit runs");
+  for (const t of pending) if (t.live) t.fn();
+  for (let i = 0; i < 40; i++) h.tick();
+  assert.equal(fits, fitted, "the settle timer does not request another full fit after _fitAt moved");
 });

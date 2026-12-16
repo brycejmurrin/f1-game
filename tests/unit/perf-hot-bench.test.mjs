@@ -105,6 +105,17 @@ test("the cap judges the fastest window: one noisy window passes, a hang in ever
   assert.equal(verdict.overCap, true);
 });
 
+test("hot bench judges the measured spread and fastest window before display rounding", () => {
+  const base = { msPerCall: 0.002, iters: 20_000 };
+  // At 0.002 ms/call, the strict 1.75x limit is 70 ms for 20,000 calls.
+  const strict = (samples) => judgeHot(summariseWindows(samples, base.iters), base, { strict: true });
+  assert.equal(strict([70, 71, 72]).pass, true);
+  assert.equal(strict([75, 76, 77]).overCap, true);
+  assert.equal(strict([70.0004, 71, 72]).overCap, true);
+  assert.equal(strict([20, 21, 80.001]).overSpread, true);
+  assert.equal(strict([8, 8, 8]).pass, true, "a positive sub-microsecond result is valid");
+});
+
 test("the baseline matches the benches this file runs", () => {
   const base = loadBaseline();
   assert.ok(base, "tools/perf/baselines/hot-bench.json missing — node tools/perf/hot-bench.mjs --update");

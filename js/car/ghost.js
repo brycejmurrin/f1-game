@@ -369,33 +369,32 @@ const Ghost = (function () {
     return lo;
   }
 
-  // Pooled return — at() runs per HUD tick (minimap dot + gap delta); callers
-  // read it synchronously and never retain it.
-  const atOut = { s: 0, x: 0, done: false };
-  function at(t) {
-    if (!best || !Number.isFinite(t)) return null;
-    const ts = best.t, ss = best.s, xs = best.x, n = ts.length;
+  // One sampler for every trace (#12459 H2): Ghost reads `best`, GhostShare its
+  // guest. `out` is the caller's pool: at() runs per HUD tick (minimap dot + gap
+  // delta), and callers read it synchronously and never retain it.
+  function sampleAt(trace, t, out) {
+    if (!trace || !trace.t || !Number.isFinite(t)) return null;
+    const ts = trace.t, ss = trace.s, xs = trace.x, n = ts.length;
     if (n === 0) return null;
     if (t >= ts[n - 1]) {
-      atOut.s = ss[n - 1]; atOut.x = xs[n - 1]; atOut.done = true;
-      return atOut;
+      out.s = ss[n - 1]; out.x = xs[n - 1]; out.done = true;
+      return out;
     }
     if (t <= ts[0]) {
-      atOut.s = ss[0]; atOut.x = xs[0]; atOut.done = false;
-      return atOut;
+      out.s = ss[0]; out.x = xs[0]; out.done = false;
+      return out;
     }
     const i = findFloorIndex(ts, t);
     const j = Math.min(i + 1, n - 1);
     const span = ts[j] - ts[i];
     const f = span > 1e-6 ? Math.max(0, Math.min(1, (t - ts[i]) / span)) : 0;
-    atOut.s = ss[i] + (ss[j] - ss[i]) * f; atOut.x = xs[i] + (xs[j] - xs[i]) * f; atOut.done = false;
-    return atOut;
+    out.s = ss[i] + (ss[j] - ss[i]) * f; out.x = xs[i] + (xs[j] - xs[i]) * f; out.done = false;
+    return out;
   }
 
-  function timeAt(s) {
-    if (!best || !best.s || !best.s.length || !Number.isFinite(s)) return null;
-    const ss = best.s, ts = best.t, n = ss.length;
-    if (n === 0) return null;
+  function sampleTimeAt(trace, s) {
+    if (!trace || !trace.s || !trace.s.length || !Number.isFinite(s)) return null;
+    const ss = trace.s, ts = trace.t, n = ss.length;
     if (s <= ss[0]) return ts[0];
     if (s >= ss[n - 1]) return ts[n - 1];
     const lo = findFloorIndex(ss, s);
@@ -405,7 +404,12 @@ const Ghost = (function () {
     return ts[lo] + (ts[j] - ts[lo]) * f;
   }
 
+  const atOut = { s: 0, x: 0, done: false };
+  function at(t) { return sampleAt(best, t, atOut); }
+  function timeAt(s) { return sampleTimeAt(best, s); }
+
   function clear(id) {
+    if (id != null && typeof id !== "string") return false;
     const contextPrefix = id != null && !id.startsWith("v2:") ? "v2:" + id + ":" : null;
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
     const next = id == null ? {} : { ...storeForWrite() };
@@ -425,7 +429,7 @@ const Ghost = (function () {
   }
 
   return {
-    setTrack, startLap, record, finishLap, at, timeAt, contextKey, layoutRevision, MIN_SAMPLE_SPAN,
+    setTrack, startLap, record, finishLap, at, timeAt, sampleAt, sampleTimeAt, contextKey, layoutRevision, MIN_SAMPLE_SPAN,
     context: () => context, track: () => trackId,
     hasGhost, bestTime, snapshot, meta, medal, clear, speedAt, flush,
     _t: { MAX_LAP_S, HZ },   // test-only (#10150)

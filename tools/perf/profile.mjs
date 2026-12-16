@@ -146,14 +146,17 @@ async function runSpans(root, label) {
         capture: argv.includes("--capture") || !supportsCaptureKey(CAPTURE_SRC.map(f => { try { return readFileSync(join(root, f), "utf8"); } catch { return ""; } })) ? "enabled" : "disabled",
         environment: { ...identity, browser: browser.version() } });
       runs.push(res);
-      log(`  ${label}: repeat ${r + 1}/${repeat} — ${res.intervals.length} frames, spans: ${Object.keys(res.spans).join(",")}`);
+      const { n, n33, n50, n100 } = res.spans.raf;
+      log(`  ${label}: repeat ${r + 1}/${repeat} — ${n} frames, spans: ${Object.keys(res.spans).join(",")}`);
+      log(`    rAF intervals >33/>50/>100 ms: ${n33}/${n50}/${n100}. Capture ${res.scenario.capture}.`);
+      if (res.scenario.capture === "enabled") log("    Capture readback can move GPU waits into render and present spans.");
       await context.close();
     }
   } finally { await browser.close().catch(() => {}); await srv.close?.(); }
   const savedScenario = runs[0]?.scenario;
   // A fallback or device change between repeats also prevents trustworthy judgments.
   const stable = !!profileScenarioSignature(savedScenario) && runs.every(r => profileScenarioSignature(r.scenario) === profileScenarioSignature(savedScenario));
-  return { agg: aggregate(runs), scenario: stable ? savedScenario : null, observedScenarios: runs.map(r => r.scenario) };
+  return { agg: aggregate(runs), cadence: runs.map(r => r.spans.raf), scenario: stable ? savedScenario : null, observedScenarios: runs.map(r => r.scenario) };
 }
 
 /** Serialized into Chromium: no Node closures; validation stays outside timed batches. */
@@ -292,11 +295,11 @@ try {
     mkdirSync(OUT, { recursive: true });
     log(`profile spans: ${track}, ${frames} frames x ${repeat} repeat${baseRef ? `, base ${baseRef}` : ""}`);
     const headRun = await runSpans(ROOT, "head"), head = headRun.agg;
-    const out = { track, frames, repeat, head, scenario: headRun.scenario, scenarioSignature: profileScenarioSignature(headRun.scenario), observedScenarios: headRun.observedScenarios };
+    const out = { track, frames, repeat, head, headCadence: headRun.cadence, scenario: headRun.scenario, scenarioSignature: profileScenarioSignature(headRun.scenario), observedScenarios: headRun.observedScenarios };
     console.log(`\nspans — ${track}, ${frames} frames, ${repeat} repeat(s) (ms)\n${formatTable(head)}`);
     if (baseRef) {
-      const { agg, scenario: baseScenario, observedScenarios: baseObservedScenarios, sha, keyed } = await withWorktree(baseRef, async (dir, sha) => ({ ...(await runSpans(dir, "base")), sha, keyed: argv.includes("--capture") || supportsCaptureKey(CAPTURE_SRC.map((f) => { try { return readFileSync(join(dir, f), "utf8"); } catch (_) { return ""; } })) }));
-      out.base = agg; out.baseRef = baseRef; out.baseSha = sha; out.baseScenario = baseScenario;
+      const { agg, cadence, scenario: baseScenario, observedScenarios: baseObservedScenarios, sha, keyed } = await withWorktree(baseRef, async (dir, sha) => ({ ...(await runSpans(dir, "base")), sha, keyed: argv.includes("--capture") || supportsCaptureKey(CAPTURE_SRC.map((f) => { try { return readFileSync(join(dir, f), "utf8"); } catch (_) { return ""; } })) }));
+      out.base = agg; out.baseCadence = cadence; out.baseRef = baseRef; out.baseSha = sha; out.baseScenario = baseScenario;
       out.baseScenarioSignature = profileScenarioSignature(baseScenario); out.baseObservedScenarios = baseObservedScenarios;
       out.comparability = profileComparability({ scenario: baseScenario }, out);
       out.delta = diff(agg, head, { incomparable: !keyed || !out.comparability.comparable });

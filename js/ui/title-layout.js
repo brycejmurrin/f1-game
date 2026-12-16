@@ -82,12 +82,13 @@ const TitleLayout = (function () {
   // A drag's or a slider's layout in flight (#4933): painted, committed on Apply in the editor or on slider release in Settings.
   // A write by anyone else (Undo, a profile) since the draft began wins over it.
   let draft = null, draftBase = null;
+  const both = (w, t) => ({ wide: normalize(w, "wide"), tall: normalize(t, "tall") });
   function all() {
     const raw = store.get(KEY, null);
     if (draft && raw !== draftBase) draft = null;
-    if (draft) return { wide: normalize(draft.wide, "wide"), tall: normalize(draft.tall, "tall") };
-    if (raw && typeof raw === "object" && raw.v === 2) return { wide: normalize(raw.wide, "wide"), tall: normalize(raw.tall, "tall") };
-    return { wide: normalize(raw, "wide"), tall: normalize(raw, "tall") };
+    if (draft) return both(draft.wide, draft.tall);
+    if (raw && typeof raw === "object" && raw.v === 2) return both(raw.wide, raw.tall);
+    return both(raw, raw);
   }
   function save(a) {
     const out = { v: 2 };
@@ -100,7 +101,7 @@ const TitleLayout = (function () {
     if (!root) return;
     const l = normalize(v);
     for (const k of ALL_VARS) root.style.removeProperty(k);
-    delete root.dataset.titleLayout; delete root.dataset.titleSide; delete root.dataset.titleBtns; delete root.dataset.titleBtnw;
+    for (const k of ["titleLayout", "titleSide", "titleBtns", "titleBtnw"]) delete root.dataset[k];
     if (!isDefault(l)) {
       const t = vars(l);
       for (const k in t) root.style.setProperty(k, t[k]);
@@ -648,9 +649,9 @@ const TitleLayout = (function () {
     return ed.els;
   }
 
-  function remember() {
+  function remember(snap) {
     if (ed.history.length === 50) ed.history.shift();
-    ed.history.push(all());
+    ed.history.push(snap || all());
   }
   function enter(invoker = doc.activeElement) {
     const E = buildEditor();
@@ -713,11 +714,9 @@ const TitleLayout = (function () {
   /** One step of one number on the selected piece. WIDTH from AUTO starts at
    *  the width the buttons have now; below 20 it goes back to AUTO. */
   function nudge(k, d) {
-    if (!ed.on) return;
-    remember();
-    const l = current(), p = l[ed.sel];
+    if (!ed.on || k === "width" && ed.sel !== "btns") return;
+    const prev = all(), l = current(), p = l[ed.sel], was = p[k];
     if (k === "width") {
-      if (ed.sel !== "btns") return;
       // On a short landscape screen WIDTH 20 IS the shipped column and 100 four
       // fifths of the box (css/menu-destinations.css PHONE LANDSCAPE HOME), so AUTO
       // steps from 20; elsewhere it starts at the share the buttons have now.
@@ -729,6 +728,9 @@ const TitleLayout = (function () {
       p[k] = num(from + d, k);
     }
     hold(set(l), ed.sel, k);
+    // A clamp that leaves the number alone is not an undo step. Pushing first
+    // would drop the oldest entry when the 50-deep history is already full.
+    if (current()[ed.sel][k] !== was) remember(prev);
     paintEd();
   }
   function resetPiece() {
@@ -853,6 +855,6 @@ const TitleLayout = (function () {
     else build();
   }
 
-  return Object.freeze({ KEY, DEFAULT, LIM, LAYOUTS, SIDES, SHAPES, normalize, isDefault, vars, shape, all, current, apply,
-    fit, set, commit, reset, resetShape, copyTo, build, enter, exit, screenShipped, get editing() { return ed.on; } });
+  return Object.freeze({ DEFAULT, LIM, LAYOUTS, SIDES, SHAPES, normalize, isDefault, vars, shape, all, current, apply,
+    fit, set, commit, reset, resetShape, build, enter, screenShipped, get editing() { return ed.on; } });
 })();

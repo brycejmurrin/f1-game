@@ -14,8 +14,9 @@ import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
-/** Self and total time per function from a V8 .cpuprofile (sample counts → percent of all samples). */
-export function summariseCpu(profile, { top = 20, fn = null, file = null } = {}) {
+/** Attribute samples by complete call frame. Weight by elapsed microseconds
+ * for the timing CLI, or count one per sample for the percentage query. */
+export function attributeCpu(profile, weights = null) {
   if (!Array.isArray(profile?.nodes) || (profile.samples != null && !Array.isArray(profile.samples))) throw new Error("invalid CPU profile: nodes and samples must be arrays");
   const nodes = profile.nodes, samples = profile.samples || [], byId = new Map();
   for (const n of nodes) {
@@ -40,18 +41,17 @@ export function summariseCpu(profile, { top = 20, fn = null, file = null } = {})
     for (const id of chain) checked.add(id);
   }
   const selfById = new Map();
-  for (const id of samples) {
+  for (const [i, id] of samples.entries()) {
     if (!byId.has(id)) throw new Error("invalid CPU profile: unknown sample node");
-    selfById.set(id, (selfById.get(id) || 0) + 1);
+    selfById.set(id, (selfById.get(id) || 0) + (weights ? weights[i] ?? 0 : 1));
   }
-  const total = samples.length;
   // Runtime.CallFrame identity includes the complete source and column: equal
   // basenames (circuit/scenery), same-line functions and evaluated scripts differ.
   const locations = new Map();
   const key = (n) => {
     const f = n.callFrame, name = f.functionName || "(anon)", url = f.url || "";
     const k = JSON.stringify([name, url, f.scriptId ?? null, f.lineNumber ?? null, f.columnNumber ?? null]);
-    if (!locations.has(k)) locations.set(k, { fn: name, loc: `${url}:${f.lineNumber != null ? f.lineNumber + 1 : 0}${f.columnNumber != null ? ":" + (f.columnNumber + 1) : ""}` });
+    if (!locations.has(k)) locations.set(k, { fn: name, scriptId: f.scriptId, loc: `${url}:${f.lineNumber != null ? f.lineNumber + 1 : 0}${f.columnNumber != null ? ":" + (f.columnNumber + 1) : ""}` });
     return k;
   };
   const self = new Map(), tot = new Map();
@@ -61,10 +61,24 @@ export function summariseCpu(profile, { top = 20, fn = null, file = null } = {})
     const seen = new Set();
     for (let p = id; p != null; p = parent.get(p)) { const k = key(byId.get(p)); if (!seen.has(k)) { seen.add(k); tot.set(k, (tot.get(k) || 0) + c); } }
   }
+  return { byId, selfById, locations, self, tot, samples: samples.length };
+}
+
+/** Self and total time per function from a V8 .cpuprofile (sample counts → percent of all samples). */
+export function summariseCpu(profile, { top = 20, fn = null, file = null } = {}) {
+  const { locations, self, tot, samples: total } = attributeCpu(profile);
   const fnRe = fn && new RegExp(fn), fileRe = file && new RegExp(file);
-  const rows = [...tot.keys()].map((k) => { return { ...locations.get(k), selfPct: +(((self.get(k) || 0) / total) * 100).toFixed(2), totalPct: +((tot.get(k) / total) * 100).toFixed(2) }; })
-    .filter((r) => (!fnRe || fnRe.test(r.fn)) && (!fileRe || fileRe.test(r.loc)));
-  return { samples: total, bySelf: [...rows].sort((a, b) => b.selfPct - a.selfPct).slice(0, top), byTotal: [...rows].sort((a, b) => b.totalPct - a.totalPct).slice(0, top) };
+  const rows = [];
+  for (const [key, inclusive] of tot) {
+    const { fn: name, loc } = locations.get(key);
+    if ((fnRe && !fnRe.test(name)) || (fileRe && !fileRe.test(loc))) continue;
+    rows.push({ fn: name, loc, direct: self.get(key) || 0, inclusive });
+  }
+  // Distinct sample counts can round to the same percentage at the cutoff.
+  const pct = (count) => +((count / total) * 100).toFixed(2);
+  const ranked = (field) => [...rows].sort((a, b) => b[field] - a[field]).slice(0, top)
+    .map(({ fn, loc, direct, inclusive }) => ({ fn, loc, selfPct: pct(direct), totalPct: pct(inclusive) }));
+  return { samples: total, bySelf: ranked("direct"), byTotal: ranked("inclusive") };
 }
 
 function safePath(p) {

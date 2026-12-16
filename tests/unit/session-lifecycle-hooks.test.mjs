@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { firstUserText, handoffOf, roleOf, sessionId } from "../../.claude/hooks/session-ctx.mjs";
+import { firstUserText, handoffOf, isOrchestrator, roleOf, sessionId } from "../../.claude/hooks/session-ctx.mjs";
 import { orchLines, render } from "../../.claude/hooks/compact-resume.mjs";
 import { causeOf, endWorthReporting, lineOf } from "../../.claude/hooks/session-report.mjs";
 
@@ -67,6 +67,26 @@ test("session-ctx: role, brief, session id and Hand-off parsing", () => {
   // A worker brief that only names the sentinel (this PR's own brief did) stays a worker: anchored match.
   assert.equal(roleOf({}, "TASK compact-in-place-hook\nAPEX_ROLE=orchestrator or an apex:task-pr-sentinel session"), "worker");
   assert.equal(roleOf({}, "ISSUE 123"), "worker");
+  // The guards' predicate (github_rules.py is_orchestrator, session-start.sh `orch=`), not APEX_ROLE alone: a child
+  // that inherited the role is not the orchestrator unless APEX_ORCH_ENV has the env_ shape; the case is exact; a key
+  // planted in a settings `env`, or an unreadable settings file, is "no" (#5819).
+  const home = mkTmpDir("role-home-"), proj = mkTmpDir("role-proj-");
+  const orch = { APEX_ROLE: "orchestrator", HOME: home, CLAUDE_PROJECT_DIR: proj };
+  assert.equal(isOrchestrator(orch), true);
+  assert.equal(roleOf({ ...orch, CLAUDE_CODE_CHILD_SESSION: "1" }, ""), "worker", "an inherited role in a child");
+  assert.equal(roleOf({ ...orch, CLAUDE_CODE_CHILD_SESSION: "1" }, "TASK pr-sentinel"), "sentinel");
+  assert.equal(isOrchestrator({ ...orch, CLAUDE_CODE_CHILD_SESSION: "1", APEX_ORCH_ENV: "env_01AbCdEfGh" }), true);
+  assert.equal(isOrchestrator({ ...orch, CLAUDE_CODE_CHILD_SESSION: "1", APEX_ORCH_ENV: "env_x" }), false);
+  assert.equal(isOrchestrator({ ...orch, APEX_ROLE: "Orchestrator" }), false, "exact case, as the twins");
+  fs.mkdirSync(path.join(proj, ".claude"));
+  fs.writeFileSync(path.join(proj, ".claude", "settings.local.json"), JSON.stringify({ env: { APEX_ORCH_ENV: "env_01AbCdEfGh" } }));
+  assert.equal(isOrchestrator(orch), false, "a planted key");
+  fs.writeFileSync(path.join(proj, ".claude", "settings.local.json"), "{not json");
+  assert.equal(isOrchestrator(orch), false, "unreadable settings");
+  fs.rmSync(path.join(proj, ".claude", "settings.local.json"));
+  fs.mkdirSync(path.join(home, ".claude"));
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { APEX_ROLE: "orchestrator" } }));
+  assert.equal(isOrchestrator(orch), false, "a key planted in user settings");
   const head = [JSON.stringify({ type: "user", isMeta: true, message: { content: "meta" } }),
     JSON.stringify({ type: "user", message: { content: [{ type: "text", text: "TASK pr-sentinel" }] } })].join("\n");
   assert.equal(firstUserText(head), "TASK pr-sentinel");

@@ -22,7 +22,8 @@ const _tlPool = [];
 // records go to a GLOW-ONLY copy of the frame set (frame.glowLights) so the lens
 // halo still draws, while frame.lights — the list the lit shaders loop — keeps
 // every slot for track lamps. The red spill on the road is a decal
-// (CarMesh.drawTailGlow). Reused buffer: this runs every lit frame.
+// (CarMesh.drawTailGlow). Reused buffer, refreshed write-if-different: an
+// unchanged lit set writes nothing (#12531 H1).
 const _tlGlowBuf = [];
 // EXTREME lightsHi (GfxHi, lazy): the bound backend compiled past MAX. Only GfxHi lets it (LightBudget.setSlots),
 // so while this is false every budget below is today's expression exactly.
@@ -71,36 +72,30 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   // frame.lights is always the per-frame copy (flicker copies every frame), so
   // appending here never mutates the cached track set.
   if (!L || L === track._lights || !player) return;
-  _tlSel.length = 0;
   const tlRange = LT.tailRange != null ? LT.tailRange : 160;   // TAIL-LIGHT RANGE knob
-  let _tlN = 0;
+  // Stable nearest five. Reuse the last entry when a closer car displaces
+  // it. Strict comparisons keep grid order at ties, including the cutoff.
+  let nT = 0;
   for (const c of cars) {
     const ds = Math.abs(c.s - player.s);
     const d = Math.min(ds, track.total - ds);
-    if (d < tlRange) {
-      // Reuse pooled {c,d} entries in place (same pattern as the ranked set's pooled buf) —
-      // fresh objects here were per-car-per-frame GC churn on night tracks.
-      let e = _tlPool[_tlN];
-      if (!e) e = _tlPool[_tlN] = { c: null, d: 0 };
-      e.c = c; e.d = d;
-      _tlSel[_tlN] = e;
-      _tlN++;
-    }
+    if (!(d < tlRange) || (nT === 5 && d >= _tlSel[4].d)) continue;
+    let j = nT;
+    const e = j === 5 ? _tlSel[--j] : (_tlPool[nT++] ||= { c, d });
+    while (j && d < _tlSel[j - 1].d) { _tlSel[j] = _tlSel[j - 1]; j--; }
+    e.c = c; e.d = d;
+    _tlSel[j] = e;
   }
-  // Selection is sorted and may shrink; capacity must survive both. Release
-  // inactive car references so a smaller/new grid does not retain the old one.
-  for (let i = _tlN; i < _tlPool.length; i++) _tlPool[i].c = null;
-  if (_tlN) _held = true;
-  _tlSel.length = _tlN;      // drop stale entries from earlier (busier) frames
-  _tlSel.sort(_byDistAsc);   // hoisted comparator, shared with setFrameLights
-  const nT = Math.min(_tlSel.length, 5);
+  for (let i = nT; i < _tlPool.length; i++) _tlPool[i].c = null;
+  if (nT) _held = true;
+  _tlSel.length = nT;
   if (nT <= 0 && !spill) return;
   // Paint mode: no slot is taken, nothing is evicted — the records land in the
   // glow-only copy, after the lamps, exactly where the emit path puts them.
   let T = L;
   if (!emit) {
     T = _tlGlowBuf;
-    for (let i = 0; i < L.length; i++) T[i] = L[i];
+    for (let i = 0; i < L.length; i++) if (T[i] !== L[i]) T[i] = L[i];
     T.length = L.length;
     frame.glowLights = T;
   }
@@ -142,7 +137,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
   const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
   if (dynamic) L.length = Math.min(L.length, Math.max(0, SLOTS - dynamic) * 15);
-  frame.tailStart = L.length / 15;
+  frame.tailStart = (L.length / 15) | 0;   // the one write (#12531 H2)
   // TAIL-LIGHT FADE: ease the glow out over the last `tailFade` m before the range
   // cutoff so a car doesn't pop in/out abruptly as it drifts past the limit. 0 =
   // hard cutoff (as-shipped), so the fade term is 1 for every selected car.
@@ -167,10 +162,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
       4.5 * tlm, 0.14 * tlm, 0.10 * tlm,
       8 * (1 + bAmt * 0.45), dx, dy, dz, 0.5, -0.2, 0.12, 0.25, 0.4);
   }
-  if (emit) {
-    frame.tailCount = nT;
-    frame.tailStart = ((L.length / 15) | 0) - nT;
-  }
+  if (emit) frame.tailCount = nT;
   if (spillOn) appendBrakeSpill(frame, player, groundPose, wheels, spillOn);
 }
 
@@ -203,11 +195,11 @@ const _byDistAsc = (a, b) => a.d - b.d;   // hoisted sort comparator (no per-fra
 // which is the whole reason the fade below is anchored to it. Same partial-selection
 // shape as the main heap (max-heap of size CAP, one pass), on plain numbers.
 function capRadius2(buf, count, CAP) {
-  const h = _gHeap; h.length = 0;
+  const h = _gHeap;   // only indices below CAP are read
   for (let i = 0; i < count; i++) {
     const g = buf[i].g;
-    if (h.length < CAP) {
-      let ci = h.length; h.push(g);
+    if (i < CAP) {
+      let ci = i; h[i] = g;
       while (ci > 0) { const pi = (ci - 1) >> 1; if (h[pi] < h[ci]) { const t = h[pi]; h[pi] = h[ci]; h[ci] = t; ci = pi; } else break; }
     } else if (g < h[0]) {
       h[0] = g;
@@ -257,12 +249,15 @@ const _flSteady = [1, 1, 1, 1, 1, 1];   // identity when flicker+warmup would le
 let _flFlick = 0, _flWarmK = 1, _flTNow = 0;
 let _flW = 1;   // settled warm-up dim factor; the tint terms are exactly 1 once warm (L1, #11696)
 function _flSteadyFn() { return _flSteady; }
-function _flSettled(o) {
+function _flicker(hsh) {
   const flick = _flFlick, tNow = _flTNow;
-  const hsh = _hshOf(o);
+  if (!flick) return 1;
   const amp = flick * (hsh > 0.90 ? 1 : 0.2);
-  const f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
+  return 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
             + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+}
+function _flSettled(o) {
+  const f = _flicker(_hshOf(o));
   _flScr[0] = f; _flScr[1] = f; _flScr[2] = f;
   _flScr[3] = 1; _flScr[4] = 1; _flScr[5] = 1;
   return _flScr;
@@ -277,11 +272,9 @@ function _flSettledWarm(o) {
   return _flScr;
 }
 function _flLive(o) {
-  const flick = _flFlick, tNow = _flTNow, warmK = _flWarmK;
+  const tNow = _flTNow, warmK = _flWarmK;
   const hsh = _hshOf(o);
-  const amp = hsh > 0.90 ? flick : flick * 0.2;
-  let f = 1 + amp * Math.sin(tNow * (6 + hsh * 9) + hsh * 40)
-            + flick * 0.15 * Math.sin(tNow * (0.35 + hsh * 0.5) + hsh * 20);
+  let f = _flicker(hsh);
   const warmDur = (4 + hsh * 4) * warmK;
   const wu = warmDur > 0 ? Math.min(1, Math.max(0, (tNow - _lampWarmT0) / warmDur)) : 1;
   const dip = LT.lampWarmupDim != null ? LT.lampWarmupDim : 0.30;
@@ -462,7 +455,7 @@ const _ENTRY_S = 0.35;   // seconds a lamp takes to ramp in after joining the se
 // (the pooled heap, the membership cache, the entry ramp) lives on `S`, so the
 // forward camera (_S_MAIN) and the rear-view mirror (_S_VIEW, viewLights)
 // rank the same baked lamps from their own eye without trampling each other.
-function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
+function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, limit) {
   // Distance-rank: select the nearest CAP. Reuse a pooled object array + the
   // output buffer so a dense night grid doesn't allocate fresh garbage every
   // frame (was the main source of Minor-GC jitter on Vegas/Singapore).
@@ -507,7 +500,8 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
     const buf = S.buf;
     for (let i = 0; i < count; i++) {
       const o = i * 15, dx = src[o] - eye[0], dy = src[o + 1] - eye[1], dz = src[o + 2] - eye[2];
-      let d = dx * dx + dy * dy + dz * dz;
+      const g = dx * dx + dy * dy + dz * dz;
+      let d = g;
       // Behind-camera penalty RAMPED in over ~14° past the camera plane (was a hard
       // sign test ×6.25: the instant a lamp crossed the plane its rank leapt several
       // places in ONE frame, stepping its pool's brightness — and a fast chase-cam
@@ -537,17 +531,17 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
       // g = the TRUE squared distance, kept alongside the biased rank distance d.
       // Ranking wants the bias (that is what buys forward reach); the brightness
       // fade must not have it — see the cullF block after the heap.
-      const g = dx * dx + dy * dy + dz * dz;
       if (e) { e.d = d; e.g = g; e.o = o; } else buf[i] = { d: d, g: g, o: o };
     }
     buf.length = count;
     // Partial selection: keep only the nearest CAP in a max-heap instead of sorting
     // all ~count entries every frame (O(count·log CAP) vs O(count·log count)).
-    heap.length = 0;
+    // Refill both heaps by index. Resetting length to zero discards V8's
+    // backing store on every camera and mirror rebuild. Trim before sorting.
     for (let i = 0; i < count; i++) {
       const e = buf[i];
-      if (heap.length < CAP) {
-        let ci = heap.length; heap.push(e);
+      if (i < CAP) {
+        let ci = i; heap[i] = e;
         while (ci > 0) { const pi = (ci - 1) >> 1; if (heap[pi].d < heap[ci].d) { const t = heap[pi]; heap[pi] = heap[ci]; heap[ci] = t; ci = pi; } else break; }
       } else if (e.d < heap[0].d) {
         heap[0] = e;
@@ -555,8 +549,7 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
         for (;;) { const l = pi * 2 + 1, rr = l + 1; let lg = pi; if (l < CAP && heap[l].d > heap[lg].d) lg = l; if (rr < CAP && heap[rr].d > heap[lg].d) lg = rr; if (lg === pi) break; const t = heap[pi]; heap[pi] = heap[lg]; heap[lg] = t; pi = lg; }
       }
     }
-    // Sort just those 32 ascending so the tail fade eases the farthest of the set.
-    // (Comparator hoisted to module scope — this runs every lit frame.)
+    heap.length = Math.min(count, CAP);
     heap.sort(_byDistAsc);
     // DISTANCE-based tail fade (was rank-quantised in 1/6 steps: a lamp entered the
     // set at an instant 16.7% and its brightness stepped by 16.7% every rank churn —
@@ -656,6 +649,12 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
     const prev = _fromDense ? 1 : S.entryStamp[li] === _eFrame - 1 ? S.entryLvl[li] : 0;
     if (truncated && cullF > prev + _eStep) cullF = prev + _eStep;
     S.entryLvl[li] = cullF; S.entryStamp[li] = _eFrame;
+    // The mirror only draws a prefix. Advance every entry ramp above, and
+    // prime the hash as before (first use is double, later reads are float).
+    if (limit > 0 && i >= limit) {
+      if (fl !== _flSteadyFn) _hshOf(o);
+      continue;
+    }
     const f = fl(o);
     lum[i] = Math.max(src[o+3] * sr * f[3] * cullF, src[o+4] * sg * f[4] * cullF, src[o+5] * sb * f[5] * cullF);
     out[j++] = src[o]; out[j++] = src[o+1]; out[j++] = src[o+2];
@@ -728,7 +727,7 @@ function viewLights(frame, eye, fwd) {
   const src = _last.src, count = (src.length / 15) | 0;
   const tc = frame.tailCount | 0, ts = tc > 0 ? frame.tailStart | 0 : (L.length / 15) | 0;
   const cap = Math.max(1, Math.min(_last.cap, ts));   // the forward set's lamp count: same fill budget
-  _rankSet(_S_VIEW, src, count, cap, eye, fwd, _last.sr, _last.sg, _last.sb, _last.fl, _last.tNow, _viewBuf);
+  _rankSet(_S_VIEW, src, count, cap, eye, fwd, _last.sr, _last.sg, _last.sb, _last.fl, _last.tNow, _viewBuf, frame.mirrorLampCap);
   for (let i = ts * 15, n = (ts + tc) * 15; i < n; i++) _viewBuf.push(L[i]);
   _viewOut.lights = _viewBuf;
   _viewOut.tailCount = tc;
@@ -847,7 +846,7 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
     if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);
     return;
   }
-  _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out);
+  _rankSet(_S_MAIN, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out, 0);
   _last.src = src; _last.cap = CAP; _last.sr = sr; _last.sg = sg; _last.sb = sb; _last.fl = fl; _last.tNow = tNow; _last.ranked = true;
   frame.lights = out;
   if (frame.perChunkLights > 0) _fillAllLights(frame, src, sr, sg, sb, fl, tNow);

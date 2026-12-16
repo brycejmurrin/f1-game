@@ -265,10 +265,12 @@ const CircuitLore = (function () {
     },
   };
 
-  /** The authored lines for a circuit, or null. Pure. */
+  /** The authored lines for a circuit, or null. Pure. Own keys only: a plain
+   *  lookup would hand back Object.prototype members for "constructor" or
+   *  "__proto__" (the same guard as DriverRatings.get). */
   function forId(id) {
-    const row = LORE[String(id || "")];
-    return row || null;
+    const key = String(id || "");
+    return Object.hasOwn(LORE, key) ? LORE[key] : null;
   }
 
   return { LORE, forId, ids: () => Object.keys(LORE) };

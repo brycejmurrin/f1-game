@@ -55,8 +55,10 @@ export { quantile };
  * the entry drop, or null when fewer than MIN_STEADY_FRAMES remain.
  */
 export function frameWindow(samples) {
+  // The last callback can cross the deadline. Keep its full gap and compare
+  // at the sampler’s precision so neither filtering nor rounding hides a stall.
   const raw = Array.isArray(samples)
-    ? samples.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0 && x < 120_000)
+    ? samples.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0)
     : [];
   if (!raw.length) {
     return {
@@ -74,13 +76,13 @@ export function frameWindow(samples) {
   return {
     ok: true,
     frames: raw.length,
-    worst: round2(worst),
-    p50: round2(quantile(sorted, 0.5)),
-    p95: round2(quantile(sorted, 0.95)),
+    worst,
+    p50: quantile(sorted, 0.5),
+    p95: quantile(sorted, 0.95),
     steadyFrames: steadySrc.length,
-    steadyP50: steadyOk ? round2(steadyP50) : null,
+    steadyP50: steadyOk ? steadyP50 : null,
     steadyReason: steadyOk ? null : `steady needs ${MIN_STEADY_FRAMES} frames after the entry drop, got ${steadySrc.length}`,
-    worstOverSteady: steadyOk ? round2(worst / steadyP50) : null,
+    worstOverSteady: steadyOk ? worst / steadyP50 : null,
   };
 }
 

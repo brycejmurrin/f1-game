@@ -502,6 +502,49 @@ test("pit-exit shot: the player's menu car rolls out of the lane, then goes home
   });
 });
 
+// #12557 F1: finish() re-ran planLook on the ladder's planned look, so a shot
+// whose first pass bottomed out at SIGHT_MIN (0.3) kept ~0.09 of its lead.
+test("planLook runs once per look: a bottomed-out sightline keeps ≥ SIGHT_MIN of the authored lead", async () => {
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq, L = track.total, cs = F.cornerS(track, 1), lead = 160;
+    const arc = (a, b) => { let d = F.anchorS(track, b) - F.anchorS(track, a); while (d > L / 2) d -= L; while (d < -L / 2) d += L; return d; };
+    // On the road before turn 1, looking 160 m on: the chord cuts the corner.
+    const shot = { id: "t-cut-12557", dur: 0.08, ease: "inOut",
+      eye: [{ at: "start", off: cs - 60, x: 0, y: 1.2 }, { at: "start", off: cs - 40, x: 0, y: 1.2 }],
+      look: [{ at: "start", off: cs - 60 + lead, x: 0, y: 0.8 }, { at: "start", off: cs - 40 + lead, x: 0, y: 0.8 }] };
+    const once = F.planLook(track, shot.eye, shot.look);
+    assert.ok(Math.abs(arc(shot.eye[0], once[0]) / lead - 0.3) < 1e-6, "the probe shot bottoms out at SIGHT_MIN");
+    const s0 = F.lookStats();
+    const plan = F.planShot(track, shot, shot.dur);
+    const s1 = F.lookStats();
+    assert.equal(s1.replans - s0.replans, 0, "no planLook call is handed a look planLook already planned");
+    // The authored look at the plan's squeeze, measured from the eye the plan films from.
+    const d = arc(shot.look[0], shot.look[1]) * (1 - plan.squeeze) / 2;
+    const sq = [Object.assign({}, shot.look[0], { off: shot.look[0].off + d }), Object.assign({}, shot.look[1], { off: shot.look[1].off - d })];
+    for (const i of [0, 1]) {
+      const r = arc(plan.eye[i], plan.look[i]) / arc(plan.eye[i], sq[i]);
+      assert.ok(r >= 0.3 - 1e-6, `end ${i}: the planned look keeps ${r.toFixed(3)} of the authored lead (floor 0.3)`);
+    }
+    for (const s of F.DEFAULT) F.planShot(track, s, s.dur);
+    assert.equal(F.lookStats().replans, s0.replans, "the shipped shots plan each look once");
+  });
+});
+
+// #12557 F2: the pit-exit shot was judged against the standing grid, not the car leaving the lane.
+test("subjectOf: the pit-exit shot's subject is the road at the pit exit", async () => {
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq, L = track.total, out = track.pit.sOut;
+    const shot = F.DEFAULT.find((s) => s.id === "pit-exit");
+    const subj = F.subjectOf(track, shot);
+    assert.ok(subj && subj.pts.length > 0 && !subj.field, "a road strip, not the grid field");
+    for (const p of subj.pts) {
+      const pr = g.sandbox.Tracks.project(track, p[0], p[2], out);
+      const d = Math.min(Math.abs(pr.s - out), L - Math.abs(pr.s - out));
+      assert.ok(d <= 60, `subject point ${d.toFixed(1)} m from pit.sOut (≤ 60)`);
+    }
+  });
+});
+
 test("each shot is continuous, and only a shot BOUNDARY is a cut", async () => {
   await withTrack("monza", (track, g) => {
     const FlybySeq = g.sandbox.FlybySeq;
@@ -1538,11 +1581,13 @@ function pinDigest(v) {
   return createHash("sha256").update(JSON.stringify(walk(v, 0))).digest("hex").slice(0, 16);
 }
 const LANDMARK_PIN = {
-  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"7264eca1a881ff4d","select":"9381a1e2d9b08f2b"},
-  monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"6b4ddfa2846119fd","select":"9381a1e2d9b08f2b"},
+  // #12557 F2: pit-exit is judged against the road at the pit exit, not the
+  // standing grid; its framing moves on all three (no other shot's plan does).
+  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"422e53eb3b347436","select":"9381a1e2d9b08f2b"},
+  monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"2f85e653a9a594b6","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.
-  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"528cb75d43984b77","select":"9381a1e2d9b08f2b"},
+  bahrain: {"lm":"7f9fa96c7eceb49a","base":"3173d36f5e11a43a","bounds":"c21403eeecd59721","corners":"9be83a10ec93c26f","anchors":"869dabfb085827cc","fallback":"3681930354ba90dd","plans":"3e50c6b068e99e52","select":"9381a1e2d9b08f2b"},
 };
 for (const id of CIRCUITS) {
   test(`#9278 m1: ${id} landmarks/corners region and planShot are pinned`, async () => {

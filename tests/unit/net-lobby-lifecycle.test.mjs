@@ -333,6 +333,76 @@ test("#5739 row 2: a link that arrives while hosting says so on screen, and CLOS
   } finally { h.lobby.cancel(); }
 });
 
+test("#12526 R1: a link refused under How to Play is not handled, so a later CLOSE keeps it", async () => {
+  let hash = null;
+  let consumed = 0;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; consumed++; hash = null; return true; },
+  };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    const howto = { id: "howtoplay", hidden: false };
+    h.elements.set("howtoplay", howto);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.elements.get("vsfriend").hidden, true, "open() refused under How to Play");
+    assert.deepEqual(h.transports, [], "no JOIN into a hidden lobby");
+    howto.hidden = true;
+    assert.equal(h.lobby.open(), true, "the player opens the lobby by hand");
+    h.click("vs-close");
+    assert.equal(consumed, 0, "the never-shown invite survives CLOSE");
+    assert.equal(hash, "friend");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#12526 R2: BACK from a guestless host step opens a deferred link instead of leaving LEAVE ROOM up on PICK", async () => {
+  let hash = null;
+  let consumed = 0;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; consumed++; hash = null; return true; },
+  };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    assert.equal(h.lobby.open(), true);
+    assert.equal((await h.lobby.host()).ok, true);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    const incoming = h.elements.get("vs-open-incoming");
+    assert.equal(incoming.hidden, false, "the deferred-invite button is up while hosting");
+    h.click("vs-back");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(incoming.hidden, true, "no LEAVE ROOM button once the room is gone");
+    assert.deepEqual(h.transports, ["host", "guest"], "BACK left the room, so the deferred link opens on JOIN");
+    assert.equal(h.elements.get("vsfriend").hidden, false);
+    assert.equal(consumed, 0, "the link stays in the URL while its JOIN is on screen");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#12526 R2: BACK does not open a deferred link the URL no longer holds", async () => {
+  let hash = null;
+  const handshake = { inviteFromUrl: () => hash, consumeInviteUrl: () => false };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    assert.equal(h.lobby.open(), true);
+    assert.equal((await h.lobby.host()).ok, true);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    hash = null;                                      // the fragment went away without a hashchange
+    h.click("vs-back");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.elements.get("vs-open-incoming").hidden, true, "the stale button is gone on PICK");
+    assert.deepEqual(h.transports, ["host"], "no JOIN for a link that is no longer in the URL");
+  } finally { h.lobby.cancel(); }
+});
+
 test("a newer join operation prevents a late host continuation", async () => {
   const ice = deferred();
   const h = harness({ prefetchIce: () => ice.promise, scanFactory: () => ({ stop() {}, start() {} }) });
@@ -2223,6 +2293,69 @@ test("a code join answers a newer offer on a FRESH transport, and stops listenin
   } finally { h.lobby.cancel(); }
 });
 
+for (const outcome of ["failed", "opened", "threw", "replaced", "both failed", "cancelled", "deadline"]) {
+  test(`code join handles a second invite while the original link is watched (${outcome})`, async () => {
+    const ts = [];
+    let tick, threw = false, now = 0;
+    const stopped = outcome === "cancelled" || outcome === "deadline";
+    const h = harness({
+      teams: TWO_TEAMS, netSession: fakeNetSession([]),
+      handshake: { acceptInvite: async (_, invite) => {
+        if (invite === "second") {
+          if (outcome === "threw") throw new Error("gather failed");
+          if (outcome === "cancelled") h.lobby.cancel();
+          if (outcome === "opened") ts[0].status = "open";
+          if (outcome === "replaced" || outcome === "both failed") ts[0].status = "closed";
+          if (outcome === "deadline") now = 60001;
+          if (tick) tick(); // the 250 ms watcher fires during ICE gathering
+          if (outcome === "failed" || outcome === "both failed") return { ok: false };
+        }
+        return { ok: true, code: "answer" };
+      } },
+      rendezvous: {
+        usingPrivateRelay: () => false, normalise: String, valid: () => true,
+        swap: async (o) => {
+          assert.equal(await o.reply("first"), "answer");
+          const answer = await o.reply("second").catch(e => {
+            assert.equal(e.message, "gather failed");
+            threw = true;
+            return null; // the relay leaves the first answer in place
+          });
+          assert.equal(threw, outcome === "threw");
+          assert.equal(answer, outcome === "replaced" ? "answer" : null);
+          return { ok: true };
+        },
+      },
+    });
+    h.context.Date = class extends Date { static now() { return now; } };
+    h.context.setInterval = (fn, ms) => {
+      if (ms === 250) tick = fn;
+      return fn;
+    };
+    h.context.clearInterval = id => { if (id === tick) tick = null; };
+    h.lobby.setTransportFactory(() => {
+      const t = { status: "new", onClose() {}, close() { this.status = "closed"; } };
+      ts.push(t);
+      return t;
+    });
+    try {
+      const result = await h.lobby.codeJoin("ABC234");
+      assert.equal(result.ok, !stopped);
+      if (outcome === "both failed" || stopped) {
+        if (outcome === "both failed") tick();
+        assert.equal(h.lobby.status().pending, false);
+        assert.deepEqual(ts.map(t => t.status), ["closed", "closed"]);
+        return;
+      }
+      const live = outcome === "replaced" ? 1 : 0;
+      assert.equal(ts[1 - live].status, "closed");
+      assert.equal(ts[live].status, outcome === "opened" ? "open" : "new");
+      if (outcome !== "opened") { ts[live].status = "open"; tick(); }
+      assert.equal(h.lobby.status().connected, true);
+    } finally { h.lobby.cancel(); }
+  });
+}
+
 test("a code join never re-answers once its first answer connected", async () => {
   const made = [];
   let t0 = null, again;
@@ -2939,6 +3072,43 @@ test("#11010 G341: a failed private-relay codeHost acceptAnswer clears the pendi
     const res = await h.lobby.codeHost();
     assert.equal(res.ok, false);
     assert.equal(h.lobby.status().pending, false, "acceptAnswer failure must dropPending before returning");
+  } finally { h.lobby.cancel(); }
+});
+
+// #12495: a room service that resolves !ok before settling (NetNostr.directExchange
+// UNSUPPORTED / NO_MODULE / CRYPTO) never calls onFail, so the pending host
+// transport must be dropped on the returned failure itself.
+function countClosedTransports(h) {
+  const made = [];
+  h.lobby.setTransportFactory(({ role }) => {
+    const t = { role, closed: 0, status: "new", onClose() {}, close() { t.closed++; } };
+    made.push(t);
+    return t;
+  });
+  return made;
+}
+
+test("#12495: codeHost drops its host transport when hostRoom resolves !ok without onFail", async () => {
+  const h = harness({
+    scanFactory: () => ({ stop() {}, start() {} }),
+    handshake: { createInvite: async () => ({ ok: true, code: "invite-1" }) },
+    rendezvous: {
+      usingPrivateRelay: () => false,
+      makeCode: () => "ABC234",
+      hostRoom: async () => ({ ok: false, error: "no_module", message: "The room service did not load." }),
+    },
+  });
+  for (const id of ["vs-code-share", "vs-code-copy", "vs-code-value"]) {
+    h.elements.set(id, { id, hidden: false, disabled: false, value: "", textContent: "", focus() {}, setAttribute() {}, removeAttribute() {} });
+  }
+  const made = countClosedTransports(h);
+  try {
+    const res = await h.lobby.codeHost();
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "no_module");
+    assert.equal(made.length, 1, "codeHost built one host transport");
+    assert.equal(made[0].closed, 1, "the transport codeHost built is closed");
+    assert.equal(h.lobby.status().pending, false, "no handshake is left pending");
   } finally { h.lobby.cancel(); }
 });
 

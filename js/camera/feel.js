@@ -157,24 +157,8 @@ const CamFeel = (function () {
     return !!held;
   }
 
-  function applyAim(eye, tgt, yawDeg, pitchDeg) {
-    if (!yawDeg && !pitchDeg) return;
-    let dx = tgt[0] - eye[0], dy = tgt[1] - eye[1], dz = tgt[2] - eye[2];
-    if (yawDeg) {
-      const c = Math.cos(yawDeg * DEG), s = Math.sin(yawDeg * DEG);
-      const nx = dx * c - dz * s, nz = dz * c + dx * s;
-      dx = nx; dz = nz;
-    }
-    if (pitchDeg) {
-      const L = Math.hypot(dx, dz), len = Math.hypot(L, dy) || 1;
-      const el = clamp(Math.atan2(dy, L) + pitchDeg * DEG, -1.45, 1.45);
-      const nl = Math.cos(el) * len;
-      dy = Math.sin(el) * len;
-      if (L > 1e-6) { const k = nl / L; dx *= k; dz *= k; }
-      else { dx = 0; dz = nl; }
-    }
-    tgt[0] = eye[0] + dx; tgt[1] = eye[1] + dy; tgt[2] = eye[2] + dz;
-  }
+  // Free-look and onboard shake turn the aim with CamTune's own yaw/pitch math (one copy, #12561).
+  function applyAim(eye, tgt, yawDeg, pitchDeg) { CamTune.aim(eye, tgt, yawDeg, pitchDeg); }
 
   function applyFreeLook(eye, tgt) {
     if (lookYaw || lookPitch) applyAim(eye, tgt, lookYaw, lookPitch);

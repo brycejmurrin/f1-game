@@ -44,6 +44,6 @@ const CamFov = (function () {
     return r ? speedFov(0, r.widen, sp, r.scale, (deploy ? 1 : 0) * r.dep) : 0;
   }
 
-  return { speedFov, modeFov, modeBoost, FOV_BY_MODE };
+  return { speedFov, modeFov, modeBoost };
 })();
 Object.freeze(CamFov);

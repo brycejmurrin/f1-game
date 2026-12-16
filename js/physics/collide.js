@@ -191,6 +191,13 @@ const Collide = (() => {
   function blockerReach(closing) {
     return closing > 0 ? Math.min(_blockerReachMax, _blockerMargin + closing * closing / (2 * _brakePlan)) : 0;
   }
+  // Nearby cars: x lies between a quarter and three quarters of a lap.
+  // The first remainder is x and the second subtracts one lap. Keep both
+  // roundings (+L then -L): returning d can flip the 0.5 m gap decision.
+  function deltaS(d, L) {
+    const h = L / 2, x = d + h;
+    return (Math.abs(d) < L / 4 ? x + L - L : (x % L + L) % L) - h;
+  }
   function _onTrafO(o) {
     const s = _traf, c = s.c;
     // A finisher coasting past the line is still a car on the road: it blocks,
@@ -200,7 +207,7 @@ const Collide = (() => {
     if (!Number.isFinite(dprog)) return;
     const ad = dprog < 0 ? -dprog : dprog, L = s.L, REJ = s.REJ;
     if (ad > REJ && ad < L - REJ) return;
-    dprog = ((dprog + L / 2) % L + L) % L - L / 2;
+    dprog = deltaS(dprog, L);
     if (dprog < -s.BACK) return;
     if (dprog > 34) {
       // BLOCKER ONLY, and only for a car we close on faster than we can stop
@@ -249,7 +256,7 @@ const Collide = (() => {
     if (o.finished || o.retired || (s.skip && s.skip(o))) return;
     const dp = o._snapProg - c.prog, adp = dp < 0 ? -dp : dp, L = s.L, otW = s.W;
     if (adp > otW && adp < L - otW) return;
-    const d = ((dp + L / 2) % L + L) % L - L / 2;
+    const d = deltaS(dp, L);
     if (d > 0.5 && d < s.gapAhead) { s.ahead = o; s.gapAhead = d; }
   }
   function scanOtAhead(c, L, otW, skip) {
@@ -265,7 +272,7 @@ const Collide = (() => {
     if (!Number.isFinite(dprog)) return;
     const ad = dprog < 0 ? -dprog : dprog, L = s.L;
     if (ad > _towRange + 0.1 && ad < L - _towRange - 0.1) return;
-    dprog = ((dprog + L / 2) % L + L) % L - L / 2;
+    dprog = deltaS(dprog, L);
     if (dprog > 0.5 && dprog < s.tg && Math.abs(o._snapX - c.x) < _towHalfW) { s.tc = o; s.tg = dprog; }
   }
   function scanTow(c, L) {
@@ -315,25 +322,26 @@ const Collide = (() => {
     const SWEEP_BUCKET_M = 8, _swBi = [], _swNext = [], _swUsed = [], _swAny = [], _swCand = [];
     const _sw = { nB: 0, lim: 0, nUsed: 0, nAny: 0, head: new Int32Array(0) };   // per-sweep scratch: not sim state
     const geom = {}, swept = {}, impulse = {}, bodyA = {}, bodyB = {};
-    function deltaS(d) { const L = track.total; return ((d + L / 2) % L + L) % L - L / 2; }
     // Cache only within this sweep; contact responses invalidate both cars.
     // Ownership stays live at the pair checks, outside this numeric cache.
     function sweepMotion(c, p, dt) {
       if (p.sweepGeneration === sweepGeneration) return;
       p.sweepGeneration = sweepGeneration;
-      p.sweepD = deltaS(c.prog - p.prog); p.sweepX = c.x - p.x;
+      p.sweepD = deltaS(c.prog - p.prog, track.total); p.sweepX = c.x - p.x;
       p.sweepEligible = false;
-      p.sweepTwist = false;
       // Squared compare: same reject as Math.hypot(...) > lim (D·DP7).
       const lim = Math.max(6, Math.abs(c.speed) * dt * 2 + 1);
       if (p.sweepD * p.sweepD + p.sweepX * p.sweepX > lim * lim) return;
       p.sweepAngle = bodyAngle(c);
+      p.sweepEligible = true;
+    }
+    function fastTurn(pose) {
+      // Only surviving pairs need this wrapped angle test.
       // A large heading change this step makes a fixed-orientation TOI wrong.
       // Skipping the sweep entirely let a fast car tunnel through at low fps
-      // (yaw rate × dt > 0.15 rad). Keep the car eligible and mark the twist so
+      // (yaw rate × dt > 0.15 rad). Keep the car eligible so
       // the pair falls back to an axis-aligned TOI instead.
-      p.sweepTwist = Math.abs(wrapDelta(p.sweepAngle - p.angle, TWO_PI)) > 0.15;
-      p.sweepEligible = true;
+      return Math.abs(wrapDelta(pose.sweepAngle - pose.angle, TWO_PI)) > 0.15;
     }
     // Body velocity in the contact plane (prog, x), +x RIGHT, angle + = nose
     // toward +x: forward (cs, sn), RIGHT (−sn, cs). c.vLat is +RIGHT (the
@@ -451,11 +459,11 @@ const Collide = (() => {
           const sx = b.x - pb.x, sd = b.prog - pb.prog;
           if (sx === sx && sd - sd === 0) {
             // Unwrapped first (hunt-2 P6): inside one lap, |d| clear of both reach
-            // bands by 1 mm is far apart without deltaS's two `%`; the 1 mm dwarfs
+            // bands by 1 mm is far apart without computing deltaS; the 1 mm dwarfs
             // its rounding, and anything nearer takes the exact test below.
             const reach = reachA + Math.max(6, Math.abs(b.speed) * dt * 2 + 1), dp = pa.prog - pb.prog, ad = dp < 0 ? -dp : dp;
-            if (ad > reach + 1e-3 && ad < track.total - reach - 1e-3) continue;
-            if (Math.abs(deltaS(dp)) > reach) continue;
+            if (ad > reach + 1e-3 && ad < L - reach - 1e-3) continue;
+            if (Math.abs(deltaS(dp, L)) > reach) continue;
           }
           if (ownsPose(b) || incidentSim.owns(b) || netPlay.owns(b)) continue;
           if (a.finished && b.finished) continue;   // as _colResolvePair/_colSepPair: coasting home, never racing each other (#11365 R3)
@@ -465,13 +473,13 @@ const Collide = (() => {
           // Relative travel under 1 m: same gate as Math.hypot < 1 (D·DP7).
           const rd = da - db, rx = xa - xb;
           if (rd * rd + rx * rx < 1) continue;
-          const x0 = deltaS(pa.prog - pb.prog), y0 = pa.x - pb.x, x1 = x0 + da - db, y1 = y0 + xa - xb;
+          const x0 = deltaS(pa.prog - pb.prog, L), y0 = pa.x - pb.x, x1 = x0 + da - db, y1 = y0 + xa - xb;
           if (Math.min(x0, x1) > LCAR_MAX || Math.max(x0, x1) < -LCAR_MAX) continue;
           // Twisted heading this step: axis-aligned TOI (angles 0) still catches a
           // longitudinal tunnel; oriented TOI with a stale fixed angle does not.
-          const twist = pa.sweepTwist || pb.sweepTwist;
-          const a0 = twist ? 0 : pa.angle, b0 = twist ? 0 : pb.angle;
-          const a1 = twist ? 0 : pa.sweepAngle, b1 = twist ? 0 : pb.sweepAngle;
+          const spin = fastTurn(pa) || fastTurn(pb);
+          const a0 = spin ? 0 : pa.angle, b0 = spin ? 0 : pb.angle;
+          const a1 = spin ? 0 : pa.sweepAngle, b1 = spin ? 0 : pb.sweepAngle;
           if (ContactGeometry.overlap(x1, y1, a1, b1, geom)) continue;
           const hit = ContactGeometry.sweep(x0, y0, x1, y1, a0, b0, swept);
           if (!hit) continue;
@@ -612,7 +620,7 @@ const Collide = (() => {
       const L = track.total;
       const adProg = dProg < 0 ? -dProg : dProg;
       if (adProg > LCAR_MAX && adProg < L - LCAR_MAX) return null;
-      dProg = ((dProg + L / 2) % L + L) % L - L / 2;
+      dProg = deltaS(dProg, L);
       if (Math.abs(dProg) > LCAR_MAX) return null;
       const dX = aX - bX;
       if (!Number.isFinite(dX)) return null;
@@ -989,7 +997,7 @@ const Collide = (() => {
     for (let i = 0; i < parked.length; i++) {
       const o = parked[i];
       if (o === c) continue;
-      const d = ((o.s - c.s + L / 2) % L + L) % L - L / 2;   // signed: still alongside until a car length past
+      const d = deltaS(o.s - c.s, L);   // signed: still alongside until a car length past
       if (!(d > -LCAR && d < reach)) continue;
       const ad = d < 0 ? -d : d;
       if (ad < bestAbs) { best = o; bestAbs = ad; }
@@ -1008,7 +1016,7 @@ const Collide = (() => {
   function gapAt(c, cars, L, x) {
     let g = Infinity;
     for (let i = 0; i < cars.length; i++) {
-      const o = cars[i], d = ((o.s - c.s + L / 2) % L + L) % L - L / 2;
+      const o = cars[i], d = deltaS(o.s - c.s, L);
       if (o === c || o.finished || d * d >= 2.25 * LCAR * LCAR) continue;
       const a = Math.abs((o.x || 0) - x);
       if (a < g) g = a;

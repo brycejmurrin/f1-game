@@ -138,7 +138,7 @@ window.TopModal = (function () {
   function topModalInside(layer) {
     let modals = null;
     try { modals = document.querySelectorAll(":modal"); } catch (_) { return false; }
-    return !!modals && Array.from(modals).some((m) => m !== layer && !!layer.contains && layer.contains(m));
+    return !!modals && Array.from(modals).some((m) => m !== layer && layer.contains?.(m));
   }
 
   function onEscape(e) {
@@ -150,7 +150,7 @@ window.TopModal = (function () {
     // downstream (a door, the pause switch) sees the key again.
     if (e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target && e.target.dataset && e.target.dataset.editEscape === "cancel") return;
+    if (e.target?.dataset?.editEscape === "cancel") return;
     const layer = window.UiLayers?.top();
     if (!layer) return;
     // A NESTED DIALOG OWNS ITS OWN ESCAPE. The Data Hub's telemetry popup is a
@@ -208,7 +208,9 @@ window.TopModal = (function () {
     return () => { const i = escClaims.indexOf(fn); if (i >= 0) escClaims.splice(i, 1); };
   }
   function onEscapeClaim(e) {
-    if (e.key !== "Escape") return;
+    // Window claims precede the document guard. At a composition boundary
+    // only the IME key code may still be set.
+    if (e.isComposing || e.keyCode === 229 || e.key !== "Escape") return;
     let took = 0;
     for (const fn of [...escClaims]) if (fn(e)) took = 1, e.preventDefault();
     if (took) e.stopPropagation();
@@ -541,5 +543,5 @@ window.TopModal = (function () {
     document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 
-  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield };
+  return { wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield };
 })();

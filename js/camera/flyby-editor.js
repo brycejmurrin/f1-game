@@ -133,6 +133,8 @@ function playable() {
   return playList;
 }
 function preview() {
+  // SET SHOT START/END run edited() from the FREE CAMERA with this panel closed (#12560 E2).
+  if (!isOpen()) return;
   if (!apiReady()) {
     askApi();
     status(null, _apiState === "failed" ? "Preview unavailable. Reopen the editor to retry." : "preview unavailable — loading the dev API…");
@@ -528,7 +530,7 @@ function refreshRows() {
     const at = $("fb-in-" + slot.key + "-at"); if (at) at.value = p.at || "start";
     show(slot.key + "-n", p.at === "corner");
     show(slot.key + "-rank", p.at === "landmark");
-    const n = $("fb-in-" + slot.key + "-n"); if (n) n.value = String(p.n === undefined ? "first" : p.n);
+    const n = $("fb-in-" + slot.key + "-n"); if (n) { growCorners(n, p.n); n.value = String(p.n === undefined ? "first" : p.n); }
     const rank = $("fb-in-" + slot.key + "-rank"); if (rank) rank.value = String(p.rank || 0);
     const fields = poseFields(p);
     for (const f of FIELD_IDS) {
@@ -538,6 +540,23 @@ function refreshRows() {
       if (on) setNum(slot.key + "-" + f, FIELD[f], typeof p[f] === "number" ? p[f] : FIELD[f].def, f);
     }
   }
+}
+
+/** CORNER_NS stops at T18, but Jeddah has 27 turns: fit the select to the built
+ *  circuit's corner count and the pose's own n, so T19+ shows and can be picked (#12560 E1). */
+function growCorners(el, n) {
+  const base = +CORNER_NS[CORNER_NS.length - 1];
+  let top = base;
+  try { top = Math.max(top, TrackMaps.corners(G.track.def).length); } catch (_) { /* no circuit built: T1-T18 */ }
+  if (typeof n === "number" && n === Math.floor(n) && n <= 99) top = Math.max(top, n);   // no circuit has 99 turns
+  if (+(el.dataset.top || base) === top) return;
+  for (const o of Array.from(el.children)) if (+o.value > base) el.removeChild(o);
+  for (let k = base + 1; k <= top; k++) {
+    const o = document.createElement("option");
+    o.value = o.textContent = String(k);
+    el.appendChild(o);
+  }
+  el.dataset.top = String(top);
 }
 
 function setU(v) {

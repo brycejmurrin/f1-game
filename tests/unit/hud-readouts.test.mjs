@@ -421,6 +421,23 @@ test("LiveRegion: a lower-priority line waits out the hold; stale HUD lines are 
   assert.equal(live.textContent, "", "reset clears #announce-live so browse mode keeps no race call");
 });
 
+test("LiveRegion: a delayed write drops expired lines and starts fresh news immediately", () => {
+  for (const [kind, limit] of [["hud", 4000], ["radio", 10000]]) {
+    const { L, step, advance } = loadRegion();
+    L.say("Old call", kind);
+    advance(limit); // a suspended tab resumes before the write timer fires
+    L.say("Fresh call", kind);
+    assert.equal(step(), "", kind + " expired before the write");
+    assert.equal(step(), "Fresh call", "no hold for the discarded line");
+    step();
+    assert.equal(L.state().phase, "idle");
+  }
+  const { L, step, advance } = loadRegion();
+  L.say("Safety car", "flag");
+  advance(11000);
+  assert.equal(step(), "Safety car", "urgent calls have no expiry");
+});
+
 // UI-05 (hunt2): a flag preempting a HUD line mid-beat re-queues that older
 // line, and the re-queue used to delete the NEWER HUD line already waiting.
 test("LiveRegion: a HUD line pushed back by a flag never supersedes a newer queued one", () => {
@@ -855,4 +872,14 @@ test("portrait Broadcast camera keeps offered pit actions without the instrument
   assert.equal(decl(rules, "#hud-pit-actions", "display"), "var(--pit-actions-display, none)");
   assert.equal(decl(rules, strip, "display", portrait), "var(--pit-actions-display, none)");
   assert.equal(decl(rules, strip + " > :not(#hud-pit-actions)", "display", portrait), "none");
+});
+
+test("a split that ROUNDS to a minute spells m:ss.mmm: 59.9996 reads 1:00.000, 59.9994 still 59.999 (#12398 U3)", () => {
+  const { G, els, tick } = boot();
+  G.fmtTime = (t) => { const ms = Math.round(t * 1000), m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3); };
+  G.sectorBests[0] = 50;
+  G.sectorLast[0] = 59.9996; tick();
+  assert.equal(els.hudSectors.children[0].children[1].textContent, "▲1:00.000");
+  G.sectorLast[0] = 59.9994; tick();
+  assert.equal(els.hudSectors.children[0].children[1].textContent, "▲59.999");
 });

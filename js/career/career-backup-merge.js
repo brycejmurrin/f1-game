@@ -136,7 +136,8 @@ const CareerBackupMerge = (function () {
       const out = Object.assign({}, theirs, mine);
       // No side has a best: invent none (cleanDayEntry emits best only when present; #11604 H8).
       if (Object.prototype.hasOwnProperty.call(out, "best")) out.best = betterBest(mine.best, theirs.best);
-      out.laps = Math.max(mine.laps | 0, theirs.laps | 0);
+      // No side has laps: invent none (#12466 B4).
+      if ("laps" in mine || "laps" in theirs) out.laps = Math.max(mine.laps | 0, theirs.laps | 0);
       if (isObj(mine.classes) || isObj(theirs.classes)) {
         const a = isObj(mine.classes) ? mine.classes : {}, b = isObj(theirs.classes) ? theirs.classes : {};
         out.classes = {};

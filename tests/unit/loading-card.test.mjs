@@ -103,6 +103,15 @@ test("a partial save keeps what it has and defaults the rest — it is not throw
   assert.equal(g.y, CARD.y.def);
 });
 
+test("null, \"\" and false are not a stored 0 — scale falls back to its default (#12509)", () => {
+  for (const scale of [null, "", false, [], "  "]) {
+    const g = clampCard({ scale, x: 5 });
+    assert.equal(g.scale, 1, `scale ${JSON.stringify(scale)}`);
+    assert.equal(g.x, 5);
+  }
+  assert.equal(clampCard({ scale: "1.2" }).scale, 1.2, "a numeric string still counts");
+});
+
 test("an out-of-range value is CLAMPED, never dropped — a card three times the screen is a card nobody can move back", () => {
   const big = clampCard({ scale: 99, x: 5000, y: -5000 });
   assert.equal(big.scale, CARD.scale.max);

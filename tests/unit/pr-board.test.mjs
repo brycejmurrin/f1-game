@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded, taps, tapLines, TAP_ROWS,
+  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded, taps, tapLines, TAP_ROWS, needsOrchRow, needsOrchLines,
 } from "../../tools/ci/pr-board.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -895,4 +895,24 @@ test("checkRuns: an error on a later page is the answer, not a short list (#1064
   const request = (qs) => /&page=2/.test(qs) ? { error: "HTTP 502" }
     : { json: { check_runs: Array.from({ length: 100 }, (_, i) => ({ id: i })) } };
   assert.deepEqual(createSnapshot({ request }).checkRuns(SHA(1)), { error: "HTTP 502" });
+});
+
+// #12072 row 5: a needs-orchestrator item whose request is only the label (or the body) has no comment to cite, so an
+// `orchestrator-ack:` never matched it: #12065 printed `NEEDS-ORCH #12065 … pending` after its 20:49Z ack.
+test("#12072: needsOrchRow settles a label-only request on any later orchestrator-ack", () => {
+  const NOW = Date.parse("2026-12-14T21:30:00Z");
+  const C = (id, at, body) => ({ id, created_at: at, body });
+  const pr = { number: 12065, title: "ready-gate: hasLand", created_at: "2026-12-14T20:43:05Z", pull_request: {} };
+  // Comment 7713455329, read-only from #12065: the only comment on the PR.
+  const ack = C(7713455329, "2026-12-14T20:49:50Z", "orchestrator-ack: needs-orchestrator received. I've read the diff at 377048418.");
+  const row = needsOrchRow(pr, [ack], NOW);
+  assert.deepEqual([row.state, row.pending], ["acked", []]);
+  assert.equal(needsOrchLines([row])[0], "NEEDS-ORCH #12065 47m acked (PR) — ready-gate: hasLand");
+  assert.equal(needsOrchRow(pr, [], NOW).state, "STALE", "no ack at all: still the item's creation, 47 min old");
+  assert.equal(needsOrchRow(pr, [C(1, "2026-12-14T20:50:00Z", "orchestrator: FYI, looking")], NOW).state, "STALE", "a plain orchestrator: note is no ack");
+  assert.equal(needsOrchRow(pr, [C(2, "2026-12-14T20:00:00Z", "orchestrator-ack: 1")], NOW).state, "STALE", "an ack older than the item settles nothing");
+  // A request comment still needs its own ID or nonce: an unrelated ack leaves it pending, as before.
+  const ask = C(3, "2026-12-14T21:20:00Z", "request-id: r1\nPlease flip.");
+  assert.equal(needsOrchRow(pr, [ack, ask], NOW).state, "pending");
+  assert.equal(needsOrchRow(pr, [ack, ask, C(4, "2026-12-14T21:25:00Z", "orchestrator-ack: r1")], NOW).state, "acked");
 });

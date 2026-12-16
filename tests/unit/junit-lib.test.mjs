@@ -29,6 +29,25 @@ test("testcases: one row per case, outcome flags, decoded names, normalised spec
   assert.equal(testcaseCount(""), 0);
 });
 
+test("Playwright CDATA cannot invent failures or hide the failure after system-out", () => {
+  const xml = `<testsuites><testsuite timestamp="2026-12-02T10:00:00">
+    <testcase name="pass" classname="specs/active-aero.spec.js" time="1">
+      <system-out><![CDATA[<failure/><skipped/></testsuite>]]></system-out>
+      <system-err>&lt;error/&gt;</system-err>
+    </testcase>
+    <testcase name="fail" classname="specs/aero-zones.spec.js" time="2">
+      <system-out><![CDATA[</testcase><testcase classname="specs/agent-determinism.spec.js"/>]]></system-out>
+      <failure><![CDATA[<skipped/>]]></failure>
+    </testcase>
+    <testcase name="clean" classname="specs/active-aero.spec.js" time="3"/>
+  </testsuite></testsuites>`;
+  assert.deepEqual(junitFailed.failedSpecsFrom(xml), ["tests/specs/aero-zones.spec.js"]);
+  assert.deepEqual(junitFailed.testedSpecsFrom(xml), ["tests/specs/active-aero.spec.js", "tests/specs/aero-zones.spec.js"]);
+  assert.equal(testcaseCount(xml), 3);
+  assert.deepEqual(flakeTally.parseJunitAttempts(xml, 7), [{ spec: "tests/specs/aero-zones.spec.js", title: "fail", kind: "fail", runId: 7 }]);
+  assert.deepEqual(specTimings.parseJunit(xml).map((r) => r.title), ["pass", "clean"]);
+});
+
 test("normaliseSpec, unescapeXml, attr, isSpecFile", () => {
   const cases = [["specs/active-aero.spec.js", "tests/specs/active-aero.spec.js"], ["./tests/specs/active-aero.spec.js", "tests/specs/active-aero.spec.js"],
     ["specs/active-aero.spec.js [chromium]", "tests/specs/active-aero.spec.js"], ["", ""], [null, ""], [undefined, ""]];

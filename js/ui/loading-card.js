@@ -154,7 +154,9 @@ const LoadingCard = (function () {
     const out = {};
     for (const k of CARD_KEYS) {
       const d = CARD[k];
-      const v = geom && Number.isFinite(+geom[k]) ? +geom[k] : d.def;
+      // null, "", false and [] coerce to 0: only a real number (or numeric string) counts as stored (#12509)
+      const raw = geom?.[k], n = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? +raw : NaN;
+      const v = Number.isFinite(n) ? n : d.def;
       out[k] = Math.min(d.max, Math.max(d.min, v));
     }
     return out;

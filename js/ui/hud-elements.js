@@ -158,7 +158,7 @@ const HudElements = (function () {
    *  session/camera currently has a readout to paint. Never changes a toggle. */
   function effective(id, supplied) {
     const c = supplied || contextOf() || {}, body = typeof document !== "undefined" && document.body;
-    const has = (name) => !!(body && body.classList && body.classList.contains(name));
+    const has = (name) => !!body?.classList?.contains(name);
     const profile = c.profile || profileOf();
     const result = (status, text, page, target) => ({ status, text, page: page || null, target: target || null });
     if (!isOn(id)) {
@@ -304,10 +304,12 @@ const HudElements = (function () {
   }
 
   // Store key `K` stays module-local (settings-export / store use the string).
+  // initUI runs here and from the settings gate; tests reach it through _test (#12108 C2).
   return {
-    ELEMENTS, defaults, phone, isOn, set, setMany, apply, initUI, profileOf, compactRelative,
+    ELEMENTS, defaults, phone, isOn, set, setMany, apply, profileOf, compactRelative,
     effective, configure, refreshVisibility: syncChecks,
     state: () => Object.assign({}, state),
+    _test: Object.freeze({ initUI }),
   };
 })();
 Object.freeze(HudElements);

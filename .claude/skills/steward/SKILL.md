@@ -42,9 +42,10 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you:
    `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h` (`--owner <host>:<id>` off Claude). It writes your lease,
-   then the `adopts` comment, and refuses a live owner, a green `land` car, `hold` or a park label; a plain
-   `--lease --owner` checks none of that. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
-   and the Plan. Adoption, the lease and **Park**: [`references/lease.md`](references/lease.md).
+   then the `adopts` comment, and refuses a live owner, a green `land` car (the sentinel's: report, write nothing),
+   `hold` or a park label; a plain `--lease --owner` checks none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
+   and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
+   --lease 4h --head` (a `landing` lease adds its `--owner`, §Land 4). Adoption, **Park**: [`references/lease.md`](references/lease.md).
 4. **Already fixed** on the tip: comment the evidence (sha, repro) and close the issue as completed.
 5. **Cap.** At `STOP AT`, finish the unit, push, and refresh the Plan and Hand-off. A green draft with only ship left
    is finished, never released; code left is released with `needs-owner`; a wait parks.
@@ -59,13 +60,15 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
 
 ## Open
 
-1. Branch, commit and push as AGENTS.md says (§Git branch, rule 12).
+1. Branch, commit and push as AGENTS.md says (§Git branch, rule 12). Bryce's chat "open the PR" is the brief too.
 2. Open the draft PR into `claude/f1-game-project-26h3ng` in one idempotent call:
    `node tools/ci/open-pr.mjs --issue <n> --title "…" --goal "…" --plan "a;b"` (`--lane cursor|codex` off Claude;
    `--no-issue` for a PR with no issue: no claim). It adds `lane:<lane>`, makes the §Lane 1 claim, and fills
    `.github/pull_request_template.md` with the Goal and the Plan: the first item is the one `**now:**`, and the last
    stays the gate-exempt `- [ ] land: …` line (`--dry-run` prints the body). Never hand-fill the template, label or
-   claim again. Skip `deploy.mjs --pr`: it opens a ready PR with no template.
+   claim again. Skip `deploy.mjs --pr`: it opens a ready PR with no template. open-pr leaves `next:` blank: set it
+   (`gh-body.mjs --pr <n> --set "next: …"`). Changelog (no gate checks it): a player-facing change adds
+   `docs/changelog.d/<slug>.md` (`docs/changelog.d/README.md`); else the body says `CHANGELOG: no player-facing change`.
 3. Put a PROTECTED-config edit (`isProtectedConfigPath`) in its own small PR, so the code PR never waits on Bryce's
    `config-ok` (#9184 6c).
 
@@ -92,8 +95,9 @@ Commands and the why: [`references/push.md`](references/push.md).
 
 ## Red
 
-1. On a wake, re-read the current tip, not the notification's commit: `node tools/ci/ci-watch.mjs --pr <n> --once`
-   (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
+1. On a wake or a named run, re-read the current tip, not that run's commit (an old head's red is history: compare
+   `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
+   `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
    for a red's failing tests and log tail), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
    refs, ~4 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`). The default call adds a ~110 s local
    merge (gen + ratchets) that finds `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md
@@ -129,11 +133,12 @@ Commands and the why: [`references/push.md`](references/push.md).
 2. **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
    cloud), because your own ready flip and label would wake you, then
    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`. It wraps `ready-gate.mjs`; exit 0 makes
-   both calls of step 3 (a ready PR only gets the label). The Hand-off `owner:` must name this session, else it
-   refuses; refused and a push is needed: watch the PR again first.
+   both calls of step 3 (a ready PR only gets the label). Its `advisory:` line (`preflip-probe.mjs`) never blocks;
+   "no pre-flip probe" is normal, a probe naming a conflict or red ratchet means sync first (§Red 5). The Hand-off
+   `owner:` must name this session, else it refuses; refused and a push is needed: watch the PR again first.
    **Cursor, Codex, Grok:** `ship-pr` without `--apply` ([`references/vendors.md`](references/vendors.md) §Floor waits).
-   On an already-ready PR it prints `= ready-gate not-draft` and exits 1 ("refused"): that is no failure, the
-   step is only the `land` label of step 3 (flip nothing).
+   On an already-ready PR it prints `= ready-gate not-draft`, then "add `land` only (flip nothing)" and exits 0
+   (with `--apply` it exits 1, "nothing flipped"): the step is only the `land` label of step 3.
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
 4. Refresh the Hand-off block. `--handoff` writes it in one PATCH: the `land:` tick, `head:` and
    `owner: landing <host>:<id> until <ISO UTC>` (by hand: `gh-body --lease 4h --owner 'landing <host>:<id>' --head`;

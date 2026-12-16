@@ -283,6 +283,11 @@ const SceneryStructures = (function () {
       const POST_M = 20;
       let sinceP = Infinity;
       along(s0, s1, strideAt || 5, (k, spacing, shift) => {
+        // #12422 D3: "first" is the run's first NODE, cleared before the on-road
+        // guard; a refused first node left the next interior node recording a
+        // run-start `back` end the neighbouring run then trimmed against.
+        const first = firstSheet;
+        firstSheet = false;
         const p0 = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p0.c[0], p0.c[2], roadMargin, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
@@ -305,7 +310,7 @@ const SceneryStructures = (function () {
         const i = (k - fk0 + n) % n;
         const isLast = fFull ? i + Math.round((spacing + 2 * (shift || 0)) / ds) >= n : i + Math.round((spacing + 2 * (shift || 0)) / ds) > fEnd;
         sinceP += spacing;
-        if (!bake || firstSheet || isLast || sinceP >= POST_M) { sinceP = 0; ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
+        if (!bake || first || isLast || sinceP >= POST_M) { sinceP = 0; ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
           (rec) => {
             rec.cyl([0, 0, 0], 0.13, 1, postCol, postSeg);
           },
@@ -339,7 +344,7 @@ const SceneryStructures = (function () {
         const pvM = spacing - 2 * (shift || 0), nxM = spacing + 2 * (shift || 0);
         const proj = (a, b) => (b[0] - a[0]) * p.t[0] + (b[1] - a[1]) * p.t[1] + (b[2] - a[2]) * p.t[2];
         let back = pvM / 2, fwd = nxM / 2;
-        if (firstSheet) {
+        if (first) {
           for (let d = 1, D = Math.round(pvM / ds); d <= D; d++) {
             const e = ends.get((k - d + n) % n);
             if (e && e.fwd !== undefined) { back = Math.min(back, proj(anchor((k - d + n) % n, side, gap).c, p0.c) - e.fwd); break; }
@@ -353,9 +358,8 @@ const SceneryStructures = (function () {
         }
         if (back + fwd < 0.05) fwd = 0.05 - back;   // a neighbour covers this post: a sliver, never a negative box
         const span = Object.assign({ s: [1, 1, back + fwd] }, place, { o: vadd(p.c, p.t, (fwd - back) / 2) });
-        if (firstSheet) ends.set(k, Object.assign(ends.get(k) || {}, { back }));
+        if (first) ends.set(k, Object.assign(ends.get(k) || {}, { back }));
         if (isLast) ends.set(k, Object.assign(ends.get(k) || {}, { fwd }));
-        firstSheet = false;
         // A baked sheet stands on the cap (seated 5 cm, as the posts): with a post
         // only every POST_M it is its own support, so it runs cap to top.
         if (bake) {
@@ -829,6 +833,10 @@ const SceneryStructures = (function () {
         // still chains support to the pole under the AABB touch test.
         rec.box([side * (POLE_LAT * 0.5), 1.55, 0], [POLE_LAT, 0.14, 0.14], [0.4, 0.4, 0.42]);
       }, { kind: "marshalPost", k, side });
+      // A hut the graph dropped whole ships nothing: no record, no panel, no
+      // lamp and no blockAt for a car to stop at in empty air (#7243 3a),
+      // and no HI plinth/jambs/rungs either (#12422 D2).
+      if (!landed) { if (ctx.unnote) ctx.unnote(postRec); return; }
       // Hi: framed door and window with a sill, eaves fascia, a concrete plinth; the tower
       // gets a guard rail round its deck and ladder rungs. One extra model per style + side.
       if (HI) ctx.instance(`marshalPost-hi|${st}|${side}|${roof.join(",")}`,
@@ -853,9 +861,6 @@ const SceneryStructures = (function () {
           rec.box([0, 0, 0], st === "container" ? [2.7, 0.2, 5.7] : [3.0, 0.2, 3.0], conc);
         }
       }, { kind: "marshalPost", k, side });
-      // A hut the graph dropped whole ships nothing: no record, no panel, no
-      // lamp and no blockAt for a car to stop at in empty air (#7243 3a).
-      if (!landed) { if (ctx.unnote) ctx.unnote(postRec); return; }
       flagQuad(panelAt, p.t, p.u, 1.05, 0.62, MARSHAL_PANEL, true);
       if (NIGHT) addBox(out, vadd(polePos, p.u, 4.12), [0.24, 0.24, 0.24], [1.32, 0.72, 0.28], b);
       // Solid hut, stopped at its INNER FACE, over at least one node either
@@ -1088,7 +1093,7 @@ const SceneryStructures = (function () {
       // Motopia drop left the Circuit Wheel legs ~2.2 m clear of terrain while
       // the 38 m silhouette stayed correct. Silhouette unchanged — only the foot.
       const ty = typeof terrainYAt === "function" ? terrainYAt(cx, cz) : null;
-      const gy = ty != null ? ty : groundYAt(k, dist);
+      const gy = ty != null ? ty : groundYAt(k, dist, side);
       const hubY = gy + radius + 5;
       const hub = [cx, hubY, cz];
       for (const lo of [-3, 3]) {                            // support legs
@@ -1146,7 +1151,7 @@ const SceneryStructures = (function () {
       blockAt(k, side, dist - 0.8, 4);
     }
 
-    return { along, wall, fence, catchFence, guardrail, tyreWall, gantry, flagQuad,
+    return { along, wall, fence, catchFence, guardrail, tyreWall, gantry,
              marshalPost, cameraTower, sponsorHoarding, signDigit, signBoard,
              ferrisWheel,
              bleacher, scaffoldStand, terrace, tieredBowl };

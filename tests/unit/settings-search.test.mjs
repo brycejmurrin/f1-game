@@ -469,8 +469,9 @@ test("FIND A SETTING shows one chip per destination when catalog rows share a ta
   assert.equal(h.ctx.Search.find("share settings")[0].target, "pm-files-show-share", "an alias only the second row carries still finds the place");
 });
 
-// #7687: a missing select is queried once per search session, not per keystroke.
-test("settings search: a target with no select is queried once until a session restarts or a register lands", () => {
+// A missing select is one lookup per keystroke. Mounting it replaces the cached miss
+// without clearing the query; a resolved select is not looked up again.
+test("settings search: a cached select miss is re-queried per keystroke and replaced when it mounts", () => {
   let queries = 0, mounted = null;
   const document = { querySelector: (sel) => { if (sel === "#late-sel") { queries++; return mounted; } return null; } };
   const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC } });
@@ -479,11 +480,12 @@ test("settings search: a target with no select is queried once until a session r
   const make = (id) => ({ id, label: "Zzz " + id, page: "p", target: "late-sel", aliases: "", navigate() {} });
   S.register("t", [make("late")]);
   S.find("nomatch"); S.find("nomatch two"); S.find("nomatch three");
-  assert.equal(queries, 1, "three keystrokes, one DOM query for the missing target");
+  assert.equal(queries, 3, "each keystroke looks the missing target up once");
   mounted = { tagName: "SELECT", children: [{ textContent: "Quokka" }], isConnected: true };
-  assert.equal(S.find("quokka").length, 0, "within a session the miss stands");
-  S.find("");   // the box is cleared: a new session
-  assert.equal(S.find("quokka").length, 1, "a select that mounted late is found in the next session");
+  assert.equal(S.find("quokka").length, 1, "the mounted select replaces the cached miss");
+  const lookedUp = queries;
+  assert.equal(S.find("quokka").length, 1);
+  assert.equal(queries, lookedUp, "a resolved select answers from the cache");
 });
 
 // #8339: the Home scene row is a chip group; "night" must focus Night garage,
@@ -547,4 +549,18 @@ test("editing a search keeps a pending audio result from stealing focus", async 
   assert.equal(h.search.value, "motion");
   replacement.onclick();
   assert.equal(h.nav.current(), "a11y");
+});
+
+test("a cached select miss is replaced once the control mounts", () => {
+  const h = boot();
+  h.ctx.Search.register("lazy-owner", [{
+    id: "lazy-quality", label: "Render quality", page: "graphics", target: "pm-lazy-quality",
+    aliases: "detail level", navigate: () => true,
+  }]);
+  const row = (rows) => rows.find((r) => r.id === "lazy-quality");
+  assert.equal(row(h.ctx.Search.find("off")), undefined);
+  const sel = h.el("select", "pm-lazy-quality", h.dom.document.querySelector("#pm-panel-graphics"));
+  const opt = h.el("option", "", sel);
+  opt.textContent = "Off";
+  assert.equal(row(h.ctx.Search.find("off")).target, "pm-lazy-quality");
 });

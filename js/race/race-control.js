@@ -41,7 +41,7 @@ const RaceControl = (function () {
   }
   function finishDelay(cars, raceT, lapsTarget, raceT0, post) {
     const ran = raceT - (raceT0 > 0 ? raceT0 : 0);
-    let anyHuman = false, allHumansDone = true, anyFinished = false, running = false, humanFinished = false;
+    let anyHuman = false, humansDone = true, anyFinished = false, running = false, humanFinished = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
       if (c.finished) anyFinished = true;
@@ -49,7 +49,7 @@ const RaceControl = (function () {
       if (!c.human && !c._nHuman) continue;
       anyHuman = true;
       if (c.finished && !c.retired) humanFinished = true;
-      if (!isOut(c)) allHumansDone = false;
+      if (!isOut(c)) humansDone = false;
     }
     // A time penalty is served on the CLOCK (classification sorts finishers by
     // finishT + penalty, game.js endRace), so a finisher carrying one is not
@@ -58,12 +58,22 @@ const RaceControl = (function () {
     // rival 3 s back with a +5 s penalty against it was filed as "still
     // running" — behind, on a result it had won. Bounded by the penalty
     // itself; the hard cap below still wins.
-    if (finishPending(cars, raceT, lapsTarget, raceT0)) return 0;
-    if (post) { if (!(anyHuman && allHumansDone)) post.since = -1; else if (post.since < 0) post.since = raceT; }
-    if (anyHuman && allHumansDone && post && post.solo && running) return raceT - post.since < POST_FINISH_CAP ? 0 : 0.1;
-    if (post && post.net) { if (!humanFinished) post.first = -1; else if (!(post.first >= 0)) post.first = raceT; }
-    if (humanFinished && !allHumansDone && post && post.net) return raceT - post.first < POST_FINISH_CAP ? 0 : 0.1;
-    if (anyHuman && allHumansDone) return 2.2;
+    // The penalty window and the wait for the field run concurrently. Only
+    // settlement waits on corrected time, even if that exceeds the usual cap.
+    const pending = finishPending(cars, raceT, lapsTarget, raceT0);
+    const done = anyHuman && humansDone;
+    if (post && (post.solo || !pending)) {
+      if (!done) post.since = -1;
+      else if (post.since < 0) post.since = raceT;
+    }
+    if (post?.net) {
+      if (!humanFinished) post.first = -1;
+      else if (!(post.first >= 0)) post.first = raceT;
+    }
+    if (pending) return 0;
+    if (done && post?.solo && running) return raceT - post.since < POST_FINISH_CAP ? 0 : 0.1;
+    if (humanFinished && !done && post?.net) return raceT - post.first < POST_FINISH_CAP ? 0 : 0.1;
+    if (done) return 2.2;
     if (!anyHuman && anyFinished) return 3.5;
     if (ran > 360 * lapsTarget) return 0.1;
     return 0;
@@ -351,7 +361,8 @@ const RaceControl = (function () {
     let /** @type {ReturnType<typeof StoppedCars.create> | null} */ stopSrc = null;
     return createControl(Object.freeze({
       get state() { return G.state; }, get session() { return G.session; },
-      get timeTrial() { return G.timeTrial; }, get _s8Stamp() { return G._s8Stamp; },
+      get timeTrial() { return G.timeTrial; }, get practice() { return !!G.practice; },
+      get _s8Stamp() { return G._s8Stamp; },
       get raceT() { return G.raceT; }, get raceWeather() { return G.raceWeather; },
       get leaderLap() { const leader = G.ranked && G.ranked[0]; return leader ? leader.lap : null; },
       readCaution: () => store.get("caution", false), writeCaution: (on) => { store.set("caution", on); },
@@ -691,6 +702,10 @@ const RaceControl = (function () {
 
       const hz = debrisOn ? DebrisWorld.hazards() : NO_HAZARDS;
       const pic = resolveHazards(hz, st.stopPic, port.networkActive());
+      // Practice (#12246, #11255 A5 decision A): real FP flies yellows, VSC and
+      // red flags but never a safety car, so an SC-worthy picture holds at VSC.
+      // RED is kept (the session can still be stopped).
+      if (port.practice && pic.level === LEVEL.SC) { pic.level = LEVEL.VSC; pic.cause = "VSC"; }
       let desired = pic.level, dsector = pic.sector, dfrac = pic.frac, dcause = pic.cause;
       const fromStop = pic.fromStop;
       st.caution.total = pic.total;
@@ -857,16 +872,18 @@ const RaceControl = (function () {
       }
       if (st.stormSince == null) {
         st.stormSince = t; st.stormAtStart = t < 2;
-        st.wxHeld = LEVEL.SC; st.wxR = 0; rehold();
-        Log.info("race", "storm SC deployed start=" + st.stormAtStart + " raceT=" + t.toFixed(1));
-        port.announce(st.stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
+        // Practice holds a VSC, never an SC (#12246); the window and release are the same.
+        const fp = !!port.practice;
+        st.wxHeld = fp ? LEVEL.VSC : LEVEL.SC; st.wxR = 0; rehold();
+        Log.info("race", "storm " + (fp ? "VSC" : "SC") + " deployed start=" + st.stormAtStart + " raceT=" + t.toFixed(1));
+        port.announce(fp ? "STORM — VIRTUAL SAFETY CAR" : st.stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
       const end = st.stormSince + (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S);
       if (st.wxHeld && !(st.wxR > 0) && t >= end - 15 && wxCarries()) wxCue(end);
       if (st.wxHeld && t >= end) {
         wxRelease();
-        Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
+        Log.info("race", "storm " + (port.practice ? "VSC" : "SC") + " in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
     // Would letting the storm hold go bring the SC in? rehold()'s step-down

@@ -305,7 +305,7 @@ const SceneryIdentity = (function () {
       let box = [depth, h, len], c = vadd(a.c, a.u, top - h / 2 - a.c[1]);
       if (rejBox(c, box, b)) {
         box = [depth, thick, len]; c = vadd(a.c, a.u, thick / 2);
-        if (rejBox(a.c, box, b)) {
+        if (rejBox(c, box, b)) {   // test the box where it draws (#12437 M3)
           ctx.noteSuppressed("runoffApron", `runoffApron SUPPRESSED at k=${k} side=${side}: gap=${gap}`);
           return;
         }

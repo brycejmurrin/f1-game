@@ -161,9 +161,9 @@ const DailyChallenge = (function () {
 
     function data(key = KEY) {
       const raw = store.get(key, null);
-      const d = raw && typeof raw === "object" ? raw : {};
+      const d = isObj(raw) ? raw : {};
       const days = isObj(d.days) ? d.days : {};
-      const st = d.streak && typeof d.streak === "object" ? d.streak : {};
+      const st = isObj(d.streak) ? d.streak : {};
       return { days, streak: { count: Number.isInteger(st.count) ? st.count : 0, last: typeof st.last === "string" ? st.last : null } };
     }
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
@@ -204,12 +204,13 @@ const DailyChallenge = (function () {
     }
 
     // Called from onTTLap for every valid lap of an active daily session.
-    function record(lapTime, context = null) {
-      if (!active || !validLap(lapTime)) return null;
-      const key = keyOf(active), d = data(key);
-      const day = active.day;
+    function record(lapTime, context = null, p = active) {
+      if (!p || !validLap(lapTime)) return null;
+      const key = keyOf(p);
+      store.refreshLaps?.(key);
+      const d = data(key), day = p.day;
       if (key === WEEKLY_KEY) {
-        const e = recordWeek(d, active.week || day, lapTime, context);
+        const e = recordWeek(d, p.week || day, lapTime, context);
         store.set(WEEKLY_KEY, d);
         return e;
       }
@@ -285,11 +286,10 @@ const DailyChallenge = (function () {
       const c = card(medal), blob = await ShareCard.render(c.model, "portrait");
       const title = active && active.weekly ? "APEX 26 WEEKLY CUP" : active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY";
       // Preview sheet (share-card-chips.js) passes retry so a blocked Web Share is
-      // "Tap SHARE again", not a download. Report "blocked" for the same second tap.
-      const result = await ShareCard.deliver(blob, "apex26-" + c.name + ".png",
+      // "Tap SHARE again", not a download; deliver's "blocked" is returned as-is for the same second tap.
+      // An oversized card comes back as JPEG (ShareCard.render's byte budget): name it by its type (#12544).
+      return ShareCard.deliver(blob, "apex26-" + c.name + ShareCard.extension(blob),
         { title, text: c.text, url: c.model.link, retry: true });
-      if (result === "blocked") return "blocked";
-      return result;
     }
 
     function stop() {

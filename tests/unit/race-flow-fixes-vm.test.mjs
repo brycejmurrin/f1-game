@@ -1486,7 +1486,8 @@ test("#11946 B1 a stopped car with pitState set, off the pit-lane polygon, raise
       for (let i = 0; i < 4 * 5; i++) p = pic.picture([car], G.track, 0.25);   // 5 s stopped: past STOP_DWELL
       return p;
     };
-    const boxed = { num: 99, s, x: 0, speed: 0, pitState: "box", inPitLane: false, retired: false, finished: false };
+    // The two snapshots above share the same seat, as in game.js grid construction.
+    const boxed = { driverId: "custom:0", num: 99, s, x: 0, speed: 0, pitState: "box", inPitLane: false, retired: false, finished: false };
     assert.equal(vm.runInContext("SportingRegs.inPit", g.ctx)(boxed), true);
     assert.equal(flagOver(boxed), null, "a car in its pit box is not a hazard on the road");
     const onRoad = { ...boxed, pitState: null };

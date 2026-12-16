@@ -1,4 +1,4 @@
-/* XROpts + ApexXR bootPick — VR settings keys and the non-persisting override. */
+/* XROpts + ApexXR plan — VR settings keys and the non-persisting XR backend pref. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -72,25 +72,26 @@ test("XROpts keys use the apex26. prefix", () => {
   assert.equal(ls.getItem("apex26.gfxBackend"), null, "must not write gfxBackend");
 });
 
-test("arming VR does not modify apex26.gfxBackend (bootPick override only)", () => {
+test("arming VR does not modify apex26.gfxBackend (plan pref only)", () => {
   const { ctx, ls } = bootOpts({
     "apex26.gfxBackend": "three",
     "apex26.xr": "1",
     "apex26.xrBackend": "webgl2",
     "apex26.xrCaps": "1",
   });
-  // Seed caps so sync bootPick sees vr.
+  // Seed caps so the plan sees vr.
   ctx.ApexXR.invalidate();
-  const pick = ctx.ApexXR.bootPick();
-  assert.equal(pick, "three", "armed + vr caps ⇒ TLX override (GLX cannot attach XR)");
+  const p = ctx.ApexXR.plan(true);
+  assert.equal(p.xrMode, "armed");
+  assert.equal(p.backendPref, "three", "armed + vr caps ⇒ TLX pref (GLX cannot attach XR)");
   assert.equal(ctx.ApexXR.plan().path, "webgl2", "the shippable TLX+forceGL path");
   assert.equal("forceGL" in ctx.ApexXR.plan(), false, "no reader: the ENTER VR pin sets tlxForceGL");
   assert.equal(ls.getItem("apex26.gfxBackend"), "three", "2D pick untouched");
 });
 
-test("ApexXR.bootPick is null when VR mode is off", () => {
+test("ApexXR.plan is not armed when VR mode is off", () => {
   const { ctx } = bootOpts({ "apex26.xrCaps": "1", "apex26.xr": "0" });
-  assert.equal(ctx.ApexXR.bootPick(), null);
+  assert.equal(ctx.ApexXR.plan(true).xrMode, "off");
 });
 
 test("ApexXR.noteFallback latches sessionStorage and logs", () => {
@@ -101,7 +102,23 @@ test("ApexXR.noteFallback latches sessionStorage and logs", () => {
   assert.ok(ctx.ApexXR.fallbacks().some((f) => f.reason.includes("enabledFeatures")));
 });
 
-test("ApexXR.detect throw keeps a positive xrCaps latch for bootPick", async () => {
+test("ApexXR.fallbacks keeps the plan entries after noteFallback, and caps the live ones (#12545)", () => {
+  const { ctx } = bootOpts({ "apex26.xr": "1", "apex26.xrCaps": "1", "apex26.xrBackend": "webgpu" });
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const planned = { from: "webgpu", to: "webgl2", reason: "no XRGPUBinding" };
+  assert.deepEqual(plain(ctx.ApexXR.fallbacks()), [planned], "premise: the plan's own entry");
+  ctx.ApexXR.noteFallback("webgpu", "none", "requestSession rejected");
+  assert.deepEqual(plain(ctx.ApexXR.fallbacks()), [planned, { from: "webgpu", to: "none", reason: "requestSession rejected" }],
+    "plan entries first, then the live one");
+  for (let i = 0; i < 12; i++) ctx.ApexXR.noteFallback("webgpu", "none", "r" + i);
+  const all = ctx.ApexXR.fallbacks();
+  assert.equal(all.length, 1 + 8, "live entries capped at 8");
+  assert.deepEqual(plain(all.slice(1).map((f) => f.reason)), ["r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11"], "newest kept");
+  all.push({});
+  assert.equal(ctx.ApexXR.fallbacks().length, 9, "a copy, not the store");
+});
+
+test("ApexXR.detect throw keeps a positive xrCaps latch for the plan", async () => {
   const { ctx, ls } = bootOpts({
     "apex26.xr": "1",
     "apex26.xrCaps": "1",
@@ -111,7 +128,9 @@ test("ApexXR.detect throw keeps a positive xrCaps latch for bootPick", async () 
   const caps = await ctx.ApexXR.detect();
   assert.equal(ls.getItem("apex26.xrCaps"), "1", "throw must not wipe the last positive detect");
   assert.equal(caps.vr, true);
-  assert.equal(ctx.ApexXR.bootPick(), "three");
+  const p = ctx.ApexXR.plan(true);
+  assert.equal(p.xrMode, "armed");
+  assert.equal(p.backendPref, "three");
 });
 
 test("ApexXR.detect: navigator.xr without isSessionSupported stores no xrCaps \"0\" (#7346 row 9)", async () => {

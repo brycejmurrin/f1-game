@@ -1,5 +1,5 @@
 /**
- * Task 20 — XRPlan boot path (IWER). Asserts armed webgl2 ⇒ TLX bootPick +
+ * Task 20 — XRPlan boot path (IWER). Asserts armed webgl2 ⇒ TLX backendPref +
  * path webgl2; armed webgpu without XRGPUBinding falls back to that path.
  * Spec-level only — not Quest GPU evidence.
  */
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await installIwer(page, { stereo: true });
 });
 
-test("armed webgl2: ApexXR path is webgl2; bootPick is TLX (three)", async ({ page }) => {
+test("armed webgl2: ApexXR path is webgl2; backendPref is TLX (three)", async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => {
     try {
@@ -32,7 +32,6 @@ test("armed webgl2: ApexXR path is webgl2; bootPick is TLX (three)", async ({ pa
   const info = await page.evaluate(async () => {
     if (typeof ApexXR !== "undefined" && ApexXR.detect) await ApexXR.detect();
     const stats = (typeof ApexXR !== "undefined" && ApexXR.stats) ? ApexXR.stats() : null;
-    const pick = (typeof ApexXR !== "undefined" && ApexXR.bootPick) ? ApexXR.bootPick() : null;
     const gfxBackend = localStorage.getItem("apex26.gfxBackend");
     let attrs = null;
     try {
@@ -43,13 +42,12 @@ test("armed webgl2: ApexXR path is webgl2; bootPick is TLX (three)", async ({ pa
     let gfxBound = null;
     try { gfxBound = sessionStorage.getItem("apex26.gfxBound"); } catch (_) { /* */ }
     return {
-      stats, pick, gfxBackend, attrs, gfxBound,
+      stats, gfxBackend, attrs, gfxBound,
       hasXr: !!navigator.xr,
       xrCaps: localStorage.getItem("apex26.xrCaps"),
     };
   });
 
-  expect(info.pick, JSON.stringify(info)).toBe("three");
   expect(info.stats && info.stats.path, JSON.stringify(info)).toBe("webgl2");
   expect(info.stats && info.stats.backendPref, JSON.stringify(info)).toBe("three");
   expect(info.gfxBackend).toBe("webgl2");

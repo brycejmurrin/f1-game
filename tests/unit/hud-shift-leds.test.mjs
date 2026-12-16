@@ -108,6 +108,33 @@ test("paintInstruments builds ten LEDs in #hud-tach and drives them from the red
   assert.equal(on(), 0); assert.equal(("flash" in strip.dataset), false);
 });
 
+test("steady shift lights skip per-LED writer lookups while the flash latch still changes", () => {
+  let reads = 0;
+  const leds = new Set();
+  class CountingMap extends WeakMap {
+    get(el) { if (leds.has(el)) reads++; return super.get(el); }
+  }
+  const { els, player, tick, hud, sb } = boot({ WeakMap: CountingMap });
+  player.rpm = MAX_RPM * 0.919;
+  tick();
+  const strip = els.tach.children.find(c => c.tagName.toLowerCase() === "b");
+  for (const el of strip.children) leds.add(el);
+  assert.equal(leds.size, 10);
+  assert.ok([...leds].every(el => el.classList.contains("on")));
+  assert.equal("flash" in strip.dataset, false);
+  player.rpm = MAX_RPM * 0.93;
+  for (let i = 0; i < 60; i++) hud.updateHud(false, 1000 / 60);
+  assert.equal("flash" in strip.dataset, true, "the strip starts flashing at the same lit count");
+  assert.equal(reads, 0);
+  sb.document.body.classList.add("cockpit-cam");
+  player.rpm = IDLE_RPM;
+  tick();
+  assert.ok([...leds].every(el => el.classList.contains("on")), "hidden LEDs wait");
+  sb.document.body.classList.remove("cockpit-cam");
+  tick();
+  assert.ok([...leds].every(el => !el.classList.contains("on")));
+});
+
 test("the gear digit pops on a shift, not on the first paint, and never under Reduce Motion", () => {
   const popped = (els) => els.gear.dataset.pop;
   const a = boot();

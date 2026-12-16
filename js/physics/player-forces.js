@@ -25,6 +25,17 @@ const PlayerForces = (function () {
     return -mu * TyreModel.lateralCurve(cs * a / mu, floor, fallW, hold);
   }
 
+  // DIRTY AIR → AERO GRIP (#12417 M1). dirtyMul (DirtyAir.mul) scales a Z-mode car's
+  // whole grip, 1 + aeroZ; applied whole it cut MECHANICAL grip too (wake + X-mode
+  // ~0.80). Taken off the aero term as the Z-mode fraction it removes: Z-mode is
+  // unchanged (1 + aeroZ·(1 − frac) = dirtyMul·(1 + aeroZ)), the result never < 1.
+  function wakeAeroGrip(aeroZ, aeroDf, dirtyMul) {
+    if (!(aeroZ > 0)) return 1;
+    const loss = 1 - dirtyMul;   // NaN or < 0 (no wake value, mul > 1): clear air
+    const frac = loss > 0 ? Math.min(1, loss * (1 + aeroZ) / aeroZ) : 0;
+    return 1 + aeroZ * aeroDf * (1 - frac);
+  }
+
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
   const _marbleArg = { lock: 0, slip: 0, speed: 0 };
 
@@ -167,8 +178,8 @@ const PlayerForces = (function () {
     // loss of grip at exactly the speed where aero load is doing the most work.
     // ...and the same wake penalty the AI pays (dirtyAirMul): following costs
     // downforce for everyone, or the assist is a cheat in one direction.
-    const aeroGrip = (1 + DOWNFORCE * aeroDf * Math.min(1, (vAbs / vTopSafe) ** 2))
-      * dirtyMul;
+    // The wake comes off the aero term only, never mechanical grip (wakeAeroGrip).
+    const aeroGrip = wakeAeroGrip(DOWNFORCE * Math.min(1, (vAbs / vTopSafe) ** 2), aeroDf, dirtyMul);
     c._dirtyAirMul = dirtyMul;      // read-only coach evidence: actual applied wake multiplier
     c._coachAssisted = Math.abs(assistDelta) + Math.abs(lineDelta) > 1e-6;
     c._aeroGrip = aeroGrip;          // see c._vmaxNow — the other half of the trade
@@ -513,6 +524,6 @@ const PlayerForces = (function () {
     }
   }
 
-  return { create, tyreSat };   // recoverBlocked/assistYawEase are instance-only (#11600)
+  return { create, tyreSat, wakeAeroGrip };   // recoverBlocked/assistYawEase are instance-only (#11600)
 })();
 Object.freeze(PlayerForces);

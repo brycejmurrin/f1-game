@@ -519,6 +519,38 @@ const oldTune = { arbF: 3, arbR: 4, rideF: 30, rideR: 70, brakeBias: 58 };
 const newTune = { ...oldTune, arbF: 11 };
 const setupImport = (ShareCode) => ShareCode.decode(ShareCode.encode("setup", { team: "ferrari", tune: newTune }).code);
 
+test("UNDO preserves garage paint saved after the link, even across a failed setup restore", () => {
+  const q = quotaHarness();
+  let { ShareCode, store } = q.reload();
+  store.set("setup.ferrari", oldTune);
+  const livery = { id: "friend", c1: [0, 1, 0], c2: [1, 1, 1] };
+  const code = ShareCode.encode("livery", { team: "ferrari", id: livery.id, livery }).code;
+  assert.equal(ShareCode.apply(ShareCode.decode(code), { store }).ok, true);
+  assert.equal(ShareCode.apply(setupImport(ShareCode), { store }).ok, true);
+  const edited = [...store.get("livery.custom.ferrari"), { ...livery, id: "mine", c1: [1, 0, 0] }];
+  store.set("livery.custom.ferrari", edited);
+  store.set("livery.ferrari", "mine");
+  ({ ShareCode, store } = q.reload());
+  q.fail((k) => k === "apex26.setup.ferrari");
+  assert.equal(ShareCode.undo(store).reason, "undo-restore-failed");
+  q.fail(() => false);
+  ({ ShareCode, store } = q.reload());
+  assert.equal(ShareCode.undo(store).ok, true);
+  ({ store } = q.reload());
+  assert.deepEqual(j(store.get("setup.ferrari")), oldTune);
+  assert.equal(store.get("livery.ferrari"), "mine");
+  assert.deepEqual(j(store.get("livery.custom.ferrari")), j(edited));
+});
+
+test("UNDO with only an edited sheet left reports nothing to undo and keeps the edit", () => {
+  const q = quotaHarness(), { ShareCode, store } = q.reload();
+  assert.equal(ShareCode.apply(setupImport(ShareCode), { store }).ok, true);
+  const edited = { ...newTune, arbR: 8 };
+  store.set("setup.ferrari", edited);
+  assert.equal(ShareCode.apply(ShareCode.decode("UNDO"), { store }).reason, "nothing-to-undo");
+  assert.deepEqual(j(q.reload().store.get("setup.ferrari")), edited);
+});
+
 test("quota-refused backup never overwrites setup or prior recovery, even after reload/retry", () => {
   const q = quotaHarness();
   let { ShareCode, store } = q.reload();

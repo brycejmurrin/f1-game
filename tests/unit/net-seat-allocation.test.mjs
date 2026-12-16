@@ -40,3 +40,27 @@ test("seatMove: keeps a free seat, yields a held one, leaves a custom car, repor
   const full = [0, 1].flatMap((d) => ["alpha", "beta"].map((team) => ({ team, driver: d })));
   assert.deepEqual(LobbyRoster.seatMove(TEAMS, isReal, mine, full, false), { move: null });
 });
+
+// #11948 D3: NetPlay.start seats ONE human car per peer id; a repeated id
+// overwrote peerCar and left the first car orphaned as a human remote.
+test("NetPlay.start: two peers with one id seat one human car", async () => {
+  const { seedLogGlobal } = await import("../helpers/seed-log.mjs");
+  const { netStubG } = await import("../helpers/fake-g.mjs");
+  seedLogGlobal();
+  const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  for (const [name, rel] of [["M4", "js/core/mat4.js"], ["NetInterp", "js/net/interp.js"], ["NetSnapshot", "js/net/snapshot.js"],
+    ["NetBytes", "js/net/bytes.js"], ["NetWire", "js/net/wire-schema.js"], ["NetSpectate", "js/net/spectate.js"],
+    ["NetSession", "js/net/session.js"], ["QualiWire", "js/net/quali-wire.js"], ["StrategyWire", "js/net/strategy-wire.js"],
+    ["CarFields", "js/race/car-fields.js"]]) globalThis[name] = (0, eval)(src(rel) + ";" + name);
+  const NetPlay = (0, eval)(src("js/net/netplay.js") + ";NetPlay");
+  globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
+  const session = { clearHandlers() { return this; }, onState() { return this; }, onClose() { return this; }, onEvent() { return this; },
+    sendEvent: () => true, sendState: () => true, pump: () => true, alive: () => true, lagMs: () => 0, rtt: () => 0, synced: () => true,
+    peerToLocal: (t) => t, localToPeer: (t) => t, stats: () => ({}), close: () => true };
+  const G = netStubG(3, 0, { raceT: 400, worldFromTrack: (s, x) => ({ x: s, z: x }), netRaceT: undefined });
+  const net = NetPlay.create(G);
+  const r = net.start({ role: "guest", session, peers: [{ id: "h" }, { id: "h" }] });
+  assert.equal(r.ok, true, r.error || "");
+  assert.equal(net.status().remotes.length, 1, "one remote for one id");
+  assert.equal(G.cars.filter((c) => c._nHuman).length, 1, "no orphaned human car");
+});

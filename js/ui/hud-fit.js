@@ -892,15 +892,29 @@ const HudFit = (function () {
 }
 // THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
 const FIT_SETTLE_MS = 400, FIT_SKIP_MAX = 9, _fitSeen = new WeakSet(), _fitSize = new WeakMap();
-let _fitObs = null, _fitObsDirty = true, _fitAt = 0, _fitSkips = 0;
+let _fitObs = null, _fitObsDirty = true, _fitAt = 0, _fitSkips = 0, _fitSettleT = 0, _fitSettleAt = 0;
 const _fitNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+// One settle timer for the whole observer callback. A later full fit moves _fitAt, so the
+// callback stays quiet instead of re-dirtying a fit that already measured the change (#11844).
+function armFitSettle() {
+  if (_fitSettleT && _fitSettleAt === _fitAt) return;
+  if (_fitSettleT && typeof clearTimeout === "function") clearTimeout(_fitSettleT);
+  const armedAt = _fitAt;
+  _fitSettleAt = armedAt;
+  _fitSettleT = setTimeout(() => {
+    if (_fitSettleAt === armedAt) _fitSettleT = 0;
+    if (_fitAt === armedAt) _fitObsDirty = true;
+  }, FIT_SETTLE_MS);
+}
 function fitWatch() {
   if (typeof ResizeObserver !== "function" || !document.querySelectorAll) return;
   if (!_fitObs) _fitObs = new ResizeObserver((entries) => {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
+      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) {
+        if (settling) armFitSettle(); else _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
+      }
       _fitSize.set(e.target, s);
     }
   });
@@ -991,7 +1005,10 @@ function phoneFitStampSync(scale, force) {
   };
   // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
   // so an unconditional call here forced a layout every phone tick (#2151).
-  dep.HudRelative?.refit?.(force) || dep.HudRelative?.fitRows?.();
+  // refit() returns undefined, so `refit(force) || fitRows()` ran fitRows every tick (#11844).
+  const rel = dep.HudRelative;
+  if (rel?.refit) rel.refit(force);
+  else rel?.fitRows?.();
   // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
   // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
   // change, a forced sync, a voided stamp or the 3 s backstop probes as before.

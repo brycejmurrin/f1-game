@@ -55,7 +55,7 @@ function aim(eye, target) {
 // for that mode each frame and draw the cockpit rig (js/game.js). Any fly or look input since the
 // seat was taken leaves it, continuing from the driver's eye. `at` is [x, y, z, yaw, pitch].
 const POV_MODES = Object.freeze(["helmet", "cockpit"]);
-const ONBOARD_NEAR = 0.3;   // m: the race rig's cockpit near plane (game.js _nearM) — the fascia sits 0.46 m out
+const ONBOARD_NEAR = 0.3;   // m: the race rig's HOOD near plane (game.js _nearM; cockpit/helmet is now 0.09) — the fascia sits 0.46 m out
 const povMode = (v) => (POV_MODES.includes(v) ? v : null);
 function povMoved(at, pc) {
   if (!at) return true;
@@ -304,7 +304,7 @@ function speed(boost) { return st.speed * (boost ? BOOST : 1); }
 function applyKitDof(cam) {
   const g = G.gfx, real = st.depthOn && !!(g && g.photoFocusAvailable && g.photoFocusAvailable());
   PhotoKit.applyDof(real ? cam : null, st.dofFocus, st.dofBlur, real ? null : kitOverlays.dof);
-  if (real) PhotoKit.showOverlays(false, null, kitOverlays.dof);
+  if (real) PhotoKit.hideOverlays(null, kitOverlays.dof);
   if (real !== st.dofReal) { st.dofReal = real; paint(); }
 }
 function decorate(cam, dt) {
@@ -317,7 +317,7 @@ function decorate(cam, dt) {
   const d = (rk.e ? 1 : 0) - (rk.q ? 1 : 0);
   if (d && dt > 0) { const was = Math.round(st.roll); st.roll = clampRoll(st.roll + d * ROLL_RATE * dt); if (Math.round(st.roll) !== was) paintRoll(); }
   cam.roll = st.roll * Math.PI / 180;
-  // An onboard seat keeps the race rig's 0.3 m near under the flyby lens: FlybySeq.NEAR (0.9 m) slices the
+  // An onboard seat keeps the race rig's 0.3 m (hood) near under the flyby lens: FlybySeq.NEAR (0.9 m) slices the
   // wheel and fascia 0.46 m from the eye (G328). game.js reads dbgCam.near ahead of its cine near.
   cam.near = undefined;
   if (st.lens === "flyby" && typeof FlybySeq !== "undefined") {
@@ -352,7 +352,7 @@ function onWheel(e) {
 function setOverlaysVisible(on) {
   st.overlays = !!on;
   if (typeof PhotoKit === "undefined") return;
-  if (!on || !st.open) PhotoKit.showOverlays(false, kitOverlays.grid, kitOverlays.dof);
+  if (!on || !st.open) PhotoKit.hideOverlays(kitOverlays.grid, kitOverlays.dof);
   else { st.depthOn = PhotoKit.depthFocusOn(); PhotoKit.setGrid(kitOverlays.grid, st.grid); applyKitDof(null); }
 }
 
@@ -399,7 +399,7 @@ function close(showPauseMenu, keepPhotoMode) {
   if (root) root.hidden = true;
   if (inner) inner.hidden = false;           // HIDE PANEL tucks this; do not carry it over
   document.body.classList.remove("lt-open");
-  if (typeof PhotoKit !== "undefined") PhotoKit.showOverlays(false, kitOverlays.grid, kitOverlays.dof);
+  if (typeof PhotoKit !== "undefined") PhotoKit.hideOverlays(kitOverlays.grid, kitOverlays.dof);
   if (typeof window !== "undefined" && window.removeEventListener) {
     window.removeEventListener("wheel", onWheel, { passive: true });
     window.removeEventListener("blur", releaseKeys);
@@ -476,6 +476,14 @@ function cmd(opts, initialFov) {
   if (opts.eye && opts.target) place(opts.eye, opts.target, opts.fov, opts.preserveInput === true);
   else if (opts.fov != null) setFov(opts.fov);
   if (opts.pov !== undefined) { if (!opts.preserveInput && photo && photo.releaseKeys) photo.releaseKeys(); setPov(opts.pov); }
+  // The grid button and DOF sliders' paths, scripted (#12398 U2); setGrid normalises an unknown name to "off": ignore it.
+  // kitOverlays.grid is mounted only when PhotoKit loaded; null/"" leave a DOF value as it is.
+  if (opts.grid != null && kitOverlays.grid && PhotoKit.setGrid(null, opts.grid) === opts.grid) {
+    st.grid = opts.grid; PhotoKit.setGrid(kitOverlays.grid, st.grid);
+  }
+  const dof = (v, cur) => v != null && v !== "" && num(+v) ? clamp(+v, 0, 1) : cur;
+  st.dofFocus = dof(opts.dofFocus, st.dofFocus); st.dofBlur = dof(opts.dofBlur, st.dofBlur);
+  if (opts.grid != null || opts.dofFocus != null || opts.dofBlur != null) paint();
   publish();
   return state();
 }

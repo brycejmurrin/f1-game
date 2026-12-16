@@ -411,6 +411,63 @@ test("WebKit sniff: GLX.isWebKit gives the base's verdict for every UA", () => {
   }
 });
 
+test("warm: a throw from probeCasters hides every caster and disposes the probe geometry it built", async () => {
+  const CORE = await import(new URL("../../vendor/three-0.187.0/three.core.min.js", import.meta.url).href);
+  const mk3 = () => new Proxy(function () {}, {
+    get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : mk3()),
+    apply: () => mk3(), construct: () => mk3(), set: () => true,
+  });
+  const THREE = new Proxy(CORE, { get: (t, k) => (k in t ? t[k] : mk3()) });
+  const disposed = [];
+  const origDispose = CORE.BufferGeometry.prototype.dispose;
+  CORE.BufferGeometry.prototype.dispose = function () {
+    disposed.push(this.attributes && this.attributes.position ? this.attributes.position.count : 0);
+    return origDispose.call(this);
+  };
+  const src = read("js/render/three/tlx-shadow.js").replace(
+    "geos.push(g);",
+    "geos.push(g); if (probeBoom) throw new Error(\"probeCasters\");");
+  const renderer = { backend: {}, getRenderTarget: () => null, setRenderTarget() {}, autoClear: true, render() {} };
+  const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
+    Float32Array, Uint16Array, Uint32Array, Math, Array, Object, WeakMap, Map, Set, Number, probeBoom: true });
+  seedTlxUtil(ctx, ctx.localStorage);
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
+  vm.runInContext(src, ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
+  const casters = [];
+  renderer.render = (scene) => {
+    for (const m of scene.children) if (m && m.isMesh) casters.push(m);
+  };
+  const sys = ctx.window.TLXShaders.shadowSys(THREE, mk3(), { renderer, isWebGPU: () => false, isMobile: false, softwareGL: false });
+  const vp = new Float32Array(16);
+  const batch = (n) => {
+    const geo = new CORE.BufferGeometry();
+    geo.setAttribute("position", new CORE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute("instanceTint", new CORE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
+    return { geo, instances: n, srcMatrices: new Float32Array(n * 16) };
+  };
+  sys.shadowBegin(vp);
+  for (const n of [3, 4]) {
+    const b = batch(n);
+    sys.castInstanced(b, b.instances);
+  }
+  sys.shadowEnd();
+  assert.ok(casters.length >= 2, "two real casters drew");
+  sys.shadowBegin(vp);
+  sys.shadowEnd();
+  for (const m of casters) assert.equal(m.visible, false, "the next pass hides them");
+  const source = new CORE.BufferGeometry();
+  source.setAttribute("position", new CORE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+  try {
+    await assert.rejects(sys.warm([source]), /probeCasters/);
+    for (const m of casters) assert.equal(m.visible, false);
+    let sawProbe = false;
+    for (const n of disposed) if (n === 3) sawProbe = true;
+    assert.equal(sawProbe, true, "the probe geometry built before the throw was disposed");
+  } finally {
+    CORE.BufferGeometry.prototype.dispose = origDispose;
+  }
+});
+
 test("WebKit sniff: no copy of the regex in js/render/three or js/render/glx (TLX and post.js read GLX.isWebKit)", () => {
   const dirs = ["js/render/three", "js/render/glx"];
   const hits = [];

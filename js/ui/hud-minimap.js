@@ -54,6 +54,8 @@ function drawMinimap() {
   // map nobody can see was sized, cached, blitted and dotted every HUD tick.
   // Forget its measurement key so the next visible draw measures afresh.
   if (document.body.classList.contains("hud-hidden") || document.body.classList.contains("hud-hide-map")) { _mmKey = null; return; }
+  // The start tick reads map[0] and map[1]: a designer stub or failed build with < 2 points threw every frame (#12398 U1).
+  if (!(track.map.length >= 2)) return;
   // Logical space = the element's LOCAL CSS box (clientWidth is pre-zoom px,
   // the same convention js/ui/sheet-shape.js relies on). Bitmap = local x effective
   // zoom x DPR so one drawn pixel is one physical pixel — mirroring the menu

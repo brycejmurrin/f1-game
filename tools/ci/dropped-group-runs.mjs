@@ -68,7 +68,9 @@ export function droppedSpecs(sel) {
  *  failed or errored one. Classnames are `specs/x.spec.js` (testDir ./tests); normalised to tests/specs/... */
 export function passedSpecFiles(xml) {
   const pass = new Set(), bad = new Set();
-  for (const m of String(xml || "").matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+  // This file runs alone in CI. Mirror tools/lib/junit.mjs so logged XML is never pass evidence.
+  const tags = String(xml || "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  for (const m of tags.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
     const cn = /\bclassname="([^"]*)"/.exec(m[1] || "");
     if (!cn) continue;
     let file = cn[1].split(" ")[0].replace(/^\.\//, "");

@@ -14,7 +14,12 @@ const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocale
 
 const { appendCoachCards } = ResultsCoach;   // results-coach.js, LAZY_RESULTS_SHEET_EDGES
 
-const medalName = (medal) => tr("results.medal." + medal, null, medal.toUpperCase());
+// Literal keys, so gen-locales puts each one in en.json (#12436 M1).
+const MEDAL_NAMES = {
+  platinum: () => tr("results.medal.platinum", null, "PLATINUM"), gold: () => tr("results.medal.gold", null, "GOLD"),
+  silver: () => tr("results.medal.silver", null, "SILVER"), bronze: () => tr("results.medal.bronze", null, "BRONZE"),
+};
+const medalName = (medal) => (Object.prototype.hasOwnProperty.call(MEDAL_NAMES, medal) ? MEDAL_NAMES[medal]() : medal.toUpperCase());
 // #10895: platinum is time-trial only (#10754). A daily session shows a stored platinum as gold.
 function medalShown(medal, dailyActive) {
   return dailyActive && medal === "platinum" ? "gold" : medal;
@@ -677,11 +682,17 @@ function buildTTResults() {
   els.resultsTitle.style.color = "";
   if (els.resMenu) { els.resMenu.textContent = tr("results.menu", null, "MENU"); els.resMenu.dataset.friend = ""; }   // a friend race's NEW FRIEND ROOM label (and action) must not outlive it
   const daily = G.daily?.current?.();
-  els.resultsTitle.textContent = daily
-    ? daily.class === "standard"
-      ? tr("results.dailyStandard", { track: track.def.name }, "{track} — DAILY STANDARD")
-      : tr("results.dailyOpen", { track: track.def.name }, "{track} — DAILY OPEN")
-    : tr("results.ttTitle", { track: track.def.name }, "{track} — TIME TRIAL");
+  const standard = daily?.class === "standard", titleVars = { track: track.def.name };
+  if (daily?.weekly) els.resultsTitle.textContent = standard
+    ? tr("results.weeklyStandard", titleVars, "{track} — WEEKLY CUP STANDARD")
+    : tr("results.weeklyOpen", titleVars, "{track} — WEEKLY CUP OPEN");
+  else if (daily?.evening) els.resultsTitle.textContent = standard
+    ? tr("results.eveningStandard", titleVars, "{track} — EVENING RUN STANDARD")
+    : tr("results.eveningOpen", titleVars, "{track} — EVENING RUN OPEN");
+  else if (daily) els.resultsTitle.textContent = standard
+    ? tr("results.dailyStandard", titleVars, "{track} — DAILY STANDARD")
+    : tr("results.dailyOpen", titleVars, "{track} — DAILY OPEN");
+  else els.resultsTitle.textContent = tr("results.ttTitle", titleVars, "{track} — TIME TRIAL");
   winnerChip(els, "");
   const best = G.records.acceptedBest ? G.records.acceptedBest() : G.player.best;
   const newRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
@@ -774,8 +785,8 @@ function buildTTResults() {
     btn.type = "button";
     btn.className = "sel-chip";
     btn.id = "res-daily-share";
-    const evening = !!(G.daily.current && (G.daily.current() || {}).evening);   // the Evening Run shares its own line (#8664)
-    btn.textContent = evening ? tr("results.copyEveningResult", null, "COPY EVENING RESULT") : tr("results.copyDailyResult", null, "COPY DAILY RESULT");
+    btn.textContent = daily?.weekly ? tr("results.copyWeeklyResult", null, "COPY WEEKLY RESULT")
+      : daily?.evening ? tr("results.copyEveningResult", null, "COPY EVENING RESULT") : tr("results.copyDailyResult", null, "COPY DAILY RESULT");
     btn.onclick = () => {
       const text = G.daily.shareText();   // today's medal, from today's best (daily-challenge.js)
       ApexClipboard.write(text).then((ok) => {
@@ -788,7 +799,7 @@ function buildTTResults() {
       dailyChips.append(els.resultsTable, "res-card-share", () => (daily = G.daily.card()).model,
         () => daily ? daily.name : "daily", () => daily ? daily.text : "");
     }
-    if (dep.ShareCode && dep.ShareCode.encode) {
+    if (!daily?.weekly && !daily?.evening && dep.ShareCode?.encode) {
       const codeBtn = document.createElement("button");
       codeBtn.type = "button";
       codeBtn.className = "sel-chip";
@@ -809,12 +820,11 @@ function buildTTResults() {
   // results share the lap this player owns, and installGuest never writes it.
   const shareGhost = Ghost.snapshot();
   if (shareGhost) {
-    const activeDaily = G.daily && G.daily.isActive() && G.daily.current ? G.daily.current() : null;
     const shareOpts = {
       track: track.def.id,
       context: Ghost.context(),
-      // An Evening Run is no Daily: a day tag would restage the plain Daily on the receiving side (#8664).
-      day: activeDaily && activeDaily.day && !activeDaily.evening ? activeDaily.day : null,
+      // A day tag only restages the plain Daily on the receiving side (#8664).
+      day: daily && !daily.evening && !daily.weekly ? daily.day : null,
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track

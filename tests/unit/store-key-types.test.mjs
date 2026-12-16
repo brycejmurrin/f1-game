@@ -253,3 +253,20 @@ test("TT board: a string lap time must not write then vanish on reload", () => {
   assert.equal(after.ttBoard("monza").length, 1);
   assert.equal(after.ttBoard("monza")[0].t, 89.5);
 });
+
+// #12404 S2 — JSON.stringify writes NaN and ±Infinity as null, so a write that cached the raw value answered NaN
+// for the session and null after a reload. write() refuses a top-level non-finite number before the cache moves.
+test("store.write refuses NaN and Infinity: ok:false, nothing cached, nothing on disk", () => {
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    const { GameStore, disk } = loadStore();
+    const r = GameStore.store.write("k", bad);
+    assert.equal(r.ok, false, String(bad));
+    assert.equal(r.durable, false);
+    assert.equal(r.reason, "non-finite");
+    assert.equal(GameStore.store.get("k", 7), 7, String(bad) + ": get returns the default");
+    assert.equal(disk.has("apex26.k"), false, "nothing written");
+  }
+  const { GameStore } = loadStore();
+  assert.equal(GameStore.store.write("k", 3).ok, true, "a finite number still writes");
+  assert.equal(GameStore.store.get("k", 7), 3);
+});

@@ -79,28 +79,18 @@ var ParcFerme = (function () {
     return o;
   }
 
-  /** Pure: aimed orbit eye/target around a park anchor (ResultsCam.orbitPose when loaded). */
-  function parkPose(cx, cy, cz, yaw) {
-    if (typeof ResultsCam !== "undefined" && ResultsCam.orbitPose) {
-      const p = ResultsCam.orbitPose(cx, cy, cz, yaw);
-      // Tighten the stock results orbit for a pit-bay inspect.
-      if (p && p.eye) {
-        const dx = p.eye[0] - cx, dz = p.eye[2] - cz;
-        const len = Math.hypot(dx, dz) || 1;
-        const scale = ORBIT_RADIUS / len;
-        p.eye[0] = cx + dx * scale;
-        p.eye[1] = cy + ORBIT_HEIGHT;
-        p.eye[2] = cz + dz * scale;
-        p.fov = 52;
-      }
-      return p;
-    }
-    const eye = [
-      cx + Math.sin(yaw) * ORBIT_RADIUS,
-      cy + ORBIT_HEIGHT,
-      cz + Math.cos(yaw) * ORBIT_RADIUS,
-    ];
-    return { eye, target: [cx, cy + 1.0, cz], fov: 52 };
+  /** Aimed orbit eye/target around a park anchor (ResultsCam.orbitPose when loaded). Pure without `out`; with it,
+   *  writes into out.eye/out.target (3-arrays) and returns out, so the 30 Hz tick allocates no pose of its own. */
+  function parkPose(cx, cy, cz, yaw, out) {
+    const o = out || { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
+    let ty = cy + 1.0;
+    // ResultsCam's orbit (when loaded) sets the aim height; its eye lies on this yaw, tightened to ORBIT_RADIUS.
+    if (typeof ResultsCam !== "undefined" && ResultsCam.orbitPose) ty = ResultsCam.orbitPose(cx, cy, cz, yaw, o).target[1];
+    const ex = cx + Math.sin(yaw) * ORBIT_RADIUS, ez = cz + Math.cos(yaw) * ORBIT_RADIUS;
+    o.eye[0] = ex; o.eye[1] = cy + ORBIT_HEIGHT; o.eye[2] = ez;
+    o.target[0] = cx; o.target[1] = ty; o.target[2] = cz;
+    o.fov = 52;
+    return o;
   }
 
   function create(G) {
@@ -112,6 +102,7 @@ var ParcFerme = (function () {
     let /** @type {null | (() => void)} */ skipFn = null;
     const anchorOut = { x: 0, y: 0, z: 0, car: null };
     const sampleScratch = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+    const poseScratch = { eye: [0, 0, 0], target: [0, 0, 0], fov: 52 };
 
     function live() { return phase === "parcFerme"; }
 
@@ -126,22 +117,21 @@ var ParcFerme = (function () {
       };
     }
 
+    /** Our own cam (still `_parcFerme`) is updated in place: no copies or object per 30 Hz tick (#12506 R4). */
     function publish(pose) {
       if (!pose || !pose.eye) return;
-      G.dbgCam = {
-        eye: pose.eye.slice(),
-        target: pose.target.slice(),
-        fov: pose.fov || 52,
-        far: 6000,
-        _parcFerme: true,
-        _resultsCam: false,
-      };
+      const cam = G.dbgCam && G.dbgCam._parcFerme ? G.dbgCam
+        : { eye: [0, 0, 0], target: [0, 0, 0], fov: 52, far: 6000, _parcFerme: true, _resultsCam: false };
+      for (let i = 0; i < 3; i++) { cam.eye[i] = pose.eye[i]; cam.target[i] = pose.target[i]; }
+      cam.fov = pose.fov || 52;
+      G.dbgCam = cam;
     }
 
+    // Returns the shared poseScratch: publish it at once, never hold it across ticks.
     function poseNow() {
       const a = parkAnchor(G, subjectCar, anchorOut, sampleScratch);
       if (!a) return null;
-      return parkPose(a.x, a.y, a.z, orbitYaw);
+      return parkPose(a.x, a.y, a.z, orbitYaw, poseScratch);
     }
 
     function ensureHost() {

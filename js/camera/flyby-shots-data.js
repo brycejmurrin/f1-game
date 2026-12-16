@@ -7,9 +7,9 @@
  *   { at: "start"|"pole"|"grid"|"corner", n, off, x, y }
  */
 const FlybyShotsData = (function () {
-  /* NINE SHOTS OVER FLY_MS (24 s), ~2.4-3.1 s each. Durations stay fractions
-     so retuning the budget rebalances all of them rather than truncating the
-     last.
+  /* ONE SHOT PER ROW; durations are fractions of the flyby (planned against
+     FlybySeq.REF_S, the loading screen's FLY_MS), so retuning the budget
+     rebalances all of them rather than truncating the last.
 
      PANS ARE SLOW AND SHORT. The first cut swung 0.45 rad in 1.2 s and read as a
      camera being yanked; the same 0.2 rad over 3 s reads as a crane.
