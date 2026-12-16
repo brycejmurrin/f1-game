@@ -39,12 +39,14 @@ function load(fetchImpl, opts = {}) {
   for (const [k, v] of opts.disk || []) disk.set(k, v);
   const session = new Map(opts.session || []);
   const pending = [];   // setTimeout callbacks, in the order they were queued
+  let nodeSequence = 0;
   const elements = new Map();
   const scripts = opts.scripts || [];
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, {
       value: "", dataset: {}, addEventListener(event, fn) { this[event] = fn; },
-      appendChild(child) { this.childElementCount = (this.childElementCount || 0) + 1; this.children = (this.children || []).concat(child); },
+      after(node) { this.nextElementSibling = node; },
+      appendChild(child) { child.parentNode = this; this.childElementCount = (this.childElementCount || 0) + 1; this.children = (this.children || []).concat(child); },
       // Like the DOM: assigning textContent replaces every child.
       get textContent() { return this._text; },
       set textContent(v) { this._text = v; this.children = []; this.childElementCount = 0; },
@@ -83,7 +85,7 @@ function load(fetchImpl, opts = {}) {
           scripts.push(script);
           return script;
         }
-        return element("created-" + tag + "-" + scripts.length);
+        return element("created-" + tag + "-" + ++nodeSequence);
       },
       head: opts.head || { appendChild() {} },
     },
@@ -505,7 +507,7 @@ test("stale device and playlist search responses do not alter the replacement se
     if (String(url).includes("/me/player/devices")) return old ? oldDevices
       : Promise.resolve(jsonResponse({ devices: [{ id: "current", is_active: true }] }));
     if (String(url).includes("/search?")) return old ? oldSearch
-      : Promise.resolve(jsonResponse({ playlists: { items: [{ name: "Current", uri: "new" }] } }));
+      : Promise.resolve(jsonResponse({ playlists: { items: [{ name: "Current", uri: "spotify:playlist:new" }] } }));
     return Promise.resolve(jsonResponse({ items: [] }));
   }, { disk: [[TOKEN_KEY, liveToken("first")]] });
   const firstConnect = SpotifyMusic._test.connect();
@@ -518,13 +520,13 @@ test("stale device and playlist search responses do not alter the replacement se
   await settle();
   assert.deepEqual([...SpotifyMusic._test.deviceList()].map((d) => d.id), ["current"]);
   const currentSearch = await SpotifyMusic._test.searchPlaylists("new");
-  assert.equal(currentSearch[0].uri, "new");
+  assert.equal(currentSearch[0].uri, "spotify:playlist:new");
   resolveDevices(jsonResponse({ devices: [{ id: "obsolete", is_active: true }] }));
-  resolveSearch(jsonResponse({ playlists: { items: [{ name: "Obsolete", uri: "old" }] } }));
+  resolveSearch(jsonResponse({ playlists: { items: [{ name: "Obsolete", uri: "spotify:playlist:old" }] } }));
   await Promise.all([firstConnect, firstSearch]);
   assert.deepEqual([...SpotifyMusic._test.deviceList()].map((d) => d.id), ["current"]);
   assert.equal(disk.get("apex26.spotify.device"), "current");
-  assert.equal((await SpotifyMusic._test.searchPlaylists("new"))[0].uri, "new");
+  assert.equal((await SpotifyMusic._test.searchPlaylists("new"))[0].uri, "spotify:playlist:new");
 });
 
 test("a pending connect and delayed command do not resurrect a disconnected session", async () => {
@@ -1251,6 +1253,8 @@ test("#11007 G357: sign-out clears now-playing fields before renderPlayer paints
   assert.equal(element("sp-title").textContent, "Race Groove");
   assert.equal(element("sp-artist").textContent, "Pit Lane");
   assert.equal(element("sp-bar-fill").style.width, "20%");
+  assert.equal(element("sp-elapsed").textContent, "0:40");
+  assert.equal(element("sp-remaining").textContent, "−2:40");
   SpotifyMusic._test.searchPlaylists("groove");
   flush();
   await settle();
@@ -1283,7 +1287,7 @@ test("#11648 C1: the results box stays empty until a search answers; a real empt
   flush();
   await settle();
   assert.equal(box.childElementCount, 1);
-  assert.equal(box.children[0].textContent, "No tracks matched that search.");
+  assert.equal(box.children[0].textContent, "No playlists matched that search.");
   // Clearing the field forgets the search.
   element("sp-search").input({ target: { value: "  " } });
   await settle();
@@ -1320,6 +1324,1076 @@ test("a 204 from the now-playing poll clears the painted track, art and bar (#94
   assert.equal(element("sp-bar-fill").style.width, "0%");
 });
 
+const savedSource = ["apex26.musicSource", JSON.stringify("spotify")];
+const savedMusic = [savedSource, ["apex26.sound", "true"], ["apex26.music", "true"]];
+
+test("saved Spotify does not start when the game has no saved sound or music setting", async () => {
+  for (const setting of [[], [["apex26.sound", "true"]], [["apex26.music", "true"]]]) {
+    const calls = [];
+    const { SpotifyMusic } = load(async url => calls.push(url), {
+      disk: [savedSource, [TOKEN_KEY, liveToken("live")], ...setting],
+    });
+    await settle();
+    assert.deepEqual(calls, []);
+    assert.equal(SpotifyMusic.connected(), false);
+  }
+});
+
+test("saved Spotify waits for discovery and starts once on the usable active device", async () => {
+  const audio = fakeAudio(), plays = [];
+  const set = audio.GameAudio.setMusicBackend;
+  audio.GameAudio.setMusicBackend = b => { if (b !== audio.backend) { set(b); b?.start(); } };
+  let finish;
+  const devices = new Promise(resolve => { finish = resolve; });
+  const { SpotifyMusic, disk } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return devices;
+    if (url.includes("/player/play")) plays.push([new URL(url).searchParams.get("device_id"), opts.body]);
+    return jsonResponse({ items: [] });
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "stale"],
+    ["apex26.spotify.context", "spotify:playlist:saved"]], globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  assert.equal(audio.backend, null);
+  finish(jsonResponse({ devices: [{ id: "blocked", is_restricted: true, is_active: true },
+    { id: null }, { id: "phone", is_active: true }] }));
+  await settle();
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  assert.equal(disk.get("apex26.spotify.device"), "phone");
+  assert.deepEqual(plays, [["phone", JSON.stringify({ context_uri: "spotify:playlist:saved" })]]);
+});
+
+test("saved Spotify never launches sign-in or takes over an unfamiliar idle speaker", async () => {
+  const calls = [];
+  const signedOut = load(async url => calls.push(url), { disk: [...savedMusic, [TOKEN_KEY, ""]] });
+  await settle();
+  assert.equal(signedOut.window.location.href, "https://game.test/");
+  assert.deepEqual(calls, []);
+  const audio = fakeAudio();
+  const { SpotifyMusic } = load(async () => jsonResponse({ devices: [{ id: "other" }], items: [] }),
+    { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")]], globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  assert.equal(SpotifyMusic.connected(), true);
+  assert.equal(audio.backend, null);
+});
+
+test("connect remembers Spotify and a local choice wins over a pending Play", async () => {
+  const audio = fakeAudio();
+  let finish;
+  const play = new Promise(resolve => { finish = resolve; });
+  const { SpotifyMusic, disk } = load(async url => url.includes("/player/play") ? play :
+    jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] }),
+    { disk: [[TOKEN_KEY, liveToken("live")]], globals: { GameAudio: audio.GameAudio } });
+  await SpotifyMusic._test.connect();
+  assert.equal(disk.get(savedSource[0]), savedSource[1]);
+  const playing = SpotifyMusic._test.play();
+  await settle();
+  SpotifyMusic.useAsMusic(false);
+  finish(new Response(null, { status: 204 }));
+  await playing;
+  assert.equal(audio.backend, null);
+});
+
+test("IN BROWSER uses the saved session and a Play tap unlocks blocked autoplay", async () => {
+  const handlers = {}, calls = [];
+  const audio = fakeAudio();
+  class Player {
+    addListener(event, fn) { handlers[event] = fn; }
+    connect() { handlers.ready({ device_id: "browser" }); return Promise.resolve(true); }
+    activateElement() { calls.push("activate"); }
+  }
+  const { element, SpotifyMusic } = load(async url => {
+    calls.push(new URL(url).pathname);
+    return jsonResponse({ items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player",
+    globals: { Spotify: { Player }, GameAudio: audio.GameAudio } });
+  element("as-sp-mode-browser").click();
+  await settle();
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  handlers.autoplay_failed();
+  assert.equal(SpotifyMusic.status().message, "Your browser blocked autoplay. Tap PLAY here to start Spotify.");
+  element("as-sp-play").click();
+  assert.equal(calls.at(-1), "activate");
+  await settle();
+  assert.equal(calls.at(-1), "/v1/me/player/play");
+  assert.deepEqual(calls, ["/v1/me/player", "/v1/me/playlists", "activate", "/v1/me/player/play"]);
+  handlers.player_state_changed({ paused: false, position: 15000, duration: 60000,
+    track_window: { current_track: { name: "Lap", artists: [{ name: "Band" }],
+      album: { images: [{ url: "https://cdn.test/art" }] } } } });
+  assert.equal(element("sp-title").textContent, "Lap");
+  assert.equal(element("sp-artist").textContent, "Band");
+  assert.equal(element("sp-art").src, "https://cdn.test/art");
+  assert.equal(element("sp-bar-fill").style.width, "25%");
+  assert.equal(element("sp-vol").disabled, true);
+  assert.equal(element("as-sp-mode-browser")["aria-pressed"], "true");
+  handlers.player_state_changed(null);
+  assert.equal(element("sp-art").hidden, true);
+  assert.equal(element("sp-bar-fill").style.width, "0%");
+});
+
+test("a rate-limited playlist search gives the server's delay instead of reporting no matches", async () => {
+  const { element, SpotifyMusic } = load(async () => new Response(null, {
+    status: 429, headers: { "Retry-After": "17" },
+  }), { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.searchPlaylists("drive");
+  assert.equal(element("sp-results").children[0].textContent, "Spotify is busy. Try again in 17 seconds.");
+});
+
+test("unmuting restores a saved Spotify source once and saving the same ID keeps it connected", async () => {
+  let discoveries = 0;
+  const audio = fakeAudio();
+  const { SpotifyMusic, window } = load(async url => {
+    if (url.endsWith("/devices")) discoveries++;
+    return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.music", "false"]],
+    globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  assert.equal(discoveries, 0);
+  window.GameStore.store.set("music", true);
+  SpotifyMusic.restoreSource();
+  SpotifyMusic.restoreSource();
+  await settle();
+  SpotifyMusic._test.setClientId("client-1");
+  assert.equal(discoveries, 1);
+  assert.equal(SpotifyMusic.connected(), true);
+  assert.equal(SpotifyMusic.sourceActive(), true);
+});
+
+test("Remote remembers an offline phone and restores it without choosing an idle speaker", async () => {
+  const audio = fakeAudio(), intervals = [];
+  let devices = [{ id: "other", name: "Kitchen" }];
+  const { SpotifyMusic, disk, element } = load(async url => url.endsWith("/devices")
+    ? jsonResponse({ devices }) : new Response(null, { status: 204 }),
+    { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]],
+      dom: "player", intervals, globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  SpotifyMusic.openPanel();
+  await settle();
+  assert.equal(element("sp-device2").value, "");
+  assert.equal(disk.get("apex26.spotify.device"), "phone");
+  assert.equal(audio.backend, null);
+  devices = devices.concat({ id: "phone", name: "Phone" });
+  await intervals[0]();
+  assert.equal(element("sp-device2").value, "phone");
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  assert.equal(audio.sets.length, 1);
+});
+
+test("a device switch transfers once and saves only an accepted target", async () => {
+  const transfers = [];
+  let accepted = false;
+  const { SpotifyMusic, disk, element } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [
+      { id: "phone", name: "Phone", is_active: true }, { id: "pc", name: "Computer" }] });
+    if (url.endsWith("/player") && opts.method === "PUT") {
+      transfers.push(JSON.parse(opts.body));
+      return new Response(null, { status: accepted ? 204 : 403 });
+    }
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  const picker = element("sp-device2");
+  const choose = () => picker.change({ target: { value: "pc" } });
+  await choose();
+  assert.equal(disk.get("apex26.spotify.device"), "phone");
+  assert.equal(picker.value, "phone");
+  accepted = true;
+  await Promise.all([choose(), choose()]);
+  assert.equal(disk.get("apex26.spotify.device"), "pc");
+  assert.deepEqual(transfers, Array(2).fill({ device_ids: ["pc"], play: true }));
+});
+
+test("duplicate Play taps share one request and a late success cannot undo Pause", async () => {
+  let finish, starts = 0;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const { SpotifyMusic, element } = load(async url => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.includes("/player/play")) { starts++; return pending; }
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  element("as-sp-play").click();
+  element("as-sp-play").click();
+  await settle();
+  assert.equal(starts, 1);
+  element("as-sp-pause").click();
+  finish(new Response(null, { status: 204 }));
+  await settle();
+  assert.equal(element("sp-toggle")["aria-label"], "Play");
+});
+
+test("switching music sources cancels discovery recovery before the phone returns", async () => {
+  const audio = fakeAudio(), intervals = [];
+  let requests = 0;
+  const { SpotifyMusic } = load(async url => {
+    if (url.endsWith("/devices")) {
+      requests++;
+      return jsonResponse({ devices: requests === 1 ? [] : [{ id: "phone", is_active: true }] });
+    }
+    return new Response(null, { status: 204 });
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")]], intervals, globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  SpotifyMusic.useAsMusic(false);
+  await intervals[0]();
+  assert.equal(requests, 1);
+  assert.equal(SpotifyMusic.sourceActive(), false);
+});
+
+test("Remote respects the phone's volume capability before the first playback poll", async () => {
+  const audio = soundtrackAudio(), writes = [];
+  const { SpotifyMusic, element, flush } = load(async url => {
+    if (url.includes("/volume")) writes.push(url);
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [
+      { id: "phone", is_active: true, supports_volume: false, volume_percent: 24 },
+    ] });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", globals: { GameAudio: audio } });
+  await SpotifyMusic._test.connect();
+  assert.equal(element("sp-vol").disabled, true);
+  assert.equal(element("sp-vol-v").textContent, "24");
+  audio.musicBackend().setVolume(0.7);
+  SpotifyMusic._test.setDeviceVolume(80);
+  flush();
+  await settle();
+  assert.deepEqual(writes, []);
+});
+
+test("connecting the real soundtrack preserves speaker volume until a deliberate mixer adjustment", async () => {
+  const audio = soundtrackAudio(), writes = [];
+  const { SpotifyMusic, flush } = load(async url => {
+    if (url.includes("/volume")) writes.push(new URL(url).searchParams.get("volume_percent"));
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [
+      { id: "soundbar", is_active: true, supports_volume: true, volume_percent: 18 },
+    ] });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], globals: { GameAudio: audio } });
+  await SpotifyMusic._test.connect();
+  flush();
+  await settle();
+  assert.deepEqual(writes, []);
+  audio.musicBackend().setVolume(0.38);
+  flush();
+  await settle();
+  assert.deepEqual(writes, ["38"]);
+});
+
+test("Remote controls report Spotify refusals, preserve the target and honor Retry-After", async () => {
+  const actions = [], rows = {};
+  const SettingRow = { wire(id, row) { rows[id] = row; }, paint() {}, disable() {} };
+  const { SpotifyMusic, element, flush } = load(async (url, opts) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone+1", is_active: true }] });
+    if (!opts.method) return new Response(null, { status: 204 });
+    const command = pathname.split("/").at(-1);
+    actions.push([command, opts.method, searchParams.get("device_id"), searchParams.get("state")]);
+    if (command === "previous") throw new Error("offline");
+    return new Response(null, { status: { next: 404, shuffle: 403, repeat: 429 }[command],
+      headers: { "Retry-After": "45" } });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", globals: { SettingRow } });
+  await SpotifyMusic._test.connect();
+  element("sp-fwd").click();
+  await settle();
+  assert.equal(element("sp-status2").textContent, "Next track failed. Refresh devices and choose where to play.");
+  await element("sp-prev").click();
+  assert.equal(SpotifyMusic.status().message, "Previous track failed. Check your connection.");
+  await rows["sp-shuffle"].write("on");
+  assert.equal(SpotifyMusic.status().message, "Shuffle failed. Spotify restricted this control. Check the device and account.");
+  await rows["sp-repeat"].write("context");
+  assert.equal(SpotifyMusic.status().message, "Repeat unavailable. Try again in 45 seconds.");
+  element("sp-fwd").click();
+  flush();
+  await settle();
+  assert.deepEqual(actions, [
+    ["next", "POST", "phone+1", null], ["previous", "POST", "phone+1", null],
+    ["shuffle", "PUT", "phone+1", "true"], ["repeat", "PUT", "phone+1", "context"],
+  ]);
+  assert.equal(SpotifyMusic.connected(), true);
+});
+
+test("a delayed skip refusal cannot replace a newer pause result", async () => {
+  let finish;
+  const skip = new Promise(resolve => { finish = resolve; });
+  const { SpotifyMusic, element } = load(async url => {
+    if (url.includes("/next")) return skip;
+    if (url.includes("/pause")) return new Response(null, { status: 503 });
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  element("sp-fwd").click();
+  await settle();
+  element("as-sp-pause").click();
+  await settle();
+  finish(new Response(null, { status: 404 }));
+  await settle();
+  assert.equal(SpotifyMusic.status().message, "Pause failed. Spotify returned 503. Try again.");
+});
+
+test("a missing playlist cannot start a different queue, and waking a phone resumes only once", async () => {
+  const commands = [];
+  const { SpotifyMusic, disk } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (opts.method === "PUT") commands.push([new URL(url).pathname, JSON.parse(opts.body)]);
+    if (url.includes("/player/play")) return jsonResponse({ error: {
+      reason: opts.body === "{}" ? "NO_ACTIVE_DEVICE" : "Playlist not found" } }, 404);
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:missing"]] });
+  await SpotifyMusic._test.connect();
+  await SpotifyMusic._test.play();
+  assert.equal(commands.length, 1);
+  disk.delete("apex26.spotify.context");
+  await SpotifyMusic._test.play();
+  assert.deepEqual(commands.slice(1), [
+    ["/v1/me/player/play", {}], ["/v1/me/player", { device_ids: ["phone"], play: true }],
+  ]);
+});
+
+test("a phone disappearing mid-play cannot redirect the retry to an active speaker", async () => {
+  let device = "phone";
+  const commands = [], intervals = [];
+  const { SpotifyMusic, disk } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: device, is_active: true }] });
+    if (opts.method === "PUT") commands.push(url);
+    if (url.includes("/player/play")) return jsonResponse({ error: { reason: "NO_ACTIVE_DEVICE" } }, 404);
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], intervals });
+  await SpotifyMusic._test.connect();
+  device = "speaker";
+  await SpotifyMusic._test.play();
+  await intervals[0]();
+  assert.equal(disk.get("apex26.spotify.device"), "phone");
+  assert.deepEqual(commands, ["https://api.spotify.com/v1/me/player/play?device_id=phone"]);
+});
+
+test("device discovery throttling blocks automatic play and repeated manual refresh", async () => {
+  const audio = fakeAudio(), requests = [];
+  const { SpotifyMusic, element } = load(async url => {
+    requests.push(url);
+    if (url.endsWith("/devices")) return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", globals: { GameAudio: audio.GameAudio } });
+  await SpotifyMusic._test.connect();
+  requests.length = 0;
+  await element("sp-refresh2").click();
+  element("as-sp-play").click();
+  await settle();
+  assert.deepEqual(requests, []);
+  assert.equal(audio.backend, null);
+});
+
+test("a refused pause restores the playing toggle immediately", async () => {
+  const { SpotifyMusic, element } = load(async url => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.endsWith("/player")) return jsonResponse({ is_playing: true, item: { name: "Lap" } });
+    return new Response(null, { status: 403 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(SpotifyMusic.connected(), true, "a playlist permission failure cannot block the transport");
+  assert.equal(element("sp-toggle")["aria-label"], "Pause");
+  element("as-sp-pause").click();
+  await settle();
+  assert.equal(element("sp-toggle")["aria-label"], "Pause");
+});
+
+function browserStartup(firstConnect) {
+  const audio = fakeAudio(), players = [];
+  class Player {
+    constructor() { this.events = {}; players.push(this); }
+    addListener(name, fn) { this.events[name] = fn; }
+    connect() {
+      if (players.length === 1) return firstConnect(this);
+      this.events.ready({ device_id: "replacement" });
+      return Promise.resolve(true);
+    }
+    disconnect() { this.disconnected = true; return Promise.reject(new Error("already offline")); }
+  }
+  const game = load(async () => jsonResponse({ items: [] }), {
+    disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]], dom: "player",
+    globals: { Spotify: { Player }, GameAudio: audio.GameAudio },
+  });
+  return { ...game, players };
+}
+
+for (const [problem, start] of [
+  ["refused connect", () => Promise.resolve(false)],
+  ["hung connect", () => new Promise(() => {})],
+  ["missing ready event", () => Promise.resolve(true)],
+]) {
+  test(`Spotify browser recovers from ${problem} and ignores obsolete ready`, async () => {
+    const { SpotifyMusic, players, element, flush } = browserStartup(start);
+    const first = SpotifyMusic._test.connect();
+    await settle();
+    flush();
+    await first;
+    assert.equal(players[0].disconnected, true);
+    assert.equal(SpotifyMusic.sourceActive(), false);
+    assert.equal(SpotifyMusic.status().state, "error");
+    assert.equal(element("as-sp-connect").disabled, false);
+    await SpotifyMusic._test.connect();
+    await settle();
+    players[0].events.ready({ device_id: "obsolete" });
+    flush();
+    assert.equal(players.length, 2);
+    assert.equal(SpotifyMusic.status().deviceId, "replacement");
+    assert.equal(SpotifyMusic.sourceActive(), true);
+  });
+}
+
+test("Spotify browser not_ready releases the soundtrack and allows reconnect", async () => {
+  const { SpotifyMusic, players, flush } = browserStartup(player => {
+    player.events.ready({ device_id: "first" });
+    return Promise.resolve(true);
+  });
+  await SpotifyMusic._test.connect();
+  await settle();
+  flush();
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  players[0].events.not_ready({ device_id: "first" });
+  assert.equal(SpotifyMusic.sourceActive(), false);
+  assert.equal(SpotifyMusic.connected(), false);
+  await SpotifyMusic._test.connect();
+  await settle();
+  players[0].events.not_ready({ device_id: "first" });
+  assert.equal(SpotifyMusic.status().deviceId, "replacement");
+  assert.equal(SpotifyMusic.sourceActive(), true);
+});
+
+async function browserTransportFixture() {
+  const handlers = {};
+  let sdk;
+  class Player {
+    constructor() { sdk = this; }
+    addListener(event, fn) { handlers[event] = fn; }
+    connect() { handlers.ready({ device_id: "in-browser" }); return Promise.resolve(true); }
+    disconnect() {}
+  }
+  const { SpotifyMusic, element } = load(async () => jsonResponse({ items: [] }), {
+    disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]],
+    dom: "player", globals: { Spotify: { Player } },
+  });
+  await SpotifyMusic._test.connect();
+  await settle();
+  const report = paused => handlers.player_state_changed({ paused, position: 4000, duration: 60000,
+    track_window: { current_track: { name: "Ocean", artists: [{ name: "Band" }] } } });
+  return { SpotifyMusic, element, sdk, report };
+}
+
+for (const kind of ["throw", "reject"]) {
+  test(`browser transport reports SDK ${kind} and preserves play/pause state`, async () => {
+    const { element, sdk, report } = await browserTransportFixture();
+    for (const [method, label, control, paused] of [
+      ["resume", "Resume", "as-sp-play", true], ["pause", "Pause", "as-sp-pause", false],
+      ["nextTrack", "Next track", "sp-fwd", false], ["previousTrack", "Previous track", "sp-prev", true],
+    ]) {
+      report(paused);
+      sdk[method] = () => {
+        if (kind === "throw") throw new Error("unavailable");
+        return Promise.reject(new Error("unavailable"));
+      };
+      element(control).click();
+      await settle();
+      assert.equal(element("sp-status2").textContent, label + " failed in this browser. Try again or switch to REMOTE.");
+      assert.equal(element("sp-toggle")["aria-label"], paused ? "Play" : "Pause");
+    }
+  });
+}
+
+test("a late SDK rejection cannot replace a newer command or a signed-out session", async () => {
+  const { SpotifyMusic, element, sdk, report } = await browserTransportFixture();
+  report(false);
+  let rejectPause, rejectNext;
+  sdk.pause = () => new Promise((_, reject) => { rejectPause = reject; });
+  sdk.nextTrack = () => new Promise((_, reject) => { rejectNext = reject; });
+  element("as-sp-pause").click();
+  element("sp-fwd").click();
+  const before = SpotifyMusic.status().message;
+  rejectPause(new Error("late pause"));
+  await settle();
+  assert.equal(SpotifyMusic.status().message, before);
+  assert.equal(element("sp-toggle")["aria-label"], "Play");
+  SpotifyMusic._test.disconnect();
+  const signedOut = SpotifyMusic.status().message;
+  rejectNext(new Error("late skip"));
+  await settle();
+  assert.equal(SpotifyMusic.status().message, signedOut);
+});
+
+test("browser device readiness alone cannot take over the soundtrack after a refused transfer", async () => {
+  const { SpotifyMusic, window, players, element } = browserStartup(player => {
+    player.events.ready({ device_id: "first" });
+    return Promise.resolve(true);
+  });
+  const fetch = window.fetch;
+  window.fetch = async url => url.endsWith("/player") ? new Response(null, { status: 403 }) : fetch(url);
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(players[0].disconnected, true);
+  assert.equal(SpotifyMusic.sourceActive(), false);
+  assert.equal(SpotifyMusic.status().state, "error");
+  assert.equal(element("as-sp-connect").disabled, false);
+  window.fetch = fetch;
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(SpotifyMusic.sourceActive(), true);
+});
+
+test("Remote-only tokens survive account checks and an offline check without loading the SDK", async () => {
+  const audio = fakeAudio();
+  let offline = false;
+  const remote = JSON.stringify({ ...JSON.parse(liveToken("remote")), scope: "user-read-playback-state user-modify-playback-state" });
+  const { SpotifyMusic, scripts } = load(async url => {
+    if (offline) throw new Error("offline");
+    if (url.endsWith("/me")) return jsonResponse({ product: "premium" });
+    return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
+  }, { disk: [[TOKEN_KEY, remote]], globals: { GameAudio: audio.GameAudio } });
+  await SpotifyMusic._test.connect();
+  assert.equal((await SpotifyMusic._test.check()).ok, true);
+  offline = true;
+  assert.equal((await SpotifyMusic._test.check()).reason, "network");
+  assert.equal(audio.backend.active(), true);
+  SpotifyMusic._test.setMode("browser");
+  await SpotifyMusic._test.connect();
+  assert.equal(scripts.length, 0);
+  assert.equal(SpotifyMusic.status().state, "error");
+});
+
+test("an expired session without a refresh token releases the soundtrack and enables sign-in", async () => {
+  const intervals = [], audio = fakeAudio();
+  const { SpotifyMusic, disk, element } = load(async () => jsonResponse({
+    devices: [{ id: "phone", is_active: true }], items: [],
+  }), { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", intervals, globals: { GameAudio: audio.GameAudio } });
+  await SpotifyMusic._test.connect();
+  await settle();
+  disk.set(TOKEN_KEY, JSON.stringify({ access_token: "expired", expires_at: 1 }));
+  await intervals[0]();
+  assert.equal(SpotifyMusic.status().state, "configured");
+  assert.equal(element("as-sp-connect").disabled, false);
+  assert.equal(audio.backend, null);
+});
+
+test("an obsolete Play cannot retry after token refresh and a source switch", async () => {
+  let finish, starts = 0;
+  const refresh = new Promise(resolve => { finish = resolve; });
+  const { SpotifyMusic } = load(async url => {
+    if (url.endsWith("/api/token")) return refresh;
+    if (url.includes("/player/play")) { starts++; return jsonResponse({}, 401); }
+    return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]] });
+  await SpotifyMusic._test.connect();
+  const playing = SpotifyMusic._test.play();
+  await settle();
+  SpotifyMusic.useAsMusic(false);
+  finish(jsonResponse({ access_token: "fresh", expires_in: 3600 }));
+  await playing;
+  assert.equal(starts, 1);
+  assert.equal(SpotifyMusic.sourceActive(), false);
+});
+
+test("a delayed player state on restore does not restart a phone's playing queue", async () => {
+  let finish;
+  const playback = new Promise(resolve => { finish = resolve; });
+  const audio = fakeAudio(), writes = [];
+  audio.GameAudio.setMusicBackend = b => { audio.backend = b; b?.start(); };
+  const { SpotifyMusic } = load(async (url, opts) => {
+    if (opts.method === "PUT") writes.push(url);
+    if (url.endsWith("/player")) return playback;
+    return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
+  }, { disk: [...savedMusic, [TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:old"]],
+    globals: { GameAudio: audio.GameAudio } });
+  await settle();
+  finish(jsonResponse({ is_playing: true, item: { name: "Current", artists: [{ name: "Band" }] },
+    device: { id: "phone" } }));
+  await settle();
+  assert.equal(SpotifyMusic.status().track, "Current — Band");
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  assert.deepEqual(writes, []);
+});
+
+test("a different active speaker cannot replace the selected phone's now-playing information", async () => {
+  const { SpotifyMusic, disk, element } = load(async url => {
+    if (url.endsWith("/player")) return jsonResponse({ is_playing: true, item: { name: "Elsewhere" },
+      device: { id: "speaker", name: "Kitchen" } });
+    return jsonResponse({ devices: [{ id: "phone" }, { id: "speaker", is_active: true }], items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(SpotifyMusic.status().track, null);
+  assert.equal(element("sp-toggle")["aria-label"], "Play");
+  assert.equal(disk.get("apex26.spotify.device"), "phone");
+});
+
+test("an autoplay block during transfer survives the response until the user taps Play", async () => {
+  const { SpotifyMusic, players, element } = browserStartup(player => {
+    player.events.ready({ device_id: "browser" });
+    player.events.autoplay_failed();
+    return Promise.resolve(true);
+  });
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(SpotifyMusic.status().message, "Your browser blocked autoplay. Tap PLAY here to start Spotify.");
+  element("as-sp-play").click();
+  await settle();
+  assert.equal(SpotifyMusic.status().message, "Playing.");
+  assert.equal(players.length, 1);
+});
+
+test("a successful Play response yields to subsequent device and playback reports", async () => {
+  const intervals = [];
+  let id = "speaker";
+  const { SpotifyMusic } = load(async url => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.endsWith("/player") && id) return jsonResponse({
+      device: { id }, is_playing: true, item: { name: "Drive", artists: [{ name: "Band" }] },
+    });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.device", "phone"]], intervals });
+  await SpotifyMusic._test.connect();
+  await SpotifyMusic._test.play();
+  await intervals[0]();
+  assert.equal(SpotifyMusic.status().message, "Spotify is active on another device. Press PLAY to use the selected device.");
+  id = "phone";
+  await intervals[0]();
+  assert.equal(SpotifyMusic.status().message, "Playing.");
+  id = null;
+  await intervals[0]();
+  assert.equal(SpotifyMusic.status().message, "No playback reported. Press PLAY or choose a playlist.");
+});
+
+test("Spotify opens over pause, returns focus and keeps the settings route separate", async () => {
+  const focus = [], pages = [], frames = [];
+  const { SpotifyMusic, element } = load(async () => jsonResponse({ devices: [], items: [] }), {
+    disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", globals: {
+      requestAnimationFrame(fn) { frames.push(fn); },
+      SettingsNav: { show(page) { pages.push(page); } },
+    },
+  });
+  const pause = element("pausemenu"), settings = element("pmsettings"), player = element("spotifypanel");
+  pause.hidden = false;
+  settings.hidden = player.hidden = true;
+  element("pm-resume").focus = () => focus.push("pm-resume");
+  element("as-sp-open").focus = () => focus.push("as-sp-open");
+  await SpotifyMusic._test.connect();
+  const origin = element("pm-spotify");
+  origin.focus = () => focus.push("pm-spotify");
+  SpotifyMusic.openPanel(true, origin);
+  assert.equal(player.hidden, false);
+  assert.equal(pause.hidden, false);
+  element("sp-close").click();
+  frames.shift()();
+  assert.equal(player.hidden, true);
+  assert.equal(settings.hidden, true);
+  assert.deepEqual(focus, ["pm-spotify"]);
+  assert.deepEqual(pages, []);
+
+  pause.hidden = true;
+  settings.hidden = false;
+  SpotifyMusic.openPanel();
+  assert.equal(settings.hidden, true);
+  element("sp-close").click();
+  assert.equal(settings.hidden, false);
+  assert.deepEqual(pages, ["audio"]);
+  assert.equal(focus.at(-1), "as-sp-open");
+
+  pause.hidden = false;
+  settings.hidden = true;
+  SpotifyMusic.openPanel(true, origin, () => element("pm-resume").focus());
+  SpotifyMusic._test.disconnect();
+  element("sp-close").click();
+  frames.shift()();
+  assert.equal(focus.at(-1), "pm-resume");
+  assert.equal(settings.hidden, true);
+});
+
+function resultPlayButtons(element) {
+  return element("sp-results").children.map(row =>
+    row.dataset.resultPart === "pair" ? row.children[0] : row);
+}
+
+test("one Spotify search returns playable songs and playlists and plays each with the correct request body", async () => {
+  const calls = [], writes = [];
+  const { SpotifyMusic, disk, element } = load(async (url, opts) => {
+    if (url.includes("/search?")) {
+      calls.push(new URL(url));
+      return jsonResponse({
+        tracks: { items: [null, { name: "Local", uri: "spotify:track:local", is_local: true },
+          { name: "Region", uri: "spotify:track:x", restrictions: { reason: "market" } },
+          { name: "Unavailable", uri: "spotify:track:y", is_playable: false },
+          { name: "Night Race", uri: "spotify:track:one", artists: [{ name: "Band" }, null] }] },
+        playlists: { items: [null, { name: "Race mix", uri: "spotify:playlist:mix", owner: { display_name: "Sam" } }] },
+      });
+    }
+    if (url.includes("/player/play")) writes.push([new URL(url).searchParams.get("device_id"), JSON.parse(opts.body)]);
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:old"]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  const hits = await SpotifyMusic._test.searchPlaylists("race & night");
+  assert.deepEqual(Array.from(hits, r => [r.kind, r.name, r.by]), [["song", "Night Race", "Band"], ["playlist", "Race mix", "Sam"]]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.get("q"), "race & night");
+  assert.equal(calls[0].searchParams.get("type"), "track,playlist");
+  assert.equal(calls[0].searchParams.get("limit"), "10");
+  const [song, playlist] = resultPlayButtons(element);
+  assert.equal(song["aria-label"], "Play song Night Race · Band");
+  assert.equal(playlist["aria-label"], "Play playlist Race mix · Sam");
+  song.onclick();
+  await settle();
+  assert.equal(disk.get("apex26.spotify.context"), "spotify:playlist:old");
+  playlist.onclick();
+  await settle();
+  element("sp-search").input({ target: { value: "" } });
+  assert.equal(element("sp-playlist2").value, "spotify:playlist:mix");
+  assert.equal(element("sp-playlist2").children.at(-1).textContent, "Race mix");
+  assert.deepEqual(writes, [
+    ["phone", { uris: ["spotify:track:one"] }],
+    ["phone", { context_uri: "spotify:playlist:mix" }],
+  ]);
+});
+
+test("browser search plays a single song on the SDK device and activates inside the tap", async () => {
+  const calls = [];
+  class Player {
+    addListener(key, cb) { this[key] = cb; }
+    connect() { this.ready({ device_id: "tab" }); return Promise.resolve(true); }
+    activateElement() { calls.push("activated"); }
+  }
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (url.includes("/search?")) return jsonResponse({ tracks: { items: [
+      { name: "Song", uri: "spotify:track:test", artists: [] },
+    ] } });
+    if (url.includes("/player/play")) calls.push([new URL(url).searchParams.get("device_id"), JSON.parse(opts.body)]);
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], [MODE_KEY, "browser"]], dom: "player", globals: { Spotify: { Player } } });
+  await SpotifyMusic._test.connect();
+  await settle();
+  await SpotifyMusic._test.searchPlaylists("song");
+  element("sp-results").children[0].onclick();
+  assert.deepEqual(calls, ["activated"]);
+  await settle();
+  assert.deepEqual(calls[1], ["tab", { uris: ["spotify:track:test"] }]);
+});
+
+test("Spotify filters songs and playlists locally and clears the controls with the search", async () => {
+  const queries = [];
+  const { SpotifyMusic, element, flush } = load(async url => {
+    if (url.includes("/search?")) {
+      queries.push(new URL(url).searchParams.get("q"));
+      return jsonResponse({
+        tracks: { items: [{ name: "Sprint", uri: "spotify:track:sprint" }] },
+        playlists: { items: [{ name: "Sprint", uri: "spotify:playlist:sprint" }] },
+      });
+    }
+    return jsonResponse({ devices: [], items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  const input = element("sp-search"), filters = input.nextElementSibling;
+  assert.equal(filters.hidden, true);
+  input.value = "Sprint";
+  input.input({ target: input });
+  flush();
+  await settle();
+  assert.equal(filters.hidden, false);
+  assert.deepEqual(filters.children.map(button => button.textContent), ["ALL", "SONGS", "PLAYLISTS"]);
+  const check = (index, names) => {
+    assert.deepEqual(filters.children.map(b => b.getAttribute("aria-pressed")),
+      [0, 1, 2].map(i => String(i === index)));
+    assert.deepEqual(resultPlayButtons(element).map(row => row.getAttribute("aria-label")), names);
+  };
+  const song = "Play song Sprint", playlist = "Play playlist Sprint";
+  check(0, [song, playlist]);
+  filters.children[1].onclick();
+  check(1, [song]);
+  filters.children[2].onclick();
+  check(2, [playlist]);
+  filters.children[0].onclick();
+  check(0, [song, playlist]);
+  input.value = "";
+  input.input({ target: input });
+  flush();
+  await settle();
+  assert.equal(filters.hidden, true);
+  assert.equal(element("sp-results").childElementCount, 0);
+  assert.deepEqual(queries, ["Sprint"]);
+});
+
+test("a mixed response keeps relinked songs and usable playlists when sibling records are malformed", async () => {
+  const requests = [];
+  const { SpotifyMusic } = load(async url => {
+    requests.push(new URL(url));
+    return jsonResponse({
+      tracks: { items: [
+        { name: "Invalid", uri: 12 },
+        { name: "Demo", uri: "spotify:track:localMarket", is_playable: true,
+          linked_from: { uri: "spotify:track:otherMarket" }, artists: [null, { name: "Artist" }] },
+      ] },
+      playlists: { items: [null, { name: "Corrupt", uri: {} },
+        { name: "Liked", uri: "spotify:playlist:valid", owner: null }] },
+    });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]] });
+  const term = 'artist:"Björk" + racing & #1 🏁';
+  const hits = await SpotifyMusic._test.searchPlaylists(term);
+  assert.equal(requests[0].searchParams.get("q"), term);
+  assert.deepEqual(Array.from(hits, r => [r.kind, r.uri, r.by]),
+    [["song", "spotify:track:localMarket", "Artist"], ["playlist", "spotify:playlist:valid", ""]]);
+});
+
+test("another search during Retry-After does not call Spotify, and disconnect clears the hold", async () => {
+  let count = 0;
+  const { SpotifyMusic, disk } = load(async url => {
+    if (!url.includes("/search?")) return new Response(null, { status: 204 });
+    if (++count === 1) return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+    return jsonResponse({ tracks: { items: [{ name: "Next", uri: "spotify:track:next" }] } });
+  }, { disk: [[TOKEN_KEY, liveToken("first")]] });
+  await SpotifyMusic._test.searchPlaylists("first");
+  await SpotifyMusic._test.searchPlaylists("another");
+  assert.equal(count, 1);
+  SpotifyMusic._test.disconnect();
+  disk.set(TOKEN_KEY, liveToken("second"));
+  const hits = await SpotifyMusic._test.searchPlaylists("second");
+  assert.equal(count, 2);
+  assert.equal(hits[0].uri, "spotify:track:next");
+});
+
+test("race resume preserves a manual Spotify pause until explicit Play", async () => {
+  const audio = fakeAudio(), writes = [];
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (opts.method === "PUT") { writes.push(new URL(url).pathname); return new Response(null, { status: 204 }); }
+    if (url.endsWith("/player")) return jsonResponse({ is_playing: true, item: { name: "Run" }, device: { id: "phone" } });
+    return jsonResponse({ devices: [{ id: "phone", is_active: true }], items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", globals: { GameAudio: audio.GameAudio } });
+  await SpotifyMusic._test.connect();
+  element("as-sp-pause").click();
+  await settle();
+  audio.backend.start();
+  await settle();
+  assert.deepEqual(writes, ["/v1/me/player/pause"]);
+  SpotifyMusic.togglePlayback();
+  await settle();
+  assert.deepEqual(writes, ["/v1/me/player/pause", "/v1/me/player/play"]);
+});
+
+test("blocked session storage prevents an unusable Spotify sign-in redirect", async () => {
+  const { SpotifyMusic } = load(async () => jsonResponse({}), {
+    disk: [[TOKEN_KEY, ""]], globals: { crypto: webcrypto, btoa,
+      sessionStorage: { getItem() { return null; }, setItem() { throw new Error("blocked"); }, removeItem() {} } },
+  });
+  await SpotifyMusic._test.connect();
+  assert.equal(SpotifyMusic.status().message, "Spotify sign-in needs session storage. Allow site storage and press CONNECT again.");
+});
+
+test("Spotify search marks only the latest selection when remote replies arrive out of order", async () => {
+  const replies = [];
+  const { SpotifyMusic, element } = load(async url => {
+    if (url.includes("/search?")) return jsonResponse({
+      tracks: { items: [{ name: "Pole", uri: "spotify:track:pole" }] },
+      playlists: { items: [{ name: "Grid", uri: "spotify:playlist:grid" }] },
+    });
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.includes("/player/play")) return new Promise(resolve => replies.push(resolve));
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  await SpotifyMusic._test.searchPlaylists("grid");
+  const song = () => resultPlayButtons(element)[0], playlist = () => resultPlayButtons(element)[1];
+  song().onclick();
+  await settle();
+  assert.equal(song().dataset.playState, "pending");
+  assert.equal(song().getAttribute("aria-busy"), "true");
+  playlist().onclick();
+  await settle();
+  assert.equal(replies.length, 2);
+  assert.equal(playlist().dataset.playState, "pending");
+  replies[1](new Response(null, { status: 204 }));
+  await settle();
+  replies[0](jsonResponse({ error: { message: "Forbidden" } }, 403));
+  await settle();
+  assert.equal(song().dataset.playState, "");
+  assert.equal(playlist().dataset.playState, "confirmed");
+  assert.equal(playlist().getAttribute("aria-current"), "true");
+  assert.equal(element("sp-playlist2").dataset.playState, "confirmed");
+  element("sp-search").nextElementSibling.children[2].onclick();
+  assert.equal(resultPlayButtons(element)[0].dataset.playState, "confirmed");
+  resultPlayButtons(element)[0].onclick();
+  await settle();
+  replies[2](new Response(null, { status: 429, headers: { "Retry-After": "10" } }));
+  await settle();
+  const failed = resultPlayButtons(element)[0];
+  assert.equal(failed.dataset.playState, "error");
+  assert.notEqual(failed.getAttribute("aria-current"), "true");
+  assert.notEqual(failed.getAttribute("aria-busy"), "true");
+});
+
+test("Spotify browse pages without playing, skips unavailable songs and ignores late pages after switching to Liked Songs", async () => {
+  const pages = [], writes = [];
+  let reply;
+  const { SpotifyMusic, disk, element } = load(async (url, opts) => {
+    if (url.includes("/search?")) return jsonResponse({
+      playlists: { items: [{ name: "Grid", uri: "spotify:playlist:grid" }] },
+    });
+    if (url.includes("/playlists/grid/items?")) {
+      const params = new URL(url).searchParams;
+      pages.push([params.get("limit"), params.get("offset")]);
+      if (params.get("offset") === "20") return new Promise(resolve => { reply = resolve; });
+      return jsonResponse({ total: 21, next: "https://api.spotify.com/v1/playlists/grid/items?offset=20",
+        items: [{ item: { name: "A", uri: "spotify:track:a" } },
+          { track: { name: "B", uri: "spotify:track:b" } },
+          { track: { name: "Blocked", uri: "spotify:track:c", is_playable: false } },
+          ...Array(17).fill(null)] });
+    }
+    if (url.includes("/me/tracks?")) return jsonResponse({ total: 1, next: null,
+      items: [{ track: { name: "Liked", uri: "spotify:track:liked" } }] });
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.includes("/player/play")) writes.push(JSON.parse(opts.body));
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")], ["apex26.spotify.context", "spotify:playlist:old"]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  await SpotifyMusic._test.searchPlaylists("grid");
+  element("sp-results").children[0].children[1].onclick();
+  await settle();
+  const tracks = element("sp-tracks");
+  assert.equal(tracks.childElementCount, 2);
+  assert.equal(element("sp-tracks-next").disabled, false);
+  element("sp-tracks-next").click();
+  await settle();
+  assert.deepEqual(pages, [["20", "0"], ["20", "20"]]);
+  element("sp-liked").click();
+  await settle();
+  reply(jsonResponse({ total: 21, next: null, items: [{ item: { name: "Late", uri: "spotify:track:late" } }] }));
+  await settle();
+  assert.equal(tracks.childElementCount, 1);
+  assert.deepEqual(writes, []);
+  tracks.children[0].onclick();
+  await settle();
+  assert.deepEqual(writes, [{ uris: ["spotify:track:liked"] }]);
+  assert.equal(disk.get("apex26.spotify.context"), "spotify:playlist:old");
+});
+
+test("Spotify hides remote volume for unsupported phones even when a numeric level exists", async () => {
+  const { SpotifyMusic, element } = load(async url => url.endsWith("/devices")
+    ? jsonResponse({ devices: [{ id: "phone", name: "Phone", is_active: true, volume_percent: 32, supports_volume: false }] })
+    : new Response(null, { status: 204 }), { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  assert.equal(element("sp-vol-row").hidden, true);
+  assert.equal(element("sp-vol").disabled, true);
+  assert.equal(element("sp-vol-note").textContent, "Spotify reports remote volume is off for Phone. Use the device controls.");
+});
+
+test("a 403 hides the volume row for that Spotify device only and the next poll cannot reinstate it", async () => {
+  const intervals = [], writes = [];
+  const phone = { id: "phone", name: "Phone", is_active: true, volume_percent: 25, supports_volume: true };
+  const speaker = { id: "speaker", name: "Speaker", volume_percent: 30, supports_volume: true };
+  const { SpotifyMusic, element, flush } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [phone, speaker] });
+    if (url.endsWith("/player") && opts.method !== "PUT") return jsonResponse({ device: phone });
+    if (url.includes("/volume")) {
+      writes.push(new URL(url).searchParams.get("device_id"));
+      return new Response(null, { status: 403 });
+    }
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", intervals });
+  await SpotifyMusic._test.connect();
+  assert.equal(element("sp-vol-row").hidden, false);
+  SpotifyMusic._test.setDeviceVolume(50);
+  flush();
+  await settle();
+  await intervals[0]();
+  assert.equal(element("sp-vol-row").hidden, true);
+  assert.equal(element("sp-vol").disabled, true);
+  SpotifyMusic._test.setDeviceVolume(65);
+  flush();
+  await settle();
+  assert.deepEqual(writes, ["phone"]);
+  await element("sp-device2").change({ target: { value: "speaker" } });
+  assert.equal(element("sp-vol-row").hidden, false);
+  assert.equal(element("sp-vol").disabled, false);
+});
+
+test("Spotify volume stays adjustable for unknown support and stops when the phone explicitly reports false", async () => {
+  let phone = { id: "phone", name: "iPhone", is_active: true, volume_percent: 100 };
+  const { SpotifyMusic, element } = load(async url => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [phone] });
+    if (url.endsWith("/player")) return jsonResponse({ device: phone });
+    return jsonResponse({ items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  assert.equal(element("sp-vol").disabled, false);
+  phone = { ...phone, supports_volume: false };
+  await element("sp-refresh2").click();
+  await settle();
+  assert.equal(element("sp-vol-row").hidden, true);
+  phone = { ...phone, supports_volume: true };
+  await element("sp-refresh2").click();
+  await settle();
+  assert.equal(element("sp-vol-row").hidden, false);
+});
+
+test("rapid Remote resume waits for the actual pause response and never starts the saved playlist", async () => {
+  const writes = [], intervals = [];
+  let finishPause;
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (opts.method === "PUT") {
+      writes.push([new URL(url).pathname, opts.body]);
+      if (url.includes("/pause")) return new Promise(resolve => { finishPause = resolve; });
+      return new Response(null,{status:204});
+    }
+    if (url.endsWith("/player")) return jsonResponse({is_playing:true,item:{name:"Night"},device:{id:"phone"}});
+    return jsonResponse({devices:[{id:"phone",is_active:true}],items:[]});
+  }, {disk:[[TOKEN_KEY,liveToken("live")],["apex26.spotify.context","spotify:playlist:saved"]],dom:"player",intervals});
+  await SpotifyMusic._test.connect();
+  await settle();
+  element("sp-toggle").click();
+  await settle();
+  await intervals[0]();
+  assert.equal(element("sp-toggle")["aria-label"], "Play");
+  element("sp-toggle").click();
+  await settle();
+  assert.deepEqual(writes.map(w => w[0]), ["/v1/me/player/pause"]);
+  finishPause(new Response(null,{status:204}));
+  await settle();
+  assert.deepEqual(writes.at(-1), ["/v1/me/player/play", "{}"]);
+  assert.equal(SpotifyMusic.status().paused, false);
+});
+
+test("an old playing report after a successful manual pause cannot swallow the next Play tap", async () => {
+  const intervals = [], writes = [];
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (opts.method === "PUT") { writes.push(new URL(url).pathname); return new Response(null,{status:204}); }
+    if (url.endsWith("/player")) return jsonResponse({is_playing:true,item:{name:"Lap"},device:{id:"phone"}});
+    return jsonResponse({devices:[{id:"phone",is_active:true}],items:[]});
+  }, {disk:[[TOKEN_KEY,liveToken("live")]],dom:"player",intervals});
+  await SpotifyMusic._test.connect();
+  await settle();
+  element("as-sp-pause").click();
+  await settle();
+  await intervals[0]();
+  element("as-sp-play").click();
+  await settle();
+  assert.deepEqual(writes, ["/v1/me/player/pause","/v1/me/player/play"]);
+});
+
+test("Remote resumes a paused queue when Spotify briefly returns 204 and ignores the stale paused reply", async () => {
+  const intervals = [], bodies = [];
+  let report = {is_playing:true,item:{name:"Lap"},device:{id:"phone"}};
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (opts.method === "PUT") {
+      if (url.includes("/play?")) bodies.push(JSON.parse(opts.body));
+      return new Response(null,{status:204});
+    }
+    if (url.endsWith("/player")) return report ? jsonResponse(report) : new Response(null,{status:204});
+    return jsonResponse({devices:[{id:"phone",is_active:true}],items:[]});
+  }, {disk:[[TOKEN_KEY,liveToken("live")],["apex26.spotify.context","spotify:playlist:saved"]],dom:"player",intervals});
+  await SpotifyMusic._test.connect();
+  element("sp-toggle").click();
+  await settle();
+  report = null;
+  await intervals[0]();
+  element("sp-toggle").click();
+  await settle();
+  assert.deepEqual(bodies, [{}]);
+  report = {is_playing:false,item:{name:"Lap"},device:{id:"phone"}};
+  await intervals[0]();
+  assert.equal(SpotifyMusic.status().paused, false);
+});
+
 test("Spotify browser autoplay failure shows a gesture retry and clears on confirmed playback", async () => {
   const handlers = {}, actions = [];
   const { SpotifyMusic, window, element } = load(() => Promise.resolve(jsonResponse({ devices: [], items: [] })), {
@@ -1338,10 +2412,12 @@ test("Spotify browser autoplay failure shows a gesture retry and clears on confi
   const playing = { track_window: { current_track: { name: "Song" } }, paused: false };
   handlers.player_state_changed(playing);
   handlers.autoplay_failed();
-  const hint = "Spotify playback was blocked by the browser. Press PLAY in Spotify to retry.";
+  const hint = "Your browser blocked autoplay. Tap PLAY here to start Spotify.";
   assert.equal(SpotifyMusic.status().message, hint);
   element("sp-toggle").click();
-  assert.deepEqual(actions, ["activate", "resume"]);
+  // The tap unlocks the browser player; the resume itself goes through the Web
+  // API play call ("IN BROWSER … a Play tap unlocks blocked autoplay").
+  assert.equal(actions[0], "activate");
   handlers.player_state_changed(playing);
   assert.equal(SpotifyMusic.status().message, "Playing.");
   SpotifyMusic._test.disconnect();
