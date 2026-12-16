@@ -192,3 +192,25 @@ test("fit: every ceiling fixture's hangers reach from its housing to the ceiling
   }
   assert.match(read("js/garage/scene.js"), /\bh = hangerSpan\(y\)/, "buildLed builds its rods from hangerSpan");
 });
+
+test("a garage engine start that throws warns once per sequence, not on every frame (#12476 R3)", () => {
+  const warns = [], starts = [];
+  const GameAudio = { setVoice() {}, startEngine() { starts.push(1); throw new Error("no audio context"); }, stopEngine() {}, setEngine() {} };
+  const c = { Math, Object, Number, performance: { now: () => 0 }, GameAudio, Log: { warn: (...a) => warns.push(a) },
+    Teams: { LIST: [{ engine: "v6-test" }] }, G: { soundOn: true, teamIdx: 0, state: "menu" } };
+  vm.createContext(c);
+  const cam = read("js/garage/setup-camera.js");
+  const engine = cam.slice(cam.indexOf("let _outEngine = false"), cam.indexOf("// THE ARRIVAL PREVIEW"));
+  const look = cam.slice(cam.indexOf("let _seqMoodWas = null"), cam.indexOf("function drawDepartureReflection("));
+  vm.runInContext("var driveOut = null, preview = null, exteriorHeld = null, exteriorSequence = false, exteriorVisible = false;\n"
+    + engine + look, c, { filename: absSrc("js/garage/setup-camera.js") });
+  const sequenceLook = vm.runInContext("sequenceLook", c);
+  const pose = { active: true, sound: true, x: 0, z: 0 };
+  for (let i = 0; i < 3; i++) sequenceLook(pose);
+  assert.equal(starts.length, 1, "one start attempt for the sequence");
+  assert.equal(warns.length, 1, "one warn for the sequence");
+  sequenceLook(null);   // the sequence ends: the next one tries again
+  sequenceLook(pose); sequenceLook(pose);
+  assert.equal(starts.length, 2, "a new sequence retries once");
+  assert.equal(warns.length, 2);
+});

@@ -257,17 +257,19 @@ function stepDriveOut(held = false) {
 // own start/stop, so the race's startEngine (js/game.js, with its venue) builds
 // a fresh graph exactly as it did before: stopDriveOut always stops this one.
 let _outEngine = false, _outPrev = null;
+// false: a start threw (#12476 R3).
 function driveOutEngine(on) {
   if (on && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.startEngine) {
     try {
       const team = Teams.LIST[G.teamIdx];
       if (GameAudio.setVoice) GameAudio.setVoice(team && team.engine);
       GameAudio.startEngine(); _outEngine = true; _outPrev = null;
-    } catch (e) { _outEngine = false; Log.warn("audio", "garage engine failed", e); }
+    } catch (e) { _outEngine = false; Log.warn("audio", "garage engine failed", e); return false; }
   } else if (!on && _outEngine) {
     _outEngine = false; _outPrev = null;
     try { GameAudio.stopEngine(); if (GameAudio.setSkid) GameAudio.setSkid(0, false); } catch (_) { /* already down */ }
   }
+  return true;
 }
 function driveOutSound(pose, gap) {
   const p = _outPrev, dx = p ? pose.x - p.x : 0, dz = p ? pose.z - p.z : 0;
@@ -338,6 +340,7 @@ function previewPhases(p) {
     .filter((m, i, a) => m.t < len - 1e-3 && !(a[i + 1] && a[i + 1].t - m.t < 1e-3));
 }
 const phaseAt = (marks, t) => marks.reduce((on, m) => (m.t <= t + 1e-6 ? m : on), marks[0]);
+let _tx = null;   // the bar's nodes, resolved once (#12476 R6)
 function transport() {
   const stop = $("ga-preview-stop");
   if (typeof document === "undefined" || !stop || !stop.insertAdjacentHTML || $("ga-transport")) return;
@@ -361,27 +364,26 @@ function transport() {
   $("ga-edit").onclick = () => previewEdit(!(preview && preview.editing));
 }
 // The bar's readout: the play state, the scrub position, the time and the caption,
-// and the phase marks (rebuilt only when the sequence's beats move).
+// and the phase marks, built once per cfg and direction (p.phases is cleared when either changes).
 function previewSync(pose) {
   const p = preview;
   if (!p) return;
-  const len = previewLen(p), t = Math.min(p.t, len), set = (el, k, v) => { if (el && el[k] !== v) el[k] = v; };
+  if (!_tx) { _tx = {}; for (const k of ["transport", "play", "loop", "edit", "scrub", "time", "marks", "phase"]) _tx[k] = $("ga-" + k); }
+  const n = _tx, len = previewLen(p), t = Math.min(p.t, len), set = (el, k, v) => { if (el && el[k] !== v) el[k] = v; };
   const press = (el, on) => { if (el && el.setAttribute) Dom.paintPressed(el, on); };
-  const play = $("ga-play");
-  set(play, "textContent", p.paused ? "PLAY" : "PAUSE"); press(play, p.paused);
-  press($("ga-loop"), p.loop); press($("ga-edit"), p.editing);
-  set($("ga-scrub"), "value", String(Math.round(t / (len || 1) * 1000)));
-  set($("ga-time"), "textContent", t.toFixed(1) + " / " + len.toFixed(1) + " s \u00b7 " + (pose || previewPose(p)).label);
-  const marks = previewPhases(p), on = phaseAt(marks, t), key = p.dir + marks.map((m) => m.id + m.t.toFixed(3)).join();
-  if (p.marked !== key) {
-    p.marked = key;
-    set($("ga-marks"), "innerHTML", marks.map((m) => '<i data-phase="' + m.id + '" style="left:'
+  set(n.play, "textContent", p.paused ? "PLAY" : "PAUSE"); press(n.play, p.paused);
+  press(n.loop, p.loop); press(n.edit, p.editing);
+  set(n.scrub, "value", String(Math.round(t / (len || 1) * 1000)));
+  set(n.time, "textContent", t.toFixed(1) + " / " + len.toFixed(1) + " s \u00b7 " + (pose || previewPose(p)).label);
+  if (!p.phases) {
+    const marks = p.phases = previewPhases(p);
+    set(n.marks, "innerHTML", marks.map((m) => '<i data-phase="' + m.id + '" style="left:'
       + (m.t / (len || 1) * 100).toFixed(2) + '%"></i>').join(""));
-    set($("ga-phase"), "innerHTML", marks.map((m) => '<option value="' + m.id + '">' + m.name + " \u00b7 " + m.t.toFixed(1) + " s</option>").join(""));
+    set(n.phase, "innerHTML", marks.map((m) => '<option value="' + m.id + '">' + m.name + " \u00b7 " + m.t.toFixed(1) + " s</option>").join(""));
   }
-  set($("ga-phase"), "value", on.id);
-  set($("ga-phase"), "hidden", !p.editing);
-  const bar = $("ga-transport"); if (bar && bar.toggleAttribute) bar.toggleAttribute("data-editing", p.editing);
+  set(n.phase, "value", phaseAt(p.phases, t).id);
+  set(n.phase, "hidden", !p.editing);
+  if (n.transport && n.transport.toggleAttribute) n.transport.toggleAttribute("data-editing", p.editing);
 }
 /** JUMP TO: hold the first frame of a phase (by id). */
 function previewPhase(id) {
@@ -392,8 +394,14 @@ function previewPhase(id) {
 function previewPause(on) {
   if (!preview) return;
   preview.paused = !!on;
-  if (!on) { if (preview.t >= previewLen(preview)) preview.t = 0; if (preview.editing) previewEdit(false); }
+  if (!on) { if (preview.t >= previewLen(preview)) previewRewind(preview, 0); if (preview.editing) previewEdit(false); }
   previewSync();
+}
+// A clock jump (seek, PLAY at the end, LOOP): travel accumulators must not keep it (#12476 R2).
+function previewRewind(p, t) {
+  p.t = t;
+  if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.resetTravel) GarageDepartureWheels.resetTravel(p);
+  else if (p.travel) p.travel.primed = false;
 }
 // A NaN dt would stick in setupPreviewAz: steppers read it as 0 (#10168 G5). Here, inside the
 // ARRIVAL PREVIEW slice garage-arrival.test.mjs loads.
@@ -401,10 +409,7 @@ function finiteDt(dt) { return Number.isFinite(dt) ? dt : 0; }
 function previewSeek(t) {
   if (!preview) return;
   preview.paused = true;
-  preview.t = Math.max(0, Math.min(previewLen(preview), finiteDt(t)));
-  // Absolute CUT distance reseeds itself; travel accumulators must not keep a scrub jump.
-  if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.resetTravel) GarageDepartureWheels.resetTravel(preview);
-  else if (preview.travel) preview.travel.primed = false;
+  previewRewind(preview, Math.max(0, Math.min(previewLen(preview), finiteDt(t))));
   previewSync();
 }
 // EDIT: hold the frame and show the panel over the room; off hides it again.
@@ -420,6 +425,7 @@ function previewEdit(on) {
 function refreshPreview() {
   if (!preview) return;
   preview.cfg = GarageArrival.carryPlayback(preview.cfg, previewCfg(preview.sequence));
+  preview.phases = null;
   preview.t = Math.min(preview.t, previewLen(preview));
   previewSync();
 }
@@ -428,7 +434,7 @@ function startArrivalPreview(dir, btn) {
   const d = dir === "pitExit" || dir === "out" ? "out" : dir === "home" ? "home" : "in";
   // From EDIT, PREVIEW IN / OUT switch the running preview's direction.
   if (preview && preview.editing) {
-    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, t: 0, btn: btn || preview.btn });
+    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, phases: null, t: 0, btn: btn || preview.btn });
     previewEdit(false); previewPause(false);
     return true;
   }
@@ -436,7 +442,7 @@ function startArrivalPreview(dir, btn) {
   const cs = $("carsetup");
   if (preview || driveOut || (cs && !cs.hidden)) return false;   // the garage or the RACE! drive-out owns the room
   transport();
-  preview = { t: 0, cfg: previewCfg(dir), sequence: dir, dir: d, was: G.setupPreviewOn, btn, paused: false, loop: false, editing: false, marked: null };
+  preview = { t: 0, cfg: previewCfg(dir), sequence: dir, dir: d, was: G.setupPreviewOn, btn, paused: false, loop: false, editing: false };
   Log.info("game", "SetupCamera.preview " + preview.dir);
   G.setupPreviewOn = true;
   const inner = $("garrival-inner");
@@ -451,11 +457,7 @@ function startArrivalPreview(dir, btn) {
 function stepPreview(dt) {   // dt: renderSetupPreview's, already finite (#10168 G5)
   const p = preview;
   if (!p.paused) p.t += Math.min(0.1, Math.max(0, dt)) * p.cfg.speed * GarageArrival.rate(p.cfg, p.dir, p.t);
-  if (p.loop && !p.paused && p.t >= previewLen(p)) {
-    p.t = 0;
-    if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.resetTravel) GarageDepartureWheels.resetTravel(p);
-    else if (p.travel) p.travel.primed = false;
-  }
+  if (p.loop && !p.paused && p.t >= previewLen(p)) previewRewind(p, 0);
   const pose = previewPose(p);
   previewSync(pose);
   if (pose.active) return pose;
@@ -1097,14 +1099,15 @@ let _bayAt = 0, _bayAcc = 0, _bayBusy = true, refusal = "";   // refusal: why th
 // speed. Never a pushed car (pose.engine false), never over the RACE! drive-out
 // (which runs its own), and never a preview over a race in progress, whose own
 // engine graph it would stop.
-let _seqMoodWas = null, _seqBars = false, _seqSound = false, _seqSoundAt = 0;
+// _seqDead: a throwing start is tried once per sequence (#12476 R3).
+let _seqMoodWas = null, _seqBars = false, _seqSound = false, _seqSoundAt = 0, _seqDead = false;
 const _seqCue = { id: null, t: 0 };   // the ctx.cue record, reused every frame
 function sequenceLook(p) {
   const on = !!(p && p.active), want = on && p.mood;
   if (!on) { exteriorHeld = null; exteriorSequence = false; exteriorVisible = false; }
   const sound = on && !!p.sound && p.engine !== false && !driveOut && !(preview && G.state === "race");
-  if (sound && !_seqSound && !_outEngine) { driveOutEngine(true); _seqSound = _outEngine; _seqSoundAt = 0; }
-  else if (!sound && _seqSound) { _seqSound = false; driveOutEngine(false); }
+  if (sound && !_seqSound && !_outEngine && !_seqDead) { _seqDead = !driveOutEngine(true); _seqSound = _outEngine; _seqSoundAt = 0; }
+  else if (!sound) { _seqDead = false; if (_seqSound) { _seqSound = false; driveOutEngine(false); } }
   if (sound && _seqSound) { const now = performance.now(); driveOutSound(p, _seqSoundAt ? (now - _seqSoundAt) / 1000 : 0); _seqSoundAt = now; }
   if (typeof GarageScene !== "undefined" && GarageScene.mood) {
     if (want && GarageScene.mood() !== want) { if (_seqMoodWas === null) _seqMoodWas = GarageScene.mood(); GarageScene.mood(want); }
