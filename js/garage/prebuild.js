@@ -176,11 +176,21 @@ const GaragePrebuild = (function () {
     let quietSince = null;   // first read starts it: the clock may not exist yet at create()
     const noisy = () => { quietSince = now(); };
     const quietMs = () => { if (quietSince === null) quietSince = now(); return now() - quietSince; };
-    if (typeof addEventListener === "function") {
-      for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "visibilitychange"]) {
-        addEventListener(ev, noisy, { capture: true, passive: true });
-      }
+    // The window listeners, kept so stop() removes them all (#12461 H6); start() puts them back.
+    const subs = [];   // [event, handler, capture]
+    let listening = false;
+    const listen = (ev, fn, capture = true) => { subs.push([ev, fn, capture]); };
+    function attach() {
+      if (listening || typeof addEventListener !== "function") return;
+      listening = true;
+      for (const [ev, fn, capture] of subs) addEventListener(ev, fn, capture ? { capture: true, passive: true } : undefined);
     }
+    function detach() {
+      if (!listening || typeof removeEventListener !== "function") return;
+      listening = false;
+      for (const [ev, fn, capture] of subs) removeEventListener(ev, fn, capture ? { capture: true } : undefined);
+    }
+    for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "visibilitychange"]) listen(ev, noisy);
     const ui = () => { const u = d.ui(); return u && u.state ? u.state() : null; };
     const kind = () => homeKind(ui());
     const gfxWarming = () => !!(G.gfx.warming && G.gfx.warming());
@@ -344,10 +354,8 @@ const GaragePrebuild = (function () {
     }
     // A phone leaving the page (tab switch, app switch, bfcache) frees its title prebuild; the
     // next visit gets a fresh budget. Refused under an open garage (release() says so).
-    if (typeof addEventListener === "function") {
-      // Menu only: mid-race the pit-garage room stays for the next stop (#5051, #7720).
-      addEventListener("pagehide", () => { if (!phoneNow() || G.state !== "menu") return; phoneSpent = 0; release(); });
-    }
+    // Menu only: mid-race the pit-garage room stays for the next stop (#5051, #7720).
+    listen("pagehide", () => { if (!phoneNow() || G.state !== "menu") return; phoneSpent = 0; release(); }, false);
     // INTENT PREFETCH (#7706 Phase 4). A pointerdown on a door into the garage (GARAGE, the
     // select car card, START RACE) starts the CPU steps a few hundred ms before the click
     // lands. No idle, quiet or budget wait: the player is going there, and the tap would
@@ -371,9 +379,7 @@ const GaragePrebuild = (function () {
       if (e.type !== "pointermove") { press.gone = true; return; }   // pointercancel, pointerup
       if (Math.hypot((+e.clientX || 0) - press.x, (+e.clientY || 0) - press.y) > INTENT_SLOP_PX) press.gone = true;
     }
-    if (typeof addEventListener === "function") {
-      for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) addEventListener(ev, onPress, { capture: true, passive: true });
-    }
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) listen(ev, onPress);
     // No press on record (a keyboard or scripted call) counts as held.
     const held = (p) => !p || !p.gone;
     function intent(from) {
@@ -412,8 +418,8 @@ const GaragePrebuild = (function () {
       }, wait);
       return true;
     }
-    function start() { if (!timer) timer = setTimeout(tick, POLL_MS); }
-    function stop() { clearTimeout(timer); timer = 0; try { unwatch(); } catch (_) { /* once */ } unwatch = () => {}; }
+    function start() { attach(); if (!timer) timer = setTimeout(tick, POLL_MS); }
+    function stop() { clearTimeout(timer); timer = 0; try { unwatch(); } catch (_) { /* once */ } unwatch = () => {}; detach(); }
     // THE MEASURE: tap (markOpen, in openGarage) to the first garage frame that
     // DREW, plus the time spent inside the frame calls on the way.
     function markOpen(from) { open = { from, visit: ++visits, at: now(), work: 0, calls: 0, prebuilt: ready() }; if (from !== "pit") coverUp(); }
@@ -522,6 +528,7 @@ const GaragePrebuild = (function () {
     }
     // RACE SETTINGS moved its circuit, weather or hour: key the drive-out's exterior on it now (#5660).
     const prewarmExterior = () => { if (cam.prewarmExterior) cam.prewarmExterior(); };
+    attach();
     _instance = { run, start, stop, markOpen, timed, holdCover, state, setEnabled, release, prewarmExterior, intent };
     return _instance;
   }
