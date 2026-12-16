@@ -1,5 +1,5 @@
 /* Apex 26 — the data hub's LIVE tab: polls OpenF1 for the running session's
-   positions/gaps/weather. mergePositionBatch/mergeIntervalBatch/mergeWeatherBatch fold a delta
+   positions/gaps/weather. mergePositionBatch/mergeIntervalBatch fold a delta
    batch onto per-driver state so a live/liveIntervals cursor never replays. */
 const DataLive = (function () {
   "use strict";
