@@ -501,3 +501,20 @@ test("the [disabled] observer watches host screens, never documentElement, and s
   disabledObs.fn([{ target: src, attributeName: "disabled" }]);
   assert.equal(timers.length, 1, "a disabled toggle on a non-#pmsettings screen refreshes");
 });
+
+test("Spotify connecting clears the old disabled reason when Play becomes available", () => {
+  const { el, d, Deps } = boot();
+  const wrap = el("details", "as-sp-wrap");
+  el("input", "as-sp-id", wrap).value = "example";
+  const play = el("button", "as-sp-play", wrap);
+  wrap.dataset.spState = "configured";
+  play.disabled = true;
+  Deps.refresh();
+  const reason = d.getElementById(play.getAttribute("aria-describedby"));
+  assert.equal(reason.textContent, "CONNECT Spotify first");
+  wrap.dataset.spState = "connected";
+  play.disabled = false;
+  Deps.refresh();
+  assert.equal(reason.hidden, true);
+  assert.equal(play.hasAttribute("aria-describedby"), false);
+});
