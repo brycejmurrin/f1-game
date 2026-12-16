@@ -9,7 +9,7 @@ import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, p
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -1796,4 +1796,38 @@ test("anchor rotation: lineage --next prints the successor's lineage from the ne
   [rc, out] = run("u");
   assert.equal(rc, 1);
   assert.equal(out[0].split(" — ")[0], "= brief lineage-unknown");
+});
+
+// #12654: the block's sentinel:/shepherd: line is a fleet session's link (FLEET, not ORPHAN); anchors get their own rows.
+test("lineage: block-named fleet sessions read FLEET, anchors are listed as ANCHOR rows (#12654)", () => {
+  const texts = [fullBlock("session_old", "2026-12-15T20:00:00Z"),
+    fullBlock("session_now", "2026-12-16T07:00:00Z", `predecessor: session_old\n${ANCHOR_LINE}sentinel: session_sent23\nshepherd: session_shep18\n`)];
+  const sessions = [
+    { id: "session_now", parent_session_id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", status_bucket: "working" },
+    { id: "session_017Yzwxzh2pzVA1BoLQ6ydzw", status_bucket: "idle", title: "anchor R1" },
+    { id: "session_017YzwxyJtYm9pLPw6RsjhnG", session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "completed", title: "anchor R2" },
+    { id: "session_sent23", parent_session_id: "session_old", status_bucket: "working", title: "PR sentinel w-i · 23" },
+    { id: "session_shep18", parent_session_id: "session_iosRoot", status_bucket: "idle", title: "PR shepherd w-i · 18" },
+    { id: "session_w1", parent_session_id: "session_now", status_bucket: "working", title: "ISSUE 1" },
+    { id: "session_w0", parent_session_id: "session_old", status_bucket: "working", title: "ISSUE 0" },
+  ];
+  const { blocks } = parseOrchestratorBlocks(texts);
+  assert.deepEqual(lineageSessions({ blocks, sessions }).map((r) => [r.id, r.role, r.fleet || "-"]),
+    [["session_sent23", "fleet", "sentinel"], ["session_shep18", "fleet", "shepherd"], ["session_w1", "worker", "-"], ["session_w0", "worker", "-"]]);
+  assert.deepEqual(anchorRows({ blocks, sessions }).map((a) => [a.slot, a.state]), [["primary", "live"], ["backup", "archived"]]);
+  const out = [];
+  const files = { b: JSON.stringify(texts), s: JSON.stringify({ data: sessions }) };
+  assert.equal(main(["lineage", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.deepEqual(out.slice(0, 6), [
+    "ANCHOR session_017Yzwxzh2pzVA1BoLQ6ydzw primary idle — anchor R1",
+    "ANCHOR session_017YzwxyJtYm9pLPw6RsjhnG backup ARCHIVED — anchor R2",
+    "FLEET  session_sent23 working sentinel (block line) — PR sentinel w-i · 23",
+    "FLEET  session_shep18 idle shepherd (block line) — PR shepherd w-i · 18",
+    "CHILD  session_w1 working parent session_now — ISSUE 1",
+    "ORPHAN session_w0 working parent session_old — ISSUE 0",
+  ]);
+  assert.equal(out[6], "= brief lineage — 4 live session(s) under the block chain, 1 under a predecessor (message them as the newest block's session_now), 2 fleet, 2 anchor(s) — one is gone: name a new anchor in the block and tell Bryce");
+  const json = [];
+  main(["lineage", "--blocks", "b", "--sessions", "s", "--json"], { log: (l) => json.push(l), read: (f) => files[f] });
+  assert.deepEqual(JSON.parse(json[0]).anchors.map((a) => a.id), ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
 });

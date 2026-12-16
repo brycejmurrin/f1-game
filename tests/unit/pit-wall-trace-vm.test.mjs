@@ -74,14 +74,15 @@ const GOLDEN = {
   // each lap and stint. At 480 s: dry 8 cars have stopped once, wet 3, safety car 1, red flag 0.
   // #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker; PIT_TRACE_PRINT=1): all four
   // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
-  dry: "46ea8c5209edf2d4",
+  // #12433 (PR #12675): an AI car in a wake loses grip off its wings only (PlayerForces.wakeAeroGrip), not off its whole grip; clear air is bit-identical (DirtyAir.mul returns 1, the old expression runs), so the field moves only through cars inside a wake (PIT_TRACE_PRINT=1): all four move; passing traffic changes who is where at the 120-480 s checkpoints.
+  dry: "0d3ea4a3ec94cfae",
   // #10588 TR7: intermediates leave the blanket at 60 C, so the wet stint
   // moves. The 480 s row is still all inters; three cars have stopped once.
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
-  wet: "c77124a8f1f29053",
-  "safety car": "2e88583456667b90",
-  "red flag": "36b1b0ce5922460d",
+  wet: "f543d1ac637fd9c6",
+  "safety car": "2a7f8d6c13fa8a03",
+  "red flag": "87bf8f7337af4aac",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

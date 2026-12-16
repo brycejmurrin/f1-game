@@ -75,7 +75,8 @@
 // workers by hand). A brief therefore names no orchestrator session: `render` prints none and `lint` refuses a
 // literal `session_…` on the address or MESSAGE ME line. `lineage` (#8019 A2) lists every live session whose parent
 // is ANY orchestrator in the block chain (lib/roles.mjs lineageSessions), the view `children:true` loses at each
-// rotation. Without --blocks both read #1780's comments over the GitHub API.
+// rotation. It prints each row CHILD / ORPHAN, a session the newest block's `sentinel:` / `shepherd:` line names as
+// FLEET, and the block's `anchor:` sessions as ANCHOR rows (#12654). Without --blocks both read #1780's comments over the GitHub API.
 // `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
 // rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
 // session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
@@ -139,7 +140,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, anchorIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -1186,10 +1187,16 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       return 0;
     }
     const rows = lineageSessions({ blocks, sessions });
-    if (rest.includes("--json")) { log(JSON.stringify({ orchestrator: newest.session, rows }, null, 1)); return 0; }
-    for (const r of rows) log(`${r.current ? "CHILD " : "ORPHAN"} ${r.id} ${r.bucket} parent ${r.parent} — ${r.title.replace(/\s+/g, " ").slice(0, 70)}`);
-    const orphans = rows.filter((r) => !r.current).length;
-    log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})`);
+    // #12654: anchors (D-081) are orchestrators, never lineage rows; list them on their own lines.
+    const anchors = anchorRows({ blocks, sessions });
+    if (rest.includes("--json")) { log(JSON.stringify({ orchestrator: newest.session, rows, anchors }, null, 1)); return 0; }
+    const title = (t) => t.replace(/\s+/g, " ").slice(0, 70);
+    for (const a of anchors) log(`ANCHOR ${a.id} ${a.slot} ${a.state === "live" ? a.bucket : a.state.toUpperCase()}${a.title ? ` — ${title(a.title)}` : ""}`);
+    // A fleet session's link is the block's sentinel:/shepherd: line, not its parent (#12654): FLEET, never ORPHAN.
+    for (const r of rows) log(`${r.role === "fleet" ? "FLEET " : r.current ? "CHILD " : "ORPHAN"} ${r.id} ${r.bucket} ${r.role === "fleet" ? `${r.fleet} (block line)` : `parent ${r.parent}`} — ${title(r.title)}`);
+    const orphans = rows.filter((r) => !r.current && r.role !== "fleet").length;
+    const fleet = rows.filter((r) => r.role === "fleet").length;
+    log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})${fleet ? `, ${fleet} fleet` : ""}${anchors.length ? `, ${anchors.length} anchor(s)${anchors.some((a) => a.state !== "live") ? " — one is gone: name a new anchor in the block and tell Bryce" : ""}` : ""}`);
     notes();
     return 0;
   }

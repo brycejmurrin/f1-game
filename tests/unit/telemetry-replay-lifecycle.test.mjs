@@ -291,6 +291,40 @@ test("insufficient Silverstone coverage with no feed positions keeps timing and 
   replay.dispose();
 });
 
+test("Replay options return focus on Done or Escape and dismiss on outside actions", () => {
+  const h = harness(), replay = create(h, [lane(1)]);
+  const box = replay.element, panel = box.querySelector("[data-replay-options]");
+  const toggle = box.querySelector('[aria-controls="dh-replay-options"]'), done = panel.querySelector("button");
+  const field = panel.querySelector("select"), seek = box.querySelector("input");
+  assert.equal(panel.hidden, true);
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(h.dom.document.activeElement, done);
+  assert.equal(done.textContent, "Done");
+  done.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.dom.document.activeElement, toggle);
+  toggle.click();
+  h.dom.dispatch(field, { type: "focusin", bubbles: true });
+  assert.equal(panel.hidden, false);
+  const escape = { type: "keydown", key: "Escape", bubbles: true };
+  h.dom.dispatch(field, escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(panel.hidden, true);
+  assert.equal(h.dom.document.activeElement, toggle);
+  for (const type of ["pointerdown", "focusin"]) {
+    toggle.click();
+    seek.focus();
+    h.dom.dispatch(seek, { type, bubbles: true });
+    assert.equal(panel.hidden, true);
+    assert.equal(h.dom.document.activeElement, seek);
+  }
+  toggle.click();
+  replay.dispose();
+  assert.equal(panel.hidden, true);
+  assert.equal(box._listeners.get("cancel").length, 0);
+});
+
 test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the replay back", () => {
   const h = harness(), base = h.ctx.el;
   // mini-dom has no <dialog> or replaceWith; give the nodes the few members the popup drives.
@@ -298,6 +332,26 @@ test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the rep
     const node = base(tag, cls, text);
     node.replaceWith = (other) => { const p = node.parentNode; if (!p) return; p.insertBefore(other, node); p.removeChild(node); };
     if (tag === "dialog") {
+      // mini-dom dispatches in registration order only. Model the capture phase
+      // separately so failing to intercept cancel would close the owning dialog.
+      const listen = node.addEventListener, remove = node.removeEventListener;
+      let capture;
+      node.addEventListener = (type, fn, first) => {
+        if (type === "cancel" && first) capture = fn;
+        else listen(type, fn);
+      };
+      node.removeEventListener = (type, fn, first) => {
+        if (type === "cancel" && first && capture === fn) capture = null;
+        else remove(type, fn);
+      };
+      node.back = () => {
+        let stopped = false;
+        const ev = { type: "cancel", target: node, cancelable: true,
+          preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { stopped = true; } };
+        capture?.(ev);
+        if (!stopped) node.dispatchEvent(ev);
+        assert.equal(ev.defaultPrevented, true);
+      };
       node.open = false;
       node.showModal = () => { node.open = true; };
       node.close = () => { if (!node.open) return; node.open = false; node.dispatchEvent({ type: "close" }); };
@@ -309,8 +363,13 @@ test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the rep
   expand.click();
   const popup = h.dom.document.body.querySelector("dialog");
   assert.ok(popup && popup.open, "EXPAND opens the popup");
-  const ev = { type: "cancel", cancelable: true };
-  popup.dispatchEvent(ev);   // js/input/pad-menu.js: inner.dispatchEvent(new Event("cancel", { cancelable: true }))
+  const toggle = popup.querySelector('[aria-controls="dh-replay-options"]');
+  toggle.click();
+  popup.back();
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.dom.document.activeElement, toggle);
+  assert.equal(popup.open, true, "first cancel closes only Options");
+  popup.back();
   assert.equal(popup.open, false, "the cancel closes the popup");
   assert.ok(!popup.parentNode, "the popup leaves the document");
   assert.equal(expand.hidden, false, "the replay is back in its card");
