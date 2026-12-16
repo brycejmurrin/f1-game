@@ -250,6 +250,8 @@ test("read: a ~4.99 MB career section is refused up front, never accepted then r
   assert.equal(legacy.ok, true);
   assert.equal(legacy.sections.career, undefined, "legacy career-v1: the section is left out too");
   assert.deepEqual(legacy.skipped, [{ section: "career", key: null, reason: "too-large" }]);
+  // The writer holds the same cap: never save what the door would refuse.
+  assert.deepEqual(plain(SF.write({ career: near })), { ok: false, reason: "nothing-to-save", skipped: [{ section: "career", key: null, reason: "too-large" }] });
   // Under the section cap it reads as before.
   assert.ok(plain(SF.read(pad(SF.SECTION_CAP.career - 4096))).sections.career);
 });
