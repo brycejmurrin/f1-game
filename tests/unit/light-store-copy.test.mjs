@@ -49,7 +49,7 @@ const TRACKS = [
 
 /* light-store.js declares `const LightStore`, which lands in the context's
    lexical scope rather than on the global object — read it back by name. */
-function loadStore({ presets = {}, saved = null, track = "bahrain", tod = "dusk", weather = "wet" } = {}) {
+function loadStore({ presets = {}, saved = null, track = "bahrain", tod = "dusk", weather = "wet", defs = DEFS } = {}) {
   const stored = { lightTune: saved };
   const liveTracks = {};
   const state = {
@@ -76,7 +76,7 @@ function loadStore({ presets = {}, saved = null, track = "bahrain", tod = "dusk"
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },
-    LightTune: { TUNE_DEFS: DEFS, LT: {} },
+    LightTune: { TUNE_DEFS: defs, LT: {} },
     Tracks: { LIST: TRACKS },
     Math, JSON, Object, Array, Number, isFinite, console,
   });
@@ -335,12 +335,10 @@ test("set() fires only the live effect its knob asks for, once", () => {
 });
 
 test("a reapply knob re-runs applyRaceSettings in a race but not from the menu", () => {
-  const h = loadStore();
   const APPLY = "sunTemp";
-  // sunTemp is in APPLY_RACE_IDS but not in the fixture registry — add it through
-  // the registry the store reads (same array object).
-  const defs = vm.runInContext("LightTune.TUNE_DEFS", h.ctx);
-  defs.push({ id: APPLY, def: 0, min: -1, max: 1 });
+  // sunTemp is in APPLY_RACE_IDS but not in the fixture registry — add it before
+  // create(), which indexes the registry once (#12533).
+  const h = loadStore({ defs: [...DEFS, { id: APPLY, def: 0, min: -1, max: 1 }] });
   h.state.applied = 0; h.store.set(APPLY, 0.5);
   assert.equal(h.state.applied, 1, "race: scene re-derived once");
   h.state.applied = 0; h.store.set(APPLY, 0.5);
@@ -380,6 +378,35 @@ test("tuned() counts the condition's overrides and reset() clears them (the glob
     "the condition's edits are gone (a lampLevel left there is the shipped value, masking the global layer)");
   assert.deepEqual({ ...h.store.profiles["*"] }, { lampLevel: 0.9 }, "reset keeps the player global layer for the other conditions");
   assert.equal(h.store.profiles["monza|dusk|wet"].keyMul, 0.4, "another condition's edit survives");
+});
+
+// #12533 H5: isMask/tuned/set/shipped look defs up through an id → def Map built at create(),
+// not a TUNE_DEFS.find per id. These counts were taken on the find() code and must not move:
+// a mask (== shipped where "*" reaches) is not an edit, an id with no def never masks, and a
+// wet condition counts the TOD_KEYED sun knobs from its "|dry" slot, not its own key.
+test("tuned() counts are unchanged by the id → def Map (masks, unknown ids, the |dry sun slot)", () => {
+  const defs = [...DEFS, { id: "sunElev", def: 30, min: -10, max: 90 }];
+  const h = loadStore({ defs, presets: { "bahrain|dusk|wet": { ambientMul: 1.2 }, "bahrain|dusk|dry": { sunElev: 12 } } });
+  const P = h.store.profiles;
+  P["*"] = { keyMul: 1.7, ambientMul: 0.6, ghostKnob: 3, sunElev: 40 };
+  P["bahrain|dusk|wet"] = {
+    keyMul: 1,          // == shipped (the def; no preset): masks "*" → not counted
+    ambientMul: 1.2,    // == shipped (the preset): masks "*" → not counted
+    lampLevel: 0.2,     // == shipped, but "*" has no lampLevel: an edit → counted
+    ghostKnob: 3,       // in "*" but no def: never a mask → counted
+    sunElev: 50,        // TOD_KEYED under the wet key: never resolved → not counted
+  };
+  assert.equal(h.store.tuned(), 2, "lampLevel + ghostKnob");
+  P["bahrain|dusk|dry"] = { sunElev: 12 };                     // == shipped: a mask
+  assert.equal(h.store.tuned(), 2, "a masking sun slot adds nothing");
+  P["bahrain|dusk|dry"].sunElev = 55;                          // a real sun edit
+  assert.equal(h.store.tuned(), 3);
+  P["bahrain|dusk|wet"].ambientMul = 1.4;                      // no longer the shipped value
+  assert.equal(h.store.tuned(), 4);
+  delete P["*"];                                               // nothing masks now
+  assert.equal(h.store.tuned(), 5, "keyMul and ambientMul count once \"*\" is gone");
+  assert.equal(h.store.shipped("sunElev"), 12, "shipped() reads the |dry preset through the Map");
+  assert.equal(h.store.shipped("ghostKnob"), undefined, "no def → undefined");
 });
 
 // #7092: restore() takes an `undo` from __apex.lightCopy(obj) — validated whole, written never on a bad one.
