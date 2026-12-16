@@ -477,7 +477,7 @@ const DesignerCanvas = (function () {
       ev.preventDefault();
       const p = local(ev);
       cam.zoomAt(Math.pow(1.0015, -ev.deltaY), p.x, p.y);
-      render();
+      schedule();   // a trackpad sends several wheel events per frame (#12608)
     }
     function onDblClick(ev) {
       if (tool !== "select" || pickOnly) return;           // a double-tap under a stamp tool is two stamps, never a delete

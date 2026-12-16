@@ -190,7 +190,7 @@ const DesignerProfile = (function () {
       if (ev.pointerType) ptype = ev.pointerType;
       if (!drag || drag.id !== ev.pointerId || !tr) return;
       const p = local(ev);
-      if (drag.range) { choose(drag.anchor, hit(p.x, p.y)); render(); return; }
+      if (drag.range) { choose(drag.anchor, hit(p.x, p.y)); schedule(); return; }
       const dy = p.y - drag.y0;   // vertical only — ignore dx
       if (!drag.moved) {
         const thresh = (drag.touch || ptype === "touch") ? DRAG_TOUCH : DRAG_MOUSE;
@@ -202,7 +202,7 @@ const DesignerProfile = (function () {
       }
       const next = clampH(drag.h0 - dy * drag.mpp);
       paintLive(drag.i, next);
-      render();
+      schedule();
     }
     function onUp(ev) {
       if (drag && drag.id === ev.pointerId) {
@@ -281,8 +281,21 @@ const DesignerProfile = (function () {
       g.beginPath();
       for (let k = 0; k <= n; k++) { const x = X(k / n * tr.total), y = Y(hs[k % n]); k ? g.lineTo(x, y) : g.moveTo(x, y); }
     }
+    // A pointermove burst paints once per frame, like DesignerCanvas.schedule (#10174, #12608);
+    // every other repaint is immediate and drops a pending frame.
+    let rafId = 0;
+    function schedule() {
+      if (destroyed || rafId) return;
+      if (typeof requestAnimationFrame !== "function") { render(); return; }
+      rafId = requestAnimationFrame(() => { rafId = 0; render(); });
+    }
+    function dropFrame() {
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     function render() {
       if (destroyed) return;
+      dropFrame();
       const arrows = sel >= 0 ? "own" : "pass";
       if (canvas.dataset && canvas.dataset.arrows !== arrows) canvas.dataset.arrows = arrows;
       const name = label();
@@ -407,6 +420,7 @@ const DesignerProfile = (function () {
       destroy() {
         if (destroyed) return;
         destroyed = true;
+        dropFrame();
         for (const [type, fn] of [["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onCancel], ["lostpointercapture", onCancel], ["keydown", onKey]]) canvas.removeEventListener(type, fn);
         if (ro) ro.disconnect();
         reset();
