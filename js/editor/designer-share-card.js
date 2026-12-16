@@ -148,6 +148,6 @@ const DesignerShareCard = (function () {
     }
     return { cardCanvas, shareCard };
   }
-  return { create, CARD_W, CARD_H };
+  return { create };
 })();
 Object.freeze(DesignerShareCard);
