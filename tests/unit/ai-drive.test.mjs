@@ -1936,8 +1936,9 @@ test("AI heading reuses current grip without changing normal or recovery steerin
       aeroDfMult(car) { return 1 - 0.3 * (car.aeroX || 0); },
       dirtyAirMul(wake, velocity) { calls.air++; return air(wake, velocity); } };
     const got = control(v, deps);
-    const grip = weatherGrip * tyreGrip * air(original.wake, original.speed);
-    const lateral = A.lateralScale(speed, original.aeroLoad, grip, PACE, K.VMAX, 1 - 0.3 * (original.aeroX || 0));
+    // The wake comes off the wings in the lateral envelope (#12433); the wingless yaw budget keeps the whole-grip product.
+    const dirty = air(original.wake, original.speed), grip = weatherGrip * tyreGrip * dirty;
+    const lateral = A.lateralScale(speed, original.aeroLoad, weatherGrip * tyreGrip, PACE, K.VMAX, 1 - 0.3 * (original.aeroX || 0), dirty);
     const vStd = speed * K.VMAX / (K.VMAX * Math.max(PACE, 0.05));
     const latFac = clamp(Math.abs(vStd) / 18, 0, 1), err = v.desiredX - original.x, vAbs = Math.abs(speed);
     let head = original.aiHead, sm = original.steerSm, steer = v.inputSteer;
@@ -2205,6 +2206,11 @@ test("lateralScales / sbsLimits are bit-identical to the single-purpose function
       assert.ok(Object.is(out.yaw, A._t.yawScale(speed, load, grip, 0.98, 72)));
       assert.ok(Object.is(out.lat, A.lateralScale(speed, load, grip, 0.98, 72, aero)));
     }
+  for (const dirty of [0.4, 0.83, 0.999]) for (const speed of [0, 40, 71.9]) for (const grip of [0, 0.4, 1.1]) {
+    A.lateralScales(speed, 0.6, grip, 0.98, 72, 0.5, out, dirty);
+    assert.ok(Object.is(out.yaw, A._t.yawScale(speed, 0.6, grip * dirty, 0.98, 72)), "the yaw budget keeps the whole-grip wake (#12433)");
+    assert.ok(Object.is(out.lat, A.lateralScale(speed, 0.6, grip, 0.98, 72, 0.5, dirty)));
+  }
   const lim = { commitT: 0, ease: 0 };
   for (const ctx of [null, { street: true }]) {
     assert.equal(A.sbsLimits(ctx, lim), lim, "writes the caller's out");
@@ -2220,6 +2226,46 @@ test("wantBoost: ERS deploy bias (#1566) moves only the 'rich' threshold, symmet
   assert.equal(A.wantBoost(ctx(-1, 0.58)), false, "a hoarder keeps 0.58");
   assert.equal(A.wantBoost(ctx(0, 0.56)), A.wantBoost({ ...ctx(0, 0.56), traits: { ...ctx(0, 0.56).traits, ersBias: undefined } }), "absent = neutral");
   assert.equal(A.traits({}).ersBias, 0);
+});
+
+// #12433: the AI's dirty-air wake comes off its wings exactly as the player's does (PlayerForces.wakeAeroGrip). The AI's
+// wake grip is lateralScale with the wake over lateralScale in clear air's mechanical part: neutral wing (aeroGrip 1),
+// grip 1, pace 1, so lateralScale IS the player's aeroGrip term 1 + DOWNFORCE·q²·aeroDf, wake taken off the wings only.
+test("AI and player wake grip are one formula: dirtyMul [0,1] x aeroDf [0.22,1], X-mode and Z-mode (#12433)", () => {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, isNaN, JSON });
+  seedLog(ctx);
+  ctx.window = ctx;
+  ctx.SetupTune = { BB_REF: 0.56, bbScales: () => ({ f: 1, r: 1 }), axleGrip: () => ({ f: 1, r: 1 }) };
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/vehicle.js", "js/physics/player-forces.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  const PF = vm.runInContext("PlayerForces", ctx), DF = vm.runInContext("PhysicsConsts.DOWNFORCE", ctx);
+  // Both copies: the game's (player-forces.js loaded first, AiDrive binds it) and the unit-VM fallback (A, loaded alone).
+  const withPF = load({ PlayerForces: PF });
+  const V = 72;
+  let xMode = 0, zMode = 0;
+  for (const AI of [withPF, A]) {
+    for (let v = 0; v <= V * 1.1; v += V / 20) {
+      const aeroZ = DF * Math.min(1, (v / V) ** 2);
+      for (let mi = 0; mi <= 50; mi++) {
+        const dirtyMul = mi / 50;
+        for (let ai = 0; ai <= 39; ai++) {
+          const aeroDf = 0.22 + (1 - 0.22) * ai / 39;   // 0.22 … exactly 1 (Z-mode)
+          const player = PF.wakeAeroGrip(aeroZ, aeroDf, dirtyMul);
+          const aiG = AI.lateralScale(v, 0.5, 1, 1, V, aeroDf, dirtyMul);
+          const ais = AI.lateralScales(v, 0.5, 1, 1, V, aeroDf, {}, dirtyMul).lat;
+          assert.ok(Math.abs(aiG - player) < 1e-12, `lateralScale ${aiG} vs player ${player} at v=${v} dirtyMul=${dirtyMul} aeroDf=${aeroDf}`);
+          assert.ok(Object.is(ais, aiG), "lateralScales.lat is lateralScale");
+          if (aeroDf < 1) xMode++; else zMode++;
+        }
+      }
+    }
+  }
+  assert.ok(xMode > 1000 && zMode > 100, `both modes swept: X ${xMode}, Z ${zMode}`);
+  // Fail-before: whole-grip (the old call, grip·dirtyMul) left an X-mode AI ~0.80 in a full CFD wake at the top speed.
+  const cfd = vm.runInContext("PhysicsConsts.DirtyAir", ctx).mul(1, V, "cfd", DF, V);
+  assert.ok(A.lateralScale(V, 0.5, cfd, 1, V, 0.22) < 1, "the old whole-grip form");
+  assert.ok(A.lateralScale(V, 0.5, 1, 1, V, 0.22, cfd) >= 1, "the wake never takes mechanical grip");
 });
 
 // #5791 decision B: the wing's share of AI cornering grip is one number, owned by PhysicsConsts.

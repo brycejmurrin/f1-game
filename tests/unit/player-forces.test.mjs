@@ -441,9 +441,9 @@ test("lock-up rumble reads the FINAL lock: κ with WheelState on, the heuristic 
   assert.ok(Math.abs(heavy.brake[0][0] - (0.25 + heavy.car.wheelLock * 0.45)) < 1e-12);
 });
 
-test("module bag is { create, tyreSat, wakeAeroGrip } (#11600, #12417)", () => {
+test("module bag is { create, tyreSat, wakeAeroGrip, wakeGripRatio } (#11600, #12417, #12434)", () => {
   const { PlayerForces } = load();
-  assert.deepEqual(Object.keys(PlayerForces).sort(), ["create", "tyreSat", "wakeAeroGrip"]);
+  assert.deepEqual(Object.keys(PlayerForces).sort(), ["create", "tyreSat", "wakeAeroGrip", "wakeGripRatio"]);
 });
 
 test("every ctx.<name> read in player-forces.js is documented in step()'s ctx comment (#11600)", () => {
@@ -518,4 +518,44 @@ test("step: CFD wake in X-mode leaves c._aeroGrip >= 1 and still records c._dirt
   });
   assert.ok(c._aeroGrip >= 1, `_aeroGrip ${c._aeroGrip}`);
   assert.equal(c._dirtyAirMul, dirtyMul, "coach evidence keeps the applied wake multiplier");
+});
+
+// #12434: the LEARN drills' "grip lost" is 1 − wakeGripRatio. It is the grip step() actually kept, wakeAeroGrip over
+// the clear-air grip from the same inputs, in X-mode and Z-mode; raw 1 − _dirtyAirMul is right only in Z-mode.
+test("wakeGripRatio is wakeAeroGrip / clearGrip of what step() applied, X-mode and Z-mode (#12434)", () => {
+  const { PlayerForces, TyreModel, PhysicsConsts } = load();
+  const api = PlayerForces.create({});
+  const tyres = TyreModel.create({ get raceTyreWear() { return "off"; }, store: { get: () => "off", set: () => {} } });
+  const L = 3.2, FW = PhysicsConsts.FRONT_WEIGHT, ar = FW * L, af = L - ar, DF = PhysicsConsts.DOWNFORCE, VT = 70;
+  const seen = { x: 0, z: 0 };
+  for (const mode of ["classic", "cfd"]) for (const wake of [0, 0.4, 1]) for (const speed of [15, 45, 70, 80]) for (const aeroDf of [0.22, 0.6, 1]) {
+    const dirtyMul = PhysicsConsts.DirtyAir.mul(wake, speed, mode, DF, VT);
+    const c = {
+      human: true, isPlayer: false, speed, axEstSm: 0, aeroX: aeroDf < 1 ? 1 : 0, wake,
+      vLat: 0, yawRateCur: 0, head: 0, brakeStab: 1, rearUtil: 0,
+      brakeBias: null, rollBalance: 0.5, lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0,
+    };
+    api.step(c, {
+      dt: DT, driverDelta: 0.02, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1,
+      deploy: 0, braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1,
+      loadF: FW, loadR: 1 - FW, vertLoad: 0, af, ar, sp: 1, steer: 0.1,
+      weatherGrip: 1, aeroDf, dirtyMul, coastCut: 0, vTopNow: VT, tyres, tune: TUNE,
+    });
+    // The readout's formula at whatever speed the car has (step() integrates c.speed after it applies the grip)...
+    const zNow = DF * Math.min(1, (Math.abs(c.speed) / VT) ** 2);
+    assert.ok(Object.is(PlayerForces.wakeGripRatio(c, VT, aeroDf), PlayerForces.wakeAeroGrip(zNow, aeroDf, dirtyMul) / (1 + zNow * aeroDf)), "1 − loss = wakeAeroGrip / clearGrip");
+    // ...and at the speed step() applied it, exactly the grip it kept: c._aeroGrip over the clear-air aero grip.
+    const aeroZ = DF * Math.min(1, (speed / VT) ** 2), clearGrip = 1 + aeroZ * aeroDf;
+    const r = PlayerForces.wakeGripRatio({ _dirtyAirMul: c._dirtyAirMul, speed }, VT, aeroDf);
+    assert.ok(Math.abs(r - c._aeroGrip / clearGrip) < 1e-12, `${mode} w=${wake} v=${speed} df=${aeroDf}: ${r} vs ${c._aeroGrip / clearGrip}`);
+    if (aeroDf === 1) {
+      assert.ok(Math.abs(r - dirtyMul) < 1e-12, "Z-mode: the raw multiplier was already exact");
+      if (dirtyMul < 1) seen.z++;
+    } else if (dirtyMul < 1) {
+      assert.ok(r > dirtyMul, `X-mode: the raw 1 − ${dirtyMul} overstated the loss (kept ${r})`);
+      seen.x++;
+    }
+  }
+  assert.ok(seen.x > 10 && seen.z > 5, `wakes swept: X ${seen.x}, Z ${seen.z}`);
+  assert.equal(PlayerForces.wakeGripRatio({ speed: 50 }, VT, 1), 1, "no wake value yet: nothing lost");
 });

@@ -528,9 +528,21 @@ const AiDrive = (function () {
     const ceil = corner > 1 ? corner : 1;
     return Math.min(ceil / skill, Math.min(ceil, corner * (1 + band)) * trim);
   }
-  function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = R, aero = 1) {
+  // THE PLAYER'S WAKE RULE (#12433): `dirty` (DirtyAir.mul) comes off the wing term only, through
+  // PlayerForces.wakeAeroGrip — one formula for every car. Whole-grip `grip * dirty` cost an X-mode AI
+  // 15–37 % more corner grip than the player in the same wake. Z-mode is the same either way. The copy is
+  // for unit VMs that load this file without player-forces.js (it loads first in the game); a unit test
+  // pins the two equal. dirty >= 1 (clear air) keeps the old expression bit for bit.
+  const wakeAeroGrip = (typeof PlayerForces !== "undefined" && PlayerForces.wakeAeroGrip) || function (aeroZ, aeroDf, dirtyMul) {
+    if (!(aeroZ > 0)) return 1;
+    const loss = 1 - dirtyMul;
+    const frac = loss > 0 ? Math.min(1, loss * (1 + aeroZ) / aeroZ) : 0;
+    return 1 + aeroZ * aeroDf * (1 - frac);
+  };
+  function wingTerm(aero, q, dirty) { return dirty < 1 ? wakeAeroGrip(AI_DF * q * q, aero, dirty) : 1 + AI_DF * aero * q * q; }
+  function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = R, aero = 1, dirty = 1) {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
-    return aeroGrip(load) * Math.max(0.01, grip) * (1 + AI_DF * aero * q * q);
+    return aeroGrip(load) * Math.max(0.01, grip) * wingTerm(aero, q, dirty);
   }
   // The yaw budget keeps the OLD high-speed taper (1 - 0.28 at the top speed,
   // here as its quadratic twin) so the heading controller is exactly as calm
@@ -539,11 +551,13 @@ const AiDrive = (function () {
   function yawScale(speed, load, grip, pace, vmax) { return lateralScale(speed, load, grip, pace, vmax, YAW_AERO); }
   // yawScale + lateralScale from one q/prefix, bit-identical (same operator order; AI_DF*YAW_AERO not folded).
   const _lsOut = { yaw: 1, lat: 1 };   // pooled
-  function lateralScales(speed, load, grip, pace, vmax, aero, out = _lsOut) {
+  // `dirty` (#12433): .lat takes the wake off the wings (lateralScale); the wingless yaw budget keeps the
+  // whole-grip wake it was tuned with, aeroGrip(load) * max(0.01, grip * dirty) as before.
+  function lateralScales(speed, load, grip, pace, vmax, aero, out = _lsOut, dirty = 1) {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
     const pre = aeroGrip(load) * Math.max(0.01, grip);
-    out.yaw = pre * (1 + AI_DF * YAW_AERO * q * q);
-    out.lat = pre * (1 + AI_DF * aero * q * q);
+    out.yaw = (dirty < 1 ? aeroGrip(load) * Math.max(0.01, grip * dirty) : pre) * (1 + AI_DF * YAW_AERO * q * q);
+    out.lat = pre * wingTerm(aero, q, dirty);
     return out;
   }
   // Solve k*v² = lat*(1 + D*(v/V)²) analytically: v² = lat / (k - lat*D/V²)
