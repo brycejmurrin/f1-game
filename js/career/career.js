@@ -468,6 +468,9 @@ function selectSlot(flavour, i) {
   career = adoptCalendar(readSlot(f, n));
   adoptTeamIdentity();
   armRevision();
+  // The slot left behind owns its refusal: a conflict or "ended" status must not
+  // read as NOT SAVED on this one (#12465 B3). The migration saves below still win.
+  lastSave = { ok: true, durable: true, reason: null };
   if (career && career.flavour === "myteam" && !calendarProtection) save({ migration: true });
   identityChanged();
   if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
@@ -1134,8 +1137,10 @@ function sponsorLabel(sp) {
   return f ? f(sp.value, sp.window) : "";
 }
 
-function sponsorKind(year, idx) {
-  return SPONSOR_KINDS[Math.min(Math.floor(rnd(year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
+// Keyed on c's own seed: adoptCalendar runs on a slot being loaded while
+// `career` still holds the one being left (#12465 L1).
+function sponsorKind(c, idx) {
+  return SPONSOR_KINDS[Math.min(Math.floor(hash(c ? c.seed : 0, c && c.year, "spon", idx) * SPONSOR_KINDS.length), SPONSOR_KINDS.length - 1)];
 }
 // Which window a round falls in (they tile the season from round 0) and its original kind.
 // A round off the calendar (non-integer, negative, past the finale; 256 with no calendar)
@@ -1144,7 +1149,7 @@ function sponsorSlot(round) {
   let start = 0, idx = 0, kind = null;
   if (!Number.isInteger(round) || round < 0 || round >= (calendarOf(career).length || 256)) return { start, idx, kind };
   while (start <= round) {
-    kind = sponsorKind(career.year, idx);
+    kind = sponsorKind(career, idx);
     if (start + kind.window > round) break;
     start += kind.window;
     idx++;
@@ -2002,7 +2007,7 @@ function keepClosedSponsors(c) {
   const round = Number.isInteger(c.season.round) ? c.season.round : 0;
   const closed = new Set();
   for (let start = 0, idx = 0; start < round; idx++) {
-    const kind = sponsorKind(c.year, idx);
+    const kind = sponsorKind(c, idx);
     if (start + sponsorCut(c, start, idx, kind).window <= round) closed.add(idx);
     start += kind.window;
   }
