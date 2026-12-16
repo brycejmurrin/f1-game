@@ -108,6 +108,33 @@ function compose(source, opts) {
   }
   return out;
 }
+// Consume a sampled frame and flush the averaged RGB only on the last sample.
+function accumulate(src, out, ctx, sums, count, final) {
+  ctx.drawImage(src, 0, 0, out.width, out.height);
+  src.width = src.height = 0;
+  const image = ctx.getImageData(0, 0, out.width, out.height), rgba = image.data;
+  for (let a = 0, b = 0; a < rgba.length; a += 4) {
+    for (let c = 0; c < 3; c++, b++) {
+      sums[b] += rgba[a + c];
+      if (final) rgba[a + c] = sums[b] / count;
+    }
+  }
+  if (final) ctx.putImageData(image, 0, 0);
+}
+function captureCanvas(pixels, scene) {
+  const source = pixels || scene;
+  if (!source?.width || !source.height) throw new Error("No rendered scene is ready");
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width; canvas.height = source.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Image composition is unavailable");
+  if (pixels) {
+    const image = ctx.createImageData(pixels.width, pixels.height);
+    image.data.set(pixels.data);
+    ctx.putImageData(image, 0, 0);
+  } else ctx.drawImage(scene, 0, 0);
+  return canvas;
+}
 function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
   const thumb = document.createElement("canvas"), scale = Math.min(1, maxWidth / canvas.width, maxHeight / canvas.height);
   thumb.width = Math.max(1, Math.round(canvas.width * scale)); thumb.height = Math.max(1, Math.round(canvas.height * scale));
@@ -115,6 +142,35 @@ function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
   const url = thumb.toDataURL("image/jpeg", quality);
   thumb.width = 0; thumb.height = 0;   // release the backing store now (iOS counts canvas memory; homeImage loops)
   return url;
+}
+// Only scan on an explicit save. Count every key and value as UTF-16, including
+// other apps on this origin. At 2M code units a 5 MB store retains at least
+// 1 MB for progress. Smaller or blocked stores can still refuse the write.
+function trackPhoto(track, canvas) {
+  const prefix = PhotoStudio.TRACK_PHOTO, trackPhotoKey = prefix + track.id;
+  try {
+    if (canvas === undefined) return !!localStorage.getItem(trackPhotoKey);
+    if (!canvas) { localStorage.removeItem(trackPhotoKey); return true; }
+    let available = 2000000 - trackPhotoKey.length, collection = 1000000;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === null || k === trackPhotoKey) continue;
+      const length = localStorage.getItem(k)?.length || 0;
+      available -= k.length + length;
+      if (k.startsWith(prefix)) collection -= length;
+      if (available <= 0 || collection <= 0) return false;
+    }
+    const room = Math.min(available, collection, 84000);
+    for (const edge of [1280, 960, 640, 480]) {
+      const image = thumbnail(canvas, edge, edge, 0.76);
+      if (image.length > room || !image.startsWith("data:image/jpeg;base64,")) continue;
+      // Atomic and best effort. A cosmetic write must never evict caches or
+      // enter GameStore's save retry queue and bypass the size check later.
+      localStorage.setItem(trackPhotoKey, image);
+      return true;
+    }
+  } catch (_) { /* a blocked read, failed encode or refused write keeps the old image */ }
+  return false;
 }
 function homeImage(canvas) {
   // One selected image lives in localStorage. Bound the encoded size as well as the dimensions.
@@ -173,6 +229,6 @@ function capturePass(count) {
     },
   };
 }
-return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, thumbnail, homeImage, saveCapture, contactSheet, capturePass });
+return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, accumulate, captureCanvas, thumbnail, trackPhoto, homeImage, saveCapture, contactSheet, capturePass });
 })();
 Object.freeze(PhotoLibrary);
