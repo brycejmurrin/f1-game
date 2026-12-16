@@ -242,11 +242,17 @@ test('TLX particle streams refresh when identity, epoch or count changes', () =>
 });
 
 test('expanded renderer details shows post degradation and deliberate retry, clears on replacement',()=>{
-  const ids=new Map();let health={state:'degraded',attempts:3,maxAttempts:3,reason:'compile failed'},retries=0;
+  const ids=new Map();const state=tlx.slice(tlx.indexOf('      let _postStrikes ='),tlx.indexOf('      const ENV_SIZE'));
+  let health=ctx({post:{}},state+';globalThis.initial=_postHealth;').initial,retries=0;
   const node=()=>({children:[],hidden:false,setAttribute(){},addEventListener(type,cb){this[type]=cb;},appendChild(n){this.children.push(n);if(n.id)ids.set(n.id,n);},set textContent(v){this.text=v;this.children=[];},get textContent(){return this.text;}});
   const details=node(),summary={parentElement:details};
-  const c=ctx({document:{createElement:node,getElementById:id=>ids.get(id)},GLX:{postHealth:()=>health,retryPost(){retries++;health={state:'recovering',attempts:0,maxAttempts:3};}}},fn(read('js/perf/renderer-picker.js'),'paintPostHealth'));
-  c.paintPostHealth(summary);const row=ids.get('pm-post-health');assert.match(row.text,/compile failed/);assert.equal(row.children.length,1);
+  const c=ctx({document:{createElement:node,getElementById:id=>ids.get(id)},GLX:{postHealth:()=>health,retryPost(){retries++;health={state:'recovering',attempts:0,maxAttempts:3,reason:'Manual recovery requested'};}}},fn(read('js/perf/renderer-picker.js'),'paintPostHealth'));
+  c.paintPostHealth(summary);const row=ids.get('pm-post-health');
+  assert.equal(row.text,'Post-processing is waiting for the first frame.');assert.equal(row.children.length,0);
+  health={state:'recovering',attempts:1,maxAttempts:3,reason:'Post-processing presentation failed'};
+  c.paintPostHealth(summary);assert.equal(row.text,'Post-processing recovering (1/3)');
+  health={state:'degraded',attempts:3,maxAttempts:3,reason:'compile failed'};
+  c.paintPostHealth(summary);assert.match(row.text,/compile failed/);assert.equal(row.children.length,1);
   row.children[0].click();assert.equal(retries,1);assert.match(row.text,/recovering/);assert.equal(row.children.length,0);
   health={state:'degraded',reason:'reload required',retryable:false};c.paintPostHealth(summary);assert.equal(row.children.length,0,'terminal fallback offers no impossible retry');
   health={state:'healthy'};c.paintPostHealth(summary);assert.equal(row.hidden,true);

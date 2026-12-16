@@ -1336,7 +1336,7 @@ test("RESET RENDERER click wipes storage, disarms the sentinel, and reloads", ()
   G.init();
   const btn = byId["pm-renderer-reset"];
   assert.ok(btn, "reset button was injected");
-  assert.equal(btn.textContent, "RESET RENDERER");
+  assert.equal(btn.textContent, "RESET RENDERER & RELOAD");
   assert.ok(byId["pm-display-adv"], "ADVANCED disclosure was injected on the host");
   assert.ok(kids.includes(byId["pm-display-adv"]), "ADVANCED sits on the DISPLAY host, after the picker row");
   assert.equal(btn.parentNode && btn.parentNode.id, "pm-display-adv-body");
