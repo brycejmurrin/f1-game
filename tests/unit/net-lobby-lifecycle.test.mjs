@@ -333,6 +333,76 @@ test("#5739 row 2: a link that arrives while hosting says so on screen, and CLOS
   } finally { h.lobby.cancel(); }
 });
 
+test("#12526 R1: a link refused under How to Play is not handled, so a later CLOSE keeps it", async () => {
+  let hash = null;
+  let consumed = 0;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; consumed++; hash = null; return true; },
+  };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    const howto = { id: "howtoplay", hidden: false };
+    h.elements.set("howtoplay", howto);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.elements.get("vsfriend").hidden, true, "open() refused under How to Play");
+    assert.deepEqual(h.transports, [], "no JOIN into a hidden lobby");
+    howto.hidden = true;
+    assert.equal(h.lobby.open(), true, "the player opens the lobby by hand");
+    h.click("vs-close");
+    assert.equal(consumed, 0, "the never-shown invite survives CLOSE");
+    assert.equal(hash, "friend");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#12526 R2: BACK from a guestless host step opens a deferred link instead of leaving LEAVE ROOM up on PICK", async () => {
+  let hash = null;
+  let consumed = 0;
+  const handshake = {
+    inviteFromUrl: () => hash,
+    consumeInviteUrl: () => { if (!hash) return false; consumed++; hash = null; return true; },
+  };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    assert.equal(h.lobby.open(), true);
+    assert.equal((await h.lobby.host()).ok, true);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    const incoming = h.elements.get("vs-open-incoming");
+    assert.equal(incoming.hidden, false, "the deferred-invite button is up while hosting");
+    h.click("vs-back");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(incoming.hidden, true, "no LEAVE ROOM button once the room is gone");
+    assert.deepEqual(h.transports, ["host", "guest"], "BACK left the room, so the deferred link opens on JOIN");
+    assert.equal(h.elements.get("vsfriend").hidden, false);
+    assert.equal(consumed, 0, "the link stays in the URL while its JOIN is on screen");
+  } finally { h.lobby.cancel(); }
+});
+
+test("#12526 R2: BACK does not open a deferred link the URL no longer holds", async () => {
+  let hash = null;
+  const handshake = { inviteFromUrl: () => hash, consumeInviteUrl: () => false };
+  const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
+  try {
+    h.lobby.wire();
+    assert.equal(h.lobby.open(), true);
+    assert.equal((await h.lobby.host()).ok, true);
+    hash = "friend";
+    h.emitWindow("hashchange");
+    await new Promise((r) => setImmediate(r));
+    hash = null;                                      // the fragment went away without a hashchange
+    h.click("vs-back");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.elements.get("vs-open-incoming").hidden, true, "the stale button is gone on PICK");
+    assert.deepEqual(h.transports, ["host"], "no JOIN for a link that is no longer in the URL");
+  } finally { h.lobby.cancel(); }
+});
+
 test("a newer join operation prevents a late host continuation", async () => {
   const ice = deferred();
   const h = harness({ prefetchIce: () => ice.promise, scanFactory: () => ({ stop() {}, start() {} }) });
