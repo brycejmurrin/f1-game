@@ -44,8 +44,9 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
   - a live `codex:` or `cursor:` owner on a green DRAFT (**standing grant, D-080**, Bryce 2026-12-15 10:36 PM PT,
     relayed on #12325): no 30-min wait. `node tools/ci/gh-body.mjs --adopt --foreign-green --pr <n>` (it re-checks the
     head's runs and ready-gate 0, and writes `reason: Bryce standing grant (#12325)`), then
-    `node tools/ci/gh-body.mjs --stand-down --pr <n> && node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`:
-    a newer owner push since the adopt exits 1 and the shepherd stands down (a `REVIEW` comment, no flip). `cloud:`
+    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`: under that `reason:` it re-checks the
+    adoption marker's head (#12652), so a newer owner push since the adopt exits 1 with no flip and the shepherd
+    stands down (a `REVIEW` comment). `cloud:`
     and `grok:` owners keep the D-079 wait; `hold`, `land` and park labels still refuse.
   - a gone owner on any host: adopt by the user-directed transfer
     ([steward lease.md](../../steward/references/lease.md) "When to adopt"; Bryce 07:21Z), ship, and send the owner
