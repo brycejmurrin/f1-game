@@ -647,3 +647,7 @@ test("one reach rule each: pitNow fires caution/cover/undercut exactly where cau
   // ONE vocabulary (#7930 m5): the pit wall's window IS race control's, level by level.
   for (const lv of Object.values(RC.LEVEL)) assert.equal(A.cautionWindow(lv), RC.pitWindowOpen(lv), `level ${lv}`);
 });
+
+test("#12618 stintPlan has no flat-life fallback: lifeLaps is required", () => {
+  assert.throws(() => A.stintPlan({ laps: 10, pitLossLaps: 0.2, roll: 0.5 }), /lifeLaps/);
+});
