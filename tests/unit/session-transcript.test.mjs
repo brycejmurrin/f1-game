@@ -414,3 +414,56 @@ test("--digest: only the oldest page decides 'older events remain'; an inline ne
     assert.doesNotMatch(digest([], [], o), /older events remain/);
   }
 });
+
+// #12323: list_events pages may mix in-span conversation rows with another session's; drop the foreign rows, not the page.
+import fs from "node:fs";
+import path from "node:path";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { reconcileAttribution, dropForeignTalkEvents, attributionSpanOnly } from "../../tools/ci/session-transcript.mjs";
+
+const ST_TOOL = "tools/ci/session-transcript.mjs";
+const spanSess = { created_at: "2026-12-10T10:00:00Z", updated_at: "2026-12-10T10:30:00Z", usage: { cost_usd: 1 } };
+const pageJson = (events) => JSON.stringify({ ccr: { data: events, has_more: false } });
+const talk = (at, k, body = {}) => ({ created_at: at, [k]: { message: body } });
+
+test("#12323 reconcileAttribution: span-only refusal drops foreign talk rows; id mismatch still refuses", () => {
+  const inSpan = talk("2026-12-10T10:05:00Z", "user", { content: "ok" });
+  const foreign = talk("2026-12-09T08:00:00Z", "user", { content: "other session" });
+  const mixed = [foreign, inSpan];
+  assert.equal(attribution(mixed, spanSess).ok, false);
+  assert.equal(attributionSpanOnly(attribution(mixed, spanSess).why), true);
+  const ok = reconcileAttribution(mixed, spanSess);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.dropped, 1);
+  assert.equal(dropForeignTalkEvents(mixed, spanSess).inSpanTalk, 1);
+  assert.equal(reconcileAttribution([foreign], spanSess).ok, false, "all-foreign page stays MISATTRIBUTED");
+  const sessJson = { ccr: { id: "session_ABC", ...spanSess } };
+  assert.equal(reconcileAttribution(mixed, sessJson, "session_OTHER").ok, false, "wrong --session id");
+});
+
+test("#12323 CLI: mixed page tallies in-span rows and prints foreign events dropped; all-foreign or wrong id exit 3", () => {
+  const dir = mkTmpDir("st-12323-");
+  const page = path.join(dir, "page.json");
+  const sessFile = path.join(dir, "sess.json");
+  const inSpanSkill = {
+    created_at: "2026-12-10T10:06:00Z",
+    assistant: { message: { content: [{ type: "tool_use", id: "sk1", name: "Skill", input: { skill: "steward" } }] } },
+  };
+  const foreign = talk("2026-12-09T08:00:00Z", "user", { content: "foreign" });
+  fs.writeFileSync(page, pageJson([foreign, inSpanSkill]));
+  fs.writeFileSync(sessFile, JSON.stringify({ id: "session_12323", ...spanSess }));
+  const mix = nodeRun(ST_TOOL, [page, "--created", spanSess.created_at, "--updated", spanSess.updated_at, "--cost", "1", "--tally", "skills"]);
+  assert.equal(mix.status, 0, mix.stderr);
+  assert.match(mix.stdout, /foreign events dropped: 1/);
+  assert.match(mix.stdout, /= skills 1 calls: steward×1/);
+  const pageAllF = path.join(dir, "all-foreign.json");
+  fs.writeFileSync(pageAllF, pageJson([foreign]));
+  const allF = nodeRun(ST_TOOL, [pageAllF, "--created", spanSess.created_at, "--updated", spanSess.updated_at, "--tally", "skills"]);
+  assert.equal(allF.status, 3);
+  assert.match(allF.stdout, /= transcript MISATTRIBUTED/);
+  assert.doesNotMatch(allF.stdout, /foreign events dropped/);
+  const wrong = nodeRun(ST_TOOL, [page, "--session", "session_OTHER", "--session-json", sessFile, "--tally", "skills"]);
+  assert.equal(wrong.status, 3);
+  assert.match(wrong.stdout, /--session-json is session_12323, not session_OTHER/);
+});
