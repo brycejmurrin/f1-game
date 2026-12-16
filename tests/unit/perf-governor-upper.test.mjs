@@ -296,3 +296,19 @@ test("desktop GLX trials LOD reach before scale and keeps the verification coold
   assert.equal(r.PerfGov.lodReach(), 1, "unhelpful cut restores full reach");
   assert.equal(rig("extreme").PerfGov.lodReach(), 1);
 });
+
+// #12609 G2: a preset change expires the futile verdicts the old preset measured, the extras one included.
+test("setUserTier clears a latched extras verdict so the next extras step is allowed", () => {
+  const latched = () => {
+    const r = rig("extreme", { tlx: true });
+    r.run(TRACES.fillBound, 4000);   // extras buy nothing here: the trial rolls back and latches
+    assert.equal(r.PerfGov.extrasShed(), 0, "the futile extras trial rolled back");
+    return r;
+  };
+  const shedAfter = (r) => { r.run((i, s) => (i % 20 === 0 ? 10 : 30 * s.scale + 2.5 * s.on), 1500); return r.PerfGov.extrasShed(); };
+  const kept = latched();
+  assert.equal(shedAfter(kept), 0, "control: the latch holds the extras ladder shut under the same preset");
+  const moved = latched();
+  moved.PerfGov.setUserTier(moved.PerfGov.userTier() === 1 ? 0 : 1);
+  assert.ok(shedAfter(moved) > 0, "after a preset change the extras ladder steps again");
+});
