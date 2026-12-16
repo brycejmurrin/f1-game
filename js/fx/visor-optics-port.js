@@ -1,8 +1,8 @@
 /* Apex 26 — VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js).
  *
- * Pure functions of the viewport (px) and the VISOR SHAPE setting: the port box, its SVG outline and the bezel image
- * css/helmet-visor.css lays over the HUD. No DOM, no state. VisorOptics re-exports portBox / portPath / portImage under
- * their old names and builds its Path2D rims and bend map from them; tests/unit/visor-optics.test.mjs pins the output. */
+ * Pure functions of the viewport (px) and the VISOR SHAPE setting: the port box, its SVG outline, the bezel recipe
+ * (bezel) and the bezel image css/helmet-visor.css lays over the HUD. No DOM, no state. VisorOptics re-exports
+ * portBox / portPath / portImage under their old names and builds its Path2D rims and bend map from them; tests/unit/visor-optics.test.mjs pins the output. */
 const VisorPort = (function () {
   "use strict";
 
@@ -42,27 +42,35 @@ const VisorPort = (function () {
       + "Z";
   }
 
+  /** The bezel recipe both painters read (portImage here, VisorOptics.capturePort for a HELMET photo): an over-sized
+   *  frame path, the bezel colour, and two layers drawn in order, each the frame with the port cut out `inset` px in
+   *  (`d`), at `alpha`, blurred `blur` px: the soft inner falloff, then the true edge. */
+  function bezel(w, h, shape = "standard") {
+    const sharp = Math.max(1.2, w * 0.004), soft = Math.max(4, w * 0.02);
+    const layers = [{ inset: soft * 0.9, alpha: 0.55, blur: soft }, { inset: 0, alpha: 0.93, blur: sharp }];
+    for (const l of layers) l.d = portPath(w, h, l.inset, shape);
+    return { frame: "M-400,-400H" + (w + 400) + "V" + (h + 400) + "H-400Z", color: "#07070c", layers };
+  }
+
   /** The port as a CSS background image: the bezel (near-black, slightly translucent) with the port cut out, a
    *  sharp-ish edge that falls off softly inside the rim, lighter cheek pads in the lower periphery, and the
    *  TINTED visor's colour laid over the clear area. Returns a `url("data:image/svg+xml,…")` string. */
   function portImage(w, h, { tint = null, tintAlpha = 0, shape = "standard" } = {}) {
     const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
     const b = portBox(W, H, shape);
-    const sharp = Math.max(1.2, W * 0.004), soft = Math.max(4, W * 0.02);
-    const frame = "M-400,-400H" + (W + 400) + "V" + (H + 400) + "H-400Z";
-    const bezel = "#07070c";
+    const bz = bezel(W, H, shape), [soft, sharp] = bz.layers;
     const padR = Math.round(b.pw * 0.14), padY = Math.round(b.y1 - b.ph * 0.02);
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">'
       + "<defs>"
-      + '<filter id="s" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="' + r2(sharp) + '"/></filter>'
-      + '<filter id="w" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="' + r2(soft) + '"/></filter>'
+      + '<filter id="s" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="' + r2(sharp.blur) + '"/></filter>'
+      + '<filter id="w" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="' + r2(soft.blur) + '"/></filter>'
       + '<filter id="p" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="' + r2(b.pw * 0.05) + '"/></filter>'
       + "</defs>"
       + (tint && tintAlpha > 0 ? '<rect width="100%" height="100%" fill="rgb(' + tint.join(",") + ')" fill-opacity="' + r2(tintAlpha) + '"/>' : "")
       // the soft inner falloff: a slightly smaller port, blurred wide, at half strength
-      + '<path fill="' + bezel + '" fill-opacity="0.55" fill-rule="evenodd" filter="url(#w)" d="' + frame + portPath(W, H, soft * 0.9, shape) + '"/>'
+      + '<path fill="' + bz.color + '" fill-opacity="' + soft.alpha + '" fill-rule="evenodd" filter="url(#w)" d="' + bz.frame + soft.d + '"/>'
       // the bezel with the true edge, blurred just enough to anti-alias into a soft line
-      + '<path fill="' + bezel + '" fill-opacity="0.93" fill-rule="evenodd" filter="url(#s)" d="' + frame + portPath(W, H, 0, shape) + '"/>'
+      + '<path fill="' + bz.color + '" fill-opacity="' + sharp.alpha + '" fill-rule="evenodd" filter="url(#s)" d="' + bz.frame + sharp.d + '"/>'
       // cheek pads: a hint of the lighter padding fabric in both lower corners of the bezel
       + '<ellipse cx="' + Math.round(b.x0 + b.pw * 0.02) + '" cy="' + padY + '" rx="' + padR + '" ry="' + Math.round(padR * 0.55) + '" fill="#2a2a30" fill-opacity="0.28" filter="url(#p)"/>'
       + '<ellipse cx="' + Math.round(b.x1 - b.pw * 0.02) + '" cy="' + padY + '" rx="' + padR + '" ry="' + Math.round(padR * 0.55) + '" fill="#2a2a30" fill-opacity="0.28" filter="url(#p)"/>'
@@ -72,6 +80,6 @@ const VisorPort = (function () {
     return 'url("data:image/svg+xml,' + svg.replace(/"/g, "'").replace(/%/g, "%25").replace(/#/g, "%23").replace(/</g, "%3C").replace(/>/g, "%3E") + '")';
   }
 
-  return { portBox, portPath, portImage, r2 };
+  return { portBox, portPath, portImage, bezel, r2 };
 })();
 Object.freeze(VisorPort);

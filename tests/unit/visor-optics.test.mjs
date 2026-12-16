@@ -60,6 +60,8 @@ function load({ helmet = true, visor = "clear", reflections = "light", refractio
     ...(G ? { G } : {}),
   });
   seedLog(ctx);
+  // Droplets owns the canvas finder and low() (#12490); it is a plain global here so a test can swap ctx.Droplets.
+  ctx.Droplets = vm.runInContext("(function () {\n" + read("js/fx/droplets.js") + "\nreturn Droplets;\n})()", ctx, { filename: absSrc("js/fx/droplets.js") });
   // The light model and port geometry load first (the LAZY_RACE_SESSION order, #9278 m2).
   for (const f of ["js/fx/visor-optics-light.js", "js/fx/visor-optics-port.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const V = vm.runInContext(read("js/fx/visor-optics.js") + ";VisorOptics", ctx, { filename: absSrc("js/fx/visor-optics.js") });
@@ -83,22 +85,22 @@ test("cached refraction stops on LOW, shedding and lifecycle exits, then recover
   ctx.GLX = { isMobile: true };
   ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => false };
   const active = () => calls.attrs["data-visor-bend-active"] === "1";
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(active(), true);
   assert.equal(calls.bendMaps, 1);
   quality = "low";
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(active(), false, "LOW disables an already-created CSS displacement map");
   quality = "high";
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(active(), true);
   pressure = 2;
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(active(), false);
   pressure = 0;
-  for (const exit of [() => V.tick(0, false, 0, false), () => { live.helmet = false; V.tick(0, true, 0, false); }, () => { live.visor = "off"; V.tick(0, true, 0, false); }, () => V.clear()]) {
+  for (const exit of [() => V.tick(0, false, false), () => { live.helmet = false; V.tick(0, true, false); }, () => { live.visor = "off"; V.tick(0, true, false); }, () => V.clear()]) {
     live.helmet = true; live.visor = "clear";
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(active(), true);
     exit();
     assert.equal(active(), false);
@@ -119,11 +121,11 @@ test("a bend canvas with no 2D context is tried once per size, not every tick (#
     return el;
   };
   const active = () => calls.attrs["data-visor-bend-active"] === "1";
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.deepEqual([canvases, calls.bendMaps, active(), V.stats().bend], [2, 1, true, "medium"], "reflection + bend canvas, bend on");
   // Resize with the context gone: the old map is dropped, the bend goes off, and nothing is retried.
   noBendCtx = true; win.innerWidth = 852; win.innerHeight = 393;
-  for (let i = 0; i < 100; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 100; i++) V.tick(1 / 60, true, false);
   assert.equal(canvases, 2, "100 ticks without a 2D context allocate no canvas");
   assert.deepEqual([calls.bendMaps, active(), V.stats().bend], [1, false, ""], "no map, no bend filter, stats say so");
 });
@@ -133,15 +135,15 @@ test("paused visor setting edits repaint once without advancing the scene", () =
   let beams = 1, reflections = "light";
   ctx.CockpitOpts.visorBeams = () => beams;
   ctx.CockpitOpts.visorReflections = () => reflections;
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   let paints = V.stats().paints;
   for (const setting of ["visorBeams", "visorReflections"]) {
     if (setting === "visorBeams") beams = 2;
     else reflections = "strong";
     for (const notify of listeners) notify(setting);
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, ++paints, `${setting} refreshes the paused preview`);
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, paints, "an unchanged paused preview does not repaint");
   }
 });
@@ -185,9 +187,9 @@ test("changing the opening updates the bezel and refraction together while pause
   }
   for (const [i, shape] of ["standard", "slit", "panoramic", "rounded", "square", "standard"].entries()) {
     live.shape = shape;
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(calls.props["--visor-port"], V.portImage(844, 390, { shape }));
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(calls.bendMaps, i + 1);
   }
 });
@@ -198,9 +200,9 @@ test("visor presets keep the reflection canvas and reuse the bezel and bend map 
   for (const [i, shape] of ["standard", "rounded", "square"].entries()) {
     live.shape = shape;
     outlines.add(V.portPath(852, 393, 0, shape));
-    V.tick(1 / 60, true, 0, false);
+    V.tick(1 / 60, true, false);
     for (const fn of listeners) fn("visorRain", "heavy");
-    for (let frame = 0; frame < 120; frame++) V.tick(1 / 60, true, 0, false);
+    for (let frame = 0; frame < 120; frame++) V.tick(1 / 60, true, false);
     assert.equal(calls.transforms, 1);
     assert.equal(calls.portWrites, i + 1);
     assert.equal(calls.bendMaps, i + 1);
@@ -350,16 +352,16 @@ test("visor beams: VISOR BEAMS scales the lamp beams, the sun's rays and the sta
   // gate); a level word from an old URL or a stub maps through BEAMS; a slider drag never rebuilds the port image.
   const apex = { visorScene: () => ({ ...NIGHT, lights: L }) };
   const noBeams = load({ apex, beams: 0 });
-  noBeams.V.tick(1 / 60, true, 0, false);
+  noBeams.V.tick(1 / 60, true, false);
   assert.ok(noBeams.V.stats().paints === 1 && noBeams.V.stats().glints >= 1, "VISOR BEAMS 0 %: the glints still paint");
   const word = load({ apex, beams: "off" });
-  word.V.tick(1 / 60, true, 0, false);
+  word.V.tick(1 / 60, true, false);
   assert.ok(word.V.stats().paints === 1 && word.V.stats().glints >= 1, "a level word still reads");
   const { V: live, calls, listeners } = load({ apex, beams: 2 });
-  live.tick(1 / 60, true, 0, false);
+  live.tick(1 / 60, true, false);
   const port = calls.props["--visor-port"];
   for (const fn of listeners) fn("visorBeams", 1.5);
-  live.tick(1 / 60, true, 0, false);
+  live.tick(1 / 60, true, false);
   assert.equal(calls.props["--visor-port"], port, "a beams change does not rebuild the port image…");
   assert.equal(live.stats().paints, 2, "…but repaints the light at once");
 });
@@ -388,35 +390,35 @@ test("visor mapping: lamps glint where they project, the brightest first, capped
 test("visor tick: helmet cam only, the port image per size and tint, reflections OFF paints nothing", () => {
   const apex = { visorScene: () => DAY };
   const { V, calls } = load({ apex });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.ok(calls.inserted && calls.inserted.id === "fx-visor", "the canvas is built beside #game");
   assert.ok(calls.attrs["data-visor-port"] === "1" && String(calls.props["--visor-port"]).startsWith('url("data:image/svg+xml,'), "the port image lands on body");
   assert.equal(calls.inserted.hidden, false, "the light layer shows");
   assert.ok(V.stats().paints >= 1 && V.stats().sun > 0, "the first tick paints (a resize paints at once)");
   const portBefore = calls.props["--visor-port"];
-  for (let i = 0; i < 30; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 30; i++) V.tick(1 / 60, true, false);
   assert.equal(calls.props["--visor-port"], portBefore, "the port image is not rebuilt per frame");
   assert.ok(V.stats().paints < 12, `~15 Hz, not 60 (${V.stats().paints} paints in 31 frames)`);
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   const p = V.stats().paints;
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(V.stats().paints, p, "paused keeps the last paint");
 
   const off = load({ apex, reflections: "off" });
-  off.V.tick(1 / 60, true, 0, false);
+  off.V.tick(1 / 60, true, false);
   assert.ok(off.calls.attrs["data-visor-port"] === "1", "the eye-port stands with reflections OFF…");
   assert.equal(off.V.stats().paints, 0, "…and nothing is painted");
   const none = load({ apex, visor: "off" });
-  none.V.tick(1 / 60, true, 0, false);
+  none.V.tick(1 / 60, true, false);
   assert.equal(none.V.stats().paints, 0, "visor OFF: no light layer");
   assert.equal(none.calls.attrs["data-visor-port"], undefined, "visor OFF: no eye-port frame (Bryce: OFF kept the oval)");
   assert.equal(none.calls.props["--visor-port"], undefined, "…and no port image");
   const chase = load({ apex, helmet: false });
-  chase.V.tick(1 / 60, true, 0, false);
+  chase.V.tick(1 / 60, true, false);
   assert.equal(chase.calls.attrs["data-visor-port"], undefined, "not a helmet cam: no port, no paint");
   assert.equal(chase.V.stats().paints, 0);
   const smoke = load({ apex, visor: "smoke", color: "amber", intensity: "strong" });
-  smoke.V.tick(1 / 60, true, 0, false);
+  smoke.V.tick(1 / 60, true, false);
   assert.ok(String(smoke.calls.props["--visor-port"]).includes("rgb(80,61,32)"), "TINTED amber bakes the lens colour into the port");
   assert.ok(smoke.V.stats().sun > V.stats().sun, "a tinted lens reflects harder");
 });
@@ -424,16 +426,16 @@ test("visor tick: helmet cam only, the port image per size and tint, reflections
 test("visor tick: switching HELMET VISOR to OFF mid-race takes the oval eye-port down (and CLEAR brings it back)", () => {
   const apex = { visorScene: () => DAY };
   const { V, calls, listeners, live } = load({ apex, visor: "clear" });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(calls.attrs["data-visor-port"], "1", "CLEAR: the eye-port stands");
   live.visor = "off";
   for (const fn of listeners) fn("visor", "off");
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(calls.attrs["data-visor-port"], undefined, "OFF: the stale port attribute is cleared");
   assert.equal(calls.props["--visor-port"], undefined, "OFF: the port image is cleared");
   live.visor = "clear";
   for (const fn of listeners) fn("visor", "clear");
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(calls.attrs["data-visor-port"], "1", "back to CLEAR: rebuilt");
   // css/hud.css's static frame (the no-JS / first-frame fallback) is keyed off the same choice.
   assert.match(read("css/hud.css"), /body\[data-helmet-cam\]:not\(\[data-helmet-visor="off"\]\) #hud::before \{/, "the static oval frame skips visor OFF");
@@ -442,10 +444,10 @@ test("visor tick: switching HELMET VISOR to OFF mid-race takes the oval eye-port
 test("visor tick: falls back to camState + lightState without visorScene, and reads nothing without __apex", () => {
   const apex = { camState: () => ({ eye: DAY.eye, tgt: DAY.tgt, fov: 62 }), lightState: () => ({ skySunDir: DAY.sunDir, sunColor: DAY.sunColor, exposure: 1, ambientSky: DAY.ambientSky, floodEmit: 0 }) };
   const { V } = load({ apex });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.ok(V.stats().sun > 0 && V.stats().glints === 0, "the fallback has the sun but no lamp positions");
   const bare = load({ apex: null });
-  bare.V.tick(1 / 60, true, 0, false);
+  bare.V.tick(1 / 60, true, false);
   assert.equal(bare.V.stats().paints, 0, "no scene source at all: the port stands, nothing is painted");
   assert.ok(bare.calls.attrs["data-visor-port"] === "1");
   assert.equal(bare.calls.inserted.hidden, true, "…and the empty light layer is not shown before a scene exists");
@@ -459,10 +461,10 @@ test("visor tick: a Pages build WITHOUT the dev API (__apex null) still paints t
   const G = { camEye: DAY.eye, camTgt: DAY.tgt, camFov: DAY.fov, _lastFloodEmit: 0,
     frame: { sunDir: DAY.sunDir, sunColor: DAY.sunColor, exposure: 1, ambientSky: DAY.ambientSky, lights: null, tailStart: 0 } };
   const { V, calls } = load({ apex: null, G });
-  for (let i = 0; i < 5; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 5; i++) V.tick(1 / 60, true, false);
   assert.equal(V.stats().paints, 0, "a G on the global scope alone is not read: only the bound façade is");
   V.bind(G);
-  for (let i = 0; i < 30; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 30; i++) V.tick(1 / 60, true, false);
   const st = V.stats();
   assert.ok(st.paints > 0, `paints from G with no __apex (${st.paints})`);
   assert.ok(st.sun > 0, "the sun glint is lit");
@@ -476,7 +478,7 @@ test("visor paints the live bloom value without the developer API", () => {
     frame: { ...NIGHT, lights: lamp(0, -30), tailStart: 1 } });
   const gradients = () => {
     const before = calls.gradients;
-    V.tick(1 / 15, true, 55, false);
+    V.tick(1 / 15, true, false);
     assert.equal(V.stats().glints, 1);
     return calls.gradients - before;
   };
@@ -490,10 +492,10 @@ test("visor paints the live bloom value without the developer API", () => {
 test("visor tick: a bad knob or a throwing canvas never reaches the render loop", () => {
   const { V, ctx } = load({ apex: { visorScene: () => DAY } });
   ctx.LightTune = { LT: { bloomMul: "nope", glareStr: null } };
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.ok(V.stats().paints === 1 && V.stats().errors === 0, "a non-numeric knob falls back to the shipped default");
   const boom = load({ apex: { visorScene: () => ({ ...DAY, sunColor: [NaN, NaN, NaN] }) } });
-  assert.doesNotThrow(() => boom.V.tick(1 / 60, true, 0, false), "a NaN scene paints nothing and throws nothing");
+  assert.doesNotThrow(() => boom.V.tick(1 / 60, true, false), "a NaN scene paints nothing and throws nothing");
 });
 
 test("visor tint: the lens colour is the resolved --visor-lens token (css/tokens.css), the table only as a fallback", () => {
@@ -508,18 +510,18 @@ test("visor tint: the lens colour is read once per port build, never per repaint
   let reads = 0;
   const gcs = ctx.getComputedStyle;
   ctx.getComputedStyle = (el) => { reads++; return gcs(el); };
-  for (let i = 0; i < 60; i++) V.tick(1 / 15, true, 0, false);
+  for (let i = 0; i < 60; i++) V.tick(1 / 15, true, false);
   assert.ok(V.stats().paints >= 30, "the light layer repainted all along");
   assert.equal(reads, 1, "one --visor-lens read for the port build, none per paint");
   for (const fn of listeners) fn("visorColor", "ice");
-  V.tick(1 / 15, true, 0, false);
+  V.tick(1 / 15, true, false);
   assert.equal(reads, 2, "a lens colour change re-reads it with the port rebuild");
 });
 
 test("visor clear (audit4 R1): Droplets.clear() at race exit takes the light layer down with the water", () => {
   // render() stops ticking Droplets (and so VisorOptics) in menu/results, so the last paint stayed over Home.
   const { V, calls, ctx } = load({ apex: { visorScene: () => DAY } });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(V.stats().shown, true, "racing in helmet cam: the layer shows");
   const D = vm.runInContext(read("js/fx/droplets.js") + ";Droplets", ctx, { filename: absSrc("js/fx/droplets.js") });
   D.clear();
@@ -532,9 +534,9 @@ test("visor exit (#4751 row 15): leaving the onboard cam in the dry still takes 
   const arm = load({ apex: { visorScene: () => DAY } });
   arm.ctx.GLX = { isMobile: true };
   arm.ctx.PerfGov = { lookPostShed: () => true };
-  arm.V.tick(1 / 60, true, 30, false);
+  arm.V.tick(1 / 60, true, false);
   assert.deepEqual([arm.V.stats().shed, arm.calls.attrs["data-visor-shed"]], [true, "1"], "onboard, dry, under pressure: the visor sheds");
-  arm.V.tick(1 / 60, false, 30, false);
+  arm.V.tick(1 / 60, false, false);
   assert.deepEqual([arm.V.stats().shown, arm.V.stats().shed, arm.calls.attrs["data-visor-shed"], arm.calls.attrs["data-visor-budget"]], [false, false, undefined, undefined]);
 });
 
@@ -545,8 +547,8 @@ test("visor heartbeat (#7926 m12): game.js render ticks VisorOptics ungated, jus
   const d = lines.findIndex((l) => /^\s*Droplets\.tick\(/.test(l));
   assert.ok(d > 0, "game.js render calls Droplets.tick");
   const v = lines[d - 1];
-  assert.match(v, /^\s*if \(typeof VisorOptics !== "undefined"\) VisorOptics\.tick\(fxDt, onboard && !photoState\.mode, player \? vStd\(player\.speed\) : 0, motionReduced\(\)\);/,
-    "the line before Droplets.tick ticks the visor with Droplets' dt, on, vs and reduced");
+  assert.match(v, /^\s*if \(typeof VisorOptics !== "undefined"\) VisorOptics\.tick\(fxDt, onboard && !photoState\.mode, motionReduced\(\)\);/,
+    "the line before Droplets.tick ticks the visor with Droplets' dt, on and reduced (no speed: #12490 F1)");
   const args = lines[d].match(/Droplets\.tick\((.*)\);/)[1];
   for (const a of ["fxDt", "onboard && !photoState.mode", "player ? vStd(player.speed) : 0", "motionReduced()"])
     assert.ok(args.includes(a), "Droplets.tick still passes " + a);
@@ -556,41 +558,41 @@ test("visor size (audit4 R2): turning the visor ON mid-helmet sizes the new canv
   const { V, calls, listeners, live, ctx } = load({ apex: { visorScene: () => DAY }, visor: "off" });
   let width = 390, height = 844, reads = 0;
   ctx.document.documentElement = { get clientWidth() { reads++; return width; }, get clientHeight() { reads++; return height; } };
-  for (let i = 0; i < 120; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 120; i++) V.tick(1 / 60, true, false);
   assert.equal(reads, 0, "disabled optics need no viewport measurements");
   width = 844; height = 390;
   live.visor = "clear";
   for (const fn of listeners) fn("visor", "clear");
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.ok(calls.inserted, "the canvas is built");
   assert.deepEqual([calls.inserted.width, calls.inserted.height], [422, 195], "the first paint uses the half-size light surface");
   assert.deepEqual(calls.transform, [.5, 0, 0, .5, 0, 0], "geometry stays in CSS pixels");
   assert.ok(V.stats().paints >= 1, "and it paints at once");
-  for (let i = 1; i < 120; i++) V.tick(1 / 60, true, 0, false);
+  for (let i = 1; i < 120; i++) V.tick(1 / 60, true, false);
   assert.equal(reads, 240, "one width and height measurement per active tick");
 });
 
 test("visor refraction: the rim bend map and its three filters are built once per size when refraction is on", () => {
   const apex = { visorScene: () => DAY };
   const { V } = load({ apex, refraction: "medium" });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(V.stats().bend, "medium", "the displacement map is built for the port");
   const { V: off } = load({ apex, refraction: "off" });
-  off.tick(1 / 60, true, 0, false);
+  off.tick(1 / 60, true, false);
   assert.equal(off.stats().bend, "", "refraction OFF builds no map");
 });
 
 test("visor refraction builds and resizes with reflections OFF in a fresh helmet session", () => {
   const { V, calls, win } = load({ reflections: "off", refraction: "medium" });
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(V.stats().bend, "medium", "the world filter exists without reflection painting");
   assert.equal(calls.bendMaps, 1);
   assert.equal(calls.inserted, null, "no reflection canvas is needed");
   assert.equal(V.stats().paints, 0);
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   assert.equal(calls.bendMaps, 1, "unchanged viewport reuses the map");
   win.innerWidth = 390; win.innerHeight = 844;
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(calls.bendMaps, 2, "paused resize rebuilds the map for the new aperture");
   assert.equal(V.stats().paints, 0, "reflections stay off after resize");
 });
@@ -598,7 +600,7 @@ test("visor refraction builds and resizes with reflections OFF in a fresh helmet
 test("sky-only reflections keep the painted bitmap until its pixels or canvas change", () => {
   const scene = { ...DAY, tgt: [0, 1, 10] };
   const { V, win, live } = load({ apex: { visorScene: () => scene } });
-  const paint = () => { V.tick(1 / 15, true, 40, false); return V.stats().paints; };
+  const paint = () => { V.tick(1 / 15, true, false); return V.stats().paints; };
   assert.equal(paint(), 1);
   scene.tgt = [0.05, 1, 10];
   assert.equal(paint(), 1, "a moving camera still sees the same sky gradient");
@@ -629,7 +631,7 @@ test("only visible optics fold into the final scene, with draining water above w
   water.parentNode = lookup("game").parentNode;
   ctx.document.body.matches = () => true;
   ctx.document.body.toggleAttribute = (key, on) => { calls.attrs[key] = on; };
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   const frame = V.frameLens();
   assert.equal(frame.light, calls.inserted);
   assert.equal(frame.bend.data.length, 128 * 128 * 4);
@@ -650,7 +652,7 @@ test("only visible optics fold into the final scene, with draining water above w
 
 test("visor blend (#3657): plus-lighter on WebGPU only; WebGL2, GLX and an unknown backend composite as plain over", () => {
   const apex = { visorScene: () => DAY };
-  const arm = (picker, search) => { const r = load({ apex, picker, search }); r.V.tick(1 / 60, true, 0, false); return r; };
+  const arm = (picker, search) => { const r = load({ apex, picker, search }); r.V.tick(1 / 60, true, false); return r; };
   const gpu = arm({ liveThreeApi: () => "webgpu", liveBackend: () => "three" });
   assert.equal(gpu.calls.attrs["data-visor-blend"], "add", "TLX on WebGPU keeps the additive blend");
   assert.equal(gpu.V.stats().blend, "add");
@@ -663,7 +665,7 @@ test("visor blend (#3657): plus-lighter on WebGPU only; WebGL2, GLX and an unkno
   assert.equal(arm({ liveThreeApi: () => "webgpu" }, "?apex=1&visorblend=over").calls.attrs["data-visor-blend"], "over", "?visorblend=over forces it on WebGPU");
   assert.equal(arm({ liveThreeApi: () => "webgl2" }, "?visorblend=bogus").calls.attrs["data-visor-blend"], "over", "an unknown value is ignored");
   const off = load({ apex, visor: "off", picker: { liveThreeApi: () => "webgl2" } });
-  off.V.tick(1 / 60, true, 0, false);
+  off.V.tick(1 / 60, true, false);
   assert.equal(off.calls.attrs["data-visor-blend"], undefined, "visor OFF never touches the blend");
   for (const [api, param, want] of [["webgpu", null, "add"], ["webgl2", null, "over"], [null, null, "over"], ["webgl2", "add", "add"]]) {
     assert.equal(gpu.V.blendMode(api, param), want, `blendMode(${api}, ${param})`);
@@ -679,16 +681,16 @@ test("mobile visor pressure suspends moving optics and recovers immediately whil
   ctx.PerfGov = { lookPostShed: () => pressure };
   const set = ctx.document.body.setAttribute;
   ctx.document.body.setAttribute = (k, v) => { if (k === "data-visor-shed") writes++; set(k, v); };
-  V.tick(1 / 60, true, 30, false);
+  V.tick(1 / 60, true, false);
   const before = V.stats().paints, port = calls.props["--visor-port"], maps = calls.bendMaps;
   pressure = true;
-  for (let i = 0; i < 600; i++) V.tick(1 / 60, true, 30, false);
+  for (let i = 0; i < 600; i++) V.tick(1 / 60, true, false);
   assert.deepEqual([V.stats().paints, calls.bendMaps, calls.inserted.hidden, V.stats().shed, writes], [before, maps, true, true, 1]);
   assert.deepEqual([calls.attrs["data-visor-shed"], calls.props["--visor-port"]], ["1", port]);
   pressure = false;
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   assert.deepEqual([V.stats().paints, V.stats().shed, calls.inserted.hidden, calls.attrs["data-visor-shed"], calls.props["--visor-port"]], [before + 1, false, false, undefined, port]);
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   assert.equal(V.stats().paints, before + 1, "a paused recovery paints once");
 });
 
@@ -696,23 +698,23 @@ test("mobile visor pressure avoids cold canvas and refraction builds; desktop an
   const mobile = load({ apex: { visorScene: () => DAY }, refraction: "strong" });
   mobile.ctx.GLX = { isMobile: true };
   mobile.ctx.PerfGov = { lookPostShed: () => true };
-  for (let i = 0; i < 600; i++) mobile.V.tick(1 / 60, true, 30, false);
+  for (let i = 0; i < 600; i++) mobile.V.tick(1 / 60, true, false);
   assert.deepEqual([mobile.V.stats().paints, mobile.calls.bendMaps, mobile.calls.inserted, mobile.calls.attrs["data-visor-port"]], [0, 0, null, "1"]);
   for (const [isMobile, gov] of [[false, { lookPostShed: () => true }], [true, undefined], [true, {}]]) {
     const { V, ctx } = load({ apex: { visorScene: () => DAY } });
     ctx.GLX = { isMobile };
     if (gov) ctx.PerfGov = gov;
-    for (let i = 0; i < 600; i++) V.tick(1 / 60, true, 30, false);
+    for (let i = 0; i < 600; i++) V.tick(1 / 60, true, false);
     assert.deepEqual([V.stats().paints, V.stats().shed], [150, false]);
   }
 });
 
 test("mobile visor shedding clears on race exit, visor OFF, non-onboard and non-helmet views", () => {
-  for (const exit of [({ V }) => V.clear(), ({ V }) => V.tick(0, false, 0, false), ({ V, live }) => { live.visor = "off"; V.tick(0, true, 0, false); }, ({ V, live }) => { live.helmet = false; V.tick(0, true, 0, false); }]) {
+  for (const exit of [({ V }) => V.clear(), ({ V }) => V.tick(0, false, false), ({ V, live }) => { live.visor = "off"; V.tick(0, true, false); }, ({ V, live }) => { live.helmet = false; V.tick(0, true, false); }]) {
     const arm = load({ apex: { visorScene: () => DAY } });
     arm.ctx.GLX = { isMobile: true };
     arm.ctx.PerfGov = { lookPostShed: () => true };
-    arm.V.tick(1 / 60, true, 0, false);
+    arm.V.tick(1 / 60, true, false);
     assert.deepEqual([arm.V.stats().shed, arm.calls.attrs["data-visor-shed"]], [true, "1"]);
     exit(arm);
     assert.deepEqual([arm.V.stats().shed, arm.calls.attrs["data-visor-shed"]], [false, undefined]);
@@ -727,7 +729,7 @@ test("adaptive visor budgets reduce cadence and lamp work without changing canva
     ctx.GLX = { isMobile: true };
     ctx.GfxQuality.current = () => "medium";
     ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => false, tier: () => 2 };
-    for (let i = 0; i < 600; i++) V.tick(1 / 60, true, 30, false);
+    for (let i = 0; i < 600; i++) V.tick(1 / 60, true, false);
     const s = V.stats();
     assert.deepEqual([s.budget, s.paintHz, s.paints, s.glints, s.w, s.h], [name, hz, hz * 10, glints, 844, 390]);
     assert.equal(calls.bendMaps, pressure < 2 ? 1 : 0);
@@ -741,26 +743,26 @@ test("adaptive visor transitions repaint once while paused and rebuild deferred 
   let pressure = 0;
   ctx.GLX = { isMobile: true };
   ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => false };
-  V.tick(1 / 60, true, 30, false);
+  V.tick(1 / 60, true, false);
   let paints = V.stats().paints;
   const gradients = calls.gradients;
   for (const p of [1, 2, 0]) {
     pressure = p;
-    V.tick(0, true, 30, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, ++paints);
-    V.tick(0, true, 30, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, paints);
   }
   assert.equal(calls.gradients - gradients, gradients * 3, "beams OFF remains OFF after recovery in the same daylight scene");
   pressure = 2;
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   win.innerWidth = 390; win.innerHeight = 844;
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   assert.equal(calls.bendMaps, 1, "minimal resize defers displacement-map allocation");
   pressure = 0;
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   assert.deepEqual([calls.bendMaps, V.stats().w, V.stats().h], [2, 390, 844]);
-  V.tick(0, true, 30, false);
+  V.tick(0, true, false);
   assert.equal(calls.bendMaps, 2);
 });
 
@@ -769,23 +771,23 @@ test("adaptive visor respects reduced motion, avoids catch-up bursts and ignores
     const { V, ctx } = load({ apex: { visorScene: () => DAY } });
     ctx.GLX = { isMobile: mobile };
     ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => false };
-    V.tick(1 / 60, true, 30, reduced);
+    V.tick(1 / 60, true, reduced);
     assert.equal(V.stats().paintHz, expectedHz);
     const before = V.stats().paints;
-    V.tick(10, true, 30, reduced);
+    V.tick(10, true, reduced);
     assert.equal(V.stats().paints, before + 1, "a long frame produces only one paint");
-    V.tick(0, true, 30, reduced);
+    V.tick(0, true, reduced);
     assert.equal(V.stats().paints, before + 1, "no paused catch-up");
   }
 });
 
 test("adaptive visor clears profile attributes on every exit from each pressure level", () => {
   for (const pressure of [1, 2, 4]) {
-    for (const exit of [({ V }) => V.clear(), ({ V }) => V.tick(0, false, 0, false), ({ V, live }) => { live.visor = "off"; V.tick(0, true, 0, false); }, ({ V, live }) => { live.helmet = false; V.tick(0, true, 0, false); }]) {
+    for (const exit of [({ V }) => V.clear(), ({ V }) => V.tick(0, false, false), ({ V, live }) => { live.visor = "off"; V.tick(0, true, false); }, ({ V, live }) => { live.helmet = false; V.tick(0, true, false); }]) {
       const arm = load({ apex: { visorScene: () => DAY } });
       arm.ctx.GLX = { isMobile: true };
       arm.ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => pressure === 4 };
-      arm.V.tick(1 / 60, true, 30, false);
+      arm.V.tick(1 / 60, true, false);
       assert.ok(arm.calls.attrs["data-visor-budget"]);
       exit(arm);
       assert.deepEqual([arm.calls.attrs["data-visor-budget"], arm.calls.attrs["data-visor-shed"], arm.V.stats().paintHz], [undefined, undefined, 0]);
@@ -925,11 +927,11 @@ test("short rays honor beams zero and reflection gates and paint four fixed lamp
       assert.equal(dark.sun, null); assert.equal(dark.glints.length, 0);
     }
     const hidden = load({ apex: { visorScene: () => scene }, style, reflections: "off" });
-    hidden.V.tick(1 / 60, true, 0, false);
+    hidden.V.tick(1 / 60, true, false);
     assert.equal(hidden.V.stats().paints, 0);
   }
   const short = load({ apex: { visorScene: () => scene }, style: "scratches", reflections: "strong" });
-  short.V.tick(1 / 60, true, 0, false);
+  short.V.tick(1 / 60, true, false);
   assert.equal(short.calls.stroke, 4, "each lamp uses two opposed pairs without the classic six-spoke fan");
 });
 
@@ -938,20 +940,20 @@ test("light styles respect minimal budgets and repaint once when changed while p
   const arm = load({ apex: { visorScene: () => scene }, style: "scratches", reflections: "strong" });
   arm.ctx.GLX = { isMobile: true };
   arm.ctx.PerfGov = { autoShed: () => 2, lookPostShed: () => false };
-  arm.V.tick(1 / 60, true, 0, false);
+  arm.V.tick(1 / 60, true, false);
   assert.equal(arm.V.stats().glints, 2);
   assert.equal(arm.V.stats().budget, "minimal");
   assert.equal(arm.calls.stroke, 0, "minimal budget suppresses all scratch spokes");
   const paused = load({ apex: { visorScene: () => scene }, reflections: "strong" });
-  paused.V.tick(1 / 60, true, 0, false);
+  paused.V.tick(1 / 60, true, false);
   const before = paused.V.stats(), port = paused.calls.props["--visor-port"];
   paused.live.style = "compact";
   for (const fn of paused.listeners) fn("visorLightStyle", "compact");
-  paused.V.tick(0, true, 0, false);
+  paused.V.tick(0, true, false);
   assert.equal(paused.V.stats().paints, before.paints + 1);
   assert.ok(paused.V.stats().lamp < before.lamp * 0.3, "the paused canvas receives compact source strengths");
   assert.equal(paused.calls.props["--visor-port"], port, "style does not rebuild the bezel");
-  paused.V.tick(0, true, 0, false);
+  paused.V.tick(0, true, false);
   assert.equal(paused.V.stats().paints, before.paints + 1, "no repeated paused repaint");
 });
 
@@ -1012,9 +1014,9 @@ test("halo ray test uses the actual affine draw transform and stops at finite la
 test("halo occlusion clears on lifecycle exits and rejects a singular draw transform", () => {
   const { V, live } = load();
   const sun = { ...DAY, sunDir: [0, 0.1, -0.995] };
-  for (const exit of [() => V.clear(), () => V.tick(0, false, 0, false),
-    () => { live.helmet = false; V.tick(0, true, 0, false); live.helmet = true; },
-    () => { live.visor = "off"; V.tick(0, true, 0, false); live.visor = "clear"; }]) {
+  for (const exit of [() => V.clear(), () => V.tick(0, false, false),
+    () => { live.helmet = false; V.tick(0, true, false); live.helmet = true; },
+    () => { live.visor = "off"; V.tick(0, true, false); live.visor = "clear"; }]) {
     V.setCockpitOccluder(haloBlocker(), identityModel());
     assert.equal(V.lightMap(visorScene(V, sun), 852, 393).sun, null);
     exit();
@@ -1029,25 +1031,25 @@ test("paused halo toggles and draw transforms refresh visibility without raising
   const frame = { ...DAY, sunDir: [0, 0.1, -0.995] };
   arm.V.bind({ camEye: frame.eye, camTgt: frame.tgt, camFov: frame.fov, frame });
   const geometry = haloBlocker(), matrix = identityModel();
-  arm.V.tick(1 / 60, true, 0, false);
+  arm.V.tick(1 / 60, true, false);
   assert.ok(arm.V.stats().sun > 0);
   arm.V.setCockpitOccluder(geometry, matrix);
-  arm.V.tick(0, true, 0, false);
+  arm.V.tick(0, true, false);
   assert.equal(arm.V.stats().sun, 0, "enabling the halo removes its blocked sunlight while paused");
   arm.V.setCockpitOccluder(null, null);
-  arm.V.tick(0, true, 0, false);
+  arm.V.tick(0, true, false);
   assert.ok(arm.V.stats().sun > 0, "disabling the halo restores the source while paused");
   arm.V.setCockpitOccluder(geometry, matrix);
-  arm.V.tick(0, true, 0, false);
+  arm.V.tick(0, true, false);
   matrix[12] = 3;
   arm.V.setCockpitOccluder(geometry, matrix);
-  arm.V.tick(0, true, 0, false);
+  arm.V.tick(0, true, false);
   assert.ok(arm.V.stats().sun > 0, "a changed cockpit transform refreshes the paused sightline");
   const paints = arm.V.stats().paints;
   for (let i = 0; i < 60; i++) {
     matrix[12] = 3 + i * 0.001;
     arm.V.setCockpitOccluder(geometry, matrix);
-    arm.V.tick(1 / 60, true, 0, false);
+    arm.V.tick(1 / 60, true, false);
   }
   assert.equal(arm.V.stats().paints - paints, 15, "moving cockpit transforms retain the 15Hz light budget");
 });
@@ -1185,15 +1187,15 @@ test("a deferred world index: live ticks warm it in slices and skip it until bin
     lightBlocked: () => { queries++; return true; },
   };
   arm.V.bind({ camEye: frame.eye, camTgt: frame.tgt, camFov: frame.fov, frame, track });
-  arm.V.tick(1 / 60, true, 0, false);
+  arm.V.tick(1 / 60, true, false);
   assert.equal(drains, 0, "a live frame never bins in place");
   assert.equal(queries, 0, "and skips the world until binned");
   assert.ok(steps > 0 && steps <= 3, "one budgeted slice per tick: " + steps);
   assert.ok(arm.V.stats().sun > 0, "the sun shows while the index is still binning");
-  for (let i = 0; i < 8; i++) arm.V.tick(1 / 60, true, 0, false);
+  for (let i = 0; i < 8; i++) arm.V.tick(1 / 60, true, false);
   assert.equal(steps, 8, "the binning ran once, to the end, over several ticks");
   assert.ok(held.cells instanceof Map, "and published in place");
-  arm.V.tick(0, true, 0, false);
+  arm.V.tick(0, true, false);
   assert.ok(queries > 0, "a binned index occludes the live sun");
   assert.equal(arm.V.stats().sun, 0);
   held.cells = null; held.bounds = null; queries = 0;
@@ -1209,7 +1211,7 @@ test("visor quality requests bounded cadence and detail while reduced motion and
     const arm = load({ apex: { visorScene: () => frame }, quality, style: "scratches" });
     arm.ctx.GLX = { isMobile: true };
     arm.ctx.PerfGov = { autoShed: () => pressure, lookPostShed: () => false };
-    for (let i = 0; i < 120; i++) arm.V.tick(1 / 60, true, 0, reduced);
+    for (let i = 0; i < 120; i++) arm.V.tick(1 / 60, true, reduced);
     assert.equal(arm.V.stats().paintHz, hz);
     assert.equal(arm.V.stats().glints, count);
     assert.ok(arm.V.stats().paints <= hz * 2 + 1, "no frame-rate uploads beyond the requested cap");
@@ -1228,9 +1230,9 @@ test("Auto increases updates for substantial camera movement but ignores tiny he
   const jitter = make(), moving = make();
   for (let i = 0; i < 120; i++) {
     jitter.G.camTgt[0] = Math.sin(i) * 0.001;
-    jitter.V.tick(1 / 60, true, 0, false);
+    jitter.V.tick(1 / 60, true, false);
     moving.G.camEye[0] = i * 0.6; moving.G.camTgt[0] = i * 0.6;
-    moving.V.tick(1 / 60, true, 0, false);
+    moving.V.tick(1 / 60, true, false);
   }
   assert.equal(jitter.V.stats().paintHz, 15);
   assert.equal(moving.V.stats().paintHz, 30);
@@ -1241,13 +1243,13 @@ test("water lighting field reuses slots, shares visible source colors and clears
   const frame = { ...NIGHT, lights: lamp(0, -24, [12000, 3000, 1000]) };
   const arm = load({ apex: { visorScene: () => frame }, reflections: "strong" });
   const field = arm.V.lightField(), slot = field.sources[0], rgb = slot.rgb;
-  arm.V.tick(1 / 60, true, 0, false);
+  arm.V.tick(1 / 60, true, false);
   assert.equal(arm.V.lightField(), field); assert.equal(field.sources[0], slot); assert.equal(slot.rgb, rgb);
   assert.equal(field.count, 1); assert.equal(field.active, true);
   assert.ok(slot.x > 0 && slot.x < 1 && slot.y > 0 && slot.y < 1 && slot.r > 0 && slot.r < 1);
   assert.equal(slot.rgb[0], 1); assert.ok(slot.rgb[1] > slot.rgb[2]);
   assert.ok(field.ambientStrength > 0);
-  arm.V.tick(0, false, 0, false);
+  arm.V.tick(0, false, false);
   assert.equal(field.active, false); assert.equal(field.count, 0); assert.equal(field.ambientStrength, 0);
 });
 
@@ -1406,18 +1408,18 @@ test("#8172 photo port and rim follow the saved visor shape, not the previously 
   narrow.live.shape = "slit";
   const slitEdge = narrow.V.portPath(1920, 1080, 0, "slit");
   narrow.live.helmet = false;
-  narrow.V.tick(1 / 60, true, 0, false);                      // a Chase frame: no helmet seat, the port is never sized
+  narrow.V.tick(1 / 60, true, false);                      // a Chase frame: no helmet seat, the port is never sized
   const afterChase = shot(narrow.V, narrow.calls);
   narrow.live.helmet = true;
-  narrow.V.tick(1 / 60, true, 0, false);                      // a driving Helmet frame
+  narrow.V.tick(1 / 60, true, false);                      // a driving Helmet frame
   const afterHelmet = shot(narrow.V, narrow.calls);
   assert.deepEqual(afterChase, afterHelmet, "the same saved shot gives the same aperture after either camera");
   assert.ok(afterChase.some((d) => d.endsWith(slitEdge)), "the photo bezel is the NARROW port");
   // A shape changed while another camera rendered: the photo follows the setting, not the last helmet frame.
   const changed = load({ apex: { visorScene: () => DAY } });
-  changed.V.tick(1 / 60, true, 0, false);                     // helmet frame at STANDARD
+  changed.V.tick(1 / 60, true, false);                     // helmet frame at STANDARD
   changed.live.shape = "slit"; changed.live.helmet = false;
-  changed.V.tick(1 / 60, true, 0, false);                     // then Chase
+  changed.V.tick(1 / 60, true, false);                     // then Chase
   assert.deepEqual(shot(changed.V, changed.calls), afterHelmet);
 });
 
@@ -1444,7 +1446,7 @@ test("#7385 A10: frameLens caches hud and droplet nodes across repeated presents
     lookups++;
     return id === "hud" ? hud : id === "fx-droplets" ? drops : null;
   };
-  V.tick(1 / 60, true, 0, false);
+  V.tick(1 / 60, true, false);
   lookups = 0;
   for (let i = 0; i < 100; i++) V.frameLens();
   assert.ok(lookups <= 2, `cached DOM nodes, got ${lookups} getElementById calls over 100 presents`);
@@ -1455,27 +1457,27 @@ test("a paused Helmet FOV change reprojects the glint once, at the new FOV (#816
   const { V } = load({ apex: { visorScene: () => scene } });
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const sunAt = () => { const f = V.lightField(); return f.active && f.count ? [r3(f.sources[0].x), r3(f.sources[0].y)] : null; };   // 0..1 of the frame
-  V.tick(1 / 60, true, 0, false);
-  V.tick(0, true, 0, false);
+  V.tick(1 / 60, true, false);
+  V.tick(0, true, false);
   const paints = V.stats().paints, before = sunAt();
   assert.ok(before, "the sun glint is published in view");
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(V.stats().paints, paints, "an unchanged paused view does not repaint");
   scene.fov = 80;                                   // the world camera's new FOV, pause held
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(V.stats().paints, paints + 1, "the paused FOV change repaints without a resume");
   const want = V.lightMap(scene, 844, 390).sun;
   assert.deepEqual(sunAt(), [r3(want.x / 844), r3(want.y / 390)], "the glint uses the new FOV's projection");
   assert.notDeepEqual(sunAt(), before, "the glint moved with the FOV");
-  V.tick(0, true, 0, false);
+  V.tick(0, true, false);
   assert.equal(V.stats().paints, paints + 1, "it refreshes once, not every paused frame");
   // The same holds for a paused tuner offset: every projection slot (eye, tgt, roll) counts, once each.
   let n = paints + 1;
   for (const edit of [() => { scene.eye = [0, 1.2, 0]; }, () => { scene.tgt = [0.5, 1, -10]; }, () => { scene.roll = 0.05; }]) {
     edit();
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, ++n, "a paused camera offset repaints once");
-    V.tick(0, true, 0, false);
+    V.tick(0, true, false);
     assert.equal(V.stats().paints, n, "and only once");
   }
 });
@@ -1509,7 +1511,7 @@ test("#9278 m2: visor light model and port geometry are pinned for fixed inputs"
   const field = [];
   for (const sc of scenes) {
     const arm = load({ apex: { visorScene: () => sc }, reflections: "strong" });
-    arm.V.tick(1 / 60, true, 0, false);
+    arm.V.tick(1 / 60, true, false);
     field.push(pinDigest(arm.V.lightField()));
   }
   const got = { port: pinDigest(port), light: pinDigest(light), field: pinDigest(field) };
@@ -1595,12 +1597,12 @@ test("#11209 v1: a haze-only hide keeps the published light field and its ambien
   const arm = load({ apex: { visorScene: () => frame }, reflections: "strong" });
   assert.ok(arm.V.lightMap(frame, 844, 390, { level: 1.6 }).haze < 0.004, "the fixture is a haze-only hide");
   const field = arm.V.lightField(), rev = field.revision;
-  arm.V.tick(1 / 60, true, 0, false);
+  arm.V.tick(1 / 60, true, false);
   assert.equal(arm.calls.inserted.hidden, true, "the visor layer stays hidden");
   assert.equal(field.active, true, "the field stays published");
   assert.ok(field.ambientStrength > 0 && field.ambient[2] > 0, "the ambient lane survives the hide");
   assert.equal(field.revision, rev + 1, "one revision step per paint");
-  arm.V.tick(0, false, 0, false);
+  arm.V.tick(0, false, false);
   assert.equal(field.active, false, "a real exit still clears it");
 });
 

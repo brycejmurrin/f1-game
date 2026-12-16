@@ -106,4 +106,9 @@ test("_low and _lookup are each defined once across the two fx files", () => {
   const visor = read("js/fx/visor-optics.js");
   assert.equal(visor.split("owner.low()").length - 1, 1);
   assert.equal(visor.split("owner.lookupFxCanvas(").length - 1, 1);
+  // #12490 F2: the fallback BODY was a copy of lookupFxCanvas. The finder's insertion rule lives in droplets.js only;
+  // visor-optics.js builds one canvas itself, its bend displacement map (_bendMap), and inserts none.
+  assert.equal(visor.split('createElement("canvas")').length - 1, 1, "only the bend map: no finder copy");
+  assert.match(visor, /_bendMap = document\.createElement\("canvas"\)/);
+  for (const copy of ["insertBefore(", "cv.setAttribute(", "cv.id = id"]) assert.ok(!visor.includes(copy), copy);
 });
