@@ -163,10 +163,11 @@ test("stopping the session leaves the phone driving; dropping the phone leaves t
 
 /* ── mutation pins (read-only hunt tip 46c86e30c1): HEARTBEAT_MS / FRESH_PAIR_MS ── */
 
-test("PhonePad.HEARTBEAT_MS is 100 ms (padSession beat + link ack cadence)", () => {
+test("PhonePadPage.HEARTBEAT_MS is 100 ms (padSession beat + link ack cadence)", () => {
   // Exported so a phone page and the desktop agree on the sample cadence. Mutating
   // 100 → 500 left phone-pad / netplay-vm / phone-touch green before this pin.
-  assert.equal(S.PhonePad.HEARTBEAT_MS, 100);
+  assert.equal(S.PhonePadPage.HEARTBEAT_MS, 100);
+  assert.equal(S.PhonePad.HEARTBEAT_MS, undefined, "one home: PhonePad no longer re-exports it (#12631)");
 });
 
 // Decision B (#5959): a code this screen just minted admits its first phone with no
