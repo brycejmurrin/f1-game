@@ -1571,3 +1571,36 @@ test("consuming window-capture rows stop the key before the door", () => {
     assert.match(escSrc(row.file), stops, `${row.file} stops Escape before TopModal.onEscape`);
   }
 });
+
+test("Music & Sound shows disclosure arrows only on summaries, never on the actions inside", () => {
+  const tuner = cssRules(readCssSource("css/tuner.css"));
+  const actions = new Set();
+  for (const [tag] of HTML.matchAll(/<button\b[^>]*>/g)) {
+    if (/\badv-more-btn\b/.test(tag)) actions.add(/\bid="([^"]+)"/.exec(tag)?.[1]);
+  }
+  for (const id of ["as-add", "as-sp-check", "as-sp-open", "as-t-reset", "sp-refresh2"]) {
+    assert.equal(actions.has(id), true, id + " shares disclosure styling");
+  }
+  const markers = tuner.filter(r => r.selector.includes(".adv-more-btn::after") && r.decls.has("content"));
+  assert.deepEqual(markers.map(r => r.selector), ["summary.adv-more-btn::after", "details[open] > summary.adv-more-btn::after"]);
+  assert.notEqual(markers[0].decls.get("content"), markers[1].decls.get("content"));
+});
+
+test("OFF and MUTED in Settings summaries clear AA on phone sheet colours with bright and dark accents", () => {
+  const tokens = cssRules(readCssSource("css/tokens.css"));
+  const setting = cssRules(readCssSource("css/settings-controls.css"));
+  const color = decl(setting, '#pmsettings-inner details > summary [data-fold="off"]', "color");
+  const mix = /^color-mix\(in srgb, var\(--red\) (\d+)%, var\(--text\)\)$/.exec(color);
+  assert.ok(mix, color);
+  const weight = Number(mix[1]) / 100;
+  const accents = ["ember", "amber", "cyan", "violet", "lime"].map(k => decl(tokens, ':root[data-menu-accent="' + k + '"]', "--red"));
+  // Sampled backgrounds from the 852x393 Music & Sound panel. Custom accents can reach either extreme.
+  for (const [theme, bg] of [[":root", "#1c1b23"], [':root[data-ui-theme="light"]', "#f9f9fb"]]) {
+    const text = decl(tokens, theme, "--text");
+    for (const accent of [decl(tokens, ":root", "--red"), ...accents, "#ffffff", "#000000"]) {
+      const rgb = [1, 3, 5].map(i => parseInt(accent.slice(i, i + 2), 16));
+      const ink = blend('rgba(' + rgb.join(",") + ',' + weight + ')', text);
+      assert.ok(contrast(ink, bg) >= 4.5, theme + " " + accent + " gives " + contrast(ink, bg));
+    }
+  }
+});

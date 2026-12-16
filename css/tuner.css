@@ -1225,12 +1225,12 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   color: var(--text); background: var(--plate-hover);
   border: 1px solid var(--plate-line); border-radius: var(--r-md); padding: 10px 18px;
 }
-.adv-more-btn::after { content: "\25BE"; }     /* ▾, flips to ▴ via [open] below */
+summary.adv-more-btn::after { content: "\25BE"; }     /* ▾, flips to ▴ via [open] below */
 @media (hover: hover) and (pointer: fine) {
   .adv-more-btn:hover { background: var(--plate-press); }
 }
 .adv-more-btn:active { background: rgba(255,255,255,0.2); }
-details[open] > .adv-more-btn::after { content: "\25B4"; }
+details[open] > summary.adv-more-btn::after { content: "\25B4"; }
 #adv-extra { margin-top: calc(var(--gap) / 3); }
 
 /* ---------- MUSIC & SOUND: the player's own uploaded tracks ----------

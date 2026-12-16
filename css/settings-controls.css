@@ -741,8 +741,10 @@ button:has(> [data-fold]) {
   font-style: italic;
   font-weight: 700;
 }
+/* A custom accent can match the sheet. Keep the small OFF and MUTED
+   readouts legible even at the light and dark ends of the picker. */
 #pmsettings-inner details > summary [data-fold="off"] {
-  color: var(--red);
+  color: color-mix(in srgb, var(--red) 33%, var(--text));
   font-style: italic;
   font-weight: 600;
 }
