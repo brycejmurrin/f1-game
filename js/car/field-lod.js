@@ -17,13 +17,14 @@
 const FieldLod = (function () {
   // LodLadder.car when this file loads after quality-preset.js (the page: boot, then the race
   // bundle). A realm with no GfxQuality (a unit that loads this file alone) keeps the same literal.
-  function carM(key, fallback) {
+  function ladderM(key) {
     try {
       const v = GfxQuality.LodLadder.car[key];
       if (typeof v === "number") return v;
     } catch (_) { /* no ladder in this realm */ }
-    return fallback;
+    return undefined;
   }
+  function carM(key, fallback) { const v = ladderM(key); return v === undefined ? fallback : v; }
   const T = Object.freeze({
     WHEEL_EXTRAS_M: carM("wheel", 50),   // beyond: drop spin discs; keep the fixed disc/caliper + compound stripe (open-rim fill) until NO_DECAL_M
     FLAPS_M: carM("flaps", 80),          // MOVING active-aero flaps within (was 150); beyond, one static set (never none)
@@ -39,12 +40,14 @@ const FieldLod = (function () {
   });
   const sq = (m) => m * m;
   // Squared metres for a LodLadder.car key (car-draw's lodDrop). ring / flare are draw cuts, not T rows.
-  // The ladder is frozen at boot, so the first read of a key is the one the frame loop keeps.
+  // The ladder is frozen once it exists, so a ladder value is cached; a fallback (no ladder yet) is not,
+  // so a read before quality-preset loads never pins the literal (#12462 H7).
   const _m2 = {};
   function m2(key) {
     if (Object.prototype.hasOwnProperty.call(_m2, key)) return _m2[key];
-    const fb = key === "flame" ? T.FLAME_M : key === "decal" ? T.NO_DECAL_M : key === "ring" ? 40 : key === "flare" ? 240 : 0;
-    return (_m2[key] = sq(carM(key, fb)));
+    const v = ladderM(key);
+    if (v !== undefined) return (_m2[key] = sq(v));
+    return sq(key === "flame" ? T.FLAME_M : key === "decal" ? T.NO_DECAL_M : key === "ring" ? 40 : key === "flare" ? 240 : 0);
   }
   let on = true;
   let reach = 1, rk2 = 1;   // desktop ULTRA: every cut sits 2x further out
@@ -55,14 +58,19 @@ const FieldLod = (function () {
     let v = 1;
     try { v = store && store.get ? store.get("fieldLod", 1) : 1; } catch (_) { v = 1; }
     on = !(v === 0 || v === "0" || v === false);
-    try { const preset = GfxQuality.detail() > 0; reach = (GfxQuality.option ? GfxQuality.option("rivalLod", preset) : preset) ? 2 : 1; } catch (_) { reach = 1; }
+    refreshReach();
     adaptive = typeof GfxQuality !== "undefined" && !!GfxQuality.feature?.("adaptiveModels")
       && !(typeof GLX !== "undefined" && GLX.isMobile) && GfxQuality.option?.("rivalLod", true) === true;
     modelK2 = 1; sampleMs = goodMs = 0;
-    rk2 = 1 / (reach * reach);
     return on;
   }
-  function setEnabled(v) { on = !!v; }
+  // The GRAPHICS tier's reach (desktop ULTRA: 2x) and its squared lens factor; init and setEnabled share it.
+  function refreshReach() {
+    try { const preset = GfxQuality.detail() > 0; reach = (GfxQuality.option ? GfxQuality.option("rivalLod", preset) : preset) ? 2 : 1; } catch (_) { reach = 1; }
+    rk2 = 1 / (reach * reach);
+  }
+  // Test seam: a re-enable reflects the current tier, as init would (#12462 H14a).
+  function setEnabled(v) { on = !!v; refreshReach(); }
   // Only main-view models earn extra reach. Shadows, mirrors and effects keep their own budgets.
   // Evaluate twice a second, require four seconds of spare capacity to promote, and withdraw
   // on the first overloaded sample. The per-car lens thresholds below still have their own hysteresis.
