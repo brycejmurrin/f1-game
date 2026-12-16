@@ -567,6 +567,8 @@
     "tests/unit/drill-late-registry.test.mjs",
     "tests/unit/drill-registry.test.mjs",
     "tests/unit/drill-telemetry.test.mjs",
+    "// drive-login / drive-upload (gcloud Drive upload from a cloud container): log URL, placeholder token, chunk math, args; no network, ~0.5 s.",
+    "tests/unit/drive-upload.test.mjs",
     "// Decorrelated DriverRatings.BASE + skill()/overall personality pins.",
     "tests/unit/driver-ratings-personality.test.mjs",
     "tests/unit/driving-coach.test.mjs",

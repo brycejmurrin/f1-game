@@ -1411,6 +1411,16 @@
       "presentation": "native",
       "preserve": "Existing tunnel identity and credential references, overwrite refusal, non-secret output profile path."
     },
+    "tools/env/drive-login.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The sign-in URL as the only stdout line of a start, account count and token state, failure exits; never the token, code or account email."
+    },
+    "tools/env/drive-upload.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Folder id and URL lines, one OK line per uploaded file, Drive error status, failure exits; never the token."
+    },
     "tools/env/ensure-mcp-ready.sh": {
       "action": "keep-native",
       "presentation": "native",
