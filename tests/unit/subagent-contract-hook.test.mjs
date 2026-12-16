@@ -467,11 +467,17 @@ print(json.dumps({"checked": checked, "bad": bad}))
 `;
 
 test("#12318: every literal FINDING line in pr-reviewer and shepherd-pass matches the pr-reviewer row regex", () => {
-  const agents = path.join(ROOT, ".claude/agents");
-  const cards = ["pr-reviewer.md", "shepherd-pass.md"];
-  const r = spawnSync("python3", ["-c", FINDING_CARD_ROWS_PY, HOOK, agents, ...cards], { encoding: "utf8" });
+  const card = fs.readFileSync(path.join(ROOT, ".claude/agents/pr-reviewer.md"), "utf8");
+  assert.match(card, /Every numbered row must[\s\S]*`test: none` when no spec or unit test pins the claim/,
+    "pr-reviewer card must state test: is mandatory with a test: none example");
+  const cards = [
+    ".claude/agents/pr-reviewer.md",
+    ".claude/agents/shepherd-pass.md",
+    ".codex/agents/pr-reviewer.toml",
+  ];
+  const r = spawnSync("python3", ["-c", FINDING_CARD_ROWS_PY, HOOK, ROOT, ...cards], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const { checked, bad } = JSON.parse(r.stdout);
-  assert.ok(checked >= 5, `found only ${checked} FINDING lines in the two cards`);
+  assert.equal(checked, 12, `expected 12 FINDING sample lines across the three cards, found ${checked}`);
   assert.deepEqual(bad, [], "these FINDING lines fail the pr-reviewer row regex:\n" + bad.join("\n"));
 });
