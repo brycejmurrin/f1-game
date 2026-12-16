@@ -36,6 +36,10 @@ const OLD = {
   lock: /^apex26\.career/,
 };
 function oracle(short) {
+  // Class-specific designs were added after the migration. They follow the
+  // same garage recovery and mirroring contract as the original parts.
+  if (/^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/.test(short))
+    return { health: "Garage work", mirror: "authored", writerLock: false };
   const k = "apex26." + short;
   return { health: OLD.health(k), mirror: OLD.career.test(k) ? "career" : OLD.authored.test(k) ? "authored" : null, writerLock: OLD.lock.test(k) };
 }
@@ -44,10 +48,12 @@ function oracle(short) {
 // shapes the authored mirror refuses (a space, an over-64 id) to pin the bounded-id gate.
 const LONG = "x".repeat(65);
 const PREFIX_EXAMPLES = [
+  "carDesign.F2.ferrari", "carDesign.F3.haas", "carDesign.GT.mercedes",
   "parts.mercedes", "parts.a b", "parts." + LONG, "livery.ferrari", "livery.custom.ferrari", "livery.custom." + LONG, "livery.a.b.c",
   "setup.haas", "setup.bad key", "careerSetup.driver.0.haas", "careerSetup.myteam.2.custom_1", "setupPresets.haas", "setupPresets." + LONG,
   "ttlb.cota", "career.driver.0", "career.myteam.2", "api.jolpica.2026", "realrace.monza", "ghost.v1", "ghost.monza",
   "trackPhoto.monza", "pitPlan.monza", "spotify.token", "cockpitWheelFinish", "cockpitBodyFinish", "cockpitHaloFinish",
+  "carDesign.F2.redbull",
 ];
 
 // Keys no registry row knows (another build's, or retired): each caller keeps the legacy answer.
