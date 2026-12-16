@@ -323,7 +323,7 @@ const DrivingCoachBody = (function () {
     // (#6860). The car sweep, the clock, the sim RNG stream, the reset-only
     // side worlds and every module that registers (Damage, #6862 P2) come
     // back together; PENALTIES AND CUTS stay with the player (keepForward,
-    // SimState.KEEP_FORWARD says why).
+    // CarFields KEEP_FORWARD says why).
     // A rewind that moved one car through a field that kept running is not a
     // rewind, it is a teleport: you rejoin having lost the ground everyone else
     // covered, the order scrambles, and you can land inside a rival who is now

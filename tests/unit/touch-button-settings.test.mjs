@@ -96,7 +96,47 @@ test("phone and race profiles fork the original button responses and restore ind
   race.model.setButtonProfile("gas", { start: 75 });
   assert.equal(phone.model.buttonProfile("gas").start, undefined, "an explicit phone reset does not fall back to race settings");
   action("Delete").onclick();
+  assert.equal(picker.querySelector("select").children.length, 2, "first press asks");
+  action("Confirm delete").onclick();
   assert.equal(picker.querySelector("select").children.length, 1);
+});
+
+test("profile deletion reviews the saved name after a rejected rename and cancels on selection change", () => {
+  const storage = new Map();
+  const store = { get: (k, d) => storage.get(k) ?? d, set(k, v) { storage.set(k, v); return true; } };
+  const { dom, editor } = boot({ Input: {}, window: { addEventListener() {} }, SettingRow: { paint() {} } });
+  const panel = dom.document.createElement("div"); panel.id = "pm-panel-controls"; dom.body.appendChild(panel);
+  editor.mountControls(store);
+  const picker = dom.byId("pm-button-profiles");
+  const name = picker.querySelector("input"), [mode, select] = picker.querySelectorAll("select");
+  const action = text => picker.querySelectorAll("button").find(btn => btn.textContent === text);
+  const saved = () => storage.get("controlButtonPresets").modes.touch.map(p => p.name).join(",");
+  for (const n of ["First", "Second", "First"]) { name.value = n; action("Save as new").onclick(); }
+  action("Delete").onclick();
+  assert.equal(saved(), "First,Second");
+  assert.equal(picker.querySelector("p").textContent, "Delete “Second” from Screen touch buttons?");
+  assert.equal(dom.document.activeElement === action("Cancel"), true);
+  action("Cancel").onclick();
+  assert.equal(dom.document.activeElement === action("Delete"), true);
+  action("Delete").onclick();
+  let stopped = false;
+  action("Cancel").parentNode.onkeydown({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(action("Confirm delete"), undefined);
+  action("Delete").onclick();
+  const stale = action("Confirm delete");
+  select.value = "profile-1"; select.onchange();
+  assert.equal(action("Confirm delete"), undefined);
+  stale.onclick();
+  assert.equal(saved(), "First,Second");
+  action("Delete").onclick();
+  storage.get("controlButtonPresets").modes.touch[0].name = "Imported";
+  action("Confirm delete").onclick();
+  assert.equal(saved(), "Imported,Second", "same id now represents a different profile");
+  action("Delete").onclick();
+  mode.value = "keyboard"; mode.onchange();
+  assert.equal(action("Confirm delete"), undefined);
+  assert.equal(saved(), "Imported,Second");
 });
 
 test("controller editor offers only the controls its caller supports", () => {
@@ -641,6 +681,19 @@ test("changing absolute crossover on the phone leaves relative crossover intact"
   assert.equal(field("slide").value, "ease");
   choose("sliderEdge", "right");
   assert.equal(field("sliderEntry").value, "stay");
+});
+
+test("Controls keeps driving choices before profiles, including after reopening", () => {
+  const { dom, editor } = boot({ Input: {}, SettingRow: { paint() {} }, window: { addEventListener() {} } });
+  const panel = dom.document.createElement("div");
+  panel.id = "pm-panel-controls"; dom.body.appendChild(panel);
+  const steer = dom.document.createElement("div"), phone = dom.document.createElement("button");
+  steer.id = "pm-steer-item"; phone.id = "pm-phonepad";
+  panel.append(steer, phone);
+  const store = { get: (k, d) => d };
+  editor.mountControls(store);
+  editor.mountControls(store);
+  assert.deepEqual(Array.from(panel.children, el => el.id), [steer.id, "pm-button-profiles", phone.id]);
 });
 
 test("applying a Gamepad preset leaves the legacy pad key alone while a device profile is active (#6446)", () => {

@@ -46,9 +46,10 @@ const GripDrill = (function () {
     return r.value >= MEDALS.silver ? "silver" : "bronze";
   }
 
-  /** Read-only accumulator, one call per host tick (registry.js tick): the zone, the rim integral and the fails. */
-  function sample(G, acc, port) {
-    const ps = port && port.physState(), d = G.coach.insights.summary().drill;
+  /** Read-only accumulator, one call per host tick (registry.js tick): the zone, the rim integral and the fails.
+   *  summary is the tick's own RaceInsights summary (the host already built it: no second summary(), #12619). */
+  function sample(G, acc, port, summary) {
+    const ps = port && port.physState(), d = (summary || G.coach.insights.summary()).drill;
     if (!ps || ps.error || !d) return;
     const dt = acc.t == null ? 0 : Math.max(0, G.raceT - acc.t);
     acc.t = G.raceT;

@@ -28,6 +28,28 @@ test("a WATCH: the mirror stands down; the PiP draws its subject on the TV shot,
   assert.equal(beg[4][2], 988, "the eye was COPIED from the pooled rig (subject 1000 − 12)");
 });
 
+test("hiding and restoring the PiP frame updates the composite before the next timed measurement", () => {
+  const h = boot({ bc: true, pipMode: "on" });
+  let resize;
+  h.ctx.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe(el) { if (el === h.pipEl) resize = this.cb; }
+  };
+  h.mp.setSubject(h.G.player, "chase");
+  h.render();
+  const rect = () => h.calls.filter(c => c[0] === "rect").at(-1)[1];
+  assert.ok(rect());
+  const visible = h.pipEl.getBoundingClientRect;
+  h.pipEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 });
+  resize?.();
+  h.render();
+  assert.equal(rect(), null, "no floating video after hiding the broadcast");
+  h.pipEl.getBoundingClientRect = visible;
+  resize?.();
+  h.render();
+  assert.ok(rect(), "restored without advancing the clock");
+});
+
 test("the PiP: AUTO skips a software renderer and ON draws it; no subject, no PiP; after the WATCH the mirror is back, flipped", () => {
   const sub = { s: 400, team: "s", code: "HAM" };
   const soft = boot({ bc: true, soft: true });

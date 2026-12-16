@@ -24,7 +24,7 @@ function driver(dur = 80, r = 1600, speedKmh = 200) {
   return { loc, car };
 }
 
-async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false) {
+async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false, threeDrivers = false) {
   const dom = makeDom();
   const net = { urls: [], cancels: 0, hang: false };
   const timers = new Map(), frames = new Map(), observers = [], canvases = [];
@@ -61,7 +61,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
   };
   const drivers = [
     { num: 1, name: "Primary Driver", code: "PRI", color: "ff0000" },
-    { num: 2, name: "Missing Driver", code: "MIS", color: "00ff00" },
+    { num: 2, name: threeDrivers ? "Second Driver" : "Missing Driver", code: threeDrivers ? "SEC" : "MIS", color: "00ff00" },
     { num: 3, name: "Comparison Driver", code: "CMP", color: "0000ff" }
   ];
   const trace = driver(80);
@@ -85,8 +85,8 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
       placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),
       sessionDrivers: async () => drivers,
       fastestLap: async () => ({ dateStart: new Date(1e12).toISOString(), lapDuration: 80, lapNumber: 3, s1, s2: 25, s3: 30 }),
-      carData: async (_session, num) => num === 2 ? [] : trace.car,
-      locationData: async (_session, num) => num === 2 ? [] : trace.loc,
+      carData: async (_session, num) => num === 2 && !threeDrivers ? [] : trace.car,
+      locationData: async (_session, num) => num === 2 && !threeDrivers ? [] : trace.loc,
       stints: async () => [], pits: async () => [],
       OPENF1: "https://openf1.test/v1",
       request: (url) => { net.urls.push(url); return net.hang ? new Promise(() => {}) : Promise.resolve([]); },
@@ -164,6 +164,182 @@ test("a lap with no DRS values gets no DRS gauge or legend toggle; a lap with th
   const some = (await openPopup(12)).popup;
   assert.ok(some.querySelector(".dh-gdrscell"), "a 2025 lap keeps the pill");
   assert.equal(labels(some).filter((t) => t === "DRS").length, 1);
+});
+
+test("a scrollable chart ignores vertical touch scrolling while preserving taps and horizontal scrubs", async () => {
+  const { popup, dom } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), clock = popup.querySelector("[data-chart-time]");
+  chart.style.touchAction = "pan-y";
+  const touch = (type, clientX, clientY, pointerId = 1) =>
+    dom.dispatch(chart, { type, pointerType: "touch", pointerId, clientX, clientY });
+  const play = popup.querySelector(".dh-tplay"), start = clock.textContent;
+  play.click();
+  const playing = play.textContent;
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 168, 52);
+  touch("pointermove", 170, 85);
+  touch("pointercancel", 170, 85);
+  assert.equal(clock.textContent, start);
+  assert.equal(play.textContent, playing);
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 160, 20);
+  touch("pointerup", 100, 28);
+  assert.equal(clock.textContent, start, "a vertical gesture stays locked even without pointercancel");
+  touch("pointerdown", 165, 50);
+  touch("pointermove", 50, 52, 2);
+  assert.equal(clock.textContent, start, "a second finger cannot claim the scrub");
+  touch("pointermove", 220, 52);
+  assert.notEqual(play.textContent, playing);
+  assert.notEqual(clock.textContent, start);
+  const moved = clock.textContent;
+  touch("pointerup", 270, 52);
+  const scrubbed = clock.textContent;
+  assert.notEqual(scrubbed, moved, "seek to the release position even if the last move was earlier");
+  touch("pointerdown", 90, 50);
+  assert.equal(clock.textContent, scrubbed);
+  touch("pointerup", 91, 50);
+  assert.notEqual(clock.textContent, scrubbed, "a tap seeks on release");
+});
+
+test("presets replace both drivers' channel selections without moving the scrubber", async () => {
+  const { popup, dom } = await openPopup();
+  const preset = popup.querySelector("[data-chart-preset]");
+  const chart = popup.querySelector(".dh-canvas");
+  const summary = popup.querySelector("#dh-telem-summary");
+  const choose = (value) => {
+    preset.value = value;
+    dom.dispatch(preset, { type: "change" });
+  };
+  const lines = popup.querySelectorAll(".dh-leg-line");
+  const active = () => lines.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.title.split(" ")[4]);
+  assert.equal(preset.value, "speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  const beforeScrub = summary.textContent;
+  dom.dispatch(chart, { type: "pointerdown", pointerId: 5, clientX: 165 });
+  dom.dispatch(chart, { type: "pointerup", pointerId: 5 });
+  const at = summary.textContent;
+  assert.notEqual(at, beforeScrub, "scrubbing advances the summary before presets change");
+  choose("pedals");
+  assert.deepEqual(active(), ["THR", "THR", "BRAKE", "BRAKE"]);
+  choose("gears");
+  assert.deepEqual(active(), ["GEAR", "GEAR", "RPM", "RPM"]);
+  lines[0].click();
+  assert.equal(preset.value, "custom");
+  assert.deepEqual(active(), ["SPEED", "GEAR", "GEAR", "RPM", "RPM"]);
+  choose("all");
+  assert.equal(active().length, 12, "six available channels per driver, including DRS");
+  choose("speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  assert.equal(summary.textContent, at);
+});
+
+test("three-driver filters restore the previous rows and keep the map and playback controls in sync", async () => {
+  const { popup, dom } = await openPopup(12, 25, 7, false, false, true);
+  const trigger = popup.querySelector("[data-driver-filter]").querySelector("button");
+  const panel = popup.querySelector("[data-driver-panel]");
+  const chips = panel.querySelector("[data-driver-list]").querySelectorAll(".dh-codechip");
+  const rivals = panel.querySelectorAll("[data-driver-vs]");
+  const duel = popup.querySelector("[data-braking-duel]");
+  const duelTitle = duel.querySelector("summary");
+  const end = duel.querySelectorAll("input")[1];
+  end.value = "250";
+  duel.open = true;
+  const [all, restore] = panel.querySelector("[data-driver-actions]").querySelectorAll("button");
+  const layout = popup.querySelector("[data-chart-layout]");
+  const map = popup.querySelector("[data-map-mode]"), onboard = popup.querySelector(".dh-onboard");
+  const time = popup.querySelector("[data-chart-time]"), rate = popup.querySelector("[data-chart-rate]");
+  const rates = popup.querySelector(".dh-trates").querySelectorAll(".dh-ratebtn");
+  const pressed = buttons => buttons.map(b => b.getAttribute("aria-pressed"));
+  function checkVisibility(expected) {
+    assert.deepEqual(pressed(chips), expected);
+    assert.deepEqual(pressed(popup.querySelector(".dh-legend").querySelectorAll(".dh-codechip")), expected);
+    assert.equal(trigger.textContent, "Drivers " + expected.filter(v => v === "true").length + "/3");
+  }
+  checkVisibility(["true", "true", "true"]);
+  assert.equal(time.getAttribute("data-sector"), "S1");
+  rate.value = "2";
+  dom.dispatch(rate, { type: "change" });
+  assert.deepEqual(pressed(rates), ["false", "true", "false"]);
+  rates[2].click();
+  assert.equal(rate.value, "4");
+  dom.dispatch(popup.querySelector(".dh-delta"), { type: "keydown", key: "End", preventDefault() {} });
+  assert.equal(time.getAttribute("data-sector"), "S3");
+
+  map.click();
+  onboard.click();
+  assert.equal(onboard.getAttribute("aria-pressed"), "true");
+  trigger.click();
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(restore.disabled, true);
+  chips[0].click();
+  checkVisibility(["false", "true", "true"]);
+  assert.deepEqual([map.disabled, onboard.disabled, onboard.getAttribute("aria-pressed")], [true, true, "false"]);
+  assert.match(map.textContent, /Drivers/);
+  assert.deepEqual(rivals.map(b => b.getAttribute("aria-label")), ["Compare PRI with SEC", "Compare PRI with CMP"]);
+  rivals[0].click();
+  checkVisibility(["true", "true", "false"]);
+  assert.deepEqual(pressed(rivals), ["true", "false"]);
+  assert.deepEqual([panel.hidden, restore.disabled, map.disabled, onboard.disabled], [true, false, false, false]);
+  assert.equal(dom.document.activeElement, trigger);
+  assert.equal(layout.getAttribute("aria-pressed"), "true");
+  trigger.click();
+  rivals[1].click();
+  checkVisibility(["true", "false", "true"]);
+  assert.deepEqual(pressed(rivals), ["false", "true"]);
+  assert.match(duelTitle.textContent, /PRI vs CMP/);
+  assert.match(duel.querySelector('[role="status"]').querySelector("p").textContent, /CMP gap/);
+  assert.match(popup.querySelector("#dh-telem-summary").textContent, /Braking Zone Duel: PRI vs CMP/);
+  assert.equal(end.value, "250");
+  assert.equal(duel.open, true);
+  trigger.click();
+  restore.click();
+  assert.match(duelTitle.textContent, /PRI vs SEC/);
+  checkVisibility(["false", "true", "true"]);
+  assert.deepEqual(pressed(rivals), ["false", "false"]);
+  assert.equal(layout.getAttribute("aria-pressed"), "false");
+  assert.equal(restore.disabled, true);
+  trigger.click();
+  rivals[1].click();
+  trigger.click();
+  all.click();
+  checkVisibility(["true", "true", "true"]);
+  assert.equal(restore.disabled, true);
+  assert.equal(layout.getAttribute("aria-pressed"), "false");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.deepEqual([rate.value, time.textContent, time.getAttribute("data-sector")], ["4", "1:20.00", "S3"]);
+});
+
+test("driver picker protects the last visible driver and dismisses without closing telemetry", async () => {
+  const { popup, dom } = await openPopup(12, 25, 7, false, false, true);
+  const trigger = popup.querySelector("[data-driver-filter]").querySelector("button");
+  const panel = popup.querySelector("[data-driver-panel]");
+  const chips = panel.querySelectorAll(".dh-codechip");
+  const legend = popup.querySelector(".dh-legend").querySelectorAll(".dh-codechip");
+  trigger.click();
+  chips[0].click();
+  chips[1].click();
+  for (const button of [chips[2], legend[2]]) {
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    button.click();
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+  }
+  assert.equal(trigger.textContent, "Drivers 1/3");
+  chips[1].click();
+  assert.notEqual(chips[2].getAttribute("aria-disabled"), "true");
+  dom.dispatch(chips[1], { type: "keydown", key: "Escape", bubbles: true });
+  assert.equal(dom.document.activeElement, trigger);
+  assert.equal(panel.hidden, true);
+  trigger.click();
+  assert.equal(dom.dispatch(popup, { type: "cancel" }), false);
+  assert.equal(panel.hidden, true);
+  for (const type of ["pointerdown", "focusin"]) {
+    trigger.click();
+    assert.equal(panel.hidden, false);
+    dom.dispatch(popup.querySelector("[data-chart-layout]"), { type, bubbles: true });
+    assert.equal(panel.hidden, true);
+  }
+  assert.equal(popup.open, true);
+  assert.equal(trigger.textContent, "Drivers 2/3");
 });
 
 test("column-only resizing refits the telemetry map", async () => {
@@ -302,4 +478,35 @@ test("a legend toggle repaints the trace base only, never the map or delta base"
     assert.equal(touched().length, 1, "one offscreen base repainted: the traces (" + button.title + ")");
     assert.ok(canvases.some((c) => c.parentNode && c._calls > 0), "and the visible frame composites again");
   }
+});
+
+test("trace, gap and touch controls share one clock and pause on a sample", async () => {
+  const { popup, dom, frames } = await openPopup();
+  const chart = popup.querySelector(".dh-canvas"), gap = popup.querySelector(".dh-delta");
+  const time = popup.querySelector("[data-chart-time]");
+  const [prev, next] = popup.querySelector("[data-chart-seek]").querySelectorAll("button");
+  assert.equal(time.parentNode.parentNode, popup.querySelector(".dh-transport"));
+  assert.equal(prev.getAttribute("aria-label"), "Previous sample");
+  assert.equal(next.getAttribute("aria-label"), "Next sample");
+  const press = (node, key) => dom.dispatch(node, { type: "keydown", key, preventDefault() {} });
+  assert.equal(chart.tabIndex, 0);
+  assert.equal(gap.tabIndex, 0);
+  prev.click();
+  assert.equal(time.textContent, "0:00.00");
+  popup.querySelector(".dh-tplay").click();
+  assert.equal(frames.size, 1);
+  press(chart, "ArrowRight");
+  assert.equal(frames.size, 0);
+  assert.equal(time.textContent, "0:00.10");
+  next.click();
+  assert.equal(time.textContent, "0:00.20");
+  press(gap, "ArrowLeft");
+  assert.equal(time.textContent, "0:00.10");
+  press(chart, "End");
+  next.click();
+  assert.equal(time.textContent, "1:20.00");
+  prev.click();
+  assert.equal(time.textContent, "1:19.90");
+  press(gap, "Home");
+  assert.equal(time.textContent, "0:00.00");
 });

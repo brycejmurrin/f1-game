@@ -3796,7 +3796,7 @@ async function studioDone(live, n) {
   const prog = { f: null, at: 0 };
   while (_studio && _studio.n === n && !_studio.skip && live() && (_studio.cardUp || setupCam.driveOutLeft() > 0)) {
     if (_studio.error) throw _studio.error;
-    const driveCap = Math.max(_studio.ms, _studio.ms * 3);
+    const driveCap = _studio.ms * 3;
     const elapsed = introNow() - _studio.at;
     const sinceOpen = introNow() - (_studio.openAt || _studio.at);
     if (_studio.cardUp) {
@@ -4462,13 +4462,18 @@ const ranked = [], parked = [], _stopped = [], stillCars = [], _colField = [];  
 function rankByProg(a) {
   for (let i = 1; i < a.length; i++) { const c = a[i], p = c.prog; let j = i - 1; while (j >= 0 && a[j].prog < p) { a[j + 1] = a[j]; j--; } a[j + 1] = c; }
 }
+// The same STABLE in-place insertion for a comparator (equal keys keep input order, as Array.prototype.sort does), so
+// the post-flag finisher sort allocates no work array either (#12688 R3).
+function sortStable(a, cmp) {
+  for (let i = 1; i < a.length; i++) { const c = a[i]; let j = i - 1; while (j >= 0 && cmp(a[j], c) > 0) { a[j + 1] = a[j]; j--; } a[j + 1] = c; }
+}
 // AFTER THE FLAG a finished car keeps accruing prog in coast(), so a later but faster finisher out-progressed an
 // earlier one and took its c.rank (the HUD position, the relative board). The finishers' rank SLOTS are handed
 // back out in classification order (RaceControl.finishOrder: laps, then the clock); running cars keep theirs and
 // `ranked` stays in progress order (collisions and traffic scans read it). PERF-HUNT-4 B-F2.
 const _finRanked = [];
 function rankFinishers() {
-  _finRanked.sort(RaceControl.finishOrder);
+  sortStable(_finRanked, RaceControl.finishOrder);
   for (let i = 0, k = 0; i < ranked.length; i++) if (ranked[i].finished) _finRanked[k++].rank = i + 1;
 }
 // A finished race's cars hold their track (car._lk.track): step scratch that outlives the race kept it in the heap (LIVE-MEMORY-H12-2026-10-20).
@@ -4508,8 +4513,10 @@ function update(dt) {
     // No banner: rescuePlayer() is the one place a recovery is reported, so one
     // keypress never gets the same word from two speakers (COACH and RADIO).
     // Pit lane / box: x = 0 would strand the car on the racing surface, still pitState lane/box (as the auto-rescue refuses).
-    if (!coach.retry() && !playerForces.recoverBlocked(player, pits.inLane(player))) rescuePlayer(player);
-    Log.info("game", "manual recover");
+    // Log only a recovery that happened: a refused press logs why, so "recover did nothing" triage reads true (#12688 R4).
+    if (coach.retry()) Log.info("game", "manual recover refused: coach retry");
+    else if (playerForces.recoverBlocked(player, pits.inLane(player))) Log.info("game", `manual recover refused: ${player.pitState === "box" ? "box" : "pit"}`);
+    else { rescuePlayer(player); Log.info("game", "manual recover"); }
   }
   if (state === "count") {
     if (feel.countHold || drills?.active()?.staging) return; // entry warms / rolling start
@@ -4872,6 +4879,7 @@ const _paceP = { safeV: 0.5, vT: 0.5, vmaxK: VMAX, lead: null, total: 0.5, raceT
 // C10 far-car AI LOD, an OPT-IN lab read once here (`?lab=aiLod`, a comma list): off, aiLod is null and the sim is untouched (AiDrive.lodLab).
 const aiLod = (() => { try { return new URLSearchParams(location.search).get("lab").split(",").includes("aiLod") ? AiDrive.lodLab() : null; } catch (_) { return null; } })();
 const _ttRec = { native: false, initialState: undefined, boost: undefined, overtake: undefined, aeroToggle: undefined, shiftUp: undefined, shiftDown: undefined, steer: undefined, throttle: undefined, brake: undefined, throttleLevel: undefined, brakeLevel: undefined, aero: undefined };
+const _poseMemos = new WeakMap(), poseMemo = (c) => _poseMemos.get(c) || _poseMemos.set(c, {}).get(c);   // CarWheels.poseArc's anchor per puppet
 function updateCar(c, dt, ranked) {
   const S = _ucS;
   // This scratch snapshot never supplies controls to physics. Native Input is
@@ -4908,7 +4916,8 @@ function updateCar(c, dt, ranked) {
   if (netPlay.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // A REAL REPLAY puppet: posed from the real positions (js/race/real-replay.js). Its gear is
   // the tacho's coarse 2/4/6/8 band, so the note follows the speed's natural gear instead — at the transport's rate (2×–8×).
-  if (realRace.owns(c)) { const v = Math.max(0, c.speed || 0) * (c.replayRate || 1); c.rpm = rpmFor(naturalGear(v), v); c._prevS = c.s; return; }
+  // Its arc (CarWheels.poseArc, from the posed heading) turns the drawn wheels and the cockpit wheel (#12751).
+  if (realRace.owns(c)) { const v = Math.max(0, c.speed || 0) * (c.replayRate || 1); c.rpm = rpmFor(naturalGear(v), v); c.kCur = CarWheels.poseArc(poseMemo(c), c.s, c.head || 0, c.kCur); c._prevS = c.s; return; }
   Tracks.sample(track, c.s, smp);
   const hw = smp.hw;
   const slopeSin = smp.t[1] || 0;
@@ -5463,7 +5472,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     }
     _aiBr.traits = aiT; _aiBr.samples = directLook ? AiDrive.lookWindow(lk.v, lk.m, lkI, ss0 - c.s, dsN, lk.b) : AiDrive.endLook(); _aiBr.latMax = LAT_MAX; _aiBr.diffCorner = AiDrive.diffCorner(dd.corner, c.skill, c._bandNow || 0, AiDrive.paceTrim(TIER_V[c.tier] * c.skill)) * (c._trYT ? AiDrive.trailYieldCorner(c._trYT) : 1);   // the level's corner ceiling (AiDrive.diffCorner): the band lifts authority up to it, never past
     _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * trMul * (gmC / gm0); _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the tread's braking credit (docs/PHYSICS.md §Braking): the planner must stop as the executor below does, or it corners on wets and brakes on slicks
-    _aiBr.grip = gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);   // the wake costs the AI its corner too
+    _aiBr.grip = gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);   // the wake costs the AI its corner too: the planner solves Z-mode corners, where whole-grip IS wakeAeroGrip (#12433)
     _aiBr.speed = c.speed; _aiBr.blocker = !!blocker; _aiBr.blockerGap = blockerGap;
     _aiBr.blockerSpeed = blocker ? blocker._snapSpeed : 0;
     _aiBr.roomL = roomL; _aiBr.roomR = roomR; _aiBr.team = c.team; _aiBr.seat = c.seat; _aiBr.stats = c.houseStats;
@@ -6065,8 +6074,7 @@ function updateCarLateral(c, dt, S) {
       // full-lock authority, so every existing multiplier on the step below
       // (grip taper, kerb, contact give, off-track fade) still applies.
       // These inputs stay fixed through the heading and lateral-authority calculations.
-      const steeringGrip = S.gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);
-      const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, steeringGrip, driveTune.PACE, VMAX, aeroDfMult(c));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat)
+      const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), undefined, dirtyAirMul(c.wake || 0, c.speed));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat; the wake comes off the wings as the player's, #12433)
       const yawMax = Math.min(AI_YAW_MAX, AI_YAW_LAT * LAT_MAX * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
       const headWant = AiDrive.hazardHead(AiDrive.edgeHead(clamp(Math.atan(tanT) + Math.atan(AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -AI_HEAD_MAX, AI_HEAD_MAX), c.x, hw, desiredX, vAbs, yawMax), c.x, hz, hzClear, desiredX, vAbs, yawMax, c._hzSide);   // stop before the edge (AiDrive.edgeHead) and before a hazard's gap (hazardHead)
       const head0 = c.aiHeadV != null && vStd(Math.abs(vAbs - c.aiHeadV)) > AI_HEAD_JUMP ? 0 : c.aiHead || 0;
@@ -6081,7 +6089,7 @@ function updateCarLateral(c, dt, S) {
   // longer slides you around. Full authority by ~65 km/h.
   // At high speed, grip tapers off slightly to model understeer.
   const latFac = clamp(vStd(Math.abs(c.speed)) / 18, 0, 1);
-  if (gripScale === undefined) gripScale = c.human ? 1 : AiDrive.lateralScale(c.speed, c.aeroLoad, S.gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed), driveTune.PACE, VMAX, aeroDfMult(c));
+  if (gripScale === undefined) gripScale = c.human ? 1 : AiDrive.lateralScale(c.speed, c.aeroLoad, S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), dirtyAirMul(c.wake || 0, c.speed));
   // Riding a kerb loses a little grip — kerbGripSm already damped with the speed cut.
   const kerbGrip = c.kerbGripSm ?? 1;
   S.steer = steer; S.gripScale = gripScale; S.latFac = latFac; S.kerbGrip = kerbGrip;

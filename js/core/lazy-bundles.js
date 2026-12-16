@@ -897,12 +897,12 @@ function loadAgentSurface() {
     // netLobby methods the stub does not carry, so a dev session or a spec that
     // got __apex without the real net would fail on the multiplayer hooks
     // instead of on anything this change is about. Awaited BEFORE apex.js so
-    // ApexApi.create(G) sees the real objects through the G getters.
-    const netOk = await ensureNet(),
+    // ApexApi.create(G) sees the real objects through the G getters. Started together: boot waits for the longest.
+    const [netOk, realOk, savesOk] = await Promise.all([ensureNet(),
       // Pages and specs launch real races through RealRace directly (no hub tap).
-      realOk = await ensureRealRace(),
+      ensureRealRace(),
       // __apex.settingsFile / garageFile and the specs' SettingsExport.applySettings answer synchronously.
-      savesOk = await ensureSavesData();
+      ensureSavesData()]);
     const agentOk = await loadBackendScripts(ag.files, ag.edges, { strict: true, loaded: ag.loaded });
     // FAIL SOFT. A refused file (SRI: a stale shell's ?v= key answered with a newer
     // deploy's bytes, 2026-11-02) still lets later files evaluate, so ApexApi.create

@@ -6,6 +6,8 @@ import { absSrc } from '../helpers/abs-src.mjs';
 function fixture() {
   // AiDrive is eager in the shell; the gift watch reads its letPassDelay (#11381 R2).
   const ctx = vm.createContext({ AiDrive: { letPassDelay: t => 4.2 + (1.8 - 4.2) * t.awareness } });
+  ctx.window = ctx;   // consts.js assigns window.PhysicsConsts
+  vm.runInContext(readFileSync(new URL('../../js/physics/consts.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/physics/consts.js') });   // PhysicsConsts.TOW_RANGE, read live (#12621)
   vm.runInContext(readFileSync(new URL('../../js/race/race-control.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/race-control.js') });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });   // MasteryStore (#7883 R7)
   vm.runInContext(readFileSync(new URL('../../js/perf/spans.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/perf/spans.js') });   // PerfSpans.median (#9200)

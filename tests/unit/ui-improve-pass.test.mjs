@@ -2196,8 +2196,8 @@ test("title settings, pause standings, and career modes stay reachable", () => {
     "fold names stay readable --text, not steel italic");
   assert.equal(decl(css("css/components.css"), '#pmsettings-inner details > summary [data-fold="on"]', "color"), "var(--gold)",
     "fold ON chips pick up the live gold the inner ON buttons name");
-  assert.equal(decl(css("css/components.css"), '#pmsettings-inner details > summary [data-fold="off"]', "color"), "var(--red)",
-    "fold OFF is the same red as a live warning, not dim");
+  assert.equal(decl(css("css/components.css"), '#pmsettings-inner details > summary [data-fold="off"]', "color"), "color-mix(in srgb, var(--red) 33%, var(--text))",
+    "fold OFF keeps an accent tint with enough text contrast for light and dark menus");
   assert.equal(decl(css("css/components.css"), '#pmsettings-inner details > summary [data-fold="off"]', "opacity"), null,
     "OFF must stay fully opaque — faded red reads as dim again");
   assert.equal(decl(css("css/components.css"), 'button [data-fold="on"], summary [data-fold="on"]', "color"), "var(--gold)",
@@ -2371,7 +2371,7 @@ test("title settings, pause standings, and career modes stay reachable", () => {
     "choosing another circuit clears the selected Daily Standard chrome in place");
   assert.match(selectDailyJs, /bar\.insertBefore\(\s*b\s*,\s*bar\.firstChild\s*\)/,
     "TODAY leads the filter bar so a wrapping sheet paints it as the banner");
-  assert.match(selectJs, /trackFilters[\s\S]*\["daily-open",\s*"DAILY OPEN"\]/,
+  assert.match(selectJs, /trackFilters[\s\S]*\["daily-open",\s*"DAILY OPEN · YOUR CAR"\]/,
     "DAILY OPEN participates in the same filter semantics as ALL / SEASON / CLASSICS");
   assert.match(selectJs, /G\.daily\.select\(/, "daily controls stage a plan on the picker");
   assert.doesNotMatch(selectJs, /onclick\s*=\s*\([^)]*\)\s*=>\s*\{[^}]*G\.daily\.open\(/,

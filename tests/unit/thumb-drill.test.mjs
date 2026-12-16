@@ -262,3 +262,28 @@ test("the drill is LAZY_LEARN, never the eager shell, and needs no game.js branc
   assert.ok(!new Set(manifest.FULL).has("js/learn-drills/thumb-drill.js"));
   assert.equal(gameSource().indexOf("ThumbDrill"), -1, "the drill stages and restores the session through G");
 });
+
+// #12619: the cue card wrote cue/sub textContent every frame; an unchanged frame now touches no DOM.
+test("the cue card writes textContent only when a line changes: 0 writes on an unchanged frame (#12619)", () => {
+  const { TD, G, sb, dom } = thumbDrillKeysHarness();
+  const frames = [];
+  sb.requestAnimationFrame = (f) => frames.push(f);
+  assert.equal(TD.launch(G), true);
+  G.state = "race";
+  G.raceT = 1;
+  G.track = { def: G.track?.def || sb.Tracks.LIST.find((d) => d.id === "vegas"), total: 6200 };
+  const root = dom.document.getElementById("thumb-drill");
+  const [cue, sub] = root.children;
+  let writes = 0;
+  for (const e of [cue, sub]) {
+    let v = e.textContent;
+    Object.defineProperty(e, "textContent", { get: () => v, set: (x) => { writes++; v = x; }, configurable: true });
+  }
+  frames.pop()();   // first race frame: the cue appears
+  assert.ok(writes >= 1 && cue.textContent.length > 0, "the first frame paints the cue: " + cue.textContent);
+  writes = 0;
+  frames.pop()();   // same clock, same place: nothing changed
+  frames.pop()();
+  assert.equal(writes, 0, "an unchanged frame writes no textContent");
+  TD.stop();
+});

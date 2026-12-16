@@ -454,6 +454,8 @@ function replayContactFixture(count = 2) {
   const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
   assert.equal(replay.start({ script: { drivers }, traces, seats: new Map(cars.map((c, i) => [c, drivers[i]])), follow: "C0" }), true);
   replay.seek(0.1);
+  // The replay now holds two posed bodies apart (#12754); restore the recorded overlap these solver tests probe.
+  cars[0].x = cars[1].x = 4;
   const create = (owner) => vm.runInContext("Collide", ctx).create(G, () => { effects++; }, owner);
   return { ctx, G, replay, create, counters: () => ({ incidents, debris, effects, writebacks }) };
 }
@@ -565,7 +567,8 @@ test("paused WATCH keeps overlapping traces and ignores manual recover in the re
       assert.equal(liveDirector.status().cuts, 0);
       watched[2][flag] = false;
     }
-    assert.ok(watched[2].x > Tracks.wallAt(g.G.track, watched[2].s, 1), "the replay pit-lane pose lies beyond the local driving barrier");
+    // The trace sits 12 m right, past Baku's wall here (no pit lane): WATCH keeps the body inside it (#12754).
+    assert.ok(watched[2].x > 2 && watched[2].x < Tracks.wallAt(g.G.track, watched[2].s, 1), "the replay keeps a past-the-wall trace inside the barrier");
     // Pose fields the collider / RECOVER must not rewrite. Speed is intentionally
     // zeroed while paused so engine/rival audio hear a standing car (real-replay
     // tick); reposing resumes it from the trace — do not assert speed here.
@@ -705,6 +708,40 @@ test("a three-car pileup notifies every distinct unordered pair once per solver 
     assert.deepEqual(incident.slice(contacts.length), incident.slice(0, contacts.length), "later contacts of the same pairs notify again");
   };
   run(2); run(3); run(22);   // two-car control, all-pairs and arc-bucket paths
+});
+
+// #12615: the rear-end branch gated DebrisWorld.carImpact on the first-pair fx
+// flag alone, while its notifyCar and the oriented path also skip retired and
+// net-owned cars. A rear-end bump into a wreck spawned debris; the same contact
+// through orientedResponse did not. Both hooks now share one gate.
+test("a rear-end into a retired or net-owned car fires no debris and no incident candidate", () => {
+  const run = (mark) => {
+    const fx = [], incident = [], debris = [];
+    const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+      Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
+      IncidentSim: { owns: () => false, notifyCar: (a, b, v) => incident.push([a.id, b.id, v]) },
+      DebrisWorld: { active: () => true, carImpact: (a, b, v) => debris.push([a.id, b.id, v]) } });
+    for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+      vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
+    const front = { id: "front", prog: 102, s: 102, speed: 0, x: 0, human: false };
+    const rear = { id: "rear", prog: 101, s: 101, speed: 20, x: 0, human: false };
+    let owned = null;
+    if (mark === "retired") front.retired = true;
+    if (mark === "net") owned = front;
+    const G = { track: { total: 6000 }, player: null, netPlay: { owns: (c) => c === owned }, PACE: 1, pace: { k: 1 }, raceT: 0,
+      wrapS: s => (s % 6000 + 6000) % 6000, worldFromTrack: (s, x) => ({ x, z: s }) };
+    vm.runInContext("Collide", ctx).create(G, (a, b, v) => fx.push([a.id, b.id, v])).resolveCollisions([front, rear], DT);
+    return { fx, incident, debris };
+  };
+  const live = run(null);
+  assert.equal(live.debris.length, 1, "control: a live 20 m/s rear-end queues its debris");
+  assert.equal(live.incident.length, 1, "control: and its incident candidate");
+  for (const mark of ["retired", "net"]) {
+    const r = run(mark);
+    assert.equal(r.fx.length, 1, mark + ": the contact still fires its FX");
+    assert.deepEqual(r.debris, [], mark + ": DebrisWorld.carImpact must not fire");
+    assert.deepEqual(r.incident, [], mark + ": incidentSim.notifyCar must not fire");
+  }
 });
 
 // #2565, live-verified 2026-10-16: an AI car hitting a PARKED human sheds almost

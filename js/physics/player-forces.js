@@ -35,6 +35,16 @@ const PlayerForces = (function () {
     const frac = loss > 0 ? Math.min(1, loss * (1 + aeroZ) / aeroZ) : 0;
     return 1 + aeroZ * aeroDf * (1 - frac);
   }
+  // The share of its clear-air grip a car keeps in its wake now (#12434): wakeAeroGrip / clearGrip, from the
+  // same inputs step() used (|speed| / vTop, aeroDfMult, the stashed c._dirtyAirMul). The LEARN drills' "grip
+  // lost" is 1 − this; raw 1 − _dirtyAirMul is exact only in Z-mode and overstates the X-mode loss.
+  function wakeGripRatio(c, vTop, aeroDf) {
+    const m = c && c._dirtyAirMul;
+    if (!Number.isFinite(m)) return 1;
+    const aeroZ = PC.DOWNFORCE * Math.min(1, (Math.abs(c.speed || 0) / Math.max(vTop || 0, 0.05)) ** 2);
+    const r = wakeAeroGrip(aeroZ, aeroDf, m) / (1 + aeroZ * aeroDf);
+    return Number.isFinite(r) ? r : 1;   // a NaN vTop/aeroDf never poisons a drill's peak
+  }
 
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
   const _marbleArg = { lock: 0, slip: 0, speed: 0 };
@@ -524,6 +534,6 @@ const PlayerForces = (function () {
     }
   }
 
-  return { create, tyreSat, wakeAeroGrip };   // recoverBlocked/assistYawEase are instance-only (#11600)
+  return { create, tyreSat, wakeAeroGrip, wakeGripRatio };   // recoverBlocked/assistYawEase are instance-only (#11600)
 })();
 Object.freeze(PlayerForces);

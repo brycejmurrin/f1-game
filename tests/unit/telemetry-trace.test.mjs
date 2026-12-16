@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 
@@ -30,6 +31,20 @@ for (const file of [
 }
 const T = vm.runInContext("DataTelemetry", ctx);
 const M = vm.runInContext("DataTelemetryModel", ctx);   // the model owns dropStrays / locBounds / gapLimitMs / isGap / locAt / cumDist
+
+for (const base of ["ffffff", "45d1ff"]) test(`six lanes stay distinct with repeated #${base} liveries`, () => {
+  const { laneColors } = M.create({ findTeam: () => null });
+  // A reserved accent in the final lane must survive five matching teammates.
+  // Six identical accent-coloured liveries need five alternatives besides that accent.
+  const drivers = [base, base, base, base, base, "45d1ff"].map(color => ({ d: { color } }));
+  const colors = laneColors(drivers);
+  assert.equal(colors.length, 6);
+  assert.deepEqual(colors[0], laneColors([drivers[0]])[0]);
+  if (base === "ffffff") assert.deepEqual(colors[5], laneColors([drivers[5]])[0]);
+  for (const [i, c] of colors.entries()) {
+    for (const other of colors.slice(i + 1)) assert.ok(Math.hypot(...c.map((v, k) => v - other[k])) > 0.18);
+  }
+});
 
 test("the map can locate a sampled start line without extending a partial trace", () => {
   const { clipLocations, locationAtDate } = vm.runInContext("DataTelemetryModel", ctx);
@@ -491,6 +506,17 @@ test("a driver with no GPS of their own rides the path on THEIR lap, not the oth
     `borrowed-path dot swept ${s.total.toFixed(3)} rad over its own lap, want 2pi`);
 });
 
+// Exercise the two-driver gauges and the multi-driver board at the same cursor.
+function gaugeFrames(player, view, cell) {
+  const { board, ...pair } = view.g;
+  const meter = () => ({ value: cell(), fill: cell() });
+  for (const row of board) Object.assign(row, { gear: cell(), throttle: meter(), brake: meter(), rpm: meter() });
+  return () => {
+    player.paintFrame({ ...view, g: pair, laps: view.laps.slice(0, 2) });
+    player.paintFrame({ ...view, g: { board } });
+  };
+}
+
 test("compare gaps stay at the reference finish while a slower lap keeps playing", () => {
   const player = vm.runInContext("DataTelemetryPlayer", ctx).create({}, { paintFrame() {} });
   const cell = () => ({ textContent: "", style: {}, classList: { toggle() {} } });
@@ -509,9 +535,10 @@ test("compare gaps stay at the reference finish while a slower lap keeps playing
         { spd: cell(), dl: cell() }, { spd: cell(), dl: cell() }],
     },
   };
+  const paintBoth = gaugeFrames(player, view, cell);
   for (const t of [79, 80, 81, 82, 83]) {
     view.cursorT = t;
-    player.paintFrame(view);
+    paintBoth();
     const expected = t < 80 ? "+1.98s" : "+2.00s";
     assert.equal(view.g.delta.textContent, expected, `compare gauge at ${t}s`);
     assert.equal(view.g.board[1].dl.textContent, expected.slice(0, -1), `compare board at ${t}s`);
@@ -523,10 +550,350 @@ test("compare gaps stay at the reference finish while a slower lap keeps playing
   compare.car = missing; compare.cum = model.cumDist(missing);
   third.car = missing; third.cum = model.cumDist(missing);
   view.cursorT = 55;
-  player.paintFrame(view);
+  paintBoth();
   assert.equal(view.g.delta.textContent, "—", "unknown travel must not fabricate a gap");
   assert.equal(view.g.board[1].dl.textContent, "—");
   assert.equal(view.g.board[2].dl.textContent, "—");
+});
+
+function sixLaneView() {
+  const laps = Array.from({ length: 6 }, (_, i) => {
+    const car = [
+      { t: 0, speed: 200 + i, throttle: 80 - i, brake: 0, gear: 2 + i, rpm: 10000 + i },
+      { t: 1, speed: 150 + i, throttle: 0, brake: 100, gear: 1 + i, rpm: 9000 + i },
+    ];
+    return { d: { code: "D" + i, num: i + 1 }, car, cum: M.cumDist(car) };
+  });
+  const laneCols = laps.map(l => l.d.code);
+  return { laps, primary: laps[0], compare: laps[1], multi: true, laneCols, laneVisible: laps.map(() => true), colP: laneCols[0], colC: laneCols[1],
+    cursorT: 0, tMax: 1, speedMax: 300, rpmMax: 12000, hasDrs: false };
+}
+
+test("the live board updates every driver's inputs, including zero and missing values", () => {
+  const { document } = makeDom();
+  const el = (tag, className = "", textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
+  const player = vm.runInContext("DataTelemetryPlayer", ctx).create({ el, cssColor: String }, { paintFrame() {} });
+  const view = sixLaneView();
+  const board = player.buildGauges(view);
+  const rows = board.querySelectorAll(".dh-laneboard-row");
+  const inputs = row => ["throttle", "brake", "gear", "rpm"].map(key => row.querySelector(`[data-gauge="${key}"]`).textContent);
+  assert.equal(rows.length, 6);
+  player.paintFrame(view);
+  rows.forEach((row, i) => {
+    assert.equal(row.querySelector(".dh-laneboard-code").textContent, "D" + i);
+    assert.equal(row.querySelector(".dh-laneboard-spd").textContent, String(200 + i));
+    assert.deepEqual(inputs(row), [(80 - i) + "%", "0%", "G" + (2 + i), String(10000 + i)]);
+  });
+  Object.assign(view.laps[4].car[1], { throttle: null, brake: null, gear: null, rpm: null });
+  view.cursorT = 1;
+  player.paintFrame(view);
+  assert.deepEqual(inputs(rows[4]), ["—", "—", "—", "—"]);
+  assert.deepEqual(inputs(rows[5]), ["0%", "100%", "G6", "9005"]);
+  assert.equal(rows[5].querySelector(".dh-laneboard-spd").textContent, "155");
+});
+
+test("default multi-driver charts give each driver a solid row per channel and paint live values in those rows", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const base = canvasCtx(), frame = canvasCtx(), visible = { speed: true, throttle: true };
+  const view = { ...sixLaneView(), chartPreset: "custom", visible, visibleC: visible, cw: 620, ch: 720,
+    chartBase: { getContext: () => base }, chart: { getContext: () => frame } };
+  const lines = [], codes = [], values = [], dots = [];
+  let first, last, dash = "";
+  base.setLineDash = pattern => { dash = pattern.join(","); };
+  base.beginPath = () => { first = last = undefined; };
+  base.moveTo = (_, y) => { first = y; };
+  base.lineTo = (_, y) => { last = y; };
+  base.stroke = () => {
+    if (first != null && last != null) lines.push({ color: base.strokeStyle, dash, first, last });
+  };
+  base.fillText = (text, x, y) => { if (view.laneCols.includes(text)) codes.push({ text, y }); };
+  frame.fillText = (text, x, y) => values.push({ text, y });
+  frame.arc = (x, y) => dots.push({ color: frame.fillStyle, y });
+  const byHeight = (a, b) => a.y - b.y;
+  function checkRows(indices) {
+    lines.length = codes.length = 0;
+    renderer.buildTraceBase(view);
+    lines.sort((a, b) => a.first - b.first);
+    const colors = [...indices, ...indices].map(i => "D" + i);
+    assert.deepEqual(lines.map(l => [l.color, l.dash]), colors.map(color => [color, ""]));
+    assert.deepEqual(codes.sort(byHeight).map(c => c.text), colors);
+    for (let i = 1; i < lines.length; i++) {
+      assert.ok(Math.max(lines[i - 1].first, lines[i - 1].last) < Math.min(lines[i].first, lines[i].last),
+        "adjacent driver traces must occupy separate vertical ranges");
+    }
+    for (const t of [0, 1]) {
+      values.length = dots.length = 0;
+      view.cursorT = t;
+      renderer.paintFrame(view);
+      assert.deepEqual(dots.sort(byHeight), lines.map(l => ({ color: l.color, y: t ? l.last : l.first })));
+      const samples = indices.map(i => view.laps[i].car[t]);
+      const speeds = samples.flatMap((s, i) => [String(s.speed), i ? "+" + indices[i] : "REF"]);
+      assert.deepEqual(values.sort(byHeight).map(v => v.text), [...speeds, ...samples.map(s => s.throttle + "%")]);
+    }
+  }
+  checkRows([0, 1, 2, 3, 4, 5]);
+  view.laneVisible[2] = false;
+  checkRows([0, 1, 3, 4, 5]);
+});
+
+test("speed rows compare at the same lap time and stop comparing when either lane ends", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const frame = canvasCtx(), values = [], dots = [], visible = { speed: true };
+  const view = { ...sixLaneView(), chartPreset: "speed", visible, visibleC: visible, cw: 620, ch: 360, tMax: 1.25,
+    chartBase: { getContext: () => canvasCtx() }, chart: { getContext: () => frame } };
+  view.laps[1].car[1].t = 0.75;
+  view.laps[5].car[1].speed = 145;
+  view.laps[5].car.push({ t: 1.25, speed: 137 });
+  for (const lane of view.laps) lane.cum = M.cumDist(lane.car);
+  frame.fillText = (text, x, y) => values.push({ text, y });
+  frame.arc = () => dots.push(frame.fillStyle);
+  renderer.buildTraceBase(view);
+  function read(t) {
+    values.length = dots.length = 0;
+    view.cursorT = t;
+    renderer.paintFrame(view);
+    return values.sort((a, b) => a.y - b.y).map(v => v.text);
+  }
+  assert.deepEqual(read(0).slice(-2), ["205", "+5"]);
+  assert.deepEqual(read(1), ["150", "REF", "—", "—", "152", "+2", "153", "+3", "154", "+4", "145", "−5"]);
+  assert.deepEqual(dots.sort(), ["D0", "D2", "D3", "D4", "D5"]);
+  assert.deepEqual(read(1.25).slice(-2), ["137", "—"]);
+  assert.deepEqual(dots, [], "no signed speed dot after the reference finishes");
+});
+
+test("Rows show each visible rival's gap at equal distance in its own strip through the reference finish", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const base = canvasCtx(), frame = canvasCtx(), visible = { speed: true };
+  const view = { ...sixLaneView(), visible, visibleC: visible, cw: 620, ch: 360, dw: 620, dh: 164, tMax: 1.3,
+    chartBase: { getContext: () => canvasCtx() }, chart: { getContext: () => canvasCtx() },
+    deltaBase: { getContext: () => base }, delta: { getContext: () => frame } };
+  const finishes = [1, 0.8, 1.1, 1, 0.9, 1.3];
+  view.laps.forEach((lane, i) => {
+    lane.car[1].t = finishes[i];
+    lane.cum = { t: [0, finishes[i]], d: [0, 50] };
+  });
+  const labels = [], strips = [], gaps = [];
+  base.fillText = (text, x, y) => { if (view.laneCols.includes(text)) labels.push({ text, y }); };
+  base.fillRect = (x, y, w, h) => strips.push({ y: y + h / 2, color: base.fillStyle });
+  frame.fillText = (text, x, y) => gaps.push({ text, y });
+  function check(indices) {
+    labels.length = strips.length = 0;
+    renderer.buildBases(view);
+    assert.deepEqual(labels.map(l => l.text), indices.map(i => "D" + i));
+    assert.equal(new Set(labels.map(l => l.y)).size, indices.length);
+    assert.deepEqual(strips.map(s => s.y), labels.map(l => l.y));
+    for (const t of [0.5, 1.3]) {
+      view.cursorT = t;
+      gaps.length = 0;
+      renderer.paintFrame(view);
+      const expected = t === 0.5 ? ["", "-0.10", "+0.05", "+0.00", "-0.05", "+0.15"]
+        : ["", "-0.20", "+0.10", "+0.00", "-0.10", "+0.30"];
+      assert.deepEqual(gaps, indices.map((i, j) => ({ text: expected[i], y: labels[j].y })));
+    }
+  }
+  check([1, 2, 3, 4, 5]);
+  assert.equal(new Set(strips.map(s => s.color)).size, 3, "ahead, behind and level need distinct colours");
+  view.laneVisible[2] = false;
+  check([1, 3, 4, 5]);
+  view.laps[5].cum.d[1] = NaN;
+  strips.length = gaps.length = 0;
+  renderer.buildBases(view);
+  renderer.paintFrame(view);
+  assert.equal(strips.length, 3, "unknown travel must not paint a level strip");
+  assert.deepEqual(gaps.map(g => g.text), ["-0.20", "+0.00", "-0.10"]);
+});
+
+test("offset feeds use both sample clocks for the speed scale, trace and live marker", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const base = canvasCtx(), frame = canvasCtx(), visible = { speed: true }, values = [];
+  const view = { ...sixLaneView(), visible, visibleC: visible, cw: 600, ch: 360,
+    chartBase: { getContext: () => base }, chart: { getContext: () => frame } };
+  view.primary.car[0].speed = 200.49;
+  view.primary.car[1].t = 0.9;
+  view.compare.car[0].speed = 201.51;
+  let path;
+  const segments = [];
+  base.beginPath = () => { path = []; };
+  base.moveTo = base.lineTo = (x, y) => path.push([x, y]);
+  base.stroke = () => { if (base.strokeStyle === "D1") segments.push(...path); };
+  frame.fillText = text => values.push(text);
+  const markers = [];
+  frame.arc = (_, y) => { if (frame.fillStyle === "D1") markers.push(y); };
+  renderer.buildTraceBase(view);
+  renderer.paintFrame(view);
+  assert.deepEqual(values.slice(-4, -2), ["202", "+2"]);
+  view.cursorT = 0.48;
+  renderer.paintFrame(view);
+  const band = view.traceBands.find(b => b.lane === 1);
+  // From 0.45 to 0.50 s the reference reads 150, D1 still reads 202 and D5 reads 205.
+  assert.equal(band.limit, 55);
+  assert.deepEqual(values.slice(-4, -2), ["202", "+52"]);
+  const peak = band.y(0.5 + 52 / 110);
+  assert.deepEqual(markers, [band.y(0.5 + 2 / 110), peak]);
+  assert.deepEqual(segments.filter(([, y]) => y === peak).map(([x]) => x),
+    [M.chartX(view, 0.45, view.cw), M.chartX(view, 0.5, view.cw)]);
+});
+
+test("a reference outage breaks the signed trace but keeps rivals' own speed readings", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const base = canvasCtx(), frame = canvasCtx(), visible = { speed: true };
+  const view = { ...sixLaneView(), visible, visibleC: visible, cw: 600, ch: 360, tMax: 4, cursorT: 2,
+    chartBase: { getContext: () => base }, chart: { getContext: () => frame } };
+  view.laps.forEach((lane, i) => {
+    lane.car = (i ? [0, 1, 2, 3, 4] : [0, 1, 3, 4]).map(t => ({ t, speed: 200 + i }));
+  });
+  const starts = [], values = [], dots = [];
+  let path;
+  base.beginPath = () => { path = []; };
+  base.moveTo = x => path.push(x);
+  base.stroke = () => { if (base.strokeStyle === "D5") starts.push(...path); };
+  frame.fillText = text => values.push(text);
+  frame.arc = () => dots.push(frame.fillStyle);
+  renderer.buildTraceBase(view);
+  assert.deepEqual(starts, [0, 3].map(t => M.chartX(view, t, view.cw)));
+  renderer.paintFrame(view);
+  assert.deepEqual(values.slice(0, 2), ["205", "—"]);
+  assert.deepEqual(dots, []);
+  view.cursorT = 3;
+  values.length = 0;
+  renderer.paintFrame(view);
+  assert.deepEqual(values.slice(0, 2), ["205", "+5"]);
+  assert.equal(dots.length, 6);
+});
+
+test("multi-driver samples recover after a feed outage but distance gaps stay unavailable", () => {
+  const car = [0, 1.5, 3.1, 3.5].map(t => ({ t, speed: 36 }));
+  assert.deepEqual([-1, NaN, 0, 0.75, 1.5, 1.6, 3, 3.1, 3.4, 4].map(t => M.rowSample(car, t)),
+    [null, null, car[0], car[1], car[1], null, null, car[2], car[3], null]);
+  const cum = M.cumDist(car, 3.5, 1.5);
+  assert.equal(M.distAtT(cum, 1.5), 15);
+  assert.equal(M.timeAtDist(cum, 15), 1.5);
+  assert.deepEqual([M.distAtT(cum, 2), M.distAtT(cum, 3.5), M.timeAtDist(cum, 16)], [NaN, NaN, NaN]);
+  assert.equal(M.distAtT(M.cumDist(car, 3.5), 3.5), 35, "default distance integration remains unchanged");
+});
+
+test("pair overlay draws the sixth driver over the reference and ignores hidden gaps", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const view = sixLaneView(), g = canvasCtx(), gap = canvasCtx(), labels = [], strokes = [];
+  const visible = { speed: true };
+  Object.assign(view, { overlay: true, pairIndex: 5, visible, visibleC: visible,
+    laneVisible: [true, false, false, false, false, true], cw: 610, ch: 220, dw: 610, dh: 100,
+    chartBase: { getContext: () => g }, delta: {}, deltaBase: { getContext: () => gap } });
+  let pattern = "";
+  g.setLineDash = values => { pattern = values.join(","); };
+  g.stroke = () => { if (view.laneCols.includes(g.strokeStyle)) strokes.push([g.strokeStyle, pattern]); };
+  gap.fillText = text => labels.push(text);
+  const ys = [];
+  gap.lineTo = (_, y) => ys.push(y);
+  renderer.buildBases(view);
+  assert.deepEqual(strokes.map(([code]) => code), ["D0", "D5"]);
+  assert.equal(strokes[0][1], "");
+  assert.ok(strokes[1][1].length > 0);
+  assert.ok(labels.some(label => label.includes("D5 vs D0")));
+  const before = ys.splice(0);
+  view.laps[1].cum = { t: [0, 60], d: [0, 1] };
+  renderer.buildBases(view);
+  assert.deepEqual(ys, before, "an outlier outside the pair cannot change the gap scale");
+});
+
+test("overlay presets and custom channel combinations keep the six drivers' colours and dashes", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const view = sixLaneView(), g = canvasCtx(), labels = [], lines = [];
+  let dash = "", segment = false;
+  g.beginPath = () => { segment = false; };
+  g.lineTo = (x, y) => { segment = Number.isFinite(x) && Number.isFinite(y); };
+  g.setLineDash = pattern => { dash = pattern.join(","); };
+  g.fillText = text => labels.push(text);
+  g.stroke = () => { if (segment && view.laneCols.includes(g.strokeStyle)) lines.push([g.strokeStyle, dash]); };
+  function draw(chartPreset, visible) {
+    lines.length = labels.length = 0;
+    renderer.buildTraceBase({ ...view, overlay: true, chartPreset, visible, visibleC: visible,
+      chartBase: { getContext: () => g }, cw: 620, ch: 240 });
+    return view.laneCols.map(color => lines.filter(([c]) => c === color).map(([, pattern]) => pattern));
+  }
+  const speed = draw("speed", { speed: true });
+  assert.deepEqual(speed.map(patterns => patterns.length), [1, 1, 1, 1, 1, 1]);
+  assert.equal(new Set(speed.flat()).size, 6);
+  const keys = () => labels.filter(label => ["km/h", "THR", "BRK", "GEAR", "RPM", "DRS"].includes(label));
+  const expected = count => speed.map(([pattern], i) => view.laneVisible[i] ? Array(count).fill(pattern) : []);
+  assert.deepEqual(draw("pedals", { throttle: true, brake: true }), expected(2));
+  assert.deepEqual(keys(), ["THR", "BRK"]);
+  assert.deepEqual(draw("gears", { gear: true, rpm: true }), expected(2));
+  assert.deepEqual(keys(), ["GEAR", "RPM"]);
+  const all = { speed: true, throttle: true, brake: true, gear: true, rpm: true, drs: true };
+  assert.deepEqual(draw("all", all), expected(5));
+  assert.deepEqual(keys(), ["km/h", "THR", "BRK", "GEAR", "RPM"]);
+  view.hasDrs = true;
+  for (const lane of view.laps) for (const sample of lane.car) sample.drs = 12;
+  assert.deepEqual(draw("all", all), expected(6));
+  assert.deepEqual(keys(), ["km/h", "THR", "BRK", "GEAR", "RPM", "DRS"]);
+  const custom = { speed: true, brake: true, rpm: true };
+  assert.deepEqual(draw("custom", custom), expected(3));
+  assert.deepEqual(keys(), ["km/h", "BRK", "RPM"]);
+  view.laneVisible[4] = false;
+  assert.deepEqual(draw("custom", custom), expected(3));
+  assert.deepEqual(draw("all", all), expected(6));
+  assert.deepEqual(draw("speed", { speed: true }), expected(1));
+  view.laneVisible[4] = true;
+  assert.deepEqual(draw("speed", { speed: true }), speed);
+  assert.deepEqual(draw("custom", {}), expected(0));
+  assert.deepEqual(labels, ["Select a channel"]);
+  view.laneVisible.fill(false);
+  assert.deepEqual(draw("all", all), expected(0));
+  assert.deepEqual(labels, ["Select a driver"]);
+});
+
+test("six mapped laps retain their own GPS paths and scale when a driver is hidden and restored", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const view = sixLaneView(), g = canvasCtx(), strokes = new Map();
+  Object.assign(view, { map: true, mapMode: "drivers", mw: 350, mh: 300, mapBase: { getContext: () => g } });
+  view.laps.forEach((lane, i) => {
+    lane.loc = Array.from({ length: 5 }, (_, j) => ({ date: j * 250, x: j * 20, y: i * 20 + j }));
+  });
+  let path;
+  g.beginPath = () => { path = []; };
+  g.moveTo = g.lineTo = (x, y) => path.push([x, y]);
+  g.stroke = () => { if (view.laneCols.includes(g.strokeStyle)) strokes.set(g.strokeStyle, path); };
+  renderer.buildMapBase(view);
+  const m = view.mapT;
+  const expected = view.laps.map(lane => lane.loc.map(p => [
+    m.ox + (p.x - m.minx) * m.sc, m.H - (m.oy + (p.y - m.miny) * m.sc)
+  ]));
+  const paths = () => view.laneCols.map(color => strokes.get(color));
+  assert.deepEqual(paths(), expected);
+  for (const [x, y] of expected.flat()) {
+    assert.ok(x >= 0 && x <= view.mw && y >= 0 && y <= view.mh, "fit all six paths inside the map");
+  }
+  view.laneVisible[5] = false;
+  strokes.clear();
+  renderer.buildMapBase(view);
+  assert.deepEqual(paths(), [...expected.slice(0, 5), undefined]);
+  view.laneVisible[5] = true;
+  view.laneVisible[0] = false;
+  strokes.clear();
+  renderer.buildMapBase(view);
+  assert.deepEqual(paths(), [undefined, ...expected.slice(1)]);
+  view.laneVisible[0] = true;
+  strokes.clear();
+  renderer.buildMapBase(view);
+  assert.deepEqual(paths(), expected);
+});
+
+test("a single GPS fix never paints a stationary driver over the measured laps", () => {
+  const renderer = vm.runInContext("DataTelemetryRender", ctx).create({ cssColor: String });
+  const frame = canvasCtx(), markers = [];
+  const view = { ...sixLaneView(), trackOnly: true, mapMode: "drivers", mw: 350, mh: 300,
+    map: { getContext: () => frame }, mapBase: { getContext: () => canvasCtx() } };
+  for (const lane of view.laps) {
+    lane.car.forEach(c => { c.date = c.t * 1000; });
+    lane.loc = [{ date: 0, x: 0, y: 0 }];
+  }
+  view.laps[3].loc.push({ date: 1000, x: 100, y: 50 });
+  frame.fill = () => markers.push(frame.fillStyle);
+  renderer.buildMapBase(view);
+  view.cursorT = 0.5;
+  renderer.paintFrame(view);
+  assert.deepEqual(markers, ["D3"]);
 });
 
 test("telemetry gauges preserve stable text, update rounded/null values and repair external edits", () => {
@@ -539,7 +906,7 @@ test("telemetry gauges preserve stable text, update rounded/null values and repa
       style: {}, classList: { toggle(k, on) { if (on) classes.add(k); else classes.delete(k); }, contains: (k) => classes.has(k) } };
   };
   const lane = (finish) => ({
-    car: [0, finish].map((t) => ({ t, speed: 180.1, gear: 6, throttle: 100, brake: 0, rpm: 10000, drs: 12 })),
+    car: [0, 40, finish].map((t) => ({ t, speed: 180.1, gear: 6, throttle: 100, brake: 0, rpm: 10000, drs: 12 })),
     cum: { t: [0, finish], d: [0, 1000] },
   });
   const laps = [lane(80), lane(60), lane(84), lane(88)];
@@ -547,32 +914,33 @@ test("telemetry gauges preserve stable text, update rounded/null values and repa
     g: { speed: [cell(), cell()], gear: [cell(), cell()], thr: [cell(), cell()], brk: [cell(), cell()],
       rpm: [cell(), cell()], drs: [cell(), cell()], delta: cell(),
       board: laps.map((_, i) => ({ spd: cell(), dl: cell(), ref: i === 0 })) } };
-  player.paintFrame(view);
+  const paintBoth = gaugeFrames(player, view, cell);
+  paintBoth();
   assert.equal(view.g.delta.textContent, "-10.00s");
   assert.equal(view.g.delta.classList.contains("dh-neg"), true);
   assert.equal(view.g.board[1].dl.textContent, "-10.00");
   const stableWrites = writes;
-  for (let i = 0; i < 60; i++) player.paintFrame(view);
+  for (let i = 0; i < 60; i++) paintBoth();
   assert.equal(writes, stableWrites, "unchanged four-lane frames never replace gauge text nodes");
   for (const sample of laps[0].car) sample.speed = 180.4;
-  player.paintFrame(view);
+  paintBoth();
   assert.equal(writes, stableWrites, "a changed sample with the same rounded display needs no text write");
   for (const sample of laps[0].car) Object.assign(sample, { speed: 180.6, gear: 0, drs: 0 });
-  player.paintFrame(view);
+  paintBoth();
   assert.equal(view.g.speed[0].textContent, "181");
   assert.equal(view.g.board[0].spd.textContent, "181");
   assert.equal(view.g.gear[0].textContent, "N");
   assert.equal(view.g.drs[0].textContent, "—");
   assert.equal(view.g.drs[0].classList.contains("dh-on"), false);
   for (const sample of laps[0].car) Object.assign(sample, { speed: null, gear: null, drs: null });
-  player.paintFrame(view);
+  paintBoth();
   assert.equal(view.g.speed[0].textContent, "—");
   assert.equal(view.g.board[0].spd.textContent, "—");
   assert.equal(view.g.gear[0].textContent, "—");
   view.g.speed[1].textContent = "external edit";
-  player.paintFrame(view);
+  paintBoth();
   assert.equal(view.g.speed[1].textContent, "180", "DOM equality repairs outside edits on the next frame");
-  view.cursorT = 0; player.paintFrame(view);
+  view.cursorT = 0; paintBoth();
   assert.equal(view.g.delta.textContent, "+0.00s", "rewinding updates the gap");
   assert.equal(view.g.delta.classList.contains("dh-neg"), false);
 });
@@ -738,10 +1106,14 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
   const popup = dom.document.querySelector(".dh-tpopup");
   assert.ok(popup && popup.open);
   if (sampleCount === 801) {
-    const duel = popup.querySelector(".dh-transport").querySelector("details");
+    const duel = popup.querySelector("[data-braking-duel]");
     const [start, end] = duel.querySelectorAll("input");
     const result = duel.querySelector('[role="status"]');
     const original = result.firstChild.textContent;
+    assert.equal(result.querySelector("p").textContent, "CMP gap (+ behind) · Entry +0.000 s · Exit +0.000 s");
+    const markers = result.querySelector("tbody");
+    assert.deepEqual(markers.querySelectorAll("th").map(n => n.textContent), ["Brake onset", "Minimum speed", "Throttle recovery"]);
+    assert.equal(markers.querySelectorAll("td").length, 6, "two drivers per marker");
     assert.ok(result.querySelector("button"), "the initial zone has seek targets");
     for (const input of [start, end]) {
       const saved = input.value;

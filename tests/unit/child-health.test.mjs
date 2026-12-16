@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN } from "../../tools/ci/child-health.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
+import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT } from "../../tools/ci/child-health.mjs";
 import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
@@ -504,4 +505,66 @@ test("fleetRole: the standing shepherd's tags, not the one-off apex:task-pr-revi
   assert.equal(role([], "TASK pr-reviewer for the orchestrator"), "Shepherd");
   assert.equal(role(["apex:task-pr-sentinel-2"]), "Sentinel");
   assert.ok(!SHEPHERD_RE.test("apex:task-pr-reviewer"));
+});
+
+// #12654: anchors had no liveness check, and a busy fleet session near its context limit never read IDLE.
+const R1 = "session_017Yzwxzh2pzVA1BoLQ6ydzw", R2 = "session_017YzwxyJtYm9pLPw6RsjhnG", S23 = "session_017YzwxyYiFDaaJ3KRYZapZu";
+const anchorBlock = `\`\`\`orchestrator\nsession: session_orchNOW\naccount: acct\nenv-role: orchestrator\ntriggers: none\nanchor: ${R1} (depth 1); backup ${R2}\nsentinel: ${S23}\nat: 2026-12-16T07:00:00Z\n\`\`\`\n`;
+const healthyFleet = () => [
+  { id: R1, title: "Orchestrator anchor R1", status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: "2026-12-16T07:00:00Z" },
+  { id: R2, title: "Orchestrator anchor R2", status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: "2026-12-16T07:00:00Z" },
+  { id: S23, title: "PR sentinel w-i · 23", tags: ["apex:task-pr-sentinel-23"], status_bucket: "SESSION_STATUS_BUCKET_WORKING", created_at: "2026-12-15T23:06:00Z",
+    updated_at: "2026-12-16T07:00:00Z", context_usage: { used_tokens: 90_000, max_tokens: 300_000 } },
+  { id: "session_shepAAAA", title: "PR shepherd w-i · 18", tags: ["apex:task-pr-shepherd-18"], status_bucket: "SESSION_STATUS_BUCKET_IDLE",
+    updated_at: "2026-12-16T07:00:00Z", external_metadata: { context_usage: { used_tokens: 120_000, max_tokens: 300_000 } } },
+];
+const now12654 = Date.parse("2026-12-16T07:05:00Z");
+
+test("#12654 anchorHealth: an archived anchor gives ANCHOR-GONE; absent and disconnected too; a healthy fleet gives none", () => {
+  assert.deepEqual(anchorHealth(healthyFleet(), anchorBlock), []);
+  assert.deepEqual(anchorHealth(healthyFleet(), ""), [], "no --blocks: no anchor check");
+  const archived = healthyFleet().map((r) => (r.id === R1 ? { ...r, session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" } : r));
+  const rows = anchorHealth(archived, anchorBlock);
+  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.why]), [["ANCHOR-GONE", R1, "primary anchor archived"]]);
+  assert.deepEqual(roleLivenessLines(rows), ["ANCHOR-GONE session_017Yzwxzh2pzVA1BoLQ6ydzw (primary anchor archived) → `brief.mjs send anchor --backup` spawns the next orchestrator meanwhile; name a new anchor in the block and tell Bryce"]);
+  const noBackup = healthyFleet().filter((r) => r.id !== R2);
+  assert.deepEqual(anchorHealth(noBackup, anchorBlock).map((r) => [r.id, r.why]), [[R2, "backup anchor absent from the saved pages"]]);
+  const lost = healthyFleet().map((r) => (r.id === R2 ? { ...r, connection_status: "disconnected" } : r));
+  assert.deepEqual(anchorHealth(lost, JSON.stringify([{ body: anchorBlock }])).map((r) => r.why), ["backup anchor disconnected"]);
+});
+
+test("#12654 roleContext: a sentinel at 180k of 300k gives SENTINEL-CTX; a healthy fleet gives none", () => {
+  assert.deepEqual(contextOf({ context_usage: { used_tokens: 5 } }), { used: 5, max: 300_000 });
+  assert.equal(contextOf({}), null);
+  assert.deepEqual(roleContext(healthyFleet(), { now: now12654 }), []);
+  const hot = healthyFleet().map((r) => (r.id === S23 ? { ...r, context_usage: { used_tokens: 179_577, max_tokens: 300_000 } } : r));
+  const rows = roleContext(hot, { now: now12654 });
+  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.why]), [["SENTINEL-CTX", S23, "180k/300k tokens, mark 150k, 8.0 h old"]]);
+  assert.deepEqual(roleLivenessLines(rows), [`SENTINEL-CTX ${S23} (180k/300k tokens, mark 150k, 8.0 h old) → treat it as its \`SENTINEL rotate\`: launch the successor now (skill fleet references/sentinel.md §Rotation; successor first, its handover releases ${S23})`]);
+  assert.equal(roleContext(hot, { ctxAt: { Sentinel: 200_000 }, now: now12654 }).length, 0, "the mark is a parameter");
+  const shep = healthyFleet().map((r) => (r.id === "session_shepAAAA" ? { ...r, external_metadata: { context_usage: { used_tokens: CTX_AT.Shepherd } } } : r));
+  assert.deepEqual(roleContext(shep, { now: now12654 }).map((r) => r.kind), ["SHEPHERD-CTX"]);
+  const gone = hot.map((r) => (r.id === S23 ? { ...r, status_bucket: "SESSION_STATUS_BUCKET_FAILED" } : r));
+  assert.deepEqual(roleContext(gone, { now: now12654 }), [], "a failed sentinel is SENTINEL-NONE's, not CTX");
+});
+
+test("#12654 CLI: ANCHOR-GONE and SENTINEL-CTX set exit 1; a healthy fleet with --blocks exits 0", () => {
+  const dir = path.resolve("artifacts/tmp/child-health-12654");
+  fs.mkdirSync(dir, { recursive: true });
+  const fresh = (r) => ({ ...r, updated_at: new Date().toISOString() });
+  const write = (rows) => fs.writeFileSync(path.join(dir, "s.json"), JSON.stringify(rows.map(fresh)));
+  fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([{ body: anchorBlock }]));
+  fs.writeFileSync(path.join(dir, "p.json"), "[]");
+  const run = () => nodeRun("tools/ci/child-health.mjs", ["--sessions", path.join(dir, "s.json"), "--blocks", path.join(dir, "b.json"),
+    "--prs", path.join(dir, "p.json"), "--triggers", path.join(dir, "p.json"), "--state", path.join(dir, "none.json")]);
+  write(healthyFleet());
+  let r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(r.stdout.split("\n").filter((l) => /^(?:ANCHOR-GONE|\w+-CTX) /.test(l)), []);
+  write(healthyFleet().filter((x) => x.id !== R1).map((x) => (x.id === S23 ? { ...x, context_usage: { used_tokens: 180_000, max_tokens: 300_000 } } : x)));
+  r = run();
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const lines = r.stdout.split("\n");
+  assert.deepEqual(lines.filter((l) => l.startsWith("ANCHOR-GONE ")).map((l) => l.split(" → ")[0]), [`ANCHOR-GONE ${R1} (primary anchor absent from the saved pages)`]);
+  assert.deepEqual(lines.filter((l) => l.startsWith("SENTINEL-CTX ")).map((l) => l.split(" (")[0]), [`SENTINEL-CTX ${S23}`]);
 });

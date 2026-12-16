@@ -200,8 +200,8 @@
       // motorsports-themed rooms (suzukacircuit.jp/eng/info_s/; Centrip Japan
       // notes three hotel buildings). Keep Motopia sparse: two blocks only,
       // deeper than the Ferris so the wheel owns the Casio/S/F skyline (#3366).
-      building(Math.round(n * 0.005) % n, -1, 145, 30, 36, 18, { kind: "tiered", wall: [0.74, 0.74, 0.78], window: litWin, floor: 4, setback: true, roof: true });
-      building(Math.round(n * 0.022) % n, -1, 160, 22, 20, 20, { kind: "twin", wall: [0.72, 0.73, 0.77], window: litWin, floor: 3, roof: true });
+      building(Math.round(n * 0.005) % n, -1, 145, 30, 36, 18, { kind: "tiered", wall: [0.74, 0.74, 0.78], window: litWin, floor: 4 });
+      building(Math.round(n * 0.022) % n, -1, 160, 22, 20, 20, { kind: "twin", wall: [0.72, 0.73, 0.77], window: litWin, floor: 3 });
       // Secondary pavilion / park restaurant block — clear of the wheel disc
       building(Math.round(n * 0.985) % n, -1, 150, 24, 26, 14, { kind: "twin", wall: [0.76, 0.76, 0.80], window: litWin, floor: 3 });
 

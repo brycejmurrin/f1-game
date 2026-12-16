@@ -41,7 +41,7 @@ function harness({ fetch } = {}) {
       node.appendChild = (child) => { node.options.push(child); return append(child); };
     }
     if (tag === "canvas") {
-      Object.defineProperty(node, "clientWidth", { get: () => 320 });
+      Object.defineProperty(node, "clientWidth", { get: () => node._rect.width });
       Object.defineProperty(node, "clientHeight", { get: () => 320 });
       node.getContext = () => canvasCtx();
       node._rect = { left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 };
@@ -64,7 +64,7 @@ function lane(num, extra = {}) {
 
 function create(h, laps) {
   h.ctx.view = { playing: false, cursorT: 5, tMax: 10, rate: 1, primary: laps[0], laps, laneCols: laps.map((_, i) => i), hasDrs: false };
-  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: () => '#f00' }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
+  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
   h.dom.document.body.appendChild(replay.element);
   return replay;
 }
@@ -158,6 +158,173 @@ test("#10292 T3: a failed geometry fetch is retried by the next create()", async
   [a, b, c].forEach((r) => r.dispose());
 });
 
+test("replay measures the gap at the reference distance and clamps it at the reference finish", () => {
+  const h = harness();
+  const laps = [
+    lane(1, { d: { code: "PRI" }, cum: { t: [0, 10], d: [0, 500] } }),
+    lane(2, { d: { code: "CMP" }, cum: { t: [0, 12], d: [0, 500] } }),
+  ];
+  const replay = create(h, laps);
+  h.ctx.view.tMax = 12;
+  replay.resize();
+  const gaps = () => replay.element.querySelectorAll("[data-replay-gap]").map(n => n.textContent);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +1.00s"]);
+  h.ctx.view.cursorT = 11;
+  replay.draw(true);
+  assert.deepEqual(gaps(), ["PRI REF", "CMP +2.00s"]);
+  replay.dispose();
+});
+
+test("overlapping replay markers show one count on the main map and keep the followed trail on top", () => {
+  const h = harness(), laps = Array.from({ length: 6 }, (_, i) => lane(i + 1));
+  // At 5 s all six overlap. At 6 s only the first five overlap.
+  laps[5].loc[6].x += 10;
+  const replay = create(h, laps), ctx = canvasCtx(), badges = [], trails = [];
+  replay.element.querySelector("canvas").getContext = () => ctx;
+  ctx.fillText = text => { if (text.startsWith("×")) badges.push(text); };
+  ctx.stroke = () => { if (ctx.strokeStyle.startsWith("lane")) trails.push(ctx.strokeStyle); };
+  h.ctx.view.laneCols = laps.map((_, i) => "lane" + i);
+  replay.resize();
+  assert.deepEqual(badges, ["×6"]);
+  assert.equal(trails[5], "lane0");
+  h.ctx.view.cursorT = 6;
+  replay.draw(true);
+  assert.deepEqual(badges, ["×6", "×5"]);
+  trails.length = 0;
+  replay.element.querySelectorAll("[data-replay-gap]")[5].click();
+  assert.equal(trails[5], "lane5");
+  assert.deepEqual(badges, ["×6", "×5"], "an isolated followed car has no count");
+  replay.dispose();
+});
+
+test("replay gap buttons and Follow select share one driver without changing the reference or clock", () => {
+  const h = harness(), loaded = [];
+  h.ctx.DataTelemetryContext = { ensure: l => loaded.push(l.d.num) };
+  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, { sessionKey: 123, car: [{ t: 5, date: START + 5000, speed: 100, throttle: 50 + i, brake: 0 }] }));
+  const replay = create(h, laps), box = replay.element;
+  const select = name => box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === name);
+  const gaps = box.querySelectorAll("[data-replay-gap]");
+  const current = () => gaps.filter(b => b.getAttribute("aria-current") === "true");
+  replay.resize();
+  assert.deepEqual(gaps.map(gap => gap.getAttribute("data-inputs")), laps.map((_, i) => "T " + (50 + i) + "%  B 0%"));
+  assert.deepEqual(current(), [gaps[0]]);
+  select("View").value = "overview";
+  h.dom.dispatch(select("View"), { type: "change" });
+  assert.deepEqual(current(), []);
+  select("Zoom").value = "80";
+  h.dom.dispatch(select("Zoom"), { type: "change" });
+  assert.equal(gaps[5].getAttribute("aria-label"), "Follow Driver 6");
+  gaps[5].click();
+  assert.deepEqual(current(), [gaps[5]]);
+  assert.equal(select("Follow").value, "5");
+  assert.equal(select("View").value, "follow");
+  assert.equal(select("Zoom").value, "80");
+  assert.equal(h.ctx.view.cursorT, 5);
+  assert.equal(h.ctx.view.primary, laps[0]);
+  select("Follow").value = "2";
+  h.dom.dispatch(select("Follow"), { type: "change" });
+  assert.deepEqual(current(), [gaps[2]]);
+  assert.deepEqual(loaded, [6, 3]);
+  replay.dispose();
+});
+
+test("multi-lap replay follows one driver on the map and drops stale and post-finish inputs", () => {
+  const h = harness(), ctx = canvasCtx(), labels = [];
+  const laps = Array.from({ length: 6 }, (_, i) => lane(i + 1, {
+    car: [5, 10].map(t => ({ t, date: START + t * 1000, speed: 200 + i, gear: 5, throttle: 70 + i, brake: 0 }))
+  }));
+  const replay = create(h, laps), box = replay.element;
+  const canvas = box.querySelector("canvas"), buttons = box.querySelectorAll("[data-replay-gap]");
+  canvas._rect.width = 850;
+  canvas.getContext = () => ctx;
+  ctx.fillText = label => { if (label.startsWith("#")) labels.push(label); };
+  const overlay = box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === "Telemetry");
+  overlay.value = "both";
+  replay.resize();
+  assert.deepEqual(labels.splice(0), ["#1 · 200 km/h · G5"]);
+  buttons[5].click();
+  assert.deepEqual(labels.splice(0), ["#6 · 205 km/h · G5"]);
+  for (const [t, fresh] of [[6.5, true], [6.51, false], [10, true], [10.01, false]]) {
+    h.ctx.view.cursorT = t;
+    replay.draw(true);
+    assert.deepEqual(labels.splice(0), [fresh ? "#6 · 205 km/h · G5" : "#6 · — · —"]);
+    assert.deepEqual(buttons.map(b => b.getAttribute("data-inputs")), laps.map((_, i) => fresh ? "T " + (70 + i) + "%  B 0%" : "T —  B —"));
+  }
+  h.ctx.view.cursorT = 5;
+  for (const [value, expected] of [["gear", ["#6 · G5"]], ["inputs", ["#6"]], ["off", []]]) {
+    overlay.value = value;
+    h.dom.dispatch(overlay, { type: "change" });
+    assert.deepEqual(labels.splice(0), expected);
+    assert.equal(buttons[5].getAttribute("data-inputs"), value === "inputs" ? "T 75%  B 0%" : "");
+  }
+  replay.dispose();
+});
+
+test("missing reference positions leave the next driver followable and preserve both timing readouts", () => {
+  const h = harness(), replay = create(h, [lane(1, { loc: [] }), lane(2)]);
+  replay.resize();
+  const [first, second] = replay.element.querySelectorAll("[data-replay-gap]");
+  assert.equal(first.disabled, true);
+  h.dom.dispatch(first, { type: "click" });
+  assert.equal(first.getAttribute("aria-current"), "false");
+  assert.equal(second.getAttribute("aria-current"), "true");
+  assert.equal(first.textContent, "#1 REF");
+  assert.equal(second.textContent, "#2 —");
+  replay.dispose();
+});
+
+test("insufficient Silverstone coverage with no feed positions keeps timing and disables map actions", async () => {
+  const h = harness({ fetch: async () => ({ ok: true, json: async () => structuredClone(GEOMETRY) }) });
+  const replay = create(h, [lane(1, { circuit: "Silverstone", loc: [] })]);
+  await new Promise(resolve => setImmediate(resolve));
+  const box = replay.element;
+  const empty = box.querySelector("[data-replay-empty]");
+  assert.equal(empty.hidden, false);
+  assert.equal(empty.textContent, "Position unavailable for this lap");
+  assert.equal(box.querySelector("[data-replay-source]").textContent, "Timing only");
+  assert.equal(box.querySelector("[data-replay-gap]").disabled, true);
+  assert.equal(box.querySelector("[data-replay-gap]").getAttribute("aria-current"), "false");
+  assert.equal(box.querySelectorAll("button").find(b => b.textContent === "MOVE MAP").disabled, true);
+  assert.equal(box.querySelectorAll("select").find(s => s.getAttribute("aria-label") === "Zoom").disabled, true);
+  assert.ok(!box.querySelector("input").disabled);
+  assert.ok(!box.querySelectorAll("button").find(b => b.textContent === "PLAY").disabled);
+  replay.dispose();
+});
+
+test("Replay options return focus on Done or Escape and dismiss on outside actions", () => {
+  const h = harness(), replay = create(h, [lane(1)]);
+  const box = replay.element, panel = box.querySelector("[data-replay-options]");
+  const toggle = box.querySelector('[aria-controls="dh-replay-options"]'), done = panel.querySelector("button");
+  const field = panel.querySelector("select"), seek = box.querySelector("input");
+  assert.equal(panel.hidden, true);
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(h.dom.document.activeElement, done);
+  assert.equal(done.textContent, "Done");
+  done.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.dom.document.activeElement, toggle);
+  toggle.click();
+  h.dom.dispatch(field, { type: "focusin", bubbles: true });
+  assert.equal(panel.hidden, false);
+  const escape = { type: "keydown", key: "Escape", bubbles: true };
+  h.dom.dispatch(field, escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(panel.hidden, true);
+  assert.equal(h.dom.document.activeElement, toggle);
+  for (const type of ["pointerdown", "focusin"]) {
+    toggle.click();
+    seek.focus();
+    h.dom.dispatch(seek, { type, bubbles: true });
+    assert.equal(panel.hidden, true);
+    assert.equal(h.dom.document.activeElement, seek);
+  }
+  toggle.click();
+  replay.dispose();
+  assert.equal(panel.hidden, true);
+  assert.equal(box._listeners.get("cancel").length, 0);
+});
+
 test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the replay back", () => {
   const h = harness(), base = h.ctx.el;
   // mini-dom has no <dialog> or replaceWith; give the nodes the few members the popup drives.
@@ -165,6 +332,26 @@ test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the rep
     const node = base(tag, cls, text);
     node.replaceWith = (other) => { const p = node.parentNode; if (!p) return; p.insertBefore(other, node); p.removeChild(node); };
     if (tag === "dialog") {
+      // mini-dom dispatches in registration order only. Model the capture phase
+      // separately so failing to intercept cancel would close the owning dialog.
+      const listen = node.addEventListener, remove = node.removeEventListener;
+      let capture;
+      node.addEventListener = (type, fn, first) => {
+        if (type === "cancel" && first) capture = fn;
+        else listen(type, fn);
+      };
+      node.removeEventListener = (type, fn, first) => {
+        if (type === "cancel" && first && capture === fn) capture = null;
+        else remove(type, fn);
+      };
+      node.back = () => {
+        let stopped = false;
+        const ev = { type: "cancel", target: node, cancelable: true,
+          preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { stopped = true; } };
+        capture?.(ev);
+        if (!stopped) node.dispatchEvent(ev);
+        assert.equal(ev.defaultPrevented, true);
+      };
       node.open = false;
       node.showModal = () => { node.open = true; };
       node.close = () => { if (!node.open) return; node.open = false; node.dispatchEvent({ type: "close" }); };
@@ -176,8 +363,13 @@ test("#11166 m3: a pad-B cancel at the expanded popup closes it and puts the rep
   expand.click();
   const popup = h.dom.document.body.querySelector("dialog");
   assert.ok(popup && popup.open, "EXPAND opens the popup");
-  const ev = { type: "cancel", cancelable: true };
-  popup.dispatchEvent(ev);   // js/input/pad-menu.js: inner.dispatchEvent(new Event("cancel", { cancelable: true }))
+  const toggle = popup.querySelector('[aria-controls="dh-replay-options"]');
+  toggle.click();
+  popup.back();
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.dom.document.activeElement, toggle);
+  assert.equal(popup.open, true, "first cancel closes only Options");
+  popup.back();
   assert.equal(popup.open, false, "the cancel closes the popup");
   assert.ok(!popup.parentNode, "the popup leaves the document");
   assert.equal(expand.hidden, false, "the replay is back in its card");

@@ -1223,13 +1223,13 @@
       <nav id="pm-settings-index" class="pm-doors" aria-label="Settings">
         <button id="pm-open-controls" data-settings-category="Driving and controls" type="button" autofocus>CONTROLS&hellip;<small>Steering, pedals &amp; bindings</small></button>
         <button id="pm-open-driving" type="button">DRIVING AIDS&hellip;<small>Presets, assistance, gears &amp; coaching</small></button>
-        <button id="pm-open-display" data-settings-category="Interface" type="button">HUD &amp; CAMERA&hellip;<small>Readouts, map &amp; camera views</small></button>
-        <button id="pm-open-appearance" type="button">APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds</small></button>
-        <button id="pm-open-screen-layouts" type="button" data-settings-jump="appearance" data-jump-target="appearance-arrange-screen">SCREEN LAYOUTS&hellip;<small>Move menus and page regions</small></button>
-        <button id="pm-open-a11y" type="button">ACCESSIBILITY&hellip;<small>Motion, keyboard focus &amp; colourblind cues</small></button>
+        <button id="pm-open-display" data-settings-category="HUD and layouts" type="button">HUD &amp; CAMERA&hellip;<small>Readouts, map &amp; camera views</small></button>
+        <button id="pm-open-screen-layouts" type="button" data-settings-jump="appearance" data-jump-target="appearance-arrange-screen">SCREEN LAYOUTS&hellip;<small>Move menus in Appearance</small></button>
+        <button id="pm-open-appearance" data-settings-category="Appearance and accessibility" type="button">APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds</small></button>
+        <button id="pm-open-a11y" type="button">ACCESSIBILITY&hellip;<small>Motion, focus &amp; colour cues</small></button>
         <button id="pm-audio" data-settings-category="Graphics and sound" type="button">MUSIC &amp; SOUND&hellip;<small>Music, radio, spotter &amp; voices</small></button>
         <button id="pm-open-graphics" type="button">GRAPHICS&hellip;<small>Renderer, resolution & effects</small></button>
-        <button id="pm-open-visual" type="button">VISUAL STUDIO&hellip;<small>Camera, lighting, flyby & garage arrival</small></button>
+        <button id="pm-open-visual" type="button">VISUAL STUDIO&hellip;<small>Camera tuning, lighting &amp; flybys</small></button>
         <button id="pm-open-progress" data-settings-category="Progress and data" type="button">PROGRESS&hellip;<small>Licence badges</small></button>
         <button id="pm-open-files" type="button">SAVES &amp; DATA&hellip;<small>Preferences, storage &amp; restore points</small></button>
         <button id="pm-open-credits" type="button">ABOUT &amp; CREDITS&hellip;<small>Data sources, licences &amp; notices</small></button>
@@ -1477,35 +1477,12 @@
         <section id="pm-panel-files" class="pm-group" role="region" aria-labelledby="dlg-settings" hidden>
           <details id="daily-history" class="adv-help" data-help="keep" style="grid-column:1 / -1;min-width:0">
             <summary class="adv-more-btn">DAILY HISTORY · RECENT DAYS</summary>
-            <p id="daily-history-note">Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
+            <p>Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
             <ul id="daily-history-list" style="overflow-wrap:anywhere"><li>No saved Daily laps yet. Complete a valid Daily lap to start your history.</li></ul>
           </details>
         </section>
         <section id="pm-panel-controls" class="pm-group" role="region"
           aria-labelledby="dlg-settings" hidden>
-<details id="adv-feel-details">
-    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
-    <div role="group" aria-label="Steering feel">
-    <div class="adv-item">
-      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
-        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
-      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
-    </div>
-    <div class="adv-item">
-      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
-        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
-        <div>
-          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
-          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
-          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
-        </div>
-      </div>
-      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
-    </div>
-    </div>
-    </details>
-<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Response curves, dead zones &amp; steering bias</small></button>
-
           <!-- Every preference on this sheet is a SETTING ROW (js/ui/setting-row.js):
                LABEL on the left, ‹ VALUE › on the right, one line at every UI
                SIZE. The value is a native select (tap = the platform picker with
@@ -1536,6 +1513,29 @@
             <summary>Compare throttle modes</summary>
             <p class="adv-help" data-help="keep">HOLD keeps your thumb on GAS. LATCH makes GAS a switch &mdash; tap once for full throttle, tap again to lift. AUTO drives the throttle for you so you only steer and brake &mdash; less tiring over a long race, and the way TOUCH steering has always worked.</p>
           </details>
+<details id="adv-feel-details">
+    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
+    <div role="group" aria-label="Steering feel">
+    <div class="adv-item">
+      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
+        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
+        <div>
+          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
+          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
+          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
+        </div>
+      </div>
+      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
+    </div>
+    <div class="adv-item">
+      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
+        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
+      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
+    </div>
+    </div>
+    </details>
+<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Overall speed, response curves &amp; dead zones</small></button>
+
           <div id="pm-mirror" class="set-row" role="group" aria-labelledby="pm-mirror-label">
             <span class="tune-label" id="pm-mirror-label">LEFT-HANDED</span>
             <div>
@@ -1943,7 +1943,7 @@
           <details id="pm-general" class="pm-renderer-sub">
           <summary class="adv-more-btn" id="pm-general-sum">GENERAL · SPEED UNITS &amp; HELP TEXT</summary>
           <div id="pm-general-body" role="group" aria-label="General appearance">
-          <button id="pm-general-jump" type="button" class="adv-more-btn" data-settings-jump="appearance" data-jump-target="pm-uitheme-sel">THEME, ACCENTS, SIZES &amp; CONTRAST are in MENU · GLOBAL &rsaquo;</button>
+          <button id="pm-general-jump" type="button" class="adv-more-btn" data-settings-jump="appearance" data-jump-target="pm-uitheme-sel">THEME, SIZE &amp; CONTRAST IN APPEARANCE &rsaquo;</button>
           <div id="pm-units" class="set-row" role="group" aria-labelledby="pm-units-label">
             <span class="tune-label" id="pm-units-label">SPEED UNITS</span>
             <div>
@@ -2037,7 +2037,7 @@
          come from the element for free, and the JS handler in
          steer-tuning.js only has to play the click sound. -->
     <details id="adv-details">
-    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">ADVANCED</summary>
+    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">INPUT TUNING &amp; CAR HANDLING</summary>
     <div id="adv-extra">
     <h3 class="adv-sec">TILT INPUT <span>how phone motion becomes steering (tilt mode)</span></h3>
     <div class="adv-item">
@@ -2489,7 +2489,7 @@
           <input id="as-t-menu-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Menu clicks pitch" data-tone-label="MENU CLICKS PITCH">
         <!-- Layer switches. Each names a real node in the engine graph, so an
              off layer is silent rather than merely quiet. -->
-        <div id="as-layer-row" class="opt-row" role="group" aria-label="Engine layers">
+        <div class="opt-row" role="group" aria-label="Engine layers">
           <button id="as-l-whine" class="opt-btn" type="button" aria-pressed="true">TURBO</button>
           <button id="as-l-harvest" class="opt-btn" type="button" aria-pressed="true">HARVEST</button>
           <button id="as-l-ers" class="opt-btn" type="button" aria-pressed="true">ERS</button>
@@ -2810,7 +2810,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="co-title">END OF SEASON</h2></div>
     <div class="sheet-body pane" id="co-body"></div>
-    <div class="sheet-foot" id="co-foot">
+    <div class="sheet-foot">
       <button id="co-back" autofocus class="bigbtn alt" type="button">DECIDE LATER</button>
     </div>
   </div>
@@ -2826,7 +2826,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="cg-title">HOW CAREER WORKS</h2></div>
     <div class="sheet-body pane" id="cg-body"></div>
-    <div class="sheet-foot" id="cg-foot">
+    <div class="sheet-foot">
       <button id="cg-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -2836,7 +2836,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="ch-title">CAREER HISTORY</h2></div>
     <div class="sheet-body pane" id="ch-body"></div>
-    <div class="sheet-foot" id="ch-foot">
+    <div class="sheet-foot">
       <button id="ch-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -3520,10 +3520,10 @@
       <div>
         <span class="cs-pan-lbl" aria-hidden="true">WINGS</span>
         <div id="cs-wing-views" role="group" aria-label="Wing framings">
-          <button type="button" id="cs-wing-front" class="cs-view-btn" data-cs-view="wingFront"
+          <button type="button" class="cs-view-btn" data-cs-view="wingFront"
                   title="Frame the FRONT wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the front wing">FRONT</button>
-          <button type="button" id="cs-wing-rear" class="cs-view-btn" data-cs-view="wingRear"
+          <button type="button" class="cs-view-btn" data-cs-view="wingRear"
                   title="Frame the REAR wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the rear wing">REAR</button>
         </div>
@@ -3755,7 +3755,7 @@
         <dt>QUALIFYING</dt>
         <dd>Championship weekends start with a flying lap. DRIVE MY LAP sets your own time; SIMULATE calculates one. The result sets your starting grid.</dd>
         <dt>DATA HUB</dt>
-        <dd>Real Formula 1 schedules, standings and results. RACE IT replays a real Grand Prix: JUMP IN at any lap in a real driver&rsquo;s seat, or WATCH it or its HIGHLIGHTS recreated.</dd>
+        <dd>Find Formula 1 schedules, standings and results. Open WATCH &amp; DRIVE to replay a Grand Prix. WATCH the race, see HIGHLIGHTS or JUMP IN at any lap as a driver.</dd>
         <dt>TRACK DESIGNER</dt>
         <dd>Design your own circuit: RANDOMISE or DRAW a loop, drag points, stamp corners, pick a theme, then SAVE and RACE it. Red checks block saving — FIX repairs them. Share a circuit as a link.</dd>
         <dt>GARAGE</dt>

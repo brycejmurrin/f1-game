@@ -38,12 +38,15 @@ rather than every setting, button and generated row.
 │          PRACTICE ───> #select (practice) ──> settings ──> race
 ├─ Garage: GARAGE ─────> #carsetup / #customize
 ├─ Watch & Explore: WATCH ─> #datahub (WATCH & DRIVE tab) · DATA HUB ─> #datahub
+│                   LEARN ─> lesson dialog (loaded on demand)
 ├─ Create: PHOTO STUDIO ─> #photo-studio · TRACK DESIGNER ─> #trackdesigner
 │          (canvas + rail + MY CIRCUITS; SAVE / RACE / TIME TRIAL → #select; SHARE / EXPORT / IMPORT;
 │          a #track=<code> link opens it at boot, and #select's EDIT chip reopens a saved circuit)
 │          VISUAL STUDIO ─> #pmsettings (VISUAL STUDIO page)
 └─ Utilities: STANDINGS? ─> #standings · SETTINGS ─> #pmsettings (→ #tl-editor, #garrival)
-              USE AS CONTROLLER? ─> controller.html · HOW TO PLAY ─> #howtoplay
+              USE AS CONTROLLER ─> controller.html (touch)
+              PHONE CONTROLLER ─> Controls and pairing (non-touch)
+              HOW TO PLAY ─> #howtoplay
               SAVES & DATA ─> #pmsettings (SAVES & DATA page)
 
 race
@@ -66,15 +69,16 @@ each door belongs to is `DESTINATION_GROUPS` in `js/ui/title-menu.js`, and
 | `#menu-hero` | `#mb-career`, `#mb-continue` (hidden without a usable hint), `#mb-daily` | Career slot picker; the saved career hub / Daily / last picker; today's Daily time trial |
 | `#menu-primary` (Play) | `#mb-race`, `#mb-tt`, `#mb-vs`, `#mb-season`, `#mb-practice` | One GP, time trial, friend lobby, championship, practice goals |
 | `#menu-garage` | `#mb-garage` | Car setup/customisation |
-| `#menu-explore` (Watch & Explore) | `#mb-watch`, `#mb-data` | Data Hub on WATCH & DRIVE (`openDataHub("race")`); Data Hub |
+| `#menu-explore` (Watch & Explore) | `#mb-watch`, `#mb-data`, `#mb-learn` | WATCH & DRIVE in Data Hub, Data Hub, on-demand lesson dialog |
 | `#menu-create` (Create) | `#mb-photo`, `#mb-designer`, `#mb-visual` | Photo Studio; Track Designer; Settings on VISUAL STUDIO |
-| `#menu-secondary` (Utilities) | `#mb-standings` (standalone season only), `#mb-settings`, `#mb-phonepad`, `#mb-help`, `#mb-saves` | Standings; Settings index; `controller.html`; How to Play; Settings on SAVES & DATA |
+| `#menu-secondary` (Utilities) | `#mb-standings` (standalone season only), `#mb-settings`, `#mb-phonepad`, `#mb-steerphone`, `#mb-help`, `#mb-saves` | Standings, Settings, use this device as a controller, pair a phone, How to Play, Saves & Data |
 
 `#mb-visual` and `#mb-saves` are Settings shortcuts (`TitleMenu` `wireShortcuts`
-→ `SettingsNav.showDirect`). `#mb-phonepad` is phone only: it opens
-`controller.html` to type another screen's room code, and stays hidden unless the
-pointer is coarse (an inline query in `index.html`, then `syncPointerKind()` in
-`js/ui/platform-session.js`).
+→ `SettingsNav.showDirect`). The initial coarse-pointer check in `index.html`
+and `syncPointerKind()` in `js/ui/platform-session.js` choose the controller
+shortcut. On touch devices, **USE AS CONTROLLER** opens `controller.html`
+to enter another screen's room code. On non-touch devices, **PHONE CONTROLLER**
+opens Controls and starts pairing if no controller is active.
 
 The title also carries the sound toggle, Apex 26 branding, grid/circuit summary
 and unofficial disclaimer.

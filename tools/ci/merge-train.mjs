@@ -282,7 +282,8 @@ export const BISECT_NEXT = "A bisect train takes half these cars (the next train
 /** What a red close with SUSPECT PROBES tells its cars instead of BISECT_NEXT. */
 export const PROBE_NEXT = "Each car ran the failed specs alone on the train's base (SUSPECT PROBES): a car red alone is left out until its head changes and the others ride the next train at full size; with no culprit named, a bisect train takes half these cars";
 /** The reason prefix of a green car that did not ride the red train, left out of the bisect train: it rides the train
- *  stacked on it (SPLIT BISECT). Not WAITING: it is not passed over, so it counts toward no starvation bound. */
+ *  stacked on it (SPLIT BISECT). Not WAITING: an innocent is not passed over, so it counts toward no starvation bound; a
+ *  SUSPECT named PARALLEL ("it rode the red train", INNOCENTS FIRST) is passed over, and starvedPrs counts it (#12736). */
 export const PARALLEL = "parallel";
 /** foldCars' accept for the bisect: at most `cap` of the red train's cars (`suspects`) board; any other car only
  *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car.
@@ -332,12 +333,15 @@ export function bisectMode({ bisecting = false, under = new Set(), suspects = ne
   if ([...under].some((pr) => suspects.has(pr))) return "others"; // stacked on the bisect half
   return [...suspects].some((pr) => starved.has(pr)) ? "suspects" : "others"; // BISECT ON A STACK (#9340 row I)
 }
-/** PRs named WAITING in at least `bound` of the given train bodies (newest trains, closed or open). Pure. */
+/** PRs named WAITING, or PARALLEL with "(it rode the red train" (a suspect passed over by INNOCENTS FIRST), in at
+ *  least `bound` of the given train bodies (newest trains, closed or open). #12736 (retro #12729 row 1): #12551, a lone
+ *  suspect on folds onto the tip, was named PARALLEL by 5 trains and WAITING by 1, so the bound never fired. Pure. */
 export function starvedPrs(bodies, bound = STARVE_TRAINS) {
   const count = new Map();
+  const row = new RegExp(`^- #(\\d+): (?:${WAITING}:|${PARALLEL}: [^\\n]*\\(it rode the red train)`, "gm");
   for (const b of bodies || []) {
     const seen = new Set();
-    for (const m of String(b || "").matchAll(new RegExp(`^- #(\\d+): ${WAITING}:`, "gm"))) seen.add(Number(m[1]));
+    for (const m of String(b || "").matchAll(row)) seen.add(Number(m[1]));
     for (const n of seen) count.set(n, (count.get(n) || 0) + 1);
   }
   return new Set([...count].filter(([, k]) => k >= bound).map(([n]) => n));
@@ -551,8 +555,11 @@ export function applyTipWide(d, { failed = [], cars = [], prev = null } = {}) {
  *  suspect. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
  *  ends a bisect like a stale close and halves nothing. A tip-wide spec red (`tipRed`, or the same first spec on the
  *  previous red train with a disjoint car set) is not added to `exclude`. Cars outside `suspects` board at full size
- *  (planTrain). Pure. */
-export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX } = {}) {
+ *  (planTrain). `heads` (optional Map pr → current head sha, the open PRs): when EVERY suspect's current head differs
+ *  from the head it rode the red train at, the bisect ends (#12736: #12551 rode red #12562 alone, pushed a new head,
+ *  and stayed the only suspect for 5 h; the head it rode is no longer under test). A suspect with no known head
+ *  (closed, or `heads` not given) counts as unchanged. Pure. */
+export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX, heads = null } = {}) {
   // GitHub lists pulls by last update; edits to an older train can move it ahead of a later closure.
   const recent = (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
@@ -574,7 +581,9 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
   const at = recent.findIndex((t) => ["red", "stale"].includes(t.outcome));
   const last = at < 0 ? null : recent[at];
   const sus = new Set(last && carRed(last) ? last.cars.map((c) => c.pr) : []);
-  const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)));
+  const moved = (c) => { const h = heads?.get(c.pr); return Boolean(h && c.head) && String(h).toLowerCase() !== String(c.head).toLowerCase(); };
+  const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)))
+    && !last.cars.every(moved); // #12736: every suspect pushed a new head since the red train
   const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
   return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
 }
@@ -1706,7 +1715,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
   const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
   if (closed.error) return { error: `closed PRs: ${closed.error}` };
   const past = pastTrains(closed.rows);
-  let hist = trainHistory(past, { now, max });
+  let hist = trainHistory(past, { now, max, heads: new Map(open.rows.map((p) => [p.number, p.head?.sha])) });
   // BISECT ONLY THE SUSPECTS: the halved cap bounds the red train's own cars; every other car boards up to `max`. The
   // screen folds with the same bisect as the build (SCREEN THE BUILD'S FOLD, screenMain): a verdict holds only for
   // the fold it measured (FOLD IDENTITY). Only the late-car join (absorbLate) folds with `bisect: false` on both sides.

@@ -6,8 +6,8 @@
    race; end(reason) puts every one back (the flow through G's setter, MenuQuitTail.keepFlow last, #6713).
    active() and guide() are read every frame: they return stable references and allocate nothing. `staging` stays a
    plain field on the active drill, so game.js holds the countdown until begin() runs.
-   A scored drill also names `goal` (the RaceInsights practice goal whose finish ends one run), `sample(G, acc)` (a
-   read-only accumulator, run by tick() while the run is live), `score(G, last, acc)` and `medals` (DrillCard.medalOf
+   A scored drill also names `goal` (the RaceInsights practice goal whose finish ends one run), `sample(G, acc, port, summary)` (a
+   read-only accumulator, run by tick() while the run is live; summary is the tick's RaceInsights summary), `score(G, last, acc)` and `medals` (DrillCard.medalOf
    tiers); `stage(G)` (optional) sets a drill-scoped knob `setup` does not name and returns its undo, run by end().
    tick() turns each finished run into a result, persists it (DrillCard.record, apex26.learnMedals.v1) and
    shows the card: RETRY is retry() (the coach's checkpoint), BACK TO LESSON quits the race, and end() then reopens
@@ -329,7 +329,7 @@ const DrillRegistry = (function () {
           a.run = { acc: {}, prog: p.prog };
         }
         a.run.prog = p.prog;
-        if (a.d.sample) a.d.sample(G, a.run.acc, port);
+        if (a.d.sample) a.d.sample(G, a.run.acc, port, s);   // s: this tick's summary, reused (#12619)
         return null;
       }
       if (!a.run || !s.lastDrill) return null;

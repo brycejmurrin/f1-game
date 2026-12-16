@@ -81,6 +81,16 @@ test("migrate ttlb: a v1 array packs to v2 (one context per class), a v2 board c
   assert.deepEqual(plain(SF.migrate("ttlb", 1, "junk")), { invalid: true });
 });
 
+test("ttPackBoard drops a stray `c` on a v1 row, so the lap keeps its own class (#12601)", () => {
+  const { GS } = boot();
+  const packed = plain(GS.ttPackBoard([{ t: 80, c: 1 }]));
+  assert.equal("c" in packed.laps[0], false, "no context, so no class index");
+  const ctxA = "A".repeat(40);
+  const rows = [{ t: 81, code: "YOU", ts: 1, context: ctxA }, { t: 82, code: "OLD", ts: 2, c: 0 }];
+  assert.deepEqual(plain(GS.ttParseBoard(GS.ttPackBoard(rows))),
+    [{ t: 81, code: "YOU", ts: 1, context: ctxA }, { t: 82, code: "OLD", ts: 2 }], "round-trip keeps each lap on its class");
+});
+
 test("migrate settings: the legacy shapes move as they were, and a current file comes back equal", () => {
   const { SF, ST } = boot();
   const legacy = { appearance: { motion: "reduce", theme: "x" }, steering: { brakeCue: "on", steerSchema: 2, steerPace: 3 } };

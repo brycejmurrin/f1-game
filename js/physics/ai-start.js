@@ -14,13 +14,12 @@ const AiStart = (function () {
   //           reads the lights, the roll is the day.
   //   grip  — the getaway's acceleration multiplier, fading to 1 over 3 s; craft
   //           and skill manage the wheelspin, the roll is the clutch bite.
-  const _launch = { react: 0, grip: 1 };
   function launchPlan(t, roll) {
     const r = roll || 0, r2 = (r * 7919) % 1;
-    _launch.react = clamp(lerp(0.54, 0.15, t.awareness) + (r - 0.5) * 0.26, 0.05, 0.78);
+    const react = clamp(lerp(0.54, 0.15, t.awareness) + (r - 0.5) * 0.26, 0.05, 0.78);
     const hands = 0.5 * t.craft + 0.5 * clamp((t.skill - 0.9) * 10, 0, 1);
-    _launch.grip = clamp(lerp(0.79, 1.0, hands) + (r2 - 0.5) * 0.22, 0.69, 1.08);
-    return { react: _launch.react, grip: _launch.grip };
+    const grip = clamp(lerp(0.79, 1.0, hands) + (r2 - 0.5) * 0.22, 0.69, 1.08);
+    return { react, grip };
   }
   const LAUNCH_FADE = 3.2;   // seconds over which the getaway becomes ordinary acceleration
   function launchMul(tSince, plan) {
