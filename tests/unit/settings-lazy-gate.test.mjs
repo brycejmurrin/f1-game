@@ -78,7 +78,8 @@ const CASES = [
   { file: "js/ui/captions.js", half: "CAPTIONS rows", marker: { id: "pm-cvd" } },
   { file: "js/ui/appearance-opts.js", half: "COLOUR VISION / APP ICON / TEXT SIZE rows", marker: { id: "pm-contrast" } },
   { file: "js/ui/setting-deps.js", half: "SettingDeps listeners + observer", marker: { listener: "change" } },
-  { file: "js/camera/cockpit-opts.js", half: "COCKPIT fold", marker: { id: "pm-panel-display" } },
+  // Lazy race group: evaluated after DCL at "interactive", so it queues at the gate with no DCL hop (#12559).
+  { file: "js/camera/cockpit-opts.js", half: "COCKPIT fold", marker: { id: "pm-panel-display" }, noDcl: true },
   { file: "js/ui/post-fx-opts.js", half: "POST FX rows", marker: { row: "any" } },
   { file: "js/ui/driving-line-opts.js", half: "DRIVING LINE rows", marker: { row: "pm-linebrakecue" },
     extra: { DrivingLine: { PALETTES: [], OPACITIES: [], setPalette() {}, setOpacity() {}, palette: () => "f1", opacity: () => "normal" } } },
@@ -88,7 +89,8 @@ for (const c of CASES) {
   test(`${c.file}: ${c.half} wait for the settings-lazy gate, then run (#4798)`, () => {
     const { at, atDcl, flushed, dclCount } = boot(c.file, c.extra);
     const m = c.marker.row === "any" ? null : c.marker;
-    assert.ok(dclCount >= 1, "an interactive document waits for DOMContentLoaded");
+    if (c.noDcl) assert.equal(dclCount, 0, "past DCL at interactive: no listener that would never fire");
+    else assert.ok(dclCount >= 1, "an interactive document waits for DOMContentLoaded");
     if (m) {
       assert.equal(has(at, m), false, "not at eval");
       assert.equal(has(atDcl, m), false, "not in the DOMContentLoaded task");
