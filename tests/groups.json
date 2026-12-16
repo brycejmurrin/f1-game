@@ -1542,6 +1542,8 @@
     "tests/unit/scenery-inst-min-saving.test.mjs",
     "tests/unit/scenery-kits.test.mjs",
     "tests/unit/scenery-landed-bookkeeping.test.mjs",
+    "// #12693: every options key a circuit passes a scenery(api) helper is one that helper reads (acorn walk, ~1 s).",
+    "tests/unit/scenery-option-keys.test.mjs",
     "// sceneryOriginDelta == the inline _sceneryShift || 0 on every built def (Gardener carve #6497 pin). Track-build VM, ~0.5 s.",
     "tests/unit/scenery-origin-delta-pin.test.mjs",
     "tests/unit/scenery-paced-steps.test.mjs",

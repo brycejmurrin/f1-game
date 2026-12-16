@@ -257,7 +257,7 @@
       for (const [s, gap, accent] of [
         [0.947, 68, [0.72, 0.16, 0.16]], [0.950, 80, [0.20, 0.26, 0.52]],
       ]) {
-        motorhome(K(s), 1, gap, 6.5, 3.6, 11, { accent, roof: true });
+        motorhome(K(s), 1, gap, 6.5, 3.6, 11, { accent });
       }
       broadcastCompound(K(0.088), 1, 62, { vans: 6, dishes: 3, spacing: 9 });
       // Fuji Speedway Hotel (Hyatt Unbound Collection) + Fuji Motorsports
@@ -337,7 +337,7 @@
       // Ornamental cedar around the hotel forecourt (clear of the modelGroup).
       for (const [s, d] of [[0.140, 108], [0.158, 118], [0.186, 120], [0.206, 124]]) {
         tree(K(s), 1, d, 11, SUGI_L);
-        pine(K(s), 1, d + 14, 17, SUGI_D, { slim: true });
+        pine(K(s), 1, d + 14, 17, SUGI_D);
       }
 
       // 6. TURN 1 — TGR CORNER (27R) AND 75R
@@ -534,7 +534,7 @@
             j++;
             if (onTrack(a.c[0], a.c[2], 9)) continue;
             pine(k, side, dist, 15 + h * 12 + j * 1.5,
-              TINTS[(k + j * 2 + (side < 0 ? 1 : 0)) % 4], { slim: true });
+              TINTS[(k + j * 2 + (side < 0 ? 1 : 0)) % 4]);
           }
           if (!yard && h > 0.78) tree(k, side, near + 12, 9 + h * 5, SUGI_L);
           if (!yard && h > 0.88) bush(k, side, near - 10, SCRUB);
@@ -560,7 +560,7 @@
             const a = anchor(k, side, dist);
             if (onTrack(a.c[0], a.c[2], 9)) continue;
             pine(k, side, dist, 16 + h * 12 + j * 2,
-              TINTS[(k + j + (side < 0 ? 3 : 0)) % 4], { slim: true });
+              TINTS[(k + j + (side < 0 ? 3 : 0)) % 4]);
           }
         }
       });
