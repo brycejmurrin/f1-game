@@ -274,6 +274,10 @@ var SimState = (function () {
     clear: (G) => { const m = pitMemo(G); if (m) m.clear(); },
   });
 
-  return Object.freeze({ register, names, has, describe, capture, restore, clear, VERSION, LIFE,
-    jsonClone, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
+  return Object.freeze({
+    // The runtime API: js/ reads only these four.
+    register, capture, restore, clear,
+    // Test seams (#12604): no js/ caller. tests/unit/sim-state*.test.mjs, car-fields-lifetimes-vm and lap-retry-vm
+    // read them to check the registry and the car snapshot classes (CarFields.SNAPSHOT owns the lists).
+    names, has, describe, VERSION, LIFE, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
 })();

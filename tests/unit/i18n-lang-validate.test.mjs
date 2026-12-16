@@ -113,6 +113,6 @@ test("Intl constructors never see a malformed tag, even through _installCatalog"
     assert.doesNotThrow(() => I18n.t("laps", { n: 3 }, plural));
     assert.doesNotThrow(() => I18n.n(1));
     assert.doesNotThrow(() => I18n.date(new Date(0)));
-    assert.doesNotThrow(() => I18n.pluralCategories(bad));
+    assert.doesNotThrow(() => I18n._pluralCategories(bad));
   }
 });

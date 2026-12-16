@@ -99,7 +99,7 @@ test("Russian plural categories resolve", () => {
   assert.equal(I18n.t("laps", { n: 1 }, msg), "1 круг");
   assert.equal(I18n.t("laps", { n: 2 }, msg), "2 круга");
   assert.equal(I18n.t("laps", { n: 5 }, msg), "5 кругов");
-  assert.deepEqual(new Set(I18n.pluralCategories("ru")), new Set(["one", "few", "many", "other"]));
+  assert.deepEqual(new Set(I18n._pluralCategories("ru")), new Set(["one", "few", "many", "other"]));
 });
 
 test("Arabic plural categories resolve", () => {
@@ -109,7 +109,7 @@ test("Arabic plural categories resolve", () => {
   const msg = "{n, plural, zero {لا} one {واحد} two {اثنان} few {قليل} many {كثير} other {أخرى}}";
   assert.equal(I18n.t("n", { n: 0 }, msg), "لا");
   assert.equal(I18n.t("n", { n: 1 }, msg), "واحد");
-  assert.ok(I18n.pluralCategories("ar").includes("few"));
+  assert.ok(I18n._pluralCategories("ar").includes("few"));
 });
 
 test("detection order: query beats saved beats navigator", () => {
