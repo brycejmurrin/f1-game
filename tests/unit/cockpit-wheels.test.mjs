@@ -222,7 +222,7 @@ test("all modern wheels carry the readouts, and a change reaches listeners", () 
   assert.deepEqual(seen, ["wheel:round", "seat:low"]);
 });
 
-test("the refined wheel styles fit their mounts and keep the shared LCD and camera clearance", () => {
+test("the refined wheel styles fit their mounts and keep the shared LCD and hand clearance", () => {
   const { CarMesh } = loadMesh();
   const f1 = CarMesh.getCockpitWheel(LIV, "f1").d;
   assert.equal(CarMesh.getCockpitWheel(LIV), CarMesh.getCockpitWheel(LIV, "f1"), "no style uses the modern wheel cache");
@@ -232,14 +232,10 @@ test("the refined wheel styles fit their mounts and keep the shared LCD and came
     const d = CarMesh.getCockpitWheel(LIV, st).d, { mn, mx } = bounds(d);
     assert.ok(!hasVertex(d, ...lcd), `${st} has no big screen`);
     assert.ok(mx[0] <= 0.224 && mn[0] >= -0.224 && mx[1] <= 0.19 && mn[1] >= -0.19, `${st} fits the F1 wheel's footprint`);
-    assert.ok(mn[2] >= -0.072, `${st}: rim stays clear of the camera (${mn[2]})`);
-  }
-  for (const st of CarMesh.COCKPIT_WHEELS) {
-    const d = CarMesh.getCockpitWheel(LIV, st).d;
-    for (const side of [-1,1]) assert.ok(d.pos.some((v,i) => i%3===0 && Math.abs(v-side*.17)<.04
-      && Math.abs(d.pos[i+1])<.06), `${st}: rim at both grips`);
-    assert.ok(!d.col.some((r,i) => i%3===0 && Math.abs(r-.14)<.001
-      && Math.abs(d.col[i+1]-.155)<.001 && Math.abs(d.col[i+2]-.175)<.001), `${st}: no glove fabric`);
+    assert.ok(mn[2] >= -0.072, `${st}: nothing nearer the driver than the F1 wheel's wrists (${mn[2]})`);
+    // The shaped palms must still cover the nine-and-three grip points.
+    for (const side of [-1,1]) assert.ok(d.pos.some((v,i) => i%3===0 && Math.abs(v-side*0.165)<0.025
+      && Math.abs(d.pos[i+1])<0.060 && d.pos[i+2]<-0.02), `${st}: a palm at the ${side<0?"left":"right"} grip`);
   }
   assert.deepEqual([...CarMesh.COCKPIT_WHEELS], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round"], "NONE is getCockpitDash, not a wheel");
 });
@@ -391,6 +387,9 @@ test("the rig draws the chosen wheel at the seat's mount and the interior; NONE 
 test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the HUD hand-back", () => {
   const draw = read("js/car/car-draw.js");
   const rig = draw.slice(draw.indexOf("function drawCockpitRig("), draw.indexOf("function playerBodyMesh("));
+  // No forearm sleeves in the cockpit (removed 2026-10-04): the tubes from the
+  // cuffs to the bottom of the frame read as pipes meeting the wheel. The
+  // gloves stay on the grips; neither the race cockpit nor the preview draws arms.
   assert.ok(!/CarMesh\.drawForearms\(/.test(rig), "the race cockpit draws no forearm sleeves");
   assert.ok(!/CarMesh\.drawForearms\(/.test(read("js/camera/cockpit-preview.js")), "the cockpit preview draws none either");
   // The lock: progressive, through the shared roll curve, behind a λ12 damp (was a flat 0.80 rad behind λ6).
@@ -445,7 +444,7 @@ test("fifteen shift lenses keep the existing ramp/flash states, with the origina
     assert.ok(r >= 0.0044 && r <= 0.0052, `${style}: lens radius ${(r * 1000).toFixed(1)} mm`);
     assert.ok(gap > 0.0005, `${style}: lenses ${(gap * 1000).toFixed(2)} mm apart — a row of lamps, not a bar`);
     // The fascia plate's driver-side face (_rigPlate z 0.014, depth 0.042) is
-    // the only geometry at z -0.007 inboard of the grips; its
+    // the only geometry at z -0.007 inboard of the gloves (|x| >= 0.169); its
     // convex outline must hold the row.
     const wheel = CarMesh.getCockpitWheel(LIV, style).d, plate = [];
     for (let i = 0; i < wheel.pos.length; i += 3)
@@ -631,7 +630,7 @@ test("modern wheel alternatives retain the shared live LCD and have distinct sha
   for (const d of meshes) {
     assert.ok(hasVertex(d, -0.056, -0.01, -0.031), "live LCD face stays at its telemetry mount");
     const { mn, mx } = bounds(d);
-    assert.ok(mn[2] >= -0.072 && mx[0] <= 0.224 && mn[0] >= -0.224, "rim and near-plane clearance");
+    assert.ok(mn[2] >= -0.072 && mx[0] <= 0.224 && mn[0] >= -0.224, "hands and near-plane clearance");
     assert.ok(mx[1] * 0.80 + 0.70 < 0.82, "modern rim stays below the STANDARD eye");
   }
   for (let i=0;i<meshes.length;i++) for (let j=0;j<i;j++) assert.notDeepEqual(meshes[i].pos, meshes[j].pos);

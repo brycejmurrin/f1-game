@@ -1347,7 +1347,7 @@ function modsFor(team, setup, tune) {
 // let TyreModel.applyCompound put exactly one fitted row back in.
 function tyreBaseModsFor(team, setup, tune) {
   const full = modsFor(team, setup, tune);
-  const drive = !netPlay.active() && !daily.isActive() && raceModel()?.drive;
+  const drive = raceModel()?.drive;
   const tyre = Parts.resolveSetup(setup, team).options.tyres;
   const base = {
     speed: full.speed / (tyre.speed == null ? 1 : tyre.speed),
@@ -3514,7 +3514,9 @@ const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setT
 // wheel spec, decal queue, cockpit rig, planted wheels, warm-ups, GLB body.
 // resolveLivery lives in CustomLiveries; partsVisualKey / drawAeroFlaps / damp
 // stay here (the garage and the setup preview share them via deps).
-function raceModel() { return realRace.isWatch() ? null : setupCam.raceModel?.(); }
+// F2/F3/GT race only in solo free play: Time Trial (records, ghosts), championships, daily and netplay stay F1 (#12672 pick A).
+const classOn = () => !realRace.isWatch() && !netPlay.active() && !daily.isActive() && !isTimeTrial() && !isChampionship();
+function raceModel() { return classOn() ? setupCam.raceModel?.() : null; }
 const carDraw = CarDraw.create(G, { raceModel, photoState, resolveLivery, factoryLivery, partsVisualKey, drawAeroFlaps, damp, isTimeTrial, isQuali });
 const { teamMesh, teamBodyMesh, playerBodyMesh, teamDecalState, carDecalNum,
         drawCarDecals, queueCarDecals, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig,

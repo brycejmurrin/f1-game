@@ -11,8 +11,8 @@
       "lines": 14
     },
     "js/game.js": {
-      "codeLines": 23,
-      "lines": 26
+      "codeLines": 24,
+      "lines": 28
     },
     "js/ui/select-screen.js": {
       "lines": 1
@@ -21,6 +21,6 @@
   "tree": {
     "assertPins": -1,
     "assertPinsAll": -1,
-    "eagerCodeBytes": 3830
+    "eagerCodeBytes": 5586
   }
 }
