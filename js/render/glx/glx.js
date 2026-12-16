@@ -2167,13 +2167,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     if (batch.ibo) gl.deleteBuffer(batch.ibo);
     if (batch.cbo) gl.deleteBuffer(batch.cbo);
     if (batch.shadowIbo) { gl.deleteBuffer(batch.shadowIbo); batch.shadowIbo = null; }
-    if (batch.shadowCbo) { gl.deleteBuffer(batch.shadowCbo); batch.shadowCbo = null; }
     const mv = batch._mir;   // drop a bind cache naming either VAO before deleting it (freeMesh: mesh.vao only; #11343)
     if ((batch._shVao && _activeVAO === batch._shVao) || (mv && _activeVAO === mv.vao)) { gl.bindVertexArray(null); _activeVAO = null; }
     if (batch._shVao) { gl.deleteVertexArray(batch._shVao); batch._shVao = null; }
     if (mv) { gl.deleteBuffer(mv.ibo); if (mv.cbo) gl.deleteBuffer(mv.cbo); gl.deleteVertexArray(mv.vao); batch._mir = null; }
     batch._shadowPacked = null;
-    batch._shadowColors = null;
     freeMesh(batch);   // a hoisted same-scope declaration: no existence guard needed
   }
 
