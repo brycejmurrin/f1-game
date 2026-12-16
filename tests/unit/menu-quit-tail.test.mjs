@@ -277,30 +277,37 @@ test("MenuTeardown: the QUIT guard re-arms when performance.now() is behind the 
   assert.equal(MT.report().mask, 0);
 });
 
-// #12767 review: expiry flush runs carried continuations from a stale deferred tail.
-test("MenuTeardown: guard expiry flushes carried continuations after a stuck quit", () => {
-  let nowMs = 0;
+// #12767 review: lagging clock + stale carried tail — guard re-arms, then releases and flush.
+test("MenuTeardown: guard expiry flushes carried continuations when performance.now() lags", () => {
+  let nowMs = 5;
   const timers = [];
+  const rafs = [];
   const ctx = {
     PerfGov: { softwareRaster: () => true },
-    requestAnimationFrame: (fn) => fn(),
-    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    clearTimeout: () => {},
+    requestAnimationFrame: (fn) => { rafs.push(fn); },
+    setTimeout: (fn, ms) => { const row = { fn, ms, id: timers.length + 1 }; timers.push(row); return row.id; },
+    clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     performance: { now: () => nowMs },
     document: { getElementById: () => null },
   };
   const MT = vm.runInNewContext(readFileSync(join(ROOT, "js/perf/menu-teardown.js"), "utf8") + "\n;MenuTeardown", ctx,
     { filename: absSrc("js/perf/menu-teardown.js") });
-  const order = [];
+  const ran = [];
   MT.beginQuit();
-  MT.deferQuitTail(() => order.push("tail1"), () => order.push("then1"));
+  MT.deferQuitTail(() => ran.push("tail1"), () => ran.push("then1"));
   MT.beginQuit();
-  timers.filter((t) => t.ms === 0).map((t) => t.fn)[0]();   // stale tail1 carries then1
-  assert.deepEqual(order, []);
-  nowMs = 180000;
+  rafs.shift()();
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.deepEqual(ran, []);
+  const guard = timers.filter((t) => t.ms === 180000).at(-1);
+  assert.ok(guard, "quit 2 armed the 180 s safety");
+  guard.fn();   // wall elapsed; performance.now() still at 5 → re-arm
+  assert.equal(MT.quitRenderHold(), true);
+  nowMs = 5 + 180000;
   timers.filter((t) => t.ms === 180000).at(-1).fn();
-  assert.deepEqual(order, ["then1"], "flush runs the carried continuation");
   assert.equal(MT.quitRenderHold(), false);
+  assert.equal(MT.report().mask, 0);
+  assert.deepEqual(ran, ["then1"], "the guard flushes the carried continuation");
 });
 
 function teardownVm(extra = {}) {

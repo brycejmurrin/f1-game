@@ -32,6 +32,7 @@ const MenuTeardown = (function () {
     clearTimer();
     const gen = quitGen;
     const armedAt = now();
+    // Re-arm when performance.now() lags wall time (iOS sleep, throttled tabs); an early return left QUIT stuck (#12767).
     function onGuard() {
       const left = MAX_MS - (now() - armedAt);
       if (left > 0) {
