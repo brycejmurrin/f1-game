@@ -134,7 +134,7 @@ var PitGeom = (function () {
   // what they can see has to land inside what the model calls the lane.
   // tests/unit/pit-lane.test.mjs asserts all four agree.
   // A FLAT 3.2 m LANE IS WRONG ON THE NARROWEST CIRCUIT, and that was measured
-  // rather than guessed: across all 51 built circuits the pit-window half-width
+  // rather than guessed: across all 52 built circuits the pit-window half-width
   // runs 4.93 m (Monaco) to 8.0 m (Spa/Silverstone/Shanghai). At Monaco a flat
   // lane takes 32% of a 9.9 m road and leaves 6.7 m to race on — on the one
   // circuit where overtaking is already impossible. Everywhere else it leaves
@@ -267,13 +267,13 @@ var PitGeom = (function () {
   const WORK_IN_M = 20;
   // Where the exit wall ends (TrackPit.EXIT_WALL_W, the ribbon's share of
   // its width); the bare VM tests load this file without the model.
-  const EXIT_WALL_W = typeof TrackPit !== "undefined" && TrackPit.EXIT_WALL_W != null ? TrackPit.EXIT_WALL_W : 0.45;
+  const EXIT_WALL_W = typeof TrackPit !== "undefined" && TrackPit.EXIT_WALL_W != null ? TrackPit.EXIT_WALL_W : 0.75;   // = TrackPit's value (#12507 R7)
 
   // Resolve the lane for a built track: absolute arc positions, the side, the
   // width and the limit. A circuit def may override fields through
   // `def.pitZone` (all six without a built model, three with one, below);
   // none currently does, and the defaults above are deliberately
-  // uniform so every one of the 42 circuits has a working lane on day one.
+  // uniform so every one of the 52 circuits has a working lane on day one.
   // Per-circuit lengths are what make pit loss vary, and they are authored later.
   function zoneOf(track) {
     if (!track || !(track.total > 0)) return null;
