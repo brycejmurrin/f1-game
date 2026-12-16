@@ -2279,7 +2279,10 @@ const NetLobby = (function () {
         if (rs().setNetRoom) rs().setNetRoom(false);
         if ($("vs-join")) $("vs-join").hidden = false;
         if ($("vs-code-join")) $("vs-code-join").hidden = false;
+        // No room is left, so a link deferred while hosting opens now (#12526 R2).
+        const waiting = deferredInvite; deferredInvite = null;
         show("pick"); say("");
+        if (waiting && NetHandshake.inviteFromUrl() === waiting) openFromUrl();
       };
       if (!lobbyListenersWired) {
         lobbyListenersWired = true;
@@ -2333,9 +2336,11 @@ const NetLobby = (function () {
         }
         return false;
       }
-      urlInvite = code; deferredInvite = null;
+      deferredInvite = null;
       // open() can refuse (title sheet already up); do not join() into a hidden lobby.
+      // A refused link was not handled: urlInvite stays put so CLOSE keeps it (#12526 R1).
       if (!open()) return false;
+      urlInvite = code;
       join();
       const box = $("vs-invite-in");
       if (box) box.value = code;
