@@ -2878,6 +2878,34 @@ test("rain restarts (pause/resume, weather flips) reuse one 4 s loop buffer inst
   assert.equal(rainBufs(), 1, "three rain starts generated the 4 s buffer once");
 });
 
+test("stopRain fades the bed to under 1e-3 before its teardown disconnects it (#12602 R1)", () => {
+  const { GameAudio: A, vctx, flushTimers } = boot();
+  A.init(); A.startEngine();
+  A.startRain(0.25);
+  const src = [...live].find((n) => n.kind === "src" && n.loop && n.buffer && n.buffer.length === SR * 4);
+  const gain = src.connections[0].connections[0].connections[0].gain;
+  const v0 = gain.value;
+  assert.ok(v0 > 0.2, `precondition: the bed is up (${v0})`);
+  const log = [];
+  const cancel = gain.cancelScheduledValues, target = gain.setTargetAtTime;
+  gain.cancelScheduledValues = (t) => { log.push(["cancel", t]); return cancel(t); };
+  gain.cancelAndHoldAtTime = (t) => { log.push(["cancel", t]); };   // preferred: holds a converging ramp-in
+  gain.setTargetAtTime = (x, t, tau) => { log.push(["target", x, t, tau]); return target(x, t, tau); };
+  const delays = [];
+  const realTimeout = vctx.setTimeout;
+  vctx.setTimeout = (fn, ms) => { delays.push(ms); return realTimeout(fn, ms); };
+  try { A.stopRain(); } finally { vctx.setTimeout = realTimeout; }
+  assert.equal(delays.length, 1, "one teardown timer");
+  assert.equal(log[0][0], "cancel", "the ramp-in is cancelled before the fade");
+  const fade = log.find((e) => e[0] === "target" && e[1] === 0);
+  assert.ok(fade, "a fade to 0 was scheduled");
+  const left = v0 * Math.exp(-(delays[0] / 1000) / fade[3]);
+  assert.ok(left < 1e-3, `gain at the disconnect ${left.toExponential(2)} (tau ${fade[3]}, ${delays[0]} ms)`);
+  const g = src.connections[0].connections[0].connections[0];
+  flushTimers();
+  assert.equal(g.unplugs, 1, "the teardown disconnected the gain");
+});
+
 test("a thrown rain fade stops the captured loop so the next start does not stack a second bed", () => {
   const { GameAudio: A } = boot();
   A.init(); A.startEngine();

@@ -1893,6 +1893,7 @@ var GameAudio = (function () {
   }
 
   let rainSrc = null, rainGain = null, rainHp = null, rainLp = null, rainStopping = false;
+  const RAIN_STOP_TAU = 0.2;   // stopRain's fade: 6 tau inside its 1.2 s teardown
   let rainPending = null;   // gain a start asked for while stopRain's teardown was running
   let rainWanted = false;   // wanted even when nodes are torn down (rebuildCtx / tab hide)
   let rainLastGain = 0.065; // last requested level, survives teardown/restore
@@ -1940,7 +1941,13 @@ var GameAudio = (function () {
     const s = rainSrc, g = rainGain, h = rainHp, l = rainLp, gen = lc.ctxGen();
     rainSrc = null; rainGain = null; rainHp = null; rainLp = null;
     try {
-      g.gain.setTargetAtTime(0, now(), 0.4);
+      // tau 0.2 s is 6 time constants inside the 1.2 s teardown (gain ≈ 0.25% left at
+      // the disconnect); tau 0.4 left ~5% and the drop ticked on every rain→dry (#12602 R1).
+      // Hold the current value (startRain's tau-1.2 ramp-in may still be converging), then fade.
+      const t0 = now();
+      if (typeof g.gain.cancelAndHoldAtTime === "function") g.gain.cancelAndHoldAtTime(t0);
+      else g.gain.cancelScheduledValues(t0);
+      g.gain.setTargetAtTime(0, t0, RAIN_STOP_TAU);
       setTimeout(() => {
         try { s.stop(); } catch (e) { /* already stopped */ }
         try { s.disconnect(); g.disconnect(); h.disconnect(); l.disconnect(); } catch (e) { /* already disconnected */ }
