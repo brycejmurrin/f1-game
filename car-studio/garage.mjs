@@ -57,18 +57,29 @@ export function fittedModel(make, setup, api, id) {
   };
 }
 
-export function install(bay, speed, setup) {
+export function install(bay, speed, setup, raceModel) {
   const picker = document.createElement('select');
   picker.id = 'cs-model';
   picker.className = 'cs-view-btn';
   picker.style.colorScheme = 'dark';
   picker.setAttribute('aria-label','Player car for this session');
   picker.title = 'Drive this car until you change it or reload. Experimental cars share F1 handling.';
-  picker.add(new Option('F1',''));
-  const previews = document.createElement('optgroup');
-  previews.label = 'Drive with F1 handling';
-  picker.add(previews);
-  for (const id of ['F2','F3','GT']) previews.append(new Option(id,id));
+  const choices = [['','F1'],['F2','F2'],['F3','F3'],['GT','GT']];
+  for (const [id,name] of choices) picker.add(new Option('CAR · ' + name,id));
+  const {row,sel} = SettingRow.build('rs-model','CAR MODEL',choices);
+  const help = document.createElement('p');
+  help.id = 'rs-model-help';
+  help.className = 'adv-help';
+  help.setAttribute('aria-live','polite');
+  const description = 'Your car and cockpit for this session. F2, F3 and GT use F1 handling.';
+  help.textContent = description;
+  sel.setAttribute('aria-describedby',help.id);
+  row.append(help);
+  document.getElementById('rs-laps').before(row);
+  const settings = document.getElementById('race-settings');
+  const syncLock = () => { row.hidden = setup.fixed(); };
+  new MutationObserver(syncLock).observe(settings,{attributeFilter:['hidden']});
+  syncLock();
   const cockpit = document.createElement('a');
   cockpit.textContent = 'COCKPIT ↗';
   cockpit.className = 'cs-view-btn';
@@ -85,6 +96,7 @@ export function install(bay, speed, setup) {
     model?.release();
     model = refresh = null;
     picker.value = '';
+    SettingRow.paint(row,'');
     cockpit.hidden = true;
     aero.hidden = false;
   }
@@ -92,17 +104,18 @@ export function install(bay, speed, setup) {
     Log.warn('game','Experimental car unavailable',error);
     reset();
     picker.options[0].text = 'F1 · Car unavailable';
+    help.textContent = 'Car unavailable. Using F1.';
   }
-  let generation = 0;
-  // A selection survives closing the setup sheet, including a quick race start.
-  picker.onchange = async () => {
-    const id = picker.value, request = ++generation;
+  // The model module is ready before either selector is enabled. Commit
+  // synchronously so Start Race immediately after a change uses the new seat.
+  function choose(id) {
     reset();
+    picker.options[0].text = 'CAR · F1';
+    help.textContent = description;
     if (!id) return;
     picker.value = id;
+    SettingRow.paint(row,id);
     try {
-      const {raceModel} = await import('./race.mjs');
-      if (request !== generation) return;
       const api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
         engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo,
         legendCode:()=>setup.garageSeat()?.code, speed:v=>HudReadouts.spdDigits(speed(v))};
@@ -110,16 +123,20 @@ export function install(bay, speed, setup) {
       model = refresh();
       cockpit.href = 'car-studio/studio.html?cockpit=' + id;
       cockpit.hidden = false;
-      cockpit.textContent = id + (id !== 'GT' ? ' SELECTED · CONCEPT ↗' : ' SELECTED · COCKPIT ↗');
+      cockpit.textContent = id !== 'GT' ? 'CONCEPT ↗' : 'COCKPIT ↗';
+      cockpit.setAttribute('aria-label',id + (id !== 'GT' ? ' design concept, new tab' : ' cockpit, new tab'));
       cockpit.title = id !== 'GT' ? 'See the original design study. The race car uses your team’s F1 chassis and fitted parts.' : 'View GT cockpit';
       aero.hidden = true;
     } catch (error) {
-      if (request === generation) unavailable(error);
+      unavailable(error);
     }
-  };
+  }
+  picker.onchange = () => choose(picker.value);
+  SettingRow.wire(row,{read:()=>picker.value,write:choose});
   // Camera, shadow and car passes share the last committed garage model.
   // Only a garage preview or race handoff reads the fitting state.
   return update => {
+    if (setup.fixed()) return null;
     if (update && refresh) {
       try { model = refresh(); }
       catch (error) { unavailable(error); }

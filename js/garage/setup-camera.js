@@ -1119,7 +1119,26 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
-let modelPicker = (_update = false) => null, pickerStarted = false;
+let modelPicker = (_update = false) => null;
+// Load on the first menu visit, independent of renderer readiness or a trip to the bay.
+const modelBay = $("carsetup");
+if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
+  const menus = [modelBay, $("select"), $("race-settings")].filter(Boolean);
+  const loadPicker = () => {
+    if (menus.every(el => el.hidden)) return;
+    watchMenus.disconnect();
+    const base = new URL("car-studio/", document.baseURI);
+    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
+      .then(([m, race]) => { modelPicker = m.install(modelBay, G.dashKph, {
+        previewKey, garageSeat, getTeamParts, livery: _spLiv, team: () => Teams.LIST[G.teamIdx],
+        fixed: () => G.daily?.current()?.class === "standard",
+      }, race.raceModel); })
+      .catch(err => Log.warn("game", "Model picker unavailable", err));
+  };
+  const watchMenus = new MutationObserver(loadPicker);
+  for (const el of menus) watchMenus.observe(el, { attributeFilter: ["hidden"] });
+  loadPicker();
+}
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1375,14 +1394,6 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // The bay uses a static copy. Only the player gets the animated model on track.
   const bay = !home.active && !driveOut && !preview && $("carsetup");
   const parked = bay && !bay.hidden && !arriving?.active;
-  if (parked && !pickerStarted && bay.ownerDocument?.baseURI) {
-    pickerStarted = true;
-    import(new URL("car-studio/garage.mjs", document.baseURI).href)
-      .then(m => { modelPicker = m.install(bay, G.dashKph, {
-        previewKey, garageSeat, getTeamParts, livery: _spLiv, team: () => Teams.LIST[G.teamIdx],
-      }); })
-      .catch(err => Log.warn("game", "Model picker unavailable", err));
-  }
   const model = (parked || driveOut) && modelPicker(true);
   const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
   if (concept) _spMeshKey = "";   // concept variants can evict the previously parked F1 from the shared preview LRU
