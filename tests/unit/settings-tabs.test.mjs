@@ -372,7 +372,8 @@ test("the shipped Settings index groups every door under a task heading", () => 
   }
   assert.deepEqual(groups, {
     "Driving and controls": ["pm-open-controls", "pm-open-driving"],
-    Interface: ["pm-open-display", "pm-open-appearance", "pm-open-screen-layouts", "pm-open-a11y"],
+    "HUD and layouts": ["pm-open-display", "pm-open-screen-layouts"],
+    "Appearance and accessibility": ["pm-open-appearance", "pm-open-a11y"],
     "Graphics and sound": ["pm-audio", "pm-open-graphics", "pm-open-visual"],
     "Progress and data": ["pm-open-progress", "pm-open-files", "pm-open-credits"]
   });
@@ -678,4 +679,16 @@ test("the page announce precedes an after() note, so the specific message is the
   nav.show("audio", true, () => { said.push(["note from after()", "hud"]); return false; });
   assert.equal(said.length, 2);
   assert.equal(said[1][0], "note from after()");
+});
+
+test("the home page keeps task hints alongside live settings", () => {
+  const { dom } = boot({ prepare(dom) {
+    for (const [door, field] of [["controls", "steer"], ["driving", "coach"], ["display", "hudprofile"]]) {
+      dom.byId("pm-open-" + door).appendChild(dom.document.createElement("small"));
+      dom.byId("pm-" + field + "-sel").selectedOptions = [{ textContent: "CUSTOM" }];
+    }
+  } });
+  const hints = ["controls", "driving", "display"].map(id =>
+    dom.byId("pm-open-" + id).querySelector("small").textContent);
+  assert.deepEqual(hints, ["Pedals, bindings · Steering: CUSTOM", "Gears, assists · Coach: CUSTOM", "Map, views · HUD: CUSTOM"]);
 });
