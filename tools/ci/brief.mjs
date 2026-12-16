@@ -14,7 +14,8 @@
 //   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>] [--account <key>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
-//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
+//   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
+//   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
@@ -78,7 +79,10 @@
 // `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
 // rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
 // session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
-// `sentinel` / `shepherd` are the newest block's `sentinel:` / `shepherd:` line
+// `sentinel` / `shepherd` are the newest block's `sentinel:` / `shepherd:` line; `anchor` (D-081) is its `anchor:`
+// line's primary, or with `--backup` its backup (a send to the primary that failed with `inactive session` re-resolves
+// so); an anchor id passes through as given, never redirected as a retired orchestrator.
+// `lineage --next` prints the `lineage:` the successor writes: its launcher's depth + 1 (lib/roles.mjs nextDepth).
 // (a session no block names, e.g. a worker, passes through). It prints the resolved id, a `= brief send`
 // line, then the message; --json prints the send_message arguments { session_id, message }. A shell cannot call MCP:
 // the caller passes those to send_message in its next call. A predecessor forwards a stray message the same way
@@ -135,7 +139,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, lineageOrchestrators, anchorIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -143,7 +147,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | send <orchestrator|sentinel|shepherd|session_…> <message…> [--blocks <file>] [--account <key>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -983,9 +987,15 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
 /** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; `sentinel` → its `sentinel:` line (#10211 A1; none → code `no-sentinel`); `shepherd` → its `shepherd:` line; a
  *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
  *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
-export function resolveRecipient(to, blocks) {
+export function resolveRecipient(to, blocks, { backup = false } = {}) {
   const newest = newestBlock(blocks);
   const where = newest ? `block at ${newest.at || "?"}` : "";
+  if (to === "anchor") {
+    if (!newest?.anchor) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`anchor:\`: launch the successor with create_session (dispatcher references/rotation.md step 4)`, code: "no-anchor" };
+    if (!backup) return { session: newest.anchor, why: `the orchestrator anchor (${where}); on \`inactive session\` re-run with --backup` };
+    if (!newest.anchorBackup) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no backup anchor (\`anchor: … ; backup session_…\`): launch the successor with create_session`, code: "no-anchor" };
+    return { session: newest.anchorBackup, why: `the backup orchestrator anchor (${where})` };
+  }
   if (to === "sentinel") {
     if (!newest?.sentinel) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`sentinel:\`: no PR sentinel is live, so keep (or re-take) subscribe_pr_activity on your PR and stay until its ready run concludes (a red is yours, skill \`steward\` §Red; green → unsubscribe and end)`, code: "no-sentinel" };
     return { session: newest.sentinel, why: `the live PR sentinel (${where})` };
@@ -999,6 +1009,7 @@ export function resolveRecipient(to, blocks) {
     return { session: newest.session, why: `the newest orchestrator (${where})` };
   }
   if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
+  if (anchorIds(blocks).has(to)) return { session: to, why: "an orchestrator anchor (D-081): sent as given" };
   if (newest?.session && to !== newest.session && lineageOrchestrators(blocks).has(to))
     return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
@@ -1113,7 +1124,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   if (cmd === "send") {
     const bf = flag(rest, "--blocks"), account = flag(rest, "--account") || "";
     const valued = ["--blocks", "--account"];
-    const words = rest.filter((a, i) => a !== "--json" && !valued.includes(a) && !valued.includes(rest[i - 1]));
+    const words = rest.filter((a, i) => a !== "--json" && a !== "--backup" && !valued.includes(a) && !valued.includes(rest[i - 1]));
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
@@ -1123,7 +1134,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
-    const res = resolveRecipient(to, blocks);
+    const res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
@@ -1140,9 +1151,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     // among them, #10731) is a usage error before any Board read.
     const valued = ["--blocks", "--account"];
     if (cmd === "orchestrator" && rest.some((a, i) => a.startsWith("--") && !valued.includes(a) && !valued.includes(rest[i - 1]))) { log(USAGE); return 2; }
-    let sf = flag(rest, "--sessions");
+    const next = cmd === "lineage" && rest.includes("--next");
+    let sf = next ? null : flag(rest, "--sessions");
     // A bare `lineage` reads the saved sessions like a bare `reap` (surface audit S6); none saved is still a usage error.
-    if (cmd === "lineage" && !sf) {
+    if (cmd === "lineage" && !sf && !next) {
       try { if (read(REAP_SESSIONS)) sf = REAP_SESSIONS; } catch { /* none saved */ }
       if (!sf) { log(`no --sessions file and no ${REAP_SESSIONS}: save list_sessions {mine:true} and pass it\n${USAGE}`); return 2; }
       if (!rest.includes("--json")) log(`note: sessions from ${REAP_SESSIONS} (pass --sessions <fresh list_sessions page> for the current state)`);
@@ -1156,6 +1168,15 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
+    if (next) {
+      // D-081: the successor's depth is its launcher's + 1 (the anchor's when the block names one).
+      const nd = nextDepth(newest);
+      if (!nd) { log(`= brief lineage-unknown — the newest block (${newest.session}) has no lineage: line and no anchor: line`); notes(); return 1; }
+      log(`${nd.depth}/${nd.cap}`);
+      log(`= brief lineage-next ${nd.depth}/${nd.cap} — launcher: ${nd.launcher === "anchor" ? `the anchor ${nd.session} (SPAWN ORCH via \`brief.mjs send anchor\`)` : `this orchestrator ${nd.session} (create_session)`}; the successor writes \`lineage: ${nd.depth}/${nd.cap}\``);
+      notes();
+      return 0;
+    }
     if (cmd === "orchestrator") {
       log(newest.session);
       log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);

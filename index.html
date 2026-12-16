@@ -1483,29 +1483,6 @@
         </section>
         <section id="pm-panel-controls" class="pm-group" role="region"
           aria-labelledby="dlg-settings" hidden>
-<details id="adv-feel-details">
-    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
-    <div role="group" aria-label="Steering feel">
-    <div class="adv-item">
-      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
-        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
-      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
-    </div>
-    <div class="adv-item">
-      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
-        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
-        <div>
-          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
-          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
-          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
-        </div>
-      </div>
-      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
-    </div>
-    </div>
-    </details>
-<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Response curves, dead zones &amp; steering bias</small></button>
-
           <!-- Every preference on this sheet is a SETTING ROW (js/ui/setting-row.js):
                LABEL on the left, ‹ VALUE › on the right, one line at every UI
                SIZE. The value is a native select (tap = the platform picker with
@@ -1536,6 +1513,29 @@
             <summary>Compare throttle modes</summary>
             <p class="adv-help" data-help="keep">HOLD keeps your thumb on GAS. LATCH makes GAS a switch &mdash; tap once for full throttle, tap again to lift. AUTO drives the throttle for you so you only steer and brake &mdash; less tiring over a long race, and the way TOUCH steering has always worked.</p>
           </details>
+<details id="adv-feel-details">
+    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
+    <div role="group" aria-label="Steering feel">
+    <div class="adv-item">
+      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
+        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
+        <div>
+          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
+          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
+          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
+        </div>
+      </div>
+      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
+    </div>
+    <div class="adv-item">
+      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
+        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
+      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
+    </div>
+    </div>
+    </details>
+<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Overall speed, response curves &amp; dead zones</small></button>
+
           <div id="pm-mirror" class="set-row" role="group" aria-labelledby="pm-mirror-label">
             <span class="tune-label" id="pm-mirror-label">LEFT-HANDED</span>
             <div>
@@ -2037,7 +2037,7 @@
          come from the element for free, and the JS handler in
          steer-tuning.js only has to play the click sound. -->
     <details id="adv-details">
-    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">ADVANCED</summary>
+    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">INPUT TUNING &amp; CAR HANDLING</summary>
     <div id="adv-extra">
     <h3 class="adv-sec">TILT INPUT <span>how phone motion becomes steering (tilt mode)</span></h3>
     <div class="adv-item">

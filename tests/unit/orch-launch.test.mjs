@@ -21,6 +21,7 @@ function harness(runOut = {}, files = {}) {
     write: (f, t) => { written[f] = t; },
     mkdir: () => {},
     read: (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; },
+    board: () => ({ texts: [], authors: [] }),
   };
   return { out, written, d };
 }
@@ -267,4 +268,37 @@ test("the harness's own ReadNotifications shape: header origin, preamble dropped
   ]);
   assert.equal(r.remaining, 0);
   assert.equal(kindOf("d/notif-1.txt", HARNESS, null), "notif");
+});
+
+// D-081: the orchestrator anchor and its backup are never archived, whatever their summary says.
+const ANCHOR = "session_017Yzwxzh2pzVA1BoLQ6ydzw", BACKUP = "session_017YzwxyJtYm9pLPw6RsjhnG";
+const ANCHOR_BLOCK = `\`\`\`orchestrator\nsession: session_orchNEW1\naccount: acct\nenv-role: orchestrator\ntriggers: none\nlineage: 2/8\nanchor: ${ANCHOR} (depth 1); backup ${BACKUP}\nat: 2026-12-16T07:00:00Z\n\`\`\`\n`;
+const ANCHOR_ROWS = JSON.stringify([
+  { id: ANCHOR, title: "spawner", status_bucket: "idle", task_summary: "DONE" },
+  { id: BACKUP, title: "spawner 2", status_bucket: "completed", post_turn_summary: { status_category: "finished" } },
+  { id: "session_doneBBBBBB", status_bucket: "idle", task_summary: "DONE" },
+  { id: "session_ancTitle01", title: "Orchestrator anchor (backup 2)", status_bucket: "idle", task_summary: "DONE" },
+]);
+
+test("archive never prints an anchor or backup id, from --blocks or the live Board", () => {
+  const h = harness({}, { "s.json": ANCHOR_ROWS, "b.txt": ANCHOR_BLOCK });
+  assert.equal(main(["archive", "--sessions", "s.json", "--blocks", "b.txt"], h.d), 0);
+  assert.equal(h.out[0], "ARCHIVE session_doneBBBBBB");
+  const live = harness({}, { "s.json": ANCHOR_ROWS });
+  live.d.board = () => ({ texts: [ANCHOR_BLOCK], authors: ["brycejmurrin"] });
+  assert.equal(main(["archive", "--sessions", "s.json"], live.d), 0);
+  assert.equal(live.out[0], "ARCHIVE session_doneBBBBBB");
+  const keep = harness({}, { "s.json": ANCHOR_ROWS });
+  assert.equal(main(["archive", "--sessions", "s.json", "--keep", ANCHOR, "--keep", BACKUP], keep.d), 0);
+  assert.equal(keep.out[0], "ARCHIVE session_doneBBBBBB", "--keep ids and an anchor-titled row are left out");
+  assert.deepEqual(archiveIds(JSON.parse(ANCHOR_ROWS), { keep: [ANCHOR] }), [BACKUP, "session_doneBBBBBB"]);
+});
+
+test("archive: an unreadable Board is UNREAD (exit 3) and names --blocks / --keep", () => {
+  const h = harness({}, { "s.json": ANCHOR_ROWS });
+  h.d.board = () => ({ error: "HTTP 502" });
+  assert.equal(main(["archive", "--sessions", "s.json", "--keep", ANCHOR, "--keep", BACKUP], h.d), 3);
+  assert.equal(h.out[0], "UNREAD board #1780 — HTTP 502; anchors not excluded: pass --blocks or --keep");
+  assert.equal(h.out[1], "ARCHIVE session_doneBBBBBB");
+  assert.equal(main(["archive", "--sessions", "s.json", "--keep", "bob"], harness().d), 2, "--keep takes a session id");
 });

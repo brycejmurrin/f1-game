@@ -594,7 +594,6 @@ function refreshMacros() {
     [hb === "low" ? "off" : "val", HELP_LABEL[hb]],
     [lb === "off" ? "off" : "val", LINE_FOLD[lb]],
   ]);
-  Dom.paintFold($("adv-more"), [["k", "ADVANCED"]]);
 }
 
 function migrateSteerStore() {
