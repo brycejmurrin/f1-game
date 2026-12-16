@@ -75,9 +75,15 @@ const DataTelemetryRender = (function () {
       const lane0 = view.laps.length ? locAt(view, view.laps[0], T) : null;
       const here = view.onboard && view.mapT && (view.laps[0] === view.primary ? lane0 : locAt(view, view.primary, T));
       const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
+      // A GPS gap leaves no pose for a frame or two while the view stays onboard: hold the last measured one
+      // rather than flash the full map and drop the zoomed bitmap (#12553 V2). No pose yet: the full map.
+      let pose = null;
       if (ahead) {
         const p0 = mapPoint(view, here), p1 = mapPoint(view, ahead);
-        const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+        pose = view.onboardPose = { p0, ang: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), mapT: view.mapT };
+      } else if (view.onboard && view.onboardPose && view.onboardPose.mapT === view.mapT) pose = view.onboardPose;
+      if (pose) {
+        const p0 = pose.p0, ang = pose.ang;
         const ZOOM = 2.6;
         mg.save();
         mg.translate(MW / 2, MH / 2);
@@ -90,7 +96,7 @@ const DataTelemetryRender = (function () {
           drawCarDot(mg, view, i, T, 1 / ZOOM, lane0);
         mg.restore();
       } else {
-        view.mapBaseOnboard = null;   // the full map is back: free the zoomed bitmap
+        if (!view.onboard) view.mapBaseOnboard = view.onboardPose = null;   // left onboard: free the zoomed bitmap
         mg.drawImage(view.mapBase, 0, 0, MW, MH);
         for (let i = view.laps.length - 1; i >= 0; i--)
           drawCarDot(mg, view, i, T, 1, lane0);
@@ -152,9 +158,14 @@ const DataTelemetryRender = (function () {
       // Layout dims, never base.width: the offscreens allocate at layout x
       // ratio with a pre-transformed context, so the renderers keep speaking
       // layout px on a denser bitmap.
-      renderTraces(view.chartBase.getContext("2d"), view.cw, view.ch, view);
+      buildTraceBase(view);
       if (view.map) buildMapBase(view);
       if (view.delta) renderDelta(view.deltaBase.getContext("2d"), view.dw, view.dh, view);
+    }
+    // A legend toggle changes only view.visible / visibleC, which only the traces read: the map and the delta
+    // (measured from .cum, never from visibility) keep their bases and the onboard bitmap (#12553 V1).
+    function buildTraceBase(view) {
+      renderTraces(view.chartBase.getContext("2d"), view.cw, view.ch, view);
     }
 
     function renderTraces(g, W, H, view) {
@@ -497,7 +508,7 @@ const DataTelemetryRender = (function () {
       }
     }
 
-    return { buildBases, buildMapBase, paintFrame };
+    return { buildBases, buildMapBase, buildTraceBase, paintFrame };
   }
 
   return { create };

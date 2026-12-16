@@ -27,15 +27,18 @@ function driver(dur = 80, r = 1600, speedKmh = 200) {
 async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, gapped = false) {
   const dom = makeDom();
   const net = { urls: [], cancels: 0, hang: false };
-  const timers = new Map(), frames = new Map(), observers = [];
+  const timers = new Map(), frames = new Map(), observers = [], canvases = [];
   let nextId = 0;
   const makeElement = dom.document.createElement;
   dom.document.createElement = (tag) => {
     const node = makeElement(tag);
     node.ownerDocument = dom.document;
     if (tag === "canvas") {
-      const drawing = new Proxy({}, { get: (target, key) => target[key] || (() => {}) });
+      // per canvas: count its 2D calls, so a test can tell which bitmap a repaint touched
+      node._calls = 0;
+      const drawing = new Proxy({}, { get: (target, key) => target[key] || (() => { node._calls++; }) });
       node.getContext = () => drawing;
+      canvases.push(node);
       node.currentCSSZoom = 2;
       node._rect = { left: 0, top: 0, width: 330, height: 100 };
     }
@@ -124,7 +127,7 @@ async function openPopup(drs = 12, s1 = 25, gear = 7, circuitOverlay = false, ga
   for (const [id, fn] of timers) { timers.delete(id); fn(); }
   await Promise.resolve();
 
-  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context, dom, api, net };
+  return { popup: dom.document.querySelector(".dh-tpopup"), observers, frames, context, dom, api, net, canvases };
 }
 
 test("a DPR change under unchanged boxes refits the map canvas as well as the chart", async () => {
@@ -280,4 +283,23 @@ test("lap context waits for its panel to open, and leaving the tab cancels a con
   assert.equal(net.urls.filter((u) => u.includes("/location?")).length, 1, "opening the panel starts the context load");
   assert.equal(api.closeTelemPopup(true), true, "a pending context load counts as in-flight work");
   assert.equal(net.cancels, 1, "leaving the tab cancels it");
+});
+
+// #12553 V1: a legend toggle ran buildBases, which re-rendered the whole track map (and dropped the onboard bitmap)
+// and the delta chart, though only the traces read view.visible / visibleC. The offscreen bases are the canvases
+// outside the DOM: a toggle may repaint the chart's base only.
+test("a legend toggle repaints the trace base only, never the map or delta base", async () => {
+  const { popup, canvases } = await openPopup();
+  const offscreen = () => canvases.filter((c) => !c.parentNode);
+  const touched = () => offscreen().filter((c) => c._calls > 0);
+  const buttons = popup.querySelectorAll(".dh-legend-item");
+  const line = buttons.find((b) => / \(solid\)$/.test(b.title)), both = buttons.find((b) => / for both drivers$/.test(b.title));
+  assert.ok(line && both, "the compare legend has per-driver and both-driver toggles");
+  assert.ok(offscreen().length >= 3, "chart, map and delta bases are offscreen");
+  for (const button of [line, both, line, both]) {
+    canvases.forEach((c) => { c._calls = 0; });
+    button.click();
+    assert.equal(touched().length, 1, "one offscreen base repainted: the traces (" + button.title + ")");
+    assert.ok(canvases.some((c) => c.parentNode && c._calls > 0), "and the visible frame composites again");
+  }
 });
