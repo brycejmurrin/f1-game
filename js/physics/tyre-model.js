@@ -164,9 +164,6 @@ const TyreModel = (function () {
   const MIN_LIFE_LAPS = 5;
   // Circuits without an authored tyreSeverity (create's severityAt) use this.
   const SEVERITY_DEFAULT = 1.0;
-  function lifeLaps(life, lapsTarget) {
-    return Math.max(MIN_LIFE_LAPS, (life || LIFE_MID) * Math.max(1, lapsTarget || 1));
-  }
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
   // How hard this car is working its tyres THIS TICK, normalised so that a
@@ -438,9 +435,10 @@ const TyreModel = (function () {
   // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
   // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
   // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
-  const TAU_DRY = 36;
+  // WeatherArc.TAU_DRY is read at call time, never copied: weather-arc.js loads after this file, and a private
+  // copy would drift from the road's own dry-back when that lag is retuned (#12621).
   function arcFrac(arc) {
-    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / TAU_DRY);
+    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / WeatherArc.TAU_DRY);
     return clamp(arc.t / arc.dur, 0, 1);
   }
   // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).
@@ -1192,7 +1190,7 @@ const TyreModel = (function () {
     aquaInto, DROP_LIN, DROP_CLIFF, LONG_SHARE, FUEL_LOAD,
     create,
     _t: Object.freeze({
-      LEVELS, CURVE_FLOOR, CURVE_FALL_W, lifeLaps, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
+      LEVELS, CURVE_FLOOR, CURVE_FALL_W, gripFor, humanLoad, aiLoad, fuelFrac, frozen: (c) => frozenOf(c),
       warmRate, coolFor, tempInto, tempGrip, grainStep, blisterStep, axleTilt, AXLE_LONG, AXLE_REST, BB_REF,
       T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_INTER_BLANKET, T_OPT_MID, HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT,
       GRAIN_GRIP, BLIST_GRIP, applyCompound, codeForLife, WET_ROAD,

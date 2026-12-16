@@ -394,9 +394,11 @@ window.PhysicsConsts.DirtyAir = (function () {
       const lat = Math.exp(-(x * x) / (2 * CFD_LAT * CFD_LAT));
       return Math.max(0, Math.min(1, long * lat));
     }
-    const range = tow && tow.range != null ? tow.range : 34;
-    const fade = tow && tow.fade != null ? tow.fade : 28;
-    const halfW = tow && tow.halfW != null ? tow.halfW : 4;
+    // No `tow` (the learn drills): the race's own TOW_* window, read at call time so a retune reaches them (#12621).
+    const P = window.PhysicsConsts;
+    const range = tow && tow.range != null ? tow.range : P.TOW_RANGE;
+    const fade = tow && tow.fade != null ? tow.fade : P.TOW_FADE;
+    const halfW = tow && tow.halfW != null ? tow.halfW : P.TOW_HALF_W;
     return Math.max(0, Math.min(1, (range - g) / fade))
       * Math.max(0, Math.min(1, 1 - Math.abs(x) / halfW));
   }
