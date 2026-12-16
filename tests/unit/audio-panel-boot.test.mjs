@@ -381,8 +381,10 @@ test("Pause creates one Spotify shortcut and restores focus to Resume after disc
       opener = origin;
     },
   };
-  const { dom } = boot({soundOn:true, musicEnabled:true, extra:{SpotifyMusic}});
+  const Screens = { row: id => id === "pausemenu" ? { focus: "pm-resume" } : null };
+  const { dom } = boot({soundOn:true, musicEnabled:true, extra:{SpotifyMusic, Screens}});
   const tray = dom.byId("pm-quick-doors"), help = dom.byId("pm-howto");
+  dom.byId("pausemenu").appendChild(dom.byId("pm-resume"));
   tray.appendChild(help);
   dom.byId("pausemenu").hidden = false;
   connected = true;
@@ -401,7 +403,7 @@ test("Pause creates one Spotify shortcut and restores focus to Resume after disc
   notify();
   assert.equal(shortcut.hidden, true);
   restore();
-  assert.equal(dom.document.activeElement, dom.byId("pm-resume"));
+  assert.equal(dom.document.activeElement?.id, "pm-resume");
 });
 
 test("the pause title opens the live Spotify player by tap, Enter or Space only while active", () => {

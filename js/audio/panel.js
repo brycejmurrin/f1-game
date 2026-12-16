@@ -347,7 +347,9 @@ var AudioPanel = (() => {
       if (!sp?.connected?.() || $("pausemenu")?.hidden !== false) return;
       sp.openPanel?.(true, origin, () => {
         if ($("pausemenu")?.hidden !== false) return;
-        const fallback = pauseShortcut && !pauseShortcut.hidden ? pauseShortcut : $("pm-resume");
+        const defaultFocus = window.Screens?.row?.("pausemenu")?.focus;
+        const fallback = pauseShortcut && !pauseShortcut.hidden ? pauseShortcut
+          : $("pausemenu").querySelector(defaultFocus ? "#" + defaultFocus : "button");
         (origin.getAttribute("role") === "button" && origin.getClientRects?.().length ? origin : fallback)?.focus?.();
       });
     }
