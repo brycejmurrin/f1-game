@@ -417,3 +417,27 @@ test("the pause title opens the live Spotify player by tap, Enter or Space only 
     assert.equal(title.getAttribute(attr), null);
   }
 });
+
+test("the music slider marks direct mixer changes for remote volume", () => {
+  const { dom, GameAudio } = boot({ soundOn: true, musicEnabled: true });
+  const writes = [];
+  GameAudio.setMusicVolume = (level, fromMixer) => { writes.push([level, fromMixer]); return level; };
+  dom.byId("as-mvol").oninput({ target: { value: "4" } });
+  assert.deepEqual(writes, [[0.4, true]]);
+});
+
+test("Pause shows the active Spotify device and only blocks restricted transport actions", () => {
+  let notify;
+  const SpotifyMusic = {
+    sourceActive: () => true, connected: () => true, openPanel() {},
+    status: () => ({state:"connected",deviceName:"Phone",paused:false,restrictions:{skipping_next:true}}),
+    onChange(fn) { notify = fn; },
+  };
+  const { dom } = boot({ soundOn:true, musicEnabled:true, extra:{SpotifyMusic} });
+  dom.byId("pausemenu").hidden = false;
+  notify();
+  assert.equal(dom.byId("pm-now-src").textContent, "Spotify · Phone");
+  assert.equal(dom.byId("pm-skip").disabled, true);
+  assert.equal(dom.byId("pm-prev").disabled, false);
+  assert.equal(dom.byId("pm-play").disabled, false);
+});

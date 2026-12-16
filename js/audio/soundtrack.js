@@ -469,7 +469,9 @@ var GameAudioSoundtrack = (function () {
       _load.then(settled, settled);
     }
 
-    function setMusicVolume(v) {
+    // The lazy engine and mixer setup also restore this level. Only the
+    // actual slider should change another device's volume over Spotify Connect.
+    function setMusicVolume(v, fromMixer = false) {
       musicVol = host.clamp01(typeof v === "number" ? v : 0.5);
       // A glide, not a `.value =` step (a click on every slider move): the same
       // tau-0.02 s setTargetAtTime engine.js glideLevel uses. Re-aiming here
@@ -485,7 +487,7 @@ var GameAudioSoundtrack = (function () {
         musicGain.gain.setTargetAtTime(musicVol * MUSIC_FULL * radioDuck, t, 0.02);
         musicGain._apexDuckTgt = null;
       }
-      if (backend) { try { backend.setVolume(musicVol); } catch (e) { /* a broken backend must not take the audio down */ } }
+      if (backend) { try { backend.setVolume(musicVol, fromMixer); } catch (e) { /* a broken backend must not take the audio down */ } }
       return musicVol;
     }
     function skipTrack() {

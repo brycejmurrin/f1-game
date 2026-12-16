@@ -514,18 +514,42 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   font-size: var(--fs-micro); margin-block: calc(var(--gap) / 3);
 }
 #sp-timeline .sp-bar { flex: 1; margin: 0; }
-#spotifypanel-inner .sheet-body { padding-bottom: var(--pad); }
+#spotifypanel-inner .sheet-body {
+  padding-bottom: var(--pad); scroll-padding-top: calc(2 * max(var(--tap-min), var(--chip-h)) + 2 * var(--gap));
+}
+#sp-deck { display: contents; }
+#sp-dock {
+  position: sticky; top: 0; z-index: 2; background: var(--carbon);
+  display: grid; gap: calc(var(--gap) / 2); padding-block: calc(var(--gap) / 2);
+  border-bottom: 1px solid var(--card-line);
+}
+#sp-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--gap) / 3); }
+#spotifypanel #sp-tabs .opt-btn {
+  min-width: 0; padding-inline: calc(var(--gap) / 6); font-size: var(--fs-2); letter-spacing: 0;
+}
+#sp-tabs [aria-selected="true"] {
+  background: var(--plate-on); border-color: var(--red); box-shadow: inset 0 -3px var(--red);
+}
+#sp-tabs button:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+/* Keep the artwork on tall screens. Short phone sheets need room for the list. */
 @media (min-height: 640px) {
-  #spotifypanel-inner .sheet-body { scroll-padding-top: calc(9rem + var(--chip-h) + var(--gap)); }
-  #sp-deck {
-    position: sticky; top: 0; z-index: 2; background: var(--carbon);
-    padding-block: calc(var(--gap) / 2); border-bottom: 1px solid var(--card-line);
-  }
+  #spotifypanel-inner .sheet-body { scroll-padding-top: calc(9rem + 2 * max(var(--tap-min), var(--chip-h)) + 2 * var(--gap)); }
+  #sp-deck { display: block; position: sticky; top: 0; z-index: 2; background: var(--carbon); }
   #sp-deck .sp-now { margin: 0; }
+  #sp-dock { position: static; }
+}
+@media (max-height: 420px) {
+  #sp-dock { display: contents; }
+  #sp-tabs { position: sticky; top: 0; z-index: 2; background: var(--carbon); padding-block: calc(var(--gap) / 3); }
+  #spotifypanel-inner .sheet-body { scroll-padding-top: calc(max(var(--tap-min), var(--chip-h)) + var(--gap)); }
+}
+@media (max-height: 300px) {
+  #sp-tabs { position: static; }
+  #spotifypanel-inner .sheet-body { scroll-padding-top: 0; }
 }
 #spotifypanel [data-result-part="pair"] { display: flex; gap: calc(var(--gap) / 3); }
 #spotifypanel [data-result-part="browse"] { font-size: var(--fs-micro); min-height: 44px; flex: 0 0 auto; }
-#spotifypanel :is(#sp-results, #sp-tracks) button.music-row {
+#spotifypanel :is(#sp-results, #sp-tracks, #sp-recent) button.music-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: calc(var(--gap) / 6) calc(var(--gap) * 2 / 3);
   width: 100%; min-width: 0; min-height: max(3rem, var(--chip-h));
   text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--text);
@@ -543,10 +567,36 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 #spotifypanel .opt-row:has(#sp-browse) { flex-wrap: wrap; margin-top: calc(var(--gap) / 2); }
 #spotifypanel .opt-row:has(#sp-browse) .opt-btn { flex: 1 1 auto; }
 #spotifypanel-inner { background-color: var(--carbon); }
-#spotifypanel-inner .sheet-body:has(#sp-track-panel:not([hidden])) :is(#sp-results, #sp-search + .opt-row) {
+#spotifypanel-inner .sheet-body:has(#sp-track-panel:not([hidden])) [role="tabpanel"] {
   display: none;
 }
 #sp-track-panel { padding-bottom: var(--gap); }
 #sp-tracks-name { overflow-wrap: anywhere; }
 #pm-now[role="button"]:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; padding-block: calc(var(--gap) / 6); margin-block: calc(-1 * var(--gap) / 6); color: var(--gold); text-decoration-thickness: 3px; }
+
+#spotifypanel [data-result-part="pair"][data-song] { flex-wrap: wrap; }
+#spotifypanel [data-result-part="pair"][data-song] button.music-row { flex: 1 1 220px; }
+#spotifypanel :is([data-result-part="from"], [data-result-part="queue"]) {
+  flex: 1 1 auto; min-height: max(var(--tap-min), var(--chip-h)); padding-inline: calc(var(--gap) / 2);
+  background: var(--plate); color: var(--text); border: 1px solid var(--plate-line); border-radius: var(--r-sm);
+  font: inherit; font-size: var(--fs-micro); font-weight: 700; white-space: normal; cursor: pointer;
+}
+#spotifypanel :is([data-result-part="from"], [data-result-part="queue"]):enabled:is(:hover, :focus-visible) {
+  background: var(--plate-hover); border-color: var(--red);
+}
+#sp-queue-items { list-style: decimal inside; padding: 0; margin: 0; }
+#sp-queue-items > li.music-row {
+  display: list-item; text-align: left; color: var(--text); white-space: normal; overflow-wrap: anywhere;
+  padding-block: calc(var(--gap) / 2); border-bottom: 1px solid var(--card-line);
+}
+
+#sp-scrub { position: relative; flex: 1; display: flex; align-items: center; min-height: var(--tap-min); }
+#sp-scrub:focus-within { outline: 2px solid var(--text); }
+#sp-seek { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+#sp-seek:disabled { cursor: default; }
+
+#sp-filter { width: 100%; min-height: var(--chip-h); padding-inline: var(--gap); color: var(--text); background: var(--plate); border: 1px solid var(--card-line); border-radius: var(--r-sm); }
+#sp-recent-fold { margin-block: var(--gap); }
+#spotifypanel button[data-play-uri] img { width: 2rem; height: 2rem; object-fit: contain; vertical-align: middle; margin-inline-end: calc(var(--gap) / 2); }
+#sp-pane [role="tabpanel"][hidden], #sp-filter[hidden], #sp-track-panel[hidden] { display: none; }
 } /* @layer components */

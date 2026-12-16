@@ -350,7 +350,9 @@ var AudioPanel = (() => {
       const stalled = source !== "spotify" && musicStalled();
       const musicLive = G.musicEnabled && G.soundOn && !stalled;
       // Spotify can pause on the phone while the game's music switch stays on.
-      const playing = musicLive && !(source === "spotify" && spotify()?.status?.()?.paused);
+      const playerState = source === "spotify" ? spotify()?.status?.() : null;
+      const playing = musicLive && !playerState?.paused;
+      const blocked = playerState?.restrictions || {};
       // The master gate is what silences music when SOUND is off, and the MUSIC
       // switch still reads ON then — so the readout names the gate that is
       // actually shut instead of contradicting the switch beside it. The title
@@ -389,10 +391,12 @@ var AudioPanel = (() => {
             for (const name of ["role", "tabindex", "aria-haspopup", "aria-controls", "aria-label"]) now.removeAttribute(name);
           }
         }
-        setText(src, srcText);
+        setText(src, musicLive && playerState?.deviceName ? srcText + " · " + playerState.deviceName : srcText);
         setText(play, playing ? "\u275a\u275a" : "\u25b6");
         setAttr(play, "aria-label", playing ? "Pause music" : G.soundOn ? "Play music" : "Turn sound on and play music");
-        for (const id of [p + "-prev", p + "-skip"]) setDisabled($(id), !musicLive);
+        setDisabled(p === "pm" ? $("pm-prev") : $("as-prev"), !musicLive || !!blocked.skipping_prev);
+        setDisabled(p === "pm" ? $("pm-skip") : $("as-skip"), !musicLive || !!blocked.skipping_next);
+        setDisabled(play, musicLive && !!(playing ? blocked.pausing : blocked.resuming));
       }
       const pmCard = $("pm-now-card"), pm = $("pausemenu");
       const show = G.musicEnabled || !!(pmCard && pm && !pmCard.hidden && !pm.hidden);
@@ -913,7 +917,7 @@ var AudioPanel = (() => {
       } });
     // `input` not `change`: the level should follow the thumb while dragged.
     $("as-mvol").oninput = (e) => {
-      musicVol = GameAudio.setMusicVolume((+e.target.value || 0) / 10);
+      musicVol = GameAudio.setMusicVolume((+e.target.value || 0) / 10, true);
       store.set("volMusic", musicVol);
       paintMixVolume($("as-mvol"), $("as-mvol-v"), musicVol, MUSIC_MIX);
     };
