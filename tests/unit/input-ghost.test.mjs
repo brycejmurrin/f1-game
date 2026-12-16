@@ -422,6 +422,23 @@ test("clear() removes every pending input ghost", () => {
   assert.deepEqual(JSON.parse(h.disk.get("apex26.inputGhost.v1")), {});
 });
 
+// #12459 H5: clear(5) ran storeForWrite() and then threw on id.startsWith.
+test("clear() with a non-string id throws nothing and changes no store (#12459 H5)", () => {
+  const h = createHarness({ deferWrites: true });
+  h.InputGhost.setTrack("monza", "dry");
+  assert.equal(driveLap(h.InputGhost, 40, 20), true);
+  h.InputGhost.flush();
+  assert.equal(driveLap(h.InputGhost, 40, 18), true);   // a pending, faster lap
+  const disk = JSON.stringify([...h.disk]);
+  for (const id of [5, {}, true]) h.InputGhost.clear(id);
+  assert.equal(JSON.stringify([...h.disk]), disk, "nothing written");
+  assert.equal(h.InputGhost.bestTime(), 18, "the selected ghost stays");
+  h.InputGhost.flush();
+  const cold = createHarness({ store: new Map(h.disk) });
+  cold.InputGhost.setTrack("monza", "dry");
+  assert.equal(cold.InputGhost.bestTime(), 18, "the pending save survived");
+});
+
 test("quantizeSteer / packFlags are stable helpers", () => {
   const { InputGhost: IG } = createHarness();
   assert.equal(IG._t.quantizeSteer(1), 127);

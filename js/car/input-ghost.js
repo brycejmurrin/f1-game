@@ -566,6 +566,7 @@ const InputGhost = (function () {
   function steps() { return best ? best.steer.length : 0; }
 
   function clear(id) {
+    if (id != null && typeof id !== "string") return;   // #12459 H5: before storeForWrite()
     const store = storeForWrite();
     const contextPrefix = id != null && !id.startsWith("v2:") ? "v2:" + id + ":" : null;
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
