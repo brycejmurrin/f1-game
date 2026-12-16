@@ -71,6 +71,8 @@ const BenchRun = (function () {
   function load() { try { const t = plan$.get(); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
   /** false: the plan is not on disk (blocked or full storage), so the run cannot cross a reload (#5006). */
   function save(p) { try { return plan$.set(JSON.stringify(p)); } catch (_) { return false; } }
+  // A mid-run save that storage refuses would lose the leg index silently: log it and say so (#12610 B3).
+  function saveStep(p) { const ok = save(p); if (!ok) { log("plan save refused at leg " + p.i); say("BENCHMARK could not save progress: free storage"); } return ok; }
   function clear() { plan$.del(); }
 
   function newPlan(testId, prefs) {
@@ -96,16 +98,27 @@ const BenchRun = (function () {
   function stillRunning() { const p = load(); return !_stopping && !!(p && p.state === "running"); }
   // Screen Wake Lock: a hands-free run must not let the phone sleep. The browser drops the lock whenever the page hides,
   // so it is asked for again on visible and on every post-reload resume. Unsupported = silent; refused = one hint.
-  let _wl = null, _wlHint = false;
-  async function wakeAcquire() {
-    try {
-      const w = typeof navigator !== "undefined" ? navigator.wakeLock : null;
-      if (!w || typeof w.request !== "function" || (_wl && !_wl.released)) return;
-      _wl = await w.request("screen"); _wlHint = false; log("wake lock held");
-    } catch (e) { _wl = null; _wlHint = true; log("wake lock refused " + (e && e.name)); if (_ui) say("Screen may sleep: set Auto-Lock to Never"); }
+  // Overlapping callers (run, resume, onVisible) share the one in-flight request (_wlAsk), and a release that lands
+  // while it is in flight (_wlGen) releases the lock it returns, so no sentinel is ever orphaned.
+  let _wl = null, _wlHint = false, _wlAsk = null, _wlGen = 0;
+  function wakeAcquire() {
+    if (_wlAsk) return _wlAsk;
+    const gen = _wlGen;
+    const ask = (async () => {
+      try {
+        const w = typeof navigator !== "undefined" ? navigator.wakeLock : null;
+        if (!w || typeof w.request !== "function" || (_wl && !_wl.released)) return;
+        const l = await w.request("screen");
+        if (gen !== _wlGen) { try { const r = l.release(); if (r && r.catch) r.catch(() => {}); } catch (_) { /* already released */ } return; }
+        _wl = l; _wlHint = false; log("wake lock held");
+      } catch (e) { if (gen !== _wlGen) return; _wl = null; _wlHint = true; log("wake lock refused " + (e && e.name)); if (_ui) say("Screen may sleep: set Auto-Lock to Never"); }
+    })();
+    _wlAsk = ask;
+    ask.then(() => { if (_wlAsk === ask) _wlAsk = null; });
+    return ask;
   }
   function wakeRelease() {
-    const l = _wl; _wl = null; _wlHint = false;
+    const l = _wl; _wl = null; _wlHint = false; _wlGen++; _wlAsk = null;
     try { if (l && !l.released) { const r = l.release(); if (r && r.catch) r.catch(() => {}); } } catch (_) { /* already released */ }
   }
   function onVisible() { try { if (document.visibilityState === "visible" && stillRunning()) wakeAcquire(); } catch (_) { /* no document */ } }
@@ -126,6 +139,7 @@ const BenchRun = (function () {
     clear();
     if (plan.test !== "graphics") writePrefs(plan.prefs);   // an earlier leg's pins come off
     if (plan.restore) restore(plan.restore).catch(() => {});
+    endRecorders(plan.recorders, plan.restore).catch(() => {});
     say("BENCHMARK needs free storage: nothing was run");
   }
   async function waitReady() {
@@ -278,7 +292,39 @@ const BenchRun = (function () {
   const DISPOSABLE = ["apex26.api.", "apex26.realrace."];
   // Nor a device-only key (the bridge token): never copied, never put back (#6638).
   const deviceOnly = (k) => typeof SaveSchemaRegistry !== "undefined" && SaveSchemaRegistry.deviceOnly(k);
-  const kept = (k) => !!k && k.indexOf("apex26.") === 0 && k !== KEY && !DISPOSABLE.some((p) => k.indexOf(p) === 0) && !deviceOnly(k);
+  // Nor a recorder blob (PhoneRecorder mirrors up to 600 KB to apex26.phoneRec): a copy inside the plan doubled the
+  // origin's use and rode every save(). The player's recording is stashed ONCE in sessionStorage (it survives the
+  // run's reloads), plan.recorders lists which ones they had, and endRecorders puts those back and drops one the
+  // run made (#12610 B3). Through GameStore's raw lane, the lane PhoneRecorder writes.
+  const RECORDERS = ["apex26.phoneRec"], STASH = "@bench";
+  const kept = (k) => !!k && k.indexOf("apex26.") === 0 && k !== KEY && !DISPOSABLE.some((p) => k.indexOf(p) === 0) && !deviceOnly(k)
+    && RECORDERS.indexOf(k) < 0;
+  function stashRecorders() {
+    const had = [];
+    for (const k of RECORDERS) {
+      try { const v = localStorage.getItem(k); if (v == null) continue; had.push(k); sessionStorage.setItem(k + STASH, v); }
+      catch (_) { log("recorder stash refused: " + k); }   // blocked or full: the run may overwrite that recording
+    }
+    return had;
+  }
+  async function endRecorders(had, legacy) {
+    const S = store(), short = (k) => k.slice("apex26.".length);
+    const put = (k, v) => { if (S && S.rawSet) S.rawSet(short(k), v); else localStorage.setItem(k, v); };
+    const del = (k) => { if (S && S.rawDel) S.rawDel(short(k)); else localStorage.removeItem(k); };
+    try {
+      for (const k of RECORDERS) {
+        if (!Array.isArray(had)) {   // a plan from before #12610 holds the recording in its snapshot
+          if (!legacy) continue;
+          if (typeof legacy[k] === "string") put(k, legacy[k]); else if (localStorage.getItem(k) != null) del(k);
+          continue;
+        }
+        let v = null; try { v = sessionStorage.getItem(k + STASH); sessionStorage.removeItem(k + STASH); } catch (_) { v = null; }
+        if (had.indexOf(k) < 0) { if (localStorage.getItem(k) != null) del(k); }
+        else if (v != null && localStorage.getItem(k) !== v) put(k, v);
+      }
+      if (S && S.mirrorFlush) await S.mirrorFlush();
+    } catch (_) { /* blocked storage */ }
+  }
   function snapshot() {
     const o = {};
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (kept(k)) o[k] = localStorage.getItem(k); } } catch (_) { /* blocked storage */ }
@@ -430,6 +476,7 @@ const BenchRun = (function () {
     plan.summary = BenchSummary.summarize(plan.legs); plan.scenes = BenchSummary.scenes(plan.legs);
     if (plan.test === "graphics" && state === "complete") plan.advice = BenchSummary.graphicsAdvice(plan.legs);
     if (BC()) plan.capture = BC().budget(plan);
+    await endRecorders(plan.recorders, plan.restore); delete plan.recorders;
     if (plan.restore) { await restore(plan.restore); plan.restoreAfter = plan.restore; delete plan.restore; }
     if (plan.test !== "graphics") writePrefs(plan.prefs);
     save(plan);
@@ -456,7 +503,7 @@ const BenchRun = (function () {
     wakeAcquire();
     if (_busy) return; _busy = true;
     const leg = plan.legs[plan.i];
-    if (leg && leg.state === "running") { leg.state = "reloaded"; leg.reason = "the page reloaded during this leg"; if (BC()) leg.crumb = BC().recover(); plan.i++; save(plan); }
+    if (leg && leg.state === "running") { leg.state = "reloaded"; leg.reason = "the page reloaded during this leg"; if (BC()) leg.crumb = BC().recover(); plan.i++; saveStep(plan); }
     else if (leg && leg.state === "booting") {
       let ok;
       try { ok = await runLeg(plan); }
@@ -464,7 +511,7 @@ const BenchRun = (function () {
       if (ok === "aborted" || !stillRunning()) { _busy = false; return; }
       // A failed leg is a result, not the end: it keeps its state and reason and the run goes on to the next leg,
       // so a phone left alone always comes back to a results page. Only STOP BENCHMARK ends a run early.
-      plan.i++; save(plan);
+      plan.i++; saveStep(plan);
     }
     if (plan.i >= plan.legs.length) { await finishPlan(plan, "complete"); return; }
     startLeg(plan);
@@ -473,9 +520,9 @@ const BenchRun = (function () {
     if (stillRunning() || _stopping) return false;
     if (testId === "graphics" && _G && _G.state !== "menu") { say("Return to the title screen to start this test."); return false; }
     const plan = newPlan(testId, readPrefs());
-    // Every apex26.* key as it was, put back by finishPlan: a race starts the PHONE TEST recorder (apex26.phoneRec)
-    // and counts toward onboarding, a garage leg saves livery picks. A benchmark leaves no trace.
-    plan.restore = snapshot();
+    // Every apex26.* key as it was, put back by finishPlan: a race counts toward onboarding, a garage leg saves
+    // livery picks. A soak leg's PHONE TEST recording goes too, the player's own put back (RECORDERS above).
+    plan.restore = snapshot(); plan.recorders = stashRecorders();
     log("start " + plan.test + " " + plan.legs.length + " legs");
     wakeAcquire();
     return startLeg(plan);
