@@ -316,7 +316,6 @@ const Car3D = (function () {
     const tier = (id) => T[id] != null ? T[id] : 1;
     const ersC2 = tier("ers") === 2 ? [c2[0]*1.8, c2[1]*1.8, c2[2]*1.8] : c2;
     const design = buildPartRecipes(T, ersC2);
-    const suspT = tier("suspension");
     const suspStyle = design.suspension;
     const engStyle = design.engine;
     const brakeStyle = design.brakes;
@@ -361,7 +360,7 @@ const Car3D = (function () {
     part("chassis");
     shadeFlags.round = shade;
     const bodySplitFrom = out.pos.length / 3;
-    const rideDY = suspStyle ? suspStyle.ride : (suspT === 0 ? 0.060 : suspT === 2 ? -0.048 : 0);
+    const rideDY = suspStyle.ride;
     const floorStepY = bodyDetails ? bodyDetails.floorStep(floorStep, rideDY) : floorStep * 0.85;
     // Curved studies paint the continuous nose skin, rather than a straight
     // tip overlay that hides their shoulders and cuts through the crown.
@@ -530,7 +529,7 @@ const Car3D = (function () {
         addBox(out, x, 0.078 + rideDY, 0.82, 0.058, 0.030, 0.11, CARBON, SURFACES.carbon);
       }
     }
-    const aSlot = Math.max(0, Math.min(1, Math.round((aeroStyle && aeroStyle.slot) || 0)));
+    const aSlot = Math.max(0, Math.min(1, Math.round(aeroStyle.slot || 0)));
     if (aSlot && !ckpt) {
       for (const s of [-1, 1]) {
         const ex = floorEdgeAt(-1.42);
@@ -712,29 +711,6 @@ const Car3D = (function () {
         } else addBox(out, 0, p.top + COVER_STACK.shield - sh / 2, -1.58,
           Math.min(0.18 * engStyle.heatShield, 1.9 * COVER_CROWN * p.x),
           sh, 0.30, [0.30,0.28,0.26], SURFACES.metal);
-      }
-      // SHOULDER LOUVRES (`louvre` 1-3 = 4/7/10 slats a side; 0 = none) AFT of the ERS blister
-      // on the same facet (it buried a z -0.86 band), inboard of outlet 3, on the DENSE garage
-      // profile (the four-key polyline coverSurfaceY reads sank the aft slats).
-      const louvre = Math.max(0, Math.min(3, Math.round(engStyle.louvre || 0)));
-      const lvB = ckpt ? 0 : Math.round((ersStyle && ersStyle.blister) || 0);
-      const lvZ0 = lvB >= 2 ? -1.31 : lvB ? -1.15 : -0.86, [lvIn, lvOut] = engOutlet === 3 ? [0.30, 0.50] : [0.38, 0.70];
-      const skinY = (p, x) => {
-        const q = coverProfile(p, shadeFlags.round && shadeFlags.coverHi).pts, ax = Math.abs(x);
-        let i = q.length - 1;
-        while (i > 0 && ax > q[i - 1][0]) i--;
-        if (i === 0) return p.bottom;
-        const [xi, yi] = q[i], [xo, yo] = q[i - 1];
-        return ax <= xi ? yi : yi + (yo - yi) * (ax - xi) / (xo - xi);
-      };
-      for (let i = 0, n = louvre * 3 + 1; louvre && i < n; i++) {
-        const z = lvZ0 - i * 0.032, p = anchors.coverAt(z);
-        // Each slat spans two skin samples (follows the camber); 24 mm section
-        // 10 mm proud: rooted 2 mm in, clear of the 13 mm livery drape.
-        for (const s of [-1, 1]) {
-          const xa = s * p.x * lvIn, xb = s * p.x * lvOut;
-          addBeamBetween(out, [xa, skinY(p, xa) + 0.010, z], [xb, skinY(p, xb) + 0.010, z], 0.024, DARK, SURFACES.carbon);
-        }
       }
       // Team-style DORSAL FIN along the engine-cover ridge: 1 = low blade,
       // 2 = tall blade. A SECONDARY ridge blade distinct from the sharkFin
@@ -1021,7 +997,7 @@ const Car3D = (function () {
         CARBON);
       addBox(out, cx, p.top + 0.112, z - 0.012, 0.040, 0.014, 0.060, INTAKE);
     }
-    const aDuct = Math.max(0, Math.min(2, Math.round((aeroStyle && aeroStyle.duct) || 0)));
+    const aDuct = Math.max(0, Math.min(2, Math.round(aeroStyle.duct || 0)));
     if (aDuct > 0 && !ckpt) {
       for (const s of [-1, 1]) {
         const p = anchors.podAt(0.18);
@@ -1037,7 +1013,7 @@ const Car3D = (function () {
         }
       }
     }
-    if (!ckpt && aeroStyle && aeroStyle.sduct) addNoseSDuct(out, anchors, c1);   // #3411
+    if (!ckpt && aeroStyle.sduct) addNoseSDuct(out, anchors, c1);   // #3411
 
     // BIG CAP (STYLE): a wide painted filler plate on the cover crown, so a fuel option reads from above.
     if (!ckpt && fuelStyle && fuelStyle.capBig) {
@@ -1590,7 +1566,7 @@ const Car3D = (function () {
       // the same function car-mesh places the decal from, so the graphic cannot
       // be left behind by a crown that moved. (Lowering only costs 113 mm of the
       // panel inside the cover on every shipped dorsal car.)
-      const fRoot = sharkFinRoot(anchors, aeroStyle && aeroStyle.fin, finShape);
+      const fRoot = sharkFinRoot(anchors, aeroStyle.fin, finShape);
       const bLE = fRoot.bLE, bTE = fRoot.bTE;
       const root = (z, y0) => {
         const c = anchors.coverAt(z);
@@ -1599,7 +1575,7 @@ const Car3D = (function () {
       // Blade height. The fin is 12 triangles carrying the largest flat plate at
       // the highest point on the car, so this is the cheapest silhouette on the
       // whole body — and it had no recipe at all.
-      const tp = finTop(aeroStyle && aeroStyle.fin, finShape);
+      const tp = finTop(aeroStyle.fin, finShape);
       addBlock(out, [
         [-fb, bLE, F.baseLE[0]], [fb, bLE, F.baseLE[0]],
         [ft, tp, F.topLE[0]],    [-ft, tp, F.topLE[0]],
@@ -1609,7 +1585,7 @@ const Car3D = (function () {
       if (F.step) {
         // The lower rear section of a stepped fin, scaled about the base line
         // by the same aero factor as the blade so the step stays proportional.
-        const S = F.step, f = Math.max(0.55, Math.min(1.45, (aeroStyle && aeroStyle.fin) || 1));
+        const S = F.step, f = Math.max(0.55, Math.min(1.45, aeroStyle.fin || 1));
         const tp2 = F.baseTE[1] + (S.top - F.baseTE[1]) * f;
         const bTE2 = root(S.baseTE[0], S.baseTE[1]);
         addBlock(out, [
@@ -1651,11 +1627,11 @@ const Car3D = (function () {
 
     part("sponsorBoard");
     const aeroT = tier("aero");
-    const aLvl = aeroStyle && aeroStyle.lvl != null
+    const aLvl = aeroStyle.lvl != null
       ? aeroStyle.lvl : (aeroT === 0 ? 0 : aeroT === 2 ? 4 : 2);
     // wsFlat (B·D3c KEEL, opt-in): drop the team's curl / tip rise / ears so the
     // cascade reads as straight planks (resolved in wingOf).
-    const ws = wingOf(aeroStyle && aeroStyle.wsFlat ? Object.assign({}, teamStyle, { wsFlat: 1 }) : teamStyle);
+    const ws = wingOf(aeroStyle.wsFlat ? Object.assign({}, teamStyle, { wsFlat: 1 }) : teamStyle);
     out.flapInfo = { aLvl, style: Object.assign({}, aeroStyle, { wingStyle: ws }), col: wingCol,
       finish: CarMaterials.finishOf(liv, "wingFinish"), surface: wingCarbon ? "carbon" : "paint" };
 
@@ -1683,8 +1659,8 @@ const Car3D = (function () {
     }
     // 2026: no beam by default (tier-2 used to imply beam:1). Active flaps
     // (drs) come from aeroStyleOf / buildAeroParts when a recipe omits them.
-    const aBeam = aeroStyle ? (aeroStyle.beam || 0) : 0;
-    const aDrs  = aeroStyle ? (aeroStyle.drs  || 0) : 1;
+    const aBeam = aeroStyle.beam || 0;
+    const aDrs  = aeroStyle.drs  || 0;
     const frontSweep = Math.max(-0.08, Math.min(0.22, aeroStyle.frontSweep));
     const frontTaper = Math.max(0.72, Math.min(1.08, aeroStyle.frontTaper));
     const frontRise = Math.max(-0.03, Math.min(0.16, aeroStyle.frontRise));
@@ -1849,7 +1825,7 @@ const Car3D = (function () {
     // a raised element spanning over the nose on two struts off the main plane.
     // The struts stand on the main plane's top (y 0.076 at z 2.56, 0.092 at
     // 2.46 at x 0.34, every team) and end inside the foil, so neither end floats.
-    if (!ckpt && aeroStyle && aeroStyle.fwBridge) {
+    if (!ckpt && aeroStyle.fwBridge) {
       addWingFoil(out, { zLead: 2.56, yLead: 0.505, zTrail: 2.34, yTrail: 0.540,
         half: 0.35, thick: 0.020, taper: 0.96, sweep: 0.03, rise: 0 }, wingCol, wingSurf);
       for (const s of [-1, 1]) addBeveledSpan(out,
@@ -1859,7 +1835,7 @@ const Car3D = (function () {
     }
     // xwing (opt-in): 1997-98 X-WINGS (Tyrrell 025): a winglet on a tall
     // pylon at each sidepod's leading shoulder, beside the cockpit.
-    if (!ckpt && aeroStyle && aeroStyle.xwing) {
+    if (!ckpt && aeroStyle.xwing) {
       for (const s of [-1, 1]) {
         // Winglet tips end mid-fence; the pylon foot follows the sidepod top's
         // slope (y 0.467-0.471 at z 0.03, 0.461-0.464 at z -0.07, every team)
@@ -1875,7 +1851,7 @@ const Car3D = (function () {
         for (const e of [-1, 1]) addBox(out, s * (0.62 + e * 0.15), 0.88, -0.03, 0.012, 0.075, 0.275, endplateC || c2);
       }
     }
-    const aVane = aeroStyle && aeroStyle.vane != null ? aeroStyle.vane
+    const aVane = aeroStyle.vane != null ? aeroStyle.vane
                 : (aLvl >= 4 ? 3 : aLvl >= 3 ? 2 : aLvl >= 1 ? 1 : 0);
     if (!ckpt && aVane > 0) zone("floor", () => {
       for (const s of [-1, 1]) {
@@ -1911,7 +1887,7 @@ const Car3D = (function () {
     // 2026 in-wash WAKEBOARD (`board`) — the regulated floor-board / bargeboard
     // return, inboard of the turning-vane cluster so the two never occupy the
     // same volume. 0 none · 1 vertical fence · 2 fence + horizontal foot.
-    const aBoard = Math.max(0, Math.min(2, Math.round((aeroStyle && aeroStyle.board) || 0)));
+    const aBoard = Math.max(0, Math.min(2, Math.round(aeroStyle.board || 0)));
     if (aBoard > 0 && !ckpt) zone("floor", () => {
       for (const s of [-1, 1]) {
         addBeveledSpan(out,
@@ -1936,10 +1912,9 @@ const Car3D = (function () {
     }
 
     part("brakeDucts");
-    const brakesT = tier("brakes");
-    const ductMul = brakeStyle ? brakeStyle.duct : (brakesT === 0 ? 0.5 : brakesT === 2 ? 1.9 : 1.0);
+    const ductMul = brakeStyle.duct;
     const brakeScoop = Math.max(0, Math.min(2, Math.round(
-      brakeStyle && brakeStyle.scoop != null ? brakeStyle.scoop : (ductMul >= 1.3 ? 1 : 0))));
+      brakeStyle.scoop != null ? brakeStyle.scoop : (ductMul >= 1.3 ? 1 : 0))));
     for (const s of [-1, 1]) {
       (shadeFlags.round ? CarShade.boxFn(addTri, { r: 0.028 }) : addBox)(out, s*0.60, 0.28, AXLES.frontZ + 0.19, 0.06, 0.20 * ductMul, 0.13 * ductMul, DARK);   // rounded: a stadium section
       // The duct was a plain prism with no MOUTH — the same flat-dark-face
@@ -1974,7 +1949,7 @@ const Car3D = (function () {
     }
 
     // BIG SCOOP (STYLE): an oversized brake-duct mouth proud of each FRONT tyre's leading edge.
-    if (!ckpt && brakeStyle && brakeStyle.bigScoop) {
+    if (!ckpt && brakeStyle.bigScoop) {
       const sc = (brakeStyle.cal || [0.85, 0.12, 0.10]).map((v) => Math.min(v, 1));
       const sm = Math.max(1, Math.min(1.45, (brakeStyle.rotorScale || 1) / 1.18));
       // Grows in x/y only, 1 cm ahead of the tread: a depth x sm sat 8 cm in the tyre (#3111 F10).
@@ -1986,10 +1961,10 @@ const Car3D = (function () {
     }
 
     part("suspension");
-    const wbMul = suspStyle ? suspStyle.arm : (suspT === 0 ? 0.85 : suspT === 2 ? 1.3 : 1.0);
-    const wbPush = suspStyle ? suspStyle.push : (suspT === 2 ? 1 : 0);
-    const wbPull = suspStyle && suspStyle.pull ? 1 : 0;
-    const armTh = 0.026 * wbMul, suspC = (suspStyle && suspStyle.armTint) || [0.11, 0.11, 0.13];   // armTint: a painted STYLE kit
+    const wbMul = suspStyle.arm;
+    const wbPush = suspStyle.push;
+    const wbPull = suspStyle.pull ? 1 : 0;
+    const armTh = 0.026 * wbMul, suspC = suspStyle.armTint || [0.11, 0.11, 0.13];   // armTint: a painted STYLE kit
     const rockerLvl = Math.max(0, Math.min(2, Math.round(suspStyle.rocker || 0)));
     const heaveOn = Math.max(0, Math.min(1, Math.round(suspStyle.heave || 0)));
     const fairArms = !!(wbPush || wbPull || rockerLvl || heaveOn);
@@ -2153,8 +2128,8 @@ const Car3D = (function () {
       const tyreBand = tyreStyle && tyreStyle.band || TYRE_BAND[tier("tyres")];
       // Per-option caliper accent peeking through the rim spokes, else tier.
       const wt = CarWheels.tints(liv);   // livery rimTint / caliperTint override the brakes catalog (unset = null)
-      const caliperColor = wt.cal || (brakeStyle ? brakeStyle.cal : BRAKE_CALIPER[brakesT]);
-      const rimColor = wt.rim || (wheelStyle && wheelStyle.rim) || (brakeStyle && brakeStyle.rim);   // premium alloy rims (else default dark)
+      const caliperColor = wt.cal || brakeStyle.cal;
+      const rimColor = wt.rim || (wheelStyle && wheelStyle.rim) || brakeStyle.rim;   // premium alloy rims (else default dark)
       for (const s of [-1, 1]) {
         addWheel(out, s*CarBodyGeom.FRONT_TYRE_X, AXLES.wheelY, AXLES.frontZ, 0.34, CarBodyGeom.FRONT_TYRE_W,
           tyreBand, caliperColor, rimColor, false, tyreStyle, null, brakeStyle, wheelStyle, wt.ink, PH_RIM);
@@ -2279,7 +2254,7 @@ const Car3D = (function () {
            endplate: endplateGeom, numberBoard, frontPlate: frontPlateGeom,
            wingBand: wingBandGeom,
            aeroFlaps: aeroFlapsGeom, aeroFlapAim, buildFlapGeom,
-           sharkFin: FIN, sharkFinPanel, sharkFinBadge, sharkFinRoot, FIN_SHAPES, FIN_SHAPE_IDS,
+           sharkFinPanel, sharkFinBadge, sharkFinRoot, FIN_SHAPES, FIN_SHAPE_IDS,
            TCAM_IDS, COVER_VENT_IDS, mirrorLightAnchors, cockpitMirrorGlass, SPINE_HEIGHT_IDS, spineRise,
            coverProfile, coverFlankX, coverSurfaceY, COVER_STACK,
            aeroLevelOf, aeroStyleOf, styledNoseStations, haloHoopPath };   // the last two: LiveryStations decal fit
