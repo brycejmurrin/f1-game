@@ -2621,7 +2621,7 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
 /* The Garage CAR picker (car-studio/garage.mjs) joins the title row. That row is `flex: 0 0 auto`, so at UI SIZE 50 %
    on a landscape phone it grew past #cs-inner's hidden overflow and cut the picker off (ui-scale.spec). Cap the row
    at its header so the picker wraps under the title, and let it shrink where a nowrap tier keeps it on one line. */
-#carsetup #cs-titlebar:has(> #cs-model) { max-width: 100%; }
+#carsetup #cs-titlebar { max-width: 100%; }
 #carsetup #cs-titlebar > #cs-model { flex-shrink: 1; min-width: 0; max-width: 100%; }
 } /* @layer hud */
 
