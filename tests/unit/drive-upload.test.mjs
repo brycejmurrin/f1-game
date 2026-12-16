@@ -8,10 +8,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
   extractLoginUrl, isPlaceholderToken, gcloudEnv, parseLoginArgs,
 } from "../../tools/env/drive-login.mjs";
@@ -111,7 +111,7 @@ test("parseUploadArgs: --mkdir and --folder modes, both flag spellings, and the 
 });
 
 test("resolveInputs refuses a directory without --tar and a missing path", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drive-upload-"));
+  const dir = mkTmpDir("drive-upload-");
   try {
     const file = path.join(dir, "f.txt");
     fs.writeFileSync(file, "x");
@@ -161,7 +161,7 @@ const SESSION = "https://www.googleapis.com/upload/drive/v3/files?uploadType=res
 
 /** Run uploadFile on a small temp file with fetch answered from `script` in order; returns { out|err, calls }. */
 async function scripted(script) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drive-upload-"));
+  const dir = mkTmpDir("drive-upload-");
   const file = path.join(dir, "f.bin");
   fs.writeFileSync(file, "0123456789");
   const calls = [];
