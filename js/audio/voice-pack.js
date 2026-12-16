@@ -54,7 +54,7 @@ var VoicePack = (() => {
   // ~190 KB per decoded second: 24 s ≈ 4.6 MB on a phone, 90 s ≈ 17 MB desktop.
   const CACHE_S = (typeof GLX !== "undefined" && GLX && GLX.isMobile) ? 24 : 90;
   // A composed line may run this far past the card's budget — never more than
-  // RadioVoice.LEAD_RESERVE_S, or the card hides under the last syllable.
+  // radio-voice.js's module-local lead reserve, or the card hides under the last syllable.
   const SLACK_S = 0.2;
   const STALL_MS = 15000;        // a pack fetch with no progress (response, chunk, hash) for this long fails (#5886)
   const RETRY_MS = 30000;        // a failed fetch (offline, 404) is tried again after this
