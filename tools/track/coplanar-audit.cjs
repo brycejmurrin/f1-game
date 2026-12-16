@@ -132,10 +132,11 @@ const SPOT = 40;             // spot clustering cell (m), same as clip-audit
 // FIGHT_MAX (2 cm fights from 174 m), so the audit is a plain "no same-facing
 // faces within 2 cm" gate; MIN_SEP (3 cm) holds to 213 m (#12290).
 const NEAR = 0.09, FAR = 900, DEPTH_BITS = 24;
-const K = (1 / NEAR - 1 / FAR) / Math.pow(2, DEPTH_BITS);
+const depthK = (near) => (1 / near - 1 / FAR) / Math.pow(2, DEPTH_BITS);
 // Distance at which a plane gap collapses to one depth unit. gap 0 => 0 => it
-// fights everywhere, which is the worst case and sorts first.
-const fightDist = (gap) => Math.sqrt(Math.max(0, gap) / K);
+// fights everywhere, which is the worst case and sorts first. `near` defaults to
+// NEAR; analyse() takes opt.near so a caller can pin an older basis (ground-audit).
+const fightDist = (gap, near = NEAR) => Math.sqrt(Math.max(0, gap) / depthK(near));
 
 const ck = (ix, iz) => ix * 4000003 + iz;
 const span = (p) => Math.max(p.maxX - p.minX, p.maxY - p.minY, p.maxZ - p.minZ);
@@ -381,7 +382,7 @@ function analyse(track, prims, opt) {
         if (gap > opt.gap) continue;
         const area = overlapArea(a, b);
         if (area < opt.area) { stats.tooSmall++; continue; }
-        const fd = fightDist(gap);
+        const fd = fightDist(gap, opt.near);
         if (fd > opt.fight) { stats.notFighting++; continue; }
         const cx = (Math.max(a.mn[0], b.mn[0]) + Math.min(a.mx[0], b.mx[0])) / 2;
         const cz = (Math.max(a.mn[2], b.mn[2]) + Math.min(a.mx[2], b.mx[2])) / 2;
@@ -612,4 +613,4 @@ function main() {
 
 if (require.main === module) main();
 module.exports = { optsFrom, idsFrom, fightDist, overlapArea, planeGap, facesOf, analyse, site, SAME_FACING,
-  DEFAULTS: { gap: GAP_MAX, area: AREA_MIN, fight: FIGHT_MAX, maxDim: MAX_DIM } };
+  DEFAULTS: { gap: GAP_MAX, area: AREA_MIN, fight: FIGHT_MAX, maxDim: MAX_DIM, near: NEAR } };
