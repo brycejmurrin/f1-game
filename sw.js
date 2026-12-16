@@ -62,6 +62,9 @@ const ESSENTIAL_ASSET_IDLE_MS = 15000;
 // (see the fetch handler). Playwright pages run on 127.0.0.1, so the suite
 // exercises this branch; the deployed site never does.
 const DEV_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$/.test((self.location && self.location.hostname) || "");
+// Hosted working trees reuse both ?v=dev and the lazy loader’s numeric
+// build key across edits. Keep their mutable code fresh even on HTTPS.
+const PREVIEW_HOST = /--preview\.chatgpt\.site$/.test(self.location?.hostname || "");
 const INSTALL_COMPLETE_URL = "__apex_install_complete__";
 // Written after the BACKGROUND optional pool: the cache holds everything this
 // build install-precaches (not runtime-only opt-ins). Every sweep (fetch path
@@ -2468,7 +2471,9 @@ self.addEventListener("fetch", (event) => {
     })().catch(noteCacheWriteFail);
   };
   const response = (async () => {
-    if (DEV_HOST) {   // cross-origin already returned above
+    const previewCode = PREVIEW_HOST && /\.(?:js|css)$/.test(url.pathname) &&
+      /^(?:dev|[0-9]{1,10})$/.test(url.searchParams.get("v") || "");
+    if (DEV_HOST || previewCode) {   // cross-origin already returned above
       try {
         const res = await fetch(req);
         if (res && res.ok) {
