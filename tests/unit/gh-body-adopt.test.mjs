@@ -428,3 +428,35 @@ test("trainProbeRed / closedRedAtHead: a lone car in a red train is red at its h
   assert.deepEqual(two.map((t) => t.train), [12800, 12797]);
   assert.equal(trainProbeRed({ comments: [closedRed("feedc0d")], number: 7, sha: "feedc0" }), null, "fewer than 7 hex never match");
 });
+
+// #12780 / #12827 T1 (#12806): a train closed red at the car's head, but the bot posted no left-out comment and no probe
+// pinned it. A lapsed or released landing lease has no live owner: the closed train's own red verdict is a red car.
+test("--adopt re-owns a lapsed or released `land` car on a closed-red train's verdict alone; a live landing lease still refuses", () => {
+  const CLOSED_WHY = (state) => "red train car: merge-train: train #12797 (5 cars) closed red with this car at feedc0d, " +
+    `and its ${state} lease left it ownerless (no left-out comment; the train's own red verdict counts)`;
+  const cases = [
+    ["lapsed", "landing cloud:session_old until 2026-12-09T01:00Z", []],
+    ["released", "released cloud:session_old", []],
+    ["released", "cloud:session_old until 2026-12-09T03:00Z", [{ body: "releases PR #7 — cloud:session_old", created_at: "2026-12-09T01:40:00Z" }]],
+  ];
+  for (const [state, owner, extra] of cases) {
+    const f = fixture(owner, { labels: ["land"], comments: [closedRed("feedc0de"), ...extra], pr: { number: 7, mergeable_state: "clean" },
+      checkRuns: [{ name: "unit", conclusion: "success" }] });
+    f.deps.probeRuns = () => ({ json: [] });
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, `${owner}: ${f.out.join("\n")}`);
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"], owner);
+    assert.ok(f.writes[0][2].includes(`red:${encodeURIComponent(CLOSED_WHY(state))} -->`), owner);
+    assert.equal(f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${CLOSED_WHY(state)}`, owner);
+    assert.ok(f.out.includes(`gh-body: #7 ${state} lease re-owned on a red car: ${CLOSED_WHY(state)}`), f.out.join("\n"));
+  }
+  // The live landing lease keeps the strict test: no left-out comment and no red probe → green, nothing written.
+  const live = landingFixture([closedRed("feedc0de")]);
+  live.deps.probeRuns = () => ({ json: [] });
+  assert.equal(main(["--adopt", "--pr", "7"], live.deps), 1, live.out.join("\n"));
+  assert.deepEqual(live.writes, []);
+  // An older head's close comment never counts, lapsed or not.
+  const old = fixture("landing cloud:session_old until 2026-12-09T01:00Z", { labels: ["land"], comments: [closedRed("0ddba11a")],
+    pr: { number: 7, mergeable_state: "clean" }, checkRuns: [{ name: "unit", conclusion: "success" }] });
+  assert.equal(main(["--adopt", "--pr", "7"], old.deps), 1, old.out.join("\n"));
+  assert.deepEqual(old.writes, []);
+});
