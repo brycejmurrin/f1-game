@@ -447,8 +447,8 @@ var RadioVoice = (function () {
       setPackOn: () => {}, packOn: () => !1, prepare: () => {}, soundOn: () => {}, busy: () => !1, yieldToSpotter: () => !1,
       voiceList: () => [], tuneFor: (sp) => Object.assign(toneFor(sp, null), { name: "" }), setTune: () => false,
       recordedVoice: (sp) => PACK_VOICE[sp], recordedPack: (sp) => PACK_VOICE[sp], recordedVoices: () => [], setRecordedVoice: () => false,
-      announcerPackOn: () => !1, recordedOn: () => !1,
-      setEnabled: () => {}, setVolume: (v) => v, available: () => false,
+      announcerPackOn: () => !1, recordedOn: () => !1, previewGeneration: () => 0, stopPreviewIfGeneration: () => !1,
+      releaseRaceLoadGate: () => {}, setEnabled: () => {}, setVolume: (v) => v, available: () => false,
       debug: () => ({ available: false, enabled: false, voices: 0, last: null, asked: 0, started: 0, squelch: null }),
     });
   }
@@ -1155,10 +1155,10 @@ var RadioVoice = (function () {
     };
   }
 
-  // hashSeed / PACK_STOP_TAIL_S, WORDS_PER_S (read it through estimate), the squelch
+  // hashSeed / PACK_STOP_TAIL_S, LEAD_RESERVE_S (#12605), WORDS_PER_S (read it through estimate), the squelch
   // bounds and RADIO_LO/HI (home: GameAudioRadioFx) stay module-local (#10298 m2).
   return { create, inert, plan, audioOn, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
-           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S,
+           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
            radioBand, squelchPlan };
 })();
