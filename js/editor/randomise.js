@@ -60,6 +60,7 @@ const TrackRandom = (function () {
   /** One loop for a seed: { pts (≈30 m apart, index 0 = start line), seed, targetL }. */
   function generate(seed, opts) {
     opts = opts || {};
+    seed = (seed >>> 0) || 1;   // TrackShape.rng's own normalisation: seed 0 IS seed 1's loop, so label it 1
     const rnd = S.rng(seed);
     const targetL = opts.targetL || 3500 + rnd() * 2500;
     const box = targetL / 3.4;
@@ -105,7 +106,7 @@ const TrackRandom = (function () {
       if (!j) break;
       ctrl = S.rotate(ctrl, j);
     }
-    return { pts: ctrl, seed: seed >>> 0, targetL: Math.round(targetL) };
+    return { pts: ctrl, seed, targetL: Math.round(targetL) };
   }
 
   /** Generate until `accept(pts)` is true (≤ tries seeds); returns the last attempt either way. */

@@ -266,6 +266,13 @@ test("fixAll: a green RANDOMISE loop is a no-op", () => {
   assert.deepEqual(plain(r.applied), []);
 });
 
+test("RANDOMISE seed 0 is seed 1: one loop, one seed label (#12611)", () => {
+  const a = TR.generate(0), b = TR.generate(1);
+  assert.equal(a.seed, b.seed);
+  assert.equal(a.seed, 1);
+  assert.deepEqual(plain(a.pts), plain(b.pts));
+});
+
 // Heights are parallel to pts by index and props are arc-fraction keyed: a remedy
 // that drops or rotates points must carry both, or every later height slides one
 // point down the road (~80 m measured) and a stand strands on the wrong straight.

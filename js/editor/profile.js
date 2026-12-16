@@ -11,10 +11,11 @@ const DesignerProfile = (function () {
   const S = TrackShape;
   const PAD = 3;
   const MIN_SPAN = 8;
-  // Select-without-move: below these thresholds a press only selects (height unchanged).
-  const DRAG_MOUSE = 6, DRAG_TOUCH = 10, TOUCH_ARM_MS = 140;
+  // Select-without-move: below DesignerCanvas's DRAG_* thresholds a press only
+  // selects (height unchanged). Pick and drag thresholds are the map's own
+  // (one home, read at create(): canvas.js loads first in LAZY_EDITOR).
+  const TOUCH_ARM_MS = 140;   // canvas.js keeps its copy private (#12611 follow-up)
   const KEY = Object.freeze({ rise: 1, riseBig: 5 });
-  const HIT_PX = 28, HIT_TOUCH = 44;   // ≥44 px under a finger (WCAG / Bryce mobile)
   const GRIP_R = 7, GRIP_R_TOUCH = 12;
   const LABEL_FONT = "11px system-ui, sans-serif";
   const lim = () => (typeof CustomTracks !== "undefined" && CustomTracks.LIMITS) || { rise: 60 };
@@ -30,6 +31,7 @@ const DesignerProfile = (function () {
   function create(canvas, hooks) {
     hooks = hooks || {};
     const COL = (typeof DesignerCanvas !== "undefined" && DesignerCanvas.COL) || {};
+    const { HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH } = DesignerCanvas;   // ≥44 px under a finger (WCAG)
     const g = canvas.getContext("2d");
     canvas.tabIndex = 0;
     let W = Math.max(1, canvas.width || 300), H = Math.max(1, canvas.height || 72), ratio = 1;
@@ -414,6 +416,11 @@ const DesignerProfile = (function () {
     return api;
   }
 
-  return { create, HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH, fmtKm };
+  // The thresholds re-export DesignerCanvas's (read live, so profile.js still loads alone for fmtKm).
+  return {
+    create, fmtKm,
+    get HIT_PX() { return DesignerCanvas.HIT_PX; }, get HIT_TOUCH() { return DesignerCanvas.HIT_TOUCH; },
+    get DRAG_MOUSE() { return DesignerCanvas.DRAG_MOUSE; }, get DRAG_TOUCH() { return DesignerCanvas.DRAG_TOUCH; },
+  };
 })();
 Object.freeze(DesignerProfile);
