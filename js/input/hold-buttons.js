@@ -106,21 +106,21 @@ const InputHoldButtons = (function () {
     // One layout read per element per frame (#12632). A digitizer sends several
     // pointermoves per frame and each `paint` writes --touch-level, so a fresh
     // getBoundingClientRect per move forced a style and layout pass every time.
-    // The cache clears at the next frame, so a HUD that moves mid-hold is seen.
-    const rects = new Map();
-    let rectsQueued = false;
-    function rectOf(el) {
-      if (typeof requestAnimationFrame !== "function") return el.getBoundingClientRect();
-      let r = rects.get(el);
-      if (!r) {
-        rects.set(el, r = el.getBoundingClientRect());
-        if (!rectsQueued) { rectsQueued = true; requestAnimationFrame(() => { rects.clear(); rectsQueued = false; }); }
-      }
+    // A rect is reused for 16 ms of event time, so a HUD that moves mid-hold is
+    // measured again a frame later. An event with no timeStamp always reads.
+    const rects = new Map();   // el -> { r, at }
+    function rectOf(el, e) {
+      const at = e && e.timeStamp;
+      if (!Number.isFinite(at)) return el.getBoundingClientRect();
+      const hit = rects.get(el);
+      if (hit && at >= hit.at && at - hit.at < 16) return hit.r;
+      const r = el.getBoundingClientRect();
+      rects.set(el, { r, at });
       return r;
     }
-    function boxOf(el) {
+    function boxOf(el, e) {
       if (!el || el.hidden || el.disabled || !el.getBoundingClientRect) return null;
-      const r = rectOf(el);
+      const r = rectOf(el, e);
       return r && r.width > 0 && r.height > 0 ? r : null;
     }
     const inBox = (r, x, y) => !!r && x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
@@ -236,14 +236,15 @@ const InputHoldButtons = (function () {
       function handOff(e) {
         const to = holdById.get(sibId);
         if (!to || to.el.hidden || to.el.disabled) return false;
-        // Capture keeps e.target on the current pedal. Outside the sibling's box it
-        // cannot be under the finger, so most moves skip the hit-test. Inside it, the
-        // visible sibling must actually be on top, where custom dock boxes overlap.
-        if (!inBox(boxOf(to.el), e.clientX, e.clientY)) return false;
+        // Capture keeps e.target on the current pedal. The visible sibling must
+        // actually be under the finger, especially where custom dock boxes overlap.
+        // A thumb resting on its own pedal, clear of the sibling's box, skips the hit-test.
+        const x = e.clientX, y = e.clientY;
         if (document.elementFromPoint) {
-          const hit = document.elementFromPoint(e.clientX, e.clientY);
+          if (inBox(boxOf(el, e), x, y) && !inBox(boxOf(to.el, e), x, y)) return false;
+          const hit = document.elementFromPoint(x, y);
           if (hit !== to.el && !to.el.contains?.(hit)) return false;
-        }
+        } else if (!inBox(boxOf(to.el, e), x, y)) return false;
         release(e.pointerId);
         try { el.releasePointerCapture(e.pointerId); } catch (_) { /* capture already gone */ }
         gone.add(e.pointerId);
@@ -311,7 +312,7 @@ const InputHoldButtons = (function () {
             if (a.trackTravel) buildFromAnchor(e.pointerId, a);
           }
         } else if (a.profile.sliderEdge) {
-          a.profile.sliderBounds = rectOf(el);
+          a.profile.sliderBounds = rectOf(el, e);
           levels.set(e.pointerId, PedalTravel.sliderLevel(a.profile, e));
         } else {
           a.advance = PedalTravel.advance(a.profile, dx, dy, axis === "x" ? -dir * dx : -dy);
