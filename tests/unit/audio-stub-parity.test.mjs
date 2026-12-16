@@ -8,11 +8,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
+import fs from "node:fs";
+import vm from "node:vm";
+import { stripJs } from "../../tools/lib/js-strip.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, settle } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 const { install } = require("./fake-audio-vm.cjs");
+const { LAZY_AUDIO } = require(path.join(ROOT, "tools/manifest.cjs"));
 const { watchAudioCreates, MODULES } = require("./audio-create-watch.cjs");
 
 // Stub-only on purpose: AudioPanel's `_stub` is the "real panel not here yet" flag.
@@ -65,5 +70,37 @@ test("stub keys equal the real module's keys for the audio handles and globals (
       assert.deepEqual(stub[m], keys(sb[m], EXEMPT[m]), m + ": stub keys equal the real global's");
     }
     assert.deepEqual(stub["RivalAudio module"], keys(sb.RivalAudio, EXEMPT["RivalAudio module"]), "RivalAudio module keys");
+    // The real inert() (no speechSynthesis, no pack) is a handle too: it offers every stub inert member (#12605 P2).
+    const realInert = keys(sb.RadioVoice.inert());
+    assert.deepEqual(stub.RadioVoice.filter((k) => !realInert.includes(k)), [], "real RadioVoice.inert() ⊇ stub inert()");
   } finally { g.close(); }
+});
+
+// Every member an eager (non-LAZY_AUDIO) file reads off a stubbed audio global exists on the stub, so a caller that
+// runs before ensureAudio cannot throw on it (#12605 P1: race-radio.js durFor reads RadioVoice.cardDurS).
+// GUARDED members are feature-tested by their readers; writes (`AudioPanel._ensure = …`) are not reads.
+test("the stub offers every member eager code reads off a stubbed audio global (#12605)", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(absSrc("js/audio/stub.js"), "utf8"), ctx, { filename: absSrc("js/audio/stub.js") });
+  const globals = Object.keys(ctx);
+  assert.equal(typeof ctx.RadioVoice.cardDurS, "function", "the stub's globals load in a bare context");
+  const lazy = new Set(LAZY_AUDIO);
+  const walk = (d) => fs.readdirSync(path.join(ROOT, d), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(d + "/" + e.name) : e.name.endsWith(".js") ? [d + "/" + e.name] : []);
+  const missing = [];
+  let reads = 0;
+  for (const f of walk("js")) {
+    if (lazy.has(f) || f === "js/audio/stub.js") continue;
+    const src = stripJs(fs.readFileSync(path.join(ROOT, f), "utf8"));
+    for (const name of globals) {
+      const re = new RegExp("(?<![\\w.$])" + name + "\\.([A-Za-z_$][\\w$]*)(?![\\w$])(?!\\s*=[^=])", "g");
+      for (const m of src.matchAll(re)) {
+        reads++;
+        if (name === "GameAudio" && GUARDED.includes(m[1])) continue;
+        if (!(m[1] in ctx[name])) missing.push(name + "." + m[1] + " (" + f + ")");
+      }
+    }
+  }
+  assert.ok(reads > 50, "scan found eager reads (" + reads + ")");
+  assert.deepEqual([...new Set(missing)], [], "eager reads the stub lacks: add them to js/audio/stub.js");
 });
