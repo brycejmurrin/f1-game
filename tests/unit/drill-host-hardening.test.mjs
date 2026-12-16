@@ -125,6 +125,38 @@ test("registry tick: a throwing sample does not propagate and drops the run", ()
   assert.equal(host.state().live, false);
 });
 
+// #12614 rows 2-3: a persistent tick throw warned every frame; a throwing abort escaped Pause RESTART.
+test("registry tick: a persistent throw warns once per launch, again after RETRY", () => {
+  const warns = [];
+  const { ctx } = load(["js/learn-drills/registry.js"], { Log: { info() {}, debug() {}, warn: (_, m) => warns.push(m) },
+    MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", goal: "g", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
+    begin: () => true, score() {}, sample() { throw new Error("boom"); } });
+  const { G } = makeG({ raceDirtyAir: "x", player: { prog: 1 } });
+  const host = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, insights: () => ({ summary: () => ({ drill: { mode: "g", done: false } }) }) });
+  assert.equal(host.launch("t"), true);
+  G.state = "race";
+  for (let k = 0; k < 30; k++) assert.equal(host.tick(), null);
+  assert.equal(warns.filter((m) => /drill tick failed/.test(m)).length, 1, "one warn over 30 throwing ticks");
+  host.retry();
+  for (let k = 0; k < 30; k++) host.tick();
+  assert.equal(warns.filter((m) => /drill tick failed/.test(m)).length, 2, "RETRY re-arms the warn once");
+});
+
+test("registry restart: a throwing abort is logged and RESTART still returns true", () => {
+  const warns = [];
+  const { ctx } = load(["js/learn-drills/registry.js"], { Log: { info() {}, debug() {}, warn: (_, m) => warns.push(m) },
+    MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
+    begin: () => true, score() {}, abort() { throw new Error("abort boom"); } });
+  const { G } = makeG({ raceDirtyAir: "x" });
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {} });
+  assert.equal(host.launch("t"), true);
+  assert.equal(host.restart(), true);
+  assert.ok(warns.some((m) => /abort threw: abort boom/.test(m)), JSON.stringify(warns));
+  assert.ok(host.active(), "the drill stays live for the restarted race");
+});
+
 // #7414 (ledger #7346 row 10): a keyup lost to a blur (alt-tab, a system sheet) left the drill's arrow held.
 test("Thumb: a window blur releases a held arrow key, and stop() removes the blur listener", () => {
   const on = {};
