@@ -114,6 +114,33 @@ test("the named moment lands at the SAME instant on a guest whose clock is 5 s o
   assert.equal(Gg.netStart.hold, Gh.netStart.hold, "one hold for both");
 });
 
+test("100 ARMED after the moment is named get at most one START back per half ARMED_RESEND_MS (#12492 N3)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0 });
+  const hs = NetSession.create({ transport: ta }), gs = NetSession.create({ transport: tb });
+  const starts = [];
+  gs.onEvent("start", (d) => starts.push(d));
+  let t = 1000;
+  const Gh = stubG(2), nh = NetPlay.create(Gh);
+  nh.start({ role: "host", session: hs, sessions: [{ id: 1, session: hs }], peers: [{ id: 1, profile: null }] });
+  const step = () => { t += 25; Gh.netNow = t; hs.pump(t); gs.pump(t); nh.tick(t); gs.pump(t); };
+  Gh.netNow = t;
+  nh.hostStart();
+  gs.sendEvent("armed", {});
+  for (let i = 0; i < 4; i++) step();
+  assert.ok(Gh.netStart, "the first ARMED named the moment");
+  assert.equal(starts.length, 1, "named: one START");
+  for (let i = 0; i < 100; i++) gs.sendEvent("armed", {});
+  for (let i = 0; i < 4; i++) step();
+  assert.ok(starts.length - 1 <= 1, `100 ARMED in one burst drew ${starts.length - 1} START sends (at most 1)`);
+  // A guest that really missed it still hears the moment again on its next (jittered) re-send.
+  for (let i = 0; i < 36; i++) step();
+  const before = starts.length;
+  gs.sendEvent("armed", {});
+  for (let i = 0; i < 4; i++) step();
+  assert.equal(starts.length, before + 1, "a late ARMED ~0.9 s after the last answer is answered");
+  assert.deepEqual(starts.at(-1), starts[0], "with the same named moment");
+});
+
 // #3516: events flow with no sync gate, and pre-sync peerToLocal is the
 // identity. A guest whose PING/PONG never landed accepted EV.START converted
 // with offset 0 — the host's instant read on the guest's clock, off by the
