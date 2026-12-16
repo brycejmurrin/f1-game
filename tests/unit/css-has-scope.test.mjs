@@ -184,7 +184,7 @@ test("scoped :has(> dialog…) holds: every shell <dialog> is a <body> child; ru
   } };
   walk("js");
   assert.deepEqual(built, ["js/agent/apex-bridge.js", "js/agent/bridge-link.js", "js/data/telemetry-replay.js", "js/data/telemetry.js", "js/editor/designer.js", "js/share/share-card-chips.js", "js/ui/learn-door.js", "js/ui/photo-frame-editor.js", "js/ui/screen-arranger.js"], "a new runtime <dialog>: append it to <body> or #datahub, or widen the scoped rules");
-  assert.match(read("js/data/telemetry-replay.js"), /\(placeholder\.closest\("#datahub"\) \|\| document\.body\)\.appendChild\(dialog\)/);
+  assert.match(read("js/data/telemetry-replay.js"), /const host = placeholder\.closest\("dialog"\)\?\.parentNode \|\| document\.body;\s*host\.appendChild\(dialog\);/);
   for (const f of ["js/share/share-card-chips.js", "js/editor/designer.js"]) assert.equal(/document\.body\.appendChild\(dlg\)/.test(read(f)), true, f + ": the preview / KEEP MINE ask is a <body> child");
   assert.match(read("js/ui/photo-frame-editor.js"), /document\.body\.appendChild\(dlg\)/, "ADJUST BACKGROUND is a <body> child");
   // js/ui/screen-arranger.js appends its <dialog> to <body>: tests/specs/appearance-orientation.spec.js asserts it live.

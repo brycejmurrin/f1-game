@@ -497,8 +497,10 @@ const DataTelemetryReplay = (function () {
       const opened = dialog; close.addEventListener("click", () => opened.close());
       header.append(title, close);
       const body = el("div", "dh-tpopup-body"); body.appendChild(box); card.append(header, body);
-      // Back routing finds the last nested modal in the Data Hub.
-      dialog.appendChild(card); (placeholder.closest("#datahub") || document.body).appendChild(dialog);
+      // Share the telemetry dialog's host so Back finds the newest modal first.
+      dialog.appendChild(card);
+      const host = placeholder.closest("dialog")?.parentNode || document.body;
+      host.appendChild(dialog);
       dialog.addEventListener("pointerdown", (e) => { if (e.target === opened) opened.close(); });
       dialog.addEventListener("close", () => { if (dialog === opened) restore(); });
       // pad B's synthetic cancel (pad-menu.js) closes nothing natively (#11166)
