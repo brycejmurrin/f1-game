@@ -38,6 +38,12 @@ var DrivingCues = (function () {
       ? BrakeCue.urgencyOf(speed, k, dist, axEstSm, latMax, brake, df, vTop) : 0;
   }
 
+  // Sign of a peak curvature: +1 = LEFT (+k), -1 = RIGHT, 0 = straight.
+  function sideOfPeak(bestK) {
+    if (Math.abs(bestK) < K_CALL) return 0;
+    return bestK > 0 ? 1 : -1;
+  }
+
   // Sign of peak curvature ahead: +1 = LEFT (+k), -1 = RIGHT, 0 = straight.
   function cornerSide(track, s0, lookM, samples) {
     if (!track || typeof Tracks === "undefined" || !(lookM > 0)) return 0;
@@ -51,8 +57,7 @@ var DrivingCues = (function () {
       const a = Math.abs(k);
       if (a > bestAbs) { bestAbs = a; bestK = k; }
     }
-    if (bestAbs < K_CALL) return 0;
-    return bestK > 0 ? 1 : -1;
+    return sideOfPeak(bestK);
   }
 
   // Metres ahead of s0 where the called corner ends: from the NEAREST entry of
@@ -180,13 +185,18 @@ var DrivingCues = (function () {
       const L = track.total || 1;
       const nS = clamp(Math.round(look / 30), 4, 16);
 
-      let u = 0;
+      // One curvature pass feeds both cues (#12602 R3): the urgency samples inside the
+      // call window (look * 0.85) also give the corner side's peak, so a call tick reads
+      // nS + 1 curvatures (the +1 is the window's far edge), not up to 2 * nS.
+      const callLook = look * 0.85;
+      let u = 0, peakK = 0, peakAbs = 0;
       for (let i = 1; i <= nS; i++) {
         const dist = look * i / nS;
         const s = ((p.s + dist) % L + L) % L;
         const k = Tracks.curvature(track, s);
         const ui = urgencyOf(p.speed, k, dist, p.axEstSm, lat, brake, df, vt);
         if (ui > u) u = ui;
+        if (dist <= callLook && Math.abs(k) > peakAbs) { peakAbs = Math.abs(k); peakK = k; }
       }
       lastU = u;
 
@@ -211,7 +221,11 @@ var DrivingCues = (function () {
       const ds = lastCallS == null ? Infinity
         : Math.min(Math.abs(p.s - lastCallS), L - Math.abs(p.s - lastCallS));
       const spaced = (now - lastCallMs) >= CALL_MIN_GAP_S * 1000 && ds >= CALL_MIN_GAP_M;
-      const side = spaced ? cornerSide(track, p.s, look * 0.85, nS) : 0;
+      let side = 0;
+      if (spaced) {
+        const kEdge = Tracks.curvature(track, ((p.s + callLook) % L + L) % L);
+        side = sideOfPeak(Math.abs(kEdge) > peakAbs ? kEdge : peakK);
+      }
       // Re-arm once the called turn is behind the car (forward arc past callExitM).
       // Forward-only (fwd < L/2): a rewind/flashback behind lastCallS wraps the
       // long way (~L) and must not re-arm. side===0 alone is not enough — a
@@ -229,7 +243,7 @@ var DrivingCues = (function () {
           lastCallS = p.s;
           lastCallSide = side;
           callArmed = false;
-          callExitM = cornerExit(track, p.s, look * 0.85, nS, side);
+          callExitM = cornerExit(track, p.s, callLook, nS, side);
           const gaCorner = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
           if (RadioVoice.audioOn(G) && gaCorner && gaCorner.cornerCall) {
             gaCorner.cornerCall(side > 0 ? "L" : "R");
