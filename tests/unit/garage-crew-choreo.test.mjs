@@ -270,6 +270,34 @@ test("PitCrewAnim draws the player's stop, deterministically, and leaves AI cars
   assert.equal(Pit.draw({ ...G, pits: { stopAnim: () => ({ u: -1, lift: 0, off: 0 }) } }, c, base, {}), false);
 });
 
+test("PitCrewAnim's boxed draw builds no key string, reads no clock, and exports no dead stats (#12461 H8, H9)", () => {
+  let clock = 0;
+  const { Pit, gfx, draws } = load({ performance: { now: () => { clock++; return 0; } } });
+  assert.deepEqual(Object.keys(Pit).sort(), ["STEPS", "draw", "free", "phase", "setEnabled", "warm"]);
+  assert.ok(Object.isFrozen(Pit));
+  const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]);
+  const { c, G } = raceCtx(Pit, 0.5); G.gfx = gfx;
+  assert.equal(Pit.draw(G, c, base, {}), true);   // the first frame builds the rig and its key
+  const first = draws.splice(0);
+  // The team's colour arrays come from this realm, so this realm's join is the one rigFor would call.
+  const real = Array.prototype.join;
+  let joins = 0;
+  Array.prototype.join = function (...a) { joins++; return real.apply(this, a); };
+  try {
+    assert.equal(Pit.draw(G, c, base, {}), true);
+    assert.equal(Pit.draw(G, { ...c }, base, {}), true);
+  } finally { Array.prototype.join = real; }
+  assert.equal(joins, 0, "two consecutive boxed draws for the same car join no colour arrays");
+  const again = draws.splice(0);
+  assert.deepEqual(again.slice(0, first.length), first, "the drawn step and t are unchanged");
+  assert.deepEqual(again.slice(first.length), first);
+  assert.equal(clock, 0, "draw makes no performance.now call");
+  const p = Pit.phase({ u: 0.5 });
+  assert.equal(p.step, "swap");
+  assert.notEqual(Pit.phase({ u: 0.5 }), p, "the exported phase() still returns a fresh object");
+  assert.deepEqual({ ...Pit.phase({ u: -1 }) }, { step: "none", t: -1 });
+});
+
 test("PitCrewAnim.warm builds the player's rig ahead of the stop: the box frame builds no mesh (#5051)", () => {
   const { Pit, gfx, meshes } = load();
   const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]);
