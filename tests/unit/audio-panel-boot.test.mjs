@@ -370,6 +370,40 @@ test("a muted Spotify card still lifts the game audio gates", () => {
   }
 });
 
+test("Pause creates one Spotify shortcut and restores focus to Resume after disconnect", () => {
+  let connected = false, notify, restore, opener;
+  const SpotifyMusic = {
+    sourceActive: () => false, connected: () => connected, status: () => ({ state: connected ? "connected" : "configured" }),
+    onChange(fn) { notify = fn; },
+    openPanel(fromPause, origin, focus) {
+      assert.equal(fromPause, true);
+      restore = focus;
+      opener = origin;
+    },
+  };
+  const { dom } = boot({soundOn:true, musicEnabled:true, extra:{SpotifyMusic}});
+  const tray = dom.byId("pm-quick-doors"), help = dom.byId("pm-howto");
+  tray.appendChild(help);
+  dom.byId("pausemenu").hidden = false;
+  connected = true;
+  notify();
+  notify();
+  const shortcut = tray.children[0];
+  assert.equal(tray.children.length, 2);
+  assert.equal(shortcut.id, "pm-spotify");
+  assert.equal(shortcut.type, "button");
+  assert.equal(shortcut.getAttribute("aria-controls"), "spotifypanel");
+  shortcut.onclick();
+  assert.equal(opener, shortcut);
+  restore();
+  assert.equal(dom.document.activeElement, shortcut);
+  connected = false;
+  notify();
+  assert.equal(shortcut.hidden, true);
+  restore();
+  assert.equal(dom.document.activeElement, dom.byId("pm-resume"));
+});
+
 test("the pause title opens the live Spotify player by tap, Enter or Space only while active", () => {
   const opens = [];
   let active = true, connected = true, notify;

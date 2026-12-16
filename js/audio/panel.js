@@ -341,6 +341,32 @@ var AudioPanel = (() => {
     // the network): no track is playing, so the card must not name one (#5584). One reading for the card and PLAY.
     function musicStalled() { return !!(G.musicEnabled && G.soundOn && GameAudio.musicStalled && GameAudio.musicStalled()); }
 
+    // Keep the pause menu in charge of its own shortcuts and focus order.
+    let pauseShortcut = null;
+    function openPausePlayer(sp, origin) {
+      if (!sp?.connected?.() || $("pausemenu")?.hidden !== false) return;
+      sp.openPanel?.(true, origin, () => {
+        if ($("pausemenu")?.hidden !== false) return;
+        const fallback = pauseShortcut && !pauseShortcut.hidden ? pauseShortcut : $("pm-resume");
+        (origin.getAttribute("role") === "button" && origin.getClientRects?.().length ? origin : fallback)?.focus?.();
+      });
+    }
+    function syncPauseShortcut() {
+      const connected = !!spotify()?.connected?.();
+      if (connected && !pauseShortcut) {
+        const tray = $("pm-quick-doors"), help = $("pm-howto");
+        if (!tray || help?.parentNode !== tray) return;
+        pauseShortcut = document.createElement("button");
+        pauseShortcut.id = "pm-spotify";
+        pauseShortcut.type = "button";
+        pauseShortcut.textContent = "SPOTIFY";
+        pauseShortcut.setAttribute("aria-haspopup", "dialog");
+        pauseShortcut.setAttribute("aria-controls", "spotifypanel");
+        pauseShortcut.onclick = () => openPausePlayer(spotify(), pauseShortcut);
+        tray.insertBefore(pauseShortcut, help);
+      }
+      if (pauseShortcut) pauseShortcut.hidden = !connected;
+    }
     function pausePlayer() {
       const sp = spotify();
       return G.musicEnabled && G.soundOn && sp?.sourceActive() && sp.connected?.() && sp.openPanel ? sp : null;
@@ -582,7 +608,9 @@ var AudioPanel = (() => {
         scrollOpenedAudioFold(det);
       }, true);
     }
+    syncPauseShortcut();
     spotify()?.onChange?.(() => {
+      syncPauseShortcut();
       if (!$("audioset").hidden) { syncMusicSrcRow(); syncNowPlaying(); }
       else if (!$("pausemenu")?.hidden) syncNowPlaying(true);
     });
@@ -971,7 +999,7 @@ var AudioPanel = (() => {
     if (pauseMenu && pauseTitle) {
       // Recheck the live source and gates between the card's one-second paints.
       pauseTitle.onclick = () => {
-        if (!pauseMenu.hidden) pausePlayer()?.openPanel(true, pauseTitle);
+        if (!pauseMenu.hidden) openPausePlayer(pausePlayer(), pauseTitle);
       };
       pauseTitle.onkeydown = (ev) => {
         if (pauseTitle.getAttribute("role") !== "button" || (ev.key !== "Enter" && ev.key !== " ")) return;
