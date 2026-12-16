@@ -12,5 +12,5 @@ const GarageDepartureMotion = (function () {
     for (let j = 0; j < 3; j++) { out.eye[j] = value(a, b, k, 4 + j) * (j === 0 ? s : 1); out.aim[j] = value(a, b, k, 7 + j) * (j === 0 ? s : 1); }
     out.fov = value(a, b, k, 10); return out;
   }
-  return Object.freeze({ sample, samples: ROWS.length, wheelRadius: 0.34 });
+  return Object.freeze({ sample, wheelRadius: 0.34 });
 })();

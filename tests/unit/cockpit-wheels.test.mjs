@@ -14,6 +14,7 @@ import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 import { loadCar3D } from "../../tools/car/cockpit-pale-sweep.mjs";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -1071,3 +1072,133 @@ test("a held cockpit-rig failure retries when the context comes back or the fini
   C2.wheelFinish(other); C2.getCockpitWheel(undefined, "f1");
   assert.equal(calls, 2, "a new wheel finish tries a fresh build");
 });
+
+// #12559: the cockpit Settings fold and its finish rows boot from the lazy race group, and the PRESET row applies
+// all five fields before telling anyone.
+// C1: a lazy load at readyState "interactive" runs AFTER DOMContentLoaded, so a file that waits for DCL there never
+// builds. Each file is evaluated at "interactive" and its fold must exist with no DCL fired.
+// C2: setPreset writes every field, then ONE listener round; a throwing listener neither starves the rest nor leaves
+// the preset half applied.
+{
+// The smallest DOM initUI needs: elements exist only once created and given an id (mini-dom invents any id asked
+// for, which would trip initUI's "already built" guard).
+function fakeDoc(readyState) {
+  const ids = new Map(), dcl = [];
+  const el = (tag) => {
+    const node = {
+      tagName: tag, children: [], parentNode: null, attrs: {}, style: {}, hidden: false, textContent: "",
+      get id() { return this.attrs.id || ""; },
+      set id(v) { this.attrs.id = v; ids.set(v, this); },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") ids.set(String(v), this); },
+      appendChild(c) { return this.insertBefore(c, null); },
+      insertBefore(c, before) {
+        c.parentNode = this;
+        const i = before ? this.children.indexOf(before) : -1;
+        this.children.splice(i < 0 ? this.children.length : i, 0, c);
+        return c;
+      },
+      addEventListener() {},
+    };
+    return node;
+  };
+  const body = el("body");
+  const document = {
+    readyState, body,
+    getElementById: (id) => ids.get(id) || null,
+    createElement: el,
+    createTextNode: (t) => ({ textContent: t }),
+    addEventListener: (t, fn) => { if (t === "DOMContentLoaded") dcl.push(fn); },
+  };
+  const panel = el("div"); panel.id = "pm-panel-display"; body.appendChild(panel);
+  return { document, dcl, byId: (id) => ids.get(id) || null };
+}
+
+function context(document, disk = new Map(), extra = {}) {
+  const warns = [];
+  const ctx = {
+    document,
+    GameStore: { store: { raw: (k) => (disk.has(k) ? disk.get(k) : null), rawSet: (k, v) => { disk.set(k, v); return true; } } },
+    Log: { info() {}, warn: (...a) => warns.push(a) },
+    SettingRow: {
+      build: (id) => { const row = document.createElement("div"); row.id = id; return { row }; },
+      wire() {}, paint() {},
+    },
+    ...extra,
+  };
+  ctx.globalThis = ctx;
+  return { ctx, warns };
+}
+
+const run = (ctx, file) => loadJs(vm.isContext(ctx) ? ctx : vm.createContext(ctx), file);
+
+test("cockpit-opts.js evaluated at readyState \"interactive\" builds the COCKPIT fold with no DOMContentLoaded (#12559 C1)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.dcl.length, 0, "past DCL: waiting for it would wait forever");
+  assert.ok(d.byId("pm-cockpit"), "initUI ran: the #pm-cockpit fold exists");
+  assert.ok(d.byId("pm-halo"), "the rows are built inside it");
+  assert.equal(d.document.body.attrs["data-helmet-visor"] !== undefined, true, "paintVisor ran");
+});
+
+test("cockpit-opts.js at \"interactive\" still goes through the Settings lazy gate when one is loaded (#4798, #12559 C1)", () => {
+  const d = fakeDoc("interactive"), queued = [];
+  const { ctx } = context(d.document, new Map(), { SettingsNav: { lazy: (fn) => queued.push(fn) } });
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.dcl.length, 0);
+  assert.equal(d.byId("pm-cockpit"), null, "not before the gate");
+  assert.equal(queued.length, 1, "queued at the gate");
+  queued[0]();
+  assert.ok(d.byId("pm-cockpit"), "built when the gate flushes");
+});
+
+test("a \"loading\" document still waits for DOMContentLoaded (#12559 C1)", () => {
+  const d = fakeDoc("loading");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.byId("pm-cockpit"), null);
+  assert.equal(d.dcl.length, 1);
+  d.dcl[0]();
+  assert.ok(d.byId("pm-cockpit"));
+});
+
+test("cockpit-finishes.js evaluated at readyState \"interactive\" builds the finish rows (#12559 C1)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");   // manifest order: the fold body the finish rows mount into
+  run(ctx, "js/camera/cockpit-finishes.js");
+  assert.equal(d.dcl.length, 0);
+  for (const name of ["wheel", "body", "halo"]) assert.ok(d.byId("pm-ckfinish-" + name), "finish row " + name);
+});
+
+function loadOpts(disk) {
+  const { ctx, warns } = context(undefined, disk);
+  delete ctx.document;
+  loadJs(vm.createContext(ctx), "js/camera/cockpit-opts.js", { tail: "\nthis.exported = CockpitOpts;" });
+  return { opts: ctx.exported, warns };
+}
+
+test("setPreset applies all five fields past a throwing listener, in ONE listener round (#12559 C2)", () => {
+  const disk = new Map();
+  const { opts, warns } = loadOpts(disk);
+  const rounds = [];
+  opts.onWheel(() => { throw new Error("boom"); });
+  opts.onWheel((name, v) => rounds.push([name, v]));
+  assert.equal(opts.setPreset("modern"), "modern");
+  assert.equal(opts.body(), "sculpted");
+  assert.equal(opts.interior(), "carbon");
+  assert.equal(opts.wheel(), "f1");
+  assert.equal(opts.seat(), "std");
+  assert.equal(opts.haloSize(), opts.HALO_VALUES.indexOf("fairing"));
+  assert.equal(disk.get("apex26.cockpitHalo"), "fairing", "the halo is stored too");
+  assert.deepEqual(rounds, [["preset", "modern"]], "one round per setPreset, after every field is written");
+  assert.equal(warns.length, 1, "the throw is logged, not propagated");
+  rounds.length = 0;
+  opts.setPreset("historic");
+  assert.deepEqual(rounds, [["preset", "historic"]]);
+  assert.equal(opts.preset(), "historic");
+  rounds.length = 0;
+  opts.setSeat("low");
+  assert.deepEqual(rounds, [["seat", "low"]], "a single setter still notifies its own field");
+});
+}
