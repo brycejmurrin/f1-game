@@ -767,11 +767,12 @@ let resetLeave = false;
 function resetRow(section, button, opts) {
   const scope = resetInfo(section);
   if (!scope || !button?.parentNode) return;
-  if (resetPrompt) resetPrompt();
+  resetPrompt?.();
   const host = document.createElement("div"), note = document.createElement("p");
   const confirm = document.createElement("button"), cancel = document.createElement("button");
   note.className = "adv-help"; note.setAttribute("data-help", "keep"); note.setAttribute("role", "status");
   note.textContent = scope + " The game reloads after resetting, ending the current race. Saved progress is kept.";
+  host.setAttribute("data-reset-prompt", ""); confirm.setAttribute("data-reset-confirm", "");
   confirm.type = cancel.type = "button";
   confirm.textContent = "CONFIRM RESET & RELOAD"; cancel.textContent = "CANCEL";
   confirm.setAttribute("aria-label", "Confirm reset. " + scope + " Reload ends the current race.");
@@ -785,12 +786,12 @@ function resetRow(section, button, opts) {
     }
     location.reload();
   };
-  host.append(note, confirm, cancel); button.parentNode.insertBefore(host, button.nextSibling);
+  host.append(note, cancel, confirm); button.parentNode.insertBefore(host, button.nextSibling);
   resetPrompt = clear;
   const nav = dep.SettingsNav; if (!resetLeave && nav && nav.onLeave) {
-    nav.onLeave(() => { if (resetPrompt) resetPrompt(); }); resetLeave = true;
+    nav.onLeave(() => resetPrompt?.()); resetLeave = true;
   }
-  if (!opts || opts.focus !== false) confirm.focus();
+  if (opts?.focus !== false) cancel.focus(); // A repeated Enter must never end a race.
 }
 
 // Settings backups have their own page; renderer diagnostics stay in DISPLAY.
@@ -1071,8 +1072,7 @@ function create(G) {
     const sections = [], choices = [];
     const selectSection = (index) => {
       if (choices[index].getAttribute("aria-selected") === "true") return;
-      disarm();
-      clearReview();
+      disarm(); resetPrompt?.(); clearReview();
       ++pickVersion; // A chooser or read from the previous pane may still complete.
       sections.forEach((section, i) => { section.hidden = i !== index; });
       choices.forEach((button, i) => {

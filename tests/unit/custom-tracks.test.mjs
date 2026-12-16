@@ -813,22 +813,28 @@ test("an edit under a full quota keeps the old circuit's board and ghosts until 
   const { C, data, ctx } = s;
   const old = C.upsert(design({ pts: ellipse(36, 700, 450) })).id;
   data["ttlb." + old] = [{ t: 80 }];
+  data["trackPhoto." + old] = "still";
   const durableWrite = ctx.GameStore.store.write;
   ctx.GameStore.store.write = (k, v) => { data[k] = v; return { ok: true, durable: false, reason: "quota" }; };
   const r = C.upsert(design({ pts: ellipse(36, 760, 455) }), { replace: old });
   assert.equal(r.ok, true); assert.equal(r.durable, false);
   assert.deepEqual(data["ttlb." + old], [{ t: 80 }], "the board survives a refused write");
   assert.deepEqual(cleared, [], "no ghost is cleared on a refused write");
+  assert.equal(data["trackPhoto." + old], "still");
   // remove() under the same refusal keeps them too.
   const other = C.upsert(design({ pts: ellipse(36, 720, 450) })).id;
   data["ttlb." + other] = [{ t: 81 }];
+  data["trackPhoto." + other] = "other";
   C.remove(other);
   assert.deepEqual(data["ttlb." + other], [{ t: 81 }]);
+  assert.equal(data["trackPhoto." + other], "other");
   // The next durable write carries the edit to disk, and only then do they go.
   ctx.GameStore.store.write = durableWrite;
   C.upsert(design({ pts: ellipse(36, 740, 450) }));
   assert.equal(data["ttlb." + old], undefined, "dropped once the replacing design is durable");
   assert.equal(data["ttlb." + other], undefined);
+  assert.equal(data["trackPhoto." + old], undefined);
+  assert.equal(data["trackPhoto." + other], undefined);
   assert.deepEqual(cleared.sort(), ["ghost:" + old, "ghost:" + other, "input:" + old, "input:" + other].sort());
 });
 

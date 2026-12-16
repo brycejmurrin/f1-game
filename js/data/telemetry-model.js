@@ -29,7 +29,7 @@ const DataTelemetryModel = (function () {
     return out;
   }
 
-  function cumDist(car, duration) {
+  function cumDist(car, duration, maxInterval = Infinity) {
     const t = [], d = [];
     // A later first sample cannot establish distance from the lap start.
     let acc = car.length && car[0].t > 0 ? NaN : 0;
@@ -39,7 +39,7 @@ const DataTelemetryModel = (function () {
         // An absent speed is unknown travel, never a stationary interval.
         const speed = car[i].speed;
         const previous = car[i - 1].speed;
-        const valid = typeof speed === "number" && isFinite(speed) &&
+        const valid = dt <= maxInterval && typeof speed === "number" && isFinite(speed) &&
           typeof previous === "number" && isFinite(previous);
         acc = valid ? acc + speed / 3.6 * dt : NaN;
       }
@@ -404,6 +404,17 @@ const DataTelemetryModel = (function () {
     return car[lo];
   }
 
+  // A comparison row has no value past either end or inside a feed outage.
+  // At the exact midpoint the newer sample wins, as on the plotted steps.
+  function rowSample(car, t) {
+    if (!car?.length || !Number.isFinite(t) || t < car[0].t || t > car[car.length - 1].t) return null;
+    const i = bracket(0, car.length - 1, m => car[m].t < t);
+    const a = car[i - 1], b = car[i];
+    if (!a || t === b.t) return b;
+    if (b.t - a.t > 1.5) return null;
+    return t < (a.t + b.t) / 2 ? a : b;
+  }
+
   function create({ findTeam }) {
     function driverColor(d) {
       return DataTabUtils.driverColor(d, findTeam, [0.6, 0.6, 0.6]);
@@ -427,7 +438,7 @@ const DataTelemetryModel = (function () {
   }
 
   return { create, bracket, lapStartMs, dateAtLapT, speedUnit, speedValue, speedText, clamp, laneRole, summaryTime, signed, summaryValue, dcode, sessionShort, drsOpen, hasDrs,
-           CHANNELS, PADL, PADR, PADY, chartLeft, chartX, chanNorm, sampleAt, clipCar, cumDist,
+           CHANNELS, PADL, PADR, PADY, chartLeft, chartX, chanNorm, sampleAt, rowSample, clipCar, cumDist,
            distAtT, timeAtDist, brakingDuel, locAt, locationAtDate, clipLocations, mapSpeedMax, mapSpeedColor, mapGearColor, mapLapFractions,
            dropStrays, locBounds, gapLimitMs, isGap };
 })();

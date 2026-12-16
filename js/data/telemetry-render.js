@@ -22,13 +22,39 @@ const DataTelemetryRender = (function () {
     }
     // Like the live board, compare the nearest samples at the same elapsed time.
     // Keep absolute readings available even after the reference has finished.
-    function speedDifference(view, sample, t) {
-      const ref = view.primary.car;
-      if (sample?.speed == null || !ref.length || t < ref[0].t || t > ref[ref.length - 1].t) return null;
-      const base = sampleAt(ref, t);
-      // Subtract the two displayed readings so the signed value always adds up,
-      // including when converting to mph.
-      return base.speed == null ? null : speedValue(sample.speed) - speedValue(base.speed);
+    function speedDifference(base, sample) {
+      if (!Number.isFinite(sample?.speed) || !Number.isFinite(base?.speed)) return null;
+      return speedValue(sample.speed) - speedValue(base.speed);
+    }
+
+    // Each sample owns the interval between adjacent midpoints. Intersect
+    // both feeds' intervals, since either driver can change the difference.
+    function speedIntervals(car) {
+      return car.map((sample, i) => {
+        const t = sample.t, prev = car[i - 1]?.t, next = car[i + 1]?.t;
+        return { sample, start: t - prev <= 1.5 ? (prev + t) / 2 : t,
+          end: next - t <= 1.5 ? (t + next) / 2 : t };
+      });
+    }
+    function differenceSteps(ref, car) {
+      const other = speedIntervals(car), steps = [];
+      let i = 0, j = 0;
+      while (i < ref.length && j < other.length) {
+        const a = ref[i], b = other[j];
+        const start = Math.max(a.start, b.start), end = Math.min(a.end, b.end);
+        // A single shared instant counts only at a real coverage boundary,
+        // never on the outgoing side of a midpoint change.
+        const aChanges = a.end === end && a.end !== a.sample.t;
+        const bChanges = b.end === end && b.end !== b.sample.t;
+        if (start < end || (start === end && !aChanges && !bChanges)) {
+          const diff = speedDifference(a.sample, b.sample);
+          if (diff !== null) steps.push({ start, end, diff });
+        }
+        // On a tie, apply midpoint changes before retiring a final sample.
+        if (aChanges || (!bChanges && a.end === end)) i++;
+        if (bChanges || (!aChanges && b.end === end)) j++;
+      }
+      return steps;
     }
     function paintChart(view, T, R) {
       const cg = view.chart.getContext("2d");
@@ -48,10 +74,11 @@ const DataTelemetryRender = (function () {
       // Reuse the static chart's projections at the playhead. Sample once per
       // lane even when all six channels are enabled.
       if (view.multi) {
+        const base = DataTelemetryModel.rowSample(view.primary.car, T);
         for (let i = view.laps.length - 1; i >= 0; i--) {
           if (view.laneVisible?.[i] === false) continue;
           const car = view.laps[i].car;
-          const sample = car.length && T >= car[0].t && T <= car[car.length - 1].t ? sampleAt(car, T) : null;
+          const sample = i ? DataTelemetryModel.rowSample(car, T) : base;
           cg.fillStyle = cssColor(view.laneCols[i]);
           for (const { ch, y, lane, valueY, font, limit } of view.traceBands || []) {
             if (lane != null && lane !== i) continue;
@@ -65,14 +92,11 @@ const DataTelemetryRender = (function () {
               const end = DataTelemetryModel.chartLeft(view) - 6;
               cg.fillText(String(value), end, valueY, 46);
               if (ch.id === "speed") {
-                const diff = speedDifference(view, sample, T);
-                const v = diff;
+                const v = speedDifference(base, sample);
                 const signed = v === null ? "—" : v < 0 ? "−" + Math.abs(v) : v > 0 ? "+" + v : "0";
                 cg.fillStyle = v > 0 ? "#5be3ca" : v < 0 ? "#ffbc68" : "#c6ccda";
                 cg.fillText(i ? signed : "REF", end, valueY + 15, 46);
-                // Asynchronous feeds can pair different nearest samples between
-                // plotted points. Never let a live marker escape its lane.
-                if (i) f = diff === null ? null : clamp(0.5 + diff / (2 * limit), 0, 1);
+                if (i) f = v === null ? null : 0.5 + v / (2 * limit);
               }
               cg.fillStyle = cssColor(view.laneCols[i]);
             }
@@ -166,7 +190,7 @@ const DataTelemetryRender = (function () {
     }
     function drawCarDot(g, view, lane, t, scale, lane0) {
       // locAt otherwise estimates a missing lane from the reference GPS.
-      if (view.laneVisible?.[lane] === false || !view.laps[lane].loc?.length) return;
+      if (view.laneVisible?.[lane] === false || !(view.laps[lane].loc?.length > 1)) return;
       const best = lane === 0 ? lane0 : locAt(view, view.laps[lane], t);
       if (!best) return;
       const p = mapPoint(view, best);
@@ -238,6 +262,16 @@ const DataTelemetryRender = (function () {
       renderTraces(view.chartBase.getContext("2d"), view.cw, view.ch, view);
     }
 
+    function sectorLines(g, X, sectors, top, bottom, dim) {
+      g.strokeStyle = dim ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.48)";
+      g.lineWidth = 1; g.setLineDash([3, 3]);
+      for (const t of sectors) {
+        const x = X(t);
+        g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke();
+      }
+      g.setLineDash([]);
+    }
+
     function renderTraces(g, W, H, view) {
       g.clearRect(0, 0, W, H);
       const X = function (t) { return chartX(view, t, W); };
@@ -288,29 +322,30 @@ const DataTelemetryRender = (function () {
         [25, 50, 75].forEach(function (p) { g.fillText(p + "%", W - PADR - 22, Y(p / 100)); });
       }
       g.textAlign = "left"; g.font = "9px system-ui, sans-serif";
-      // sector dividers + labels
+      // Use the chart margins for a shared ruler. The reference lap can
+      // finish before the final rival, so S3 stops at its own finish.
+      const ruler = rows && view.sectors ? 16 : 0;
       if (view.sectors) {
         g.textBaseline = "top";
-        const bounds = [0].concat(view.sectors).concat([view.tMax]);
-        g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 1;
-        view.sectors.forEach(function (sb) {
-          const x = X(sb);
-          g.setLineDash([3, 3]);
-          g.beginPath(); g.moveTo(x, PADY); g.lineTo(x, H - PADY); g.stroke();
-          g.setLineDash([]);
-        });
-        g.fillStyle = "rgba(255,255,255,0.4)";
-        for (let s = 0; !rows && s < 3; s++) {
+        const bounds = [0, ...view.sectors, view.primary.lap?.lapDuration || view.tMax];
+        sectorLines(g, X, view.sectors, rows ? 20 : PADY, rows ? H : H - PADY, !rows);
+        if (rows) { g.font = "bold 13px system-ui, sans-serif"; g.textAlign = "center"; }
+        g.fillStyle = rows ? "#c6ccda" : "rgba(255,255,255,0.4)";
+        for (let s = 0; s < 3; s++) {
+          const width = X(bounds[s + 1]) - X(bounds[s]);
+          if (width < 20) continue;
+          const split = view.primary.lap?.["s" + (s + 1)];
+          const duration = rows && width > 100 && Number.isFinite(split) && split > 0 ? " · " + split.toFixed(2) + "s" : "";
           const mid = X((bounds[s] + bounds[s + 1]) / 2);
-          g.fillText("S" + (s + 1), mid - 6, PADY + 1);
+          g.fillText("S" + (s + 1) + duration, rows ? mid : mid - 6, rows ? H - ruler : PADY + 1);
         }
       }
-      function line(car, ch, color, width, project = Y, limit = 0) {
+      function line(car, ch, color, width, project = Y) {
         g.beginPath();
         let started = false, prevY = 0;
         for (let i = 0; i < car.length; i++) {
-          const diff = limit ? speedDifference(view, car[i], car[i].t) : null;
-          const f = !limit ? chanNorm(ch, car[i], view) : diff === null ? null : 0.5 + diff / (2 * limit);
+          if (view.multi && i && car[i].t - car[i - 1].t > 1.5) started = false;
+          const f = chanNorm(ch, car[i], view);
           if (f === null) { started = false; continue; }
           const x = X(car[i].t), y = project(f);
           if (!started) { g.moveTo(x, y); started = true; }
@@ -340,16 +375,17 @@ const DataTelemetryRender = (function () {
             // Fix the difference scale across all rivals, including hidden laps.
             const speed = id === "speed";
             let limit = 5;
+            const steps = [];
             if (speed) {
-              for (const lap of view.laps.slice(1)) {
-                for (const sample of lap.car) {
-                  const diff = speedDifference(view, sample, sample.t);
-                  if (diff !== null) limit = Math.max(limit, Math.abs(diff));
-                }
+              const ref = speedIntervals(view.primary.car);
+              for (let i = 1; i < view.laps.length; i++) {
+                steps[i] = differenceSteps(ref, view.laps[i].car);
+                for (const { diff } of steps[i]) limit = Math.max(limit, Math.abs(diff));
               }
             }
-            const group = (H - 2 * PADY) / channels.length;
-            const start = PADY + row * group;
+            const inset = ruler ? 2 : PADY;
+            const group = (H - inset - (ruler || PADY)) / channels.length;
+            const start = inset + row * group;
             const h = (group - 18) / lanes.length;
             const ref = view.laneLabels?.[0] || dcode(view.primary.d);
             const unit = id === "speed" ? " · " + speedUnit() : id === "brake" || id === "throttle" ? " · %" : "";
@@ -357,10 +393,12 @@ const DataTelemetryRender = (function () {
             const font = "bold " + size + "px system-ui, sans-serif";
             g.textAlign = "left"; g.font = font;
             g.fillStyle = ch.color;
-            g.fillText((id === "throttle" ? "THROTTLE" : ch.label) + unit, 5, start + 8);
+            const compact = W < 465;
+            const label = compact && speed ? speedUnit() : (id === "throttle" ? "THROTTLE" : ch.label) + unit;
+            g.fillText(label, 5, start + 8, compact && speed ? 56 : 122);
             g.textAlign = "right"; g.fillStyle = "#dce3ef";
-            const title = speed ? "Δ vs " + ref + " · ±" + limit + " · + faster" : "";
-            g.fillText(title + (speed ? " · " : "") + "Same lap time", W - PADR, start + 8, W - 116);
+            const title = speed ? "Δ vs " + ref + (compact ? "" : " · ±" + limit) + " · + faster · " : "";
+            g.fillText(title + (compact ? "Same time" : "Same lap time"), W - PADR, start + 8, W - (compact && speed ? 72 : 140));
             g.textAlign = "left";
             lanes.forEach((lane, pos) => {
               const edge = start + 18 + pos * h;
@@ -374,8 +412,17 @@ const DataTelemetryRender = (function () {
               if (lane && speed) {
                 g.fillStyle = "#717a8b";
                 g.fillRect(X(0), y(0.5), X(view.tMax) - X(0), 1);
-              }
-              line(view.laps[lane].car, ch, color, 2.4, y, lane && speed ? limit : 0);
+                g.beginPath();
+                let lastEnd;
+                for (const { start, end, diff } of steps[lane]) {
+                  const level = y(0.5 + diff / (2 * limit));
+                  if (lastEnd === start) g.lineTo(X(start), level);
+                  else g.moveTo(X(start), level);
+                  g.lineTo(X(end), level);
+                  lastEnd = end;
+                }
+                g.strokeStyle = color; g.lineWidth = 2.4; g.lineJoin = "round"; g.stroke();
+              } else line(view.laps[lane].car, ch, color, 2.4, y);
             });
             return;
           }
@@ -459,7 +506,11 @@ const DataTelemetryRender = (function () {
         view.gapRows = [];
         g.textBaseline = "middle"; g.textAlign = "left";
         g.font = "bold 15px system-ui, sans-serif"; g.fillStyle = "#dce3ef";
-        g.fillText("Gap to " + ref + " (s) · Equal estimated distance · − ahead / + behind", 2, 12, W - 4);
+        const keyWidth = Math.min(175, W * 0.42);
+        const title = "Gap to " + ref + " (s) · " + (W < 500 ? "Same est. distance" : "Equal estimated distance");
+        g.fillText(title, 2, 12, W - keyWidth - 10);
+        g.fillStyle = "#5be3ca"; g.fillText("− ahead", W - keyWidth, 12, keyWidth / 2 - 6);
+        g.fillStyle = "#ffbc68"; g.fillText("+ behind", W - keyWidth / 2, 12, keyWidth / 2 - 3);
         series.forEach(({ d }, i) => {
           const lane = i + 1;
           if (view.laneVisible?.[lane] === false) return;
@@ -477,6 +528,7 @@ const DataTelemetryRender = (function () {
           }
           g.globalAlpha = 1;
         });
+        if (view.sectors && visible) sectorLines(g, X, view.sectors, 24, H, false);
         return;
       }
       // The plot starts BELOW the title band: with every gap one way the zero
