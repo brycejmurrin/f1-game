@@ -30,18 +30,30 @@ fi
 
 # Codex runs each later command in a fresh `bash -lc`, so an `export PATH` here dies with this process: those
 # shells ran the image's Node 24 and failed the mesh-hash snapshots on unchanged code (18 of 18 archived threads).
-# Setup (not --run) persists Node 22 three ways, each idempotent and skipped when not writable: a node symlink in
-# the bin dir (default /usr/local/bin; a real file there is kept as node.pre-apex), a profile.d snippet for login
-# shells, and one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login
-# or ~/.profile). CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
+# Setup (not --run) always persists the Node 22 it ran with, as $setup_dir/node22/bin/node (installed, or a link to
+# a compatible node already on PATH, e.g. nvm's), three ways, each idempotent and skipped when not writable:
+#  - SYSTEM-WIDE as root: a node symlink in the bin dir (default /usr/local/bin) and /etc/profile.d/apex-node22.sh,
+#    so every process in the container, Codex's own tooling and global npm bins included, runs Node 22. Whatever
+#    node the bin dir held (a real file or another symlink) is kept as node.pre-apex; `mv node.pre-apex node`
+#    undoes it. The link dangles if $setup_dir is deleted. CODEX_SETUP_BIN_DIR= / CODEX_SETUP_PROFILE_DIR= (empty)
+#    opt out of either.
+#  - one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login or
+#    ~/.profile); only the login rc covers `bash -lc`.
+# CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
 persist_node22() {
   local bin="$1" env_file="$setup_dir/node22-env.sh" marker='# apex-node22 (tools/env/codex-setup.sh)'
   local bin_dir="${CODEX_SETUP_BIN_DIR-/usr/local/bin}" profile_dir="${CODEX_SETUP_PROFILE_DIR-/etc/profile.d}"
   mkdir -p "$setup_dir"
   printf '%s\ncase "$PATH" in "%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$marker" "$bin" "$bin" > "$env_file"
   if [[ -n "$bin_dir" && -d "$bin_dir" && -w "$bin_dir" ]]; then
-    if [[ -e "$bin_dir/node" && ! -L "$bin_dir/node" ]]; then mv -f "$bin_dir/node" "$bin_dir/node.pre-apex"; fi
-    ln -sfn "$bin/node" "$bin_dir/node"
+    local cur="$bin_dir/node"
+    # Skip when the bin dir already runs this binary (our link from an earlier run, or the active node itself:
+    # linking over it would make a loop).
+    if [[ "$(readlink -f "$cur" 2>/dev/null)" != "$(readlink -f "$bin/node")" ]]; then
+      if [[ -L "$cur" && "$(readlink "$cur")" == "$bin/node" ]]; then :
+      elif [[ -e "$cur" || -L "$cur" ]]; then mv -f "$cur" "$bin_dir/node.pre-apex"; fi
+      ln -sfn "$bin/node" "$cur"
+    fi
   fi
   if [[ -n "$profile_dir" && -d "$profile_dir" && -w "$profile_dir" ]]; then
     cp "$env_file" "$profile_dir/apex-node22.sh"
@@ -77,9 +89,14 @@ if (( $# )); then
   shift
   exec "$@"
 fi
-if [[ -n "$node_dir" ]]; then
-  persist_node22 "$node_dir/bin"
+# Persist even when the setup shell's own node is already 22 (nvm, a rerun): later login shells may not have it.
+persist_bin="$setup_dir/node22/bin"
+if [[ -z "$node_dir" ]]; then
+  active_node="$(readlink -f "$(command -v node)")"
+  mkdir -p "$persist_bin"
+  if [[ "$(readlink -f "$persist_bin/node" 2>/dev/null)" != "$active_node" ]]; then ln -sfn "$active_node" "$persist_bin/node"; fi
 fi
+persist_node22 "$persist_bin"
 printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
 npm ci

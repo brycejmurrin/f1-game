@@ -69,7 +69,7 @@ test("codex-setup.sh persists Node 22 for later shells, idempotently, and warns 
   const script = copyScript(dir, "tools/env/codex-setup.sh");
   stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
   const pin = fs.readFileSync(copyScript(dir, ".nvmrc"), "utf8").trim();
-  assert.equal(pin, "22.23.5");
+  assert.deepEqual(pin.split(".").map((n, i) => (i ? Number.isInteger(+n) : n)), ["22", true, true], `.nvmrc pins a 22.x.y release, got ${pin}`);
   const bin = path.join(dir, "stub-bin");
   const cache = path.join(dir, "npm-cache");
   // The image's Node 24, and an npm whose `install --prefix X ... node-linux-x64@<pin>` lays down a Node 22 stub.
@@ -91,8 +91,8 @@ exit 0`);
   const run = () => spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env });
   const r = run();
   assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-  assert.deepEqual(lines(r.stdout, "Codex setup: using Node"), ["Codex setup: using Node v22.23.5. For new shells use bash tools/env/codex-setup.sh --run <command>."]);
-  assert.deepEqual(lines(r.stdout, "Codex setup: node -v in a new login shell"), ["Codex setup: node -v in a new login shell: v22.23.5"], r.stderr);
+  assert.deepEqual(lines(r.stdout, "Codex setup: using Node"), [`Codex setup: using Node v${pin}. For new shells use bash tools/env/codex-setup.sh --run <command>.`]);
+  assert.deepEqual(lines(r.stdout, "Codex setup: node -v in a new login shell"), [`Codex setup: node -v in a new login shell: v${pin}`], r.stderr);
   assert.deepEqual(lines(r.stderr, "WARN: PID 1"),
     ["WARN: PID 1 is sleep, which does not reap zombies; tooling-fast re-execs under tools/env/with-subreaper.py"]);
 
@@ -109,7 +109,36 @@ exit 0`);
   }
   assert.ok(fs.readFileSync(path.join(env.HOME, ".bashrc"), "utf8").startsWith("# the image's own bashrc\n"), "appends, never replaces");
   const shell = spawnSync("bash", ["-c", '. "$HOME/.bashrc"; node -v'], { encoding: "utf8", env });
-  assert.equal(shell.stdout.trim(), "v22.23.5", "a later shell that reads ~/.bashrc runs Node 22 ahead of the stub Node 24");
+  assert.equal(shell.stdout.trim(), `v${pin}`, "a later shell that reads ~/.bashrc runs Node 22 ahead of the stub Node 24");
+});
+
+test("codex-setup.sh persists an already-active Node 22 and keeps an existing bin-dir symlink as node.pre-apex", (t) => {
+  const dir = fixtureDir(t, "codex-node22-active-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
+  const bin = path.join(dir, "stub-bin");
+  const cache = path.join(dir, "npm-cache");
+  // The setup shell already has Node 22 on PATH (nvm); npm must not be asked to install one.
+  stub(bin, "node", "echo v22.23.5");
+  stub(bin, "npm", `if [[ "$*" == "config get cache" ]]; then echo "${cache}"; exit 0; fi
+[[ "$1" == install ]] && exit 45
+exit 0`);
+  const image = path.join(dir, "image-bin");
+  stub(image, "node", "echo v24.22.3");
+  assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
+  const env = cleanEnv({ PATH: `${bin}:${process.env.PATH}`, ...sandboxEnv(dir, "tini") });
+  const linked = path.join(env.CODEX_SETUP_BIN_DIR, "node");
+  fs.symlinkSync(path.join(image, "node"), linked);
+  const run = () => spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env });
+  for (const attempt of ["first", "second"]) {
+    const r = run();
+    assert.equal(r.status, 0, `${attempt} run\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    assert.equal(fs.readlinkSync(`${linked}.pre-apex`), path.join(image, "node"), `${attempt} run: the old symlink's target is kept`);
+    assert.equal(fs.realpathSync(linked), path.join(bin, "node"), `${attempt} run: the bin dir's node runs the active Node 22`);
+  }
+  // A later login shell whose PATH starts with the image's Node 24 still runs Node 22 through the login rc.
+  const shell = spawnSync("bash", ["-c", '. "$HOME/.profile"; node -v'], { encoding: "utf8", env: { ...env, PATH: `${image}:${process.env.PATH}` } });
+  assert.equal(shell.stdout.trim(), "v22.23.5", shell.stderr);
 });
 
 test("Codex --run selects the local Node 22 across fresh shells and passes arguments and status through", (t) => {
