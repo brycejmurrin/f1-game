@@ -105,6 +105,7 @@ function careerStub(opts = {}) {
       return { ok: true, career: data[f][i].used ? career : null };
     },
     firstFree: (f) => data[f].findIndex((s) => !s.used),
+    usedCount: (fl) => C.slots(fl).filter((s) => s.used).length,
     slotRevision: (f, i) => `${f}:${i}:1`,
     deleteSlot: (f, i, revision) => {
       assert.equal(revision, C.slotRevision(f, i));

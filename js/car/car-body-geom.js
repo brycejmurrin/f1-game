@@ -23,14 +23,13 @@ const CarBodyGeom = (function () {
   }
   function create(context) {
     const {
-      SURFACES, CARBON, DARK, INTAKE, PANEL,
+      SURFACES, CARBON, DARK, INTAKE,
       TYRE_BAND, BRAKE_CALIPER,
       AXLES, CHASSIS, DEFAULT_STYLE, DEFAULT_WING, TEAM_STYLE, BODY_STYLES = {}, teamStyleOf,
       geometry, shadeFlags,
     } = context;
     const { addTri, addQuad, addLoft, addBox, addBlock, addSpan, foilThick, FOIL_CAMBER,
-      foilAt, addWingFoil, addStationLoft, addTopBevel, addBeveledSpan, addBeamBetween,
-      addFairedArm, addWishboneWeb, addTube } = geometry;
+      foilAt, addWingFoil, addStationLoft, addTopBevel, addBeveledSpan, addTube } = geometry;
 
   function styledNoseStations(style) {
     const s = style || DEFAULT_STYLE;
@@ -2010,8 +2009,9 @@ const CarBodyGeom = (function () {
           centre[2] -= depth - 0.006;
           for (let i = 0; i < ring.length; i++) {
             const j = (i + 1) % ring.length;
-            addQuad(out, boundary[i], lip[i], lip[j], boundary[j], color);
-            addQuad(out, lip[i], ring[i], ring[j], lip[j], INTAKE);
+            // Wound like the cap (centre, ring[i], ring[j]): the rim faces forward, the duct walls inward (#12478).
+            addQuad(out, boundary[i], boundary[j], lip[j], lip[i], color);
+            addQuad(out, lip[i], lip[j], ring[j], ring[i], INTAKE);
           }
         }
         for (let i = 0; i < ring.length; i++) {
@@ -2848,7 +2848,7 @@ const CarBodyGeom = (function () {
     return {
       styledNoseStations, noseFlankX, bodySpan, haloHoopPath,
       endplateGeom, wingOf, wingFoilOf, frontCascade, frontBakedCount, frontHalf, frontPlateGeom,
-      aeroFlapsGeom, solveFlapsGeom, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift, rearMainOf,
+      aeroFlapsGeom, buildFlapGeom, aeroFlapAim, wingBandGeom, numberBoard, shapeLift,
       FIN_SHAPES, FIN_SHAPE_IDS, FIN, sharkFinRoot, sharkFinPanel, sharkFinBadge, finOf, finTop,
       COVER_VENT_IDS, SPINE_HEIGHT_IDS, spineRise, COVER_STACK,
       coverProfile, coverFlankX, coverSurfaceY,

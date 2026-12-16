@@ -504,7 +504,7 @@ function create(G) {
     left.textContent = ""; right.textContent = "";
     document.getElementById("cr-backup-span")?.remove();   // never two: the block is rebuilt below
     $("cr-title").textContent = I18n.t("career.modes.title", null, "CAREER MODES");
-    const used = Career.slots().filter((x) => x.used).length;
+    const used = Career.usedCount();
     $("cr-sub").textContent = used
       ? used + (used === 1 ? " career saved" : " careers saved")
       : "Two ways to play a championship";
@@ -809,7 +809,7 @@ function create(G) {
     recBtn.onclick = () => { if (G.soundOn) GameAudio.uiSelect(); openHistory(); };
     left.appendChild(recBtn);
 
-    const used = Career.slots().filter((s) => s.used).length;
+    const used = Career.usedCount();
     const slotBtn = el("button", "cr-card cr-record");
     slotBtn.id = "cr-slots";
     slotBtn.append(
