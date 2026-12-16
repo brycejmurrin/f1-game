@@ -40,6 +40,109 @@ import { prRow, fetchSentinel, watchState } from "./pr-line.mjs";
 import { closingRefs } from "./closing-refs.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
+/** Root files a bare token may name without a slash (same set as brief-from-issue.mjs). */
+const ROOT_FILES = /^(?:AGENTS\.md|CLAUDE\.md|index\.html|sw\.js|package\.json|README\.md)$/;
+/** Top-level dirs an unbackticked token may start with. */
+const BARE_ROOTS = /^(?:js|tools|tests|docs|css|assets|types|scratch|artifacts|\.claude|\.github|\.agents|\.cursor|\.codex|\.githooks)\//;
+
+/** A path token as a repo path; prose symbols and bare names → null. Pure. */
+export function asOwnedPath(tok) {
+  const t = String(tok).trim().replace(/:\d[\d,/-]*$/, "").replace(/\s*\(new\)\s*$/i, "");
+  if (/\s/.test(t) || /^[a-z]+:\/\//i.test(t) || (/[()=<>]/.test(t) && !/^\{/.test(t))) return null;
+  if (/[{}]/.test(t)) return null;
+  if (ROOT_FILES.test(t)) return t;
+  if (!/^\.?[A-Za-z0-9_][\w.-]*\/[\w./*-]*$/.test(t)) return null;
+  return t;
+}
+
+const BRACE_EXPAND_MAX = 64;
+
+/** Expand one `a{b,c}d` brace list (one level, repeated). Refuses empty `{}`, caps at `limit` paths. Pure. */
+export function expandBraces(p, { limit = BRACE_EXPAND_MAX, depth = 0 } = {}) {
+  if (depth > 32 || limit <= 0) return [];
+  const m = /\{([^{}]*)\}/.exec(String(p));
+  if (!m) return [String(p)];
+  if (!m[1].trim() || /^,/.test(m[1]) || /,$/.test(m[1])) return [];
+  const head = p.slice(0, m.index);
+  const tail = p.slice(m.index + m[0].length);
+  const bits = m[1].split(",").map((x) => x.trim()).filter(Boolean);
+  if (!bits.length) return [];
+  const out = [];
+  for (const b of bits) {
+    for (const x of expandBraces(head + b + tail, { limit: limit - out.length, depth: depth + 1 })) {
+      out.push(x);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+/** Split an OWNED-line fragment on commas/semicolons only outside `{…}` braces (whitespace stays in each segment). Pure. */
+export function splitOwnedTokens(plain) {
+  const parts = [];
+  let buf = "", depth = 0;
+  for (const ch of String(plain || "")) {
+    if (ch === "{") depth++;
+    else if (ch === "}" && depth > 0) depth--;
+    if (depth === 0 && /[,;]/.test(ch)) {
+      if (buf.trim()) parts.push(buf.trim());
+      buf = "";
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf.trim()) parts.push(buf.trim());
+  return parts;
+}
+
+/** Trim a comma-segment's trailing prose parenthetical and `(new)`. Pure. */
+export function trimOwnedSegment(seg) {
+  return String(seg || "").trim().replace(/\s*\(new\)\s*$/i, "").replace(/\s+\([^)]*\)\s*$/g, "").trim();
+}
+
+/** A bare root file only as a whole comma segment (optionally `plus <file>`). Pure. */
+function rootFileFromSegment(seg) {
+  const s = trimOwnedSegment(seg);
+  if (!s) return null;
+  const bare = s.replace(/[.,;:)]+$/, "");
+  if (ROOT_FILES.test(bare)) return bare;
+  const plus = bare.match(/^plus\s+(\S+)$/i);
+  return plus && ROOT_FILES.test(plus[1].replace(/[.,;:)]+$/, "")) ? plus[1].replace(/[.,;:)]+$/, "") : null;
+}
+
+const BARE_DIR_DROP = new Set(["tests/", "tools/"]);
+
+/** Repo paths named on a `Files (OWNED):` line: backticked and bare, `{a,b}` expanded, `(new)` stripped, never bare `tests/`. Pure. */
+export function pathsFromOwnedLine(text) {
+  const out = [];
+  const add = (p) => {
+    if (!p || BARE_DIR_DROP.has(p) || out.includes(p)) return;
+    out.push(p);
+  };
+  for (const m of String(text || "").matchAll(/`([^`\n]+)`/g)) {
+    for (const exp of expandBraces(m[1])) add(asOwnedPath(exp.replace(/[.,;:)]+$/, "")));
+  }
+  const plain = String(text || "").replace(/`[^`\n]*`/g, " ");
+  for (const seg of splitOwnedTokens(plain)) {
+    const root = rootFileFromSegment(seg);
+    if (root) { add(root); continue; }
+    const body = trimOwnedSegment(seg);
+    if (!body || /^plus$/i.test(body)) continue;
+    for (const tok of body.split(/\s+/)) {
+      let t = tok.replace(/^[*"']+|[*"'.:]+$/g, "").replace(/\s*\(new\)\s*$/i, "").trim();
+      if (!t || /^(?:plus|and|only|if|the|its|no|reads|touch)$/i.test(t)) continue;
+      for (const expanded of expandBraces(t)) {
+        const bit = expanded.replace(/[.,;:)]+$/, "").replace(/\s*\(new\)\s*$/i, "");
+        if (ROOT_FILES.test(bit)) continue;
+        if (!BARE_ROOTS.test(bit)) continue;
+        if (!/(?:\.[A-Za-z0-9]+|\/)$/.test(bit)) continue;
+        add(asOwnedPath(bit));
+      }
+    }
+  }
+  return out;
+}
+
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
 const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +
