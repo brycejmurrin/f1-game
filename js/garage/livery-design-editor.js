@@ -280,10 +280,7 @@ const GarageLiveryDesignEditor = (function () {
       for (const rule of rules) {
         const off = !rule.when();
         if (rule.pill === null) continue;
-        if (rule.pill) { propIf(rule.pill, "disabled", off); propIf(rule.pill, "title", off ? rule.why : ""); continue; }
-        if (!rule.row) continue;
-        attrIf(rule.row, "aria-disabled", String(off)); propIf(rule.row, "title", off ? rule.why : "");
-        for (const input of rule.row.querySelectorAll("button, input")) propIf(input, "disabled", off);
+        if (rule.pill) { propIf(rule.pill, "disabled", off); propIf(rule.pill, "title", off ? rule.why : ""); }
       }
     });
     // WHY IT IS GREY, ON SCREEN. Every dependency wrote its reason to `title`, a hover tooltip:
