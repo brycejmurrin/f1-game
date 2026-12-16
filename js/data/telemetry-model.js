@@ -309,9 +309,9 @@ const DataTelemetryModel = (function () {
     return isFinite(dt) && dt > limit;
   }
 
-  // All lanes share channel controls. The braking duel uses the first pair.
-  function laneRole(i) {
-    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "EXTRA TRACE";
+  // All lanes share channel controls. The second lane is the default rival until a pair is selected.
+  function laneRole(i, pairIndex) {
+    return i === 0 ? "PRIMARY TRACE" : i === (pairIndex || 1) ? "COMPARISON TRACE" : "EXTRA TRACE";
   }
 
   function summaryTime(t) {

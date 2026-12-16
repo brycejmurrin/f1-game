@@ -106,7 +106,7 @@ test("#9550 m1: tuner-panel, flyby-editor and setup-sheet copies match Dom.rovin
 // lobby.js (net-lobby-lifecycle).
 const REPOINTED = {
   "js/career/career-setup-ui.js": 6, "js/career/season-ui.js": 2,
-  "js/editor/designer.js": 14, "js/data/live.js": 3, "js/data/telemetry-view.js": 5,
+  "js/editor/designer.js": 14, "js/data/live.js": 3, "js/data/telemetry-view.js": 7,
   "js/data/results.js": 1, "js/data/telemetry.js": 1,
   // #9618 m3 (the two whose VM tests load them with a Dom)
   "js/audio/panel.js": 1, "js/perf/phone-recorder.js": 1,
