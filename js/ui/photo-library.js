@@ -143,25 +143,33 @@ function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
   thumb.width = 0; thumb.height = 0;   // release the backing store now (iOS counts canvas memory; homeImage loops)
   return url;
 }
-// Device-only circuit stills share localStorage with saves. Bound each encoded
-// JPEG and read the durable value after a failed write (raw() can hold a retry).
+// Only scan on an explicit save. Count every key and value as UTF-16, including
+// other apps on this origin. At 2M code units a 5 MB store retains at least
+// 1 MB for progress. Smaller or blocked stores can still refuse the write.
 function trackPhoto(track, canvas) {
-  const key = "apex26.trackPhoto." + track.id;
+  const prefix = PhotoStudio.TRACK_PHOTO, trackPhotoKey = prefix + track.id;
   try {
-    if (canvas === undefined) return !!localStorage.getItem(key);
-    if (!canvas) return GameStore.store.rawDel(key);
-    // Keep this optional collection to one million characters in total.
-    // Only inspect other stills on a save, never while browsing the picker.
-    let room = 1000000;
+    if (canvas === undefined) return !!localStorage.getItem(trackPhotoKey);
+    if (!canvas) { localStorage.removeItem(trackPhotoKey); return true; }
+    let available = 2000000 - trackPhotoKey.length, collection = 1000000;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k !== key && k?.startsWith("apex26.trackPhoto.")) room -= localStorage.getItem(k)?.length || 0;
+      if (k === null || k === trackPhotoKey) continue;
+      const length = localStorage.getItem(k)?.length || 0;
+      available -= k.length + length;
+      if (k.startsWith(prefix)) collection -= length;
+      if (available <= 0 || collection <= 0) return false;
     }
+    const room = Math.min(available, collection, 84000);
     for (const edge of [1280, 960, 640, 480]) {
       const image = thumbnail(canvas, edge, edge, 0.76);
-      if (image.startsWith("data:image/jpeg;base64,") && image.length <= Math.min(room, 84000)) return GameStore.store.rawSet("apex26.trackPhoto." + track.id, image);
+      if (image.length > room || !image.startsWith("data:image/jpeg;base64,")) continue;
+      // Atomic and best effort. A cosmetic write must never evict caches or
+      // enter GameStore's save retry queue and bypass the size check later.
+      localStorage.setItem(trackPhotoKey, image);
+      return true;
     }
-  } catch (_) { /* a blocked read or failed canvas encode leaves the old still */ }
+  } catch (_) { /* a blocked read, failed encode or refused write keeps the old image */ }
   return false;
 }
 function homeImage(canvas) {

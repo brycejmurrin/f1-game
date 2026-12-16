@@ -65,7 +65,7 @@ function boot(options = {}) {
   const ctx = vm.createContext({ document: dom.document, window: { dispatchEvent: () => {}, matchMedia: options.matchMedia,
     addEventListener: (type, fn) => windowEvents.set(type, fn),
     removeEventListener: (type, fn) => { if (windowEvents.get(type) === fn) windowEvents.delete(type); } },
-    localStorage: { get length() { return storage.size; }, key: i => [...storage.keys()][i], getItem: (k) => storage.get(k), setItem: (k, v) => { if (options.storageFull) throw new Error("Quota"); storage.set(k, v); }, removeItem: (k) => storage.delete(k) },
+    localStorage: options.localStorage || { get length() { return storage.size; }, key: i => [...storage.keys()][i], getItem: (k) => storage.get(k), setItem: (k, v) => { if (options.storageFull) throw new Error("Quota"); storage.set(k, v); }, removeItem: (k) => storage.delete(k) },
     CustomEvent: class {}, URL: { createObjectURL: () => "blob:photo", revokeObjectURL: () => {} },
     Log: { info: () => {}, warn: () => {} }, Tracks: { sample: (_t, s, out) => {
       out.p = [s, 2, 0]; out.t = [1, 0, 0]; out.r = [0, .6, .8]; // the right vector after banking
@@ -84,7 +84,7 @@ function boot(options = {}) {
     DrivingLine: { shown: () => true, setPhoto: () => {} },
     GameStore: { store: { get: (k, d) => (k === "homeScene" ? scene.value : d), set: (k, v) => { if (k === "homeScene") scene.value = v; },
       // js/core/store.js rawSet/rawDel: false (never a throw) when the write fails.
-      rawSet: (k, v) => { try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
+      rawSet: (k, v) => { options.onRawSet?.(k); try { ctx.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
       rawDel: (k) => { try { ctx.localStorage.removeItem(k); return true; } catch (_) { return false; } } } },
     createImageBitmap: options.bitmap || (async () => ({ width: 1024, height: 768, close: () => {} })) });
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/setting-row.js", import.meta.url), "utf8"), ctx);
@@ -2510,6 +2510,8 @@ test("circuit preview uses the captured circuit and survives Studio close indepe
   assert.equal(use.hidden, false);
   assert.equal(use.textContent, "USE FOR CIRCUIT SELECT · Monza");
   assert.equal(reset.hidden, true);
+  assert.equal(b.PS.state().captured, true);
+  assert.equal(b.api.state().captured, true);
   b.G.track.def = { id: "spa", name: "Spa" };
   use.click();
   assert.equal(b.storage.get("apex26.trackPhoto.monza"), "data:image/jpeg;base64,ZmFrZQ==");
@@ -2526,7 +2528,8 @@ test("circuit preview uses the captured circuit and survives Studio close indepe
 });
 
 test("a full device keeps the old circuit photo and reports the failure", async () => {
-  const b = boot({ storageFull: true });
+  const queued = [];
+  const b = boot({ storageFull: true, onRawSet: k => queued.push(k) });
   b.G.track.def = { id: "monza", name: "Monza" };
   b.storage.set("apex26.trackPhoto.monza", "previous");
   b.api.open();
@@ -2534,6 +2537,7 @@ test("a full device keeps the old circuit photo and reports the failure", async 
   b.dom.byId("ps-track-photo").click();
   assert.equal(b.dom.byId("ps-message").textContent, "Circuit image could not be updated. Restore another circuit image to free space.");
   assert.equal(b.storage.get("apex26.trackPhoto.monza"), "previous");
+  assert.deepEqual(queued, [], "a refused cosmetic write never enters the save retry queue");
 });
 
 test("a failed recapture cannot retarget the previous photo to a different circuit", async () => {
@@ -2568,4 +2572,51 @@ test("circuit photos reserve room for saves and a replacement can reuse its slot
   await b.api.capture();
   b.dom.byId("ps-track-photo").click();
   assert.equal(b.storage.get("apex26.trackPhoto.spa"), "data:image/jpeg;base64,ZmFrZQ==");
+});
+
+test("circuit stills leave space for the next career save including unrelated origin keys", async () => {
+  const data = new Map([["apex26.photoBackground", "a".repeat(1400000)], ["other-app", "b".repeat(500000)]]);
+  const localStorage = {
+    get length() { return data.size; }, key: i => [...data.keys()][i], getItem: k => data.get(k),
+    setItem(k, v) {
+      let units = k.length + v.length;
+      for (const [key, value] of data) if (k !== key) units += key.length + value.length;
+      if (units * 2 > 5000000) throw new Error("Quota");
+      data.set(k, v);
+    },
+  };
+  const photo = "data:image/jpeg;base64," + "a".repeat(80000);
+  const b = boot({ localStorage, thumbnail: () => photo });
+  b.G.track.def = { id: "spa" };
+  b.api.open();
+  await b.api.capture();
+  b.dom.byId("ps-track-photo").click();
+  assert.equal(data.get("apex26.trackPhoto.spa"), photo);
+  b.G.track.def = { id: "monza" };
+  await b.api.capture();
+  b.dom.byId("ps-track-photo").click();
+  const career = JSON.stringify({ history: "c".repeat(500000) });
+  localStorage.setItem("apex26.career", career);
+  assert.equal(data.get("apex26.career"), career);
+  assert.equal(data.has("apex26.trackPhoto.monza"), false);
+  assert.equal(data.get("apex26.trackPhoto.spa"), photo);
+  assert.equal(data.get("other-app").length, 500000);
+});
+
+test("PhotoLibrary averages RGB on the final sample and keeps that frame's alpha", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  const frames = [], sums = new Uint32Array(3);
+  const draw = {
+    drawImage(src) { this.image = src.image; }, getImageData() { return this.image; },
+    putImageData(image) { frames.push([...image.data]); },
+  };
+  for (const [i, rgb] of [[0, [10, 90, 200, 31]], [1, [20, 70, 0, 75]]]) {
+    const src = { width: 1, height: 1, image: { data: new Uint8ClampedArray(rgb) } };
+    ctx.PhotoLibrary.accumulate(src, { width: 1, height: 1 }, draw, sums, 2, i === 1);
+    assert.equal(src.width, 0);
+    assert.equal(src.height, 0);
+    assert.equal(frames.length, i);
+  }
+  assert.deepEqual(frames, [[15, 80, 100, 75]]);
 });

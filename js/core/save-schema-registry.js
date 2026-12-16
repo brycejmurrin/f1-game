@@ -59,7 +59,8 @@ const SaveSchemaRegistry = (function () {
   const AUTHORED_ID = "[A-Za-z0-9_-]{1,64}$";   // an authored garage row the mirror keeps: a bounded id
 
   const PREFIX = [
-    { re: /^trackPhoto\./, section: "device", owner: "js/ui/photo-library.js", lane: "raw", v: 1, validate: validators.string },
+    { re: /^trackPhoto\./, section: "device", owner: "js/ui/photo-library.js", lane: "raw", v: 1,
+      validate: v => typeof v === "string" && v.length <= 84000 && v.startsWith("data:image/jpeg;base64,") },
     { re: /^parts\./, section: "garage", mirrorRe: new RegExp("^parts\\." + AUTHORED_ID), owner: "js/garage/setup-sheet.js", lane: "json", v: 1, validate: validators.json },
     { re: /^livery\./, section: "garage", mirrorRe: new RegExp("^livery\\.(?:custom\\.)?" + AUTHORED_ID), owner: "js/car/custom-liveries.js", lane: "json", v: 1, validate: validators.json },
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },

@@ -21,6 +21,7 @@ const PhotoStudio = (function () {
   function focalMm(fov, aspect) {
     return 18 / (Math.tan(fov / 2) * aspect);
   }
+  const TRACK_PHOTO = "apex26.trackPhoto.";
   const KEYS = { landscape: "apex26.photoBackground", portrait: "apex26.photoBackgroundPortrait" };
   const orient = () => { try { return window.innerHeight > window.innerWidth ? "portrait" : "landscape"; } catch (_) { return "landscape"; } };
   const readSlot = (slot) => { try { const v = localStorage.getItem(KEYS[slot]); return v && /^data:image\/(jpeg|png);base64,/.test(v) && v.length < 1.5e6 ? v : ""; } catch (_) { return ""; } };
@@ -196,6 +197,7 @@ const PhotoStudio = (function () {
   }
   // No eager ensureBody(): bare specs load this stub without Log/ScriptLoader (#4978).
   return Object.freeze({
+    TRACK_PHOTO,
     create, text, shareCancelled, background, setBackground, slotFor, orient, crop, filename, focalFov, focalMm,
     DEFAULT_FRAME, ZOOM_MAX, parseFrame, clampFrame, frameCss, frame, setFrame, shownSlot, imageAspect, adjust,
     lens: () => live?.lens(),

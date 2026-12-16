@@ -1099,7 +1099,7 @@ function showStill(t, fallback = false) {
   const img = document.getElementById("sel-still");
   if (!img) return;
   let photo;
-  try { if (!fallback) photo = localStorage.getItem("apex26.trackPhoto." + t.id); } catch (_) { /* blocked */ }
+  try { if (!fallback) photo = localStorage.getItem(PhotoStudio.TRACK_PHOTO + t.id); } catch (_) { /* blocked */ }
   if (!photo?.startsWith("data:image/jpeg;base64,") || photo.length > 84000) photo = "";
   const src = photo || "assets/stills/" + t.id + ".webp";
   if (!img.hidden && img.dataset.id === t.id && img.src.endsWith(src)) return;

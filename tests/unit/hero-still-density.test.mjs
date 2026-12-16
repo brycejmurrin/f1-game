@@ -37,6 +37,7 @@ function picker(connection = null, localStorage) {
     getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null), removeAttribute: (k) => attrs.delete(k),
   };
   const ctx = { localStorage, document: { getElementById: (id) => (id === "sel-still" ? img : null) }, navigator: { connection } };
+  vm.runInNewContext(fs.readFileSync(absSrc("js/ui/photo-studio.js"), "utf8"), ctx, { filename: absSrc("js/ui/photo-studio.js") });
   vm.runInNewContext(block + "\nthis.api = { showStill, stillSrcset, STILL_1X_ONLY };", ctx, { filename: absSrc("js/ui/select-screen.js") });
   return { ...ctx.api, img, attr: img.getAttribute };
 }

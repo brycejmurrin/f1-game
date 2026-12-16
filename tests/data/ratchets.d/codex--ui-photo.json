@@ -5,6 +5,7 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": -81
+    "eagerCodeBytes": -119,
+    "typeofGuards": -4
   }
 }
