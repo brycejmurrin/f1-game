@@ -306,47 +306,11 @@ const GhostShare = (function () {
     } catch (_) { return unavailable; }
   }
 
-  function findFloorIndex(values, value) {
-    let lo = 0, hi = values.length - 1;
-    if (value <= values[0]) return 0;
-    if (value >= values[hi]) return hi;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (values[mid] <= value) lo = mid; else hi = mid - 1;
-    }
-    return lo;
-  }
   function activeGhost() { return hasGuest() ? guestSlot.ghost : null; }
   function bestTime() { const g = activeGhost(); return g ? g.time : Infinity; }
-  function at(time) {
-    const g = activeGhost();
-    if (!g) return null;
-    const n = g.t.length;
-    if (time >= g.t[n - 1]) {
-      atOut.s = g.s[n - 1]; atOut.x = g.x[n - 1]; atOut.done = true; return atOut;
-    }
-    if (time <= g.t[0]) {
-      atOut.s = g.s[0]; atOut.x = g.x[0]; atOut.done = false; return atOut;
-    }
-    const i = findFloorIndex(g.t, time), j = Math.min(i + 1, n - 1);
-    const span = g.t[j] - g.t[i];
-    const f = span > 1e-6 ? Math.max(0, Math.min(1, (time - g.t[i]) / span)) : 0;
-    atOut.s = g.s[i] + (g.s[j] - g.s[i]) * f;
-    atOut.x = g.x[i] + (g.x[j] - g.x[i]) * f;
-    atOut.done = false;
-    return atOut;
-  }
-  function timeAt(distance) {
-    const g = activeGhost();
-    if (!g) return null;
-    if (distance <= g.s[0]) return g.t[0];
-    const n = g.s.length;
-    if (distance >= g.s[n - 1]) return g.t[n - 1];
-    const i = findFloorIndex(g.s, distance), j = Math.min(i + 1, n - 1);
-    const span = g.s[j] - g.s[i];
-    const f = span > Ghost.MIN_SAMPLE_SPAN ? Math.max(0, Math.min(1, (distance - g.s[i]) / span)) : 0;
-    return g.t[i] + (g.t[j] - g.t[i]) * f;
-  }
+  // Ghost's sampler (#12459 H2): one finite guard and one MIN_SAMPLE_SPAN gate.
+  function at(time) { return Ghost.sampleAt(activeGhost(), time, atOut); }
+  function timeAt(distance) { return Ghost.sampleTimeAt(activeGhost(), distance); }
 
   function hashCode(hash = "") {
     const match = hash.match(/(?:^#|&)ghost=([^&]+)/);
