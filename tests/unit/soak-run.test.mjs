@@ -42,7 +42,7 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
     cancelAnimationFrame: () => { calls.cancel++; },
     document: { hidden: false, addEventListener(t, f) { calls.vis = f; }, removeEventListener() { calls.vis = null; }, getElementById: (id) => (id === "pausebtn" ? { click() { calls.pauseClicks++; } } : null) },
     window: { addEventListener(t, f) { (calls.win ||= {})[t] = f; }, removeEventListener(t) { if (calls.win) delete calls.win[t]; } },
-    PitGeom: { inWindow: () => false, APPROACH_M: 100 },
+    PitGeom: { inWindow: () => false, APPROACH_M: 100, CRAWL_V: 3, BOX_TOL: 0.5 },
     Tracks, CamModes: { CAM_MODES: [{ id: "tv" }, { id: "chase" }] },
     Log: { info() {} }, M4: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)) },   // the shared clamp soak-run.js calls
     PhoneRecorder: { start() { calls.recStart++; ctx.PhoneRecorder._on = true; return true; }, stop() { calls.recStop++; ctx.PhoneRecorder._on = false; }, isOn: () => !!ctx.PhoneRecorder._on },
@@ -540,6 +540,47 @@ test("drive: `seconds` ends as its own success and `laps` on the lap count", asy
   r.G.player.lap = 1; r.frame(16);
   assert.equal((await r.p).reason, "laps");
   assert.equal(r.G._testInput, null);
+});
+
+test("box policy resets the still timer while the car moves so vMax is not forced to crawl speed", () => {
+  const { SoakRun, G } = rig();
+  G.state = "race";
+  G.player.pitArmed = true;
+  G.player.pitState = "lane";
+  G.pits = {
+    zoneOf: () => ({ side: 1 }),
+    inLane: () => true,
+    boxThroughFor: () => 100,
+    info: () => ({ atM: 95 }),
+    moveM: 5,
+    limit: () => 14,
+    approachV: () => 12,
+    laneX: () => 0,
+    laneCentre: () => 0,
+    boxSquare: () => false,
+    arm: () => true,
+  };
+  const drive = SoakRun.policy("box");
+  const dt = 1 / 60;
+  let vMaxNotCrawl = true;
+  for (let i = 0; i < 200; i++) {
+    G.player.speed = i % 2 === 0 ? 0 : 5;
+    const before = G.player.speed;
+    const input = drive.step(dt);
+    assert.ok(input, "box policy returns input in the pit bay");
+    if (before >= 0.3 && G.player.speed >= 0.3) {
+      if (input.brake) vMaxNotCrawl = false;
+    }
+  }
+  assert.equal(vMaxNotCrawl, true, "moving steps must not keep vMax at CRAWL_V after short stops");
+});
+
+test("probe returns through wrapPi when the player heading is not finite", () => {
+  const { SoakRun, G } = rig();
+  G.state = "race";
+  G.player.head = Infinity;
+  const input = SoakRun.control(G, { hold: 30, stalled: 0, lastS: null }, 1 / 60);
+  assert.ok(input && typeof input.steer === "number" && Number.isFinite(input.steer));
 });
 
 test("drive: a policy that throws ends the drive at once and hands the input back (no steering on after a fault)", async () => {

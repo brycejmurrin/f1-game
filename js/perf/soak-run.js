@@ -45,7 +45,12 @@ const SoakRun = (function () {
   let _run = null;                     // { raf, t0, started, ... } while active
   let _last = { state: "idle", reason: "" };
 
-  function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function wrapPi(a) {
+    if (!Number.isFinite(a)) return 0;
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
 
   // The road under the player, as probe()/scan() in js/agent/apex.js read it.
   function probe(G) {
@@ -280,7 +285,7 @@ const SoakRun = (function () {
           aim.x = pits.laneCentre(hw, side, c.s);
           const sq = pits.boxSquare(c);
           aim.vMax = Math.min(10, sq ? aim.vMax : Math.max(aim.vMax, PitGeom.CRAWL_V));
-          still = Math.abs(c.speed) < 0.3 ? still + dt : still;
+          still = Math.abs(c.speed) < 0.3 ? still + dt : 0;
           if (still > 1.5) aim.vMax = PitGeom.CRAWL_V;
         }
       } else if (complex && PitGeom.inSpan(pl.sA, pl.sIn, c.s, L)) {
