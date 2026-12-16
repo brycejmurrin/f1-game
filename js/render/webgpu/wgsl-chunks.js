@@ -2134,7 +2134,7 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
       let lit = pvLit;
       if (finishId == 71) {   // truematte
         let tmAlb = mix(vec3<f32>(pvA), albedo, vec3<f32>(0.55));
-        color = tmAlb * (pow(min(pvLit, 0.85), 0.55) * 0.82) + vec3<f32>(dot(F.ambSky.xyz, vec3<f32>(0.299, 0.587, 0.114)) * 0.10 + 0.03)
+        color = tmAlb * (pow(clamp(pvLit, 1e-4, 0.85), 0.55) * 0.82) + vec3<f32>(dot(F.ambSky.xyz, vec3<f32>(0.299, 0.587, 0.114)) * 0.10 + 0.03)
           + mix(vec3<f32>(0.62), albedo, vec3<f32>(0.35)) * (0.55 * smoothstep(0.25, 0.95, pvG) * pvEdge);
       } else if (finishId == 72) {
         var pwT = mix(vec3<f32>(1.0, 0.92, 0.80), vec3<f32>(0.70, 0.82, 1.05), vec3<f32>(smoothstep(0.10, 0.70, pvG)));
