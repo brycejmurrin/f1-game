@@ -454,6 +454,8 @@ function replayContactFixture(count = 2) {
   const replay = vm.runInContext("RealReplay", ctx).create(G, { photoState: { mode: false } });
   assert.equal(replay.start({ script: { drivers }, traces, seats: new Map(cars.map((c, i) => [c, drivers[i]])), follow: "C0" }), true);
   replay.seek(0.1);
+  // The replay now holds two posed bodies apart (#12754); restore the recorded overlap these solver tests probe.
+  cars[0].x = cars[1].x = 4;
   const create = (owner) => vm.runInContext("Collide", ctx).create(G, () => { effects++; }, owner);
   return { ctx, G, replay, create, counters: () => ({ incidents, debris, effects, writebacks }) };
 }
@@ -565,7 +567,8 @@ test("paused WATCH keeps overlapping traces and ignores manual recover in the re
       assert.equal(liveDirector.status().cuts, 0);
       watched[2][flag] = false;
     }
-    assert.ok(watched[2].x > Tracks.wallAt(g.G.track, watched[2].s, 1), "the replay pit-lane pose lies beyond the local driving barrier");
+    // The trace sits 12 m right, past Baku's wall here (no pit lane): WATCH keeps the body inside it (#12754).
+    assert.ok(watched[2].x > 2 && watched[2].x < Tracks.wallAt(g.G.track, watched[2].s, 1), "the replay keeps a past-the-wall trace inside the barrier");
     // Pose fields the collider / RECOVER must not rewrite. Speed is intentionally
     // zeroed while paused so engine/rival audio hear a standing car (real-replay
     // tick); reposing resumes it from the trace — do not assert speed here.
