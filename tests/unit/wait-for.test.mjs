@@ -267,8 +267,9 @@ test("--merged <sha>: parsed, polled no faster than 30 s, judged through the dep
 
 test("waiterCommand prints the ONE background waiter line, repo-relative, regex single-quoted (#8052 R1)", async () => {
   const { waiterCommand } = await import("../../tools/ci/wait-for.mjs");
-  const prev = process.env.CURSOR_AGENT;
+  const prev = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
   delete process.env.CURSOR_AGENT;
+  delete process.env.CODEX_THREAD_ID;
   try {
     const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
     assert.equal(line, "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
@@ -277,6 +278,8 @@ test("waiterCommand prints the ONE background waiter line, repo-relative, regex 
   } finally {
     if (prev === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prev;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID;
+    else process.env.CODEX_THREAD_ID = prevCodex;
   }
   // The printed line parses: it is a command wait-for itself accepts.
   const p = parseArgs(["--background", "--timeout", "45", "--log-matches", "artifacts/logs/floor-x.log", "^= "]);
@@ -299,5 +302,24 @@ test("waiterCommand under CURSOR_AGENT prints the 9-minute foreground form and s
   } finally {
     if (prev === undefined) delete process.env.CURSOR_AGENT;
     else process.env.CURSOR_AGENT = prev;
+  }
+});
+
+test("waiterCommand under CODEX_THREAD_ID prints the foreground form, never --background (#12798 L1)", async () => {
+  const { waiterCommand } = await import("../../tools/ci/wait-for.mjs");
+  const prev = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CURSOR_AGENT;
+  process.env.CODEX_THREAD_ID = "thread-1";
+  try {
+    const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
+    assert.equal(line, "node tools/ci/wait-for.mjs --log-matches artifacts/logs/floor-x.log '^= ' --timeout 9 # exit 124: run once more, then report");
+    assert.doesNotMatch(line, /--background/);
+    const p = parseArgs(["--log-matches", "artifacts/logs/floor-x.log", "^= ", "--timeout", "9"]);
+    assert.equal(p.background, false);
+  } finally {
+    if (prev === undefined) delete process.env.CURSOR_AGENT;
+    else process.env.CURSOR_AGENT = prev;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID;
+    else process.env.CODEX_THREAD_ID = prevCodex;
   }
 });
