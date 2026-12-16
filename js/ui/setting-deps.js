@@ -354,13 +354,13 @@ const SettingDeps = (function () {
   // Where a reason LINE goes for a control with no one-line label: after its button group.
   const groupOf = (el) => (el.closest && el.closest(".opt-row, .balanced-row, .player-tool-row, .as-profile-row, .td-chips, .td-row, .dh-export-row")) || el;
 
-  function whyEl(rule, el, n) {
+  function whyEl(rule, el, n, create) {
     const labelled = isRow(el) || (el.tagName !== "BUTTON" && rowOf(el) !== el && rowOf(el).querySelector(".tune-label"));
     if (labelled) {
       const base = el.id || rule.key + "-" + n;
       const rid = base + "-why";
       let r = byId(rid);
-      if (!r) {
+      if (!r && create) {
         r = doc().createElement("span");
         r.setAttribute("data-dep-reason", "label");
         r.setAttribute("aria-hidden", "true");
@@ -374,7 +374,7 @@ const SettingDeps = (function () {
     const attr = "data-why-" + rule.key;
     let rid = g.getAttribute(attr);
     let r = rid ? byId(rid) : null;
-    if (!r) {
+    if (!r && create) {
       rid = rule.key + "-why-" + n;
       r = doc().createElement("p");
       r.setAttribute("data-dep-reason", "line");
@@ -399,7 +399,8 @@ const SettingDeps = (function () {
       const greyed = !row.hasAttribute("data-dep-off")
         && ((c.disabled && !c.hasAttribute("data-dep-disabled")) || c.getAttribute("aria-disabled") === "true");
       const ctrls = isRow(el) ? controlsOf(el) : [c];
-      const r = why || greyed ? whyEl(rule, el, n) : null;
+      // A reason that disappeared still needs its old line and ARIA link cleared.
+      const r = whyEl(rule, el, n, greyed && why);
       if (greyed && why) {
         if (r.textContent !== why) r.textContent = why;
         if (r.hidden) r.hidden = false;

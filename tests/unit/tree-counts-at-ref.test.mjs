@@ -8,7 +8,7 @@ import cp from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { load, entry } from "../../tools/check/ratchets.mjs";
-import { AT_REF, AT_REF_EXEMPT, changedJsSince, perFileAt, sourceSliceTestsReport } from "../../tools/check/tree-counts.mjs";
+import { AT_REF, AT_REF_EXEMPT, changedJsSince, perFileAt, shellNodesIn, sourceSliceTestsReport } from "../../tools/check/tree-counts.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
 
@@ -43,6 +43,16 @@ test("sourceSliceTests at HEAD equals a full walk of HEAD's tests/", async (t) =
     && !f.split("/").slice(1, -1).some((d) => d === "data" || /fixtures?$/.test(d)));
   const files = scanned.map((file) => ({ file, text: cp.execFileSync("git", ["show", `HEAD:${file}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }) }));
   assert.equal(await AT_REF.sourceSliceTests("HEAD"), sourceSliceTestsReport(files).length);
+});
+
+// #12673: shellNodes (slack 25, not exact) had no at-ref measure, so a branch's own shell cut that met the tip's own
+// cut on a sync left the merge LOOSE with no --lower-only cure.
+test("shellNodes at HEAD counts HEAD's index.html tags less script/link", (t) => {
+  assert.equal(shellNodesIn('<div><script src="a"></script><link rel="x"><p>x</p></div>'), 2);
+  let html;
+  try { html = cp.execFileSync("git", ["show", "HEAD:index.html"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }); }
+  catch { t.skip("no git history in this checkout"); return; }
+  assert.equal(AT_REF.shellNodes("HEAD"), shellNodesIn(html));
 });
 
 // #11485 m1: gWritesAt's changed list once ran `git diff` with rename detection and no untracked files, so a renamed

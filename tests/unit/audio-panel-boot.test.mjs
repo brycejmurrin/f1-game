@@ -324,6 +324,136 @@ test("PLAY on a stalled music card retries instead of disabling music", () => {
   assert.equal(calls.filter((c) => c === "setMusicEnabled:false").length, 1, calls.join(" "));
 });
 
+test("the music and pause cards follow Spotify without turning off the music switch", () => {
+  let paused = false, notify, toggles = 0;
+  const SpotifyMusic = {
+    connected: () => true, sourceActive: () => true,
+    status: () => ({ state: "connected", paused }),
+    onChange(fn) { notify = fn; },
+    togglePlayback() { toggles++; paused = !paused; notify(); },
+  };
+  const { calls, dom, G, GameAudio } = boot({ soundOn: true, musicEnabled: true, extra: { SpotifyMusic } });
+  dom.byId("audioset").hidden = false;
+  GameAudio.trackName = () => "Song from phone";
+  calls.length = 0;
+  paused = true;
+  notify();
+  for (const prefix of ["as", "pm"]) {
+    assert.equal(dom.byId(prefix + "-now").textContent, "Song from phone");
+    assert.equal(dom.byId(prefix + "-play").getAttribute("aria-label"), "Play music");
+    assert.equal(dom.byId(prefix + "-skip").disabled, false);
+  }
+  dom.byId("as-play").onclick();
+  assert.equal(dom.byId("as-play").getAttribute("aria-label"), "Pause music");
+  dom.byId("audioset").hidden = true;
+  dom.byId("pausemenu").hidden = false;
+  dom.byId("pm-play").onclick();
+  assert.equal(dom.byId("pm-play").getAttribute("aria-label"), "Play music");
+  assert.equal(toggles, 2);
+  assert.equal(G.musicEnabled, true);
+  assert.deepEqual(calls.filter(c => c.startsWith("setMusicEnabled:")), []);
+});
+
+test("a muted Spotify card still lifts the game audio gates", () => {
+  let toggles = 0;
+  const SpotifyMusic = {
+    connected: () => true, sourceActive: () => true,
+    status: () => ({ state: "connected", paused: true }),
+    togglePlayback() { toggles++; },
+  };
+  for (const soundOn of [true, false]) {
+    const { dom, G } = boot({ soundOn, musicEnabled: !soundOn, extra: { SpotifyMusic } });
+    dom.byId("as-play").onclick();
+    assert.equal(G.soundOn, true);
+    assert.equal(G.musicEnabled, true);
+    assert.equal(toggles, 0);
+  }
+});
+
+test("Pause creates one Spotify shortcut and restores focus to Resume after disconnect", () => {
+  let connected = false, notify, restore, opener;
+  const SpotifyMusic = {
+    sourceActive: () => false, connected: () => connected, status: () => ({ state: connected ? "connected" : "configured" }),
+    onChange(fn) { notify = fn; },
+    openPanel(fromPause, origin, focus) {
+      assert.equal(fromPause, true);
+      restore = focus;
+      opener = origin;
+    },
+  };
+  const Screens = { row: id => id === "pausemenu" ? { focus: "pm-resume" } : null };
+  const { dom } = boot({soundOn:true, musicEnabled:true, extra:{SpotifyMusic, Screens}});
+  const tray = dom.byId("pm-quick-doors"), help = dom.byId("pm-howto");
+  dom.byId("pausemenu").appendChild(dom.byId("pm-resume"));
+  tray.appendChild(help);
+  dom.byId("pausemenu").hidden = false;
+  connected = true;
+  notify();
+  notify();
+  const shortcut = tray.children[0];
+  assert.equal(tray.children.length, 2);
+  assert.equal(shortcut.id, "pm-spotify");
+  assert.equal(shortcut.type, "button");
+  assert.equal(shortcut.getAttribute("aria-controls"), "spotifypanel");
+  shortcut.onclick();
+  assert.equal(opener, shortcut);
+  restore();
+  assert.equal(dom.document.activeElement, shortcut);
+  connected = false;
+  notify();
+  assert.equal(shortcut.hidden, true);
+  restore();
+  assert.equal(dom.document.activeElement?.id, "pm-resume");
+});
+
+test("the pause title opens the live Spotify player by tap, Enter or Space only while active", () => {
+  const opens = [];
+  let active = true, connected = true, notify;
+  const SpotifyMusic = {
+    connected: () => connected, sourceActive: () => active,
+    status: () => ({ state: "connected", paused: true }),
+    onChange(fn) { notify = fn; },
+    openPanel(fromPause, origin) { assert.equal(origin, title); opens.push(fromPause); },
+  };
+  const { dom, G, GameAudio } = boot({ soundOn: true, musicEnabled: true, extra: { SpotifyMusic } });
+  dom.byId("audioset").hidden = true;
+  const menu = dom.byId("pausemenu"), title = dom.byId("pm-now");
+  menu.hidden = false;
+  GameAudio.trackName = () => "From phone";
+  notify();
+  assert.equal(title.getAttribute("role"), "button");
+  assert.equal(title.getAttribute("tabindex"), "0");
+  assert.equal(title.getAttribute("aria-label"), "From phone — Open Spotify player");
+  assert.equal(dom.byId("as-now").getAttribute("role"), null);
+  title.onclick();
+  const keys = [];
+  for (const key of ["Enter", " ", "ArrowDown"]) {
+    title.onkeydown({ key, preventDefault() { keys.push(key); }, stopPropagation() {} });
+  }
+  assert.deepEqual(keys, ["Enter", " "]);
+  assert.deepEqual(opens, [true, true, true]);
+  // Changes between the label update and activation must take effect immediately.
+  menu.hidden = true;
+  title.onclick();
+  menu.hidden = false;
+  G.soundOn = false;
+  title.onclick();
+  G.soundOn = true;
+  G.musicEnabled = false;
+  title.onclick();
+  G.musicEnabled = true;
+  connected = false;
+  title.onclick();
+  connected = true;
+  active = false;
+  title.onclick();
+  notify();
+  assert.equal(opens.length, 3);
+  for (const attr of ["role", "tabindex", "aria-label", "aria-haspopup", "aria-controls"]) {
+    assert.equal(title.getAttribute(attr), null);
+  }
+});
+
 test("MY TRACKS waits for the saved library and the cards follow playlist changes", async () => {
   const { calls, GameAudio, dom } = boot({ soundOn: true, musicEnabled: true, data: { musicSource: "user" },
     extra: { MusicLib: { init: () => Promise.resolve() } } });
