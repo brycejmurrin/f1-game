@@ -35,6 +35,10 @@ const CustomTracks = (function () {
     // 388 MB). The loose ceiling lets a red work-in-progress draft restore while
     // still refusing the tab-freezing ones.
     loopMax: 14000, loopMaxLoose: 20000,
+    // Steepest chord a stored design keeps (capGrade, #12607): the validator's
+    // red, 15 % over 40 m, allows at most 6 m on one 8 m chord, so a sound
+    // design keeps its id; a 0/60 m zigzag (750 %) is rescaled.
+    gradeMax: 0.75,
   });
   // Road-edge styles the designer authors (mesh.js buildKerbs). Default flat
   // matches the engine's historic ribbon so older saves keep their look + id.
@@ -74,21 +78,47 @@ const CustomTracks = (function () {
     const out = [];
     for (const p of pts) {
       if (!Array.isArray(p) || p.length < 2) return null;
-      const x = +p[0], z = +p[1];
+      // Numbers only: `+null` and `+""` are a finite 0, which moved a corrupt or
+      // hostile point to the map origin instead of refusing the design (#12607).
+      const x = p[0], z = p[1];
+      if (typeof x !== "number" || typeof z !== "number") return null;
       if (!fin(x) || !fin(z) || Math.abs(x) > LIMITS.coord || Math.abs(z) > LIMITS.coord) return null;
       out.push([q(x), q(z)]);
     }
     return out;
   }
+  /** One height onto the ±rise lattice (ElevPresets.clampH is this). */
+  const clampRise = (h) => q(Math.min(LIMITS.rise, Math.max(-LIMITS.rise, h))) || 0;
+  /** Steepest node-to-node grade of heights h over pts, closing chord included. */
+  function steepestChord(pts, h) {
+    let worst = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d > 0) worst = Math.max(worst, Math.abs(h[(i + 1) % pts.length] - h[i]) / d);
+    }
+    return worst;
+  }
+  /** ElevPresets.sample's grade rule (keep in step): rescale the profile until
+   *  the steepest chord is ≤ max (re-quantising can push one back over), else
+   *  flat. A profile already under max is returned as is. */
+  function capGrade(pts, h, max) {
+    let out = h;
+    for (let pass = 0; pass < 8; pass++) {
+      const worst = steepestChord(pts, out);
+      if (!(worst > max)) return out;
+      const k = max / worst;
+      out = out.map((v) => clampRise(v * k));
+    }
+    return steepestChord(pts, out) > max ? out.map(() => 0) : out;
+  }
   /** Parallel node heights (metres). Missing / short → zeros (old saves load flat).
-   *  Same ±rise lattice as a cosine bump's rise. Always length === pts.length. */
+   *  Same ±rise lattice as a cosine bump's rise. Always length === pts.length.
+   *  No grade cap: sanitize() applies capGrade on the strict path. */
   function sanitizeHeights(pts, heights) {
     const n = pts.length, out = new Array(n);
     const src = Array.isArray(heights) ? heights : null;
-    for (let i = 0; i < n; i++) {
-      const h = src && i < src.length && fin(+src[i]) ? +src[i] : 0;
-      out[i] = q(Math.min(LIMITS.rise, Math.max(-LIMITS.rise, h))) || 0;
-    }
+    for (let i = 0; i < n; i++) out[i] = clampRise(src && i < src.length && fin(+src[i]) ? +src[i] : 0);
     return out;
   }
   const heightsFlat = (h) => { for (let i = 0; i < h.length; i++) if (h[i]) return false; return true; };
@@ -207,12 +237,18 @@ const CustomTracks = (function () {
     if (!loose && L < LIMITS.loopMin) return null;
     // Before anything walks this design: a loop thousands of km long is refused here.
     if (perimeter > (loose ? LIMITS.loopMaxLoose : LIMITS.loopMax)) return null;
-    const heights = sanitizeHeights(pts, raw.heights);
+    const rawHeights = sanitizeHeights(pts, raw.heights);
+    // Grade-capped like BUMP: a share code or lobby design goes from here to
+    // TrackDef.fromRaw unvalidated (#12607). Loose (draft, validator preview)
+    // keeps the authored profile so CHECKS shows the wall red.
+    const heights = loose ? rawHeights : capGrade(pts, rawHeights, LIMITS.gradeMax);
     // Node heights and cosine elevations both raise the built road. The designer
     // clears elevations whenever it writes heights (elev:node / elev:span /
     // presets); enforce the same on load / share so a mixed record cannot stack
     // both and launch the car over a wall the strip never showed.
-    const elevations = heightsFlat(heights) ? sanitizeZones(raw.elevations, BUMP) : null;
+    // Judged on the authored heights: a wall capped all the way to flat must
+    // not bring its stacked elevations back.
+    const elevations = heightsFlat(rawHeights) ? sanitizeZones(raw.elevations, BUMP) : null;
     const it = {
       name: sanitizeName(raw.name),
       seed: fin(raw.seed) ? (Math.floor(raw.seed) >>> 0) : 1,
