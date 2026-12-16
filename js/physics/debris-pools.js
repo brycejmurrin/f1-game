@@ -180,6 +180,7 @@ function build(track, cars) {
 function drop() {
   _slots = []; _queue.length = 0; _furnHandles = null;
   _marbles = []; _marbleCap = 0; _furn = []; _furnBuilt = false;
+  _furnSortedFor = null; _furnSortedN = -1; _furnS = new Float64Array(0);   // release the dropped world's cones (#12613 row 2)
   _carForce = []; _spallCool = []; _forceBuf.length = 0; _forcePool.length = 0; _lastForce = 0;
   _panels = []; _panelHandles = null;   // B2 — bodies die with the world
 }
@@ -397,6 +398,7 @@ function spawnImpact(imp, track) {
   // Seed the shard scatter from game state only: tick counter, spawn sequence,
   // car index — never wall clock, never Math.random.
   const r = rng32((Math.imul(tick, 0x9E3779B1) ^ Math.imul(_seq + 1, 0x85EBCA6B) ^ Math.imul(imp.carIdx + 1, 0xC2B2AE35)) | 0);
+  let spawned = 0;   // the pool can run dry (cap 0): report the bodies placed, not the ask (#12613 row 3)
   for (let i = 0; i < n; i++) {
     const slot = acquirePoolSlot(_slots);
     if (!slot) break;
@@ -420,9 +422,9 @@ function spawnImpact(imp, track) {
     // Race control distinguishes one car shedding many shards from a pile-up.
     // Copy this tiny list because the queued impact is discarded after spawn.
     slot.sourceCars = imp.sourceCars ? imp.sourceCars.slice() : null;
-    _seq++; _spawnedTotal++;
+    _seq++; _spawnedTotal++; spawned++;
   }
-  _lastImpact = { kind: imp.kind, carIdx: imp.carIdx, sev: +imp.sev.toFixed(2), tick, spawned: n };
+  _lastImpact = { kind: imp.kind, carIdx: imp.carIdx, sev: +imp.sev.toFixed(2), tick, spawned };
 }
 
 function _anyLive(pool) {
@@ -537,17 +539,14 @@ function _poolNearCars(pool, n, r2) {
   }
   return false;
 }
-// live / furnNear are the pool-liveness and furniture-proximity verdicts the
-// caller already computed for its skip-entirely gate — passed down so a debris
-// window doesn't re-scan every pool and the furniture twice per frame. Both
-// optional: called bare, this recomputes them. `dyn` = cars the incident sim owns.
-function _needSolve(track, cars, live, furnNear, dyn) {
-  if (_queue.length || dyn) return true;
+// live / furnNear are the pool-liveness and furniture-proximity verdicts idle()
+// already computed for its skip-entirely gate — passed down so a debris window
+// doesn't re-scan every pool and the furniture twice per frame. idle() is the only
+// caller and has already returned for a queued impact.
+function _needSolve(track, cars, live, furnNear) {
   if (_anyAwake(_slots) || _anyAwake(_marbles) || _anyAwake(_panels)) return true;
-  if (live == null) live = _anyLive(_slots) || _anyLive(_marbles) || _anyLive(_panels);
   if (live && _carNearLiveDebris(track, cars)) return true;
-  if (furnNear == null) furnNear = _furn.length > 0 && _carNearFurn(track, cars);
-  return !!furnNear;
+  return furnNear;
 }
 // DebrisWorld.step's idle gate, asked only with no queue and no dynamic car.
 // Scans pools/furniture ONCE and shares the verdicts with _needSolve, rather
@@ -560,7 +559,7 @@ function idle(track, cars, dt) {
   const live = _anyLive(_panels) || _anyLive(_slots) || _anyLive(_marbles);
   const furnNear = _furn.length > 0 && _carNearFurn(track, cars);
   if (!live && !furnNear) { _clearForce(); return 1; }
-  if (_needSolve(track, cars, live, furnNear, 0)) return 0;
+  if (_needSolve(track, cars, live, furnNear)) return 0;
   _clearForce();   // no solve: last solved tick's force must not seed the next spawnImpact (#10144 m1)
   for (let i = 0; i < _spallCool.length; i++)
     if (_spallCool[i] > 0) _spallCool[i] = Math.max(0, _spallCool[i] - dt);
