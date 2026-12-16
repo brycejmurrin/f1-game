@@ -252,7 +252,7 @@ test("trigger travel is a rescaled dead zone: no 12 % step, no 15 % brake floor"
   }
   const game = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   assert.doesNotMatch(game, /Math\.max\(0\.15,\s*Input\.brakeLevel/, "the 15 % brake step is gone from game.js");
-  assert.match(game, /Math\.max\(surfaceBrake \* brakeLvl, COAST_DRAG\)/, "a live pedal never brakes less than lifting (the floor's intent, continuous)");
+  assert.match(game, /Math\.max\(surfaceBrake \* brakeLvl, COAST_DRAG \* \(S\.classDrive\?\.coast \?\? 1\)\)/, "a live pedal never brakes less than lifting (the floor's intent, continuous)");
 });
 
 test("free-look reads the right stick only on a standard pad, never a mapped wheel axis", () => {

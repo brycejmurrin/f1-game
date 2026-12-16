@@ -2648,4 +2648,4 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 
 /* The six-speed classes have no hybrid deployment. GT also has a fixed wing. */
 #hud:is([data-powertrain="formula"],[data-powertrain="fixed"]) :is(#hud-energy,#hud-ot),
-#hud[data-powertrain="fixed"] #hud-aero { display: none !important; }
+#hud[data-powertrain="fixed"] #hud-aero { display: none; }

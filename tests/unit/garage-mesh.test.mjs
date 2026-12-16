@@ -1463,7 +1463,7 @@ test("SetupCamera public release frees common wheels off-screen and preserves a 
   let roomReleases = 0;
   const selections = [];
   const exteriorReleases = [];   // race start hard-frees the exterior (#6401: a garage close only parks it)
-  const release = new Function("departureWheels", "G", "GarageScene", "releaseExterior", "modelPicker", `let _spMesh, _spMeshKey = "car", _spBase;
+  const release = new Function("departureWheels", "G", "GarageScene", "releaseExterior", "pickCar", `let _spMesh, _spMeshKey = "car", _spBase;
     return ({${fnSource(read("js/garage/setup-camera.js"), "release() {")}}).release;`)(wheels, G, { release() { roomReleases++; } }, (hard) => exteriorReleases.push(hard), update => selections.push(update));
   assert.equal(release(), false);
   assert.deepEqual(selections, [], "visible garage keeps the active selection");

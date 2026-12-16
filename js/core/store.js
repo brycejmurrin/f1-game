@@ -551,7 +551,7 @@ const GameStore = (function () {
   const MIRROR_OPEN_MS = 4000;      // a blocked/never-settling open() degrades to "no mirror"
   const MIRROR_FLUSH_MS = 500;      // settleRound() writes the slot and the season back to back
   const MIRROR_RETRY_MS = 2000;     // one automatic retry; a later write/pagehide retries retained failures again
-  const LEGACY_AUTHORED = /^apex26\.(?:customTeam|customLogo|(?:parts|setup|setupPresets)\.[A-Za-z0-9_-]{1,64}|livery\.(?:custom\.)?[A-Za-z0-9_-]{1,64})$/;
+  const LEGACY_AUTHORED = /^apex26\.(?:customTeam|customLogo|(?:parts|setup|setupPresets|carDesign\.(?:F[23]|GT))\.[A-Za-z0-9_-]{1,64}|livery\.(?:custom\.)?[A-Za-z0-9_-]{1,64})$/;
   const AUTHORED_ROW_BYTES = 512 * 1024, AUTHORED_TOTAL_BYTES = 2 * 1024 * 1024, AUTHORED_KEYS = 96;
   const mirror = { supported: false, restored: 0, flushed: 0, failed: 0, pending: 0, inFlight: 0, settled: false, inventoryKnown: false, skipped: 0, authoredBytes: 0, authoredKeys: 0, limitReason: null, ready: null };
   let _mirrorHandle = null;

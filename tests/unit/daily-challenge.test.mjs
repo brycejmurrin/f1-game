@@ -39,7 +39,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
     const G = { player, teamIdx: Teams.LIST.indexOf(team), driverIdx: 0, seed: 37,
       store: { rev: 1, get: (k, d) => d }, getTeamParts: () => saved, getLiveryId: () => "default",
       gfx: { createMesh: data => ({ serial: ++builds, ...data }), freeMesh() {} } };
-    const ctx = vm.createContext({ G, Parts, Teams, Float32Array, CarMesh: {},
+    const ctx = vm.createContext({ G, Parts, Teams, els: { hud: { dataset: {} } }, Float32Array, CarMesh: {},
       Log: { info() {}, warn() {} },
       Car3D: { ...Car3D, build: (c1, c2, o) => ({ ids: { ...Car3D.appearanceParts(o.parts, o.livery)._ids },
         kind: o.cockpit ? "cockpit" : o.silhouette ? "shadow" : "body" }) },
