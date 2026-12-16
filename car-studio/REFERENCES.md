@@ -20,3 +20,24 @@ The [2024 F2 launch report](https://formulascout.com/formula-2-unveils-its-new-f
 - [F3’s technical director](https://fiaformula3.com/en/latest/article/f3-explained-how-the-new-car-is-closer-to-f2-than-ever-before.1pdH8428X3LvS80w6hm5Oy) describes interchangeable steering wheels. F2 and F3 use the same rim, controls and screen with different grip tape.
 - [F2 specifications](https://fiaformula2.com/en/information/the-car-and-engine-f2.14LCsEEMG9yyx5DkhcN1J8) include the camera in the 1.097 m height. The tall intake variant uses this as the top of the tower. Donor cars with a low intake retain it.
 - [Porsche’s GT3 R](https://newsroom.porsche.com/en/2022/motorsports/porsche-911-gt3-r-generation-992-customer-racing-car-premiere-29201.html) and [Aston Martin’s Vantage GT3](https://media.astonmartin.com/state-of-the-art-aston-martin-vantage-gt3-spearheads-new-era-in-top-flight-gt-racing) inform the rising diffuser and recessed arch vents. The original GT body keeps its front-mid-engine layout. Parked and exterior views bake smoked glazing. The driver sees through the windows.
+
+## Solo driving and cockpit calibration
+
+The six-speed paddle gearboxes and the relative performance targets use the official
+[F2](https://www.fiaformula2.com/en/information/the-car-and-engine-f2.14LCsEEMG9yyx5DkhcN1J8)
+and [F3](https://fiaformula3.com/en/information/the-car-and-engine-f3.5tGE8Qr5FdTJJwaUN0YbWq)
+specifications. F2 quotes 620 hp at 8,750 rpm, 6.6 seconds to 200 km/h and 335 km/h with DRS at Monza.
+F3 quotes 380 hp at 8,000 rpm, 7.7 seconds and 300 km/h. The published peak-power speeds
+are distinct from rev limits. Both cars use a [common steering wheel](https://raceteq.com/articles/2025/09/the-ultimate-guide-to-the-f2-and-f3-steering-wheel)
+with a 4.3-inch display and six paddles. Switch banks and trim differ in the game.
+
+The GT is an original composite. The [Mercedes-AMG GT3](https://mercedes-amg.com/en/mercedes-amg-gt3)
+informed low-speed torque and the [911 GT3 R](https://racing.porsche.com/en-US/cars/911-gt3-r-992)
+informed the control layout. The [2024 Le Mans speed trap](https://24h-lemans.com/en/news/24-hours-of-le-mans-this-years-facts-and-figures-58835)
+recorded 299.7 km/h for a Porsche LMGT3. That is one result with a specific setup.
+
+The game keeps the F1 speed scale, driver assists, team upgrades and tyre simulation.
+Gear spacing, torque curves, pitch, shift cuts, inertia and wing sensitivity are game tuning.
+The tach uses a common normalized rev range. Formula cars reuse the game's aero zones.
+GT has a fixed wing. Hybrid deployment is disabled in all three. Network and daily events keep their
+usual driving rules. The cockpit rotaries are visual details. Existing input bindings apply.

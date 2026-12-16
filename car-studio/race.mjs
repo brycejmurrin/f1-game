@@ -1,3 +1,4 @@
+import {handling} from './handling.mjs';
 import {Matrix4} from '../vendor/three-0.187.0/three.webgpu.min.js';
 import {build, cars, cabinTrim} from './models.mjs';
 import {classParts} from './native-parts.mjs';
@@ -159,5 +160,5 @@ export function raceModel(id, api, parts) {
   }
   // Rear-view panel sits 1 mm ahead of the GT mirror backing, facing the seat.
   const mirror=fit ? null : [[[-.139,1.07,.154],[.139,1.07,.154],[.139,1.132,.154],[-.139,1.132,.154]]];
-  return {id,seat,mirror,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
+  return {id,drive:handling[id],seat,mirror,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
 }

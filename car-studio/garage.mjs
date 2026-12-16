@@ -69,7 +69,7 @@ export function install(bay, speed, setup, raceModel) {
   picker.className = 'cs-view-btn';
   picker.style.colorScheme = 'dark';
   picker.setAttribute('aria-label','Player car for this session');
-  picker.title = 'Drive this car until you change it or reload. Experimental cars share F1 handling.';
+  picker.title = 'Drive this car until you change it or reload.';
   const choices = [['','F1'],['F2','F2'],['F3','F3'],['GT','GT']];
   for (const [id,name] of choices) picker.add(new Option('CAR · ' + name,id));
   const {row,sel} = SettingRow.build('rs-model','CAR MODEL',choices);
@@ -77,7 +77,7 @@ export function install(bay, speed, setup, raceModel) {
   help.id = 'rs-model-help';
   help.className = 'adv-help';
   help.setAttribute('aria-live','polite');
-  const description = 'Your car and cockpit for this session. F2, F3 and GT use F1 handling.';
+  const description = 'F1 · 8 speeds · Hybrid boost and active aero.';
   const note=document.createElement('span');
   note.textContent=description;
   help.append(note);
@@ -211,6 +211,7 @@ export function install(bay, speed, setup, raceModel) {
       setup.livery=livery;
       refresh = fittedModel(raceModel,setup,api,id);
       model = refresh();
+      note.textContent=model.drive.description + " Solo driving · no hybrid boost.";
       edit.hidden = quick.hidden = false;
       edit.title=quick.title='Edit '+id+' parts';
       concept.href='car-studio/studio.html?cockpit='+id;

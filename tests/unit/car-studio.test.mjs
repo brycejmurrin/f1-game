@@ -84,6 +84,7 @@ function checkEnclosure(id,model,interior) {
 for (const id of Object.keys(cars)) {
   test(id+' races with planted wheels, animated steering, native helmet and live dash',()=>{
     const model = raceModel(id,api);
+    assert.equal(model.drive,handling[id]);
     const calls = [], live = new Set();
     const gfx = {
       createMesh(data) {
@@ -347,4 +348,27 @@ test('class hardware reloads independently and invalidates a parked and playable
   assert.equal(designs.read('F3',team.id).front,'standard');
   assert.equal(designs.read('F3',team.id).rim,'standard');
   assert.equal(JSON.stringify(parts),original);
+});
+
+import {handling} from '../../car-studio/handling.mjs';
+
+test('six-speed class gearboxes follow pace and retain working shift lights',()=>{
+  for (const drive of Object.values(handling)) {
+    for (const top of [32,72,96]) {
+      assert.equal(drive.high(0,top),0);
+      for(let g=1;g<=6;g++){
+        const speed=drive.high(g,top);
+        assert.ok(speed>drive.high(g-1,top));
+        assert.equal(drive.gear(speed,top),g);
+        assert.equal(drive.gear(speed+.1,top),Math.min(6,g+1));
+        assert.equal(drive.rpm({gear:g,speed},top,5000,15000),15000);
+        assert.ok(drive.pull({gear:g,speed,shiftT:.02},top)<.2);
+      }
+      assert.ok(drive.brakeLoad(top,top,1)>drive.brakeLoad(0,top,1));
+      assert.ok(drive.brakeLoad(top,top,1)>drive.brakeLoad(top,top,.5));
+    }
+    const build=drive.fit({speed:1,accel:1,braking:1,cornering:1});
+    assert.equal(build.drive,drive);
+    assert.equal(structuredClone(build).drive,undefined);
+  }
 });

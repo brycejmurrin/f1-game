@@ -1,8 +1,15 @@
 {
   "files": {
+    "css/hud.css": {
+      "codeLines": 2,
+      "lines": 4
+    },
+    "js/audio/engine.js": {
+      "lines": 1
+    },
     "js/game.js": {
-      "codeLines": 13,
-      "lines": 15
+      "codeLines": 23,
+      "lines": 26
     },
     "js/ui/select-screen.js": {
       "lines": 1
@@ -11,6 +18,6 @@
   "tree": {
     "assertPins": -1,
     "assertPinsAll": -1,
-    "eagerCodeBytes": 2393
+    "eagerCodeBytes": 3791
   }
 }

@@ -22,6 +22,10 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   const runningLight = front === 'endurance' ? new T.MeshBasicMaterial({color:0xffc732}) : white
   const red = new T.MeshBasicMaterial({color:0xff1939})
   const trim = mat(0x384050)
+  const padding = mat(0x10141c,0,.81)
+  const panelFinish = mat(0x242a32,.32,.36)
+  const ice = mat(0x45ddff), flame = mat(0xff5423), lime = mat(0xb8fa2b)
+  const piping = ({ice,ember:flame,lime})[profile.trim] ?? accent
   const skins = new Map()
   // Assemble one indexed skin per material while keeping hard panel seams.
   let reverse = false
@@ -226,7 +230,18 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
       rod(belt[i],belt[i+1],.021,carbon)
     })
     rod(crown[3][2],belt[3],.036,carbon)
-    rod([s*.54,1.174,.06],[s*.709,.69,.789],.023,trim)
+    // Energy-absorbing sleeve, taped seams and a reinforced cage foot.
+    const cage = t=>[s*(.54+.169*t),1.174-.484*t,.06+.729*t]
+    rod(cage(0),cage(1),.023,trim)
+    rod(cage(.04),cage(.79),.029,padding)
+    for (const t of [.11,.585,.766]) {
+      rod(cage(t),cage(t+.017),.03,panelFinish)
+      rod(cage(t+.018),cage(t+.023),.03,piping)
+    }
+    rod(cage(.813),cage(.868),.027,metal)
+    box(s*.684,.78,.684,.097,.018,.129,trim)
+    box(s*.684,.79,.684,.077,.009,.106,padding)
+    for (const x of [.647,.72]) rod([s*x,.789,.64],[s*x,.796,.64],.005,metal)
     rod([s*.54,1.174,.06],[s*.55,1.155,-.65],.023,trim)
     rod([s*.55,1.155,-.65],[s*.685,.14,-.77],.023,trim)
     rod([s*.68,.19,-.75],[s*.718,.712,.63],.022,trim)
@@ -371,41 +386,121 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   rod([-.55,1.155,-.65],[.55,1.155,-.65],.023,trim)
   rod([-.55,1.155,-.65],[.685,.14,-.77],.023,trim)
   for (const s of [-1,1]) {
-    box(s*.645,.754,.035,.251,.04,1.51,carbon)
+    // Recessed pull handle, release strap and padded door bolster.
+    box(s*.645,.754,.035,.251,.04,1.51,padding)
     box(s*.531,.664,.035,.029,.165,1.51,rubber)
     rod([s*.55,.776,-.69],[s*.55,.776,.76],.009,trim)
+    rod([s*.568,.775,-.66],[s*.568,.775,.57],.002,piping)
+    box(s*.664,.775,.274,.113,.009,.252,trim)
+    box(s*.664,.781,.274,.101,.006,.241,dark)
+    for (const z of [.171,.374]) {
+      box(s*.661,.788,z,.075,.013,.029,panelFinish)
+      for (const x of [.632,.69]) rod([s*x,.791,z],[s*x,.798,z],.005,metal)
+    }
+    const strap = [[.17,.793],[.215,.826],[.33,.826],[.375,.793]]
+    sheet(strap.map(([z,y])=>[[s*.641,y,z],[s*.681,y,z]]),red)
+    sheet(strap.map(([z,y])=>[[s*.645,y+.001,z],[s*.648,y+.001,z]]),white)
+    for (let j=0;j<6;j++) {
+      const z=.483+j*.018
+      box(s*.665,.776,z,.11,.006,.011,dark).rotation.y=s*.19
+    }
   }
-  box(0,.645,.691,1.613,.219,.448,rubber)
-  box(0,.61,.462,1.511,.012,.016,accent)
+  // The flocked dash sits below the existing live steering display. Its curved
+  // lip and contrasting seam wrap around the instrument hood.
+  box(0,.645,.691,1.613,.219,.448,padding)
+  box(0,.61,.462,1.511,.012,.016,piping)
+  const brow = [[-.772,.759,.551],[-.56,.769,.469],[-.249,.771,.451],
+    [.115,.77,.45],[.177,.795,.452],[.533,.795,.452],[.58,.766,.466],[.77,.755,.538]]
+  sheet(brow.map(([x,y,z])=>[[x,y-.048,z+.019],[x,y-.012,z],[x,y,z+.013],
+    [x,y-.001,z+.063],[x,.754,.82]]),padding)
+  for(let i=1;i<brow.length;i++) {
+    const seam = ([x,y,z])=>[x,y-.015,z-.001]
+    rod(seam(brow[i-1]),seam(brow[i]),.002,piping)
+  }
   rod([.355,.795,.325],[.355,.632,.616],.038,carbon)
-  // Driver-facing vents and defrost slots, with a stitched edge on the dash.
+  rod([.355,.758,.39],[.355,.746,.413],.046,metal)
+  rod([.355,.75,.404],[.355,.747,.41],.047,piping)
+  // Billet vent collars, direction tabs and windscreen discharge grilles.
   for (const x of [-.625,-.255,.636]) {
     rod([x,.681,.473],[x,.681,.443],.058,trim)
     rod([x,.681,.443],[x,.681,.438],.049,dark)
-    for (let j=-2;j<=2;j++) box(x,.681+j*.016,.434,.089-.011*Math.abs(j),.007,.012,carbon)
+    for (let j=-2;j<=2;j++) box(x,.681+j*.016,.434,.089-.011*Math.abs(j),.007,.012,carbon).rotation.x=.31
+    box(x,.68,.423,.016,.043,.016,panelFinish)
+    box(x,.681,.414,.014,.003,.002,metal)
   }
   for (const x of [-.413,.413]) {
     box(x,.757,.809,.379,.005,.038,dark)
     box(x,.76,.809,.372,.004,.007,trim)
   }
-  rod([-.69,.756,.471],[.69,.756,.471],.003,trim)
   wordmark((x,y)=>[-.421-x*.05,.669+y*.044,.463],white)
-  // Guarded switches and recessed illuminated push-buttons.
-  const cyan = new T.MeshBasicMaterial({color:0x4eeaff})
-  box(-.011,.522,.44,.237,.377,.087,carbon).rotation.x=.18
-  for (const x of [-.084,-.013,.058]) for (const y of [.519,.588,.657]) {
-    const z=.396+.182*(y-.522)
-    const colour=y>.62 ? red : x>0 ? accent : cyan
-    rod([x,y,z+.008],[x,y,z-.014],.023,dark)
-    rod([x,y,z-.014],[x,y,z-.018],.018,metal)
-    rod([x,y,z-.018],[x,y,z-.025],.015,colour)
-    box(x,y,z-.026,.014,.003,.003,dark)
-    box(x,y+.026,z+.003,.029,.003,.008,white)
-    if (y>.62) box(x+.026,y,z-.015,.004,.044,.039,trim)
+
+  // Switch panel pitched towards the seat. All controls and legends share
+  // this basis, including the native renderer's vertex-colour-only path.
+  const orientation = new T.Quaternion().setFromEuler(new T.Euler(.28,-.24,0,'YXZ'))
+  const centre = new T.Vector3(-.011,.594,.405)
+  const panelPoint = (x,y,d)=>new T.Vector3(x,y,-d).applyQuaternion(orientation).add(centre)
+  function key(x,y,d,w,h,depth,finish) {
+    const part=box(0,0,0,w,h,depth,finish)
+    part.quaternion.copy(orientation)
+    part.position.copy(panelPoint(x,y,d))
+    return part
   }
-  for (const x of [-.115,.093]) for (const y of [.448,.69]) {
-    const z=.396+.182*(y-.522)
-    rod([x,y,z+.011],[x,y,z-.006],.006,metal)
+  function dial(x,y,d,r,h,finish) {
+    rod(panelPoint(x,y,d).toArray(),panelPoint(x,y,d+h).toArray(),r,finish)
+  }
+  const glyph = {
+    A:'25755',B:'65656',C:'34443',E:'74647',F:'74644',G:'34553',I:'72227',
+    L:'44447',M:'57755',N:'57555',P:'65644',R:'65655',S:'34216',T:'72222'
+  }
+  function label(text,x,y,d,size) {
+    for(let i=0;i<text.length;i++) for(let j=0;j<5;j++) for(let k=0;k<3;k++) {
+      if (!(glyph[text[i]][j] & (4>>k))) continue
+      const u=x+((text.length-1)*2-4*i+1-k)*size, v=y+(2-j)*size
+      sheet([.5,-.5].map(b=>[-.5,.5].map(a=>panelPoint(u+a*size,v+b*size,d).toArray())),white)
+    }
+  }
+  key(0,-.027,-.042,.28,.379,.084,carbon)
+  key(0,-.027,.001,.269,.366,.006,panelFinish)
+  key(0,.142,.005,.224,.004,.002,piping)
+  for (const x of [-.123,.123]) for (const y of [-.197,.139]) {
+    dial(x,y,.004,.006,.004,metal)
+    key(x,y,.009,.007,.0016,.002,dark).rotateZ(.68)
+  }
+  // Main isolator, starter and lights use independent safety colours.
+  for (const [x,name,finish] of [[.083,'IGN',flame],[0,'START',red],[-.083,'LGT',ice]]) {
+    const y=.083
+    label(name,x,.123,.006,.003)
+    dial(x,y,.004,.031,.009,dark)
+    dial(x,y,.013,.026,.005,metal)
+    dial(x,y,.018,.023,.007,finish)
+    if(name==='START') {
+      dial(x,y,.025,.016,.002,red)
+      for (const side of [-1,1]) key(side*.035,y,.021,.005,.063,.035,flame)
+    } else {
+      dial(x,y,.025,.017,.006,padding)
+      key(x,y+.005,.033,.004,.019,.003,white)
+    }
+  }
+  // Rotary selectors with recessed collars, index marks and raised pointers.
+  for(const [x,name,finish,angle] of [[.063,'ABS',ice,.58],[-.063,'TC',lime,-.39]]) {
+    const y=-.025
+    key(x,y,.005,.106,.112,.003,padding)
+    dial(x,y,.007,.035,.009,trim)
+    dial(x,y,.016,.028,.011,finish)
+    dial(x,y,.027,.023,.005,dark)
+    key(x,y,.033,.014,.051,.011,finish).rotateZ(angle)
+    key(x-.016*Math.sin(angle),y+.016*Math.cos(angle),.04,.004,.014,.003,white).rotateZ(angle)
+    for(let j=-5;j<=5;j++){
+      const a=j*.466
+      key(x+.042*Math.sin(a),y+.042*Math.cos(a),.008,.003,.008,.002,j===0?finish:white).rotateZ(-a)
+    }
+    label(name,x,y-.045,.008,.0027)
+  }
+  for (const [x,name,finish] of [[.083,'PIT',lime],[0,'FAN',ice],[-.083,'RAIN',flame]]) {
+    key(x,-.139,.011,.066,.059,.015,dark)
+    key(x,-.139,.02,.053,.042,.007,panelFinish)
+    key(x,-.125,.025,.041,.004,.002,finish)
+    label(name,x,-.144,.025,.0029)
   }
   rod([-.078,.732,.906],[-.352,.797,.791],.009,carbon)
   rod([-.671,.766,.798],[.082,.806,.797],.011,carbon)

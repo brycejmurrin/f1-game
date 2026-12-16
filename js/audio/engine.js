@@ -1402,7 +1402,7 @@ var GameAudio = (function () {
     // starting at the Web Audio default of 1.0).
     {
       const g = (typeof gear === "number" && isFinite(gear)) ? Math.max(1, Math.min(8, Math.round(gear))) : 8;
-      const rate = baseRate(revC) * (1 + 0.04 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (1 + 0.05 * revFlare);   // idle ~0.14x .. limiter ~0.71x on the shipped voice, the same in every gear
+      const rate = baseRate(revC) * (1 + 0.04 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (ph.powertrain?.pitch ?? 1) * (1 + 0.05 * revFlare);   // idle ~0.14x .. limiter ~0.71x on the shipped voice, the same in every gear
       const gearChanged = typeof gear === "number" && isFinite(gear) && isFinite(lastGearSeen) && g !== lastGearSeen;
       if (usingSamples) {
         // rateTrim is a CONSTANT per-manufacturer offset: pitch stays monotonic
@@ -1439,7 +1439,7 @@ var GameAudio = (function () {
         // Mirror lastRate so a later sample upgrade seeds the BufferSource at
         // the note the synth was already singing, not at 1.0.
         lastRate = rate;
-        const base = synthHz(revC) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (1 + 0.05 * revFlare);
+        const base = synthHz(revC) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (ph.powertrain?.pitch ?? 1) * (1 + 0.05 * revFlare);
         if (gearChanged) {
           snapParam(engA.frequency, base * 0.994, t);
           snapParam(engB.frequency, base * (1 + (voice.synthSpread - 1) * tune.detune), t);
@@ -1518,7 +1518,7 @@ var GameAudio = (function () {
     // lvl·0.55 and the square wave swings it 0.10–1.00 × lvl.
     // AUTO below top gear: rev > 0.985 is only the instant before an upshift,
     // a buzz not a cue (#7717). Only an explicit manual:false gates it.
-    const topGear = gear >= ((typeof PhysicsConsts !== "undefined" && PhysicsConsts.GEARS) || 8);
+    const topGear = gear >= (ph.powertrain ? 6 : (typeof PhysicsConsts !== "undefined" && PhysicsConsts.GEARS) || 8);
     const limOn = layers.limiter && rev > 0.985 && s > 0.05 && (ph.manual !== false || topGear);
     if (limOn && topGear) { if (limSince == null) limSince = t; } else limSince = null;
     const limFade = limSince == null ? 1 : clamp01(1 - (t - limSince - LIM_HOLD) / LIM_FADE);
@@ -1628,7 +1628,8 @@ var GameAudio = (function () {
       decelTarget = Math.max(decelTarget, clamp01(brkDem * 0.9) * Math.min(1, s * 2.6));
     }
     const coastActive = thr < 0.06 && brkDem < 0.06 && deploy < 0.05 && s > 0.16;
-    const regenK = clamp01(ph.regen != null ? ph.regen : 0.55);
+    if (ph.powertrain) decelTarget = 0;
+    const regenK = ph.powertrain ? 0 : clamp01(ph.regen != null ? ph.regen : 0.55);
     const packFull = energy > 0.97;
     let coastTarget = 0;
     if (coastActive) {
@@ -1694,7 +1695,7 @@ var GameAudio = (function () {
     // the same). Only the sound changes.
     const partThr = thr > 0.1 && thr < 0.72 && deploy < 0.05 && s > 0.08;
     const packClip = packFull && deploy < 0.05 && (coastTarget > 0.04 || decelTarget > 0.08 || brkDem > 0.12);
-    const cylOn = layers.ers && (partThr || packClip);
+    const cylOn = !ph.powertrain && layers.ers && (partThr || packClip);
     const cylDepth = cylOn ? Math.min(engBase * 0.07, 0.011) * mult : 0;
     if (cylCutGain && cylCutGain._apexCylTgt !== cylDepth) {
       cylCutGain.gain.setTargetAtTime(cylDepth, t, 0.04);

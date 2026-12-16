@@ -1347,13 +1347,15 @@ function modsFor(team, setup, tune) {
 // let TyreModel.applyCompound put exactly one fitted row back in.
 function tyreBaseModsFor(team, setup, tune) {
   const full = modsFor(team, setup, tune);
+  const drive = !netPlay.active() && !daily.isActive() && raceModel()?.drive;
   const tyre = Parts.resolveSetup(setup, team).options.tyres;
-  return {
+  const base = {
     speed: full.speed / (tyre.speed == null ? 1 : tyre.speed),
     accel: full.accel / (tyre.accel == null ? 1 : tyre.accel),
     cornering: full.cornering / (tyre.cornering == null ? 1 : tyre.cornering),
     braking: full.braking / (tyre.braking == null ? 1 : tyre.braking),
   };
+  return drive ? drive.fit(base) : base;
 }
 
 // Assign a car's ROLE. Three flags, deliberately not one:
@@ -1445,6 +1447,7 @@ function recomputePlayerMods() {
   playerMods = modsFor(team, setup, tune);   // the local sheet, here and in makeCars only
   if (player) {
     player.tyreBaseMods = tyreBaseModsFor(team, setup, tune);
+    els.hud.dataset.powertrain = player.tyreBaseMods.drive?.fixedWing ? "fixed" : player.tyreBaseMods.drive ? "formula" : "hybrid";
     player.mods = playerMods;
     tyres.applyCompound(player, player.tyre || tyres.optionRecord(Parts.resolveSetup(setup, team).options.tyres));
     playerMods = player.mods;
@@ -2855,7 +2858,8 @@ function showTouchControls(show, cooldown = false, preview = false) {
   // GAS pedal whenever throttle is manual (tilt/button); touch auto-throttle hides it
   els.btnThrottle.hidden = !(t && (cooldown || !autoThrottle(preview)));
   els.btnBrake.hidden = !t;
-  els.btnBoost.hidden = els.btnOT.hidden = !t || cooldown;
+  const drive = !preview && player?.tyreBaseMods?.drive;
+  els.btnBoost.hidden = els.btnOT.hidden = !t || cooldown || !!drive;
   // ON AUTO THE AERO BUTTON IS REMOVED, not greyed. The wing drives itself, so
   // the control has no job at all — and a dock of GROUPS can afford to drop it,
   // because the survivors just close ranks. That was not true of the old
@@ -2867,7 +2871,7 @@ function showTouchControls(show, cooldown = false, preview = false) {
   // exists, it is this CIRCUIT that cannot use it, and the struck-through
   // NO AERO ZONE chip beside a faded button says so. Removing it would silently
   // suggest the game has no such feature.
-  if (els.btnAero) els.btnAero.hidden = !t || cooldown || raceAeroMode === "auto";
+  if (els.btnAero) els.btnAero.hidden = !t || cooldown || !!drive?.fixedWing || raceAeroMode === "auto";
   els.shiftUp.hidden = !(t && manual);
   els.shiftDown.hidden = !(t && manual);
   const steerBtns = t && steerMode === "buttons";
@@ -4773,6 +4777,7 @@ function update(dt) {
     _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1;
     _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
+    _engArg.powertrain = player.tyreBaseMods?.drive;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
     GameAudio.setEngine(revFrac, player.deploying ? 1 : 0, player.offroad,
       clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
@@ -4820,7 +4825,7 @@ const _aiBr = CarFields.warmDoubles({ traits: null, samples: null, gravity: GRAV
 const _aiLane = CarFields.warmDoubles({ traits: null, nearby: 0, roomL: 0, roomR: 0, street: false, baseLane: 0, queueT: 0 }, ["queueT"]);
 const _aiWantX = { armed: true, team: null, seat: 0, stats: null, energy: 0, catching: false, otActive: false };
 // PlayerForces.step's ctx, pooled like _wallCtx (updateCar's player bicycle model fills it every step).
-const _pfCtx = { dt: 0, driverDelta: 0, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 0, deploy: 0, braking: false, axTarget: 0,
+const _pfCtx = { drive: null, dt: 0, driverDelta: 0, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 0, deploy: 0, braking: false, axTarget: 0,
   surfaceMu: 0, kerbGrip: 0, bankMu: 0, modsCornering: 0, modsBraking: 1, loadF: 0, loadR: 0, vertLoad: 0, af: 0, ar: 0, sp: 0, steer: 0,
   weatherGrip: 0, aeroDf: 0, dirtyMul: 0, coastCut: 0, vTopNow: 0, tyres: null, damage: null, tune: driveTune };   // tune: the live DriveTune bag (#7894)
 const _aiOtPull = CarFields.warmDoubles({ street: false, traits: null, speed: 0, team: null, seat: 0, stats: null, blockerSpeed: 0, blockerGap: 0, roomL: 0, roomR: 0, other: null, kAhead: 0, lane: 0, freeSpeed: 0, blockerVmax: 0, vTop: 0, blockerAccel: 0, attackQ: 0, toTurnIn: 0, kTurn: 0, calm: 0, roll: 0.5, queueT: 0, trailT: 0, roadL: 0, roadR: 0, ourVmax: 0, ourPace: 0, blockerPace: 0 }, ["freeSpeed", "queueT", "kTurn", "trailT", "roadL", "roadR", "ourVmax", "ourPace", "blockerPace"]);
@@ -4872,7 +4877,7 @@ function collideFx(a, b, impact) {
 }
 
 // updateCar's per-step scratch: the locals its parts (below it) read and hand back; rewritten before every read.
-const _ucS = CarFields.warmDoubles({ recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB", "axThr"]);
+const _ucS = CarFields.warmDoubles({ classDrive: null, recordInput: null, tyreGrip: 0.5, vT: 0, inp: 0, roomL: 0, roomR: 0, unstuckActive: 0, queued: 0, aiT: 0, braking: 0, hw: 0, slopeSin: 0, k: 0, mods: 0, gmC: 0, perfMul: 0, vmax: 0, alongO: 0, alongDx: 0, deploy: 0, throttleLvl: 0, gearMult: 0, surfaceMu: 0, brakeDecel: 0, onThrottle: 0, steer: 0, gripScale: 0, latFac: 0, kerbGrip: 0, bankMu: 0, dd: 0, blocker: 0, blockerGap: 0, letPass: 0, aiFreeSpeed: 0, squeezed: 0, roadL: 0, roadR: 0, alongDprog: 0, chaser: 0, chaserGap: 0, lapO: 0, nearbyN: 0, sep: 0, slopeNose: 0, lateralGrade: 0, trMul: 0, gm0: 0, pitV: 0, cautionV: 0, otFree: 0, brakeLvl: 0, accelCeil: 0, revLimited: false, towCar: 0, towGap: 0, pvA: 0, pvB: 0, bicycleStartS: 0, axThr: 0 }, ["bicycleStartS", "alongDx", "alongDprog", "sep", "surfaceMu", "pitV", "aiFreeSpeed", "brakeLvl", "pvA", "pvB", "axThr"]);
 // The step's Wind.sync() answer: every car of a step synced with the same (seed, weather, track, raceT), so the
 // first car to reach it pays and the rest share its object — the same one sync's own cache returned (#3109 row 9).
 const _windStep = { st: null };
@@ -4881,7 +4886,7 @@ const _paceP = { safeV: 0.5, vT: 0.5, vmaxK: VMAX, lead: null, total: 0.5, raceT
 const aiLod = (() => { try { return new URLSearchParams(location.search).get("lab").split(",").includes("aiLod") ? AiDrive.lodLab() : null; } catch (_) { return null; } })();
 const _ttRec = { native: false, initialState: undefined, boost: undefined, overtake: undefined, aeroToggle: undefined, shiftUp: undefined, shiftDown: undefined, steer: undefined, throttle: undefined, brake: undefined, throttleLevel: undefined, brakeLevel: undefined, aero: undefined };
 function updateCar(c, dt, ranked) {
-  const S = _ucS;
+  const S = _ucS, drive = c.local && c.tyreBaseMods?.drive || null; S.classDrive = drive;
   // This scratch snapshot never supplies controls to physics. Native Input is
   // read once at its existing sites; only the TT recorder receives this copy.
   if (c.isPlayer && isTimeTrial() && !c.retired && !c.finished) {   // one reused record: InputGhost.record copies the primitives, keeps only initialState (fresh below)
@@ -4901,12 +4906,12 @@ function updateCar(c, dt, ranked) {
   // The revs follow the coast DOWN in the gear it crossed in (a lift, not a downshift ladder):
   // returning before `c.rpm = rpmFor(...)` below held the crossing's revs — flat out on the
   // limiter — while coast() bled the car to a crawl (setEngine / RivalAudio read c.rpm).
-  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && state === "results" && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }
+  if (c.finished && !netPlay.owns(c)) { pits.update(c, dt); if (c === player && state === "results" && RaceCeremony.get()?.playerDrives()) cooldownDrive(c, dt); else coast(c, dt); c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; c.skidIntensity = c.wheelLock = c.brakeDemand = c.throttleDemand = c.towing = c.wake = 0; c.deploying = false; c.collideT = Math.max(0, c.collideT - dt); return; }
   // Incident-sim takeover (R2/R3/C1): while Rapier owns this car's 6-DoF body,
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
   // fallback-guarded; outside the window this early-out is never taken.
-  if (incidentSim.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
+  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
@@ -5096,7 +5101,7 @@ function updateCar(c, dt, ranked) {
   let deploy = 0;
   const boostToggle = c.isPlayer && !!(EnergyPlan.toggleFor(c, isTimeTrial()) | Input.consumeBoostToggle());   // #1580: the sector plan asks for the same toggle a press makes
   if (S.recordInput) S.recordInput.boost = !!boostToggle;
-  if (boostToggle) c.boostOn = !c.boostOn && c.energy > 0;   // BOOST is a toggle; never ON with a flat battery
+  if (drive) c.boostOn = false; else if (boostToggle) c.boostOn = !c.boostOn && c.energy > 0;   // BOOST is a toggle; never ON with a flat battery
   // Short-circuit empty battery before the LUT sample AiDrive would ignore anyway.
   // pitHeld: lane limiter only (OT earn / flaps also gate on it). ersHeld adds box + caution for BOOST.
   const pitHeld = pits.held(c);
@@ -5160,7 +5165,7 @@ function updateCar(c, dt, ranked) {
   // limiter holds the car (pits.held: entry line to exit) — a queue in the lane
   // is inside OT_GAP (docs/research/PIT-NEXT-STEPS-2026-09.md §4e).
   OvertakeMode.lines(c, track, gapAhead, otOpen && !pitHeld, detected, isQuali() && otEnabled());   // no detection-line EARN in the lane either; qualifying is an LTCS (B7.2.3(b))
-  const otGate = otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
+  const otGate = !drive && otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
                       : (c.otArmed && raceCtl.level < FLAG.VSC && !aiYellowHold(c, blocker || ahead) && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
@@ -5183,7 +5188,7 @@ function updateCar(c, dt, ranked) {
   // Give the electric motor the same lights-out reaction as the AI engine.
   const reactingToLights = !c.human && c.launchOn && AiStart.launchMul(raceT - launchT0, c.launch) === 0;
   // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
-  if (!reactingToLights && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
+  if (!drive && !reactingToLights && (otFree || (wantBoost && c.energy > 0))) deploy = DEPLOY_A * pace.k * deployTaper(c);
   if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
 
@@ -5203,7 +5208,7 @@ function updateCar(c, dt, ranked) {
   // most of this by accident, the limit being 22.2 vStd at every pace; what
   // this closes is the bleed past the entry line, where a driver who merely
   // lifts is not `braking`. Small but not zero — §4e has the count.
-  c.xArmed = !c.offroad && !braking && vStd(c.speed) > X_MIN_SPEED
+  c.xArmed = !drive?.fixedWing && !c.offroad && !braking && vStd(c.speed) > X_MIN_SPEED
     && !c.finished && !pitHeld && state === "race" && inAeroZone(c);
   if (c.human && raceAeroMode === "auto") {
     // Same rule the AI runs: take every zone the circuit offers.
@@ -5260,16 +5265,18 @@ function updateCar(c, dt, ranked) {
   S.revLimited = false;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
   if (c.human) {
+    const gears = drive ? 6 : GEARS;
+    if (drive && c.gear > gears) c.gear = gears;
     c.shiftT = Math.max(0, c.shiftT - dt);
     const up = c.local ? Input.consumeShiftUp() : !!inp.shiftUp,
           down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
     if (gearsManual()) {
-      if (up && c.gear < GEARS && c.shiftT <= 0) { c.gear++; c.shiftT = 0.1; if (soundOn && c.local) GameAudio.shift(true); }
-      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = 0.1; if (soundOn && c.local) GameAudio.shift(false); }
-      const hi = gearHi(c.gear), lo = gearLo(c.gear);
+      if (up && c.gear < gears && c.shiftT <= 0) { c.gear++; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(true); }
+      if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
+      const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
-      if (c.speed >= hi && c.gear < GEARS) {   // upshift to go faster; 8th allows X-mode / ERS overspeed
+      if (c.speed >= hi && c.gear < gears) {   // upshift to go faster; 8th allows X-mode / ERS overspeed
         gearMult = 0.08;
         const gearCeil = hi + 1.5;
         S.revLimited = gearCeil <= accelCeil;
@@ -5284,6 +5291,8 @@ function updateCar(c, dt, ranked) {
       if (c.speed < 0) gearMult = Math.max(gearMult, 0.7);
     }
   }
+
+  if (drive) gearMult *= drive.pull(c, vT);
 
   // Classify the visible surface BEFORE applying longitudinal forces. Kerbs
   // and the separate pit ribbon remain road, even outside the main half-width.
@@ -5569,7 +5578,8 @@ function updateCarLongitudinal(c, dt, S) {
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
   const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
-  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
+  const brakeLoad = S.classDrive ? S.classDrive.brakeLoad(c.speed, vTop(), aeroDfMult(c)) : 1;
+  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0) * brakeLoad;
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
   // pedal force grows continuously with demand, even with weak or worn brakes.
@@ -5578,7 +5588,7 @@ function updateCarLongitudinal(c, dt, S) {
     ? Math.min(roadBrake * surfaceMu, Math.max(0, roadBrake * .95 - grassDrag)) : roadBrake;
   // `braking` skips the coast drag, so a LIVE pedal never slows less than lifting (the old max(0.15, level) step's job); scripted input is exact.
   // ONE value: the speed integration and the weight-transfer estimate (axEstTarget) both read it.
-  const brakeDecel = c.human && !inp ? Math.max(surfaceBrake * brakeLvl, COAST_DRAG) : surfaceBrake * brakeLvl;
+  const brakeDecel = c.human && !inp ? Math.max(surfaceBrake * brakeLvl, COAST_DRAG * (S.classDrive?.coast ?? 1)) : surfaceBrake * brakeLvl;
   const longitudinalSpeed = c.speed;
 
   // --- integrate speed ---
@@ -5611,7 +5621,7 @@ function updateCarLongitudinal(c, dt, S) {
     // coasting: gentle engine-braking/drag both ways (don't snap reverse to 0).
     // X-mode sheds part of that drag — a lift-and-coast in the low-drag wing
     // carries further, which is the whole point of opening it.
-    const cd = COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0));
+    const cd = COAST_DRAG * (S.classDrive?.coast ?? 1) * (1 - xCoastCut(c) * (c.aeroX || 0));
     if (c.speed > 0) c.speed = Math.max(0, c.speed - cd * dt);
     else if (c.speed < 0) c.speed = Math.min(0, c.speed + cd * dt);
     c.energy = Math.min(1, c.energy + regenFor(c) * regenSpeedK(c) * dt);
@@ -5688,11 +5698,12 @@ function updateCarLongitudinal(c, dt, S) {
   // The SHIFT CUE stays human-only: it is your gearbox you hear, not theirs.
   const gearSpeed = Math.max(0, c.speed);   // gearbox readout ignores reverse crawl
   if (c.human && !gearsManual()) {
-    const ng = naturalGear(gearSpeed);
+    const ng = S.classDrive ? S.classDrive.gear(gearSpeed, vTop()) : naturalGear(gearSpeed);
+    if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
     if (ng !== c.gear && state === "race" && soundOn && c.local) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
     c.gear = ng;
   } else if (!c.human) c.gear = naturalGear(gearSpeed);
-  c.rpm = rpmFor(c.gear, gearSpeed);
+  c.rpm = S.classDrive ? S.classDrive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear, gearSpeed);
 
   // Passive resistance never raises speed to the crawl floor or prevents a stop.
   if (c.offroad) {
@@ -6120,7 +6131,7 @@ function updateCarBicycle(c, dt, S) {
     // 1.06× lock for vs≤15 (hairpin ≈0.371 rad at notch-7 0.35), blend 15→30,
     // raw for vs≥30 so ≥60 m/s stays bit-identical (vStd pace-cancels; SPEED STEER OK).
     const vs = vStd(Math.abs(c.speed)), raw = 1 / (1 + vs / driveTune.STEER_SPEED_REF), lockTaper = vs <= 15 ? 1.06 : (vs >= 30 ? raw : 1.06 + (raw - 1.06) * (vs - 15) / 15);
-    const driverDelta = shaped * driveTune.STEER_MAX_SLIP * lockTaper;
+    const driverDelta = shaped * driveTune.STEER_MAX_SLIP * lockTaper * (S.classDrive?.lock ?? 1);
     // DRIVING-HELP assist: the steer needed to track curvature k is the kinematic
     // term (L·k) PLUS a speed-squared understeer term — a car needs progressively
     // more lock to hold the same radius as speed rises. Supplying both is what
@@ -6133,7 +6144,7 @@ function updateCarBicycle(c, dt, S) {
     // that compensation with braking effort, using the SMOOTHED longitudinal
     // accel so it eases in rather than toggling: trail-braking still rotates the
     // car, but the hard-braking turn-in spike is gone.
-    const brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / BRAKE, 0, 1);
+    const brakeFade = 1 - 0.8 * clamp(-(c.axEstSm ?? 0) / (BRAKE * (S.classDrive?.braking ?? 1)), 0, 1);
     // Curb entry over-rotation generally (not just under braking): the assist
     // tracks curvature k, but if the car is ALREADY yawing into the corner
     // faster than k needs, adding more lock just cuts it to the apex. Ease the
@@ -6192,7 +6203,7 @@ function updateCarBicycle(c, dt, S) {
     const axEstTarget = braking && S.inp === PAUSED_NET_INPUT ? -Math.sign(c.speed) * brakeDecel
       : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
       : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu, S.axThr)
-          : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
+          : -COAST_DRAG * (S.classDrive?.coast ?? 1) * (1 - xCoastCut(c) * (c.aeroX || 0)));
     c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
     const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG, -0.16, 0.18);
     const loadF = FRONT_WEIGHT + wt, loadR = (1 - FRONT_WEIGHT) - wt;
@@ -6217,7 +6228,7 @@ function updateCarBicycle(c, dt, S) {
     pf.throttleLvl = throttleLvl; pf.gearMult = gearMult; pf.deploy = deploy; pf.braking = braking; pf.axTarget = axEstTarget;
     pf.surfaceMu = surfaceMu; pf.kerbGrip = kerbGrip; pf.bankMu = bankMu; pf.modsCornering = mods.cornering; pf.modsBraking = mods.braking;
     pf.loadF = loadF; pf.loadR = loadR; pf.vertLoad = vertLoad; pf.af = af; pf.ar = ar; pf.sp = sp; pf.steer = steer;
-    pf.weatherGrip = gmC; pf.aeroDf = aeroDfMult(c); pf.dirtyMul = dirtyAirMul(c.wake || 0, c.speed);
+    pf.weatherGrip = gmC; pf.aeroDf = aeroDfMult(c) * (S.classDrive?.aero ?? 1); pf.drive = S.classDrive; pf.dirtyMul = dirtyAirMul(c.wake || 0, c.speed);
     pf.coastCut = xCoastCut(c); pf.vTopNow = vT; pf.tyres = tyres; pf.damage = typeof DamageHandling !== "undefined" ? DamageHandling.forCar(c) : null;   // #1578: null unless the opt-in is ON
     playerForces.step(c, pf);
     // Static tyre friction holds a parked car. Fade into dynamic side force with the tyre model.
@@ -6617,7 +6628,7 @@ function rescuePlayer(c) {
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
-  if (gearsManual()) c.gear = naturalGear(c.speed);   // CALLER row: gear 6 at 16 m/s gave no thrust till a downshift (#7732 m1)
+  if (gearsManual()) c.gear = c.tyreBaseMods?.drive?.gear(c.speed, vTop()) ?? naturalGear(c.speed);   // CALLER row: gear 6 at 16 m/s gave no thrust till a downshift (#7732 m1)
   const rw = worldFromTrack(c.s, c.x, smp); c.px = rw.x; c.pz = rw.z;   // x = 0: the centre line exactly
   c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head;   // re-seed the render anchors (as retireCar does) or the car smears from the wall for a frame
   c.rescueLastT = raceT;
@@ -9545,7 +9556,7 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
   manualMode = v === "manual";
   store.set("manual", manualMode);
   refreshGearsBtn();
-  if (player && !gearsManual()) player.gear = naturalGear(player.speed);
+  if (player && !gearsManual()) player.gear = player.tyreBaseMods?.drive?.gear(player.speed, vTop()) ?? naturalGear(player.speed);
   showTouchControls(true);
 } });
 // HUD fold setting rows. Each write repaints the whole fold through

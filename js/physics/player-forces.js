@@ -104,7 +104,7 @@ const PlayerForces = (function () {
 
     const LONG_GRIP = PC.LONG_GRIP;
     const THR_VK = PC.THR_VK, THR_FLOOR = PC.THR_FLOOR, THR_CAP = PC.THR_CAP;
-    const COAST_DRAG = PC.COAST_DRAG;
+    const COAST_DRAG = PC.COAST_DRAG * (ctx.drive?.coast ?? 1);
     const DOWNFORCE = PC.DOWNFORCE;
     const LAT_MAX = PC.LAT_MAX;
     const LOAD_SENS = PC.LOAD_SENS;
@@ -114,7 +114,7 @@ const PlayerForces = (function () {
     const PLAYER_GRIP = tune.PLAYER_GRIP;
     const FRONT_GRIP = tune.FRONT_GRIP;
     const DRIFT = tune.DRIFT;
-    const YAW_INERTIA = tune.YAW_INERTIA;
+    const YAW_INERTIA = tune.YAW_INERTIA * (ctx.drive?.inertia ?? 1);
     const YAW_DAMP = tune.YAW_DAMP;
 
     // --- combined slip (traction circle), PER AXLE: grip already spent
