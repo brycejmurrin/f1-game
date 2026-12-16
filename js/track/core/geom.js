@@ -372,11 +372,14 @@ const TrackGeom = (function () {
     return true;
   }
 
-  // MIN_SEP — the smallest plane separation between two same-facing faces that
-  // does not fight within 388 m: 24-bit depth, near plane 0.3 (the coplanar-audit basis; the shipped
-  // cockpit near is now 0.09, js/game.js _nearM), far 900 — tools/track/coplanar-audit.cjs's
-  // fightDist(0.03). Staggers, insets and layer nudges step by this, not by
-  // "a few millimetres": 6 mm fights from 174 m, 10 mm from 224 m.
+  // MIN_SEP — the smallest plane separation staggers, insets and layer nudges
+  // step by, not "a few millimetres". Re-checked at the shipped cockpit/helmet
+  // near plane 0.09 (js/game.js _nearM, #12203; far 900, 24-bit depth —
+  // tools/track/coplanar-audit.cjs's fightDist): 3 cm fights from 213 m (it was
+  // 388 m at near 0.3), 2 cm from 174 m, 6 mm from 95 m. Kept at 3 cm, not
+  // raised to the ~6 cm that would push the fight past 300 m: it already sits
+  // above the audit's GAP_MAX (2 cm), so no MIN_SEP stagger is ever a pair, and
+  // SEP_SLOTS' spacing against the 0.1 m authored grid is built on it (#12290).
   const MIN_SEP = 0.03;
   // SEP_SLOTS — per-call nudges for emitters whose calls can land on the same
   // plane (tracks.js place(), structures.js crowdBand): each slot is >= MIN_SEP

@@ -105,7 +105,7 @@ function site(stack) {
 const SAME_FACING = 0.999;   // dot(nA,nB) — the cull-based legitimacy gate
 const GAP_MAX = 0.020;       // plane separation worth looking at (m)
 const AREA_MIN = 2.0;        // overlap area on the shared plane (m2)
-const FIGHT_MAX = 300;       // gate: fights within this distance (m) — the window where surfaces still visibly fight; TrackGeom.MIN_SEP (3 cm) clears it (388 m)
+const FIGHT_MAX = 300;       // gate: fights within this distance (m) — the window where surfaces still visibly fight; TrackGeom.MIN_SEP (3 cm) sits above GAP_MAX, so a stagger by it is never a pair
 const NEAR_TRACK = 300;      // beyond this, fog+framing make it moot (m)
 // --overhead: a face counts when its centre is this far above the nearest road
 // node and within hw + OVERHEAD_LAT of it laterally; the gap and area defaults
@@ -126,11 +126,12 @@ const MAX_FACES = 64;        // per primitive — cones/spheres must not dominat
 const PLANAR_TOL = 0.020;    // reject non-planar vertex fans (m)
 const SPOT = 40;             // spot clustering cell (m), same as clip-audit
 
-// Depth-buffer resolution. 24-bit non-reversed; cockpit/hood near plane is the
-// worst case (js/game.js `_nearM` — 0.3 for cockpit|hood, 0.9 otherwise,
-// `farPlane` 900).
-// NOTE: the shipped cockpit near is now 0.09 (#12203); #12213 follow-up tracks this audit at 0.09.
-const NEAR = 0.3, FAR = 900, DEPTH_BITS = 24;
+// Depth-buffer resolution. 24-bit non-reversed; the cockpit/helmet near plane is
+// the worst case (js/game.js `_nearM` — 0.09 for cockpit|helmet since #12203,
+// larger otherwise; `farPlane` 900). At 0.09 every gap <= GAP_MAX fights inside
+// FIGHT_MAX (2 cm fights from 174 m), so the audit is a plain "no same-facing
+// faces within 2 cm" gate; MIN_SEP (3 cm) holds to 213 m (#12290).
+const NEAR = 0.09, FAR = 900, DEPTH_BITS = 24;
 const K = (1 / NEAR - 1 / FAR) / Math.pow(2, DEPTH_BITS);
 // Distance at which a plane gap collapses to one depth unit. gap 0 => 0 => it
 // fights everywhere, which is the worst case and sorts first.
