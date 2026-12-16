@@ -1218,9 +1218,10 @@ function careerFitted(teamId) {
 }
 // Career fits stay with the owned car. Free-play models have independent
 // builds in the existing parts namespace, including garage export and reset.
+// classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set.
 const garageBuild = { model: "" };
 function partsOwner(teamId) {
-  return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && daily.current()?.class !== "standard" ? garageBuild.model + "_" : "") + teamId;
+  return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
 }
 function getTeamParts(teamId) {
   const c = careerFitted(teamId);
