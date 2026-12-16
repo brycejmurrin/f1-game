@@ -278,26 +278,32 @@ const SoakRun = (function () {
         const togo = pits.boxThroughFor(c) - pits.info(c).atM;
         if (togo < -PitGeom.BOX_TOL * 2) { done = "missed"; return null; }
         aim.vMax = Math.min(pits.limit(), pits.approachV(c));
-        if (togo > pits.moveM + 10) aim.x = pits.laneX(c, hw, c.x || 0);   // the fast lane
-        else {
+        if (togo > pits.moveM + 10) {
+          aim.x = pits.laneX(c, hw, c.x || 0);   // the fast lane
+          if (Math.abs(c.speed) >= 0.3) still = 0;
+        } else {
           // THE BAY. A steered car makes its own diagonal, so aim at the bay's centre and slow for the move; a car
           // not yet square crawls (under the latch speed) until it is, and one stopped short creeps on.
           aim.x = pits.laneCentre(hw, side, c.s);
           const sq = pits.boxSquare(c);
           aim.vMax = Math.min(10, sq ? aim.vMax : Math.max(aim.vMax, PitGeom.CRAWL_V));
-          still = Math.abs(c.speed) < 0.3 ? still + dt : 0;
-          if (still > 1.5) aim.vMax = PitGeom.CRAWL_V;
+          still = Math.abs(c.speed) < 0.3 ? still + dt : still;
+          // Latch crawl only while nearly stopped; a moving car keeps the approach envelope (#12612 S1).
+          if (still > 1.5 && Math.abs(c.speed) < 0.3) aim.vMax = PitGeom.CRAWL_V;
         }
-      } else if (complex && PitGeom.inSpan(pl.sA, pl.sIn, c.s, L)) {
-        phase = "entry"; aim.x = pits.laneDrive(hw, side, c.s, true); aim.vMax = pits.entryV(c);
-      } else if (PitGeom.inWindow(zz, c.s, L)) {
-        // Over the line, a tick before the state turns to "lane"; past the box (or the grid): round again.
-        if (pits.info(c).atM <= pits.boxThroughFor(c)) { phase = "entry"; aim.x = pits.laneDrive(hw, side, c.s, false); aim.vMax = pits.limit(); }
-        else phase = "lap";
       } else {
-        const d = pits.toEntry(c) - (complex ? pl.entryRoadM || 0 : 0);
-        if (d < PitGeom.APPROACH_M) { phase = "approach"; aim.vMax = pits.entryV(c); if (complex) aim.x = (hw - PitGeom.ROAD_IN) * side; }
-        else phase = "lap";
+        still = 0;
+        if (complex && PitGeom.inSpan(pl.sA, pl.sIn, c.s, L)) {
+          phase = "entry"; aim.x = pits.laneDrive(hw, side, c.s, true); aim.vMax = pits.entryV(c);
+        } else if (PitGeom.inWindow(zz, c.s, L)) {
+          // Over the line, a tick before the state turns to "lane"; past the box (or the grid): round again.
+          if (pits.info(c).atM <= pits.boxThroughFor(c)) { phase = "entry"; aim.x = pits.laneDrive(hw, side, c.s, false); aim.vMax = pits.limit(); }
+          else phase = "lap";
+        } else {
+          const d = pits.toEntry(c) - (complex ? pl.entryRoadM || 0 : 0);
+          if (d < PitGeom.APPROACH_M) { phase = "approach"; aim.vMax = pits.entryV(c); if (complex) aim.x = (hw - PitGeom.ROAD_IN) * side; }
+          else phase = "lap";
+        }
       }
       return control(G, st, dt, aim.x != null || aim.vMax != null ? aim : null);
     };
