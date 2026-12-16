@@ -127,7 +127,13 @@ const Log = (function () {
     const out = [];
     for (const a of args) {
       if (typeof a === "string") out.push(a);
-      else if (a instanceof Error) out.push(a.message + (a.stack ? "\n" + a.stack : ""));
+      // A V8 stack already begins "Name: message"; Safari's holds frames only.
+      else if (a instanceof Error) {
+        const st = typeof a.stack === "string" ? a.stack : "";
+        let head = "";
+        try { head = a.name + (a.message ? ": " + a.message : ""); } catch { head = ""; }
+        out.push(st && head && st.startsWith(head) ? st : a.message + (st ? "\n" + st : ""));
+      }
       else {
         try { const j = JSON.stringify(a); out.push(j === undefined ? String(a) : j); }
         catch { out.push(String(a)); }

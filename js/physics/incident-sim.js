@@ -226,6 +226,12 @@ const IncidentSim = (function () {
     return { px: c.px, pz: c.pz, head: c.head, speed: c.speed, s: c.s, x: c.x,
              vLat: c.vLat, yawRateCur: c.yawRateCur, prog: c.prog };
   }
+  // The per-tick last-good advance rewrites the entry in place: postStep must
+  // not allocate a snapshot per owned car per tick (#12615).
+  function snapInto(o, c) {
+    o.px = c.px; o.pz = c.pz; o.head = c.head; o.speed = c.speed; o.s = c.s; o.x = c.x;
+    o.vLat = c.vLat; o.yawRateCur = c.yawRateCur; o.prog = c.prog;
+  }
 
   // Promote a set of cars to Rapier dynamic bodies for a bounded window.
   function startIncident(kind, idxs, sev, dt) {
@@ -297,12 +303,18 @@ const IncidentSim = (function () {
     catch { worldOk = false; }
     const stepBound = 6 + 240 * (fin(dt) ? Math.abs(dt) : FIXED_DT);
 
-    for (const inc of _incidents.slice()) {
+    // No per-tick copies (#12615): finishCar REPLACES inc.cars (filter) and
+    // reset() replaces _incidents, so iterating the arrays held at loop entry
+    // is the snapshot the old .slice() calls made; the length bound skips any
+    // incident pushed mid-loop, as the copy did.
+    const list = _incidents;
+    for (let k = 0, n = list.length; k < n; k++) {
+      const inc = list[k];
       if (!worldOk || gen !== inc.gen) {
-        for (const i of inc.cars.slice()) handbackCar(inc, i, true);
+        for (const i of inc.cars) handbackCar(inc, i, true);
         continue;
       }
-      for (const i of inc.cars.slice()) {
+      for (const i of inc.cars) {
         const c = G.cars && G.cars[i];
         if (!c) {
           demoteMirror(i);   // missing car: demote like handbackCar (#7399 row 19)
@@ -381,8 +393,11 @@ const IncidentSim = (function () {
         c.s = tf.s; c.x = tf.x; c.speed = speed; c.head = head;
         c.px = wx; c.pz = wz; c.vLat = fin(vSide) ? vSide : 0;   // Rapier's, inverted — not a stale one, and not discarded
         // Advance the last-good snapshot to this validated pose.
-        inc.good.set(i, snapOf(c));
-        inc.raw.set(i, { px, pz, speed });
+        const gd = inc.good.get(i);
+        if (gd) snapInto(gd, c); else inc.good.set(i, snapOf(c));
+        const rw = inc.raw.get(i);
+        if (rw) { rw.px = px; rw.pz = pz; rw.speed = speed; }
+        else inc.raw.set(i, { px, pz, speed });
         // Settle detection: sleeping OR both velocities below the settle bands.
         const settling = pose.sleeping ||
           (vHoriz < SETTLE_V && Math.hypot(pose.wx || 0, pose.wy || 0, pose.wz || 0) < SETTLE_W);
@@ -394,7 +409,10 @@ const IncidentSim = (function () {
       }
       inc.elapsed = (inc.elapsed || 0) + (fin(dt) ? dt : FIXED_DT);
     }
-    _incidents = _incidents.filter((inc) => inc.cars.length);
+    // Compact in place: a fresh filtered array every tick was the last alloc.
+    let w = 0;
+    for (let k = 0; k < _incidents.length; k++) if (_incidents[k].cars.length) _incidents[w++] = _incidents[k];
+    _incidents.length = w;
   }
 
   // updateCar's line-crossing block is skipped while Rapier owns a car, and

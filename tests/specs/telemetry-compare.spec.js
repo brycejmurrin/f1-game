@@ -48,7 +48,10 @@ async function stubApi(page) {
       { num: 1,  code: "NOR", name: "Lando Norris",   color: "FF8000", team: "McLaren" },
       { num: 63, code: "RUS", name: "George Russell", color: "27F4D2", team: "Mercedes" },
       { num: 16, code: "LEC", name: "Charles Leclerc", color: "E8002D", team: "Ferrari" },
-      { num: 44, code: "HAM", name: "Lewis Hamilton",  color: "E8002D", team: "Ferrari" }
+      { num: 44, code: "HAM", name: "Lewis Hamilton",  color: "E8002D", team: "Ferrari" },
+      { num: 81, code: "PIA", name: "Oscar Piastri",   color: "FF8000", team: "McLaren" },
+      { num: 12, code: "ANT", name: "Kimi Antonelli",  color: "27F4D2", team: "Mercedes" },
+      { num: 14, code: "ALO", name: "Fernando Alonso", color: "229971", team: "Aston Martin" }
     ];
     function lap(dur) {
       const car = [], loc = [], t0 = 1e12;
@@ -71,14 +74,15 @@ async function stubApi(page) {
     F1API.sessionsForMeeting = () => Promise.resolve(SESSIONS);
     F1API.sessionDrivers = () => Promise.resolve(DRIVERS.slice());
     // duration keyed off driver so laps differ; race (9999) a touch slower than quali
+    const base = { 1: 75.1, 63: 75.6, 16: 76.0, 44: 76.4, 81: 76.6, 12: 76.8, 14: 77.2 };
+    const duration = (sk, num) => base[num] + (sk === 9999 ? 0.8 : 0);
     F1API.fastestLap = (sk, num) => {
-      const base = { 1: 75.1, 63: 75.6, 16: 76.0, 44: 76.4 }[num] || 76;
-      const dur = base + (sk === 9999 ? 0.8 : 0);
+      const dur = duration(sk, num);
       return Promise.resolve({ lapNumber: 44, lapDuration: dur, s1: dur * 0.3, s2: dur * 0.4, s3: dur * 0.3,
         dateStart: new Date(1e12).toISOString() });
     };
-    F1API.carData = (sk, num) => Promise.resolve(lap(({ 1: 75.1, 63: 75.6, 16: 76.0, 44: 76.4 }[num] || 76) + (sk === 9999 ? 0.8 : 0)).car);
-    F1API.locationData = (sk, num) => Promise.resolve(lap(({ 1: 75.1, 63: 75.6, 16: 76.0, 44: 76.4 }[num] || 76) + (sk === 9999 ? 0.8 : 0)).loc);
+    F1API.carData = (sk, num) => Promise.resolve(lap(duration(sk, num)).car);
+    F1API.locationData = (sk, num) => Promise.resolve(lap(duration(sk, num)).loc);
     F1API.stints = () => Promise.resolve([]);
     F1API.pits = () => Promise.resolve([]);
     F1API.request = () => Promise.resolve([]); // Optional context stays offline in this fixture.
@@ -105,12 +109,12 @@ test("more drivers: three lanes load, each with its own colour and map dot", asy
   await expect(page.locator(".dh-tpopup")).toBeVisible();
   await expect(page.locator(".dh-thead").nth(0)).toContainText("PRIMARY TRACE");
   await expect(page.locator(".dh-thead").nth(1)).toContainText("COMPARISON TRACE");
-  await expect(page.locator(".dh-thead").nth(2)).toContainText("SPEED MARKER");
+  await expect(page.locator(".dh-thead").nth(2)).toContainText("SPEED TRACE");
   const chart = page.locator("canvas[aria-label^='Telemetry trace chart']");
   await expect(chart).toHaveAttribute("role", "img");
   const summary = page.locator("#dh-telem-summary");
   await page.getByText("TEXT SUMMARY", { exact: true }).click();
-  await expect(summary).toContainText("Selected drivers: NOR (primary trace), RUS (comparison trace), LEC (speed marker)");
+  await expect(summary).toContainText("Selected drivers: NOR (primary trace), RUS (comparison trace), LEC (speed trace)");
   await expect(summary).toContainText("speed 200 km/h");
   await chart.click({ position: { x: 150, y: 80 } });
   await expect(summary).not.toContainText("Time —.");
@@ -118,7 +122,7 @@ test("more drivers: three lanes load, each with its own colour and map dot", asy
   await expect(summary).toContainText("Time 0:00.00.");
   await expect(page.locator(".dh-legend .dh-codechip")).toHaveCount(3);
   await expect(page.locator(".dh-maplegend .dh-legend-item")).toHaveCount(4);   // 3 lanes + gradient key
-  await expect(page.locator(".dh-laneboard-row")).toHaveCount(3);               // per-lane board (3-4 only)
+  await expect(page.locator(".dh-laneboard-row")).toHaveCount(3);               // per-lane board (3-6 only)
   await expect(page.locator(".dh-delta")).toBeVisible();
 
   // the map canvas actually rendered something
@@ -159,6 +163,8 @@ test("cross-session: one driver's race lap vs qualifying lap", async ({ page }) 
   await expect(page.locator(".dh-tpopup-title")).toContainText("Norris R");
   await expect(page.locator(".dh-tpopup-title")).toContainText("Norris Q");
   await expect(page.locator(".dh-tpopup-sub")).toContainText("cross-session");
+  await expect(page.locator("canvas[aria-label^='Telemetry trace chart']")).toHaveAccessibleName(/NOR R .*NOR Q /);
+  await expect(page.locator("#dh-telem-summary")).toContainText("NOR R (primary trace), NOR Q (comparison trace)");
 });
 
 test("a lane can be removed from the tray before loading", async ({ page }) => {
@@ -169,6 +175,55 @@ test("a lane can be removed from the tray before loading", async ({ page }) => {
   await page.locator(".dh-row", { hasText: "NOR" }).locator(".dh-lane-x").click();
   await expect(page.locator(".dh-livecard .dh-row")).toHaveCount(1);
   await expect(page.locator(".dh-livecard .dh-row")).toContainText("RUS");
+});
+
+test("a seventh selection preserves the six laps and promoting the last lap updates the reference", async ({ page }) => {
+  await dataReady(page);
+  await openTelemetry(page);
+  const codes = ["NOR", "RUS", "LEC", "HAM", "PIA", "ANT"];
+  for (const code of codes) await page.locator(".dh-dchip", { hasText: code }).click();
+  const extra = page.getByRole("button", { name: "Select Fernando Alonso" });
+  await extra.click();
+  await expect(extra).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("status").filter({ hasText: "Limit of 6 laps" })).toContainText("Fernando Alonso");
+  const tray = page.locator(".dh-livecard .dh-row .dh-codechip");
+  await expect(tray).toHaveText(codes);
+  await page.getByRole("button", { name: "Make Kimi Antonelli R the reference" }).click();
+  await expect(tray).toHaveText(["ANT", ...codes.slice(0, 5)]);
+  await expect(page.getByRole("button", { name: "Remove Kimi Antonelli R" })).toBeFocused();
+  await page.getByRole("button", { name: "COMPARE 6 LAPS", exact: true }).click();
+  await expect(page.locator("#dh-telem-summary")).toContainText("ANT (primary trace), NOR (comparison trace)");
+});
+
+test.describe("landscape phone comparison", () => {
+  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true });
+  for (const count of [4, 6]) test(`${count} drivers leave the trace and replay transport in view without scrolling`, async ({ page }) => {
+    await dataReady(page);
+    for (const file of ["tokens", "components", "dialogs", "data"]) await page.addStyleTag({ url: `/css/${file}.css` });
+    await page.evaluate(() => { Object.assign(document.body.dataset, { width: "wide", shape: "wide", density: "compact" }); });
+    await openTelemetry(page);
+    const codes = ["NOR", "RUS", "LEC", "HAM", "PIA", "ANT"].slice(0, count);
+    for (const c of codes) await page.locator(".dh-dchip", { hasText: c }).click();
+    await page.getByRole("button", { name: `COMPARE ${count} LAPS`, exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Chart preset" })).toHaveValue("speed");
+    const trace = page.locator("canvas[aria-label^='Telemetry trace chart']");
+    await expect(trace).toBeInViewport({ ratio: 1 });
+    await expect(trace).toHaveAccessibleName(new RegExp(codes[count - 1] + " .*speed trace"));
+    await expect(page.locator(".dh-laneboard-code")).toHaveText(codes);
+    await expect(page.locator(".dh-delta")).toBeInViewport();
+    await page.getByRole("button", { name: "Track Replay", exact: true }).click();
+    const panel = page.locator("[data-telemetry-replay]");
+    await expect(panel.locator("[data-replay-gap]")).toHaveText(codes.map((code, i) => code + (i ? " +0.00s" : " REF")));
+    await expect(panel.getByRole("button", { name: "PLAY", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panel.locator("canvas")).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole("slider")).toBeInViewport({ ratio: 1 });
+    await panel.getByRole("button", { name: /^options$/i }).click();
+    const follow = panel.getByRole("combobox", { name: "Follow", exact: true });
+    await follow.selectOption(String(count - 1));
+    await expect(follow).toHaveValue(String(count - 1));
+    await page.getByRole("button", { name: "Close telemetry", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Select Lando Norris" })).toBeFocused();
+  });
 });
 
 test("mobile replay expansion preserves scrubbing, focus and parent telemetry", async ({ page }) => {
@@ -195,8 +250,14 @@ test("mobile replay expansion preserves scrubbing, focus and parent telemetry", 
   await expect(chart).toBeHidden();
   await expect(page.locator(".dh-tpopup[open]")).toHaveCount(1);
   await expect(panel.getByText(/track width unavailable/)).toBeVisible();
+  await expect(panel.getByRole("slider")).toBeInViewport({ ratio: 1 });
   await panel.getByRole('button',{name:'EXPAND',exact:true}).click();
   await expect(page.locator('[data-replay-expanded]')).toBeVisible();
+  const options = panel.getByRole("button", { name: /^options$/i });
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  await expect(panel.locator("[data-replay-options]")).toBeHidden();
+  await options.click();
+  await expect(options).toHaveAttribute("aria-expanded", "true");
   await expect(panel.getByRole('combobox',{name:'Follow',exact:true})).toBeVisible();
   await panel.getByRole('button',{name:'Zoom in on map',exact:true}).click();
   await expect(panel.getByRole('combobox',{name:'Zoom',exact:true})).toHaveValue('custom');
@@ -207,6 +268,8 @@ test("mobile replay expansion preserves scrubbing, focus and parent telemetry", 
   await panel.getByRole('button',{name:'RESET VIEW',exact:true}).click();
   await expect(panel.getByRole('combobox',{name:'Zoom',exact:true})).toHaveValue('140');
   await expect(panel.getByRole('combobox',{name:'Zoom',exact:true}).locator('option[value="custom"]')).toHaveAttribute('disabled','');
+  await options.click();
+  await expect(panel.locator("[data-replay-options]")).toBeHidden();
   await panel.getByRole('slider').fill('20');
   await expect(panel.locator('output')).toHaveText('20.00 s');
   await page.keyboard.press('Escape');
@@ -238,6 +301,8 @@ test("Track Replay remains available with car timing and no location data", asyn
   await page.getByRole("button", { name: "Track Replay", exact: true }).click();
   const replay = page.locator("[data-telemetry-replay]");
   await expect(replay.getByText(/Location data unavailable for this lap/)).toBeVisible();
+  await expect(replay.locator("[data-replay-empty]")).toBeVisible();
+  await expect(replay.getByText(/showing feed positions/i)).toHaveCount(0);
   await replay.getByRole("slider").fill("10");
   await expect(replay.locator("output")).toHaveText("10.00 s");
   await page.getByRole("button", { name: "Charts", exact: true }).click();

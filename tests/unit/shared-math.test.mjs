@@ -308,6 +308,19 @@ test("lookAtTo builds an orthonormal basis that puts the eye at the origin", () 
   }
 });
 
+// #12606: up ∥ view (agentview `orbit {el: 90}`, up [0,1,0]) left the x axis zero: a singular view matrix.
+test("lookAtTo stays invertible when up is parallel to the view direction (#12606)", () => {
+  const det3 = (v) => v[0] * (v[5] * v[10] - v[9] * v[6]) - v[4] * (v[1] * v[10] - v[9] * v[2]) + v[8] * (v[1] * v[6] - v[5] * v[2]);
+  for (const [eye, up] of [[[0, 10, 0], [0, 1, 0]], [[0, -10, 0], [0, 1, 0]], [[0, 0, 10], [0, 0, 1]]]) {
+    const v = M4.lookAtTo(M4.ident(), eye, [0, 0, 0], up);
+    for (let i = 0; i < 16; i++) assert.ok(Number.isFinite(v[i]), `NaN in view matrix for eye ${eye}: ${Array.from(v)}`);
+    assert.ok(Math.abs(Math.abs(det3(v)) - 1) < 1e-6, `rotation must be orthonormal (|det| 1) for eye ${eye}, got ${det3(v)}`);
+    // The target (the origin) maps to the translation column: centred, |eye| down -z.
+    assert.ok(Math.abs(v[12]) < 1e-6 && Math.abs(v[13]) < 1e-6 && Math.abs(v[14] + Math.hypot(...eye)) < 1e-6,
+      `eye ${eye}: target not straight ahead, got ${[v[12], v[13], v[14]]}`);
+  }
+});
+
 test("V3.norm returns a unit vector and refuses to divide by zero", () => {
   const u = V3.norm([3, 0, 4]);
   assert.ok(Math.abs(Math.hypot(...u) - 1) < 1e-9, `not unit: ${u}`);

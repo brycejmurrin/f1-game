@@ -166,6 +166,38 @@ test("a lap with no DRS values gets no DRS gauge or legend toggle; a lap with th
   assert.equal(labels(some).filter((t) => t === "DRS").length, 1);
 });
 
+test("presets replace both drivers' channel selections without moving the scrubber", async () => {
+  const { popup, dom } = await openPopup();
+  const preset = popup.querySelector("[data-chart-preset]");
+  const chart = popup.querySelector(".dh-canvas");
+  const summary = popup.querySelector("#dh-telem-summary");
+  const choose = (value) => {
+    preset.value = value;
+    dom.dispatch(preset, { type: "change" });
+  };
+  const lines = popup.querySelectorAll(".dh-leg-line");
+  const active = () => lines.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.title.split(" ")[4]);
+  assert.equal(preset.value, "speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  const beforeScrub = summary.textContent;
+  dom.dispatch(chart, { type: "pointerdown", pointerId: 5, clientX: 165 });
+  dom.dispatch(chart, { type: "pointerup", pointerId: 5 });
+  const at = summary.textContent;
+  assert.notEqual(at, beforeScrub, "scrubbing advances the summary before presets change");
+  choose("pedals");
+  assert.deepEqual(active(), ["THR", "THR", "BRAKE", "BRAKE"]);
+  choose("gears");
+  assert.deepEqual(active(), ["GEAR", "GEAR", "RPM", "RPM"]);
+  lines[0].click();
+  assert.equal(preset.value, "custom");
+  assert.deepEqual(active(), ["SPEED", "GEAR", "GEAR", "RPM", "RPM"]);
+  choose("all");
+  assert.equal(active().length, 12, "six available channels per driver, including DRS");
+  choose("speed");
+  assert.deepEqual(active(), ["SPEED", "SPEED"]);
+  assert.equal(summary.textContent, at);
+});
+
 test("column-only resizing refits the telemetry map", async () => {
   const { popup, observers, frames } = await openPopup();
   const main = popup.querySelector(".dh-telem-main"), side = popup.querySelector(".dh-telem-side");

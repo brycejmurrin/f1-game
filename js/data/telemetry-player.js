@@ -39,8 +39,9 @@ const DataTelemetryPlayer = (function () {
 
     function updateTextSummary(view) {
       if (!view || !view.a11ySummary) return;
+      const code = t => dcode(t.d) + (view._dup ? DataTabUtils.sessionSuffix(view._dup, t.d.num, t.sessionLabel) : "");
       const selected = view.laps.map(function (t, i) {
-        return dcode(t.d) + " (" + laneRole(i).toLowerCase() + ")";
+        return code(t) + " (" + laneRole(i).toLowerCase() + ")";
       }).join(", ");
       const bits = ["Selected drivers: " + (selected || "none") + ".",
         "Time " + summaryTime(view.cursorT) + "."];
@@ -50,17 +51,17 @@ const DataTelemetryPlayer = (function () {
         // values into the canvas bitmap.
         const c = sampleAt(lane.car, view.cursorT === null ? 0 : view.cursorT);
         if (!c) {
-          bits.push(dcode(lane.d) + ": no current sample.");
+          bits.push(code(lane) + ": no current sample.");
           return;
         }
-        bits.push(dcode(lane.d) + " " + laneRole(i).toLowerCase() + ": " +
+        bits.push(code(lane) + " " + laneRole(i).toLowerCase() + ": " +
           "speed " + speedText(c.speed) + ", gear " +
           (typeof c.gear === "number" && isFinite(c.gear) ? (c.gear ? "G" + c.gear : "N") : "—") +
           ", throttle " + summaryValue(c.throttle, "%") + ", brake " + summaryValue(c.brake, "%") +
           ", rpm " + summaryValue(c.rpm, "") +
           (view.hasDrs === false ? "" : ", DRS " + (c.drs == null ? "—" : (drsOpen(c.drs) ? "open" : "closed"))) + ".");
       });
-      if (view.laps.length > 2) bits.push("Additional lanes are speed markers only.");
+      if (view.laps.length > 2) bits.push("Additional drivers have speed and gap traces only.");
       view.a11ySummary.textContent = bits.join(" ");
     }
 
@@ -129,42 +130,57 @@ const DataTelemetryPlayer = (function () {
       }
 
       bar.appendChild(el("span", "dh-thint", "drag chart to scrub"));
-      if (view.compare) bar.appendChild(buildBrakingDuel(view));
       return bar;
     }
 
     function buildBrakingDuel(view) {
-      const panel = el("details", "dh-thint"); panel.appendChild(el("summary", null, "BRAKING ZONE DUEL"));
-      panel.appendChild(el("p", null, "Speed-integrated distance estimate. Two loaded lanes, sampled at equal distance. Brake: 10% → 20%; throttle after braking: 70% → 90%; two distinct consecutive feed samples required. Observed changes do not isolate their cause."));
-      const inputs = [];
-      ["Zone start (metres)", "Zone end (metres)"].forEach(function (label, i) {
-        const wrap = el("label"); wrap.appendChild(el("span", null, label));
-        const input = el("input"); input.type = "number"; input.min = "0"; input.step = "1";
-        input.value = i ? "300" : "0"; input.setAttribute("aria-label", label); wrap.appendChild(input); panel.appendChild(wrap); inputs.push(input);
+      const panel = el("details"), range = el("div");
+      panel.setAttribute("data-braking-duel", "");
+      panel.appendChild(el("summary", null, "BRAKING ZONE DUEL"));
+      panel.appendChild(range);
+      const inputs = ["Zone start", "Zone end"].map(function (label, i) {
+        const wrap = el("label"), input = el("input", "dh-pick-select");
+        input.type = "number"; input.min = "0"; input.step = "1"; input.inputMode = "numeric";
+        input.value = i ? "300" : "0"; input.setAttribute("aria-label", label + " (metres)");
+        wrap.appendChild(el("span", null, label + " (m)")); wrap.appendChild(input); range.appendChild(wrap);
+        return input;
       });
       const result = el("div"); result.setAttribute("role", "status"); panel.appendChild(result);
+      panel.appendChild(el("small", null, "Select a marker to seek by estimated distance from the start line. Brake 10% → 20% and throttle recovery 70% → 90% require two consecutive samples. A dash means no marker was detected."));
+      const same = view.primary.d.num === view.compare.d.num;
+      const names = [view.primary, view.compare].map(lane => dcode(lane.d) + (same && lane.sessionLabel ? " " + lane.sessionLabel : ""));
       // A cleared number field (or an incomplete number) is empty, distinct from a start at 0 m.
       const metres = (input) => input.value === "" ? NaN : Number(input.value);
       function refresh() {
         while (result.firstChild) result.removeChild(result.firstChild);
         const analysis = DataTelemetryModel.brakingDuel(view.primary, view.compare, metres(inputs[0]), metres(inputs[1]));
         if (!analysis.available) { result.appendChild(el("p", null, analysis.reason)); return; }
-        result.appendChild(el("p", null, "Observed delta change (comparison minus primary): " + signed(analysis.change, 3) + "s"));
-        analysis.lanes.forEach(function (lane, i) {
-          result.appendChild(el("p", null, dcode((i ? view.compare : view.primary).d)));
-          [["Brake onset", lane.brake], ["Minimum speed", lane.minSpeed], ["Throttle recovery", lane.throttle]].forEach(function (entry) {
-            if (!entry[1]) { result.appendChild(el("span", null, entry[0] + ": unavailable. ")); return; }
-            const metric = entry[1], button = el("button", "dh-tbtn", entry[0] + ": " + Math.round(metric.distance) + "m" + (metric.value === undefined ? "" : " · " + speedText(metric.value)));
-            button.type = "button";
+        const change = +analysis.change.toFixed(3);
+        const gain = change === 0 ? "No change to 0.001 s" : names[1] + (change < 0 ? " gained " : " lost ") + Math.abs(change).toFixed(3) + " s vs " + names[0];
+        result.appendChild(el("strong", null, gain));
+        result.appendChild(el("p", null, names[1] + " gap (+ behind) · Entry " + signed(analysis.deltaBefore, 3) + " s · Exit " + signed(analysis.deltaAfter, 3) + " s"));
+        const table = el("table"), head = el("thead"), header = el("tr"), body = el("tbody");
+        table.setAttribute("aria-label", "Braking zone markers");
+        for (const label of ["Marker", ...names]) header.appendChild(el("th", null, label));
+        head.appendChild(header); table.appendChild(head); table.appendChild(body); result.appendChild(table);
+        for (const [key, label] of [["brake", "Brake onset"], ["minSpeed", "Minimum speed"], ["throttle", "Throttle recovery"]]) {
+          const row = el("tr"); row.appendChild(el("th", null, label)); body.appendChild(row);
+          analysis.lanes.forEach(function (lane, i) {
+            const cell = el("td"), metric = lane[key]; row.appendChild(cell);
+            if (!metric) { cell.textContent = "—"; return; }
+            const value = Math.round(metric.distance) + " m" + (metric.value === undefined ? "" : " · " + speedText(metric.value));
+            const button = el("button", "dh-tbtn", value); button.type = "button";
+            button.setAttribute("aria-label", "Seek to " + names[i] + " " + label + " at " + value);
             button.addEventListener("click", function () {
               pauseAnim(view);
               // The shared chart/map cursor is the primary lane's clock.
               view.cursorT = timeAtDist(view.primary.cum, metric.distance); view._last = 0; paintFrame(view);
               if (view.updateSummary) view.updateSummary();
+              view.chart?.scrollIntoView?.({ block: "nearest" });
             });
-            result.appendChild(button);
+            cell.appendChild(button);
           });
-        });
+        }
       }
       inputs.forEach(function (input) { input.addEventListener("change", refresh); }); refresh(); return panel;
     }
@@ -277,7 +293,7 @@ const DataTelemetryPlayer = (function () {
         g.delta.classList.toggle("dh-pos", delta > 0.02);
         g.delta.classList.toggle("dh-neg", delta < -0.02);
       }
-      // lane board (3-4 lanes): live speed + gap to the reference for every lane
+      // Live speed and gap to the reference for every lane.
       if (g.board) {
         const dRef = distAtT(view.primary.cum, refT);
         view.laps.forEach(function (lane, i) {
@@ -369,7 +385,7 @@ const DataTelemetryPlayer = (function () {
       if (view.updateSummary) view.updateSummary();
     }
 
-    return { buildTransport, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
+    return { buildTransport, buildBrakingDuel, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
   }
 
   return { create };
