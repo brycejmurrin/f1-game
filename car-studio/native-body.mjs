@@ -3,7 +3,7 @@
 function profile(id,api) {
   const selected=api.livery?.bodyStyle;
   if (selected && api.wheelKit.BODY_STYLES[selected]) return selected;
-  return id==='F2' ? 'auralis' : 'keel';
+  return id==='F2' ? 'vantrel' : 'lowline';
 }
 
 // Build the same chassis as the garage, including the closed wing elements.

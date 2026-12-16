@@ -186,7 +186,7 @@ test('formula cars derive their cockpit, paint and exterior from the same F1 tea
     assert.equal(builds[1].parts,builds[0].parts);
     assert.equal(model.decals.parts,builds[0].parts);
     assert.equal(model.decals.classBody,builds[0].livery.bodyStyle);
-    assert.equal(builds[1].livery.bodyStyle,id==='F2' ? 'auralis' : 'keel');
+    assert.equal(builds[1].livery.bodyStyle,id==='F2' ? 'vantrel' : 'lowline');
     assert.notEqual(builds[0].parts._visual.aero,parts._visual.aero);
     profiles.push(builds[0].parts._visual);
     const matrix=model.transform(Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
@@ -199,6 +199,10 @@ test('formula cars derive their cockpit, paint and exterior from the same F1 tea
     assert.equal(JSON.stringify([parts,livery]),before);
     model.release();
   }
-  assert.ok(profiles[0].aero.rwBowl>profiles[1].aero.rwBowl);
+  assert.ok(profiles[0].aero.rwBowl < -.1);
+  assert.equal(profiles[0].aero.rwPlanes,1);
+  assert.equal(profiles[1].aero.rwBowl,0);
+  assert.ok(profiles[1].floor.fences <= 2);
+  assert.ok(profiles[0].aero.fwCurve > profiles[1].aero.fwCurve);
   assert.ok(profiles[0].engine.undercut>profiles[1].engine.undercut);
 });

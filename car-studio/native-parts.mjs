@@ -15,20 +15,22 @@ export function classParts(id, parts = {}) {
     ...aero,
     // Native frontCascade adds flaps at levels 1, 3 and 4. Keep a simpler
     // F3 stack while preserving the range from low to high downforce.
-    lvl: junior ? .6 + .55 * load : 2 + .5 * load,
-    frontSweep: bias(aero.frontSweep, .04, .094, .024),
+    lvl: junior ? 1 + .42 * load : 2.25 + .39 * load,
+    frontSweep: bias(aero.frontSweep, .04, .132, .008),
     frontTaper: bias(aero.frontTaper, .98, .90, 1),
-    frontRise: bias(aero.frontRise, .04, .053, .015),
-    fwCurve: aero.fwCurve ?? (junior ? .012 : .052),
-    epShape: aero.epShape ?? (junior ? 4 : 3),
+    frontRise: bias(aero.frontRise, .04, .073, .009),
+    fwCurve: aero.fwCurve ?? (junior ? .005 : .102),
+    epShape: aero.epShape ?? (junior ? 1 : 3),
+    wsFlat: aero.wsFlat ?? junior,
     epTip: aero.epTip ?? (junior ? 3 : 2),
     rearSweep: bias(aero.rearSweep, .03, .10, .018),
     rearTaper: bias(aero.rearTaper, .98, .91, 1),
-    // A low centre and rising tips give F2 its bowed rear wing. F3
-    // carries a flatter shoulder with a shorter endplate.
-    rwBowl: aero.rwBowl ?? (junior ? .012 : .081),
-    rwCurve: aero.rwCurve ?? (junior ? .008 : .064),
-    epChord: aero.epChord ?? (junior ? .76 : .94),
+    // The native foil subtracts bowl at mid-span. A negative value
+    // crowns both F2 planes over their central support, level at the tips.
+    rwBowl: aero.rwBowl ?? (junior ? 0 : -.155),
+    rwCurve: aero.rwCurve ?? 0,
+    rwPlanes: aero.rwPlanes ?? (junior ? 2 : 1),
+    epChord: aero.epChord ?? (junior ? .65 : 1),
     floorEdge: bias(aero.floorEdge, 1, 1.04, .92),
     diffuserRise: bias(aero.diffuserRise, 1, 1.09, .91),
     fin: bias(aero.fin, 1, 1.08, .77)
@@ -38,15 +40,20 @@ export function classParts(id, parts = {}) {
   // F3 keeps fuller lower flanks and a less pronounced coke-bottle tail.
   visual.engine = {
     ...engine,
-    podWidth: bias(engine.podWidth, 1, 1.064, .965),
-    shoulderHeight: bias(engine.shoulderHeight, 1, 1.045, .94),
-    undercut: bias(engine.undercut, 1, 1.23, .87),
+    podWidth: bias(engine.podWidth, 1, 1.092, .93),
+    shoulderHeight: bias(engine.shoulderHeight, 1, 1.085, .89),
+    undercut: bias(engine.undercut, 1, 1.33, .93),
     coke: bias(engine.coke, 1, 1.21, .86),
     tailWidth: bias(engine.tailWidth, 1, .89, 1.04),
-    coverHeight: bias(engine.coverHeight, 1, 1.065, .92)
+    coverHeight: bias(engine.coverHeight, 1, 1.13, .87)
   };
   visual.floor = {
     ...floor,
+    ...(junior && {
+      fences: Math.min(2, floor.fences ?? 2),
+      edgeLip: Math.min(1, floor.edgeLip ?? 0),
+      scroll: 0, gurney: 0
+    }),
     diffShape: floor.diffShape ?? (junior ? 4 : 3),
     fenceH: bias(floor.fenceH, 1, 1.08, .82)
   };
