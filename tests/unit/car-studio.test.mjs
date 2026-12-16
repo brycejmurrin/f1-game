@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Box3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
 import { build, cars } from '../../car-studio/models.mjs';
-import { geometry } from '../../car-studio/garage.mjs';
+import { geometry, fittedModel } from '../../car-studio/garage.mjs';
 
 for (const id of Object.keys(cars)) {
   test(id + ' concept has finite geometry, grounded tyres and an in-cabin wheel', () => {
@@ -42,10 +42,10 @@ import {raceModel} from '../../car-studio/race.mjs';
 import {loadElevationRig,makeElevationTrack,runFiles} from '../helpers/camera-rig.mjs';
 
 const context = vm.createContext({});
-runFiles(context, ['js/core/mat4.js','js/car/car-materials.js','js/car/helmets.js','js/car/car-wheels.js','js/car/cockpit-rig.js',
+runFiles(context, ['js/core/log.js','js/core/mat4.js','js/data/teams.js','js/car/parts.js','js/car/car-materials.js','js/car/helmets.js','js/car/car-wheels.js','js/car/cockpit-rig.js',
   'js/car/car-geometry.js','js/car/car-material-shade.js','js/car/car-shade.js',
   'js/car/car-body-geom.js','js/car/car3d.js']);
-const api = vm.runInContext('({wheelKit:Car3D, surfaces:CarMaterials.SURFACES, helmets:Helmets, wheels:CarWheels, roll:CockpitRig.cockpitWheelRoll, mul:M4.mulTo})',context);
+const api = vm.runInContext('({parts:Parts, teams:Teams.LIST, wheelKit:Car3D, surfaces:CarMaterials.SURFACES, helmets:Helmets, wheels:CarWheels, roll:CockpitRig.cockpitWheelRoll, mul:M4.mulTo})',context);
 api.engine={IDLE_RPM:5000,MAX_RPM:15000};
 api.speed = v=>v*3.6;
 
@@ -124,3 +124,42 @@ test('cockpit, helmet, bonnet and roof cameras follow the selected seat and rese
     assert.deepEqual(eye('cockpit'),factory);
   }
 });
+
+for (const id of ['F2','F3']) {
+  test(id+' refreshes the on-track and parked model when fitted parts change',()=>{
+    const team=api.teams.find(t=>t.id==='mercedes');
+    const factory=api.parts.getFactorySetup(team);
+    let selected=factory, livery={};
+    const setup={
+      team:()=>team,garageSeat:()=>({num:63}),livery:()=>livery,
+      getTeamParts:()=>selected,previewKey:()=>JSON.stringify(selected)
+    };
+    const fit=fittedModel(raceModel,setup,api,id);
+    const stock=fit();
+    const parked=stock.build();
+    const freed=[];
+    const gfx={createMesh:data=>data,freeMesh:mesh=>freed.push(mesh)};
+    assert.equal(stock.shadow(gfx),parked);
+    assert.equal(fit(),stock);
+    assert.equal(freed.length,0);
+    for (const [category,option] of Object.entries({
+      suspension:'standard',brakes:'standard',tyres:'intermediate',wheels:'aero_disc',aero:'minimal',floor:'stripped'
+    })) {
+      selected={...factory,[category]:option};
+      const model=fit(), data=model.build();
+      assert.notEqual(model.key,stock.key);
+      assert.ok(data.pos.length!==parked.pos.length || data.pos.some((p,i)=>p!==parked.pos[i]),category);
+      assert.ok(data.pos.every(Number.isFinite) && data.nrm.every(Number.isFinite));
+      assert.ok(data.idx.every(i=>i>=0 && i<data.mat.length));
+      assert.equal(fit(),model);
+    }
+    assert.equal(freed.length,1);
+    assert.equal(freed[0],parked);
+    const prev=fit();
+    livery={rimTint:'#ff3322'};
+    const tinted=fit();
+    assert.notEqual(tinted.key,prev.key);
+    assert.ok(tinted.build().col.some((c,i)=>c!==prev.build().col[i]));
+    tinted.release();
+  });
+}

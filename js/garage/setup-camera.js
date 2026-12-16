@@ -1119,7 +1119,7 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
-let modelPicker = () => null, pickerStarted = false;
+let modelPicker = (_update = false) => null, pickerStarted = false;
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1378,11 +1378,14 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   if (parked && !pickerStarted && bay.ownerDocument?.baseURI) {
     pickerStarted = true;
     import(new URL("car-studio/garage.mjs", document.baseURI).href)
-      .then(m => { modelPicker = m.install(bay, G.dashKph, () => garageSeat()?.code); })
+      .then(m => { modelPicker = m.install(bay, G.dashKph, {
+        previewKey, garageSeat, getTeamParts, livery: _spLiv, team: () => Teams.LIST[G.teamIdx],
+      }); })
       .catch(err => Log.warn("game", "Model picker unavailable", err));
   }
-  const model = (parked || driveOut) && modelPicker();
+  const model = (parked || driveOut) && modelPicker(true);
   const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
+  if (concept) _spMeshKey = "";   // concept variants can evict the previously parked F1 from the shared preview LRU
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
   context.reflectionHull = concept ? concept.hull : _spHull;
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
@@ -1696,6 +1699,7 @@ return {
   // garage is on screen. The cleared key makes the next getSetupPreviewMesh rebuild.
   release() {
     if (G.setupPreviewOn) return false;
+    modelPicker(true);   // settle edits made just before leaving the setup sheet
     if (departureWheels) departureWheels.release();
     releaseExterior(true); GarageScene.release(); _spMesh = null; _spMeshKey = ""; _spBase = null;   // the hull is CPU-only and frames the next visit
     return true;

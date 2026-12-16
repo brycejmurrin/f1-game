@@ -1,4 +1,5 @@
 import * as T from '../vendor/three-0.187.0/three.webgpu.min.js';
+import {chassis} from './chassis.mjs';
 import {formula} from './formula.mjs';
 import {gt} from './gt.mjs';
 import {steering} from './steering.mjs';
@@ -82,10 +83,15 @@ function wheels({root,mat,rubber,metal,carbon,accent},spec,id) {
   }
 }
 
-export function build(id,{race=false}={}) {
+export function build(id,{race=false,parts,num}={}) {
   const spec=cars[id], root=new T.Group(), k=kit(root,spec);
   if(id==='GT') gt(k);
-  else formula(k,id==='F3');
+  else {
+    k.parts=parts;
+    k.num=num;
+    formula(k,id==='F3');
+    chassis(k,spec,id==='F3');
+  }
   if (!race) wheels(k,spec,id);
   const wheel=new T.Group();
   wheel.userData.steering=true;

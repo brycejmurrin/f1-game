@@ -20,13 +20,13 @@ function bake(group, surfaces) {
   return data;
 }
 
-export function raceModel(id, api) {
+export function raceModel(id, api, parts) {
   const {surfaces,helmets,wheels,roll,mul,speed} = api;
   const spec = cars[id];
   const seat = id === 'GT'
     ? {right:-.355, up:1.043, forward:-.23, hood:.98, roof:1.65, back:.68, drop:2.3}
     : {right:0, up:.89, forward:-.125, hood:.55, roof:1.38, back:1.17, drop:3.55};
-  const {root,dash} = build(id,{race:true});
+  const {root,dash} = build(id,{race:true,parts,num:api.num});
   const {body,head,hands} = driver(id,spec.paint);
   const steering = root.children.find(o=>o.userData.steering);
   const parked = bake(root,surfaces);
@@ -52,7 +52,7 @@ export function raceModel(id, api) {
     group.rotation.set(0,0,0);
     return {x:-x,y,z,tilt,data:bake(group,surfaces)};
   }
-  const axles = runningGear(api.wheelKit,id,spec,parked);
+  const axles = runningGear(api,id,spec,parked,parts);
   const controls = moving(steering);
   const lights = dash.lights.map(g=>bake(g,surfaces));
   const glyphs = dash.digits.map(g=>bake(g,surfaces));

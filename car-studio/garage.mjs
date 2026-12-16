@@ -32,7 +32,32 @@ export function geometry(root, surfaces) {
   return data;
 }
 
-export function install(bay, speed, legendCode) {
+// Share the F1 preview stamp, which already accounts for career fits, team,
+// legality and seat. A paint draft can change the resolved recipe under the
+// same livery ID, so also watch the memoised livery object.
+export function fittedModel(make, setup, api, id) {
+  let model, stamp, paint, previous;
+  return () => {
+    const key = setup.previewKey(), livery = setup.livery();
+    if (model && stamp === key && paint === livery) return model;
+    const team = setup.team(), num = setup.garageSeat()?.num;
+    const fitted = api.parts.getVisualTiers(setup.getTeamParts(team.id),team);
+    const parts = api.wheelKit.appearanceParts(fitted,livery);
+    const variant = JSON.stringify([key,parts._ids,api.wheels.tints(livery).key]);
+    if (previous !== variant) {
+      const next = make(id,{...api,team,num,livery},parts);
+      next.key += '/' + variant;
+      model?.release();
+      model = next;
+      previous = variant;
+    }
+    stamp = key;
+    paint = livery;
+    return model;
+  };
+}
+
+export function install(bay, speed, setup) {
   const picker = document.createElement('select');
   picker.id = 'cs-model';
   picker.className = 'cs-view-btn';
@@ -55,35 +80,49 @@ export function install(bay, speed, legendCode) {
   aero.after(cockpit);
   cockpit.style.flex = '1';
   cockpit.style.textAlign = 'center';
-  let model = null;
+  let model = null, refresh = null;
   function reset() {
     model?.release();
-    model = null;
+    model = refresh = null;
     picker.value = '';
     cockpit.hidden = true;
     aero.hidden = false;
   }
+  function unavailable(error) {
+    Log.warn('game','Experimental car unavailable',error);
+    reset();
+    picker.options[0].text = 'F1 · Car unavailable';
+  }
+  let generation = 0;
   // A selection survives closing the setup sheet, including a quick race start.
   picker.onchange = async () => {
-    const id = picker.value;
+    const id = picker.value, request = ++generation;
     reset();
     if (!id) return;
     picker.value = id;
     try {
       const {raceModel} = await import('./race.mjs');
-      if (picker.value !== id) return;
-      model = raceModel(id, {surfaces:CarMaterials.SURFACES, helmets:Helmets,
-        engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo, legendCode, speed:v=>HudReadouts.spdDigits(speed(v))});
+      if (request !== generation) return;
+      const api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
+        engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo,
+        legendCode:()=>setup.garageSeat()?.code, speed:v=>HudReadouts.spdDigits(speed(v))};
+      refresh = id === 'GT' ? null : fittedModel(raceModel,setup,api,id);
+      model = refresh ? refresh() : raceModel(id,api);
       cockpit.href = 'car-studio/studio.html?cockpit=' + id;
       cockpit.hidden = false;
       cockpit.textContent = id + ' SELECTED · COCKPIT ↗';
       aero.hidden = true;
     } catch (error) {
-      if (picker.value !== id) return;
-      Log.warn('game','Experimental car unavailable',error);
-      reset();
-      picker.options[0].text = 'F1 · Car unavailable';
+      if (request === generation) unavailable(error);
     }
   };
-  return () => model;
+  // Camera, shadow and car passes share the last committed garage model.
+  // Only a garage preview or race handoff reads the fitting state.
+  return update => {
+    if (update && refresh) {
+      try { model = refresh(); }
+      catch (error) { unavailable(error); }
+    }
+    return model;
+  };
 }

@@ -20,17 +20,23 @@ function attach(out, layer, x, y, z) {
   for (const index of layer.idx) out.idx.push(offset+index);
 }
 
-export function runningGear(kit,id,spec,parked) {
+export function runningGear(api,id,spec,parked,parts) {
   const gt=id==='GT', junior=id==='F3';
+  const kit=api.wheelKit;
+  const fitted=parts?._visual || {};
+  const tint=gt ? {} : api.wheels.tints(api.livery);
+  const brakes=fitted.brakes || {};
   const rim=gt ? [.52,.45,.31] : junior ? [.61,.63,.67] : [.28,.29,.33];
   const band=gt ? [.96,.78,.15] : junior ? [.96,.96,.92] : [.95,.19,.12];
-  const tyre={shoulder:1,letters:2,bandArcs:2,sidewall:1,rimGuard:true};
-  const style={spokes:gt?6:junior?8:5,spokeSplit:!junior,gunNut:true,tape:true};
+  const tyre={shoulder:1,letters:2,bandArcs:2,sidewall:1,rimGuard:true,...fitted.tyres};
+  const style={spokes:gt?6:junior?8:5,spokeSplit:!junior,gunNut:true,tape:true,...fitted.wheels};
   const axles=[];
   for (const front of [true,false]) {
     const [z,track,y,width]=front?spec.front:spec.rear;
-    const {rotating,fixed}=kit.buildWheelLayers(width,band,[.78,.19,.07],rim,false,
-      tyre,{rotorScale:junior ? .92 : 1},style,null,null,1);
+    const {rotating,fixed}=kit.buildWheelLayers(width,tyre.band||band,
+      tint.cal||brakes.cal||[.78,.19,.07],tint.rim||style.rim||brakes.rim||rim,false,
+      tyre,{...brakes,rotorScale:(junior ? .92 : 1)*(brakes.rotorScale||1)},
+      style,tint.ink,tint.surf,1);
     for (const layer of [rotating,fixed]) fit(layer,y,spec.rim*.0127,kit.AXLES.wheelY);
     for (const x of [-track,track]) {
       for (const layer of [rotating,fixed]) attach(parked,layer,x,y,z);
