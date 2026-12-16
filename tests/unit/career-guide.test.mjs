@@ -46,7 +46,7 @@ function careerStub(slots = 3) {
                { key: "ambitious", name: "PROMISE MORE", delta: -3, rep: 8, mv: 20 }],
     slots: (fl) => (fl ? [fl] : C.FLAVOURS).flatMap((f) => [0, 1, 2].map((i) => ({ used: false, flavour: f, i, live: false }))),
     slot: () => ({ flavour: "driver", i: 0 }),
-    firstFree: () => 0,
+    firstFree: () => 0, usedCount: () => 0,
     active: () => false, data: () => null, load: () => null,
     freeAgents: () => [{ name: "A", code: "AAA", num: 52, tier: 3, ask: 38 },
                        { name: "B", code: "BBB", num: 73, tier: 4, ask: 18 }],

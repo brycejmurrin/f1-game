@@ -52,7 +52,9 @@ function load({ playerPts = 10, free = false } = {}) {
   const Career = {
     SLOTS: 3, FLAVOURS: ["driver", "myteam"], GRANT: 5000, OBJ_BONUS: 150, FACILITY_DISCOUNT: 0.05,
     AMBITION: [{ key: "expected", name: "WHAT THEY ASK", delta: 0 }],
-    slots: (fl) => (!fl || fl === "driver" ? [slot] : []), slot: () => ({ flavour: "driver", i: 0 }),
+    slotsCalls: 0,
+    slots: (fl) => { Career.slotsCalls++; return !fl || fl === "driver" ? [slot] : []; },
+    usedCount: (fl) => (!fl || fl === "driver" ? 1 : 0), slot: () => ({ flavour: "driver", i: 0 }),
     firstFree: () => 1, active: () => true, data: () => career, load: () => career, state: () => state,
     conflicted: () => false, seasonDone: () => false, freeMoney: () => free, grant() {}, slotRevision: () => 1,
     objective: () => ({ type: "mate" }), objectiveLabel: () => "Beat your team-mate",
@@ -97,7 +99,7 @@ function load({ playerPts = 10, free = false } = {}) {
   run(sb, "js/career/career-guide.js");
   run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
-  return { dom, ui: sb.CareerScreen.create(G), $: G.$ };
+  return { dom, ui: sb.CareerScreen.create(G), $: G.$, Career };
 }
 
 const standings = (dom) => dom.document.body.querySelectorAll(".res-row").map((r) => ({
@@ -135,4 +137,17 @@ test("#11821 H2: without freeMoney the slot card keeps the balance", () => {
   const { dom, ui } = load({ free: false });
   ui.openSlots();
   assert.equal(slotMoney(dom), "2026 · round 5 of 24 · 5,000 cr");
+});
+
+// #12468 P1: the hub's SAVE SLOTS card counts through Career.usedCount, never
+// Career.slots() (a read, clone and migrate per slot); the full-migrate side is
+// tests/unit/career-used-count.test.mjs on the real Career.
+test("#12468 P1: building the hub never calls Career.slots() to count saves", () => {
+  const { dom, ui, Career } = load();
+  ui.openHub();
+  assert.equal(Career.slotsCalls, 0, "the hub counts with usedCount");
+  const card = dom.document.getElementById("cr-slots");
+  assert.ok(card, "the SAVE SLOTS card is built");
+  assert.equal(card.querySelector(".cr-record-line").textContent, "Driver career · slot 1 of 3 · 1 career saved",
+    "it shows the one used slot");
 });

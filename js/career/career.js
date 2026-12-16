@@ -429,10 +429,19 @@ function slots(flavour) {
   return out;
 }
 // Occupancy only: a damaged or newer slot holds a value, so it stays "used" as in slotInfo.
+const occupied = (f, i) => (f === slotFlavour && i === slotIdx && career) || store.get(slotKey(f, i), null) != null;
 function firstFree(flavour) {
   const f = flavourIn(flavour);
-  for (let i = 0; i < SLOTS; i++) if (!(f === slotFlavour && i === slotIdx && career) && store.get(slotKey(f, i), null) == null) return i;
+  for (let i = 0; i < SLOTS; i++) if (!occupied(f, i)) return i;
   return -1;
+}
+// slots(flavour).filter(used).length without a clone and migrate per slot (#12468 P1):
+// a slot is used exactly when it holds a value (an empty key is the only used:false).
+function usedCount(flavour) {
+  const fl = flavour == null ? FLAVOURS : [flavourIn(flavour)];
+  let n = 0;
+  for (const f of fl) for (let i = 0; i < SLOTS; i++) if (occupied(f, i)) n++;
+  return n;
 }
 
 function selectSlot(flavour, i) {
@@ -2083,7 +2092,7 @@ return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
-  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
+  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,

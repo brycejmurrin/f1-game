@@ -629,8 +629,34 @@ function seatPlayer(season, seatId) {
   return true;
 }
 
+// rank() is a sort comparator: with `drop` set, netPts allocates and sorts per
+// call, so a sort re-did that ~n log n times (#12468 P2). Each id's net is kept
+// for the rest of this synchronous turn, keyed on what netPts reads (gross, the
+// row and its length, round, stage, config and its drop/calendar fields), so an
+// award or config swap between two sorts in one turn recomputes. Not seen: an
+// in-place edit of one round's score that leaves the gross total unchanged.
+let netMemo = null;
+function netOnce(season, id) {
+  const cfg = season && typeof season === "object" ? season.config || (fmtActive() ? rulesConfig() : null) : null;
+  if (!cfg || !cfg.drop) return netPts(season, id);   // gross: nothing to save
+  if (!netMemo) { netMemo = new WeakMap(); Promise.resolve().then(() => { netMemo = null; }); }
+  let m = netMemo.get(season);
+  if (!m) netMemo.set(season, (m = new Map()));
+  const gross = (season.pts && season.pts[id]) || 0;
+  const row = season.roundPts && season.roundPts[id];
+  const len = row ? row.length : -1;
+  const ids = cfg.trackIds ? cfg.trackIds.length : rounds();
+  const hit = m.get(id);
+  if (hit && hit.gross === gross && hit.row === row && hit.len === len && hit.round === season.round
+    && hit.stage === season.stage && hit.cfg === cfg && hit.drop === cfg.drop && hit.ids === ids
+    && hit.sprint === cfg.sprint && hit.sprintIds === cfg.sprintIds) return hit.net;
+  const net = netPts(season, id);
+  m.set(id, { gross, row, len, round: season.round, stage: season.stage, cfg, drop: cfg.drop, ids,
+    sprint: cfg.sprint, sprintIds: cfg.sprintIds, net });
+  return net;
+}
 function rank(season, a, b) {
-  const d = netPts(season, b) - netPts(season, a);
+  const d = netOnce(season, b) - netOnce(season, a);
   if (d) return d;
   const fin = (season && season.finishes) || {};
   const fa = fin[a] || [], fb = fin[b] || [];
