@@ -84,6 +84,20 @@ test("an undefined or function argument is recorded as text, not a blank (hunt 2
   assert.equal(rec.msg, "v= undefined () => 1");
 });
 
+test("an Error is recorded with its message once, stack kept (#12601)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
+  const ctx = vm.createContext({ console: { ...console, warn() {} }, Date, performance: { now: () => 0 } });
+  vm.runInContext(src + "\n;globalThis.__L = Log;", ctx, { filename: absSrc("js/core/log.js") });
+  const stack = vm.runInContext('{ const e = new Error("boom"); __L.warn("game", e); e.stack; }', ctx);
+  const msg = ctx.__L.records().pop().msg;
+  assert.equal(msg.split("boom").length - 1, 1, msg);
+  assert.equal(msg, stack, "a V8 stack is recorded whole, frames kept");
+  vm.runInContext('{ const e = new Error("bare"); e.stack = "f@x.js:1:2"; __L.warn("game", e); }', ctx);
+  assert.equal(ctx.__L.records().pop().msg, "bare\nf@x.js:1:2", "a frames-only (Safari) stack keeps its message");
+  vm.runInContext('{ const e = new Error("go"); e.stack = "go@x.js:1:2"; __L.warn("game", e); }', ctx);
+  assert.equal(ctx.__L.records().pop().msg, "go\ngo@x.js:1:2", "a frame that merely contains the message keeps it");
+});
+
 // Hunt #5779: LEVELS is an object literal, so an inherited key (`constructor`,
 // `toString`, `__proto__`) parsed as a level — a function — every threshold
 // comparison went NaN and all logging fell silent.
