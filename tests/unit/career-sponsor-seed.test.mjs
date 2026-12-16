@@ -18,19 +18,15 @@ import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const IDS = Array.from({ length: 24 }, (_, i) => "t" + i);
 
 function boot() {
-  const disk = new Map();
   const ctx = vm.createContext({ I18n: i18nStub(),
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise,
     isNaN, isFinite, parseInt, console, queueMicrotask, setTimeout, clearTimeout,
-    localStorage: {
-      getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-      removeItem: (k) => disk.delete(k),
-      setItem: (k, v) => disk.set(k, String(v)),
-    },
+    localStorage: makeStorage(),
     window: { addEventListener() {} },
     Log: { warn() {}, info() {} },
     Teams: {
