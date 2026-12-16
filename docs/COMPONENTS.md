@@ -154,7 +154,7 @@ not tabled: they move with every edit and nothing reads them.
 | `mb-` | `menu-destinations.css` | `experience.css`, `menus.css` |  |
 | `menu-` | `menu-destinations.css` | — | title destination headings and groups |
 | `mirror-` | `touch-controls.css` | `hud.css`, `overlays.css` |  |
-| `music-` | `tuner.css` | — |  |
+| `music-` | `tuner.css` | `settings.css` |  |
 | `opt-` | `tuner.css` | `components.css`, `settings-controls.css`, `settings.css` |  |
 | `ot-` | `hud.css` | — |  |
 | `over-` | `carsetup.css` | — |  |
@@ -180,7 +180,7 @@ not tabled: they move with every edit and nothing reads them.
 | `sf-` | `components.css` | `data.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `tuner.css` |  |
 | `shares-` | `select.css` | — | Keeps a circuit name beneath a repeated flag in the compact picker |
 | `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `menus.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
-| `sp-` | `tuner.css` | — |  |
+| `sp-` | `tuner.css` | `settings.css` |  |
 | `steer-` | `touch-controls.css` | — |  |
 | `sur-` | `race-setup.css` | `select.css` |  |
 | `td-` | `editor.css` | — |  |
@@ -247,7 +247,7 @@ missing class, a file that left, or a file that joined.
 - `.sheet` — `career` + `career-experience` + `cockpit-preview` + `components` + `dialog-platform` + `dialogs` + `menus` + `overlays` + `race-setup` + `select` + `settings` + `settings-controls` + `tokens`
 - `.sheet-head` — `career` + `carsetup` + `components` + `data` + `dialogs` + `editor` + `overlays` + `photo-studio` + `race-setup` + `screen-arranger` + `select` + `settings`
 - `.sheet-foot` — `appearance-studio` + `career` + `carsetup` + `components` + `dialogs` + `menus` + `overlays` + `photo-studio` + `race-setup` + `select` + `settings` + `tuner`. The most-shared component class in the project.
-- `.sheet-body` — `career` + `components` + `dialog-platform` + `dialogs` + `hud` + `menus` + `overlays` + `player-tools`. How to Play, Career guide and Career history place the shared body on the sheet grid for the wide contents rail (`#htp-contents` / `#cg-contents` / `#ch-contents`); idle ink and wide/compact placement stay on the screen sheets.
+- `.sheet-body` — `career` + `components` + `dialog-platform` + `dialogs` + `hud` + `menus` + `overlays` + `player-tools` + `settings`. How to Play, Career guide and Career history place the shared body on the sheet grid for the wide contents rail (`#htp-contents` / `#cg-contents` / `#ch-contents`); idle ink and wide/compact placement stay on the screen sheets.
 - `.pane` — `components` + `race-setup` + `select`
 - `.pair-side` / `.pair-main` — `overlays` + `race-setup`
 - `.balanced-row` — `components` + `menus` + `photo-studio` + `race-setup` + `settings-controls` + `tuner`. Flex wrap that derives its column count from `--balance-basis` / `--balance-min` instead of `repeat(N, ...)`.
@@ -317,9 +317,10 @@ missing class, a file that left, or a file that joined.
 - `.adv-more-btn` — `components` + `dialogs` + `settings-controls` + `tuner`. `dialogs` holds the one `<summary>` marker rule (#7903 m1).
 - `.cz-sep` — `dialogs` + `race-setup`. `dialogs` holds only the one `<summary>` marker rule (#7903 m1).
 - `.dh-developer-tools` — `data` + `dialogs`. Same: only the marker rule.
-- `.as-note` — `components` + `tuner`
+- `.as-note` — `components` + `settings` + `tuner`
 - `.as-tbtn` — `dialogs` + `overlays` + `settings` + `tuner`. The NOW PLAYING transport square, owned by `tuner`; `settings` restates its size inside Settings over the broad group button rules, the same way the setting-row chevrons are, and `dialogs` / `overlays` keep the pause card's door rules off it.
 - `.opt-btn` — `components` + `settings` + `settings-controls` + `tuner`
+- `.opt-row` / `.music-row` / `.sp-bar` / `.sp-now` — `settings` + `tuner`. The Spotify player rows are owned by `tuner`; `settings` re-tunes them inside the Settings MUSIC page.
 - `.preset-btn` — `components` + `race-setup` + `settings` + `settings-controls` + `tuner`
 - `.preset-row` — `settings-controls` + `tuner`
 - `.tune-label` — `components` + `race-setup` + `settings` + `settings-controls` + `tuner`
