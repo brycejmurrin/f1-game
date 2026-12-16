@@ -129,6 +129,7 @@ function loadCareerUi(state = hubState(), over = {}) {
   });
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   run(sb, "js/career/experience.js");
+  run(sb, "js/career/career-guide.js");   // CareerGuide.CARD: the hub's guide button reads it (#12467 D1)
   run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
   const ui = sb.CareerScreen.create(G);
