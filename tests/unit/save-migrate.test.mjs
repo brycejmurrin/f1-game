@@ -374,7 +374,7 @@ test("remapPoints leaves season.config alone: the standalone season keeps its fr
   const s = SM.remapPoints({ round: 1, pts: { AAA: 5 }, teamPts: {}, driverCodes: {}, config: cfg });
   assert.equal(s.config, cfg, "remapPoints does not touch config");
   const viaStandalone = { round: 1, pts: {}, config: { drop: 2 } };
-  SM.migrateSeasonPoints({ get: () => null, set() {} }, viaStandalone);
+  SM.migrateSeasonPoints(viaStandalone);
   assert.deepEqual(JSON.parse(JSON.stringify(viaStandalone.config)), { drop: 2 }, "migrateSeasonPoints keeps it too");
 });
 
