@@ -17,6 +17,35 @@ else
   mkdir -p "$npm_config_cache"
 fi
 
+# Codex runs each later command in a fresh `bash -lc`, so an `export PATH` here dies with this process: those
+# shells ran the image's Node 24 and failed the mesh-hash snapshots on unchanged code (18 of 18 archived threads).
+# Persist Node 22 three ways, each idempotent and skipped when not writable: a node symlink in the bin dir
+# (default /usr/local/bin; a real file there is kept as node.pre-apex), a profile.d snippet for login shells,
+# and one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login or
+# ~/.profile). CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
+persist_node22() {
+  local bin="$1" env_file="$setup_dir/node22-env.sh" marker='# apex-node22 (tools/env/codex-setup.sh)'
+  local bin_dir="${CODEX_SETUP_BIN_DIR-/usr/local/bin}" profile_dir="${CODEX_SETUP_PROFILE_DIR-/etc/profile.d}"
+  mkdir -p "$setup_dir"
+  printf '%s\ncase "$PATH" in "%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$marker" "$bin" "$bin" > "$env_file"
+  if [[ -n "$bin_dir" && -d "$bin_dir" && -w "$bin_dir" ]]; then
+    if [[ -e "$bin_dir/node" && ! -L "$bin_dir/node" ]]; then mv -f "$bin_dir/node" "$bin_dir/node.pre-apex"; fi
+    ln -sfn "$bin/node" "$bin_dir/node"
+  fi
+  if [[ -n "$profile_dir" && -d "$profile_dir" && -w "$profile_dir" ]]; then
+    cp "$env_file" "$profile_dir/apex-node22.sh"
+  fi
+  local login_rc="$HOME/.profile" rc
+  for rc in "$HOME/.bash_profile" "$HOME/.bash_login"; do
+    if [[ -f "$rc" ]]; then login_rc="$rc"; break; fi
+  done
+  for rc in "$HOME/.bashrc" "$login_rc"; do
+    if [[ -f "$rc" ]] && grep -qF "$marker" "$rc"; then continue; fi
+    if [[ -e "$rc" && ! -w "$rc" ]] || [[ ! -e "$rc" && ! -w "$HOME" ]]; then continue; fi
+    printf '\nif [ -f "%s" ]; then . "%s"; fi %s\n' "$env_file" "$env_file" "$marker" >> "$rc"
+  done
+}
+
 if [[ "$(node --version)" != v22.* ]]; then
   node_dir="$setup_dir/node22"
   if [[ ! -x "$node_dir/bin/node" ]] || [[ "$("$node_dir/bin/node" --version)" != v22.* ]]; then
@@ -30,6 +59,7 @@ if [[ "$(node --version)" != v22.* ]]; then
     ln -sfn "../node_modules/$node_package/bin/node" "$node_dir/bin/node"
   fi
   export PATH="$node_dir/bin:$PATH"
+  persist_node22 "$node_dir/bin"
 fi
 printf 'Codex setup: using Node %s.\n' "$(node --version)"
 
@@ -41,11 +71,25 @@ deploy_branch=claude/f1-game-project-26h3ng
 # Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
 if ! git fetch origin "$deploy_branch"; then
   printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
-  exit 0
-fi
-behind=$(git rev-list --count HEAD..FETCH_HEAD)
-if (( behind > 0 )); then
-  printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
 else
-  printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
+  behind=$(git rev-list --count HEAD..FETCH_HEAD)
+  if (( behind > 0 )); then
+    printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
+  else
+    printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
+  fi
+fi
+
+# Informational: a PID 1 that does not reap leaves a zombie behind every orphaned tool process.
+pid1="$(cat "${CODEX_SETUP_PID1_COMM:-/proc/1/comm}" 2>/dev/null || true)"
+case "$pid1" in
+  ''|tini|docker-init|dumb-init|systemd|init|s6-svscan|catatonit) ;;
+  *) printf 'WARN: PID 1 is %s, which does not reap zombies; tooling-fast re-execs under tools/env/with-subreaper.py\n' "$pid1" >&2 ;;
+esac
+
+# What the agent's later commands run: a fresh login shell, as Codex starts one.
+login_node="$(bash -lc 'node -v' 2>/dev/null || true)"
+printf 'Codex setup: node -v in a new login shell: %s\n' "${login_node:-none}"
+if [[ "$login_node" != v22.* ]]; then
+  printf 'WARN Codex setup: a new login shell does not run Node 22; prefix commands with PATH=%s:$PATH\n' "$(dirname "$(command -v node)")" >&2
 fi

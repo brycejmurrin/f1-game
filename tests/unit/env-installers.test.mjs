@@ -44,11 +44,66 @@ test("codex-setup.sh exits 0 with a WARN when the checkout has no origin", (t) =
   stub(bin, "npm", `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; fi\nexit 0`);
   assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
   const r = spawnSync("bash", [script], {
-    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}` }),
+    encoding: "utf8", timeout: 30000, env: cleanEnv({ PATH: `${bin}:${process.env.PATH}`, ...sandboxEnv(dir, "tini") }),
   });
   assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-  assert.deepEqual(lines(r.stderr, "WARN "), ["WARN Codex setup: could not fetch claude/f1-game-project-26h3ng from origin; skipped the behind check."]);
+  assert.deepEqual(lines(r.stderr, "WARN Codex setup: could not"), ["WARN Codex setup: could not fetch claude/f1-game-project-26h3ng from origin; skipped the behind check."]);
+  assert.deepEqual(lines(r.stderr, "WARN: PID 1"), [], "tini reaps: no PID 1 warning");
   assert.equal(spawnSync("git", ["-C", dir, "config", "core.hooksPath"], { encoding: "utf8" }).stdout.trim(), ".githooks");
+});
+
+/** Redirect every system path codex-setup.sh writes or reads (HOME, bin dir, profile.d, /proc/1/comm) into `dir`. */
+function sandboxEnv(dir, pid1) {
+  const home = path.join(dir, "home");
+  const binDir = path.join(dir, "usr-local-bin");
+  const profileDir = path.join(dir, "profile.d");
+  for (const d of [home, binDir, profileDir]) fs.mkdirSync(d, { recursive: true });
+  const comm = path.join(dir, "pid1-comm");
+  fs.writeFileSync(comm, `${pid1}\n`);
+  return { HOME: home, CODEX_SETUP_BIN_DIR: binDir, CODEX_SETUP_PROFILE_DIR: profileDir, CODEX_SETUP_PID1_COMM: comm };
+}
+
+test("codex-setup.sh persists Node 22 for later shells, idempotently, and warns on a non-reaping PID 1", (t) => {
+  const dir = fixtureDir(t, "codex-node22-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
+  const bin = path.join(dir, "stub-bin");
+  const cache = path.join(dir, "npm-cache");
+  // The image's Node 24, and an npm whose `install --prefix X node-linux-*@v` lays down a Node 22 stub.
+  stub(bin, "node", 'echo v24.22.3');
+  stub(bin, "npm", [
+    `if [[ "$1 $2 $3" == "config get cache" ]]; then echo "${cache}"; exit 0; fi`,
+    'if [[ "$1" == install ]]; then prefix="$3"; pkg="${@: -1}"; pkg="${pkg%@*}"',
+    '  mkdir -p "$prefix/node_modules/$pkg/bin"; printf \'#!/usr/bin/env bash\\necho v22.23.5\\n\' > "$prefix/node_modules/$pkg/bin/node"',
+    '  chmod +x "$prefix/node_modules/$pkg/bin/node"; fi',
+    "exit 0",
+  ].join("\n"));
+  assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
+  const env = cleanEnv({ PATH: `${bin}:${process.env.PATH}`, ...sandboxEnv(dir, "sleep") });
+  fs.writeFileSync(path.join(env.HOME, ".bashrc"), "# the image's own bashrc\n");
+  fs.writeFileSync(path.join(env.CODEX_SETUP_BIN_DIR, "node"), "#!/bin/sh\necho v24.22.3\n", { mode: 0o755 });
+  const run = () => spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env });
+  const r = run();
+  assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+  assert.deepEqual(lines(r.stdout, "Codex setup: using Node"), ["Codex setup: using Node v22.23.5."]);
+  assert.deepEqual(lines(r.stdout, "Codex setup: node -v in a new login shell"), ["Codex setup: node -v in a new login shell: v22.23.5"], r.stderr);
+  assert.deepEqual(lines(r.stderr, "WARN: PID 1"),
+    ["WARN: PID 1 is sleep, which does not reap zombies; tooling-fast re-execs under tools/env/with-subreaper.py"]);
+
+  const node22 = path.join(dir, ".git/codex-setup/node22/bin/node");
+  const linked = path.join(env.CODEX_SETUP_BIN_DIR, "node");
+  assert.equal(fs.readlinkSync(linked), node22, "the bin dir's node is a symlink to Node 22");
+  assert.ok(fs.existsSync(`${linked}.pre-apex`), "the image's real node is kept aside");
+  assert.ok(fs.existsSync(path.join(env.CODEX_SETUP_PROFILE_DIR, "apex-node22.sh")), "a profile.d snippet for login shells");
+
+  assert.equal(run().status, 0, "a second run succeeds");
+  for (const rc of [".bashrc", ".profile"]) {
+    const text = fs.readFileSync(path.join(env.HOME, rc), "utf8");
+    assert.equal(text.split("# apex-node22").length - 1, 1, `${rc} carries the source line once after two runs`);
+  }
+  assert.ok(fs.readFileSync(path.join(env.HOME, ".bashrc"), "utf8").startsWith("# the image's own bashrc\n"), "appends, never replaces");
+  const shell = spawnSync("bash", ["-c", '. "$HOME/.bashrc"; node -v'], { encoding: "utf8", env });
+  assert.equal(shell.stdout.trim(), "v22.23.5", "a later shell that reads ~/.bashrc runs Node 22 ahead of the stub Node 24");
 });
 
 const LINT_BINS = "tools/env/install-lint-bins.sh";
