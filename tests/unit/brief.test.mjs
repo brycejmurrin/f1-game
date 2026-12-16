@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -71,6 +71,32 @@ test("predictSteps: routine config → orchestrator config-ok, protected → pro
   assert.deepEqual(predictSteps(["./.github/workflows/ci.yml"]), ["config-ok (routine: .github/workflows/ci.yml): the orchestrator adds it after reading the diff; send the head sha once pushed"]);
   const b = renderBrief({ ...SPEC, humanSteps: ["config-ok: send me the head sha"] });
   assert.equal(b.split("config-ok").length - 1, 1, "a step the spec already names is not predicted twice");
+});
+
+test("predictSteps: a directory in OWNED is judged by its files (#12576)", () => {
+  // The real tree: tools/ci/ holds merge-gate.mjs (PROTECTED), so a directory entry predicts Bryce's tap, not only a routine config-ok.
+  const steps = predictSteps(["tools/ci/"]);
+  const att = attendedPaths(["tools/ci/"]);
+  assert.deepEqual(att.filter((f) => f === "tools/ci/merge-gate.mjs"), ["tools/ci/merge-gate.mjs"]);
+  assert.equal(steps.find((x) => x.startsWith("PROTECTED (")), `PROTECTED (${att.join(", ")}): only Bryce's own config-ok tap covers it; propose the change instead of making it`);
+  assert.ok(steps.some((x) => x.startsWith("config-ok (routine: tools/ci/)")), "the routine step names the entry, not every file");
+  // Injected (hypothetical paths, joined so docs-integrity's path scan sees no literal): a directory with no protected
+  // file stays routine; a wildcard expands; a new directory is itself.
+  const dir = ["tools/ci", "x", ""].join("/"), file = `${dir}a.mjs`, glob = ["tools/ci", "*.mjs"].join("/"), jsDir = ["js", "newdir", ""].join("/");
+  const ls = (e) => ({ [dir]: [file], [glob]: ["tools/ci/merge-gate.mjs"] }[e] || []);
+  const expand = { ls, isDir: () => false };
+  assert.deepEqual(predictSteps([dir], { expand }), [`config-ok (routine: ${dir}): the orchestrator adds it after reading the diff; send the head sha once pushed`]);
+  assert.equal(predictSteps([glob], { expand }).at(-1), "PROTECTED (tools/ci/merge-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it");
+  assert.deepEqual(expandOwned([`./${jsDir}`, "js/ui/hud.js"], expand), [{ entry: jsDir, files: [jsDir] }, { entry: "js/ui/hud.js", files: ["js/ui/hud.js"] }]);
+  // The full-file case is unchanged.
+  assert.deepEqual(predictSteps(["tools/ci/ready-gate.mjs"]), ["PROTECTED (tools/ci/ready-gate.mjs): only Bryce's own config-ok tap covers it; propose the change instead of making it"]);
+  // carveTests and carveRatchetProblem read a directory entry's files too.
+  const ta = ["tests/unit", "a.test.mjs"].join("/"), tests = [{ file: ta, text: `import '../../${file}'` }, { file: ["tests/unit", "b.test.mjs"].join("/"), text: "nothing" }];
+  assert.deepEqual(carveTests([dir], tests, expand), [ta]);
+  assert.deepEqual(carveTests([file], tests, expand), [ta], "the file entry is unchanged");
+  const carve = { carve: true, owned: [jsDir], scope: "No ratchet raise" };
+  assert.notEqual((carveRatchetProblem(carve, () => false, expand) || "").indexOf(`adds ${jsDir}`), -1);
+  assert.equal(carveRatchetProblem(carve, () => true, expand), null);
 });
 
 test("lint: a brief without STOP AT or the tip state is refused, line by line", () => {

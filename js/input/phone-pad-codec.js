@@ -281,7 +281,7 @@ const PhonePadCodec = (function () {
     PROTO, EVENTS, NAV_REPEAT, HELD, DASH, CAM_MENU_HOLD_MS, num, round2, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
     EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
-    teamHex, fmtLap, padUrl, codeFromUrl, pairingFromUrl,
+    teamHex, fmtLap, padUrl, pairingFromUrl,
   };
 })();
 Object.freeze(PhonePadCodec);

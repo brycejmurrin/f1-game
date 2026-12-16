@@ -91,14 +91,20 @@ test("#9466: migrateValues logs only the migrations it applied to keys the file 
   assert.deepEqual(b.logs.filter((m) => /raceLine/.test(m)), []);
 });
 
-test("#5004: a file at or past STEER_SCHEMA (or without a version) is written as it is", () => {
-  for (const steerSchema of [5, 99, undefined]) {
+test("#5004: a file at or past STEER_SCHEMA is written as it is", () => {
+  for (const steerSchema of [5, 99]) {
     const b = boot();
     b.load({ steering: { steerSchema, pace: 3, adaptiveButtons: 1 } });
     assert.equal(b.disk.get("apex26.pace"), "3", "schema " + steerSchema);
     assert.equal(b.disk.get("apex26.adaptiveButtons"), "1", "schema " + steerSchema);
   }
   assert.equal(boot().ST.STEER_SCHEMA, 5);
+});
+
+test("#12633: a file without a steerSchema stamp is pre-stamp (v1) and migrates, as boot reads it", () => {
+  const b = boot();
+  b.load({ steering: { pace: 3, adaptiveButtons: 1 } });
+  assert.equal(b.disk.get("apex26.pace"), "9", "an unstamped v2-era PACE 3 runs the ladder");
 });
 
 const DESKTOP_DISPLAY = { gfxPreset: "high", gfxBackend: "wgx", tlxForceGL: "1", xrBackend: "webgpu" };

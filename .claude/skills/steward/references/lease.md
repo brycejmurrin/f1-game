@@ -23,7 +23,13 @@ ownership rules skill `steward` §Lane 3 points at.
   only test); else gone. **Non-cloud quiet rule (#11975):** a Codex, Cursor or Grok owner has no `get_session`, so its
   lease ahead keeps it live only while the head commit or an owner comment is under `OWNER_LEASE_QUIET_MIN` (60) min
   old; past that it reads gone (`lease until <t> but quiet <N> min (non-cloud)`) and its green draft is shipped. A
-  `cloud:` (Claude) lease ahead is live as before. A live owner on any host gets a review comment, not a takeover. Notify a gone foreign owner
+  `cloud:` (Claude) lease ahead is live as before. A live owner on any host gets a review comment, not a takeover,
+  except under **Bryce's standing grant (D-080, #12325)**: a green Codex or Cursor DRAFT is taken even from a live,
+  active owner with `gh-body.mjs --adopt --foreign-green --pr <n>`, which refuses unless the head's check runs are
+  all completed green, `ready-gate.mjs` exits 0 on that head and the head did not move meanwhile; it writes
+  `reason: Bryce standing grant (#12325)` on the adopt comment. `cloud:`/`grok:` owners, `hold`, `land` and park
+  labels still refuse. Right before the flip, `gh-body.mjs --stand-down --pr <n>` exits 1 if the owner pushed since
+  the adopt: flip nothing. Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
   The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:

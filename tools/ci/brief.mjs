@@ -313,6 +313,24 @@ export function attendedPaths(owned = []) {
   }
   return [...protectedPaths];
 }
+/** Is an OWNED entry a directory or wildcard pathspec (not one file)? A trailing `/`, a glob character, or a directory on
+ *  disk. Pure given `isDir`. */
+export const isDirEntry = (p, isDir = (f) => { try { return fs.statSync(path.join(REPO_ROOT, f)).isDirectory(); } catch { return false; } }) =>
+  /\/$/.test(p) || /[*?\[]/.test(p) || isDir(p);
+/** The tracked files one directory or wildcard pathspec names (`git ls-files`); [] when none or git fails. */
+export function lsOwned(spec) {
+  const r = gitRun(["ls-files", "-z", "--", spec], { trim: false });
+  return r.code === 0 ? r.out.split("\0").filter(Boolean) : [];
+}
+/** Each OWNED entry with the files it names (#12576): a file entry is itself; a directory or wildcard entry is its
+ *  tracked files (`ls`), or itself when it names none yet (a new directory). Pure given `ls` and `isDir`. */
+export function expandOwned(owned = [], { ls = lsOwned, isDir } = {}) {
+  return (owned || []).map((p) => String(p).replace(/^\.\//, "")).map((entry) => {
+    if (!isDirEntry(entry, isDir)) return { entry, files: [entry] };
+    const files = ls(entry);
+    return { entry, files: files.length ? files : [entry] };
+  });
+}
 export const ADMIT_ENV = "APEX_ADMIT";
 /** The admit count the caller passed: --admit=<n> / --admit <n> (a bare number or status-board's `admit N (…)` line),
  *  else $APEX_ADMIT; null when neither (no gate), NaN when unreadable. Pure. */
@@ -373,8 +391,8 @@ export function unitTests(dir = TEST_DIR) {
  *  Pure given `tests` ([{file, text}]). */
 /** Roster and hub files nearly every test names: never a reason to widen a carve's OWNED (#9584 field row 4). */
 export const CARVE_HUBS = ["tools/manifest.cjs", "tests/groups.json", "types/game-ctx.d.ts"];
-export function carveTests(owned = [], tests = unitTests()) {
-  const src = (owned || []).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+export function carveTests(owned = [], tests = unitTests(), expand = {}) {
+  const src = expandOwned(owned, expand).flatMap((e) => e.files).filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
   const needles = [...new Set(src.flatMap((p) => [p, path.basename(p)]))];
   return tests.filter((t) => needles.some((n) => t.text.includes(n))).map((t) => t.file).filter((f) => !owned.includes(f));
 }
@@ -387,9 +405,11 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   return extra.filter((x) => !(s.owned || []).includes(x));
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
-export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p))) {
+export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
   if (!isCarve(s)) return null;
-  const added = (s.owned || []).filter((p) => /^js\/.*\.js$/.test(p) && !exists(p));
+  // A directory entry counts by its files; a js/ directory not on disk yet adds files too (#12576).
+  const added = expandOwned(s.owned, expand).flatMap((e) => e.files)
+    .filter((p) => (/^js\/.*\.js$/.test(p) || (/^js\//.test(p) && isDirEntry(p, () => false))) && !exists(p));
   const text = [s.scope, s.task, s.state, s.evidence, ...(s.humanSteps || [])].join(" ");
   if (!added.length || !/no ratchet raise/i.test(text) || /eagerCodeBytes|\blazy\b/i.test(text)) return null;
   return `a carve that adds ${added.join(", ")} asserts "No ratchet raise": a new js/ file is eager until the manifest says lazy; name its eagerCodeBytes booking in the branch fragment (or say it loads lazy)`;
@@ -438,11 +458,14 @@ export function readDoneTipRun({ api = ghApi } = {}) {
 export const specId = (s) => (s.kind === "TASK" ? (s.slug ?? s.number) : s.number);
 export const address = (kind, n) => `${kind} ${n}`;
 
-/** Human steps the owned paths predict. Pure. */
-export function predictSteps(owned = [], { attended = false } = {}) {
-  const files = (owned || []).map((p) => String(p).replace(/^\.\//, ""));
-  const prot = files.filter(isProtectedConfigPath), routine = files.filter((f) => isConfigPath(f) && !isProtectedConfigPath(f));
-  const ratchet = files.filter((f) => RATCHET_FILE.test(f));
+/** Human steps the owned paths predict. A directory entry is judged by its files (#12576): PROTECTED names each
+ *  protected file in it, routine and ratchet name the entry. Pure given `expand` ({ ls, isDir }). */
+export function predictSteps(owned = [], { attended = false, expand = {} } = {}) {
+  const entries = expandOwned(owned, expand);
+  const isRoutine = (f) => isConfigPath(f) && !isProtectedConfigPath(f);
+  const prot = [...new Set(entries.flatMap((e) => e.files.filter(isProtectedConfigPath)))];
+  const routine = entries.filter((e) => e.files.some(isRoutine)).map((e) => e.entry);
+  const ratchet = entries.filter((e) => e.files.some((f) => RATCHET_FILE.test(f))).map((e) => e.entry);
   const out = [];
   if (routine.length) out.push(`config-ok (routine: ${routine.join(", ")}): the orchestrator adds it after reading the diff; send the head sha once pushed`);
   if (prot.length) out.push(attended
