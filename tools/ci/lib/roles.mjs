@@ -355,17 +355,49 @@ export const parentOf = (s) => String(s?.parent_session_id || s?.session_context
  *  one. `list_sessions {children:true}` sees a session's own children; a rotation (or a fresh root Bryce starts)
  *  breaks that chain, and 16 live workers under archived orchestrators were invisible on 2026-12-01. The block chain's
  *  own orchestrators are left out (each is a child of its predecessor). `sessions`: list_sessions {mine:true} rows.
- *  @returns {{ id, title, parent, bucket, current: boolean, updated_at }[]}  current = its parent is the newest block's session. Pure. */
+ *  #12654: a session the newest block names on its `sentinel:` or `shepherd:` line is `fleet` (that line, not its
+ *  parent, is its link: a fleet session outlives the orchestrator that launched it), and is listed even when its parent
+ *  is outside the chain; every other row is `worker`.
+ *  @returns {{ id, title, parent, bucket, current: boolean, updated_at, role: "worker"|"fleet", fleet?: string }[]}
+ *  current = its parent is the newest block's session. Pure. */
 export function lineageSessions({ blocks = [], sessions = [] }) {
   const orch = lineageOrchestrators(blocks);
-  const newest = newestBlock(blocks)?.session || "";
+  const nb = newestBlock(blocks);
+  const newest = nb?.session || "";
+  const fleet = fleetIds(nb);
   const out = [];
   for (const s of sessions || []) {
     if (!s || isArchived(s) || orch.has(s.id)) continue;
     const parent = parentOf(s);
-    if (!orch.has(parent)) continue;
+    const role = fleet.get(s.id);
+    if (!orch.has(parent) && !role) continue;
     out.push({ id: s.id, title: String(s.title || ""), parent, bucket: normalizeSessionBucket(s.status_bucket) || String(s.status || "-"),
-      current: parent === newest, updated_at: s.updated_at || "" });
+      current: parent === newest, updated_at: s.updated_at || "", role: role ? "fleet" : "worker", ...(role ? { fleet: role } : {}) });
+  }
+  return out;
+}
+
+/** #12654: the newest block's fleet sessions, id → `sentinel` | `shepherd`. Pure. */
+export function fleetIds(block) {
+  const m = new Map();
+  for (const k of ["sentinel", "shepherd"]) if (block?.[k] && SESSION_RE.test(block[k])) m.set(block[k], k);
+  return m;
+}
+
+/** #12654: the newest block's anchors (D-081) against the saved session rows, primary first. `state` is `live`,
+ *  `archived`, `failed`, `disconnected` or `absent` (not in the saved pages). Anchors are orchestrators, so
+ *  lineageSessions never lists them; this is their own view. Pure.
+ *  @returns {{ id: string, slot: "primary"|"backup", state: string, bucket: string, title: string }[]} */
+export function anchorRows({ blocks = [], sessions = [] }) {
+  const nb = newestBlock(blocks);
+  const byId = new Map((sessions || []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const out = [];
+  for (const [slot, id] of [["primary", nb?.anchor], ["backup", nb?.anchorBackup]]) {
+    if (!id || !SESSION_RE.test(id)) continue;
+    const s = byId.get(id);
+    const bucket = s ? normalizeSessionBucket(s.status_bucket) || String(s.status || "-") : "-";
+    const state = !s ? "absent" : isArchived(s) ? "archived" : bucket === "failed" ? "failed" : s.connection_status === "disconnected" ? "disconnected" : "live";
+    out.push({ id, slot, state, bucket, title: String(s?.title || "") });
   }
   return out;
 }
