@@ -128,7 +128,11 @@ var GameAudioSoundtrack = (function () {
     // the UI naming the dead track. Skip it; a whole list that fails stops.
     let _musicFails = 0, failureGeneration = 0;
     // True from "every eligible track failed" until something plays or music is switched: the panel's readout (#5584).
-    let listFailed = false;
+    let listFailed = false, waitingForTracks = false;
+    function musicChanged() {
+      if (typeof CustomEvent === "function" && typeof document !== "undefined" && document.dispatchEvent)
+        document.dispatchEvent(new CustomEvent("apex:music-change"));
+    }
     function trackHealth(state, reason) {
       const track = PLAYLIST[musicIndex];
       if (track && !track.builtin && typeof MusicLib !== "undefined" && MusicLib.playbackStatus) MusicLib.playbackStatus(track.id, { state, reason: reason || "" });
@@ -141,7 +145,7 @@ var GameAudioSoundtrack = (function () {
       if (failureGeneration !== actionGeneration) { failureGeneration = actionGeneration; _musicFails = 0; }
       // Capped at the ELIGIBLE count: nextTrack only cycles the selected source,
       // so a PLAYLIST.length cap re-fetched one dead upload up to that many times.
-      if (++_musicFails >= Math.max(1, eligibleCount())) { _musicFails = 0; stopInternal(); listFailed = true; return; }
+      if (++_musicFails >= Math.max(1, eligibleCount())) { _musicFails = 0; stopInternal(); listFailed = true; musicChanged(); return; }
       nextTrack(1);
     }
     // Replacement preserves the resume position; stopInternal also clears it.
@@ -356,7 +360,10 @@ var GameAudioSoundtrack = (function () {
       // Preserve the pending resume only while hidden with no active player.
       if (musicOn || backend || !document.hidden) ++actionGeneration;
       if (backend) return source;
-      if (!eligible(musicIndex)) {
+      if (listFailed || waitingForTracks) {
+        listFailed = waitingForTracks = false;
+        if (musicEnabled && host.enabled() && !document.hidden) resumePlaylist();
+      } else if (!eligible(musicIndex)) {
         const i = seekEligible(musicIndex, 1);
         if (i >= 0) { musicIndex = i; if (musicOn) playIndex(i); }
       }
@@ -377,6 +384,8 @@ var GameAudioSoundtrack = (function () {
       replaceMusicSource();
       musicSrc = null;
       musicOn = true;
+      waitingForTracks = listFailed = false;
+      musicChanged();
       const token = ++musicToken;
       // Never wake a context the hide path suspended: onVisibility's show branch resumes it.
       if (host.context().state !== "running" && !document.hidden) { const p = host.context().resume(); if (p && p.catch) p.catch(host.resumeRejected("music")); }
@@ -531,6 +540,8 @@ var GameAudioSoundtrack = (function () {
         PLAYLIST.push({ id: t.id, name: t.name || "track", url: t.url, builtin: false });
         n++;
       }
+      if (n && waitingForTracks && musicEnabled && host.enabled() && !document.hidden) resumePlaylist();
+      if (n) musicChanged();
       return n;
     }
     function removeTrack(id) {
@@ -547,7 +558,8 @@ var GameAudioSoundtrack = (function () {
       if (!PLAYLIST.length) { stopInternal(); musicIndex = 0; return true; }
       musicIndex = ((musicIndex % PLAYLIST.length) + PLAYLIST.length) % PLAYLIST.length;
       // The next track the SOURCE allows (MY TRACKS stays MY TRACKS); none left: stop.
-      if (wasPlaying) { const j = eligible(musicIndex) ? musicIndex : seekEligible(musicIndex, 1); if (j < 0) stopInternal(); else playIndex(j); }
+      if (wasPlaying) resumePlaylist();
+      musicChanged();
       return true;
     }
     function playTrackId(id) {
@@ -575,6 +587,7 @@ var GameAudioSoundtrack = (function () {
         catch (e) { /* replacing a failed backend must still restore the soundtrack */ }
       }
       backend = b || null;
+      listFailed = false;
       if (backend) {
         stopInternal();
         try {
@@ -587,11 +600,11 @@ var GameAudioSoundtrack = (function () {
     }
     function musicBackend() { return backend; }
 
-    function setMusicEnabled(b) {
+    function setMusicEnabled(b, autoStart = true) {
       ++actionGeneration;
       musicEnabled = !!b; listFailed = false;
       if (!musicEnabled) stopMusic();
-      else if (host.context() || backend) startMusic(lastTrackIdx);
+      else if (autoStart && (host.context() || backend)) startMusic(lastTrackIdx);
     }
 
     function startMusic(trackIdx) {
@@ -616,7 +629,7 @@ var GameAudioSoundtrack = (function () {
 
     function resumePlaylist() {
       const i = eligible(musicIndex) ? musicIndex : seekEligible(musicIndex, 1);
-      if (i < 0) stopInternal(); else playIndex(i);
+      if (i < 0) { stopInternal(); waitingForTracks = true; } else playIndex(i);
     }
 
     function cancelMusicLoads(keepUrl) {
@@ -632,7 +645,7 @@ var GameAudioSoundtrack = (function () {
       }
     }
     function stopInternal() {
-      musicOn = false;
+      musicOn = waitingForTracks = listFailed = false;
       musicToken++;                                // cancel any in-flight load
       cancelMusicLoads();
       // stop() and disconnect() get their OWN try each. Sharing one meant a throw

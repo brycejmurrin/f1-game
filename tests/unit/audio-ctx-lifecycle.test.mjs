@@ -261,3 +261,59 @@ test("a hidden tab never resumes", () => {
   listeners.touchend({ type: "touchend", isTrusted: true });
   assert.equal(resumes(), r0);
 });
+
+test("a trusted gesture recovers the engine after a failed device rebuild", () => {
+  const { A, listeners, sb, advance, fireDevice } = boot({ state: "running", userActivation: { hasBeenActive: true } });
+  A.init(); A.startEngine();
+  const AC = sb.AudioContext;
+  sb.AudioContext = function () { throw new Error("temporarily unavailable"); };
+  fireDevice(); advance(300);
+  assert.equal(A.context(), null);
+  sb.AudioContext = AC;
+  const key = { type: "keydown", key: "a", isTrusted: true };
+  listeners.keydown({ ...key, isTrusted: false });
+  listeners.keydown({ ...key, repeat: true });
+  sb.document.hidden = true; listeners.keydown(key);
+  sb.document.hidden = false; A.setEnabled(false); listeners.keydown(key);
+  A.setEnabled(true);
+  assert.equal(A.context(), null, "only an eligible gesture may retry construction");
+  listeners.keydown(key);
+  assert.equal(A.context().state, "running");
+  assert.equal(A.debug().engineOn, true);
+});
+
+test("rapid input cannot indefinitely postpone recovery of an interrupted context", async () => {
+  const { A, listeners, contexts, advance } = boot({ state: "interrupted" });
+  A.init();
+  const tap = { type: "touchend", isTrusted: true };
+  listeners.touchend(tap); await flush();
+  advance(500); listeners.touchend(tap); await flush();
+  assert.equal(contexts.length, 1);
+  advance(500); listeners.touchend(tap);
+  assert.equal(contexts.length, 2, "a second has passed since the first stalled resume");
+});
+
+test("a delayed running event honors mute without extending an ongoing fade", () => {
+  for (const delay of [100, 200]) {
+    const { A, contexts, advance } = boot();
+    A.init(); A.setEnabled(false);
+    advance(delay);
+    const c = contexts[0];
+    c.state = "running"; c.onstatechange();
+    advance(delay < 150 ? 150 - delay : 150);
+    assert.equal(c.state, "suspended", "resume after " + delay + " ms");
+  }
+});
+
+test("resume completing after hide suspends again without losing the engine on show", () => {
+  const { A, contexts, sb, listeners } = boot({ state: "running", resumeRuns: true });
+  A.init(); A.startEngine();
+  const c = contexts[0];
+  c.state = "suspended";
+  sb.document.hidden = true; listeners.visibilitychange();
+  c.state = "running"; c.onstatechange();
+  assert.equal(c.state, "suspended");
+  sb.document.hidden = false; listeners.visibilitychange();
+  assert.equal(c.state, "running");
+  assert.equal(A.debug().engineOn, true);
+});

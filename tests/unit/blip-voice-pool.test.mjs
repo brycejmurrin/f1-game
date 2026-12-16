@@ -125,7 +125,7 @@ test("blip pool: envelope and frequency schedule match the one-shot contract", (
   assert.ok(osc && g, "one voice created");
   assert.equal(osc.type, "sawtooth");
   assert.equal(osc.frequency.value, 880, "slideTo lands on frequency (fake param stores last set)");
-  assert.equal(g.gain.value, 0.0001, "envelope ends at the near-zero floor");
+  assert.equal(g.gain.value, 0, "a pooled oscillator is silent between blips");
   assert.equal(osc.startedAt, 0, "pooled oscillator starts once at 0, not per pop");
   // Second pop reuses the same nodes.
   const nBefore = nodes.length;

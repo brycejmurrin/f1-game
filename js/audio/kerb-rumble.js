@@ -86,10 +86,10 @@ var KerbRumble = (function () {
     }
   }
 
-  function fireEntryThud(t) {
+  function fireEntryThud(t, level, pitch) {
     if (!noiseFn) return;
     // noise()'s `when` is an offset from the context's now (signal.js noiseBurst): start at the update's t.
-    noiseFn(ENTRY_THUD_GAIN, ENTRY_THUD_DUR, ENTRY_THUD_HZ, Math.max(0, t - ctx.currentTime));
+    noiseFn(ENTRY_THUD_GAIN * level, ENTRY_THUD_DUR, ENTRY_THUD_HZ * pitch, Math.max(0, t - ctx.currentTime));
   }
 
   function attach(audioCtx, sfxBus, deps) {
@@ -180,7 +180,9 @@ var KerbRumble = (function () {
     }
     lastUpdateT = t;
     const onKerb = !!s.onKerb;
-    const sfxOn = s.sfxOn !== false;
+    // Transpose the thud and noise band without changing the speed-driven stripe cadence.
+    const level = s.level ?? 1, pitch = s.pitch ?? 1;
+    const sfxOn = s.sfxOn !== false && level > 0;
     const speed01 = clamp01(s.speed01);
     const vTop = s.vTopMps != null ? s.vTopMps : 85;
     const holdBefore = holdRemain;
@@ -191,10 +193,11 @@ var KerbRumble = (function () {
     } else holdRemain = Math.max(0, holdRemain - dt);
     const kerbActive = sfxOn && (onKerb || holdRemain > 0);
     const speedForLayer = onKerb ? speed01 : (kerbActive ? lastSpeed01 : 0);
+    // Allow a louder low-speed rumble without exceeding the full-speed modulation budget.
     layerArg.onKerb = kerbActive; layerArg.speed01 = speedForLayer; layerArg.sfxOn = sfxOn;
-    const lvl = layerGain(layerArg);
+    const lvl = Math.min(KERB_GAIN_PEAK, level * layerGain(layerArg));
     const hz = kerbActive && sfxOn ? thumpRateFromSpeed01(speedForLayer, vTop) : 0;
-    if (kerbActive && !wasOnKerb && holdBefore <= 0) fireEntryThud(t);
+    if (kerbActive && !wasOnKerb && holdBefore <= 0) fireEntryThud(t, level, pitch);
     const hadMod = lastThumpHz > 0 || lastLevel > 0;
     aim(outGain, lvl, t, 0.05);
     if (kerbActive && hz > 0.5) {
@@ -203,7 +206,7 @@ var KerbRumble = (function () {
       const bias = modBias ? lvl * (1 - MOD_DEPTH_FRAC) * 0.55 : 0;
       aim(modDepth, depth, t, 0.05);
       if (modBias && modBias.offset) aim(modBias.offset, bias, t, 0.05, AIM_BIAS);
-      const bright = 280 + 520 * speed01;
+      const bright = (280 + 520 * speedForLayer) * pitch;
       aimHz(rattleFilter, bright, t);
       lastLevel = lvl;
       lastThumpHz = hz;

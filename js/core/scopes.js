@@ -62,6 +62,7 @@ ApexEvents = Object.freeze((function () {
     buttonProfileApply: "apexbuttonprofileapply",
     settingsReveal: "apex:settings-reveal",
     graphicsShed: "apex-graphics-shed",
+    musicChange: "apex:music-change",
     spotifyAuthorizing: "apex:spotify-authorizing",
     spotifyArrangeReturn: "apex:spotify-arrange-return",
     photoBackground: "apex26:photo-background",
