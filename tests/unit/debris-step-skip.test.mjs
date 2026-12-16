@@ -534,21 +534,39 @@ test("debris draw: unchanged sleeping cones retain poses and upload once while d
 test("debris draw: wake, reseat generation, body replacement and scale each invalidate a sleeping pose", () => {
   const h = debrisDrawHarness(), s = h.slot(1), list = [s];
   h.draw(list, 1);
-  s.state.asleep = false; s.state.x = 2; h.draw(list, 1);
-  assert.equal(h.calls.uploads.at(-1)[12], 2, "wake updates even before a generation changes");
-  s.state.asleep = true; h.draw(list, 1);
+  // Every pose write bumps poseGen (the world step, W.posed(), buildWorld), so a
+  // body that woke and moved always arrives with a new generation (#12615).
+  s.state.asleep = false; s.state.x = 2; h.draw(list, 2);
+  assert.equal(h.calls.uploads.at(-1)[12], 2, "a woken body that moved updates on its step");
+  s.state.asleep = true; h.draw(list, 3);
   const reads = h.calls.translations;
-  h.draw(list, 1); assert.equal(h.calls.translations, reads);
-  s.state.x = 3; h.draw(list, 2);
+  h.draw(list, 3); assert.equal(h.calls.translations, reads);
+  s.state.x = 3; h.draw(list, 4);
   assert.equal(h.calls.uploads.at(-1)[12], 3, "a solve/reseat can wake, move and sleep between renders");
-  s.scale = 2; h.draw(list, 2);
+  s.scale = 2; h.draw(list, 4);
   assert.equal(h.calls.uploads.at(-1)[0], 2);
   const replacement = h.slot(4); s.body = replacement.body;
-  h.draw(list, 2); assert.equal(h.calls.uploads.at(-1)[12], 4);
+  h.draw(list, 4); assert.equal(h.calls.uploads.at(-1)[12], 4);
   // Without a producer generation, the helper remains conservative for legacy callers.
   replacement.state.x = 5; h.draw(list, undefined);
   replacement.state.x = 6; h.draw(list, undefined);
   assert.equal(h.calls.uploads.at(-1)[12], 6);
+});
+
+test("debris draw: awake bodies repack and upload once per poseGen, not once per render frame (#12615)", () => {
+  const h = debrisDrawHarness(), list = Array.from({ length: 5 }, (_, i) => h.slot(i));
+  for (const s of list) s.state.asleep = false;
+  h.draw(list, 7);
+  const reads = h.calls.translations, uploads = h.calls.uploads.length;
+  assert.equal(uploads, 1);
+  // Render frames outrun the 60 Hz step: the same poseGen draws again with no WASM read and no upload.
+  for (let frame = 0; frame < 4; frame++) h.draw(list, 7);
+  assert.equal(h.calls.translations, reads, "an awake body at an unchanged poseGen must not re-read its pose");
+  assert.equal(h.calls.uploads.length, uploads, "an awake body at an unchanged poseGen must not re-upload the batch");
+  assert.equal(h.calls.draws, 5, "every frame still draws");
+  list[2].state.x = 9; h.draw(list, 8);
+  assert.equal(h.calls.uploads.length, uploads + 1, "the next step's pose uploads");
+  assert.equal(h.calls.uploads.at(-1)[2 * 16 + 12], 9);
 });
 
 test("debris draw: removals, reordering, pooled-slot reuse and capacity rebuilds update batch membership", () => {
