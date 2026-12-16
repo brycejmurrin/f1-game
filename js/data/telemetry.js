@@ -373,6 +373,12 @@ const DataTelemetry = (function () {
       // any other native close path; re-entry is a no-op by construction.
       overlay.addEventListener("cancel", function (e) {
         e.preventDefault();
+        const filter = overlay.querySelector('[aria-controls="dh-driver-panel"]');
+        if (filter?.getAttribute("aria-expanded") === "true") {
+          filter.click();
+          filter.focus();
+          return;
+        }
         closeTelemPopup();
       });
       overlay.addEventListener("close", function () {

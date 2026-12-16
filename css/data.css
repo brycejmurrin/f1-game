@@ -846,7 +846,6 @@ body[data-width] .dh-legend:has(button.dh-codechip) { column-gap: calc(var(--gap
 .dh-leg-line { border-left: 1px solid var(--wash-hover); }
 .dh-leg-line .dh-legend-dot { width: 14px; }
 .dh-legend-dot { width: 10px; height: 3px; border-radius: var(--r-xs); display: inline-block; }
-
 /* ---------- lap-replay transport + gauge dashboard ---------- */
 /* the three live-tab control strips share one flex-centre statement */
 .dh-transport, .dh-livecontrols, .dh-class-head { display: flex; align-items: center; }
@@ -874,6 +873,7 @@ body[data-width] .dh-legend:has(button.dh-codechip) { column-gap: calc(var(--gap
 body:is([data-density="compact"], [data-width="narrow"]) .dh-thint, [data-track-focus] [data-chart-seek] { display: none; }
 body[data-width] .dh-telem-main .dh-transport .dh-tplay { min-width: max(var(--chip-h), 5.4em); padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
 [data-chart-time] { min-width: 7ch; text-align: center; }
+[data-chart-time][data-sector]::before { content: attr(data-sector); display: block; font-weight: 700; }
 .dh-tpopup .dh-canvas:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
 .dh-onboard.dh-tplaying { background: #2a6df0; border-color: #2a6df0; color: var(--ink-on-accent); }
 .dh-delta { max-width: 600px; height: auto; margin-top: -2px; }
@@ -1248,15 +1248,8 @@ body[data-density="compact"][data-width="wide"] {
 }
 
 /* ── Telemetry player popup ───────────────────────────── */
-/* A runtime <dialog> since round 11 — the SCRIM STAYS ON THE ELEMENT: the
-   dialog is stretched full-viewport (the UA sizes a dialog fit-content with
-   auto margins, hence the explicit margin/width/height, same lesson as
-   #track-detail), so backdrop-click targets the dialog itself and the paint
-   is identical to the old fixed div. ::backdrop is therefore silenced.
-   The closed-state rule is restated HERE because this file is @layer
-   overlays, which outranks components' generic dialog.screen:not([open])
-   guard — without it a closed-but-unhidden dialog lays out in the seam and
-   Chromium drops boxes on top-layer re-attach (the round-10 #customize bug). */
+/* The full-viewport dialog owns the scrim and outside taps. Keep the
+   closed rule in overlays so the generic component styles cannot reopen it. */
 .dh-tpopup {
   position: fixed; inset: 0; z-index: var(--z-popup);
   margin: 0; border: 0;
@@ -1265,9 +1258,6 @@ body[data-density="compact"][data-width="wide"] {
   background: rgba(4, 4, 8, 0.88);
   color: inherit;
   display: flex; align-items: center; justify-content: center;
-  /* Shared safe tokens, same as the hub and every other overlay — the raw
-     env() here could not be reached by the notch simulation and, paired with a
-     98vw card, left the trace panel poking under a landscape notch. */
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
 }
 .dh-tpopup:not([open]) { display: none; }
@@ -1279,8 +1269,7 @@ body[data-density="compact"][data-width="wide"] {
   --fit-at: 240px;
   --svhz: calc(1svh / var(--sheet-scale, var(--ui-scale)));
   --tap-paint: max(24px, calc(var(--tap-paint-at) / var(--sheet-scale, var(--ui-scale))));
-  /* The dialog's own padding (--safe-*), so the centred card cannot outgrow its box: a cap on the raw insets was 8 px
-     taller than the box and hung 4 px under the home indicator once --safe-* stopped adding the gutter (#5201). */
+  /* Subtract the same safe-area gutters as the parent dialog. */
   max-height: calc(100 * var(--svhz) - (var(--safe-t) + var(--safe-b)) / var(--sheet-scale, var(--ui-scale)));
   background: var(--surf-1);
   border: 1px solid var(--card-line);
@@ -1336,7 +1325,11 @@ body[data-width] .dh-telem-main [data-chart-preset] {
   width: auto; margin-left: auto; font-size: var(--fs-1); font-weight: 700; border-color: var(--plate-line);
   flex: 1 1 calc(6 * var(--fs-1)); max-width: 12em; padding-inline: calc(var(--gap) / 3);
 }
-[data-track-focus] .dh-transport :is([data-chart-preset], [data-chart-options]) { display: none; }
+[data-chart-rate], [data-track-focus] .dh-transport :is([data-chart-preset], [data-chart-options]) { display: none; }
+body:is([data-density="compact"], [data-width="narrow"]) .dh-tpopup-body:not([data-track-focus]) .dh-transport {
+  .dh-trates:has(+ [data-chart-rate]) { display: none; }
+  [data-chart-rate] { display: block; flex: none; width: max(var(--tap-paint), 4em); padding-inline: calc(var(--gap) / 3); font-size: var(--fs-1); }
+}
 body[data-density="compact"] .dh-telem-main [data-chart-seek] { gap: calc(var(--gap) / 6); }
 body[data-density="compact"] [data-track-toolbar] .dh-tbtn { padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
 body[data-width="narrow"] [data-chart-seek] { margin-left: auto; }
@@ -1372,7 +1365,6 @@ body[data-width="narrow"] .dh-thead::after { content: ""; order: 1; flex-basis: 
 body[data-width="narrow"] .dh-thead .dh-tlap { margin-left: auto; }
 body[data-width="narrow"] .dh-thead .dh-tsect { order: 2; flex: 0 1 auto; margin-left: 0; text-align: left; }
 body[data-width="narrow"] .dh-telem-side { padding: 0 var(--gap) 10px; gap: calc(var(--gap) * 2 / 3); }
-
 /* Wide local viewport: chart left, gauges + map right. Compact chrome stays
    density-keyed so UI SIZE 200% on a landscape phone still tightens the header. */
 body[data-width="wide"] {
@@ -1390,7 +1382,8 @@ body[data-width="wide"] {
   }
 }
 body[data-width="wide"][data-density="compact"] {
-  .dh-telem-main { padding: calc(var(--gap) / 2) var(--gap); gap: calc(var(--gap) / 2); }
+  .dh-telem-main { padding: calc(var(--gap) / 3) var(--gap); gap: calc(var(--gap) / 3); }
+  .dh-tpopup-card:has([data-driver-filter]) [data-lap-strip] { display: none; }
   .dh-telem-side { width: min(240px, 28%); padding: calc(var(--gap) / 2); gap: calc(var(--gap) / 2); }
   .dh-telem-side .dh-canvas.dh-map { max-width: 176px; }
   .dh-telem-side .dh-dash { gap: calc(var(--gap) / 2); padding: calc(var(--gap) * 2 / 3); margin: 0; }
@@ -1432,7 +1425,6 @@ body[data-density="compact"] {
   .dh-tpopup .dh-transport { gap: calc(var(--gap) / 2); flex-wrap: wrap; margin: 0; }
   .dh-tpopup .dh-tbtn { padding: 5px calc(var(--pad) * 0.5); font-size: var(--fs-micro); }
 }
-
 /* Solid hub card for prefers-reduced-transparency / prefers-contrast (the
    remedy css/components.css gives `.sheet`). Restated here because this file's
    @layer overlays outranks components, so the base `.dh-card { background:
@@ -1445,7 +1437,6 @@ body[data-density="compact"] {
    opaque too, instead of staying the translucent --panel over the live circuit
    (UI scaling contract gap 23). */
 :root[data-ui-contrast="high"] .dh-card { background: var(--surf-1); }
-
 /* Short landscape: ONE CHROME ROW — title, the tab strip, ⋯, ✕ — and the strip
    is the row's one scroller (UI scaling contract gap 15). Wrapped destinations
    ate the schedule on 844×390; tall portrait keeps the 3-column grid
@@ -1511,7 +1502,6 @@ body[data-density="compact"] [data-xscroll] :is(th:first-child, .dh-td-pos) {
     width: min(1080px, 100%);
   }
 }
-
 /* Track-focused telemetry reuses the native popup, cursor and playback loop. */
 [data-track-seek] { display: none; }
 body[data-width] .dh-tpopup-body[data-track-focus] { flex-direction: column; overflow-y: auto; overscroll-behavior: contain; align-items: stretch; }
@@ -1551,7 +1541,6 @@ body[data-width] [data-track-focus] .dh-telem-side .dh-canvas.dh-map {
   width: 100%; height: 100%; min-height: 0; min-width: 0; max-width: none; aspect-ratio: auto; object-fit: fill;
 }
 [data-track-focus] [data-map-alignment] { flex-basis: 100%; }
-
 /* Keep the toolbar on one row and reserve space for the circuit note so the
    portrait map stays framed when the legend switches. */
 body[data-width="narrow"] [data-track-focus] [data-track-toolbar] {
@@ -1575,7 +1564,6 @@ body[data-width="narrow"] [data-track-focus] [data-map-scale] {
   line-height: 1.35;
 }
 body[data-width="narrow"] [data-track-focus] [data-map-scale] .dh-legend-item { padding: 0; }
-
 /* Wide maps get a rail for secondary controls. Each region remains addressable
    by Arrangement, and the track shares no rows with wrapping legends. */
 body[data-width="wide"] [data-track-focus] .dh-telem-side {
@@ -1622,13 +1610,29 @@ body[data-width="wide"][data-density="compact"] [data-track-focus] [data-map-sca
 } /* @layer overlays */
 
 @layer overlays {
+  .dh-tpopup-hdr:has([data-driver-filter]) { position: relative; }
+  [data-driver-filter] { flex: none; }
+  [data-driver-filter] > button { white-space: nowrap; min-height: var(--tap-paint); }
+  [data-driver-filter] > [aria-expanded="true"] { background: var(--plate-on); border-color: var(--red); }
+  [data-driver-panel] {
+    position: absolute; top: 100%; right: 0; z-index: var(--z-transport); width: min(100%, 32rem);
+    max-height: calc(100 * var(--svhz) - 2.5 * var(--tap-paint) - 2 * var(--gap)); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surf-1); color: var(--text); padding: var(--gap); border: 1px solid var(--card-line); border-radius: var(--r-md); box-shadow: var(--lift-2);
+  }
+  [data-driver-list] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--gap) / 2); margin-block: var(--gap); }
+  [data-driver-list] .dh-codechip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; min-height: var(--chip-h); font: 700 var(--fs-2) var(--font-hud); }
+  [data-driver-list] .dh-off, :is([data-lap-strip], [data-map-driver-key]) [data-filtered] { opacity: .6; text-decoration: line-through; }
+  [data-driver-actions] { display: flex; gap: calc(var(--gap) / 2); flex-wrap: wrap; }
+  [data-driver-actions] button { flex: 1 0 auto; padding-inline: calc(var(--gap) / 2); }
+  body[data-width="narrow"] [data-driver-list] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-telemetry-views] { display: flex; flex: none; gap: calc(var(--gap) / 3); }
-  [data-telemetry-views] > button { min-height: var(--tap-paint); white-space: nowrap; }
+  [data-telemetry-views] > button { min-width: var(--chip-h); min-height: var(--tap-paint); white-space: nowrap; }
   [data-telemetry-views] > [aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
-  body[data-width="narrow"] [data-telemetry-view-header] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: calc(var(--gap) / 3); padding: calc(var(--gap) / 2) var(--gap); }
-  body[data-width="narrow"] [data-telemetry-view-header] .dh-tpopup-title { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: var(--gap); font-size: var(--fs-2); }
+  body[data-width="narrow"] [data-telemetry-view-header] { flex-wrap: wrap; gap: calc(var(--gap) / 3); padding: calc(var(--gap) / 2); }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-tpopup-title { flex: 1 1 100%; min-width: 0; flex-direction: row; align-items: baseline; gap: var(--gap); font-size: var(--fs-2); }
   body[data-width="narrow"] [data-telemetry-view-header] .dh-tpopup-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body[data-width="narrow"] [data-telemetry-views] > button { padding-inline: calc(var(--gap) / 2); }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-close { margin-left: auto; }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-tbtn { padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
   .dh-tpopup[open] .dh-tpopup-body[data-telemetry-replay-view], .dh-tpopup[open][data-replay-expanded] .dh-tpopup-body {
     flex-direction: column; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; touch-action: manipulation;
     padding: calc(var(--gap) / 2) var(--gap);
