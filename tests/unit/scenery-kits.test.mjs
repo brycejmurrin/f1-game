@@ -244,6 +244,39 @@ test("LandmarkKit wheelStrut matches the hand-rolled ferris member (#7874 m3)", 
   assert.deepEqual([...emitted[0].center], [1, 4, 3], "a missing offset is 0, same as `ax || 0`");
   assert.equal(kit.wheelStrut({}, { ...spec, thick: 0 }), false);
   assert.equal(kit.wheelStrut({}, { ...spec, radial: [1, 0] }), false);
+  emitted.length = 0;
+  assert.equal(kit.wheelStrut({}, { ...spec, p1: [...spec.p0] }), false,
+    "p0 == p1 has no axis: refuse, never a degenerate 1 m box (#12627 A3)");
+  assert.equal(emitted.length, 0);
+});
+
+test("underpassPortal emits no soffit when overheadSpan refuses the deck (#12627 A2)", () => {
+  const Geom = load("js/track/core/geom.js", "TrackGeom");
+  const Identity = load("js/track/scenery/identity.js", "SceneryIdentity", {
+    TrackGeom: Geom,
+    M4: { wrapIndex: (i, n) => ((Math.round(i) % n) + n) % n },
+  });
+  const run = (deck) => {
+    const raw = [], spans = [];
+    const api = Identity.create({
+      out: {}, track: { def: { id: "test" }, rx: [1], ry: [0], rz: [0], tx: [0], ty: [0], tz: [1] },
+      n: 1, hw: [6], px: [0], py: [0], pz: [0], NIGHT: false,
+      addBox() {}, addCyl() {}, addFrustum() {}, RAW: { addBox: (...a) => raw.push(a) },
+      rejBox: () => false, rejRad: () => false,
+      blockAt() {}, recordBarrier() {}, overheadSpan: (spec) => { spans.push(spec); return deck; },
+      every() {}, hash: () => 0.5, upOf: () => [0, 1, 0], vadd: Geom.vadd,
+      anchor: () => ({ c: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], t: [0, 0, 1] }),
+      along() {}, building() {}, indexSolid() {}, noteSuppressed() {},
+    });
+    api.underpassPortal(0);
+    return { raw, spans };
+  };
+  const built = run(true);
+  assert.equal(built.spans.length, 1);
+  assert.equal(built.raw.length, 1, "a built deck keeps its soffit plate");
+  const refused = run(false);
+  assert.equal(refused.spans.length, 1);
+  assert.equal(refused.raw.length, 0, "a refused deck leaves no floating soffit over the road");
 });
 
 test("LandmarkKit arch posts stay on a 90-degree yawed basis (#11030 G444)", () => {

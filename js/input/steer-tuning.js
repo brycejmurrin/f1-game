@@ -157,7 +157,7 @@ const numericStamp = (raw) => (typeof raw === "string" && /^\s*\d+\s*$/.test(raw
 // only keys the file carries are rewritten, and a file at (or past) STEER_SCHEMA comes back unchanged.
 function migrateValues(from, values) {
   const out = Object.assign({}, values);
-  from = numericStamp(from);
+  from = from === undefined ? 1 : numericStamp(from); // absent = v1, as boot (#12633)
   if (!(Number.isInteger(from) && from >= 1 && from < STEER_SCHEMA)) return out;
   const has = (k) => Object.prototype.hasOwnProperty.call(out, k) && out[k] !== null && out[k] !== undefined;
   const st = { get: (k, d) => (has(k) ? out[k] : d), set: (k, v) => { if (has(k)) out[k] = v; }, has };

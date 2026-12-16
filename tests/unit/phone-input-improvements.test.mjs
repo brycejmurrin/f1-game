@@ -155,6 +155,25 @@ test('new phone and actual desktop link negotiate touch/ACK over the real loopba
   for (let i = 0; i < 3; i++) { h.clock.t += 2; link.pump(); s.pump(); }
   assert.equal(accepted[0].steer, -.5); assert.equal(accepted[0].source, 'phone'); assert.equal(s.health().state, 'good'); s.close(); link.close();
 });
+test('#12631: the desktop acks every jittered idle beat, so the badge stays good', () => {
+  const h = boot(), [pad, host] = h.T.loopback({ latencyMs: 1 }); pad.pump(h.clock.t); host.pump(h.clock.t);
+  const send = host.send.bind(host); let acks = 0;
+  host.send = (c, data) => { if (c === h.T.STATE && JSON.parse(data)[0] === 'A') acks++; return send(c, data); };
+  const link = h.P.link(host, { pump: false, doc: null, now: () => h.clock.t, input: { setRemoteHaptics() {}, remoteLost() {}, remoteEvent() {}, remoteSample() { return true; } } });
+  const s = h.P.padSession(pad, src, { now: () => h.clock.t, heartbeat: false });
+  for (let i = 0; i < 3; i++) { h.clock.t += 2; link.pump(); s.pump(); }
+  const jitter = [95, 105, 96, 104, 95, 100, 97, 103, 95, 105, 95, 96, 95, 104, 98, 102, 95, 105, 95, 95];
+  let beats = 0, worst = 0; acks = 0;
+  for (const gap of jitter) {
+    h.clock.t += gap - 6;                   // the next idle beat, 95–105 ms after the last one
+    if (beats) worst = Math.max(worst, s.health().ageMs ?? Infinity);
+    s.sample(true); beats++;
+    for (let i = 0; i < 3; i++) { h.clock.t += 2; link.pump(); s.pump(); }
+  }
+  assert.equal(acks, beats, 'every beat is acked, none skipped for landing a few ms early');
+  assert.ok(worst < 150, `acked age stays near one beat + RTT, not a skipped-beat sawtooth (worst ${worst} ms)`);
+  assert.equal(s.health().state, 'good'); s.close(); link.close();
+});
 test('switching touch to tilt retires the old steering drag without dropping a held pedal', async () => {
   const h = boot(), { ctl, dom, w } = await page(h);
   w.receive('event', h.C.encodeHello('host', false, true));

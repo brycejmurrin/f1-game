@@ -2,6 +2,15 @@
 const SceneryStructures = (function () {
   "use strict";
 
+  // THE full-lap test for a lap-fraction span s0→s1 on an n-node lap: endpoints
+  // ~a whole lap apart that round to one node. along(), fence(), and build-props'
+  // scanBarrier/indexSolid all read it (#12627 A1): a second form there,
+  // |s1-s0| >= 1-1e-9, called s0=0, s1=0.9996 (n=1000) one node, so a lap of
+  // wall stood with ONE node of driving limit and prop clearance.
+  function fullLap(s0, s1, n) {
+    return M4.wrapIndex(s0 * n, n) === M4.wrapIndex(s1 * n, n) && Math.abs(s1 - s0) > 0.5;
+  }
+
   /** @param {SceneryCtx} ctx */
   function create(ctx) {
     const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
@@ -104,13 +113,11 @@ const SceneryStructures = (function () {
     const fenceEnds = new Map();
     const along = (s0, s1, stepM, fn, tag) => {
       const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
-      const wrapped = ((k1 - k0) + n) % n;
-      // Full lap = endpoints ~a whole lap apart that round to one node. Walk
-      // n-1, not n: i===n lands back on k0 and emits a second byte-identical
-      // panel there — two coincident boxes, the purest z-fight (see the qatar
-      // tyre-pair note in tracks.js) — and promotes a genuinely sub-node
-      // authored span to a surprise full lap of geometry.
-      const span = wrapped === 0 && Math.abs(s1 - s0) > 0.5 ? n - 1 : wrapped;
+      // Full lap (fullLap above): walk n-1, not n: i===n lands back on k0 and
+      // emits a second byte-identical panel there — two coincident boxes, the
+      // purest z-fight (see the qatar tyre-pair note in tracks.js) — and
+      // promotes a genuinely sub-node authored span to a surprise full lap of geometry.
+      const span = fullLap(s0, s1, n) ? n - 1 : ((k1 - k0) + n) % n;
       const nodesOf = (m) => Math.max(1, Math.round(m / (ctx.sceneryStepM || ds)));
       // stepM may be a function k -> metres (a variable stride): fn then also gets
       // `shift`, the along-track offset that centres a span between its neighbours
@@ -270,7 +277,7 @@ const SceneryStructures = (function () {
       // The run's node range as along() walks it (a full lap closes on k0), and
       // this fence line's run ends laid so far (see the mesh sheet below).
       const fk0 = M4.wrapIndex(s0 * n, n), fk1 = M4.wrapIndex(s1 * n, n);
-      const fFull = fk1 === fk0 && Math.abs(s1 - s0) > 0.5;
+      const fFull = fullLap(s0, s1, n);
       const fEnd = fFull ? n : ((fk1 - fk0) + n) % n;
       const fTag = `fence|${side}|${gap}|${postKey}|${meshKey}`;
       const ends = fenceEnds.get(fTag) || fenceEnds.set(fTag, new Map()).get(fTag);
@@ -1157,6 +1164,6 @@ const SceneryStructures = (function () {
              bleacher, scaffoldStand, terrace, tieredBowl };
   }
 
-  return { create };
+  return { create, fullLap };
 })();
 Object.freeze(SceneryStructures);
