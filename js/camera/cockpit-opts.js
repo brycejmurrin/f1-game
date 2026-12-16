@@ -190,10 +190,10 @@ function haloSize() { return HALO_VALUES.indexOf(haloSetting()); }
 function halo() { return haloSize() > 0; }
 
 // A boolean (the old switch) or a stored value.
-function setHalo(v) {
+function setHalo(v, quiet) {
   haloVal = v === true ? "1" : v === false ? "0" : HALO_VALUES.includes(v) ? v : "1";
   GameStore.store.rawSet(KEY, haloVal);
-  for (const fn of listeners) fn("halo", haloVal);
+  if (!quiet) notify("halo", haloVal);
   return halo();
 }
 
@@ -210,12 +210,20 @@ function choice(name) {
   return picked[name];
 }
 
-function setChoice(name, v) {
+// One throwing consumer must not starve the rest, nor leave a preset half applied.
+function notify(name, v) {
+  for (const fn of listeners) {
+    try { fn(name, v); } catch (e) { if (Log.warn) Log.warn("game", "CockpitOpts listener threw on " + name, e); }
+  }
+}
+
+// `quiet` stores the value without a listener round (setPreset notifies once).
+function setChoice(name, v, quiet) {
   const C = CHOICES[name];
   picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
   GameStore.store.rawSet(C.key, picked[name]);
   if (name.startsWith("visor")) paintVisor();
-  for (const fn of listeners) fn(name, picked[name]);
+  if (!quiet) notify(name, picked[name]);
   return picked[name];
 }
 
@@ -320,10 +328,6 @@ function setTurnChaseLead(v) {
 
 function turnChase() { return turnChaseLead() > 0; }
 
-function setTurnChase(on) {
-  return setTurnChaseLead(on ? LEAD_DEFAULT : 0);
-}
-
 // Presets apply only when explicitly selected; custom combinations remain saved.
 const PRESETS = {
   modern: { body:"sculpted",interior:"carbon",wheel:"f1",seat:"std",halo:"fairing" },
@@ -333,9 +337,11 @@ function preset() {
   for(const [id,p] of Object.entries(PRESETS)) if(Object.entries(p).every(([k,v])=>k==='halo'?haloSetting()===v:choice(k)===v))return id;
   return "custom";
 }
+// Writes every field, then ONE listener round ("preset", id): a per-field round rebuilt the preview mesh twice.
 function setPreset(id) {
   const p=PRESETS[id];if(!p)return preset();
-  for(const [k,v] of Object.entries(p))if(k==='halo')setHalo(v);else setChoice(k,v);
+  for(const [k,v] of Object.entries(p))if(k==='halo')setHalo(v,true);else setChoice(k,v,true);
+  notify("preset", id);
   return preset();
 }
 
@@ -508,21 +514,22 @@ function initUI() {
 }
 
 if (typeof document !== "undefined") {
-  // #4798 gate (paintVisor stays at DCL)
-  if (document.readyState !== "complete") document.addEventListener("DOMContentLoaded", () => {
+  // #4798 gate (paintVisor stays at DCL). Only "loading" waits: a lazy load at "interactive" is past DCL (#12559).
+  const boot = () => {
     paintVisor();
     if (typeof SettingsNav !== "undefined" && SettingsNav.lazy) SettingsNav.lazy(initUI); else initUI();
-  }, { once: true });
-  else initUI();
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();
 }
 
 return {
   KEY_LEAD, LEAD_DEFAULT, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES,
-  PRESETS, preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
+  preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
-  wheelHasScreen, onWheel, layout, turnChase, setTurnChase, turnChaseLead, setTurnChaseLead, parseLead,
+  wheelHasScreen, onWheel, layout, turnChase, turnChaseLead, setTurnChaseLead, parseLead,
 };
 })();
 Object.freeze(CockpitOpts);

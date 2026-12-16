@@ -889,6 +889,18 @@ test("import merges the daily challenge per day and keeps the later streak; reco
   assert.equal(JSON.parse(d.disk.get("apex26.daily.v1")).streak.count, 2);
 });
 
+// #12466 B4: merging two lap-less day entries invented `laps: 0`; a side with laps keeps the larger count.
+test("daily merge invents no laps key when neither day has one", () => {
+  const h = loadHarness({ settingsExport: false });
+  const m = vm.runInContext("CareerBackupMerge", h.ctx).create({ cleanExtra: (_, v) => ({ ok: true, value: v }), DAY_RE: /^\d{4}-\d{2}-\d{2}$/ });
+  const days = (l, i) => JSON.parse(JSON.stringify(m.mergeDaily({ days: { "2026-12-01": l } }, { days: { "2026-12-01": i } }).days["2026-12-01"]));
+  const none = days({ best: 80 }, { best: 81, classes: { open: { best: 79 } } });
+  assert.equal("laps" in none, false, "no side has laps: none invented");
+  assert.equal("laps" in none.classes.open, false, "per class too");
+  assert.equal(days({ best: 80, laps: 2 }, { best: 81, laps: 5 }).laps, 5, "both sides: the larger count");
+  assert.equal(days({ best: 80 }, { best: 81, laps: 3 }).laps, 3, "one side: its count");
+});
+
 // #8161: the later streak used to win outright, so a Nov 26–30 file restored into a
 // Dec 1 profile read streak 1 (not 6) and the next day's lap missed DAILY DEVOTION.
 // Restore unions both runs of played days; a real gap still breaks the run.
@@ -1184,6 +1196,7 @@ function bootBackupUi(options = {}) {
     slot: () => ({ ...ptr }),
     useSlot: (f, i) => { ptr = { flavour: f, i }; },
     firstFree: (f) => data[f].findIndex((s) => !s.used),
+    usedCount: (fl) => Career.slots(fl).filter((s) => s.used).length,
     slotRevision: (f, i) => `${f}:${i}:1`,
     deleteSlot: () => ({ ok: true, durable: true, reason: null }),
     active: () => true, data: () => ({ flavour: "driver" }), load: () => null,
@@ -2912,4 +2925,39 @@ test("#11820: an array ended.reason at the destination is not an ended slot", ()
   assert.equal(JSON.parse(arr.b.disk.get("apex26.career.driver.0")).money, 777);
   const real = run({ reason: "cap", year: 2030 });
   assert.ok(real.r.rejected.some((x) => x.slot === "driver:0" && x.reason === "ended"), "a real ended slot is still skipped");
+});
+
+// #12464 B1: one oversized local extra used to fail the whole EXPORT; it is dropped and named, the slots still export.
+test("#12464 B1: an oversized local daily is dropped from EXPORT, every slot still exported", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  h.disk.set("apex26.daily.v1", JSON.stringify({ days: { "2026-10-16": { classes: Object.fromEntries(
+    Array.from({ length: 2000 }, (_, i) => [JSON.stringify({ id: i, tune: "x".repeat(3000) }), { best: 90, laps: 1 }])) } } }));
+  const exported = await h.CareerBackup.exportAll();
+  assert.equal(exported.ok, true);
+  assert.equal(exported.envelope.slots.filter((r) => r.data != null).length, 6, "every slot exported");
+  assert.equal(exported.envelope.daily, undefined, "the bad daily is not in the file");
+  assert.deepEqual(JSON.parse(JSON.stringify(exported.dropped.map((d) => d.key))), ["daily"]);
+  assert.equal(exported.dropped[0].reason, "daily-too-large");
+});
+
+// #12464 B2: a MY TEAM row whose payload has no flavour used to migrate to a driver career in that slot.
+test("#12464 B2: a myteam row without data.flavour lands as a myteam career", () => {
+  const h = loadHarness();
+  const data = save({ flavour: "myteam", team: "custom" });
+  delete data.flavour;
+  const r = h.CareerBackup.apply({ format: "apex26-career-backup-v1", slots: [{ flavour: "myteam", i: 1, data }] });
+  assert.equal(r.ok, true);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.myteam.1")).flavour, "myteam");
+});
+
+test("#12464 B1: the EXPORT toast names the extras left out", async () => {
+  const { G, notices } = bootBackupUi({ CareerBackup: {
+    MAX_BYTES: 5 * 1024 * 1024,
+    exportAll: async () => ({ ok: true, skipped: [], dropped: [{ key: "daily", reason: "daily-too-large" }] }),
+    validate: () => ({ ok: true }), apply: () => ({ ok: true, written: [], needsConfirm: false }),
+  } });
+  G.$("cr-left").querySelector('[data-cr-act="export"]').onclick({ stopPropagation() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(notices.slice(-1), ["CAREER BACKUP SAVED — DAILY LEFT OUT"]);
 });

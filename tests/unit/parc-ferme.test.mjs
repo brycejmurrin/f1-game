@@ -217,3 +217,23 @@ test("poseNow reuses one pooled anchor and one sample scratch across calls", () 
   api.reset();
   assert.equal(api.anchor().car, null, "reset drops the car reference");
 });
+
+test("live tick updates G.dbgCam in place: same object, finite eye, no per-tick pose (#12506 R4)", () => {
+  const PF = boot();
+  const player = car();
+  const G = { player, cars: [player], dbgCam: null, gfx: { isMobile: false }, track: null };
+  const api = PF.create(G);
+  api.start();
+  assert.equal(api.status().frozen, false);
+  api.tick(1 / 30);
+  const cam = G.dbgCam, eye = cam.eye, eye0 = eye.slice();
+  api.tick(1 / 30);
+  assert.equal(G.dbgCam, cam, "same dbgCam across ticks");
+  assert.equal(G.dbgCam.eye, eye, "same eye array across ticks");
+  assert.ok(G.dbgCam.eye.every(Number.isFinite) && G.dbgCam.target.every(Number.isFinite));
+  assert.notDeepEqual(G.dbgCam.eye, eye0, "the orbit still moves");
+  assert.equal(G.dbgCam._parcFerme, true);
+  const out = { eye: [0, 0, 0], target: [0, 0, 0], fov: 0 };
+  assert.equal(PF.parkPose(2, 1, -3, 0.5, out), out, "parkPose writes into out");
+  assert.equal(JSON.stringify(PF.parkPose(2, 1, -3, 0.5)), JSON.stringify({ eye: out.eye, target: out.target, fov: 52 }), "same pose without out");
+});

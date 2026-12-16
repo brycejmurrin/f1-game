@@ -26,7 +26,7 @@ function ctx2d(calls) {
       calls.draw++;
       if (calls.frameDraws) calls.frameDraws.push({ dest: args.slice(-4), alpha: this.globalAlpha });
     },
-    save() { calls.saves = (calls.saves || 0) + 1; }, restore() {}, resetTransform() {}, translate() {}, scale() {}, rotate: () => { calls.rotate++; },
+    save() { calls.saves = (calls.saves || 0) + 1; }, restore() {}, resetTransform() {}, translate() {}, scale() {}, rotate(angle) { calls.rotate++; calls.angles?.push(angle); },
     setTransform(...m) { (calls.xforms || (calls.xforms = [])).push(m); },
     beginPath() {}, arc() {}, fill() {}, moveTo() {}, bezierCurveTo() {}, closePath() {}, stroke() { if (calls.highlightStrokes) calls.highlightStrokes.push({ color: this.strokeStyle, alpha: this.globalAlpha }); },
     createRadialGradient: () => grad, createLinearGradient: () => grad,
@@ -57,7 +57,7 @@ function makeDroplets({ mobile = false, preset = "high", staticEl = true, helmet
   seedLog(ctx);
   vm.runInContext(read("js/render/shared/canvas-css-size.js"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
   const D = vm.runInContext(read("js/fx/droplets.js") + ";Droplets", ctx, { filename: absSrc("js/fx/droplets.js") });
-  return { D, el, calls, setHelmet: v => { helmet = v; }, setDropSize: v => { dropSize = v; }, setRefraction: v => { refraction = v; }, setQuality: v => { quality = v; }, setLight: v => { light = v; }, setBudget: v => { budget = v; } };
+  return { D, el, calls, math: ctx.Math, setHelmet: v => { helmet = v; }, setDropSize: v => { dropSize = v; }, setRefraction: v => { refraction = v; }, setQuality: v => { quality = v; }, setLight: v => { light = v; }, setBudget: v => { budget = v; } };
 }
 
 // 5 s of 60 Hz frames.
@@ -239,6 +239,21 @@ test("helmet rain: a stopped shower drains gradually; runoff controls retention"
   assert.ok(slow.D.stats().n > fast.D.stats().n, "fast runoff clears sooner");
   run(slow.D, 55, true, 0, false, 0, false);
   assert.equal(slow.D.stats().n, 0); assert.equal(slow.el.hidden, true);
+});
+
+test("wet visor computes each stretched sprite direction once", () => {
+  const { D, calls, math } = makeDroplets({ helmet: true, seed: 42, rainAmount: "heavy" });
+  const angles = [];
+  calls.angles = [];
+  math.atan2 = (y, x) => {
+    const angle = Math.atan2(y, x);
+    angles.push(angle - Math.PI / 2);
+    return angle;
+  };
+  run(D, 2, true, 1, true, 80, false);
+  assert.ok(calls.rotate > 0);
+  assert.equal(angles.length, calls.rotate, "no duplicate direction calculation when highlights are off");
+  assert.deepEqual(calls.angles, angles);
 });
 
 test("helmet rain: stopped water falls vertically; speed bends it into sideways streaks", () => {

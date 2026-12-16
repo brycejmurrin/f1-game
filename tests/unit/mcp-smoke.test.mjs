@@ -158,12 +158,17 @@ test("opt-in harness canary verifies live reads and scoped provider access witho
   await assert.rejects(checkHostedCanary({}, CANARY_HEAD, {harnessProvider: "claude-cloud"}), /--harness-account/);
 });
 
+function idleCapture() {
+  return { lock: { held: false }, browserJob: null, chromeDaemon: { up: false }, debugChrome: { up: false },
+    testBg: { browserRunning: [] }, playwright: { busy: false }, sessions: { garage: null, track: null } };
+}
+
 test("hosted canary verifies capture worker identity and reports occupancy separately", async () => {
   const worker = "f1_pilot_capture_worker_status";
   const head = "b".repeat(40);
   const outcomes = [];
   for (const scenario of ["not_checked", "route_unavailable", "request_failed", "unexpected_response",
-    "checkout_mismatch", "freshness_unverified", "occupied", "idle"]) {
+    "checkout_mismatch", "freshness_unverified", "unverified", "occupied", "debug", "garage", "track", "suite", "wait", "idle"]) {
     const { tools, receipt } = hostedCanaryFixture();
     if (scenario !== "route_unavailable") tools.push({ name: worker, inputSchema: { type: "object" } });
     const calls = [];
@@ -179,7 +184,14 @@ test("hosted canary verifies capture worker identity and reports occupancy separ
         calls.push(args);
         if (scenario === "request_failed") throw new Error("private route detail");
         const checkout = scenario === "unexpected_response" ? "private identity" : scenario === "checkout_mismatch" ? CANARY_HEAD : head;
-        return { structuredContent: { ok: true, lock: { held: scenario === "occupied" }, browserJob: null,
+        const workerState = idleCapture();
+        if (scenario === "unverified") delete workerState.testBg;
+        if (scenario === "occupied") workerState.lock.held = true;
+        if (scenario === "debug") Object.assign(workerState, {debugChrome: {up: true}, next: {action: "attach"}});
+        if (scenario === "garage" || scenario === "track") workerState.sessions[scenario] = {id: "private session"};
+        if (scenario === "suite") workerState.playwright.suite = true;
+        if (scenario === "wait") workerState.next = {action: "wait"};
+        return { structuredContent: { ok: true, ...workerState,
           server: { checkout, startedAt: CANARY_START, stale: scenario === "freshness_unverified" } } };
       },
     };
@@ -194,9 +206,40 @@ test("hosted canary verifies capture worker identity and reports occupancy separ
     [false, "fail", "unexpected_response", [{}], false],
     [false, "fail", "checkout_mismatch", [{}], false],
     [false, "fail", "freshness_unverified", [{}], false],
-    [true, "pass", true, [{}], false],
+    [false, "fail", "occupancy_unverified", [{}], false],
+    ...Array.from({length: 6}, () => [true, "pass", true, [{}], false]),
     [true, "pass", false, [{}], false],
   ]);
+});
+
+test("#12228: the harness canary calls apex_harness {op} when the gateway lists the router", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const router = "apex_tools__apex_harness";
+  tools.push({name: router, inputSchema: {type: "object", properties: {}}});
+  const calls = [];
+  const bodies = {
+    issue: {ok: true, issue: {number: 8679, state: "open"}, evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}},
+    inbox: {ok: true, untrustedData: true, issue: {number: 8679}, scanned: 0, items: [], malformed: []},
+    sessions: {ok: true, operations: ["capabilities"], providers: [{provider: "cursor-cloud", readiness: {check: "configuration", state: "unchecked"}}]},
+  };
+  const client = {
+    listTools: async () => ({tools}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === "f1_gateway_contract") {
+        const native = receipt();
+        native.families.find(family => family.name === "apex-tools").count += 1;
+        return {structuredContent: native};
+      }
+      if (CANARY_CALLS.has(name)) return {structuredContent: CANARY_CALLS.get(name).body};
+      calls.push([name, args]);
+      return {structuredContent: bodies[args.op]};
+    },
+  };
+  const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: true});
+  assert.deepEqual(calls, [[router, {op: "issue", issueNumber: 8679}], [router, {op: "inbox", limit: 1}],
+    [router, {op: "sessions", operation: "capabilities"}]]);
+  assert.deepEqual(report.probes.slice(-3).map(({name, status}) => [name, status]), [
+    ["apex_tools__apex_harness_issue", "pass"], ["apex_tools__apex_harness_inbox", "pass"], ["apex_tools__apex_harness_sessions", "pass"]]);
 });
 
 test("post-deploy canary reports independent Cloud, App, browser, and named account observations", async () => {
@@ -218,7 +261,7 @@ test("post-deploy canary reports independent Cloud, App, browser, and named acco
       }
       const claude = args.provider === "claude-cloud";
       const body = {
-        [capture]: {ok: true, server: {checkout: captureHead, startedAt: CANARY_START, stale: false}, lock: {held: false}, browserJob: null},
+        [capture]: {ok: true, server: {checkout: captureHead, startedAt: CANARY_START, stale: false}, ...idleCapture()},
         [browser]: {target: "apex", readiness: "blocked", owner: {family: "playwright-official", jobId: "private job"},
           ownerReceipt: "private receipt", debuggerAttached: false, host: {lockHeld: true}},
         [issue]: {ok: true, issue: {number: 8679, state: "open"}, evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}},

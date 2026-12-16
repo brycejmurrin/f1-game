@@ -874,6 +874,67 @@ test("clearControls preserves manual placement and discards stale automatic clea
   assert.equal(JSON.stringify(written), saved, "temporary correction never writes settings");
 });
 
+test("a saved map pushed off manual shifts keeps the position and gap displays readable", async t => {
+  // 852×283 with browser chrome. SHIFT and BOOST push the map across POS.
+  let manual = true, desktop = false, pause = null;
+  const tile = (left, top, width, height) => ({ getBoundingClientRect: () =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) });
+  const controls = [tile(71, 93, 72, 72), tile(149, 80, 54, 54)];
+  const shift = controls[0];
+  shift.hidden = false;
+  shift.classList = { contains: name => name === "touchbtn" || name === "shiftbtn" };
+  const timing = [tile(299, 7, 259, 38), tile(196, 5, 76, 15)];
+  const { H, ctx, written } = load({}, { doc: {
+    readyState: "loading", documentElement: {},
+    body: { classList: { contains: name => name === "manual" ? manual : name === "desktop" && desktop } },
+    getElementById: id => id === "pausebtn" ? pause : id === "shift-up" ? shift : null,
+    querySelectorAll: sel => sel.includes(".hud-top") ? timing : sel === ".shiftbtn" ? [shift] : controls,
+  }, ctx: { getComputedStyle: el => ({ display: el.display, getPropertyValue: key => key === "--sal" ? "59px" : key === "--sab" ? "20px" : "0px" }) } });
+  const map = ctx.document.querySelector("#minimap");
+  map.setAttribute("data-hl-user", "");
+  map.getBoundingClientRect = () => tile(52 + (parseFloat(map.props["--hud-clear-x"]) || 0),
+    4 + (parseFloat(map.props["--hud-clear-y"]) || 0), 136, 136).getBoundingClientRect();
+  const fit = () => { H.keepUser(852, 283); return map.getBoundingClientRect(); };
+  const r = fit();
+  for (const el of [...controls, ...timing]) {
+    const b = el.getBoundingClientRect();
+    assert.ok(r.left >= b.right || r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top);
+  }
+  assert.ok(r.bottom <= 283 && r.left >= 59);
+  assert.deepEqual(fit(), r);
+  const boost = tile(190, 80, 13, 54);
+  shift.getBoundingClientRect = tile(600, 80, 54, 54).getBoundingClientRect;
+  controls[1] = boost;
+  assert.deepEqual(fit(), r, "safe inset alone pushes the saved map into the button");
+  timing.push(tile(0, 0, 852, 283));
+  const crowded = fit();
+  assert.ok(crowded.left >= 203, "controls still take priority when there is no clear timing slot");
+  manual = false;
+  shift.hidden = true;
+  controls.pop();
+  assert.equal(fit().left, 59, "switching back releases the temporary shift");
+  timing.pop();
+  const plain = H.keepClear(tile(52, 4, 136, 136).getBoundingClientRect(),
+    H.screenBounds(852, 283, 0), [boost.getBoundingClientRect()]);
+  const checkPlain = why => t.test(why, () => {
+    const pos = fit();
+    assert.deepEqual([pos.left, pos.top], [52 + plain.dx, 4 + plain.dy], why);
+  });
+  controls.push(boost);
+  await checkPlain("BOOST alone uses ordinary clearance with shifts off");
+  controls.pop();
+  pause = tile(190, 80, 13, 54);
+  await checkPlain("Pause alone uses ordinary clearance");
+  manual = true;
+  shift.hidden = false;
+  shift.display = "none";
+  await checkPlain("CSS-hidden shifts do not opt in");
+  shift.display = "flex";
+  desktop = true;
+  await checkPlain("a desktop gearbox does not add touch shifts");
+  assert.deepEqual(written, {});
+});
+
 test("on Notch right a placed map can use the left gutter and expanded telemetry stays clear of the island", () => {
   let island = "right", height = 42;
   const viewport = { width: 852, height: 393 };
@@ -2587,6 +2648,33 @@ test("an unmoved chase chip follows the screen's seed both ways; a moved one kee
   assert.deepEqual({ ...back.get("speed", "other") }, { ...land }, "a portrait seed entry takes the landscape seed");
   ctx.window.innerWidth = 820; ctx.window.innerHeight = 1180;
   assert.deepEqual({ ...H.get("speed", "other") }, { ...land }, "a portrait tablet keeps the landscape seed");
+});
+
+// #11192: the portrait helmet seed. Boxes [l, t, r, b] from the probe on bryce-393x852 (helmet cam, touch, tip 3e646b3e):
+// LIMITS painted 67.8,129.5 → 94.8,141.3 at the landscape x -73.9, so its unmoved right edge sits at 94.8 + 73.9 % of 393.
+test("the portrait helmet seed moves LIMITS off the minimap and keeps every other helmet piece (#11192)", () => {
+  const ctx = { window: { innerWidth: 393, innerHeight: 852 } };
+  const { H } = load({}, { phone: true, ctx });
+  const land = load({}, true).H.get("limits", "helmet");
+  const W = 393, r0 = 94.8 - land.x * W / 100, e = H.get("limits", "helmet");
+  assert.equal(e.y, land.y, "same row as the probe measured");
+  const lim = { l: r0 + e.x * W / 100 - 27, t: 129.5, r: r0 + e.x * W / 100, b: 141.3 };
+  const fixed = { map: [2.7, 135.5, 88.5, 221.3], tower: [109, 78, 287, 106], mirror: [118, 118, 234, 151],
+    gaps: [106, 173, 159, 188], tyre: [256, 163, 334, 183], sectors: [361, 163, 393, 210] };
+  assert.ok(lim.l >= 4 && lim.r <= W - 4, "LIMITS stays on screen");
+  for (const [id, [l, t, r, b]] of Object.entries(fixed)) {
+    const ox = Math.min(lim.r, r) - Math.max(lim.l, l), oy = Math.min(lim.b, b) - Math.max(lim.t, t);
+    assert.ok(ox <= 0 || oy <= 0, `LIMITS × ${id} overlap ${ox.toFixed(1)}×${oy.toFixed(1)} px`);
+  }
+  for (const id of ["tower", "map", "gaps", "sectors", "mirror", "tyre", "damage", "speed"]) {
+    assert.deepEqual({ ...H.get(id, "helmet") }, { ...load({}, true).H.get(id, "helmet") }, `${id} keeps the landscape seed`);
+  }
+  const raw = { hudLayout: { v: 4, standard: { helmet: { limits: { ...land } } } } };
+  assert.deepEqual({ ...load(raw, { phone: true, ctx }).H.get("limits", "helmet") }, { ...e }, "an unmoved landscape seed takes the portrait seed");
+  const back = load({ hudLayout: { v: 4, standard: { helmet: { limits: { ...e } } } } }, { phone: true, ctx: { window: { innerWidth: 852, innerHeight: 393 } } }).H;
+  assert.deepEqual({ ...back.get("limits", "helmet") }, { ...land }, "an unmoved portrait seed takes the landscape seed");
+  const moved = { x: -50, y: 3, s: 60 };
+  assert.deepEqual({ ...load({ hudLayout: { v: 4, standard: { helmet: { limits: moved } } } }, { phone: true, ctx }).H.get("limits", "helmet") }, moved, "a moved LIMITS keeps its spot");
 });
 
 // #7239 member 2: a drag or pinch frame in ARRANGE HUD (set(…, live, paintOnly)) writes the --hl-* vars and reads no

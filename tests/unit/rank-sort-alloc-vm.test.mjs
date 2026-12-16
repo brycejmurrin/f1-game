@@ -47,6 +47,7 @@ function countBelowUpdate(name, fn) {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = Infinity;
   proto[name] = function (...a) {
+    if (name === "push" && !g.G.cars.includes(a[0])) return orig.apply(this, a);
     const frames = new Error().stack.split("\n").slice(2);   // [0] "Error", [1] this wrapper
     if (frames.some((f) => UPDATE_FRAME.test(f))) {
       const file = callerFile(frames[0]);
@@ -89,6 +90,9 @@ test("a car parked on the road: no concat per step, still collides as part of th
   victim.parkedOnRoad = true;   // retireCar decides from its lateral position; force the on-road branch
   const concats = gameJs(countBelowUpdate("concat", () => g.step(30)));
   assert.equal(concats, 0, `update() called Array.prototype.concat ${concats}x over 30 steps with a parked car`);
+  // Truncating a pooled array to zero before pushing can allocate its backing store anew on every step.
+  const pushes = gameJs(countBelowUpdate("push", () => g.step(3)));
+  assert.equal(pushes, 0, "refill the live rank and collision buffers by index");
   assert.ok(victim.retired && victim.parkedOnRoad, "the parked car stays parked");
   const want = expectedRanks(G.cars);
   g.step(1);

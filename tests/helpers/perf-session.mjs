@@ -3,7 +3,6 @@
 // Budgets and verdicts live in tools/perf/session-budgets.mjs (unit-tested).
 import fs from "node:fs";
 import path from "node:path";
-import { toMenu } from "./shared-page.js";
 
 export {
   BUDGETS, RACE_WINDOW_MS, frameWindow, heapGrowth, judge, sessionReport, STRICT,
@@ -38,6 +37,8 @@ export function readBackend() {
 /** Wait until the title is idle (no menu prep, no garage prebuild) for quietMs. */
 export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
   const hooks = await page.evaluate(() => {
+    // Start a fresh observation after Quit, even if the first poll is idle.
+    window.__perfSessionQuiet = null;
     const A = window.__apex;
     return {
       menuPrep: !!(A && typeof A.menuPrep === "function"),
@@ -51,10 +52,13 @@ export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
       const p = A.menuPrep();
       const g = A.garagePrebuild();
       const busy = !!(p && (p.building || p.warming || p.warmFrames > 0)) || !!(g && g.running);
+      if (busy) {
+        window.__perfSessionQuiet = null;
+        return false;
+      }
       const now = performance.now();
-      const q = window.__perfSessionQuiet || (window.__perfSessionQuiet = { since: now });
-      if (busy) q.since = now;
-      return !busy && (now - q.since) >= ms;
+      window.__perfSessionQuiet ??= now;
+      return now - window.__perfSessionQuiet >= ms;
     }, quietMs, { polling: 250, timeout });
     return { quiet: true };
   } catch (err) {
@@ -64,6 +68,8 @@ export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
 
 /** Title GARAGE tap → the game's own firstFrame.tapMs (ms from the tap to the first drawn frame). */
 export async function garageFirstDraw(page) {
+  // shared-page registers Playwright hooks, which the pure polling tests do not load.
+  const { toMenu } = await import("./shared-page.js");
   await toMenu(page);
   const started = await page.evaluate(() => {
     const btn = document.getElementById("mb-garage");

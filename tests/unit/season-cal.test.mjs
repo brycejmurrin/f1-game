@@ -456,14 +456,18 @@ test("a sprint weekend qualifies TWICE: SPRINT QUALIFYING, then again for the GP
   const season = S.blank();
   assert.equal(S.quali(season), true, "the weekend opens with sprint qualifying");
   assert.equal(S.qualiLabel(season), "SPRINT QUALIFYING");
-  season.qualiOrder = [{ id: "d0", t: 80 }]; season.qualiTrack = "bahrain"; season.qualiMode = "season";   // what quali-model persists
+  const grid = { qualiOrder: [{ id: "d0", t: 80 }], qualiTrack: "bahrain", qualiMode: "season", qualiSeat: "d0|t0" };
+  Object.assign(season, grid);
   S.award(season, field(4));
   assert.equal(season.qualiOrder, undefined, "the sprint spends its session: the GP cannot grid off it");
   assert.equal(season.qualiTrack, undefined);
   assert.equal(season.qualiMode, undefined, "S7: the mode stamp goes with the order it described");
+  assert.equal(season.qualiSeat, undefined, "the sprint seat stamp goes with its grid");
   assert.equal(S.quali(season), true, "...so the Grand Prix qualifies again");
   assert.equal(S.qualiLabel(season), "QUALIFYING");
+  Object.assign(season, grid);
   S.award(season, field(4));
+  for (const key of Object.keys(grid)) assert.equal(season[key], undefined, key);
   assert.equal(S.quali(season), true, "the next weekend qualifies again");
   assert.equal(S.qualiLabel(season), "SPRINT QUALIFYING");
 });
@@ -1089,6 +1093,21 @@ test("load() never writes, and flags a season this build could not read whole (a
   assert.equal(whole.S.lastLoadLossy(), false, "so boot's migrate-and-save persists a season read whole");
 });
 
+test("a missing final round ends the playable calendar without spending the stored weekend", () => {
+  const raw = { round: 1, stage: "race", qualiOrder: ["d0"], qualiTrack: "nosuch", qualiSeat: "d0|t0",
+    qualiMode: "season", config: { trackIds: ["monza", "nosuch"], sprint: true } };
+  const before = JSON.stringify(raw);
+  const { S, stored } = load({ season: raw });
+  S.engage("season");
+  const s = S.load();
+  assert.equal(s.round, S.rounds());
+  assert.equal(S.canRace(s), false);
+  for (const key of ["stage", "qualiOrder", "qualiTrack", "qualiMode", "qualiSeat"]) assert.equal(s[key], undefined, key);
+  assert.equal(S.save(s).reason, "unknown circuit");
+  assert.equal(S.clear().reason, "unknown circuit");
+  assert.equal(JSON.stringify(stored.get("season")), before);
+});
+
 test("a season with an unknown circuit races the stored round's circuit and is never saved shrunk", () => {
   // The stored round indexes the FULL calendar. Shrunk to the ids this build
   // knows, round 2 of [monza, nosuch, monaco, imola] pointed at imola (skipping
@@ -1488,4 +1507,68 @@ test("rounds(season) ignores a season config in career flow (#7752)", () => {
   S.engage("career");
   const season = { round: 0, config: { trackIds: ["monza", "monaco"] } };
   assert.equal(S.rounds(season), S.rounds());
+});
+
+test("removing the current round does not spend the next circuit's sprint or qualifying", () => {
+  for (const trackIds of [["monza", "nosuch", "monaco"], ["monza", "monza", "monaco"], ["nosuch"]]) {
+    const round = trackIds.length === 1 ? 0 : 1;
+    const a = load({ season: { round, stage: "race", qualiOrder: ["d0"], qualiTrack: trackIds[round],
+      qualiMode: "race", qualiSeat: "d0|t0", config: { trackIds, sprint: true } } });
+    a.S.engage("season");
+    const s = a.S.load();
+    assert.equal(a.S.track(s.round).id, round ? "monaco" : "bahrain");
+    assert.equal(a.S.stage(s), "sprint");
+    assert.equal(a.S.midWeekend(s), false);
+    for (const key of ["qualiOrder", "qualiTrack", "qualiMode", "qualiSeat"]) assert.equal(s[key], undefined, key);
+    assert.equal(a.S.save(s).reason, "unknown circuit");
+  }
+  const b = load({ season: { round: 2, stage: "race", qualiOrder: ["d0"],
+    qualiSeat: "d0|t0", qualiMode: "season", qualiTrack: "monaco", config: { trackIds: ["monza", "nosuch", "monaco"], sprint: true } } });
+  b.S.engage("season");
+  const s = b.S.load();
+  assert.equal(b.S.track(s.round).id, "monaco");
+  assert.equal(b.S.stage(s), "race");
+  assert.equal(b.S.midWeekend(s), true);
+  assert.equal(s.qualiOrder[0], "d0");
+  assert.equal(s.qualiSeat, "d0|t0");
+  assert.equal(s.qualiMode, "season");
+  assert.equal(s.qualiTrack, "monaco");
+  assert.equal(b.S.save(s).reason, "unknown circuit");
+  assert.equal(b.stored.get("season").stage, "race");
+});
+
+// #12468 P2: rank() is a comparator; with `drop` set netPts allocated and sorted
+// per compare. A sort now runs the dropped-score path once per id: count the
+// per-round reads through a Proxy row (the gross-only fast path reads none).
+test("#12468 P2: a standings sort with drop reads each driver's rounds once, same order", () => {
+  const { S } = load({ seasonCfg: { drop: 2 } });        // 8 rounds → the best 6 count
+  S.engage("season");
+  const ids = Array.from({ length: 12 }, (_, k) => "d" + k);
+  const plain = { round: 8, pts: {}, roundPts: {}, finishes: {}, config: { drop: 2, trackIds: Array.from({ length: 8 }, (_, r) => "t" + r) } };
+  ids.forEach((id, k) => {
+    const row = Array.from({ length: 8 }, (_, r) => ((k * 7 + r * 5) % 26));
+    plain.roundPts[id] = row;
+    plain.pts[id] = row.reduce((a, b) => a + b, 0);
+  });
+  const expected = ids.slice().sort((a, b) => S.netPts(plain, b) - S.netPts(plain, a) || (a < b ? -1 : 1));
+  const reads = new Map(ids.map((id) => [id, 0]));
+  const counted = { ...plain, roundPts: {} };
+  for (const id of ids) counted.roundPts[id] = new Proxy(plain.roundPts[id], {
+    get(t, k) { if (typeof k === "string" && /^\d+$/.test(k)) reads.set(id, reads.get(id) + 1); return t[k]; },
+  });
+  const got = ids.slice().reverse().sort((a, b) => S.rank(counted, a, b));
+  assert.deepEqual(got, expected, "the dropped-score order is unchanged");
+  for (const id of ids) assert.equal(reads.get(id), 8, id + ": its 8 rounds are read once per sort, not per compare");
+});
+
+test("#12468 P2: an award between two sorts in one turn re-ranks; a null season still ranks by id", () => {
+  const { S } = load({ seasonCfg: { drop: 2 } });
+  S.engage("season");
+  const season = { round: 8, pts: { a: 60, b: 50 }, roundPts: { a: [10, 10, 10, 10, 10, 10, 0, 0], b: [25, 25, 0, 0, 0, 0, 0, 0] },
+    finishes: {}, config: { drop: 2, trackIds: ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"] } };
+  assert.deepEqual(["b", "a"].sort((x, y) => S.rank(season, x, y)), ["a", "b"], "a: 60 net, b: 50");
+  season.roundPts.b.push(25); season.pts.b += 25; season.round = 9;   // same turn, b scores again
+  season.config.trackIds.push("t8");
+  assert.deepEqual(["a", "b"].sort((x, y) => S.rank(season, x, y)), ["b", "a"], "b: 75 net now leads");
+  assert.deepEqual(["b", "a"].sort((x, y) => S.rank(null, x, y)), ["a", "b"], "no season: the id order");
 });

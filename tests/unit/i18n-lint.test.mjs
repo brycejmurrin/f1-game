@@ -90,6 +90,38 @@ test("fixture wrong-plural: Russian without few/many fails", () => {
   assert.ok(cats.some((e) => e.missing === "many"), JSON.stringify(cats));
 });
 
+test("the formerly dynamic hud.rel gap and results.medal keys reach en.json (#12436 M1)", () => {
+  const en = JSON.parse(generate(ROOT)["locales/en.json"]);
+  const want = {
+    "hud.rel.gap.ahead": "{s} seconds ahead", "hud.rel.gap.behind": "{s} seconds behind",
+    "hud.rel.over99.ahead": "over 99 seconds ahead", "hud.rel.over99.behind": "over 99 seconds behind",
+    "results.medal.platinum": "PLATINUM", "results.medal.gold": "GOLD",
+    "results.medal.silver": "SILVER", "results.medal.bronze": "BRONZE",
+  };
+  for (const [k, v] of Object.entries(want)) assert.equal(en[k], v, k);
+});
+
+test("pool-slots compares each variant with en's same-index variant (#12436 M2)", () => {
+  // en's own pools mix placeholder sets (radio.eng.attack): a faithful translation must pass.
+  const en = { "radio.x": ["{gap} TO {ahead}", "WITHIN A SECOND OF {ahead}", "{ahead} IS {gap} AHEAD"] };
+  const mirror = { "radio.x": ["{gap} BIS {ahead}", "UNTER EINER SEKUNDE ZU {ahead}", "{ahead} IST {gap} VORN"] };
+  const ok = lintLocalePair(en, mirror, "de");
+  assert.deepEqual(ok.errors.filter((e) => e.code === "pool-slots"), []);
+  // A variant that drops a placeholder its en variant has still fails, naming the index.
+  const dropped = { "radio.x": ["{gap} BIS {ahead}", "UNTER EINER SEKUNDE ZU {ahead}", "{ahead} IST VORN"] };
+  const bad = lintLocalePair(en, dropped, "de").errors.filter((e) => e.code === "pool-slots");
+  assert.equal(bad.length, 1, JSON.stringify(bad));
+  assert.equal(bad[0].msg.split(": ").pop(), "radio.x[2]");
+  // A variant past en's length must match one of en's variant sets.
+  const extra = { "radio.x": [...mirror["radio.x"], "{ahead} NAH", "{gap} ALLEIN"] };
+  const ex = lintLocalePair(en, extra, "de").errors.filter((e) => e.code === "pool-slots");
+  assert.equal(ex.length, 1, JSON.stringify(ex));
+  assert.equal(ex[0].msg.split(": ").pop(), "radio.x[4]");
+  // The shipped en.json mirrored as a locale raises no pool-slots error.
+  const enShip = JSON.parse(fs.readFileSync(path.join(ROOT, "locales/en.json"), "utf8"));
+  assert.deepEqual(lintLocalePair(enShip, enShip, "de").errors.filter((e) => e.code === "pool-slots"), []);
+});
+
 test("lintLocalePair rejects identical-to-English unless keep/allowlisted", () => {
   const en = { "a.b": "Hello" };
   const bad = lintLocalePair(en, { "a.b": "Hello" }, "de");
@@ -120,6 +152,12 @@ test("guardSource flags literal textContent / aria / Dom.el, skips I18n.t", () =
   assert.equal(guardSource(`Dom.el("span", null, "Hello world");`, "f.js").sites.length, 1);
   assert.equal(guardSource(`Dom.el("span", null, I18n.t("k", null, "Hello"));`, "f.js").sites.length, 0);
   assert.equal(guardSource(`el.textContent = name;`, "f.js").sites.length, 0, "dynamic is not a literal site");
+});
+
+test("#12435 M1: guardSource flags textContent set by ??=, ||= and &&=", () => {
+  assert.equal(guardSource(`el.textContent ||= "Text";`, "f.js").sites.length, 1);
+  assert.equal(guardSource(`el.textContent ??= "SETTINGS"; el.textContent &&= "SETTINGS";`, "f.js").sites.length, 2);
+  assert.equal(guardSource(`el.textContent ||= I18n.t("k", null, "Text");`, "f.js").sites.length, 0);
 });
 
 test("guardMigrated on the ship tree is clean (every listed file and #id)", () => {

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -296,4 +296,55 @@ test("ownerlessDraft: a draft whose owner session is dead names the death word; 
   assert.equal(ownerlessDraft({ number: 6, draft: false, owner: "cloud:session_017Gone0001" }, SS), null, "a ready row is ownerless's");
   assert.equal(ownerlessDraft({ number: 7, draft: true, owner: "cloud:session_017Gone0001" }, null), null, "no saved sessions");
   assert.equal(ownerless({ number: 1, draft: true, owner: "cloud:session_017Gone0001" }), null, "ownerless still skips the draft");
+});
+
+// pr-board --coverage (#12309 item 4): one line naming every open PR covered by neither a live owner, the live PR
+// sentinel (an ownerless row) nor the live PR shepherd (a green draft whose owner is gone). Rows are evaluate()'s
+// shape; session rows are the list_sessions shape.
+
+const SC = (id, status, o = {}) => ({ id, session_status: `SESSION_STATUS_${status}`, ...o });
+const SENT = SC("session_017Sent0001", "RUNNING", { tags: ["apex:task-pr-sentinel-9"] });
+const SHEP = SC("session_017Shep0001", "RUNNING", { tags: ["apex:task-pr-shepherd-10"] });
+const COV_SESSIONS = [SENT, SHEP, SC("session_017Live0001", "RUNNING"), SC("session_017Gone0001", "ARCHIVED")];
+
+// The 2026-12-15 08:30Z audit's shapes: a Codex ready+land PR, a green draft whose owner was archived, a ready PR
+// whose owner was archived, plus a live-owned draft, a red ownerless draft and an unlisted owner.
+const COV_ROWS = [
+  { number: 12300, draft: false, land: true, owner: "landing codex:th-1", ci: "in_progress", branch: "codex/x" },
+  { number: 12239, draft: true, owner: "cloud:session_017Gone0001", ci: "success", branch: "claude/a" },
+  { number: 12276, draft: false, owner: "cloud:session_017Gone0001", ci: "success", branch: "claude/b" },
+  { number: 12310, draft: true, owner: "cloud:session_017Live0001", ci: "failure", branch: "claude/c" },
+  { number: 12311, draft: true, owner: "cloud:session_017Gone0001", ci: "failure", branch: "claude/d" },
+  { number: 12312, draft: false, owner: "cloud:session_017Never0001", ci: "success", branch: "claude/e" },
+  { number: 12313, draft: true, owner: "codex:th-2", ci: "success", branch: "codex/y" },
+];
+
+test("liveShepherd finds the tagged, non-dead shepherd", () => {
+  assert.equal(liveShepherd(COV_SESSIONS), "session_017Shep0001");
+  assert.equal(liveShepherd([SC("session_017Shep0001", "ARCHIVED", { tags: ["apex:task-pr-shepherd"] })]), null);
+});
+
+test("coverage: sentinel, shepherd, owner and foreign cover; the rest are UNCOVERED with a reason", () => {
+  const cov = coverage(COV_ROWS, COV_SESSIONS, { sentinel: SENT.id, shepherd: SHEP.id });
+  assert.deepEqual(cov.map((c) => [c.number, c.by || c.why]), [
+    [12300, "sentinel"], [12239, "shepherd"], [12276, "sentinel"], [12310, "owner"],
+    [12311, "draft ci=failure, owner archived"], [12312, "ready ci=success, owner unlisted"], [12313, "foreign"],
+  ]);
+  assert.deepEqual(coverageLines(cov), [
+    "UNCOVERED #12311 (draft ci=failure, owner archived) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR",
+    "UNCOVERED #12312 (ready ci=success, owner unlisted) → re-home: WATCH to the sentinel (ready) or REVIEW to the shepherd (green draft), else CONTINUE PR",
+    "= coverage 7 open: owner 1, sentinel 2, shepherd 1, foreign 1; uncovered 2: #12311 #12312",
+  ]);
+});
+
+test("coverage: with no sentinel or shepherd live, their rows are UNCOVERED", () => {
+  const cov = coverage(COV_ROWS.slice(0, 3), COV_SESSIONS, {});
+  assert.deepEqual(cov.map((c) => c.why), ["ownerless, no live sentinel", "green draft, owner archived, no live shepherd", "ownerless, no live sentinel"]);
+  assert.equal(coverageLines([]).at(-1), "= coverage 0 open: owner 0, sentinel 0, shepherd 0, foreign 0; uncovered 0");
+});
+
+test("evaluate marks a needs-orchestrator PR (the sentinel's FORWARD act)", () => {
+  const it = (labels) => ({ pr: { number: 1, title: "t", body: "", draft: true, labels, head: { sha: "a".repeat(40), ref: "b" } }, runs: [], checks: [], jobs: [], statuses: [], comments: [] });
+  assert.equal(evaluate([it([{ name: "needs-orchestrator" }])]).rows[0].needsOrch, true);
+  assert.equal(evaluate([it([])]).rows[0].needsOrch, false);
 });

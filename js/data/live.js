@@ -22,6 +22,14 @@ const DataLive = (function () {
     return Array.from(state.positions.values()).sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99));
   }
 
+  // A weather delta carries only the rows since the cursor: none new keeps the last
+  // accepted reading on screen (#12554 A2).
+  function mergeWeatherBatch(state, batch) {
+    if (batch && batch.value) state.weather = batch.value;
+    if (batch && laterCursor(batch.cursor, state.weatherCursor)) state.weatherCursor = batch.cursor;
+    return state.weather || null;
+  }
+
   function mergeIntervalBatch(state, batch) {
     if (batch) {
       // `values: null` is typeof "object" is false, so the old ternary fell
@@ -88,7 +96,9 @@ const DataLive = (function () {
         : api.livePositions(sessionKey, state.positionCursor),
       interval: seed && !state.intervalCursor && api.sessionIntervals
         ? api.sessionIntervals(sessionKey)
-        : api.liveIntervals(sessionKey, state.intervalCursor)
+        : api.liveIntervals(sessionKey, state.intervalCursor),
+      // A delta too (#12554 A2): never the whole session's weather, never cached.
+      weather: api.liveWeather(sessionKey, state.weatherCursor)
     };
   }
 
@@ -202,9 +212,9 @@ const DataLive = (function () {
       let scheduleAuto = null;
       let sortControls = {};
       const liveState = {
-        positionCursor: null, intervalCursor: null,
-        positions: new Map(), intervals: Object.create(null),
-        okAt: 0,          // when a position or interval request last settled ok
+        positionCursor: null, intervalCursor: null, weatherCursor: null,
+        positions: new Map(), intervals: Object.create(null), weather: null,
+        okAt: 0,          // last accepted position or interval update
       };
 
       function refresh() {
@@ -220,10 +230,6 @@ const DataLive = (function () {
           (value) => ({ ok: true, value }),
           (error) => ({ ok: false, error })
         );
-        // AUTO (and manual refresh) must not hit the 10 min TTL_LATEST cache —
-        // otherwise a 30 s loop silently re-serves the same payload. ttl:0
-        // bypasses the read (api.js request) while still writing on success.
-        const ttl = 0;
         // A batch any request of which fell back to a stale cache copy is not
         // an update: it must not stamp "updated <now>" (hunt #5694 B2).
         const stale = DataTabUtils.staleTracker();
@@ -231,7 +237,7 @@ const DataLive = (function () {
         const positionReq = feed.position;
         const intervalReq = feed.interval;
         refreshPromise = Promise.all([
-          settle(F1API.weather(meta.sessionKey, ttl)),
+          settle(feed.weather),
           settle(positionReq),
           settle(F1API.sessionDrivers(meta.sessionKey)),
           settle(intervalReq)
@@ -241,7 +247,6 @@ const DataLive = (function () {
           dataEl.setAttribute("aria-busy", "false");
           const failed = batch.filter((x) => !x.ok);
           const staleAt = stale.since();
-          if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
           const gate = failed.find((x) => DataTabUtils.liveLockout(x.error));
           if (failed.length === batch.length || gate) {
             if (!hadData) clear(dataEl);
@@ -299,12 +304,13 @@ const DataLive = (function () {
               }
             });
           }
-          sortControls = fillLive(dataEl, res[0], positions, res[2]) || {};
+          sortControls = fillLive(dataEl, mergeWeatherBatch(liveState, res[0]), positions, res[2]) || {};
           if (focusedSort && sortControls[focusedSort]) sortControls[focusedSort].focus({ preventScroll: true });
           dataEl.setAttribute("data-state", failed.length ? "partial" : staleAt != null ? "stale"
             : (positions && positions.length ? "ready" : "empty"));
-          // The stamp is the last position/interval answer, not this paint:
-          // a batch where only weather or drivers came back keeps the old time.
+          // A lockout discards the whole batch, even its successful requests.
+          // Weather or drivers alone must keep the last accepted timing stamp.
+          if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
           if (liveState.okAt) {
             stamp.textContent = "updated " + new Date(liveState.okAt)
               .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -475,6 +481,7 @@ const DataLive = (function () {
     create,
     _mergePositionBatch: mergePositionBatch,
     _mergeIntervalBatch: mergeIntervalBatch,
+    _mergeWeatherBatch: mergeWeatherBatch,
     _sessionStatus: sessionStatus,
     _sessionTimeLabel: sessionTimeLabel,
     _liveFeedRequests: liveFeedRequests

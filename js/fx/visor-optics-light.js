@@ -504,19 +504,9 @@ const VisorLight = (function () {
         const transmission = Math.exp(-fogDistance * fogDistance);
         const kl = energy / (1 + energy) * edgeFade * lampVis * transmission;
         if (kl < 0.15) continue;                                // distant fixtures disappear into the same fog as the world
-        const m = Math.max(1e-3, L[i + 3], L[i + 4], L[i + 5]);
-        // The fixture's aim on screen (its cone): a faint beam leaves each glint that way — the floods' light
-        // seen in the haze and on the shield, pointing where the lamp points.
-        const bx = L[i + 7] * basis.right[0] + L[i + 8] * basis.right[1] + L[i + 9] * basis.right[2];
-        const by = -(L[i + 7] * basis.up[0] + L[i + 8] * basis.up[1] + L[i + 9] * basis.up[2]);
-        const bl = Math.hypot(bx, by);
-        const vol = Number.isFinite(L[i + 13]) ? clampTo(L[i + 13], 0, 2) : 0;
         // Candidates are pooled: this loop runs at paint cadence over hundreds of night lamps.
-        const c = _glintCandPool[nCand] || (_glintCandPool[nCand] = { x: 0, y: 0, k: 0, d: 0, source: 0, rgb: [0, 0, 0], bx: 0, by: 0, beam: 0, vol: 0 });
-        nCand++;
-        c.x = x; c.y = y; c.k = kl; c.d = dl; c.source = i;
-        c.rgb[0] = L[i + 3] / m * 255; c.rgb[1] = L[i + 4] / m * 255; c.rgb[2] = L[i + 5] / m * 255;
-        c.bx = bl > 1e-3 ? bx / bl : 0; c.by = bl > 1e-3 ? by / bl : 1; c.beam = beam; c.vol = vol;
+        const c = _glintCandPool[nCand++] ||= { x: 0, y: 0, k: 0, d: 0, source: 0, beam: 0 };
+        c.x = x; c.y = y; c.k = kl; c.d = dl; c.source = i; c.beam = beam;
         _glintBuf.push(c);
       }
       _glintBuf.sort(glintSort);
@@ -528,7 +518,7 @@ const VisorLight = (function () {
       for (let i = 0; i < candidateLimit && out.glints.length < n; i++) {
         const g = _glintBuf[i];
         _stats.visibilityCandidates++;
-        const sx = L[g.source], sy = L[g.source + 1], sz = L[g.source + 2];
+        const src = g.source, sx = L[src], sy = L[src + 1], sz = L[src + 2];
         const visible = smoothCoverage(sourceVisibility(scene, sx - eye[0], sy - eye[1], sz - eye[2], 1, 0.15, visibilitySamples), sx, sy, sz, visibilityDt, smoothVisibility);
         if (!(visible > 0)) continue;
         const k = clampTo(g.k * gain * (0.7 + 0.3 * clampTo(glare / 0.12, 0, 2.5)), 0, 1.2) * visible;   // LENS GLARE lifts the cores
@@ -536,13 +526,20 @@ const VisorLight = (function () {
         const r = base * clampTo(0.035 + 1.5 / Math.max(8, g.d), 0.035, 0.10) * (0.8 + 0.2 * out.bloom);
         const gi = _glintOutPool[out.glints.length];
         gi.x = g.x; gi.y = g.y; gi.k = k; gi.r = r;
-        gi.rgb[0] = g.rgb[0]; gi.rgb[1] = g.rgb[1]; gi.rgb[2] = g.rgb[2];
-        // The fixture's beam, seen in the air and on the shield: longer and brighter the harder the lamp hits the eye.
-        if (bm > 0 && k > 0.25 && g.vol > 0) {
+        // Only visible winners need normalized colors and projected beam directions.
+        const red = L[src + 3], green = L[src + 4], blue = L[src + 5];
+        const m = Math.max(1e-3, red, green, blue);
+        gi.rgb[0] = red / m * 255; gi.rgb[1] = green / m * 255; gi.rgb[2] = blue / m * 255;
+        const vol = bm > 0 && k > 0.25 ? L[src + 13] : 0;
+        if (Number.isFinite(vol) && vol > 0) {
+          const bx = L[src + 7] * basis.right[0] + L[src + 8] * basis.right[1] + L[src + 9] * basis.right[2];
+          const by = -(L[src + 7] * basis.up[0] + L[src + 8] * basis.up[1] + L[src + 9] * basis.up[2]);
+          const bl = Math.hypot(bx, by);
           const beam = gi.beam = _beamOutPool[out.glints.length];
-          beam.dx = g.bx; beam.dy = g.by;
+          beam.dx = bl > 1e-3 ? bx / bl : 0;
+          beam.dy = bl > 1e-3 ? by / bl : 1;
           beam.len = base * (0.16 + 0.24 * g.beam) * clampTo(k, 0, 1) * (0.6 + 0.4 * bm);
-          beam.k = k * 0.24 * bm * g.vol;
+          beam.k = k * 0.24 * bm * Math.min(vol, 2);
         } else gi.beam = null;
         // A star flare on the brightest three: the shield's micro-scratches split a hard point source into spokes.
         if (bm > 0 && out.glints.length < 3 && k > 0.45) {

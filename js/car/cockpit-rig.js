@@ -490,6 +490,15 @@ function _rigQuad(out, a, b, c, d, n, col) {
   for (const v of q) { out.pos.push(v[0], v[1], v[2]); out.nrm.push(n[0], n[1], n[2]); out.col.push(col[0], col[1], col[2]); }
   out.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
 }
+// A triangle wound so it faces n, as _rigQuad: 3 vertices, 3 indices (a cap fan
+// through _rigQuad left a 4th vertex no index referenced).
+function _rigTri(out, a, b, c, n, col) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const q = ((uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2]) >= 0 ? [a, b, c] : [a, c, b];
+  const i0 = out.pos.length / 3;
+  for (const v of q) { out.pos.push(v[0], v[1], v[2]); out.nrm.push(n[0], n[1], n[2]); out.col.push(col[0], col[1], col[2]); }
+  out.idx.push(i0, i0 + 1, i0 + 2);
+}
 // A square beam w thick from p0 to p1, in any direction: pillars and rails.
 function _rigBeam(out, p0, p1, w, col) {
   const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], L = Math.hypot(d[0], d[1], d[2]) || 1;
@@ -510,7 +519,7 @@ function _rigBeam(out, p0, p1, w, col) {
 // exposing the corners of a rectangular beam at the driver's eye.
 function _rigTube(out, path, r, col, surface=22) {
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-  const unit=v=>{const L=Math.hypot(...v);return v.map(x=>x/L);}, start=out.pos.length/3, dirs=[], S=8*rigX();
+  const unit=v=>{const L=Math.hypot(...v)||1;return v.map(x=>x/L);}, start=out.pos.length/3, dirs=[], S=8*rigX();
   for(let i=0;i<path.length;i++) {
     const p=path[i], lo=path[Math.max(0,i-1)], hi=path[Math.min(path.length-1,i+1)];
     const d=unit(hi.map((x,k)=>x-lo[k])), a=unit(cross(d,Math.abs(d[1])<0.9?[0,1,0]:[1,0,0])), b=cross(d,a); dirs.push(d);
@@ -567,18 +576,19 @@ function _rigGauge(out, cx, cy, cz, r, max, label, face, bezel) {
 // Lofted panels with outward normals and closed ends, rather than box walls.
 function _rigLiner(out, rings, col) {
   const start=out.pos.length/3;
-  const face=(a,b,c,d)=>{
+  const nrm=(a,b,c)=>{
     const u=b.map((v,i)=>v-a[i]), v=c.map((q,i)=>q-a[i]);
     const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]], L=Math.hypot(...n);
-    _rigQuad(out,a,b,c,d,n.map(q=>q/L),col);
+    return n.map(q=>q/L);
   };
+  const face=(a,b,c,d)=>_rigQuad(out,a,b,c,d,nrm(a,b,c),col);
   for(let i=0;i<rings.length-1;i++) for(let j=0;j<rings[i].length;j++) {
     const k=(j+1)%rings[i].length; face(rings[i][j],rings[i+1][j],rings[i+1][k],rings[i][k]);
   }
   for(const end of [0,rings.length-1]) {
     const q=end===0 ? rings[end].slice().reverse() : rings[end];
     for(let j=1;j<q.length-1;j++) {
-      const before=out.idx.length; face(q[0],q[j],q[j+1],q[0]); out.idx.length=before+3;
+      _rigTri(out,q[0],q[j],q[j+1],nrm(q[0],q[j],q[j+1]),col);
     }
   }
   _rigMark(out,start,22);

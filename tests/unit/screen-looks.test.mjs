@@ -1037,3 +1037,84 @@ test("#11000 G269: a non-number range value keeps the stored one; an unknown scr
   assert.doesNotThrow(() => M.resetGeometry("nope", ["tile"], "save"));
   assert.equal(M.resetGeometry("nope", ["tile"], "save"), false);
 });
+
+// #12510 U3: clampRegions must drop a node the host replaced. Before the fix the
+// entry's node Set only grew, and the shared ResizeObserver kept every detached
+// subtree alive across data-hub / telemetry rebuilds.
+function prunedNode(name) {
+  const style = new Map();
+  return {
+    name, isConnected: true,
+    style: { removeProperty: k => style.delete(k), setProperty: (k, v) => style.set(k, v), getPropertyValue: k => style.get(k) || "" },
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+    contains: () => false,
+  };
+}
+
+function bootPrune() {
+  const observed = new Set(), unobserved = [], frames = [], mutations = [];
+  let resize = null, live = [];
+  class ResizeObserver {
+    constructor(fn) { resize = fn; }
+    observe(n) { observed.add(n); }
+    unobserve(n) { observed.delete(n); unobserved.push(n); }
+  }
+  class MutationObserver {
+    constructor(fn) { mutations.push(fn); }
+    observe() {}
+    disconnect() {}
+  }
+  const sb = {
+    ResizeObserver, MutationObserver,
+    requestAnimationFrame: fn => { frames.push(fn); return frames.length; },
+    GameStore: { store: { get: () => undefined, set: () => true, subscribe() {} } },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    ScreenRegions: { datahub: { root: "#data-hub", regions: { list: { selector: ".dh-list" } } } },
+    document: {
+      head: { appendChild() {} },
+      getElementById: () => null,
+      querySelector: () => live[0] || null,
+      querySelectorAll: sel => sel.includes(".dh-list") ? live : [],
+      createElement: () => ({ dataset: {}, remove() {} }),
+      addEventListener() {},
+    },
+  };
+  sb.window = sb;
+  loadUiShape(sb);
+  vm.runInNewContext(read("js/ui/screen-placement.js"), sb, { filename: absSrc("js/ui/screen-placement.js") });
+  const flush = () => { while (frames.length) frames.shift()(); };
+  return {
+    model: sb.ScreenPlacement, observed, unobserved, frames, flush,
+    setLive: list => { live = list; },
+    rebuild: () => { for (const fn of mutations) fn([]); },
+    resized: target => resize([{ target }]),
+  };
+}
+
+test("clampRegions prunes replaced nodes: one live node stays observed, the old ones are unobserved (#12510 U3)", () => {
+  const h = bootPrune();
+  const first = prunedNode("first");
+  h.setLive([first]);
+  h.model.apply("datahub", { list: { x: 4 } });
+  assert.deepEqual([...h.observed].map(n => n.name), ["first"]);
+
+  // The host rebuilds the list twice; each rebuild detaches the previous node.
+  const second = prunedNode("second"), third = prunedNode("third");
+  first.isConnected = false; h.setLive([second]); h.rebuild(); h.flush();
+  second.isConnected = false; h.setLive([third]); h.rebuild(); h.flush();
+
+  // Every add observes and every prune unobserves, so the observed set mirrors entry.nodes.
+  assert.equal(h.observed.size, 1, "entry.nodes holds only the live node");
+  assert.deepEqual([...h.observed].map(n => n.name), ["third"]);
+  assert.deepEqual(h.unobserved.map(n => n.name), ["first", "second"], "each replaced node was unobserved once");
+
+  // The resize callback reads entry.nodes directly: a detached node no longer schedules a clamp, the live one does.
+  h.resized(first); h.resized(second);
+  assert.equal(h.frames.length, 0, "detached nodes are out of entry.nodes");
+  h.resized(third);
+  assert.equal(h.frames.length, 1, "the live node is still in entry.nodes");
+  h.flush();
+
+  h.model.restore("datahub");
+  assert.equal(h.observed.size, 0, "restore unobserves the remaining node");
+});

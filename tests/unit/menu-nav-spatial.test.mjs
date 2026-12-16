@@ -40,7 +40,7 @@ function loadMenuNav({ document, layer, zoom, photoFocus } = {}) {
     window: null,
     document: document || { readyState: "loading", addEventListener() {} },
     Log: { info() {} },
-    getComputedStyle: (el) => ({ overflowY: el._overflowY || "auto", overflowX: "hidden" }),
+    getComputedStyle: (el) => ({ overflowY: el._overflowY || "auto", overflowX: el._overflowX || "hidden" }),
   };
   ctx.window = ctx;
   ctx.window.UiLayers = { shown: () => true, top: () => layer || null };
@@ -63,6 +63,21 @@ function el(id, left, top, width, height, extra = {}) {
     ...extra,
   };
 }
+
+test("the circuit strip keeps native horizontal swipes with vertical trackpad drift", () => {
+  const tile = {};
+  const strip = { _overflowX: "auto", scrollWidth: 900, clientWidth: 300, scrollLeft: 200, contains: el => el === tile };
+  const nav = loadMenuNav({ layer: { querySelectorAll: () => [strip] } });
+  function wheel(deltaX, deltaY) {
+    let consumed = false;
+    nav.onWheel({ target: tile, deltaMode: 0, deltaX, deltaY, preventDefault() { consumed = true; } });
+    return [strip.scrollLeft, consumed];
+  }
+  assert.deepEqual(wheel(80, -4), [200, false]);
+  assert.deepEqual(wheel(-80, 4), [200, false]);
+  assert.deepEqual(wheel(-4, 80), [280, true]);
+  assert.deepEqual(wheel(0, -80), [200, true]);
+});
 
 test("MenuNav leaves spatial-editor arrows to the control while retaining paging navigation", () => {
   const { ownsArrows } = loadMenuNav();

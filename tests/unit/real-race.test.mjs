@@ -647,6 +647,31 @@ test("the review's fixes: a filled cum row, a DSQ that saw the flag, the kept st
   assert.equal(wins[0].done, false);
 });
 
+test("a condensed jump-in credits the last available stop when its retained compound was fitted", () => {
+  const { R, script, Teams } = load();
+  const driver = script.drivers.find(d => d.code === "LAW");
+  // Both late stops map to the last possible in-lap (4 of 5).
+  const jump = (startLap, final) => {
+    driver.stints = [{ c: "SOFT", from: 1, to: 40, age: 0 }, { c: "MEDIUM", from: 41, to: 46, age: 0 },
+      { c: final, from: 47, to: 51, age: 0 }];
+    const cars = makeCars(Teams, "ferrari:0");
+    const { G } = makeG(Teams, cars);
+    const rr = R.create(G);
+    rr.stage(script, { seat: "LEC", startLap, laps: 5 });
+    G.state = "count"; rr.update(1 / 60);
+    return cars.find(c => c.code === "LAW");
+  };
+  const before = jump(43, "HARD");
+  assert.equal(before.tyre.cls, "medium");
+  assert.deepEqual(host(before.pitPlan.lapsAt), [4]);
+  assert.equal(before.pitStops, 0, "the hard tyre is still owed");
+  assert.equal(before.pitPlan.seq[before.pitStops + 1], "hard");
+  const after = jump(49, "HARD");
+  assert.equal(after.tyre.cls, "hard");
+  assert.equal(after.pitStops, 1);
+  assert.equal(jump(43, "MEDIUM").pitStops, 1, "a later identical compound does not reopen the stop");
+});
+
 // #10849: a condensed jump-in whose real stop was made before the jump lap but
 // mapped (rounded, slid to prev+1) onto the jump lap or later. The refit put the
 // car on its post-stop set while pitStops still owed that stop, so it boxed on

@@ -22,18 +22,62 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function load(knobs = {}, forceLive = false) {
+function load(knobs = {}, forceLive = false, math = Math, source = read("js/lighting/frame-lights.js")) {
   const clock = { now: 0 };
-  const ctx = { performance: { now: () => clock.now }, Math, Float32Array, Uint32Array, Array, Object,
+  const ctx = { performance: { now: () => clock.now }, Math: math, Float32Array, Uint32Array, Array, Object,
     LightKnobs: { LT: { lampWarmup: 0, lampFlicker: 0, ...knobs } }, PerfGov: { tier: () => 0 } };
   vm.createContext(ctx);
   vm.runInContext(read("js/render/shared/light-budget.js") + "\n;globalThis.LightBudget = LightBudget;", ctx, { filename: absSrc("js/render/shared/light-budget.js") });
-  const source = read("js/lighting/frame-lights.js");
   // The retained warm-up formula is the oracle: force it for settled lamps as
   // well, then compare every public output with the optimized dispatch.
   vm.runInContext((forceLive ? source.replace("warmDone ? settledFl : _flLive", "_flLive") : source) + "\n;globalThis.FrameLights = FrameLights;", ctx, { filename: absSrc("js/lighting/frame-lights.js") });
   return { FL: ctx.FrameLights, clock, knobs: ctx.LightKnobs.LT };
 }
+
+test("the A/B server freezes both lamp oscillators in baseline and variant", async () => {
+  const { startServer, KNOBS, FREEZE_FLICKER_FILE } = await import("../../tools/lighting/ab-lighting.mjs");
+  const knob = KNOBS.find(k => k.file !== FREEZE_FLICKER_FILE);
+  for (const overrides of [{}, { [knob.file]: [knob.find, knob.b] }]) {
+    const { srv, port } = await startServer(overrides);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/${FREEZE_FLICKER_FILE}`);
+      assert.equal(res.status, 200);
+      let calls = 0;
+      const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
+      const { FL, clock } = load({ lampFlicker: 0.3 }, false, math, await res.text());
+      const track = { _lights: street(12) }, frame = { perChunkLights: 1 };
+      const draw = () => FL.setFrameLights(frame, track, [{}, {}], [0, 1.2, 500], 1, [0, 0, 1], 0);
+      draw();
+      calls = 0;
+      clock.now = 750;
+      draw();
+      assert.equal(calls, 0);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
+test("zero flicker skips the oscillators during warm-up while the lamps still brighten", () => {
+  let calls = 0;
+  const math = Object.assign(Object.create(Math), { sin(x) { calls++; return Math.sin(x); } });
+  const { FL, clock, knobs } = load({ lampWarmup: 1 }, false, math);
+  const track = { _lights: street(12) }, frame = { perChunkLights: 1 }, eye = [0, 1.2, 500];
+  const draw = () => {
+    FL.setFrameLights(frame, track, [{}, {}], eye, 1, [0, 0, 1], 0);
+    FL.viewLights(frame, eye, [0, 0, -1]);
+    return frame.allLights[3];
+  };
+  const cold = draw(); // prime the stable lamp hashes, which use sin too
+  calls = 0;
+  clock.now = 500;
+  assert.ok(draw() > cold);
+  assert.equal(calls, 0);
+  knobs.lampFlicker = 0.1;
+  clock.now = 750;
+  draw();
+  assert.ok(calls > 0);
+});
 
 test("settled flicker is exact through warm-up, knob edits, mirrors and full-set refreshes", () => {
   for (const spacing of [12, 1000]) {
@@ -156,4 +200,29 @@ test("the mirror pass swaps in its own lamps and puts the forward set back", () 
   assert.match(src, /FrameLights\.viewLights\(frame, _eye, _aim\)/);
   assert.match(src, /frame\.lights = sv\.lights; frame\.tailStart = sv\.tailStart; frame\.tailCount = sv\.tailCount;/,
     "restored in the same finally as the camera");
+});
+
+test("mirror materializes only its prefix while the whole rank keeps fading and warming", () => {
+  const full = load({ lampWarmup: 1, lampFlicker: 0.3 }), limited = load({ lampWarmup: 1, lampFlicker: 0.3 });
+  const track = { _lights: street(12) }, cars = Array(22).fill({});
+  for (let i = 0; i < 240; i++) {
+    const eye = [0, 1.2, 500 + i * 2], cap = [8, 1, 0, 24][(i >> 4) % 4];
+    function render({ FL, clock }, mirrorLampCap) {
+      clock.now = i * 50;
+      const frame = { time: i / 20 };
+      FL.setFrameLights(frame, track, cars, eye, 1, [0, 0, 1], i % 7 === 0);
+      frame.tailStart = frame.lights.length / 15;
+      frame.tailCount = 1;
+      frame.lights.push(...Array(15).fill(i));
+      frame.mirrorLampCap = mirrorLampCap;
+      const v = FL.viewLights(frame, eye, [0, 0, -1]);
+      return { main: Array.from(frame.lights), rear: Array.from(v.lights), start: v.tailStart, count: v.tailCount };
+    }
+    const a = render(full, 0), b = render(limited, cap);
+    const keep = cap ? Math.min(cap, a.start) : a.start;
+    assert.equal(b.start, keep);
+    assert.equal(b.count, 1);
+    assert.deepEqual(b.rear, a.rear.slice(0, keep * 15).concat(a.rear.slice(-15)));
+    assert.deepEqual(b.main, a.main);
+  }
 });

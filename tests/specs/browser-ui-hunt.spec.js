@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { BOOT_MS } from "../helpers/fixtures.js";
 import { setupApiMocks } from "../helpers/f1-api-mock.js";
+import { openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
 const { LAZY_DATA } = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -12,6 +13,38 @@ async function waitReady(page) {
   await page.goto("/");
   await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
 }
+
+test("short Safari keeps Settings search visible above the focused launcher", async ({ browser, baseURL }) => {
+  const { context, page } = await openBrycePhone(browser, { window: "safari-short", profile: "live" });
+  try {
+    await page.addInitScript(() => localStorage.setItem("apex26.gfxBackend", "webgl2"));
+    await page.goto(String(baseURL));
+    await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => window.__apex.headless(true));
+    const controls = page.locator("#pm-open-controls");
+    const search = page.getByRole("searchbox", { name: "Find a setting" });
+    const header = page.locator("#pmsettings-inner > .sheet-head");
+    async function checkOpening() {
+      await page.locator("#mb-settings").tap();
+      await expect(page.locator("#pmsettings-inner")).toHaveAttribute("data-density", "compact");
+      await expect(controls).toBeFocused();
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(search).toBeInViewport({ ratio: 1 });
+      // Native autofocus runs before compact mode, but the resulting scroll persists after layout.
+      await expect.poll(async () => {
+        const [field, head] = await Promise.all([search.boundingBox(), header.boundingBox()]);
+        return field && head ? field.y - (head.y + head.height) : -Infinity;
+      }).toBeGreaterThanOrEqual(0);
+    }
+    await checkOpening();
+    await page.locator("#pm-settings-body").evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.locator("#pm-settings-close").tap();
+    await expect(page.locator("#mb-settings")).toBeVisible();
+    await checkOpening();
+  } finally {
+    await context.close();
+  }
+});
 
 test.describe("Accessible settings discovery", () => {
   test.use({ ...uiTestOptions({ touch: true, viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }) });
@@ -174,7 +207,10 @@ async function dataReady(page) {
       num: d.num, pos: i + 1, laps: 57, duration: 5670 + i, gap: i * 2.1,
       points: i < 10 ? 25 - i : 0, dnf: false, dns: false, dsq: false,
     })));
-    F1API.weather = () => Promise.resolve({ airT: 31.4, trackT: 53.3, humidity: 21.4, rainfall: 0, windSpeed: 2.2 });
+    F1API.liveWeather = () => Promise.resolve({   // LIVE's weather delta (#12554 A2)
+      value: { airT: 31.4, trackT: 53.3, humidity: 21.4, rainfall: 0, windSpeed: 2.2 },
+      cursor: "2026-09-13T06:10:00Z",
+    });
     F1API.livePositions = () => Promise.resolve({
       values: drivers.map((d, i) => ({ num: d.num, pos: i + 1, timeDiff: i * 1.5 })),
       cursor: "2026-09-13T06:10:00Z",

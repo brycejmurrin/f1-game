@@ -112,10 +112,6 @@ const Input = (function () {
   let padThrottleVal = 0;
   let padBrakeVal = 0;
   let padPrevButtons = [];     // previous frame's pressed state, for rising edges — the ACTIVE pad's
-  // One array PER PAD: pickPad can hand a different pad each frame (newest
-  // timestamp), and a single shared array let pad B's frame overwrite pad A's
-  // held Start, so one press fired twice (pause, unpause).
-  const padPrevByIndex = new Map();
   let padPrevKey = null;       // padKey of the pad padPrevButtons belongs to
   let padSnapshotLost = false; // recovery must observe held buttons before accepting new edges
   let padDpadTarget = 0;
@@ -705,7 +701,11 @@ const Input = (function () {
   let /** @type {ReturnType<typeof ControllerProfiles.create> | null} */ deviceProfiles = null;
   let legacyWheel = false;
   function profileChanged() { if (deviceProfiles) deviceProfiles.save(); }
-  const bindings = InputBindings.create({
+  const {
+    keyAction, keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
+    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
+    setPadLabelMode, padLabelMode: padLabelModeOf, padButtons, padBrand,
+  } = InputBindings.create({
     onKeysChanged() { heldKeys.clear(); keyThrottleToggle = keyLookBackToggle = false; syncHeldKeys(); },
     onPadBindingChanged() {
       padThrottle = padBrake = padLookBack = padThrottleToggle = padLookBackToggle = false;
@@ -714,11 +714,6 @@ const Input = (function () {
     },
     activePad,
   });
-  const {
-    keyBindings, setKeyBinding, clearKeyBinding, setKeyMap, getKeyMap, resetKeys, keysAreDefault, keyLabel, loadLayoutMap,
-    padBindings, setPadBinding, clearPadBinding, setPadMap, getPadMap, resetPad, padsAreDefault, padLabel, padReserved,
-    setPadLabelMode, padLabelMode: padLabelModeOf,
-  } = bindings;
   let padCaptureCb = null;   // set while a CONTROLS slot waits for a button
   // While a callback is armed the next rising edge on ANY button goes to it
   // and nothing else that frame — no menu walk, no pause, no driving — so the
@@ -946,16 +941,18 @@ const Input = (function () {
   let profilePad;
   function ensureDeviceProfiles() {
     if (deviceProfiles || typeof ControllerProfiles === "undefined" || typeof GameStore === "undefined" || !GameStore.store) return deviceProfiles;
-    const profileMap = ControllerProfiles.clean(GameStore.store.get(ControllerProfiles.KEY, null));
-    if (!profileMap.legacyClaimed) {
-      const legacyAxes = GameStore.store.get("padAxes", null), legacyButtons = GameStore.store.get("pad", null);
-      if (legacyAxes) setPadAxisMap(legacyAxes);
-      if (legacyButtons) setPadMap(legacyButtons);
+    const { store } = GameStore;
+    if (!ControllerProfiles.clean(store.get(ControllerProfiles.KEY, null)).legacyClaimed) {
+      const axes = store.get("padAxes", null), buttons = store.get("pad", null);
+      if (axes) setPadAxisMap(axes);
+      // A pending wheel map must not lose buttons 14/15 to the first pad's D-pad.
+      // Activation below validates the snapshot again against its actual owner.
+      if (buttons) setPadMap(buttons, padAxesAreDefault() ? undefined : { mapping: "" });
     }
     legacyWheel = !padAxesAreDefault();
     deviceProfiles = ControllerProfiles.create({
       legacyMatches: (pad) => !legacyWheel || pad.mapping !== "standard",
-      store: GameStore.store,
+      store,
       snapshot: () => ({ axes: getPadAxisMap(), buttons: getPadMap() }),
       apply: (row) => { setPadAxisMap(row.axes); setPadMap(row.buttons, profilePad); },
       defaults: () => ({ axes: null, buttons: null }),
@@ -1259,7 +1256,7 @@ const Input = (function () {
   // a face button reads 0/1) and any rising edge across them.
   function padActVal(pad, id, consumed = null) {
     let v = 0;
-    for (const b of bindings.padButtons(id)) {
+    for (const b of padButtons(id)) {
       if (b != null && !consumed?.has(b)) v = Math.max(v, clamp(btnVal(pad, b), 0, 1));
     }
     return v;
@@ -1285,7 +1282,7 @@ const Input = (function () {
     };
   }
   function padActEdge(pad, id) {
-    for (const b of bindings.padButtons(id)) if (b != null && btnEdge(pad, b)) return true;
+    for (const b of padButtons(id)) if (b != null && btnEdge(pad, b)) return true;
     return false;
   }
 
@@ -1295,7 +1292,7 @@ const Input = (function () {
     keyLeft = keyRight = keyBrake = false;
     let throttleKeyHeld = false, lookBackHeld = false;
     for (const code of heldKeys) {
-      switch (bindings.keyAction(code)) {
+      switch (keyAction(code)) {
         case "left": keyLeft = true; lastHeldSteer = -1; break;
         case "right": keyRight = true; lastHeldSteer = 1; break;
         case "brake": keyBrake = true; break;
@@ -1390,7 +1387,7 @@ const Input = (function () {
        switch below these would be swallowed by the gate's screen list
        (js/ui/layers.js) in the LIGHTING TUNER and free camera — the one place
        their documented all-the-way-out behaviour matters most. */
-    const act = bindings.keyAction(e.code);
+    const act = keyAction(e.code);
     // A focused <select> takes letters for type-ahead (P → PLAYSTATION/PRO/PULL),
     // so a printable PAUSE key is text entry there; Escape still goes through.
     const printable = (e.key && e.key.length === 1) || /^(Key|Digit)/.test(e.code || "");
@@ -1805,7 +1802,7 @@ const Input = (function () {
   const PAD_WAKE = 0.3;
   const padUse = new Map();    // padKey -> { axes, btn, prev, usedAt }; prev = btn one poll earlier
   const PAD_MENU_RELEASE = 0.12; // independent of the driving pedal calibration
-  const padMenuButtons = new Map(); // consumed presses survive missing Gamepad snapshots
+  const menuHeld = new Map(); // consumed presses survive missing Gamepad snapshots
   const padUseLive = new Set(); // reused each poll; a fresh Set here was one alloc per frame
   // The W3C standard layout (d-pad on 12-15, right stick on 2/3). Gamepad.mapping is
   // always a string in a browser; a missing one is a bare harness pad, read as standard.
@@ -1832,7 +1829,7 @@ const Input = (function () {
       padUseLive.add(k);
       let rec = padUse.get(k), used = false;
       const first = !rec;
-      if (first) { rec = { axes: [], btn: [], prev: [], usedAt: 0 }; padUse.set(k, rec); }
+      if (first) { rec = { axes: [], idleAxes: null, btn: [], prev: [], usedAt: 0 }; padUse.set(k, rec); }
       else {
         for (let a = 0; a < axes.length; a++) {
           if (typeof rec.axes[a] === "number" && Math.abs(readPadAxis(axes, a) - rec.axes[a]) >= PAD_WAKE) used = true;
@@ -1841,13 +1838,14 @@ const Input = (function () {
       for (let b = 0; b < nb; b++) {
         const down = btnDown(p, b);
         if (!first && down && !rec.btn[b]) used = true;
-        rec.prev[b] = first ? down : !!rec.btn[b];   // first sight: a held button counts as held
+        rec.prev[b] = first ? !!padPrevKey && down : !!rec.btn[b];   // initial connection can wake with a press
         rec.btn[b] = down;
       }
-      const consumed = padMenuButtons.get(k);
+      rec.prev.length = rec.btn.length = nb;
+      const consumed = menuHeld.get(k);
       if (consumed) {
         for (const b of consumed) if (btnVal(p, b) <= PAD_MENU_RELEASE) consumed.delete(b);
-        if (!consumed.size) padMenuButtons.delete(k);
+        if (!consumed.size) menuHeld.delete(k);
       }
       // The rest reference moves only on use (or first sight), so a slow drift
       // cannot creep past PAD_WAKE a frame at a time without ever counting.
@@ -1991,10 +1989,6 @@ const Input = (function () {
     notePadUse(pads, nowMs());
     const pad = pickPad(pads, null, wheelFirst());
     stashHapticPad(pad);
-    if (pad) {
-      if (!padPrevByIndex.has(pad.index)) padPrevByIndex.set(pad.index, []);
-      padPrevButtons = padPrevByIndex.get(pad.index);
-    }
     if (!pad) {
       const lostNow = nowMs();
       if (padConnected || !_padLostAt) _padLostAt = lostNow;
@@ -2007,9 +2001,7 @@ const Input = (function () {
       // even a button pressed during the gap needs
       // a witnessed release before it can trigger an action.
       if (padPrevKey !== null) padSnapshotLost = true;
-      if (padPrevButtons.length) padPrevButtons.length = 0;
       padPrevKey = null;
-      padPrevByIndex.clear();
       // The hardware is still "available" for PAD_PROBE_FAST_MS (poll() below):
       // drop the held direction but keep the focus ring until that grace ends (#6269).
       padMenu.releaseDirection();
@@ -2017,30 +2009,39 @@ const Input = (function () {
       return;
     }
     padConnected = true;
+    // Like buttons, a mapped pedal must show a fresh edge after a gap.
+    if (padSnapshotLost) padThrottleAxisHigh = true;
     const navMenu = window.UiLayers?.navOpen();
     let menuOpen = navMenu || camPickerOpen(), paused;
     setPhysicalPadAvailable(true);
-    // EDGES ARE PER DEVICE. padPrevButtons holds the LAST pad's buttons, so
-    // when another pad takes over, a button already held on it would read as
-    // a fresh press (a boost, a shift, a camera cut). Reseed from the new
-    // pad. Not on first connection: the press that woke a pad is a real one.
-    // Nor the press that took over: a pad watched by notePadUse last poll seeds
-    // from THAT reading, so its fresh Cross is the edge it is (#6255). A gap or
-    // a pad first seen this poll seeds from now: held stays held.
+    // Reuse the per-device button history from notePadUse. A different
+    // controller can take over on a fresh press (#6255), but a missing
+    // snapshot seeds from now, so held buttons stay held.
     const key = padKey(pad, Array.prototype.indexOf.call(pads, pad));
-    if (padSnapshotLost || (padPrevKey !== null && key !== padPrevKey)) {
-      releasePadDrive("takeover");
-      const seen = padSnapshotLost ? null : padUse.get(key);
-      const nb = pad.buttons ? pad.buttons.length : 0;
-      padPrevButtons.length = nb;
-      for (let i = 0; i < nb; i++) padPrevButtons[i] = seen ? !!seen.prev[i] : btnDown(pad, i);
-    }
+    const takeover = !padSnapshotLost && padPrevKey && key !== padPrevKey;
+    if (padSnapshotLost || takeover) releasePadDrive("takeover");
+    const history = padUse.get(key);
+    padPrevButtons = padSnapshotLost ? history.btn : history.prev;
     padSnapshotLost = false;
     padPrevKey = key;
-    const consumed = padMenuButtons.get(key);
+    const consumed = menuHeld.get(key);
     const profiles = ensureDeviceProfiles();
     if (profiles) profiles.activate(pad);
     selectPedalState(key);
+    // The idle pad's pedal mapping is known only after profile activation. Its
+    // wake reference can be many polls old, so keep the last raw axes apart.
+    if (takeover) {
+      const prior = history.idleAxes || pad.axes || [];
+      padThrottleAxisHigh = pedalLevel(padPedalAxis(prior, "throttle"), padPedalDeadzone.throttle) > 0.5;
+    }
+    if (padUseLive.size > 1) for (let i = 0; i < pads.length; i++) {
+      const other = pads[i];
+      if (!other?.connected || other === pad) continue;
+      const rec = padUse.get(padKey(other, i)), raw = other.axes;
+      const idle = rec.idleAxes ||= [];
+      idle.length = raw?.length || 0;
+      for (let j = 0; j < idle.length; j++) idle[j] = raw[j];
+    }
     padRestOffset = restFor(pad);
     noteCalTrail(pad);
     padIsWheel = !padStd(pad) && !padAxesAreDefault();
@@ -2096,14 +2097,14 @@ const Input = (function () {
     // driving toggle — even if their callback closes that owner this poll.
     const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !menuOpen;
     // pedals: analog triggers, a wheel's pedal AXES, or the A/B face buttons.
-    const throttleInput = pedalLevel(Math.max(padActVal(pad, "throttle", consumed), padPedalAxis(axes, "throttle")), padPedalDeadzone.throttle);
+    const gas = padActVal(pad, "throttle", consumed), pedal = padPedalAxis(axes, "throttle");
+    const throttleInput = pedalLevel(Math.max(gas, pedal), padPedalDeadzone.throttle);
     // A throttle AXIS toggles past half travel; a push that is button and axis flips once (#11002).
     const axisWasHigh = padThrottleAxisHigh;
-    padThrottleAxisHigh = pedalLevel(padPedalAxis(axes, "throttle"), padPedalDeadzone.throttle) > 0.5;
+    padThrottleAxisHigh = pedalLevel(pedal, padPedalDeadzone.throttle) > 0.5;
     if (throttleIsToggle()) {
-      const btnRise = padActEdge(pad, "throttle") && !axisWasHigh;
-      const axisRise = padThrottleAxisHigh && !axisWasHigh && !(padActVal(pad, "throttle", consumed) > 0);
-      if (padOwnsDrive && (btnRise || axisRise)) padThrottleToggle = !padThrottleToggle;
+      if (padOwnsDrive && !axisWasHigh && (padActEdge(pad, "throttle") ||
+          (padThrottleAxisHigh && !gas))) padThrottleToggle = !padThrottleToggle;
       padThrottle = padThrottleToggle;
       padThrottleVal = padThrottleToggle ? 1 : 0;
     } else {
@@ -2159,6 +2160,8 @@ const Input = (function () {
         // pad kept driving the car through pause (the keyboard is gated by
         // menuOverlayOpen()). A throttle toggle and the d-pad seq stay.
         releasePadDrive("pause");
+        // Pause may share OK or Back. Its opening edge belongs to the race.
+        if (paused && !navMenu) for (const b of padButtons("pause")) if (b != null && btnEdge(pad, b)) consumeButton(b);
         if (cameraPad || menuOpen) padMenu.poll(pad, !!(cameraPad || padCameraHeld));   // a boolean: no literal per poll (#11286)
         else padMenu.reset();
       } else {
@@ -2179,18 +2182,17 @@ const Input = (function () {
         } else padLookBack = padActVal(pad, "lookBack", consumed) > 0.5;
       }
     }
-    const n = pad.buttons ? pad.buttons.length : 0;
-    padPrevButtons.length = n;
-    for (let i = 0; i < n; i++) padPrevButtons[i] = btnDown(pad, i);
     return paused;
   }
 
-  const padMenu = InputPadMenu.create({ btnDown, btnEdge, nowMs, getPadAxisMap: () => padAxisMap, padRest: () => padRestOffset,
-    padButtons: (id) => bindings.padButtons(id), padBrand: (p) => bindings.padBrand(p),
-    consumeButton: (button) => {
-      if (!padMenuButtons.has(padPrevKey)) padMenuButtons.set(padPrevKey, new Set());
-      padMenuButtons.get(padPrevKey).add(button);
-    } });
+  function consumeButton(b) {
+    if (!menuHeld.has(padPrevKey)) menuHeld.set(padPrevKey, new Set());
+    menuHeld.get(padPrevKey).add(b);
+  }
+  function menuDown(p, b) { return btnDown(p, b) && !menuHeld.get(padPrevKey)?.has(b); }
+  const padMenu = InputPadMenu.create({ btnDown: menuDown, btnEdge: (p, b) => !padPrevButtons[b] && menuDown(p, b),
+    nowMs, getPadAxisMap: () => padAxisMap, padRest: () => padRestOffset,
+    padButtons, padBrand, consumeButton });
 
   // A connected pad only "wins" steering when its stick is actually deflected,
   // so an idle controller never overrides tilt / touch / on-screen buttons.
@@ -2395,7 +2397,7 @@ const Input = (function () {
       if (lostDrivingPad) drivingPadKey = null;
       // ...and, as that handler does, the consumed menu presses go (#11286 H8): a one-frame hole
       // keeps them (no witnessed release), but past the grace no pad is left to release them.
-      padMenuButtons.clear();
+      menuHeld.clear();
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
       if (lostDrivingPad) reportControllerLoss("physical");
@@ -2665,7 +2667,6 @@ const Input = (function () {
      press never closes two layers. On the bare title nothing takes it and the platform's back leaves the app. */
   function wireRemoteBack() {
     let tookAt = -1e9, tookDown = false;
-    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     const modal = () => (typeof TopModal !== "undefined" ? TopModal : null);
     window.addEventListener("keydown", (e) => {
       if (!TV.isBackKey(e)) return;
@@ -2675,13 +2676,13 @@ const Input = (function () {
         inRace: () => !!window.UiLayers?.inRace(),
         pause: () => { const p = document.getElementById("pausebtn"); if (!p) return false; p.click(); return true; },
       });
-      if (tookDown) { tookAt = now(); e.preventDefault(); e.stopPropagation(); }
+      if (tookDown) { tookAt = nowMs(); e.preventDefault(); e.stopPropagation(); }
       // The title's Back must LEAVE: stop deep-link.js's keydown re-arm (registered after Input.init, game.js order),
       // else each press would pop a freshly pushed sentinel and never exit the app.
       else e.stopImmediatePropagation();
     }, true);
     window.addEventListener("keyup", (e) => { if (TV.isBackKey(e) && tookDown) { tookDown = false; e.preventDefault(); e.stopPropagation(); } }, true);
-    window.addEventListener("popstate", (e) => { if (now() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
+    window.addEventListener("popstate", (e) => { if (nowMs() - tookAt < 800) { tookAt = -1e9; e.stopImmediatePropagation(); } }, true);
   }
   function touchControlsNeeded() {
     if (_coarseMql === null && typeof window !== "undefined" && window.matchMedia) {
@@ -2942,9 +2943,10 @@ const Input = (function () {
       if (!still) { _padLostAt = nowMs(); _padNextProbeMs = 0; } else { _padLostAt = 0; _padNextProbeMs = 0; }
       padConnected = still;
       syncPadConnectHint();
-      const lostActive = e.gamepad && padPrevByIndex.get(e.gamepad.index) === padPrevButtons;
+      const lostKey = e.gamepad && padKey(e.gamepad, e.gamepad.index);
+      const lostActive = lostKey && lostKey === padPrevKey;
       const lostDrivingPad = drivingPadKey !== null &&
-        (e.gamepad ? drivingPadKey === padKey(e.gamepad, e.gamepad.index) : !still);
+        (lostKey ? drivingPadKey === lostKey : !still);
       if (lostDrivingPad) drivingPadKey = null;
       if (!still || lostActive) {
         releasePadDrive();
@@ -2953,12 +2955,8 @@ const Input = (function () {
         // A replacement pad starts with its current buttons as the edge baseline.
         // A spare leaving preserves both held buttons and the active menu repeat.
         if (padPrevKey !== null) padSnapshotLost = true;
-        padPrevButtons.length = 0;
       }
-      if (e.gamepad) {
-        padPrevByIndex.delete(e.gamepad.index);
-        padMenuButtons.delete(padKey(e.gamepad, e.gamepad.index));
-      }
+      if (lostKey) menuHeld.delete(lostKey);
       setPhysicalPadAvailable(still);
       Log.info?.("input", `gamepad disconnected ${padLogId(e)}`);
       /* A PAD LEAVING MID-RACE IS AN EVENT, not just a state change. Zeroing
@@ -2967,7 +2965,7 @@ const Input = (function () {
          meant watching the car coast into a wall. Only the DRIVING pad counts:
          an idle spare leaving, or a spare left behind, is not an interruption,
          and another input that is driving keeps the race running. */
-      if (e.gamepad) cameraHeldPads.delete(padKey(e.gamepad, e.gamepad.index));
+      if (lostKey) cameraHeldPads.delete(lostKey);
       if (lostDrivingPad) reportControllerLoss("physical");
     });
     ready = true;

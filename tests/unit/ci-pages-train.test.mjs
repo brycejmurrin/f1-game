@@ -582,6 +582,15 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   assert.equal(verdict(M2, { [D]: [run({ path: ".github/workflows/pages.yml", event: "schedule" })] }).reuse, "true", "a train tick that deployed the same tree counts");
   assert.equal(verdict(M2, { [D]: [run({ path: ".github/workflows/pages.yml", event: "push" })] }).reuse, "true", "an earlier deploy of the same tree counts");
   assert.equal(verdict(M2, { [D]: [run({ conclusion: "failure" })] }).reuse, "false", "a failed run is not a gate");
+  // #12435 M3: the list was status=success only, so a red run AFTER the green one on the same sha was invisible.
+  assert.equal(verdict(M2, { [D]: [run({ created_at: "2026-12-15T11:00:00Z" }), run({ id: 3, conclusion: "failure", created_at: "2026-12-15T12:00:00Z" })] }).reuse, "false",
+    "one success and one LATER failure on the same sha: the newer red refuses reuse");
+  assert.equal(verdict(M2, { [D]: [run({ id: 30, path: ".github/workflows/pages.yml", event: "schedule", conclusion: "timed_out" }), run()] }).reuse, "false",
+    "a later Pages timeout on the sha (no created_at: run id order) refuses reuse too");
+  assert.deepEqual(verdict(M2, { [D]: [run({ id: 3, conclusion: "failure", created_at: "2026-12-15T10:00:00Z" }), run({ created_at: "2026-12-15T11:00:00Z" })] }),
+    { reuse: "true", source: D, run: "https://example.test/run/7" }, "a failure BEFORE the green run is history: reuse");
+  assert.equal(verdict(M2, { [D]: [run(), run({ id: 31, path: ".github/workflows/gpu-census.yml", conclusion: "failure" })] }).reuse, "true",
+    "another workflow's later red is not a gate verdict");
   assert.equal(verdict(M2, { [D]: [run({ conclusion: "cancelled" })] }).reuse, "false", "a cancelled run is not a gate");
   assert.equal(verdict(M2, { [D]: [run({ path: ".github/workflows/gpu-census.yml", event: "workflow_dispatch" })] }).reuse, "false", "another workflow's green is not this gate");
   assert.equal(verdict(M2, { [D]: [run({ id: 99 })] }, { GITHUB_RUN_ID: "99" }).reuse, "false", "a run never reuses itself");

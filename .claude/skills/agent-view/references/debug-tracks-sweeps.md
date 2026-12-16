@@ -20,8 +20,8 @@ node tools/shot/apex-eval.mjs suzuka "a.trackProfile(40)" --raw --vm     # full 
 
 ## Street circuits (`street: true`)
 
-Street layouts are track defs with `street: true` — continuous barrier envelope,
-no terrain ribbon. List them with `grep -l 'street: true' js/circuits/*.js`. `wallStats().street` mirrors the flag; `trackProfile().hw` is still the
+Street layouts are track defs with `street: true` — continuous barrier envelope. They can still carry terrain
+off the road (Monaco samples it), so measure `overRoad`, never assume it null from the flag. List them with `grep -l 'street: true' js/circuits/*.js`. `wallStats().street` mirrors the flag; `trackProfile().hw` is still the
 **road** half-width — compare the two, not either alone.
 
 ### Half-width vs barrier (one-liner)
@@ -43,7 +43,10 @@ Use `createGame({track})` from `tools/lib/game-vm.cjs` for numeric profiles,
 close each game in `finally`, and process tracks sequentially. Browser fallbacks
 are parent-owned and serialized; geometry alone needs no Chromium. Recompute elevation each time (`max y - min y` over `trackProfile(1000)`); do not quote old figures.
 Does terrain clip a section? Sweep `groundY` over a frac window and lateral offsets, print the worst `overRoad`:
-see [terrain-sweep](#terrain-over-road-sweep-vm) below.
+see [terrain-sweep](#terrain-over-road-sweep-vm) below. `terrainY` is null across the carved road by design, so a
+`groundY` sweep sees terrain only at the edges; the mesh check is `APEX_CIRCUITS=<id> TERRAIN_OVER_ROAD_TABLE=1 node
+--test tests/unit/terrain-over-road-fleet.test.mjs` (the Node twin of `terrain-over-road.spec.js`, same TOL 0.18;
+prints `road=… terr=…`). Quote both for "does terrain poke through anywhere".
 
 Night/floodlit tell: `lightState().trackNight` / `builtNight`, not `numLights` (per-frame, 0 in the VM; state.md).
 

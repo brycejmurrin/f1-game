@@ -14,7 +14,7 @@
 // Fracs are RACING fracs (`s = frac * total`, already past `_sceneryShift`). grade % = 100·slope/√(1−slope²), `+` is
 // uphill in the driving direction; it is the BUILT road (SRTM bake + bumps + undulate), not the real circuit's figure.
 // Default lats are -1, 0, +1 half-widths (`trackProfile().hw` at the sample); `--lats` takes metres instead.
-// `overRoad > 0` is terrain above the banked surface (a defect); null where no terrain is sampled (street circuits).
+// `overRoad > 0` is terrain above the banked surface (a defect); null where no terrain is sampled (across the carved road; street circuits can still have terrain off it).
 "use strict";
 
 const path = require("node:path");

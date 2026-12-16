@@ -26,6 +26,12 @@ const BOOT_MS = 45_000;
 const TRACK_MS = 45_000;
 const FRAME_WARM_MS = 2_000;
 const FRAME_SAMPLE_MS = 5_000;
+// The assertion below needs > 10 deltas. On software WebKit (llvmpipe) a race
+// frame takes ~0.7-1 s, so a fixed 5 s window yielded only 5-7 deltas
+// (scheduled runs 48050453177, 49530299376). Keep sampling past the window until
+// FRAME_MIN_DELTAS are in, up to FRAME_CAP_MS: a loop slower than that still fails.
+const FRAME_MIN_DELTAS = 11;
+const FRAME_CAP_MS = 30_000;
 
 test.describe.configure({ timeout: 360_000 });
 
@@ -40,19 +46,26 @@ async function pinIphonePath(page) {
   });
 }
 
-/** Sample rAF deltas for `ms` wall time after a short warm window. */
-async function sampleFrameTimes(page, { warmMs, sampleMs }) {
-  return page.evaluate(async ({ warmMs: w, sampleMs: s }) => {
+/**
+ * Sample rAF deltas after a short warm window: at least `sampleMs` wall time
+ * AND at least `minDeltas` deltas, stopping at `capMs` wall time regardless.
+ */
+async function sampleFrameTimes(page, { warmMs, sampleMs, minDeltas, capMs }) {
+  return page.evaluate(async ({ warmMs: w, sampleMs: s, minDeltas: m, capMs: c }) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(w);
     const deltas = [];
     let last = performance.now();
-    const end = last + s;
+    const start = last;
+    const end = start + s;
+    const cap = start + c;
+    let capped = false;
     await new Promise((resolve) => {
       const tick = (t) => {
         deltas.push(t - last);
         last = t;
-        if (t < end) requestAnimationFrame(tick);
+        if (t >= cap) { capped = deltas.length < m; resolve(); }
+        else if (t < end || deltas.length < m) requestAnimationFrame(tick);
         else resolve();
       };
       requestAnimationFrame(tick);
@@ -71,8 +84,12 @@ async function sampleFrameTimes(page, { warmMs, sampleMs }) {
       max: r2(sorted.length ? sorted[sorted.length - 1] : null),
       warmMs: w,
       sampleMs: s,
+      elapsedMs: r2(last - start),
+      minDeltas: m,
+      capMs: c,
+      capped,
     };
-  }, { warmMs, sampleMs });
+  }, { warmMs, sampleMs, minDeltas, capMs });
 }
 
 function heapSnapshot() {
@@ -150,8 +167,12 @@ test.describe("WebKit iPhone-path boot", () => {
     const frameTimes = await sampleFrameTimes(page, {
       warmMs: FRAME_WARM_MS,
       sampleMs: FRAME_SAMPLE_MS,
+      minDeltas: FRAME_MIN_DELTAS,
+      capMs: FRAME_CAP_MS,
     });
-    expect(frameTimes.n, "frame-time sample collected rAF deltas").toBeGreaterThan(10);
+    expect(frameTimes.n,
+      `frame-time sample collected rAF deltas (${frameTimes.elapsedMs} ms, p50 ${frameTimes.p50} ms, capped=${frameTimes.capped})`)
+      .toBeGreaterThan(10);
 
     // Second race cycle — heap after two race()+go() builds (issue #2705).
     await bootRace(page, TRACK);

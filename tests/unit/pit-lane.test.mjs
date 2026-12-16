@@ -72,6 +72,22 @@ function fakeTrack({ total = 5386, n = 1346, hw = 7, runoff = 9, def = {} } = {}
   return t;
 }
 
+test("PitGeom.EXIT_WALL_W is TrackPit.EXIT_WALL_W, and its bare-VM fallback agrees (#12507 R7)", () => {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
+  seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/track/core/pit.js"), "utf8"), ctx, { filename: absSrc("js/track/core/pit.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  const [geomW, pitW] = vm.runInContext("[PitGeom.EXIT_WALL_W, TrackPit.EXIT_WALL_W]", ctx);
+  assert.equal(geomW, pitW);
+  // A bare VM (no TrackPit) must not see a different exit wall.
+  const bare = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
+  seedLog(bare);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), bare, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), bare, { filename: absSrc("js/race/pit-geom.js") });
+  assert.equal(vm.runInContext("PitGeom.EXIT_WALL_W", bare), pitW, "fallback = TrackPit's value");
+});
+
 test("pit wall limits retain the strict threshold and cap a taper across the lap seam on either side", () => {
   for (const side of [-1, 1]) {
     const reads = [];
@@ -2153,4 +2169,32 @@ test("the exit budget counts the row build() places, not a fixed twelve (#9058 r
   const curv = (_t, s) => ((s > 180 && s < 240) || (s > L - 260 && s < L - 200) ? 0.02 : 0);
   const m = T.build(track, {}, curv);
   assert.ok(m.hasBays, "every bay is kept");
+});
+
+// ribbonAt fills ONE scratch (#12403): every read of the lane ribbon hands back the same record, and a
+// reading interleaved with another (laneDrive, then laneCentre at another s, then inBoxLat) is exactly
+// the value a fresh record per call gives. FRESH is the old behaviour: pitLaneAt with `out` dropped.
+test("ribbonAt reuses one record, and interleaved lane reads match a fresh record per call", () => {
+  const track = BUILT.build("bahrain"), L = track.total, p = track.pit;
+  const seen = new Set();
+  const SPY = Object.assign(Object.create(BUILT.Tracks), {
+    pitLaneAt: (t, s, out) => { const r = BUILT.Tracks.pitLaneAt(t, s, out); if (r) seen.add(r); return r; },
+  });
+  const FRESH = Object.assign(Object.create(BUILT.Tracks), { pitLaneAt: (t, s) => BUILT.Tracks.pitLaneAt(t, s) });
+  const A = commitSession({ real: { Tracks: SPY, track } }), B = commitSession({ real: { Tracks: FRESH, track } });
+  const side = p.side, hw = 7, reads = [];
+  let onRibbon = 0;
+  for (let d = -40; d <= p.lenM + 60; d += 7) {
+    const s = ((p.sIn + d) % L + L) % L, s2 = ((s + 23) % L + L) % L;
+    if (BUILT.Tracks.pitLaneAt(track, s)) onRibbon++;
+    const c = { s: s2, x: side * (hw + 4) };
+    for (const S of [A, B]) {
+      reads.push([S.pits.laneDrive(hw, side, s, true), S.pits.laneDrive(hw, side, s, false),
+        S.pits.laneCentre(hw, side, s2), S.pits.laneDrive(hw, side, s2, d % 2 === 0),
+        S.pits.inBoxLat(c, hw, side), S.pits.inLaneLat(c, hw, side)]);
+    }
+  }
+  assert.ok(onRibbon > 20, `the sweep crossed the ribbon (${onRibbon} stations)`);
+  for (let i = 0; i < reads.length; i += 2) assert.deepEqual(reads[i], reads[i + 1], `station ${i / 2}`);
+  assert.equal(seen.size, 1, `ribbonAt handed out ${seen.size} records, not one scratch`);
 });

@@ -136,10 +136,12 @@ jobs:
           if [ -z "${RUN_ID:-}" ]; then
             # A dispatch has no triggering run: take the newest successful
             # train CI run (ci.yml on a train/** head, event pull_request; the
-            # run that uploads junit since train-first, 2026-12-01).
-            RUN_ID=$(gh run list --workflow=ci.yml --status=success --event=pull_request --limit=100 \
-                       --json databaseId,headBranch \
-                       --jq '[.[] | select(.headBranch | startswith("train/"))][0].databaseId // empty' || true)
+            # run that uploads junit since train-first, 2026-12-01). SAME
+            # REPOSITORY ONLY, as the workflow_run gate above (#12399 T3): a fork
+            # PR may name its branch train/x too. `gh run list --json` has no
+            # head-repository field, so this reads the REST runs list.
+            RUN_ID=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?status=success&event=pull_request&per_page=100" \
+                       --jq "[.workflow_runs[] | select(.head_repository.full_name == \"$GH_REPO\" and (.head_branch | startswith(\"train/\")))][0].id // empty" || true)
             echo "dispatch: newest successful train CI run is ${RUN_ID:-none}"
           fi
           case "${RUN_ID:-}" in "") echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac

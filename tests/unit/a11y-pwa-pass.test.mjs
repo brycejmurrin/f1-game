@@ -380,7 +380,7 @@ test("update check: throttled to one version.json read per 10 min, starting from
   const h = bootUpdateCheck({ build: 100 });
   h.u.onVisible(); await h.u.check(false);
   assert.equal(h.fetches, 0, "the boot guard just checked — nothing for 10 minutes");
-  h.advance(h.UC.THROTTLE_MS);
+  h.advance(h.UC._test.THROTTLE_MS);
   h.u.onVisible(); await Promise.resolve(); await h.u.check(false);
   assert.equal(h.fetches, 1, "one read once the throttle has passed");
   h.advance(60_000); await h.u.check(false);
@@ -428,7 +428,7 @@ test("update check: an older or unreadable version.json never shows the chip", a
 
 test("a newer CONTROLLING worker blocks lazy loads once the session is wired, and raises the chip", () => {
   const h = bootUpdateCheck({ build: 100, controller: 104 });
-  assert.equal(h.UC.controllerBuild(), 104, "the controller's build comes from its sw.js?v=");
+  assert.equal(h.UC._test.controllerBuild(), 104, "the controller's build comes from its sw.js?v=");
   assert.equal(h.UC.blocksLazyLoad(), true, "a ?v=100 lazy file would be answered by build 104");
   assert.equal(h.chip.hidden, false);
   const same = bootUpdateCheck({ build: 100, controller: 100 });
@@ -440,7 +440,7 @@ test("a newer CONTROLLING worker blocks lazy loads once the session is wired, an
 // 10-minute throttle. A failure now backs off ~30 s; a success still holds 10 min.
 test("update check: a failed version.json read is retried after the short backoff, not the full throttle", async () => {
   const h = bootUpdateCheck({ build: 105, fetchImpl: (n) => (n === 1 ? Promise.reject(new Error("offline")) : n === 2 ? { ok: false, status: 503 } : { ok: true, json: async () => ({ build: 105 }) }) });
-  h.advance(h.UC.THROTTLE_MS);
+  h.advance(h.UC._test.THROTTLE_MS);
   assert.equal(await h.u.check(false), false, "the read failed");
   assert.equal(h.fetches, 1);
   h.advance(10_000); await h.u.check(false);

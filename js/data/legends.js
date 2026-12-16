@@ -466,8 +466,9 @@ const Legends = (function () {
   /* The YEAR each era's car is from — the signature machine in the `car` field
    * above, not the driver's last season. Vettel raced to 2022, but the RB9 is
    * 2013; that gap is exactly why this is a separate number and not derived
-   * from `years`. It is what dates a car for anything that needs to reason
-   * about the era rather than just render it (the halo arrived in 2018). */
+   * from `years`. Test/data reference only: no runtime code reads it today;
+   * tests/unit/legends.test.mjs uses it to date each era's car (wings from
+   * 1968). A future era-aware feature (the halo arrived in 2018) reads it here. */
   const ERA_YEAR = {
     front50: 1954, slim60: 1962, wing68: 1968, wing70: 1973, turbo88: 1988,
     active92: 1992, narrow98: 1998, vten04: 2004, blown13: 2013,

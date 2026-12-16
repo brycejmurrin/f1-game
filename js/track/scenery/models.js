@@ -611,30 +611,43 @@ const TrackModels = (function () {
     }
     return u;
   }
-  function drapeKit(api) {
-    const { n, px, pz, K, along, anchor, terrainYAt, addBox, out, vadd } = api;
+  // drapeNearestNode(n, px, pz) → nearestNode(x, z, R): the distance from
+  // (x, z) to the nearest of the n centreline nodes within R, else R. The
+  // nodes are bucketed on a 24 m grid, built on the first query. The grid is
+  // keyed by ONE integer (cell x and z offset to non-negative, x * 65536 + z),
+  // and an empty cell reads a shared frozen array: drape asks 4 times per
+  // cell over (2m+1)^2 grid cells, and a string key plus a fresh [] per probe
+  // was garbage on every one of them (#12403). Same cells, same visit order,
+  // same nodes: the result is bit-identical to the string-keyed grid.
+  const DRAPE_EMPTY = Object.freeze([]);
+  function drapeNearestNode(n, px, pz) {
+    const DG = 24, OFF = 32768, key = (ix, iz) => (ix + OFF) * 65536 + (iz + OFF);
     let grid = null;
-    const DG = 24;
-    const nearestNode = (x, z, R) => {
+    return (x, z, R) => {
       if (!grid) {
         grid = new Map();
         for (let i = 0; i < n; i++) {
-          const key = __M.floor(px[i] / DG) + "," + __M.floor(pz[i] / DG);
-          let a = grid.get(key);
-          if (!a) grid.set(key, (a = []));
+          const k = key(__M.floor(px[i] / DG), __M.floor(pz[i] / DG));
+          let a = grid.get(k);
+          if (!a) grid.set(k, (a = []));
           a.push(i);
         }
       }
       const ix = __M.floor(x / DG), iz = __M.floor(z / DG), m = __M.ceil(R / DG);
       let best = R * R;
       for (let a = -m; a <= m; a++) for (let b = -m; b <= m; b++) {
-        for (const i of grid.get((ix + a) + "," + (iz + b)) || []) {
-          const d = (px[i] - x) ** 2 + (pz[i] - z) ** 2;
+        const cell = grid.get(key(ix + a, iz + b)) || DRAPE_EMPTY;
+        for (let c = 0; c < cell.length; c++) {
+          const i = cell[c], d = (px[i] - x) ** 2 + (pz[i] - z) ** 2;
           if (d < best) best = d;
         }
       }
       return __M.sqrt(best);
     };
+  }
+  function drapeKit(api) {
+    const { n, px, pz, K, along, anchor, terrainYAt, addBox, out, vadd } = api;
+    const nearestNode = drapeNearestNode(n, px, pz);
     const cr = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
     const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
     const nrm = (p) => { const m = __M.hypot(p[0], p[1], p[2]) || 1; return [p[0] / m, p[1] / m, p[2] / m]; };
@@ -774,6 +787,6 @@ const TrackModels = (function () {
       rec.box([-d * 0.10, yb + h / 2, sg * 0.055], [0.06, h, 0.02], col);  // flanges
   }
 
-  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, drapeQuantNormal, setDrapeCellTap, propsHi, HI_NEAR, wBeam, cPost, normaliseOverhead, pitClear };
+  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, drapeNearestNode, drapeQuantNormal, setDrapeCellTap, propsHi, HI_NEAR, wBeam, cPost, normaliseOverhead, pitClear };
 })();
 Object.freeze(TrackModels);

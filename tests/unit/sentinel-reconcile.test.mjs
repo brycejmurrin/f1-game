@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, recentStamp, stampPath } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, recentStamp, stampPath, boardActs, sentDrafts } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -127,4 +127,40 @@ test("--watch-file inside 20 min of the stamp skips with no GET; --force reads a
 test("PR numbers alone (an event read, HOW 2) neither stamp nor skip", async () => {
   const r = await run(["10200"], FIXTURES, files("2026-12-14T17:50:00.000Z"), { now: () => T0 });
   assert.deepEqual([r.code, r.calls, r.writes], [0, ["pulls/10200"], []]);
+});
+
+// #12309: the PR sentinel derives its scope from the board, not from a predecessor's carried list; a
+// `needs-orchestrator` PR is forwarded once.
+
+test("#12309 item 1: a land PR the carried list missed but the board lists → SUBSCRIBE", () => {
+  // The predecessor carried #1 only (its rotate line named 25 of 55); the board shows #2, ready + land, ownerless.
+  const board = [
+    { number: 1, sha: "aaaaaaaa11", ownerless: true, land: true, ci: "success" },
+    { number: 2, sha: "bbbbbbbb22", ownerless: true, land: true, ci: "in_progress" },
+  ];
+  const acts = boardActs(board, new Set([1]), new Set());
+  assert.deepEqual(acts.map((a) => a.line), ["SUBSCRIBE #2 bbbbbbbb ci=in_progress"]);
+  // A successor with an empty watch.txt subscribes every ownerless row: no list needs to be carried.
+  assert.deepEqual(boardActs(board, new Set(), new Set()).map((a) => `${a.act} #${a.number}`), ["SUBSCRIBE #1", "SUBSCRIBE #2"]);
+});
+
+test("#12309 item 5: a needs-orchestrator PR is FORWARDed once per PR, beside its other act", () => {
+  const board = [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true, ci: "success" },
+    { number: 8, sha: "dddddddd44", ownerless: null, needsOrch: true }];
+  const acts = boardActs(board, new Set(), new Set());
+  assert.deepEqual(acts.map((a) => `${a.act} #${a.number}`), ["FORWARD #7", "SUBSCRIBE #7", "FORWARD #8"]);
+  assert.equal(acts[0].line, "SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)");
+  const sent = sentDrafts("#7 orch\n#8 ORCH\n#9 eeeeeeee\n");
+  assert.deepEqual([...sent], ["7 orch", "8 orch", "9 eeeeeeee"]);
+  assert.deepEqual(boardActs(board, new Set(), sent).map((a) => a.act), ["SUBSCRIBE"]);
+});
+
+test("--board: the forward and the subscribe print, reading files only", async () => {
+  const files = { "b.json": JSON.stringify({ rows: [{ number: 7, sha: "cccccccc33", ownerless: true, needsOrch: true }] }) };
+  const out = [];
+  const code = await main(["--board", "b.json", "--watch-file", "w.txt", "--drafts", "d.txt"], { log: (l) => out.push(l),
+    request: () => { throw new Error("no API"); }, readFile: (f) => { if (!(f in files)) throw Object.assign(new Error("x"), { code: "ENOENT" }); return files[f]; } });
+  assert.equal(code, 0);
+  assert.deepEqual(out, ["SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
+    "SUBSCRIBE #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
 });

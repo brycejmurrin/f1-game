@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 45
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_hover, Bash, Read, Grep, Glob, ToolSearch
+tools: mcp__apex-lsp__lsp, mcp__apex-lsp__lsp_diagnostics, Bash, Read, Grep, Glob, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -36,10 +36,10 @@ the rest on a `not checked:` line. Optional: a tip SHA the claims were made at.
 1. Read the cited file at the CURRENT tree (Read with an offset around the
    line, or `git show HEAD:<file>`). Never trust the claim's quote, line number
    or paraphrase: the line may have moved, been fixed, or never said that.
-2. **LSP first, required: a claim that names a JS symbol in `js/` starts with `lsp_definition` or `lsp_references`
+2. **LSP first, required: a claim that names a JS symbol in `js/` starts with `lsp {op: "definition"}` or op `references`
    on that symbol, before any Grep.** Grep is for non-JS text only (`tools/*.mjs`, docs, HTML, CSS, JSON) and for
    the one PARTIAL top-up below. A claim about who calls, reads or defines a named JS symbol is decided by apex-lsp
-   (`lsp_callers` / `lsp_references`; a `create(G)` instance member is asked by file+line from `lsp_symbols`, not as
+   (ops `callers` / `references`; a `create(G)` instance member is asked by file+line from op `symbols`, not as
    `Head.member`); when lsp returns only in-file rows or prints PARTIAL, add one Grep of `\.member\(` and give both numbers.
    If the line moved, locate a named JS symbol through `code-nav` / apex-lsp
    (Bash fallback: `node tools/mcp/lsp-mcp.mjs`); text fragments use search,

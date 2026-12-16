@@ -61,6 +61,13 @@ test("srcdoc, createContextualFragment and document.write are sinks too", () => 
   assert.deepEqual(keys(`n.toString(); o.constructor(x);`), [], "Object.prototype names are not sinks");
 });
 
+test("#12435 M1: the logical assignments ??=, ||= and &&= reach a sink too", () => {
+  assert.deepEqual(keys(`el.innerHTML ??= x;`), ["f.js::el.innerHTML"]);
+  assert.deepEqual(keys(`el.innerHTML ||= x; el.outerHTML &&= y;`), ["f.js::el.innerHTML", "f.js::el.outerHTML"]);
+  assert.deepEqual(keys(`el.innerHTML ??= "<b>ok</b>";`), [], "constant markup stays clean under ??=");
+  assert.deepEqual(keys(`el.innerHTML -= x; el.innerHTML |= y;`), [], "arithmetic/bitwise operators store no markup");
+});
+
 test("#5014: a call passing a sink name as a literal argument is a site (computed setter el[k] = v)", () => {
   const one = lintSource('const set=(e,k,v)=>{e[k]=v}; set(x,"innerHTML",y)', "f.js").sites;
   assert.deepEqual(one.map((s) => [s.sink, s.key, s.rhs]), [["innerHTML", 'f.js::set("innerHTML")', rhsHash("y")]]);

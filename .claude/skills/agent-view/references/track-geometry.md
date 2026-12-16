@@ -83,7 +83,8 @@ const {createGame}=require("../tools/lib/game-vm.cjs");
 })().catch(e=>{ process.stderr.write(e.stack+"\n"); process.exitCode=1; });
 ```
 The VM swallows a rejected promise silently (exit 0, no output), hence the
-try/catch; `overRoad` is null where no terrain is sampled. Verified on monza
+try/catch; `overRoad` is null where no terrain is sampled (across the carved road by design: the mesh check is
+debug-tracks-sweeps.md §Street circuits). Verified on monza
 and interlagos (~10 s each). Report the frac AND metres, the sign (uphill/downhill), and that the grade is
 the built road (SRTM bake + bumps + `undulate`), not the real circuit's figure.
 Nearby corner: match the frac against `trackInfo({what:"corners"})`.
