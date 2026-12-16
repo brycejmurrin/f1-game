@@ -96,14 +96,18 @@ body[data-spectator] #bc-tower button:focus-visible { outline: 2px solid var(--f
 }
 #bc-viewer > :first-child { letter-spacing: .08em; color: var(--dim); }
 #bc-viewer > strong { font-size: var(--fs-3); line-height: 1.05; }
-body[data-spectator] #tvg [data-bc-battle] { top: calc(var(--sat) + var(--gap)); }
+/* Stack the two notices in flow so a wrapped battle never covers the lap record. */
+body[data-spectator] #tvg { padding-top: calc(var(--sat) + var(--gap)); }
+body[data-spectator] #tvg :is([data-bc-battle], #tvg-fastest) {
+  position: static; translate: none; width: max-content; margin-inline: auto;
+}
+body[data-spectator] #tvg [data-bc-battle] { margin-bottom: calc(var(--gap) / 2); }
 body[data-spectator] #tvg-lower {
   left: 50%; translate: -50% 0; bottom: calc(var(--sab) + var(--spectator-foot, 0px) + 4 * var(--gap));
   min-width: 0; max-width: 45vw; padding: calc(var(--gap) / 2) var(--gap); font-size: var(--fs-micro);
 }
 body[data-spectator] #tvg-fastest {
-  left: 50%; right: auto; translate: -50% 0; bottom: auto; top: calc(var(--sat) + var(--gap) + 38px);
-  width: max-content; max-width: 42vw; padding: calc(var(--gap) / 2) var(--gap); font-size: var(--fs-micro);
+  max-width: 42vw; padding: calc(var(--gap) / 2) var(--gap); font-size: var(--fs-micro);
 }
 body:has(> .screen:not([hidden])) :is(#bc-viewer, #tvg),
 body:is(.photo-mode, .hud-hidden) :is(#bc-viewer, #tvg) { display: none; }
@@ -119,8 +123,8 @@ body[data-spectator="watch"]:has(#watch-more[open]) #bc-viewer { visibility: hid
 }
 @media (max-width: 540px) {
   body[data-spectator="live"] #bc-viewer { bottom: auto; top: calc(var(--sat) + var(--tap-hud) + 2 * var(--gap)); }
-  body[data-spectator] #tvg [data-bc-battle] { top: calc(var(--sat) + 3 * var(--gap) + 32px); left: auto; right: var(--sar); translate: none; max-width: 44vw; }
-  body[data-spectator] #tvg-fastest { top: calc(var(--sat) + 5 * var(--gap) + 54px); left: auto; right: var(--sar); translate: none; }
+  body[data-spectator] #tvg { padding-top: calc(var(--sat) + var(--tap-hud) + 2 * var(--gap)); }
+  body[data-spectator] #tvg :is([data-bc-battle], #tvg-fastest) { margin-right: max(var(--gap), var(--sar)); max-width: 44vw; }
 }
 #bc-tower button.bc-head { width: 100%; text-align: left; border-radius: 0; background: transparent; }
 body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-transport { display: none; }
@@ -141,7 +145,7 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
    (matchMedia); desktop windows keep the inline bar untouched. The target:
    the closed bar ≤ 35 % of the shortest window; the open popover never covers
    the bar's own row. */
-@media (max-height: 520px) and (min-width: 600px) {
+@media (max-height: 520px) and (min-width: 568px) {
   .watch-transport { padding: calc(var(--gap) * 2 / 3) var(--gap); }
   .watch-transport [data-wt="caption"], .watch-transport label > span { display: none; }
   .watch-transport [data-wt="controls"] { flex-wrap: nowrap; align-items: center; gap: calc(var(--gap) / 3); }
@@ -192,7 +196,7 @@ body:has(> .screen:not([hidden])) .watch-transport, body.photo-mode .watch-trans
   .watch-transport [data-wt="director"] { display: none; }
 }
 /* Below PHONE_BAR min-width only. Was max-width:740 and undid phone-bar nowrap on 600–740×≤520. */
-@media (max-height: 520px) and (max-width: 599px) {
+@media (max-height: 520px) and (max-width: 567px) {
   .watch-transport [data-wt="controls"] { flex-wrap: wrap; }
 }
 

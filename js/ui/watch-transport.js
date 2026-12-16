@@ -11,7 +11,7 @@ const WatchTransport = (function () {
   // play, prev, next, DRIVER, the seek with its clocks, and a ⋯ MORE chip whose popover holds
   // SPEED, CAMERA, AUTO, FOLLOW LOCK, PHOTO and the event chapters. Everywhere else the DOM is
   // the inline bar it always was. The same query css/watch-transport.css styles the row with.
-  const PHONE_BAR = "(max-height: 520px) and (min-width: 600px)";
+  const PHONE_BAR = "(max-height: 520px) and (min-width: 568px)";
   function create(G, replay) {
     let root = null, refs = {}, desc = null, tickAt = 0, scrubbing = false;
     let pendingSeek = null, seekFrame = 0;   // the latest scrub value awaiting its frame

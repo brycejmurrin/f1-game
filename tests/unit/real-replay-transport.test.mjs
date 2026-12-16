@@ -987,7 +987,7 @@ test("WATCH restart under XR replaces only its own token and preserves manual WA
 });
 
 // THE PHONE BAR (UI scaling contract gap 19, PR #5156). On the `(max-height: 520px) and
-// (min-width: 600px)` band the bar is ONE row: play, prev, next, DRIVER, the seek, then a ⋯
+// (min-width: 568px)` band the bar is ONE row: play, prev, next, DRIVER, the seek, then a ⋯
 // MORE chip whose box holds SPEED, CAMERA, AUTO, FOLLOW LOCK, PHOTO and the chapter row. Off
 // the band every node sits where the desktop bar built it. The band is the same query the
 // stylesheet styles the row with, and the bar's painted height reaches CSS as --wt-h.
@@ -1017,14 +1017,14 @@ test("WATCH bar docks its secondary controls into the ⋯ popover on the phone b
     status: () => state, setPaused() {}, setSpeed() {}, follow: () => true, setLocked() {}, setAuto() {}, seek() {}, eventStep() {}, seekEvent() {} };
   const ui = W.create({ camMode: 0, setCamMode() {}, snapGameCam() {}, openWatchPhoto() {} }, api); ui.start();
   const css = fs.readFileSync(path.join(ROOT, "css/watch-transport.css"), "utf8");
-  assert.equal(mq.query, "(max-height: 520px) and (min-width: 600px)", "the JS band is the stylesheet's phone branch");
+  assert.equal(mq.query, "(max-height: 520px) and (min-width: 568px)", "the JS band is the stylesheet's phone branch");
   // Same assert.ok pin: band media + nowrap, no short+740 wrap fight, wrap only
-  // below 600, inset focus with the tokens ui-scale floor (was outset 2px).
+  // below 568, inset focus with the tokens ui-scale floor (was outset 2px).
   assert.ok(
     css.includes("@media " + mq.query + " {")
-      && /@media \(max-height: 520px\) and \(min-width: 600px\) \{[\s\S]*?\[data-wt="controls"\] \{ flex-wrap: nowrap/.test(css)
+      && /@media \(max-height: 520px\) and \(min-width: 568px\) \{[\s\S]*?\[data-wt="controls"\] \{ flex-wrap: nowrap/.test(css)
       && !/@media \(max-height: 520px\) and \(max-width: 7\d{2}px\)/.test(css)
-      && /@media \(max-height: 520px\) and \(max-width: 599px\) \{[\s\S]*?flex-wrap: wrap/.test(css)
+      && /@media \(max-height: 520px\) and \(max-width: 567px\) \{[\s\S]*?flex-wrap: wrap/.test(css)
       && /\.watch-transport :is\(button, select, input\):focus-visible \{[\s\S]*?outline:\s*max\(2px,\s*calc\(2px \/ var\(--ui-scale/.test(css)
       && /\.watch-transport :is\(button, select, input\):focus-visible \{[\s\S]*?outline-offset:\s*calc\(-1 \* max\(2px/.test(css),
     "css/watch-transport.css styles the same band, keeps phone-bar nowrap, and uses the house inset focus ring");

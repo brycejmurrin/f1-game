@@ -34,7 +34,7 @@ const SCRIPT = {
   cautions: [{ level: 3, from: 2, to: 2, cause: "SAFETY CAR" }],
 };
 
-test("WATCH director buttons expose their visible names and retain keyboard control", async ({ page }) => {
+test("WATCH keeps the fastest lap compact and director buttons named and keyboard accessible", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.addInitScript(() => {
     localStorage.setItem("apex26.gfxBackend", "three");
@@ -53,13 +53,25 @@ test("WATCH director buttons expose their visible names and retain keyboard cont
     RealRace.launch(script, { seat: "LEC", watch: true, camera: "heli", traces: {
       frame: "track", cars: { 63: line(-14, 0), 16: line(-22, 1) },
     } });
-  }, SCRIPT);
+  }, { ...SCRIPT, fastest: { num: 16, t: -5 } });
   await page.waitForFunction(() => __apex.info().track === "baku" && __apex.info().state !== "menu", null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => { __apex.go(); __apex.step(1 / 60, 3); });
   await expect(page.getByRole("region", { name: "On-camera driver" })).toContainText("Charles LECLERC");
   await expect(page.locator("#bc-tower")).toBeVisible();
   await expect(page.locator("#hud-gearbox")).toBeHidden();
   await expect(page.locator("#hud-inputs")).toBeHidden();
+  // The broadcast bottom inset used to stretch this one-line card down behind the seek bar.
+  const record = page.locator("#tvg-fastest");
+  await expect(record).toBeVisible();
+  await expect(record).toContainText("LEC");
+  const card = await record.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const content = rect.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return { content, line: parseFloat(style.lineHeight), bottom: rect.bottom, viewport: innerHeight };
+  });
+  expect(card.content).toBeCloseTo(card.line, 0);
+  expect(card.bottom).toBeLessThan(card.viewport / 3);
   // The compact More popover docks the camera controls and covers the driver card.
   const more = page.locator("#watch-more > summary");
   await more.click();

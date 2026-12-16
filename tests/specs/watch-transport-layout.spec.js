@@ -13,6 +13,7 @@ import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 // A: the Home Screen app, C: the Safari tab (toolbar showing), plus the two cells the
 // spec always had. Insets are injected after boot: headless reports env() as 0.
 const CELLS = [
+  { name: "568x320", width: 568, height: 320, sal: 0, sar: 0, sab: 0 },
   { name: "932x430", width: 932, height: 430, sal: 0, sar: 0, sab: 0 },
   { name: "844x390", width: W844.width, height: W844.height, sal: 0, sar: 0, sab: 0 },
   { name: "A-852x393-insets", width: LANDSCAPE.width, height: LANDSCAPE.height, sal: BRYCE_WINDOWS.standalone.insets.left, sar: BRYCE_WINDOWS.standalone.insets.right, sab: BRYCE_WINDOWS.standalone.insets.bottom },
