@@ -577,3 +577,66 @@ test("cockpit-view.html carries the apex-build meta and sw.js precaches it", () 
   const seeded = [...block[1].replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(["cockpit-view.html"].filter((f) => !seeded.includes(f)), [], "cockpit-view.html is precached");
 });
+
+test("bench-run: two synchronous wakeAcquire calls share one request; a release mid-request frees the late lock (#12610 B2)", async () => {
+  let n = 0; const made = []; let resolveReq;
+  const wakeLock = { request: () => { n++; return new Promise((r) => { resolveReq = () => { const x = { released: false, release: async () => { x.released = true; } }; made.push(x); r(x); }; }); } };
+  const B = benchIn({ performance: { now: () => 0 }, navigator: { wakeLock }, Log: { info() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} } });
+  const a = B.wake.acquire(), b = B.wake.acquire();
+  assert.equal(n, 1, "the second call joins the in-flight request");
+  resolveReq(); await a; await b;
+  assert.equal(n, 1);
+  await B.wake.acquire();   // held: not asked again
+  assert.equal(n, 1);
+  B.wake.release();
+  assert.equal(made[0].released, true);
+  const c = B.wake.acquire();
+  assert.equal(n, 2);
+  B.wake.release();   // released before the browser answered
+  resolveReq(); await c;
+  assert.equal(made[1].released, true, "the lock that arrived after release is released, not orphaned");
+});
+
+test("bench-run: the plan's snapshot omits a 600 KB apex26.phoneRec; the player's recording comes back and the run's is dropped (#12610 B3)", async () => {
+  const run = async (had) => {
+    const store = new Map();
+    const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    ls.setItem("apex26.gfxBackend", "glx");
+    if (had) ls.setItem("apex26.phoneRec", "x".repeat(600000));
+    const ss = new Map(), sessionStorage = { getItem: (k) => ss.get(k) ?? null, setItem: (k, v) => ss.set(k, v), removeItem: (k) => ss.delete(k) };
+    const B = benchIn({ performance: { now: () => 0 }, localStorage: ls, sessionStorage, location: { reload() {} }, setTimeout: () => 0, Log: { info() {} },
+      document: { visibilityState: "visible", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] } });
+    B.create({ state: "menu" });
+    assert.equal(B.run("current"), true);
+    const plan = JSON.parse(ls.getItem(B.KEY));
+    assert.equal(plan.restore["apex26.gfxBackend"], "glx", "ordinary keys are still snapshotted");
+    assert.equal("apex26.phoneRec" in plan.restore, false, "the recorder blob is not copied into the plan");
+    assert.ok(ls.getItem(B.KEY).length < 100000, "the plan stays small");
+    ls.setItem("apex26.phoneRec", "the run's soak recording");
+    B.stop();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(ss.size, 0, "the stash is cleared");
+    return ls.getItem("apex26.phoneRec");
+  };
+  assert.equal(await run(false), null, "a recording the run made is dropped: no trace");
+  assert.equal(await run(true), "x".repeat(600000), "the player's own recording is put back");
+});
+
+test("bench-run: a plan from before #12610 (phoneRec inside plan.restore) still puts the recording back", async () => {
+  const store = new Map();
+  const ls = { get length() { return store.size; }, key: (i) => [...store.keys()][i], getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const B = benchIn({ performance: { now: () => 0 }, localStorage: ls, location: { reload() {} }, setTimeout: () => 0, Log: { info() {} },
+    document: { visibilityState: "visible", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] } });
+  B.create({ state: "menu" });
+  assert.equal(B.run("current"), true);
+  const plan = JSON.parse(ls.getItem(B.KEY));
+  delete plan.recorders; plan.restore["apex26.phoneRec"] = "player's old recording";
+  ls.setItem(B.KEY, JSON.stringify(plan));
+  ls.setItem("apex26.phoneRec", "the run's soak recording");
+  B.stop();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ls.getItem("apex26.phoneRec"), "player's old recording");
+});

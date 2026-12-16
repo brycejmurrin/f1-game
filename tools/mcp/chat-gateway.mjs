@@ -65,7 +65,14 @@ export const GATEWAY_TOOLS = new Map([
 const PREFIXES = UPSTREAMS.map(name => [name.replaceAll('-', '_') + '__', name]);
 const APEX = 'apex-tools';
 const APEX_HELP = 'apex_tools__apex_help';
-const TOOL_TIMEOUT = 180000;
+// #12798 L2: every bound sits under the caller's own limits (the host's 120 s call limit, the connector's 20 s
+// connect limit), so a slow or queued call ends in a gateway answer, never a bare client-side timeout.
+export const TOOL_TIMEOUT = 110000;
+/** Longest a call waits for its turn in the ordered or LSP queue before a structured `busy` answer. */
+export const QUEUE_WAIT_MS = 15000;
+/** Kept per-call queue-wait log (orderedWaitMs / lspWaitMs), JSON lines; rotated once at start past the cap. */
+export const WAIT_LOG = 'artifacts/logs/chat-gateway-waits.jsonl';
+const WAIT_LOG_MAX_BYTES = 4 * 1024 * 1024;
 const MAX_STATUS_WAITS = 4;
 const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock', 'apex_capture_set']);
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
@@ -198,6 +205,23 @@ function isStatusWait(name, args) {
     Number.isInteger(args.wait) && args.wait > 0 && args.wait <= 300;
 }
 
+/** The answer a call gets when its queue stays held past the wait bound: it was not dispatched. */
+export function busyResult(lane, ahead, waitedMs) {
+  const retryAfterSec = Math.min(60, Math.max(5, 5 * ahead));
+  return {...structuredResult({ok: false, error: 'busy', lane, ahead, waitedMs: Math.round(waitedMs), retryAfterSec,
+    message: `busy, retry after ${retryAfterSec} s: ${ahead} call(s) ahead in the ${lane} queue. This call was not dispatched.`}),
+  isError: true};
+}
+
+async function prepareWaitLog(file) {
+  try {
+    await fs.promises.mkdir(path.dirname(file), {recursive: true});
+    const size = await fs.promises.stat(file).then(stat => stat.size, () => 0);
+    if (size > WAIT_LOG_MAX_BYTES) await fs.promises.rename(file, file + '.1');
+    return true;
+  } catch { return false; }
+}
+
 async function withDeadline(action, ms, message = 'discovery timed out') {
   let timer;
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
@@ -235,12 +259,15 @@ function errorWithMeta(error, key, value) {
 export async function createGateway({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   connect, discoveryTimeoutMs = 20000, now = () => performance.now(),
-  captureWorkerUrl = process.env.APEX_CAPTURE_WORKER_URL,
+  captureWorkerUrl = process.env.APEX_CAPTURE_WORKER_URL, queueWaitMs = QUEUE_WAIT_MS,
+  // An injected `connect` is a test fixture: it keeps no log unless a path is given.
+  waitLog = connect ? null : path.join(root, WAIT_LOG),
 } = {}) {
   const clients = new Map(), listings = new Map();
   const guardedDebugStopTools = new WeakSet();
   const capturePilot = captureWorkerUrl ? createCapturePilot(captureWorkerUrl) : null;
-  let queue = Promise.resolve(), lspQueue = Promise.resolve();
+  const lanes = {ordered: {tail: Promise.resolve(), depth: 0}, lsp: {tail: Promise.resolve(), depth: 0}};
+  const waitLogReady = waitLog ? prepareWaitLog(waitLog) : null;
   let owner = null, ownerReceipt = randomUUID(), debugAttached = false, closed = false, waits = 0;
   let catalogNotifyTimer, downstreamInitialized = false;
   const configured = connect ? null : JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')).mcpServers;
@@ -459,8 +486,8 @@ export async function createGateway({
   async function dispatch(route, args, signal, timing) {
     signal?.throwIfAborted();
     const client = routeClient(route);
-    const timeout = isStatusWait(route.tool.name, args) ? Math.max(TOOL_TIMEOUT, args.wait * 1000 + 5000) : TOOL_TIMEOUT;
-    return callLeaf(client, route, args, {timeout, ...(signal ? {signal} : {})}, timing);
+    // A status wait shares the cap: the Apex leaf clamps `wait` to 45 s (JOB_STATUS_WAIT_MAX), well inside it.
+    return callLeaf(client, route, args, {timeout: TOOL_TIMEOUT, ...(signal ? {signal} : {})}, timing);
   }
 
   async function observeApex(name, args = {}, catalog) {
@@ -871,15 +898,34 @@ export async function createGateway({
     return presentMcpResult({...result, _meta: meta}, {root, tool: 'apex-tools/apex_help', level: 'full'});
   }
 
-  function queueLsp(run, timing) {
-    const start = timing?.now();
-    const queued = () => {
-      if (timing) recordTiming(timing, 'lspWaitMs', start);
+  // Join a serial lane. A call still waiting at `deadline` gets a structured busy answer and never runs later; its
+  // slot passes straight through, so the lane order of the calls that did wait is unchanged.
+  function enterLane(name, run, timing, deadline) {
+    const lane = lanes[name], key = name + 'WaitMs', queuedAt = now(), ahead = lane.depth;
+    let timer, started = false, abandoned = false;
+    const go = () => {
+      if (abandoned) return undefined;
+      started = true;
+      clearTimeout(timer);
+      if (timing) recordTiming(timing, key, queuedAt);
       return run();
     };
-    const result = lspQueue.then(queued, queued);
-    lspQueue = result.catch(() => {});
-    return result;
+    lane.depth++;
+    const work = lane.tail.then(go, go);
+    lane.tail = work.catch(() => {}).finally(() => { lane.depth--; });
+    const busy = new Promise(resolve => {
+      timer = setTimeout(() => {
+        if (started) return;
+        abandoned = true;
+        if (timing) recordTiming(timing, key, queuedAt);
+        resolve(busyResult(name, ahead, Math.max(0, now() - queuedAt)));
+      }, Math.max(0, deadline - Date.now()));
+    });
+    return Promise.race([work, busy]);
+  }
+
+  function queueLsp(run, timing, deadline = Date.now() + queueWaitMs) {
+    return enterLane('lsp', run, timing, deadline);
   }
 
   async function pilotHealth(signal) {
@@ -949,30 +995,38 @@ export async function createGateway({
     // wait for browser work and keep the compiler's temporary diagnostic state private from readers.
     const diagnostic = name === 'apex_lsp__lsp_diagnostics' || name === 'apex_lsp__lsp_diagnostics_change';
     if (name.startsWith('apex_lsp__') && !diagnostic) return queueLsp(run, timing);
-    const queuedAt = timing?.now();
-    const ordered = () => {
-      if (timing) recordTiming(timing, 'orderedWaitMs', queuedAt);
-      return diagnostic ? queueLsp(run, timing) : run();
-    };
-    const result = queue.then(ordered, ordered);
-    queue = result.catch(() => {});
-    return result;
+    // One deadline covers both lanes, so a diagnostic call's busy answer still comes inside queueWaitMs.
+    const deadline = Date.now() + queueWaitMs;
+    return enterLane('ordered', diagnostic ? () => queueLsp(run, timing, deadline) : run, timing, deadline);
   }
 
   function call(request, signal) {
-    if (request._meta?.[TIMING_META] !== true) return dispatchRequest(request, signal);
-    return timedCall(request, signal);
+    const report = request._meta?.[TIMING_META] === true;
+    if (!report && !waitLogReady) return dispatchRequest(request, signal);
+    return timedCall(request, signal, report);
   }
 
-  async function timedCall(request, signal) {
+  async function timedCall(request, signal, report) {
     const start = now(), timing = {now, spans: {}};
     const receipt = () => ({...timing.spans, totalMs: Math.max(0, now() - start)});
     try {
       const result = await dispatchRequest(request, signal, timing);
-      return {...result, _meta: {...result._meta, [TIMING_META]: receipt()}};
+      logWait(request.name, receipt(), result?.structuredContent?.error === 'busy' ? 'busy' : 'ok');
+      return report ? {...result, _meta: {...result._meta, [TIMING_META]: receipt()}} : result;
     } catch (error) {
+      logWait(request.name, receipt(), 'error');
+      if (!report) throw error;
       throw errorWithMeta(error, TIMING_META, receipt());
     }
+  }
+
+  // Only queued calls are logged: a direct call has no wait to report.
+  function logWait(tool, spans, outcome) {
+    if (!waitLogReady || (spans.orderedWaitMs === undefined && spans.lspWaitMs === undefined)) return;
+    const round = value => value === undefined ? undefined : Math.round(value);
+    const line = JSON.stringify({at: new Date().toISOString(), tool, outcome, orderedWaitMs: round(spans.orderedWaitMs),
+      lspWaitMs: round(spans.lspWaitMs), totalMs: round(spans.totalMs)}) + '\n';
+    void waitLogReady.then(ready => ready && fs.promises.appendFile(waitLog, line)).catch(() => {});
   }
 
   const server = new Server(GATEWAY_INFO, {capabilities: {tools: {listChanged: true}, resources: {}}});
