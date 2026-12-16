@@ -252,13 +252,13 @@ test("XrInput.inject: a pedals-only frame then a roll frame keeps one shape and 
   assert.equal(seen[0].obj.steer, null);
 });
 
-test("XrSession.sessionInit never lists webgpu while the attach is WebGL-only; featureGranted reads enabledFeatures", () => {
+test("XrSession._test.sessionInit never lists webgpu while the attach is WebGL-only; featureGranted reads enabledFeatures", () => {
   // sessionInit is pure — reuse the XR VM (no navigator.xr required).
   // gfx.attachXrSession builds an XRWebGLLayer and nothing makes an XRGPUBinding:
   // a granted "webgpu" feature would fail every ENTER VR (audit 2026-11-09 W10 #7).
   const ctx = bootXr();
   vm.runInContext(read("js/xr/xr-session.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-session.js") });
-  for (const prefer of [false, true]) assert.ok(!ctx.XrSession.sessionInit(prefer).optionalFeatures.includes("webgpu"), "prefer " + prefer);
+  for (const prefer of [false, true]) assert.ok(!ctx.XrSession._test.sessionInit(prefer).optionalFeatures.includes("webgpu"), "prefer " + prefer);
   assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: ["local-floor"] }, "webgpu"), false);
   assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"), true);
   assert.equal(ctx.XrSession._test.featureGranted({ enabledFeatures: new Set(["webgpu"]) }, "webgpu"), true);
@@ -497,6 +497,18 @@ test("CamModes.setCamMode({persist:false}) skips store.write", () => {
   assert.deepEqual(writes, [["camMode", 1], ["camChasePreset", "far"]]);
 });
 
+test("XrSession test-only members sit under _test; recenter/sessionInit are not runtime exports (#12545)", () => {
+  const ctx = bootXr();
+  vm.runInContext(read("js/xr/xr-session.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-session.js") });
+  assert.deepEqual(Object.keys(ctx.XrSession).sort(), [
+    "_test", "backend", "bind", "enabledFeatures", "end", "eyeFrames", "frameCount", "getSession",
+    "isPresenting", "isProbed", "isStarting", "isSupported", "isVisible", "lastError", "on", "probe",
+    "seed", "setAnchor", "start",
+  ]);
+  assert.deepEqual(Object.keys(ctx.XrSession._test).sort(), ["featureGranted", "getAnchor", "getFrame", "getRefSpace", "recenter", "sessionInit"]);
+  assert.ok(Object.isFrozen(ctx.XrSession) && Object.isFrozen(ctx.XrSession._test));
+});
+
 test("XrUi runtime surface is mount alone; test-only members sit under _test (#11790 B3)", () => {
   const ctx = vm.createContext({ document: { body: { appendChild(n) { return n; } } }, setTimeout: () => 1, clearTimeout() {} });
   loadDom(ctx);
@@ -688,8 +700,8 @@ test('XR seated origin removes floor height and yaw, preserving stereo, pitch/ro
     const expected = h.pose(0, 0, 0, 0, .2, .1);
     Array.from(seated).forEach((v, i) => near(v, expected[i], `pose[${i}]`));
     const before = Array.from(eyes[0].view);
-    assert.equal(xr.recenter(h.frame()), true);
-    assert.equal(xr.recenter(h.frame()), true);
+    assert.equal(xr._test.recenter(h.frame()), true);
+    assert.equal(xr._test.recenter(h.frame()), true);
     xr.eyeFrames(null, h.frame())[0].view.forEach((v, i) => near(v, before[i], 'repeat recenter'));
     h.physical(h.pose(3.1, height + .2, -2.3, .9, .2, .1));
     const moved = midpoint(xr.eyeFrames(null, h.frame()));
@@ -708,7 +720,7 @@ test('XR identity gaze remains car-forward across repeated recenter; unavailable
   assert.equal(xr.eyeFrames(null, h.frame()), null);
   h.tracking(true); h.fire();
   for (let i = 0; i < 3; i++) {
-    assert.equal(xr.recenter(h.frame()), true);
+    assert.equal(xr._test.recenter(h.frame()), true);
     const eye = xr.eyeFrames(null, h.frame())[0];
     const world = XrRig.invertRigidTo(M4.ident(), eye.view);
     near(-world[10], 1, 'world gaze +Z'); near(eye.eye[1], .82, 'seat height');
@@ -915,14 +927,14 @@ test('XR input injection failure releases controls and keeps rendering on one XR
 });
 
 
-test('XR public recenter queues outside a frame, survives tracking loss, and applies on the next valid frame', async () => {
+test('XR recenter queues outside a frame, survives tracking loss, and applies on the next valid frame', async () => {
   const h = xrHarness(), xr = h.ctx.XrSession;
-  assert.equal(xr.recenter(), false);
+  assert.equal(xr._test.recenter(), false);
   await xr.start(); h.fire();
   h.physical(h.pose(.4, 1.85, -.3, .7));
   assert.equal(xr._test.getFrame(), null);
   const before = xr._test.getRefSpace();
-  assert.equal(xr.recenter(), true);
+  assert.equal(xr._test.recenter(), true);
   assert.equal(xr._test.getRefSpace(), before, 'request cannot consume an expired frame');
   h.tracking(false); h.fire();
   assert.equal(xr._test.getRefSpace(), before, 'pending until tracking resumes');
@@ -932,7 +944,7 @@ test('XR public recenter queues outside a frame, survives tracking loss, and app
   near(centered[8], 0); near(centered[10], 1);
   h.physical(h.pose(.4, 1.95, -.3, .7)); h.fire();
   near(h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix[13], .1, 'request consumed once');
-  assert.equal(xr.recenter(), true);
+  assert.equal(xr._test.recenter(), true);
   await xr.end();
   h.physical(h.pose(0, 1.65, 0)); await xr.start(); h.fire();
   h.physical(h.pose(0, 1.85, 0)); h.fire();
@@ -946,7 +958,7 @@ test('in-frame recenter with a null pose stays pending and applies on the next v
   await xr.start(); h.fire();
   const before = xr._test.getRefSpace();
   h.tracking(false);
-  assert.equal(xr.recenter(h.frame()), true, 'null pose queues rather than swallowing the edge');
+  assert.equal(xr._test.recenter(h.frame()), true, 'null pose queues rather than swallowing the edge');
   assert.equal(xr._test.getRefSpace(), before);
   h.tracking(true); h.fire();
   const after = h.frame().getViewerPose(xr._test.getRefSpace()).transform.matrix;
@@ -1352,9 +1364,9 @@ test('XR eye list is borrowed and shrinks exactly for a mono frame', async () =>
 
 test('XR session asks for DOM overlay only when a document root exists', () => {
   const h = xrHarness();
-  assert.equal(h.ctx.XrSession.sessionInit(false).domOverlay, undefined);
+  assert.equal(h.ctx.XrSession._test.sessionInit(false).domOverlay, undefined);
   h.ctx.document = { body: {} };
-  const init = h.ctx.XrSession.sessionInit(false);
+  const init = h.ctx.XrSession._test.sessionInit(false);
   assert.equal(init.domOverlay.root, h.ctx.document.body);
   assert.ok(init.optionalFeatures.includes('dom-overlay'));
 });
@@ -1375,7 +1387,7 @@ test('nonidentity runtime reset waits for explicit recenter and cleans its base 
   h.fire();
   assert.equal(xr.eyeFrames(null, h.frame()), null, 'no automatic compensation or recenter guessed');
   h.tracking(false);
-  assert.equal(xr.recenter(), true);
+  assert.equal(xr._test.recenter(), true);
   h.fire();
   assert.equal(xr.eyeFrames(null, h.frame()), null);
   h.tracking(true); h.fire();

@@ -101,6 +101,22 @@ test("ApexXR.noteFallback latches sessionStorage and logs", () => {
   assert.ok(ctx.ApexXR.fallbacks().some((f) => f.reason.includes("enabledFeatures")));
 });
 
+test("ApexXR.fallbacks keeps the plan entries after noteFallback, and caps the live ones (#12545)", () => {
+  const { ctx } = bootOpts({ "apex26.xr": "1", "apex26.xrCaps": "1", "apex26.xrBackend": "webgpu" });
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const planned = { from: "webgpu", to: "webgl2", reason: "no XRGPUBinding" };
+  assert.deepEqual(plain(ctx.ApexXR.fallbacks()), [planned], "premise: the plan's own entry");
+  ctx.ApexXR.noteFallback("webgpu", "none", "requestSession rejected");
+  assert.deepEqual(plain(ctx.ApexXR.fallbacks()), [planned, { from: "webgpu", to: "none", reason: "requestSession rejected" }],
+    "plan entries first, then the live one");
+  for (let i = 0; i < 12; i++) ctx.ApexXR.noteFallback("webgpu", "none", "r" + i);
+  const all = ctx.ApexXR.fallbacks();
+  assert.equal(all.length, 1 + 8, "live entries capped at 8");
+  assert.deepEqual(plain(all.slice(1).map((f) => f.reason)), ["r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11"], "newest kept");
+  all.push({});
+  assert.equal(ctx.ApexXR.fallbacks().length, 9, "a copy, not the store");
+});
+
 test("ApexXR.detect throw keeps a positive xrCaps latch for bootPick", async () => {
   const { ctx, ls } = bootOpts({
     "apex26.xr": "1",
