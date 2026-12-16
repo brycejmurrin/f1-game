@@ -3,7 +3,11 @@ const CarMesh = (function () {
   "use strict";
 
 let _gfx = null;            // renderer handle, set once by init()
-function init(gfx) { Log.info("game", "CarMesh.init"); _gfx = gfx; CockpitRig.init(gfx); }
+// A null createMesh (lost context) is never a cache hit, so a getter records the
+// lost state at its failure and skips the CPU build until that state flips —
+// cockpit-rig's _lostNow gate (#12479, as #11789).
+const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
+function init(gfx) { Log.info("game", "CarMesh.init"); _gfx = gfx; _cockpitDecalFail = null; CockpitRig.init(gfx); }
 
 const _carDecalMeshes = {};
 const _carDecalOrder = [];
@@ -430,7 +434,7 @@ function decalKeyOf(aLvl, parts, legacyBody, teamId, finShape, spineHeight, roun
   const ck = parts && parts._visual && parts._visual.cockpit, haloK = ck ? (ck.halo || 0) + "." + (ck.haloBlade || 0) : "0.0";
   return level + "|" + haloK + "|" + (legacyBody ? "imported|" : "") + finK + "|" + drsK + "|" + shapeK + "|" + anchors.key;
 }
-let _cockpitDecalMesh = null, _cockpitDecalKey = "";
+let _cockpitDecalMesh = null, _cockpitDecalKey = "", _cockpitDecalFail = null;
 function getCockpitDecalMesh(parts, teamId, bodyStyle) {
   if (typeof LiveryTex === "undefined" || !_gfx.createTexMesh) return null;
   const sk = anchorKey(teamId, bodyStyle);
@@ -440,8 +444,10 @@ function getCockpitDecalMesh(parts, teamId, bodyStyle) {
     if (_gfx.freeMesh) _gfx.freeMesh(_cockpitDecalMesh);
     _cockpitDecalMesh = null;
   }
+  if (!_cockpitDecalMesh && _cockpitDecalKey === wantKey && _cockpitDecalFail === _lostNow()) return null;
   if (!_cockpitDecalMesh) {
     _cockpitDecalKey = wantKey;
+    if (_lostNow()) { _cockpitDecalFail = true; return null; }   // no CPU build while lost
     const R = LiveryTex.REGIONS, S = LiveryTex.SIZE, SH = LiveryTex.SIZE_H || S;
     const u = { uL: R.num.x / S, uR: (R.num.x + R.num.w) / S, vT: 1 - R.num.y / SH, vB: 1 - (R.num.y + R.num.h) / SH };
     const anchors = anchorsForKey;
@@ -461,6 +467,7 @@ function getCockpitDecalMesh(parts, teamId, bodyStyle) {
     for (let k = 0; k < 4; k++) { d.pos.push(c[k][0], c[k][1], c[k][2]); d.nrm.push(0, 1, 0.05); d.uv.push(uvs[k][0], uvs[k][1]); }
     d.idx.push(0, 1, 2, 0, 2, 3);
     _cockpitDecalMesh = _gfx.createTexMesh(d);
+    _cockpitDecalFail = _cockpitDecalMesh ? null : false;
   }
   return _cockpitDecalMesh;
 }
@@ -843,8 +850,10 @@ const _FB_NIGHT = { TOP: [0.045, 0.050, 0.070], MID: [0.028, 0.032, 0.042], BOT:
 function getMirrorFallback(quads, night) {
   const key = night ? 1 : 0;
   let slot = _mirrorFbMeshes.get(quads);
-  if (slot && slot[key]) return slot[key];
-  if (!slot) { slot = [null, null]; _mirrorFbMeshes.set(quads, slot); _capCache(_mirrorFbMeshes, 32); }
+  if (slot && (slot[key] || slot.fail[key] === _lostNow())) return slot[key];
+  // fail rides as a property so _capCache's for-of frees only the two meshes.
+  if (!slot) { slot = Object.assign([null, null], { fail: [null, null] }); _mirrorFbMeshes.set(quads, slot); _capCache(_mirrorFbMeshes, 32); }
+  if (_lostNow()) { slot.fail[key] = true; return null; }   // no CPU build while lost
   const band = night ? _FB_NIGHT : _FB_DAY;
   const out = { pos: [], nrm: [], col: [], idx: [] }, TOP = band.TOP, MID = band.MID, BOT = band.BOT;
   const mixV = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);   // per-axis mix of two corners
@@ -860,6 +869,7 @@ function getMirrorFallback(quads, night) {
   }
   const m = _gfx.createMesh(out);
   slot[key] = m;
+  slot.fail[key] = m ? null : false;
   return m;
 }
 // LIVE MIRROR GLASS (gfx.drawMirrorGlass): the same lens quads as a TEXTURED
@@ -1116,8 +1126,8 @@ function ersLightCode(c, t) {
 }
 
   // MIRROR_GLASS_V stays module-local (only getMirrorGlass reads it).
-  const { getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, wheelFinishPass, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, cockpitWheelRoll, WHEEL_ROLL_LAMBDA } = CockpitRig;
-  return { init, releaseIdleFlaps, flapState, getMirrorFallback, getMirrorGlass, carDecalData, getCarDecalMesh, getCockpitDecalMesh, getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh, CREW_PEOPLE, getExhaustFlame, getBoostFlame, getErsLight, getAeroFlap, getAeroFlapSet, getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, wheelFinishPass, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, drawRearLights, REAR_LIGHTS, drawAeroEdge, drawTailGlow, flushTailGlows, drawMirrorLights, ersLightCode, gridStrobe,
+  const { getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, cockpitWheelRoll, WHEEL_ROLL_LAMBDA } = CockpitRig;
+  return { init, releaseIdleFlaps, flapState, getMirrorFallback, getMirrorGlass, carDecalData, getCarDecalMesh, getCockpitDecalMesh, getBrakeRing, getSpinDisc, getCompoundRing, getCrewMesh, CREW_PEOPLE, getExhaustFlame, getBoostFlame, getErsLight, getAeroFlap, getAeroFlapSet, getCockpitWheel, cockpitWheelOpts, wheelFinish, WHEEL_FINISHES, WHEEL_DEFAULT, getCockpitDash, getCockpitCabin, getCockpitGlass, COCKPIT_WHEELS, getLedStrip, LED_ROWS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits, drawClassicTelemetry, drawRearLights, REAR_LIGHTS, drawAeroEdge, drawTailGlow, flushTailGlows, drawMirrorLights, ersLightCode, gridStrobe,
     cockpitWheelRoll, WHEEL_ROLL_LAMBDA };
 })();
 Object.freeze(CarMesh);
