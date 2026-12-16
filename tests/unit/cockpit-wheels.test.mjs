@@ -394,7 +394,8 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
   assert.ok(!/CarMesh\.drawForearms\(/.test(rig), "the race cockpit draws no forearm sleeves");
   assert.ok(!/CarMesh\.drawForearms\(/.test(read("js/camera/cockpit-preview.js")), "the cockpit preview draws none either");
   // The lock: progressive, through the shared roll curve, behind a λ12 damp (was a flat 0.80 rad behind λ6).
-  assert.match(rig, /deps\.damp\(c\._whlVis == null \? 0 : c\._whlVis, M4\.clamp\(c\.steerVis \|\| 0, -1, 1\), CarMesh\.WHEEL_ROLL_LAMBDA, dt\);/);
+  // steerFrac (js/car/car-wheels.js): the player's clamped steerVis; an AI or WATCH puppet adds its arc (#12751).
+  assert.match(rig, /deps\.damp\(c\._whlVis == null \? 0 : c\._whlVis, steerFrac\(c\), CarMesh\.WHEEL_ROLL_LAMBDA, dt\);/);
   assert.match(rig, /const a = CarMesh\.cockpitWheelRoll\(c\._whlVis\);/);
   assert.match(rig, /getLedStrip\([^;]*, wheelStyle\), _rigB, fx\)/, "each fascia gets its own shift-light row");
   assert.match(draw, /":H" \+ haloSz \+ ":B" \+ body\b/, "the cockpit body is cached per halo size (body = CockpitOpts.body())");

@@ -988,7 +988,7 @@
         [0.430, 76, 38, 76, 28],
       ]) {
         building(K(s), -1, gap, w, h, d, {
-          wall: WALL_WARM, window: WIN_GOLD, floor: 6, lit: true, roof: true,
+          wall: WALL_WARM, window: WIN_GOLD, floor: 6, lit: true,
         });
         const a = anchor(K(s), -1, gap + w * 0.5);
         addBox(out, vadd(a.c, a.u, h + 0.9), [w + 1.2, 1.4, d + 1.2],

@@ -800,6 +800,8 @@ function shuffled(ids, seed) {
 }
 
 // SHORT_POINTS / resetWeekend stay module-local (payTable / restart / applyConfig).
+// CLASSIC_POINTS is a test seam: the game reads it through pointsTable(); only
+// tests/unit/season-cal.test.mjs reads the export.
 return {
   get DROP_OPTS() { return opts("drop"); }, get LAP_OPTS() { return opts("laps"); },
   SPRINT_POINTS, CLASSIC_POINTS, payTable, PRESETS, DEFAULT_LAPS, REAL_2026,

@@ -185,7 +185,7 @@
 
       motorhome(K(0.012), -1, 72, 24, 7, 38, { wall: white, window: glass });
       building(K(0.035), -1, 70, 20, 6, 34, { kind: "hall",
-        wall: [0.72, 0.74, 0.78], window: litWin, floor: 2, roof: cotaBlue,
+        wall: [0.72, 0.74, 0.78], window: litWin, floor: 2,
       });
 
       // DEFAULT BASIS, not [t,u,r]. These five carry their LONG dimension last

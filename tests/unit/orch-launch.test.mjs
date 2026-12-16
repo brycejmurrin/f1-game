@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows, gatherGithub, githubDone, handbackIds } from "../../tools/ci/orch-launch.mjs";
+import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows, gatherGithub, githubDone, handbackIds, pathsFromOwnedLine, expandBraces } from "../../tools/ci/orch-launch.mjs";
+import { ownedLine, specFromIssue } from "../../tools/ci/lib/brief-from-issue.mjs";
 import { sentinelBlock } from "../../tools/ci/pr-line.mjs";
 
 /** A prefix check that is not a source-text pin (the pin ratchet counts regex matches). */
@@ -292,6 +293,49 @@ test("archive never prints an anchor or backup id, from --blocks or the live Boa
   assert.equal(main(["archive", "--sessions", "s.json", "--keep", ANCHOR, "--keep", BACKUP], keep.d), 0);
   assert.equal(keep.out[0], "ARCHIVE session_doneBBBBBB", "--keep ids and an anchor-titled row are left out");
   assert.deepEqual(archiveIds(JSON.parse(ANCHOR_ROWS), { keep: [ANCHOR] }), [BACKUP, "session_doneBBBBBB"]);
+});
+
+// #12727: prep must keep brace-expanded groups, bare root files, and never bare `tests/`.
+const unit = (stem) => `tests/unit/${stem}.test.mjs`;
+const OWNED_12693 = `js/circuits/scenery/{anderstorp,donington,okayama,cota,interlagos,istanbul,jerez,mexico,miami,mont_tremblant,monza,singapore,suzuka,bahrain,monaco,fuji,mosport,imola}.js, ${unit("scenery-option-keys")} (new)`;
+const OWNED_12694 = `js/circuits/{baku,jeddah,monaco,singapore,vegas}.js, js/circuits/scenery/{dijon,okayama}.js, ${unit("scenery-unused-destructure")} (new), ${unit("pit-complex")} (reads \`pit.mode\`; no edit expected)`;
+const OWNED_12698 = "index.html, plus `tools/check/shell-ids.mjs` and its unit test only if the optional check is taken";
+const SCENERY_12693 = ["anderstorp", "donington", "okayama", "cota", "interlagos", "istanbul", "jerez", "mexico", "miami", "mont_tremblant", "monza", "singapore", "suzuka", "bahrain", "monaco", "fuji", "mosport", "imola"].map((id) => `js/circuits/scenery/${id}.js`);
+
+test("pathsFromOwnedLine: #12693 brace-expanded scenery files and the new unit test, never bare tests/", () => {
+  const want = [...SCENERY_12693, unit("scenery-option-keys")];
+  const got = pathsFromOwnedLine(OWNED_12693);
+  assert.deepEqual(got, want);
+  const r = specFromIssue({ number: 12693, title: "t", body: `Files (OWNED): ${OWNED_12693}. No other \`tests/\` or \`tools/\` file.\n`, state: "open" });
+  assert.deepEqual(r.spec.owned, want);
+});
+
+test("pathsFromOwnedLine: #12694 two brace groups and both unit tests", () => {
+  const want = ["baku", "jeddah", "monaco", "singapore", "vegas"].map((id) => `js/circuits/${id}.js`).concat(["dijon", "okayama"].map((id) => `js/circuits/scenery/${id}.js`), unit("scenery-unused-destructure"), unit("pit-complex"));
+  assert.deepEqual(pathsFromOwnedLine(OWNED_12694), want);
+});
+
+test("pathsFromOwnedLine: #12698 bare index.html and a backticked tools path before the sentence break", () => {
+  const want = ["tools/check/shell-ids.mjs", "index.html"];
+  const got = pathsFromOwnedLine(OWNED_12698);
+  assert.deepEqual(got, want);
+  const body = `Batch.\n\nFiles (OWNED): ${OWNED_12698}. No \`tests/\` or \`tools/\` file reads any id.\n`;
+  assert.deepEqual(specFromIssue({ number: 12698, title: "t", body, state: "open" }).spec.owned, want);
+  assert.equal(ownedLine(body), OWNED_12698);
+});
+
+test("pathsFromOwnedLine: brace and root-file guardrails (review #12756)", () => {
+  const circ = (tail) => `js/circuits/${tail}`;
+  const brace2 = `\`js/circuits/{monaco,vegas}.js\`, ${unit("orch-owned-brace")}`;
+  assert.deepEqual(pathsFromOwnedLine(brace2).sort(), [circ("monaco.js"), circ("vegas.js"), unit("orch-owned-brace")].sort());
+  assert.deepEqual(expandBraces("js/circuits/{monaco,vegas}.js").sort(), [circ("monaco.js"), circ("vegas.js")].sort());
+  assert.equal(expandBraces("js/circuits/{}.js").length, 0);
+  assert.equal(expandBraces("js/circuits/{,x}.js").length, 0);
+  const track = circ("monaco.js");
+  const touchLine = `${track} (do not touch index.html), \`tools/ci/brief.mjs\``;
+  assert.deepEqual(new Set(pathsFromOwnedLine(touchLine)), new Set([track, "tools/ci/brief.mjs"]));
+  assert.deepEqual(pathsFromOwnedLine(`reads package.json, ${circ("monaco.js")}`), [circ("monaco.js")]);
+  assert.deepEqual(pathsFromOwnedLine("js/circuits/{monaco,{baku,vegas}}.js").sort(), [circ("baku.js"), circ("monaco.js"), circ("vegas.js")].sort());
 });
 
 test("archive: an unreadable Board is UNREAD (exit 3) and names --blocks / --keep", () => {

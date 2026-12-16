@@ -71,6 +71,7 @@ const { augmentNodeCompileCache } = require("../lib/node-compile-cache.cjs");
 import { changedWithUntracked, noDeployBaseMessage, resolveDeployBase } from "../lib/changed-files.mjs";
 import { loadGroups } from "../gen/gen-test-groups.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
+import { ensureSubreaper, nodeMajorCheck, readCiNodeMajor } from "../lib/reaper.mjs";
 import { verificationIdentity, beginVerification, finishVerification, guardRuntime, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { writeOk, okPath, FRESH_MS } from "./guards-verdict.mjs";
@@ -1056,6 +1057,14 @@ if (isMain) {
       process.exit(5);
     }
   }
+  if (!parsed.stop && process.env.APEX_SUBREAPER !== "1") {
+    // Codex shells run Node 24 while CI runs 22: snapshot hashes differ, so say it loudly before any run starts.
+    // APEX_NODE_STRICT=1 refuses (exit 6); Claude and CI match the major and see nothing. Skipped for --stop and in
+    // the subreaper's re-exec'd child, which already passed it (one WARN per run, shepherd #12769 nits 2-3).
+    const nm = nodeMajorCheck(process.version, readCiNodeMajor(), { strict: process.env.APEX_NODE_STRICT === "1" });
+    if (nm.line) console.error(`[tooling-fast] ${nm.line}`);
+    if (nm.fail) { console.log(closingLine(false, 0, 0)); process.exit(6); }
+  }
   if (parsed.await) {
     if (!liveFloorPid() && parsed.changed) {
       try {
@@ -1095,6 +1104,9 @@ if (isMain) {
       : r.state === "stale" ? `[tooling-fast] the registered run (pid ${r.pid}) is already gone` : "[tooling-fast] no registered run");
     process.exit(0);
   }
+  // A container whose PID 1 never reaps (Codex: `tail`) piles up zombie test children until fork fails: the run
+  // itself re-execs under tools/env/with-subreaper.py (a --bg/--await child lands here too). No-op elsewhere.
+  await ensureSubreaper("tooling-fast");
   let progress;
   {
     const { register, release } = await import("../lib/run-pid.mjs");

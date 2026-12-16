@@ -67,7 +67,7 @@
       const { n, hash, every, anchor, onTrack, groundAt,
         tree: rawTree, bush, hedge, forestEdge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower, billboard,
-        sponsorHoarding, place, ridge, groundPatch,
+        sponsorHoarding, place, ridge,
         modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addCyl,
         bakedModel } = api;
 
@@ -191,7 +191,7 @@
         const a = anchor(k, side, dist);
         if (a.c[1] < groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) - 0.25) return;
         building(k, side, dist, w, h, d,
-          { col: col, roof: roof, floors: floors == null ? 1 : floors });
+          { wall: col });
       };
       // Marshal shelter: the small breeze-block hut that sits next to every
       // post on this circuit. Distinct enough to read, cheap enough to repeat.
@@ -388,8 +388,8 @@
       // place()'s four slots; 10 cm back it clears it on every slot.
       box(0.0430, -1, 12.1, [0.6, 5.0, 9.0], [0.14, 0.15, 0.17]);     // scoreboard
       billboard(K(0.0430), -1, 12, 8, 3.4, [0.95, 0.95, 0.92]);
-      spectatorHill(0.000, 0.014, -1, 10, { h: 3.6, col: GRASS, steps: 2 });
-      spectatorHill(0.055, 0.070, -1, 10, { h: 3.6, col: GRASS_D, steps: 2 });
+      spectatorHill(0.000, 0.014, -1, 10, { col: GRASS });
+      spectatorHill(0.055, 0.070, -1, 10, { col: GRASS_D });
       for (let i = 0; i < 4; i++)                     // marquees behind the bank
         box(0.0180 + i * 0.0110, -1, 21, [6.5, 2.8, 6.0],
           i & 1 ? [0.90, 0.90, 0.88] : [0.84, 0.86, 0.88]);
@@ -412,7 +412,7 @@
       //    photographers' platform cut into the shoulder.
       tyreWall(0.104, 0.136, -1, 5, [0.84, 0.78, 0.22]);
       clayCut(0.100, 0.140, -1, 9, 6.5, CLAY, CLAY_R);
-      spectatorHill(0.098, 0.142, -1, 21, { h: 9.5, col: CLAY_L, steps: 2 });
+      spectatorHill(0.098, 0.142, -1, 21, { col: CLAY_L });
       cameraTower(K(0.1172), -1, 15);
       cameraTower(K(0.1080), -1, 17);
       hill(0.1172, -1, 62, 120, 28, 16, [0.25, 0.37, 0.21]);
@@ -548,8 +548,8 @@
       //     bank, bush along its foot, billboard angled at the exit. The bank
       //     is stepped in two grades now with a stall row and a rail along the
       //     crest — this is where the club's spectators actually stand.
-      spectatorHill(0.296, 0.326, 1, 9, { h: 4.5, col: GRASS });
-      spectatorHill(0.294, 0.328, 1, 17, { h: 7.5, col: GRASS_D, steps: 3 });
+      spectatorHill(0.296, 0.326, 1, 9, { col: GRASS });
+      spectatorHill(0.294, 0.328, 1, 17, { col: GRASS_D });
       hedge(0.296, 0.326, 1, 7, 1.3, SCRUB);
       fence(0.294, 0.328, 1, 15, 1.2, [0.52, 0.54, 0.50]);
       // Bushes flank the bank ends: between the 7 m hedge and the 9 m bank
@@ -572,8 +572,8 @@
       //     here at any width (see header) — the terraces do that job.
       tyreWall(0.322, 0.356, -1, 6, [0.86, 0.30, 0.16]);
       clayCut(0.320, 0.358, -1, 10, 7.0, CLAY, CLAY_R);
-      spectatorHill(0.324, 0.354, -1, 18, { h: 8.0, col: GRASS, steps: 3 });
-      spectatorHill(0.322, 0.356, -1, 28, { h: 11.5, col: SOIL, steps: 2 });
+      spectatorHill(0.324, 0.354, -1, 18, { col: GRASS });
+      spectatorHill(0.322, 0.356, -1, 28, { col: SOIL });
       forestEdge(0.318, 0.360, -1, 38, { col: BAMBOO_D, col2: BAMBOO_D, hMin: 9, hMax: 14, pineFrac: 0.12 });
       forestEdge(0.316, 0.362, -1, 50, { col: LEAF_D, col2: LEAF_D, hMin: 14, hMax: 19, pineFrac: 0.12 });
       cameraTower(K(0.3372), -1, 14);
@@ -640,7 +640,7 @@
       clayCut(0.614, 0.654, -1, 9, 6.0, CLAY, CLAY_R);
       grandstandEx(0.6322, -1, 20, 55, null, null);
       grandstandEx(0.6560, -1, 18, 34, null, null);
-      spectatorHill(0.604, 0.616, -1, 18, { h: 6.5, col: GRASS_D, steps: 2 });
+      spectatorHill(0.604, 0.616, -1, 18, { col: GRASS_D });
       cameraTower(K(0.6450), -1, 18);
       hill(0.6322, -1, 62, 120, 28, 20, [0.24, 0.36, 0.21]);
       hill(0.6480, -1, 62, 130, 30, 24, [0.23, 0.35, 0.20]);
@@ -695,7 +695,7 @@
       //     returning grandstand.
       indexSolid(0.850, 0.950, 1, 6, 24);
       building(K(0.8678), 1, 10, 18, 5.5, 10,
-        { col: CLUB_WALL, roof: CLUB_ROOF, floors: 1 });
+        { wall: CLUB_WALL });
       guardrail(0.850, 0.905, 1, 5, ARMCO);
       guardrail(0.850, 0.985, -1, 5, ARMCO);
       billboard(K(0.8820), 1, 11, 9, 3.2, [0.20, 0.56, 0.32]);
@@ -714,8 +714,8 @@
       for (let i = 0; i < 4; i++)                     // compound clutter
         safeBox(0.8940 + i * 0.0090, 1, 24, [5.0, 2.5, 2.4], CRATE[(i + 2) % CRATE.length]);
       sponsorHoarding(0.908, 0.948, -1, 9, { h: 1.35 });
-      spectatorHill(0.900, 0.928, -1, 11, { h: 5.0, col: GRASS, steps: 2 });
-      spectatorHill(0.898, 0.930, -1, 20, { h: 8.0, col: GRASS_D, steps: 3 });
+      spectatorHill(0.900, 0.928, -1, 11, { col: GRASS });
+      spectatorHill(0.898, 0.930, -1, 20, { col: GRASS_D });
       billboard(K(0.9480), -1, 10, 9, 3.2, [0.92, 0.72, 0.18]);
       hut(0.8560, -1, 12, ROOF_RED);
       for (let i = 0; i < 7; i++) {

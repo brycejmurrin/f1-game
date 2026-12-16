@@ -318,9 +318,9 @@ missing class, a file that left, or a file that joined.
 - `.cz-sep` — `dialogs` + `race-setup`. `dialogs` holds only the one `<summary>` marker rule (#7903 m1).
 - `.dh-developer-tools` — `data` + `dialogs`. Same: only the marker rule.
 - `.as-note` — `components` + `settings` + `tuner`
+- `.music-row` / `.opt-row` / `.sp-bar` / `.sp-now` — `settings` + `tuner`. The Spotify player sheet (`#spotifypanel`) and its AUDIO settings row are owned by `tuner`; `settings` re-lays the sheet's sticky now-playing deck, timeline bar, result rows and browse row, all scoped under `#spotifypanel` / `#sp-deck` / `#sp-timeline`.
 - `.as-tbtn` — `dialogs` + `overlays` + `settings` + `tuner`. The NOW PLAYING transport square, owned by `tuner`; `settings` restates its size inside Settings over the broad group button rules, the same way the setting-row chevrons are, and `dialogs` / `overlays` keep the pause card's door rules off it.
 - `.opt-btn` — `components` + `settings` + `settings-controls` + `tuner`
-- `.opt-row` / `.music-row` / `.sp-bar` / `.sp-now` — `settings` + `tuner`. The Spotify player rows are owned by `tuner`; `settings` re-tunes them inside the Settings MUSIC page.
 - `.preset-btn` — `components` + `race-setup` + `settings` + `settings-controls` + `tuner`
 - `.preset-row` — `settings-controls` + `tuner`
 - `.tune-label` — `components` + `race-setup` + `settings` + `settings-controls` + `tuner`

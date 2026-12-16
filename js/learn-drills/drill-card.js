@@ -85,7 +85,7 @@ const DrillCard = (function () {
     medal.dataset.medal = r.medal || "none";
     // r.display {unit, k}: the value and best are in r.unit (the medal tiers' unit), printed as value x k in display.unit.
     const k = r.display ? r.display.k : 1, unit = r.display ? r.display.unit : r.unit;
-    medal.textContent = (r.medal ? LABEL[r.medal] : "NO MEDAL") + " · " + (r.value * k).toFixed(1) + " " + unit
+    medal.textContent = (r.medal ? LABEL[r.medal] : "NO MEDAL") + " · " + (Number.isFinite(r.value) ? (r.value * k).toFixed(1) + " " + unit : "—")
       + (r.improved ? " · NEW BEST" : Number.isFinite(r.best) ? " · best " + (r.best * k).toFixed(1) + " " + unit : "");
     const rows = document.createElement("dl");
     rows.id = "drill-card-metrics";

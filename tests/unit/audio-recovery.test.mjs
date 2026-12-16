@@ -1216,3 +1216,26 @@ test("a failed visibility resume keeps the engine generation and the retry inten
   assert.equal(A.debug().engineOn, true, "engineWanted stayed true: SOUND ON retries the build");
   assert.equal(A.stopEngineIfGeneration(engine), true, "the original owner can still stop it");
 });
+
+test("a valid source restarts an empty or failed playlist unless explicitly stopped", () => {
+  for (const action of ["remove", "fail", "stop", "backend", "add"]) {
+    const { A, mediaEls } = boot({ Audio: fakeAudio(240), mediaSource: true });
+    A.init(); A.addTracks([UPLOAD]); A.setMusicSource("user"); A.startMusic();
+    if (action === "remove" || action === "add") A.removeTrack(UPLOAD.id);
+    else mediaEls[0].onerror();
+    assert.equal(A.currentTrackId(), null);
+    if (action === "stop") A.stopMusic();
+    if (action === "backend") {
+      let starts = 0;
+      A.setMusicBackend({ setVolume() {}, start() { starts++; }, stop() {} });
+      assert.equal(starts, 1);
+    } else if (action === "add") {
+      A.addTracks([UPLOAD]);
+      assert.equal(A.currentTrackId(), UPLOAD.id);
+    } else {
+      A.setMusicSource("builtin");
+      assert.equal(A.currentTrackId(), action === "stop" ? null : "builtin:menu");
+    }
+    assert.equal(A.musicStalled(), false, action);
+  }
+});

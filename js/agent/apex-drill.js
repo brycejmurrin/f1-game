@@ -33,11 +33,12 @@ const ApexDrill = (function () {
     return { ok: !h.active(), id: d.id, reason, state: G.state };
   }
 
+  // readOnly lists only: every LAZY_LEARN loader (LearnDoor.open, ensureLearn above) already ran defineDrills (#12598 row 2)
   ApexPlay.def("drillList", { readOnly: true, doc: "LEARN drills: [{id, lesson, track, flow, session}]; [] until LAZY_LEARN loads (drillLaunch loads it).",
-    fn: () => (learnLoaded() ? (LearnDoor.defineDrills(), DrillRegistry.ids().map((id) => {
+    fn: () => (learnLoaded() ? DrillRegistry.ids().map((id) => {
       const d = DrillRegistry.get(id);
       return { id, lesson: d.lesson, track: d.setup.track, flow: d.setup.flow, session: d.setup.session };
-    })) : []) });
+    }) : []) });
   ApexPlay.def("drillLaunch", { noTrackBuild: true, args: "id = \"aero\", variant?",
     doc: "From the menu, start a drill's race as the LEARN door does (loads LAZY_LEARN). Promise of {ok, id, variant, state}; the race is up once drillState().state is \"race\". variant is the one that started; null selects the drill's first.",
     fn: async (G, id = "aero", variant = null) => {

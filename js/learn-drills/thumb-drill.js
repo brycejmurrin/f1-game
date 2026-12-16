@@ -85,7 +85,8 @@ const ThumbDrill = (function () {
       prev = x;
       return out;
     }
-    return { step, reset, results: () => new Map(results), pending: () => pending.slice() };
+    // live(): the scorer's own pending list, for cueAt's per-frame read (no copy, #12619); callers never mutate it.
+    return { step, reset, results: () => new Map(results), pending: () => pending.slice(), live: () => pending };
   }
 
   /** Pure: the cue for where the car is. Ahead of an apex the script time is apex − (metres to go / speed); after it,
@@ -104,7 +105,8 @@ const ThumbDrill = (function () {
     // A corner past its apex keeps the cue until its exit; then the next one's script takes over (T14 into T15).
     const pick = after && (after.u <= after.C.tOut || !ahead) ? after : ahead;
     if (pick) return { name: pick.name, text: lineAt(pick.C, pick.u), u: pick.u };
-    const next = marks.reduce((a, m) => fwd(s, m.s, total) < fwd(s, a.s, total) ? m : a, marks[0]);
+    let next = marks[0], nd = fwd(s, next.s, total);   // the nearest mark ahead: one fwd() per mark (#12619)
+    for (const m of marks) { const d = fwd(s, m.s, total); if (d < nd) { next = m; nd = d; } }
     const C = TT.script(next.name);
     return { name: next.name, text: "Next: " + C.name + " " + (C.dir < 0 ? "◀" : "▶") + " " + C.label, u: null };
   }
@@ -159,7 +161,7 @@ const ThumbDrill = (function () {
     const best = Object.assign({}, TT.readBest().track);
     const keys = { left: false, right: false };
     let scorer = null, marks = null, total = 0, raf = 0, left = false, raced = false, marked = false, armedLap = false;
-    let flash = null, cardUntil = 0;
+    let flash = null, cardUntil = 0, cueText = "", subText = "";
     let loadSeen = performance.now();
     const root = document.createElement("div");
     root.id = "thumb-drill";
@@ -257,14 +259,17 @@ const ThumbDrill = (function () {
       root.hidden = !card.hidden;   // the lap card takes the cue card's place while it is up
       if (flash && x.t <= flash.until) {
         const s = flash.s;
-        cue.textContent = `${s.name} ${pct(s.all)} · arrow ${pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)}`;
-        sub.textContent = s.tips[0] || "";
+        show(`${s.name} ${pct(s.all)} · arrow ${pct(s.arrow)} · brake ${pct(s.brake)} · gas ${pct(s.gas)}`, s.tips[0] || "");
       } else {
-        const q = cueAt(TT, marks, total, x.s, c.speed || 0, x.t, scorer.pending());   // a corner past its apex keeps the cue
+        const q = cueAt(TT, marks, total, x.s, c.speed || 0, x.t, scorer.live());   // a corner past its apex keeps the cue
         const C = TT.script(q.name);
-        cue.textContent = q.text;
-        sub.textContent = q.u == null ? "" : C.name + " " + (C.dir < 0 ? "◀ LEFT" : "▶ RIGHT") + " · " + C.label + (best[C.name] ? " · best " + pct(best[C.name]) : "");
+        show(q.text, q.u == null ? "" : C.name + " " + (C.dir < 0 ? "◀ LEFT" : "▶ RIGHT") + " · " + C.label + (best[C.name] ? " · best " + pct(best[C.name]) : ""));
       }
+    }
+    /** The cue card's two lines, written only when they change: an unchanged frame touches no DOM (#12619). */
+    function show(a, b) {
+      if (a !== cueText) cue.textContent = cueText = a;
+      if (b !== subText) sub.textContent = subText = b;
     }
     /** The start never became a race: restore, then reopen LEARN (once; a stop() that already ran owns the exit). */
     function fail() {

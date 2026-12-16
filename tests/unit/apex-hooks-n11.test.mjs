@@ -51,7 +51,6 @@ test("hunt #7490 row 21: drill hooks that start or end a race are not readOnly, 
       assert.equal(rows[n].readOnly, false, n + " changes game state: not readOnly");
       assert.equal(rows[n].noTrackBuild, true, n + " still builds no picked circuit first");
       assert.equal(S.ApexPlay.skipsTrackBuild(n), true);
-      assert.equal(S.ApexPlay.isReadOnly(n), false);
     }
     for (const n of ["drillList", "drillState"]) {
       assert.equal(rows[n].readOnly, true, n + " only reads");
@@ -94,4 +93,44 @@ test("hunt #7490 rows 20-22: DEBUG-HOOKS.md documents what the hooks now do", ()
   const geo = doc.slice(doc.indexOf("### `trackGeometry(keep?)")).slice(0, 1200);
   assert.match(geo, /`keep` is that flag now; `kept` says whether/);
   assert.match(doc.slice(doc.indexOf("### `stats(on?)")).slice(0, 900), /Works detached/);
+});
+
+// #12598 (hunt #12596 rows 2-4): view eye/target args, drillList read-only, the dead isReadOnly export.
+test("#12598 row 1 (cam args): view({eye,target}) and view({eye,yaw}) refuse a non-finite or non-array vector, leaving G.dbgCam", async () => {
+  const g = await createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, A = S.__apex;
+    A.physState();   // a track-needing hook builds the title track; view() needs one
+    const ok = A.view({ eye: [0, 20, 0], target: [0, 0, 0] });
+    assert.deepEqual(Array.from(ok.eye), [0, 20, 0]);
+    const prior = g.G.dbgCam;
+    const cases = [
+      { eye: [NaN, 1, 1], target: [0, 0, 0] }, { eye: [0, 1, 1], target: [0, Infinity, 0] },
+      { eye: "0,1,1", target: [0, 0, 0] }, { eye: [0, 1], target: [0, 0, 0] }, { eye: { x: 1 }, target: [0, 0, 0] },
+      { eye: [NaN, 1, 1], yaw: 90 }, { eye: 5, pitch: 10 }, { eye: [0, 1, 1], yaw: NaN }, { eye: [0, 1, 1], pitch: Infinity },
+    ];
+    for (const c of cases) {
+      let r;
+      assert.doesNotThrow(() => { r = A.view(c); }, "no TypeError for " + JSON.stringify(c));
+      assert.equal(r.ok, false, JSON.stringify(c));
+      assert.equal(r.error, "bad_argument", JSON.stringify(c));
+      assert.equal(g.G.dbgCam, prior, "G.dbgCam unchanged by " + JSON.stringify(c));
+    }
+    const look = A.view({ eye: [0, 20, 0], yaw: 90, pitch: -10 });
+    assert.deepEqual(Array.from(look.eye), [0, 20, 0]);
+    assert.ok(g.G.dbgCam.target.every(Number.isFinite), "a valid free-look still aims");
+  } finally { g.close(); }
+});
+
+test("#12598 rows 2-3: readOnly drillList registers no drills, and ApexPlay exports no dead isReadOnly", async () => {
+  const g = await createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox;
+    assert.equal(S.ApexPlay.isReadOnly, undefined, "hook gating reads skipsTrackBuild; isReadOnly had no caller");
+    assert.equal(Object.fromEntries(S.ApexPlay.rows().map((r) => [r.name, r])).drillList.readOnly, true);
+    const src = readFileSync(new URL("../../js/agent/apex-drill.js", import.meta.url), "utf8");
+    const list = src.slice(src.indexOf('ApexPlay.def("drillList"'), src.indexOf('ApexPlay.def("drillLaunch"'));
+    assert.ok(list.length > 0, "drillList def found");
+    assert.doesNotMatch(list, /defineDrills|ensureDefined|\.define\(/, "a readOnly hook defines no drills");
+  } finally { g.close(); }
 });

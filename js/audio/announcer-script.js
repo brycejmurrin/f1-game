@@ -136,7 +136,9 @@ var AnnouncerScript = (function () {
     if (!info || typeof info !== "object") info = {};
     const t = info.track || {};
     const name = broadcast(t.name);
-    const gp = broadcast(info.gp || t.gp);
+    // The baked venue introductions omit the year in real race titles.
+    const title = broadcast(info.gp || t.gp);
+    const gp = info.recorded && info.real ? title.replace(/^\d{4}\s+/, "") : title;
     const km = +t.lengthKm || 0;
     const turns = +(info && info.turns) || 0;
     const laps = +(info && info.laps) || 0;
@@ -236,7 +238,7 @@ var AnnouncerScript = (function () {
     if (names.length <= 1) return names[0] || "";
     return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
   }
-  function realRows(r) {
+  function realRows(r, recorded) {
     const out = [];
     const add = (text, prio) => { if (text) out.push({ text, prio }); };
     const S = r.story, watch = !!r.watch;
@@ -250,6 +252,18 @@ var AnnouncerScript = (function () {
     if (!S) {   // no timing to read: the plain line
       add(watch ? "Your camera follows " + name + "." : r.startLap > 1 ? "You take over " + name + "'s car on lap " + r.startLap + (r.realLaps > 0 ? " of " + r.realLaps : "") + "."
         : "You start from " + name + "'s grid slot.", 1);
+      return out;
+    }
+    // The announcer packs share commentary fragments, not the prose below.
+    // Keep each fact independent so an unfamiliar surname costs only one line.
+    if (recorded) {
+      if (S.toGo > 0 && !S.grid) add(S.toGo === 1 ? "Final lap." : S.toGo + " laps to go.", 1);
+      if (y && (y.running || S.grid) && y.pos > 0) add(sur + ", P" + y.pos + ".", 1);
+      const lead = S.top && S.top[0] || S.leader;
+      if (!S.grid && lead && lead.surname) add(lead.surname + " leads.", 1.2);
+      const flag = (S.cautions || []).find((c) => c.now);
+      if (flag) add(flag.kind + ".", 1.1);
+      if (S.fastest && S.fastest.surname) add("Fastest lap for " + S.fastest.surname + ".", 2);
       return out;
     }
     if (S.grid) {
@@ -350,7 +364,7 @@ var AnnouncerScript = (function () {
     }
     // A REAL RACE: the seat you took, and when.
     const r = st.real;
-    if (r) for (const row of realRows(r)) add(row.text, row.prio);
+    if (r) for (const row of realRows(r, info && info.recorded)) add(row.text, row.prio);
     // The championship, once there is one to talk about (a round scored).
     const c = st.champ;
     if (c && c.rounds > 1 && c.round >= 1 && c.leader) {
@@ -395,12 +409,26 @@ var AnnouncerScript = (function () {
     const m = Math.floor(q / 60), r = q - m * 60;
     return m > 0 ? m + " " + (r < 10 ? "oh " : "") + r.toFixed(1) : r.toFixed(1);
   }
-  function wrapRows(sum) {
+  function wrapRows(sum, recorded) {
     const out = [];
     if (!sum || !sum.winner) return out;
     const add = (t) => { if (t) out.push(t); };
     const event = broadcast(sum.event) || "the race";
     const w = sum.winner, you = sum.you;
+    if (recorded) {
+      // Use the same short calls as TV commentary. Players may have a custom
+      // name. Their classified position is always safe to read on its own.
+      const win = you && you.pos === 1;
+      const by = sum.margin > 0 && sum.margin <= 100 ? " by " + secs(sum.margin) + " seconds" : "";
+      if (win) add("P1" + by + ".");
+      else if (w.name) add(surnameOf(w.name) + " wins it" + by + ".");
+      if (you && you.pos > 1) add("P" + you.pos + ".");
+      if (sum.fastest && sum.fastest.name) {
+        const who = sum.fastest.you && you && you.pos > 0 ? "P" + you.pos : surnameOf(sum.fastest.name);
+        add("Fastest lap for " + who + ".");
+      }
+      return out;
+    }
     if (you && !you.dsq && you.pos === 1) {
       add("And you win " + event + (sum.margin > 0 ? ", " + secs(sum.margin) + " seconds clear." : "!"));
     } else {

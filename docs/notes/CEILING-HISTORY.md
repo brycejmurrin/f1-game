@@ -4536,3 +4536,8 @@ Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
 `(tree) assertPins` 8710 → **8711** (+1). Deliberate raise past the absorb: one source pin in `tests/unit/tlx-recovery-lifecycle.test.mjs` that forbids regressing to per-frame fallback arrays.
 `(tree) assertPinsAll` 11284 → **11286** (+2). The same test's `doesNotMatch`/`match` pair; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--tlx-post-fallback-hoist-26dd.json`.
+
+## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
+
+`(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
+`(tree) eagerCodeBytes` 4095912 → **4096083** (+171). Inside the 5000 B absorb: the 180 s `MenuTeardown` guard expiry now clears `quitInProgress` and flushes carried quit tails (no elapsed-time gate: `performance.now()` lags across iOS sleep); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.

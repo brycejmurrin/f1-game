@@ -117,12 +117,11 @@ var Announcer = (function () {
     let on = true;
     try { on = G.store.get("announcer", true) !== false; } catch (_) { on = true; }
 
-    /** Volume is the SAME "VOICE VOLUME" the radio uses, read fresh on every
-     *  utterance rather than cached. One slider for everything the game speaks:
-     *  a second one would be a control whose only distinction is which of two
-     *  identical sliders you last touched. */
+    // System reads use the same voice master and presenter trim as recordings.
     function volume() {
-      try { return Math.max(0, Math.min(1, +G.store.get("volRadio", 0.8))); } catch (_) { return 0.8; }
+      const trim = G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL);
+      const level = trim && Number.isFinite(trim.level) ? trim.level : 1;
+      try { return level * Math.max(0, Math.min(1, +G.store.get("volRadio", 0.8))); } catch (_) { return level * 0.8; }
     }
 
     function captionDone() { if (typeof Captions !== "undefined" && Captions.announcerDone) Captions.announcerDone(); }
@@ -179,7 +178,7 @@ var Announcer = (function () {
           if (Number.isFinite(lo) && Number.isFinite(hi)) relief = hi - lo;
         }
       } catch (_) { relief = 0; }
-      const out = Object.assign({}, info, { turns, relief });
+      const out = Object.assign({}, info, { turns, relief, recorded: !!(recorded && recordedOn()) });
       try { Object.assign(out, storyFor(out)); } catch (e) { Log.info("audio", "Announcer story skipped"); }
       return out;
     }
@@ -275,7 +274,7 @@ var Announcer = (function () {
         you: you ? { pos: you.retired || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: !!you.retired, dsq: !!you.dsq } : null,
         fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
       };
-      const lines = wrapRows(sum);
+      const lines = wrapRows(sum, recorded && recordedOn());
       if (!lines.length) return false;
       // AFTER THE ENGINEER, NOT OVER HIM. endRace runs 2.2 s after the flag and
       // the engineer's result line ("P3, GREAT JOB") is often still on air:
@@ -456,7 +455,8 @@ var Announcer = (function () {
        *  loading screen stretches a real race's flyby to it (flyMsFor), so the
        *  race-so-far read is said in full rather than fitted down to 24 s. */
       readMs(info) {
-        if (!RadioVoice.canSpeak({ soundOn: RadioVoice.audioOn(G), enabled: on })) return 0;
+        const level = recorded && recordedOn() && G.radio.volume ? G.radio.volume(CHANNEL) : volume();
+        if (!RadioVoice.canSpeak({ soundOn: RadioVoice.audioOn(G), enabled: on, volume: level })) return 0;
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);

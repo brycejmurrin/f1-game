@@ -1791,6 +1791,52 @@ test("createInvite throwing becomes a typed result, not an unhandled rejection",
   } finally { h.lobby.cancel(); }
 });
 
+test("host() drops its half-built transport when createInvite fails (#12500)", async () => {
+  // No invite was handed out, so nothing can answer it: the transport must
+  // close and status().pending clear, as codeHost already does.
+  for (const createInvite of [
+    async () => ({ ok: false, error: "no_transport", message: "No connection." }),
+    async () => { throw new Error("InvalidStateError: closed"); },
+  ]) {
+    const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), handshake: { createInvite } });
+    const ts = [];
+    h.lobby.setTransportFactory(() => {
+      const t = { status: "new", pc: {}, closed: 0, onClose() {}, close() { t.closed++; t.status = "closed"; } };
+      ts.push(t);
+      return t;
+    });
+    try {
+      assert.equal((await h.lobby.host()).ok, false);
+      assert.equal(ts.length, 1);
+      assert.equal(ts[0].closed, 1, "the half-built host transport is closed");
+      assert.equal(h.lobby.status().pending, false, "no pending entry left behind");
+    } finally { h.lobby.cancel(); }
+  }
+});
+
+test("host() keeps a pc-less (loopback) transport when createInvite fails no_transport (#12500)", async () => {
+  // __apex.lobbyFake and the net-authority / friend-quali harnesses host over a
+  // loopback: no RTCPeerConnection, so createInvite fails no_transport, and
+  // watchForOpen then connects THROUGH that transport (multiplayer-room.spec
+  // enterRoom). Dropping it broke train #12562; only a WebRTC one is dropped.
+  const createInvite = async (t) => (t && t.pc ? { ok: true, code: "invite" } : { ok: false, error: "no_transport", message: "No connection." });
+  const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), handshake: { createInvite } });
+  const ts = [];
+  h.lobby.setTransportFactory(() => {
+    const t = { status: "new", closed: 0, onClose() {}, close() { t.closed++; t.status = "closed"; } };
+    ts.push(t);
+    return t;
+  });
+  try {
+    const res = await h.lobby.host();
+    assert.equal(res.ok, false);
+    assert.equal(res.error, "no_transport");
+    assert.equal(ts.length, 1);
+    assert.equal(ts[0].closed, 0, "the loopback transport stays open for watchForOpen");
+    assert.equal(h.lobby.status().pending, true, "pending kept so watchForOpen can connect it");
+  } finally { h.lobby.cancel(); }
+});
+
 test("join()'s late prompt does not wipe an error said during its ICE wait", async () => {
   // multiplayer-lobby.spec "an empty box asks for the code": JOIN, then MAKE
   // ANSWER on an empty box said "Paste their invite code first." (error) —

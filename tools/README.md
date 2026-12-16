@@ -129,6 +129,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/proc-stat-reader.mjs** | Bound shared Linux proc-stat descriptors while reading fresh process metadata on every sample. | — |
 | **lib/process-tree.mjs** | Process-tree shutdown shared by Apex jobs and bounded diagnostic supervisors. | — |
 | **lib/proxy-fetch.mjs** | A `fetch` honouring HTTPS_PROXY (curl-backed when Node would bypass the agent proxy) for GitHub API callers in tools/. | — |
+| **lib/reaper.mjs** | Auto subreaper for tooling-fast/sync-pr where PID 1 is not an init (Codex: `tail`); CI-vs-local Node major check. | — |
 | **lib/repo.mjs** | The deploy branch name, one constant: `import { DEPLOY_BRANCH } from "../lib/repo.mjs"`. | — |
 | **lib/road-position-checks.cjs** | Position-based road-ribbon checks (running width/advance, skirt depth+attachment, vertical continuity) for verify-track. | — |
 | **lib/run-pid.mjs** | Pidfile + tree kill behind `tooling-fast.mjs --stop` and `sync-pr.mjs --stop`; no pgrep -f, no hand-typed PID. | — |
@@ -784,8 +785,11 @@ Container bootstrap: browsers and the Cursor Cloud install.
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |
 | **env/codex-cloud-history.py** | Export archived or selected Codex Cloud transcripts and native subagents through read-only history APIs. | — |
+| **env/codex-login.mjs** | Codex CLI device-auth helper: background login, prints only URL + code; --status, --deps (exporter websockets). | steward |
 | **env/codex-setup.sh** | Install dependencies, configure Git hooks, and refresh the Codex skill mirror. | — |
 | **env/configure-chat-mcp.mjs** | Derive a full-gateway private runtime profile from an existing tunnel profile without changing identities. | mcp-probe |
+| **env/drive-login.mjs** | Two-step gcloud Drive sign-in for a headless container: prints the sign-in URL, then takes the pasted code. | check-changes |
+| **env/drive-upload.mjs** | Make a Google Drive folder or upload files into one (resumable 64 MiB chunks) with the drive-login token. | check-changes |
 | **env/ensure-mcp-ready.sh** | Set the Playwright browser cache and check repository MCP readiness without launching Chromium. | check-changes |
 | **env/install-blender.sh** | Opt-in Blender 4.2.23 LTS install (the version the crew exporters pin), SHA-256 verified; --plan never installs. | — |
 | **env/install-browsers.sh** | Idempotent Chromium bootstrap: reuse an installed browser or choose a writable Playwright cache; --plan never installs. | — |

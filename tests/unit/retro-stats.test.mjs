@@ -117,6 +117,11 @@ test("transcripts: one summary line and five tallies; inline get_session fields 
   assert.ok(belled.includes(bell));
   assert.equal(transcriptStats([belled]).lines[0].split(" | ")[1], "$0.40");
   assert.ok(transcriptStats([page], { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z", cost: 1 }).lines);
+  const foreign = { created_at: "2026-12-08T08:00:00Z", user: { message: { role: "user", content: "other session" } } };
+  const mixed = JSON.stringify({ ccr: { data: [foreign, ...events], has_more: false } });
+  const salvaged = transcriptStats([mixed], { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z" });
+  assert.ok(salvaged.lines);
+  assert.equal(salvaged.lines[4], "= skills 1 calls: retro×1");
 });
 
 test("CLI: usage errors exit 2; boarding --from reads the fixture offline", () => {

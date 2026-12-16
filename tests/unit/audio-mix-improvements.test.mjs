@@ -18,6 +18,21 @@ test('race mix audition respects disabled buses and cancels all owned work at St
   assert.equal(A.start({ audio, store, soundOn: () => sound }), true); assert.deepEqual(calls, []); A.stop(); assert.equal(timers.size, 0);
   assert.equal(A.start({ audio, store: { get: (k, d) => d }, soundOn: () => sound }), true); assert.deepEqual(calls, ['engine-start']); sound = false; [...timers.values()][0](); assert.equal(A.active(), false); assert.ok(calls.includes('engine-stop')); assert.equal(timers.size, 0);
 });
+test('race mix auditions the kerb at steady speed and releases before shifting', () => {
+  const timers = new Map(), frames = [];
+  const ctx = vm.createContext({ setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); } });
+  vm.runInContext(read('js/audio/race-mix-audition.js'), ctx, { filename: absSrc("js/audio/race-mix-audition.js") });
+  const audio = { enabled: () => true, init() {}, startEngine() {}, stopEngineIfGeneration() {}, enginePlaybackGeneration: () => 1,
+    setEngine(rev, boost, off, speed, gear, physics) { frames.push([speed, gear, !!physics?.onKerb]); }, setSkid() {} };
+  assert.equal(ctx.RaceMixAudition.start({ audio }), true);
+  for (const [fire, ms] of [...timers].sort((a, b) => a[1] - b[1])) if (ms <= 1200) fire();
+  assert.deepEqual(frames[0], [0.45, 4, false]);
+  assert.deepEqual(frames[1], [0.45, 4, true]);
+  assert.deepEqual(frames.at(-2), [0.45, 4, false]);
+  assert.deepEqual(frames.at(-1), [0.8, 6, false]);
+  ctx.RaceMixAudition.stop();
+  assert.equal(timers.size, 0);
+});
 test('uploaded-track playback failures skip normally and report only the current track; success clears health', async () => {
   const states = [], media = [];
   const ctx = vm.createContext({ Log: { info() {}, warn() {} }, MusicLib: { playbackStatus: (id, state) => states.push([id, state.state]) }, localStorage: { getItem: () => '1' }, document: { hidden: false }, Audio: function () { const el = { play: () => Promise.resolve(), pause() {}, load() {}, removeAttribute() {} }; media.push(el); return el; } });

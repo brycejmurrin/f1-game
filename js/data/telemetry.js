@@ -158,8 +158,8 @@ const DataTelemetry = (function () {
           });
           if (tray.length > 1) {
             summary.appendChild(el("div", "dh-live-sub",
-              "Tap driver codes in Charts to filter the graph and map. Braking Zone Duel uses the first two laps. “Make ref” moves a lap to first." +
-              (tray.length > 2 ? " “Make 2nd” changes the comparison and keeps the reference." : "")));
+              "“Make ref” sets the reference lap. In Charts, open Drivers to filter the graph and map." +
+              (tray.length > 2 ? " “Make 2nd” sets the default rival. VS switches rivals for the chart and Braking Zone Duel." : "")));
           }
           const loadBtn = el("button", "dh-livebtn");
           loadBtn.dataset.hubPart = "traces";
@@ -255,6 +255,7 @@ const DataTelemetry = (function () {
       });
     }
 
+    let releaseFilterEscape;
     let telGen = 0;
     let telLanes = 0;                   // lane fetches in flight (loadTelemetrySet): what closeTelemPopup(true) aborts
     // Changing GP / YEAR / SESSION inside TELEMETRY (M24 only covered LEAVING the tab):
@@ -290,6 +291,8 @@ const DataTelemetry = (function () {
     // it aborted anything, so the hub drops this tab's now half-failed node.
     function closeTelemPopup(leavingTab) {
       ++telGen;   // a lap load in flight must not resurrect the popup after close
+      releaseFilterEscape?.();
+      releaseFilterEscape = null;
       const restore = telemPopup ? telemReturnFocus : null;
       stopTelAnim();
       if (telemPopup) {
@@ -371,9 +374,16 @@ const DataTelemetry = (function () {
       // native close would leak the animation, the ResizeObserver and an
       // in-flight lap load — see closeTelemPopup). `close` is the backstop for
       // any other native close path; re-entry is a no-op by construction.
+      function dismissFilter() {
+        const filter = overlay.querySelector('[aria-controls="dh-driver-panel"]');
+        if (filter?.getAttribute("aria-expanded") !== "true") return false;
+        filter.click();
+        filter.focus();
+        return true;
+      }
       overlay.addEventListener("cancel", function (e) {
         e.preventDefault();
-        closeTelemPopup();
+        if (!dismissFilter()) closeTelemPopup();
       });
       overlay.addEventListener("close", function () {
         if (telemPopup === overlay) closeTelemPopup();
@@ -383,6 +393,7 @@ const DataTelemetry = (function () {
       host.appendChild(overlay);
       telemPopup = overlay;
       overlay.showModal();
+      if (typeof window !== "undefined") releaseFilterEscape = window.TopModal?.claimEscape?.(dismissFilter);
       closeBtn.focus();
 
       // Build after layout so clientWidth measurements are real

@@ -1001,29 +1001,11 @@ uniform vec3 uGamma;         // per-channel gamma (1 = neutral)
 uniform vec3 uGain;          // per-channel gain (1 = neutral)
 uniform float uHdrGradeOn;   // 1 only when any lift/gamma/gain/tone knob is off-neutral (skips the block)
 uniform sampler2D uDepth;    // scene depth (for wet-road screen-space reflection)
-uniform mat4 uInvProj;       // clip → view (reconstruct view position from depth)
-uniform mat4 uProj;          // view → clip  (project the marched ray to screen)
-uniform vec3 uUpVS;          // world-up in view space (pick out up-facing road)
 uniform vec2 uReflTexel;     // 1/width, 1/height (LOGICAL: vignette aspect only)
 uniform vec2 uTapTexel;      // 1/allocW, 1/allocH (PHYSICAL texel: SHARPEN taps; differs under the mobile cover square)
 uniform float uReflect;      // wet-road SSR strength (0 = off)
 uniform float uSsrOk;        // 1 when depth+proj inputs are bound this frame (0 = probe-less path: skip SSR entirely)
 uniform float uCarReflect;   // car-bodywork SSR strength (CAR tuner group; default 0.05)
-uniform float uCarGloss;     // car paint gloss (CAR tuner group; default 1.0) — widens the car's SSR streak as it drops
-uniform vec3 uReflSkyHi;     // horizon sky-glow (dim reflection fallback on a march miss)
-uniform vec3 uReflSkyLo;     // zenith sky-glow
-uniform float uSsrQuality;   // road budget: 0 full, 1 medium, 2 low; car-dominant pixels stay full
-uniform float uSsrThick;     // wet-road SSR depth thickness gate (def 0.20)
-uniform float uSsrTopUV;     // top-of-screen SSR cutoff (def 0.62). The upper screen
-                             //   is "never wet road" ONLY for a high, down-looking
-                             //   chase eye; a low onboard eye (cockpit/hood) pushes the
-                             //   road far higher up the frame, so game.js raises this
-                             //   for those cams or the top half of the wet road gets no
-                             //   reflection and the band-edge sweeps as the car pitches.
-uniform float uSsrNear;      // near edge of the SSR road fade in view Z (def -2.5; the
-                             //   far edge is uSsrNear*2.8). Chase sits metres back so its
-                             //   road clears this; an onboard eye is on the car, so
-                             //   game.js pulls this toward 0 to reflect the near road too.
 uniform float uChromAb;      // chromatic aberration toward frame edges (def 0)
 uniform float uGrain;        // per-pixel film grain amount (def 0)
 uniform float uGrainTime;    // seconds — animates the grain so it isn't a frozen speckle
@@ -1085,8 +1067,8 @@ void main() {
     // dot(hd,hd) < ln(333)/70 = 0.083, an ellipse of UV semi-axes 0.09 x 0.288,
     // about 8% of the frame. So 92% of pixels were paying a dependent fetch to
     // learn they are nowhere near the exhaust. exp + dot is far cheaper.
-    // Bit-identical by construction, and verbatim the vLogUV.y < uSsrTopUV reorder
-    // already taken one gate over in this same file — never copied across.
+    // Bit-identical by construction, and verbatim the top-of-screen cutoff reorder
+    // already taken one gate over in SSR_FS in this same file — never copied across.
     vec2 hd = (vLogUV - uHazeUV - vec2(0.0, 0.08)) * vec2(3.2, 1.0);   // tall plume, centred above the pipe
     float hm = exp(-dot(hd, hd) * 70.0) * uHazeStr;
     if (hm > 0.003) {

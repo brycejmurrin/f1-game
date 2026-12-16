@@ -611,7 +611,7 @@ test("every lore line is one spoken sentence the synth can read", () => {
 });
 
 // Baku defaults to DAY since 2026-11-10 (the Azerbaijan GP starts ~15:00 local; FIA 2026 pre-race procedure), so it is no longer
-// a `night: true` circuit; NIGHT stays selectable there, which is why its unbaked night line stays a todo below. Lore lines are
+// a `night: true` circuit; NIGHT stays selectable there. Lore lines are
 // pre-baked TTS clips (assets/voice/*.json, tools/gen/voicepack.mjs, author-side credentials).
 const BAKED_GAP = [];
 test("every night circuit has a night line, so the announcer has something to say after dark", () => {
@@ -634,9 +634,14 @@ test("Baku races in daylight by default, so its identity line is a day line", ()
   assert.doesNotMatch(line, /\b(night|floodlit|floodlights?|dark|after dark|moon)\b/i, "Baku's identity line is a night line");
 });
 
-test("Baku's night line is a known gap (voice bake pending; NIGHT is selectable there)", { todo: true }, () => {
+test("Baku names its floodlit setting only when night is selected", () => {
   const { CircuitLore } = load();
-  assert.ok(CircuitLore.LORE.baku.night, "Baku can be raced at night but has no night lore line");
+  const night = CircuitLore.LORE.baku.night;
+  assert.equal(night, "Floodlit and fast, with the barriers closer than they look at this speed.");
+  for (const tod of ["day", "night"]) {
+    const lines = A.script(info({ track: bakuTrack, tod }));
+    assert.equal(lines.filter(line => line === night).length, tod === "night" ? 1 : 0);
+  }
 });
 
 // #5340 row 28, restored by #5372 with the lore rewrite and voice-pack re-bake (the lines are pre-baked clips, so a reworded
@@ -1456,6 +1461,57 @@ test("recorded readMs only stretches the flyby for covered audio, with a bounded
   ready = true;
   assert.equal(a.readMs(bakuJoin()), 2850, "unrecorded story copy does not add silent waiting");
   assert.deepEqual(ids, ["bella", "bella"]);
+});
+
+test("voice volume zero never extends a real race flyby", () => {
+  const system = load({ stored: { volRadio: 0 } });
+  assert.equal(system.A.create(system.G).readMs(bakuJoin()), 0);
+  const f = recordedCaptions();
+  f.setVolume(0);
+  f.pack.ensure = () => assert.fail("muted voice should not start loading");
+  assert.equal(f.ann.readMs(bakuJoin()), 0);
+});
+
+test("all announcer packs speak results and real race facts using their shipped vocabulary", async () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read("js/audio/voice-pack.js"), ctx, { filename: absSrc("js/audio/voice-pack.js") });
+  const vp = ctx.VoicePack;
+  for (const voice of Object.keys(vp.VOICES)) {
+    const id = vp.packFor(voice, "announcer");
+    const clips = JSON.parse(read("assets/voice/" + id + ".json")).clips;
+    const f = recordedCaptions(), heard = [];
+    f.G.radio.recordedVoice = () => id;
+    f.pack.plan = (pack, text) => {
+      assert.equal(pack, id);
+      return vp.compose(text, (k) => Object.hasOwn(clips, k)) ? { secs: 1 } : null;
+    };
+    f.pack.speak = (_id, text, opts) => {
+      heard.push(text);
+      opts.onStart();
+      f.clock.setTimeout(opts.onEnd, 1000);
+      return true;
+    };
+    for (let pos = 1; pos <= 20; pos++) {
+      const field = Array.from({ length: 20 }, (_, i) => ({
+        name: i + 1 === pos ? "You" : "Max Verstappen", isPlayer: i + 1 === pos,
+        lap: 13, finPos: i + 1, finishT: 100 + 2 * i, best: i + 1 === pos ? 80 : 81,
+      }));
+      assert.ok(f.ann.wrapUp(field, info()));
+      await Promise.resolve();
+      f.clock.tick(16000);
+      assert.deepEqual(heard.splice(0), [
+        ...(pos === 1 ? ["P 1 by 2.0 seconds."] : ["verstappen wins it by 2.0 seconds.", "P " + pos + "."]),
+        "fastest lap for P " + pos + ".",
+      ], id + " P" + pos);
+    }
+    assert.ok(f.ann.play({ ...bakuJoin(), tod: "night" }, 20000));
+    await Promise.resolve();
+    f.clock.tick(20000);
+    const intro = heard.map(line => line.toLowerCase());
+    const expected = ["this is baku, home of the azerbaijan grand prix.", "floodlit and fast, with the barriers closer than they look at this speed.",
+      "12 laps to go.", "leclerc, p 5.", "russell leads.", "fastest lap for russell.", "a rolling start. the car is yours in a few seconds."];
+    assert.deepEqual(expected.filter(line => !intro.includes(line)), [], id + " " + intro.join(" "));
+  }
 });
 
 test("readMs is the full read's length at the channel's rate, and 0 when nothing will be said", () => {

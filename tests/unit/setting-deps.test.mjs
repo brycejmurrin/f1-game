@@ -266,6 +266,40 @@ test("an owner-greyed control shows its reason (or links the owner's status) and
   }
 });
 
+test("Spotify shares one account hint and follows saved state while a client ID is being edited", () => {
+  const h = boot(), wrap = h.el("details", "as-sp-wrap"), input = h.el("input", "as-sp-id", wrap);
+  const group = h.el("div", "", wrap);
+  group.className = "opt-row";
+  const connect = h.el("button", "as-sp-connect", group), disconnect = h.el("button", "as-sp-disconnect", group);
+  const play = h.el("button", "as-sp-play", wrap);
+  play.disabled = true;
+  const status = h.el("p", "as-sp-status", wrap);
+  status.textContent = "Spotify status";
+  const check = (state, typed, canConnect, canDisconnect, hint) => {
+    wrap.dataset.spState = state;
+    input.value = typed;
+    connect.disabled = !canConnect;
+    disconnect.disabled = !canDisconnect;
+    h.Deps.refresh();
+    const lines = [...wrap.querySelectorAll("[data-dep-reason]")].filter(n => !n.hidden);
+    assert.deepEqual(lines.map(n => n.textContent), state === "configured" ? [hint, "CONNECT Spotify first"] : [hint], state);
+    for (const [button, enabled] of [[connect, canConnect], [disconnect, canDisconnect]]) {
+      assert.equal(button.disabled, !enabled);
+      assert.equal(button.getAttribute("aria-describedby") || "", enabled ? "" : lines[0].id);
+    }
+    if (play.disabled) assert.ok(play.getAttribute("aria-describedby").split(" ").includes(status.id));
+  };
+  check("off", "", false, false, "Save a CLIENT ID first");
+  check("off", "typed", false, false, "Save a CLIENT ID first");
+  check("configured", "saved", true, false, "Not connected");
+  check("connecting", "saved", false, false, "Connecting…");
+  play.disabled = false;
+  check("connected", "", false, true, "Already connected");
+  assert.ok(!play.getAttribute("aria-describedby"));
+  h.ctx.Native = { isNative: () => true };
+  check("off", "", false, false, "Use the web version");
+});
+
 test("EXPLAIN never speaks for a control SettingDeps greyed itself", () => {
   const h = boot();
   // pm-smooth: a steer-tilt row (TILT RANGE / pm-tiltdeg left the rule with #2883's jump).

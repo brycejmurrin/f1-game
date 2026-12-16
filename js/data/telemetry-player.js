@@ -3,7 +3,7 @@ const DataTelemetryPlayer = (function () {
   "use strict";
 
   function create({ el, cssColor }, renderer) {
-    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt,
+    const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt, rowSample,
             chartLeft, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
 
     // Unchanged feed samples must not replace text nodes every frame: those
@@ -18,10 +18,16 @@ const DataTelemetryPlayer = (function () {
           button.setAttribute("aria-pressed", selected);
         }
       });
+      if (view.chartRate && view.chartRate.value !== String(view.rate)) view.chartRate.value = String(view.rate);
       const replayOpen = view.replay && view.replay.element && !view.replay.element.hidden;
       if (view.replay) view.replay.draw();
       if (!replayOpen) {
-        if (view.chartTime) setText(view.chartTime, summaryTime(view.cursorT));
+        if (view.chartTime) {
+          setText(view.chartTime, summaryTime(view.cursorT));
+          const sector = sectorAtCursor(view);
+          if (sector && view.chartTime.getAttribute("data-sector") !== sector) view.chartTime.setAttribute("data-sector", sector);
+          if (!sector && view.chartTime.hasAttribute("data-sector")) view.chartTime.removeAttribute("data-sector");
+        }
         renderer.paintFrame(view);
         updateGauges(view);
       }
@@ -38,19 +44,23 @@ const DataTelemetryPlayer = (function () {
       if (!view.trackOnly) paintFrame(view);
     }
 
-    // Match the chart rows: the nearest endpoint is not a reading outside a lane's feed.
-    function rowSample(car, t) {
-      return car?.length && t >= car[0].t && t <= car[car.length - 1].t ? sampleAt(car, t) : null;
+    function sectorAtCursor(view) {
+      if (!view.multi || !view.sectors) return "";
+      const t = view.cursorT ?? 0;
+      const end = view.primary.lap?.lapDuration || view.primary.car.at(-1)?.t;
+      return t > end ? "" : t < view.sectors[0] ? "S1" : t < view.sectors[1] ? "S2" : "S3";
     }
 
     function updateTextSummary(view) {
       if (!view || !view.a11ySummary) return;
       const code = t => dcode(t.d) + (view._dup ? DataTabUtils.sessionSuffix(view._dup, t.d.num, t.sessionLabel) : "");
       const selected = view.laps.map(function (t, i) {
-        return code(t) + " (" + laneRole(i).toLowerCase() + ")";
+        return code(t) + " (" + laneRole(i, view.pairIndex).toLowerCase() + ")";
       }).join(", ");
       const bits = ["Selected drivers: " + (selected || "none") + ".",
         "Time " + summaryTime(view.cursorT) + "."];
+      const sector = sectorAtCursor(view);
+      if (sector) bits.push("Reference sector " + sector + ".");
       view.laps.forEach(function (lane, i) {
         // The full text is useful to assistive technology and also gives the
         // parent CSS a stable, concise diagnostic line without putting dynamic
@@ -60,14 +70,18 @@ const DataTelemetryPlayer = (function () {
           bits.push(code(lane) + ": no current sample.");
           return;
         }
-        bits.push(code(lane) + " " + laneRole(i).toLowerCase() + ": " +
+        bits.push(code(lane) + " " + laneRole(i, view.pairIndex).toLowerCase() + ": " +
           "speed " + speedText(c.speed) + ", gear " +
           (typeof c.gear === "number" && isFinite(c.gear) ? (c.gear ? "G" + c.gear : "N") : "—") +
           ", throttle " + summaryValue(c.throttle, "%") + ", brake " + summaryValue(c.brake, "%") +
           ", rpm " + summaryValue(c.rpm, "") +
           (view.hasDrs === false ? "" : ", DRS " + (c.drs == null ? "—" : (drsOpen(c.drs) ? "open" : "closed"))) + ".");
       });
-      if (view.laps.length > 2) bits.push("Speed, Pedals and Gears compare every driver. Each channel shows all visible laps. Braking Zone Duel compares the first pair.");
+      if (view.multi) {
+        const shown = view.laps.filter((_, i) => view.laneVisible[i]).map(code);
+        bits.push("Charts and map: " + shown.join(", ") + ". Braking Zone Duel: " +
+          code(view.primary) + " vs " + code(view.laps[view.pairIndex || 1]) + ".");
+      }
       view.a11ySummary.textContent = bits.join(" ");
     }
 
@@ -98,6 +112,21 @@ const DataTelemetryPlayer = (function () {
         rates.appendChild(b);
       });
       bar.appendChild(rates);
+      if (view.multi) {
+        // Compact charts share this rate with the full-size buttons and Replay.
+        const select = el("select", "dh-pick-select");
+        select.setAttribute("data-chart-rate", "");
+        select.setAttribute("aria-label", "Chart playback speed");
+        for (const { rate } of view.rateButtons) {
+          const option = el("option", null, rate + "×");
+          option.value = String(rate);
+          select.appendChild(option);
+        }
+        select.value = String(view.rate);
+        select.addEventListener("change", () => { view.rate = +select.value; paintFrame(view); });
+        view.chartRate = select;
+        bar.appendChild(select);
+      }
 
       const hasLocations = view.primary.loc && view.primary.loc.length > 8;
       if (hasLocations) {
@@ -145,7 +174,8 @@ const DataTelemetryPlayer = (function () {
     function buildBrakingDuel(view) {
       const panel = el("details"), range = el("div");
       panel.setAttribute("data-braking-duel", "");
-      panel.appendChild(el("summary", null, "BRAKING ZONE DUEL"));
+      const title = el("summary", null, "BRAKING ZONE DUEL");
+      panel.appendChild(title);
       panel.appendChild(range);
       const inputs = ["Zone start", "Zone end"].map(function (label, i) {
         const wrap = el("label"), input = el("input", "dh-pick-select");
@@ -156,13 +186,15 @@ const DataTelemetryPlayer = (function () {
       });
       const result = el("div"); result.setAttribute("role", "status"); panel.appendChild(result);
       panel.appendChild(el("small", null, "Select a marker to seek by estimated distance from the start line. Brake 10% → 20% and throttle recovery 70% → 90% require two consecutive samples. A dash means no marker was detected."));
-      const same = view.primary.d.num === view.compare.d.num;
-      const names = [view.primary, view.compare].map(lane => dcode(lane.d) + (same && lane.sessionLabel ? " " + lane.sessionLabel : ""));
       // A cleared number field (or an incomplete number) is empty, distinct from a start at 0 m.
       const metres = (input) => input.value === "" ? NaN : Number(input.value);
       function refresh() {
         while (result.firstChild) result.removeChild(result.firstChild);
-        const analysis = DataTelemetryModel.brakingDuel(view.primary, view.compare, metres(inputs[0]), metres(inputs[1]));
+        const rival = view.pairIndex ? view.laps[view.pairIndex] : view.compare;
+        const same = view.primary.d.num === rival.d.num;
+        const names = [view.primary, rival].map(lane => dcode(lane.d) + (same && lane.sessionLabel ? " " + lane.sessionLabel : ""));
+        if (view.multi) title.textContent = "BRAKING ZONE DUEL · " + names.join(" vs ");
+        const analysis = DataTelemetryModel.brakingDuel(view.primary, rival, metres(inputs[0]), metres(inputs[1]));
         if (!analysis.available) { result.appendChild(el("p", null, analysis.reason)); return; }
         const change = +analysis.change.toFixed(3);
         const gain = change === 0 ? "No change to 0.001 s" : names[1] + (change < 0 ? " gained " : " lost ") + Math.abs(change).toFixed(3) + " s vs " + names[0];
@@ -191,7 +223,10 @@ const DataTelemetryPlayer = (function () {
           });
         }
       }
-      inputs.forEach(function (input) { input.addEventListener("change", refresh); }); refresh(); return panel;
+      view.refreshDuel = refresh;
+      inputs.forEach(function (input) { input.addEventListener("change", refresh); });
+      refresh();
+      return panel;
     }
     function setPlayLabel(view) {
       if (!view.playBtn) return;
@@ -258,7 +293,7 @@ const DataTelemetryPlayer = (function () {
           const drs = view.hasDrs ? el("small", "dh-glabel") : null;
           if (drs) top.insertBefore(drs, dl);
           row.append(top, inputs); board.appendChild(row);
-          return { spd, dl, gear, throttle, brake, rpm, drs, ref: i === 0 };
+          return { row, spd, dl, gear, throttle, brake, rpm, drs, ref: i === 0 };
         });
         card.appendChild(board);
         view.g = g;
@@ -438,7 +473,7 @@ const DataTelemetryPlayer = (function () {
       canvas.addEventListener("pointermove", scrub);
       function endScrub(ev) {
         if (pid === null || ev.pointerId !== pid) return;
-        if (pending && ev.type === "pointerup") scrub(ev);
+        if (ev.type === "pointerup" && Number.isFinite(ev.clientX)) scrub(ev);
         try { canvas.releasePointerCapture && canvas.releasePointerCapture(pid); } catch (e) {}
         pid = null; srect = null;
         if (!pending) view.updateSummary?.();

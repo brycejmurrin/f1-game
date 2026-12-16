@@ -45,9 +45,14 @@ export function classTokens() {
  *  minus the <script>/<link> tags, which are a projection of tools/manifest.cjs
  *  (written by gen-shell) and not DOM the page renders; counting them made
  *  every new js file a ratchet edit. */
+export const shellNodesIn = (html) =>
+  [...html.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)/g)].filter((m) => m[1] !== "script" && m[1] !== "link").length;
 export function shellNodes() {
-  return [...fs.readFileSync(path.join(ROOT, "index.html"), "utf8")
-    .matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)/g)].filter((m) => m[1] !== "script" && m[1] !== "link").length;
+  return shellNodesIn(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"));
+}
+/** shellNodes at a git ref (index.html's blob there), so a branch's own shell cut is booked by --lower-only. */
+export function shellNodesAt(ref) {
+  return shellNodesIn(cp.execFileSync("git", ["show", `${ref}:index.html`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 }));
 }
 
 const walkJs = (dir) => walkSource(dir, { match: (name) => name.endsWith(".js") });
@@ -272,6 +277,7 @@ export const AT_REF = {
   // Per-file additive test counts (friction r2 row 1): measured at the ref through the branch's own changed files.
   sourceSliceTests: (ref) => sourceSliceTestsAt(ref),
   implicitAsserts: (ref) => implicitAssertsAt(ref),
+  shellNodes: (ref) => shellNodesAt(ref),   // one file: its blob at the ref
 };
 
 /** Exact (slack 0) tree metrics with no at-ref measure: each sits at ceiling 0, where no count can fall below it, so

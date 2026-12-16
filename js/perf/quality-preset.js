@@ -209,7 +209,6 @@ const EXTREME_NOTE = " — DESKTOP, THREE.JS WEBGPU";
 const EXTREME_TITLE = "On WEBGL2 or WEBGPU (WGX) it looks like ULTRA.";
 const APEX_NOTE = " — DESKTOP WEBGPU", APEX_BLOCKED_NOTE = " — NEEDS DESKTOP WEBGPU";
 const APEX_TITLE = "APEX adds lighting and weather above EXTREME.";
-const RELOAD_DELAY_MS = 260;
 
 let curId = "high";
 let isMobile = false;
@@ -339,9 +338,10 @@ function paintGfx(note) {
   if (btn) btn.textContent = label() + (note || "");
 }
 
-function uiSelect() {
-  try { if (typeof GameAudio !== "undefined" && GameAudio.uiSelect) GameAudio.uiSelect(); } catch (_) { /* audio not up yet */ }
-}
+// The tap sound and the sentinel-disarming reload are RendererPicker's (js/perf/renderer-picker.js loads after
+// this file but before any tap), one copy for both controls (#12623). A harness without the picker stays silent.
+function picker(name) { return typeof RendererPicker !== "undefined" && RendererPicker[name] ? RendererPicker[name] : null; }
+function uiSelect() { const f = picker("uiSelect"); if (f) f(); }
 
 function inRace() {
   try {
@@ -370,10 +370,7 @@ function syncPack() {
   return false;
 }
 
-function reloadSoon() {
-  try { if (typeof PerfGov !== "undefined" && PerfGov.sentinelArm) PerfGov.sentinelArm(false); } catch (_) { /* no governor in a harness */ }
-  setTimeout(() => { try { location.reload(); } catch (_) { /* file:// / test host */ } }, RELOAD_DELAY_MS);
-}
+function reloadSoon() { const f = picker("reloadSoon"); if (f) f(); }
 
 function set(id, opts = {}) {
   const raw = presetById(id);
@@ -471,7 +468,7 @@ if (typeof document !== "undefined") {
 // cycle / PHONE_MAX_ID stay exported — unit seams (quality-preset-phone).
 return {
   init, set, cycle, current: () => (curId === "tv" ? "low" : shownId()), tvTier, defaultId, refresh: () => paintGfx(""),
-  maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX_NOTE, APEX_BLOCKED_NOTE, APEX, apexBlocked, HD_DIR, hdDelivery, hdUrl,
+  maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX, apexBlocked, HD_DIR, hdDelivery, hdUrl,
   hasShedExtras: () => detail() > 0 || (!phoneDetail() && SHED_ORDER.some(name => overrides()[name] === true)),
   shedFeature: name => SHED_ORDER.includes(name) && feature(name, false, true) && !feature(name),
   detail, feature, option, presetRule, presetDefault, supportsOption, choicesKey, needsBundle, setShed, setCinema, forceDetail, holdExtras, shed: () => _shed, cinema: () => _cinema, FEATURES, SHED_ORDER, LodLadder,

@@ -112,7 +112,7 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 
 Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Work on `codex/<slug>` and claim the issue before editing (§Every non-Claude host).
 
-For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script.
+For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script. It persists Node 22 (`.nvmrc`) for later `bash -lc` shells (as root also system-wide: `/usr/local/bin/node` and `/etc/profile.d`, the old node kept as `node.pre-apex`) and prints `node -v` in a new login shell; anything but v22 there fails the mesh-hash snapshots on unchanged code.
 
 Write the Hand-off block at the first push, add `lane:codex`, and use
 `owner: codex:<session id> until <ISO UTC>`. The board reports lapsed Codex leases as `FOREIGN-LAPSED`. Any authorized session can

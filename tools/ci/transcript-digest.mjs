@@ -27,7 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
-import { extractPage, normalize, attribution, contextRows, cacheBreaks, bashHead, bashShapes, denialsOf, methodOf } from "./session-transcript.mjs";
+import { extractPage, normalize, reconcileAttribution, contextRows, cacheBreaks, bashHead, bashShapes, denialsOf, methodOf } from "./session-transcript.mjs";
 
 // ---- redaction --------------------------------------------------------------------------------------------
 // Order matters: URLs before emails (a URL may hold an @), secrets before the generic long-hex fold.
@@ -76,9 +76,12 @@ export function digestSession(sess, texts) {
   if (!texts.length) return { ...head, unread: "no saved pages" };
   let events;
   try { events = texts.flatMap((t) => extractPage(t).events); } catch (e) { return { ...head, unread: `unparseable page: ${redact(e.message)}` }; }
-  const a = attribution(events, { created_at: sess.created_at, updated_at: sess.updated_at, ...(Number.isFinite(sess.cost_usd) ? { usage: { cost_usd: sess.cost_usd } } : {}) });
-  if (!a.ok) return { ...head, unread: `MISATTRIBUTED: ${redact(a.why.join("; "))}` };
-  if (a.warn.length) head.warn = a.warn.map(redact);
+  const meta = { created_at: sess.created_at, updated_at: sess.updated_at, ...(Number.isFinite(sess.cost_usd) ? { usage: { cost_usd: sess.cost_usd } } : {}) };
+  const r = reconcileAttribution(events, meta, "");
+  if (!r.ok) return { ...head, unread: `MISATTRIBUTED: ${redact(r.why.join("; "))}` };
+  events = r.events;
+  if (r.dropped) head.foreign_dropped = r.dropped;
+  if (r.warn.length) head.warn = r.warn.map(redact);
   const rows = normalize(events);
   const calls = rows.filter((r) => r.kind === "call" && r.tool && r.tool !== "SubagentHandback");
   const ctx = contextRows(events);

@@ -35,7 +35,7 @@ const ApexLobby = (function () {
   }
   const lapsOf = (c) => logOf(c).laps.map((l) => Object.assign({}, l));
   // __apex.reset() starts a new episode: each car's log restarts from its current lap (#11753; 2 → 1 is also an undo).
-  function clearLapLogs(cars) { for (const c of cars || []) lapLogs.delete(c); }
+  function clearLapLogs(cars) { for (const c of cars || []) lapLogs.delete(c); holdCars = null; }   // reset(): a new episode drops the hold (and the old car array it retained)
 
   // FLAG HOLD (flagHold(true)): finishDelay ends a race 3.5 s after the first
   // AI finisher (2.2 s after the last human), so the rest of the field never

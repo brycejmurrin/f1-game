@@ -1046,6 +1046,7 @@ const api = {
     return { idx: G.cars.indexOf(c), code: c.code, retired: true, why: c.dnf };
   },
   qualiSim: (playerTime) => G.qualiSim(playerTime),
+  qualiSheet: (op) => QualiNet.sheet(op),
   ratings(code) {
     const one = (c, tier, teamId, seat) => {
       const r = DriverRatings.get(c, tier, Career.devFor(teamId, seat));

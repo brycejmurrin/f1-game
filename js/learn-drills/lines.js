@@ -227,4 +227,3 @@ const LinesDrill = (function () {
     aim(id) { if (VARIANTS.some(v => v.id === id)) variant = id; return variant; },
     book: () => ({ runs: book.runs.map(r => ({ ...r, trace: r.trace.slice() })), answer: book.answer ? { ...book.answer } : null }) });
 })();
-Object.freeze(LinesDrill);

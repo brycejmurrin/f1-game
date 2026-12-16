@@ -387,6 +387,8 @@ function sentinelArm(on) {
             _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
             // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
             _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _lodFutile = false; _chaseMiss = 0;
+            // A short LOD reach and a refused drift step's retry wait are last race's verdicts too (#12609 G1).
+            _lodShort = false; _driftRetryMs = 0;
             _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
             _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
@@ -744,7 +746,8 @@ function setUserTier(n) {
   _userTier = t;
   _syncPresetDpr();
   _lodShort = _lodFutile = false;
-  _tierFutile = false; _chaseFutile = false;   // a new preset changes what a step means
+  // A new preset changes what a step means, so every futile latch it measured expires (#12609 G2).
+  _tierFutile = false; _chaseFutile = false; _xFutile = false; _scaleFutile = false;
   _scaleCap = Infinity; _armCapProbe();   // ...and what the frame costs, so the measured ceiling expires with it
   // Why: docs/GOVERNOR-RATIONALE.md §gov-36.
   if (t < prev) {

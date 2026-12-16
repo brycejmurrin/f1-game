@@ -39,6 +39,11 @@ var RaceMixAudition = (function () {
       if (get("music", false) && !audio.currentTrackId() && !audio.musicBackend() && audio.musicPlaybackGeneration && audio.stopMusicIfGeneration) {
         audio.startMusic(-1); current.music = audio.musicPlaybackGeneration();
       }
+      // Drive over a kerb at steady speed before the upshift. Feed the release
+      // frames too, so the short contact hold ends even with no live race loop.
+      for (const ms of [400, 800, 900, 1000, 1100]) later(ms, () => {
+        if (ownsEngine() && get("sfx", true)) audio.setEngine(0.45, 0, false, 0.45, 4, { onKerb: ms === 400 });
+      });
       later(1200, () => { if (ownsEngine() && get("sfx", true)) { audio.setEngine(0.85, 0, false, 0.8, 6); audio.setSkid(0.4); } });
       later(2400, () => {
         if (ownsEngine()) audio.setSkid(0);
