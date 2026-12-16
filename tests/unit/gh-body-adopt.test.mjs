@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { main, adoptCheck, redLandingReason, trainLeftOut } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
+import { handoffLease, leaseWord } from "../../tools/ci/lib/lease.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
 const NOW = Date.parse("2026-12-09T02:00:00Z");
@@ -16,6 +17,7 @@ function fixture(owner, { labels = [], comments = [], state = "open", conflict =
   return {
     writes, out, comments,
     changeHead: (sha) => { head = sha; },
+    setBody: (b) => { saved = b; },
     deps: {
       get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } }),
       checks: () => ({ json: checkRuns }), statuses: () => ({ json: statuses }),
@@ -295,4 +297,79 @@ test("--adopt re-owns a lapsed landing lease on a red `land` car (train left out
   const held = fixture(lapsed, { labels: ["land", "hold"], comments: [leftOut("feedc0de1122")], pr: { number: 7, mergeable_state: "clean" } });
   assert.equal(main(["--adopt", "--pr", "7"], held.deps), 1, "hold still vetoes");
   assert.deepEqual(held.writes, []);
+});
+
+// #12720: a same-owner release ends the prior adoption marker; they may adopt again on the same head.
+test("adopt → release → adopt by the same owner renews the receipt; another owner's adoption in between refuses", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  const marker1 = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) -->/.exec(f.writes[0][2]);
+  assert.ok(marker1, "first adoption writes a marker");
+  const receipt1 = marker1[1];
+
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0, f.out.join("\n"));
+  assert.equal(leaseWord(handoffLease(f.writes.at(-2)[2]).owner), "released", "release patches the hand-off");
+
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  const adoptWrites = f.writes.filter((w) => w[0] === "PATCH" && w[1] === "pulls/7");
+  const lastBody = adoptWrites.at(-1)[2];
+  const marker2 = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) -->/.exec(lastBody);
+  assert.ok(marker2, "second adoption refreshes the marker");
+  assert.notEqual(marker2[1], receipt1, "receipt id changes after release");
+  const postLines = f.writes.filter((w) => w[0] === "POST").map((w) => w[2].split(/\r?\n/, 1)[0]);
+  assert.equal(postLines.filter((l) => l.startsWith("adopts PR #7")).length, 2, "two adopt comments");
+  assert.equal(handoffLease(lastBody).owner, ME, "lease names the adopter");
+
+  // Renew lease on the same head with the stale marker, then adopt again with a new receipt.
+  const g = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], g.deps), 0);
+  assert.equal(main(["--pr", "7", "--lease", "4h", "--head", "--owner", ME], g.deps), 0);
+  const staleMarker = /receipt ([a-f0-9-]{36})/.exec(g.writes.find((w) => w[0] === "POST")?.[2] || "")?.[1];
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 0, g.out.join("\n"));
+  const refreshed = /receipt ([a-f0-9-]{36})/.exec(g.writes.at(-1)[2])?.[1];
+  assert.notEqual(refreshed, staleMarker);
+
+});
+
+test("another owner's release refuses a prior adopter when the body still shows their live lease", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  const staleLiveBody = f.writes[0][2];
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  f.setBody(staleLiveBody);
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 3);
+  assert.equal(f.out.at(-1), "gh-body: #7 ownership changed since the adoption receipt.");
+  assert.equal(f.writes.length, writesBefore);
+});
+
+test("same-owner release with a renewed live lease refreshes only the adoption marker", () => {
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--pr", "7", "--lease", "4h", "--head", "--owner", ME], f.deps), 0);
+  const ownerBefore = handoffLease(f.writes.at(-1)[2]).owner;
+  const untilBefore = handoffLease(f.writes.at(-1)[2]).until;
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.equal(f.writes.length, writesBefore + 2, "one marker PATCH and one adopt comment");
+  const patched = f.writes.at(-2)[2];
+  assert.equal(handoffLease(patched).owner, ownerBefore);
+  assert.equal(handoffLease(patched).until, untilBefore);
+});
+
+test("a live lease held by another owner refuses the prior adopter with nothing written", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 1);
+  assert.equal(f.writes.length, writesBefore);
 });
