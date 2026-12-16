@@ -118,4 +118,3 @@ const RainDrill = (function () {
 
   return Object.freeze({ define, begin, sample, score, MEDALS });
 })();
-Object.freeze(RainDrill);
