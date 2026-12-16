@@ -350,7 +350,7 @@ const ThumbTrainer = (function () {
         const off = document.createElement("canvas"), ox = off.getContext?.("2d");
         layer = null;
         if (ox) {
-          off.width = sketch.width || W; off.height = sketch.height || H;
+          off.width = sketch.width; off.height = sketch.height;   // sized ≥ 1 by the fit pass
           const d = off.width / W;
           ox.setTransform?.(d, 0, 0, d, 0, 0);
           layer = { off, ...paintStatic(ox, W, H) };
@@ -619,6 +619,8 @@ const ThumbTrainer = (function () {
       cue.hidden = false; nodes["tt-explore"].hidden = true; nodes["tt-drill"].hidden = false; nodes["tt-view"].textContent = "PEDALS";
       nodes["tt-view"].setAttribute("aria-label", "Pedal explorer");
       observer?.disconnect();
+      // Free the offscreen sketch layer's backing store (iOS counts canvas memory against the page).
+      if (layer) { layer.off.width = 0; layer.off.height = 0; layer = null; layerKey = null; }
       cancelAnimationFrame(pending);
       cancelAnimationFrame(chartFrame);
       pending = 0; chartFrame = 0;

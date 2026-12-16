@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const require = createRequire(import.meta.url);
 const src = rel => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
@@ -256,4 +257,36 @@ test("a drill frame blits the cached sketch layer and strokes only the dot, whic
   const last = dots.slice(-3);
   assert.equal(last.length, 3);
   assert.ok(new Set(last.map(p => p.join(","))).size === 3, "the dot moves with t: " + JSON.stringify(last));
+});
+
+// #12510 U10: the cached layer is keyed on corner and canvas size, so a corner change or a resize repaints it, a
+// steady drill reuses it, and close() frees its backing store.
+test("the sketch layer is rebuilt on a corner change or a resize, reused otherwise, and freed on close (#12510 U10)", () => {
+  const layers = [];
+  const h = runHarness(canvas => {
+    if (!canvas.id) layers.push(canvas);
+    const ctx = canvasCtx();
+    ctx.measureText = () => ({ width: 1 });
+    return ctx;
+  });
+  const sketch = h.dom.byId("tt-sketch");
+  sketch._rect = { left: 0, top: 0, right: 300, bottom: 150, width: 300, height: 150 };
+  sketch.width = 300; sketch.height = 150;
+  h.go();
+  h.frame(16); h.frame(16); h.frame(16);
+  const painted = new Set(layers).size;
+  assert.ok(painted >= 1, "a layer was painted");
+  h.frame(16); h.frame(16);
+  assert.equal(new Set(layers).size, painted, "steady frames reuse the layer");
+
+  h.s.choose("T1");
+  assert.equal(new Set(layers).size, painted + 1, "a corner change repaints the layer");
+
+  sketch.width = 600; sketch.height = 300;
+  h.s.choose("T1");                     // same corner, new backing size
+  assert.equal(new Set(layers).size, painted + 2, "a resize repaints the layer");
+
+  const lastLayer = layers.at(-1);
+  h.s.close();
+  assert.equal(lastLayer.width, 0, "close() frees the layer's backing store");
 });
