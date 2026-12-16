@@ -233,3 +233,21 @@ test("P4 (#10522): a failed LOD-reach step does not skip the LOD rung in the nex
   assert.equal(PerfGov.lodReach(), 1, "the unhelpful cut was restored");
   assert.equal(race(), true, "race 2 trials it again: sentinelArm(true) cleared _lodFutile");
 });
+
+test("#12609 G1: a race that ends on a short LOD reach starts the next race at full reach", () => {
+  const raw = { "apex26.gfxx.lodReach": "1" };
+  const store = { raw: (k) => (k in raw ? raw[k] : null), rawSet() {}, rawDel() {}, get: (k, d) => d, set() {} };
+  const ctx = vm.createContext({ Log: { info() {}, warn() {}, debug() {} }, GameStore: { store }, window: { __APEX_BUILD: 1 },
+    GfxQuality: { detail: () => 1, shed: () => 0, feature: () => false, SHED_ORDER: [] } });
+  const PerfGov = vm.runInContext(SRC + ";PerfGov", ctx, { filename: absSrc("js/perf/governor.js") });
+  PerfGov.init({ isMobile: false, getRenderScale: () => 1, setRenderScale: () => false });
+  PerfGov.setAutoRes(false);
+  // The short reach helps (it halves the over-budget cost), so its verify keeps it for the rest of the race.
+  PerfGov.sentinelArm(true);
+  for (let i = 0; i < 3000; i++) PerfGov.tick(i % 20 === 0 ? 10 : (PerfGov.lodReach() < 1 ? 22 : 34));
+  assert.equal(PerfGov.lodReach(), 0.75, "race 1 ends on the short LOD reach");
+  PerfGov.cleanRace();
+  PerfGov.sentinelArm(false);
+  PerfGov.sentinelArm(true);
+  assert.equal(PerfGov.lodReach(), 1, "sentinelArm(true) restores full reach for race 2");
+});

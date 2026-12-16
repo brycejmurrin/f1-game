@@ -80,7 +80,7 @@ var RivalAudio = (() => {
     const closing = Math.max(-90, Math.min(90, +approach || 0));
     return Math.max(0.80, Math.min(1.25, SPEED_OF_SOUND / (SPEED_OF_SOUND - closing)));
   }
-  function passByPan(lat, arc) {
+  function rivalPanPlayerFrame(lat, arc) {
     return PAN_MAX * Math.max(-1, Math.min(1, (+lat || 0) / Math.max(3, Math.abs(+arc || 0) + 3)));
   }
   // URL labs (?lab=a,b): read once at module eval. No store key.
@@ -173,6 +173,7 @@ var RivalAudio = (() => {
   function applyPassBy(rows) {
     if (!voices || !actx) return;
     const t = actx.currentTime || 0;
+    const basis = listenerBasis();
     for (let i = 0; i < SLOTS; i++) voiced[i] = false;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -186,7 +187,7 @@ var RivalAudio = (() => {
       v.level = passByGain(dist, r.arc) * motion;
       aimParam(v.gain.gain, v.level * mix, t, 0.10, EPS_ON ? EPS_GAIN : undefined);
       aimParam(v.src.playbackRate, passByDoppler(r.approach), t, 0.08, EPS_ON ? EPS_RATE : undefined);
-      aimParam(v.pan.pan, passByPan(r.lat, r.arc), t, 0.06, EPS_ON ? EPS_PAN : undefined);
+      aimParam(v.pan.pan, rivalPan(basis, r), t, 0.06, EPS_ON ? EPS_PAN : undefined);
       const cut = Math.max(700, Math.min(2400,
         2400 * Math.pow(REF / Math.max(dist, REF), 0.35)));
       aimParam(v.filt.frequency, cut, t, 0.12, EPS_ON ? EPS_CUT : undefined);
@@ -452,11 +453,13 @@ var RivalAudio = (() => {
   function bind(host) { poolHost = host; }
   function H() { return poolHost; }
 
-  function rivalPanPlayerFrame(lat, arc) {
-    return 0.85 * Math.max(-1, Math.min(1, lat / Math.max(3, Math.abs(arc) + 3)));
+  function listenerBasis() {
+    return typeof GameCams !== "undefined" && GameCams.getListenerBasis ? GameCams.getListenerBasis() : null;
   }
-  function rivalPanFromCamera(basis, wx, wz) {
-    const dx = wx - basis.x, dz = wz - basis.z;
+  // A rival's engine note and passing air must move together across the picture.
+  function rivalPan(basis, r) {
+    if (!basis || !basis.external || r.wx == null || r.wz == null) return rivalPanPlayerFrame(r.lat, r.arc);
+    const dx = r.wx - basis.x, dz = r.wz - basis.z;
     const lat = dx * basis.rightX + dz * basis.rightZ;
     const arc = dx * basis.fwdX + dz * basis.fwdZ;
     return rivalPanPlayerFrame(lat, arc);
@@ -608,7 +611,7 @@ var RivalAudio = (() => {
     const t = h.now();
     const dt = _rivalRevSmT > 0 ? Math.min(0.05, t - _rivalRevSmT) : 1 / 60;
     _rivalRevSmT = t;
-    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis ? GameCams.getListenerBasis() : null;
+    const basis = listenerBasis();
     const panExternal = !!(basis && basis.external);
     if (_rivalPanExternal !== null && panExternal !== _rivalPanExternal) {
       for (let i = 0; i < rivalVoices.length; i++) {
@@ -646,9 +649,7 @@ var RivalAudio = (() => {
       const lat = +r.lat || 0, arc = +r.arc || 0;
       const dist = Math.hypot(lat, arc);
       if (!(dist < RIVAL_RANGE)) { h.aimGain(v.gain, 0, t, 0.12); continue; }
-      let pan;
-      if (panExternal && basis && r.wx != null && r.wz != null) pan = rivalPanFromCamera(basis, r.wx, r.wz);
-      else pan = rivalPanPlayerFrame(lat, arc);
+      const pan = rivalPan(basis, r);
       const _pp = v.pan.pan._apexPanTgt;
       if (_pp === undefined || Math.abs(_pp - pan) >= 0.004) {
         v.pan.pan.setTargetAtTime(pan, t, 0.06); v.pan.pan._apexPanTgt = pan;
@@ -721,8 +722,10 @@ var RivalAudio = (() => {
       freq = 420 + 180 * k; q = 0.9; fType = "lowpass";
     }
     peak *= h.clamp01(near != null ? near : 1) * 0.9 * (player ? 1 : tune.rivals);
-    v.player = !!player;
+    // Tyre squeal shares these pooled voices but is independent of the impact slider.
+    if (kd !== "squeal" && h.impactLevel) peak *= h.impactLevel();
     if (!(peak > 0.001)) return false;
+    v.player = !!player;
     v.filt.type = fType;
     v.filt.Q.value = q;
     v.filt.frequency.cancelScheduledValues(t);
@@ -747,8 +750,7 @@ var RivalAudio = (() => {
     const key = carKey | 0;
     if (contactCdHit(key, t)) { contactDeniedCd++; return false; }
     let pan = 0, dist = CONTACT_REF;
-    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis
-      ? GameCams.getListenerBasis() : null;
+    const basis = listenerBasis();
     if (basis && wx != null && wz != null && isFinite(+wx) && isFinite(+wz)) {
       const dx = +wx - basis.x, dz = +wz - basis.z;
       dist = Math.hypot(dx, dz);

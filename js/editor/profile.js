@@ -11,10 +11,11 @@ const DesignerProfile = (function () {
   const S = TrackShape;
   const PAD = 3;
   const MIN_SPAN = 8;
-  // Select-without-move: below these thresholds a press only selects (height unchanged).
-  const DRAG_MOUSE = 6, DRAG_TOUCH = 10, TOUCH_ARM_MS = 140;
+  // Select-without-move: below DesignerCanvas's DRAG_* thresholds a press only
+  // selects (height unchanged). Pick and drag thresholds are the map's own
+  // (one home, read at create(): canvas.js loads first in LAZY_EDITOR).
+  const TOUCH_ARM_MS = 140;   // canvas.js keeps its copy private (#12611 follow-up)
   const KEY = Object.freeze({ rise: 1, riseBig: 5 });
-  const HIT_PX = 28, HIT_TOUCH = 44;   // ≥44 px under a finger (WCAG / Bryce mobile)
   const GRIP_R = 7, GRIP_R_TOUCH = 12;
   const LABEL_FONT = "11px system-ui, sans-serif";
   const lim = () => (typeof CustomTracks !== "undefined" && CustomTracks.LIMITS) || { rise: 60 };
@@ -30,6 +31,7 @@ const DesignerProfile = (function () {
   function create(canvas, hooks) {
     hooks = hooks || {};
     const COL = (typeof DesignerCanvas !== "undefined" && DesignerCanvas.COL) || {};
+    const { HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH } = DesignerCanvas;   // ≥44 px under a finger (WCAG)
     const g = canvas.getContext("2d");
     canvas.tabIndex = 0;
     let W = Math.max(1, canvas.width || 300), H = Math.max(1, canvas.height || 72), ratio = 1;
@@ -188,7 +190,7 @@ const DesignerProfile = (function () {
       if (ev.pointerType) ptype = ev.pointerType;
       if (!drag || drag.id !== ev.pointerId || !tr) return;
       const p = local(ev);
-      if (drag.range) { choose(drag.anchor, hit(p.x, p.y)); render(); return; }
+      if (drag.range) { choose(drag.anchor, hit(p.x, p.y)); schedule(); return; }
       const dy = p.y - drag.y0;   // vertical only — ignore dx
       if (!drag.moved) {
         const thresh = (drag.touch || ptype === "touch") ? DRAG_TOUCH : DRAG_MOUSE;
@@ -200,7 +202,7 @@ const DesignerProfile = (function () {
       }
       const next = clampH(drag.h0 - dy * drag.mpp);
       paintLive(drag.i, next);
-      render();
+      schedule();
     }
     function onUp(ev) {
       if (drag && drag.id === ev.pointerId) {
@@ -279,8 +281,21 @@ const DesignerProfile = (function () {
       g.beginPath();
       for (let k = 0; k <= n; k++) { const x = X(k / n * tr.total), y = Y(hs[k % n]); k ? g.lineTo(x, y) : g.moveTo(x, y); }
     }
+    // A pointermove burst paints once per frame, like DesignerCanvas.schedule (#10174, #12608);
+    // every other repaint is immediate and drops a pending frame.
+    let rafId = 0;
+    function schedule() {
+      if (destroyed || rafId) return;
+      if (typeof requestAnimationFrame !== "function") { render(); return; }
+      rafId = requestAnimationFrame(() => { rafId = 0; render(); });
+    }
+    function dropFrame() {
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     function render() {
       if (destroyed) return;
+      dropFrame();
       const arrows = sel >= 0 ? "own" : "pass";
       if (canvas.dataset && canvas.dataset.arrows !== arrows) canvas.dataset.arrows = arrows;
       const name = label();
@@ -405,6 +420,7 @@ const DesignerProfile = (function () {
       destroy() {
         if (destroyed) return;
         destroyed = true;
+        dropFrame();
         for (const [type, fn] of [["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onCancel], ["lostpointercapture", onCancel], ["keydown", onKey]]) canvas.removeEventListener(type, fn);
         if (ro) ro.disconnect();
         reset();
@@ -414,6 +430,11 @@ const DesignerProfile = (function () {
     return api;
   }
 
-  return { create, HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH, fmtKm };
+  // The thresholds re-export DesignerCanvas's (read live, so profile.js still loads alone for fmtKm).
+  return {
+    create, fmtKm,
+    get HIT_PX() { return DesignerCanvas.HIT_PX; }, get HIT_TOUCH() { return DesignerCanvas.HIT_TOUCH; },
+    get DRAG_MOUSE() { return DesignerCanvas.DRAG_MOUSE; }, get DRAG_TOUCH() { return DesignerCanvas.DRAG_TOUCH; },
+  };
 })();
 Object.freeze(DesignerProfile);

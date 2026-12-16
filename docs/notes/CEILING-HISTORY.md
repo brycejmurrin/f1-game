@@ -4547,3 +4547,7 @@ Measured on 7ab5201a merged with tip 0529c9e7 (net, whole PR). Bryce's `ratchet-
 `js/ui/select-screen.js lines` 1465 → **1466** (+1). The picked class name on the Race Settings car button and its label.
 The earlier `js/car/car3d.js lines` +14 row is dropped: the merged tree needs no car3d raise.
 Fragment: `ratchets.d/codex--class-studio.json`.
+## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
+
+`(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
+`(tree) eagerCodeBytes` 4095912 → **4096083** (+171). Inside the 5000 B absorb: the 180 s `MenuTeardown` guard expiry now clears `quitInProgress` and flushes carried quit tails (no elapsed-time gate: `performance.now()` lags across iOS sleep); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.

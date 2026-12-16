@@ -102,7 +102,7 @@ var GameAudioSignal = (function () {
       if (!v && blipVoices.length < BLIP_POOL) {
         const osc = host.context().createOscillator();
         const g = host.context().createGain();
-        g.gain.value = 0.0001;
+        g.gain.value = 0;
         osc.connect(g).connect(host.bus());
         osc.start(0);
         v = { osc, g, freeAt: 0 };
@@ -135,6 +135,8 @@ var GameAudioSignal = (function () {
       osc.frequency.setValueAtTime(freq, t0);
       if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
       env(g, t0, peak, attack, decay);
+      // The exponential envelope stops above zero. Silence the still-running oscillator before reuse.
+      g.gain.linearRampToValueAtTime(0, t0 + dur + 0.005);
     }
 
     function blipStats() {

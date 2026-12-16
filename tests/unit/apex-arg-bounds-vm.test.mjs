@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
-const MAX_STEPS = 60 * 60 * 60;   // ApexLobby.MAX_STEPS (js/agent/apex-lobby.js)
 
 test("pair()/jam() refuse a non-finite argument and leave state and progress alone", async () => {
   const g = await createGame({ track: "monza" });
@@ -47,6 +47,8 @@ test("race({laps}) is rounded and bounded; step(dt, n) is capped and says so", a
     // Count ticks without running physics: tick() reads G.update each call.
     const real = G.update;
     let ticks = 0;
+    const MAX_STEPS = vm.runInContext("ApexLobby.MAX_STEPS", g.ctx);   // the real cap, never a hand copy (#12599)
+    assert.ok(Number.isInteger(MAX_STEPS) && MAX_STEPS > 3, "ApexLobby.MAX_STEPS " + MAX_STEPS);
     G.update = () => { ticks++; };
     try {
       const r = A.step(1 / 60, 1e9);

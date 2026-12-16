@@ -841,3 +841,25 @@ test("pan pointermoves coalesce into one render per flushed frame, like a drag (
   assert.equal(queue.size, 0, "release renders now and drops the pending frame");
   assert.equal(h.ev.changes.length, 0, "a pan never edits the road");
 });
+
+// #12608 B3: onWheel rendered synchronously per event; a trackpad sends several per frame.
+test("a wheel burst zooms per event but renders once per frame", () => {
+  const h = boot();
+  const queue = new Map();
+  let rid = 1;
+  h.ctx.requestAnimationFrame = (fn) => { const id = rid++; queue.set(id, fn); return id; };
+  h.ctx.cancelAnimationFrame = (id) => { queue.delete(id); };
+  const flush = () => { const due = [...queue.values()]; queue.clear(); for (const fn of due) fn(); return due.length; };
+  h.cv.render();
+  h.rec.strokes.length = 0;
+  const s0 = h.cv.view().scale;
+  for (let k = 0; k < 10; k++) h.dom.dispatch(h.canvas, { type: "wheel", deltaY: -40, clientX: 200, clientY: 200, preventDefault() {} });
+  assert.equal(h.rec.strokes.length, 0, "zero synchronous renders during the burst");
+  assert.ok(h.cv.view().scale > s0 * 1.7, "every event still zooms: " + s0 + " → " + h.cv.view().scale);
+  assert.equal(queue.size, 1, "one frame pending, not ten");
+  assert.equal(flush(), 1);
+  assert.ok(h.rec.strokes.length > 0, "the flushed frame rendered");
+  const oneFrame = h.rec.strokes.length;
+  h.cv.render();
+  assert.equal(h.rec.strokes.length, oneFrame * 2, "the flushed frame is exactly one render");
+});

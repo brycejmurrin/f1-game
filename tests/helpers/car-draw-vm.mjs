@@ -20,6 +20,7 @@
  * `career`: null (no career) or { teamId: fitted setup } — Career.aiSetup's
  * R&D shelves; v.careerOn(map) engages one later. Every team's factory build is
  * WORKS (each category "w:<id>"), and resolveSetup lays a setup over it.
+ * `damp`: deps.damp (default: hold the current value; pass (a, b) => b to settle at once).
  * `decalCache: false` leaves js/car/decal-cache.js (LAZY_DECAL_CACHE) unloaded: car-draw's stub then asks its door. */
 import fs from "node:fs";
 import vm from "node:vm";
@@ -36,7 +37,7 @@ const CATALOG = ["aero", "floor", "engine", "ers", "gearbox", "suspension", "bra
 export const WORKS = Object.freeze(Object.fromEntries(CATALOG.map((c) => [c.id, "w:" + c.id])));
 
 export { run as runInVm };
-export function carDrawVm({ casters = false, cam = "chase", legends = false, playerParts = { aero: "hi-df", tyres: "soft" }, career = null, livery = null, carMesh = null, decalCache = true } = {}) {
+export function carDrawVm({ casters = false, cam = "chase", legends = false, playerParts = { aero: "hi-df", tyres: "soft" }, career = null, livery = null, carMesh = null, decalCache = true, damp = (a) => a } = {}) {
   const rec = { builds: [], wheels: 0, freed: 0, draws: [], flaps: [], mats: [] };
   const stored = { hudMirror: "on" };
   const classes = new Set();
@@ -164,7 +165,7 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
       if (viewLivery !== undefined) record.viewLivery = viewLivery;
       rec.flaps.push(record);
     },
-    damp: (a) => a, isTimeTrial: () => false, isQuali: () => false,
+    damp, isTimeTrial: () => false, isQuali: () => false,
   });
 
   // makeCars' field for the menu's pick (G.teamIdx / G.driverIdx): every real

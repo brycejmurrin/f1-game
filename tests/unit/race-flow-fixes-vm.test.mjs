@@ -1495,3 +1495,28 @@ test("#11946 B1 a stopped car with pitState set, off the pit-lane polygon, raise
     assert.ok(y && y.cause === "YELLOW", `control: the same car out of the pits raises a yellow (${JSON.stringify(y)})`);
   } finally { g.close(); }
 });
+
+test("reset() drops a flagHold and the old race's car array it retained (#12599)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const a = g.apex;
+    a.headless(true);
+    assert.equal(a.flagHold(true).on, true);
+    a.reset(0.1, 0);
+    assert.equal(a.flagHold().on, false, "a hold survived reset()");
+  } finally { g.close(); }
+});
+
+test("agent query() rows report the same side as describe() (#12599: the dead sideSel key is gone)", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const a = g.apex;
+    a.go();
+    a.jump(0.05, 60, 0);
+    const q = a.query({ limit: 40 });
+    assert.ok(q.instances.length > 0, "query() found no props");
+    for (const r of q.instances) assert.equal(r.side, a.describe(r.id).side, r.id);
+  } finally { g.close(); }
+});

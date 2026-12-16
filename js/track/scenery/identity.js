@@ -54,6 +54,15 @@ const SceneryIdentity = (function () {
       const t = [track.tx[k], track.ty[k], track.tz[k]];
       const u = upOf(track, k);
       const b = [r, u, t];
+      // Overhead slab intentionally spans tarmac (cars pass under) → RAW.
+      const span = hw[k] * 2 + (pierGap + pierW) * 2 + 1.5;
+      // A refused deck (invalid frame, supportClear) returns false: no piers and
+      // no soffit either, or they stand under a deck that never stood (#12627 A2,
+      // #12687). The deck goes first so a refusal returns before any emission.
+      if (!overheadSpan({
+        id: `underpass-${k}`, frac: s, clearance: clearH,
+        thickness: thick, depth, span, color: col,
+      })) return;
       // Piers sit beyond the road edge — full-footprint guard (not single-point).
       for (const side of [-1, 1]) {
         const a = anchor(k, side, pierGap + pierW / 2);
@@ -65,14 +74,6 @@ const SceneryIdentity = (function () {
         addBox(out, vadd(a.c, a.u, pierSz[1] / 2), pierSz, col, [a.r, a.u, a.t]);
         blockAt(k, side, pierGap, depth * 0.25);
       }
-      // Overhead slab intentionally spans tarmac (cars pass under) → RAW.
-      const span = hw[k] * 2 + (pierGap + pierW) * 2 + 1.5;
-      // A refused deck (invalid frame, supportClear) returns false: no soffit
-      // either, or a plate floats over the road where no deck stands (#12627 A2).
-      if (!overheadSpan({
-        id: `underpass-${k}`, frac: s, clearance: clearH,
-        thickness: thick, depth, span, color: col,
-      })) return;
       // Underside soffit — slightly lighter so the portal mouth reads. It
       // hangs just BELOW the deck (the deck occupies clearance..+thickness);
       // centred inside the slab it could never render.

@@ -1546,7 +1546,7 @@
         const k = K(sf);
         building(k, side, 12, 22, 28, 24, { kind: "tiered",
           wall: [0.82, 0.80, 0.75], window: WIN, floor: 4.5,
-          lit: true, windowCol: WINLIT, setback: true,
+          lit: true, windowCol: WINLIT,
         });
         const a = anchor(k, side, 31);
         const b = [a.r, a.u, a.t];

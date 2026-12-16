@@ -87,7 +87,7 @@
       // fields and vine rows up to 20 m under the hillside. Residue classes
       // here: crop field 0 / 0.09 (alternating per field), vine earth 0.03,
       // vine rows 0.06.
-      const { drape, drapeRun } = api;
+      const { drapeRun } = api;
 
       // --- guards ------------------------------------------------------
       // 3.8 km of lap means the far side of the circuit is only ~120 m away

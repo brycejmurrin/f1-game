@@ -99,6 +99,20 @@ test("DrillCard: Escape/R are inert under the pause menu and in inputs; NaN keep
   assert.equal(C.read(store)["a|b"].best, 5);
 });
 
+// #12616: a non-finite score prints "—", never "NO MEDAL · NaN".
+test("DrillCard.show: a non-finite value prints a dash, not NaN", () => {
+  const { ctx } = load(["js/learn-drills/drill-card.js"]);
+  let card = null;
+  ctx.document.body.append = (c) => { card = c; };
+  const medalText = (value) => {
+    ctx.DrillCard.show({ title: "x", value, unit: "m" }, { retry() {}, back() {} });
+    const find = (n) => !n || typeof n !== "object" ? null : n.id === "drill-card-medal" ? n : (n.children || []).map(find).find(Boolean) || null;
+    return find(card)?.textContent;
+  };
+  for (const value of [NaN, Infinity, undefined]) assert.equal(medalText(value), "NO MEDAL · —", String(value));
+  assert.equal(medalText(2.25), "NO MEDAL · 2.3 m", "a finite value still prints");
+});
+
 test("registry tick: a throwing sample does not propagate and drops the run", () => {
   const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
   ctx.DrillRegistry.define({ id: "t", lesson: "t", goal: "g", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
@@ -572,4 +586,26 @@ test("#11663 H3: the pit duel's out-lap ends (no stale \"out-lap\") when a new r
   assert.equal(w.ctx.UndercutDrill.state().driveResult, null, "no time was recorded");
   assert.equal(vm.runInContext("SimDrill.shown()", w.ctx), null, "no card over the new race");
   assert.equal(w.frames.length, 0, "no frame loop left running");
+});
+
+// #12619: the grip sample ran a second RaceInsights summary() each tick; the host now hands it the tick's own.
+test("registry tick + grip sample: one summary() per tick, and sample reads the host's summary", () => {
+  const { ctx } = load(["js/learn-drills/registry.js", "js/learn-drills/grip.js"],
+    { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.document.createElement = () => Object.assign(el(), { getContext: () => null });   // the grip widget's canvas
+  let calls = 0;
+  const insights = { summary: () => { calls++; return { drill: { mode: "grip", done: false, apexProg: 1e9 } }; } };
+  const player = { prog: 1, px: 0, speed: 80, axFrac: 0.8, axEstSm: -40, frontUtil: 0.5, rearUtil: 0.4, brakeDemand: 0.9 };
+  const { G } = makeG({ raceDirtyAir: "x", player, raceT: 0 });
+  G.coach.insights = insights;
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, insights: () => insights });
+  assert.equal(host.launch("grip"), true, host.failure());
+  G.state = "race";
+  G.track = {};   // port.physState() (DrillRegistry.physOf) reads the player above
+  for (let k = 1; k <= 3; k++) { G.raceT = k * 0.1; G.player.prog = 1 + k; host.tick(); }
+  assert.equal(calls, 3, "one summary() per tick: the sample reuses the host's");
+  assert.equal(host.state().live, true, "the run is live");
+  const acc = host.active().run.acc;
+  assert.equal(acc.n, 3, "the grip sample ran each tick");
+  assert.ok(acc.zoneS > 0, "the zone opened on the host's summary (apexProg)");
 });

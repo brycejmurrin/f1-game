@@ -69,6 +69,7 @@ const SettingDeps = (function () {
   const layer = (slider, toggle, name) => ({ key: "layer-" + toggle, ids: [slider], parent: toggle, reason: name + " layer is off" });
   const touchDriving = () => typeof Input === "undefined" ? null : Input.touchDrivingControls?.() ?? null;
   const padAvailable = () => typeof Input === "undefined" ? null : Input.physicalPadAvailable?.() ?? null;
+  const motionAllowed = () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null);
   const RULES = Object.freeze([
     // A container rule first: its re-enable runs before a narrower rule re-greys a control inside it.
     // SOUND EFFECTS row AND the master speaker button (engine.js sfxOk).
@@ -112,16 +113,19 @@ const SettingDeps = (function () {
       parent: "pm-metrics", reason: "OVERLAY is OFF" },
     { key: "xr-off", ids: ["pm-xr-backend", "pm-xr-input"], runtime: true, parent: "pm-xr-mode", reason: "VR MODE is OFF" },
     { key: "vignette-motion", ids: ["pm-speedvig"], runtime: true, reason: "Off under REDUCE MOTION",
-      when: () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null) },
+      when: motionAllowed },
     // The intro never plays under REDUCE MOTION (title-fx.js); the effective mode folds in the OS setting.
     { key: "intro-motion", ids: ["pm-titleintro", "pm-replay-intro"], reason: "Off under REDUCE MOTION",
-      when: () => (typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() !== "reduce" : null) },
+      when: motionAllowed },
     layer("as-t-whine", "as-l-whine", "TURBO"),
     layer("as-t-harvest", "as-l-harvest", "HARVEST"),
     layer("as-t-boost", "as-l-ers", "ERS"),
     layer("as-t-wind", "as-l-wind", "WIND"),
     layer("as-t-tyres", "as-l-screech", "TYRES"),
     layer("as-t-brakes", "as-l-brakes", "BRAKES"),
+    { key: "layer-as-l-kerb", ids: ["as-t-kerb", "as-t-kerb-pitch"], parent: "as-l-kerb", reason: "KERB layer is off" },
+    layer("as-t-crowd", "as-l-crowd", "CROWD"),
+    layer("as-t-weather", "as-l-weather", "WEATHER"),
     layer("as-t-rivals", "as-l-rivals", "RIVALS"),
     layer("as-t-rev", "as-l-reverb", "SPACE"),
     layer("as-t-ovr", "as-l-overrun", "OVERRUN"),
@@ -148,7 +152,9 @@ const SettingDeps = (function () {
      why(S) picks it from what the screen shows (null: no own text); `link` is
      an existing status line the control is also described by. Evidence per
      row: docs/notes/UI-FIX-GREYOUT-2026-10-18.md. */
-  const PASTE = "Paste a CLIENT ID first", CONNECT = "CONNECT Spotify first";
+  const CONNECT = "CONNECT Spotify first";
+  const spState = s => typeof Native !== "undefined" && Native.isNative() ? "native" : s.data("as-sp-wrap", "spState");
+  const account = { off: "Save a CLIENT ID first", connecting: "Connecting…", connected: "Already connected", native: "Use the web version" };
   const soundOff = (s) => s.on("soundbtn") === false;
   const EXPLAIN = Object.freeze([
     // SETTINGS › CONTROLS
@@ -166,22 +172,22 @@ const SettingDeps = (function () {
     // MUSIC & SOUND
     { key: "why-battle", ids: ["as-battle-ahead-closing", "as-battle-ahead-opening", "as-battle-behind-closing", "as-battle-behind-opening"],
       why: (s) => (soundOff(s) ? "Turn SOUND on" : "Turn BATTLE TONES on"), link: "as-battle-status" },
-    { key: "why-voice", ids: ["as-v-control-pitch", "as-v-control-rate", "as-v-coach-pitch", "as-v-coach-rate", "as-v-radio-pitch", "as-v-radio-rate"],
+    { key: "why-voice", ids: ["as-v-control-level", "as-v-coach-level", "as-v-radio-level", "as-v-control-pitch", "as-v-control-rate", "as-v-coach-pitch", "as-v-coach-rate", "as-v-radio-pitch", "as-v-radio-rate"],
       why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-voices-note" },
-    { key: "why-ann-voice", ids: ["as-v-announcer-pitch", "as-v-announcer-rate"], why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-ann-note" },
+    { key: "why-ann-voice", ids: ["as-v-announcer-level", "as-v-announcer-pitch", "as-v-announcer-rate"], why: (s) => (soundOff(s) ? "Turn SOUND on" : null), link: "as-ann-note" },
     { key: "why-mix-test", ids: ["as-mix-test"], why: (s) => (soundOff(s) ? "Turn SOUND on" : "Test already playing") },
     { key: "why-mix-stop", ids: ["as-mix-stop"], why: "No test playing" },
     // SPOTIFY (MUSIC & SOUND fold and the sheet; spotify.js paints #as-sp-wrap data-sp-state)
-    { key: "why-sp-connect", ids: ["as-sp-connect"],
-      why: (s) => (s.val("as-sp-id") === null ? PASTE : s.data("as-sp-wrap", "spState") === "connecting" ? "Connecting…" : "Already connected") },
-    { key: "why-sp-disconnect", ids: ["as-sp-disconnect"], why: (s) => (s.val("as-sp-id") === null ? PASTE : "Not connected") },
+    // The input can hold an unsaved edit. Both buttons share the account state and one explanation.
+    { key: "why-sp-connect", ids: ["as-sp-connect", "as-sp-disconnect"],
+      why: s => account[spState(s)] || "Not connected" },
     // The playlist and device pickers live only in the sheet (#2847).
     { key: "why-sp", ids: ["as-sp-play", "as-sp-pause", "as-sp-next", "as-sp-check", "as-sp-open"],
-      why: (s) => (s.val("as-sp-id") === null ? PASTE : s.data("as-sp-wrap", "spState") === "connected" ? null : CONNECT), link: "as-sp-status" },
+      why: s => ["configured", "error"].includes(spState(s)) ? CONNECT : null, link: "as-sp-status" },
     { key: "why-sp-sheet", ids: ["sp-toggle", "sp-prev", "sp-fwd", "sp-playlist2"], why: CONNECT, link: "sp-status2" },
     // The sheet's device row is REMOTE-only: IN BROWSER plays in this tab.
     { key: "why-sp-device", ids: ["sp-refresh2", "sp-device2"],
-      why: (s) => (s.data("as-sp-wrap", "spState") === "connected" ? "Only in REMOTE mode" : CONNECT), link: "sp-status2" },
+      why: s => spState(s) === "connected" ? "Only in REMOTE mode" : CONNECT, link: "sp-status2" },
     // RACE SETTINGS (race-settings.js locks these for a DAILY race / SEASON quali)
     { key: "why-daily", ids: ["rs-laps", "rs-weather", "rs-time"], why: "Set by DAILY CHALLENGE" },
     { key: "why-season-quali", ids: ["rs-quali"], why: "Set by SEASON SETUP" },
@@ -348,13 +354,13 @@ const SettingDeps = (function () {
   // Where a reason LINE goes for a control with no one-line label: after its button group.
   const groupOf = (el) => (el.closest && el.closest(".opt-row, .balanced-row, .player-tool-row, .as-profile-row, .td-chips, .td-row, .dh-export-row")) || el;
 
-  function whyEl(rule, el, n) {
+  function whyEl(rule, el, n, create) {
     const labelled = isRow(el) || (el.tagName !== "BUTTON" && rowOf(el) !== el && rowOf(el).querySelector(".tune-label"));
     if (labelled) {
       const base = el.id || rule.key + "-" + n;
       const rid = base + "-why";
       let r = byId(rid);
-      if (!r) {
+      if (!r && create) {
         r = doc().createElement("span");
         r.setAttribute("data-dep-reason", "label");
         r.setAttribute("aria-hidden", "true");
@@ -368,7 +374,7 @@ const SettingDeps = (function () {
     const attr = "data-why-" + rule.key;
     let rid = g.getAttribute(attr);
     let r = rid ? byId(rid) : null;
-    if (!r) {
+    if (!r && create) {
       rid = rule.key + "-why-" + n;
       r = doc().createElement("p");
       r.setAttribute("data-dep-reason", "line");
@@ -393,7 +399,8 @@ const SettingDeps = (function () {
       const greyed = !row.hasAttribute("data-dep-off")
         && ((c.disabled && !c.hasAttribute("data-dep-disabled")) || c.getAttribute("aria-disabled") === "true");
       const ctrls = isRow(el) ? controlsOf(el) : [c];
-      const r = why || greyed ? whyEl(rule, el, n) : null;
+      // A reason that disappeared still needs its old line and ARIA link cleared.
+      const r = whyEl(rule, el, n, greyed && why);
       if (greyed && why) {
         if (r.textContent !== why) r.textContent = why;
         if (r.hidden) r.hidden = false;

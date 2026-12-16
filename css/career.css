@@ -488,7 +488,7 @@
 /* 5.6em, not 78px (#6751): --label now grows with the 12 px floor and TEXT SIZE; a fixed 78 px clipped NUMBER at 18 px. */
 .cr-field-lbl { font-size: var(--label); letter-spacing: var(--ls-4); color: var(--dim); width: 5.6em; flex: 0 0 auto; }
 .cr-input {
-  flex: 1 1 auto; min-width: 0; min-height: var(--chip-h);
+  flex: 1 1 auto; min-width: 0; min-height: max(var(--chip-h), var(--tap-paint));
   background: var(--surf-1); border: 1px solid var(--card-line); border-radius: var(--r-sm);
   color: inherit; font: inherit; font-weight: 700; padding: 0 10px;
   font-size: max(16px, calc(16px / var(--_sheet-z, var(--ui-scale, 1))));
@@ -529,9 +529,6 @@
 #cr-inner #cr-foot #cr-go {
   flex: 1 1 auto;
   letter-spacing: 0.06em;
-}
-#cr-inner[data-density="compact"] #cr-foot {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 /* A full touch target, not --tap-min: GO RACING is the hub's primary action,
    and --tap-min painted MAIN MENU / GARAGE / GO RACING at 187x26 on the
@@ -1156,5 +1153,4 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 :root[data-look-career-side="swapped"] #cr-inner[data-pair="on"] #cr-right {
   padding-bottom: calc(var(--tap) + var(--pad));
 }
-.cr-input { min-height: max(var(--chip-h), var(--tap-paint)); }
 } /* @layer components */

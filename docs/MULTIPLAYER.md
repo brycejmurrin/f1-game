@@ -361,12 +361,15 @@ LANDSCAPE ONLY (portrait shows a TURN THE PHONE card; Android locks the
 orientation behind fullscreen on the CONNECT tap, iOS has no lock) and refuses
 double-tap and pinch zoom the way index.html does (`touch-action: none` on
 every wheel element, a touchend/dblclick/GestureEvent canceller). Once the
-DataChannels open (out of a race, or paused, the dash's `state`/`paused` swap the
-wheel for a MENU PAD screen — `body.menu` shows `#menupad`: a D-pad under the
-left thumb, BACK and SELECT under the right, the title and PAUSE/RESUME between
-— whose events land on the gamepad's menu seam in js/input/input.js,
-`padNavKey` / `padActivate` / `padEscape`, so the phone walks every menu the pad
-can):
+DataChannels open, the phone shows a MENU PAD outside a race or while
+paused. Its D-pad, BACK and SELECT use the same navigation handlers as the
+gamepad in `js/input/input.js`.
+
+The table shows the **baseline packets**. The [phone controller codec](../js/input/phone-pad-codec.js)
+also supports camera axes, touch steering (v2), calibrated pedals (v3)
+and a drive sample echo of the last displayed HUD sequence. HUD packets
+can append grip, surface and sequence fields. The host acknowledges
+accepted samples on the state channel with `["A", seq]`.
 
 | Channel | Direction | Payload |
 |---|---|---|

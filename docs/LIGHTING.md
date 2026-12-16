@@ -5,7 +5,9 @@ hand-tuned **knobs** and how to A/B them, and the per-track **presets**. The
 191 tuner sliders are generated separately into
 [`LIGHTING-TUNER-SLIDERS.md`](LIGHTING-TUNER-SLIDERS.md).
 
-`js/render/glx/glx.js` owns the shaders and light upload; `js/lighting/atmosphere.js`
+GLX uploads light uniforms in `js/render/glx/glx.js`. Edit the lit shaders in
+`js/render/glx/shaders/glsl-lit.js` (GLX), `js/render/three/tsl-lit.js` (TLX)
+or `js/render/webgpu/wgsl-chunks.js` (WGX). `js/lighting/atmosphere.js`
 (`applyRaceSettings`), `js/lighting/track-lights.js` (`buildTrackLights`) and
 `js/lighting/frame-lights.js` (`setFrameLights`, `appendCarTailLights`) drive the
 per-frame state; `js/lighting/knobs.js` is the `TUNE_DEFS` / `LT` registry
@@ -21,7 +23,7 @@ The lit shader combines three sources:
 |---|---|---|
 | Directional sun | `uSunDir`, `uSunColor` | With shadow map |
 | Hemisphere ambient | `uAmbSky`, `uAmbGround` | Blended by surface normal Y component |
-| Point lights (up to 48) | uniform arrays — see below | Track lamps, emissives |
+| Point lights (48 standard, up to 128 with `lightsHi` on desktop TLX WebGPU) | uniform arrays — see below | Track lamps, emissives |
 
 The composite pass combines AO, shafts, exposure and bloom in HDR, applies the
 live HDR image grade described below, then runs ACES → display-domain colour
@@ -113,10 +115,12 @@ rows per lamp (xyz + radius; rgb + bleed; aim + coneIn; coneOut …), one
 `lights.push(...)` in `buildTrackLights` (`js/lighting/track-lights.js`) must be
 exactly 15 values.
 
-`setFrameLights()` re-uploads every frame: it sorts active lamps by
-distance to camera (with behind-camera bias) and keeps the nearest CAP —
-`LT.lampCull` (def 40) when there is traffic, otherwise 48 (`MAX_LIGHTS`),
-and never above the BOUND backend's slot count. Every slot number lives in
+Each frame, `setFrameLights()` sorts lamps by camera distance with a penalty
+for lamps behind the camera. The standard budget is `LT.lampCull` (default 40)
+with traffic and 48 solo. Desktop TLX WebGPU can compile 128 slots with
+`lightsHi` in `js/render/shared/gfx-hi.js`. At full detail this adds 80 to
+either budget. The governor can reduce the live budget. The compiled slot
+count always bounds the result. Standard limits live in
 `js/render/shared/light-budget.js` (`LightBudget`: MAX 48, MOBILE 24, LITE 16,
 CHUNK 24, TAIL_RESERVE 5); the backend that wins the canvas publishes its
 compiled count with `LightBudget.setSlots()` (`gfx.maxLights()` reads the
@@ -125,8 +129,8 @@ tail-lights `appendCarTailLights` appends LAST always fit. TLX on `_liteGpu`
 compiles a 16-slot loop (the WebGL2 fragment-uniform floor); before this the
 cull budgeted 48 there and no tail-light ever reached the shader.
 
-**48 is an engine cap, not a WebGL one.** WebGL has no lights API and no
-`MAX_LIGHTS`. The real constraint is `MAX_FRAGMENT_UNIFORM_VECTORS` (WebGL2
+**WebGL2 uniform limits.** The relevant limit for lamp uniforms is
+`MAX_FRAGMENT_UNIFORM_VECTORS` (WebGL2
 minimum **224** `vec4` rows; this repo's SwiftShader Chrome measured **4096**,
 UBO block **64 KB**). Four `vec4` rows per lamp × 48 (`uLight[192]`) cost 192
 rows — the same budget the old six vertical arrays used at 32. God-rays stay
@@ -254,7 +258,7 @@ reads as physically cast by a real structure. Street themes use slim posts
 keyed off the furniture `fz.lamp` style; open circuits get tall flood banks.
 
 `setFrameLights()` culls the full list to the nearest CAP lamps each frame
-(`lampCull` / 48 solo) and uploads the light uniforms. When the sun dominates
+within the active budget described above and uploads the light uniforms. When the sun dominates
 (bright day) it sets `numLights = 0` and skips the upload.
 
 ---

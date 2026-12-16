@@ -55,7 +55,7 @@
         mountain(cx + Math.cos(a) * (rad + 230), cz + Math.sin(a) * (rad + 230), pyMin,
                  140 + h * 80, 38 + h * 28,
                  { seg: 6, seed: i * 13 + 230, snowline: 2,
-                   forest: [0.13, 0.32, 0.16], rock: [0.30, 0.40, 0.26], col: [0.18, 0.36, 0.20] });
+                   forest: [0.13, 0.32, 0.16], rock: [0.30, 0.40, 0.26] });
       }
       // Far hazed wooded ridges (8 peaks — was 14)
       for (let i = 0; i < 8; i++) {
@@ -63,7 +63,7 @@
         mountain(cx + Math.cos(a) * (rad + 540), cz + Math.sin(a) * (rad + 540), pyMin,
                  280 + h * 80, 78 + h * 50,
                  { seg: 6, seed: i * 17 + 540, snowline: 2,
-                   forest: [0.20, 0.42, 0.22], rock: [0.40, 0.48, 0.40], col: [0.24, 0.42, 0.26] });
+                   forest: [0.20, 0.42, 0.22], rock: [0.40, 0.48, 0.40] });
       }
 
       // Emilia parkland: deciduous-heavy mid-lap; riverbank poplars on +1 pit run.

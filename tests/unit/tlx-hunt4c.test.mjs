@@ -646,6 +646,25 @@ test("A·W14: the lamp-bake placeholders carry their real textures' filters (one
   assert.ok(src.includes("_halfData(b.indir, b.tilesX, b.tilesY, THREE.NearestFilter)"), "the real indirection is NEAREST");
 });
 
+// #12699 R2: a batch caster holds a casterGeo() clone, never a freed lit geometry, so purgeCastersForGeos never
+// touches it (its iCast and castScene loops were dead walks); the batch's caster leaves through freeInstanced only.
+test("a freed batch geometry is released through freeInstanced only, never purgeCastersForGeos", async (t) => {
+  const h = await shadowRig(t);
+  const b = batchOf(5);
+  h.pass("sun", [[b, mats(5, 1), 5]]);
+  const m = h.caster(b), clone = m.geometry;
+  assert.ok(m && clone !== b.geo && clone.userData.casterOf === b.geo, "the caster holds a clone of the batch geometry");
+  h.sys.purgeCastersForGeos(new Set([b.geo]));   // the caller's input: lit geometries
+  assert.equal(m.geometry, clone, "a freed lit geometry never parks its batch caster");
+  h.sys.purgeCastersForGeos(new Set([b.geo, clone]));   // even the clone: the iCast walk is gone
+  assert.equal(m.geometry, clone, "purge leaves the batch caster's geometry alone (not parked)");
+  assert.equal(m.parent, h.castScene, "and leaves it in castScene");
+  assert.equal(h.caster(b), m);
+  h.sys.freeInstanced(b);
+  assert.equal(h.caster(b), null, "freeInstanced removes the caster");
+  assert.notEqual(m.parent, h.castScene);
+});
+
 // #11884 B2: the car-caster prime parks every slot it drew (like endPass), so no slot pins a prime geometry alive
 // until a later pass; __lastGeo keeps naming the last drawn geometry so releaseGeometry still finds the render object.
 test("primeCarCasters leaves every slot on the parked geometry, hidden", async (t) => {

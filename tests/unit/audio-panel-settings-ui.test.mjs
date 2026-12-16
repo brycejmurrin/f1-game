@@ -89,6 +89,9 @@ function bootPanelOnAudioInner(radioGlobals = null, { audio = null, stored = nul
     G.state = "race"; G.paused = true;
     G.radio = vm.runInContext("RadioVoice.create(G)", ctx);
   }
+  for (const [, id, title] of read("index.html").matchAll(/<input id="(as-t-[\w-]+)"[^>]*data-tone-label="([^"]+)"/g)) {
+    dom.byId(id).dataset.toneLabel = title;
+  }
   const panel = ctx.__audioPanel.create(G);
   return { dom, G, ctx, panel, wired, details, foldBody, scrollCalls: () => scrollCalls, scrollOpts: () => scrollOpts, scrollFadeCalls };
 }
@@ -154,11 +157,12 @@ function bootRecordedPanel() {
   const leaves = [], observers = [], speaks = [], stops = [], loads = [];
   let ready = false;
   const pack = { load: () => new Promise(resolve => loads.push(resolve)), ready: () => ready, remaining: () => 0, ensure() {},
-    stop() { stops.push(true); }, speak(id, text) { speaks.push({ id, text }); return true; }, releaseExcept() {}, debug: () => ({}) };
+    stop() { stops.push(true); }, speak(id, text, opt) { speaks.push({ id, text, volume: opt.volume }); return true; }, releaseExcept() {}, debug: () => ({}) };
   const h = bootPanelOnAudioInner({ SettingsNav: { onLeave(fn) { leaves.push(fn); } }, VoicePack: { create: () => pack, choices: () => [] },
     setTimeout: () => 1, clearTimeout() {},
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe(el) { observers.push({ el, fn: this.fn }); } },
     speechSynthesis: { speak() {}, cancel() {}, resume() {}, getVoices: () => [] }, SpeechSynthesisUtterance: function(text) { this.text = text; } });
+  h.G.announcer = { available: () => true, enabled: () => true, stop() {} };
   // The settings dialog stays open and its pause card stays hidden throughout.
   h.dom.byId("pmsettings").hidden = false; h.dom.byId("audioset").hidden = false; h.dom.byId("pausemenu").hidden = true;
   h.dom.document.createTextNode = text => { const node = h.dom.makeElement("span"); node.nodeType = 3; node.textContent = text; return node; };
@@ -168,6 +172,21 @@ function bootRecordedPanel() {
   h.dom.dispatch(h.dom.byId("pm-audio"), { type: "click" });
   return { ...h, leaves, observers, speaks, stops, loads, ready() { ready = true; } };
 }
+
+test("recorded voices keep their own level slider and TEST uses its volume", () => {
+  const h = bootRecordedPanel();
+  h.ready();
+  for (const ch of ["radio", "control", "coach", "announcer"]) {
+    const slider = h.dom.byId("as-v-" + ch + "-level");
+    assert.ok(slider && !slider.disabled, ch);
+    slider.value = "35";
+    slider.oninput();
+    assert.equal(h.G.radio.tuneFor(ch).level, 0.35);
+    assert.equal(h.G.radio.recordedOn(ch), true);
+  }
+  h.dom.byId("as-v-radio-test").onclick();
+  assert.equal(h.speaks.at(-1).volume, h.G.radio.volume() * 0.35);
+});
 
 test("leaving audio retires its pending recorded TEST while settings remains open", async () => {
   for (const ending of ["back", "other-page", "panel-hidden", "dialog-hidden", "close", "cancel", "stay"]) {
@@ -233,10 +252,10 @@ function bootTonePanel() {
   const PRESET = { team: { pitch: 0.85, revRange: 1.3, boost: 1.12 }, broadcast: { pitch: 0.9, brightness: 1.2, boost: 1.2 } };
   const FLAT = { idle: 1, pitch: 1, revRange: 1, curve: 1, gravel: 0.5, detune: 0.5, brightness: 1, sub: 0.5, limiter: 0.5,
     limRate: 1, limPitch: 0.5, boost: 1, boostPitch: 1, whine: 0.5, harvest: 0.5, wind: 0.5, screech: 0.5, brakes: 0.5,
-    shift: 0.5, rivals: 0.5, reverb: 1, overrun: 1 };
+    shift: 0.5, rivals: 0.5, reverb: 1, overrun: 1, engine: 1, kerb: 1, kerbPitch: 1, crowd: 1, weather: 1, impact: 1, alerts: 1, alertPitch: 1, menu: 1, menuPitch: 1 };
   let profile = "team", tune = { ...FLAT, ...PRESET.team };
   const layers = { whine: true, harvest: true, ers: true, wind: true, limiter: true, screech: true,
-    sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true };
+    sub: true, gravel: true, brakes: true, rivals: true, reverb: true, overrun: true, kerb: true, crowd: true, weather: true };
   const calls = [], paints = [];
   const audio = {
     profile: () => profile,
@@ -266,8 +285,8 @@ function bootTonePanel() {
 
 test("ENGINE TONE characterization: stored tone restores, then sliders, layers, profile row and RESET paint and persist the same", () => {
   const h = bootTonePanel();
-  assert.equal(h.sliders.length, 22);
-  assert.equal(h.layerIds.length, 12);
+  assert.equal(h.sliders.length, 32);
+  assert.equal(h.layerIds.length, 15);
   h.panel.init();
   const restored = h.calls.slice();
   assert.deepEqual(restored.filter((c) => c[0] !== "uiTick"),
@@ -326,4 +345,22 @@ test("ENGINE TONE characterization: stored tone restores, then sliders, layers, 
   assert.equal(s4.note, "Follows your team's engine — the default sound.");
   assert.deepEqual(s4.sliders["as-t-boost"], ["112", "112"]);
   assert.deepEqual(s4.sliders["as-t-range"], ["110", "130"]);
+});
+
+test("Kerb pitch persists independently of level and resets with the sound profile", () => {
+  const h = bootTonePanel();
+  h.panel.init();
+  const slider = h.dom.byId("as-t-kerb-pitch");
+  assert.equal(slider.parentElement.className, "tune-row");
+  assert.equal(slider.parentElement.children[0].className, "tune-label");
+  slider.value = "20";
+  slider.oninput();
+  slider.onchange();
+  assert.equal(h.stored.get("sndTune").kerbPitch, 1.5);
+  assert.equal(h.stored.get("sndTune").kerb, 1);
+  h.dom.byId("as-l-kerb").onclick();
+  assert.equal(h.stored.get("sndLayers").kerb, false);
+  h.dom.byId("as-t-reset").onclick();
+  assert.equal(h.stored.get("sndTune").kerbPitch, 1);
+  assert.equal(h.stored.get("sndLayers").kerb, true);
 });

@@ -2,8 +2,8 @@
 /* VoicePack — recorded radio voice, composed from clips the way Crew Chief does
  * it: fixed phrases, driver surnames, positions, numbers and gaps are separate
  * recordings, and a line is spoken by splicing the ones it needs. A line the
- * pack cannot cover whole is NOT spoken from the pack; RadioVoice falls back
- * to speech synthesis for it, so nothing is ever half-said.
+ * pack cannot cover in full stays on the card in recorded race mode.
+ * A settings preview can use system speech if loading fails.
  *
  * ONE PACK PER RADIO CHANNEL (RadioVoice.PACK_VOICE): the engineer, the
  * commentator, race control and the coach each have their own voice and only

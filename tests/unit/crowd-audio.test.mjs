@@ -37,7 +37,7 @@ function countingContext() {
   function node(kind) {
     created++;
     const n = {
-      kind, connect(t) { return t; }, disconnect() {}, start() {}, stop() {},
+      kind, connect(t) { this.output = t; return t; }, disconnect() { this.output = null; }, start() {}, stop() {},
       type: "", loop: false, buffer: null,
       gain: param(0), frequency: param(900), Q: param(1),
       playbackRate: param(1),
@@ -120,7 +120,7 @@ function boot(opts) {
   });
   const sb = {
     Math, console, Object, Array, Number, String, isFinite, Float32Array,
-    GameAudio,
+    GameAudio, GameCams: { getListenerBasis: () => o.listener },
     document: { getElementById: (id) => (id === "results" ? results : null) },
     GLX: o.mobile ? { isMobile: true, mobileTier: true } : undefined,
   };
@@ -133,6 +133,7 @@ function boot(opts) {
   const host = {
     context: () => ctx,
     bus: () => bus,
+    crowdLevel: o.crowdLevel,
     sfxOk: () => sfxEnabled,
     now: () => ctx.currentTime,
   };
@@ -163,6 +164,41 @@ test("bed is audible during a live race near the pit straight", () => {
   CrowdAudio.update();
   const mid = CrowdAudio.inspect().bed;
   assert.ok(near > mid, `pit-straight bed ${near} should exceed mid-lap ${mid}`);
+});
+
+test("track.props.list grandstands lift the bed only near the camera, away from the pit straight", () => {
+  const listener = { valid: true, x: 12, z: 40 };
+  const props = { list: [{ kind: "grandstand", x: 12, z: 40 }], spans: [] };
+  const { CrowdAudio } = boot({ listener, props, player: { s: 2300, pos: 5 } });
+  CrowdAudio.update();
+  const near = CrowdAudio.inspect();
+  assert.equal(near.stands, 1);
+  listener.x += 200;
+  CrowdAudio.update();
+  assert.ok(near.bed > CrowdAudio.inspect().bed);
+});
+
+test("crowd level trims the bed and sounding cheers together across idle and wake", () => {
+  let level = 0.5;
+  const { CrowdAudio, nodes, bus } = boot({ crowdLevel: () => level, player: { s: 2300, pos: 5 } });
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.fireCheer(0.05, 1));
+  const bed = CrowdAudio.inspect().bedGain;
+  const cheer = nodes.find(n => n.gain.ramped);
+  const trim = bed.output;
+  assert.equal(cheer.output, trim);
+  assert.equal(trim.output, bus);
+  assert.equal(trim.gain.value, 0.5);
+  level = 0;
+  CrowdAudio.update();
+  assert.equal(trim.gain.value, 0);
+  CrowdAudio.idle(true);
+  CrowdAudio.idle(false);
+  level = 2;
+  CrowdAudio.update();
+  assert.equal(bed.output, trim);
+  assert.equal(cheer.output, trim);
+  assert.equal(trim.gain.value, 2);
 });
 
 test("the crowd bed samples results visibility once per engine update", () => {

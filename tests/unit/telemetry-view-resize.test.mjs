@@ -237,8 +237,14 @@ test("three-driver filters restore the previous rows and keep the map and playba
   const { popup, dom } = await openPopup(12, 25, 7, false, false, true);
   const trigger = popup.querySelector("[data-driver-filter]").querySelector("button");
   const panel = popup.querySelector("[data-driver-panel]");
-  const chips = panel.querySelector("[data-driver-list]").querySelectorAll("button");
-  const [all, pair, restore] = panel.querySelector("[data-driver-actions]").querySelectorAll("button");
+  const chips = panel.querySelector("[data-driver-list]").querySelectorAll(".dh-codechip");
+  const rivals = panel.querySelectorAll("[data-driver-vs]");
+  const duel = popup.querySelector("[data-braking-duel]");
+  const duelTitle = duel.querySelector("summary");
+  const end = duel.querySelectorAll("input")[1];
+  end.value = "250";
+  duel.open = true;
+  const [all, restore] = panel.querySelector("[data-driver-actions]").querySelectorAll("button");
   const layout = popup.querySelector("[data-chart-layout]");
   const map = popup.querySelector("[data-map-mode]"), onboard = popup.querySelector(".dh-onboard");
   const time = popup.querySelector("[data-chart-time]"), rate = popup.querySelector("[data-chart-rate]");
@@ -269,22 +275,71 @@ test("three-driver filters restore the previous rows and keep the map and playba
   checkVisibility(["false", "true", "true"]);
   assert.deepEqual([map.disabled, onboard.disabled, onboard.getAttribute("aria-pressed")], [true, true, "false"]);
   assert.match(map.textContent, /Drivers/);
-  assert.equal(pair.textContent, "Duel pair · PRI + SEC");
-  pair.click();
+  assert.deepEqual(rivals.map(b => b.getAttribute("aria-label")), ["Compare PRI with SEC", "Compare PRI with CMP"]);
+  rivals[0].click();
   checkVisibility(["true", "true", "false"]);
+  assert.deepEqual(pressed(rivals), ["true", "false"]);
   assert.deepEqual([panel.hidden, restore.disabled, map.disabled, onboard.disabled], [true, false, false, false]);
   assert.equal(dom.document.activeElement, trigger);
   assert.equal(layout.getAttribute("aria-pressed"), "true");
   trigger.click();
+  rivals[1].click();
+  checkVisibility(["true", "false", "true"]);
+  assert.deepEqual(pressed(rivals), ["false", "true"]);
+  assert.match(duelTitle.textContent, /PRI vs CMP/);
+  assert.match(duel.querySelector('[role="status"]').querySelector("p").textContent, /CMP gap/);
+  assert.match(popup.querySelector("#dh-telem-summary").textContent, /Braking Zone Duel: PRI vs CMP/);
+  assert.equal(end.value, "250");
+  assert.equal(duel.open, true);
+  trigger.click();
   restore.click();
+  assert.match(duelTitle.textContent, /PRI vs SEC/);
   checkVisibility(["false", "true", "true"]);
+  assert.deepEqual(pressed(rivals), ["false", "false"]);
   assert.equal(layout.getAttribute("aria-pressed"), "false");
   assert.equal(restore.disabled, true);
   trigger.click();
+  rivals[1].click();
+  trigger.click();
   all.click();
   checkVisibility(["true", "true", "true"]);
+  assert.equal(restore.disabled, true);
+  assert.equal(layout.getAttribute("aria-pressed"), "false");
   assert.equal(trigger.getAttribute("aria-expanded"), "false");
   assert.deepEqual([rate.value, time.textContent, time.getAttribute("data-sector")], ["4", "1:20.00", "S3"]);
+});
+
+test("driver picker protects the last visible driver and dismisses without closing telemetry", async () => {
+  const { popup, dom } = await openPopup(12, 25, 7, false, false, true);
+  const trigger = popup.querySelector("[data-driver-filter]").querySelector("button");
+  const panel = popup.querySelector("[data-driver-panel]");
+  const chips = panel.querySelectorAll(".dh-codechip");
+  const legend = popup.querySelector(".dh-legend").querySelectorAll(".dh-codechip");
+  trigger.click();
+  chips[0].click();
+  chips[1].click();
+  for (const button of [chips[2], legend[2]]) {
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    button.click();
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+  }
+  assert.equal(trigger.textContent, "Drivers 1/3");
+  chips[1].click();
+  assert.notEqual(chips[2].getAttribute("aria-disabled"), "true");
+  dom.dispatch(chips[1], { type: "keydown", key: "Escape", bubbles: true });
+  assert.equal(dom.document.activeElement, trigger);
+  assert.equal(panel.hidden, true);
+  trigger.click();
+  assert.equal(dom.dispatch(popup, { type: "cancel" }), false);
+  assert.equal(panel.hidden, true);
+  for (const type of ["pointerdown", "focusin"]) {
+    trigger.click();
+    assert.equal(panel.hidden, false);
+    dom.dispatch(popup.querySelector("[data-chart-layout]"), { type, bubbles: true });
+    assert.equal(panel.hidden, true);
+  }
+  assert.equal(popup.open, true);
+  assert.equal(trigger.textContent, "Drivers 2/3");
 });
 
 test("column-only resizing refits the telemetry map", async () => {
