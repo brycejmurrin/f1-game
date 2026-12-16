@@ -243,3 +243,45 @@ test("#12422 D3: a fence whose first node is on the road records no run-start en
   assert.equal(afterRefused.meta.k, 29);
   assert.equal(afterRefused.place.s[2], alone.place.s[2], "C's end sheet is not trimmed against B's interior node");
 });
+
+// #12627 A1: ONE full-lap predicate. along() and fence() read
+// SceneryStructures.fullLap; build-props' scanBarrier/indexSolid read it too.
+// Their old |s1-s0| >= 1-1e-9 form called 0 → 0.9996 (n=1000) a one-node span
+// while along() laid n-1 nodes of wall: a lap of barrier with no driving limit.
+test("A1: fullLap is the one full-lap predicate (rounds to one node, > half a lap apart)", () => {
+  const sb = sandbox(["js/track/scenery/data.js", "js/track/scenery/stands.js", "js/track/scenery/structures.js"]);
+  const { fullLap } = sb.SceneryStructures;
+  assert.equal(fullLap(0, 1, 1000), true);
+  assert.equal(fullLap(0, 0.9996, 1000), true, "rounds to node 1000 ≡ 0, a whole lap of wall");
+  assert.equal(fullLap(-0.0002, 0.9998, 1000), true);
+  assert.equal(fullLap(0.2, 0.2001, 1000), false, "a sub-node span is not a surprise full lap");
+  assert.equal(fullLap(0.2, 0.7, 1000), false);
+});
+
+test("A1: recordBarrier(0, 1-ε) tightens the same nodes as recordBarrier(0, 1) on a built circuit", async () => {
+  const { createRequire } = await import("node:module");
+  const { buildContext } = createRequire(import.meta.url)("../../tools/track/verify-track.cjs");
+  const lim = (s1) => {
+    const Tracks = buildContext();
+    const def = Tracks.LIST.find((d) => !d.reverse && d.sceneryCoordinates !== "source");
+    let changed = null, n = 0;
+    def.scenery = (api) => {
+      n = api.n;
+      const bar = api.track.barR, before = Float32Array.from(bar);
+      bar.fill(1e3);                    // open limit: every node the scan reaches tightens
+      // Engine-frame call, like models.js / stands.js make: with the start-line
+      // shift in place the api would wrap 1-ε to a sub-node span on its own.
+      const shift = def._sceneryShift;
+      def._sceneryShift = 0;
+      try { api.recordBarrier(0, s1(n), 1, 4); } finally { def._sceneryShift = shift; }
+      changed = [...bar].map((v) => v !== 1e3);
+      bar.set(before);
+    };
+    Tracks.build(def);
+    return { changed, n };
+  };
+  const whole = lim(() => 1);
+  const short = lim((n) => 1 - 0.4 / n);   // rounds to node n ≡ 0: the same full lap
+  assert.ok(whole.changed.filter(Boolean).length > whole.n / 2, "a lap-long barrier tightens most of the lap");
+  assert.deepEqual(short.changed, whole.changed);
+});
