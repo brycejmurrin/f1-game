@@ -302,25 +302,25 @@ const BenchRun = (function () {
   function stashRecorders() {
     const had = [];
     for (const k of RECORDERS) {
-      try { const v = localStorage.getItem(k); if (v == null) continue; had.push(k); sessionStorage.setItem(k + STASH, v); }
+      try { const v = PerfSpans.rawStore(k).get(); if (v == null) continue; had.push(k); sessionStorage.setItem(k + STASH, v); }
       catch (_) { log("recorder stash refused: " + k); }   // blocked or full: the run may overwrite that recording
     }
     return had;
   }
   async function endRecorders(had, legacy) {
-    const S = store(), short = (k) => k.slice("apex26.".length);
-    const put = (k, v) => { if (S && S.rawSet) S.rawSet(short(k), v); else localStorage.setItem(k, v); };
-    const del = (k) => { if (S && S.rawDel) S.rawDel(short(k)); else localStorage.removeItem(k); };
+    // PerfSpans.rawStore: GameStore's raw lane when it is up, else plain storage (the one raw-key home, #9200).
+    const S = store(), raw = (k) => PerfSpans.rawStore(k);
     try {
       for (const k of RECORDERS) {
+        const r = raw(k);
         if (!Array.isArray(had)) {   // a plan from before #12610 holds the recording in its snapshot
           if (!legacy) continue;
-          if (typeof legacy[k] === "string") put(k, legacy[k]); else if (localStorage.getItem(k) != null) del(k);
+          if (typeof legacy[k] === "string") r.set(legacy[k]); else if (r.get() != null) r.del();
           continue;
         }
         let v = null; try { v = sessionStorage.getItem(k + STASH); sessionStorage.removeItem(k + STASH); } catch (_) { v = null; }
-        if (had.indexOf(k) < 0) { if (localStorage.getItem(k) != null) del(k); }
-        else if (v != null && localStorage.getItem(k) !== v) put(k, v);
+        if (had.indexOf(k) < 0) { if (r.get() != null) r.del(); }
+        else if (v != null && r.get() !== v) r.set(v);
       }
       if (S && S.mirrorFlush) await S.mirrorFlush();
     } catch (_) { /* blocked storage */ }
