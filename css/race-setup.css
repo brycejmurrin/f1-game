@@ -457,8 +457,8 @@
    Swept 393 / 600 / 760 / 844 / 1024 / 1440 and three UI sizes, and all 14 DUEL
    values: both plate edges and the `›` column land within 1px everywhere, and
    the value's centre on the selects' everywhere except a 393px phone at UI SIZE
-   >= 150%, where the real chips are at --tap-min and the value's 7rem floor
-   cannot follow them down (-6.7px at 150%, -26.6px at 200%). Edges and the
+   >= 150%, where the real chips are at --tap-min and the value's rem floor
+   (7rem when swept; 7.75rem since #11110) cannot follow them down (-6.7px at 150%, -26.6px at 200%). Edges and the
    glyph column still hold there, so it still reads as the same row. And the
    wider column pays for the bigger type twice over: 11 of the 14 values
    ellipsised in the old 7rem button, 2 do now — only MICHAEL SCHUMACHER (179px)
@@ -634,7 +634,8 @@
      CONDITIONS, which is what pushed the label past its share of the row. */
   letter-spacing: var(--ls-3); text-transform: uppercase;
 }
-/* RACE SETTINGS ONLY: a 7rem value, against the shared component's 8rem.
+/* RACE SETTINGS ONLY: a 7rem value (raised to a 7.75rem floor by #11110, in
+   the rule below), against the shared component's 8rem.
    #rs-body is the one place .set-row lives in a TWO-COLUMN grid, so its rows
    get half the sheet each and the one-line budget actually binds: at 8rem the
    hypothetical row is ~309px, it shares a line while a column is >= 305px and
