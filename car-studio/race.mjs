@@ -1,6 +1,8 @@
 import {Matrix4} from '../vendor/three-0.187.0/three.webgpu.min.js';
 import {build, cars} from './models.mjs';
-import {runningGear} from './running-gear.mjs';
+import {classParts} from './native-parts.mjs';
+import {fitChassis} from './native-body.mjs';
+import {runningGear,attach} from './running-gear.mjs';
 import {driver} from './driver.mjs';
 import {geometry} from './garage.mjs';
 
@@ -23,17 +25,27 @@ function bake(group, surfaces) {
 export function raceModel(id, api, parts) {
   const {surfaces,helmets,wheels,roll,mul,speed} = api;
   const spec = cars[id];
+  const tiers=classParts(id,parts);
+  const fit=id==='GT' ? null : fitChassis(id,spec,api,tiers);
+  const eye=fit?.point(.82,-.20);
   const seat = id === 'GT'
     ? {right:-.355, up:1.043, forward:-.23, hood:.98, roof:1.65, back:.68, drop:2.3}
-    : {right:0, up:.89, forward:-.125, hood:.55, roof:1.38, back:1.17, drop:3.55};
-  const {root,dash} = build(id,{race:true,parts,num:api.num});
-  const {body,head,hands} = driver(id,spec.paint);
+    : {right:0, up:eye[1], forward:eye[2], hood:.55, roof:1.38, back:1.17, drop:3.55};
+  const {root,dash} = build(id,{race:true,column:fit?.point(.68,.26)});
+  const tint=fit && api.livery?.c1;
+  const suit=tint ? tint.reduce((c,x)=>c*256+Math.round(Math.max(0,Math.min(x,1))*255),0) : spec.paint;
+  const {body,head,hands} = driver(id,suit,fit);
   const steering = root.children.find(o=>o.userData.steering);
   const parked = bake(root,surfaces);
+  const exterior=fit?.shell(false);
+  if (fit) attach(parked,exterior);
   root.add(body);
   steering.add(hands);
   root.remove(steering);
   const shell = bake(root,surfaces);
+  if (fit) attach(shell,exterior);
+  const cabin=fit ? fit.shell(true) : shell;
+  if (fit) attach(cabin,bake(body,surfaces));
   const meshes = new Map();
   let backend, driverCar, lid, front=0, rear=0;
   const local = new Matrix4(), column = new Matrix4();
@@ -99,7 +111,7 @@ export function raceModel(id, api, parts) {
   }
 
   function draw(gfx,c,base,ground,dt,paint,inside,livery) {
-    gfx.draw(upload(gfx,shell),base,paint);
+    gfx.draw(upload(gfx,inside ? cabin : shell),base,paint);
     if (!inside) gfx.draw(upload(gfx,helmet(c,livery)),base,paint);
     const steer = Math.max(-1,Math.min(1,c.steerVis || 0));
     const phase = wheels.phaseStep(c.speed,dt,spec.front[2],c.wheelLock || 0);
@@ -133,5 +145,5 @@ export function raceModel(id, api, parts) {
       gfx.draw(upload(gfx,glyphs[n] || glyphs[10]),digits,display);
     }
   }
-  return {id,seat,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
+  return {id,seat,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,departure,release,shadow:gfx=>upload(gfx,parked)};
 }

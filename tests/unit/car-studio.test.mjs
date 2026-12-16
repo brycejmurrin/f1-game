@@ -163,3 +163,42 @@ for (const id of ['F2','F3']) {
     tinted.release();
   });
 }
+
+test('formula cars derive their cockpit, paint and exterior from the same F1 team without mutating its setup',()=>{
+  const team=api.teams.find(t=>t.id==='ferrari');
+  const parts=api.parts.getVisualTiers(api.parts.getFactorySetup(team),team);
+  const livery={c1:[.78,.02,.12],c2:[1,.98,.92],aeroShape:'fitted'};
+  const before=JSON.stringify([parts,livery]);
+  const profiles=[];
+  for(const id of ['F2','F3']) {
+    const builds=[];
+    const wheelKit={...api.wheelKit,buildComplete(c1,c2,opts) {
+      builds.push(opts);
+      assert.deepEqual(c1,livery.c1);
+      assert.deepEqual(c2,livery.c2);
+      assert.equal(opts.teamId,team.id);
+      assert.equal(opts.num,16);
+      assert.ok(opts.noDriver && opts.noWheels);
+      return api.wheelKit.buildComplete(c1,c2,opts);
+    }};
+    const model=raceModel(id,{...api,team,num:16,livery,wheelKit},parts);
+    assert.deepEqual(builds.map(o=>o.cockpit),[false,true]);
+    assert.equal(builds[1].parts,builds[0].parts);
+    assert.equal(model.decals.parts,builds[0].parts);
+    assert.equal(model.decals.classBody,builds[0].livery.bodyStyle);
+    assert.equal(builds[1].livery.bodyStyle,id==='F2' ? 'auralis' : 'keel');
+    assert.notEqual(builds[0].parts._visual.aero,parts._visual.aero);
+    profiles.push(builds[0].parts._visual);
+    const matrix=model.transform(Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1));
+    const axles=api.wheelKit.AXLES;
+    for(const axle of ['front','rear']) {
+      const [z,,y]=cars[id][axle];
+      assert.ok(Math.abs(matrix[10]*axles[axle+'Z']+matrix[14]-z)<1e-6);
+      assert.ok(Math.abs(matrix[5]*axles.wheelY-y)<1e-6);
+    }
+    assert.equal(JSON.stringify([parts,livery]),before);
+    model.release();
+  }
+  assert.ok(profiles[0].aero.rwBowl>profiles[1].aero.rwBowl);
+  assert.ok(profiles[0].engine.undercut>profiles[1].engine.undercut);
+});

@@ -1257,13 +1257,13 @@ const CarDraw = (function () {
       return done;
     }
     function decalMeshFor(team, cockpit, usePlayerSetup, setup, stamp) {
-      const state = teamDecalState(team, usePlayerSetup, setup, stamp);
+      const state = setup?.classBody ? setup : teamDecalState(team, usePlayerSetup, setup, stamp);
       // A loaded GLB is a static body and does not consume procedural part recipes;
       // keep its overlay on stable default/legacy anchors as setup options change.
-      const legacyBody = !!carModelBuf;
+      const legacyBody = !!carModelBuf && !state.classBody;
       const rl = livOf(team);
       return cockpit ? getCockpitDecalMesh(legacyBody ? null : state.parts, team.id, rl.bodyStyle) :
-        getCarDecalMesh(state.val, state.parts, legacyBody, team.id, rl.finShape, rl.spineHeight, rl.bodyStyle);
+        getCarDecalMesh(state.val, state.parts, legacyBody, team.id, rl.finShape, rl.spineHeight, state.classBody || rl.bodyStyle);
     }
     function warmDecalMesh(c) { decalMeshFor(paintTeam(c), false, !!c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp); }
     function drawCarDecals(team, modelMat, night, num, cockpit, usePlayerSetup, setup, stamp) {

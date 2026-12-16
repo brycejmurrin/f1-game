@@ -11,7 +11,7 @@ function fit(data, radius, rim, stock) {
 }
 
 // The turntable and shadow passes expect one combined mesh in car space.
-function attach(out, layer, x, y, z) {
+export function attach(out, layer, x=0, y=0, z=0) {
   const offset=out.pos.length/3;
   for (let i=0;i<layer.pos.length;i+=3) {
     out.pos.push(layer.pos[i]+x,layer.pos[i+1]+y,layer.pos[i+2]+z);

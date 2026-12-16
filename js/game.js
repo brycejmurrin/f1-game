@@ -8126,6 +8126,7 @@ function render(dt) {
     const model = c.isPlayer && raceModel();
     if (model) {
       model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, resolveLivery(c.team));
+      if (model.decals) queueCarDecals(c.team, model.transform(tmpMat), carDecalNum(c.team, c), false, true, model.decals);
       if (c.pitState === "box") drawPitCrew(c, _groundMat, _wheelOpts);
       continue;
     }

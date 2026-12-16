@@ -1413,8 +1413,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // The decal shader is sun + ambient + glow only, so without this the liveries'
   // logos and numbers would darken with the skylight and nothing would lift them.
   const gSeat = garageSeat();
-  if (!concept) drawCarDecals(team, arrivalCar, true,
-    (gSeat && gSeat.num) || carDecalNum(team, null), false, true);
+  if (!concept || model.decals) drawCarDecals(team, model?.decals ? model.transform(arrivalCar) : arrivalCar, true,
+    (gSeat && gSeat.num) || carDecalNum(team, null), false, true, model?.decals);
   if (!concept && surfaceOutline && typeof GarageSurfaceInspection !== "undefined" && GarageSurfaceInspection.field()) {
     // The injected getter uses the same body-mode decision as drawCarDecals.
     // In particular a loaded GLB must borrow its legacy-anchor decal mesh.

@@ -43,7 +43,7 @@ export function fittedModel(make, setup, api, id) {
     const team = setup.team(), num = setup.garageSeat()?.num;
     const fitted = api.parts.getVisualTiers(setup.getTeamParts(team.id),team);
     const parts = api.wheelKit.appearanceParts(fitted,livery);
-    const variant = JSON.stringify([key,parts._ids,api.wheels.tints(livery).key]);
+    const variant = JSON.stringify([key,parts._ids,livery,num]);
     if (previous !== variant) {
       const next = make(id,{...api,team,num,livery},parts);
       next.key += '/' + variant;
@@ -110,7 +110,8 @@ export function install(bay, speed, setup) {
       model = refresh ? refresh() : raceModel(id,api);
       cockpit.href = 'car-studio/studio.html?cockpit=' + id;
       cockpit.hidden = false;
-      cockpit.textContent = id + ' SELECTED · COCKPIT ↗';
+      cockpit.textContent = id + (refresh ? ' SELECTED · CONCEPT ↗' : ' SELECTED · COCKPIT ↗');
+      cockpit.title = refresh ? 'See the original design study. The race car uses your team’s F1 chassis and fitted parts.' : 'View GT cockpit';
       aero.hidden = true;
     } catch (error) {
       if (request === generation) unavailable(error);

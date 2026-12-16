@@ -1,11 +1,11 @@
 import * as T from '../vendor/three-0.187.0/three.webgpu.min.js';
 
 // The eye camera hides only the helmet. All dimensions are in metres.
-export function driver(id, color) {
+export function driver(id, color, fit) {
   const gt = id === 'GT';
   const body = new T.Group(), head = new T.Group();
   const x = gt ? .355 : 0;
-  head.position.set(x, gt ? 1.026 : .875, gt ? -.304 : -.14);
+  head.position.set(...(gt ? [x,1.026,-.304] : fit.point(.715,-.075)));
   const finish = (color, metalness, roughness) => new T.MeshStandardMaterial({color,metalness,roughness});
   const paint = finish(color,.22,.2), white = finish(0xf9faf5,.14,.34);
   const fabric = finish(0x303441,0,.81), black = finish(0x0c101a,.06,.55);
@@ -22,11 +22,11 @@ export function driver(id, color) {
     return m;
   }
 
-  const shoulderY = gt ? .818 : .65, shoulderZ = gt ? -.286 : -.091;
+  const [,shoulderY,shoulderZ] = gt ? [x,.818,-.286] : fit.point(.556,-.08);
   oval(body,fabric,[x,shoulderY-.165,shoulderZ+.045],.169,.246,.116).rotation.x = gt ? -.22 : -.43;
   oval(body,black,[x,shoulderY+.072,shoulderZ],.083,.088,.082);
   const hands = new T.Group();
-  const column = new T.Vector3(x,gt ? .795 : .655,gt ? .325 : .395);
+  const column = new T.Vector3(...(gt ? [x,.795,.325] : fit.point(.68,.26)));
   const tilt = new T.Euler(.30,0,0);
   const grip = gt ? .137 : id==='F3' ? .115 : .12;
   const up = new T.Vector3(0,1,0);
@@ -39,7 +39,7 @@ export function driver(id, color) {
   }
   for (const s of [-1,1]) {
     const shoulder = new T.Vector3(x+s*.14,shoulderY,shoulderZ);
-    const elbow = new T.Vector3(x+s*(gt ? .19 : .154),gt ? .64 : .483,gt ? .008 : .135);
+    const elbow = new T.Vector3(x+s*(gt ? .19 : .154),gt ? .64 : .49,gt ? .008 : .012);
     oval(body,fabric,shoulder.toArray(),.062,.071,.071);
     segment(shoulder,elbow,.061,.047,fabric);
     oval(body,fabric,elbow.toArray(),.047,.047,.047);

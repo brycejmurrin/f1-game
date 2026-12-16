@@ -83,10 +83,10 @@ function wheels({root,mat,rubber,metal,carbon,accent},spec,id) {
   }
 }
 
-export function build(id,{race=false,parts,num}={}) {
+export function build(id,{race=false,parts,num,column}={}) {
   const spec=cars[id], root=new T.Group(), k=kit(root,spec);
   if(id==='GT') gt(k);
-  else {
+  else if (!race) {
     k.parts=parts;
     k.num=num;
     formula(k,id==='F3');
@@ -95,7 +95,7 @@ export function build(id,{race=false,parts,num}={}) {
   if (!race) wheels(k,spec,id);
   const wheel=new T.Group();
   wheel.userData.steering=true;
-  wheel.position.set(...(id==='GT'?[.355,.795,.325]:[0,.655,.395]));
+  wheel.position.set(...(column ?? (id==='GT'?[.355,.795,.325]:[0,.655,.395])));
   wheel.rotation.x=.30;
   const dash=steering(kit(wheel,spec),id,race);
   root.add(wheel);
