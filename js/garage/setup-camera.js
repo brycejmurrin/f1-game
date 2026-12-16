@@ -1119,6 +1119,7 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
+let modelPicker = () => null, pickerStarted = false;
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1371,12 +1372,23 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   arrivalCar[1] = arrivalCar[4] = arrivalCar[6] = arrivalCar[9] = arrivalCar[13] = 0; arrivalCar[5] = 1;
   if (context.realExterior && arriving) GarageExterior.poseMatrix(arriving, arrivalCar);
   const team = Teams.LIST[G.teamIdx];
-  const carMesh = getSetupPreviewMesh();
-  context.reflectionHull = _spHull;
-  context.departureWheels = departureWheels ? drawDepartureReflection : null;
+  // Experimental models belong only to the parked setup bay, never Home or a drive-out.
+  const bay = !home.active && !driveOut && !preview && $("carsetup");
+  const parked = bay && !bay.hidden && !arriving?.active;
+  if (parked && !pickerStarted && bay.ownerDocument?.baseURI) {
+    pickerStarted = true;
+    import(new URL("car-studio/garage.mjs", document.baseURI).href)
+      .then(m => { modelPicker = m.install(bay); })
+      .catch(err => Log.warn("game", "Model picker unavailable", err));
+  }
+  const model = parked && modelPicker();
+  const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
+  const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
+  context.reflectionHull = concept ? concept.hull : _spHull;
+  context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
   gfx.draw(carMesh, arrivalCar, spMat);
-  drawDepartureReflection(arrivalCar, spMat);
+  if (!concept) drawDepartureReflection(arrivalCar, spMat);
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The
   // tuner's REAR LIGHT can force it on, off or flashing (GarageArrival.rearLightOn).
@@ -1384,7 +1396,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     CarMesh.drawRearLights(arrivalCar, 1);
   // The moveable wings, so a player can watch active aero work before ever
   // driving — and see what their own AERO parts choice did to the flap size.
-  {
+  if (!concept) {
     const aSt = teamDecalState(team, true);
     drawAeroFlaps(team, aSt.val, setupPreviewAeroX, arrivalCar, spMat,
       aSt.aero);
@@ -1397,9 +1409,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // The decal shader is sun + ambient + glow only, so without this the liveries'
   // logos and numbers would darken with the skylight and nothing would lift them.
   const gSeat = garageSeat();
-  drawCarDecals(team, arrivalCar, true,
+  if (!concept) drawCarDecals(team, arrivalCar, true,
     (gSeat && gSeat.num) || carDecalNum(team, null), false, true);
-  if (surfaceOutline && typeof GarageSurfaceInspection !== "undefined" && GarageSurfaceInspection.field()) {
+  if (!concept && surfaceOutline && typeof GarageSurfaceInspection !== "undefined" && GarageSurfaceInspection.field()) {
     // The injected getter uses the same body-mode decision as drawCarDecals.
     // In particular a loaded GLB must borrow its legacy-anchor decal mesh.
     const mesh = deps.previewDecalMesh ? deps.previewDecalMesh(team) : null;
