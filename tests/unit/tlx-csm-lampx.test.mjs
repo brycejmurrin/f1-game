@@ -647,7 +647,7 @@ test("shadowSys caches: the cascade car layer and the extra lamps' static props 
   ck = 2; day.frameNo = 4; assert.equal(sys.x.csmPass(day), 1);
   ck = 3; day.frameNo = 6; day.ctr = [130, 0, 90]; assert.equal(sys.x.csmPass(day), 1);
   st = sys.x.state();
-  assert.deepEqual([st.csm.carBuilds[0], st.csm.carCasts[0], st.csm.carPasses[0]], [1, 2, 2], "one car-only refresh + one cache-and-copy build");
+  assert.deepEqual([st.csm.carBuilds[0], st.csm.carCasts[0], st.csm.carPasses[0]], [1, 2, 3], "one car-only refresh + two cache-and-copy builds (the first too: #12699 R1)");
   assert.deepEqual(st.csm.staticBuilds, [2]);
   assert.deepEqual(st.csm.valid, [true, true]);
   // a throwing car pass drops the car layer, never the cascades
@@ -657,7 +657,7 @@ test("shadowSys caches: the cascade car layer and the extra lamps' static props 
   assert.equal(st.csm.carsOn, false); assert.equal(st.csm.on, true); assert.equal(sys.S.enabled, true);
   day.frameNo = 10; assert.equal(sys.x.csmPass(day), 1, "rebuilt static-only on the next due frame");
   assert.equal(sys.x.state().csm.valid[0], true);
-  // extra lamps: lamp change = static props + (first: full); car-only = copy + cars
+  // extra lamps: lamp change = static props + copy + cars (the first too: #12699 R1); car-only = copy + cars
   const L = lights([[0, 10, 0, 5, 40], [10, 10, 0, 5, 40], [20, 10, 0, 5, 40]]);
   let car = 1;
   const LI = { L, nRec: 3, tailFrom: 3, lum: null, eye: [5, 2, 0], primary: 0, frameNo: 0, carKey: () => car,
@@ -665,7 +665,28 @@ test("shadowSys caches: the cascade car layer and the extra lamps' static props 
   assert.equal(sys.x.lampPass(LI), 2);
   car = 2; LI.frameNo = 2; sys.x.lampPass(LI);
   const s0 = sys.x.state().lampX.slots[0];
-  assert.deepEqual([s0.staticBuilds, s0.carOnly, s0.builds], [1, 1, 2]);
+  assert.deepEqual([s0.staticBuilds, s0.carOnly, s0.builds], [1, 2, 2]);
+});
+
+// #12699 R1: a live map no pass has rendered refused the copy, so the first build cast every prop twice (static cache,
+// then the direct pass). An empty prime pass renders it once instead: the props cast once, into the cache.
+test("shadowSys first builds: a never-rendered live map casts the props once (cascade cast, lamp castProps)", async (t) => {
+  const renderer = await rig(t);
+  const sys = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL,
+    { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
+  const n = { cast: 0, cars: 0, lampCast: 0, props: 0, lampCars: 0 };
+  const day = { sd: norm([0.4, 0.8, 0.3]), ctr: [0, 0, 0], box: 80, far: 320, propTop: 20, frameNo: 0, sunRebuilt: false, read: true,
+    cast() { n.cast++; }, carKey: () => 1, castCars: () => { n.cars++; return 1; } };
+  assert.equal(sys.x.csmPass(day), 1);
+  assert.deepEqual([n.cast, n.cars], [1, 1], "cascade 0's first build: one cast (the static cache), one car pass");
+  let st = sys.x.state();
+  assert.deepEqual([st.csm.staticBuilds[0], st.csm.carPasses[0], st.csm.valid[0]], [1, 1, true], "built through the copy");
+  const L = lights([[0, 10, 0, 5, 40], [10, 10, 0, 5, 40], [20, 10, 0, 5, 40]]);
+  assert.equal(sys.x.lampPass({ L, nRec: 3, tailFrom: 3, lum: null, eye: [5, 2, 0], primary: 0, frameNo: 0, carKey: () => 1,
+    cast() { n.lampCast++; }, castProps() { n.props++; }, castCars() { n.lampCars++; } }), 2);
+  assert.deepEqual([n.props, n.lampCast, n.lampCars], [2, 0, 2], "each extra lamp: props once into its cache, copy + cars, no full pass");
+  st = sys.x.state();
+  assert.ok(st.lampX.slots.every((s) => s.staticBuilds === 1 && s.carOnly === 1 && s.builds === 1));
 });
 
 async function fragFor(renderer, shadow) {
