@@ -187,6 +187,17 @@ test("a best key holding a primitive, an array or a bad score never throws in fi
   }
 });
 
+test("a non-object track (string, array) never throws in readBest()/open() and is dropped (#12509)", () => {
+  for (const seed of ['{"track":"abc"}', '{"track":[1,"x"]}']) {
+    let h;
+    assert.doesNotThrow(() => { h = runHarness(null, seed); }, seed);
+    let best;
+    assert.doesNotThrow(() => { best = h.TT.readBest(); }, seed);
+    assert.equal("track" in best, false, seed);
+    h.s.close();
+  }
+});
+
 test("hiding the page mid-run drops the run unscored (#7406)", () => {
   const h = runHarness();
   h.go();
