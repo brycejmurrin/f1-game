@@ -14,6 +14,7 @@ import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 import { loadCar3D } from "../../tools/car/cockpit-pale-sweep.mjs";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -1128,7 +1129,7 @@ function context(document, disk = new Map(), extra = {}) {
   return { ctx, warns };
 }
 
-const run = (ctx, file) => vm.runInNewContext(read(file), ctx, { filename: absSrc(file) });
+const run = (ctx, file) => loadJs(vm.isContext(ctx) ? ctx : vm.createContext(ctx), file);
 
 test("cockpit-opts.js evaluated at readyState \"interactive\" builds the COCKPIT fold with no DOMContentLoaded (#12559 C1)", () => {
   const d = fakeDoc("interactive");
@@ -1173,8 +1174,7 @@ test("cockpit-finishes.js evaluated at readyState \"interactive\" builds the fin
 function loadOpts(disk) {
   const { ctx, warns } = context(undefined, disk);
   delete ctx.document;
-  vm.runInNewContext(read("js/camera/cockpit-opts.js") + "\nthis.exported = CockpitOpts;", ctx,
-    { filename: absSrc("js/camera/cockpit-opts.js") });
+  loadJs(vm.createContext(ctx), "js/camera/cockpit-opts.js", { tail: "\nthis.exported = CockpitOpts;" });
   return { opts: ctx.exported, warns };
 }
 
