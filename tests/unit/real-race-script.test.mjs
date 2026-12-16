@@ -292,7 +292,19 @@ test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement s
   assert.equal(lapped.gap, null, "and its gap is not a time");
   assert.deepEqual(board.map((r) => r.code), ["WIN", "SEC", "LAP", "DNF"], "classified order: lead lap, lapped, then the retirement");
   assert.equal(board.find((r) => r.code === "DNF").out, true);
+  const pinned = JSON.stringify(host(D.raceBook(script)));
   assert.equal(host(D.raceBook(script))[4].leader, "WIN");
+  // #12555 T1: raceBook builds the race-wide pace table once, not once per lap (O(L²) → O(L)). RealRace is frozen,
+  // so a second realm gets a counting stub that forwards to the real table; the book must match the frozen realm's.
+  const calls = { n: 0 };
+  const stub = { cumTable: (s) => { calls.n++; return two.ctx.RealRacePace.cumTable(s); } };
+  const two = load({ RealRace: stub });
+  ensureM4(two.ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), two.ctx, { filename: absSrc("js/race/real-race-pace.js") });
+  vm.runInContext("globalThis.RealRacePace = RealRacePace;", two.ctx);
+  const book = host(two.D.raceBook(script));
+  assert.equal(calls.n, 1, "one cumTable call per raceBook");
+  assert.equal(JSON.stringify(book), pinned, "the book is unchanged by the shared table");
   assert.equal(D.fmtLap(119.9996), "2:00.000");
   assert.equal(D.fmtLap(59.9996), "1:00.000");
   assert.equal(D.fmtLap(112.263), "1:52.263");
