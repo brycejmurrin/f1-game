@@ -76,6 +76,9 @@ const RealRaceBody = (function () {
       }
       active.script = script; active.laps = laps; active.startLap = startLap; active.seat = seat; active.seatCode = want.code; active.seatMap = seatMap;
       active.camera = opts.camera;
+      // The portrait gate runs before the first replay tick sets data-spectator.
+      // Only the staged Watch session is exempt. Driving preferences stay untouched.
+      globalThis.document?.body?.toggleAttribute?.("data-watch-replay", watch);
       active.watch = watch; active.reel = watch && !!opts.reel; active.traces = opts.traces || null;
       GameModes.enter(G, "race"); G.timeTrial = false; G.duel = false;
       G.trackIdx = idx;
@@ -139,6 +142,7 @@ const RealRaceBody = (function () {
       G.raceTyreWear = s.raceTyreWear; G.raceChangeable = s.raceChangeable;
       G.trackIdx = s.trackIdx; if (s.flow && G.flow !== s.flow) GameModes.setFlow(G, s.flow);
       disarm();
+      globalThis.document?.body?.removeAttribute?.("data-watch-replay");
       active = null;
       Log.info("game", "RealRace.stop");
     }
