@@ -1718,7 +1718,7 @@ for (const [problem, start] of [
   ["hung connect", () => new Promise(() => {})],
   ["missing ready event", () => Promise.resolve(true)],
 ]) {
-  test("Spotify browser recovers from " + problem + " and ignores obsolete ready", async () => {
+  test(`Spotify browser recovers from ${problem} and ignores obsolete ready`, async () => {
     const { SpotifyMusic, players, element, flush } = browserStartup(start);
     const first = SpotifyMusic._test.connect();
     await settle();
@@ -1778,7 +1778,7 @@ async function browserTransportFixture() {
 }
 
 for (const kind of ["throw", "reject"]) {
-  test("browser transport reports SDK " + kind + " and preserves play/pause state", async () => {
+  test(`browser transport reports SDK ${kind} and preserves play/pause state`, async () => {
     const { element, sdk, report } = await browserTransportFixture();
     for (const [method, label, control, paused] of [
       ["resume", "Resume", "as-sp-play", true], ["pause", "Pause", "as-sp-pause", false],
@@ -2017,7 +2017,7 @@ test("Spotify opens over pause, returns focus and keeps the settings route separ
 
 function resultPlayButtons(element) {
   return element("sp-results").children.map(row =>
-    row.className === "sp-result-pair" ? row.children[0] : row);
+    row.dataset.resultPart === "pair" ? row.children[0] : row);
 }
 
 test("one Spotify search returns playable songs and playlists and plays each with the correct request body", async () => {

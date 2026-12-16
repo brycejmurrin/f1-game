@@ -500,7 +500,6 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
       var(--surf-3) 70%);
   }
 }
-} /* @layer components */
 
 /* Spotify player and audio settings */
 #as-sp-setup > .as-note { margin-block: calc(var(--gap) / 2); }
@@ -524,23 +523,23 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   }
   #sp-deck .sp-now { margin: 0; }
 }
-#spotifypanel [class~="sp-result-pair"] { display: flex; gap: calc(var(--gap) / 3); }
-#spotifypanel [class~="sp-result-browse"] { font-size: var(--fs-micro); min-height: 44px; flex: 0 0 auto; }
+#spotifypanel [data-result-part="pair"] { display: flex; gap: calc(var(--gap) / 3); }
+#spotifypanel [data-result-part="browse"] { font-size: var(--fs-micro); min-height: 44px; flex: 0 0 auto; }
 #spotifypanel :is(#sp-results, #sp-tracks) button.music-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: calc(var(--gap) / 6) calc(var(--gap) * 2 / 3);
   width: 100%; min-width: 0; min-height: max(3rem, var(--chip-h));
   text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--text);
 }
-[class~="sp-result-title"] { grid-column: 1; font-weight: 700; font-size: var(--fs-2); }
-[class~="sp-result-by"] { grid-column: 1; opacity: .8; }
-[class~="sp-result-state"] { grid-column: 2; grid-row: 1 / span 2; font-weight: 700; }
+[data-result-part="title"] { grid-column: 1; font-weight: 700; font-size: var(--fs-2); }
+[data-result-part="by"] { grid-column: 1; opacity: .8; }
+[data-result-part="state"] { grid-column: 2; grid-row: 1 / span 2; font-weight: 700; }
 #spotifypanel [data-play-state="pending"] { border-color: var(--text); }
 #spotifypanel :is([data-play-state="confirmed"], [data-play-state="playing"], [data-play-state="paused"]) {
   border-color: var(--red); background: var(--plate-on); box-shadow: inset 3px 0 var(--red);
 }
 #spotifypanel [data-play-state="error"] { border-color: var(--gold); }
-#spotifypanel [data-play-state="error"] [class~="sp-result-state"] { color: var(--gold); }
-#spotifypanel [data-play-state="playing"] [class~="sp-result-state"] { color: var(--faster); }
+#spotifypanel [data-play-state="error"] [data-result-part="state"] { color: var(--gold); }
+#spotifypanel [data-play-state="playing"] [data-result-part="state"] { color: var(--faster); }
 #spotifypanel .opt-row:has(#sp-browse) { flex-wrap: wrap; margin-top: calc(var(--gap) / 2); }
 #spotifypanel .opt-row:has(#sp-browse) .opt-btn { flex: 1 1 auto; }
 #spotifypanel-inner { background-color: var(--carbon); }
@@ -550,3 +549,4 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 #sp-track-panel { padding-bottom: var(--gap); }
 #sp-tracks-name { overflow-wrap: anywhere; }
 #pm-now[role="button"]:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; padding-block: calc(var(--gap) / 6); margin-block: calc(-1 * var(--gap) / 6); color: var(--gold); text-decoration-thickness: 3px; }
+} /* @layer components */

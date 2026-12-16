@@ -1342,7 +1342,7 @@ window.SpotifyMusic = (function () {
     }
     for (const id of ["sp-results", "sp-tracks"]) {
       for (const child of el(id)?.children || []) {
-        const row = child.className === "sp-result-pair" ? child.children[0] : child;
+        const row = child.dataset?.resultPart === "pair" ? child.children[0] : child;
         if (row?.dataset?.playUri) paintResult(row);
       }
     }
@@ -1351,14 +1351,14 @@ window.SpotifyMusic = (function () {
   function resultButton(hit) {
     const row = document.createElement("button");
     row.type = "button";
-    row.className = "music-row";
+    row.className = "music-row music-play";
     row.dataset.playUri = hit.uri;
     const kind = hit.kind === "song" ? "Song" : "Playlist";
     const by = hit.by ? " · " + hit.by : "";
     row.setAttribute("aria-label", "Play " + kind.toLowerCase() + " " + hit.name + by);
     for (const [part, text] of [["title", hit.name], ["by", kind + by], ["state", "▶"]]) {
       const span = document.createElement("span");
-      span.className = "sp-result-" + part;
+      span.dataset.resultPart = part;
       span.textContent = text;
       row.appendChild(span);
     }
@@ -1833,10 +1833,10 @@ window.SpotifyMusic = (function () {
         const row = resultButton(r);
         if (r.kind !== "playlist") { box.appendChild(row); continue; }
         const pair = document.createElement("div");
-        pair.className = "sp-result-pair";
+        pair.dataset.resultPart = "pair";
         const browse = document.createElement("button");
         browse.type = "button";
-        browse.className = "sp-result-browse";
+        browse.dataset.resultPart = "browse";
         browse.textContent = "BROWSE";
         browse.setAttribute("aria-label", "Browse " + r.name);
         browse.onclick = () => browsePlaylist(r.uri, r.name);
