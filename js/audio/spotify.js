@@ -36,7 +36,7 @@ window.SpotifyMusic = (function () {
     randomB64, challengeFor, cryptoOk, authorizeUrl, postToken } = SpotifyAuth;
   const K_ID = "apex26.spotify.clientId";
   let arrangeAfterLogin = false;
-  let pauseShortcut = null, openedFromPause = false, pauseOpener = null;
+  let openedFromPause = false, restorePause = null;
   const K_CTX = "apex26.spotify.context";       // chosen playlist uri, or "liked"
   const K_MODE = "apex26.spotify.mode";         // "remote" (Connect) | "browser" (SDK)
   const K_DEV = "apex26.spotify.device";        // remote mode: which device to play on
@@ -2112,24 +2112,6 @@ window.SpotifyMusic = (function () {
     paintSelection();
     const canOpen = available() && connected();
     dis("as-sp-open", !canOpen);
-    // Like HOW TO PLAY, the player can sit over the paused race without
-    // entering Settings. Leave the tray untouched for unconfigured players.
-    if (canOpen && !pauseShortcut) {
-      const tray = el("pm-quick-doors"), help = el("pm-howto");
-      if (tray && help?.parentNode === tray) {
-        pauseShortcut = document.createElement("button");
-        pauseShortcut.id = "pm-spotify";
-        pauseShortcut.type = "button";
-        pauseShortcut.textContent = "SPOTIFY";
-        pauseShortcut.setAttribute("aria-haspopup", "dialog");
-        pauseShortcut.setAttribute("aria-controls", "spotifypanel");
-        pauseShortcut.onclick = () => {
-          if (connected() && !el("pausemenu")?.hidden) window.SpotifyMusic.openPanel(true);
-        };
-        tray.insertBefore(pauseShortcut, help);
-      }
-    }
-    if (pauseShortcut && pauseShortcut.hidden === canOpen) pauseShortcut.hidden = !canOpen;
   }
 
   function pauseMenuNowText() {
@@ -2384,15 +2366,10 @@ window.SpotifyMusic = (function () {
       stopClock();
       if (openedFromPause) {
         openedFromPause = false;
-        const opener = pauseOpener;
-        pauseOpener = null;
-        // Let the top-layer dialog close before restoring keyboard focus.
-        const restore = () => {
-          if (p?.hidden && el("pausemenu")?.hidden === false) {
-            const fallback = pauseShortcut && !pauseShortcut.hidden ? pauseShortcut : el("pm-resume");
-            (opener?.getAttribute?.("role") === "button" && opener.getClientRects?.().length ? opener : fallback)?.focus?.();
-          }
-        };
+        const focus = restorePause;
+        restorePause = null;
+        // Wait until the top-layer dialog has closed before returning focus.
+        const restore = () => { if (p.hidden) focus?.(); };
         if (typeof requestAnimationFrame === "function") requestAnimationFrame(restore);
         else restore();
         return;
@@ -2492,8 +2469,8 @@ window.SpotifyMusic = (function () {
   return {
     status, onChange, connected, sourceActive, useAsMusic, restoreSource, syncAudioSession: syncSession, remoteMusicActive,
     togglePlayback() { activate(); toggle(); },
-    openPanel(fromPause = false, opener = null) {
-      pauseOpener = fromPause ? opener : null;
+    openPanel(fromPause = false, opener = null, returnFocus = null) {
+      restorePause = fromPause ? returnFocus || (() => opener?.focus?.()) : null;
       openedFromPause = fromPause;
       if (!fromPause && arrangeAfterLogin && state === "connected") {
         arrangeAfterLogin = false;

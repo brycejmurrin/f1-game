@@ -1972,25 +1972,15 @@ test("Spotify opens over pause, returns focus and keeps the settings route separ
       SettingsNav: { show(page) { pages.push(page); } },
     },
   });
-  const tray = element("pm-quick-doors"), help = element("pm-howto");
-  help.parentNode = tray;
-  const inserted = [];
-  tray.insertBefore = (node, next) => {
-    assert.equal(next, help);
-    inserted.push(node);
-    node.focus = () => focus.push(node.id);
-  };
   const pause = element("pausemenu"), settings = element("pmsettings"), player = element("spotifypanel");
   pause.hidden = false;
   settings.hidden = player.hidden = true;
   element("pm-resume").focus = () => focus.push("pm-resume");
   element("as-sp-open").focus = () => focus.push("as-sp-open");
   await SpotifyMusic._test.connect();
-  const [shortcut] = inserted;
-  assert.equal(shortcut.id, "pm-spotify");
-  assert.equal(shortcut.type, "button");
-  assert.equal(shortcut["aria-controls"], "spotifypanel");
-  shortcut.onclick();
+  const origin = element("pm-spotify");
+  origin.focus = () => focus.push("pm-spotify");
+  SpotifyMusic.openPanel(true, origin);
   assert.equal(player.hidden, false);
   assert.equal(pause.hidden, false);
   element("sp-close").click();
@@ -2011,14 +2001,12 @@ test("Spotify opens over pause, returns focus and keeps the settings route separ
 
   pause.hidden = false;
   settings.hidden = true;
-  shortcut.onclick();
+  SpotifyMusic.openPanel(true, origin, () => element("pm-resume").focus());
   SpotifyMusic._test.disconnect();
-  assert.equal(shortcut.hidden, true);
   element("sp-close").click();
   frames.shift()();
   assert.equal(focus.at(-1), "pm-resume");
   assert.equal(settings.hidden, true);
-  assert.equal(inserted.length, 1);
 });
 
 function resultPlayButtons(element) {
