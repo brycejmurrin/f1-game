@@ -303,6 +303,25 @@ test("round capture validates history only until the retained slots are full", a
   assert.ok((await capture(5)).durable);
   assert.deepEqual(Array.from((await p.list("driver", 0)).items, (x) => x.summary.round), [5, 4, 2]);
 });
+// #12466 P3: list() reused nothing from validItems' parse, and a refused boundary still cleaned (stringified) the save.
+test("list parses each stored point once; a refused-reason capture serialises nothing", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  const before = Array.from((await p.list("driver", 0)).items, (x) => x.summary);
+  const stored = new Set(h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items.map((x) => x.json));
+  const parses = new Map(); let stringifies = 0;
+  h.c.JSON = { stringify(...a) { stringifies++; return JSON.stringify(...a); }, parse(raw) {
+    if (stored.has(raw)) parses.set(raw, (parses.get(raw) || 0) + 1);
+    return JSON.parse(raw);
+  } };
+  const after = Array.from((await p.list("driver", 0)).items, (x) => x.summary);
+  assert.deepEqual(after, before, "summaries unchanged");
+  assert.deepEqual(Array.from(parses.values()), [1, 1, 1], "each stored point parsed once");
+  stringifies = 0;
+  assert.equal((await p.capture("driver", 0, save(4), { reason: "autosave" })).reason, "explicit-boundary-required");
+  assert.equal(stringifies, 0, "the boundary check runs before clean() serialises the save");
+});
 test("history transaction abort leaves prior points intact and reports unavailable history", async () => {
   const h = boot(); await h.store.mirror.ready; const p = points(h);
   await p.capture("driver", 0, save(1), { reason: "round" }); h.idb.failNext();
