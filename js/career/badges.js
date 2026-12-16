@@ -139,8 +139,9 @@ const Badges = (function () {
     ? document.getElementById("pm-badges-panel") : null;
   if (fold) fold.addEventListener("toggle", () => { if (fold.open) render(); });
 
-  // KEY and STREAK_DAYS stay module-local: the store prefix is an implementation
-  // detail, and the streak threshold is only read by forStreak / the DEFS copy.
-  return { DEFS, read, unlock, forRace, forStreak, onRace, onPole, onStreak, summary, render, setNotifier, labelOf };
+  // KEY, STREAK_DAYS and DEFS stay module-local: the store prefix is an implementation
+  // detail, the streak threshold is only read by forStreak / the DEFS copy, and the
+  // badge count reaches readers through summary().total.
+  return { read, unlock, forRace, forStreak, onRace, onPole, onStreak, summary, render, setNotifier, labelOf };
 })();
 Object.freeze(Badges);
