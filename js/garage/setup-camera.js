@@ -1119,25 +1119,25 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
-let modelPicker = (_update = false) => null;
+let pickCar = (_update = false) => null;
 // Load on the first menu visit, independent of renderer readiness or a trip to the bay.
 const modelBay = $("carsetup");
 if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
-  const menus = [modelBay, $("select"), $("race-settings")].filter(Boolean);
+  const menus = [modelBay, G.els.select, $("race-settings")].filter(Boolean);
   const loadPicker = () => {
     if (menus.every(el => el.hidden)) return;
-    watchMenus.disconnect();
+    bayWatch.disconnect();
     const base = new URL("car-studio/", document.baseURI);
     Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
-      .then(([m, race]) => { modelPicker = m.install(modelBay, G.dashKph, {
+      .then(([m, race]) => { pickCar = m.install(modelBay, G.dashKph, {
         previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
         setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
         fixed: () => G.daily?.current()?.class === "standard",
       }, race.raceModel); })
       .catch(err => Log.warn("game", "Model picker unavailable", err));
   };
-  const watchMenus = new MutationObserver(loadPicker);
-  for (const el of menus) watchMenus.observe(el, { attributeFilter: ["hidden"] });
+  const bayWatch = new MutationObserver(loadPicker);
+  for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
   loadPicker();
 }
 function renderSetupPreview(dt, holdDriveOut = false) {
@@ -1395,7 +1395,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // The bay uses a static copy. Only the player gets the animated model on track.
   const bay = !home.active && !driveOut && !preview && $("carsetup");
   const parked = bay && !bay.hidden && !arriving?.active;
-  const model = (parked || driveOut) && modelPicker(true);
+  const model = (parked || driveOut) && pickCar(true);
   const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
   if (concept) _spMeshKey = "";   // concept variants can evict the previously parked F1 from the shared preview LRU
   const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
@@ -1674,7 +1674,7 @@ if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.bind
 // The camera's own state, published for the G façade (js/game.js keeps the
 // spellings __apex.garageCam() and types/game-ctx.d.ts already name).
 return {
-  raceModel: () => modelPicker(),
+  raceModel: () => pickCar(),
   beginHome, endHome, renderHome(dt) { return home.active && renderSetupPreview(dt); }, homeState: () => home.state(),
   captureCamera, restoreCamera, currentFov: () => _spStockFov,
   // A sequence's bars and mood go with it even when no garage frame follows (the race, a quit).
@@ -1711,7 +1711,7 @@ return {
   // garage is on screen. The cleared key makes the next getSetupPreviewMesh rebuild.
   release() {
     if (G.setupPreviewOn) return false;
-    modelPicker(true);   // settle edits made just before leaving the setup sheet
+    pickCar(true);   // settle edits made just before leaving the setup sheet
     if (departureWheels) departureWheels.release();
     releaseExterior(true); GarageScene.release(); _spMesh = null; _spMeshKey = ""; _spBase = null;   // the hull is CPU-only and frames the next visit
     return true;
