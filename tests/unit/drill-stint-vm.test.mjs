@@ -149,7 +149,11 @@ test("fail → RETRY → succeed clears the failure's why (#10372)", () => {
 
 // #12614 row 1: next() ran startRound bare; a throw on round 2 left the old result panel up and no failure card.
 test("NEXT ROUND into a round that cannot start shows the failure card", () => {
-  assert.equal(d.V.state().phase, "result", "the previous test leaves round 1's result up");
+  assert.ok(d.retry(), "RETRY: round 1 again");
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  named(form, "No crossing").click();
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: named(form, "No crossing") }));
+  assert.equal(d.V.drain().phase, "result");
   const tyres = d.G.tyres, fit = tyres.fit;
   tyres.fit = () => { throw new Error("planted round-2 failure"); };
   try { assert.equal(d.V.next(), true, "NEXT ROUND does not throw"); } finally { tyres.fit = fit; }
