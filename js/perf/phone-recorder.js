@@ -13,7 +13,7 @@
    READ-ONLY ON THE GOVERNOR: PerfGov.frameStats()/tier()/userTier()/autoShed()
    are read, never written. The GPU-disjoint timer is NOT touched (a synchronous
    round trip on phones). The only per-frame cost while recording is one rAF
-   callback that bumps a counter. A recording is mirrored to apex26.phoneRec
+   callback that bumps a counter and compares four render-rate fields. A recording is mirrored to apex26.phoneRec
    after each sample so an iOS tab kill mid-soak does not lose it. */
 const PhoneRecorder = (function () {
   "use strict";
@@ -197,14 +197,16 @@ const PhoneRecorder = (function () {
     let on = false; let rec = null; let quick = false; let owner;
     let t0 = 0; let lastSampleAt = 0; let framesSince = 0; let totalFrames = 0;
     let lastFrameAt = 0; let deltas = [];
-    let lastGateSample = null, lastRateKey = null;
+    let lastGateSample = null, lastRate = null;
 
+    // Per-frame: compare the four raw fields; build the event object only on a change (#12617).
     function observeRate(rate) {
       if (!rate) return;
+      const p = lastRate;
+      if (p && p.mode === rate.mode && p.tier === rate.tier && p.half === rate.half && p.active === rate.active) return;
       const state = { mode: rate.mode, tier: rate.tier, half: rate.half, active: rate.active };
-      const key = JSON.stringify(state);
-      if (lastRateKey !== null && key !== lastRateKey) event("render-rate", state);
-      lastRateKey = key;
+      if (p) event("render-rate", state);
+      lastRate = state;
     }
 
     function event(kind, extra) {
@@ -249,7 +251,7 @@ const PhoneRecorder = (function () {
       quick = !!(opts && opts.quick);
       if (env.spans) env.spans(true);
       on = true; t0 = env.now(); lastSampleAt = t0; framesSince = 0; totalFrames = 0; lastFrameAt = 0; deltas = [];
-      lastGateSample = null; lastRateKey = null;
+      lastGateSample = null; lastRate = null;
       rec = { schema: SCHEMA, startedAt: new Date(env.wall()).toISOString(), endedAt: null,
         facts: env.facts(), cadence: null, samples: [], events: [], truncated: false,
         metrics: { frames: "deprecated alias of rafCallbacks", cadence: "raf-callback", fpsEMA: "deprecated inverse of workIntervalMsEMA; not presented FPS", renderGate: "gate approvals, not successful GPU or display presents" },

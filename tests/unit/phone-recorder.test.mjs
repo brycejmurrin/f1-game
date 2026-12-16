@@ -125,6 +125,26 @@ test("phone recordings retain render-rate transitions and identify counter reset
   assert.equal(sample.renderGate.drawn, null); assert.equal(sample.renderGate.approvedHz, null);
 });
 
+test("frame() compares render-rate fields and builds an event only on a change (#12617)", () => {
+  let stringifies = 0;
+  const countingJSON = { parse: JSON.parse, stringify: (...a) => { stringifies++; return JSON.stringify(...a); } };
+  const PR = load({ JSON: countingJSON }), f = fakeEnv();
+  let calls = 0, mode = "auto";
+  // A fresh object per call, like RenderRate.state(): identity never matches, only the fields do.
+  f.env.renderRate = () => { calls++; return { mode, tier: 0, half: false, active: true, drawn: calls, skipped: 0 }; };
+  const r = PR.create(f.env); r.start();
+  const before = stringifies, eventsBefore = r.record().events.length;
+  for (let i = 0; i < 1000; i++) {
+    if (i === 300) mode = "30";
+    if (i === 700) mode = "60";
+    f.t += 0.01; r.frame(f.t);
+  }
+  assert.equal(calls - 1, 1000, "renderRate is read once per frame (plus the start sample)");
+  const events = r.record().events.slice(eventsBefore).filter((e) => e.kind === "render-rate");
+  assert.deepEqual(Array.from(events, (e) => e.mode), ["30", "60"], "one event per change, none on a steady rate");
+  assert.equal(stringifies - before, 0, "no JSON.stringify per frame");
+});
+
 test("Device Farm rAF samplers label callback cadence and retain gate counters at forced rates", () => {
   const farm = readFileSync(join(ROOT, "tools/perf/devicefarm-iphone.mjs"), "utf8");
   const declaration = (start, end) => farm.slice(farm.indexOf(start), farm.indexOf(end, farm.indexOf(start)));
