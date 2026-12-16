@@ -334,6 +334,53 @@ test("SET SHOT START from a 110° free-camera view saves a shot that passes shot
   assert.deepEqual([...FP.shotErrors(FP.fromSaved(map.get("flybyShots")))], [], "the refused view left the save playable");
 });
 
+/** The lazy editor on the mini DOM, open, with a stub circuit of `turns` corners (#12560). */
+function openEditor({ turns = 0, list = goodList(), extra = {} } = {}) {
+  const { document, byId } = makeDom();
+  const calls = [];
+  const sb = { document, FlybyPanel: FP, FlybySeq: { DEFAULT: goodList() }, Log: { info() {}, warn() {} },
+    TrackMaps: { corners: () => Array.from({ length: turns }, (_, i) => ({ turn: i + 1 })) },
+    __apex: { flybyCam: (...a) => { calls.push(a); return null; } }, ...extra };
+  loadDom(sb);
+  const editor = vm.runInNewContext(read("js/camera/flyby-editor.js") + "\nFlybyEditor", sb, { filename: absSrc("js/camera/flyby-editor.js") });
+  const map = new Map([["flybyShots", FP.savedForm(FP.normaliseDurs(list))]]);
+  const api = editor.create({ $: byId, els: { pmsettings: byId("pmsettings") }, snapGameCam() {}, track: { def: {} },
+    store: { get: (k, d) => (map.has(k) ? map.get(k) : d), set: (k, v) => { map.set(k, v); return true; } } });
+  api.setApiLoader(() => {});
+  api.openFlyby();
+  return { api, editor, byId, calls, map };
+}
+
+test("#12560 E1: a 27-turn circuit's CORNER select shows and offers T20", () => {
+  const list = goodList(); list[1].look[0] = { at: "corner", n: 20, off: 0, x: 0, y: 0.8 };
+  const { api, editor, byId } = openEditor({ turns: 27, list });
+  const sel = byId("fb-in-look0-n");
+  // A real <select> ignores a value no option carries, and shows blank — the defect.
+  const has = (v) => sel.children.some((o) => o.value === v);
+  let shown = sel.value;
+  Object.defineProperty(sel, "value", { get: () => shown, set(v) { shown = has(String(v)) ? String(v) : ""; } });
+  byId("fb-tab-1").click();
+  editor.refresh();
+  assert.equal(sel.value, "20");
+  assert.ok(has("27") && !has("28"), "options run to the circuit's last turn");
+  assert.equal(api.isOpen(), true);
+});
+
+test("#12560 E2: SET SHOT START from the free camera saves without a hidden preview", () => {
+  let entered = null;
+  const { byId, calls, map } = openEditor({ extra: { FreeCam: { enterFrom: (o) => { entered = o; return true; } } } });
+  byId("fb-freecam").onclick();
+  assert.equal(byId("flyby").hidden, true, "the free camera closed the editor");
+  assert.ok(entered && entered.actions, "the free camera got its SET SHOT actions");
+  calls.length = 0;
+  const before = map.get("flybyShots");
+  const eye = { at: "start", off: 0, x: 0, y: 5 };
+  const msg = entered.actions[0].run({ shot: { eye: [eye], look: [{ at: "start", off: 50, x: 0, y: 1 }], fov: [50] }, err: { eye: 0, look: 0 } });
+  assert.match(String(msg), /starts here/);
+  assert.notEqual(map.get("flybyShots"), before, "the pose was saved");
+  assert.equal(calls.length, 0, "__apex.flybyCam was not called with #flyby hidden");
+});
+
 test("n and rank must name a corner, a slot and a landmark", () => {
   const one = (pose) => { const l = goodList(); l[0].look[0] = pose; return [...FP.shotErrors(l)].length; };
   assert.equal(one({ at: "corner", n: "slowest" }), 0);

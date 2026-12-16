@@ -133,6 +133,8 @@ function playable() {
   return playList;
 }
 function preview() {
+  // SET SHOT START/END run edited() from the FREE CAMERA with this panel closed (#12560 E2).
+  if (!isOpen()) return;
   if (!apiReady()) {
     askApi();
     status(null, _apiState === "failed" ? "Preview unavailable. Reopen the editor to retry." : "preview unavailable — loading the dev API…");
@@ -528,7 +530,7 @@ function refreshRows() {
     const at = $("fb-in-" + slot.key + "-at"); if (at) at.value = p.at || "start";
     show(slot.key + "-n", p.at === "corner");
     show(slot.key + "-rank", p.at === "landmark");
-    const n = $("fb-in-" + slot.key + "-n"); if (n) n.value = String(p.n === undefined ? "first" : p.n);
+    const n = $("fb-in-" + slot.key + "-n"); if (n) { growCorners(n, p.n); n.value = String(p.n === undefined ? "first" : p.n); }
     const rank = $("fb-in-" + slot.key + "-rank"); if (rank) rank.value = String(p.rank || 0);
     const fields = poseFields(p);
     for (const f of FIELD_IDS) {
@@ -538,6 +540,21 @@ function refreshRows() {
       if (on) setNum(slot.key + "-" + f, FIELD[f], typeof p[f] === "number" ? p[f] : FIELD[f].def, f);
     }
   }
+}
+
+/** CORNER_NS stops at T18, but Jeddah has 27 turns: grow the select to the built
+ *  circuit's corner count and to the pose's own n, so T19+ shows and can be picked (#12560 E1). */
+function growCorners(el, n) {
+  let top = 0;
+  try { if (G.track && G.track.def && typeof TrackMaps !== "undefined") top = (TrackMaps.corners(G.track.def) || []).length; } catch (_) { top = 0; }
+  if (typeof n === "number" && n === Math.floor(n) && n <= 99) top = Math.max(top, n);   // no circuit has 99 turns
+  const was = +(el.dataset.top || CORNER_NS[CORNER_NS.length - 1]);
+  for (let k = was + 1; k <= top; k++) {
+    const o = document.createElement("option");
+    o.value = o.textContent = String(k);
+    el.appendChild(o);
+  }
+  el.dataset.top = String(Math.max(top, was));
 }
 
 function setU(v) {
