@@ -292,19 +292,31 @@ const F1API = (function () {
     });
   }
 
+  // The session's last weather row, mapped (null when the list is empty).
+  function lastWeather(a) {
+    if (!a.length) return null;
+    const w = a[a.length - 1] || {};
+    return {
+      airT: num(w.air_temperature),
+      trackT: num(w.track_temperature),
+      humidity: num(w.humidity),
+      rainfall: num(w.rainfall),
+      windSpeed: num(w.wind_speed)
+    };
+  }
   function weather(sessionKey, ttl) {
     const url = OPENF1 + "/weather?session_key=" + encodeURIComponent(sessionKey);
     return request(url, ttl != null ? ttl : sessionTtl(sessionKey)).then(function (list) {
+      return lastWeather(arr(list));
+    });
+  }
+  // LIVE's weather: a `date>=` delta like positions and intervals, never cached, so a
+  // 30 s AUTO loop neither re-downloads the whole session nor stringifies it into
+  // localStorage (#12554 A2). `value` is null when no new row arrived.
+  function liveWeather(sessionKey, sinceISO) {
+    return request(deltaUrl("/weather", sessionKey, sinceISO), 0, { cache: false }).then(function (list) {
       const a = arr(list);
-      if (!a.length) return null;
-      const w = a[a.length - 1] || {};
-      return {
-        airT: num(w.air_temperature),
-        trackT: num(w.track_temperature),
-        humidity: num(w.humidity),
-        rainfall: num(w.rainfall),
-        windSpeed: num(w.wind_speed)
-      };
+      return { value: lastWeather(a), cursor: cursorOf(a) };
     });
   }
 
@@ -320,32 +332,35 @@ const F1API = (function () {
     const frac = /T[^.]*\.(\d+)/.exec(String(s));
     return ms * 1000 + (frac ? +(frac[1] + "000000").slice(3, 6) : 0);
   }
+  // One pass, one parse per row (#12554 A1): each driver's parsed stamp sits beside
+  // its latest row, and the delta cursor (cursorOf's rule) comes out of the same loop.
   function latestByDriver(list) {
-    const latest = {};
+    const latest = {}, at = Object.create(null);
+    let cursor = null, top = -Infinity;
     for (let i = 0; i < list.length; i++) {
       const row = list[i];
+      const t = row ? isoMicros(row.date) : NaN;
+      if (typeof row?.date === "string" && Number.isFinite(t) && t > top) { cursor = row.date; top = t; }
       if (!row || row.driver_number == null) continue;
-      const prev = latest[row.driver_number];
-      if (!prev) { latest[row.driver_number] = row; continue; }
+      const k = row.driver_number;
       // Parsed times: string order put "" first and misread mixed precision/offsets (G276).
-      const t = isoMicros(row.date), pt = isoMicros(prev.date);
-      if (!(pt > t) && (Number.isFinite(t) || !Number.isFinite(pt))) latest[row.driver_number] = row;
+      if (!(k in at) || (!(at[k] > t) && (Number.isFinite(t) || !Number.isFinite(at[k])))) { latest[k] = row; at[k] = t; }
     }
-    return latest;
+    return { latest, cursor };
   }
   function byPos(x, y) {
     return (x.pos === null ? 99 : x.pos) - (y.pos === null ? 99 : y.pos);
   }
 
-  function positionValues(list) {
-    const latest = latestByDriver(list);
+  function positionBatch(list) {
+    const { latest, cursor } = latestByDriver(list);
     const out = [];
     for (const k in latest) {
       if (Object.prototype.hasOwnProperty.call(latest, k)) {
         out.push({ num: num(latest[k].driver_number), pos: num(latest[k].position) });
       }
     }
-    return out.sort(byPos);
+    return { values: out.sort(byPos), cursor };
   }
 
   function deltaUrl(path, sessionKey, sinceISO) {
@@ -365,8 +380,7 @@ const F1API = (function () {
   }
   function livePositions(sessionKey, sinceISO) {
     return request(deltaUrl("/position", sessionKey, sinceISO), 0, { cache: false }).then(function (list) {
-      const a = arr(list);
-      return { values: positionValues(a), cursor: cursorOf(a) };
+      return positionBatch(arr(list));
     });
   }
 
@@ -381,13 +395,13 @@ const F1API = (function () {
     return (typeof raw === "string" && /lap/i.test(raw)) ? raw.trim() : num(raw);
   }
 
-  function intervalValues(list) {
-    const latest = latestByDriver(list);
+  function intervalBatch(list) {
+    const { latest, cursor } = latestByDriver(list);
     const out = {};
     for (const k in latest) {
       if (Object.prototype.hasOwnProperty.call(latest, k)) out[k] = gapValue(latest[k].gap_to_leader);
     }
-    return out;
+    return { values: out, cursor };
   }
 
   // Whole-session snapshots in the delta shape ({values, cursor}), read through
@@ -399,22 +413,19 @@ const F1API = (function () {
   function sessionPositions(sessionKey) {
     const url = OPENF1 + "/position?session_key=" + encodeURIComponent(sessionKey);
     return request(url, sessionTtl(sessionKey), { cache: "memory" }).then(function (list) {
-      const a = arr(list);
-      return { values: positionValues(a), cursor: cursorOf(a) };
+      return positionBatch(arr(list));
     });
   }
   function sessionIntervals(sessionKey) {
     const url = OPENF1 + "/intervals?session_key=" + encodeURIComponent(sessionKey);
     return request(url, sessionTtl(sessionKey), { cache: "memory" }).then(function (list) {
-      const a = arr(list);
-      return { values: intervalValues(a), cursor: cursorOf(a) };
+      return intervalBatch(arr(list));
     });
   }
 
   function liveIntervals(sessionKey, sinceISO) {
     return request(deltaUrl("/intervals", sessionKey, sinceISO), 0, { cache: false }).then(function (list) {
-      const a = arr(list);
-      return { values: intervalValues(a), cursor: cursorOf(a) };
+      return intervalBatch(arr(list));
     });
   }
 
@@ -635,6 +646,7 @@ const F1API = (function () {
     meetings,
     sessionsForMeeting,
     weather,
+    liveWeather,
     livePositions,
     sessionPositions,
     liveIntervals,
