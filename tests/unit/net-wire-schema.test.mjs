@@ -253,6 +253,21 @@ test("the one rate primitive replaced both gates: neither module exports its own
   assert.deepEqual(Object.keys(NetPlay._test).sort(), ["applyStrategy", "clampWire", "strategyState"]);
 });
 
+test("QualiWire.create returns only what netplay destructures (#12492 N4)", () => {
+  assert.deepEqual(Object.keys(globalThis.QualiWire.create(NetWire.EV)).sort(),
+    ["QUALI_MAX_S", "bindQuali", "qualiReporters", "validQuali"]);
+});
+
+test("accept runs the rate gate after the type and before the decode (#12492 N2)", () => {
+  const seen = [];
+  const raw = JSON.stringify({ t: NetWire.EV.STRATEGY, d: { a: 1 } });
+  const got = NetWire.accept(raw, raw.length, "host", (t, r) => { seen.push([t, r.rate]); return false; });
+  assert.deepEqual(got, { drop: "rate" });
+  assert.deepEqual(seen, [[NetWire.EV.STRATEGY, "strategy"]]);
+  const junk = JSON.stringify({ t: "nope", d: 1 });
+  assert.deepEqual(NetWire.accept(junk, junk.length, "host", () => { throw new Error("gated an undeclared type"); }), { drop: "undeclared" });
+});
+
 test("bindQuali and NetWire.on decode for a session double that is not a NetSession", () => {
   // A test double is decoded by on() itself; a NetSession (wireDecoded) is registered as is.
   const handlers = new Map();

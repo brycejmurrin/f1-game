@@ -241,6 +241,19 @@ const NetSession = (function () {
     // as "heard": a peer flooding junk must not keep a dead link alive.
     const wireRole = typeof opts.role === "string" ? opts.role : null;
     const drops = Object.create(null);
+    // HOST INGRESS RATE (#12492 N2): each row's RATES bucket, per session, before
+    // the decode. Keys match the handlers' own gates (lobby rosterEvent, netplay
+    // underHostRate, bindQuali): QUALI + QLIVE share "quali", each roster type
+    // its own. A guest's one link is the host relaying the room, which the
+    // lobby coalesces per sender: a per-link cap here would drop the latest roster.
+    const rateBuckets = new Map();
+    const admit = wireRole !== "host" ? null : (t, r) => {
+      if (!r.rate) return true;
+      const key = r.rate === "roster" ? t : r.rate;
+      if (!rateBuckets.has(key)) rateBuckets.set(key, NetWire.gate(r.rate, "host"));
+      const b = rateBuckets.get(key);
+      return !b || b.take();
+    };
     function onEventJson(data) {
       let raw, bytes;
       try {
@@ -252,7 +265,7 @@ const NetSession = (function () {
           raw = bytes <= NetWire.MAX_FRAME_BYTES ? utf8().decode(view) : "";
         }
       } catch (e) { drops.malformed = (drops.malformed || 0) + 1; return false; }
-      const got = NetWire.accept(raw, bytes, wireRole);
+      const got = NetWire.accept(raw, bytes, wireRole, admit);
       if (got.drop) { drops[got.drop] = (drops[got.drop] || 0) + 1; return false; }
       const list = eventHandlers.get(got.t);
       if (!list) return false;
