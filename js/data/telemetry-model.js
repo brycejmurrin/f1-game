@@ -309,9 +309,9 @@ const DataTelemetryModel = (function () {
     return isFinite(dt) && dt > limit;
   }
 
-  // All six have speed and gap traces. Only the first pair has the other channels.
+  // All lanes share channel controls. The braking duel uses the first pair.
   function laneRole(i) {
-    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "SPEED TRACE";
+    return i === 0 ? "PRIMARY TRACE" : i === 1 ? "COMPARISON TRACE" : "EXTRA TRACE";
   }
 
   function summaryTime(t) {

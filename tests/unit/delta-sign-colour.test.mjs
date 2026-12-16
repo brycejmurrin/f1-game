@@ -70,7 +70,11 @@ function paint(primaryT, compareT, thirdT) {
     g: { speed: [], gear: [], thr: [], brk: [], rpm: [], drs: [],
       delta: cell(), board: [{ spd: cell(), ref: true }, { spd: cell(), dl: cell() }, { spd: cell(), dl: cell() }] },
   };
-  player.paintFrame(view);
+  const { board, ...pair } = view.g;
+  const meter = () => ({ value: cell(), fill: cell() });
+  for (const row of board) Object.assign(row, { gear: cell(), throttle: meter(), brake: meter(), rpm: meter() });
+  player.paintFrame({ ...view, g: pair, laps: [primary, compare] });
+  player.paintFrame({ ...view, g: { board } });
   const state = (c) => [...c.cls].filter((k) => k === "dh-pos" || k === "dh-neg").join(",");
   return { gauge: state(view.g.delta), compareLane: state(view.g.board[1].dl), thirdLane: state(view.g.board[2].dl) };
 }

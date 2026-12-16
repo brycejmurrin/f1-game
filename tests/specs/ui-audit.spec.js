@@ -426,13 +426,13 @@ for (const [orient, vp] of [["portrait", PORTRAIT], ["landscape", LANDSCAPE]]) {
       await page.locator("#datahub").waitFor({ state: "visible" });
       await page.locator(".dh-tab").filter({ hasText: "TELEMETRY" }).click();
       await waitTabLoaded(page);  // waits for sessionDrivers to load (driver chips appear)
-      // Click the first driver chip (NOR)
-      await page.locator(".dh-dchip").first().click();
-      // Wait for telemetry chart to finish loading
-      await page.waitForFunction(() => !document.querySelector(".dh-spinner"), null, { polling: 100, timeout: 10_000 }).catch(() => {});
-      await page.waitForFunction(() => !!document.querySelector("#datahub canvas, #datahub svg, #datahub .dh-telem"),
-        null, { polling: 100, timeout: 10_000 }).catch(() => {});
+      await page.locator(".dh-dchip").filter({ hasText: "NOR" }).click();
+      await page.getByRole("button", { name: "LOAD FASTEST LAP", exact: true }).click();
+      await page.locator('canvas[aria-label^="Telemetry trace chart"]').waitFor();
       await shot(page, `${orient}-28-datahub-telemetry`);
+      await page.getByRole("button", { name: "Track Replay", exact: true }).click();
+      await page.locator("[data-replay-gap]:enabled").waitFor();
+      await shot(page, `${orient}-28-datahub-replay`);
     });
 
     // #career is one sheet in THREE states that share no layout: CAREER MODES is

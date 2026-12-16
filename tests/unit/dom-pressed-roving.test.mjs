@@ -124,7 +124,7 @@ for (const [file, n] of Object.entries(REPOINTED)) {
 // hold #9618's ternary copies, so this table pins only the String form.
 const REPOINTED_9662 = {
   "js/camera/cockpit-preview.js": 1, "js/career/career-planning-ui.js": 2, "js/career/career-ui.js": 1,
-  "js/data/telemetry-player.js": 1, "js/data/telemetry-replay.js": 1,
+  "js/data/telemetry-player.js": 2, "js/data/telemetry-replay.js": 1,
   "js/editor/bridge-panel.js": 1, "js/editor/scenery-panel.js": 1, "js/editor/selection-panel.js": 1,
   "js/garage/arrival.js": 1, "js/garage/setup-camera.js": 5, "js/garage/setup-experiments.js": 2,
   "js/garage/setup-sheet.js": 4, "js/garage/surface-inspection.js": 1, "js/input/phone-pad-page.js": 8,
