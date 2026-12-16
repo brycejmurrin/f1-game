@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const require = createRequire(import.meta.url);
 const src = rel => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
@@ -144,7 +145,8 @@ function runHarness(ctx2d, seed) {
   vm.runInNewContext(src("js/ui/thumb-trainer.js"), sb, { filename: absSrc("js/ui/thumb-trainer.js") });
   const TT = vm.runInNewContext("ThumbTrainer", sb);
   const proto = Object.getPrototypeOf(dom.document.createElement("canvas"));
-  if (ctx2d) proto.getContext = () => ctx2d;
+  // A function gets each canvas, so a test can give the sketch, the timeline and an offscreen layer their own context.
+  if (ctx2d) proto.getContext = function () { return typeof ctx2d === "function" ? ctx2d(this) : ctx2d; };
   else if (!proto.getContext) proto.getContext = () => null;
   const s = TT.open({ getSteerMode: () => "buttons" }, { corner: "T6" });
   frames.length = 0;
@@ -222,4 +224,69 @@ test("the sketch geometry is integrated once per corner, however often it redraw
   for (let i = 0; i < 20 && h.s.state().running; i++) h.frame(16);
   assert.ok(steps > 0, "the sketch drew");
   assert.equal(steps, 400, "20 redraws, one 400-step integration");
+});
+
+// #12510 U10: the road, the 80 target segments and the labels are static per corner, size and colours. A drill frame
+// only blits that layer and draws the moving dot, so its stroke count stays flat however long the run lasts.
+test("a drill frame blits the cached sketch layer and strokes only the dot, which still moves with t (#12510 U10)", () => {
+  const counts = new Map(), dots = [];
+  const recorder = canvas => {
+    const ctx = { canvas };
+    for (const k of ["clearRect", "fillRect", "beginPath", "moveTo", "lineTo", "fill", "fillText", "setTransform", "drawImage"]) ctx[k] = () => {};
+    ctx.measureText = () => ({ width: 1 });
+    ctx.stroke = () => counts.set(canvas, (counts.get(canvas) || 0) + 1);
+    ctx.arc = (x, y, r) => { if (canvas.id === "tt-sketch" && r === 7) dots.push([x, y]); };
+    return ctx;
+  };
+  const h = runHarness(c => recorder(c));
+  const sketch = h.dom.byId("tt-sketch");
+  sketch._rect = { left: 0, top: 0, right: 300, bottom: 150, width: 300, height: 150 };
+  // Strokes on every canvas but the timeline: the sketch and any offscreen layer it paints.
+  const sketchStrokes = () => [...counts].filter(([c]) => c.id !== "tt-time").reduce((n, [, v]) => n + v, 0);
+  h.go();
+  h.frame(16);                          // the first running frame: the layer is already painted
+  const after = [];
+  for (let i = 0; i < 3 && h.s.state().running; i++) {
+    const before = sketchStrokes();
+    h.frame(100);
+    after.push(sketchStrokes() - before);
+  }
+  assert.equal(after.length, 3, "the drill ran three more frames");
+  assert.ok(sketchStrokes() > 80, "the static layer drew the road and the 80 target segments once");
+  assert.deepEqual(after, [1, 1, 1], "each later frame strokes only the dot's outline");
+  const last = dots.slice(-3);
+  assert.equal(last.length, 3);
+  assert.ok(new Set(last.map(p => p.join(","))).size === 3, "the dot moves with t: " + JSON.stringify(last));
+});
+
+// #12510 U10: the cached layer is keyed on corner and canvas size, so a corner change or a resize repaints it, a
+// steady drill reuses it, and close() frees its backing store.
+test("the sketch layer is rebuilt on a corner change or a resize, reused otherwise, and freed on close (#12510 U10)", () => {
+  const layers = [];
+  const h = runHarness(canvas => {
+    if (!canvas.id) layers.push(canvas);
+    const ctx = canvasCtx();
+    ctx.measureText = () => ({ width: 1 });
+    return ctx;
+  });
+  const sketch = h.dom.byId("tt-sketch");
+  sketch._rect = { left: 0, top: 0, right: 300, bottom: 150, width: 300, height: 150 };
+  sketch.width = 300; sketch.height = 150;
+  h.go();
+  h.frame(16); h.frame(16); h.frame(16);
+  const painted = new Set(layers).size;
+  assert.ok(painted >= 1, "a layer was painted");
+  h.frame(16); h.frame(16);
+  assert.equal(new Set(layers).size, painted, "steady frames reuse the layer");
+
+  h.s.choose("T1");
+  assert.equal(new Set(layers).size, painted + 1, "a corner change repaints the layer");
+
+  sketch.width = 600; sketch.height = 300;
+  h.s.choose("T1");                     // same corner, new backing size
+  assert.equal(new Set(layers).size, painted + 2, "a resize repaints the layer");
+
+  const lastLayer = layers.at(-1);
+  h.s.close();
+  assert.equal(lastLayer.width, 0, "close() frees the layer's backing store");
 });
