@@ -558,4 +558,5 @@ test("wakeGripRatio is wakeAeroGrip / clearGrip of what step() applied, X-mode a
   }
   assert.ok(seen.x > 10 && seen.z > 5, `wakes swept: X ${seen.x}, Z ${seen.z}`);
   assert.equal(PlayerForces.wakeGripRatio({ speed: 50 }, VT, 1), 1, "no wake value yet: nothing lost");
+  assert.equal(PlayerForces.wakeGripRatio({ _dirtyAirMul: 0.8, speed: 50 }, NaN, NaN), 1, "a NaN input reads as nothing lost");
 });

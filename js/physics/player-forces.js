@@ -42,7 +42,8 @@ const PlayerForces = (function () {
     const m = c && c._dirtyAirMul;
     if (!Number.isFinite(m)) return 1;
     const aeroZ = PC.DOWNFORCE * Math.min(1, (Math.abs(c.speed || 0) / Math.max(vTop || 0, 0.05)) ** 2);
-    return wakeAeroGrip(aeroZ, aeroDf, m) / (1 + aeroZ * aeroDf);
+    const r = wakeAeroGrip(aeroZ, aeroDf, m) / (1 + aeroZ * aeroDf);
+    return Number.isFinite(r) ? r : 1;   // a NaN vTop/aeroDf never poisons a drill's peak
   }
 
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
