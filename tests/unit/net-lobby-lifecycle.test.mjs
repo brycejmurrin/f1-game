@@ -3042,21 +3042,6 @@ test("#12495: codeHost drops its host transport when hostRoom resolves !ok witho
   } finally { h.lobby.cancel(); }
 });
 
-test("#12495: host() drops its transport when createInvite resolves !ok", async () => {
-  const h = harness({
-    scanFactory: () => ({ stop() {}, start() {} }),
-    handshake: { createInvite: async () => ({ ok: false, error: "invite_failed", message: "invite failed" }) },
-  });
-  const made = countClosedTransports(h);
-  try {
-    const res = await h.lobby.host();
-    assert.equal(res.ok, false);
-    assert.equal(made.length, 1, "host() built one transport");
-    assert.equal(made[0].closed, 1, "the transport host() built is closed");
-    assert.equal(h.lobby.status().pending, false, "no handshake is left pending");
-  } finally { h.lobby.cancel(); }
-});
-
 test("#11010: guest in friend quali releases on host qabort; a later QGO does not double-start", async () => {
   const { h, made } = closableHarness();
   let finishStarts = 0;

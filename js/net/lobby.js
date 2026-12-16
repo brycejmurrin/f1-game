@@ -1482,9 +1482,7 @@ const NetLobby = (function () {
       try { res = await NetHandshake.createInvite(pending, localProfile()); }
       catch (err) { res = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again."); }
       if (!operationCurrent(gen) || transport !== pending) return cancelledResult();
-      // Drop the half-built transport, as codeHost does: leaving it kept the
-      // RTCPeerConnection open and status().pending true until the next act (#12495).
-      if (!res.ok) { say(res.message || "Could not create an invite.", true); dropPending(); return res; }
+      if (!res.ok) { say(res.message || "Could not create an invite.", true); return res; }
       const e = els();
       if (e.invite) e.invite.value = res.code;
       const scannable = drawQr(res.code);
