@@ -139,17 +139,13 @@ const TrackSpace = (function () {
     return ((k % n) + n) % n;
   }
 
-  // THE full-lap test for a lap-fraction span s0→s1 on an n-node lap: endpoints
-  // ~a whole lap apart that round to one node (#12627 A1, #12687). The old
-  // |s1-s0| >= 1-1e-9 form read s0=0, s1=0.9996 (n=1000) as ONE node. It lives
-  // here, in the boot band, so core/mesh.js can read it; SceneryStructures.fullLap
-  // is the same test for the lazy scenery bundle.
+  // SceneryStructures.fullLap for the boot band (core/mesh.js): ends that round to
+  // one node, > half a lap apart (#12687). |s1-s0| >= 1-1e-9 read 0→0.9996 (n=1000) as one node.
   function fullLap(s0, s1, n) {
     const node = (s) => ((Math.round(s * n) % n) + n) % n;   // M4.wrapIndex's rounding, with no forward read
     return node(s0) === node(s1) && Math.abs(s1 - s0) > 0.5;
   }
-  // With no node count in scope (a caller that passes no n) only an exact
-  // whole lap counts; with one, fullLap decides.
+  // No n in scope: only an exact whole lap counts.
   function coversFullLap(s0, s1, n) {
     return n > 0 ? fullLap(s0, s1, n) : Math.abs(s1 - s0) >= 1 - 1e-9;
   }
@@ -158,8 +154,7 @@ const TrackSpace = (function () {
   // never range() directly. range() keeps its explicit space parameter because
   // `fromRaw()` in core/def.js hwZones remap is source-space by convention, and that
   // call has nothing to do with what a def says about its scenery.
-  // `n` (optional): the lap's node count, so a span whose ends round to one
-  // node reads as the whole lap rather than collapsing in the wrap.
+  // `n` (optional, node count): a span whose ends round to one node is the whole lap.
   function sceneryRange(def, s0, s1, n) {
     // THE ENTIRE LAP IS THE ENTIRE LAP IN EVERY FRAME — mirror, reverse and
     // origin shift all map it onto itself. Short-circuit BEFORE range(): its
