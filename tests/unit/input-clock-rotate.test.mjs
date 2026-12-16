@@ -307,3 +307,50 @@ test("hudTouchTap dedupes a native click at ~500 ms and lets one after the windo
   }));
   assert.equal(passed, 0, "a native click after the 750 ms window is not deduped");
 });
+
+// #12632: a held pedal pays at most one layout read per frame, and the hit-test runs
+// only where the sibling could be under the finger; the next frame sees a moved HUD.
+test("hold-button moves read layout once per frame and hit-test only inside the sibling", () => {
+  const { sb } = boot();
+  const frames = [], counts = { rect: 0, hit: 0 };
+  const els = new Map();
+  const button = (id, box) => {
+    const on = {};
+    const el = { id, hidden: false, disabled: false, isConnected: true, parentElement: null, style: { setProperty() {}, removeProperty() {} },
+      addEventListener(t, f) { (on[t] ||= []).push(f); }, setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
+      setPointerCapture() {}, releasePointerCapture() {}, contains: () => false,
+      getBoundingClientRect: () => { counts.rect++; return box; }, setBox(next) { box = next; },
+      fire(t, ev) { for (const f of on[t] || []) f({ pointerId: 1, pointerType: "touch", isTrusted: true, preventDefault() {}, ...ev }); } };
+    els.set(id, el);
+    return el;
+  };
+  const gas = button("gas", { left: 0, top: 200, width: 100, height: 100 });
+  const brake = button("brake", { left: 0, top: 100, width: 100, height: 100 });
+  sb.document.getElementById = id => els.get(id) || null;
+  sb.document.elementFromPoint = (x, y) => { counts.hit++; return y < 200 ? brake : gas; };
+  sb.requestAnimationFrame = fn => frames.push(fn);
+  const frame = () => { for (const fn of frames.splice(0)) fn(); };
+  const PT = vm.runInContext("PedalTravel", sb);
+  PT.setButtonProfile("gas", { sliderEdge: "bottom" });
+  const holds = vm.runInContext("InputHoldButtons", sb).create({ beforeReleaseAll() {}, slideEase: () => false });
+  const lv = { gas: 0, brake: 0 };
+  for (const id of ["gas", "brake"]) holds.wireHold(id, () => {}, l => { lv[id] = l; }, { button: id, sibling: id === "gas" ? "brake" : "gas" });
+  try {
+    gas.fire("pointerdown", { clientX: 50, clientY: 250 });
+    counts.rect = 0;
+    for (let f = 0; f < 15; f++) {
+      for (let i = 0; i < 4; i++) gas.fire("pointermove", { clientX: 50, clientY: 210 + ((f * 4 + i) % 80) });
+      frame();
+    }
+    assert.equal(counts.hit, 0, "60 moves inside Gas never hit-test");
+    assert.equal(counts.rect, 30, "one Gas and one Brake rect per frame, not per move: " + counts.rect);
+    assert.ok(lv.gas > 0 && lv.brake === 0);
+    gas.setBox({ left: 0, top: 300, width: 100, height: 100 });
+    gas.fire("pointermove", { clientX: 50, clientY: 350 });
+    assert.equal(lv.gas, 0.5, "the next frame measures the relocated Gas");
+    gas.fire("pointermove", { clientX: 50, clientY: 150 });
+    assert.equal(counts.hit, 1, "inside Brake's box the overlap hit-test decides");
+    assert.deepEqual([lv.gas, lv.brake], [0, 1]);
+    brake.fire("pointerup", {});
+  } finally { PT.resetButtonProfile("gas"); }
+});

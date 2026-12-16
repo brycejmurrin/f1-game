@@ -103,9 +103,24 @@ const InputHoldButtons = (function () {
     // pointer capture still routes movement events to the original button.
     // data-slid = "on" | "off": the pressed look, which `:active` cannot carry across a hand-off.
     const look = (el, v) => { if (!el || !el.setAttribute) return; if (v) el.setAttribute("data-slid", v); else el.removeAttribute("data-slid"); };
+    // One layout read per element per frame (#12632). A digitizer sends several
+    // pointermoves per frame and each `paint` writes --touch-level, so a fresh
+    // getBoundingClientRect per move forced a style and layout pass every time.
+    // The cache clears at the next frame, so a HUD that moves mid-hold is seen.
+    const rects = new Map();
+    let rectsQueued = false;
+    function rectOf(el) {
+      if (typeof requestAnimationFrame !== "function") return el.getBoundingClientRect();
+      let r = rects.get(el);
+      if (!r) {
+        rects.set(el, r = el.getBoundingClientRect());
+        if (!rectsQueued) { rectsQueued = true; requestAnimationFrame(() => { rects.clear(); rectsQueued = false; }); }
+      }
+      return r;
+    }
     function boxOf(el) {
       if (!el || el.hidden || el.disabled || !el.getBoundingClientRect) return null;
-      const r = el.getBoundingClientRect();
+      const r = rectOf(el);
       return r && r.width > 0 && r.height > 0 ? r : null;
     }
     const inBox = (r, x, y) => !!r && x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
@@ -132,17 +147,14 @@ const InputHoldButtons = (function () {
       const sibId = opts && opts.sibling;
       const slid = new Set();                     // contacts that arrived by a slide (pressed look)
       const gone = new Set();                     // pointerIds that slid AWAY and are still down (pressed-look only)
-      // Every contact holds independently: easing or releasing one finger must
-      // not override another finger's stronger press. Both release routes use
-      // the same aggregation, including window capture before the local event.
-      // The last travel reported: a thumb resting in the dead band sends pointermove at the
-      // digitizer rate with an unchanged level, so only a CHANGE reaches the callback.
       if (level) PedalTravel.watchButtonProfile(opts?.button || id, profile => {
         if (profile.brightness) el.style?.setProperty?.("--touch-brightness", profile.brightness + "%");
         else el.style?.removeProperty?.("--touch-brightness");
         if (opts?.button !== "gas" && profile.feedback && !profile.sliderEdge && profile.press === "progressive") el.setAttribute("data-touch-response", "progressive");
         else el.removeAttribute?.("data-touch-response");
       });
+      // The last travel reported: a thumb resting in the dead band sends pointermove at the
+      // digitizer rate with an unchanged level, so only a CHANGE reaches the callback.
       let painted = NaN, paintedCommand = NaN, paintedProfile = null;
       const paint = level ? (v, profile = null) => {
         const command = v && opts?.command ? opts.command(v, profile) : v;
@@ -160,6 +172,9 @@ const InputHoldButtons = (function () {
         painted = v; paintedCommand = command; paintedProfile = profile;
         level(v, command, profile);
       } : null;
+      // Every contact holds independently: easing or releasing one finger must
+      // not override another finger's stronger press. Both release routes use
+      // the same aggregation, including window capture before the local event.
       function paintLevel() {
         if (!level) return;
         let strongest = 0, profile = null;
@@ -221,12 +236,14 @@ const InputHoldButtons = (function () {
       function handOff(e) {
         const to = holdById.get(sibId);
         if (!to || to.el.hidden || to.el.disabled) return false;
-        // Capture keeps e.target on the current pedal. The visible sibling must
-        // actually be under the finger, especially where custom dock boxes overlap.
+        // Capture keeps e.target on the current pedal. Outside the sibling's box it
+        // cannot be under the finger, so most moves skip the hit-test. Inside it, the
+        // visible sibling must actually be on top, where custom dock boxes overlap.
+        if (!inBox(boxOf(to.el), e.clientX, e.clientY)) return false;
         if (document.elementFromPoint) {
           const hit = document.elementFromPoint(e.clientX, e.clientY);
           if (hit !== to.el && !to.el.contains?.(hit)) return false;
-        } else if (!inBox(boxOf(to.el), e.clientX, e.clientY)) return false;
+        }
         release(e.pointerId);
         try { el.releasePointerCapture(e.pointerId); } catch (_) { /* capture already gone */ }
         gone.add(e.pointerId);
@@ -294,7 +311,7 @@ const InputHoldButtons = (function () {
             if (a.trackTravel) buildFromAnchor(e.pointerId, a);
           }
         } else if (a.profile.sliderEdge) {
-          a.profile.sliderBounds = el.getBoundingClientRect();
+          a.profile.sliderBounds = rectOf(el);
           levels.set(e.pointerId, PedalTravel.sliderLevel(a.profile, e));
         } else {
           a.advance = PedalTravel.advance(a.profile, dx, dy, axis === "x" ? -dir * dx : -dy);
