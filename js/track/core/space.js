@@ -139,13 +139,28 @@ const TrackSpace = (function () {
     return ((k % n) + n) % n;
   }
 
-  function coversFullLap(s0, s1) { return Math.abs(s1 - s0) >= 1 - 1e-9; }
+  // THE full-lap test for a lap-fraction span s0→s1 on an n-node lap: endpoints
+  // ~a whole lap apart that round to one node (#12627 A1, #12687). The old
+  // |s1-s0| >= 1-1e-9 form read s0=0, s1=0.9996 (n=1000) as ONE node. It lives
+  // here, in the boot band, so core/mesh.js can read it; SceneryStructures.fullLap
+  // is the same test for the lazy scenery bundle.
+  function fullLap(s0, s1, n) {
+    const node = (s) => ((Math.round(s * n) % n) + n) % n;   // M4.wrapIndex's rounding, with no forward read
+    return node(s0) === node(s1) && Math.abs(s1 - s0) > 0.5;
+  }
+  // With no node count in scope (a caller that passes no n) only an exact
+  // whole lap counts; with one, fullLap decides.
+  function coversFullLap(s0, s1, n) {
+    return n > 0 ? fullLap(s0, s1, n) : Math.abs(s1 - s0) >= 1 - 1e-9;
+  }
 
   // The range twin of sceneryFrac. Every SCENERY call site must use this and
   // never range() directly. range() keeps its explicit space parameter because
   // `fromRaw()` in core/def.js hwZones remap is source-space by convention, and that
   // call has nothing to do with what a def says about its scenery.
-  function sceneryRange(def, s0, s1) {
+  // `n` (optional): the lap's node count, so a span whose ends round to one
+  // node reads as the whole lap rather than collapsing in the wrap.
+  function sceneryRange(def, s0, s1, n) {
     // THE ENTIRE LAP IS THE ENTIRE LAP IN EVERY FRAME — mirror, reverse and
     // origin shift all map it onto itself. Short-circuit BEFORE range(): its
     // endpoint map wraps (wrap01(1) === 0), which collapses an authored 0→1
@@ -153,7 +168,7 @@ const TrackSpace = (function () {
     // Measured on Red Bull Ring: the full-lap guardrail (and its recordBarrier
     // tightening) built at ONE node per side — tightFrac 0.225 where the spec
     // wants > 0.99 — because 0→1 arrived here as 0.295→0.295.
-    if (coversFullLap(s0, s1)) return { s0: 0, s1: 1 };
+    if (coversFullLap(s0, s1, n)) return { s0: 0, s1: 1 };
     // range() wraps both ends into [0, 1), so its span is always < 1 here — the
     // whole-lap case is fully handled by the short-circuit above.
     const r = range(def, s0, s1, scenerySpace(def));
@@ -193,7 +208,7 @@ const TrackSpace = (function () {
 
   return {
     wrap01, wrapS, currentId, toRacingFrac, toSourceFrac,
-    sourceNodeToRacing, racingNodeToSource,
+    sourceNodeToRacing, racingNodeToSource, fullLap,
     scenerySpace, sceneryFrac, sceneryNode, sceneryNodeToAuthored, sceneryRange, sceneryOriginDelta, range, bumpWindow,
   };
 })();

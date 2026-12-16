@@ -353,14 +353,14 @@ const SceneryGuards = (function () {
 
   // One lap-run mask per side: which nodes a lap-fraction run [s0, s1] already
   // covers (#7927 m3d). range() is the run's node span [k0, k0 + span] (s1 > 1
-  // wraps); with `wholeLap` a full-lap run (s1 - s0 >= 1, fence(0, 1, ...))
+  // wraps); with `wholeLap` a full-lap run (SceneryStructures.fullLap, fence(0, 1, ...))
   // covers every node, not one. mark() fills a run, covered() asks for any overlap.
   function lapRuns(n) {
     const masks = [new Uint8Array(n), new Uint8Array(n)];
     const maskOf = (side) => masks[side > 0 ? 1 : 0];
     const range = (s0, s1, wholeLap) => {
       const k0 = M4.wrapIndex(s0 * n, n);
-      const span = wholeLap && s1 - s0 >= 1 - 1e-9 ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
+      const span = wholeLap && SceneryStructures.fullLap(s0, s1, n) ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
       return { k0, span };
     };
     const mark = (s0, s1, side) => {

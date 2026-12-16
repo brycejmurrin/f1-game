@@ -160,7 +160,7 @@ const SceneryWater = (function () {
     const waterBand = (s0, s1, side, gap0, gap1, cell, col, opts) => {
       const c = Math.max(4, cell || 12);
       const k0 = Math.round(s0 * n) % n, k1 = Math.round(s1 * n) % n;
-      const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
+      const span = SceneryStructures.fullLap(s0, s1, n) ? n - 1 : ((k1 - k0) + n) % n;
       return waterEmit(waterRaster(k0, k0 + span, side, gap0, gap1, c), c, col, opts);
     };
     return { waterSurface, waterField, waterBand };
