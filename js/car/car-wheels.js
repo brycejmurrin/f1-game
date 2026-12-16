@@ -23,6 +23,19 @@ const CarWheels = (function () {
   function brakeCue(lensD2, ringM2, flareM2) {
     return lensD2 < ringM2 ? "ring" : lensD2 < flareM2 ? "flare" : null;
   }
+  // A POSED car's arc, k (1/m, +k = LEFT), from its heading change per metre travelled (#12751): a
+  // WATCH & DRIVE puppet skips updateCar, so nothing else measures the bend it drives. memo {s, h} is the
+  // last anchor (per car); a step under 0.5 m keeps the last k, and a seek (back, or over 40 m: no one-frame
+  // chord average), lap wrap or reverse re-anchors and keeps it too.
+  // Pure; feeds only the visible steer (steerFrac) and the field's body lean, never a driven car.
+  function poseArc(memo, s, head, kPrev) {
+    const ds = s - (memo.s ?? s);
+    if (ds >= 0 && ds <= 0.5 && memo.s != null) return kPrev || 0;
+    let dh = head - (memo.h ?? head);
+    dh -= TWO_PI * Math.round(dh / TWO_PI);
+    memo.s = s; memo.h = head;
+    return ds > 0.5 && ds < 40 ? -dh / ds : (kPrev || 0);   // heading = atan2(tx, tz) grows turning RIGHT
+  }
   function wrapPhase(rad) {
     const x = (rad || 0) % TWO_PI;
     return x < 0 ? x + TWO_PI : x;
@@ -1046,6 +1059,16 @@ const CarWheels = (function () {
     }
     function pitCrewDrawn() { const n = _crewDrawn; _crewDrawn = 0; return n; }
     const VIS_WHEELBASE = WHEELS[0].z - WHEELS[2].z;   // the DRAWN axle spacing (3.3 m)
+    // A car with no driver input of its own to show: an AI, or a WATCH & DRIVE puppet (js/race/real-replay.js
+    // poses it, the seat included, so its steerVis stays 0). It shows the arc under it instead (kCur).
+    const arcSteered = (c) => !c.human || !!(G.realRace && G.realRace.owns && G.realRace.owns(c));
+    /** The visible steer as a fraction of full lock, [-1, 1] (+ = right): the front wheels' angle and the
+     *  cockpit wheel's roll (#12751). A driven car: its damped input. An arc-steered car adds the Ackermann
+     *  angle atan(L·k) of its bend (+k is a LEFT turn) — VISUAL ONLY, never a human's driving (docs/PHYSICS.md). */
+    function steerFrac(c) {
+      const s = M4.clamp(c.steerVis || 0, -1, 1);
+      return arcSteered(c) ? M4.clamp(s - Math.atan(VIS_WHEELBASE * (c.kCur || 0)) / PhysicsConsts.WHEEL_STEER_VIS, -1, 1) : s;
+    }
     // Visual phases belong to the render frame, not a draw call: a car can be
     // drawn in the mirror, main view and cockpit, or not drawn at all. Physics
     // owns c.wheelSpin (traction), so keep this presentation state private.
@@ -1108,9 +1131,8 @@ const CarWheels = (function () {
       // driving model's OWN lock taper (updateCar's lockTaper, 1/(1 + vStd/
       // STEER_SPEED_REF)) — a twitch at 300 km/h no longer draws hairpin lock.
       const WSV = PhysicsConsts.WHEEL_STEER_VIS;
-      let steerA = M4.clamp(c.steerVis || 0, -1, 1) * WSV;
-      if (!c.human) steerA = M4.clamp(steerA - Math.atan(VIS_WHEELBASE * (c.kCur || 0)), -WSV, WSV);
-      else if (G.STEER_SPEED_REF > 0) steerA /= 1 + Math.abs(c.speed || 0) * PhysicsConsts.VMAX / (G.vTop() * G.STEER_SPEED_REF);
+      let steerA = steerFrac(c) * WSV;
+      if (!arcSteered(c) && G.STEER_SPEED_REF > 0) steerA /= 1 + Math.abs(c.speed || 0) * PhysicsConsts.VMAX / (G.vTop() * G.STEER_SPEED_REF);
       const steerSin = Math.sin(steerA), steerCos = Math.cos(steerA);
       const ws = wScale || 1;   // widen the tyre along its axle (cockpit view)
       const wo = coOpt(opt);    // the opaque layers' bag (R1)
@@ -1254,9 +1276,9 @@ const CarWheels = (function () {
       playerWheelVisual = vt._visual && vt._visual.wheels || null;
     }
     return { WHEELS, coOpt, ringOpts: _ringOpts, setPlayer, freeWheelPair, getFieldWheelMeshes, freeWheelCaches,
-      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn };
+      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, steerFrac };
   }
 
-  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, WHEEL_R };
+  return { create, tints, createGarage, createRaceWheels, phaseStep, wrapPhase, brakeCue, poseArc, WHEEL_R };
 })();
 Object.freeze(CarWheels);
