@@ -40,6 +40,68 @@ import { prRow, fetchSentinel, watchState } from "./pr-line.mjs";
 import { closingRefs } from "./closing-refs.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
+/** Root files a bare token may name without a slash (same set as brief-from-issue.mjs). */
+const ROOT_FILES = /^(?:AGENTS\.md|CLAUDE\.md|index\.html|sw\.js|package\.json|README\.md)$/;
+/** Top-level dirs an unbackticked token may start with. */
+const BARE_ROOTS = /^(?:js|tools|tests|docs|css|assets|types|scratch|artifacts|\.claude|\.github|\.agents|\.cursor|\.codex|\.githooks)\//;
+
+/** A path token as a repo path; prose symbols and bare names → null. Pure. */
+export function asOwnedPath(tok) {
+  const t = String(tok).trim().replace(/:\d[\d,/-]*$/, "").replace(/\s*\(new\)\s*$/i, "");
+  if (/\s/.test(t) || /^[a-z]+:\/\//i.test(t) || (/[()=<>]/.test(t) && !/^\{/.test(t))) return null;
+  if (/[{}]/.test(t)) return null;
+  if (ROOT_FILES.test(t)) return t;
+  if (!/^\.?[A-Za-z0-9_][\w.-]*\/[\w./*-]*$/.test(t)) return null;
+  return t;
+}
+
+/** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */
+export function expandBraces(p) {
+  const m = /\{([^{}]*)\}/.exec(p);
+  return m ? m[1].split(",").flatMap((x) => expandBraces(p.slice(0, m.index) + x.trim() + p.slice(m.index + m[0].length))) : [p];
+}
+
+/** Split an OWNED-line fragment on commas and whitespace only outside `{…}` braces. Pure. */
+export function splitOwnedTokens(plain) {
+  const parts = [];
+  let buf = "", depth = 0;
+  for (const ch of String(plain || "")) {
+    if (ch === "{") depth++;
+    else if (ch === "}" && depth > 0) depth--;
+    if (depth === 0 && /[\s,;]/.test(ch)) {
+      if (buf.trim()) parts.push(buf.trim());
+      buf = "";
+      continue;
+    }
+    buf += ch;
+  }
+  if (buf.trim()) parts.push(buf.trim());
+  return parts;
+}
+
+/** Repo paths named on a `Files (OWNED):` line: backticked and bare, `{a,b}` expanded, `(new)` stripped, never bare `tests/`. Pure. */
+export function pathsFromOwnedLine(text) {
+  const out = [];
+  const add = (p) => {
+    if (!p || p === "tests/" || out.includes(p)) return;
+    out.push(p);
+  };
+  for (const m of String(text || "").matchAll(/`([^`\n]+)`/g)) add(asOwnedPath(m[1]));
+  const plain = String(text || "").replace(/`[^`\n]*`/g, " ");
+  for (let tok of splitOwnedTokens(plain)) {
+    tok = tok.replace(/^[*"']+|[*"'.:]+$/g, "").replace(/\s*\(new\)\s*$/i, "").trim();
+    if (!tok || /^(?:plus|and|only|if|the|its|no|reads)$/i.test(tok)) continue;
+    for (const expanded of expandBraces(tok)) {
+      const bit = expanded.replace(/[.,;:)]+$/, "").replace(/\s*\(new\)\s*$/i, "");
+      if (ROOT_FILES.test(bit)) { add(bit); continue; }
+      if (!BARE_ROOTS.test(bit)) continue;
+      if (!/(?:\.[A-Za-z0-9]+|\/)$/.test(bit)) continue;
+      add(asOwnedPath(bit));
+    }
+  }
+  return out;
+}
+
 const BRIEF = path.join(path.dirname(fileURLToPath(import.meta.url)), "brief.mjs");
 const WIDTH = 110;
 const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <file> [--ask \"<words>\"] [--dir <d>]\n" +

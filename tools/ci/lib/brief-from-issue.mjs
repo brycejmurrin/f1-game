@@ -8,6 +8,7 @@
 // Everything here is pure: brief.mjs `spec` / `launch` fetch the issue and the tip and pass them in.
 
 import { DEPLOY_BRANCH } from "../../lib/repo.mjs";
+import { pathsFromOwnedLine } from "../orch-launch.mjs";
 
 /** The refusal when the planner shape is missing. */
 export const NO_OWNED = "no `Files (OWNED):` (or `OWNED:`) line in the issue body: the planner shape is missing; write the spec by hand (brief.mjs render --spec)";
@@ -57,7 +58,7 @@ export function barePathsIn(text) {
     const t = tok.replace(/^[*"']+|[*"'.:]+$/g, "");
     if (!BARE_ROOTS.test(t) || !/(?:\.[A-Za-z0-9]+|\/)$/.test(t)) continue;
     const p = asPath(t);
-    if (p && !out.includes(p)) out.push(p);
+    if (p && p !== "tests/" && !out.includes(p)) out.push(p);
   }
   return out;
 }
@@ -159,9 +160,9 @@ export function specFromIssue(issue, { member, ask, askAt, tip, state, skills = 
   // OWNED prose that points back ("the 5 sites named above") folds in the paths cited before it (#9584 field row 5).
   const above = !memberFiles.length && /\b(?:named|cited|listed) above\b/i.test(owned.replace(/\btests (?:named|cited|listed) above\b/gi, ""))
     ? pathsIn(withoutNotOwned(row ? row.row : body.slice(0, ownedMatch(body).index))).filter((p) => !/^tests\//.test(p)) : [];
-  const base = memberFiles.length ? memberFiles : [...new Set([...barePathsIn(withoutNotOwned(owned)), ...above])];
+  const base = memberFiles.length ? memberFiles : [...new Set([...pathsFromOwnedLine(withoutNotOwned(owned)), ...above])];
   // A `Not owned: \`tests/…\`` line names tests the unit must leave alone (#11418 m1): never fold them into OWNED.
-  const tests = barePathsIn(withoutNotOwned(row ? row.row : body)).filter((p) => /^tests\//.test(p));
+  const tests = barePathsIn(withoutNotOwned(row ? row.row : body)).filter((p) => /^tests\//.test(p) && p !== "tests/");
   const done = doneWhen(row ? row.row : body);
   const implied = impliedTests(done, [...base, ...tests]);
   const ownedPaths = [...new Set([...base, ...tests, ...implied])];
