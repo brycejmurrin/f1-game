@@ -622,7 +622,7 @@ function buildTeamOptions(optsEl, team) {
       optsEl.appendChild(csLabel("SHARE CODE"));
       const shareRow = mk("div", "sel-edit-row");
       shareRow.id = "cs-share-code-row";
-      const mk = (id, label, kind) => {
+      const sc = (id, label, kind) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "sel-chip"; b.id = id; b.textContent = label;
         b.onclick = () => {
@@ -644,8 +644,8 @@ function buildTeamOptions(optsEl, team) {
         };
         return b;
       };
-      shareRow.append(mk("cs-share-setup", "COPY SETUP CODE", "setup"),
-        mk("cs-share-livery", "COPY LIVERY CODE", "livery"));
+      shareRow.append(sc("cs-share-setup", "COPY SETUP CODE", "setup"),
+        sc("cs-share-livery", "COPY LIVERY CODE", "livery"));
       optsEl.appendChild(shareRow);
     }
   }

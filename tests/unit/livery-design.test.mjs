@@ -835,3 +835,24 @@ test("numeric pattern fields pass through value(), so a stored 0 taper stays 0 (
   assert.equal(D.value({ patternWidth: "40" }, "patternWidth"), 40, "editor strings still parse");
   assert.equal(D.value({ patternWidth: NaN }, "patternWidth"), D.value({}, "patternWidth"), "non-finite → default");
 });
+
+// #12522 review: the SHARE CODE block's own chip helper shadowed the module-level mk(), so the row's mk() call hit the
+// TDZ and the TEAM & DRIVER options build threw whenever ShareCode loaded.
+test("the SHARE CODE block builds its row with ShareCode loaded (#12522)", () => {
+  const sheet = source("js/garage/setup-sheet.js");
+  const from = sheet.indexOf('if (typeof ShareCode !== "undefined" && ShareCode.encode)');
+  const to = sheet.indexOf("// BACK stays only when DONE");
+  assert.ok(from > 0 && to > from, "share block found");
+  const mkDef = sheet.slice(sheet.indexOf("const mk = (t, c) =>"), sheet.indexOf("\n", sheet.indexOf("const mk = (t, c) =>")));
+  assert.match(mkDef, /^const mk = \(t, c\) =>/);
+  const dom = makeDom(), opts = dom.document.createElement("div");
+  const ctx = vm.createContext({
+    document: dom.document, ShareCode: { encode: () => ({ ok: false }) }, Teams: { LIST: [{ id: "t1" }] }, G: { teamIdx: 0 },
+    csLabel: (t) => { const e = dom.document.createElement("div"); e.textContent = t; return e; }, opts,
+  });
+  vm.runInContext(`${mkDef}\nfunction share(optsEl) {\n${sheet.slice(from, to)}\nshare(opts);`, ctx,
+    { filename: absSrc("js/garage/setup-sheet.js") });
+  const row = opts.children.find((e) => e.id === "cs-share-code-row");
+  assert.ok(row, "#cs-share-code-row built");
+  assert.deepEqual(row.children.map((b) => b.id), ["cs-share-setup", "cs-share-livery"]);
+});
