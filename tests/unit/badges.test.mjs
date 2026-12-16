@@ -145,11 +145,11 @@ test("the panel lists every badge with its state", () => {
   B.render(doc);
   assert.match(nodes["pm-badges-summary"].textContent, /^1 of 7 badges\. 2026 venues won: 0 of 3\.$/);
   const items = nodes["pm-badges-list"].children;
-  assert.equal(items.length, B.DEFS.length);
+  assert.equal(items.length, B.summary().total);
   assert.equal(items.find((li) => /POLE/.test(li.textContent)).attrs["aria-label"].includes("unlocked"), true);
   assert.equal(items.find((li) => /FIRST WIN/.test(li.textContent)).attrs["aria-label"].includes("locked"), true);
   B.render(doc);
-  assert.equal(nodes["pm-badges-list"].children.length, B.DEFS.length, "a repaint replaces, never appends");
+  assert.equal(nodes["pm-badges-list"].children.length, B.summary().total, "a repaint replaces, never appends");
 });
 
 test("seven consecutive daily-challenge days unlock DAILY DEVOTION through DailyChallenge.record", () => {
