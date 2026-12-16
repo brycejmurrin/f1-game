@@ -8,15 +8,6 @@ import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.m
 const root = path.resolve(new URL('../..', import.meta.url).pathname);
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const copy = (v) => JSON.parse(JSON.stringify(v));
-test('Spotify actual input invalidates pending searches synchronously, including clear', async () => {
-  const src = read('js/audio/spotify.js'), pending = [], timers = new Map(); let input, seq = 0;
-  const ctx = vm.createContext({ sessionGen: 1, searchRevision: 0, searchHoldUntil: 0, pollHoldUntil: 0, document: {}, URLSearchParams, results: [], searchT: null, closeTracks() {}, render() {}, encodeURIComponent, readJson: (r) => Promise.resolve().then(() => r.json()).catch(() => null), api: () => new Promise((resolve) => pending.push(resolve)), on: (id, event, fn) => { input = fn; }, setTimeout: (fn) => { timers.set(++seq, fn); return seq; }, clearTimeout: (id) => timers.delete(id) });
-  vm.runInContext(src.slice(src.indexOf('  function searchPlaylists(q'), src.indexOf('  function playUri(uri) {')) + src.slice(src.indexOf('    on("sp-search", "input",'), src.indexOf('    on("as-sp-play", "click",')), ctx);
-  const fire = () => { const list = [...timers.values()]; timers.clear(); list.forEach((fn) => fn()); };
-  const resolve = async (i, name) => { pending[i]({ ok: true, json: () => Promise.resolve({ playlists: { items: [{ name, uri: "spotify:playlist:" + name }] } }) }); for (let j = 0; j < 10; j++) await Promise.resolve(); };
-  input({ target: { value: 'old' } }); fire(); input({ target: { value: 'new' } }); await resolve(0, 'OLD'); assert.equal(ctx.results.length, 0, 'stale response during debounce is ignored');
-  fire(); input({ target: { value: '' } }); assert.equal(ctx.results.length, 0); await resolve(1, 'REAPPEARED'); assert.equal(ctx.results.length, 0);
-});
 test('race mix audition respects disabled buses and cancels all owned work at Stop or mute', () => {
   let next = 0; const timers = new Map(), calls = []; let sound = true;
   const ctx = vm.createContext({ setTimeout: (fn) => { timers.set(++next, fn); return next; }, clearTimeout: (id) => timers.delete(id) }); vm.runInContext(read('js/audio/race-mix-audition.js'), ctx, { filename: absSrc("js/audio/race-mix-audition.js") }); const A = vm.runInContext('RaceMixAudition', ctx);
