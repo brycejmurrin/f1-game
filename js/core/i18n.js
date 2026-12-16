@@ -317,7 +317,7 @@ const I18n = (function () {
     fmtCache = Object.create(null);
   }
 
-  /** Test-only: the CLDR plural categories of a language (tools/check/i18n-lint.mjs keeps its own copy). */
+  /** Test-only (i18n-lint.mjs keeps its own copy). */
   function pluralCategories(lang) {
     return new Intl.PluralRules(safeLocale(baseLang(lang))).resolvedOptions().pluralCategories;
   }
@@ -332,9 +332,8 @@ const I18n = (function () {
     t, raw, n, date,
     lang, set, ready, onChange, boot,
     SHIPPED_LANGS,
-    // Test seams (#12604): the `_` members have no runtime caller; only tests/unit/ reads them.
-    _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
-    _pluralCategories: pluralCategories,
+    // Test seams (#12604), read only by tests:
+    pluralCategories, _installCatalog, _resetForTest, _detect: resolveDetectOrder, _parsePlurals: parsePlurals,
   };
 })();
 

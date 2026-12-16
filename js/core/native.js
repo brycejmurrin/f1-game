@@ -46,9 +46,7 @@ const Native = (function () {
     return "web";
   }
 
-  // Test seam (#12604): no runtime caller. It pins the origin each shell serves
-  // from, the list worker/rendezvous.js mirrors in its allow-origin check;
-  // tests/unit/desktop-native.test.mjs and mobile-native-download.test.mjs read it.
+  // Test seam (#12604): read only by tests; worker/rendezvous.js mirrors it.
   function canonicalOrigin() {
     const p = platform();
     if (p === "desktop") return "app://apex";
@@ -77,8 +75,6 @@ const Native = (function () {
     return w && w.location ? w.location.origin + w.location.pathname : "";
   }
 
-  return { isNative, platform, plugins, shareBase,
-    canonicalOrigin, // test seam, above
-  };
+  return { isNative, platform, plugins, shareBase, canonicalOrigin };
 })();
 Object.freeze(Native);
