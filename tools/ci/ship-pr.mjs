@@ -36,6 +36,10 @@
 // `owner:` line does not (ADOPTED-UNLEASED: #6849 at 05:52Z, an adoption over `owner: none`), ship refuses until the
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). An unreadable PR or
 // incomplete adoption history stops the ship attempt.
+// Then the stand-down (#12652, D-080): with --apply, when the newest ownership comment is an adopt carrying
+// `reason: Bryce standing grant (#12325)` (gh-body.mjs --adopt --foreign-green), the body's adoption marker must still
+// pin the live head (lib/lease.mjs standDown), checked before ready-gate and again right before the flip; a head the
+// owner moved since the adopt exits 1 and flips nothing.
 //
 // --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
 // agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
@@ -56,7 +60,7 @@ import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM, draftProblem } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { adoptedUnleased, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents } from "./lib/lease.mjs";
+import { adoptedUnleased, FOREIGN_GREEN_REASON, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents, standDown } from "./lib/lease.mjs";
 import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
 
@@ -280,6 +284,18 @@ export function applyOwnerRefusal(pr, body, me, { host = "claude", claudeOnly = 
     ...nextCalls(pr, REPO, host).slice(1, 3).map((l) => `  ${l}`)];
 }
 
+/** The --apply stand-down under the standing grant (#12652): refusal lines when the newest ownership comment is an adopt
+ *  carrying FOREIGN_GREEN_REASON and the body's adoption marker no longer pins `head` (or is missing), else []. Pure. */
+export function foreignGreenStandDown(pr, body, head, comments) {
+  const last = ownerEvents(comments, pr).at(-1);
+  if (last?.kind !== "adopt") return [];
+  const adopt = [...(comments || [])].filter((c) => Number(ADOPT_RE.exec(String(c?.body || ""))?.[1]) === Number(pr))
+    .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0)).at(-1);
+  if (!String(adopt?.body || "").split(/\r?\n/).some((l) => l.trim() === `reason: ${FOREIGN_GREEN_REASON}`)) return [];
+  const s = standDown(body, head);
+  return s.ok ? [] : [`ship --apply refused #${pr}: ${s.error} (a --foreign-green adopt under ${FOREIGN_GREEN_REASON}; D-080). Nothing flipped.`];
+}
+
 const ghFlip = (n) => {
   const r = ghSpawn(["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`]);
   return r.status === 0 ? { json: null } : { error: (r.stderr || r.error?.code || "gh failed").trim() };
@@ -297,7 +313,7 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
     log(`ship --apply refused #${pr}: the latest ownership comment releases the PR`);
     return 1;
   }
-  const refusal = leaseRefusal(pr, p.body, cs.json);
+  const refusal = [...leaseRefusal(pr, p.body, cs.json), ...(apply ? foreignGreenStandDown(pr, p.body, p.head?.sha, cs.json) : [])];
   refusal.forEach(log);
   return refusal.length ? 1 : 0;
 }
