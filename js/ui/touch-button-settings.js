@@ -52,7 +52,7 @@ const TouchButtonSettings = (() => {
       fold.append(row("Input mode", modeSelect));
     }
     fold.append(row("Saved profile", profileSelect), row("Profile name", name), actions, note);
-    host.insertBefore(fold, host.firstChild);
+    host.insertBefore(fold, host.querySelector("#pm-phonepad") || host.firstChild);
 
     function say(text) { note.textContent = text; }
     function refresh() {
