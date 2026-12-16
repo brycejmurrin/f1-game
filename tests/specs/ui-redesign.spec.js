@@ -337,15 +337,16 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
   });
   expect(settings.categories).toEqual([
     ["Driving and controls", "pm-open-controls"],
-    ["Interface", "pm-open-display"],
+    ["HUD and layouts", "pm-open-display"],
+    ["Appearance and accessibility", "pm-open-appearance"],
     ["Graphics and sound", "pm-audio"],
     ["Progress and data", "pm-open-progress"],
   ]);
   expect(settings.doorIds).toEqual([
     "pm-open-controls", "pm-open-driving", "pm-open-display",
     "pm-arrange-layout", // #8351: Arrange HUD & Controls, built by DockLayout after DISPLAY (opens the editor, not a page)
-    "pm-open-appearance",
     "pm-open-screen-layouts", // #8590: a jump door into APPEARANCE's screen arranger
+    "pm-open-appearance",
     "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual", "pm-open-progress", "pm-open-files",
     "pm-open-credits",
     "pm-claude-link", // #5259: the phone-bridge door, built at boot as the LAST hub tile (not a settings page)

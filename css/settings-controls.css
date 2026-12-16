@@ -378,18 +378,14 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
     body:not(.desktop) #pmsettings-inner #pm-settings-index { display: flex; }
   }
 }
-/* A wide sheet (laptop and up) reads nine doors as three columns, not a
-   long two-up list with a half-width orphan. */
-@container sheet (min-width: 52rem) {
-  #pm-settings-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-/* SHORT AND WIDE (a phone on its side, design pass 2b): the search block was a
-   label, a field, a hint and a rule, and left 2 of 10 doors on the first
-   screen. The field keeps its own aria-label, so the visible label goes; the
-   hint shows only once a query is typed (it then counts the matches); the doors
-   go three-up. 844x390: 6 of 10 doors on screen. */
+/* Wide sheets fit three doors. Let two-door categories share the row
+   evenly, including when search results appear above the groups. */
 @container sheet (min-width: 40rem) {
-  #pmsettings-inner.sheet[data-density="compact"] #pm-settings-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #pm-settings-index {
+    display: flex;
+    --balance-basis: calc(33.333% - var(--gap) * 0.34);
+  }
+  #pmsettings-inner #pm-settings-index > button { height: auto; }
 }
 #pmsettings-inner.sheet[data-density="compact"] #pm-settings-index > [data-settings-search] {
   gap: 0; padding: 0 0 calc(var(--gap) * 0.5); border-bottom: 0;
@@ -696,6 +692,32 @@ body[data-density="compact"] #pm-open-controls {
     background: var(--surf-1);
     border: 1px solid var(--plate-line);
   }
+}
+/* Profile fields open native pickers, unlike the cycling values between arrows. */
+#pm-button-profiles .set-row { flex-wrap: wrap; gap: var(--gap); }
+#pm-button-profiles .set-row > :is(select, input) {
+  box-sizing: border-box;
+  min-height: var(--tap);
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: var(--gap);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  background-color: var(--plate-strong);
+}
+#pm-button-profiles .set-row > select { appearance: auto; cursor: pointer; }
+/* Jump buttons already end in a chevron. Only folds get triangles. */
+#pmsettings-inner button[data-settings-jump]::after { content: none; }
+/* Mark expanded sections without moving the label or resizing the row. */
+#pmsettings-inner .pm-group details > summary::before {
+  font-size: 1.45em;
+  line-height: 1;
+}
+#pmsettings-inner .pm-group details[open] > summary {
+  border-inline-start-color: var(--red);
+  box-shadow: inset 3px 0 var(--red);
+  background: var(--plate-on);
 }
 #pmsettings-inner .pm-group details {
   border-bottom: 0;
