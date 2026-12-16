@@ -138,3 +138,10 @@ test("LOAD SETTINGS reads a numeric-string stamp as boot does (#10500)", () => {
   assert.deepEqual(migrateFile(String(cur)), [], "a current string stamp keeps the file's values");
   assert.deepEqual(migrateFile("x"), [], "a non-numeric file stamp is still left alone");
 });
+
+test("LOAD SETTINGS reads an absent steerSchema stamp as v1, as boot does (#12633)", () => {
+  const cur = migrateWith(5).STEER_SCHEMA;
+  const ladder = Array.from({ length: cur - 1 }, (_, n) => n + 2);
+  assert.deepEqual(migrateFile(undefined), ladder, "a file with no stamp runs the whole ladder");
+  assert.deepEqual(migrateFile(undefined), migrateWith(undefined).ran, "file and boot agree on a missing stamp");
+});
