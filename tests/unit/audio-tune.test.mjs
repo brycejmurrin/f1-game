@@ -2889,6 +2889,7 @@ test("stopRain fades the bed to under 1e-3 before its teardown disconnects it (#
   const log = [];
   const cancel = gain.cancelScheduledValues, target = gain.setTargetAtTime;
   gain.cancelScheduledValues = (t) => { log.push(["cancel", t]); return cancel(t); };
+  gain.cancelAndHoldAtTime = (t) => { log.push(["cancel", t]); };   // preferred: holds a converging ramp-in
   gain.setTargetAtTime = (x, t, tau) => { log.push(["target", x, t, tau]); return target(x, t, tau); };
   const delays = [];
   const realTimeout = vctx.setTimeout;

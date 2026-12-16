@@ -1943,9 +1943,10 @@ var GameAudio = (function () {
     try {
       // tau 0.2 s is 6 time constants inside the 1.2 s teardown (gain ≈ 0.25% left at
       // the disconnect); tau 0.4 left ~5% and the drop ticked on every rain→dry (#12602 R1).
-      // The cancel drops startRain's still-converging tau-1.2 ramp-in.
+      // Hold the current value (startRain's tau-1.2 ramp-in may still be converging), then fade.
       const t0 = now();
-      g.gain.cancelScheduledValues(t0);
+      if (typeof g.gain.cancelAndHoldAtTime === "function") g.gain.cancelAndHoldAtTime(t0);
+      else g.gain.cancelScheduledValues(t0);
       g.gain.setTargetAtTime(0, t0, RAIN_STOP_TAU);
       setTimeout(() => {
         try { s.stop(); } catch (e) { /* already stopped */ }

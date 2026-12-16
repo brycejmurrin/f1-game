@@ -185,17 +185,25 @@ var DrivingCues = (function () {
       const L = track.total || 1;
       const nS = clamp(Math.round(look / 30), 4, 16);
 
+      // Corner-call spacing: inside the post-call gap no call can fire whatever the side (#10222).
+      const ds = lastCallS == null ? Infinity
+        : Math.min(Math.abs(p.s - lastCallS), L - Math.abs(p.s - lastCallS));
+      const spaced = (now - lastCallMs) >= CALL_MIN_GAP_S * 1000 && ds >= CALL_MIN_GAP_M;
+
       // One curvature pass feeds both cues (#12602 R3): the urgency samples inside the
-      // call window (look * 0.85) also give the corner side's peak, so a call tick reads
-      // nS + 1 curvatures (the +1 is the window's far edge), not up to 2 * nS.
+      // call window (look * 0.85) also give the corner side's peak, and a spaced tick adds
+      // one read at the window's far edge: nS + 1 curvatures, not up to 2 * nS.
       const callLook = look * 0.85;
       let u = 0, peakK = 0, peakAbs = 0;
-      for (let i = 1; i <= nS; i++) {
-        const dist = look * i / nS;
-        const s = ((p.s + dist) % L + L) % L;
-        const k = Tracks.curvature(track, s);
-        const ui = urgencyOf(p.speed, k, dist, p.axEstSm, lat, brake, df, vt);
-        if (ui > u) u = ui;
+      for (let i = 1; i <= nS + 1; i++) {
+        const edge = i > nS;
+        if (edge && !spaced) break;
+        const dist = edge ? callLook : look * i / nS;
+        const k = Tracks.curvature(track, ((p.s + dist) % L + L) % L);
+        if (!edge) {
+          const ui = urgencyOf(p.speed, k, dist, p.axEstSm, lat, brake, df, vt);
+          if (ui > u) u = ui;
+        }
         if (dist <= callLook && Math.abs(k) > peakAbs) { peakAbs = Math.abs(k); peakK = k; }
       }
       lastU = u;
@@ -216,16 +224,8 @@ var DrivingCues = (function () {
         nextBrakeT = 0;
       }
 
-      // Corner call — once per turn, +k = LEFT. Inside the post-call gap no call
-      // can fire whatever the side, so the second nS-sample pass is skipped (#10222).
-      const ds = lastCallS == null ? Infinity
-        : Math.min(Math.abs(p.s - lastCallS), L - Math.abs(p.s - lastCallS));
-      const spaced = (now - lastCallMs) >= CALL_MIN_GAP_S * 1000 && ds >= CALL_MIN_GAP_M;
-      let side = 0;
-      if (spaced) {
-        const kEdge = Tracks.curvature(track, ((p.s + callLook) % L + L) % L);
-        side = sideOfPeak(Math.abs(kEdge) > peakAbs ? kEdge : peakK);
-      }
+      // Corner call — once per turn, +k = LEFT; the side comes from the pass above.
+      const side = spaced ? sideOfPeak(peakK) : 0;
       // Re-arm once the called turn is behind the car (forward arc past callExitM).
       // Forward-only (fwd < L/2): a rewind/flashback behind lastCallS wraps the
       // long way (~L) and must not re-arm. side===0 alone is not enough — a
