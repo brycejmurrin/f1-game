@@ -455,7 +455,8 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
   fs.writeFileSync(sessFile, JSON.stringify({ id: "session_12323", ...spanSess }));
   const mix = nodeRun(ST_TOOL, [page, "--created", spanSess.created_at, "--updated", spanSess.updated_at, "--cost", "1", "--tally", "skills"]);
   assert.equal(mix.status, 0, mix.stderr);
-  assert.match(mix.stdout, /foreign events dropped: 1/);
+  assert.match(mix.stderr, /foreign events dropped: 1/);
+  assert.doesNotMatch(mix.stdout, /foreign events dropped/);
   assert.match(mix.stdout, /= skills 1 calls: steward×1/);
   const pageAllF = path.join(dir, "all-foreign.json");
   fs.writeFileSync(pageAllF, pageJson([foreign]));
@@ -466,4 +467,10 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
   const wrong = nodeRun(ST_TOOL, [page, "--session", "session_OTHER", "--session-json", sessFile, "--tally", "skills"]);
   assert.equal(wrong.status, 3);
   assert.match(wrong.stdout, /--session-json is session_12323, not session_OTHER/);
+  const pageJsonMix = path.join(dir, "json-mix.json");
+  fs.writeFileSync(pageJsonMix, pageJson([foreign, inSpanSkill]));
+  const jsonOut = nodeRun(ST_TOOL, [pageJsonMix, "--created", spanSess.created_at, "--updated", spanSess.updated_at, "--json"]);
+  assert.equal(jsonOut.status, 0, jsonOut.stderr);
+  assert.match(jsonOut.stderr, /foreign events dropped: 1/);
+  assert.doesNotThrow(() => JSON.parse(jsonOut.stdout), "stdout is JSON only after span drop notice on stderr");
 });
