@@ -164,7 +164,7 @@
       groundPatch(K(0.0000), 1, 32, [36, 0.18, 104], TARMACISH);
       // Motorhome row omitted: awning posts bury on the paddock verge slope
       // (ground-audit 0.26–0.56 m). Club garages + broadcast already carry mass.
-      broadcastCompound(K(0.0180), 1, 30, { col: WALL_2 });
+      broadcastCompound(K(0.0180), 1, 30, { vanCol: WALL_2 });
       cameraTower(K(0.0040), 1, 22, { h: 10.5 });
       // Paddock perimeter, not a spectator debris fence.
       fence(0.9500, 0.0540, 1, 30, 2.4, FENCE_C);
@@ -178,7 +178,7 @@
       sponsorHoarding(0.9930, 0.0520, -1, 12.5);
       fence(0.9880, 0.0600, -1, 11.5, 3.0, FENCE_C);
       gantry(0.0020, 7.0, [0.80, 0.80, 0.78]);
-      spectatorHill(0.9850, 0.0450, -1, 30, { h: 5.0, col: GRASS });
+      spectatorHill(0.9850, 0.0450, -1, 30, { col: GRASS });
 
       // 4. s 0.0183 -1 11 — TURN ONE: the straight tips into the descent
       //    Almost no run-off (§5): armco hard on the outside, tyres at the
