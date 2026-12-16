@@ -187,7 +187,11 @@ const VscDrill = (function () {
   function next() {
     const r = run;
     if (!r || r.phase !== "result") return false;
-    if (r.round + 1 < ROUNDS.length) { startRound(r.round + 1); return true; }
+    const k = r.round + 1;
+    if (k < ROUNDS.length) {   // retry()'s shape: a throw in restore/place/fork shows failed(), not a stale panel (#12614)
+      try { startRound(k); } catch (e) { failed(r, "Could not start round " + (k + 1) + ": " + (e && e.message || e)); }
+      return true;
+    }
     r.phase = "done";
     SimDrill.hide();
     r.port.result(score(r.results));
