@@ -654,7 +654,9 @@ test("a freed batch geometry is released through freeInstanced only, never purge
   h.pass("sun", [[b, mats(5, 1), 5]]);
   const m = h.caster(b), clone = m.geometry;
   assert.ok(m && clone !== b.geo && clone.userData.casterOf === b.geo, "the caster holds a clone of the batch geometry");
-  h.sys.purgeCastersForGeos(new Set([b.geo, clone]));
+  h.sys.purgeCastersForGeos(new Set([b.geo]));   // the caller's input: lit geometries
+  assert.equal(m.geometry, clone, "a freed lit geometry never parks its batch caster");
+  h.sys.purgeCastersForGeos(new Set([b.geo, clone]));   // even the clone: the iCast walk is gone
   assert.equal(m.geometry, clone, "purge leaves the batch caster's geometry alone (not parked)");
   assert.equal(m.parent, h.castScene, "and leaves it in castScene");
   assert.equal(h.caster(b), m);
