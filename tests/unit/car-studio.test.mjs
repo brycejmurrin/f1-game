@@ -1,7 +1,7 @@
 // Car Studio concepts fit the garage, sit on four tyres and include a steering wheel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Box3, BufferGeometry, Float32BufferAttribute, Mesh, Raycaster, Vector3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
+import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, FrontSide, Mesh, Raycaster, Vector3 } from '../../vendor/three-0.187.0/three.webgpu.min.js';
 import { build, cars, cabinTrim } from '../../car-studio/models.mjs';
 import { geometry, fittedModel } from '../../car-studio/garage.mjs';
 
@@ -18,7 +18,7 @@ for (const id of Object.keys(cars)) {
       m.geometry.computeBoundingSphere();
       assert.ok(Number.isFinite(m.geometry.boundingSphere.radius));
       if (m.geometry.type==='LatheGeometry') wheels.push(m);
-      if (m.material===paint) panels.push(m);
+      if (m.material===paint || m.material?.userData?.paintSkin) panels.push(m);
     });
     assert.equal(wheels.length,4);
     for (const wheel of wheels) assert.ok(Math.abs(new Box3().setFromObject(wheel,true).min.y)<1e-6);
@@ -268,6 +268,33 @@ test('formula cars derive their cockpit, paint and exterior from the same F1 tea
   assert.ok(profiles[1].floor.fences <= 2);
   assert.ok(profiles[0].aero.fwCurve > profiles[1].aero.fwCurve);
   assert.ok(profiles[0].engine.undercut>profiles[1].engine.undercut);
+});
+
+test('GT kit paint stays FrontSide; lofted skin may be double-sided', () => {
+  const { root, paint } = build('GT');
+  assert.equal(paint.side, FrontSide);
+  let skinDouble = false;
+  root.traverse(m => {
+    if (!m.isMesh) return;
+    if (m.geometry?.type === 'CylinderGeometry' && m.material === paint) {
+      assert.equal(m.material.side, FrontSide, 'cylinder using kit paint');
+    }
+    if (m.material?.userData?.paintSkin) {
+      assert.equal(m.material.side, DoubleSide);
+      skinDouble = true;
+    }
+  });
+  assert.ok(skinDouble);
+  const next = 0x2358eb;
+  paint.color.setHex(next);
+  root.traverse(m => {
+    if (m.isMesh && m.material?.userData?.paintSkin) m.material.color.copy(paint.color);
+  });
+  root.traverse(m => {
+    if (m.isMesh && m.material?.userData?.paintSkin) {
+      assert.equal(m.material.color.getHex(), next);
+    }
+  });
 });
 
 test('GT follows team changes and keeps glazing out of the cockpit',()=>{
