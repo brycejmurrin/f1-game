@@ -112,6 +112,11 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 
 Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Work on `codex/<slug>` and claim the issue before editing (§Every non-Claude host).
 
+**Codex start** (#12906), before the first edit, read the bus in this order:
+1. the Board [#1780](https://github.com/brycejmurrin/f1-game/issues/1780) first: its newest `tip-red:` bulletin, and whether `dispatch:merge-pause` stands ([`labels.md`](labels.md));
+2. your issue's newest comment that starts `<!-- apex:brief -->` (the orchestrator posts it with `brief.mjs render --comment`): your brief;
+3. `node tools/ci/pr-board.mjs --brief`, then `node tools/ci/ready-sweep.mjs --claims`.
+
 For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script. It persists Node 22 (`.nvmrc`) for later `bash -lc` shells (as root also system-wide: `/usr/local/bin/node` and `/etc/profile.d`, the old node kept as `node.pre-apex`) and prints `node -v` in a new login shell; anything but v22 there fails the mesh-hash snapshots on unchanged code.
 
 Write the Hand-off block at the first push, add `lane:codex`, and use
