@@ -153,3 +153,22 @@ SHA <sha> · run <url> · <train> · RED
 base: <already-red-on-base|new-on-this-push|unknown> (base run <url>)
 next: <one action>
 ```
+
+## Filled example — the shape the contract hook accepts
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+SHA 41e1c4f · run https://github.com/brycejmurrin/f1-game/actions/runs/50000000001 · fast · RED
+garage menu golden — Expected 0 px diff Received 412 px — lane: ui
+base: new-on-this-push (base run https://github.com/brycejmurrin/f1-game/actions/runs/50000000000)
+next: re-bless the garage golden on the PR's own branch
+- job ui, log 2026-12-16T10:12:03Z "412 pixels differ"
+```
