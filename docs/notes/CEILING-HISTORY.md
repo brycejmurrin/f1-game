@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #TBD (cursor/ship-pr-session-status-13041): #13041 ship-pr/session-status unit cases (R25-R27)
+
+`(tree) assertPins` 8818 → **8822** (+4). Deliberate raise past the absorb: #13041 R25–R27 unit cases in `ship-pr.test.mjs` and `session-status.test.mjs`.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same #13041 push-verification and handoff `next:` coverage.
+Fragment: `ratchets.d/cursor--ship-pr-session-status-13041.json`.
+
 ## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
 
 `(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).
