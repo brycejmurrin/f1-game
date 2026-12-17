@@ -141,7 +141,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -954,7 +954,8 @@ function rotationVerdict(texts, authors = null, scope = null) {
   const blocks = scopeBlocks(r.blocks, scope), skipped = [...r.skipped];
   // Parallel orchestrators (one per Claude account): another account's blocks never route here.
   if (blocks.length < r.blocks.length) skipped.push(`${r.blocks.length - blocks.length} block(s) of another account (this one: ${scope.key})`);
-  return { blocks, newest: newestBlock(blocks), skipped };
+  // D-083: a Codex orchestrator's block never routes a send_message; it is listed beside the Claude one.
+  return { blocks, newest: newestBlock(blocks), codex: newestBlock(blocks, { host: "codex" }), skipped };
 }
 
 /** The Board texts for a router: the --blocks file's bodies, else the live read; `notes` (the read's warning and the
@@ -1035,11 +1036,17 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
+const BUS_ISSUE = 8679;
+/** How to reach a Codex orchestrator (D-083): GitHub only, never send_message. Pure. */
+export const codexReach = (id) => `${id} is a Codex orchestrator (D-083): no send_message; post on GitHub (an \`orchestrator:\` comment on your PR, or a \`TO: codex\` block on bus #${BUS_ISSUE})`;
+
 /** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; `sentinel` → its `sentinel:` line (#10211 A1; none → code `no-sentinel`); `shepherd` → its `shepherd:` line; a
  *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
  *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
 export function resolveRecipient(to, blocks, { backup = false } = {}) {
   const newest = newestBlock(blocks);
+  // D-083 (#12917): a Codex orchestrator has no session to send_message; GitHub is its bus.
+  if (CODEX_SESSION_RE.test(to)) return { error: codexReach(to), code: "codex-orchestrator" };
   const where = newest ? `block at ${newest.at || "?"}` : "";
   if (to === "anchor") {
     if (!newest?.anchor) return { error: `the newest \`\`\`orchestrator block on #${ORCH_ISSUE} names no \`anchor:\`: launch the successor with create_session (dispatcher references/rotation.md step 4)`, code: "no-anchor" };
@@ -1056,7 +1063,11 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
     return { session: newest.shepherd, why: `the live PR shepherd (${where})` };
   }
   if (to === "orchestrator") {
-    if (!newest?.session) return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };
+    if (!newest?.session) {
+      const codex = newestBlock(blocks, { host: "codex" });
+      if (codex?.session) return { error: `the only orchestrator on #${ORCH_ISSUE} is Codex: ${codexReach(codex.session)}`, code: "codex-orchestrator" };
+      return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };
+    }
     return { session: newest.session, why: `the newest orchestrator (${where})` };
   }
   if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
@@ -1218,8 +1229,16 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
-    const { blocks, newest, skipped } = rotationVerdict(board.texts, board.authors, scope);
+    const { blocks, newest, codex, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
+    const codexLine = () => { if (codex?.session && !rest.includes("--json")) log(`codex: ${codex.session} — block at ${codex.at || "?"}; ${codexReach(codex.session)}`); };
+    if (cmd === "orchestrator" && !newest?.session && codex?.session) {
+      // D-083: a Codex-only Board. Line 1 is its id; the verdict says it takes no send_message.
+      log(codex.session);
+      log(`= brief orchestrator ${codex.session} — block at ${codex.at || "?"}; host codex: ${codexReach(codex.session)}`);
+      notes();
+      return 0;
+    }
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); notes(); return 1; }
     if (next) {
       // D-081: the successor's depth is its launcher's + 1 (the anchor's when the block names one).
@@ -1235,6 +1254,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);
       const need = freshRootNeed(newest);
       if (need) log(`needs: ${need}`);
+      codexLine();
       notes();
       return 0;
     }
