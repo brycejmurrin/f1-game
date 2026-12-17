@@ -270,3 +270,16 @@ test("governor: drift on takes an EXISTING rung early on a slow drift, off does 
   assert.ok(on.PerfGov.thermalDrift().steps >= 1);
   assert.ok(on.moves.length >= off.moves.length);
 });
+
+test("#13025 m2: setThermalDrift(false) lifts a drift-owned 45 cap instead of stranding it", () => {
+  const g = makeGov(false);
+  globalThis.RenderRate = tier("auto");
+  try {
+    g.PerfGov.setThermalDrift(true);   // the gate binds the RenderRate it can see now
+    drive(g, 700, (t) => 16.7 + (t < 90 ? 0 : Math.min(6, (t - 90) / 240 * 6)));
+    assert.equal(RenderRate.state().mode, "45", "the drift's first resort on a phone is the 45 cap");
+    assert.equal(RenderRate.state().drift, true, "the cap is drift-owned");
+    g.PerfGov.setThermalDrift(false);
+    assert.equal(RenderRate.state().mode, "auto", "turning the gate off lifts its own cap");
+  } finally { delete globalThis.RenderRate; }
+});
