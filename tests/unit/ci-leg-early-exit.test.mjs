@@ -260,16 +260,17 @@ test("train CI selection binds workflow, current PR, source, event floor and att
   assert.equal(ciRunJobs(watch, (args) => ({ status: 0, stdout: args[1].includes("/workflows/ci.yml/runs") ? runs : '{"jobs":{}}' })), null);
 });
 
-test("the watch passes PR trigger identity from the webhook, never from runner start", () => {
+test("the watch passes the train CI run's identity from the webhook, never from runner start", () => {
+  // #13184 D5: the train's ci.yml run starts the watch (workflow_run requested); its created_at is the freshness floor.
   const workflow = parseYAML(fs.readFileSync(new URL("../../.github/workflows/train-red-watch.yml", import.meta.url), "utf8"));
   const step = workflow.jobs["train-red-watch"].steps.at(-1);
   assert.deepEqual(step.env, {
     GH_TOKEN: "${{ github.token }}",
-    PR: "${{ github.event.pull_request.number }}",
-    HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
-    HEAD_REF: "${{ github.event.pull_request.head.ref }}",
-    PR_ACTION: "${{ github.event.action }}",
-    PR_EVENT_AT: "${{ github.event.action == 'opened' && github.event.pull_request.created_at || github.event.pull_request.updated_at }}",
+    PR: "${{ github.event.workflow_run.pull_requests[0].number }}",
+    HEAD_SHA: "${{ github.event.workflow_run.head_sha }}",
+    HEAD_REF: "${{ github.event.workflow_run.head_branch }}",
+    PR_ACTION: "synchronize",
+    PR_EVENT_AT: "${{ github.event.workflow_run.created_at }}",
   });
 });
 
