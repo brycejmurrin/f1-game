@@ -978,7 +978,7 @@ when it has its own checkout.
 
 ### Hosted post-deploy readiness
 
-Start in the chat that uses **F1 Cloud MCP 1.19**. F1 Dev Tools attaches the same App. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. Use the Pilot's direct connection to diagnose a missing or stale App attachment.
+Start in the chat that uses **F1 Cloud MCP**, the one hosted App. Its version is what `apex_status` reports (`server.version`), never a name to match. F1 Dev Tools attaches the same App. Every other connector is retired, including the Pilot's direct connection, a versioned or duplicate App and any legacy connector. Detach it rather than call it: a retired connector serves a stale schema. On a missing or stale App, refresh that one connection and repeat a read-only check in a fresh chat. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. The first line of `bash tools/env/ensure-mcp-ready.sh` names the current connector and compares the SHA it serves with the checkout: `connector: F1 Cloud MCP servingSha=<sha|unknown> HEAD=<sha> (<match|STALE|unknown>)`. The serving SHA is `APEX_SERVING_SHA`, else `server.checkout` in a saved `apex_status` (`APEX_STATUS_FILE`, default `scratch/status.json`).
 
 Save a JSON object to `scratch/post-deploy-evidence.json` with these fields:
 
@@ -1001,6 +1001,16 @@ For a narrower check, use `--harness-readiness` to read issue #8679, scan one in
 ### Local onboarding
 
 For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+
+#### Codex cloud: user-only actions
+
+An agent cannot do these steps. When one is due, name it to Bryce as the single next step:
+
+1. **Publish the environment version** after any setup-script or secret change. The settings path for a secret is #12848's (member 2); this list does not repeat it.
+2. **Start a NEW task** after publishing. An open task keeps the version it started on.
+3. **Run one live environment per tunnel.** Stop the old executor before another one joins the same tunnel.
+
+`bash tools/env/ensure-mcp-ready.sh --strict` ends with one `USER ACTION: <step>` line when a check fails for one of these reasons: a smoke failure that names a missing secret, or saved post-deploy evidence (`scratch/post-deploy-evidence.json`) whose running config version is not the latest published. Pass that line on as written. A failure with no `USER ACTION:` line is the agent's to fix.
 
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
