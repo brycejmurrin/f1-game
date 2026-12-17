@@ -146,18 +146,21 @@ test('schedule cache is disposed only when successfully replaced', async () => {
 });
 
 
-test('reselecting a pending schedule then changing tabs retires superseded completions', async () => {
+// #13102: reselecting a schedule still loading reuses that load instead of
+// starting (and then retiring) a new one per tap.
+test('reselecting a pending schedule then changing tabs reuses the one load in flight', async () => {
   const h = harness(true);
   let disposed = 0;
   for (let i = 0; i < 40; i++) h.hub.open('schedule');
+  assert.equal(h.calls(), 1, 'reselecting a pending tab does not start another load');
   h.hub.open('standings');
-  for (let i = 0; i < 40; i++) await h.answer(true, 'Delayed schedule', {dispose: () => disposed++});
-  assert.equal(disposed, 39, 'only the latest successfully cached schedule remains owned');
+  await h.answer(true, 'Delayed schedule', {dispose: () => disposed++});
+  assert.equal(disposed, 0, 'the one load is cached, not retired');
   assert.equal(h.panel().querySelector('.schedule-data'), null, 'no delayed schedule was attached to the other tab');
   h.hub.open('schedule'); await h.flush();
-  assert.equal(h.calls(), 40, 'the surviving cached view is reusable');
+  assert.equal(h.calls(), 1, 'the surviving cached view is reusable');
   assert.equal(h.panel().querySelector('.schedule-data').textContent, 'Delayed schedule');
-  assert.equal(disposed, 39);
+  assert.equal(disposed, 0);
 });
 
 // D-032: both feeds are CC BY-NC-SA 4.0; the tab that shows their data credits them.
