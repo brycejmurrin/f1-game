@@ -94,6 +94,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
+**No launch approval** (D-085, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
+inherited, or more than 5 sessions in one wave.
+
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). Rows 4-8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real
 code dependency, and overlap is a coordination note (D-033). One exception (#8585 C2): a second worker changing the
