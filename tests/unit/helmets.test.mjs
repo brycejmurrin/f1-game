@@ -59,6 +59,18 @@ test("a design that WOULD blend falls back to its alt, and the alt is a real esc
   }
 });
 
+test("a shifted design's styled mark never paints in the shell colour (#13097)", () => {
+  // With no HELMET ACCENT, styled() takes the design's alt as the mark; a shifted
+  // design moved its alt onto the shell, so the mark must come from elsewhere.
+  for (const num of Object.keys(Helmets.DESIGNS).map(Number)) {
+    const shifted = Helmets.designFor(num, Helmets.DESIGNS[num].base);
+    for (const style of Helmets.STYLES.slice(1)) {
+      const s = Helmets.styled(shifted, style);
+      assert.ok(dist(s.alt, s.base) >= 0.30, `#${num} ${style}: mark ${s.alt} is the shell ${s.base}`);
+    }
+  }
+});
+
 test("every colour is a real rgb triple in range, and every zone kind exists", () => {
   const ok = (c, where) => {
     assert.ok(Array.isArray(c) && c.length === 3, `${where}: not an rgb triple`);
