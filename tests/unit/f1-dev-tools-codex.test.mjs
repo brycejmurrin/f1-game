@@ -234,7 +234,7 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
 
 test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
   const reviewed = {
-    "garage-parts-livery": "b0d3f3d67d53247b4df9c2bee83c7d52ac0435367fce9449478cd24a91f2e671",
+    "garage-parts-livery": "c51484b85f50434c4cac66da005cf41b900b9a02e684acdca985b04d00a834a1",
     "survey-track": "c8e91c526c61e9e94b5d57384ab7c95389da40f44034b35f2a61c3c6485c28bf",
     "js-debugger": "d9b0326dc1c70625ea3a6de9aa544334acc0d0d47d0a37460c84f8b95ab5f86e",
     "run-f1-game": "3bfefe65b33e75bd20a23cf54c0e5c72523659dcd23523ef705755b6eeeeace4",

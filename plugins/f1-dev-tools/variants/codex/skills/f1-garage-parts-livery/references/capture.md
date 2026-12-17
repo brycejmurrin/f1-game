@@ -21,3 +21,5 @@ node tools/shot/garage-angles.mjs --team=mclaren,ferrari --station=spineSide --b
 ## Inspect results
 
 Require exit zero and one image per planned combination. Match each angles JSON entry’s observedTeam, renderer.backend, camera and pixel dimensions to the plan. Check readiness.shown reaches the required generation. Inspect for blank frames, cropping and obscured letters. Compare the same station across builds in the [same environment](https://playwright.dev/docs/test-snapshots). Check another angle of the same surface before blaming the texture. The oracle estimates geometry occlusion and cannot establish legibility. Report revision, command, observations, warnings and evidence paths.
+
+Before a visual change merges, gather references and show the owner one living gallery whose shots visibly differ (close-up framing, a pixel diff), not only in metrics.
