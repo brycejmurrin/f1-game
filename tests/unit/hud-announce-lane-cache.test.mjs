@@ -354,3 +354,33 @@ test("radio top slot reads its obstacles before publishing lane styles", () => {
   assert.ok(events.lastIndexOf("dock read") < firstWrite, "the lane write does not invalidate style between obstacle reads");
   assert.equal(root.style.getPropertyValue("--radio-top-x"), "388.0px");
 });
+
+// #13112 m2: the lane key and the painted key keep their nodes, so steady ticks do no getElementById.
+test("PERF #13112: announce lane getElementById count does not grow per tick", () => {
+  const h = boot({ phone: true });
+  h.els.announce.textContent = "RADIO: BOX THIS LAP";
+  const doc = h.sb.document, rawById = doc.getElementById;
+  const by = {};
+  doc.getElementById = (id) => {
+    const fn = (new Error().stack.split("\n")[2] || "").trim().split(" ")[1];
+    by[fn] = (by[fn] || 0) + 1;
+    return rawById(id);
+  };
+  const keyReads = () => (by.announceLaneLayoutKey || 0) + (by.radioPaintedKey || 0) + (by.node || 0);
+  for (let i = 0; i < 4; i++) h.force();
+  h.nat();
+  const warm = keyReads();
+  for (let i = 0; i < 10; i++) h.nat();
+  assert.equal(keyReads(), warm, `lane/painted keys looked up nodes ${keyReads() - warm}x over 10 steady ticks (want 0)`);
+  // A replaced node (detached) is re-resolved once, then cached again.
+  const old = doc.getElementById("hud-rel"), parent = old.parentNode;
+  const fresh = doc.createElement("div"); fresh.id = "hud-rel";
+  parent.removeChild(old); parent.appendChild(fresh);
+  for (const k in by) delete by[k];
+  h.nat();
+  const once = keyReads();
+  assert.ok(once >= 1, "a detached node is looked up again");
+  for (let i = 0; i < 10; i++) h.nat();
+  assert.equal(keyReads(), once, "then cached again");
+  doc.getElementById = rawById;
+});
