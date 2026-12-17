@@ -75,6 +75,15 @@ The one home of this rule; other Codex guidance links here (#12798 C1, C2, C4: 1
    `wait-for`) still runs, send no status read, `tail`, `wait-for` or `ci-watch --once` of the same thing: its exit
    prints the verdict. Do independent work until it exits.
 
+### Codex thread rotation
+
+The one home of this rule (#12903): D-082's orchestrator rotation for Codex (`CODEX_ROTATE_AT` reuses `ROTATE_AT`
+in `tools/ci/orch-restore.mjs`; a unit test pins this page to it). Long threads repeated finished steps, lost owner
+lines and kept stale heads. Codex has no compaction hook, so the thread counts: each resume from a compacted context
+bumps a `compactions: <n>` line in its PR's Hand-off block (`gh-body.mjs`); a fresh thread starts at 0. At its 6th
+compaction in one thread, it writes its Hand-off into the PR body (skill `steward`), leaves `next: CONTINUE PR <n>`
+there so Bryce or the orchestrator opens a fresh thread, and ends.
+
 ### CI notices relayed to Codex
 
 Keep the CI receipt on the PR. If the primary needs to notify a Codex orchestrator or transfer ownership,

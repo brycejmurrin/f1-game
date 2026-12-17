@@ -1717,6 +1717,18 @@ test("#11894 m2: orch-restore counts compactions per session and prints ROTATE o
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// #12903: a Codex thread rotates at the orchestrator's count (D-082 parity); host-watch.md §Codex thread rotation names it.
+test("#12903: CODEX_ROTATE_AT reuses ROTATE_AT and host-watch.md §Codex thread rotation names that count and its counter", async () => {
+  const { ROTATE_AT, CODEX_ROTATE_AT } = await import("../../tools/ci/orch-restore.mjs");
+  assert.equal(CODEX_ROTATE_AT, ROTATE_AT);
+  const doc = fs.readFileSync(path.join(ROOT, ".claude/skills/steward/references/host-watch.md"), "utf8");
+  const sec = doc.split("### Codex thread rotation")[1]?.split(/\n#{2,3} /)[0] ?? "";
+  assert.ok(sec, "host-watch.md has a ### Codex thread rotation section");
+  assert.equal(Number(/At its (\d+)(?:st|nd|rd|th)\s+compaction in one thread/.exec(sec)?.[1]), CODEX_ROTATE_AT);
+  assert.ok(sec.includes("`compactions: <n>`"), "the counter line is named");
+  assert.ok(sec.includes("`next: CONTINUE PR <n>`"), "the rotation leaves a CONTINUE line");
+});
+
 // D-081: an idle depth-1 anchor spawns every successor, so the lineage stays at depth 2.
 const ANCHOR_LINE = "anchor: session_017Yzwxzh2pzVA1BoLQ6ydzw (depth 1; spawns every successor); backup session_017YzwxyJtYm9pLPw6RsjhnG\n";
 test("anchor rotation: a block with anchor: parses anchor and anchorBackup; one without keeps its old shape", () => {

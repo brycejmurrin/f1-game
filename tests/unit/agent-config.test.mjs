@@ -541,6 +541,16 @@ test("the Codex skill mirror is tracked symlinks and the repair script exists", 
   assert.match(read("tools/env/mirror-skills.sh"), /ln -s/, "the repair makes symlinks, the tracked form");
 });
 
+test("#12904: the Codex child contract has one home, cited from AGENTS.md's Codex line", () => {
+  const home = ".claude/skills/steward/references/codex-child.md";
+  assert.ok(exists(home), `${home} is the contract's home`);
+  const contract = read(home);
+  for (const term of ["file list", "registered worktree", "`BLOCKED <reason>`", "codex-wait-rule", ".codex/agents"])
+    assert.ok(contract.includes(term), `${home} names ${term}`);
+  const para = read("AGENTS.md").split("\n\n").find((p) => p.includes("On Codex, read matching")) ?? "";
+  assert.ok(para.includes("`codex-child.md`"), "AGENTS.md's Codex line cites the child contract");
+});
+
 test("env install scripts answer --help without side effects", () => {
   // --help used to run the install body (npm / apt / MCP clones).
   const cases = [

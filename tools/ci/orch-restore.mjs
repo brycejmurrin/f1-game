@@ -151,6 +151,9 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
 /** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2: 3; raised to 6 by Bryce 2026-12-17, D-082;
  *  dispatcher rotation.md §Threshold). */
 export const ROTATE_AT = 6;
+/** A Codex thread rotates at the same count (#12903): it counts its own compactions in the PR Hand-off
+ *  (steward host-watch.md §Codex thread rotation, which a unit test pins to this constant). */
+export const CODEX_ROTATE_AT = ROTATE_AT;
 
 /** One more compaction for `session` on top of state.json's `compactions` (a new session restarts at 1). Pure. */
 export function countCompaction(prev, session) {
