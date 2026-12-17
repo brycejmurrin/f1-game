@@ -198,6 +198,7 @@ test("real CLI gallery export packages image assets and rejects output reuse", a
   const args=["tools/shot/capture-gallery.mjs",`--input=${input}`,`--assets=${dir}`,`--out=${out}`];
   const run=()=>spawnSync(process.execPath,args,{encoding:"utf8",timeout:10000});
   const r=run();assert.equal(r.status,0,r.stderr);const data=JSON.parse(fs.readFileSync(path.join(out,"gallery.json")));assert.equal(data.items[0].kind,"geometry-preview");assert.equal(digest(fs.readFileSync(path.join(out,data.items[0].src))),digest(image));assert.ok(fs.existsSync(path.join(out,"index.html")));
+  assert.equal(JSON.parse(r.stdout).out,out,"stdout stays one JSON line");assert.equal(r.stderr.trim(),`next: hand over a URL, not this path: node tools/shot/publish-evidence.mjs --dir ${path.relative(process.cwd(),out)} --label export`);
   assert.equal(run().stderr.trim(),"capture-gallery: export output must be new or empty");
 });
 

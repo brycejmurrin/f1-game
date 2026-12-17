@@ -97,3 +97,41 @@ test("#11701: a mid-lap store revision with a changed key spoils the lap through
     assert.equal(recorded.length, 2 * before, entry + ": a changed key spoils the lap — nothing more is recorded");
   }
 });
+
+test("Time Trial separates identical setups by fitted vehicle and preserves prior F1 ghosts", () => {
+  const { G, ctx, rec } = load();
+  const saved = new Map(), board = new Map();
+  function recorder() {
+    let key;
+    return { setTrack(_, k) { key = k; }, bestTime: () => saved.get(key) ?? Infinity, startLap() {} };
+  }
+  Object.assign(ctx.Ghost, recorder(), { track: () => "monza" });
+  ctx.InputGhost = recorder();
+  ctx.GameStore = { ttBoard: (_, k) => board.get(k) ?? [] };
+  const f1 = rec.current();
+  assert.equal(Object.hasOwn(JSON.parse(f1), "vehicle"), false);
+  const times = { F1: 80, F2: 86, F3: 90, GT: 105 };
+  for (const [id, time] of Object.entries(times)) {
+    G.player.tyreBaseMods = { drive: { id } };
+    const key = rec.begin();
+    if (id === "F1") assert.equal(key, f1);
+    else assert.equal(JSON.parse(key).vehicle, id);
+    assert.equal(G.ttRecord, Infinity);
+    assert.equal(ctx.Ghost.bestTime(), Infinity);
+    assert.equal(ctx.InputGhost.bestTime(), Infinity);
+    const old = JSON.stringify({ ...rec.config(), tyreWear: "light" });
+    saved.set(old, time);
+    board.set(key, [{ t: time }]);
+  }
+  for (const [id, time] of Object.entries(times)) {
+    G.player.tyreBaseMods = id === "F1" ? {} : { drive: { id } };
+    rec.begin();
+    assert.equal(G.ttRecord, time);
+    assert.equal(ctx.Ghost.bestTime(), time);
+    assert.equal(ctx.InputGhost.bestTime(), time);
+    assert.equal(rec.board("monza")[0].t, time);
+    assert.equal(rec.matchesContext(f1), id === "F1");
+  }
+  G.player.tyreBaseMods = { drive: { id: "F3" } };
+  assert.equal(rec.accept(), false, "a mid-lap powertrain change invalidates the old class");
+});

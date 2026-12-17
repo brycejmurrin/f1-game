@@ -54,7 +54,9 @@ const NetSnapshot = (function () {
     dv.setUint8(off + 12, clamp(i32(c.lap || 0), 0, 255));
     return off + CAR_BYTES;
   }
-  function readCar(dv, off) {
+  // `age` is set in the literal, never added after: one hidden class for every
+  // decoded car, plain or aged; interp re-reads these each frame (#12890 N7).
+  function readCar(dv, off, age) {
     const gf = dv.getUint8(off + 11);
     return {
       id: dv.getUint8(off),
@@ -68,6 +70,7 @@ const NetSnapshot = (function () {
       onKerb: !!(gf & F_KERB),
       braking: !!(gf & F_BRAKE),
       lap: dv.getUint8(off + 12),
+      age,
     };
   }
 
@@ -147,9 +150,8 @@ const NetSnapshot = (function () {
     const cars = [];
     let off = SNAP_HEADER;
     for (let i = 0; i < n; i++) {
-      const car = readCar(dv, off);
-      car.age = aged ? dv.getUint16(off + CAR_BYTES) : 0;   // ms older than the header tick
-      cars.push(car); off += per;
+      // age: ms older than the header tick (0 for a plain snapshot)
+      cars.push(readCar(dv, off, aged ? dv.getUint16(off + CAR_BYTES) : 0)); off += per;
     }
     return { type, tick: dv.getUint32(1), cars };
   }

@@ -229,7 +229,7 @@ function runStartRaceBody({ sessionOk = true, conflict = false, ctxLost = false,
     radioVoice: obj, flow: "race", season, SeasonCal: { conflicted: () => false, canRace: () => true, lapsFor: (n) => n },
     resultsCam: obj, RaceCeremony: { resetLive: fn }, _roadReflectionTransition: {}, IncidentSim: obj, raceCtl: obj, wxArc: obj, DebrisWorld: obj, Scopes: obj,
     banner: obj, raceMessageHistory: null, announcer: {}, hud: {}, _menuGate: {},
-    loadTrack: fn, trackIdx: 0, drills: null, gfxContextLost: () => ctxLost, releaseFieldScratch: fn, makeCars: fn, coach: obj, PerfGov: obj,
+    loadTrack: fn, trackIdx: 0, drills: null, gfxContextLost: () => ctxLost, releaseFieldScratch: fn, makeCars: fn, garageBuild: { prepare: fn }, coach: obj, PerfGov: obj,
     cars: [], player: {}, raceLaps: 5, isQuali: () => false, duelOn: () => false, isTimeTrial: () => false, applyRaceSettings: fn, lapRec: {},
     isWetRoad: () => false, Particles: obj, gridFromQuali: () => needsQuali, quali: { order: () => null },   // #12405 G1: a required grid, no stored order
     openQuali: async () => log.push("openQuali"), G: {}, LastOut: { start: () => { throw STOP; } },
