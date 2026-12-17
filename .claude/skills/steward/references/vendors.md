@@ -138,6 +138,14 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
+- **Approval review.** Codex's automatic approval review refuses `land`, bus comments, `create_issue` and adopt
+  comments unless that PR at that exact head SHA has its own approval; a blanket grant typed in the thread does not
+  count (on 2026-11-24, 4 threads typed Bryce's grant 8+ times with no effect, #12852). Batch every ready PR into ONE
+  approval ask (`#a@sha7, #b@sha7`). A refusal is final: never retry, re-word or work around it; record it in `next:`.
+- **Push 401.** A `git push` that fails 401: refresh the git auth and push again, else hand off the branch (the Hand-off
+  `next:` line). Never publish through the connector's Git Data API (`create_blob`, `create_tree`, `create_commit`,
+  `update_ref`): it skips `.githooks/pre-push` and every guard (#12852). It is a last resort only, and then the
+  published tree hash must equal the local `git rev-parse HEAD^{tree}`.
 - **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
