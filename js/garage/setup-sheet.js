@@ -321,14 +321,19 @@ let csPaneKeep = false, csBuilt = null, csViewGen = 0, modelPane = null;
 // A resize (rotation, DPR, zoom) re-fits the livery swatches. Counted, not read:
 // innerWidth after the park forced a layout (47 ms over 6 clicks at 852x393).
 if (typeof addEventListener === "function") addEventListener("resize", () => csViewGen++);
-function csPaneKey(team) {
+// `cat` scopes the inputs only one pane draws (the livery search, TEAM's look chips), so an
+// in-place edit on one pane leaves the others' parked keys valid (#13027 m2).
+function csPaneKey(team, cat) {
   return JSON.stringify([team.id, G.driverIdx, getTeamParts(team.id), getLiveryId(team.id), getCustomLiveries(team.id).length,
     typeof SetupTune !== "undefined" && SetupTune.get(team.id), G.careerOwned() && Career.data().money, G.unlimitedBudget,
-    csLivQuery, Parts.legalityKey && Parts.legalityKey(), csViewGen,
+    cat === "livery" && csLivQuery, Parts.legalityKey && Parts.legalityKey(), csViewGen,
     // TEAM's look chips and peer seats; the swatches' font readiness. (Its race and career
     // locks hold for a whole visit, and every visit opens with a buildSetup.)
-    lookRowSpecs().map((r) => r.cur), G.peerSeats && G.peerSeats(), document.fonts && document.fonts.status]);
+    cat === "team" && lookRowSpecs().map((r) => r.cur), G.peerSeats && G.peerSeats(), document.fonts && document.fonts.status]);
 }
+// An in-place edit (livery search, mood pick) keeps its pane valid: re-key it, or the
+// park would store the stale key and the next visit rebuild (#13027 m2).
+function csRekey() { if (csBuilt) csBuilt.key = csPaneKey(Teams.LIST[G.teamIdx], csBuilt.cat); }
 // Parks `from`'s pane, then moves `id`'s back in if its key still holds: true when it did.
 function swapCsPane(from, id) {
   const el = $("cs-options"), nodes = [...el.childNodes || el.children];
@@ -341,7 +346,7 @@ function swapCsPane(from, id) {
   }
   const p = csPanes.get(id);
   // (No editor check here: opening or closing the paint editor is a buildSetup.)
-  if (!p || p.key !== csPaneKey(Teams.LIST[G.teamIdx])) { csPanes.delete(id); return false; }
+  if (!p || p.key !== csPaneKey(Teams.LIST[G.teamIdx], id)) { csPanes.delete(id); return false; }
   csPanes.delete(id); csBuilt = { cat: id, key: p.key };
   // buildSetup's head, minus the work a state change needs (the key pins the team the
   // build already captured, and the exit chrome only changes on a garage open).
@@ -530,6 +535,7 @@ function buildLookRows(optsEl) {
             Dom.paintPressed(peer, active);
           }
           b.focus({ preventScroll: true });
+          csRekey();
           return;
         }
         buildSetup();
@@ -802,7 +808,7 @@ function buildSetup() {
   }
 
   if (!csPaneKeep) csPanes.clear();
-  csBuilt = { cat: csActiveCat, key: csPaneKey(team) };
+  csBuilt = { cat: csActiveCat, key: csPaneKey(team, csActiveCat) };
   const optsEl = $("cs-options");
   optsEl.textContent = "";
   optsEl.setAttribute("role", "tabpanel");
@@ -1191,7 +1197,7 @@ function buildLiveryOptions(container, team) {
     search.autocomplete = "off";
     search.onclick = (e) => e.stopPropagation();
     // #11856: a keystroke filters the built cards in place; it rebuilt the whole Garage.
-    search.oninput = () => { csLivQuery = search.value; filterLiveries(container, team, cur); };
+    search.oninput = () => { csLivQuery = search.value; filterLiveries(container, team, cur); csRekey(); };
     tools.appendChild(search);
     container.appendChild(tools);
   }
@@ -1327,7 +1333,7 @@ function buildLiveryCreator(container, team) {
   const haveNames = () => (d.sponsors || "default") !== "clean";
   const NO_NAMES = "Needs sponsor names — SPONSORS is CLEAN";
   const syncDeps = () => {
-    if (typeof markAdvice === "function") markAdvice();
+    markAdvice();   // declared below; every syncDeps call runs after the editor is built
     for (const dep of deps) {
       const off = !dep.when();
       if (dep.pill) { propIf(dep.pill, "disabled", off); propIf(dep.pill, "title", off ? dep.why : ""); continue; }
@@ -1337,7 +1343,7 @@ function buildLiveryCreator(container, team) {
       for (let i = 0; i < ctl.length; i++) propIf(ctl[i], "disabled", off);
     }
   };
-  const applyPreview = (defer3d) => {
+  const applyPreview = (defer3d, dragKey) => {
     if (designTools) designTools.changed(defer3d);
     prev.style.background = "linear-gradient(120deg, " + d.c1 + " 0 56%, " + d.c2 + " 56% 100%)";
     // One stripe span, recoloured in place: a fresh child per input event was a childList record per drag step.
@@ -1346,7 +1352,7 @@ function buildLiveryCreator(container, team) {
       prevStripe.style.background = d.stripe;
       if (prevStripe.parentNode !== prev) prev.appendChild(prevStripe);
     } else if (prevStripe && prevStripe.parentNode === prev) prev.removeChild(prevStripe);
-    const restorePaletteFocus = refreshPalettes(defer3d);   // a slot's new colour becomes matchable from every other slot
+    const restorePaletteFocus = refreshPalettes(defer3d, dragKey);   // a slot's new colour becomes matchable from every other slot
     syncDeps();
     if (restorePaletteFocus && !restorePaletteFocus.disabled) restorePaletteFocus.focus({ preventScroll: true });
     defer3d ? scheduleLivPreview(team, d) : livePreviewDraft(team, d);
@@ -1384,8 +1390,20 @@ function buildLiveryCreator(container, team) {
   let paletteKey = null;
   // `drag`: a colour-picker `input` tick. ~23 rows of chips would be torn down
   // and rebuilt per tick, so a drag only moves the .active marks; the change
-  // event (applyPreview without defer3d) rebuilds once.
-  const refreshPalettes = (drag) => {
+  // event (applyPreview without defer3d) rebuilds once. A tick names its slot
+  // (`dragKey`): only that row's marks can move, so only its chips are read (#13027 m1).
+  const refreshPalettes = (drag, dragKey) => {
+    const dragRow = drag && paletteKey !== null && dragKey != null && palRows.find((pr) => pr.key === dragKey);
+    if (dragRow) {
+      dragRow.sync();
+      const want = (d[dragRow.key] || "").toLowerCase();
+      for (const chip of dragRow.el.children) {
+        const on = want === chip.dataset.csColour;
+        if (on === chip.classList.contains("active")) continue;
+        chip.classList.toggle("active", on); attrIf(chip, "aria-pressed", String(on));
+      }
+      return null;
+    }
     for (const pr of palRows) pr.sync();
     const sources = paletteColours();
     const cols = [...sources.keys()];
@@ -1437,7 +1455,7 @@ function buildLiveryCreator(container, team) {
     inp.dataset.livField = key; inp.setAttribute("aria-label", label);
     inp.value = /^#[0-9a-fA-F]{6}$/.test(d[key]) ? d[key] : "#000000";
     if (allowNone && !d[key]) inp.classList.add("cs-liv-off");
-    inp.oninput = () => { d[key] = inp.value; inp.classList.remove("cs-liv-off"); applyPreview(true); };
+    inp.oninput = () => { d[key] = inp.value; inp.classList.remove("cs-liv-off"); applyPreview(true, key); };
     inp.onchange = () => { applyPreview(); flushLivPreview(); };
     r.appendChild(inp);
     let off = null;
