@@ -1152,14 +1152,17 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await expect(lab.locator("#wake")).toHaveText("0%");
   await expect(lab.locator("#grip")).toHaveText("100%");
 
+  // The lab shell (#13004) splits the lesson into tabs: the prediction lives under Predict, the rules under Rules.
+  await lab.getByRole("tab", { name: "Predict" }).click();
   await lab.getByLabel("The tow goes away. The wake still reduces grip.").check();
   await lab.getByRole("button", { name: "Check prediction" }).click();
   await expect(lab.locator("#feedback")).toHaveText("Correct. The usable tow drops from 86% to 0%. Grip stays at 83% of clean air.");
   await expect(lab.locator("#gap")).toHaveValue("10");
   await expect(lab.locator("#tow")).toHaveText("0%");
   await expect(lab.locator("#grip")).toHaveText("83%");
-  await lab.getByText("2026 Active Aero rules and experiment", { exact: true }).click();
+  await lab.getByRole("tab", { name: "Rules" }).click();
   await expect(lab.getByRole("heading", { name: "2026 F1 ACTIVE AERO" })).toBeVisible();
+  await lab.getByRole("tab", { name: "Explore" }).click();
   await expect(lab.locator("#local-pressure")).toHaveText("64%");
   await lab.getByRole("slider", { name: "Local flow speed", exact: false }).press("ArrowRight");
   await expect(lab.locator("#local-pressure")).toHaveText("66%");
@@ -1199,9 +1202,10 @@ test("Learn Grip & Braking lets the player release brake into the force envelope
   const firstScreen = await lab.locator(".plot").evaluate(plot => {
     const bounds = plot.getBoundingClientRect();
     const controls = document.querySelector("[data-as=controls]").getBoundingClientRect();
-    return { plotLeft: bounds.left, plotBottom: bounds.bottom, controlsRight: controls.right, viewportHeight: innerHeight };
+    return { plotRight: bounds.right, plotBottom: bounds.bottom, controlsLeft: controls.left, viewportHeight: innerHeight };
   });
-  expect(firstScreen.plotLeft).toBeGreaterThan(firstScreen.controlsRight);
+  // The lab shell (#13004) holds the instrument in the left column on a landscape phone, the controls beside it.
+  expect(firstScreen.plotRight).toBeLessThanOrEqual(firstScreen.controlsLeft);
   expect(firstScreen.plotBottom).toBeLessThanOrEqual(firstScreen.viewportHeight);
   const brake = lab.getByRole("slider", { name: "Brake demand" });
   const turn = lab.getByRole("slider", { name: "Lateral demand" });

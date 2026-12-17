@@ -39,6 +39,9 @@ html.lab-shell .shell-drill-status[hidden] { display: none; }
   html.lab-shell .shell-tabs, html.lab-shell .shell-panel, html.lab-shell .shell-drill { grid-column: 2; margin-inline: 0; }
   html.lab-shell .shell-tabs { grid-row: 1; padding-inline: 0; }
   html.lab-shell .shell-panel { grid-row: 2; align-content: start; }
+  /* The lab's controls lead the right column, so the first screen pairs the instrument with what drives it; the
+     intro reads after them (an intro first pushed deployment's charge slider under the drill bar). */
+  html.lab-shell .shell-panel > #learn-studio { order: -1; }
   html.lab-shell .shell-drill { grid-row: 3; padding-inline: 0; }
   html.lab-shell .shell-instrument:is([hidden]) ~ * { grid-column: 1 / -1; }
 }
