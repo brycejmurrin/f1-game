@@ -471,10 +471,8 @@ test.describe("Live resize — the garage re-answers its own layout questions", 
       });
       await page.waitForFunction(() => !document.getElementById("lighting").hidden,
         null, { polling: 50, timeout: 8_000 });
-      {
-        const seq = await page.evaluate(() => window.SheetShape.settled().seq);
-        await waitSheetShapeSettled(page, seq);
-      }
+      // No viewport change here — only drain an in-flight settle ladder (replaces 500 ms sleep).
+      await waitSheetShapeSettled(page);
 
       const state = await page.evaluate(() => {
         const el = document.getElementById("lighting-inner");
