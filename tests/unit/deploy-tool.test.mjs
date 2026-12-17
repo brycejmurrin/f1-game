@@ -65,6 +65,14 @@ test("--help prints the usage block and exits 0", () => {
   assert.deepEqual(["--train", "--status", "--wait", "--timeout", "--json", "--gate-only", "--log"].filter((f) => !words.has(f)), []);
 });
 
+test("--help: --gate-only gates an uncommitted edit, the pre-push floor is AGENTS.md rule 3 (#12847)", () => {
+  // Codex read "THE pre-push check" here and ran the 20-50 min gate as its floor (#12740 row 10).
+  const r = spawnSync("node", ["tools/ci/deploy.mjs", "--help"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /pre-push check/i);
+  assert.match(r.stdout, /NOT the pre-push floor: that is AGENTS\.md rule 3/);
+});
+
 test("a typo'd flag exits 2 with the usage BEFORE any fetch or log stamp (audit3 T7)", () => {
   const r = spawnSync("node", ["tools/ci/deploy.mjs", "--gate-onyl", "--log", "artifacts/logs/deploy-typo-never.log"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 2, r.stderr);

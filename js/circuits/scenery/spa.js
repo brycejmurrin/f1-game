@@ -370,7 +370,9 @@
       // Gold-3 row moved to 14 (#6007 clip-audit).
       spectatorHill(0.146, 0.170, 1, 30.5, { rows: 5, rise: 1.5, density: 0.6, step: 6,
         grass: [0.22, 0.36, 0.18], riser: [0.34, 0.33, 0.30] });
-      sponsorHoarding(0.10, 0.18, -1, 3, { h: 1.2 });
+      // Gap 2.9 (was 3): the gap-4 marshal posts hang their flag panel at 3.0 m, so a
+      // board at 3 stood 2 cm off it and fought from 174 m at near 0.09 (#12290).
+      sponsorHoarding(0.10, 0.18, -1, 2.9, { h: 1.2 });
       ardennesTerrace("spa-terrace-kemmel", K(0.135), -1, 14, 6, { rows: 5 });
       // La Source exit stand (authored 0.068 = racing 0.026); was 0.16, where
       // the Gold-3 row now overlooks the Eau Rouge compression.

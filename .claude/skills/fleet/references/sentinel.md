@@ -134,7 +134,9 @@ What the orchestrator and shipping workers need to keep the watch list whole.
 
 ## Rotation
 
-Thresholds: [dispatcher rotation.md](../../dispatcher/references/rotation.md) §Threshold. Successor first (review
+Thresholds: [dispatcher rotation.md](../../dispatcher/references/rotation.md) §Threshold. The sentinel compacts in
+place (D-068), so its `STOP AT` is absolute and above autocompact (`brief.mjs` refuses a `start+<N>k` one, #12757:
+start+120k fired 3 min into a launch); it rotates on a lineage need or that cap. Successor first (review
 #8502 item 6: a 9.5 min gap). At its `STOP AT` the sentinel sends `SENTINEL rotate` with its watch list and keeps every
 subscription. The orchestrator launches the successor with no PR list (its SCOPE is the board, #12309: sentinel 8's
 rotate named 25 of its 55 PRs), STATE naming only the poll-only exceptions and the REDs already reported,
@@ -165,13 +167,13 @@ steward` (26 of 27 sentinels loaded 21K of steward they must not follow). What w
   "kind": "TASK", "slug": "pr-sentinel", "role": "pr-sentinel", "readOnly": true, "owned": [],
   "ask": "go ahead, launch the sentinel", "askAt": "2026-11-30T10:35:00Z",
   "task": "Watch shipped, ownerless and non-Claude-leased open PRs and route each actionable event to the orchestrator as one report line. Never act on a PR yourself.",
-  "scope": "every SUBSCRIBE row of the HOW 4b board reconcile (pr-board --json --sessions | sentinel-reconcile --board), run at start, after a handover and on each safety-net wake, plus each `WATCH #n` sent to you; NEVER a PR with a live Claude owner",
+  "scope": "every SUBSCRIBE act line `sentinel-reconcile --board` prints in the HOW 4b board reconcile (pr-board --json saved to scratch/sentinel/board.json, never read whole), run at start, after a handover and on each safety-net wake, plus each `WATCH #n` sent to you; NEVER a PR with a live Claude owner",
   "state": "PREDECESSOR: none",
   "stopAndTell": "a subscribe refused (SENTINEL-BLOCKED), a GitHub write asked of you, STOP AT",
   "forbidden": ["every GitHub write but its ```sentinel block on #1780 (HOW 4c)", "js/", "tools/", "tests/", "docs/", "re-running or cancelling a run"],
   "report": ["a RED line", "a SENTINEL line", "SENTINEL-ON", "SENTINEL-BLOCKED", "you reach STOP AT (SENTINEL rotate)"],
   "subagents": "ci-red-triage on a red, one per failed run, read-only",
-  "stopAt": "start+120k", "model": "sonnet",
+  "stopAt": "270k", "model": "sonnet",
   "modelWhy": "routing and one triage subagent per red; no judgement on code (live 2026-12-10 on sonnet)",
   "tip": { "state": "green" }
 }

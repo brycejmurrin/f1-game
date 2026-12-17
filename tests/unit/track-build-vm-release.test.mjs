@@ -324,7 +324,9 @@ const STRIP = {
   // other block MIN_SEP lower). Emission 315891 → 316272, strip-after 287000 → 287895 (props-tris.cjs).
   // 2026-12-04 #7910 m3 (PR #8458, on the tip carrying the TecPro change): spectator catch fences (one 12 m bay
   // model behind the barrier in front of a stand). Emission 316272 → 316776, strip-after 287895 → 288239 (props-tris.cjs).
-  monza: { before: 316776, after: 288239 },
+  // 2026-12-16 #12290 (PR #12813): one pit-side panel 36 -> 35.9 m clears a 19 mm z-fight with a slab; emission
+  //   unchanged, 2 fewer tris stripped as enclosed. Strip-after 288239 -> 288241.
+  monza: { before: 316776, after: 288241 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

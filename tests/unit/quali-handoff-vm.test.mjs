@@ -266,6 +266,7 @@ function bootQuali({ mode, fails, warm, paced }) {
   ctx.quali = { clear() {}, simulate() {}, begin() {}, rows: () => [{ pos: 1 }] };
   ctx.loadTrack = () => log.push("loadTrack");
   ctx.makeCars = () => log.push("makeCars");
+  ctx.garageBuild = { prepare: () => log.push("fitGrid") };
   ctx.$ = (id) => map[id];
   ctx.qualiSheet = {
     open() { log.push("open"); map.quali.hidden = false; },
@@ -284,7 +285,7 @@ function bootQuali({ mode, fails, warm, paced }) {
 }
 
 const FAIL_LOG = ["stop", "close", "quit", "QUALIFYING FAILED TO LOAD — RETRY"];
-const OPEN_LOG = ["setState", "loadTrack", "makeCars", "stop", "open"];
+const OPEN_LOG = ["setState", "loadTrack", "makeCars", "fitGrid", "stop", "open"];
 const RETRY_BACK = ["Retry", "Back to menu"];
 const saw = (log, item) => log.some((row) => row === item);
 
