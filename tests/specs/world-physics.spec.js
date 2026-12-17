@@ -44,10 +44,12 @@ test.describe("Apex 26 — world-space player physics", () => {
       for (let i = 0; i < 60; i++) window.__apex.step(1 / 60, 1);  // 1 s
       const p = window.__apex.probe();
       window.__apex.clearInput();
-      return { s0, s1: p.s, x: p.x };
+      return { s0, s1: p.s, x: p.x, total: window.__apex.info().total };
     });
-    const ds = ((r.s1 - r.s0) + 1e6) % 1e6;
-    expect(ds).toBeGreaterThan(35);          // ~46 m at ~46 m/s
+    // Unwrap by the LAP length, not 1e6: `% 1e6` passed a backward move (#13155 m1).
+    const ds = (((r.s1 - r.s0) % r.total) + r.total) % r.total;
+    expect(ds).toBeGreaterThan(35);          // ~39 m: 50 m/s coasting for 1 s at PACE 1
+    expect(ds).toBeLessThan(60);             // and not the far side of the lap
     expect(Number.isFinite(r.x)).toBe(true);
   });
 

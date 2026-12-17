@@ -24,7 +24,11 @@ test("the preset is his standalone window: 852x393, DPR 3, env() insets 59/0/59/
   assert.match(p.contextOptions.userAgent, /iPhone/);
   assert.equal(p.profile.file, OWNER_EXPORT);
   assert.equal(OWNER_EXPORT, newestLiveExport(), "his CURRENT export is the newest dated one (#6602 D5(a))");
-  assert.equal(OWNER_EXPORT, "tests/data/settings-live-export-2026-11-26.json", "today the 2026-11-26 export (22:09 Pacific 11-25, build 29936)");
+  assert.equal(OWNER_EXPORT, "tests/data/settings-live-export-2026-12-17.json", "today the 2026-12-17 export (00:42 Pacific, the settings section of his SAVE FILE backup)");
+  assert.deepEqual(p.screenOrientation, { type: "landscapeSecondary", angle: 270 }, "he holds it Dynamic Island RIGHT (#8058)");
+  assert.equal(p.island, "right");
+  assert.deepEqual(brycePhone({ island: "left" }).screenOrientation, { type: "landscapePrimary", angle: 90 });
+  assert.equal(brycePhone({ window: "portrait" }).island, null, "portrait has no island side");
   assert.equal("apex26.uiScale" in p.localStorage, false, "his UI SIZE is unset = shipped");
   assert.equal(p.uiScale, null);
   assert.equal(p.localStorage["apex26.hudBtnScale"], "130", "his BUTTON SIZE is 130 %");
@@ -98,7 +102,7 @@ test("classifyShot: 2000x923 is the standalone window at 2.347 px per CSS px; ot
 });
 
 test("bryce-phone CLI: prints the preset, refuses an unknown flag with exit 2", () => {
-  assert.match(describe(brycePhone()), /^bryce-standalone: 852x393 CSS px, DPR 3, env\(\) insets L59 T0 R59 B20\n/);
+  assert.match(describe(brycePhone()), /^bryce-standalone: 852x393 CSS px, DPR 3, env\(\) insets L59 T0 R59 B20, island right\n/);
   const flags = (o) => ({ flag: (k, d) => (k in o ? o[k] : d), has: (k) => k in o });
   assert.deepEqual(presetOptions(flags({ "--window": "safari", "--dpr": "1", "--ui-scale": "51", "--no-profile": true })), { window: "safari", profile: false, dpr: 1, uiScale: 51 });
   assert.throws(() => presetOptions(flags({ "--dpr": "abc" })), /--dpr needs a number/);

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
@@ -17,6 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -1916,4 +1917,77 @@ test("lineage: block-named fleet sessions read FLEET, anchors are listed as ANCH
   const json = [];
   main(["lineage", "--blocks", "b", "--sessions", "s", "--json"], { log: (l) => json.push(l), read: (f) => files[f] });
   assert.deepEqual(JSON.parse(json[0]).anchors.map((a) => a.id), ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
+});
+
+// #12906: `render --comment <issue>` posts a Codex lane's brief as ONE comment on its issue (Bryce pastes only
+// `ISSUE <n>`); --dry-run prints it. The post is injected (postComment / ghComment's gh + run): no test writes to GitHub.
+test("render --comment: one post of the send text under the marker; --dry-run prints the same body; refusals post nothing", () => {
+  const C = { ...SPEC, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const go = (argv, { spec = C, post } = {}) => {
+    const out = [], posts = [];
+    const rc = main(["render", "--spec", "s", "--no-hold", "--no-dup", "--no-tip", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec),
+      listOpen: () => ({ json: [] }), readHold: () => null, env: {}, now: () => Date.parse("2026-11-25T03:00:00Z"),
+      postComment: post || ((n, body) => { posts.push([n, body]); return { url: `https://h/${n}` }; }) });
+    return { rc, out, posts };
+  };
+  const sent = go(["--comment", "6400"]);
+  assert.equal(sent.rc, 0, sent.out.join("\n"));
+  assert.equal(sent.posts.length, 1);
+  const [n, body] = sent.posts[0], lines = body.split("\n");
+  assert.deepEqual([n, lines[0], lines[3], lines[4]], ["6400", BRIEF_COMMENT_MARK, "````text", BRIEF_HEADER]);
+  assert.equal(lines.some((l) => l.startsWith("LAUNCH:")), false, "the create_session block stays out of the comment");
+  assert.equal(sent.out.at(-1), "= brief comment — posted the brief on #6400 (https://h/6400); Bryce pastes only `ISSUE 6400` into Codex");
+  const dry = go(["--comment", "#6400", "--dry-run"]);
+  assert.deepEqual([dry.rc, dry.posts.length, ...dry.out.slice(-2)], [0, 0, body.trimEnd(), "= brief comment dry-run — would POST repos/brycejmurrin/f1-game/issues/6400/comments (nothing written)"]);
+  for (const argv of [["--comment", "abc"], ["--comment"], ["--comment", "6400", "--prompt-out", "x.txt"]]) assert.deepEqual([go(argv).rc, go(argv).posts.length], [2, 0], argv.join(" "));
+  const mm = go(["--comment", "6401"]);
+  assert.deepEqual([mm.rc, mm.posts.length, mm.out.at(-1)], [2, 0, "= brief comment-mismatch — the spec is ISSUE 6400; --comment names #6401"]);
+  const failed = go(["--comment", "6400"], { post: () => ({ error: "HTTP 403" }) });
+  assert.deepEqual([failed.rc, failed.out.at(-1)], [3, "= brief comment-failed — #6400: HTTP 403"]);
+  const bad = go(["--comment", "6400"], { spec: { ...C, stopAt: undefined } });
+  assert.deepEqual([bad.rc !== 0, bad.posts.length], [true, 0], "a spec render refuses posts nothing");
+});
+
+test("ghComment: one gh api REST POST, body on stdin; briefCommentBody fences a brief that holds ```", () => {
+  const calls = [];
+  const fake = (bin, args, opts) => { calls.push([bin, args, JSON.parse(opts.input)]); return { status: 0, stdout: JSON.stringify({ html_url: "https://h/1" }) }; };
+  assert.deepEqual(ghComment("12906", "hi", { gh: "/fake/gh", run: fake }), { url: "https://h/1" });
+  assert.deepEqual(calls, [["/fake/gh", ["api", "-X", "POST", "repos/brycejmurrin/f1-game/issues/12906/comments", "--input", "-"], { body: "hi" }]]);
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ status: 1, stderr: "HTTP 404\n" }) }), { error: "HTTP 404" });
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ error: new Error("ENOENT") }) }), { error: "ENOENT" });
+  assert.equal(briefCommentBody("a\n```js\nx\n```\n", 7),
+    `${BRIEF_COMMENT_MARK}\nBRIEF for \`ISSUE 7\` (\`brief.mjs render --comment\`; the newest such comment binds):\n\n\`\`\`\`text\na\n\`\`\`js\nx\n\`\`\`\n\`\`\`\`\n`);
+});
+
+test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split; split renders as SPLIT: and is CONTINUE-only", () => {
+  const C = KIND_SPECS["CONTINUE PR"];
+  const prior = [
+    { id: "session_a", status_bucket: "completed", archived: true, tags: ["apex:pr-6349"], title: "x" },
+    { id: "session_b", status_bucket: "failed", tags: [], title: "CONTINUE PR #6349 relaunch" },
+    { id: "session_c", status_bucket: "working", tags: ["apex:pr-63490"], title: "CONTINUE PR 63490" },
+    { id: "session_d", status_bucket: "working", tags: ["apex:issue-6349"], title: "ISSUE 6349" },
+  ];
+  assert.equal(RELAUNCH_CAP, 2);
+  assert.equal(priorLaunches(6349, prior), 2, "tag or title, archived rows count; other PRs and the ISSUE launch do not");
+  assert.equal(priorLaunches(6349, [prior[0], prior[0]]), 1, "one session counts once");
+  assert.equal(relaunchRefusal(C, prior.slice(0, 1)), null, "one prior launch: the second goes");
+  assert.equal(relaunchRefusal(C, prior).startsWith("= brief relaunch-refused — PR #6349 already had 2 CONTINUE launch(es)"), true);
+  assert.equal(relaunchRefusal({ ...C, split: "only the tests/ half; js/ waits" }, prior), null);
+  assert.equal(relaunchRefusal(KIND_SPECS.ISSUE, prior), null, "only a CONTINUE PR is capped");
+  assert.deepEqual(specProblems({ ...C, split: "a\nb" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  assert.deepEqual(specProblems({ ...KIND_SPECS.ISSUE, split: "x" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "brief-relaunch-test-"));
+  try {
+    const sf = path.join(dir, "sessions.json");
+    fs.writeFileSync(sf, JSON.stringify({ data: prior }));
+    const run = (spec) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--sessions", sf], { log: (l) => out.push(l), read: () => JSON.stringify(spec) }); return [rc, out.join("\n")]; };
+    let [rc, out] = run(C);
+    assert.equal(rc, 1, out);
+    assert.equal(out.split("\n").at(-1), relaunchRefusal(C, prior), "the reason is the last line");
+    assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+    [rc, out] = run({ ...C, split: "only the tests/ half" });
+    assert.equal(rc, 0, out);
+    assert.equal(lineOf(out, "SPLIT:"), "SPLIT: only the tests/ half (this PR's third or later launch: work only this part, then hand off)");
+    assert.equal(run(KIND_SPECS.ISSUE)[0], 0, "an ISSUE is not counted");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

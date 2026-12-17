@@ -1976,7 +1976,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
   h.c.GarageDepartureMotion = DepartureMotion;
   h.c.GarageDepartureWheels = Wheels;
   assert.equal(h.start('out'), true);
-  const at = (t) => { const p = h.playing(); p.t = t; return h.fn('previewPose')(p); };
+  const at = (t) => { const p = h.playing(); p.t = t; return { ...h.fn('previewPose')(p) }; };   // a copy: the preview refills one pose (#13028)
   // Roll-out begins at door+hold (=2.9 s). Sample the cruise window and the first moving beat.
   const a = at(5.0), b = at(5.1), early = at(3.1), early2 = at(3.2);
   assert.ok(Number.isFinite(early.distance) && early2.distance > early.distance, 'distance is live from the first centimetres of roll');
@@ -2349,4 +2349,12 @@ test('accumulateTravel: the shared helper matches GarageDepartureWheels with tha
   assert.ok(Math.abs(da - expect) < 1e-9, 'horizontal path length; heave never spins the rims');
   a.travel.primed = false;
   assert.equal(shared(a, poses[5]), 0, 'a seek re-primes at zero');
+});
+
+test('#13062: #cs-arrival bottom inset uses --safe-b; carsetup.css has no raw env()', () => {
+  const css = readFileSync(new URL('../../css/carsetup.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /env\(/, 'layout-audit and --sab overrides must go through token readers, not bare env()');
+  const block = css.match(/#cs-arrival\s*\{[^}]+\}/);
+  assert.ok(block, '#cs-arrival rule present');
+  assert.match(block[0], /max\(var\(--pad\),\s*var\(--safe-b\)\)/, 'pit-arrival bar clears the home-indicator like other bottom bars');
 });

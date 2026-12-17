@@ -201,6 +201,14 @@ test("evaluate: sorts, derives ci/gate/failing jobs, and every green draft is RE
   assert.equal(r.rows[1].mergeMethod, "merge");
 });
 
+test("evaluate: --json rows carry linked issues parsed from pr.body (no extra GitHub read)", () => {
+  const item = (body) => ({ pr: prObj(1, { body }), runs: [], checkRuns: guard() });
+  assert.deepEqual(evaluate([item("Closes #12\nRefs #34")]).rows[0].issues, [12, 34]);
+  assert.deepEqual(evaluate([item("Closes #12\nRefs #34")]).rows[0].closes, [12]);
+  assert.deepEqual(evaluate([item("no issue refs here")]).rows[0].issues, []);
+  assert.deepEqual(evaluate([item("")]).rows[0].closes, []);
+});
+
 test("render: header, one line per PR, a footer; empty board says so", () => {
   const r = evaluate([{ pr: prObj(1, { title: "x".repeat(80) }), runs: [], checkRuns: guard() }]);
   const out = render(r);

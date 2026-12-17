@@ -66,7 +66,7 @@ test("add() resolves with its result when createObjectURL throws on every file",
   assert.equal(out.added, 1, "the saved track counts as added");
   assert.deepEqual([...out.errors], []);
   assert.equal(f.rows.size, 1, "the track is saved to the store");
-  assert.equal(f.lib.count(), 1);
+  assert.equal(f.lib._test.count(), 1);
   assert.equal(f.playlist.size, 0, "no URL, so nothing reaches the playlist");
 });
 
@@ -75,7 +75,7 @@ test("one file whose URL will not mint does not drop the rest of the pick", asyn
   await f.lib.init();
   const out = await f.lib.add([file("good.mp3"), file("bad.mp3", 200), file("also.mp3", 300)]);
   assert.equal(out.added, 3);
-  assert.equal(f.lib.count(), 3);
+  assert.equal(f.lib._test.count(), 3);
   assert.deepEqual([...f.playlist.values()].map((e) => e.name).sort(), ["also", "good"]);
   // The queue is free: a later pick still imports.
   const next = await f.lib.add([file("d.mp3", 400)]);

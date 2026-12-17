@@ -172,16 +172,27 @@ const I18n = (function () {
     return lang + ":" + kind;
   }
 
+  // opts → its JSON, by identity (#13024 m3): a bare call (no opts) and a reused
+  // opts object skip JSON.stringify on every per-render n()/date() call. An opts
+  // object must not be mutated after its first call: it keeps its first key.
+  const optsKeys = new WeakMap();
+  function optsKey(opts) {
+    if (opts == null || typeof opts !== "object") return "{}";
+    let k = optsKeys.get(opts);
+    if (k === undefined) { k = JSON.stringify(opts); optsKeys.set(opts, k); }
+    return k;
+  }
+
   function n(x, opts) {
     const lang = activeLang;
-    const k = cacheKey(lang, "n:" + JSON.stringify(opts || {}));
+    const k = cacheKey(lang, "n:" + optsKey(opts));
     if (!fmtCache[k]) fmtCache[k] = new Intl.NumberFormat(safeLocale(baseLang(lang)), opts);
     return fmtCache[k].format(x);
   }
 
   function date(d, opts) {
     const lang = activeLang;
-    const k = cacheKey(lang, "d:" + JSON.stringify(opts || {}));
+    const k = cacheKey(lang, "d:" + optsKey(opts));
     if (!fmtCache[k]) fmtCache[k] = new Intl.DateTimeFormat(safeLocale(baseLang(lang)), opts);
     return fmtCache[k].format(d);
   }

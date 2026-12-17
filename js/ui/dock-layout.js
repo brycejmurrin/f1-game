@@ -173,7 +173,10 @@ const DockLayout = (function () {
       }
       return sideLayout || side === "shared" ? 0 : shift;
     }
-    if ((side !== "left" && side !== "shared") || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
+    if (!ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
+    // iOS reports the island's inset on both landscape sides; the open edge uses the controls' inset (#12991).
+    if (side === "right") bounds.left = Math.min(bounds.left, ISLAND_OPEN_INSET);
+    if (side !== "left" && side !== "shared") return 0;
     bounds.left = Math.max(bounds.left, ISLAND_EDGE.left);
     const map = doc.querySelector("#minimap[data-hl-edge]");
     if (!map) return 0;

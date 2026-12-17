@@ -164,20 +164,20 @@ function _gpuMs() {
 }
 // Timestamp queries cost only while the upper ladder will read them (#7948 m2).
 let _gpuTimerArmed = false;
-function _gpuTimerConsumer() { return !!_xq() && !_tierHold && _live; }
+function _gpuTimerConsumer() { return _live && !_tierHold && !!_xq(); }
 function _syncGpuTimer() {
   const want = _gpuTimerConsumer();
   if (want === _gpuTimerArmed) return;
   _gpuTimerArmed = want;
-  try { if (_gfx && _gfx.gpuTimer) _gfx.gpuTimer(want); } catch (_) { /* timing is optional */ }
+  try { _gfx?.gpuTimer?.(want); } catch (_) { /* timing is optional */ }
 }
 // A 60 FPS target on a 144 Hz display permits 16.7 ms of draw work.
 function _targetMs() { return typeof RenderRate !== "undefined" && RenderRate.targetBudgetMs ? +RenderRate.targetBudgetMs() || 0 : 0; }
 function _drawBudgetMs() { return Math.max(_floorMs, _targetMs()); }
 // One upper-ladder move: a shed (GPU-bound: timer >= 0.75 x EMA, or no timer) or a restore (GPU room: <= 0.7 x floor).
 function _xMove(ev, up) {
-  const q = _xq();
-  if (!q || _tierHold || (up ? _xShed <= 0 : _xFutile)) return false;
+  const q = !_tierHold && _xq();
+  if (!q || (up ? _xShed <= 0 : _xFutile)) return false;
   const g = _gpuMs();
   if (g > 0 && (up ? g > _drawBudgetMs() * 0.7 : g < ev * 0.75)) return false;
   const n = _xStep(q, up ? -1 : 1);
@@ -431,7 +431,7 @@ let frameCursor = 0, frameCount = 0, droppedSimS = 0, physicsSteps = 0;
 const _frameSort = new Float64Array(frameHistory.length);
 // Bench window: history only, ThermalDrift survives. Race start: both.
 function resetFrameHistory() { frameCursor = 0; frameCount = 0; droppedSimS = 0; physicsSteps = 0; }
-function resetFrameStats() { if (_drift) _drift.reset(); resetFrameHistory(); }
+function resetFrameStats() { _drift?.reset(); resetFrameHistory(); }
 function recordSimulation(steps, dropped) {
   physicsSteps += Math.max(0, steps || 0); droppedSimS += Math.max(0, dropped || 0);
 }
@@ -492,7 +492,7 @@ function tick(dtMs, drawn) {
   const stepMs = Number.isFinite(dtMs) ? Math.min(dtMs, COOL_STEP_MAX_MS) : 16.7;
   _cleanMs += stepMs;
   // Thermal windows age on every active interval, but skipped rAFs are not cost evidence.
-  const driftDue = _drift && _drift.feed(drawn !== false && dtMs < SPIKE_MS ? dtMs : 0, dtMs);
+  const driftDue = _drift?.feed(drawn !== false && dtMs < SPIKE_MS ? dtMs : 0, dtMs);
   if (drawn === false) { _ageClocks(stepMs); return; }   // see _ageClocks
   // A refused drift step is latched for one drift window: RenderRate.state() allocates, and `due` holds until stepped().
   if (driftDue && dtMs < SPIKE_MS) {
@@ -710,6 +710,8 @@ function tick(dtMs, drawn) {
 let _drift = null, _driftWant = false, _driftRetryMs = 0;
 function setThermalDrift(on) {
   _driftWant = !!on; _driftRetryMs = 0;
+  // reset() lifts a drift-owned 45 cap (#13025 m2).
+  _drift?.reset();
   _drift = on && typeof ThermalDrift !== "undefined" ? ThermalDrift.drift(typeof RenderRate === "undefined" ? null : RenderRate) : null;
 }
 /** LAZY_PERF landed: arm a drift gate asked for before ThermalDrift existed. */

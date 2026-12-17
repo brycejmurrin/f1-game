@@ -1,7 +1,7 @@
 # Traffic tactics recipe
 
 Rules in `ai-drive.js` / `ai-corridor.js`; the lap-1 constants (`startCalm`, `startGapT`, `START_CALM`) are in `ai-start.js`
-(`AiStart`, pinned by `ai-start.test.mjs`; `START_ATTACK` is in ai-drive.js). State is in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
+(`AiStart`, pinned by `ai-start.test.mjs`; `START_ATTACK` too; ai-drive.js aliases it at the top and uses it in `attackOK`). State is in game.js's per-car AI update (find the caller as in `ratings.md`; PHYSICS.md §Racecraft tactics).
 
 - **Follow gap** is a TIME (`followGap`: s0 + v·T; tighter when a pass is
   latched/armed or towing); the queue window grows from it.
@@ -42,7 +42,7 @@ race-incidents-control. "Dive-bombs" (late lunges into a corner, esp. turn 1) ar
 `otFireRate`: it never reads calm. Find the lunge rule via `lsp {op: "references"}` on
 `AiDrive.sideLevel`. Knobs, in the order a dive is decided:
 1. `attackOK` quality over its bar — `startCalm` cuts it via `ctx.calm` toward `START_ATTACK`
-   (it does NOT touch `otFireRate`), plus `passReach` (half alongside by the turn-in?).
+   (it does NOT touch `otFireRate`; game.js sets `c.calm` inside its `AiDrive.followGap` call), plus `passReach` (half alongside by the turn-in?).
 2. game.js's lunge rule abandons a move still not half alongside near the turn-in (`toTurnIn`).
 3. `brakeTarget` late-brake and optimism (`references/brake-target.md`) — how deep the dive goes.
 4. `startGapT` headway, the tight follow gap (`followGap`), `passSideBonus`, `sbsLimits`.

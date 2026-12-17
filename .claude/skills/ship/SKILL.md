@@ -12,6 +12,7 @@ Load skill `steward`, read the state once with `node tools/ci/session-status.mjs
 
 | State | Run |
 |---|---|
+| 0 commits ahead, clean tree, no PR | nothing to ship: say so and stop |
 | no PR for this branch | steward §Open |
 | uncommitted or unpushed work | steward §Push |
 | CI red, or the PR conflicting or dirty | steward §Red |

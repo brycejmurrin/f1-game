@@ -78,6 +78,7 @@ const PlayerForces = (function () {
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
   //   modsBraking (optional: car braking mod, non-finite = 1), axTarget (optional: wanted
   //   long. accel for the WheelState shortfall back-force, non-finite = 0)
+  //   classBraking (optional: class braking factor, as brakeFade; bad = 1)
   //   drive (optional: a car-studio class's handling bag; coast scales COAST_DRAG,
   //   inertia scales YAW_INERTIA; null = F1)
   //   — every ctx.<name> read in this file is listed here (tests/unit/player-forces.test.mjs)
@@ -443,7 +444,8 @@ const PlayerForces = (function () {
     const SPEED_YAW_LO = 50, SPEED_YAW_HI = 65, SPEED_YAW_EXTRA = 5;
     const _syT = clamp((vAbs - SPEED_YAW_LO) / (SPEED_YAW_HI - SPEED_YAW_LO), 0, 1);
     const speedYawDamp = 1 + SPEED_YAW_EXTRA * M4.smoothstep(_syT);
-    const yawBrakeCap = BRAKE * (1 + (brakeScale - 1) * brakeMix);
+    // A class stops at BRAKE × its braking factor; bill against that or it never reaches F1's 2.4× (#13058).
+    const yawBrakeCap = BRAKE * (ctx.classBraking > 0 ? ctx.classBraking : 1) * (1 + (brakeScale - 1) * brakeMix);
     const brakeYawDamp = 1 + 1.4 * clamp(decel / yawBrakeCap, 0, 1) + coastYaw;
     // BRAKE OVER-ROTATION (#6573). Braking at the limit mid-corner unloads the
     // rear (load transfer), and with factory parts at ×1.0 (#6572) no car has

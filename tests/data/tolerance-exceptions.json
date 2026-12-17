@@ -216,6 +216,126 @@
       "line": "fire(); input({ target: { value: '' } }); assert.equal(ctx.results.length, 0); await resolve(1, 'REAPPEARED'); assert.equal(ctx.results.length, 0);",
       "removed": true,
       "reason": "Moved, not dropped (#12707): searchPlaylists/playUri no longer exist to slice, so the same stale-search contract (a late reply during the debounce, and after the input is cleared, is ignored) is pinned against the real module in tests/unit/spotify-refresh.test.mjs 'Spotify actual input invalidates pending searches synchronously, including clear'."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"engine:hybrid_max\": 10058",
+      "to": 10058,
+      "reason": "#12965 helmet parts: the engine:hybrid_max option census moves 9888 -> 10058 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"engine:plenum_max\": 10238",
+      "to": 10238,
+      "reason": "#12965 helmet parts: the engine:plenum_max option census moves 10068 -> 10238 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"aero:outwash_max\": 10042",
+      "to": 10042,
+      "reason": "#12965 helmet parts: the aero:outwash_max option census moves 9872 -> 10042 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:mgu_k_max\": 9814",
+      "to": 9814,
+      "reason": "#12965 helmet parts: the ers:mgu_k_max option census moves 9644 -> 9814 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:thermal_max\": 9838",
+      "to": 9838,
+      "reason": "#12965 helmet parts: the ers:thermal_max option census moves 9668 -> 9838 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:harvest_max\": 10150",
+      "to": 10150,
+      "reason": "#12965 helmet parts: the ers:harvest_max option census moves 9980 -> 10150 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"wheels:deflector_max\": 11158",
+      "to": 11158,
+      "reason": "#12965 helmet parts: the wheels:deflector_max option census moves 10988 -> 11158 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/unit/helmets.test.mjs",
+      "line": "assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);",
+      "to": 286,
+      "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await done, true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.ok(yields >= 2, \"waited across yields while uploading\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await p, false, \"stale abort leaves unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(timed, false, \"zero timeout exits unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(Object.isFrozen(ev.NAMES), true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.PREFIX, \"apex:\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual(Object.keys(ev.NAMES).sort(), [",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.NAMES.gfxLive, \"apex-gfx-live\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual([...values].sort(), [...WIRE].sort());",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/key-binds.test.mjs",
+      "line": "assert.match(game, /\\$\\(\"pm-quick-doors\"\\)\\.insertBefore\\(Object\\.assign\\(document\\.createElement\\(\"button\"\\), \\{ id: \"pm-recover\", type: \"button\", textContent: \"RECOVER CAR\", onclick: \\(\\) => \\{ setPaused\\(false\\); Input\\.requestRecover\\(\\); \\} \\}\\), \\$\\(\"pm-checkpoint\"\\)\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m1): game.js source-text assert replaced by the VM test \"the pause card's RECOVER CAR tile resumes the race and raises the recover edge (hunt3 7-F3)\" in tests/unit/race-flow-fixes-vm.test.mjs, which clicks #pm-recover and asserts the resume and the recover edge"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /const rs = \\$\\(\"race-settings\"\\);\\s*if \\(rs\\) \\{\\s*rs\\.hidden = true;/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
     }
   ]
 }

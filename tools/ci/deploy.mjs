@@ -32,9 +32,10 @@
 //                                       #   Its union is commits + staged + unstaged + untracked
 //                                       #   (changedPaths), so an uncommitted circuit edit still
 //                                       #   gets the sweeps and its verify-track.
-//   node tools/ci/deploy.mjs --train       # print train health (last push ci, pages, and the
-//                                       #   NIGHTLY rota by JOB) and stop. Two curl calls, no
-//                                       #   preflight: the "is the branch already red, and did
+//   node tools/ci/deploy.mjs --train       # print train health (the deploy branch's last pages.yml
+//                                       #   push run, then ci.yml's last scheduled NIGHTLY run by
+//                                       #   JOB) and stop. Advisory API reads (two run lists + the
+//                                       #   nightly's job pages), no preflight: the "is the branch already red, and did
 //                                       #   last night's rotating group find anything" check.
 //   node tools/ci/deploy.mjs --json        # machine verdict on stdout, log on stderr
 //   node tools/ci/deploy.mjs --status      # the last run's verdict marker in artifacts/logs/deploy.log:

@@ -36,3 +36,34 @@ test('explicit refresh bypasses raw cache and failed refresh preserves previous 
   const tab = D.create({}); const hit = await tab.scriptFor(1); assert.equal(hit.provenance, 'cached'); const before = disk.get(D.CACHE_KEY + 1);
   await assert.rejects(tab.scriptFor(1, true), /offline/); assert.equal(disk.get(D.CACHE_KEY + 1), before); assert.ok(seen.length && seen.every((o) => o.cache === false));
 });
+// #13110 m1: a rejected meetings() read left the fallback "<country> Grand Prix" name in a
+// script remember() cached for 7 days. It is now never remembered, so the next open retries.
+test('a failed meetings() read is never remembered; the next build carries the real meeting name (#13110 m1)', async () => {
+  const raw = rawStatus(null); raw.session = { ...raw.session, meeting_key: 7, year: 2026, country_name: 'Italy' };
+  const body = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, session_result: raw.result };
+  let fail = true, asked = 0;
+  const { D, disk, ctx } = dataHarness((url) => Promise.resolve(copy(body[url.match(/\/v1\/(\w+)\?/)[1]] || [])));
+  ctx.F1API.OPENF1 = 'https://api.openf1.org/v1';
+  ctx.F1API.meetings = () => { asked++; return fail ? Promise.reject(new Error('offline')) : Promise.resolve([{ meetingKey: 7, name: 'Emilia Romagna Grand Prix' }]); };
+  const first = D.build(await D.fetchRaw(1, false), null, []);
+  assert.equal(first.complete, true); assert.equal(first.name, 'Italy Grand Prix', 'the fallback name');
+  D.remember(first);
+  assert.equal(disk.has(D.CACHE_KEY + 1), false, 'nothing is remembered'); assert.equal(D.cached(1), null);
+  fail = false;
+  const second = D.build(await D.fetchRaw(1, false), null, []);
+  assert.equal(asked, 2, 'the next build asks for the meetings again');
+  assert.equal(second.name, 'Emilia Romagna Grand Prix', 'the real meeting name');
+  D.remember(second);
+  assert.equal(D.cached(1).name, 'Emilia Romagna Grand Prix', 'the named script is cached');
+});
+// #13110 m2: partial pit, overtakes and radio bodies fetched right after the flag stuck for 7 days.
+test('a provisional rebuild revalidates /pit?, /overtakes? and /team_radio? (#13110 m2)', async () => {
+  const urls = []; const { D, ctx } = dataHarness((url) => { urls.push(url); return Promise.resolve([]); });
+  const forgot = []; ctx.F1API.OPENF1 = 'https://api.openf1.org/v1'; ctx.F1API.forgetSession = (key, paths) => forgot.push(...paths.map((p) => key + p));
+  await D.fetchRaw(9, false, { revalidate: true });
+  const pit = urls.find((u) => u.includes('/pit?'));
+  assert.ok(pit && pit.includes('/pit?session_key=9') && forgot.includes('9/pit?'), 'the /pit? URL takes the revalidate branch');
+  for (const p of ['/pit?', '/overtakes?', '/team_radio?', '/session_result?', '/race_control?']) assert.ok(forgot.includes('9' + p), p + ' is revalidated');
+  for (const p of ['/sessions?', '/drivers?', '/stints?', '/weather?']) assert.ok(!forgot.includes('9' + p), p + ' stays on the 7-day cache');
+  forgot.length = 0; await D.fetchRaw(9, false); assert.deepEqual(forgot, [], 'no revalidate, nothing forgotten');
+});

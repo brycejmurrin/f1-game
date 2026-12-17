@@ -89,9 +89,14 @@ const DataTelemetryReplay = (function () {
     if (finite(lane.lap?.lapDuration) && elapsed > lane.lap.lapDuration) return null;
     return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
   }
-  function sampleLaneAt(lane, elapsed) {
+  // The one native-sample lookup: the recorded sample at or after the lap time, and the date it was asked for.
+  function rawSampleAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
-    const samples = lane.nativeCar || lane.car || [], sample = samples[lower(samples, date, "date")];
+    const samples = lane.nativeCar || lane.car || [];
+    return { date, sample: samples[lower(samples, date, "date")] };
+  }
+  function sampleLaneAt(lane, elapsed) {
+    const { date, sample } = rawSampleAt(lane, elapsed);
     return liveSample(lane, elapsed, date, sample);
   }
   // Bounded history, recomputed from the cursor so seeking never leaves future trails.
@@ -278,7 +283,9 @@ const DataTelemetryReplay = (function () {
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
     let w = 320, h = 320, ratio = 1, drawable = true;
     let theme = null, palette = null, lastTrailKey = "", lastTrails = null;
-    let magnification = 1, panX = 0, panY = 0, lastScale = 1, moving = false;
+    let magnification = 1, panX = 0, panY = 0, lastScale = 1, lastRot = 0, moving = false;
+    // Heading-up follow (#12995): the followed car's travel direction, cached per t so a pan or zoom reuses it.
+    const headings = new Map();
     const pointers = new Map();
     const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
     // Use the first usable feed path even if the reference lap lacks positions.
@@ -294,6 +301,38 @@ const DataTelemetryReplay = (function () {
       if (!(loc?.length > 1)) return null;
       const p = DataTelemetryModel.locationAtDate(loc, DataTelemetryModel.dateAtLapT(lane.lap, t));
       return p ? [p.x, p.y] : null;
+    }
+    // Direction of travel over a centred 0.6 s window (smooths feed jitter; under 2 m counts as stopped). A stopped
+    // car holds the heading of its last movement (walking back 10 s), else of its first (walking forward), else
+    // north. A pure function of (car, t): seeking either way gives the same answer. Map angle, radians, +x = 0.
+    function headingOf(i, t, unit) {
+      const key = i + ":" + t + ":" + !!geometry;
+      if (headings.has(key)) return headings.get(key);
+      const lane = view.laps[i], end = view.tMax || t;
+      let value = Math.PI / 2;
+      for (const dir of [-1, 1]) {
+        let found = null;
+        for (let k = dir < 0 ? 0 : 1; k < 20 && found == null; k++) {
+          const b = t + dir * k * .5 + .3, a = Math.max(0, b - .6), p = position(lane, i, a), q = position(lane, i, b);
+          if (p && q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 2 * unit) found = Math.atan2(q[1] - p[1], q[0] - p[0]);
+          if (dir < 0 ? a <= 0 : a >= end) break;
+        }
+        if (found != null) { value = found; break; }
+      }
+      headings.set(key, value); if (headings.size > 3) headings.delete(headings.keys().next().value);
+      return value;
+    }
+    // Headings come from the 0.1 s trail grid, blended between steps: a playing frame locates only the car
+    // (#11834 B1b), the map turns smoothly, and play/pause never jumps (one formula both ways).
+    function headingAt(i, t, unit) {
+      const step = Math.floor(t * 10), a = headingOf(i, step / 10, unit), b = headingOf(i, (step + 1) / 10, unit);
+      const turn = ((b - a) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+      return a + turn * clamp(t * 10 - step, 0, 1);
+    }
+    // Screen-pixel pan (+x right, +y down) rotated back into map space, so a drag follows the finger in any heading.
+    function panBy(dx, dy) {
+      const ux = dx / lastScale, uy = -dy / lastScale, cos = Math.cos(lastRot), sin = Math.sin(lastRot);
+      panX += ux * cos + uy * sin; panY += -ux * sin + uy * cos; draw(true);
     }
     let bounds = measureBounds(fallbackLine);
     const band = feedBand(raw, view.track);
@@ -349,15 +388,28 @@ const DataTelemetryReplay = (function () {
         const top = badges && narrow ? badgeH + 8 : 0;
         const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : band ? 140 * band.unit : extent / 10));
         lastScale = scale;
-        function scene(cx, cy, s, ox, oy, mini) {
+        // Follow view is heading-up (#12995): rotate the map so the car drives up, anchored low in portrait so the
+        // road ahead fills the panel. Overview and the inset stay north-up; text and badges are drawn unrotated.
+        const unit = geometry ? 1 : band ? band.unit : extent / 1400;
+        const rot = overview ? 0 : Math.PI / 2 - headingAt(followed, t, unit), cos = Math.cos(rot), sin = Math.sin(rot);
+        lastRot = rot;
+        const ax = mapW / 2, ay = overview ? (h + top) / 2 : h * (w < h ? .7 : .6);
+        const toScreen = (p) => { const dx = p[0] - center[0], dy = p[1] - center[1]; return [ax + (dx * cos - dy * sin) * scale, ay - (dx * sin + dy * cos) * scale]; };
+        function scene(cx, cy, s, ox, oy, mini, r = 0) {
           if (s <= 0) return;
-          c.save(); c.translate(ox, oy); c.scale(s, -s); c.translate(-cx, -cy);
+          c.save(); c.translate(ox, oy); c.scale(s, -s); if (r) c.rotate(r); c.translate(-cx, -cy);
           if (road) { c.globalAlpha = .14; c.fillStyle = ink; c.fill(road, "evenodd"); c.globalAlpha = 1;
             c.strokeStyle = ink; c.lineWidth = (mini ? .5 : 1) / s; edges.forEach((p) => c.stroke(p)); }
-          else if (band) { // at least 3 px so the zoomed-out overview still reads as a road, not the line
-            c.save(); c.globalAlpha = .14; c.strokeStyle = ink; c.lineWidth = Math.max(band.width, 3 / s); c.lineJoin = c.lineCap = "round"; c.stroke(linePath); c.restore(); }
-          c.strokeStyle = ink; c.lineWidth = (mini ? 1 : 1.5) / s;
-          if (geometry) c.setLineDash([5 / s, 4 / s]); c.stroke(linePath); c.setLineDash([]);
+          else if (band) { // a full-width road (#12995): edge lines at ±width/2, an opaque surface; ≥3 px when zoomed out
+            const wide = Math.max(band.width, 3 / s), edge = (mini ? .5 : 1.2) / s;
+            c.save(); c.lineJoin = c.lineCap = "round";
+            c.globalAlpha = .85; c.strokeStyle = ink; c.lineWidth = wide + 2 * edge; c.stroke(linePath);
+            c.globalAlpha = 1; c.strokeStyle = palette.surf; c.lineWidth = wide; c.stroke(linePath);
+            c.globalAlpha = .3; c.strokeStyle = ink; c.stroke(linePath); c.restore(); }
+          // The centre line is a guide under the trail and marker: dashed on drawn roads, faint on a band.
+          c.strokeStyle = ink; c.lineWidth = (mini ? 1 : band && !road ? .75 : 1.5) / s;
+          if (band && !road) c.globalAlpha = .35;
+          if (geometry || (band && !mini)) c.setLineDash([5 / s, 4 / s]); c.stroke(linePath); c.setLineDash([]); c.globalAlpha = 1;
           function strokeTrail(i, rank) {
             const points = trails[i];
             c.beginPath(); let connected = false;
@@ -384,14 +436,20 @@ const DataTelemetryReplay = (function () {
           }
           others.forEach(marker); marker(followed); c.restore();
         }
-        scene(center[0], center[1], scale, mapW / 2, (h + top) / 2, false);
+        scene(center[0], center[1], scale, ax, ay, false, rot);
         if (!overview) {
           const size = Math.min(100, w * .27), s = Math.min((size - 12) / Math.max(1, x1 - x0), (size - 12) / Math.max(1, y1 - y0));
           c.clearRect(0, 0, size, size); scene((x0 + x1) / 2, (y0 + y1) / 2, s, size / 2, size / 2, true);
+          // North cue under the north-up inset, clear of the top-right badges: map +y on the rotated main view.
+          const nx = 16, ny = size + 18, dx = -sin * 8, dy = -cos * 8;
+          c.strokeStyle = ink; c.fillStyle = ink; c.lineWidth = 1.5;
+          c.beginPath(); c.moveTo(nx - dx, ny - dy); c.lineTo(nx + dx, ny + dy); c.stroke();
+          c.beginPath(); c.arc(nx + dx, ny + dy, 2, 0, Math.PI * 2); c.fill();
+          c.font = "bold 10px system-ui"; c.fillText("N", nx + dx * 1.6 - 3, ny + dy * 1.6 + 4);
         }
         // Count marks that overlap on screen, without moving any car off its recorded path.
         if (selected && others.length) {
-          const x = mapW / 2 + (selected[0] - center[0]) * scale, y = (h + top) / 2 - (selected[1] - center[1]) * scale;
+          const [x, y] = toScreen(selected);
           const count = positions.reduce((n, p) => n + (p && Math.hypot(p[0] - selected[0], p[1] - selected[1]) * scale <= 6 ? 1 : 0), 0);
           if (count > 1 && x >= 0 && x <= w && y >= 0 && y <= h) {
             const offset = geometry && !overview ? Math.max(12, 3.5 * scale + 6) : 12;
@@ -416,7 +474,7 @@ const DataTelemetryReplay = (function () {
           c.fillStyle = cssColor(view.laneCols[i]); c.fillRect(x, y, 3, badgeH - 3); c.font = "bold 12px system-ui";
           const speed = overlay.value === "both" ? " · " + DataTelemetryModel.speedText(state?.speed) : "";
           const gear = overlay.value === "inputs" ? "" : " · " + (state?.gear == null ? "—" : state.gear ? "G" + state.gear : "N");
-          c.fillText(names[i].code + speed + gear, x + 8, y + 15, badgeW - 12);
+          c.fillStyle = ink; c.fillText(names[i].code + speed + gear, x + 8, y + 15, badgeW - 12); // ink, not the lane colour: contrast (#12995)
           if (overlay.value !== "gear") {
             const throttle = finite(state?.throttle) ? clamp(state.throttle, 0, 100) : null;
             c.fillStyle = ink; c.font = "10px system-ui"; c.fillText("THR " + (throttle == null ? "—" : Math.round(throttle) + "%"), x + 8, y + 29);
@@ -434,8 +492,7 @@ const DataTelemetryReplay = (function () {
         const delta = i && lane.cum ? DataTelemetryModel.timeAtDist(lane.cum, distance) - refT : NaN;
         const value = finite(delta) ? DataTelemetryModel.signed(delta, 2) + "s" : "—";
         const gap = cells[i].gap, label = names[i].code + (i ? " " + value : view.laps.length > 1 ? " REF" : "");
-        const date = DataTelemetryModel.dateAtLapT(lane.lap, t), samples = lane.nativeCar || lane.car;
-        const sample = samples[lower(samples, date, "date")];
+        const { date, sample } = rawSampleAt(lane, t);
         const state = sample && finite(sample.date) ? sample : null;
         const pedals = view.laps.length > 2 && overlay.value !== "off" && overlay.value !== "gear";
         const live = pedals ? liveSample(lane, t, date, state) : null;
@@ -479,7 +536,7 @@ const DataTelemetryReplay = (function () {
     }
     function follow(i) {
       if (disposed || !linePath || !focus.options[i] || focus.options[i].disabled) return;
-      clearPointers(); panX = panY = 0; mode.value = "follow"; focus.value = String(i);
+      clearPointers(); panX = panY = 0; headings.clear(); mode.value = "follow"; focus.value = String(i);
       syncFollow();
       const lane = view.laps[i];
       if (lane.lap && lane.sessionKey != null) DataTelemetryContext.ensure(lane);
@@ -500,7 +557,7 @@ const DataTelemetryReplay = (function () {
       if (linePath && ["+", "=", "-", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
         e.preventDefault();
         if (e.key === "0") resetView(); else if (["+", "=", "-"].includes(e.key)) zoomBy(e.key === "-" ? 1 / 1.3 : 1.3);
-        else { panX += (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0) * 30 / lastScale; panY += (e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0) * 30 / lastScale; draw(true); }
+        else panBy((e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0) * 30, (e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0) * 30);
       }
     });
     canvas.addEventListener("pointerdown", (e) => { if (!moving || pointers.size >= 2 || (e.pointerType === "mouse" && e.button !== 0)) return; pointers.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); });
@@ -508,7 +565,7 @@ const DataTelemetryReplay = (function () {
       if (!pointers.has(e.pointerId)) return;
       const before = [...pointers.values()], previous = pointers.get(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size === 2) { const after = [...pointers.values()], distance = (a) => Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); const old = distance(before); if (old > 1) zoomBy(distance(after) / old); }
-      else if (pointers.size === 1) { const rect = canvas.getBoundingClientRect(); panX -= (e.clientX - previous[0]) * w / rect.width / lastScale; panY += (e.clientY - previous[1]) * h / rect.height / lastScale; draw(true); }
+      else if (pointers.size === 1) { const rect = canvas.getBoundingClientRect(); panBy(-(e.clientX - previous[0]) * w / rect.width, -(e.clientY - previous[1]) * h / rect.height); }
     });
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(event, (e) => pointers.delete(e.pointerId));
     function restore() {

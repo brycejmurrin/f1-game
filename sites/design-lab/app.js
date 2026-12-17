@@ -5,13 +5,14 @@
   const dialog = $('image-dialog');
   const categories = { body: 'BODY STYLE', finish: 'PAINT FINISH', module: 'CAR MODULE', garage: 'GARAGE', detail: 'DESIGN DETAIL' };
   const state = { items: [], visible: [], category: 'all', search: '', lighting: 'all', scope: 'palettes', combo: 'all', body: 'all', finish: 'all', limit: 24, active: -1, opener: null, filterScope: null };
-  const inScope = item => state.scope === 'all' || (state.scope === 'current' ? item.geometryOnly : state.scope === 'latest' ? item.lane === 'Native CI capture' : state.scope === 'palettes' ? item.lane === 'Current PR combinations' : !item.geometryOnly);
+  const scopeHas = (scope, item) => scope === 'all' || (scope === 'current' ? item.geometryOnly : scope === 'latest' ? item.lane === 'Native CI capture' : scope === 'palettes' ? item.lane === 'Current PR combinations' : !item.geometryOnly);
+  const inScope = item => scopeHas(state.scope, item);
   const finishes = item => item._finishes || [...new Set([item.design?.finish, ...['nose','pod','cover','wing'].map(zone => item.design?.[zone+'Finish']), ...String(item.finish || '').split(' / ').map(value => value.split(' ')[0])].filter(value => value && /^[a-z]+$/.test(value) && !['factory','inherit'].includes(value)))];
   const categoryLabel = category => categories[category] || categories.module;
   const conceptNames = {rift: 'Auralis', keel: 'Cevora', delta: 'Vantrel', serpent: 'Orynth'};
   // Keep canonical deploy names intact; historical records retain their own authored titles.
   const renameConceptText = value => value;
-  const sourceLabel = item => item.lane === 'Native CI capture' ? 'PR #3231 · native CI capture' : item.lane === 'Current PR combinations' ? 'PR #3172 · mixed finishes' : item.geometryOnly ? 'Deploy mesh · CPU preview' : item.status === 'archive' ? 'Historical capture · not current deploy' : item.lane === 'Current PR combinations' ? 'PR #3172 · mixed finishes' : item.lane === 'Finish inspection' ? 'Finish study · native garage' : item.lane === 'Reference fidelity' ? 'Refined mesh · native garage' : item.lane === 'Full meshes' ? 'Full mesh · native garage' : item.lane === 'Garage reference' ? 'Native garage concept' : item.lane === 'Angle concepts' ? 'Four-angle concept' : item.lane === 'Reference camera' ? 'Reference-aligned study' : item.lane === 'Reference shaping' ? 'Reference-shaped geometry' : item.lane === 'Round 2' ? 'New geometry preview' : 'Merged draft preview';
+  const sourceLabel = item => item.lane === 'Native CI capture' ? 'PR #3231 · native CI capture' : item.lane === 'Current PR combinations' ? 'PR #3172 · mixed finishes' : item.geometryOnly ? 'Deploy mesh · CPU preview' : item.status === 'archive' ? 'Historical capture · not current deploy' : item.lane === 'Finish inspection' ? 'Finish study · native garage' : item.lane === 'Reference fidelity' ? 'Refined mesh · native garage' : item.lane === 'Full meshes' ? 'Full mesh · native garage' : item.lane === 'Garage reference' ? 'Native garage concept' : item.lane === 'Angle concepts' ? 'Four-angle concept' : item.lane === 'Reference camera' ? 'Reference-aligned study' : item.lane === 'Reference shaping' ? 'Reference-shaped geometry' : item.lane === 'Round 2' ? 'New geometry preview' : 'Merged draft preview';
   const lightingLabel = value => value === 'not-recorded' ? 'Not recorded' : String(value).replace(/[-_]+/g, ' ').replace(/^./, letter => letter.toUpperCase());
   const safeSource = value => {
     if (typeof value !== 'string' || !value) return null;
@@ -185,7 +186,14 @@
       $('source-date').textContent = formatDate(source.capturedAt);
       const cpuCount = state.items.filter(item => item.geometryOnly).length;
       $('source-backend').textContent = `${state.items.length - cpuCount} native screenshots / ${cpuCount} CPU previews`;
-      $('source-note').textContent = 'Native screenshots retain their individual branch revisions. The geometry catalog is pinned to deploy snapshot '+String(source.revision || '').slice(0,12)+'. These sources are separate; appearance and triangle counts belong to the recorded recipe.';
+      // Scope labels and intro counts come from the loaded record, never HTML literals (#13014).
+      const scopeCount = scope => state.items.filter(item => scopeHas(scope, item)).length;
+      for (const option of Array.from($('review-scope').options || [])) option.textContent = `${option.dataset.label} · ${scopeCount(option.value)}`;
+      document.querySelectorAll('[data-scope-count]').forEach(node => { node.textContent = String(scopeCount(node.dataset.scopeCount)); });
+      // The geometry catalog's pin lives on #deploy-review (a dated snapshot, #13013), not in captures.json.
+      const catalog = ($('deploy-review') || {}).dataset || {};
+      const catalogPin = catalog.snapshotSha ? `dated deploy snapshot ${String(catalog.snapshotSha).slice(0, 12)}${catalog.snapshotDate ? ` (${catalog.snapshotDate})` : ''}` : 'a dated deploy snapshot';
+      $('source-note').textContent = `Native screenshots retain their individual branch revisions. The geometry catalog is pinned to ${catalogPin}, not the current deploy. These sources are separate; appearance and triangle counts belong to the recorded recipe.`;
       // Tab counts are owned by render()'s inScope filter — do not write a
       // second, scope-blind tally here (it was immediately overwritten and
       // disagreed with the gallery for status=archive rows).

@@ -548,3 +548,140 @@ test("#6261: the rotation blocker contains Tab and pulls stray focus off the cov
   for (const fn of keydown) fn({ key: "Tab", shiftKey: false, preventDefault() { prevented++; } });
   assert.equal(prevented, 1); assert.equal(doc.activeElement, race, "Tab past EXIT RACE wraps to the first blocker button");
 });
+
+// ── sync() repairs an open sheet that is not :modal (#13005) ────────────────
+// showModal() throws while a dialog is already open but not in the top layer,
+// and the old sync() only called it when `!el.open`, so the sheet stayed
+// non-modal. UiLayers.top() then ranks #overlay (z 20) over #learn (z auto).
+
+function bootModal(document, extra) {
+  const context = {
+    window: {}, WeakSet, WeakMap, queueMicrotask,
+    MutationObserver: class { observe() {} },
+    document, Log: extra.log,
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  return context.window.TopModal;
+}
+
+test("sync() re-shows an open non-modal sheet as :modal so UiLayers.top() returns it", () => {
+  const doc = { activeElement: null };
+  const opener = { id: "mb-learn", focus() { doc.activeElement = opener; } };
+  const btn = { id: "learn-step", focus() { doc.activeElement = btn; } };
+  const sheet = { scrollTop: 240 };
+  const overlay = {
+    id: "overlay", hidden: false, _z: 20,
+    setAttribute() {}, removeAttribute() {},
+  };
+  let shows = 0, closes = 0;
+  const learn = {
+    id: "learn", hidden: false, open: true, _modal: false, _z: null,
+    hasAttribute: () => true, getAttribute: () => null, addEventListener() {},
+    contains: (el) => el === learn || el === btn || el === sheet,
+    querySelector: (sel) => (sel === ".sheet-body" ? sheet : null),
+    matches(sel) { return sel === ":modal" ? this._modal : false; },
+    // The platform throws if showModal() is asked of an open non-modal dialog.
+    showModal() {
+      if (this.open) {
+        const err = new Error("already open");
+        err.name = "InvalidStateError";
+        throw err;
+      }
+      shows++;
+      this.open = true;
+      this._modal = true;
+      doc.activeElement = learn;
+      sheet.scrollTop = 0;
+    },
+    close() { closes++; this.open = false; this._modal = false; doc.activeElement = opener; },
+  };
+  const nodes = [overlay, learn];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const document = {
+    readyState: "loading", addEventListener() {},
+    get activeElement() { return doc.activeElement; },
+    body: { id: "body" },
+    getElementById: (id) => byId.get(id) || null,
+    querySelectorAll: (sel) => (sel === ":modal" ? nodes.filter((n) => n._modal) : []),
+  };
+  const context = {
+    window: {}, WeakSet, WeakMap, queueMicrotask,
+    MutationObserver: class { observe() {} },
+    document,
+    getComputedStyle: (el) => ({ zIndex: el._z == null ? "auto" : String(el._z), visibility: "visible" }),
+    Log: { info() {}, warn() {} },
+  };
+  context.globalThis = context;
+  vm.createContext(context);
+  vm.runInContext(read("js/ui/layers.js"), context, { filename: absSrc("js/ui/layers.js") });
+  doc.activeElement = btn;
+  const U = context.window.UiLayers;
+  assert.equal(U.top().id, "overlay", "an open non-modal #learn loses to #overlay");
+  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  context.window.TopModal.wire(learn);
+  assert.equal(closes, 1, "repair closes the non-modal dialog before showModal()");
+  assert.equal(shows, 1, "repair shows it again");
+  assert.equal(learn.matches(":modal"), true, "the sheet is back in the top layer");
+  assert.equal(U.top().id, "learn", "UiLayers.top() returns the repaired sheet");
+  assert.equal(doc.activeElement, btn, "focus stays on the control the player was on");
+  assert.equal(sheet.scrollTop, 240, "the sheet body keeps its scroll");
+});
+
+test("a showModal() throw is logged with the dialog id and does not escape sync()", () => {
+  const warns = [];
+  const dlg = {
+    id: "learn", hidden: false, open: false,
+    hasAttribute: () => true, getAttribute: () => null, addEventListener() {},
+    showModal() {
+      const err = new Error("not connected");
+      err.name = "InvalidStateError";
+      throw err;
+    },
+    close() { this.open = false; },
+  };
+  const TopModal = bootModal(
+    { readyState: "loading", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], body: {} },
+    { log: { info() {}, warn(_ns, msg) { warns.push(msg); } } },
+  );
+  assert.doesNotThrow(() => TopModal.wire(dlg));
+  assert.deepEqual(warns, ["TopModal showModal #learn threw InvalidStateError"]);
+});
+
+test("sync() leaves an open sheet alone when :modal is unsupported", () => {
+  let closes = 0, shows = 0;
+  const dlg = {
+    id: "learn", hidden: false, open: true,
+    hasAttribute: () => true, getAttribute: () => null, addEventListener() {},
+    matches() { throw new SyntaxError(":modal unsupported"); },
+    close() { closes++; this.open = false; },
+    showModal() { shows++; this.open = true; },
+  };
+  const TopModal = bootModal(
+    { readyState: "loading", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], body: {} },
+    { log: { info() {}, warn() {} } },
+  );
+  TopModal.wire(dlg);
+  assert.equal(closes, 0, "a throwing :modal check is not a repair");
+  assert.equal(shows, 0);
+  assert.equal(dlg.open, true);
+});
+
+test("sync() does not close a sheet that is already :modal", () => {
+  let closes = 0;
+  const dlg = {
+    id: "learn", hidden: false, open: true,
+    hasAttribute: () => true, getAttribute: () => null, addEventListener() {},
+    matches: (sel) => sel === ":modal",
+    close() { closes++; this.open = false; },
+    showModal() { this.open = true; },
+  };
+  const TopModal = bootModal(
+    { readyState: "loading", addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], body: {} },
+    { log: { info() {}, warn() {} } },
+  );
+  TopModal.wire(dlg);
+  assert.equal(closes, 0);
+  assert.equal(dlg.open, true);
+});

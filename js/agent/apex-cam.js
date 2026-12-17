@@ -183,6 +183,10 @@ view(opts) {
     if (!G.track) return false;
     if (opts === "chase" || (opts && opts.mode === "chase")) { G.dbgCam = null; return { mode: "chase" }; }
     opts = opts || {};
+    // A string radius/zoom/fov wrote a NaN G.dbgCam (black frame, #11738); refuse before any branch writes it (#13022).
+    const badV = badNums("view", { radius: opts.radius, zoom: opts.zoom, azimuth: opts.azimuth, elevation: opts.elevation, dist: opts.dist, height: opts.height, fov: opts.fov, far: opts.far });
+    if (badV) return badV;
+    if (opts.side != null && opts.side !== "L" && opts.side !== "R" && !(typeof opts.side === "number" && Number.isFinite(opts.side))) return badNums("view", { side: NaN });
     // free-look: explicit eye, aimed by yaw (0 = -Z, +90 = +X) and pitch (deg)
     if (opts.eye && (opts.yaw != null || opts.pitch != null)) {
       if (badVec3(opts.eye)) return badVec("eye");
@@ -356,7 +360,7 @@ carOrbit(idx = 0, az = 180, el = 14, dist = 25, h = 1.0, opts = {}) {
 dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("dolly", "f");
-    const badD = badNums("dolly", { fwd, right, up, lookF: opts.lookF, lookLat: opts.lookLat, lookH: opts.lookH });
+    const badD = badNums("dolly", { fwd, right, up, lookF: opts.lookF, lookLat: opts.lookLat, lookH: opts.lookH, fov: opts.fov });
     if (badD) return badD;
     const fr = ((f % 1) + 1) % 1;
     Tracks.sample(G.track, fr * G.track.total, smp);
@@ -376,7 +380,7 @@ dolly(f, fwd = 0, right = 0, up = 5, opts = {}) {
 roadside(f, side = 1, dist = 10, h = 2.5, opts = {}) {
     if (!G.track) return false;
     if (!Number.isFinite(+f) || f === null) return badFrac("roadside", "f");
-    const badR = badNums("roadside", { side, dist, h });
+    const badR = badNums("roadside", { side, dist, h, lookAhead: opts.lookAhead });
     if (badR) return badR;
     if (opts.clear) {
       let res;

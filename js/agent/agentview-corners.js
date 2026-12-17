@@ -88,13 +88,17 @@ const AgentCorners = (function () {
     }
 
     // Fold corner c (its _entry/_exit shifted by `shift` m) into prev: widest span, re-swept.
-    function fuse(prev, c, shift) {
+    // `cFirst`: c drives BEFORE prev (the start/finish merge with c, the def's last turn, shifted back a
+    // lap), so the label reads "T18-T1", not "T1-T18", a range over the whole lap (#13023 m3).
+    function fuse(prev, c, shift, cFirst) {
       const entry = Math.min(prev._entry, c._entry + shift);
       const exit = Math.max(prev._exit, c._exit + shift);
       const arc = Math.max(exit - entry, 1);
       const psi = sweep(entry, exit);
       const radius = Math.abs(psi) < 1e-3 ? 99999 : Math.min(99999, arc / Math.abs(psi));
-      prev.turn = prev.turn.split("-")[0] + "-" + c.turn;
+      prev.turn = cFirst
+        ? c.turn.split("-")[0] + "-" + prev.turn.split("-").pop()
+        : prev.turn.split("-")[0] + "-" + c.turn;
       prev.radiusM = r1(radius);
       prev.k = +(psi / arc).toFixed(5);   // keep k swept-consistent post-merge
       prev.sweepDeg = r1(psi * 180 / Math.PI);
@@ -124,7 +128,7 @@ const AgentCorners = (function () {
       if (out.length > 1) {
         const first = out[0], last = out[out.length - 1], total = G.track.total;
         for (const shift of [total, -total]) {
-          if (overlaps(first, last, shift)) { fuse(first, last, shift); out.pop(); break; }
+          if (overlaps(first, last, shift)) { fuse(first, last, shift, shift < 0); out.pop(); break; }
         }
       }
       // Honest road facts, no prescribed line. The research verdict (GT Sophy
@@ -240,10 +244,10 @@ const AgentCorners = (function () {
       return o;
     }
 
-    function cornerList() {      // the cache itself: read-only, for this file's hot paths
+    function cornerList() {      // the cache: rows frozen shallowly (kerbs/elevation stay shared), for read-only callers (cornerRows)
       const t = G.track;
       if (!cornerCache || cornerCache.track !== t) {
-        cornerCache = { track: t, corners: buildCorners(t) };
+        cornerCache = { track: t, corners: buildCorners(t).map((c) => Object.freeze(c)) };
       }
       return cornerCache.corners;
     }
@@ -352,7 +356,9 @@ const AgentCorners = (function () {
       });
     }
 
-    return { corners, nextCorner, upcomingCorners, trackSections };
+    // cornerRows: the cached, frozen rows with no copy, for the view's read-only readers (#13023 m2).
+    // Anything that hands a row OUT of the view goes through corners().
+    return { corners, cornerRows: cornerList, copyCorner: copyRow, nextCorner, upcomingCorners, trackSections };
   }
 
   return { create };

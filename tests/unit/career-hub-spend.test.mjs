@@ -430,3 +430,221 @@ test("#10290 C4 a logo file the FileReader cannot read is announced, not dropped
   assert.deepEqual(said, ["LOGO NOT LOADED"]);
   assert.deepEqual(logos, [], "nothing is applied to the car");
 });
+
+/* ── #13012: the emblem upload is capped before the read, and an abort ends it ── */
+
+function logoUpload(file, Reader) {
+  const said = [], logos = [];
+  const { ct, $ } = customTeamDialog(null, {
+    sandbox: { FileReader: Reader, LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+    announce: (m) => said.push(m) });
+  ct.openCustomize();
+  logos.length = 0;
+  $("cz-logofile").dispatchEvent({ type: "change", target: { files: [file], value: "x" } });
+  return { said, logos };
+}
+
+test("#13012 m1 an emblem file over the size cap is refused and announced, never read", () => {
+  let reads = 0;
+  class CountingReader { readAsDataURL() { reads++; } }
+  const { said, logos } = logoUpload({ name: "photo.jpg", type: "image/jpeg", size: 40 * 1024 * 1024 }, CountingReader);
+  assert.equal(reads, 0, "readAsDataURL never runs on an oversized file");
+  assert.deepEqual(said, ["LOGO TOO LARGE"]);
+  assert.deepEqual(logos, []);
+});
+
+test("#13012 m1 a non-image file is refused before the read", () => {
+  let reads = 0;
+  class CountingReader { readAsDataURL() { reads++; } }
+  const { said } = logoUpload({ name: "a.pdf", type: "application/pdf", size: 1000 }, CountingReader);
+  assert.equal(reads, 0);
+  assert.deepEqual(said, ["LOGO NOT AN IMAGE"]);
+});
+
+test("#13012 m2 an aborted read ends with done(null): announced, nothing applied", () => {
+  class AbortingReader { readAsDataURL() { this.onabort(); } }
+  const { said, logos } = logoUpload({ name: "x.png", type: "image/png", size: 1000 }, AbortingReader);
+  assert.deepEqual(said, ["LOGO NOT LOADED"]);
+  assert.deepEqual(logos, []);
+});
+
+/* ── #13010: the MY TEAM dialog's SAVE stores what the player saw, and only that ──
+ *   m1  a foreign tab's `customTeam` write while the dialog is open was
+ *       overwritten by SAVE from the dialog's stale fields.
+ *   m2  with an uploaded emblem the `logo2` row is hidden (LiveryTex.markSlots)
+ *       but its colour was still saved, and came back on CLEAR.
+ *   m3  a mark change copied `logo2` into an unset `logo3` with no preview, so
+ *       SAVE stored an outline the player never saw.
+ * A subscribable store, a LiveryTex stub with markSlots' emblem rule and the
+ * real upload pipeline (FileReader -> Image -> canvas). */
+
+const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const rgbToHex = (a) => "#" + a.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+
+// LiveryTex as MY TEAM sees it: an emblem drops the `logo2` row (liverytex.js markSlots).
+function liveryTexStub() {
+  const logos = Object.create(null), listeners = [];
+  return {
+    logos,
+    markChanged: () => listeners.forEach((fn) => fn()),
+    onMarkChange: (fn) => listeners.push(fn),
+    setTeamLogo(id, url) { if (url) logos[id] = url; else delete logos[id]; listeners.forEach((fn) => fn()); },
+    markSlots: (id) => (logos[id]
+      ? [{ key: "logo", label: "EMBLEM TINT" }, { key: "logo3", label: "OUTLINE" }]
+      : [{ key: "logo", label: "MONOGRAM" }, { key: "logo2", label: "MONOGRAM BOX" }, { key: "logo3", label: "OUTLINE" }]),
+  };
+}
+
+function ctDialog(stored) {
+  const dom = makeDom({ tagFor: (id) => (/^cz-/.test(id) && !/-none$|-up$|-clear$|-save$|-cancel$/.test(id) ? "input" : "div") });
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseInt, isFinite,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document, setTimeout: () => 0, clearTimeout() {},
+    GameAudio: { uiTick() {}, uiSelect() {} },
+  };
+  sb.window = sb;
+  ensureM4(sb);
+  run(sb, "js/data/teams.js");
+  const Teams = sb.Teams;
+  Teams.LIST.length = 0;
+  sb.LiveryTex = liveryTexStub();
+  const data = new Map([["customTeam", stored]]), subs = [];
+  const store = {
+    get: (k, d) => (data.has(k) && data.get(k) != null ? data.get(k) : d),
+    set: (k, v) => { data.set(k, v); },
+    subscribe: (fn) => subs.push(fn),
+    foreignWrite(k, v) { data.set(k, v); subs.forEach((fn) => fn({ key: k, foreign: true })); },
+  };
+  const drafts = [], said = [];
+  const els = { customize: { hidden: true } };
+  const $ = (id) => dom.byId(id);
+  run(sb, "js/career/custom-team.js");
+  const ct = sb.CustomTeam.create({
+    $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM, hexToRgb, rgbToHex,
+    invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
+    getLivDraftOverride: () => drafts.at(-1) || null, setLivDraftOverride: (d) => drafts.push(d),
+    getSoundOn: () => false, GameAudio: sb.GameAudio,
+    getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,
+    setDriverIdx() {}, buildSelect() {}, buildSetup() {}, isCarsetupVisible: () => false,
+    announce: (m) => said.push(m),
+  });
+  ct.init();
+  const lastDraft = () => [...drafts].reverse().find(Boolean);
+  return { sb, dom, ct, $, els, store, said, lastDraft, saved: () => data.get("customTeam") };
+}
+
+const TEAM = (name, livery) => ({ name, short: "TST", color: [1, 0, 0], color2: [0, 0, 1],
+  drivers: [{ name: "Me", code: "MEE", num: 7 }], livery });
+const near = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+
+// Upload through the real #cz-logofile handler: FileReader → Image → canvas → keptIdentity.
+function uploadEmblem(h) {
+  const { sb, dom, $ } = h;
+  sb.FileReader = class { readAsDataURL() { this.result = "data:x"; this.onload(); } };
+  sb.Image = class { set src(_) { this.width = 64; this.height = 64; this.onload(); } };
+  const make = dom.document.createElement.bind(dom.document);
+  dom.document.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === "canvas") Object.assign(el, { getContext: () => ({ drawImage() {} }), toDataURL: () => "data:image/png;base64,EMB" });
+    return el;
+  };
+  $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
+}
+
+test("#13012 m1 a normal emblem file still yields a PNG data URL at most 384 px on its long side", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.ct.openCustomize();
+  h.sb.FileReader = class { readAsDataURL() { this.result = "data:x"; this.onload(); } };
+  h.sb.Image = class { set src(_) { this.width = 1600; this.height = 900; this.onload(); } };
+  let canvas = null;
+  const make = h.dom.document.createElement.bind(h.dom.document);
+  h.dom.document.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === "canvas") { canvas = el; Object.assign(el, { getContext: () => ({ drawImage() {} }), toDataURL: (t) => `data:${t};base64,EMB` }); }
+    return el;
+  };
+  h.$("cz-logofile").dispatchEvent({ type: "change", target: { files: [{ name: "a.png", type: "image/png", size: 2e6 }], value: "" } });
+  assert.equal(h.sb.LiveryTex.logos.custom, "data:image/png;base64,EMB");
+  assert.equal(Math.max(canvas.width, canvas.height), 384);
+  assert.equal(canvas.height, 216, "the aspect ratio is kept");
+  assert.deepEqual(h.said, []);
+});
+
+test("#13012 m3 init() twice wires the dialog once: one change event previews once", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.ct.init();                                          // ctDialog already ran init() once
+  h.ct.openCustomize();
+  // Each 3D preview reads markSlots exactly once (czLivFromDialog).
+  let previews = 0;
+  const orig = h.sb.LiveryTex.markSlots;
+  h.sb.LiveryTex.markSlots = (id) => { previews++; return orig(id); };
+  h.$("cz-color").value = "#00ff00";
+  h.$("cz-color").dispatchEvent({ type: "change", target: h.$("cz-color") });
+  assert.equal(previews, 1, "the preview ran once, not once per init()");
+  assert.ok(near(h.lastDraft().liv.c1, [0, 1, 0]), "and it previewed the new colour");
+  // The store listener is not doubled either: one foreign write, one notice.
+  h.store.foreignWrite("customTeam", TEAM("Theirs", {}));
+  assert.deepEqual(h.said, ["TEAM CHANGED IN ANOTHER TAB"]);
+});
+
+test("#13010 m1: a foreign-tab customTeam write with the dialog open is not overwritten by SAVE", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.ct.openCustomize();
+  assert.equal(h.$("cz-name").value, "Ours");
+  h.store.foreignWrite("customTeam", TEAM("Theirs", { stripe: [0, 1, 0] }));
+  assert.equal(h.$("cz-name").value, "Theirs", "the open dialog shows the other tab's team");
+  assert.deepEqual(h.said, ["TEAM CHANGED IN ANOTHER TAB"]);
+  assert.equal(h.els.customize.hidden, false, "the dialog stays open");
+  h.$("cz-save").onclick();
+  assert.equal(h.saved().name, "Theirs", "SAVE did not put the stale name back");
+  assert.ok(near(h.saved().livery.stripe, [0, 1, 0]), "SAVE kept the other tab's stripe");
+});
+
+test("#13010 m1: a foreign write with the dialog closed reloads nothing and says nothing", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.store.foreignWrite("customTeam", TEAM("Theirs", {}));
+  assert.equal(h.els.customize.hidden, true);
+  assert.deepEqual(h.said, []);
+});
+
+test("#13010 m2: an uploaded emblem hides logo2, and SAVE does not persist it", () => {
+  const h = ctDialog(TEAM("Ours", { logo2: [0, 1, 0], logo3: [0, 0, 1] }));
+  h.ct.openCustomize();
+  assert.equal(h.$("cz-logo2").classList.contains("cz-off"), false, "logo2 starts set");
+  uploadEmblem(h);
+  assert.ok(h.sb.LiveryTex.logos.custom, "the emblem reached LiveryTex");
+  h.$("cz-save").onclick();
+  assert.equal(h.els.customize.hidden, true, "saved");
+  assert.equal("logo2" in h.saved().livery, false, "no hidden logo2 in the persisted livery");
+  assert.ok(near(h.saved().livery.logo3, [0, 0, 1]), "the shown outline row is kept");
+});
+
+test("#13010 m2: with no emblem logo2 is shown and saved", () => {
+  const h = ctDialog(TEAM("Ours", { logo2: [0, 1, 0] }));
+  h.ct.openCustomize();
+  h.$("cz-save").onclick();
+  assert.ok(near(h.saved().livery.logo2, [0, 1, 0]));
+});
+
+test("#13010 m3: a mark change that copies logo2 into logo3 previews it, and SAVE stores what was shown", () => {
+  const h = ctDialog(TEAM("Ours", { logo2: [0, 1, 0] }));
+  h.ct.openCustomize();
+  assert.equal(h.$("cz-logo3").classList.contains("cz-off"), true, "logo3 starts unset");
+  assert.equal("logo3" in h.lastDraft().liv, false, "the opening preview has no outline");
+  h.sb.LiveryTex.logos.custom = "data:emblem";   // an emblem decoded: the mark changed
+  h.sb.LiveryTex.markChanged();
+  const shown = h.lastDraft().liv.logo3;
+  assert.ok(shown && near(shown, [0, 1, 0]), "the copied outline is in the live preview");
+  h.$("cz-save").onclick();
+  assert.ok(near(h.saved().livery.logo3, shown), "saved logo3 equals the previewed one");
+  assert.equal("logo2" in h.saved().livery, false);
+});
+
+test("#13010 m3: a mark change with the dialog closed sets no preview draft", () => {
+  const h = ctDialog(TEAM("Ours", { logo2: [0, 1, 0] }));
+  const before = h.lastDraft();
+  h.sb.LiveryTex.logos.custom = "data:emblem";
+  h.sb.LiveryTex.markChanged();
+  assert.equal(h.lastDraft(), before, "no draft override pushed while the dialog is closed");
+});

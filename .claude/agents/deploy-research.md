@@ -62,7 +62,8 @@ return a short summary with citations (URLs + live vs local build numbers).
    is still carrying TIP — the tip's `pages.yml` run is queued or in progress,
    or TIP's commit is younger than the 45 min window under **Latency** below; **STALE** when `LIVE` is an
    older ancestor and the window has passed with no live `pages.yml` run for
-   TIP (`curl -sS "https://api.github.com/repos/brycejmurrin/f1-game/actions/workflows/pages.yml/runs?head_sha=<TIP>&per_page=1"`); **UNKNOWN** when `LIVE` is empty (site unreadable, meta
+   TIP (`curl -sS "https://api.github.com/repos/brycejmurrin/f1-game/actions/workflows/pages.yml/runs?head_sha=<TIP>&per_page=1"`: it returns the newest run only, so read `total_count` to know whether more exist); **RED**, not STALE, when
+   TIP's only `pages.yml` run concluded `failure` (name the run url; the deploy broke, the train is not late); **UNKNOWN** when `LIVE` is empty (site unreadable, meta
    missing) or not in this clone's history (`git cat-file -e <live sha>` fails on a
    shallow clone; `git fetch --depth=200 origin claude/f1-game-project-26h3ng`
    once, then say UNKNOWN if still absent). Never guess STALE from an empty read. A behind
@@ -94,7 +95,12 @@ return a short summary with citations (URLs + live vs local build numbers).
    marker unique to the change. Fetch tools may render markdown and escape
    `*` `_` and backticks, and may TRUNCATE a large file: an ABSENT marker
    past the first few KB is **not a verdict** — say so and fall back to git
-   provenance (is the commit an ancestor of the deploy tip?).
+   provenance (is the commit an ancestor of the deploy tip?). The marker is a
+   string literal the change adds, never a source identifier: the live bundle
+   is minified, so a grep for a function or variable name proves nothing either way.
+2a. **A red Pages run.** Read only its failed jobs, one call:
+   `gh api repos/brycejmurrin/f1-game/actions/runs/<id>/jobs --jq '.jobs[]|select(.conclusion=="failure")|.name'`.
+   Report the names and the run URL; the cause is agent `ci-red-triage`'s, not yours.
 2b. **Exact bytes / hash evidence** (folded from the release-auditor agent,
    2026-10-26). When the parent asks WHICH bytes shipped, not only whether a
    commit did: `curl` the live `index.html` for the exact `<meta>` and script
@@ -124,7 +130,7 @@ return a short summary with citations (URLs + live vs local build numbers).
 
 ## Return format
 
-1. One-line verdict (OK / STALE-IN-TRAIN / STALE / MISMATCH / UNKNOWN / findings).
+1. One-line verdict (OK / STALE-IN-TRAIN / STALE / RED / MISMATCH / UNKNOWN / findings).
 2. The live `version.json` build when relevant (the committed one is a
    placeholder: never compare against it).
 3. Bullet evidence with URLs.

@@ -26,6 +26,23 @@ import { isMain } from "../lib/is-main.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TIMEOUT_MS = 90_000;
 
+/** Cursor expands `${workspaceFolder}` in mcp.json; preflight must do the same before spawn. */
+export function expandCursorMcpPath(value, root = ROOT) {
+  if (typeof value !== "string") return value;
+  const folder = path.resolve(root).replace(/[/\\]+$/, "");
+  const base = path.basename(folder);
+  return value
+    .replace(/\$\{workspaceFolderBasename\}/g, base)
+    .replace(/\$\{workspaceFolder\}/g, folder);
+}
+
+export function expandCursorMcpLaunch(command, args, root = ROOT) {
+  return {
+    command: expandCursorMcpPath(command, root),
+    args: (args || []).map((a) => expandCursorMcpPath(a, root)),
+  };
+}
+
 /** chars / 4: the usual English+JSON estimate; good to ±25 %, enough to rank servers. */
 export const estTokens = (chars) => Math.round(chars / 4);
 
@@ -219,7 +236,7 @@ export async function preflightServers({
       results.push({ server: name, ok: false, tools: 0, reason: `missing from ${path.basename(configPath)}` });
       continue;
     }
-    const command = s.command, args = s.args || [];
+    const { command, args } = expandCursorMcpLaunch(s.command, s.args);
     try {
       const { tools } = await listServer(command, args, { timeoutMs, env: childEnv });
       results.push({ server: name, ok: true, tools: tools.length, reason: `tools=${tools.length}` });
@@ -336,13 +353,17 @@ async function main() {
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error(`no mcpServers in ${configPath}`);
   const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : TIMEOUT_MS;
   const targets = [
-    ...Object.entries(cfg).map(([name, s]) => ({ name, command: s.command, args: s.args })),
+    ...Object.entries(cfg).map(([name, s]) => {
+      const { command, args } = expandCursorMcpLaunch(s.command, s.args);
+      return { name, command, args };
+    }),
     ...opts.entries.map((e) => ({ name: e.name, command: e.cmd[0], args: e.cmd.slice(1) })),
   ].filter((t) => !opts.only || opts.only.includes(t.name));
   const results = [];
   for (const t of targets) {
+    const { command, args } = expandCursorMcpLaunch(t.command, t.args);
     try {
-      const { tools, instructions } = await listServer(t.command, t.args, { timeoutMs });
+      const { tools, instructions } = await listServer(command, args, { timeoutMs });
       results.push(sizeListing(t.name, tools, instructions));
     } catch (e) {
       results.push({ server: t.name, error: String(e.message || e).slice(0, 300) });
