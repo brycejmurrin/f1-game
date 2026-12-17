@@ -3,6 +3,14 @@
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
 Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
 
+## Contents
+
+- Claude cloud
+- Dependency merge wakes
+- When the host has no subscription
+- A refused subscription
+- Codex and Cursor
+
 ## Claude cloud
 
 The SKILL.md verbs, as Claude Code tools:
@@ -38,7 +46,9 @@ Local floor, no task-end wake: ONE foreground `node tools/ci/wait-for.mjs --log-
    that same head, and record its owned process handle; never overwrite a
    different PR's evidence or claim an unattached subscription was armed.
 2. Read its events while doing independent work (AGENTS.md rule 4).
-3. At a PR checkpoint run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` at most once. Never use a shell polling loop.
+3. At a PR checkpoint run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` at most once. Never use a shell polling loop:
+   `gh pr view --json statusCheckRollup`, `gh run view` or `gh api …/actions/runs` (or `…/jobs`) read again and again
+   on one head is that loop, by hand or in a script. The route is the one `ci-watch.mjs --once` checkpoint above.
 4. Record the missing subscription / reminder capability as unverified in the PR body; never claim an automation was armed.
 5. Check the active tool catalog with `node tools/check/doctor.mjs --catalog <file>`; a missing connector cannot be
    fixed by inventing tool results.
@@ -56,8 +66,14 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
 
 - **Codex** has no PR subscription. Its thread scheduled task (it returns to the same chat; a local one needs the
   desktop app running) is the timed check-in of §A refused subscription: one of at most 50 minutes, re-armed only
-  after a state change (AGENTS.md rule 13), deleted at `land`. Without one, use step 1 or 3 above, and name the
-  missing wake in the Hand-off block.
+  after a state change (AGENTS.md rule 13), deleted at `land`. Never step 1 above: a Codex turn end kills its
+  background processes (watches died after 145–2,619 s; 46 foreground 30-min watches timed out, #12741 R5), so a
+  background watch does not survive the turn. Use the scheduled task plus step 3 at each wake; without a scheduled
+  task, step 3 at your next checkpoint, and name the missing wake in the Hand-off block. Waiting: the
+  [Codex `wait` rule](#codex-wait-rule).
+- **Codex CI** (#12741 R3): one `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint
+  per wake, nothing else. Never read `actions/*` (runs, jobs) through the GitHub connector or `gh api`: one batch
+  made 1,305 connector fetches and 193 run-jobs calls. The banned loop forms are in step 3 above.
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
 

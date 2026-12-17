@@ -6,6 +6,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { screenshotCard, renderGallery, escapeHtml } = require("../lib/screenshot-gallery.cjs");
 
+/** The stderr next step after a gallery build: Bryce is on a phone, so a gallery is handed over as a URL, never a local path (#12848). */
+function publishHint(dir) {
+  const rel = path.relative(process.cwd(), dir) || dir, quoted = /[\s'"$`\\]/.test(rel) ? JSON.stringify(rel) : rel;
+  const label = path.basename(path.resolve(dir)).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "").slice(0, 48) || "gallery";
+  return `next: hand over a URL, not this path: node tools/shot/publish-evidence.mjs --dir ${quoted} --label ${label}`;
+}
+
 /** One gallery row per shot. A repeated name used to overwrite one image and one card (#1983). */
 function galleryEntries(shots) {
   const seen = new Map();
@@ -59,6 +66,7 @@ function buildSurveyGallery(outDir, meta = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, "index.html");
   fs.writeFileSync(file, html);
+  if (!meta.quiet) process.stderr.write(`${publishHint(outDir)}\n`);
   return { file, entries, html };
 }
 
@@ -87,4 +95,4 @@ async function writeSurveyPanel(shots, png, cols = 0) {
   return { png, n: shots.length };
 }
 
-module.exports = { galleryEntries, buildSurveyGallery, writeSurveyPanel, escapeHtml };
+module.exports = { galleryEntries, buildSurveyGallery, publishHint, writeSurveyPanel, escapeHtml };

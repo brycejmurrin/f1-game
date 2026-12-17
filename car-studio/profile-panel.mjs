@@ -1,3 +1,4 @@
+import {choices,presets} from './profiles.mjs';
 // Only model-specific hardware lives here. Paint uses the Garage Livery tab.
 const css = `
 .cs-profile {
@@ -43,7 +44,29 @@ const css = `
 }
 .cs-profile select { width:100%; }
 .cs-profile .cp-help { color:var(--muted); font-size:.91em; margin:5px 0 8px; }
-.cs-profile .cp-reset { width:100%; margin-top:14px; }
+.cs-profile .cp-preview { flex:none; background:#0c1017; border-bottom:1px solid var(--line); }
+.cs-profile .cp-preview canvas {
+  position:static; display:block; width:100%; height:auto; max-height:25dvh;
+  object-fit:contain; pointer-events:none; background:linear-gradient(#2e415c,#737e91 62%,#354050);
+}
+.cs-profile .cp-actions {
+  display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;
+}
+.cs-profile .cp-actions button { flex:auto; font-size:.93em; padding-inline:5px; }
+.cs-profile .cp-actions button:disabled { color:#929caf; background:#161c25; cursor:default; }
+.cs-profile button[aria-pressed=true] { border-color:#91e7fa; color:#91e7fa; background:#183445; }
+.cs-profile .cp-preview .cp-actions { margin:6px var(--pad-x); }
+.cs-profile .cp-caption { margin:0 4px 6px; font-size:12px; color:var(--muted); text-align:center; }
+.cs-profile .cp-caption[data-before] { color:#91e7fa; }
+.cs-profile .cp-fields { padding-top:10px; }
+@media(max-height:410px) {
+  .cs-profile .cp-preview canvas { max-height:19dvh; }
+  .cs-profile .cp-caption { display:none; }
+}
+@media(max-height:320px) {
+  .cs-profile { overflow-y:auto; }
+  .cs-profile .cp-fields { overflow:visible; }
+}
 @media(max-height:490px) {
   .cs-profile { --pad-x:11px; }
   .cs-profile .cp-head { padding-block:5px; }
@@ -55,7 +78,7 @@ const css = `
 }
 `;
 
-const packages = ['standard','sprint','endurance'];
+const packages = choices.front;
 const formulaParts = {
   front: ['Flat blades and short endplates', 'Curled tips and stacked vanes'],
   rear: ['Short endplates and an open slot', 'Full endplates and a T-wing'],
@@ -73,7 +96,7 @@ function rgbHex(rgb, fallback) {
     Math.round(Math.min(1,Math.max(0,v))*255).toString(16).padStart(2,'0')).join('');
 }
 
-export function createPanel({onChange,onClose}) {
+export function createPanel({onChange,onClose,onAction}) {
   function add(parent,tag,cls='',text='') {
     const node=document.createElement(tag);
     if (cls) node.className=cls;
@@ -97,7 +120,31 @@ export function createPanel({onChange,onClose}) {
   heading.id='cs-profile-title';
   const close=button(head,'cp-close','×',()=>onClose());
   close.setAttribute('aria-label','Close parts');
+  const viewer=add(element,'div','cp-preview');
+  const canvas=add(viewer,'canvas');
+  canvas.width=640;
+  canvas.height=300;
+  canvas.setAttribute('role','img');
+  const toolbar=add(viewer,'div','cp-actions');
+  const exterior=button(toolbar,'','Exterior',()=>onAction('exterior'));
+  const cockpit=button(toolbar,'','Cockpit',()=>onAction('cockpit'));
+  const compare=button(toolbar,'','Before',()=>onAction('compare'));
+  const undo=button(toolbar,'','Undo',()=>onAction('undo'));
+  const caption=add(viewer,'p','cp-caption');
   const fields=add(element,'div','cp-fields');
+  const status=add(fields,'div','cp-help');
+  status.setAttribute('role','status');
+  const summary=add(fields,'p','cp-help');
+  const kits=add(fields,'div','cp-actions');
+  for (const [name,patch] of Object.entries(presets)) button(kits,'',name,()=>onChange(patch));
+  const reset=button(kits,'','Restore standard parts',()=>onChange(null));
+  const snapshots=add(fields,'div','cp-actions');
+  const slots=['A','B'].map(name=>({
+    name,
+    save:button(snapshots,'','Save '+name,()=>onAction('save',name)),
+    load:button(snapshots,'','Load '+name,()=>onAction('load',name))
+  }));
+  const paintSlot=add(fields,'div');
   const bindings=[];
   function choice(key,label,options,gtLabel=label) {
     const row=add(fields,'label','cp-row');
@@ -128,12 +175,30 @@ export function createPanel({onChange,onClose}) {
   choice('rear','Rear wing',packages);
   choice('body','Bodywork',packages);
   add(fields,'h3','','Wheels & cockpit');
-  choice('rim','Rims',['standard','silver','gold','black']);
-  choice('band','Tyre band',['standard','red','yellow','white']);
-  choice('trim','Cockpit trim',['standard','ice','ember','lime']);
-  button(fields,'cp-reset','Restore standard parts',()=>onChange(null));
+  choice('rim','Rims',choices.rim);
+  choice('band','Tyre band',choices.band);
+  choice('trim','Cockpit trim',choices.trim);
+  choice('wheel','Steering wheel',choices.wheel);
+  choice('dash','Dashboard',choices.dash);
 
-  function paint(id,profile={},team={}) {
+  function paint(id,profile={},team={},state={}) {
+    const {inside,comparing}=state;
+    summary.textContent=state.description || '';
+    compare.disabled=!state.changed;
+    compare.textContent=comparing ? 'Now' : 'Before';
+    compare.setAttribute('aria-label',comparing ? 'Show current parts' : 'Show parts from when the editor opened');
+    undo.disabled=!state.canUndo;
+    reset.disabled=!!state.standard;
+    exterior.setAttribute('aria-pressed',String(!inside));
+    cockpit.setAttribute('aria-pressed',String(!!inside));
+    canvas.setAttribute('aria-label',id+(inside?' cockpit':' exterior')+(comparing?' before editing':' with current parts'));
+    caption.toggleAttribute('data-before',!!comparing);
+    caption.textContent=(comparing?'Before editing':'Current parts')+(inside?' · Sample telemetry':' · Preview without decals');
+    for(const {name,save,load} of slots) {
+      load.disabled=!state[name];
+      save.disabled=!!comparing;
+      save.textContent=(state[name]?'Replace ':'Save ')+name;
+    }
     const title=id+' parts';
     if (heading.textContent!==title) {
       heading.textContent=title;
@@ -148,5 +213,5 @@ export function createPanel({onChange,onClose}) {
     }
     for (const sync of bindings) sync(id,profile,colours);
   }
-  return {element,paint};
+  return {element,paint,canvas,status,paintSlot};
 }

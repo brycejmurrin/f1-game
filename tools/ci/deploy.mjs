@@ -5,7 +5,8 @@
 // requires a pull request with the 12 fast-tier checks green (`enforcement_level:
 // non_admins`, so only an admin token bypasses it; AGENTS.md §Git branch &
 // deploy), so the default mode's final `git push` fails with GH006. `--pr` is
-// the form that lands work now; `--gate-only` is still the pre-push check.
+// the form that lands work now; `--gate-only` gates an UNCOMMITTED edit. The
+// pre-push floor is AGENTS.md rule 3 (loop step 3: tooling-fast --changed), not this gate.
 // @doc The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`.
 // Full description: the ONE deploy: fetch → merge → tooling-fast → the Pages gate's node suites → sweeps if the union moves geometry (else only the targeted sweeps that read it) → verify-track → push the deploy branch (or --pr); pages.yml stamps it
 //
@@ -22,9 +23,12 @@
 //                                       #   update a PR into the deploy branch (never pushes there)
 //   node tools/ci/deploy.mjs --gate-only   # run the DEPLOY GATE and stop: tooling-fast + ci.yml's
 //                                       #   node suites + verify-track. Pushes nothing, allows a
-//                                       #   dirty tree. THE pre-push check: test:tooling-fast is a
-//                                       #   subset and skips the gate's node suites (sizes:
-//                                       #   node tools/gen/gen-ladder-figures.mjs --table).
+//                                       #   dirty tree: it gates an UNCOMMITTED edit (20-50 min).
+//                                       #   NOT the pre-push floor: that is AGENTS.md rule 3
+//                                       #   (node tools/ci/tooling-fast.mjs --changed --jobs=3
+//                                       #   --quiet --await); the PR's tiers prove the rest. The
+//                                       #   gate adds ci.yml's node suites on top of tooling-fast
+//                                       #   (sizes: node tools/gen/gen-ladder-figures.mjs --table).
 //                                       #   Its union is commits + staged + unstaged + untracked
 //                                       #   (changedPaths), so an uncommitted circuit edit still
 //                                       #   gets the sweeps and its verify-track.
@@ -949,8 +953,8 @@ export async function gateOnly() {
   }
   for (const id of circuits) { await run("node", ["tools/track/verify-track.cjs", id], `verify-track ${id}`); verified.push(`verify-track:${id}`); }
   // PARITY WITH main() (2026-09-22). This function's own docstring calls it
-  // "exactly what main() runs before it pushes", and AGENTS.md rule 3 calls it
-  // the only pre-push check that runs what the deploy runs — but it never
+  // "exactly what main() runs before it pushes", and it is the only
+  // gate that runs what the deploy runs (the pre-push floor is AGENTS.md rule 3) — but it never
   // called touchesGeometry, so a geometry-moving change got exit 0 having
   // skipped test:sweeps, the very leg whose absence broke Pages for hours on
   // 2026-09-18, and returned no notCovered key for the reader to notice.

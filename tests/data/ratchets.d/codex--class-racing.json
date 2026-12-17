@@ -1,0 +1,21 @@
+{
+  "files": {
+    "js/audio/engine.js": {
+      "lines": 1
+    },
+    "js/game.js": {
+      "codeLines": 18,
+      "lines": 14
+    },
+    "js/ui/hud.js": {
+      "codeLines": 1,
+      "lines": 1
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 769,
+    "typeofGuards": 1
+  }
+}

@@ -25,7 +25,7 @@ import {ListToolsRequestSchema,CallToolRequestSchema,ToolListChangedNotification
 import {localResource,validateAsset,optimizeAsset,main as gltfCheckMain} from '../../tools/assets/gltf-check.mjs';
 import {parseCssPlayArgs} from '../../tools/ui/css-play.mjs';
 import {gatewayProfile} from '../../tools/env/configure-chat-mcp.mjs';
-import {readService} from '../../tools/env/chat-mcp-service.mjs';
+import {readService,gatewayRunArgs} from '../../tools/env/chat-mcp-service.mjs';
 import sharp from 'sharp';
 import {Document,NodeIO} from '@gltf-transform/core';
 const root=path.resolve(new URL('../..',import.meta.url).pathname);
@@ -2437,4 +2437,10 @@ test('evidence compare stops on a stale pin, an oversized PNG or a cancelled req
 test('gltf-check names a missing input instead of a raw ENOENT (#11507 m3)',async()=>{
   await assert.rejects(gltfCheckMain(['missing.glb','--out','artifacts/x.json']),{message:'asset not found: missing.glb'});
   assert.equal(fs.existsSync(path.join(root,'artifacts','x.json')),false);
+});
+
+test('chat-mcp-service spawns the gateway with --mcp.stdio-send-initialized-notification (#12847)',()=>{
+  // The hosted-gateway handshake fails without it (#12740 row 11, ~20 h to find): pin the argv.
+  const gw=path.join(root,'tools/mcp/chat-gateway.mjs');
+  assert.deepEqual(gatewayRunArgs('/x/health.url','/x/profile.json'),['run','--health.url-file','/x/health.url','--profile-file','/x/profile.json','--log.level','warn','--mcp.stdio-send-initialized-notification','--mcp.command',`command=${JSON.stringify(process.execPath)} ${JSON.stringify(gw)},channel=main`]);
 });
