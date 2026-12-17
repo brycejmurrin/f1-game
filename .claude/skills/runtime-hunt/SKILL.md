@@ -11,7 +11,7 @@ A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.
 `code-survey` / `total-audit` workflows), are this skill's input queue. Findings only: each fix comes later in its own PR, which takes D-047's
 `pr-reviewer` step before ready.
 
-## Order — both modes
+## Order — every mode
 
 1. **Prior art.** Agent `prior-art-scout` on the topic (perf/leak or the flows you will drive): its KNOWN rows are
    the do-not-re-report list.
@@ -65,6 +65,24 @@ After every transition: evaluate `node tools/gfx/black-frame-check.mjs --expr` i
 reply, then `node tools/gfx/black-frame-check.mjs --verdict reply.json` (exit 1 = black with the context not lost).
 The flow list, the per-transition read-out and the forced-black calibration case:
 [references/scripted-play.md](references/scripted-play.md).
+
+## Mode C — Bryce's cell, one journey
+
+The journey and state slices of a hunt ([fleet hunter.md](../fleet/references/hunter.md) §Slice kind) and their
+`needs-browser` rows. 31% of escaped defects came from Bryce's phone state on his geometry. The specs run fresh
+settings at 844×390 with no touch, DPR 1 and `navigator.webdriver` set (#13128 E1, E3, T5, D3), so they never see
+those defects.
+1. Boot the `bryce-*` cell (`node tools/ui/layout-audit.mjs --list` names them; skill `survey-ui-matrix` §Gotchas),
+   which loads his live export. Start with `bryce-standalone` (852×393, touch). Name in the note what the cell does
+   not emulate: DPR, `navigator.standalone`, real WebKit.
+2. Drive ONE journey end to end through the real menu ids, mode B's tools. Read after every transition (mode B's
+   black-frame check), and also the player-visible value the journey ends on: the grid order, the drawn livery,
+   the saved value.
+3. For a `state` slice, start from that state: an old save fixture, a first boot with storage cleared, or a tab
+   left open across a build change (two builds served one after the other).
+4. Head each row with a device line: `Device: <cell> · build <apex-sha> · Re-measure-by <date>`. 53 of 60 device
+   notes lacked one (#13128 E3). A row that needs the real phone becomes a `phone-bridge` `apex-cmd` body for the
+   orchestrator, never a guess.
 
 ## GPU — what this box can say
 
