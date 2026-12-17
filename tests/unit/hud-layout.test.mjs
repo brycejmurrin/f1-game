@@ -134,7 +134,7 @@ function load(stored = {}, opts = {}) {
   loadUiShape(ctx);
   // UiShape.phone() is HudLayout's phone test (#7924 m6): pin it to this case.
   vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${phone} }));`, ctx);
-  vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  vm.runInContext((extra.src || SRC) + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
   return { H: ctx.HudLayout, written, els, ctx };
 }
 
@@ -3192,5 +3192,103 @@ test("#11674 L4: one resetClearance per fit; clearControls reads, then writes, p
     // A round's writes are one batch: no read lands between two writes of the same round.
     assert.ok(ops.join("").split(/R+/).every((w) => w.length % 2 === 0), "zoom " + z + ": writes come in --hl-x/--hl-y pairs per round");
     for (const sel of Object.keys(boxes)) assert.ok(!hits(els[sel].getBoundingClientRect()), "zoom " + z + ": " + sel + " ends clear of the control");
+  }
+});
+
+// #13124: counters spliced into the source (the export is frozen, and these are module-local).
+function countingSrc(names) {
+  let src = SRC;
+  for (const n of names) {
+    const head = `function ${n}(`, at = src.indexOf(head, src.indexOf("const HudLayout"));
+    assert.ok(at > 0, n);
+    const open = src.indexOf("{", at) + 1;
+    src = src.slice(0, open) + ` globalThis.__n.${n}++;` + src.slice(open);
+  }
+  return src;
+}
+
+test("#13124 m1: a live drag frame normalises only its own set, whatever the other profiles hold", () => {
+  const src = "globalThis.__n = { normSet: 0, migrate: 0 };\n" + countingSrc(["normSet", "migrate"]);
+  const full = (k) => ({ cockpit: { map: { x: k, y: 1, s: 90 } }, helmet: { tower: { x: k, y: 2, s: 80 }, gaps: { x: 1, y: k, s: 100 } },
+    other: { sectors: { x: -k, y: 3, s: 110 } } });
+  const run = (others) => {
+    const hudLayout = { v: 4, standard: { other: { map: { x: 1, y: 0, s: 100 } } }, ...others }, before = JSON.stringify(hudLayout);
+    const { H, written, ctx } = load({ hudLayout }, { src });
+    H.set("map", { x: 2 }, "other", "standard", true);   // the gesture's first frame decodes the stored blob
+    const per = [];
+    for (let x = 3; x <= 12; x++) {
+      const n0 = ctx.__n.normSet, m0 = ctx.__n.migrate;
+      H.set("map", { x }, "other", "standard", true);
+      per.push([ctx.__n.normSet - n0, ctx.__n.migrate - m0]);
+    }
+    assert.equal(JSON.stringify(hudLayout), before, "the stored blob is never edited in place");
+    assert.equal(H.commit(), true);
+    return { per, saved: JSON.parse(JSON.stringify(written.hudLayout)) };
+  };
+  const sparse = run({}), dense = run({ minimal: full(4), broadcast: full(7) });
+  assert.deepEqual(sparse.per, Array(10).fill([1, 0]), "one set normalised per frame, no blob decode");
+  assert.deepEqual(dense.per, sparse.per, "the per-frame count does not grow with the other profiles");
+  assert.deepEqual(dense.saved.minimal, { cockpit: { map: { x: 4, y: 1, s: 90 } }, helmet: { tower: { x: 4, y: 2, s: 80 }, gaps: { x: 1, y: 4, s: 100 } },
+    other: { sectors: { x: -4, y: 3, s: 110 } } }, "an untouched profile is saved as stored");
+  assert.deepEqual(dense.saved.broadcast.helmet.tower, { x: 7, y: 2, s: 80 });
+  assert.deepEqual(dense.saved.standard, { cockpit: {}, helmet: {}, other: { map: { x: 12, y: 0, s: 100 } } });
+  assert.deepEqual(sparse.saved, { v: 4, standard: dense.saved.standard });
+});
+
+test("#13124 m1: the draft decode is never served stale (import, snapshot, commit, rotation)", () => {
+  let portrait = false;
+  const pin = "UiShape = Object.freeze(Object.assign({}, UiShape, { portraitNarrow: () => !!globalThis.__portrait?.() }));\n";
+  const { H, written, ctx } = load({}, { phone: true, src: pin + SRC });
+  ctx.__portrait = () => portrait;
+  H.set("map", { x: 5 }, "other", "standard", true);
+  // A settings import mid-gesture; SPEED still holds the landscape factory seed, so a rotation reseeds it.
+  written.hudLayout = { v: 4, standard: { other: { map: { x: 9, y: 0, s: 100 }, speed: { x: 10.04, y: -2.29, s: 100 } } } };
+  assert.equal(H.get("map", "other").x, 9, "the import wins over the draft");
+  H.set("map", { x: 6 }, "other", "standard", true);
+  assert.equal(H.get("speed", "other").x, 10.04, "landscape chase seed");
+  portrait = true;
+  assert.equal(H.get("speed", "other").x, -20, "a rotation mid-draft reseeds");
+  portrait = false;
+  H.restoreSnapshot("other", "standard", { map: { x: 1, y: 1, s: 100 } });
+  assert.deepEqual({ ...H.get("map", "other") }, { x: 1, y: 1, s: 100 }, "a restored snapshot replaces the decode");
+  assert.equal(H.commit(), true);
+  H.set("map", { x: 2 }, "other", "standard", true);
+  assert.equal(H.get("map", "other").x, 2);
+  written.hudLayout = null;   // the committed blob is reset elsewhere while a new draft is open
+  assert.equal(H.get("map", "other").x, 0, "a reset store drops the open draft and its decode");
+});
+
+test("#13124 m2: fit() reads the layout once with the touch controls on screen", () => {
+  const W = 1000, Hh = 600, src = "globalThis.__n = { all: 0 };\n" + countingSrc(["all"]);
+  const btn = { hidden: false, classList: { contains: () => false },
+    getBoundingClientRect: () => ({ left: 900, right: 1000, top: 400, bottom: 540, width: 100, height: 140 }) };
+  const els = {}, hudLayout = { v: 4, standard: { other: { rel: { x: 5, y: 0, s: 100 }, sectors: { x: 2, y: 1, s: 100 } } } };
+  const { H, ctx } = load({ hudLayout }, { src, ctx: { window: { innerWidth: W, innerHeight: Hh } },
+    doc: { body: { classList: { contains: () => false } }, querySelectorAll: () => [btn],
+      querySelector: (sel) => (els[sel] || (els[sel] = Object.assign(fakeEl(), {
+        getBoundingClientRect: () => ({ left: 850, right: 950, top: 450, bottom: 480, width: 100, height: 30 }) }))) } });
+  for (let i = 1; i <= 3; i++) {
+    const n0 = ctx.__n.all;
+    H.fit();
+    assert.equal(ctx.__n.all - n0, 1, "fit " + i + " decodes the layout once");
+  }
+});
+
+test("#13124 m3: the phone factory seed is frozen to its placements", () => {
+  // rawLayout() hands the seed out for an empty store (and save()'s island branch keeps it): export it to read it.
+  const src = SRC.replace("keepClear, maxRect, keepUser, ctrlRects,", "keepClear, maxRect, keepUser, ctrlRects, rawLayout,");
+  assert.notEqual(src, SRC);
+  for (const portrait of [false, true]) {
+    const pin = portrait ? "UiShape = Object.freeze(Object.assign({}, UiShape, { portraitNarrow: () => true }));\n" : "";
+    const { H } = load({}, { phone: true, src: pin + src });
+    const raw = H.rawLayout();
+    assert.ok(Object.isFrozen(raw.standard), "seed table");
+    for (const sn of Object.keys(raw.standard)) {
+      assert.ok(Object.isFrozen(raw.standard[sn]), sn);
+      for (const [id, e] of Object.entries(raw.standard[sn])) assert.ok(Object.isFrozen(e), sn + "." + id);
+    }
+    assert.throws(() => { raw.standard.other.tower.s = 1; }, TypeError);
+    assert.equal(H.get("tower", "other").s, 80, "the seed survives an attempted edit");
+    assert.equal(H.get("speed", "other").x, portrait ? -20 : 10.04, portrait ? "portrait seed" : "landscape seed");
   }
 });
