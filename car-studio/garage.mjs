@@ -90,7 +90,9 @@ export function install(bay, speed, setup, raceModel) {
   help.append(note);
   field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
-  document.getElementById('rs-laps').before(row);
+  // index.html holds this row's slot with an inert copy (#13047): take its place, so LAPS never moves.
+  const slot = document.getElementById('rs-model');
+  if (slot) slot.replaceWith(row); else document.getElementById('rs-laps').before(row);
   const settings = document.getElementById('race-settings');
   const series=createSeries(row,setup,raceModel);
   const syncLock = () => { row.hidden = setup.fixed(); series.sync(); };
@@ -282,6 +284,8 @@ export function install(bay, speed, setup, raceModel) {
     try { model = refresh(); series.fit(model,api); }
     catch (error) { unavailable(error); }
   }
+  // Every row this module adds is in the DOM: a box-comparing spec waits on this, not on frames (#13047).
+  document.documentElement.dataset.modelPicker = 'ready';
   return update => {
     if (setup.fixed()) return null;
     if (update && refresh) updateModel();
