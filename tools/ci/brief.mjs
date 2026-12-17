@@ -211,6 +211,28 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
+/** #12757: the PR sentinel compacts in place (D-068; skill dispatcher rotation.md §Threshold) and rotates only on a
+ *  lineage need, so its STOP AT is absolute and above autocompact's high end on the 300k window (~257k): context-cap.py
+ *  never clamps an absolute cap, and a compaction drops the context first. A `start+<N>k` cap fired 3 min into a launch
+ *  (start+120k clamped to 204k, used up by the first reconcile; orchestrator w-i R9 lifted it to 270k by hand). */
+export const SENTINEL_STOP_AT = "270k";
+export const SENTINEL_STOP_MIN_K = 258;
+/** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
+ *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
+export function sentinelScopeProblem(s) {
+  if (!isSentinel(s) || isShepherd(s)) return null;
+  const scope = String(s.scope || "");
+  if (/sentinel-reconcile --board/.test(scope) && !/pr-board --json[^|;]*\|/.test(scope)) return null;
+  return "a PR sentinel's scope reads only the act lines `sentinel-reconcile --board` prints, never the pr-board JSON whole (#12757; skill fleet references/sentinel.md §Reconcile)";
+}
+/** The spec problem for a sentinel's stopAt (null when fine or not a sentinel). Pure. */
+export function sentinelStopProblem(s) {
+  if (!isSentinel(s) || isShepherd(s)) return null;
+  const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
+  if (!m) return null;
+  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
+  return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+}
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
@@ -541,6 +563,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
+  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
