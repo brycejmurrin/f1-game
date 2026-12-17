@@ -43,18 +43,28 @@
 # rows citing only tools/, tests/, css/ or docs stay exempt, and an UNREAD report or row is the denial route).
 import json, re, sys
 
+# fix-retro-contract (#13081 A-R1/A-R2, #13082 C-R2), the table below stays a pure literal (tests read it with
+# ast.literal_eval): `tools used:` is the evidence tally, not a typography test. A middle dot, comma, slash or pipe
+# between the counts and `lsp=3` / `lsp: 3` pass (lines() folds `Tools used:` and `**…**`); the three counts stay
+# required, in order. A pr-reviewer / shepherd-pass FINDING row is the cite, a ` — ` claim and a closing `test:` cell;
+# the card still asks for a separate `why` cell, but a claim that carries it in prose is not refused (19/19 sessions
+# were refused on that cell alone); an en dash or ` - ` stands in for the em dash.
+TU0 = r"tools used:\s*lsp[\s=:]*0\b"
+
 C = {
     "code-hunter": {
         "file": "code-hunter.md", "prefix": "FINDING", "cap": 12, "lsp_js": True,
         "row": r"^FINDING (none\b|\d+ \| (bug|perf|dead-code|drift|contradiction|duplication|mess) \| sev (high|med|low) \|.*\| (CONFIRMED|CODE-TRACED|PLAUSIBLE)\b)",
         "shape": "FINDING <n> | bug|perf|dead-code|drift|contradiction|duplication|mess | sev high|med|low | file:line | ... | CONFIRMED|CODE-TRACED|PLAUSIBLE (or FINDING none)",
-        "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
     },
     "finding-verifier": {
         "file": "finding-verifier.md", "prefix": "CLAIM", "cap": 15, "partial": True, "lsp_js": True,
+        # `CLAIM none` (nothing handed over was checkable): no tally and no tool count to report (#13081 A-R2).
+        "none_waives": [0, 1],
         "row": r"^CLAIM (none\b|\d+ \| (CONFIRMED|STALE|REFUTED|NEEDS-BROWSER|UNREAD)\b)",
         "shape": "CLAIM <n> | CONFIRMED|STALE|REFUTED|NEEDS-BROWSER | evidence: ...",
-        "need": [r"^refuted: \d+/\d+ stale: \d+/\d+", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^refuted: \d+/\d+ stale: \d+/\d+", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
     },
     "prior-art-scout": {
         "file": "prior-art-scout.md", "prefix": "KNOWN", "cap": 30,
@@ -72,7 +82,7 @@ C = {
         "file": "physics-contract-auditor.md", "prefix": "SITE", "cap": 30,
         "row": r"^SITE\s+(none\b|\S+\s+\S+\s+column:(AI-only|assist-gated|broadcast-only|surface|BLOCKER|unverified)\s+in-table:(yes|no)\b)",
         "shape": "SITE  file:line  symbol  column:AI-only|assist-gated|broadcast-only|surface|BLOCKER|unverified  in-table:yes|no  why: ...",
-        "need": [r"^vstd-invariant: (pass|fail)", r"^curvature-channels: (pass|fail)", r"^covered:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^vstd-invariant: (pass|fail)", r"^curvature-channels: (pass|fail)", r"^covered:", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
     },
     "ci-red-triage": {
         "file": "ci-red-triage.md",
@@ -81,17 +91,18 @@ C = {
     },
     "pr-reviewer": {
         "file": "pr-reviewer.md", "prefix": "FINDING", "cap": 10,
-        "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* — .+ — .+ — test: \S)",
+        "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* +[—–-] +.+\btest: *\S)",
         "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
         # `@ <sha7>+dirty`: a review of an uncommitted diff names HEAD plus the marker (#11897 m2, H2: 27 refusals).
-        "need": [r"^REVIEW #\d+ @ [0-9a-f]{7,}(\+dirty)? · files \d+ · routed: ", r"^findings: \d+ \(blocker-candidate \d+\)", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^REVIEW #\d+ @ [0-9a-f]{7,}(\+dirty)? · files \d+ · routed: ", r"^findings: \d+ \(blocker-candidate \d+\)", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
+        "none_waives": [1],                 # `FINDING none`: the findings tally is 0 by definition
     },
     # gardener (#6451, Bryce's decision: add-contract-row, 2026-11-25) and session-reader (#6469, decision: A+B).
     "gardener": {
         "file": "gardener.md", "prefix": "FINDING", "cap": 12,
         "row": r"^FINDING (none\b|\d+ \| (duplication|mess|drift) \| sev (high|med|low) \|.*\| (CONFIRMED|CODE-TRACED|PLAUSIBLE) \| lsp: \S)",
         "shape": "FINDING <n> | duplication|mess|drift | sev high|med|low | file:line | ... | CONFIRMED|CODE-TRACED|PLAUSIBLE | lsp: <query and count | n/a (text shape, grep)> (or FINDING none)",
-        "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
     },
     "session-reader": {
         "file": "session-reader.md", "prefix": "SESSION", "cap": 40, "partial": True,
@@ -113,9 +124,9 @@ C = {
     },
     "shepherd-pass": {
         "file": "shepherd-pass.md", "prefix": "FINDING", "cap": 10,
-        "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* — .+ — .+ — test: \S)",
+        "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* +[—–-] +.+\btest: *\S)",
         "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
-        "need": [r"^SHEPHERD-PASS #\d+ @ [0-9a-f]{7,} · files \d+ · review: \S", r"^gates: ready-gate \S", r"^VERDICT (SHIP|NO-SHIP)\b", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
+        "need": [r"^SHEPHERD-PASS #\d+ @ [0-9a-f]{7,} · files \d+ · review: \S", r"^gates: ready-gate \S", r"^VERDICT (SHIP|NO-SHIP)\b", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
     },
     # bloat-auditor folded into code-hunter (focus: dead-code) and agent-surface-reviewer re-specced as
     # surface-reviewer, 2026-11-03 (plan §4.6); ci-watcher deleted 2026-10-26.
@@ -142,6 +153,11 @@ def lines(msg):
         s = raw.strip().lstrip("`").strip()
         if s.startswith("- ") or s.startswith("* "):
             s = s[2:].strip()
+        if s.startswith("> "):
+            s = s[2:].strip()
+        s = s.replace("**", "")          # `**tools used:** lsp 3 …` is the same line (#13082 C-R2)
+        if s[:11].lower() == "tools used:":
+            s = "tools used:" + s[11:]
         out.append(s)
     return out
 
@@ -187,7 +203,7 @@ JS_CITE = re.compile(r"(?<![\w./-])js/[\w./-]+\.\w+:\d+")
 
 def lsp_js(c, ls, rows):
     """#11571: `tools used: lsp 0` beside a decided row citing js/…:<line> (apex-lsp serves js/) is refused."""
-    if not c.get("lsp_js") or not any(re.match(r"tools used: lsp 0\b", s) for s in ls):
+    if not c.get("lsp_js") or not any(re.match(TU0, s) for s in ls):
         return None
     for s in rows:
         if re.search(r"\|\s*UNREAD\b", s):
@@ -229,7 +245,10 @@ def check(name, msg):
         if p and not rows:
             return "a PARTIAL report still lists its rows, or the line `%s none` (%s, Return format).%s" % (p, where, shape_tail(c))
         return None                          # a budget/quota stop: its rows were shape-checked above
-    for need in c["need"]:
+    waived = set(c.get("none_waives", ())) if p and rows and all(re.match(re.escape(p) + r" none\b", s) for s in rows) else set()
+    for i, need in enumerate(c["need"]):
+        if i in waived:
+            continue
         if not any(re.search(need, s) for s in ls):
             ex = card_line(c, need)
             return "the report is missing the required line matching /%s/ (%s, Return format).%s First offending line: none (the line is absent)." % (
