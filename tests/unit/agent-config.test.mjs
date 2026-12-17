@@ -684,7 +684,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   assert.ok(perms.allow.includes("Bash(node tools/ci/ship-pr.mjs:*)"), "permissions.allow pre-approves ship-pr");
   // Bryce 2026-12-14: the orchestrator's routine writes and its background cycle are pre-approved too, and the
   // auto-mode classifier is told that ship/adopt are the train's request route, not a merge.
-  for (const t of ["gh-body", "gh-post", "orch-cycle"])
+  // Bryce 2026-12-17 (retro #13081 A-R7, #13082 C-R5): a worker's claim and adopt are one pre-approved call each
+  // (claim.mjs; gh-body.mjs --adopt), so neither is hand-rolled with `gh api` and denied by the classifier.
+  for (const t of ["gh-body", "gh-post", "orch-cycle", "claim"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
   const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
   assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");

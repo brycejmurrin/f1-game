@@ -11,6 +11,7 @@
 //   node tools/ci/sync-pr.mjs <branch> --onto-red-tip           # sync although needs-sync says `tip-red` (the deploy:red fixer only, #5425)
 //   node tools/ci/sync-pr.mjs <branch> --resume --from=<stage>   # re-verify the kept sync-pr-<branch>
 //   node tools/ci/sync-pr.mjs <branch> --leave-conflict          # on real conflicts: hand back the merge in progress on <branch>
+//   node tools/ci/sync-pr.mjs --resolve=ours|theirs|union <path>…  # on a merge in progress: every hunk of <path> takes that side, then git add
 //   node tools/ci/sync-pr.mjs <branch> --stop                    # stop that branch's running sync (whole process tree; no pkill -f)
 //   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores) (0 = refuse at once)
 //
@@ -57,7 +58,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEPLOY_BRANCH, plan, preflight, mergeDeployTip, gateNodeSuites, touchedCircuits, changedPaths } from "./deploy.mjs";
+import { DEPLOY_BRANCH, plan, preflight, mergeDeployTip, gateNodeSuites, touchedCircuits, changedPaths, cureableConflicts, commitMerge, installIfLockMoved, regenerateDerived } from "./deploy.mjs";
+import { planConflictCures, cureReport, rewriteCitations, resolveText, RESOLVE_MODES, DECISIONS } from "./lib/conflict-hunks.mjs";
 import { plan as nodePlan } from "./node-plan.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { localMergeGenCheck } from "./merge-gate.mjs";
@@ -216,7 +218,7 @@ export function runStages(stages, { from = null, run = runStage } = {}) {
   return { ok: true };
 }
 
-export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load"];
+export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load", "--resolve"];
 function usage() { console.log(USAGE); }
 export const USAGE = [
     "usage: node tools/ci/sync-pr.mjs <branch> [--plan] [--push] [--verify=none|fast|full] [--resume [--from=<stage>]]",
@@ -232,7 +234,13 @@ export const USAGE = [
     "            when overriding `no`, prints a loud WARNING — sync only for conflict|union-conflict|github-dirty|stale-red|retest-refused|gate-refused|tip-crossed)",
     "  --onto-red-tip  sync although needs-sync.mjs says `tip-red` (the deploy tip is red on code): the fixer's own branch only (exit 5 without it)",
     "  --leave-conflict  on real (hand-written) conflicts, check out <branch> itself with the merge IN PROGRESS and print",
-    "            the unmerged files and the commit command, instead of aborting back to where you started (#10557)",
+    "            the unmerged files and the commit command, instead of aborting back to where you started (#10557);",
+    "            the mechanical cures (below) are applied there first, so only the hand files stay unmerged",
+    "  Conflict cures: when the deploy cure refuses a hand-written file, sync-pr re-merges with diff3 and cures what is",
+    "            mechanical (tools/ci/lib/conflict-hunks.mjs): additions-only unions (test lists, docs lines), DECISIONS.md",
+    "            rows renumbered past the tip's, generated blocks/docs taken from the tip and regenerated; else HAND <path>",
+    "  --resolve=ours|theirs|union <path>…  (no <branch>) on a merge in progress, every hunk of each path takes the",
+    "            branch's side, the tip's, or both (tip's lines first), then git add — instead of a hand python heredoc",
     "  --resume  re-verify the kept sync-pr-<branch> (no fetch, no merge); --from=<stage> starts at that stage",
     "  --stop    stop a live sync of <branch> (its registered run); --wait-load=<min> waits up to <min> (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores), 0 refuses at once",
     "  An unknown --flag prints this usage and exits 2, before any fetch.",
@@ -374,20 +382,184 @@ export function conflictHandback(prBranch, files) {
  *  resolves it: `prBranch` itself, reset to the sync attempt `fromBranch` (the PR head plus any pre-merge tip cure; a
  *  local `prBranch` with commits origin lacks was already refused, exit 6), with MERGE_HEAD kept. `fromBranch` is
  *  deleted. → { conflicted, merged, lines }. Throws when the merge refuses to start. `readGit`, `tipRef` injectable. */
-export function leaveConflict(prBranch, fromBranch, readGit = git, tipRef = `${REMOTE}/${DEPLOY_BRANCH}`) {
+export function leaveConflict(prBranch, fromBranch, readGit = git, tipRef = `${REMOTE}/${DEPLOY_BRANCH}`, { cwd = ROOT, generated = wholeGeneratedDocs(cwd) } = {}) {
   must(readGit(["checkout", "-q", "-B", prBranch, fromBranch]), `check out ${prBranch}`);
   readGit(["branch", "-q", "--set-upstream-to", `${REMOTE}/${prBranch}`]);   // best effort: the fixture has no remote
   if (fromBranch !== prBranch) readGit(["branch", "-q", "-D", fromBranch]);
-  const r = readGit(["merge", "--no-edit", tipRef]);
+  const r = readGit([...DIFF3, "merge", "--no-edit", tipRef]);
   if (r.code === 0) return { conflicted: [], merged: true, lines: [`merged ${tipRef} into ${prBranch} cleanly this time — verify, then git push -u ${REMOTE} ${prBranch}`] };
   if (readGit(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code !== 0)
     throw new Error(`git merge refused to start on ${prBranch} (exit ${r.code}): ${(r.err || r.out || "no output").split("\n")[0]}`);
+  // The mechanical cures first (C-R10): the owner gets only the files that need a choice.
+  const plan = planConflictCures(conflictedFiles(readGit, cwd), { deployCureable: (f) => cureableConflicts([f]).cureable, wholeGenerated: (f) => generated.has(f) });
+  const cites = plan.cured.length ? applyCures(plan, { readGit, cwd }) : [];
   const conflicted = readGit(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
-  return { conflicted, merged: false, lines: conflictHandback(prBranch, conflicted) };
+  const pre = [...cureReport(plan), ...cites.map((c) => `rewrote ${c.changed} citation line(s) in ${c.path}`)];
+  if (plan.cured.some((c) => c.regen)) pre.push("a generated part was taken from the tip: run npm run gen before the commit");
+  return { conflicted, merged: false, lines: [...pre, ...conflictHandback(prBranch, conflicted)] };
+}
+
+const DIFF3 = ["-c", "merge.conflictStyle=diff3"];
+// rerere keys a conflict by its hunk text, and diff3 hunks differ from merge-style ones: the replay merge uses diff3 too.
+const RERERE_CONFIG = [["rerere.enabled", "true"], ["rerere.autoUpdate", "true"], ["merge.conflictStyle", "diff3"]];
+
+/** Append `pairs` to the process's GIT_CONFIG_COUNT/KEY_n/VALUE_n (the cloud container already sets some: url
+ *  rewrites, credential.interactive), so a child git sees both. → restore(), which puts every touched var back. */
+export function pushGitConfigEnv(pairs, env = process.env) {
+  const n = Number.parseInt(env.GIT_CONFIG_COUNT || "0", 10) || 0;
+  const touched = ["GIT_CONFIG_COUNT", ...pairs.flatMap((_, i) => [`GIT_CONFIG_KEY_${n + i}`, `GIT_CONFIG_VALUE_${n + i}`])];
+  const saved = touched.map((k) => [k, env[k]]);
+  pairs.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
+  env.GIT_CONFIG_COUNT = String(n + pairs.length);
+  return () => { for (const [k, v] of saved) { if (v === undefined) delete env[k]; else env[k] = v; } };
+}
+
+/** The generator-owned docs (tools/gen/targets.mjs): a conflict in one is two stale renderings. Empty on failure. */
+export function wholeGeneratedDocs(cwd = ROOT) {
+  const r = spawnSync(process.execPath, ["tools/gen/targets.mjs", "--json"], { cwd, encoding: "utf8" });
+  try { return new Set(r.status === 0 ? JSON.parse(r.stdout) : []); } catch { return new Set(); }
+}
+
+/** The conflicted paths of the merge in progress, each with its diff3 text, or text null when it is not a plain
+ *  content conflict (modify/delete, binary). */
+export function conflictedFiles(readGit, cwd) {
+  const files = readGit(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
+  return files.map((f) => {
+    const stages = new Set(readGit(["ls-files", "-u", "--", f]).out.split("\n").filter(Boolean).map((l) => l.split(/\s+/)[2]));
+    const p = path.join(cwd, f);
+    const text = stages.has("2") && stages.has("3") && fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
+    return { path: f, text: text != null && !text.includes("\0") ? text : null };
+  });
+}
+
+/** Write each fully cured file of `plan` and stage it; a DECISIONS.md renumber also rewrites the lines the branch
+ *  itself added elsewhere that cite the old id. → [{ path, changed }] of the rewritten citations. */
+export function applyCures(plan, { readGit = git, cwd = ROOT } = {}) {
+  for (const c of plan.cured) {
+    fs.writeFileSync(path.join(cwd, c.path), c.text);
+    must(readGit(["add", "--", c.path]), `stage the cured ${c.path}`);
+  }
+  const renumbered = plan.cured.flatMap((c) => c.renumbered);
+  return renumbered.length ? rewriteBranchCitations(renumbered, { readGit, cwd, branchRef: "HEAD", tipRef: "MERGE_HEAD" }) : [];
+}
+
+/** The lines the branch (`branchRef`) added since its merge base with `tipRef` that cite a renumbered D-id follow
+ *  the new id in the work tree, outside DECISIONS.md. Each rewritten file is staged unless it is still unmerged (a
+ *  hand file keeps its markers; staging it would mark it resolved). → [{ path, changed, unmerged }]. */
+export function rewriteBranchCitations(renumbered, { readGit = git, cwd = ROOT, branchRef = "HEAD", tipRef = "MERGE_HEAD" } = {}) {
+  const mb = must(readGit(["merge-base", branchRef, tipRef]), "merge base");
+  const out = [];
+  for (const f of readGit(["diff", "--name-only", mb, branchRef]).out.split("\n").filter(Boolean)) {
+    const p = path.join(cwd, f);
+    if (f === DECISIONS || !fs.existsSync(p)) continue;
+    const added = readGit(["diff", "-U0", mb, branchRef, "--", f], { trim: false }).out.split("\n")
+      .filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
+    const r = rewriteCitations(fs.readFileSync(p, "utf8"), added, renumbered);
+    if (!r.changed) continue;
+    fs.writeFileSync(p, r.text);
+    const unmerged = readGit(["ls-files", "-u", "--", f]).out !== "";
+    if (!unmerged) must(readGit(["add", "--", f]), `stage ${f}`);
+    out.push({ path: f, changed: r.changed, unmerged });
+  }
+  return out;
+}
+
+/** THE HAND-FILE CURE (retro #13082 C-R10, follow-up #3). mergeDeployTip refused because a file outside the
+ *  generated set conflicted. Re-merge with diff3 and sort the conflicts (tools/ci/lib/conflict-hunks.mjs):
+ *  - any hand hunk left: abort, → { merged: false, plan, lines } (the HAND rows say which and why);
+ *  - all cured and none of deploy's: commit the merge here, after `npm run gen` when a generated part was taken;
+ *  - cured plus deploy-cureable files: record the cures with git rerere, abort, and let `deployMerge` (mergeDeployTip)
+ *    redo the merge with rerere.autoUpdate, so git replays the hand cures and deploy cures the generated rest.
+ *  Injectable for tests: readGit, cwd, tipRef, deployMerge, gen (the `npm run gen` runner), generated (Set). */
+export async function cureMerge({ readGit = git, cwd = ROOT, tipRef = `${REMOTE}/${DEPLOY_BRANCH}`, deployMerge = mergeDeployTip,
+  gen = () => spawnSync("npm", ["run", "gen"], { cwd, stdio: "inherit" }).status === 0, generated = null, finish = null } = {}) {
+  const before = must(readGit(["rev-parse", "HEAD"]), "read HEAD");
+  // rerere turns itself on for every later merge in a clone once .git/rr-cache exists: remove a cache this cure made.
+  const rrCache = path.resolve(cwd, must(readGit(["rev-parse", "--git-common-dir"]), "git dir"), "rr-cache");
+  const hadCache = fs.existsSync(rrCache);
+  try { return await cureMergeIn({ readGit, cwd, tipRef, deployMerge, gen, generated, finish, before }); }
+  finally { if (!hadCache) fs.rmSync(rrCache, { recursive: true, force: true }); }
+}
+
+async function cureMergeIn({ readGit, cwd, tipRef, deployMerge, gen, generated, finish, before }) {
+  const r = readGit([...DIFF3, "-c", "rerere.enabled=true", "merge", "--no-edit", tipRef]);
+  if (r.code === 0) return { merged: true, plan: null, lines: [`merged ${tipRef} cleanly on the retry`], summary: "merged (clean on the cure retry)" };
+  if (readGit(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code !== 0)
+    throw new Error(`git merge refused to start (exit ${r.code}): ${(r.err || r.out || "no output").split("\n")[0]}`);
+  const gens = generated || wholeGeneratedDocs(cwd);
+  const plan = planConflictCures(conflictedFiles(readGit, cwd), { deployCureable: (f) => cureableConflicts([f]).cureable, wholeGenerated: (f) => gens.has(f) });
+  const lines = cureReport(plan);
+  if (plan.hand.length || !plan.cured.length) {
+    readGit(["merge", "--abort"]);
+    return { merged: false, plan, lines };
+  }
+  const cites = applyCures(plan, { readGit, cwd });
+  for (const c of cites) lines.push(`rewrote ${c.changed} citation line(s) of the branch in ${c.path} to the renumbered id`);
+  const shapes = [...new Set(plan.cured.flatMap((c) => c.cures.map((x) => x.shape)))].join(", ");
+  if (!plan.deploy.length) {
+    if (plan.cured.some((c) => c.regen) && !gen()) {
+      readGit(["merge", "--abort"]);
+      throw new Error("npm run gen failed on the cured merge — aborted; a generator's source did not merge into something it can read");
+    }
+    if (finish) await finish();
+    else {
+      commitMerge({ cwd });
+      await installIfLockMoved(before);
+      const regen = await regenerateDerived(cwd);
+      if (regen) lines.push(`regenerated ${regen.join(", ")}`);
+    }
+    return { merged: true, plan, lines, summary: `merged (hand-file cures: ${shapes} in ${plan.cured.map((c) => c.path).join(", ")})` };
+  }
+  must(readGit(["-c", "rerere.enabled=true", "rerere"]), "record the cures (git rerere)");
+  readGit(["merge", "--abort"]);
+  const restore = pushGitConfigEnv(RERERE_CONFIG);
+  let msg;
+  try { msg = await deployMerge(); } finally { restore(); }
+  // rerere replays only the conflicted files: a citation rewrite in a file that merged cleanly went with the abort.
+  const renumbered = plan.cured.flatMap((c) => c.renumbered);
+  const again = renumbered.length ? rewriteBranchCitations(renumbered, { readGit, cwd, branchRef: before, tipRef }) : [];
+  if (again.length) must(readGit(["commit", "-q", "-m", `sync-pr: the branch's citations follow its renumbered D-ids (${renumbered.map((x) => `${x.from}→${x.to}`).join(", ")})`]), "commit the citation rewrite");
+  return { merged: true, plan, lines, summary: `${msg}; hand-file cures replayed by rerere: ${shapes} in ${plan.cured.map((c) => c.path).join(", ")}` };
+}
+
+/** mergeDeployTip, then the hand-file cure when it refuses on real conflicts. Throws "real conflicts …" with the
+ *  HAND list when a hand merge is left (main's --leave-conflict path matches that text). */
+async function mergeWithCures() {
+  try { return await mergeDeployTip(); } catch (e) {
+    if (!/real conflicts/.test(e.message)) throw e;
+    log(`deploy cure refused (${e.message.split(" — ")[0]}); trying the hand-file cures`);
+    const c = await cureMerge();
+    for (const l of c.lines) log(l);
+    if (c.merged) return c.summary;
+    throw new Error(`real conflicts left for a hand merge: ${c.plan.hand.map((h) => h.path).join(", ")} — re-run with --leave-conflict (it applies the cures above first), then --resolve=ours|theirs|union <path> or edit the HAND files`);
+  }
+}
+
+/** --resolve=<mode> <path>… on a merge in progress (the retro's take-ours|take-theirs|union): resolves every marker
+ *  hunk of each path as it stands in the work tree (so the citation rewrites --leave-conflict made survive) and
+ *  stages it. A path with no markers left is refused with the start-over command, never silently re-conflicted.
+ *  → exit code. `readGit`, `cwd`, `report` injectable. */
+export function resolvePaths(mode, paths, { readGit = git, cwd = ROOT, report = log } = {}) {
+  if (!RESOLVE_MODES.includes(mode)) { report(`--resolve takes ${RESOLVE_MODES.join("|")}`); return 2; }
+  if (!paths.length) { report("--resolve needs at least one <path>"); return 2; }
+  if (readGit(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code !== 0) { report("--resolve needs a merge in progress (sync-pr <branch> --leave-conflict hands one back)"); return 3; }
+  let code = 0;
+  for (const f of paths) {
+    const p = path.join(cwd, f);
+    const r = fs.existsSync(p) ? resolveText(fs.readFileSync(p, "utf8"), mode, f) : { error: "no such file in the work tree" };
+    if (r.error) { report(`${f}: ${r.error}`); code = 1; continue; }
+    if (!r.hunks) { report(`${f}: no conflict markers left (resolved already?); to start this file over: git checkout --merge --conflict=diff3 -- ${f}`); code = 1; continue; }
+    fs.writeFileSync(p, r.text);
+    must(readGit(["add", "--", f]), `stage ${f}`);
+    report(`${f}: ${r.hunks} hunk(s) resolved ${mode}${mode === "union" ? " (the tip's lines first)" : ""}; staged`);
+  }
+  if (!code) report("then: git commit --no-edit (timeout 300000) once no path is unmerged (git diff --name-only --diff-filter=U)");
+  return code;
 }
 
 export async function main() {
   if (flag("--help") || flag("-h")) { usage(); return 0; }
+  if (opt("--resolve") !== null) return resolvePaths(opt("--resolve"), argv.filter((a) => !a.startsWith("-")));
   if (!branch) { usage(); return 1; }
   const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
   if (unknown || argv.filter((a) => !a.startsWith("-")).length !== 1) throw new Error(`Invalid arguments${unknown ? ": " + unknown : ""}`);
@@ -465,7 +637,7 @@ export async function main() {
       const fastForward = p.fastForward;
       const pre = fastForward ? null : preCureTipPaths(tip);
       if (pre) log(`pre-merge: took the tip's cure on the branch (${[...pre.remove.map((f) => `${f} deleted`), ...pre.takeTip.map((f) => `${f} from the tip`)].join(", ")}) in ${pre.commit.slice(0, 8)}`);
-      const merged = fastForward ? "already caught up" : await mergeDeployTip();
+      const merged = fastForward ? "already caught up" : await mergeWithCures();
       log(fastForward ? "already caught up with the deploy tip — nothing to merge" : `merge: ${merged}`);
       if (verify === "none" && !(fastForward || merged === "merged")) {
         log(`--verify=none needs a clean merge that regenerated nothing (got: ${merged}) — verifying fast instead`);
@@ -535,7 +707,7 @@ export async function main() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   strictFlags(argv, KNOWN_FLAGS, USAGE);
   // A PID 1 that never reaps (Codex: `tail`): the merge + verify stages run under tools/env/with-subreaper.py.
-  if (!["--help", "-h", "--plan", "--stop"].some((f) => argv.includes(f))) await ensureSubreaper("sync-pr");
+  if (!["--help", "-h", "--plan", "--stop"].some((f) => argv.includes(f)) && opt("--resolve") === null) await ensureSubreaper("sync-pr");
   try { const r = main(); if (r && typeof r.then === "function") r.then((c) => process.exit(c), (e) => { log("ERROR " + e.message); process.exit(1); }); else process.exit(r); }
   catch (e) { log("ERROR " + (e && e.message ? e.message : e)); process.exit(1); }
 }

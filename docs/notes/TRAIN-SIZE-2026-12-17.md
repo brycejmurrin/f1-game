@@ -2,7 +2,7 @@
 
 Kind: measurement · Re-measure-by: 2027-01-07
 
-Decision: D-086. Bryce, orchestrator session 2026-12-17 ~19:16Z: "also consider dynamic train lengths maybe 8 is
+Decision: D-087. Bryce, orchestrator session 2026-12-17 ~19:16Z: "also consider dynamic train lengths maybe 8 is
 too small sometimes"; at ~19:25Z he picked **Risk-budget packing**, **Deeper stacking** and **Eject and continue**
 (not picked: self-blaming packing by disjoint test groups). Issue #13308, PR #13329.
 

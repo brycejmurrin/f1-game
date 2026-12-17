@@ -588,14 +588,14 @@ test("every circuit has a lore row, and every lore row has a circuit", () => {
   const { CircuitLore } = load();
   const onDisk = readdirSync(join(ROOT, "js/circuits"))
     .filter((f) => f.endsWith(".js")).map((f) => f.replace(/\.js$/, "")).sort();
-  const lore = CircuitLore.ids().sort();
+  const lore = CircuitLore._test.ids().sort();
   assert.deepEqual(lore.filter((id) => !onDisk.includes(id)), [], "a lore row names no circuit");
   assert.deepEqual(onDisk.filter((id) => !lore.includes(id)), [], "a circuit has no lore row");
 });
 
 test("every lore line is one spoken sentence the synth can read", () => {
   const { CircuitLore } = load();
-  for (const [id, row] of Object.entries(CircuitLore.LORE)) {
+  for (const [id, row] of Object.entries(CircuitLore._test.LORE)) {
     assert.ok(row.line, `${id} has no identity line`);
     for (const [slot, text] of Object.entries(row)) {
       const where = `${id}.${slot}`;
@@ -620,7 +620,7 @@ test("every night circuit has a night line, so the announcer has something to sa
     .filter((f) => /^ {4}night: true,/m.test(readFileSync(join(ROOT, "js/circuits", f), "utf8")))
     .map((f) => f.replace(/\.js$/, ""));
   assert.ok(nights.includes("singapore") && !nights.includes("baku") && nights.length >= 6, `only found ${nights.join(", ")}`);
-  assert.deepEqual(nights.filter((id) => !BAKED_GAP.includes(id) && !CircuitLore.LORE[id].night), [], "a night circuit has no `night` lore slot");
+  assert.deepEqual(nights.filter((id) => !BAKED_GAP.includes(id) && !CircuitLore._test.LORE[id].night), [], "a night circuit has no `night` lore slot");
 });
 
 test("Baku races in daylight by default, so its identity line is a day line", () => {
@@ -629,14 +629,14 @@ test("Baku races in daylight by default, so its identity line is a day line", ()
   const { CircuitLore } = load();
   const def = readFileSync(join(ROOT, "js/circuits", "baku.js"), "utf8");
   assert.doesNotMatch(def, /^ {4}night: true,/m, "baku defaults to night");
-  const line = CircuitLore.LORE.baku.line;
+  const line = CircuitLore._test.LORE.baku.line;
   assert.ok(line, "Baku has no identity line");
   assert.doesNotMatch(line, /\b(night|floodlit|floodlights?|dark|after dark|moon)\b/i, "Baku's identity line is a night line");
 });
 
 test("Baku names its floodlit setting only when night is selected", () => {
   const { CircuitLore } = load();
-  const night = CircuitLore.LORE.baku.night;
+  const night = CircuitLore._test.LORE.baku.night;
   assert.equal(night, "Floodlit and fast, with the barriers closer than they look at this speed.");
   for (const tod of ["day", "night"]) {
     const lines = A.script(info({ track: bakuTrack, tod }));
@@ -648,9 +648,9 @@ test("Baku names its floodlit setting only when night is selected", () => {
 // line ships with its bake: voice-pack.test.mjs).
 test("no lore line states a duration the circuit does not have (Istanbul turn eight is seconds, not a minute)", () => {
   const { CircuitLore } = load();
-  assert.ok(CircuitLore.LORE.istanbul.corner, "Istanbul lost its turn-eight line");
+  assert.ok(CircuitLore._test.LORE.istanbul.corner, "Istanbul lost its turn-eight line");
   const minute = /\b(lasts?|for) (most of |nearly |almost )?(a|one|two|\d+) minutes?\b|most of a minute/i;
-  const offenders = Object.entries(CircuitLore.LORE).flatMap(([id, row]) =>
+  const offenders = Object.entries(CircuitLore._test.LORE).flatMap(([id, row]) =>
     Object.entries(row).filter(([, text]) => minute.test(text)).map(([slot]) => `${id}.${slot}`));
   assert.deepEqual(offenders, [], "these lore lines give a corner a minute-long duration");
 });
@@ -663,7 +663,7 @@ const LORE_FALSE = [
   ["monaco", "line", /never (needed to )?change/i],               // the layout has changed many times (pool, chicane, Rascasse)
 ];
 test("lore lines state no fact the real circuit contradicts (#5372)", () => {
-  const { CircuitLore: { LORE } } = load();
+  const { CircuitLore: { _test: { LORE } } } = load();
   const wrong = LORE_FALSE.filter(([id, slot, re]) => !LORE[id]?.[slot] || re.test(LORE[id][slot])).map(([id, slot]) => `${id}.${slot}`);
   assert.deepEqual(wrong, [], "these lore lines are missing or still state the false fact");
 });

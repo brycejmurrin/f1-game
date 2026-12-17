@@ -372,11 +372,11 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       "Bash(node tools/ci/sync-pr.mjs * --push)",
       "Bash(node tools/ci/sync-pr.mjs * --push *)",
       ...["claude", "cursor", "codex"].map((l) => `Bash(git push -u origin ${l}/*)`),
-      ...["gh-body", "gh-post", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
+      ...["gh-body", "gh-post", "claim", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
         .map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
     "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, a label add " +
     "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), " +
-    "the orchestrator's body, comment and cycle tools (#12086), and the coordination reads and sends (#12338, option B: " +
+    "the orchestrator's body, comment and cycle tools (#12086), the worker's one-call claim (#13188, Bryce 2026-12-17 A-R7), and the coordination reads and sends (#12338, option B: " +
     "no blanket comment PATCH)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
   // The own-branch push allows (#12292) stay narrow: deny beats allow, so these deny rules must stay beside them.
@@ -478,10 +478,10 @@ test("5d. owner-only and orchestrator-only labels are matched case-insensitively
   assert.deepEqual(got, want);
 });
 
-// 6. A CI wait is subscribe_github_ci, then the turn ends. A long sleep, and a loop whose body polls, are refused.
+// 6. A CI wait is subscribe_pr_activity (Cursor: subscribe_github_ci), then the turn ends. A long sleep, and a loop whose body polls, are refused.
 //    `wait <pid>` and `tail --pid` stay. Text that only mentions a loop is data.
 test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", () => {
-  const POLL = /poll loop — subscribe_github_ci.*\. A background task re-invokes you when it exits; read its output once/;  // #11897 m2 (H3)
+  const POLL = /poll loop — subscribe_pr_activity for CI \(Cursor: subscribe_github_ci\).*\. A background task re-invokes you when it exits; read its output once/;  // #11897 m2 (H3)
   for (const cmd of ["sleep 20", "sleep 20.0", "sleep 20s", "  sleep 30", "command sleep 25", "FOO=1 sleep 20"]) refused(cmd, POLL);
   for (const cmd of ["sleep 19", "sleep 5", "sleep 0", "sleep 19.9"]) allowed(cmd);
   for (const cmd of [
@@ -525,9 +525,10 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
   // #12319 (#12634 m2): the refusal names the local floor's own --await route and its task notification first
-  const poll = String(run("sleep 60; cat artifacts/logs/x.log").stderr);
+  const poll = String(run("sleep 60").stderr);
   assert.ok(poll.includes("--await") && poll.includes("task notification"), poll);
   assert.ok(poll.indexOf("tooling-fast.mjs --changed") < poll.indexOf("wait-for.mjs"), poll);
+  // #13190: sleep-then-read gets the own-task refusal instead (bash-guard-retro.test.mjs)
   assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
 });
 
@@ -536,7 +537,7 @@ test("6b. bare gh run watch and gh run view --watch are polls; one-shot gh api G
   for (const cmd of ["gh run watch 1", "gh run watch 12345", "gh run view 1 --watch", "gh run view 9 --watch --exit-status"]) {
     const r = run(cmd);
     assert.equal(r.status, 2, cmd + "\n" + r.stderr);
-    assert.equal(String(r.stderr).includes("poll loop — subscribe_github_ci") && String(r.stderr).includes(one), true, cmd + "\n" + r.stderr);
+    assert.equal(String(r.stderr).includes("poll loop — subscribe_pr_activity") && String(r.stderr).includes(one), true, cmd + "\n" + r.stderr);
   }
   for (const cmd of ["gh run watch --help", "gh api repos/a/b/pulls/1", "gh api repos/a/b/actions/runs/1", "gh run view 1", "gh run view 1 --log", "gh run list"])
     allowed(cmd);
@@ -665,4 +666,23 @@ test("#10480: the force-push refusal cites a real AGENTS.md section", () => {
   const cites = [...src.matchAll(/AGENTS\.md[^§"\n]{0,20}§([A-Z][\w &]*?)(?= step| \d|[:;).])/g)].map((m) => m[1].trim());
   assert.ok(cites.length > 0, "bash-guard.py cites AGENTS.md sections");
   for (const c of cites) assert.ok([...heads].some((h) => h === c || h.startsWith(c)), `AGENTS.md has no section '${c}'`);
+});
+
+test("3d. #13184 D1: reset --hard / checkout -B of the current branch is refused while it is ahead of its upstream", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "ahead-"));
+  try {
+    const git = (...a) => { const r = spawnSync("git", a, { cwd: path.join(dir, "w"), encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+    spawnSync("git", ["init", "-q", "--bare", path.join(dir, "o.git")]);
+    spawnSync("git", ["clone", "-q", path.join(dir, "o.git"), path.join(dir, "w")]);
+    git("config", "user.email", "t@t"); git("config", "user.name", "t"); git("checkout", "-q", "-b", "b");
+    git("commit", "-q", "--allow-empty", "-m", "one"); git("push", "-q", "-u", "origin", "b");
+    const at = { cwd: path.join(dir, "w") };
+    for (const cmd of ["git reset --hard origin/b", "git checkout -B b origin/b", "git switch -C b origin/b"]) allowed(cmd, at);  // even
+    git("commit", "-q", "--allow-empty", "-m", "two");                                                                         // ahead 1
+    for (const cmd of ["git reset --hard origin/b", "git reset --hard HEAD~1", "git -C . reset --hard origin/b", "git checkout -B b origin/b",
+      "git switch -C b origin/b", "git switch --force-create=b origin/b", "git status && git reset --hard origin/b"])
+      refused(cmd, /would drop 1 commit\(s\).*format-patch/, at);
+    for (const cmd of ["git reset --hard", "git reset --hard HEAD", "git reset --soft origin/b", "git checkout -B other origin/b",
+      "git switch -C other", "git reset --help"]) allowed(cmd, at);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

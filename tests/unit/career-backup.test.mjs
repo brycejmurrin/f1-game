@@ -117,7 +117,12 @@ function loadHarness(options = {}) {
   vm.runInContext(src("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
   ensureM4(ctx);
   vm.runInContext(src("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
-  vm.runInContext(src("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
+  let careerBackupSrc = readFileSync(join(ROOT, "js/career/career-backup.js"), "utf8");
+  if (typeof options.patchCareerBackupSrc === "function") {
+    careerBackupSrc = options.patchCareerBackupSrc(careerBackupSrc);
+    vm.runInContext("var __dailyMergeClean = 0;", ctx);
+  }
+  vm.runInContext(careerBackupSrc.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/career/career-backup.js") });
   // The MY TEAM identity is shape-gated by the GARAGE file's garageValue.
   if (options.settingsExport !== false) {
     ensureM4(ctx);
@@ -2615,7 +2620,11 @@ test("#6605 r5: backup pointer is not written for a skipped (empty) row", () => 
 test("#6544 r3: exportAll turns a synchronous throw into a rejection", async () => {
   const h = loadHarness();
   fillSix(h);
-  h.ctx.Blob = function () { throw new Error("blob"); };
+  const baseGet = h.store.get.bind(h.store);
+  h.store.get = (key, def) => {
+    if (key === "season") throw new Error("sync");
+    return baseGet(key, def);
+  };
   let p;
   assert.doesNotThrow(() => { p = h.CareerBackup.exportAll(); });
   await assert.rejects(p);
@@ -3016,4 +3025,53 @@ test("#12680 X1: with restore points loaded, applyWithUndo captures the saved sl
   assert.equal(items.length, 1);
   assert.equal(items[0].reason, "before-import");
   assert.equal(JSON.parse(items[0].json).money, 120, "the restore point holds the replaced save");
+});
+
+// #12927 — export cap vs SaveFile.write, badge merge junk, single daily merge on import
+test("#12927 R3: export accepts an envelope whose indent-2 size exceeds MAX_BYTES when SaveFile.write fits", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  const day = "2026-10-16";
+  const classes = {};
+  for (let i = 0; i < 75000; i++) {
+    classes[JSON.stringify({ bias: i })] = { best: 90 + (i % 10), laps: 1 + (i % 3) };
+  }
+  const daily = { days: { [day]: { best: 90, laps: 9, classes } } };
+  h.store.set("daily.v1", daily);
+  const exported = await h.CareerBackup.exportAll();
+  assert.equal(exported.ok, true, JSON.stringify(exported));
+  const text2 = h.CareerBackup.serialize(exported.envelope);
+  assert.ok(new Blob([text2]).size > h.CareerBackup.MAX_BYTES, "indent-2 envelope exceeds legacy export gate");
+  const SF = vm.runInContext("SaveFile", h.ctx);
+  const w = SF.write({ career: exported.envelope }, { exportedAt: exported.envelope.exportedAt, build: exported.envelope.build });
+  assert.equal(w.ok, true, JSON.stringify(w));
+  assert.ok(w.bytes <= SF.MAX_BYTES, "indent-1 apex26-save stays within ENVELOPE_CAP");
+});
+
+test("#12927 R4: mergeBadges drops a junk local timestamp, not a real unlock", () => {
+  const h = loadHarness();
+  const merge = vm.runInContext(
+    'CareerBackupMerge.create({ cleanExtra: (n,v) => ({ ok: true, value: v }), DAY_RE: /^\\d{4}-\\d{2}-\\d{2}$/ })',
+    h.ctx,
+  );
+  const junk = merge.mergeBadges({ v: 1, got: { x: null } }, { v: 1, got: {} });
+  assert.equal(Object.hasOwn(junk.got, "x"), false);
+  const kept = merge.mergeBadges({ v: 1, got: { real: 42 } }, { v: 1, got: {} });
+  assert.equal(kept.got.real, 42);
+});
+
+test("#12927 R5: one applyWithUndo import cleans daily extra three times, not six", async () => {
+  const patch = (srcText) => srcText
+    .replace('let local = cleanExtra("daily"', '__dailyMergeClean++; let local = cleanExtra("daily"')
+    .replace('const incoming = cleanExtra("daily"', '__dailyMergeClean++; const incoming = cleanExtra("daily"')
+    .replace('const merged = cleanExtra("daily"', '__dailyMergeClean++; const merged = cleanExtra("daily"');
+  const h = loadHarness({ patchCareerBackupSrc: patch });
+  fillSix(h);
+  const envelope = h.CareerBackup.build();
+  envelope.daily = { days: { "2026-10-16": { best: 91, laps: 2, classes: {} } } };
+  h.store.set("daily.v1", { days: { "2026-10-16": { best: 90, laps: 1, classes: {} } } });
+  vm.runInContext("__dailyMergeClean = 0;", h.ctx);
+  const r = await h.CareerBackup.applyWithUndo(envelope);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(vm.runInContext("__dailyMergeClean", h.ctx), 3);
 });
