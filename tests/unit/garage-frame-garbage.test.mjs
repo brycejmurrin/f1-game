@@ -295,11 +295,10 @@ it("m1: 60 stepPreview frames (PREVIEW IN and OUT) refill one pose, each equal t
       window: { addEventListener() {} } });
     loadDom(ctx);
     sliceRun("js/garage/setup-camera.js", "// THE ARRIVAL PREVIEW", "const arrivalCar", ctx);
-    const playing = () => vm.runInContext("preview", ctx);
     assert.equal(vm.runInContext("startArrivalPreview", ctx)(dir, { focus() {} }), true, dir + ": starts");
     const step = vm.runInContext("stepPreview", ctx), poses = new Set(), eyes = new Set();
     for (let i = 0; i < 60; i++) {
-      const pose = step(1 / 60), p = playing();
+      const pose = step(1 / 60), p = vm.runInContext("preview", ctx);
       poses.add(pose); eyes.add(pose.eye); eyes.add(pose.aim);
       assert.deepEqual({ ...pose }, { ...Arrival.poseFor(p.dir)(Math.min(p.t, Arrival.duration(p.cfg, p.dir)), p.cfg, false) }, `${dir} frame ${i}`);
     }

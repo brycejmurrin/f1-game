@@ -425,7 +425,7 @@ function previewEdit(on) {
 function refreshPreview() {
   if (!preview) return;
   preview.cfg = GarageArrival.carryPlayback(preview.cfg, previewCfg(preview.sequence));
-  preview.phases = null;
+  preview.phases = preview.pose = null;
   preview.t = Math.min(preview.t, previewLen(preview));
   previewSync();
 }
@@ -434,7 +434,7 @@ function startArrivalPreview(dir, btn) {
   const d = dir === "pitExit" || dir === "out" ? "out" : dir === "home" ? "home" : "in";
   // From EDIT, PREVIEW IN / OUT switch the running preview's direction.
   if (preview && preview.editing) {
-    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, phases: null, t: 0, btn: btn || preview.btn });
+    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, phases: null, pose: null, t: 0, btn: btn || preview.btn });
     previewEdit(false); previewPause(false);
     return true;
   }
