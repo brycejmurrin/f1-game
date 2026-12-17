@@ -734,7 +734,7 @@ export function staleBaseLine(base) {
 /** Wall-time estimate above which --changed prints the background-with-log hint. */
 export const LONG_RUN_MS = 120_000;
 export const LONG_RUN_HINT =
-  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg (prints the waiter to arm; then --last) (tool cap is 600 s)";
+  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await (starts or attaches, blocks, prints the verdict) (tool cap is 600 s)";
 
 /* GUARDS SEED (friction retro 2026-12-08 r2 row 7: "guards: cache miss" right after a green floor). The pre-commit
  * hook's cache (tools/ci/guards-verdict.mjs) holds the `git write-tree` of a tree that passed test:guards; a
@@ -945,7 +945,7 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 
 /** --last: the verdict-bearing lines of a floor log. → { code, lines }: 0 passed, 1 failed (or the run died),
  *  2 no log, 3 no verdict yet. Pure over the log text (null = no log). */
-export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null) {
+export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null, { repeat = false } = {}) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
   const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|routed |coupled: |guards-seed: |FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
@@ -961,7 +961,33 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
       `${progress.completed}/${progress.total} completed, ${progress.failed} failed, ${progress.activeCount} active${progress.active.length ? ` (${progress.active.map((file) => JSON.stringify(file)).join(", ")})` : ""}`;
     lines.push(`[tooling-fast] progress: ${summary} as of ${new Date(progress.updatedAt).toISOString()}`);
   }
-  return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
+  const still = `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""});`;
+  // A repeat --last on the same live run is a hand poll (#12857 m1: 1,022 calls in one Codex batch): name only the
+  // one call that blocks on it, never the waiter again.
+  if (repeat) return { code: 3, lines: [...lines, `${still} polled again: block on it in ONE call (attaches to the live run): ${AWAIT_COMMAND}`] };
+  return { code: 3, lines: [...lines, `${still} arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
+}
+
+/** The one-call floor wait a repeat --last names (#12857 m1). */
+export const AWAIT_COMMAND = "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await";
+/** A second --last on the same live run within this window counts as a repeat. */
+export const LAST_REPEAT_MS = 5 * 60_000;
+
+/** The live run a floor log holds: its `--bg start` line (unique per start: time + progress id), else null. Pure. */
+export const floorRunKey = (text) => /^\[tooling-fast\] --bg start .*$/m.exec(String(text || ""))?.[0] ?? null;
+
+/** Is this --last a repeat on the same live run? Reads, then rewrites, the marker `{ log, run, at }`. A run with a
+ *  verdict, or no live pid, is never a repeat (and clears nothing: the next live run has a new key). → boolean.
+ *  `read`/`write`/`now` are seams for the unit test. */
+export function lastRepeat(text, log, livePid, { marker = path.join(ROOT, "artifacts/run/tooling-fast-last.json"), now = Date.now(),
+  read = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } },
+  write = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)); } catch { /* best effort */ } } } = {}) {
+  const run = floorRunKey(text);
+  if (!livePid || !run || hasVerdict(text)) return false;
+  const prev = read(marker);
+  const repeat = Boolean(prev && prev.log === log && prev.run === run && Number.isFinite(prev.at) && now - prev.at < LAST_REPEAT_MS);
+  write(marker, { log, run, at: now });
+  return repeat;
 }
 
 /** A floor log that names a --bg start and no verdict, written to in the last `freshMs`: a run being started. */
@@ -1139,7 +1165,8 @@ if (isMain) {
     let text = null;
     try { text = fs.readFileSync(log, "utf8"); } catch { /* no log: exit 2 with the hint */ }
     const pid = liveFloorPid();
-    const r = lastReport(text, path.relative(ROOT, log), pid, readFloorProgress(text, pid));
+    const rel = path.relative(ROOT, log);
+    const r = lastReport(text, rel, pid, readFloorProgress(text, pid), { repeat: lastRepeat(text, rel, pid) });
     for (const l of r.lines) console.log(l);
     process.exit(r.code);
   }

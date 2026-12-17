@@ -123,6 +123,11 @@ refuses a live non-Codex lease (the tool's check); whether to adopt at all is th
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its **Codex CI** line: one
 `ci-watch.mjs --once` checkpoint per wake, never `actions/*` through the connector).
+- **Floor in one call.** Run the floor as AGENTS.md loop step 3 says (its `--await` form): it starts the run (or
+  attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat `--last` on a live
+  run prints only the `--await` line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
+  `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
+  §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
   [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
   State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
