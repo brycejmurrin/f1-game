@@ -1117,9 +1117,10 @@ function lowDataLink() {
 function scheduleIdle(fn, timeoutMs) {
   const ms = timeoutMs != null ? timeoutMs : 2000;
   idleQueued++;   // idle() stays false until this prefetch callback has run
-  const run = () => { try { fn(); } finally { idleQueued--; } };
-  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: ms });
-  else setTimeout(run, Math.min(ms, 800));
+  const call = fn;
+  fn = () => { try { call(); } finally { idleQueued--; } };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: ms });
+  else setTimeout(fn, Math.min(ms, 800));
 }
 
 function raceAssets() {
