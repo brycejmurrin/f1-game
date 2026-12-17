@@ -31,7 +31,10 @@ ownership rules skill `steward` §Lane 3 points at.
   labels still refuse. Right before the flip, `gh-body.mjs --stand-down --pr <n>` exits 1 if the owner pushed since
   the adopt: flip nothing. Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
-  The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
+  The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). When the comment is
+  refused or unverified it rolls its own lease back (exit 3, owner line unchanged; #12853): re-run `--adopt`. A refusal
+  names the blocking label and its next step. A Codex lease is adoptable while live: ping the live Codex owner on the
+  PR before the takeover, so it does not push a tested commit onto a PR it no longer owns. A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:
   `--adopt` reads the head's check runs, its newest `gate` status and `mergeable_state`, takes the lease on a failed
   check, a refused `gate` or a conflict, and writes the reason on the adopt comment's `reason:` line; on a green car
