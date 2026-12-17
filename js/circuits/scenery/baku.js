@@ -633,7 +633,9 @@
       along(0.58, 0.96, 6, (k, spacing) => {
         const q = anchor(k, -1, 4.85);
         if (onTrack(q.c[0], q.c[2], 0.5)) return;
-        addBox(out, vadd(q.c, q.u, 0.15), [0.5, 1.5, spacing * 0.9], [1.1, 0.62, 0.18], [q.r, q.u, q.t]);
+        // 0.2 (was 0.15): at 0.15 a strip's sunk underside stood 19 mm off a lamp's
+        // light-pool underside and fought from 170 m at near 0.09 (#12815).
+        addBox(out, vadd(q.c, q.u, 0.2), [0.5, 1.5, spacing * 0.9], [1.1, 0.62, 0.18], [q.r, q.u, q.t]);
       });
       // Sparse decorative balusters (thinned — was 32)
       for (let i = 0; i < 12; i++) {
@@ -660,9 +662,11 @@
       // lit:false — with theme city dress excluded on +1 (#3340), cityFront's
       // night neon band vs drawFace detail was unmasked as coplanar growth.
       // Towers / billboards still light the boulevard; façades stay readable.
-      // The flat seafront starts at T16.
+      // The flat seafront starts at T16. Step 22 (was 20): at 20 a tower's plinth
+      // overhung its neighbour's footprint on the flat seafront, the two
+      // undersides 3-18 mm apart (frac ~0.675), fighting from 165 m at near 0.09 (#12815).
       cityFront(0.663, 0.738, 1, 14, {
-        minH: 40, maxH: 100, depth: 20, step: 20,
+        minH: 40, maxH: 100, depth: 20, step: 22,
         palette: GLASS_PAL, lit: false, windowCol: WIN_COOL, floor: 4,
       });
       // Gap 48 (was 14): night_pass orbit at frac≈0.833 (az 45, dist 40) sits
