@@ -99,7 +99,7 @@ import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
-import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
+import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived, fleetRole } from "./lib/roles.mjs";
@@ -289,6 +289,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       adoptedUnleased: ownershipReadError ? null : adoptedUnleased(pr.body, it.comments, pr.number)?.session || null,
       ...(ownershipReadError ? { ownershipReadError } : {}),
       url: pr.html_url || "",
+      issues: linkedIssues(pr.body).sort((a, b) => a - b),
+      closes: closingIssues(pr.body).sort((a, b) => a - b),
       ...(it.readError ? { readError: it.readError } : {}),
     };
     row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;

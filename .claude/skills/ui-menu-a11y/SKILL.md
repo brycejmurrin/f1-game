@@ -19,7 +19,7 @@ and fixed here; **css-play** supplies the edit loop and owns a tweak on one NAME
 | HUD fit (dock/lane overlap, clip) | `js/ui/hud-fit.js` | `fitHud`, `phoneFitStampSync` |
 | HUD layout prefs | `js/ui/hud-layout.js`, `js/ui/hud-elements.js`, `js/ui/dock-layout.js` | `HudLayout.apply`, `HudElements.apply` (both call `GameHud.invalidateFit()`) |
 | Strategy/tyre HUD panels | `js/ui/hud-strategy.js`, `js/ui/hud-tyres.js` | Opt-in race panels — not the main tower |
-| Layer / Escape gate | `js/ui/layers.js`, `js/ui/modal.js`, `js/ui/menu-nav.js`, `js/ui/settings-tabs.js` | `UiLayers.top()`, `anyOpen()`; `TopModal.claimEscape`; `MenuNav`; `SettingsNav.back()`; driving keys gated with **input-controls** |
+| Layer / Escape gate | `js/ui/layers.js`, `js/ui/modal.js`, `js/ui/menu-nav.js`, `js/ui/settings-tabs.js` | `UiLayers.top()`, `anyOpen()`; `TopModal.claimEscape`; `MenuNav`; `back()` on the live `SettingsNav.create(…)` instance (`settingsNav`, `js/game.js`; the frozen `SettingsNav` has none); driving keys gated with **input-controls** |
 | Shape / a11y state | `js/ui/sheet-shape.js`, `js/ui/aria-state.js`, `js/ui/scroll-fade.js` | `SheetShape` density, `AriaState.ROOTS`, `ScrollFade.SCREENS` |
 | Agent probes (HUD/menu) | `js/agent/apex.js` | `__apex.render({what:"view"|…})`, `physState()`, `inputState()` (gate + focus), `agentHelp()` manifest |
 | UI scale | `js/ui/scale.js` | the scale knob and `zoom` (workflow step 7) |

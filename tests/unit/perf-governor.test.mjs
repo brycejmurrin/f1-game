@@ -2188,3 +2188,25 @@ test("computeBound is inspectable from __apex.perf() beside scaleFutile and tier
   bound = true;
   assert.equal(api.perf().computeBound, true, "__apex.perf() reports the governor's latch");
 });
+
+test("#13025 m1: the GPU-timer consumer checks its cheap flags before asking GfxQuality.hasShedExtras()", () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  let calls = 0;
+  globalThis.GfxQuality = { hasShedExtras: () => { calls++; return true; }, SHED_ORDER: [], setShed: (n) => n, feature: () => false };
+  try {
+    const PerfGov = eval(SRC + ";PerfGov");
+    const gfx = { isMobile: false, __tlx: {}, getRenderScale: () => 1, setRenderScale: () => false, gpuTimer: () => ({}), gpuMs: () => 0 };
+    PerfGov.init(gfx);
+    // Not live (before the first race tick, and after a race disarms): no query on any sync.
+    for (let i = 0; i < 50; i++) { PerfGov.setTierHold(i % 2 === 0); PerfGov.sentinelArm(false); }
+    assert.equal(calls, 0, "hasShedExtras() ran while _live was false");
+    // Live but the ladder held: the per-tick sync short-circuits too.
+    PerfGov.setTierHold(true);
+    for (let i = 0; i < 200; i++) PerfGov.tick(16.7);
+    assert.equal(calls, 0, "hasShedExtras() ran every tick under a tier hold");
+    // Live and unheld: the query is the deciding term, so it runs.
+    PerfGov.setTierHold(false);
+    assert.ok(calls > 0, "the live, unheld consumer still asks");
+  } finally { delete globalThis.GfxQuality; }
+});

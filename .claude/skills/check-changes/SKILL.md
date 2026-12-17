@@ -79,8 +79,8 @@ a floor or a browser run holds the box; wait for that `wait:` line, then retry o
 
 The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extensions; two calls: rule 12).
 
-- **Already red?** `node tools/ci/deploy.mjs --train` prints the deploy branch's last ci /
-  pages / nightly conclusions; agent `verify-agent` (a subagent, not a CLI) with `--base <ref>` in its brief answers `DELTA: same-red |
+- **Already red?** `node tools/ci/deploy.mjs --train` prints the deploy branch's last pages
+  and nightly conclusions; agent `verify-agent` (a subagent, not a CLI) with `--base <ref>` in its brief answers `DELTA: same-red |
   new-on-session | already-red-on-ref`; a red you did not cause → skill `steward` §Red.
   A baseline comparison with no selected checks or unread results is unknown;
   both scoped runs green means no red, not a pre-existing failure.
