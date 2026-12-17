@@ -1402,12 +1402,7 @@ body:not(.desktop) #cs-photo {
   padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--carbon);
   border: 1px solid var(--card-line);
-  /* no backdrop-filter: these chips sit over the garage's LIVE turntable
-     canvas (renderSetupPreview spins the car every frame), so a blur here
-     makes the compositor re-snapshot and re-blur the backdrop every frame
-     on the screen you sit on longest outside a race. Same call hud.css and
-     overlays.css already make over the race canvas; the tinted bg, raised
-     a little to compensate, carries the look. */
+  /* no backdrop-filter over the live turntable canvas: the reason is on :is(#cs-cam, #cs-photo, #cs-aero) above. */
   max-width: 100%;
 }
 #cs-cam-panel[hidden] { display: none; }
@@ -1608,12 +1603,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
   padding: var(--vb-pad, 5px 9px); border-radius: var(--r-sm);
   background: var(--plate-strong); color: var(--text);
   border: 1px solid var(--card-line);
-  /* no backdrop-filter: these chips sit over the garage's LIVE turntable
-     canvas (renderSetupPreview spins the car every frame), so a blur here
-     makes the compositor re-snapshot and re-blur the backdrop every frame
-     on the screen you sit on longest outside a race. Same call hud.css and
-     overlays.css already make over the race canvas; the tinted bg, raised
-     a little to compensate, carries the look. */
+  /* no backdrop-filter over the live turntable canvas: the reason is on :is(#cs-cam, #cs-photo, #cs-aero) above. */
   /* A fixed chip, one rung under the bar's buttons (--cs-chip-h on #cs-stack, #5202). It was --chip-h on
      touch, which the GARAGE look's BUTTON SIZE scales: 60 px chips at 125 % left two of the panel's five rows
      on screen at 852x393. */
