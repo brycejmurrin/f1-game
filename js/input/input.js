@@ -2805,6 +2805,14 @@ const Input = (function () {
       canvas.addEventListener("lostpointercapture", function () {
         lookMouseDown = false;
       });
+      // Touch steering lives in this guard too: unguarded, a null canvas threw before the pad wiring (#12884).
+      // Passive: it only READS positions and never calls preventDefault (the
+      // touch listeners below own that), so the compositor need not wait on it.
+      canvas.addEventListener("pointermove", onCanvasPointerMove, { passive: true });
+      canvas.addEventListener("touchstart", onTouchStart, { passive: false });
+      canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+      canvas.addEventListener("touchend", onTouchEnd, { passive: false });
+      canvas.addEventListener("touchcancel", onTouchEnd, { passive: false });
     }
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", function () {
@@ -2848,14 +2856,6 @@ const Input = (function () {
     };
     window.addEventListener("touchend", noFingers, { capture: true, passive: true });
     window.addEventListener("touchcancel", noFingers, { capture: true, passive: true });
-
-    // Passive: it only READS positions and never calls preventDefault (the
-    // touch listeners below own that), so the compositor need not wait on it.
-    canvas.addEventListener("pointermove", onCanvasPointerMove, { passive: true });
-    canvas.addEventListener("touchstart", onTouchStart, { passive: false });
-    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
-    canvas.addEventListener("touchend", onTouchEnd, { passive: false });
-    canvas.addEventListener("touchcancel", onTouchEnd, { passive: false });
 
     wireHold("btn-throttle", function (v, arrived, pid) {
       // Toggle on the DOWN edge only: the matching up-edge must not undo it, and
@@ -2992,7 +2992,7 @@ const Input = (function () {
     btnSteerLeftVal = btnSteerRightVal = 0;
     btnSteerVal = 0; btnSteerT = 0;
     btnSteerSeq = btnSteerLeftSeq = btnSteerRightSeq = 0;
-    speedStdOverride = null;
+    // speedStdOverride stays: only setSpeedStd(null) unpins (#12884).
     keyLeft = keyRight = keyBrake = keyThrottle = false;
     keySteerVal = 0;
     keySteerT = 0;
