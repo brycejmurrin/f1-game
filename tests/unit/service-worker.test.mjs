@@ -2417,6 +2417,33 @@ test("a reused body already stamped verified is copied with no digest; an unstam
   assert.equal(cur.get(`${ORIGIN}/${entry}?v=${entryHash}`).headers.get("X-Apex-Verified-Sha256"), entryHash);
 });
 
+// #13066 R4: caches.match(url) returns the first copy across all caches; a bad one there must not end the reuse
+// while another generation holds good bytes. apex26-320 is created first, so a creation-order walk meets it first.
+test("install reuse skips an old generation's bad bytes for a newer generation's good copy, with no fetch", async () => {
+  const monza = hash12("body of js/circuits/monza.js");
+  const key = `${ORIGIN}/js/circuits/monza.js?v=${monza}`;
+  const seen = [];
+  const h = createHarness({ fetchImpl: lazyShellFetch({ "js/circuits/monza.js": monza }, seen) });
+  h.stores.set("apex26-320", new Map([[key, new Response("stale bytes filed under the new key")]]));
+  h.stores.set("apex26-321", new Map([[key, new Response("body of js/circuits/monza.js")]]));
+  await h.lifecycleEvent("install").done();
+  assert.ok(!seen.some((u) => u.startsWith("js/circuits/monza.js")), "the good copy is reused: no network fetch");
+  const hit = h.stores.get("apex26-322").get(key);
+  assert.equal(await hit.clone().text(), "body of js/circuits/monza.js", "the newer generation's good bytes are copied");
+  assert.equal(hit.headers.get("X-Apex-Verified-Sha256"), monza);
+});
+
+test("reusePinned copies a path-pinned file from another generation, never from the one being filled", async () => {
+  const h = createHarness();
+  const rel = "vendor/three-0.187.0/three.core.min.js";
+  h.stores.set("apex26-321", new Map([[`${ORIGIN}/${rel}`, new Response("three-core")]]));
+  const cache = await h.context.caches.open("apex26-322");
+  assert.equal(await h.context.reusePinned(cache, rel, "apex26-322"), true, "reused with no fetch (the harness fetch rejects)");
+  assert.equal(await h.stores.get("apex26-322").get(`${ORIGIN}/${rel}`).clone().text(), "three-core");
+  const empty = await h.context.caches.open("apex26-323");
+  assert.equal(await h.context.reusePinned(empty, "vendor/" + "absent-1.2.3/x.js", "apex26-323"), false, "no copy anywhere: the network path runs");
+});
+
 // #11300 H1: offline retry refuses a js/ key that is not 12-hex, so an optional keyed by the deploy's lazy map
 // (tools/ci/bump-cache.mjs) is the one it can fill after an install miss. Any stamped seed shows it; the overlay
 // pair the bug hit is pinned on the stamper side (load-order.test.mjs).
