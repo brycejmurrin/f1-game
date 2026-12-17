@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars, firstAsk, speculativeStack, TRAIN_MARK } from "../../tools/ci/leg-early-exit.mjs";
+import { upstreamRed, STOP_ON, watchVerdict, kickArgs, watchRun, newestCiRun, ciRunJobs, trainStale, staleLine, runPr, movedCars, firstAsk, speculativeStack, TRAIN_MARK, resolveWatchPr } from "../../tools/ci/leg-early-exit.mjs";
 import { isStackPr, renderManifest, TRAIN_MARK as MERGE_TRAIN_MARK } from "../../tools/ci/merge-train.mjs";
 
 const ciWorkflow = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
@@ -343,4 +343,26 @@ test("#10763 run PR and moved-car helpers", () => {
   assert.equal(runPr({ GITHUB_REF: "refs/pull/42/merge" }), 42);
   assert.equal(runPr({ GITHUB_REF: "refs/heads/train/x" }), null);
   assert.deepEqual(movedCars({ cars: [{ pr: 1, head: "a".repeat(40) }] }, new Map([[1, "A".repeat(40)]])), [], "sha case is ignored");
+});
+
+test("7802333410: an empty workflow_run PR resolves from HEAD_REF, else one warning line and nothing watched", () => {
+  const env = { GITHUB_REPOSITORY: "o/r", HEAD_REF: "train/t1" };
+  const calls = [];
+  const gh = (pulls) => (args) => { calls.push(args[1]); return pulls === null ? { status: 1, stdout: "" } : { status: 0, stdout: JSON.stringify(pulls) }; };
+  const pull = (number, ref = "train/t1") => ({ number, head: { ref } });
+  const warn = (tail) => ({ error: `::warning::train-red-watch: ${tail}; nothing watched` });
+  assert.deepEqual(resolveWatchPr({ pr: "42", env, gh: gh([]) }), { pr: "42" }, "a given PR reads nothing");
+  assert.deepEqual(calls, []);
+  assert.deepEqual(resolveWatchPr({ pr: "", env, gh: gh([pull(7)]) }), { pr: "7" });
+  assert.deepEqual(calls, ["repos/o/r/pulls?state=open&base=claude%2Ff1-game-project-26h3ng&head=o%3Atrain%2Ft1&per_page=2"]);
+  const cases = [
+    [[], "no PR on the CI run and 0 open PRs for train/t1"],
+    [null, "no PR on the CI run and an unreadable PR list for train/t1"],
+    [[pull(7), pull(8)], "no PR on the CI run and 2 open PRs for train/t1"],
+    [[pull(7, "train/other")], "no PR on the CI run and 0 open PRs for train/t1"],
+  ];
+  for (const [pulls, tail] of cases) assert.deepEqual(resolveWatchPr({ pr: "", env, gh: gh(pulls) }), warn(tail));
+  assert.deepEqual(resolveWatchPr({ pr: "", env: { GITHUB_REPOSITORY: "o/r", HEAD_REF: "feature/x" }, gh: gh([]) }),
+    warn('no PR on the CI run and HEAD_REF "feature/x" is not a train/ branch'));
+  assert.deepEqual(resolveWatchPr({ pr: "abc", env, gh: gh([]) }), warn('--watch needs the train PR number (got "abc")'));
 });
