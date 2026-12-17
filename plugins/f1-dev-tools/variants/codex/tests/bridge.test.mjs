@@ -17,11 +17,16 @@ function fixture(t, gateway) {
   if (gateway) fs.writeFileSync(path.join(root, 'tools/mcp/output-level-mcp.sh'), 'printf "gateway:%s:%s:" "$1" "$2"\nshift 3\nexec "$@"\n');
   return root;
 }
-function run(root) {
+function run(root, cwd = os.tmpdir()) {
   const env = {...process.env, F1_GAME_CHECKOUT: root};
   delete env.APEX_GAME_CHECKOUT;
-  return spawnSync(process.execPath, [entry], {cwd:os.tmpdir(), env, encoding:'utf8', timeout:5000});
+  return spawnSync(process.execPath, [entry], {cwd, env, encoding:'utf8', timeout:5000});
 }
+test('#12861 m1: a shell that starts at / finds the checkout through F1_GAME_CHECKOUT alone', t => {
+  const result = run(fixture(t, false), '/');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, 'wrapper:serve');
+});
 test('explicit nested path cannot silently select its parent checkout', t => {
   const root = fixture(t, false);
   const nested = path.join(root, 'nested'); fs.mkdirSync(nested);
