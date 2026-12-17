@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
@@ -1916,4 +1916,37 @@ test("lineage: block-named fleet sessions read FLEET, anchors are listed as ANCH
   const json = [];
   main(["lineage", "--blocks", "b", "--sessions", "s", "--json"], { log: (l) => json.push(l), read: (f) => files[f] });
   assert.deepEqual(JSON.parse(json[0]).anchors.map((a) => a.id), ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
+});
+
+test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split; split renders as SPLIT: and is CONTINUE-only", () => {
+  const C = KIND_SPECS["CONTINUE PR"];
+  const prior = [
+    { id: "session_a", status_bucket: "completed", archived: true, tags: ["apex:pr-6349"], title: "x" },
+    { id: "session_b", status_bucket: "failed", tags: [], title: "CONTINUE PR #6349 relaunch" },
+    { id: "session_c", status_bucket: "working", tags: ["apex:pr-63490"], title: "CONTINUE PR 63490" },
+    { id: "session_d", status_bucket: "working", tags: ["apex:issue-6349"], title: "ISSUE 6349" },
+  ];
+  assert.equal(RELAUNCH_CAP, 2);
+  assert.equal(priorLaunches(6349, prior), 2, "tag or title, archived rows count; other PRs and the ISSUE launch do not");
+  assert.equal(priorLaunches(6349, [prior[0], prior[0]]), 1, "one session counts once");
+  assert.equal(relaunchRefusal(C, prior.slice(0, 1)), null, "one prior launch: the second goes");
+  assert.equal(relaunchRefusal(C, prior).startsWith("= brief relaunch-refused — PR #6349 already had 2 CONTINUE launch(es)"), true);
+  assert.equal(relaunchRefusal({ ...C, split: "only the tests/ half; js/ waits" }, prior), null);
+  assert.equal(relaunchRefusal(KIND_SPECS.ISSUE, prior), null, "only a CONTINUE PR is capped");
+  assert.deepEqual(specProblems({ ...C, split: "a\nb" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  assert.deepEqual(specProblems({ ...KIND_SPECS.ISSUE, split: "x" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "brief-relaunch-test-"));
+  try {
+    const sf = path.join(dir, "sessions.json");
+    fs.writeFileSync(sf, JSON.stringify({ data: prior }));
+    const run = (spec) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--sessions", sf], { log: (l) => out.push(l), read: () => JSON.stringify(spec) }); return [rc, out.join("\n")]; };
+    let [rc, out] = run(C);
+    assert.equal(rc, 1, out);
+    assert.equal(out.split("\n").at(-1), relaunchRefusal(C, prior), "the reason is the last line");
+    assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+    [rc, out] = run({ ...C, split: "only the tests/ half" });
+    assert.equal(rc, 0, out);
+    assert.equal(lineOf(out, "SPLIT:"), "SPLIT: only the tests/ half (this PR's third or later launch: work only this part, then hand off)");
+    assert.equal(run(KIND_SPECS.ISSUE)[0], 0, "an ISSUE is not counted");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
