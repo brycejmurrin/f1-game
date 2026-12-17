@@ -1558,6 +1558,9 @@ async function carryRuntime(cache, name) {
   // table does not name keeps the revalidated carry below.
   const assets = new Map();
   for (const k of sources) {
+    // A sweep can delete k after the keys() read above; open() would recreate it empty
+    // and leave it until the next sweep (#13064 R7). has() never creates a cache.
+    if (!await caches.has(k)) continue;
     const src = await caches.open(k);
     for (const req of await src.keys()) {
       const url = new URL(req.url);
@@ -1882,6 +1885,9 @@ self.addEventListener("install", (event) => {
 // re-runs it anyway; hashed entries already present are reused, not refetched.
 const REPAIR_RETRY_MS = 10 * 60 * 1000;
 let _repair = null, _repairOk = "", _repairFailedAt = -Infinity;
+// A force asked for while a normal attempt is in flight runs once that attempt ends,
+// instead of joining it and losing the flag (#13064 R6).
+let _repairForced = false, _repairForceNext = false;
 function ownBuild() {
   try { return Number(new URL(self.location.href).searchParams.get("v")); } catch (_) { return NaN; }
 }
@@ -1897,12 +1903,25 @@ async function repairGeneration(force) {
   _repairOk = name;
   return true;
 }
+function repairOnce(force) {
+  return repairGeneration(force)
+    .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; });
+}
 function maybeRepair(force) {
-  if (!_repair) {
-    _repair = repairGeneration(force === true)
-      .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; })
-      .finally(() => { _repair = null; });
+  const forced = force === true;
+  if (_repair) {
+    if (forced && !_repairForced) _repairForceNext = true;
+    return _repair;
   }
+  _repairForced = forced;
+  _repair = repairOnce(forced)
+    .then(async (done) => {
+      if (!_repairForceNext) return done;
+      _repairForceNext = false;
+      _repairForced = true;
+      return (await repairOnce(true)) || done;
+    })
+    .finally(() => { _repair = null; _repairForced = false; _repairForceNext = false; });
   return _repair;
 }
 
@@ -2092,7 +2111,9 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       // a slow CacheStorage write may hold a successful download hostage.
       const copy = res.clone();
       cacheWrite = (async () => {
-        if (fixedCache) {
+        // A forced reload (voice-pack.js after a digest failure) must replace a bad
+        // copy that shares the network's ETag (#13064 R10).
+        if (fixedCache && req.cache !== "reload") {
           const tag = copy.headers.get("etag");
           const had = tag && await matchFixed(req, fixedCache);
           if (had && had.headers.get("etag") === tag) return;

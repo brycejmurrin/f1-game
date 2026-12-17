@@ -89,9 +89,14 @@ const DataTelemetryReplay = (function () {
     if (finite(lane.lap?.lapDuration) && elapsed > lane.lap.lapDuration) return null;
     return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
   }
-  function sampleLaneAt(lane, elapsed) {
+  // The one native-sample lookup: the recorded sample at or after the lap time, and the date it was asked for.
+  function rawSampleAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
-    const samples = lane.nativeCar || lane.car || [], sample = samples[lower(samples, date, "date")];
+    const samples = lane.nativeCar || lane.car || [];
+    return { date, sample: samples[lower(samples, date, "date")] };
+  }
+  function sampleLaneAt(lane, elapsed) {
+    const { date, sample } = rawSampleAt(lane, elapsed);
     return liveSample(lane, elapsed, date, sample);
   }
   // Bounded history, recomputed from the cursor so seeking never leaves future trails.
@@ -487,8 +492,7 @@ const DataTelemetryReplay = (function () {
         const delta = i && lane.cum ? DataTelemetryModel.timeAtDist(lane.cum, distance) - refT : NaN;
         const value = finite(delta) ? DataTelemetryModel.signed(delta, 2) + "s" : "—";
         const gap = cells[i].gap, label = names[i].code + (i ? " " + value : view.laps.length > 1 ? " REF" : "");
-        const date = DataTelemetryModel.dateAtLapT(lane.lap, t), samples = lane.nativeCar || lane.car;
-        const sample = samples[lower(samples, date, "date")];
+        const { date, sample } = rawSampleAt(lane, t);
         const state = sample && finite(sample.date) ? sample : null;
         const pedals = view.laps.length > 2 && overlay.value !== "off" && overlay.value !== "gear";
         const live = pedals ? liveSample(lane, t, date, state) : null;

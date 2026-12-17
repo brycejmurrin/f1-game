@@ -60,8 +60,9 @@ var RivalAudio = (() => {
     if (typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier && GameAudioSignal.lowTier()) return 2;
     return SLOTS;
   }
-  // Never TIGHTER than engine.js's RIVAL_RANGE, or a car winks off at the
-  // collector's edge instead of fading out. Kept equal to it.
+  // One pair for both pools: the pass-by whoosh and the engine-note pool
+  // (setEngineRivals) share the range and the roll-off, so a car fades out of
+  // both at the same edge instead of winking off one first.
   const RANGE = 150;             // metres; past this a rival is inaudible anyway
   const REF = 6;                 // metres inside which a pass-by is at full level
   const SPEED_OF_SOUND = 343;
@@ -70,11 +71,14 @@ var RivalAudio = (() => {
   const BEHIND = 0.78;
   const ROLLOFF = 1.15;
 
+  // Distance roll-off and the behind factor, shared by passByGain and the
+  // engine-note pool (setEngineRivals).
+  function passByNear(d) { return REF / (REF + ROLLOFF * Math.max(0, d - REF)); }
+  function passByBehind(arc) { return arc < 0 ? BEHIND : 1; }
   function passByGain(dist, arc) {
     const d = +dist || 0;
     if (!(d < RANGE) || d < 0) return 0;
-    const near = REF / (REF + ROLLOFF * Math.max(0, d - REF));
-    return GAIN_PEAK * near * (arc < 0 ? BEHIND : 1);
+    return GAIN_PEAK * passByNear(d) * passByBehind(arc);
   }
   function passByDoppler(approach) {
     const closing = Math.max(-90, Math.min(90, +approach || 0));
@@ -113,8 +117,14 @@ var RivalAudio = (() => {
   // lowpass cutoff: 1 % ≈ 17 cents of corner; the spectral-edge JND on
   // broadband noise is ~3-5 %.
   const EPS_CUT = { abs: 0, rel: 0.01 };
-  function aimParam(param, target, t, tau, eps) {
-    GameAudioSignal.aim(param, target, t, tau, { key: "_apexPassTgt", abs: 1e-4, eps: eps });
+  // One frozen opts object per epsilon, built once: applyPassBy aims four params
+  // per voiced slot per frame, and a literal per call handed each one to the GC.
+  // GameAudioSignal.aim only reads its opts.
+  function aimOpts(eps) { return Object.freeze({ key: "_apexPassTgt", abs: 1e-4, eps: EPS_ON ? eps : undefined }); }
+  const AIM_PLAIN = Object.freeze({ key: "_apexPassTgt", abs: 1e-4, eps: undefined });
+  const AIM_GAIN = aimOpts(EPS_GAIN), AIM_RATE = aimOpts(EPS_RATE), AIM_PAN = aimOpts(EPS_PAN), AIM_CUT = aimOpts(EPS_CUT);
+  function aimParam(param, target, t, tau, opts) {
+    GameAudioSignal.aim(param, target, t, tau, opts || AIM_PLAIN);
   }
   const slots = Array.from({ length: SLOTS },
     () => ({ lat: 0, arc: 0, wx: null, wz: null, rev: 0, approach: 0, relativeSpeed: 0, dist: 0, voice: "", slot: 0, car: null, net: false, key: -1 }));
@@ -185,12 +195,12 @@ var RivalAudio = (() => {
       // A car holding station is not a continuous full-volume fly-by.
       const motion = 0.12 + 0.88 * Math.min(1, r.relativeSpeed / 45);
       v.level = passByGain(dist, r.arc) * motion;
-      aimParam(v.gain.gain, v.level * mix, t, 0.10, EPS_ON ? EPS_GAIN : undefined);
-      aimParam(v.src.playbackRate, passByDoppler(r.approach), t, 0.08, EPS_ON ? EPS_RATE : undefined);
-      aimParam(v.pan.pan, rivalPan(basis, r), t, 0.06, EPS_ON ? EPS_PAN : undefined);
+      aimParam(v.gain.gain, v.level * mix, t, 0.10, AIM_GAIN);
+      aimParam(v.src.playbackRate, passByDoppler(r.approach), t, 0.08, AIM_RATE);
+      aimParam(v.pan.pan, rivalPan(basis, r), t, 0.06, AIM_PAN);
       const cut = Math.max(700, Math.min(2400,
         2400 * Math.pow(REF / Math.max(dist, REF), 0.35)));
-      aimParam(v.filt.frequency, cut, t, 0.12, EPS_ON ? EPS_CUT : undefined);
+      aimParam(v.filt.frequency, cut, t, 0.12, AIM_CUT);
       v.dist = dist;
       v.key = r.key;
     }
@@ -436,8 +446,7 @@ var RivalAudio = (() => {
 
   const RIVAL_VOICES_DESKTOP = 4, RIVAL_VOICES_MOBILE = 2;
   let RIVAL_VOICES = RIVAL_VOICES_DESKTOP;
-  const RIVAL_RANGE = 150;
-  const RIVAL_REF = 6;
+  // Range and reference distance: RANGE / REF above (one pair for both pools).
   const RIVAL_DETUNE = Object.freeze([-22, -8, 9, 24].map((c) => Math.pow(2, c / 1200)));
   const PAN_MAKEUP = Math.SQRT2;
   let rivalPeak = 0.28;
@@ -648,24 +657,23 @@ var RivalAudio = (() => {
       const r = list[_rivalRow[i]];
       const lat = +r.lat || 0, arc = +r.arc || 0;
       const dist = Math.hypot(lat, arc);
-      if (!(dist < RIVAL_RANGE)) { h.aimGain(v.gain, 0, t, 0.12); continue; }
+      if (!(dist < RANGE)) { h.aimGain(v.gain, 0, t, 0.12); continue; }
       const pan = rivalPan(basis, r);
       const _pp = v.pan.pan._apexPanTgt;
       if (_pp === undefined || Math.abs(_pp - pan) >= 0.004) {
         v.pan.pan.setTargetAtTime(pan, t, 0.06); v.pan.pan._apexPanTgt = pan;
       }
-      const near = RIVAL_REF / (RIVAL_REF + 1.15 * Math.max(0, dist - RIVAL_REF));
-      const behind = arc < 0 ? 0.78 : 1;
+      const near = passByNear(dist);
+      const behind = passByBehind(arc);
       const rv = (r.voice && ENGINE_VOICES[r.voice]) || ENGINE_VOICES["default"];
       h.aimGainRel(v.gain, PAN_MAKEUP * rivalPeak * tune.rivals * camMix.rivals * near * behind * (0.55 + 0.45 * h.clamp01(r.rev)), t, 0.10, RIVAL_EPS_GAIN);
       const cut = Math.max(700, Math.min(12000,
-        12000 * Math.pow(RIVAL_REF / Math.max(dist, RIVAL_REF), 0.35) * rv.cutTrim));
+        12000 * Math.pow(REF / Math.max(dist, REF), 0.35) * rv.cutTrim));
       if (Math.abs((v.filt.frequency._apexCut ?? -1) - cut) > 60) {
         v.filt.frequency.setTargetAtTime(cut, t, 0.12);
         v.filt.frequency._apexCut = cut;
       }
-      const closing = Math.max(-90, Math.min(90, +r.approach || 0));
-      const dop = Math.max(0.80, Math.min(1.25, 343 / (343 - closing)));
+      const dop = passByDoppler(r.approach);
       const rawRev = h.clamp01(r.rev);
       const rev01 = rivalSmoothedRev(i, rawRev, !!r.net, r.key, dt);
       v.setPitch(t, rev01, dop * v.detune * rv.rateTrim);

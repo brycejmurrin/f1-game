@@ -159,11 +159,14 @@ function announceLane(root, paintedBand) {
 }
 // Layout-free key for the lane memo. Gaps are empty/non-empty only — digit
 // rolloff used to re-key every tick and force a full rect pass (#1723).
+// Nodes by id, re-resolved only when missing or detached (#13112).
+const _n = {};
+const node = (id) => { const e = _n[id]; return e && e.isConnected !== false ? e : (_n[id] = document.getElementById(id)); };
 function announceLaneLayoutKey() {
   // A placed card ignores automatic lanes. Removing the placement changes this
   // key and forces a fresh measurement before the automatic slot is reused.
   if (radioPlaced()) return "placed";
-  const ann = typeof document !== "undefined" ? document.getElementById("announce") : null;
+  const ann = typeof document !== "undefined" ? node("announce") : null;
   const gapBit = (el) => (el && (el.textContent || "").length ? "1" : "0");
   const hid = (el) => (el && !el.hidden ? "1" : "0");
   // Announce: show/hide only. Content length does not move the clippers the
@@ -177,10 +180,7 @@ function announceLaneLayoutKey() {
     + hid(els.flag) + hid(els.hudLimits) + hid(els.tyre);
   // Delayed primary packing moves TYRES without a setting or visibility change.
   if (els.tyre && els.tyre.style) k += "|" + els.tyre.style.getPropertyValue("margin-left") + "," + els.tyre.style.getPropertyValue("margin-top");
-  for (const id of ["hud-rel", "hud-strat", "hud-inputs", "hud-damage", "hud-mirror", "hud-mirror-chip"]) {
-    const el = typeof document !== "undefined" ? document.getElementById(id) : null;
-    k += hid(el);
-  }
+  for (const id of ["hud-rel", "hud-strat", "hud-inputs", "hud-damage", "hud-mirror", "hud-mirror-chip"]) k += hid(node(id));
   for (const d of docks()) if (d) for (const g of d.children) k += g.hidden ? "h" : "v";
   return k;
 }
@@ -345,7 +345,7 @@ function radioPaintedCollapse(root, flush = true) {
 // the 3 s backstop; a forced update always measures.
 let _rpcKey = "", _rpcWait = 0;
 function radioPaintedKey(root) {
-  const a = document.getElementById("announce");
+  const a = node("announce");
   if (!a || a.hidden) return "";
   const v = (n) => root.style.getPropertyValue(n);
   return fitKey() + "|" + _laneKey + "|" + v("--announce-lane-w") + v("--announce-lane-x") + v("--announce-lane-shift")
