@@ -141,6 +141,15 @@ jobs:
           private-key: ${{ secrets.APEX_APP_KEY }}
           permission-contents: write
           permission-pull-requests: read
+      - name: App token rate limit, or the fallback warning
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): nothing is pushed; synced PRs are handed back" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: claude/f1-game-project-26h3ng
