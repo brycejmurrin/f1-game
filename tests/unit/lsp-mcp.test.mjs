@@ -711,6 +711,32 @@ test("scoped supplemental reference patterns skip out-of-scope file analysis", (
   assert.deepEqual(reads, ["fixtures/in.js"]);
 });
 
+test("outline paging visits every row once and footers match the slice", async () => {
+  const lsp = new Lsp();
+  lsp.prepare = async () => {};
+  lsp.repeatedIifeDecl = () => [];
+  const dataRows = Array.from({ length: 15 }, (_, i) => `  row ${i + 1}`);
+  lsp.outlineRows = async () => ({ file: "mod.js", rows: dataRows });
+  const pageLines = async (offset, limit) => {
+    const result = await callTool(lsp, "lsp_outline", { file: "mod.js", offset, limit });
+    assert.equal(result.isError, false);
+    return result.content[0].text.split("\n");
+  };
+  const first = await pageLines(0, 8);
+  assert.deepEqual(first.slice(0, 2), ["mod.js", "  row 1"]);
+  assert.equal(first.filter(l => l.startsWith("  row ")).length, 8);
+  assert.equal(first.at(-1), "… 7 more rows (offset: 8)");
+  const seen = new Set();
+  for (let offset = 0; offset < 15;) {
+    const lines = await pageLines(offset, 8);
+    for (const line of lines) if (line.startsWith("  row ")) seen.add(line);
+    const footer = lines.at(-1);
+    const m = footer?.match(/^… (\d+) more rows \(offset: (\d+)\)$/);
+    offset = m ? Number(m[2]) : 15;
+  }
+  assert.equal(seen.size, 15);
+});
+
 test("repeated declarations page across raw sections without inner page footers", async () => {
   const lsp = new Lsp();
   lsp.prepare = async () => {};
