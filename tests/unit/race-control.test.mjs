@@ -1618,6 +1618,17 @@ test("W34: every race frame hands the RETIRED card a view of the player, and lea
   assert.equal(seen[1].state, "results", "the not-racing path still ticks, so the card hides");
 });
 
+test("#12891: load() drops the stopped-car dwell, as reset() and clearHold() do", () => {
+  const parked = { num: 7, s: 1500, x: 1.2, speed: 0, finished: false, retired: true };
+  const { rc } = stopRace([runner(1, 100), parked, runner(3, 2900)]);
+  const blank = rc.snapshot();
+  run(rc, 14);
+  assert.equal(rc.level, 1, "14 s stood: a yellow, one second short of STOP_VSC");
+  assert.equal(rc.load(blank), true);
+  run(rc, 2);
+  assert.ok(rc.level < 2, "the loaded state starts the dwell from zero: no VSC from the old 14 s");
+});
+
 // ── #7077 K5 / K6: the re-arm hold and the guest's flag clock age in real time ─
 test("#7077 K5: a minute of quiet green after a capped SC lets a stopped car raise a yellow", () => {
   const parked = runner(7, 1500);
