@@ -317,6 +317,90 @@ window.SettingRow = (function () {
     return { row, label, sel, control, prev, next };
   }
 
+  /* THE TILE ROW — the one picker for a choice where comparing the options IS
+     the task (the car class: F1 / F2 / F3 / GT; Bryce, iPhone 15, 2026-12-17:
+     "doesn't match grid and style"). Each option is a title-menu door in
+     miniature (css/settings-controls.css [data-tiles]): a skewed dark plate,
+     the red leading edge when picked, the name in italic display caps over a
+     dim sub line. Semantics are a WAI-ARIA radio group: one tab stop (the
+     checked tile), arrows move AND pick (selection follows focus), Home/End
+     the ends, Space/Enter or a tap pick. A disabled option is shown, skipped.
+     values: [[value, name, sub?, disabled?], …]; opts.write(v) commits, and
+     the caller repaints with paint(v) (a refused write keeps the old tile).
+     opts.label false keeps the label for screen readers only (aria-label). */
+  function tiles(id, labelText, values, { write = (_v) => {}, label: showLabel = true } = {}) {
+    const d = doc();
+    const row = d.createElement("div");
+    row.id = id;
+    row.dataset.tiles = "";
+    const group = d.createElement("div");
+    group.id = `${id}-group`;
+    group.setAttribute("role", "radiogroup");
+    let label = null;
+    if (showLabel) {
+      label = d.createElement("span");
+      label.className = "tune-label";
+      label.id = `${id}-label`;
+      label.textContent = labelText;
+      group.setAttribute("aria-labelledby", label.id);
+      row.appendChild(label);
+    } else group.setAttribute("aria-label", labelText);
+    const radios = values.map(([v, name, sub, disabled]) => {
+      const b = d.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", "false");
+      b.dataset.value = S(v);
+      b.tabIndex = -1;
+      const n = d.createElement("b");
+      n.textContent = S(name);
+      b.appendChild(n);
+      if (sub) { const s = d.createElement("small"); s.textContent = S(sub); b.appendChild(s); }
+      b._ctOff = !!disabled;
+      b.disabled = b._ctOff;
+      b.addEventListener("click", (e) => { e?.stopPropagation?.(); pick(b); });
+      // The menus' spatial walker may move focus on an arrow before the keydown
+      // below sees it: focus moving between two tiles of this group picks too.
+      b.addEventListener("focus", (e) => { if (e && e.relatedTarget && radios.includes(e.relatedTarget)) pick(b); });
+      group.appendChild(b);
+      return b;
+    });
+    row.appendChild(group);
+    let current = null;
+    function pick(b, focus) {
+      if (!b || b.disabled) return;
+      if (focus && typeof b.focus === "function") b.focus({ preventScroll: true });
+      if (b.dataset.value !== current) write(b.dataset.value);
+    }
+    function paint(v) {
+      current = S(v);
+      const live = radios.filter((b) => !b.disabled);
+      const on = radios.find((b) => b.dataset.value === current && !b.disabled);
+      for (const b of radios) {
+        b.setAttribute("aria-checked", b === on ? "true" : "false");
+        b.tabIndex = b === (on || live[0]) ? 0 : -1;
+      }
+    }
+    group.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const live = radios.filter((b) => !b.disabled);
+      const at = live.indexOf(d.activeElement);
+      const k = e.key;
+      let to = null;
+      if (k === "ArrowRight" || k === "ArrowDown") to = live[(at + 1) % live.length];
+      else if (k === "ArrowLeft" || k === "ArrowUp") to = live[(at - 1 + live.length) % live.length];
+      else if (k === "Home") to = live[0];
+      else if (k === "End") to = live[live.length - 1];
+      else if ((k === " " || k === "Enter") && at >= 0) to = live[at];
+      if (!to) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pick(to, true);
+    });
+    function disable(off) { for (const b of radios) b.disabled = !!off || b._ctOff; if (!off) paint(current); }
+    return { row, label, group, radios, paint, disable };
+  }
+
   // Type a complete value before committing. Number inputs parse local decimal
   // separators and validate steps against min; signed knobs need a minus key on iOS.
   function numberInput(range, read, write) {
@@ -375,5 +459,5 @@ window.SettingRow = (function () {
     return Object.assign(build(id, labelText, values), { values });
   }
 
-  return { parts, paint, disable, optionDisabled, wire, build, labels, numberInput, noPicker, saveDelta, schemaValues, fromSchema };
+  return { parts, paint, disable, optionDisabled, wire, build, tiles, labels, numberInput, noPicker, saveDelta, schemaValues, fromSchema };
 })();

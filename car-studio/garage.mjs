@@ -64,15 +64,18 @@ export function fittedModel(make, setup, api, id) {
 
 export function install(bay, speed, setup, raceModel) {
   setup.profiles=profiles(GameStore.store);
+  // #cs-model stays the value model (select-screen.js reads .value); it is never shown.
+  // Both pickers are the one shared tile row (SettingRow.tiles, #12919).
   const picker = document.createElement('select');
   picker.id = 'cs-model';
-  picker.className = 'cs-view-btn';
-  picker.style.colorScheme = 'dark';
-  picker.setAttribute('aria-label','Player car for this session');
-  picker.title = 'Drive this car until you change it or reload.';
-  const choices = [['','F1'],['F2','F2'],['F3','F3'],['GT','GT']];
+  picker.hidden = true;
+  const choices = [['','F1','8 speeds · hybrid'],['F2','F2','Turbo · late brakes'],['F3','F3','Light · high revs'],['GT','GT','Heavy · brake early']];
   for (const [id,name] of choices) picker.add(new Option('CAR · ' + name,id));
-  const {row,sel} = SettingRow.build('rs-model','CAR MODEL',choices);
+  const bar = SettingRow.tiles('cs-model-tiles','Player car for this session',choices,{label:false,write:choose});
+  bar.row.title = 'Drive this car until you change it or reload.';
+  const field = SettingRow.tiles('rs-model','CAR MODEL',choices,{write:choose});
+  const row = field.row;
+  const show = id => { bar.paint(id); field.paint(id); };
   const help = document.createElement('p');
   help.id = 'rs-model-help';
   help.className = 'adv-help';
@@ -81,14 +84,14 @@ export function install(bay, speed, setup, raceModel) {
   const note=document.createElement('span');
   note.textContent=description;
   help.append(note);
-  sel.setAttribute('aria-describedby',help.id);
+  field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
   document.getElementById('rs-laps').before(row);
   const settings = document.getElementById('race-settings');
   const syncLock = () => { row.hidden = setup.fixed(); };
   new MutationObserver(syncLock).observe(settings,{attributeFilter:['hidden']});
   syncLock();
-  bay.querySelector('#cs-titlebar').append(picker);
+  bay.querySelector('#cs-titlebar').append(picker,bar.row);
   const aero = bay.querySelector('#cs-aero');
   const edit = document.createElement('button');
   edit.type='button';
@@ -170,7 +173,7 @@ export function install(bay, speed, setup, raceModel) {
     model?.release();
     model = refresh = null;
     picker.value = '';
-    SettingRow.paint(row,'');
+    show('');
     edit.hidden = quick.hidden = true;
     if (dialog.open) dialog.close();
     aero.hidden = false;
@@ -188,10 +191,9 @@ export function install(bay, speed, setup, raceModel) {
     const paint=id ? CustomLiveries.create({store:GameStore.store,model:id}) : null;
     if (!setup.setModelPaint(paint,id)) {
       picker.value=model?.id || '';
+      show(picker.value);
+      note.textContent='Save or cancel this livery before changing car.';
       setup.openPaint();
-      picker.setCustomValidity('Save or cancel this livery before changing car.');
-      picker.reportValidity();
-      picker.setCustomValidity('');
       return;
     }
     reset();
@@ -199,7 +201,7 @@ export function install(bay, speed, setup, raceModel) {
     note.textContent=description;
     if (!id) return;
     picker.value = id;
-    SettingRow.paint(row,id);
+    show(id);
     try {
       const api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
         engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo,
@@ -222,7 +224,7 @@ export function install(bay, speed, setup, raceModel) {
     }
   }
   picker.onchange = () => choose(picker.value);
-  SettingRow.wire(row,{read:()=>picker.value,write:choose});
+  show(picker.value);
   // Camera, shadow and car passes share the last committed garage model.
   // Only a garage preview or race handoff reads the fitting state.
   function updateModel() {
