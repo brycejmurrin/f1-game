@@ -419,7 +419,9 @@
         clearance: 5.6, depth: 4, thickness: 0.9, required: true });
       layRidge(K(0.452), 1, 44, 60, 16, 6.5, GRASS);
       layRidge(K(0.452), -1, 44, 60, 16, 6.0, GRASS);
-      marshalPost(K(0.470), 1, 13);
+      // Gap 13.1 (was 13): at 13 its flag panel (gap - 1.0) stood 2 cm off the
+      // gap-12 hoarding and fought from 174 m at near 0.09 (coplanar-audit, #12290).
+      marshalPost(K(0.470), 1, 13.1);
       // --- wing walls either side of the abutments, the access track over the
       //     embankment, and trees carrying the crossing into the parkland.
       safeBox(K(0.4482), 1, 22, [3.2, 4.2, 9], CONCRETE);

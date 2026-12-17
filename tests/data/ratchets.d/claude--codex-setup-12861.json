@@ -1,9 +1,4 @@
 {
-  "files": {
-    "css/data.css": {
-      "lines": 1
-    }
-  },
   "tree": {
     "assertPins": 4,
     "assertPinsAll": 4

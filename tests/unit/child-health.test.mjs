@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT } from "../../tools/ci/child-health.mjs";
 import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
 
@@ -567,4 +568,37 @@ test("#12654 CLI: ANCHOR-GONE and SENTINEL-CTX set exit 1; a healthy fleet with 
   const lines = r.stdout.split("\n");
   assert.deepEqual(lines.filter((l) => l.startsWith("ANCHOR-GONE ")).map((l) => l.split(" → ")[0]), [`ANCHOR-GONE ${R1} (primary anchor absent from the saved pages)`]);
   assert.deepEqual(lines.filter((l) => l.startsWith("SENTINEL-CTX ")).map((l) => l.split(" (")[0]), [`SENTINEL-CTX ${S23}`]);
+});
+
+test("CLI without --board: the live pr-board read settles and returns rows (#12760)", () => {
+  // pr-board.mjs imports child-health.mjs, so a top-level `await main()` here deadlocked main()'s dynamic import of
+  // pr-board: Node exited 13 with no output. A fake curl on PATH serves the GitHub reads, so the run stays offline.
+  const dir = path.resolve("artifacts/tmp/child-health-test/live-board");
+  fs.mkdirSync(dir, { recursive: true });
+  const past = new Date(Date.now() - 3600e3).toISOString();
+  const lapsed = { ...pr(9, `landing claude:session_aliveCCCC until ${past}`, ["land"]), draft: false, state: "open",
+    head: { sha: "a".repeat(40), ref: "claude/x" }, base: { ref: "claude/f1-game-project-26h3ng" } };
+  fs.writeFileSync(path.join(dir, "prs.json"), JSON.stringify([lapsed]));
+  fs.writeFileSync(path.join(dir, "pr9.json"), JSON.stringify(lapsed));
+  fs.writeFileSync(path.join(dir, "sessions.txt"), SESSIONS);
+  const curl = path.join(dir, "curl");
+  // The URL is the last argument; -w's line is "<status> <etag> <retry-after>".
+  fs.writeFileSync(curl, `#!/bin/sh
+cat >/dev/null
+for u; do :; done
+case "$u" in
+  *"/pulls?state=open"*) cat "${dir}/prs.json" ;;
+  */pulls/9) cat "${dir}/pr9.json" ;;
+  *) printf '[]' ;;
+esac
+printf '\\n200  '
+`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "sessions.txt"), "--watching", "#9", "--json"],
+    { encoding: "utf8", timeout: 60e3, env: cleanEnv({ PATH: `${dir}:${process.env.PATH}`, GH_TOKEN: "test-token", GITHUB_TOKEN: "" }) });
+  assert.notEqual(r.status, 13, `unsettled top-level await: ${r.stderr}`);
+  assert.ok(r.stdout.trim() || r.stderr.trim(), "never exits silently");
+  assert.ok([0, 1].includes(r.status), `status ${r.status}: ${r.stderr}`);
+  const out = JSON.parse(r.stdout);
+  assert.ok(Array.isArray(out.landRed), "the live board fed LAND-RED");
+  assert.ok(out.children.length > 0);
 });
