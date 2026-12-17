@@ -18,6 +18,10 @@ Multiple schedules can coexist for separate assigned waves, destinations, or mil
 3. Scope the prompt to one read-only check unless additional actions are authorized. Include the repository, PR number or wave, expected owner and head or where to recover them, exact milestone, and conditions that end coverage. For a wave, read the parent’s scoped task list and recover state from durable PR records. If the run has no access to the wave list, use explicitly listed PRs or report that coverage is incomplete. Never infer permission from an inherited environment setting.
 4. Use an existing-thread destination when supported and desired. Inspect the returned task ID, actual schedule, enabled state and destination. If the host cannot choose or verify the destination, report the limitation. Verify timing and delivery with the next actual run receipt. An immediate run checks the prompt and permissions only.
 
+## Host caveats
+
+"Run now" returns 404: run the cycle inline. An automation notifies the chat that created it: create it from the chat that should get results, after you disable duplicates.
+
 ## Run one check
 
 Re-read each covered PR's head, current owner, status, holds and the relevant CI or dependency. Report material changes with an exact SHA, run link or merge receipt, and report the next actionable blocker. An old head's CI cannot advance a new head. Recover comparison evidence from the previous result in the same thread or from durable PR records. If neither is available, report a baseline. Each check is read-only by default, so overlapping runs cannot repeat PR actions. A timed run does not create or rearm a schedule.

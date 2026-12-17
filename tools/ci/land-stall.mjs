@@ -53,8 +53,11 @@
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
  *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
+ *   node tools/ci/land-stall.mjs --exit-zero   # the same verdict, exit 0 on a stall: for routines, where a found
+ *                                       stall is a finding, not a command failure (#12856). orch-cycle keeps the
+ *                                       default: it reads code 1.
  *
- * Exit: 0 none, 1 at least one stall, 2 bad args, 3 no token / API error.
+ * Exit: 0 none (or any verdict with --exit-zero), 1 at least one stall, 2 bad args, 3 no token / API error.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -331,6 +334,14 @@ export function footer(list) {
   return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued)`;
 }
 
+/** The CLI's printed text and exit code for a measured verdict. Pure. `--exit-zero` keeps the verdict, exits 0. */
+export function cliResult(v, argv = []) {
+  const text = argv.includes("--json")
+    ? JSON.stringify({ stalls: v.stalls, requests: v.requests }, null, 2)
+    : [...v.stalls.map(printLine), footer(v.stalls)].join("\n");
+  return { text, code: v.stalls.length && !argv.includes("--exit-zero") ? 1 : 0 };
+}
+
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
 export function measure(opts = {}) {
   const snap = opts.snapshot || createSnapshot({ request: opts.request, run: opts.run, env: opts.env, gh: opts.gh });
@@ -389,7 +400,7 @@ export function measure(opts = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/land-stall.mjs [--json]
+  exitIfHelp(argv, `usage: node tools/ci/land-stall.mjs [--json] [--exit-zero]
 
 One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\`:
   LAND-STALL #<n>   an open, ready \`land\` PR whose newest \`gate\` status is older than ${UNMOVED_MIN} min
@@ -404,12 +415,12 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
   TIP-RED           an open tip-red: bulletin on Board #${BOARD}; ends \`→ fix in flight: #<n>\` or
                     \`→ launch ONE DEPLOY-RED <run> fixer …; exempt from admit 0\` (#12051)
-Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
-  const bad = argv.find((a) => a !== "--json");
+Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token. --exit-zero: exit 0 on a stall too (routines).`);
+  const bad = argv.find((a) => a !== "--json" && a !== "--exit-zero");
   if (bad) { console.error(`land-stall: unknown arg: ${bad}`); process.exit(2); }
   const v = measure();
   if (!v.ok) { console.error(`land-stall: ${v.error}`); process.exit(3); }
-  if (argv.includes("--json")) console.log(JSON.stringify({ stalls: v.stalls, requests: v.requests }, null, 2));
-  else console.log([...v.stalls.map(printLine), footer(v.stalls)].join("\n"));
-  process.exit(v.stalls.length ? 1 : 0);
+  const r = cliResult(v, argv);
+  console.log(r.text);
+  process.exit(r.code);
 }

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -338,4 +338,19 @@ test("land-stall measure: reads the Board's bulletins page by page; an unreadabl
     assert.equal(down.ok, true);
     assert.deepEqual(down.stalls, []);
   } finally { console.error = err; }
+});
+
+test("#12856 --exit-zero: routines get the same verdict with exit 0; the default keeps exit 1 (orch-cycle reads it)", () => {
+  const stall = { kind: "land", line: "LAND-STALL #1 gate unmoved 70m", act: "re-gate" };
+  const v = { stalls: [stall], requests: 3 };
+  const def = cliResult(v, []);
+  assert.equal(def.code, 1);
+  const zero = cliResult(v, ["--exit-zero"]);
+  assert.equal(zero.code, 0);
+  assert.equal(zero.text, def.text, "the verdict is unchanged");
+  assert.equal(zero.text.split("\n")[0], "LAND-STALL #1 gate unmoved 70m → re-gate");
+  assert.equal(zero.text.split("\n")[1], footer([stall]));
+  assert.equal(cliResult(v, ["--json", "--exit-zero"]).code, 0);
+  assert.deepEqual(JSON.parse(cliResult(v, ["--json", "--exit-zero"]).text).stalls, [stall]);
+  assert.deepEqual(cliResult({ stalls: [], requests: 1 }, []), { text: "= land-stall none", code: 0 });
 });
