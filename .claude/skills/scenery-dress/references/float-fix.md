@@ -24,7 +24,9 @@ each emitting line with its source; the fix stays yours.
    grep `Eau Rouge / Raidillon climb is too steep`, then `forestRank` → `plantPine` → `crownClear`.
    Never reuse one ground sample across a wide span: Trap B in `docs/SCENERY-API.md` §Grounding.
 4. Done = SKILL.md "Grounded". If the cause is the helper itself (`js/track/scenery/*.js`), the fix hits
-   every circuit: run `node tools/track/float-audit.cjs --all` (it gates on its own baseline), `node tools/track/clip-audit.cjs --all --gate`,
-   `node tools/track/coplanar-audit.cjs --all --gate`, `node tools/track/ground-audit.cjs --all --gate`, plus `node tools/track/props-tris.cjs <id>` (no gate)
-   on a dense circuit — each a background task (AGENTS.md rule 4) — and
-   name the unrun ones in the PR (CI group `sweeps` runs the fleet).
+   every circuit, and the fleet is CI's job, not a local run (AGENTS.md rule 3): the `sweeps` job
+   (`.github/workflows/ci.yml`, group `test:sweeps`) runs the float, clip, coplanar and ground audits on every
+   circuit (`scenery-grounding`, `prop-clipping`, `coplanar-faces`, `scenery-ground-audit` tests) on a ready PR
+   only (a draft's fast tier skips it). Locally run ONE
+   dense circuit: `node tools/track/audit-circuit.cjs <id>` and `node tools/track/props-tris.cjs <id>` (no gate),
+   each a background task (AGENTS.md rule 4).

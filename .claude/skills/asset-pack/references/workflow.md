@@ -109,7 +109,7 @@ mid 1..top MAT id with scale > 0 — the same numbers in `glsl-lit.js` `matTexUV
 Whole road/surface wrong colour (single id, e.g. tarmac = `MAT.ASPHALT`, not a seam)? First A/B
 `matTex(0)` vs `matTex(1)` per backend (Workflow step 4), then check the per-track tarmac
 tint, `colorSpace = NoColorSpace` on the array (no sRGB decode), and the TLX road texture
-sample: `matTexLayer` (a clamp to the MAT range) and `matAlbedoNode.sample(uv).depth(int(matTexLayer(mid)))` in
+sample: `matTexLayer` (a clamp to the MAT range) and `matAlbedoNode.sample(uv).grad(uvDx, uvDy).depth(int(matTexLayer(mid)))` in
 `tsl-lit.js` (`lgRoad` there, and the `opts.surfaceId` road check in `tlx.js`, are the road-LAMP gate, not the texture). Mixed-id seams:
 Diff these seams, in order:
 1. **Layer index**: TLX `surfaceId = floor(matA + 0.5)` where `matA` is a SMOOTH
