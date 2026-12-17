@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
+import { allocPerCall, AUDIO_STUB_SRC } from "../helpers/alloc-per-call.mjs";
 
 const LAP = 1000;
 
@@ -623,4 +624,57 @@ test("?lab=noRivalEps restores the pre-epsilon call count on a slow drift", () =
   assert.equal(off.drift, 639, "the off switch restores the dense aimParam");
   assert.equal(combo.drift, 639, "…and works beside another lab");
   assert.equal(off.first, 10, "first aim is unchanged");
+});
+
+// ── aimParam opts: built once, not per call (#13132 m1) ─────────────────────
+// applyPassBy aims four params per voiced slot per frame; each call built a
+// { key, abs, eps } literal (50 B per setMix over the pool before the fix).
+test("aimParam allocates no opts object per call (setMix over the pass-by pool)", () => {
+  const r = allocPerCall(`(() => { ${AUDIO_STUB_SRC}
+    RivalAudio.attach(ctx, ctx.destination);
+    return (i) => { ctx.currentTime = i * 0.016; RivalAudio.setMix(1 + (i & 1)); };
+  })()`, { prelude: [path.join(ROOT, "js/audio/signal.js"), path.join(ROOT, "js/audio/rivals.js")] });
+  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+  assert.equal(r.bytesPerCall, 0, `setMix allocates ${r.bytes} B over 20000 calls`);
+});
+
+test("the pass-by aims reuse one opts object per epsilon across frames", () => {
+  for (const search of [null, "?lab=noRivalEps"]) {
+    const sb = { Math, Array, Object, Number, console, URLSearchParams };
+    if (search != null) sb.location = { search };
+    sb.window = sb;
+    const vctx = vm.createContext(sb);
+    for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js"])
+      vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), vctx, { filename: absSrc(file) });
+    const seen = new Set();
+    sb.__seen = seen;
+    vm.runInContext("GameAudioSignal = Object.assign({}, GameAudioSignal, { aim(p, tg, t, tau, o) { __seen.add(o); } });", vctx);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8"), vctx, { filename: absSrc("js/audio/rivals.js") });
+    const RivalAudio = vm.runInContext("RivalAudio", vctx);
+    const param = () => ({ value: 0, setTargetAtTime() {} });
+    const node = () => ({ connect(t) { return t; }, disconnect() {}, start() {}, stop() {},
+      gain: param(), frequency: param(), Q: param(), playbackRate: param(), pan: param() });
+    const ctx = { currentTime: 0, sampleRate: 8000, destination: node(),
+      createBuffer: (ch, len, sr) => ({ getChannelData: () => new Float32Array(len), sampleRate: sr }),
+      createBufferSource: node, createBiquadFilter: node, createGain: node, createStereoPanner: node };
+    RivalAudio.attach(ctx, ctx.destination);
+    const me = car({ s: 500, speed: 60 }), lead = car({ s: 540, x: 2, speed: 58 }), tail = car({ s: 430, x: -1, speed: 60 });
+    const R = RivalAudio.create({ track: { total: LAP }, cars: [me, lead, tail] });
+    for (let i = 0; i < 120; i++) {
+      ctx.currentTime += 1 / 60;
+      for (const c of [me, lead, tail]) c.s += c.speed / 60;
+      R.collect(me);
+      RivalAudio.setMix(1 + (i & 1));
+    }
+    // gain, rate, pan, cut and the plain (setMix) aim: five objects for 120 frames, never one per call.
+    assert.equal(seen.size, 5, `${search || "default"}: 120 frames used ${seen.size} opts objects`);
+    const eps = [...seen].map((o) => o.eps).filter(Boolean);
+    assert.equal(eps.length, search ? 0 : 4, "one distinct epsilon per pass-by param, none under noRivalEps");
+    assert.equal(new Set(eps).size, eps.length, "no two params share an epsilon object");
+    for (const o of seen) {
+      assert.ok(Object.isFrozen(o), "opts are frozen");
+      assert.equal(o.key, "_apexPassTgt");
+      if (search) assert.equal(o.eps, undefined, "noRivalEps drops every epsilon");
+    }
+  }
 });
