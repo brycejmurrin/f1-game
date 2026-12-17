@@ -503,7 +503,8 @@ const RaceControl = (function () {
       port.writeCaution(enabled);
       // …not a RED: its procedure still owes the restart (#8345 F4).
       // …and a script hold outlives it: real-race re-holds only on a change (#10720).
-      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause; reset(); st.scriptHeld = h; st.scriptCause = c; rehold(); publish(); }
+      // …but neutralSeq lives on: cars' _glSeq stamps hold it (#13094 m1).
+      if (!enabled && !isRed(st.caution.level)) { const h = st.scriptHeld, c = st.scriptCause, seq = neutralSeq; reset(); neutralSeq = seq; st.scriptHeld = h; st.scriptCause = c; rehold(); publish(); }
       return enabled;
     }
 

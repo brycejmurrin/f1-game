@@ -72,6 +72,7 @@ const EnergyPlan = (function () {
   /** Per step for the local player car: true on the step the plan flips BOOST. */
   function toggleFor(c, tt) {
     if (!c) return false;
+    own(c);
     watch(c);
     if (tt) return false;
     const sec = c._secIdx;
@@ -90,6 +91,9 @@ const EnergyPlan = (function () {
   let stats, override;
   function reset() { stats = [[null, null], [null, null], [null, null]]; override = [null, null, null]; }
   reset();
+  // One race's forecast (#13094 m2): each race has new car objects; a rewind keeps its car.
+  const raceCars = new WeakSet();
+  function own(c) { if (c && !raceCars.has(c)) { reset(); raceCars.add(c); } }
   function learn(sec, dE, boosted) {
     if (!(sec >= 0 && sec < 3) || !Number.isFinite(dE)) return false;
     const k = boosted ? 1 : 0, s = stats[sec][k] || (stats[sec][k] = { n: 0, mean: 0, m2: 0 });
@@ -126,6 +130,7 @@ const EnergyPlan = (function () {
   }
   /** game.js, the player at a sector change. A WeakMap, not a car field: cars sit at V8's fast-property cap. */
   function sectorExit(c, fwd, tt) {
+    own(c);
     const e0 = secE0.get(c);
     watch(c);
     if (fwd && !tt && e0 != null) learn(c._secIdx, c.energy - e0, !!c.boostOn || !!drained.get(c));
@@ -137,6 +142,7 @@ const EnergyPlan = (function () {
   /** __apex.ersForecast; `o` = {override, reset}. */
   function report(c, o) {
     o = o || {};
+    own(c);
     if (o.reset) reset();
     if (Array.isArray(o.override)) o.override.forEach((v, i) => setOverride(i, v));
     return { plan: plan(), energy: c ? c.energy : null, sector: c ? c._secIdx : null, forecast: forecast(c ? c.energy : 0, c && c._secIdx != null ? c._secIdx : 0, c && c.boostOn), learned: learned() };

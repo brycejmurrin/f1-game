@@ -65,10 +65,10 @@ var PitLane = {
     const no = () => false, none = () => null;
     return {
       _stub: true,
-      zoneOf: none, limit: () => 999, toBox: () => Infinity,
+      zoneOf: none, limit: () => 999,
       approachV: () => 999, entryV: () => 999, exitV: () => 999,
-      stopAnim: () => ({ lift: 0, off: 0, u: 0 }),
-      inLane: no, onClosedLane: no, held: no, outsideQueue: no, roadOf: none, inWindow: no,
+      stopAnim: () => ({ lift: 0, off: 0, u: -1 }),   // u -1: no stop under way, as the real one off the box
+      inLane: no, onClosedLane: no, held: no, outsideQueue: no,
       update() {}, think() {}, stepBegin() {}, stepEnd() {}, releaseTrack() {}, clearArm() {}, reset() {},
       planFor: none, planInfo: none, twoCompoundApplies: no,
       // RaceSettings paintPlan/wire reads these before ensureRaceSession (CI #1180).
@@ -80,7 +80,7 @@ var PitLane = {
       lastCue: none, canWork: no, addWork: () => 0, workS: 15,
       cue: none, windowOf: none, worthStopping: no,
       estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),
-      status: () => ({}), info: () => ({}), arm() {}, setNext() {},
+      info: () => ({}), arm() {},
       serviceCar() {}, boxSquare: no, boxThroughFor: () => -1,
       cueM: 0, boxCueM: 0, moveM: 0, boxTol: 0, squareByM: 0, squareLat: 0,
       servedS: 0,
@@ -142,7 +142,7 @@ var MarshalPanels = {
 
 var FlyingStart = {
   _stub: true,
-  create: () => ({ update: function () {}, stop: function () {}, owns: () => false, active: () => false }),
+  create: () => ({ update: function () {}, stop: function () {}, rearm: function () {}, owns: () => false, active: () => false, retry: null }),
 };
 
 var JumpStartPenalty = {
@@ -160,7 +160,7 @@ var JumpStartPenalty = {
 // RaceCeremony (#4067) lives in LAZY_RACE_SESSION; before it lands no ceremony can run, so the sheet just shows.
 var RaceCeremony = {
   _stub: true,
-  get: () => null, want: () => false, resetLive: function () {}, create: function () {},
+  get: () => null, want: () => false, resetLive: function () {}, create: function () {}, eligible: () => false, podiumCount: () => 0,
   apexCall: (arg) => (arg === undefined ? { phase: "idle", age: 0, eligible: false, skipped: false } : false),
   afterClassify: function (G) { if (G && G.els && G.els.results) Screens.go("results"); return false; },
   finishThrough: function (G, endRace, raceOrder) {
