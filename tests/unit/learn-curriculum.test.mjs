@@ -456,8 +456,8 @@ const SHELL_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const shellRead = (p) => readFileSync(SHELL_ROOT + p, "utf8");
 const SHELL_LABS = readdirSync(SHELL_ROOT + "learn", { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 
-test("all 14 labs load the shared shell: its stylesheet, and its script after lab.js", () => {
-  assert.ok(SHELL_LABS.length >= 14, "every lab directory");
+test("all 15 labs load the shared shell: its stylesheet, and its script after lab.js", () => {
+  assert.ok(SHELL_LABS.length >= 15, "every lab directory");
   for (const lab of SHELL_LABS) {
     const html = shellRead("learn/" + lab + "/index.html");
     const sheets = Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g), m => m[1]);
@@ -510,6 +510,16 @@ test("a result that arrives while starting ends the wait: no Retry beside a fres
   send({ type: "apex-learn-result", id: "aero", result: { value: 1, medal: "gold", verdict: "" } });
   assert.equal(launch.getAttribute("data-drill-state"), "idle");
   assert.equal(timers.length, 0, "the NO_ANSWER timer is cleared");
+});
+
+test("a result that arrives after the wait timed out clears the stale Retry", () => {
+  const { launch, timers, send } = bootDrill();
+  launch.click();
+  timers.at(-1).fn();
+  assert.equal(launch.getAttribute("data-drill-state"), "failed");
+  send({ type: "apex-learn-result", id: "aero", result: { value: 1, medal: "gold", verdict: "" } });
+  assert.equal(launch.getAttribute("data-drill-state"), "idle");
+  assert.doesNotMatch(launch.textContent, /^Retry/, "the idle label, not the stale Retry");
 });
 
 test("a page restored from the back-forward cache returns a starting button to idle", () => {

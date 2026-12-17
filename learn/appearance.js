@@ -146,8 +146,9 @@ const LearnAppearance = (function () {
       if (!d) return;
       if (data.type === "apex-learn-refused") fail(d, typeof data.reason === "string" && data.reason ? data.reason : NO_ANSWER);
       if (data.type === "apex-learn-result" && data.result) {
-        // The game answered: a start still waiting is over, so its NO_ANSWER timer must not fire beside the result.
-        if (d.launch.getAttribute("data-drill-state") === "starting") setState(d, "idle");
+        // The game answered: a start still waiting is over, so its NO_ANSWER timer must not fire beside the result,
+        // and a result that lands after that timer already said "Retry" clears the stale Retry too.
+        if (d.launch.getAttribute("data-drill-state") !== "idle") setState(d, "idle");
         d.onResult(data);
       }
     });
