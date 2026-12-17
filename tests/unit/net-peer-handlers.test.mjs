@@ -38,7 +38,7 @@ function fakeSession() {
   return {
     sent,
     clearHandlers() { handlers.clear(); closeHandlers.length = 0; return this; },
-    onState() { return this; },
+    onSnapshot() { return this; },
     onClose(fn) { closeHandlers.push(fn); return this; },
     onEvent(type, fn) { if (!handlers.has(type)) handlers.set(type, []); handlers.get(type).push(fn); return this; },
     sendEvent(t, d) { sent.push({ t, d }); return true; },

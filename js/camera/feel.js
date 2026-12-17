@@ -242,13 +242,14 @@ const CamFeel = (function () {
       slp: "slp:" + _driveMode,
     };
   }
+  const EMPTY_ATT = Object.freeze({});
   function drive(mode, eye, tgt, fov, extra, spN) {
     if (!extra || extra.reduceMotion) return fov;
     // A snap (no dt) reseeds the follow keys below, so the next live frame
     // eases from the snapped value instead of popping from a stale one.
     const dt = extra.dt > 0 ? extra.dt : 0;
     if (!dt && !extra.snap) return fov;
-    const att = extra.att || {};
+    const att = extra.att || EMPTY_ATT;
     const rate = DRIVE_RESPONSE[mode] || _driveRateFallback;
     let delta = null;
     let keys = _driveKeys[mode];
@@ -352,7 +353,7 @@ const CamFeel = (function () {
      sqrt(a/(2−a)), a = 1−e^(−λ·dt), so a crash shook the chase cam 2.2x harder
      at 30 fps than at 144 — and onboard (λ400 passes everything) it threw the
      eye ±0.45 m, through the survival cell the cockpit rig budgets in
-     centimetres (eye 0.46 m from the wheel, near plane 0.3).
+     centimetres (eye 0.46 m from the wheel, near plane 0.09 since #12203).
      Now the noise is a smooth sum of sines in REAL time (the speed-buzz idea),
      so the same signal reaches the damper at any frame rate: rms after the
      chase λ18 is 0.111/0.105/0.103 at 30/60/144 Hz (was 0.156/0.111/0.072 —
@@ -483,7 +484,7 @@ const CamFeel = (function () {
   return {
     BUZZ_MODES, FREELOOK_MODES, LOOKBACK_SKIP,
     speedFov, modeFov,
-    isBuzzMode, isFreeLookMode, looksAftAlready,
+    isBuzzMode, isFreeLookMode,
     shouldLookBack, lookBackLatch, setLookBackLatch,
     speedVignette, setSpeedVignette,
     applyFreeLook, applyAim, tick, tickRace, freeLookState, resetFreeLook, resetLatch,

@@ -105,7 +105,8 @@ test("sound off: no engine at all", () => {
 test("rain light on rolling in or out at night or in the wet; the ctx carries the door to the scene", () => {
   const cam = read("js/garage/setup-camera.js");
   assert.match(cam, /context\.door = arriving && arriving\.active \? arriving\.door : 1;/);
-  assert.match(cam, /if \(arriving && arriving\.active && GarageArrival\.rearLightOn\(arriving, context\.night \|\| \/rain\|wet\|storm\/\.test\(String\(context\.weather \|\| ""\)\)\) && CarMesh\.drawRearLights\)\s*CarMesh\.drawRearLights\(arrivalCar, 1\);/);
+  // A car-studio concept car (no F1 rear light) skips it: the optional `!concept && ` guard.
+  assert.match(cam, /if \((?:!concept && )?arriving && arriving\.active && GarageArrival\.rearLightOn\(arriving, context\.night \|\| \/rain\|wet\|storm\/\.test\(String\(context\.weather \|\| ""\)\)\) && CarMesh\.drawRearLights\)\s*CarMesh\.drawRearLights\(arrivalCar, 1\);/);
   assert.match(cam, /stopDriveOut\(\) \{ driveOut = null; driveOutEngine\(false\);[^}]*sequenceLook\(null\); \}/);
 });
 

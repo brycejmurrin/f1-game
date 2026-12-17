@@ -591,7 +591,9 @@
             seat.box(stage, vadd(foot, [0, 1, 0], tall - 1.25), [2.56, 0.55, len * 0.70],
               [0.20, 0.24, 0.28], b);
             if (len > 9) {                              // coach windscreen on the nose
-              seat.box(stage, vadd(vadd(foot, t, (dr < 0 ? 1 : -1) * (len / 2 - 0.02)), [0, 1, 0], 1.9),
+              // Centred ON the nose: its 8 cm pane stands 4 cm proud (> TrackGeom MIN_SEP);
+              // at len/2 - 0.02 it stood 2 cm proud and fought from 174 m at near 0.09 (#12290).
+              seat.box(stage, vadd(vadd(foot, t, (dr < 0 ? 1 : -1) * (len / 2)), [0, 1, 0], 1.9),
                 [2.3, 1.1, 0.08], [0.16, 0.19, 0.22], b);
             }
             stage._mat = MAT.METAL;

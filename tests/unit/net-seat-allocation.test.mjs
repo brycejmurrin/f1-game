@@ -54,7 +54,7 @@ test("NetPlay.start: two peers with one id seat one human car", async () => {
     ["CarFields", "js/race/car-fields.js"]]) globalThis[name] = (0, eval)(src(rel) + ";" + name);
   const NetPlay = (0, eval)(src("js/net/netplay.js") + ";NetPlay");
   globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
-  const session = { clearHandlers() { return this; }, onState() { return this; }, onClose() { return this; }, onEvent() { return this; },
+  const session = { clearHandlers() { return this; }, onSnapshot() { return this; }, onClose() { return this; }, onEvent() { return this; },
     sendEvent: () => true, sendState: () => true, pump: () => true, alive: () => true, lagMs: () => 0, rtt: () => 0, synced: () => true,
     peerToLocal: (t) => t, localToPeer: (t) => t, stats: () => ({}), close: () => true };
   const G = netStubG(3, 0, { raceT: 400, worldFromTrack: (s, x) => ({ x: s, z: x }), netRaceT: undefined });

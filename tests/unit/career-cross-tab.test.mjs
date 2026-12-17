@@ -363,6 +363,18 @@ test("an active career refuses to overwrite a newer foreign save", () => {
   assert.equal(winner.money, 900);
 });
 
+test("#12894 R1: a foreign write on the live slot while not engaged bumps the identity revision", () => {
+  const { Career, disk, foreign } = load();
+  Career.load();
+  const before = Career.identityRevision();
+  const key = "apex26.career.driver.0";
+  disk.set(key, JSON.stringify(save(9, 900)));
+  foreign(key);
+  assert.equal(Career.conflicted(), false, "not engaged: the foreign save is adopted, not a conflict");
+  assert.equal(Career.data().season.round, 9, "the adopted save is live");
+  assert.ok(Career.identityRevision() > before, "liveries and era legality re-read the adopted save");
+});
+
 test("a conflicted career refuses grant/research so RAM does not drift from disk", () => {
   const { Career, disk, foreign } = load();
   Career.load();

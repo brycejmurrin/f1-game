@@ -21,7 +21,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relays, holdFirstSign } = {}) {
+function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relays, holdFirstSign, reconnectMs, watchTimers } = {}) {
   const sockets = [];
   const signs = { n: 0, release: null };
   const firstHeld = holdFirstSign ? new Promise((r) => { signs.release = r; }) : null;
@@ -82,12 +82,21 @@ function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs, relay
   if (checkMs) patched = patched.replace("const RELAY_CHECK_MS = 6000", "const RELAY_CHECK_MS = " + checkMs);
   if (noRelayMs) patched = patched.replace("const NO_RELAY_MAX_MS = 15000", "const NO_RELAY_MAX_MS = " + noRelayMs);
   if (stableMs) patched = patched.replace("Date.now() - openAt >= 5000", "Date.now() - openAt >= " + stableMs);
+  if (reconnectMs) patched = patched.replace("const RECONNECT_MS = [1000, 2000, 4000, 8000, 15000]", "const RECONNECT_MS = " + JSON.stringify(reconnectMs));
+  // watchTimers: expose the exchange's `timers` list and count the timers
+  // actually pending, so a test can prove the list holds only live ids.
+  const live = new Set();
+  if (watchTimers) {
+    patched = patched.replace("const timers = [];", "const timers = []; globalThis.__timers = timers;");
+    sb.setTimeout = (fn, ms) => { const id = setTimeout(() => { live.delete(id); fn(); }, ms); live.add(id); return id; };
+    sb.clearTimeout = (id) => { live.delete(id); clearTimeout(id); };
+  }
   vm.runInContext(patched, ctx, { filename: absSrc("js/net/nostr.js") });
   const NetNostr = vm.runInContext("NetNostr", ctx);
   const tick = () => new Promise((r) => setTimeout(r, 20));
   // The topics are PBKDF2-stretched (120 000 rounds) before any socket opens.
   const untilSockets = async (n) => { for (let i = 0; i < 300 && sockets.length < n; i++) await tick(); };
-  return { signs, NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
+  return { live, timers: () => ctx.__timers, signs, NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
 }
 
 function subIdFromSocket(w) {
@@ -245,6 +254,29 @@ test("a relay that opens then closes keeps backing off; one that stayed up is re
   await new Promise((r) => setTimeout(r, 1100));
   assert.equal(count(), 4, "a socket that stayed up earns the 1 s backoff again");
   room.stop();
+});
+
+// #12889: later() used to keep every fired timer id until finish(), so a long
+// listen with flapping relays grew the list by one id per reconnect.
+test("50 relay closes leave only live timer ids in the exchange's timers list", async () => {
+  const h = boot({ reconnectMs: [5, 5, 5, 5, 5], watchTimers: true });
+  const room = await h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await h.untilSockets(2);
+  const url = h.sockets[0].url;
+  const latest = () => h.sockets.filter((s) => s.url === url).at(-1);
+  try {
+    for (let i = 0; i < 50; i++) {
+      const before = h.sockets.length;
+      latest().drop();
+      for (let k = 0; k < 100 && h.sockets.length === before; k++) await new Promise((r) => setTimeout(r, 2));
+      assert.equal(h.sockets.length, before + 1, `close ${i + 1} reconnected`);
+    }
+    const timers = h.timers();
+    assert.ok(Array.isArray(timers), "the watchTimers seam exposed the exchange's list");
+    assert.ok(timers.length <= h.live.size, `timers holds ${timers.length} ids, ${h.live.size} pending`);
+    for (const id of timers) assert.ok(h.live.has(id), "every listed id is a pending timer");
+  } finally { room.stop(); }
+  assert.equal(h.timers().length, 0, "finish() empties the list");
 });
 
 test("after stop() a closing socket is not reopened", async () => {

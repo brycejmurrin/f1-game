@@ -121,7 +121,13 @@ use the [scoped takeover procedure](../../dispatcher/references/other-hosts.md).
 refuses a live non-Codex lease (the tool's check); whether to adopt at all is the one liveness test of
 [`lease.md`](lease.md) §When to adopt, for a Codex owner too (the notice to it is a courtesy, not a wait). AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
-the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
+the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its **Codex CI** line: one
+`ci-watch.mjs --once` checkpoint per wake, never `actions/*` through the connector).
+- **Floor in one call.** Run the floor as AGENTS.md loop step 3 says (its `--await` form): it starts the run (or
+  attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat `--last` on a live
+  run prints only the `--await` line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
+  `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
+  §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
   [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
   State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
@@ -132,6 +138,7 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
+- **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.

@@ -972,7 +972,7 @@ const api = {
     if (!e) return null;
     return { id: e.id, name: e.name, cats: e.cats.slice(),
              left: Career.eraSeasonsLeft(), seasons: Career.seasonsElapsed(),
-             banned: [...Regulations.bannedIds(e.id)], cap: Career.budgetCap() };
+             banned: [...new Set([...Regulations.bannedIds(e.id)].map((k) => k.slice(k.indexOf(":") + 1)))], cap: Career.budgetCap() };
   },
   careerHire(what) {
     if (what === "renew") Career.renewHire(1);

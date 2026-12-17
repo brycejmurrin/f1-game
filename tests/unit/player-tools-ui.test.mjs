@@ -373,12 +373,17 @@ test("garage contour borrows the current decal mesh adapter for procedural and l
   const getter = vm.runInContext("(" + callback[1] + ")", h.sb);
   h.sb.deps = { previewDecalMesh: getter }; h.sb.team = team; h.sb.arrivalCar = model;
   h.sb.surfaceOutline = { draw: (mesh, matrix) => draws.push({ mesh, matrix }) }; h.sb.GarageSurfaceInspection = { field: () => "sideTint" };
-  const start = camera.indexOf('  if (surfaceOutline && typeof GarageSurfaceInspection'), end = camera.indexOf('  // AFTER the car:', start);
+  // A car-studio concept car has no decal anchors, so the outline is F1-only (concept = null here).
+  h.sb.concept = null;
+  const start = camera.lastIndexOf('\n', camera.indexOf('surfaceOutline && typeof GarageSurfaceInspection')) + 1, end = camera.indexOf('  // AFTER the car:', start);
   const draw = () => vm.runInContext(camera.slice(start, end), h.sb);
   draw(); assert.equal(draws[0].mesh, procMesh); assert.equal(draws[0].matrix, model);
   h.sb.carDraw.modelBuf = { loaded: true }; draw(); assert.equal(draws[1].mesh, glbMesh, "a runtime GLB switch uses the existing pass's legacy anchors");
   assert.deepEqual(calls.map((args) => args.slice(2)), [[false, "mercedes", "none", "dorsal", "needle"], [true, "mercedes", "none", "dorsal", "needle"]]);
   assert.equal(calls[1][0], 2); assert.equal(calls[1][1], parts);
+  h.sb.concept = {}; draw();
+  assert.equal(draws.length, 2, "the F1 contour must not be applied to a class mesh");
+  h.sb.concept = null;
   delete h.sb.deps.previewDecalMesh; draw(); assert.equal(draws.length, 2, "no independent hardcoded mesh fallback");
 });
 

@@ -53,12 +53,12 @@ globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; ret
 function fakeSession() {
   const handlers = new Map();
   const sent = [];
-  let onClose = null, onStateFn = null;
+  let onClose = null, onSnapFn = null;
   return {
     sent, closed: 0,
     clearHandlers() { handlers.clear(); return this; },
-    onState(fn) { onStateFn = fn; return this; },
-    deliverState(bytes) { if (onStateFn) onStateFn(bytes); },
+    onSnapshot(fn) { onSnapFn = fn; return this; },
+    deliverState(bytes) { if (onSnapFn) onSnapFn(NetSnapshot.decodeSnapshot(bytes)); },
     onClose(fn) { onClose = fn; return this; },
     onEvent(type, fn) {
       if (!handlers.has(type)) handlers.set(type, []);
@@ -849,4 +849,24 @@ test("cleanHello and cleanCodeProfile cap team, driver and parts (#9204 N3)", ()
     const s = JSON.stringify(clean({ team: "z".repeat(10240), driver: 0, parts: { a: "q".repeat(10240) } }));
     assert.ok(s.length < 200, `the cleaned profile stays small (${s.length} bytes)`);
   }
+});
+
+// #12887: DRIVER_MAX (15) was the only bound, so a code or HELLO naming seat 14
+// of a two-driver team was stored, counted as a seat by heldSeat/peerSeats and
+// named "—". A team this client knows now bounds the index by its own roster.
+test("a driver index past a known team's roster is refused (#12887)", () => {
+  const { ctx } = liveryVm(), R = ctx.LobbyRoster;
+  const team = ctx.Teams.LIST.find((t) => Array.isArray(t.drivers) && t.drivers.length === 2);
+  assert.ok(team, "the VM has a two-driver team");
+  for (const clean of [R.cleanHello, R.cleanCodeProfile]) {
+    assert.equal(clean({ team: team.id, driver: 14 }).driver, null, "seat 14 of a two-driver team");
+    assert.equal(clean({ team: team.id, driver: 2 }).driver, null, "one past the roster");
+    assert.equal(clean({ team: team.id, driver: 1 }).driver, 1, "the second seat stays");
+    assert.equal(clean({ team: team.id, driver: 14 }).team, team.id, "the team itself is kept");
+    assert.equal(clean({ team: "custom", driver: 1 }).driver, 1, "MY TEAM is the sender's roster, not mine");
+  }
+  const peers = new Map([["g1", R.cleanCodeProfile({ team: team.id, driver: 14 })]]);
+  const seats = R.peerSeats(peers, true);
+  assert.equal(seats.some((s) => s.driver >= team.drivers.length), false, "no phantom seat is counted");
+  assert.equal(R.heldSeat(peers, "g1", null, () => 0), team.id + ":0", "the refused index falls back to the first seat");
 });

@@ -104,7 +104,10 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 
 1. Steps 1–6 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
-   status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
+   status page (#7837 F3); it is the stall authority. Run by hand inside a routine, pass `--exit-zero`: a stall is
+   a finding, not a failed command (orch-cycle keeps the default exit 1, which it reads; #12856). The same stall
+   line (kind and `#n`) on 3 consecutive cycles is escalated ONCE on the bus (#8679, `KIND: REPORT`) and then only
+   carried on the status page, never re-reported each tick (one stall was reported ≥ 10 times in 3 h). `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
    A land PR's gate state is the orch-cycle `gates` block (`pr-board --json`: one `GATE #n <state age @tip>` line
    per `land` PR with its STALE / REFUSED / ARM-RACE flags), never a per-PR `merge-gate --pr` (60–163 s each; three

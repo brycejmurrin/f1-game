@@ -246,6 +246,7 @@ function realGlobal(name, files) {
 const REAL = {
   Damage: () => realGlobal("Damage", ["js/race/damage.js"]),
   PitLane: () => realGlobal("PitLane", ["js/core/mat4.js", "js/race/pit-geom.js", "js/race/pit-lane.js"]),
+  Reliability: () => realGlobal("Reliability", ["js/core/mat4.js", "js/race/reliability.js"]),
 };
 for (const [name, load] of Object.entries(REAL)) {
   test(`the stub ${name}'s keys exist on the real ${name} with the same type`, () => {
@@ -260,4 +261,9 @@ test("the stub Damage's constants and blank() record match the real Damage", () 
   const stub = stubGlobal("Damage"), real = REAL.Damage();
   for (const k of ["SHOW", "ZONE_FRONT", "ZONE_REAR", "ZONE_SIDE"]) assert.equal(stub[k], real[k], `Damage.${k}`);
   assert.deepEqual(Object.keys(stub.blank()).sort(), Object.keys(real.blank()).sort(), "blank() fields");
+});
+// #12891: the stub REASONS held each reason once while the real list is weighted by repetition (reliability.js plan()).
+test("the stub Reliability's TIER_RISK and REASONS match the real Reliability", () => {
+  const stub = stubGlobal("Reliability"), real = REAL.Reliability();
+  for (const k of ["TIER_RISK", "REASONS"]) assert.deepEqual([...stub[k]], [...real[k]], `Reliability.${k}`);
 });

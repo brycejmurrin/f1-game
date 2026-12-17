@@ -20,6 +20,18 @@ if [[ "$PWD" == /workspace/f1-game ]]; then
   setup_dir=/workspace/.f1-game-dev
 fi
 
+# Setup (not --run) keeps its whole output in $setup_dir/setup-<UTC stamp>-<pid>.log, the newest 3 kept, so an
+# environment-start failure leaves evidence instead of a hand retry (#12861). stdout and stderr stay separate.
+if (( ! $# )); then
+  mkdir -p "$setup_dir"
+  shopt -s nullglob; old_logs=("$setup_dir"/setup-*.log); shopt -u nullglob
+  # The glob sorts by name, so by stamp: drop all but the newest 2, leaving room for this run's.
+  for (( i = 0; i < ${#old_logs[@]} - 2; i++ )); do rm -f "${old_logs[i]}"; done
+  setup_log="$setup_dir/setup-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
+  exec > >(tee -a "$setup_log") 2> >(tee -a "$setup_log" >&2)
+  printf 'Codex setup: log %s\n' "$setup_log"
+fi
+
 npm_cache="$(npm config get cache)"
 if mkdir -p "$npm_cache" && cache_probe="$(mktemp "$npm_cache/.codex-setup.XXXXXX")"; then
   rm -f "$cache_probe"
@@ -37,6 +49,8 @@ fi
 #    node the bin dir held (a real file or another symlink) is kept as node.pre-apex; `mv node.pre-apex node`
 #    undoes it. The link dangles if $setup_dir is deleted. CODEX_SETUP_BIN_DIR= / CODEX_SETUP_PROFILE_DIR= (empty)
 #    opt out of either.
+#  - the env file also exports F1_GAME_CHECKOUT (this checkout's absolute path), so the F1 Dev Tools bridge finds the
+#    game from a shell that starts outside it, e.g. /workspace (#12861).
 #  - one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login or
 #    ~/.profile); only the login rc covers `bash -lc`.
 # CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
@@ -44,7 +58,9 @@ persist_node22() {
   local bin="$1" env_file="$setup_dir/node22-env.sh" marker='# apex-node22 (tools/env/codex-setup.sh)'
   local bin_dir="${CODEX_SETUP_BIN_DIR-/usr/local/bin}" profile_dir="${CODEX_SETUP_PROFILE_DIR-/etc/profile.d}"
   mkdir -p "$setup_dir"
-  printf '%s\ncase "$PATH" in "%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$marker" "$bin" "$bin" > "$env_file"
+  local checkout="${PWD//\'/\'\\\'\'}"
+  printf '%s\ncase "$PATH" in "%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\nexport F1_GAME_CHECKOUT='"'%s'"'\n' \
+    "$marker" "$bin" "$bin" "$checkout" > "$env_file"
   if [[ -n "$bin_dir" && -d "$bin_dir" && -w "$bin_dir" ]]; then
     local cur="$bin_dir/node"
     # Skip when the bin dir already runs this binary (our link from an earlier run, or the active node itself:
@@ -99,6 +115,29 @@ fi
 persist_node22 "$persist_bin"
 printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
+deploy_branch=claude/f1-game-project-26h3ng
+# A fresh task checkout that is only behind the deploy tip (clean tree, no commits of its own) fast-forwards to it:
+# stale checkouts started many of the archived threads' reds (#12798). Anything else only reports how far behind.
+# CODEX_SETUP_NO_SYNC=1 keeps HEAD where it is.
+sync_deploy_tip() {
+  if ! git fetch origin "$deploy_branch"; then
+    printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
+    return 0
+  fi
+  local behind ahead
+  behind=$(git rev-list --count HEAD..FETCH_HEAD)
+  ahead=$(git rev-list --count FETCH_HEAD..HEAD)
+  if (( behind == 0 )); then
+    printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
+  elif (( ahead == 0 )) && [[ -z "${CODEX_SETUP_NO_SYNC:-}" && -z "$(git status --porcelain --untracked-files=no)" ]] \
+      && git merge --ff-only --quiet FETCH_HEAD; then
+    printf 'Codex setup: fast-forwarded HEAD %s commit(s) to the tip of %s.\n' "$behind" "$deploy_branch"
+  else
+    printf 'Codex setup: HEAD is behind %s by %s commit(s); rebase onto it or report the stale checkout.\n' "$deploy_branch" "$behind"
+  fi
+}
+
+sync_deploy_tip
 npm ci
 git config core.hooksPath .githooks
 bash tools/env/mirror-skills.sh
@@ -118,15 +157,12 @@ if [[ -z "$login_node_bin" ]] || ! compatible_node "$login_node_bin" 2>/dev/null
   printf 'WARN Codex setup: a new login shell does not run Node 22.12+; use bash tools/env/codex-setup.sh --run <command>\n' >&2
 fi
 
-deploy_branch=claude/f1-game-project-26h3ng
-# Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
-if ! git fetch origin "$deploy_branch"; then
-  printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
-  exit 0
-fi
-behind=$(git rev-list --count HEAD..FETCH_HEAD)
-if (( behind > 0 )); then
-  printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
+# Non-strict MCP readiness (#12861): a gap is reported here, in the log, not found later by a failing hosted call.
+# CODEX_SETUP_SKIP_MCP=1 skips it (tests).
+if [[ "${CODEX_SETUP_SKIP_MCP:-}" == 1 ]]; then
+  printf 'Codex setup: MCP readiness skipped (CODEX_SETUP_SKIP_MCP=1).\n'
 else
-  printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
+  bash tools/env/ensure-mcp-ready.sh || printf 'WARN Codex setup: ensure-mcp-ready.sh exited %s; see the log above.\n' "$?" >&2
 fi
+
+printf 'Codex setup: before claiming, check the board: node tools/ci/pr-board.mjs --brief and node tools/ci/ready-sweep.mjs --claims.\n'

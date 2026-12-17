@@ -221,11 +221,13 @@ var DrillFork = (function () {
       }
     }
 
-    /** Run the job for about `budgetMs` of wall time (at least one tick). true once it is done (or failed). */
+    /** Run the job for about `budgetMs` of wall time (at least one tick; Infinity: to the end, one slice). true once it
+     *  is done (or failed). A non-finite budget other than Infinity means 8 ms. */
     function step(job, budgetMs) {
       if (!job || job.state === "done" || job.state === "cancelled" || job.state === "failed") return true;
       const now = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
-      const until = now() + (Number.isFinite(budgetMs) ? Math.max(0, budgetMs) : 8);
+      const until = budgetMs === Infinity ? Infinity
+        : now() + (Number.isFinite(budgetMs) ? Math.max(0, budgetMs) : 8);
       try {
         if (job.state === "queued") begin(job);
         do {

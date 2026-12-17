@@ -145,22 +145,25 @@ test("state packets are delivered to the game; ping/pong never are", () => {
   // read as a car at a garbage position.
   const p = pair({ latency: 20 });
   const got = [];
-  p.b.onState((bytes) => got.push(new Uint8Array(bytes.buffer || bytes).slice()));
+  p.b.onSnapshot((pkt) => got.push(pkt));
   // Sync first: unreliable STATE is held until synced() so a pre-PONG
   // snapshot cannot land at offset 0 and warp the rival when the clock lands.
   p.advance(1000);
   assert.ok(p.b.synced(), "clock must sync before game state is accepted");
-  p.a.sendState(new Uint8Array([1, 2, 3, 4]));   // type 1 = snapshot
+  p.a.sendState(new Uint8Array([1, 0, 0, 0, 0, 0]));   // type 1, empty snapshot
+  p.a.sendState(new Uint8Array([1, 2, 3, 4]));         // too short to decode
   p.advance(200);
 
-  assert.equal(got.length, 1, `exactly one game packet expected, got ${got.length}`);
-  assert.deepEqual(Array.from(got[0]), [1, 2, 3, 4]);
+  assert.equal(got.length, 1, `exactly one decoded snapshot expected, got ${got.length}`);
+  assert.equal(got[0].type, 1);
+  assert.equal(got[0].tick, 0);
+  assert.deepEqual(got[0].cars, []);
 });
 
 test("a pre-sync snapshot is held and delivered once the clock lands", () => {
   const p = pair({ latency: 20 });
   const got = [];
-  p.b.onState((bytes) => got.push(new Uint8Array(bytes.buffer || bytes).slice()));
+  p.b.onSnapshot((pkt) => got.push(pkt));
   assert.equal(p.b.synced(), false);
   // A real empty snapshot (type=1, tick=0, n=0) — short stubs are not held.
   const snap = new Uint8Array([1, 0, 0, 0, 0, 0]);
@@ -171,7 +174,9 @@ test("a pre-sync snapshot is held and delivered once the clock lands", () => {
   p.advance(1000);
   assert.ok(p.b.synced(), "clock must sync");
   assert.equal(got.length, 1, "the held snapshot is flushed on PONG");
-  assert.deepEqual(Array.from(got[0]), [1, 0, 0, 0, 0, 0]);
+  assert.equal(got[0].type, 1);
+  assert.equal(got[0].tick, 0);
+  assert.deepEqual(got[0].cars, []);
 });
 
 test("a truncated pre-sync frame does not replace a held snapshot", () => {
@@ -179,17 +184,19 @@ test("a truncated pre-sync frame does not replace a held snapshot", () => {
   // overwrote heldState; the first PONG then flushed garbage and lost the good pose.
   const p = pair({ latency: 20 });
   const got = [];
-  p.b.onState((bytes) => got.push(new Uint8Array(bytes.buffer || bytes).slice()));
+  p.b.onSnapshot((pkt) => got.push(pkt));
   const good = new Uint8Array([1, 0, 0, 0, 0, 0]);
   p.a.sendState(good);
   p.a.sendState(new Uint8Array([1, 2, 3, 4]));   // truncated: must not displace `good`
   p.advance(1500);
   assert.ok(p.b.synced(), "clock must sync");
   assert.equal(got.length, 1, "only the valid held snapshot flushes");
-  assert.deepEqual(Array.from(got[0]), [1, 0, 0, 0, 0, 0]);
+  assert.equal(got[0].type, 1);
+  assert.equal(got[0].tick, 0);
+  assert.deepEqual(got[0].cars, []);
 });
 
-test("real session-to-NetPlay delivery decodes each field packet once and preserves byte subscribers", () => {
+test("real session-to-NetPlay delivery decodes each field packet once", () => {
   let decodes = 0;
   const codec = { ...NetSnapshot, decodeSnapshot(bytes) { decodes++; return NetSnapshot.decodeSnapshot(bytes); } };
   // Evaluate the unmodified modules with a counted binding for the real codec.
@@ -211,8 +218,7 @@ test("real session-to-NetPlay delivery decodes each field packet once and preser
     worldFromTrack: (s, x) => ({ x, z: s }) };
   const net = Play.create(G);
   net.start({ role: "guest", session, interpDelayMs: 0 });
-  const raw = [], decoded = [];
-  session.onState((bytes, at) => raw.push({ bytes, at }));
+  const decoded = [];
   session.onSnapshot((packet, at) => decoded.push({ packet, at }));
   net.tick(100); // sends the PING whose real-format PONG will release held state
   const packet = (tick, s) => NetSnapshot.encodeAged(cars.map((car) => ({ id: car.idx,
@@ -235,7 +241,6 @@ test("real session-to-NetPlay delivery decodes each field packet once and preser
   assert.equal(decoded.length, 1);
   assert.equal(decoded[0].packet.cars.length, 22);
   assert.equal(decoded[0].at, 110, "the decoded callback keeps the original transport arrival stamp");
-  assert.deepEqual(Array.from(raw[0].bytes), Array.from(held), "the original byte callback still receives its bytes");
   assert.equal(G.cars[0].s, 0, "the host packet cannot overwrite the local driver");
   assert.equal(G.cars[1].s, 777);
   assert.equal(G.cars[21].s, 777, "the whole AI field reaches the real NetPlay interpolators");
@@ -247,11 +252,9 @@ test("real session-to-NetPlay delivery decodes each field packet once and preser
   inbound(NetTransport.STATE, new Uint8Array([1, 2]), 160);
   assert.equal(session.stats().lastHeard, 150);
   assert.equal(decoded.length, 2, "invalid synchronized frames never enter the decoded API");
-  assert.equal(raw.length, 3, "legacy synchronized byte subscribers retain their invalid-frame delivery contract");
   session.clearHandlers();
   inbound(NetTransport.STATE, fresh, 170);
-  assert.equal(raw.length, 3);
-  assert.equal(decoded.length, 2, "clearHandlers clears both subscriber kinds");
+  assert.equal(decoded.length, 2, "clearHandlers drops snapshot subscribers");
   net.stop();
 });
 
@@ -313,6 +316,22 @@ test("host ingress buckets match the handler gates: QUALI+QLIVE share one, each 
   assert.equal(got.quali + got.qlive, quali, "QUALI and QLIVE share one bucket");
   assert.equal(got.qlive, 0);
   assert.equal(host.stats().wireDrops.rate, 1);
+});
+
+test("a host session alone caps LAP at its RATES row; NetPlay needs no second bucket (#12890 N5)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(8) });
+  const host = NetSession.create({ transport: tb, role: "host" });
+  assert.equal(host.wireRole, "host", "NetPlay reads wireRole to skip its role-less fallback gate");
+  let laps = 0;
+  host.onEvent("lap", () => laps++);
+  const limit = NetWire.RATES.lap.host;
+  assert.equal(limit, 4, "five LAP frames in one window is one over the host cap");
+  for (let i = 0; i < 5; i++) ta.send("event", JSON.stringify({ t: "lap", d: { lap: i + 1, time: 80 + i, code: "D1" } }));
+  host.pump(10);
+  assert.equal(laps, limit);
+  assert.equal(host.stats().wireDrops.rate, 1);
+  const [, td] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(9) });
+  assert.equal(NetSession.create({ transport: td }).wireRole, null, "a role-less session keeps NetPlay's fallback gate");
 });
 
 test("events survive a lossy link because they ride the reliable channel", () => {
@@ -442,8 +461,8 @@ test("a connecting transport gets its ICE window before the first-packet deadlin
 test("a throwing state handler does not kill the session", () => {
   const p = pair({ latency: 10 });
   let second = 0;
-  p.b.onState(() => { throw new Error("consumer bug"); });
-  p.b.onState(() => second++);
+  p.b.onSnapshot(() => { throw new Error("consumer bug"); });
+  p.b.onSnapshot(() => second++);
   p.advance(200);   // sync before STATE is accepted
   assert.ok(p.b.synced());
   p.a.sendState(new Uint8Array([1, 0, 0, 0, 0, 0]));
@@ -545,7 +564,7 @@ test("a session talking to a BARE endpoint never syncs, and the game gets nothin
   const { near, far, T0 } = bareFarEnd();
   const session = NetSession.create({ transport: near });
   const got = [];
-  session.onState((bytes) => got.push(bytes));
+  session.onSnapshot((pkt) => got.push(pkt));
   session.pump(T0);                               // sends the first PING
   far.pump(T0);                                   // the far end receives it and ignores it
   far.send(NetTransport.STATE, snapshotBytes());
@@ -563,7 +582,7 @@ test("autoPong makes a bare endpoint stand in for a peer, and state flows", () =
   assert.equal(NetSession.autoPong(far), true, "autoPong attaches to a transport endpoint");
   const session = NetSession.create({ transport: near });
   const got = [];
-  session.onState((bytes) => got.push(bytes));
+  session.onSnapshot((pkt) => got.push(pkt));
   session.pump(T0);                               // PING out at t0
   far.pump(T0);                                   // PONG queued, stamped with the far clock
   far.send(NetTransport.STATE, snapshotBytes());
@@ -572,8 +591,9 @@ test("autoPong makes a bare endpoint stand in for a peer, and state flows", () =
   assert.equal(session.synced(), true, "one round trip is enough");
   assert.equal(session.rtt(), 10, "the round trip is the two pumps' separation");
   assert.equal(got.length, 1, "the snapshot reaches the game on the same pump");
-  assert.deepEqual(Array.from(new Uint8Array(got[0].buffer || got[0])).slice(0, 4), [1, 2, 3, 4],
-    "the bytes the game receives are the bytes the peer sent");
+  assert.equal(got[0].type, 1);
+  assert.equal(got[0].tick, (2 << 24) | (3 << 16) | (4 << 8), "tick bytes are the peer's");
+  assert.deepEqual(got[0].cars, []);
 });
 
 test("autoPong answers only PINGs, and refuses a transport it cannot use", () => {
@@ -581,7 +601,7 @@ test("autoPong answers only PINGs, and refuses a transport it cannot use", () =>
   NetSession.autoPong(far);
   const session = NetSession.create({ transport: near });
   const seen = [];
-  session.onState((bytes) => seen.push(bytes));
+  session.onSnapshot((pkt) => seen.push(pkt));
   session.pump(T0); far.pump(T0);
   // A snapshot arriving at the far end must not be answered as if it were a
   // ping — a PONG built from snapshot bytes poisons offset for the session.

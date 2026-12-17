@@ -60,7 +60,7 @@ surface without hand-wiring:
 | Claude stub | `CLAUDE.md` | A short stub (7 lines on 2026-10-26: a pointer plus the `@AGENTS.md` import); never duplicate rules. |
 | Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Do **not** copy into `.cursor/skills/`. |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
-| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex hosts may expose collaboration agents; when they do not, use the same persona contracts through launch prompts and `AGENTS.md`. Never create a second Codex persona tree. |
+| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the read-only cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (8: the verifiers, triage, review, and the hunt and survey cards); never hand-edit or fork a Codex persona. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
 | Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |
@@ -152,6 +152,12 @@ end (Playwright chrome-channel symlink, chrome-devtools clone when egress allows
 apex-lsp list-tools) — that validates the VM, not host MCP attachment. If `environment-info` shows an allowlist without
 **`name`** on each row, re-**Save** the environment from git’s
 `.cursor/environment.json`, then start a **new** agent with all five MCPs enabled.
+
+**Codex cloud (iOS / web):** the host loads no `.codex/config.toml` MCP servers
+and no self-made plugins, so the shell route (`bash tools/mcp/apex-tools-mcp.sh call …`)
+is the default there, not a fallback. A tool counts as exposed only when it is in the
+HOST's own tool list: a local bridge or `mcp-smoke` answering proves the VM, not the
+host (one batch made 0 of 6,118 MCP calls to apex-tools; #12740).
 
 When the host catalog is empty, use the Fallback column below (and
 `./tools/mcp/apex-tools-mcp.sh call …`). Repo `mcpServerAllowlist` rows name only
@@ -972,7 +978,7 @@ when it has its own checkout.
 
 ### Hosted post-deploy readiness
 
-Start in the chat that uses **F1 Cloud MCP 1.19**. F1 Dev Tools attaches the same App. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. Use the Pilot's direct connection to diagnose a missing or stale App attachment.
+Start in the chat that uses **F1 Cloud MCP**, the one hosted App. Its version is what `apex_status` reports (`server.version`), never a name to match. F1 Dev Tools attaches the same App. Every other connector is retired, including the Pilot's direct connection, a versioned or duplicate App and any legacy connector. Detach it rather than call it: a retired connector serves a stale schema. On a missing or stale App, refresh that one connection and repeat a read-only check in a fresh chat. Call `apex_help` for the preferred Apex routes and `f1_gateway_contract` for the App's gateway identity. The first line of `bash tools/env/ensure-mcp-ready.sh` names the current connector and compares the SHA it serves with the checkout: `connector: F1 Cloud MCP servingSha=<sha|unknown> HEAD=<sha> (<match|STALE|unknown>)`. The serving SHA is `APEX_SERVING_SHA`, else `server.checkout` in a saved `apex_status` (`APEX_STATUS_FILE`, default `scratch/status.json`).
 
 Save a JSON object to `scratch/post-deploy-evidence.json` with these fields:
 
@@ -994,7 +1000,17 @@ For a narrower check, use `--harness-readiness` to read issue #8679, scan one in
 
 ### Local onboarding
 
-For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings: Codex cloud, Settings → Environments → the environment → Secrets; Claude cloud, the environment's network secrets (`request_credential`). A token pasted in chat or saved in a plain file is already exposed: Bryce must rotate it and add the new one there; never echo, store or commit it (AGENTS.md §Coordination). Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+
+#### Codex cloud: user-only actions
+
+An agent cannot do these steps. When one is due, name it to Bryce as the single next step:
+
+1. **Publish the environment version** after any setup-script or secret change. The settings path for a secret is #12848's (member 2); this list does not repeat it.
+2. **Start a NEW task** after publishing. An open task keeps the version it started on.
+3. **Run one live environment per tunnel.** Stop the old executor before another one joins the same tunnel.
+
+`bash tools/env/ensure-mcp-ready.sh --strict` ends with one `USER ACTION: <step>` line when a check fails for one of these reasons: a smoke failure that names a missing secret, or saved post-deploy evidence (`scratch/post-deploy-evidence.json`) whose running config version is not the latest published. Pass that line on as written. A failure with no `USER ACTION:` line is the agent's to fix.
 
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
