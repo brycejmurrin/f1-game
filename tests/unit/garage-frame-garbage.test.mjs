@@ -277,3 +277,112 @@ it("the parked SERVICE crew and a Blender crew allocate no object a frame in the
   const { crew } = runCensus();
   for (const [name, c] of Object.entries(crew)) assert.equal(c.owned, 0, `${name}: ${c.ownedBytes} B over ${c.frames} frames — ${c.sites}`);
 });
+
+/* #13028: the setup preview's pose, the home framing rig and the exterior's height queries. */
+const sliceRun = (file, from, to, ctx) => {
+  const src = fs.readFileSync(path.join(ROOT, file), "utf8"), a = src.indexOf(from), b = src.indexOf(to, a);
+  assert.ok(a >= 0 && b > a, `${file}: slice ${from}`);
+  vm.runInContext(src.slice(a, b), ctx, { filename: absSrc(file) });
+};
+it("m1: 60 stepPreview frames (PREVIEW IN and OUT) refill one pose, each equal to the pure pose at its t", async () => {
+  const { Arrival } = load();
+  const { loadDom } = await import("../helpers/dom-vm.mjs");
+  for (const dir of ["in", "out"]) {
+    const $ = harness();
+    $("carsetup").hidden = true;
+    const ctx = vm.createContext({ Math, Number, Object, String, $, G: { setupPreviewOn: false, store: { get: (k, d) => d } }, GarageArrival: Arrival, driveOut: null,
+      endHome() {}, sequenceLook() {}, cutFallbackPose: (pose, t, cfg, m) => m, reducedMotion: () => false, Log: { info() {} }, requestAnimationFrame() {}, render() {},
+      window: { addEventListener() {} } });
+    loadDom(ctx);
+    sliceRun("js/garage/setup-camera.js", "// THE ARRIVAL PREVIEW", "const arrivalCar", ctx);
+    const playing = () => vm.runInContext("preview", ctx);
+    assert.equal(vm.runInContext("startArrivalPreview", ctx)(dir, { focus() {} }), true, dir + ": starts");
+    const step = vm.runInContext("stepPreview", ctx), poses = new Set(), eyes = new Set();
+    for (let i = 0; i < 60; i++) {
+      const pose = step(1 / 60), p = playing();
+      poses.add(pose); eyes.add(pose.eye); eyes.add(pose.aim);
+      assert.deepEqual({ ...pose }, { ...Arrival.poseFor(p.dir)(Math.min(p.t, Arrival.duration(p.cfg, p.dir)), p.cfg, false) }, `${dir} frame ${i}`);
+    }
+    assert.equal(poses.size, 1, `${dir}: one pose object across 60 frames`);
+    assert.equal(eyes.size, 2, `${dir}: one eye and one aim across 60 frames`);
+  }
+});
+it("m2: 60 home frames hand fitHome one rig, refilled, and its memo still follows each change", () => {
+  const E = vm.createContext({ Parts: {}, window: {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/experience.js"), "utf8") + ";globalThis.X=GarageExperience", E, { filename: absSrc("js/garage/experience.js") });
+  const ctx = vm.createContext({ gfx: { aspect: 1.6 }, SP_DIST_MIN: 4.6 });
+  vm.runInContext("var setupPreviewAz = 0.6, setupPreviewEl = 0.2, setupPreviewTgt = [0, 0.45, 0];", ctx);
+  sliceRun("js/garage/setup-camera.js", "// THE HOME FRAMING RIG", "function renderSetupPreview(", ctx);
+  const homeRig = vm.runInContext("homeRig", ctx), hull = [-2, 0.45, -1, 2, 0.45, 1, 0, 0.8, 0], pane = { left: 0, right: 0.6, top: 0, bottom: 1 };
+  const rigs = new Set();
+  for (let i = 0; i < 60; i++) {
+    ctx.setupPreviewAz = 0.6 + i * 0.01;
+    ctx.gfx.aspect = 1.6 + (i % 3) * 0.1;
+    const rig = homeRig(36, 11);
+    rigs.add(rig);
+    const literal = { az: 0.6 + i * 0.01, el: 0.2, center: [0, 0.45, 0], aspect: ctx.gfx.aspect, fov: 36, minDist: 4.6, maxDist: 11 };
+    assert.deepEqual({ ...rig, center: [...rig.center] }, literal, `frame ${i}: the rig holds this frame's values`);
+    assert.deepEqual(E.X.fitHome(hull, rig, pane), E.X.fitHome(hull, literal, pane), `frame ${i}: the same fit as a fresh literal`);
+  }
+  assert.equal(rigs.size, 1, "one rig object across 60 home frames");
+});
+it("m3: 1000 groundPose calls build 0 string cell keys and return the heights of the string-keyed sampler", () => {
+  const Prims = { HALF_W: 3, Z_BACK: -6, Z_DOOR: 6.4 };
+  const real = vm.createContext({ Math, Number, Float64Array, Map, GaragePrims: Prims });
+  for (const f of ["js/garage/exterior-geometry.js", "js/garage/exterior.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8") + `;globalThis.${f.includes("geometry") ? "Geo=GarageExteriorGeometry" : "Ext=GarageExterior"}`, real, { filename: absSrc(f) });
+  // A sloped 1 m triangle grid with a paint layer 15 mm above it on x >= 0, binned in 2 m cells.
+  const tri = [], faces = [];
+  const h = (x, z) => 0.02 * z + 0.01 * x;
+  for (let x = -12; x < 12; x++) for (let z = 6; z < 30; z++) for (const lift of x >= 0 ? [0, 0.015] : [0]) {
+    for (const t of [[[x, z], [x + 1, z], [x, z + 1]], [[x + 1, z], [x + 1, z + 1], [x, z + 1]]]) {
+      const f = tri.length / 9;
+      for (const [vx, vz] of t) tri.push(vx, h(vx, vz) + lift, vz);
+      faces.push([f, Math.floor(Math.min(...t.map((v) => v[0])) / 2), Math.floor(Math.max(...t.map((v) => v[0])) / 2),
+        Math.floor(Math.min(...t.map((v) => v[1])) / 2), Math.floor(Math.max(...t.map((v) => v[1])) / 2)]);
+    }
+  }
+  let strings = 0, numbers = 0;
+  class Cells extends real.Map { get(k) { if (typeof k === "string") strings++; else numbers++; return super.get(k); } }
+  const cells = new Cells(), old = Object.create(null);
+  for (const [f, x0, x1, z0, z1] of faces) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    const k = real.Geo.cellKey(x, z);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(f); (old[x + "," + z] ||= []).push(f);
+  }
+  const bounds = [-55, 55, 6.4, 110], triangles = Float64Array.from(tri);
+  const surface = { cell: 2, triangles, cells, bounds };
+  // The sampler as it shipped before #13028: string keys, each face evaluated twice.
+  const faceHeight = (p, f, x, z) => {
+    const a = f * 9, b = a + 3, c = a + 6;
+    const den = (p[b + 2] - p[c + 2]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 2] - p[c + 2]);
+    if (Math.abs(den) < 1e-12) return NaN;
+    const u = ((p[b + 2] - p[c + 2]) * (x - p[c]) + (p[c] - p[b]) * (z - p[c + 2])) / den;
+    const v = ((p[c + 2] - p[a + 2]) * (x - p[c]) + (p[a] - p[c]) * (z - p[c + 2])) / den;
+    if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) return NaN;
+    return u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1];
+  };
+  const before = (s, x, z) => {
+    if (!s || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+    if (z < bounds[2]) return Math.abs(x) <= Prims.HALF_W && z >= Prims.Z_BACK ? 0 : null;
+    if (x < bounds[0] || x > bounds[1] || z > bounds[3]) return null;
+    const fs_ = old[Math.floor(x / 2) + "," + Math.floor(z / 2)];
+    if (!fs_) return null;
+    let height = -Infinity, base = -Infinity;
+    for (const f of fs_) { const y = faceHeight(triangles, f, x, z); if (y === y) height = Math.max(height, y); }
+    if (!Number.isFinite(height)) return null;
+    for (const f of fs_) { const y = faceHeight(triangles, f, x, z); if (height - y >= .013 && height - y <= .017) base = Math.max(base, y); }
+    return Number.isFinite(base) ? base : height;
+  };
+  const ref = vm.createContext({ Math, Number, GarageExteriorGeometry: { sampleHeight: before } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/exterior.js"), "utf8") + ";globalThis.Ext=GarageExterior", ref, { filename: absSrc("js/garage/exterior.js") });
+  let painted = 0;
+  for (let i = 0; i < 1000; i++) {
+    const pose = () => ({ x: -8 + (i * 7.31) % 16, z: 3 + (i * 3.17) % 24, yaw: Math.sin(i) * 0.6 });
+    const a = real.Ext.groundPose(pose(), surface), b = ref.Ext.groundPose(pose(), surface);
+    assert.deepEqual([a.groundY, a.groundForward, a.groundRight], [b.groundY, b.groundForward, b.groundRight], `pose ${i}`);
+    if (pose().x > 2) painted++;
+  }
+  assert.equal(strings, 0, "no string cell key across 1000 groundPose calls");
+  assert.ok(numbers > 2000 && painted > 100, `the queries reached the cells (${numbers}) and the paint layer (${painted})`);
+});

@@ -317,7 +317,7 @@ function previewCfg(sequence) {
 const previewLen = (p) => GarageArrival.duration(p.cfg, p.dir);
 function previewPose(p) {
   const t = Math.min(p.t, previewLen(p));
-  const pose = GarageArrival.poseFor(p.dir)(t, p.cfg, reducedMotion());
+  const pose = p.pose = GarageArrival.poseFor(p.dir)(t, p.cfg, reducedMotion(), p.pose || {});
   // PREVIEW OUT must apply the same CUT sampler as Start Race, including distance
   // for the split wheel layers — otherwise the body rolls and the spokes stay put.
   if (p.sequence === "out") {
@@ -1143,6 +1143,14 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
+// THE HOME FRAMING RIG: one, refilled per frame; fitHome's memo keys on values (#13028).
+const _homeRig = {};
+function homeRig(fov, maxDist) {
+  const r = _homeRig;
+  r.az = setupPreviewAz; r.el = setupPreviewEl; r.center = setupPreviewTgt; r.aspect = gfx.aspect;
+  r.fov = fov; r.minDist = SP_DIST_MIN; r.maxDist = maxDist;
+  return r;
+}
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1174,7 +1182,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // so its rect stayed set and present() composited it over the car.
   if (typeof MirrorPass !== "undefined" && MirrorPass.instance()) MirrorPass.instance().standDown();
   // Photo studio stays at the race resolution; every other bay frame sheds.
-  if (home.active && $("photo-studio") && !$("photo-studio").hidden) endGarageRes();
+  const studio = $("photo-studio");
+  if (home.active && studio && !studio.hidden) endGarageRes();
   else pinGarageRes();
   gfx.resize();
   // An arrival waits on its first pose for the circuit outside (#5660); `typeof`: the tick harness runs this dispatch alone.
@@ -1237,7 +1246,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // shifting the wrong one is what left the car invisible behind a full-width
   // sheet in portrait.
   const canvasEl = $("game"), panelEl = home.active ? home.panel : $("cs-inner");
-  const photoOpen = home.active && $("photo-studio") && !$("photo-studio").hidden;
+  const photoOpen = home.active && studio && !studio.hidden;
   const autoFrame = !photoOpen && (setupPreviewSpin || home.active);
   let homePane = null;
   if (home.active) getSetupPreviewMesh();   // the first held home frame needs its silhouette now, before framing
@@ -1299,8 +1308,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const spFitD = Math.min(SP_FIT_DIST_MAX,
     SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * gfx.aspect * (1 - Math.abs(panelFrac)), 0.05));
   const homeFov = homePane && gfx.aspect < 1 ? 72 : (home.lens && home.lens.fov) || 36;
-  const homeFit = !photoOpen && homePane && GarageExperience.fitHome(_spHull, { az: setupPreviewAz, el: setupPreviewEl,
-    center: setupPreviewTgt, aspect: gfx.aspect, fov: homeFov, minDist: SP_DIST_MIN, maxDist: home.lens.maxDist || SP_FIT_DIST_MAX }, homePane);
+  const homeFit = !photoOpen && homePane && GarageExperience.fitHome(_spHull, homeRig(homeFov, home.lens.maxDist || SP_FIT_DIST_MAX), homePane);
   const spDist = homeFit ? homeFit.dist : autoFrame
     ? clamp(Math.max(setupPreviewDist, spFitD), SP_DIST_MIN, SP_DIST_MAX) : setupPreviewDist;
   // Publish what the camera USES: garageCam() reported setupPreviewDist, which
