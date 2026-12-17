@@ -299,6 +299,7 @@ const ThumbTrainer = (function () {
       readColors();
       drawAll(running ? last() : null);
       if (!nodes["tt-explore"].hidden) drawChart();
+      root.dataset.fitSeq = String((+root.dataset.fitSeq || 0) + 1);   // a refit stamp a spec can wait on (#13137)
     }
     const last = () => rec.length ? rec[rec.length - 1].t : 0;
 
