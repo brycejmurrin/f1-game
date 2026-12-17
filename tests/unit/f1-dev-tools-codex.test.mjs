@@ -250,7 +250,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "multiplayer-debug": "000bc623574c5a78dadb44ccf87560c2b48031fb5f69b7fcccadc1f1a91bc04b",
     "race-weekend": "0baed9887143560ad6996d8732293b4d35f44fbed349763243361044569cbf30",
     "new-track": "67cceb9d9b8d96ae1497be1303dc66da6c0e4e61161b699fe1bf6b718356128b",
-    "scenery-dress": "ee9c37826d8d15d61551e13fd8f8a0c4fa7ed77688f1fa05dd94e7245392cab0",
+    "scenery-dress": "d25d7f5295d38fa2f701e3d7ad2b8a79f0cc685aab9bf11ebe0e72de6d912522",
     "lighting-tuner": "7dec1074df223a1795b0d2cd94e51bac2b4ddd0ec27bcc55b383fbb9bf9ce015",
     "career-mode": "6359eded058364c2321529741a26e912a23370ea0570e65dd4b7ded7d5652794",
     "input-controls": "705ccfbd0220c36ec6adb09f111b5c3c024d26ee5fd3fe14334069675a02f685",
