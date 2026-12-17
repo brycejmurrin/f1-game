@@ -1000,7 +1000,7 @@ For a narrower check, use `--harness-readiness` to read issue #8679, scan one in
 
 ### Local onboarding
 
-For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings: Codex cloud, Settings → Environments → the environment → Secrets; Claude cloud, the environment's network secrets (`request_credential`). A token pasted in chat or saved in a plain file is already exposed: Bryce must rotate it and add the new one there; never echo, store or commit it (AGENTS.md §Coordination). Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
 
 #### Codex cloud: user-only actions
 
