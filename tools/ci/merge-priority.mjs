@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // @doc Merge priority tiers (red-fix > priority > normal > docs) and the docs|code train lane; pure, no I/O.
 //
 // WHY (#13306, D-086). Boarding order was one `priority` label, then STARVED cars, then the stable fold order, then
