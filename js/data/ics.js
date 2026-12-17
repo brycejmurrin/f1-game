@@ -7,7 +7,8 @@ const DataIcs = (function () {
      UTF-8 sequence (§3.1), TEXT escaping of \ ; , and newline (§3.3.11), UTC DATE-TIME with a Z and no
      TZID (§3.3.5 form 2, so no VTIMEZONE block and no DST arithmetic), DATE values for an all-day event
      (§3.3.4). The UID is the session, never its title or time, so a corrected time re-imports as an
-     update; SEQUENCE counts days since 2026-01-01 so the newer export wins. The UID names the race
+     update; SEQUENCE counts minutes since 2026-01-01 so the newer export wins, even a re-export the same day
+     (#13141; a day count tied two same-day exports and a client could ignore the corrected one). The UID names the race
      by year + Jolpica circuitId, NOT the round: 2026 was renumbered in-season (Bahrain and Saudi
      Arabia cancelled), and a round-keyed UID re-imported as an update to a DIFFERENT race while the
      dropped rounds stayed behind as orphans; a second race at one circuit in a season gets "-2" (#10221). UID is TEXT (§3.8.4.7), escaped like any TEXT. Plan:
@@ -16,6 +17,7 @@ const DataIcs = (function () {
   const FOLD = 75;
   const SEQ_EPOCH = Date.UTC(2026, 0, 1);
   const DAY_MS = 86400000;
+  const SEQ_MS = 60000;   // one SEQUENCE step per minute (#13141)
   const NAMES = Object.freeze({
     fp1: "Practice 1", fp2: "Practice 2", fp3: "Practice 3",
     sq: "Sprint Qualifying", s: "Sprint", q: "Qualifying", r: "Race"
@@ -139,7 +141,7 @@ const DataIcs = (function () {
     const now = utc(o.now) ? o.now : Date.now();
     const alarmMin = ALARMS.indexOf(o.alarmMin) >= 0 ? o.alarmMin : 0;
     const season = Array.isArray(o.season) ? o.season.concat(races || []) : races;
-    const opt = { stamp: utc(now), seq: Math.max(0, Math.floor((now - SEQ_EPOCH) / DAY_MS)), alarmMin, season };
+    const opt = { stamp: utc(now), seq: Math.max(0, Math.floor((now - SEQ_EPOCH) / SEQ_MS)), alarmMin, season };
     const lines = [
       "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Apex 26//Race Weekend//EN", "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH", "X-WR-CALNAME:" + text(o.name || "F1 calendar · Apex 26")

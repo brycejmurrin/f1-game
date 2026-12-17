@@ -56,20 +56,33 @@ const DataExport = (function () {
        two feed intervals of the start/finish crossing, so it estimates S/F — used offline to validate/correct each circuit's start
        line (s=0 / startFrac) against the game's centreline. */
 
-    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-
-    function gatherStartLines(year, log) {
+    // stop: optional { on, wake: Set<fn> }; Cancel sets `on` and calls each
+    // `wake` (#13141). A user stop is never retried as a foreign cancel and ends
+    // the gather at the next checkpoint with the hub still open.
+    function gatherStartLines(year, log, stop) {
       const out = { year: year, generatedAt: new Date().toISOString(), circuits: {} };
       const GAP = 5000;
       const DRIVERS = 3;
+      const userStop = function () { return !!(stop && stop.on); };
 
       // Cancel checkpoint: a gather must not keep hammering OpenF1 for ~10 min
-      // after the hub is closed. Checked around every pacing sleep; a quick
-      // close-and-reopen that spans no checkpoint deliberately survives.
+      // after the hub is closed or Cancel is pressed. Checked around every pacing
+      // sleep; a quick close-and-reopen that spans no checkpoint deliberately survives.
       function ck() {
-        if (!hubOpen()) { const e = new Error("cancelled"); e.cancelled = true; throw e; }
+        if (!hubOpen() || userStop()) {
+          const e = new Error("cancelled"); e.cancelled = true; e.userStop = userStop(); throw e;
+        }
       }
-      function sleepCk(ms) { ck(); return sleep(ms).then(ck); }
+      // Cancel wakes a pending wait (90 s rate limit, 2 min missed pass) at
+      // once instead of after it (#13141).
+      function sleepCk(ms) {
+        ck();
+        return new Promise(function (resolve) {
+          const id = setTimeout(done, ms);
+          function done() { clearTimeout(id); if (stop) stop.wake.delete(done); resolve(); }
+          if (stop) stop.wake.add(done);
+        }).then(ck);
+      }
 
       // F1API.cancelAll() is global: TELEMETRY's COMPARE abort, leaving WATCH
       // mid-load, any tab's own reset all reject THIS gather's request too.
@@ -81,7 +94,7 @@ const DataExport = (function () {
         let left = FOREIGN_CANCEL_RETRIES;
         function run() {
           return fn().catch(function (e) {
-            if (e && e.cancelled && hubOpen() && left-- > 0) {
+            if (e && e.cancelled && hubOpen() && !userStop() && left-- > 0) {
               log("· " + what + " interrupted by another Data Hub tab — retrying");
               return sleepCk(1000).then(run);
             }
@@ -285,8 +298,13 @@ const DataExport = (function () {
       gatherBtn.setAttribute("data-aria-action", "");
       dlBtn.setAttribute("data-aria-action", "");
       dlBtn.disabled = true;
+      // #13141: the ~10 min gather's own stop; live only while a gather runs.
+      const cancelBtn = el("button", "dh-pill", "Cancel");
+      cancelBtn.setAttribute("data-aria-action", "");
+      cancelBtn.disabled = true;
       row.appendChild(gatherBtn);
       row.appendChild(dlBtn);
+      row.appendChild(cancelBtn);
       wrap.appendChild(row);
 
       const status = el("div", "dh-export-status",
@@ -295,30 +313,39 @@ const DataExport = (function () {
       status.setAttribute("aria-live", "polite");
       wrap.appendChild(status);
 
-      let result = null, running = false;
+      let result = null, running = false, stop = null;
       const logs = [];
       const log = function (m) { logs.push(String(m)); status.textContent = logs.slice(-200).join("\n"); status.scrollTop = status.scrollHeight; };
 
       gatherBtn.addEventListener("click", function () {
         if (running) return;
-        running = true; result = null; dlBtn.disabled = true; logs.length = 0;
+        running = true; stop = { on: false, wake: new Set() }; result = null; dlBtn.disabled = true; logs.length = 0;
         gatherBtn.textContent = "Gathering…";
+        cancelBtn.disabled = false;
         log("Gathering " + sel.year + " — this can take ~10 min…");
         Log.info("data", "export gather " + sel.year);
-        gatherStartLines(sel.year, log).then(function (res) {
+        gatherStartLines(sel.year, log, stop).then(function (res) {
           result = res; dlBtn.disabled = false;
           log("Ready to download.");
           Log.info("data", "export gather done");
         }).catch(function (e) {
           if (e && e.cancelled) {
-            log(hubOpen() ? "Stopped — another Data Hub tab kept cancelling requests. Press Gather to try again."
+            log(e.userStop ? "Cancelled — press Gather to start again."
+              : hubOpen() ? "Stopped — another Data Hub tab kept cancelling requests. Press Gather to try again."
               : "Cancelled — data hub closed.");
             Log.info("data", "export gather cancelled");
             return;
           }
           log("ERROR: " + (e && e.message || e));
           Log.warn("data", "export gather fail");
-        }).then(function () { running = false; gatherBtn.textContent = "Gather"; });
+        }).then(function () { running = false; cancelBtn.disabled = true; gatherBtn.textContent = "Gather"; });
+      });
+
+      cancelBtn.addEventListener("click", function () {
+        if (!running || !stop || stop.on) return;
+        stop.on = true; cancelBtn.disabled = true;
+        log("Cancelling — stops after the request in flight…");
+        Array.from(stop.wake).forEach(function (fn) { fn(); });
       });
 
 
