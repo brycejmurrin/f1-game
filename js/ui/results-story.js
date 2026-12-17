@@ -7,6 +7,9 @@ const ResultsStory = (function () {
     const node = Dom.el(tag); node.setAttribute("data-results-part", name); return node;
   }
 
+  // A raw cause reads DNF/DSQ, as results-sheet's outLabel (#13111).
+  const outLabel = (why) => (why === "NC" ? "NC" : String(why).indexOf("DSQ") === 0 ? "DSQ" : "DNF");
+
   function summary(order, options) {
     const o = options || {}, out = o.dnfOf || ((c) => c.dsq ? "DSQ" : c.retired ? c.dnf || "DNF" : null);
     const points = o.points || [];
@@ -32,7 +35,7 @@ const ResultsStory = (function () {
     } else if (data.player && !o.watched) {
       const p = data.player, pt = " · " + p.points + " point" + (p.points === 1 ? "" : "s");
       head.append(el("strong", "", p.out ? "A tough finish" : p.pos === 1 ? "Race winner" : p.pos <= 3 ? "On the podium" : "Across the line"),
-        el("span", "", p.out === "NC" ? "NC · 0 points" : p.out ? p.out + (p.points ? pt : "") : "P" + p.pos + pt));
+        el("span", "", p.out === "NC" ? "NC · 0 points" : p.out ? outLabel(p.out) + (p.points ? pt : "") : "P" + p.pos + pt));
       if (G.careerSettlement && G.careerSettlement.obj) head.appendChild(el("span", "", G.careerSettlement.obj.done
         ? "Round objective achieved" : "Round objective missed"));
     } else head.appendChild(el("strong", "", "At the chequered flag"));
@@ -54,6 +57,6 @@ const ResultsStory = (function () {
     return story;
   }
 
-  return { summary, render };
+  return { summary, render, outLabel };
 })();
 Object.freeze(ResultsStory);

@@ -1889,3 +1889,23 @@ test("a hidden ENERGY readout is not painted per tick, and paints the current va
   assert.equal(els.energy.style.width, "20%", "shown again: the next tick paints the current pack");
   assert.notEqual(n.textContent, shownText);
 });
+
+// #13111 m1: the blue-flag memory cleared only at resetRace, so the same lapper
+// re-flagged after the flag dropped (same laps up) was never spoken again.
+test("a blue flag that drops and is raised again for the same car is spoken twice", () => {
+  const { sb, els, player, G, timers, tick } = boot();
+  const rival = { code: "BEA", prog: player.prog + G.track.total };
+  let flagged = null;
+  sb.SportingRegs = { BLUE_KEEP_S: 0, blueFlagCar: () => flagged };
+  let said = 0;
+  const step = () => {
+    tick();
+    while (timers.length) timers.shift()();
+    if (/BLUE FLAG, LET BEA THROUGH/.test(els.announceLive.textContent)) said++;
+    els.announceLive.textContent = "";
+  };
+  flagged = rival; step();
+  flagged = null; step();
+  flagged = rival; step();
+  assert.equal(said, 2, "blue car → none → the same car: two calls");
+});
