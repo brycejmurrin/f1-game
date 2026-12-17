@@ -10,7 +10,7 @@
 // THE PROFILE. `live` is the NEWEST dated settings export in tests/data (settings-live-export-<YYYY-MM-DD>.json) by the date in its name
 // (`newestLiveExport`, Bryce's #6602 decision D5(a): a new export he drops in is `live` with no code edit). Every
 // test that wants his CURRENT profile reads it through `readProfile("live")` / `newestLiveExport()`, never a dated
-// path (#7607 retired the 11-25 snapshot). His exports since 11-25 (#6590) are landscape at the top level
+// path (#7607 retired the 11-25 snapshot; 2026-12-17 is the settings of his SAVE FILE backup). His exports since 11-25 (#6590) are landscape at the top level
 // (appearanceShapes.live "wide") with the portrait shape parked (appearanceShapes.park): UI SIZE unset = shipped, BUTTON SIZE 130 %, uiContrast high. Older dated exports beside it
 // are history (2026-11-10: UI SIZE 70, BUTTON 143.25; 2026-11-09: UI SIZE 61). `legacy` is the 2026-10-05 export
 // (tests/data/settings-defaults-export.json: HUD SIZE 155, BUTTON SIZE 245) that ~59 tests pin to; it no longer
@@ -43,6 +43,9 @@ export const OWNER_PROFILES = Object.freeze({
   live: newestLiveExport(),
   // The export bryce-phone-paint's ceilings were measured on; pinned until #6681 fixes the paint rises on `live` (#6646 A).
   nov10: "tests/data/settings-live-export-2026-11-10.json",
+  // His 2026-11-26 export (build 29936): the specs and units that measured numbers off it (its `defaults` block,
+  // carsetup offsets, the VM apply) pin it by path; `live` moved to the 2026-12-17 SAVE FILE backup's settings.
+  nov26: "tests/data/settings-live-export-2026-11-26.json",
   legacy: "tests/data/settings-defaults-export.json",
 });
 export const OWNER_EXPORT = OWNER_PROFILES.live;
@@ -108,15 +111,25 @@ export function storeEntries(store) {
   return out;
 }
 
+/** Which edge his iPhone 15's Dynamic Island sits on in landscape, as the CDP screen orientation that puts it there:
+ *  js/ui/dock-layout.js islandSide maps landscape-secondary/270 to "right" (measured on his phone, #8058) and
+ *  landscape-primary/90 to "left". He holds it island-RIGHT. Insets stay symmetric (iOS reports L59 R59 either way). */
+export const ISLAND_ORIENTATION = Object.freeze({
+  right: Object.freeze({ type: "landscapeSecondary", angle: 270 }),
+  left: Object.freeze({ type: "landscapePrimary", angle: 90 }),
+});
+export const OWNER_ISLAND = "right";
+
 /**
  * The preset. Pure apart from reading the export.
- * @param {{ window?: "portrait"|"standalone"|"safari"|"safari-short"|"w844", dpr?: number, profile?: boolean|"live"|"legacy", uiScale?: number|null, root?: string }} [o]
+ * @param {{ window?: "portrait"|"standalone"|"safari"|"safari-short"|"w844", dpr?: number, profile?: boolean|"live"|"legacy", uiScale?: number|null, island?: "right"|"left", root?: string }} [o]
  *   `dpr` below 3 is for a software-GL box (at DPR 3 the 10 Hz HUD tick starves here: measure HUD fit at 1 or under
  *   `__apex.headless(true)`); CSS geometry does not depend on it. `profile` true = `live`; false = a fresh boot.
  *   `uiScale` (percent, the unit the store keeps) overrides the profile's UI SIZE.
  */
-export function brycePhone({ window = "standalone", dpr = BRYCE_DPR, profile = true, uiScale = null, root = ROOT } = {}) {
+export function brycePhone({ window = "standalone", dpr = BRYCE_DPR, profile = true, uiScale = null, island = OWNER_ISLAND, root = ROOT } = {}) {
   const win = BRYCE_WINDOWS[window];
+  if (!ISLAND_ORIENTATION[island]) throw new Error(`bryce-phone: island is ${Object.keys(ISLAND_ORIENTATION).join(" | ")}`);
   if (!win) throw new Error(`bryce-phone: unknown window "${window}" (${Object.keys(BRYCE_WINDOWS).join(" | ")})`);
   if (!Number.isFinite(dpr) || dpr <= 0 || dpr > 4) throw new Error("bryce-phone: dpr must be in (0, 4]");
   if (uiScale !== null && (!Number.isFinite(uiScale) || uiScale < 30 || uiScale > 300)) throw new Error("bryce-phone: uiScale is a percent in [30, 300]");
@@ -136,6 +149,7 @@ export function brycePhone({ window = "standalone", dpr = BRYCE_DPR, profile = t
     model: win.owner ? PHONE_WINDOWS.device.model : null, nativeScreen,
     name: `bryce-${window}`, window, owner: win.owner, verified: win.verified,
     viewport, deviceScaleFactor: dpr, insets: { ...win.insets },
+    island: portrait ? null : island, screenOrientation: portrait ? { type: "portraitPrimary", angle: 0 } : { ...ISLAND_ORIENTATION[island] },
     contextOptions: { viewport: { ...viewport }, screen,
       deviceScaleFactor: dpr, isMobile: true, hasTouch: true, userAgent },
     store, localStorage: storeEntries(store), profile: file ? { name: profileName, file, exportedAt: owner.exportedAt, uiScale: uiScale === null ? "export" : uiScale } : null,
@@ -153,6 +167,25 @@ export function seedStoreInPage(entries) {
   } catch (_) { /* storage refused: the page boots fresh and readBack says so */ }
 }
 
+/** CDP's `landscapeSecondary` as the page spells it (`landscape-secondary`). Pure. */
+export function cssOrientation(o) {
+  return { type: o.type.replace(/([A-Z])/g, "-$1").toLowerCase(), angle: o.angle };
+}
+
+/** In-page (addInitScript): screen.orientation reads `o` while the window is landscape, whatever the emulator last
+ *  sent; the prototype getters still read the emulator (`readBackInPage` reports both). */
+export function pinOrientationInPage(o) {
+  try {
+    const so = window.screen && window.screen.orientation;
+    if (!so) return;
+    const proto = Object.getPrototypeOf(so);
+    const native = (k) => Object.getOwnPropertyDescriptor(proto, k).get.call(so);
+    const land = () => window.innerWidth > window.innerHeight;
+    Object.defineProperty(so, "type", { configurable: true, get: () => (land() ? o.type : native("type")) });
+    Object.defineProperty(so, "angle", { configurable: true, get: () => (land() ? o.angle : native("angle")) });
+  } catch (_) { /* no ScreenOrientation: the emulator's value stands */ }
+}
+
 /**
  * A context + page on his phone: descriptor, seeded profile, and REAL env() insets through CDP
  * (Emulation.setSafeAreaInsetsOverride — what `env(safe-area-inset-*)` reads; injected tokens are not the same thing).
@@ -162,9 +195,17 @@ export async function openBrycePhone(browser, opts = {}) {
   const preset = brycePhone(opts);
   const context = await browser.newContext(preset.contextOptions);
   await context.addInitScript(seedStoreInPage, preset.localStorage);
+  // Every Playwright screenshot re-sends ITS metrics (landscape = landscape-primary/90, island LEFT) before the capture,
+  // so the CDP override below alone loses the island on the first shot: pin what the page reads as well.
+  if (preset.island) await context.addInitScript(pinOrientationInPage, cssOrientation(preset.screenOrientation));
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: preset.insets });
+  // Playwright cannot set screen.orientation; this session's metrics override (same size, DPR and screen) adds it.
+  const { screen } = preset.contextOptions;
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: preset.viewport.width, height: preset.viewport.height,
+    deviceScaleFactor: preset.deviceScaleFactor, mobile: true, screenWidth: screen.width, screenHeight: screen.height,
+    screenOrientation: preset.screenOrientation });
   return { context, page, cdp, preset };
 }
 
@@ -183,6 +224,9 @@ export function readBackInPage() {
     insets: { top: Math.round(r.top), left: Math.round(r.left), bottom: Math.round(innerHeight - r.bottom), right: Math.round(innerWidth - r.right) },
     coarse: matchMedia("(pointer:coarse)").matches, hover: matchMedia("(hover:hover)").matches,
     standalone: matchMedia("(display-mode: standalone)").matches, userAgent: navigator.userAgent,
+    orientation: screen.orientation ? { type: screen.orientation.type, angle: screen.orientation.angle } : null,
+    orientationEmulated: screen.orientation ? (() => { const d = (k) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(screen.orientation), k).get.call(screen.orientation);
+      return { type: d("type"), angle: d("angle") }; })() : null,
     uiScaleVar: css.getPropertyValue("--ui-scale").trim() || null, hudScaleVar: css.getPropertyValue("--hud-scale").trim() || null,
     stored: { uiScale: stored("uiScale"), hudScale: stored("hudScale"), hudBtnScale: stored("hudBtnScale"), textSize: stored("textSize"), steerMode: stored("steerMode"), camMode: stored("camMode") },
   };
@@ -197,6 +241,8 @@ export function mismatches(preset, got) {
   if (Math.abs(got.deviceScaleFactor - preset.deviceScaleFactor) > 0.01) out.push(`devicePixelRatio ${got.deviceScaleFactor}, wanted ${preset.deviceScaleFactor}`);
   for (const side of ["top", "left", "bottom", "right"]) if (got.insets[side] !== preset.insets[side]) out.push(`env(safe-area-inset-${side}) ${got.insets[side]}, wanted ${preset.insets[side]}`);
   if (!got.coarse) out.push("(pointer: coarse) is false");
+  const want = preset.screenOrientation, cssType = want && cssOrientation(want).type;
+  if (want && got.orientation && (got.orientation.type !== cssType || got.orientation.angle !== want.angle)) out.push(`screen.orientation ${got.orientation.type}/${got.orientation.angle}, wanted ${cssType}/${want.angle}`);
   for (const [k, v] of Object.entries(preset.localStorage)) {
     const short = k.slice(STORE_PREFIX.length);
     if (short in got.stored && got.stored[short] !== v) out.push(`stored ${short} = ${got.stored[short]}, seeded ${v}`);
