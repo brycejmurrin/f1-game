@@ -186,6 +186,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/lib/brief-from-issue.mjs** | A launch spec (brief.mjs render's JSON) derived from an issue's GitHub state: the planner's body shape is the brief. | — |
 | **ci/lib/bus-routing.mjs** | Validate orchestrator bus destinations and match exact successor addresses. | — |
 | **ci/lib/conclusions.mjs** | Named sets of GitHub Actions conclusions that count as red, one per meaning, each with its reason. | — |
+| **ci/lib/conflict-hunks.mjs** | Pure diff3 conflict-hunk cures for sync-pr: generated blocks, additions-only unions, DECISIONS.md renumbering. | — |
 | **ci/lib/github-fetch.mjs** | Async GitHub REST client for fetch-based tools: githubHeaders and retryingFetch (retries 429/5xx). | — |
 | **ci/lib/green.mjs** | "Is this sha green?" in one place: first-attempt green over ci.yml and pages.yml runs, and a stdin CLI for shells. | — |
 | **ci/lib/guards-record.mjs** | The tooling A `apex-guards` record: the job that writes it, the line, its one parser and a stdin CLI for shell readers. | — |
