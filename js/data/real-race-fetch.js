@@ -10,9 +10,11 @@ const DataRealRaceFetch = (function () {
   // after ~115 sessions and starved every save. Keep the newest few (an LRU index, newest first).
   const CACHE_LRU = "apex26.realrace.lru";
   const CACHE_MAX = 8;
-  // The bodies stewards rewrite after the flag (penalties, DSQs, reclassification):
-  // a provisional rebuild refetches only these, so the 7-day cache stays for the rest.
-  const REVALIDATE_PATHS = ["/session_result?", "/race_control?"];
+  // The bodies that still change after the flag: stewards' rewrites (penalties, DSQs,
+  // reclassification) and the feeds OpenF1 fills in late (pit, overtakes, radio), whose
+  // partial body would otherwise stick for 7 days. A provisional rebuild refetches only
+  // these, so the 7-day cache stays for the rest (#13110 m2).
+  const REVALIDATE_PATHS = ["/session_result?", "/race_control?", "/pit?", "/overtakes?", "/team_radio?"];
   const RAW_PATHS = ["/sessions?", "/drivers?", "/laps?", "/stints?", "/pit?", "/overtakes?", "/race_control?", "/weather?", "/session_result?", "/position?", "/team_radio?"];
   // The real positions (OpenF1 /location, ~3.7 Hz per car, 2-5 MB a car for a race) — fetched once
   // per car, kept at TRACE_HZ in IndexedDB (a 22-car race is ~1.5 MB there), never in localStorage.
@@ -25,6 +27,9 @@ const DataRealRaceFetch = (function () {
   const TRACE_PAD_S = 90;   // seconds of positions before lights out (the grid) and after the last lap
 
   const arr = (v) => (Array.isArray(v) ? v : []);
+  // Sessions whose last fetchRaw could not read the meeting list: their script carries a
+  // fallback "<country> Grand Prix" name, so remember() skips them and the next open retries (#13110 m1).
+  const nameless = new Set();
 
   // ── Fetching: one script per session, through F1API's queue and rate window ──
   /** options.revalidate: drop the cached REVALIDATE_PATHS bodies first, so the
@@ -41,12 +46,13 @@ const DataRealRaceFetch = (function () {
       const session = arr(r[0])[0] || { session_key: sessionKey };
       const raw = { session, drivers: r[1], laps: r[2], stints: r[3], pits: r[4], overtakes: r[5], raceControl: r[6], weather: r[7], result: r[8], positions: r[9], teamRadio: r[10] };
       // The weekend's NAME lives on the meeting, not the session (F1API.meetings is the picker's cached list).
-      if (session.meeting_key == null || !session.year) return raw;
+      if (session.meeting_key == null || !session.year) { nameless.delete(String(sessionKey)); return raw; }
       return F1API.meetings(session.year).then((ms) => {
-        const m = ms.find((x) => x.meetingKey === session.meeting_key);
+        nameless.delete(String(sessionKey));
+        const m = arr(ms).find((x) => x.meetingKey === session.meeting_key);
         if (m && m.name) session.meeting_name = m.name;
         return raw;
-      }, () => raw);
+      }, () => { nameless.add(String(sessionKey)); return raw; });
     });
     // Keep cancellation ownership while siblings drain, including on a fail-fast result.
     if (options?.trackRequests) options.trackRequests(Promise.allSettled([...requests, rawResult]));
@@ -86,29 +92,39 @@ const DataRealRaceFetch = (function () {
     }).then((db) => { if (!db) _traceDb = null; return db; });   // never memoise a failure
     return _traceDb;
   }
+  // A miss reads in a readonly transaction; only a hit opens a readwrite one, to move
+  // the race to the front of the LRU order (#13110 m3).
   function traceGet(sessionKey, script) {
     return traceDb().then((db) => new Promise((res) => {
       if (!db) { res(null); return; }
       try {
-        const key = String(sessionKey), tx = db.transaction(TRACE_STORE, "readwrite"), st = tx.objectStore(TRACE_STORE);
+        const key = String(sessionKey), tx = db.transaction(TRACE_STORE, "readonly");
         let hit = null;
-        const rq = st.get(key);
+        const rq = tx.objectStore(TRACE_STORE).get(key);
         rq.onsuccess = () => {
           const v = rq.result;
-          if (!(v && v.v === TRACE_V && v.complete && v.cars && (!script || traceFits(v, script)))) return;
-          hit = v;
-          let order;
-          try { order = st.get(TRACE_LRU); } catch (e) { res(null); return; }
-          order.onsuccess = () => {
-            try { const prev = Array.isArray(order.result) ? order.result.map(String) : [];
-              st.put([key].concat(prev.filter((k) => k !== key)).slice(0, TRACE_MAX), TRACE_LRU); }
-            catch (e) { try { tx.abort(); } catch (_) { /* already finished */ } res(null); }
-          };
+          if (v && v.v === TRACE_V && v.complete && v.cars && (!script || traceFits(v, script))) hit = v;
         };
-        tx.oncomplete = () => res(hit);
+        tx.oncomplete = () => { if (hit) traceBump(db, key).then(() => res(hit)); else res(null); };
         tx.onerror = tx.onabort = () => res(null);
       } catch (e) { res(null); }
     }));
+  }
+  /** Move `key` to the front of the stored LRU order. Advisory: settles true or false, never throws. */
+  function traceBump(db, key) {
+    return new Promise((res) => {
+      try {
+        const tx = db.transaction(TRACE_STORE, "readwrite"), st = tx.objectStore(TRACE_STORE);
+        const order = st.get(TRACE_LRU);
+        order.onsuccess = () => {
+          try { const prev = Array.isArray(order.result) ? order.result.map(String) : [];
+            st.put([key].concat(prev.filter((k) => k !== key)).slice(0, TRACE_MAX), TRACE_LRU); }
+          catch (e) { try { tx.abort(); } catch (_) { /* already finished */ } }
+        };
+        tx.oncomplete = () => res(true);
+        tx.onerror = tx.onabort = () => res(false);
+      } catch (e) { res(false); }
+    });
   }
   /** Store one race's positions and keep only the newest TRACE_MAX races (the photo-studio
    *  LIMIT pattern: the read, the prune and the put share one readwrite transaction). */
@@ -314,6 +330,7 @@ const DataRealRaceFetch = (function () {
     } catch (e) { /* no storage */ }
   }
   function remember(script) {
+    if (nameless.has(String(script.sessionKey))) return;   // a fallback name: never cache it for 7 days
     const order = lruFront(script.sessionKey);
     pruneScripts(order);   // before the write, so the room it frees is there for it
     try { localStorage.setItem(CACHE_KEY + script.sessionKey, JSON.stringify(script)); lruWrite(order); } catch (e) { /* quota: the next open refetches */ }

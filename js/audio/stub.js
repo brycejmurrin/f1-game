@@ -80,9 +80,7 @@ var CarSfx = { create: () => ({ update: function () {}, levels: () => ({}) }) };
 var ErsLayer = {
   attach: function () {}, detach: function () {}, silence: function () {},
   update: function () {}, cueBoost: function () {}, inspect: function () { return {}; },
-  attached: function () { return false; }, deployLevel: function () { return 0; },
-  harvestLevel: function () { return 0; }, sustainLevel: function () { return 0; },
-  cueCount: function () { return 0; },
+  deployLevel: function () { return 0; },
 };
 var KerbRumble = {
   attach: () => null, detach() {}, silence() {}, update() {}, inspect: () => ({}), live: () => false,
