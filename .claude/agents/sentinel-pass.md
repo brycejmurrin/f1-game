@@ -48,6 +48,11 @@ Either PR numbers (`#10198 #10211`) or nothing. Nothing → the open PRs pr-boar
    job names from the reconcile line (`<file:line>` `?` and `base=?` unless the parent asked for triage: you spawn no
    `ci-red-triage`); merged or closed → `SENTINEL #<n> merged|closed`; an ownerless draft → its row; a `true` row with
    no watcher → `NEEDS-WATCH #<n> <sha8>`.
+5. A `ci=failed` line with no job names: read them once with `node tools/ci/ci-watch.mjs --pr <n> --once
+   --failures-only` (read-only, no wait); still none → `?` in the job cell.
+6. Before a `NEEDS-WATCH` row, run `node tools/ci/pr-line.mjs <n> …` once for those PRs: drop a PR whose line ends
+   `watched=sentinel@<its head sha8>`; keep `watched=NONE`, `watched=?` or a watch at an older head. Without the
+   parent's `--sessions` pages every owner is unverified: end each such row ` owner=unverified`.
 
 ## Return format
 

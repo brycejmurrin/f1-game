@@ -22,8 +22,8 @@ does not expose.
    container". Then `git push -u origin <branch>`; `node tools/ci/handoff-check.mjs` confirms origin == HEAD.
 2. **Facts**: `node tools/ci/session-status.mjs --summary --pr` for branch/PR/CI state (its Markdown feeds
    **Verified / Not run**; it is not the Hand-off block). Read the PR body for its Plan and Next step with
-   `gh api repos/brycejmurrin/f1-game/pulls/<n> -q .body`. No PR yet → open a
-   DRAFT PR (skill `steward` §Open): the body is the durable log. Refresh its Plan and the ` ```handoff ` fence
+   `gh api repos/brycejmurrin/f1-game/pulls/<n> -q .body`. No PR yet → open a DRAFT PR (skill `steward`
+   §Open; a hunt or survey files issues instead, below): the body is the durable log. Refresh its Plan and the ` ```handoff ` fence
    (`head`, `owner`, `next`; `.github/pull_request_template.md`) with `node tools/ci/gh-body.mjs` (skill `steward` §Push).
    **One fence.** The PR body holds exactly one ```handoff block. Refresh it in ONE call:
    `node tools/ci/gh-body.mjs --pr <n> --lease 4h --head --set 'next: …'` (`head:` = HEAD, lease renewed; at a

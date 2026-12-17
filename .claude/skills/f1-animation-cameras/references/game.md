@@ -18,7 +18,7 @@ config. Only when the data is missing or corrupt does it fall back to the proced
 Playback is `create().step(dt)`, which clamps `dt` (crediting a wall-clock frame gap up to `MAX_GAP_S`),
 scales by `config.speed * rate(config, dir, time)`, and calls `finish()` — a jump to `pose(duration(config, dir))` — once `active` drops. So a visible snap means
 the last stepped pose was not yet the parked one: sample `pose(t)` in Node (load `js/garage/arrival.js` into a `vm` context as
-`tests/unit/garage-arrival.test.mjs` does; `apex_eval {vm:true}` has no `GarageArrival`) across the
+`tests/unit/garage-arrival.test.mjs` does, or read `GarageArrival` in `apex_eval {vm:true}`) across the
 last second and assert the final-pose delta against the parked pose (tolerance: the
 test below). `node tools/garage/arrival-snap.mjs [--dir in] [--angle cut] [--json]` does that sampling and flags a
 final step far above the clip's typical last-second step.

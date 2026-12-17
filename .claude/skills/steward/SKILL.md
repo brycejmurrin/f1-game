@@ -99,10 +99,10 @@ Commands and the why: [`references/push.md`](references/push.md).
    `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
    `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
    for a red's failing tests and log tail), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
-   refs, ~4 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`). The default call adds a ~110 s local
-   merge (gen + ratchets) that finds `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md
-   rule 4). `running (0 failed)` is not green, and
-   `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, and treat a job at its `timeout-minutes` cap with
+   refs, ~4 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`; exit 3 "cannot resolve origin/…" = never
+   fetched: `--fetch` or `--prs <n>`). The default call adds a ~110 s local merge (gen + ratchets) that finds
+   `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md rule 4). `running (0 failed)` is
+   not green, and `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, and treat a job at its `timeout-minutes` cap with
    zero failures as a real red. Verdicts: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose red it is.
 3. **A red you did not cause is someone else's first.** Check `node tools/ci/pr-board.mjs --json` (open PRs: heads,

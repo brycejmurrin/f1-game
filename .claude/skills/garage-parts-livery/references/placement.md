@@ -98,12 +98,13 @@ The lessons it taught (the measurements and the defects behind each:
   bands and `sc` clamped to `FLANK_SEEN` for content under the `wrap` crown (`sideTo = sideFrom ? FLANK_SEEN : 1`;
   the other crowns, `wordmark` and `duo` included, still run content to u ≈ 0.94). `SIDE_FILL` puts flat
   fills UNDER the crown's flank graphic and lettering over it. Under `wrap` everything that has to be read
-  measures 0 % from the side; `wordmark` / `duo` do not yet (`node tools/car/spine-station.mjs --team=mclaren
-  --occlude` reads 24 % / 36 % hidden, and labels anything under 50 % "clear"). `fin-design.test.mjs` holds
+  measures 0 % from the side; so do `wordmark` / `duo` (`node tools/car/spine-station.mjs --team=mclaren
+  --occlude` reads 0 % / 0 %, the full-length `ribbon` 26 %; it labels a share at or over `HIDDEN_PART` = 5 % PART
+  HIDDEN, at or over 50 % MOSTLY HIDDEN). `fin-design.test.mjs` holds
   content, marks AND lettering, under 0.40 on every crown.
 - **The flank's bottom corner is hidden too.** Below v ~0.81 forward of u 0.2 the sidepod eats the band.
-  `BULL` is `{ h: 0.52, u0: 0.05, top: 0.30 }`: `top` answers to the lettering strip above, `h` to the sidepod
-  below, and neither is free. A side survey of the text rows does not see a mark that is not in them.
+  `BULL` is `{ h: (0.49) / FLANK.sLen, u0: 0.05, top: -FLANK.sTop / FLANK.sLen }` (`liverytex.js`): `top`
+  answers to the lettering strip above, `h` to the sidepod below, and neither is free. A side survey of the text rows does not see a mark that is not in them.
 - **The car can spoil a design without hiding it, and no ray-cast tells you.** The cover's own trim (the accent
   pinstripe, up to four grey service hatches) is ON the flank, not in front of it. `trimAft` derives both
   stations from `LiveryTex.FLANK_SEEN`, and where design and hatch collide **the hatch moves**. Guarded in

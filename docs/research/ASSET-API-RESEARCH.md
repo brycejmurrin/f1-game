@@ -195,7 +195,7 @@ runs in CI for a normal test pass. Network access only here.
 node tools/gen/assets.mjs search materials asphalt      # query PH + aCG, print candidates
 node tools/gen/assets.mjs fetch ASPHALT ambientcg:Asphalt026A     # CC0 source maps → assets/pack/src/asphalt
 node tools/gen/assets.mjs bake-material ASPHALT assets/pack/src/asphalt   # composite them into the layer
-node tools/gen/assets.mjs bake-model grandstand ./src/stand.glb --mat-map metal=METAL
+node tools/gen/assets.mjs bake-model grandstand ./src/stand.glb --mat-map metal=METAL   # proposed, not implemented: shipped takes one --mat METAL
 node tools/gen/assets.mjs verify                        # md5s, licences, sizes, manifest
 node tools/gen/assets.mjs credits                       # regenerate assets/pack/CREDITS.md
 ```
@@ -307,7 +307,8 @@ and gain little: at the distances props are viewed, `MAT`-array texturing from
 So: **the model pipeline is a geometry pipeline.** `tools/gen/assets.mjs bake-model`
 takes a `.glb`, runs it through glTF-Transform (`weld`, `simplify` for LODs,
 `dedup`, `prune`), bakes each source material down to a vertex colour +
-a `MAT` id via an explicit `--mat-map`, and writes the game's existing
+a `MAT` id via an explicit `--mat-map` (not implemented: the shipped command
+takes one `--mat MATNAME` for the whole model, `tools/gen/assets.mjs:703`), and writes the game's existing
 interleaved layout. At runtime it is just another buffer — **zero new renderer
 code, zero new shader code**, and it inherits chunked culling, shadows and the
 material system for free.

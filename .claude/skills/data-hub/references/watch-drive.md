@@ -20,5 +20,5 @@ node --test tests/unit/{real-race,real-race-script,real-race-lazy,real-race-tab-
 ```
 
 The browser proof is `tests/specs/real-race.spec.js` in the `modes` group (`tests/groups.json` `test:modes`), run by
-the PR shard, never locally. `pick-tests.mjs` does NOT select `modes` for a `js/data/real-race-*.js` edit: name the
-group in the PR yourself.
+the PR shard, never locally. `pick-tests.mjs` selects `modes` for any `js/data/real-race-*.js` edit (its
+`real-race-[\w-]+\.js` rule), so the PR's tiers run it.

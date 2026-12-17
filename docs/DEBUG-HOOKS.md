@@ -2273,7 +2273,11 @@ exhaust pop, brake-disc glow (heat above the 0.05 threshold), ERS deploy
 lighting, grid lights/strobe during the countdown. `boostFlame` is reserved and
 always false. `null` before a player exists.
 
-### `caution(arg?) → {level, label, sector, frac, total, sectors, sinceT, cause, enabled}`
+### `caution(arg?) → {level, label, sector, frac, total, sectors, sinceT, cause, phase, enabled, lowGrip, owed, owedT, owedCode}`
+`RaceControl.info()` plus the give-back window (`cautionInfo()`, `js/game.js`): `phase` is `"stopping"` /
+`"held"` under a red flag, else `""`; `lowGrip` true when the wet turns OVERTAKE off; `owed` / `owedT` /
+`owedCode` are the places owed under the SC, else the local yellow, its seconds left and the first owed code
+(`null` when none). Before the game builds race control it returns `{level: 0, label: "GREEN", enabled: false}`.
 Race control's flags — the flag machine in `js/race/race-control.js` over
 `DebrisWorld.hazards()`. The machine itself moves no car; `js/game.js` reads
 `raceCtl.level` and applies the caution speed cap (`cautionV`): VSC (level 2)
@@ -2296,7 +2300,8 @@ by `RaceControl.holdCap` so it cannot pass the car ahead.
   `RaceControl.hold`, the same door a real race incident uses: `1` yellow, `2` VSC,
   `3` SAFETY CAR, `0` releases. No debris world is needed, and the flag is HELD
   until released with `force: 0`. `cause` is the label the state reports. Returns
-  the caution state as usual.
+  the caution state as usual, but the flag goes up on the next `RaceControl.update()`
+  step: until a step runs the state still reads level 0 (`GREEN`).
 - `caution(true|false)` or `caution({enabled})` → switch the whole layer. This is
   the same door as the CAUTIONS row in RACE SETTINGS, so the chips cannot go
   stale against it, and switching it **off drops any flag already flying** —

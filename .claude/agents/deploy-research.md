@@ -94,7 +94,12 @@ return a short summary with citations (URLs + live vs local build numbers).
    marker unique to the change. Fetch tools may render markdown and escape
    `*` `_` and backticks, and may TRUNCATE a large file: an ABSENT marker
    past the first few KB is **not a verdict** — say so and fall back to git
-   provenance (is the commit an ancestor of the deploy tip?).
+   provenance (is the commit an ancestor of the deploy tip?). The marker is a
+   string literal the change adds, never a source identifier: the live bundle
+   is minified, so a grep for a function or variable name proves nothing either way.
+2a. **A red Pages run.** Read only its failed jobs, one call:
+   `gh api repos/brycejmurrin/f1-game/actions/runs/<id>/jobs --jq '.jobs[]|select(.conclusion=="failure")|.name'`.
+   Report the names and the run URL; the cause is agent `ci-red-triage`'s, not yours.
 2b. **Exact bytes / hash evidence** (folded from the release-auditor agent,
    2026-10-26). When the parent asks WHICH bytes shipped, not only whether a
    commit did: `curl` the live `index.html` for the exact `<meta>` and script

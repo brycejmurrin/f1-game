@@ -72,7 +72,8 @@ Where Escape goes, in order:
    `js/ui/key-binds.js` `onKey` while a rebind is armed; the GARAGE camera panel
    (`js/garage/setup-camera.js`); every `TopModal.claimEscape(fn)` claim, run by ONE listener in
    `js/ui/modal.js` (the peek in `js/ui/screen-looks.js`, the search clears in `js/ui/select-screen.js`
-   and `js/ui/settings-search.js`, `js/editor/workspace.js`). A screen's own "Escape ends this first"
+   and `js/ui/settings-search.js`, `js/editor/workspace.js`, the telemetry filter in `js/data/telemetry.js`, the
+   options box in `js/data/telemetry-replay.js`, the ⋯ popover in `js/ui/watch-transport.js`). A screen's own "Escape ends this first"
    registers a claim, not a listener.
 2. `document` CAPTURE: `TopModal`'s `onEscape` (`js/ui/modal.js`, BEFORE the native `cancel`), beside
    the edit modes `js/ui/dock-toolbar.js`, `js/ui/hud-arrange.js` and `js/ui/screen-arranger.js` (`cancelSwap`).
@@ -163,7 +164,7 @@ and the `.sel-chip` boxes), `ui-improve-pass.test.mjs` ("compact catalogue
 pans and labels repeated flags"), `sheetshape-density-scale.test.mjs` (zoom-aware
 density). Measured fit is BROWSER-only (`tools/ui/layout-audit.mjs`;
 `--safe=L,T,R,B` simulates notch insets;
-`ui-scale-axis.mjs`, `ui-scale.spec.js`); record the cell (viewport, scale,
+`ui-scale.spec.js`; `tools/ui/ui-scale-axis.mjs` is the helper library the scale tools import, no CLI); record the cell (viewport, scale,
 pointer — `ios-iphone-landscape-844` touch first; that is the generic iPhone cell, Bryce's own are `bryce-standalone` / `bryce-safari` in `layout-audit --list`) and the unrun tool in the PR.
 
 ### Focus return and flows

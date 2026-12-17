@@ -2,11 +2,12 @@
 
 ## Source priority (`Input.steer()`)
 
-One ordered device list, `DEVICE_SOURCES` in `js/input/input.js` (`deviceSource`): a held key > an ENGAGED
+One ordered device list, `DEVICE_SOURCES = ["key", "screen", "phone", "pad"]` in `js/input/input.js:2276`
+(`deviceSource`; steer skips `"screen"`, the on-screen pedal): a held key > an ENGAGED
 PHONE AS CONTROLLER (`Input.remoteSteers()`: a paired phone's sample younger than `REMOTE_STALE_MS` that CARRIED a
 roll — a sensorless phone is pedals and buttons only and never sits here, `js/input/phone-pad.js`) > gamepad
-(deflected stick) > on-screen buttons (`steerMode "buttons"`) > tilt (fresh gyro) > canvas touch (drag from
-touch-down). Two pad-quiet rules: a key's release ramp beats the phone only while the pad is not deflected, and a
+(deflected stick). When none claims, `steerNow()` falls through to on-screen buttons (`steerMode "buttons"`) > tilt
+(fresh gyro) > canvas touch (drag from touch-down). Two pad-quiet rules: a key's release ramp beats the phone only while the pad is not deflected, and a
 sensor phone that is centred, level or blocked still holds the wheel (at 0 when blocked) but yields to a deflected
 pad. So an engaged phone outranks a deflected pad; a deflected pad outranks an idle phone.
 `node tools/shot/steer-triage.mjs --from <saved __apex.inputState() JSON>` (or `-` for stdin) names the winning
@@ -41,4 +42,5 @@ source and the symptom reference.
 `game.js` reads `steerMode` from store, calls `Input.steer(stepDt)` in the physics step, and applies the
 assists `steer-tuning.js` sets (`helpFromSlider` → `ROAD_FOLLOW`, `raceLineAssist`); `gripSteer` →
 `js/physics/grip-steer.js`, called from `js/physics/player-forces.js`.
-Settings UI: `js/ui/key-binds.js`, `js/ui/settings-export.js` sliders (`pm-*` ids).
+Settings UI: the slider markup (`pm-*` ids, e.g. `pm-paddz`) is in `index.html`; `js/input/steer-tuning.js` wires it
+and injects the GRIP STEER row (`ensureGripSteerRow`); `js/ui/key-binds.js` owns the key and pad rebind panel.

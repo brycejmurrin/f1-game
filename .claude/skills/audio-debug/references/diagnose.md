@@ -115,7 +115,7 @@ revRange, curve, pitch })` (ranges: `__apex.audio().range`) covers a wide spread
 Trigger path (all `GameAudio.shift(up)`; none in physics):
 Search `GameAudio.shift` in `js/game.js`: manual-gear branches and the auto
 `naturalGear(speed)` comparison against `c.gear`. Each needs
-`soundOn && c.local` (+ `state === "race"` on the auto path), so a VS FRIEND
+`soundOn && c.local` (+ `c.human` and `state === "race"` on the auto path, `js/game.js:5723`), so a VS FRIEND
 rival's shift is deliberately mute. In `engine.js` `shift()` returns at once
 unless `oneShotOk()`: `sfxOk()` (ctx exists, master AND sfx bus on) AND a
 `"running"` context (one-shots are not queued on a suspended clock); there is

@@ -138,8 +138,9 @@ Read `__apex.caution()`: `level`, `sinceT`, `cause`. `held` is not in the hook r
 - Debris going inactive or CAUTIONS switched off mid-flag freezes the LEVEL but it still ages to the cap (`capDropIfExpired`); `caution(false)` drops it at once.
 - "Back in" for the player is two separate things: the flag (`caution().level`) and the OVERTAKE hold / game.js speed cap (step 4).
 - Guest: green on the host but SC on the guest = missed `EV.CAUTION` (`apply()`); `update()` returns early for guests, so only a host message clears it (`reset()` clears it when `G.state !== "race"`).
-- Repro in the VM (`g = await createGame({track:"monza"})`): `g.apex.caution(true); g.apex.caution({force:3, cause:"X"})`,
-  then `g.step(n)` past `SC_MAX` of sim time, reading `caution().level`/`sinceT`/`cause` AND asserting
+- Repro in the VM (`g = await createGame({track:"monza"})`): `g.apex.caution(true); g.apex.caution({force:3, cause:"X"})`.
+  The force only sets the hold (`RaceControl.hold()`); `update()` raises the flag, so it reads level 0 (GREEN)
+  until a step runs. Then `g.step(n)` past `SC_MAX` of sim time, reading `caution().level`/`sinceT`/`cause` AND asserting
   `g.G.state === "race"` on every read: the default race reaches `results` around 130-140 s of sim time, and
   `update()` then resets to GREEN, which reads like a dropped hold. `caution({force:0})` releases it. A hazard-raised
   flag needs `rapier:true` (checklist above). Pattern: `tests/unit/agent-hooks-vm.test.mjs` "caution({force:3})…".

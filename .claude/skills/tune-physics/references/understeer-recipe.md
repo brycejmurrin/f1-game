@@ -9,7 +9,9 @@ Node VM only, no browser.
    STANDARD speed `vStd(v) = v / PACE` (read `g.apex.tuning().pace`) falls in the `lockTaper` blend (its thresholds: `updateCarBicycle`, js/game.js;
    the script's `30` mirrors the upper one). At shipped PACE only the `v` 20 rows land there
    (the speeds `[20, 30, 45, 60, 72]` are fixed in `player-dyn.mjs`, no flag): add a slower row to sample the blend.
-2. Sweep one knob per call, a fresh game per value (the tool is this step; do not hand-copy its loop):
+2. Sweep one knob per call, a fresh game per value (the tool is this step; do not hand-copy its loop). A
+   three-value sweep took 104 s: if it nears 2 min, run it as a background task logging to `artifacts/logs/` (or
+   `apex_job_start`; AGENTS.md rule 4):
    `node tools/check/physics-ab-sweep.mjs --param maxSlip --values 0.315,0.35,0.385 --base 0.35 --weights 5,10 [--seat pin|shipped] [--json]`
    (braking: `node tools/check/lockup-bench.mjs --json`). Read the shipped value from `tuning()` and step it ±10%, so
    knobs compare at the same relative step. Which knob moves the slow (vStd ≤ 30) rows, measured 2026-12-14 at ±10%

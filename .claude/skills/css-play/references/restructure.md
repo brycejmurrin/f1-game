@@ -26,8 +26,9 @@ opinion:
 grep -ohE '\.[a-zA-Z_-][a-zA-Z0-9_-]*' css/*.css | sort -u | wc -l
 # body nodes in the shell — the number that decides the split question
 grep -oE '<[a-zA-Z][a-zA-Z0-9-]*' index.html | wc -l
-# height thresholds — the number that should be <= 2
-grep -ohE '(max|min)-height: *[0-9]+px' css/*.css | sort | uniq -c
+# height thresholds — the number that should be <= 2 (@media lines only; a declaration's max-height is not a breakpoint;
+# a query wrapped onto a second line and @container are not counted)
+grep -hE '^\s*@media' css/*.css | grep -ohE '(max|min)-height: *[0-9]+px' | sort | uniq -c
 # the same counts as the ratchets see them (cssClasses, shellNodes, raw spacing/colour) — no browser, <5 s
 node tools/check/tree-counts.mjs        # current;  ceilings: tests/data/ratchets.json "tree"
 node tools/check/ratchets.mjs           # at/under ceiling?  (--update lowers after a consolidation)

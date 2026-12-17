@@ -54,7 +54,8 @@ print command: [references/rules.md](references/rules.md) §Frames (one home; ru
   luminaire uses `lampPost(spec)` (`docs/SCENERY-API.md`). Whether lights FIRE
   (dusk/dawn/night gate, lamp cap) → **lighting-tuner**.
 
-Both take ~1-2 min (seven sequential node-VM checks): run ONE as a background task logging to `artifacts/logs/`
+The full triage takes ~1-2 min (seven sequential node-VM checks); a `--checks` subset is faster. Run ONE as a
+background task logging to `artifacts/logs/`
 (AGENTS.md rule 4).
 ```sh
 node tools/track/scenery-triage.cjs <id>  # audit-circuit, then on a float/ground FAIL the --why source lines (--force: when green)

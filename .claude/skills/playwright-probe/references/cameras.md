@@ -20,7 +20,8 @@ Each mode's cut ease is its `cut` in `CAM_MODES` (`0` = onboard modes lock insta
 - **rival** — frames the nearest battle rival (Broadcast.battles); solo fallback is a three-quarter chase.
 - **pitwall** — pit-lane / pit-exit wall cam; optional auto-cut via `__apex.pitCamAuto()`.
 - **drone** — smoothed tether with corner look-ahead (ExtraRigs); calmer heli alternative.
-- **trackside** — fixed corner cams that auto-switch as the car passes; **tv** — live TV director (`js/camera/director.js`); **helmet** — cockpit from inside the lid; **visor** — cockpit without the wheel.
+- **trackside** — fixed corner cams that auto-switch as the car passes; **tv** — live TV director (`js/camera/director.js`); **helmet** — cockpit from inside the lid (a save from the retired Visor slot loads as helmet, `mode-switch.js`
+`VISOR_SLOT`; for a cockpit without the wheel set the cockpit option WHEEL to `none`, `cockpit-opts.js`).
 
 ## Measuring lag (fixes belong to f1-animation-cameras)
 
