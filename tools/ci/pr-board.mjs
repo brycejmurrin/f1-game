@@ -102,7 +102,7 @@ import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
-import { isArchived, fleetRole } from "./lib/roles.mjs";
+import { isArchived, fleetRole, trustedAuthor } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
@@ -830,11 +830,14 @@ const ANY_ACK = /^\s*orchestrator-ack:/i;
  *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. An item whose
  *  request lives only in the label or the body (no comment but the orchestrator's) is settled by any
  *  `orchestrator-ack:` comment posted after the item was created: there is no ID or nonce to cite (#12072 row 5,
- *  #12065 printed `pending` after its 20:49Z ack). */
+ *  #12065 printed `pending` after its 20:49Z ack). An ack counts only from a Board login (#13119). */
 export function needsOrchRow(item, comments, now = Date.now()) {
   const list = [...(Array.isArray(comments) ? comments : [])]
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
-  const citedIds = new Set(list.map((c) => ACK_COMMENT.exec(String(c.body || ""))?.[1]).filter(Boolean));
+  // Only a Board login's comment acks (#13119 m1), as orch-restore and brief read the bus; a comment with no
+  // login (fixtures, a pre-filtered page) stays trusted, per trustedAuthor.
+  const ackOf = (c) => (trustedAuthor(c?.user?.login) ? ACK_COMMENT.exec(String(c?.body || ""))?.[1] : undefined);
+  const citedIds = new Set(list.map(ackOf).filter(Boolean));
   const candidates = list.flatMap((c, index) => {
     const body = String(c.body || "");
     if (ORCH_COMMENT.test(body)) return [];
@@ -850,7 +853,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   }
   const settled = new Set();
   list.forEach((c, index) => {
-    const ref = ACK_COMMENT.exec(String(c.body || ""))?.[1];
+    const ref = ackOf(c);
     if (!ref) return;
     const exact = requests.find((r) => r.id === ref);
     const byNonce = exact ? [] : requests.filter((r) => r.nonce === ref);
@@ -859,7 +862,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   });
   const pending = requests.filter((r) => !settled.has(r.index));
   const labelAck = candidates.length ? null
-    : list.find((c) => ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
+    : list.find((c) => trustedAuthor(c?.user?.login) && ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
   const acked = requests.length > 0 ? !pending.length : Boolean(labelAck);
   const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
@@ -929,6 +932,8 @@ function parseArgs(argv) {
   if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   if (out.taps && (out.brief || out.alarm || out.mergedSince)) return { error: "--taps is its own list; it takes --json and --pr only" };
+  // --state only names the live sentinel on the --sessions text lines; anywhere else it was silently dropped (#13119 m2).
+  if (out.state && (!out.sessions.length || out.json)) return { error: "--state names the sentinel for the --sessions text lines only; it needs --sessions and no --json" };
   if (out.coverage && (!out.sessions.length || out.json || out.brief || out.alarm || out.taps || out.mergedSince || out.only != null))
     return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state) only" };
   return out;
