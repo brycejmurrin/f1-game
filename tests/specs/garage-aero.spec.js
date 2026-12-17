@@ -142,67 +142,95 @@ test.describe("garage active aero", () => {
     // specs that patch GLX.* by identity, as parts-mesh-cache does), and a
     // blend strictly inside (0,1) takes the per-element path, which calls
     // Car3D.aeroFlaps once and then hands gfx.draw ONE shared world matrix per
-    // element. A frame with dt > 0 steps the ease first, so at ε shut (X off)
-    // or 1-ε open (X on) it lands on the baked rest set and makes no batch:
-    // only the real draw at the pose set here can.
-    const capture = async (open) => {
-      await openGarage(page);
-      const pose = await page.evaluate((open) => {
-        const a = window.__apex;
-        if (open) { a.garageAero(true); a.garageStep(1 / 60, 120); a.garageAero(false); a.garageStep(1e-4, 1); a.garageAero(true); }
-        else { a.garageAero(true); a.garageStep(1e-4, 1); a.garageAero(false); }
-        const batches = [];
-        const flapsOf = Car3D.aeroFlaps, draw = GLX.draw;
-        window.__flapCap = { batches, flapsOf, draw };
-        // Only drawAeroFlaps' own call opens a batch: CarMesh.getAeroFlapSet
-        // (the baked rest set) calls aeroFlaps too, then draws with the model matrix.
-        Car3D.aeroFlaps = function () {
-          const f = flapsOf.apply(this, arguments);
-          const caller = String(new Error().stack || "").split("\n")[2] || "";
-          if (/\bdrawAeroFlaps\b/.test(caller)) batches.push({ flaps: f, draws: [] });
-          else batches.push(null);   // closes any open batch
-          return f;
-        };
-        GLX.draw = function (mesh, m) {
-          const b = batches[batches.length - 1];
-          if (b && m && b.draws.length < 64) b.draws.push({ ref: m, m: Array.from(m) });
-          return draw.apply(this, arguments);
-        };
-        return a.garageAero().aeroX;
-      }, open);
-      if (open) expect(pose, "pose just short of full travel").toBeGreaterThan(0.99);
-      else expect(pose, "pose just off shut").toBeGreaterThan(0);
-      if (!open) expect(pose).toBeLessThan(0.01);
-      try {
-        // Re-enter: the garage door draws one frame at the current pose (the
+    // element.
+    // Which frame draws is not ours to pick: the dt = 0 entry frame can be
+    // refused (warming, bay cap) and a loop frame steps the ease first, so a
+    // pose a hair off either end lands on the baked rest set and never makes a
+    // batch (train #13287: 30 s waiting for one). So pose MID-travel, opening,
+    // where every eased frame still takes the per-element path, and record the
+    // blend each batch was drawn at: inside the hooked aeroFlaps call the
+    // frame's step has already run, so garageAero().aeroX IS the draw's blend.
+    // The full-travel angle is then the drawn angle between two batches over
+    // their blend gap — zero if the draw stopped applying the flap angle.
+    await openGarage(page);
+    await page.evaluate(() => {
+      const batches = [];
+      const flapsOf = Car3D.aeroFlaps, draw = GLX.draw;
+      window.__flapCap = { batches, flapsOf, draw };
+      // Only drawAeroFlaps' own call opens a batch: CarMesh.getAeroFlapSet
+      // (the baked rest set) calls aeroFlaps too, then draws with the model matrix.
+      Car3D.aeroFlaps = function () {
+        const f = flapsOf.apply(this, arguments);
+        const caller = String(new Error().stack || "").split("\n")[2] || "";
+        const st = window.__apex.garageAero();
+        if (/\bdrawAeroFlaps\b/.test(caller) && st && Number.isFinite(st.aeroX)) batches.push({ flaps: f, b: st.aeroX, draws: [] });
+        else batches.push(null);   // closes any open batch
+        return f;
+      };
+      GLX.draw = function (mesh, m) {
+        const b = batches[batches.length - 1];
+        if (b && m && b.draws.length < 64) b.draws.push({ ref: m, m: Array.from(m) });
+        return draw.apply(this, arguments);
+      };
+    });
+    const full = (b) => b && b.b > 0 && b.b < 1 && b.flaps.length > 0 && b.draws.length >= b.flaps.length
+      && b.draws.slice(0, b.flaps.length).every((d) => d.ref === b.draws[0].ref);
+    const batches = [];
+    try {
+      // Two poses, both opening (X_OPEN_RATE 2.6/s): ~0.09 and ~0.65. A frame
+      // steps at most 0.1 s, so the first batch of each lands ≤ 0.35 and ≥ 0.65.
+      for (const n of [2, 15]) {
+        const pose = await page.evaluate((n) => {
+          const a = window.__apex;
+          a.garageAero(false); a.garageStep(1 / 60, 120);
+          a.garageAero(true); a.garageStep(1 / 60, n);
+          window.__flapCap.batches.length = 0;
+          return a.garageAero().aeroX;
+        }, n);
+        expect(pose, "pose mid-travel").toBeGreaterThan(0);
+        expect(pose, "pose mid-travel").toBeLessThan(1);
+        // Re-enter: the garage door draws a frame at the current pose (the
         // entry frame on software GL; the turntable loop elsewhere).
         await openGarage(page, true);
-        await page.waitForFunction(() => window.__flapCap.batches.some((b) => b && b.flaps.length > 0
-          && b.draws.length >= b.flaps.length && b.draws.slice(0, b.flaps.length).every((d) => d.ref === b.draws[0].ref)),
-        null, { polling: 100, timeout: 30_000 });
-      } finally {
-        await page.evaluate(() => { const c = window.__flapCap; if (c) { Car3D.aeroFlaps = c.flapsOf; GLX.draw = c.draw; } });
+        await page.waitForFunction((src) => window.__flapCap.batches.some(new Function("return " + src)()),
+          full.toString(), { polling: 100, timeout: 30_000 });
+        batches.push(...await page.evaluate((src) => {
+          const ok = new Function("return " + src)();
+          return window.__flapCap.batches.filter(ok).map((x) => ({ b: x.b,
+            flaps: x.flaps.map((e, i) => ({ id: e.id, wing: e.wing, le: e.le.slice(), y: e.y, z: e.z, W: x.draws[i].m })) }));
+        }, full.toString()));
       }
-      return page.evaluate(() => {
-        const b = window.__flapCap.batches.find((x) => x && x.flaps.length > 0 && x.draws.length >= x.flaps.length
-          && x.draws.slice(0, x.flaps.length).every((d) => d.ref === x.draws[0].ref));
+    } finally {
+      await page.evaluate(() => {
+        const c = window.__flapCap;
+        if (c) { Car3D.aeroFlaps = c.flapsOf; GLX.draw = c.draw; }
         window.__flapCap = null;
-        return b.flaps.map((e, i) => ({ id: e.id, wing: e.wing, le: e.le.slice(), y: e.y, z: e.z, W: b.draws[i].m }));
+        window.__apex.garageAero(false); window.__apex.garageStep(1 / 60, 120);
       });
-    };
-    const shut = await capture(false), open = await capture(true);
-    expect(open.length, "the same flap set drew at both ends").toBe(shut.length);
-    // The design-pose leading edge in the element's own frame (pivot origin),
-    // carried through the drawn matrix: point = u·dy + f·dz + t.
-    const le = (e, W) => {
+    }
+    batches.sort((p, q) => p.b - q.b);
+    const lo = batches[0], hi = batches[batches.length - 1];
+    expect(hi.b - lo.b, "two drawn blends far enough apart").toBeGreaterThan(0.2);
+    expect(hi.flaps.map((e) => e.id), "the same flap set drew at both blends").toEqual(lo.flaps.map((e) => e.id));
+    const col = (W, c) => [W[c], W[c + 1], W[c + 2]];
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    const len = (p) => Math.sqrt(dot(p, p));
+    const moved = lo.flaps.map((e, i) => {
+      const W0 = e.W, W1 = hi.flaps[i].W;
+      // The car's own X axis (column r) is untouched by the flap angle: if it
+      // moved, the car did, and the angle below would not be the flap's.
+      const r0 = col(W0, 0), r1 = col(W1, 0);
+      expect(dot(r0, r1) / (len(r0) * len(r1)), `${e.id}: the car held still between batches`).toBeGreaterThan(0.99999);
+      // The drawn rotation between the two batches: the angle between their u columns.
+      const u0 = col(W0, 4), u1 = col(W1, 4);
+      const cx = [u0[1] * u1[2] - u0[2] * u1[1], u0[2] * u1[0] - u0[0] * u1[2], u0[0] * u1[1] - u0[1] * u1[0]];
+      const turn = Math.atan2(len(cx), dot(u0, u1)) / (hi.b - lo.b);   // full travel, Z → X
+      // The design-pose leading edge about the element's pivot, in the drawn
+      // frame (point = u·dy + f·dz): its radius, swept through the full turn.
       const dy = e.le[1] - e.y, dz = e.le[0] - e.z;
-      return [0, 1, 2].map((k) => W[4 + k] * dy + W[8 + k] * dz + W[12 + k]);
-    };
-    const moved = shut.map((e, i) => {
-      const c = le(e, e.W), o = le(open[i], open[i].W);
-      return { id: e.id, wing: e.wing, mm: Math.round(Math.hypot(o[0] - c[0], o[1] - c[1], o[2] - c[2]) * 1000) };
+      const arm = len([0, 1, 2].map((k) => W0[4 + k] * dy + W0[8 + k] * dz));
+      return { id: e.id, wing: e.wing, mm: Math.round(2 * arm * Math.sin(turn / 2) * 1000) };
     });
-    await page.evaluate(() => { window.__apex.garageAero(false); window.__apex.garageStep(1 / 60, 120); });
     expect(moved.length).toBeGreaterThan(0);
     // Every moveable element must actually move, and the rear wing — the one a
     // player is looking at when they press the button — by a lot.
