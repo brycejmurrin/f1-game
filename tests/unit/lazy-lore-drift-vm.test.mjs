@@ -57,7 +57,7 @@ test("CircuitLore.forId answers own circuit ids only, never Object.prototype mem
   for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assert.equal(lore.forId(k), null, k);
   assert.equal(lore.forId(""), null);
   assert.equal(lore.forId(undefined), null);
-  const ids = lore.ids();
+  const ids = lore._test.ids();
   assert.ok(ids.length > 0 && ids.includes("monza"));
-  for (const id of ids) assert.equal(lore.forId(id), lore.LORE[id], id);
+  for (const id of ids) assert.equal(lore.forId(id), lore._test.LORE[id], id);
 });
