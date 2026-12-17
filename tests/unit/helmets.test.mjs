@@ -378,8 +378,8 @@ test("the lid carries a rear gurney, a top intake and a visor strip, all small a
   const bare = make(false), full = make(undefined);
   const aero = { pos: full.pos.slice(bare.pos.length), nrm: full.nrm.slice(bare.nrm.length), col: full.col.slice(bare.col.length) };
   const tris = (full.idx.length - bare.idx.length) / 3;
-  // 160 -> 300 with the 2026 parts (#12965: chin bar, HANS anchors, tear-offs, peak, endplates; 286 measured).
-  assert.ok(tris > 60 && tris <= 300, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
+  // 160 -> 286 with the 2026 parts (#12965: chin bar, HANS anchors, tear-offs, peak, endplates; 286 measured).
+  assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
   // where each part is: off the centre plane at the back, on the centreline on top, across the front
   const verts = [];
   for (let i = 0; i < aero.pos.length; i += 3) verts.push(aero.pos.slice(i, i + 3));
