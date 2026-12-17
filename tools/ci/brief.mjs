@@ -31,7 +31,11 @@
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
-//   a red, so admit 0 does not refuse it), admitOverride: { words, at } }.
+//   a red, so admit 0 does not refuse it), admitOverride: { words, at }, split (CONTINUE PR: one line naming how this
+//   launch splits a twice-relaunched PR: a smaller OWNED, a decided needs-decision; printed as SPLIT:) }.
+// Relaunch cap (#13184 D2: #12672 took 5 serial CONTINUE workers, ≈15 h, each re-capping at ~100k): with --sessions,
+// `render` counts the saved sessions (any status, archived too) tagged `apex:pr-<n>` or titled `CONTINUE PR <n>`;
+// at RELAUNCH_CAP prior launches a CONTINUE PR spec without `split` is refused (exit 1, relaunchRefusal).
 // #9189 (from #9173): the LAUNCH block always carries source_url (F4: two workers launched with no repository) and
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
@@ -630,6 +634,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (needsModelWhy(s, roleRow) && !String(s.modelWhy || "").trim()) p.push(`model "${model}" needs modelWhy: one line on why this task fits ${model} (skill dispatcher §Model choice; the default stays inherited)`);
   if (s.modelWhy != null && (typeof s.modelWhy !== "string" || /\n/.test(s.modelWhy))) p.push("modelWhy must be one line of text");
   for (const k of ["quotaOverride", "admitOverride"]) if (s[k] != null && (typeof s[k] !== "object" || !String(s[k].words || "").trim() || !String(s[k].at || "").trim())) p.push(`${k} must quote Bryce: { "words": "<his words>", "at": "<time>" }`);
+  if (s.split != null && (typeof s.split !== "string" || !s.split.trim() || /\n/.test(s.split) || s.kind !== "CONTINUE PR")) p.push("split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)");
   if (s.redFix != null && (typeof s.redFix !== "boolean" || (s.redFix && s.kind !== "CONTINUE PR"))) p.push("redFix must be true or false, and true only on a CONTINUE PR that fixes a red");
   if ("sourceUrl" in s && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(String(s.sourceUrl ?? ""))) p.push(`sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`);
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
@@ -753,6 +758,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
+    ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
     `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
@@ -878,6 +884,23 @@ export function scratchPaths(text) {
 export function lintRoutine(text, writes = ORCH_WRITES) {
   const ok = (p) => writes.includes(p) || (p.endsWith("/") && writes.some((w) => w.startsWith(p)));
   return scratchPaths(text).filter((p) => !ok(p)).map((p) => `${p}: no tracked tool writes it (commit the helper under tools/, or rebuild state with node tools/ci/orch-restore.mjs; it writes ${writes.length} paths: --list)`);
+}
+
+/** #13184 D2: prior CONTINUE launches on one PR before a third needs a `split`. */
+export const RELAUNCH_CAP = 2;
+/** The sessions (any status) launched on `CONTINUE PR <n>`: tag `apex:pr-<n>` or the address in the title. Pure. */
+export function priorLaunches(number, sessions = []) {
+  const n = Number(number), tag = sessionTag("CONTINUE PR", n), titleRe = new RegExp(`(^|\\W)CONTINUE\\s+PR\\s+#?${n}(\\D|$)`, "i");
+  const ids = new Set();
+  for (const s of sessions) if (s && ((s.tags || []).includes(tag) || titleRe.test(String(s.title || "")))) ids.add(s.id || JSON.stringify(s));
+  return ids.size;
+}
+/** null when the launch may go, else the refusal line: a CONTINUE PR with RELAUNCH_CAP prior launches and no split. Pure. */
+export function relaunchRefusal(spec, sessions = []) {
+  if (spec?.kind !== "CONTINUE PR" || String(spec.split || "").trim()) return null;
+  const k = priorLaunches(specId(spec), sessions);
+  if (k < RELAUNCH_CAP) return null;
+  return `= brief relaunch-refused — PR #${specId(spec)} already had ${k} CONTINUE launch(es): a third re-caps the same way (#13184 D2); name the split in the spec as split: "<a smaller OWNED, or the decided needs-decision>", or park the PR with needs-decision`;
 }
 
 const LIVE_BUCKETS = new Set(["working", "blocked", "review_ready"]);
@@ -1532,6 +1555,12 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
       if (code) return code;
+    }
+    if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {
+      let sessions;
+      try { sessions = readSessions(flag(rest, "--sessions")); } catch (e) { log(`= brief cannot-judge — ${flag(rest, "--sessions")}: ${e.message}`); return 3; }
+      const no = relaunchRefusal(spec, sessions);
+      if (no) { log(no); return 1; }
     }
     let boardRead = false;
     if (!rest.includes("--no-hold")) {
