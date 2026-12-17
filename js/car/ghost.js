@@ -429,7 +429,7 @@ const Ghost = (function () {
   }
 
   return {
-    setTrack, startLap, record, finishLap, at, timeAt, sampleAt, sampleTimeAt, contextKey, layoutRevision, MIN_SAMPLE_SPAN,
+    setTrack, startLap, record, finishLap, at, timeAt, sampleAt, sampleTimeAt, contextKey, layoutRevision, MIN_SAMPLE_SPAN, // test seam
     context: () => context, track: () => trackId,
     hasGhost, bestTime, snapshot, meta, medal, clear, speedAt, flush,
     _t: { MAX_LAP_S, HZ },   // test-only (#10150)
