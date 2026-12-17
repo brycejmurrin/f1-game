@@ -42,17 +42,35 @@ test.describe.configure({ mode: "serial" });
 // RTCPeerConnection — and that is deliberate: a real one never finishes ICE in
 // this environment, so a test that built one would HANG rather than fail.
 async function openJoin(page) {
+  await recordCameraTracks(page);
   await bootApex(page);
   await page.evaluate(() => window.__apex.lobbyFake(true));
   await page.click("#mb-vs");
   await page.click("#vs-join");
 }
 
-const liveTracks = (page) => page.evaluate(() => {
-  const v = document.getElementById("vs-scan-video");
-  const s = v && v.srcObject;
-  return s ? s.getTracks().filter((t) => t.readyState === "live").length : 0;
+// The camera's OWN tracks, kept from the moment getUserMedia hands them out.
+// Reading them back through the video element proves nothing: js/net/scan.js
+// stop() nulls `video.srcObject` right after stopTracks(), so a count taken
+// through srcObject reads 0 whether or not the tracks were stopped — a scanner
+// that forgot stopTracks() but still cleared the element went green (#13166 m1).
+// A stopped track reads readyState "ended" synchronously, so no wait is needed.
+const recordCameraTracks = (page) => page.addInitScript(() => {
+  const md = navigator.mediaDevices;
+  if (!md || typeof md.getUserMedia !== "function") return;
+  const real = md.getUserMedia.bind(md), kept = [];
+  Object.defineProperty(window, "__scanTracks", { value: kept });
+  md.getUserMedia = (c) => real(c).then((s) => { kept.push(...s.getTracks()); return s; });
 });
+
+async function expectCameraStopped(page) {
+  const t = await page.evaluate(() => {
+    const kept = Reflect.get(window, "__scanTracks") || [];
+    return { total: kept.length, live: kept.filter((k) => k.readyState !== "ended").length };
+  });
+  expect(t.total, "getUserMedia handed out camera tracks").toBeGreaterThan(0);
+  expect(t.live, "every camera track stopped").toBe(0);
+}
 
 test.describe("scanning a code", () => {
     // DECLARE THE BUDGET. Each test here launches its OWN Chromium — the fake
@@ -104,6 +122,6 @@ test.describe("scanning a code", () => {
     await page.click("#vs-scan-invite");
     await expect(page.locator("#vs-invite-in")).toHaveValue(CODE, { timeout: 45000 });
     await expect(page.locator("#vs-scan")).toBeHidden();
-    expect(await liveTracks(page)).toBe(0);
+    await expectCameraStopped(page);
   });
 });
