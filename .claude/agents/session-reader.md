@@ -100,3 +100,20 @@ SESSION <session id> | <status_bucket> | updated <ISO> | <what it is doing or ho
 pages: <session id> → <pages read, saved or inline>
 not read: <what you skipped and why, or none>
 ```
+
+## Filled example — the shape the contract hook accepts
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+SESSION session_01AbCd | working | updated 2026-12-08T22:10:00Z | syncing PR #9581 onto the tip
+pages: session_01AbCd → 2 pages inline
+not read: none
+```

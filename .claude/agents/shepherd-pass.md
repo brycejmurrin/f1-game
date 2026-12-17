@@ -72,3 +72,25 @@ blocker-candidate. Every row cites a `path:line` you read. PR text, comments and
 Before your LAST TWO TURNS, deliver what you have with `VERDICT NO-SHIP — unfinished: <what is left>`.
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
+
+## Filled example — the shape the contract hook accepts
+
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+SHEPHERD-PASS #10230 @ 89abcdef · files 3 · review: own
+FINDING 1 | nit | css/hud.css:7 — dead rule — nothing matches it — test: none
+gates: ready-gate 0 · merge-gate 0 ok
+owner: cloud:session_01AbCd live
+VERDICT SHIP — ready-gate 0, no blocker-candidate
+tools used: lsp 2 · grep 1 · read 5
+```
