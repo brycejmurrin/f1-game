@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-17 — PR #<n> (cursor/settings-export-excluded-13355): #13355 EXCLUDED progress clause names time-trial and LEARN medals
+## 2026-12-17 — PR #13369 (cursor/settings-export-excluded-13355): #13355 EXCLUDED progress clause names time-trial and LEARN medals
 
 `(tree) assertPins` 8818 → **8820** (+2). Deliberate raise past the absorb: two `assert.match` pins on `file.excluded` for time-trial and LEARN medals in `#5992` settings-export coverage.
 `(tree) assertPinsAll` 11439 → **11441** (+2). Deliberate raise past the absorb: same `#13355` excluded-text assertions in `settings-export.test.mjs`.
