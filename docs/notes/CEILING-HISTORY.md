@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — cursor/apex-tools-dryrun-pointer-13035: issue #13035 apex-tools MCP contract tests
+
+`(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same `#13035` apex-tools MCP tests.
+Fragment: `ratchets.d/cursor--apex-tools-dryrun-pointer-13035.json`.
+
 ## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
 
 `(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).
