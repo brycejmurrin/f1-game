@@ -19,7 +19,10 @@
  */
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { AUTH_EXPIRED_HINT } from "../ci/github-api.mjs";
+
+/** github-api.mjs's AUTH_EXPIRED_HINT, copied: tools/lib imports no CLI directory (tools-lib-layering test); the
+ *  gh-cli test pins the two equal. */
+export const AUTH_EXPIRED_HINT = "token expired: use the connector or hand off";
 
 const execFileAsync = promisify(execFile);
 
