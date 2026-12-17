@@ -107,7 +107,7 @@ clean = precache list is fine; a remaining miss is a stamping/timeout
 Run in order; stop at the first mismatch. Live URL: `https://brycejmurrin.github.io/f1-game/` (`.claude/agents/deploy-research.md`).
 1. `bash tools/ci/pages-live-sha.sh <url>` = the deployed commit. Not the tip? Pages has not
    published it yet (deploy-research agent); nothing to fix in the shell.
-2. The PHONE's booted build vs the live `version.json` build (`curl -s <url>/version.json`).
+2. The PHONE's booted build vs the live `version.json` build (`curl -s "${url%/}/version.json"`, url in a shell var).
    Read the phone's build from the error-overlay footer ("build N"), `__apex.diag()` (`build`,
    from `window.__APEX_BUILD`) or `document.querySelector('meta[name=apex-build]').content`.
    Equal = the phone is current. Lower = it has not updated: go on. Do NOT compare the live

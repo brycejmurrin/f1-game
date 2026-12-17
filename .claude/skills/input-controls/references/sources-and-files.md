@@ -39,7 +39,7 @@ source and the symptom reference.
 | `haptics.js` | `Input.vibrate` / `rumble` throttles |
 | `touch-button-actions.js` | `TouchButtonActions`: touch steering guide (ring / wheel, `touchSteeringGuide`) and action-button gestures; mounts with the race HUD or the paired phone |
 
-`game.js` reads `steerMode` from store, calls `Input.steer(stepDt)` in the physics step, and applies the
+`game.js` reads `steerMode` from store, calls `Input.sample(dt)` in the physics step (it calls `steer(dt)`), and applies the
 assists `steer-tuning.js` sets (`helpFromSlider` → `ROAD_FOLLOW`, `raceLineAssist`); `gripSteer` →
 `js/physics/grip-steer.js`, called from `js/physics/player-forces.js`.
 Settings UI: the slider markup (`pm-*` ids, e.g. `pm-paddz`) is in `index.html`; `js/input/steer-tuning.js` wires it

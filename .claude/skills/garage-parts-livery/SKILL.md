@@ -40,7 +40,7 @@ This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `-
 
 ```sh
 node tools/car/garage-check.mjs [--base <ref>] [--plan]  # node: THE gate (garage-unit + ladder + factory + touched crest/cover/contrast)
-node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands
+node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands; --occlude: "clear" = under 5 % hidden (HIDDEN_PART)
 node tools/shot/garage-angles.mjs --plan --team=redbull --spineLogo=wrap                # node: the shot matrix, no Chromium
 node tools/shot/garage-angles.mjs --team=redbull --spineLogo=wrap                       # BROWSER
 node tools/car/audit-parts.mjs [--cats=engine,aero]                                     # BROWSER (needs :3456)

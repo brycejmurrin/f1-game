@@ -13,7 +13,7 @@ node is never reused across pickers.
 
 Design and the pace loop: `docs/notes/REAL-RACE-2026-09-27.md`.
 
-Tests (node, seconds):
+Tests (node, ~35 s):
 
 ```sh
 node --test tests/unit/{real-race,real-race-script,real-race-lazy,real-race-tab-no-race,real-race-tab-gap-refresh,data-replay-improvements}.test.mjs

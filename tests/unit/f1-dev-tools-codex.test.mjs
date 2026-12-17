@@ -234,7 +234,7 @@ test(".codex/hooks.json runs the plugin pull after apply_patch and shell calls",
 
 test("Codex project workflows track reviewed upstream skills and resolve from the router", () => {
   const reviewed = {
-    "garage-parts-livery": "eed010b279dbcbb8feec3b8d342f44394998f1b6b26f461a5746a01e2ce34c78",
+    "garage-parts-livery": "bc99720381a0b3f68ce40c1f441a5581a5b516fb211ebb1093ac97ec9e6aa5ea",
     "survey-track": "c8e91c526c61e9e94b5d57384ab7c95389da40f44034b35f2a61c3c6485c28bf",
     "js-debugger": "d9b0326dc1c70625ea3a6de9aa544334acc0d0d47d0a37460c84f8b95ab5f86e",
     "run-f1-game": "3bfefe65b33e75bd20a23cf54c0e5c72523659dcd23523ef705755b6eeeeace4",
@@ -250,12 +250,12 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "multiplayer-debug": "000bc623574c5a78dadb44ccf87560c2b48031fb5f69b7fcccadc1f1a91bc04b",
     "race-weekend": "0baed9887143560ad6996d8732293b4d35f44fbed349763243361044569cbf30",
     "new-track": "67cceb9d9b8d96ae1497be1303dc66da6c0e4e61161b699fe1bf6b718356128b",
-    "scenery-dress": "60e40c4e9fbfe223bf38177c39325b0e0f2ba411ace70b81ff1199715d4e6d56",
+    "scenery-dress": "ee9c37826d8d15d61551e13fd8f8a0c4fa7ed77688f1fa05dd94e7245392cab0",
     "lighting-tuner": "7dec1074df223a1795b0d2cd94e51bac2b4ddd0ec27bcc55b383fbb9bf9ce015",
     "career-mode": "6359eded058364c2321529741a26e912a23370ea0570e65dd4b7ded7d5652794",
     "input-controls": "705ccfbd0220c36ec6adb09f111b5c3c024d26ee5fd3fe14334069675a02f685",
     "audio-debug": "6c8ab7432f4f63f1671cd11ce00164d057d8d50c222e67f2b8d0d673d7874559",
-    "asset-pack": "72fd3d39d444680d6c0c85d9915644a19cbe2231608feeb38ae9e3a3a31c83e7",
+    "asset-pack": "1f8235b03c7d53fac27dcddb2d0c12edaca6bad7602c246136ae0c9ff111137e",
     "data-hub": "aa086ac2d8522e49544396bb3c648dd074f1b024e457ce77d72543427ab8170c",
     "ui-menu-a11y": "3658dff44f3c097622cfaf254d6f9279ad1043fa3f4de453120eecbdc8661e5b",
     "pwa-cache-service-worker": "fa4daebc4fcf8312cb04a23a7bd11e14dba444d57f80b8255affd0f48c996109"

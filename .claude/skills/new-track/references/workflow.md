@@ -167,7 +167,8 @@ Both are cosine bumps `{ s, halfM, rise }` (full width 2 x halfM, peak `rise` m)
     `tests/data/scenery-audit-baseline.json` (its gate `tests/unit/scenery-ground-audit.test.mjs` is heavy: background it).
   - Node-VM twin (heavy: background it, AGENTS.md rule 4): `tests/unit/elevation-tracks-vm.test.mjs`.
   - Browser-only, in CI group `circuits` (the PR's own CI; a whole group is Bryce's opt-in): `terrain-over-road.spec.js`, `elevation-tracks.spec.js`, `circuit-foundation.spec.js` (APEX_CIRCUITS=<id> on a circuit-only PR).
-  - `undulate` ripple is added after the bumps, so measure `py` from `Tracks.build(def)`, not the numbers you typed.
+  - The `undulate: true` ripple is added after the bumps inside `Tracks.buildCenterline(def)` (no full build needed), so
+    measure `py` from it (next row), not the numbers you typed.
 - **Reading heights/curvature with no browser:** `const { Tracks } = require("./tools/lib/track-build-vm.cjs").buildContext(); const def = Tracks.LIST.find((d) => d.id === "<id>"); Tracks.buildCenterline(def)` (from the repo root) returns `{n,total,py,curv,...}` (`py[k]`, `curv[k]` per point; `__apex.trackProfile()` is the browser twin). Mutating `def.elevations` on the VM's def before the call previews a bump without editing the circuit; edit it
   before the first build (the lazy `points` getter re-maps `elevations[].s` in place, so a value written after it, or on a
   shallow copy of a cold def, lands ~0.0125 lap off).

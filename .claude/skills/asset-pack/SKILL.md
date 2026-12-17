@@ -11,7 +11,7 @@ indexed by per-vertex **MAT id**, blended over the procedural look via
 
 The pack's standing facts (ships ON, the `matTex(0)` A/B switch, all three backends)
 live in AGENTS.md §Baked asset pack. Deep reference: `docs/research/ASSET-API-RESEARCH.md` (its CLI examples
-lag; `node tools/gen/assets.mjs --help` is the authoritative signature list).
+lag; `node tools/gen/assets.mjs --help` lists the subcommands, its `KNOWN` table each one's flags).
 
 **Start with `__apex.assets()`** (browser-only, parent session: `mcp-probe`/`apex_eval`; a subagent marks it
 unverified and starts at the static trace). It splits the two causes of a flat look: `uploaded: false` (or

@@ -96,12 +96,12 @@ The lessons it taught (the measurements and the defects behind each:
   one shipped defect read 51 % hidden from the side and 7 % from hero.
 - **A band may run to the tail of the flank; CONTENT may not.** `liverytex.js` carries two axes: `su` for
   bands and `sc` clamped to `FLANK_SEEN` for content under the `wrap` crown (`sideTo = sideFrom ? FLANK_SEEN : 1`;
-  the other crowns, `wordmark` and `duo` included, still run content to u ≈ 0.94). `SIDE_FILL` puts flat
+  every other crown, `wordmark` included, still runs content to u ≈ 0.94). `SIDE_FILL` puts flat
   fills UNDER the crown's flank graphic and lettering over it. Under `wrap` everything that has to be read
-  measures 0 % from the side; so do `wordmark` / `duo` (`node tools/car/spine-station.mjs --team=mclaren
+  measures 0 % from the side; so do the side designs (`SPINE_SIDE_IDS`) `wordmark` / `duo` (`node tools/car/spine-station.mjs --team=mclaren
   --occlude` reads 0 % / 0 %, the full-length `ribbon` 26 %; it labels a share at or over `HIDDEN_PART` = 5 % PART
   HIDDEN, at or over 50 % MOSTLY HIDDEN). `fin-design.test.mjs` holds
-  content, marks AND lettering, under 0.40 on every crown.
+  content, marks AND lettering, at most 0.40 hidden on every crown.
 - **The flank's bottom corner is hidden too.** Below v ~0.81 forward of u 0.2 the sidepod eats the band.
   `BULL` is `{ h: (0.49) / FLANK.sLen, u0: 0.05, top: -FLANK.sTop / FLANK.sLen }` (`liverytex.js`): `top`
   answers to the lettering strip above, `h` to the sidepod below, and neither is free. A side survey of the text rows does not see a mark that is not in them.

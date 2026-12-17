@@ -16,7 +16,7 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
-**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
+**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line (no `cd` on or before it; paths from the repo root), the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
 ~~~sh
 export APEX_SUBAGENT=1
@@ -49,10 +49,12 @@ Either PR numbers (`#10198 #10211`) or nothing. Nothing → the open PRs pr-boar
    `ci-red-triage`); merged or closed → `SENTINEL #<n> merged|closed`; an ownerless draft → its row; a `true` row with
    no watcher → `NEEDS-WATCH #<n> <sha8>`.
 5. A `ci=failed` line with no job names: read them once with `node tools/ci/ci-watch.mjs --pr <n> --once
-   --failures-only` (read-only, no wait); still none → `?` in the job cell.
+   --failures-only` (read-only, no wait); name only the root failing jobs, never an `Is this run already red?` leg
+   or an aggregate verdict job (`CI`, `Structural guards`, `Selected specs (verdict)`); still none → `?` in the job cell.
 6. Before a `NEEDS-WATCH` row, run `node tools/ci/pr-line.mjs <n> …` once for those PRs: drop a PR whose line ends
    `watched=sentinel@<its head sha8>`; keep `watched=NONE`, `watched=?` or a watch at an older head. Without the
-   parent's `--sessions` pages every owner is unverified: end each such row ` owner=unverified`.
+   parent's `--sessions` pages every owner is unverified: end each such row ` owner=unverified` (its `ownerless=true`
+   is a weak signal: the parent checks the owner before it acts on the NEEDS-WATCH).
 
 ## Return format
 

@@ -53,7 +53,9 @@ does not expose.
 Endings by audience (steps 1–2 are shared):
 
 - **Attended** (the user asked, or the context is long; no brief, so no cap advisory): steps 1–3, then output the
-  prompt in chat in ONE code block. Add no `needs-owner` unless the user leaves the PR to the fleet.
+  prompt in chat in ONE code block. Step 2's `--lease` renewal leaves a live lease the successor's `--adopt` refuses:
+  end with `node tools/ci/gh-body.mjs --release --pr <n> --why "<what is left>"`. Add no `needs-owner` (skip the
+  recipe it prints) unless the user leaves the PR to the fleet.
 - **Unattended owner at its cap or stuck** (`context-cap.py` advises against the first `STOP AT` line of the
   session's brief): steps 1–2, then branch on `next:` per skill `steward` [`references/lane.md`](../steward/references/lane.md) §5.
   Code left: release with `node tools/ci/gh-body.mjs --release --pr <n> --why "<cap, what is left>"` after the
@@ -66,6 +68,8 @@ Endings by audience (steps 1–2 are shared):
 - **Orchestrator ending** (a rotation on a lineage need; an orchestrator or sentinel otherwise compacts in place,
   D-068): dispatcher [`references/rotation.md`](../dispatcher/references/rotation.md).
 
-A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues, never a docs PR).
+A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues; no docs
+PR unless the brief names one). With no PR, its hand-off (`next:`, the prompt's facts) goes in the staging issue body
+(`node tools/ci/gh-body.mjs --issue <n> …`).
 
 Edits to this skill: `node --test tests/unit/handoff-check.test.mjs tests/unit/agent-config.test.mjs`.

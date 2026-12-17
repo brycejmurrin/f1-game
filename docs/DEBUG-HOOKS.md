@@ -2277,7 +2277,7 @@ always false. `null` before a player exists.
 `RaceControl.info()` plus the give-back window (`cautionInfo()`, `js/game.js`): `phase` is `"stopping"` /
 `"held"` under a red flag, else `""`; `lowGrip` true when the wet turns OVERTAKE off; `owed` / `owedT` /
 `owedCode` are the places owed under the SC, else the local yellow, its seconds left and the first owed code
-(`null` when none). Before the game builds race control it returns `{level: 0, label: "GREEN", enabled: false}`.
+(`null` when none). Only a `G` with no `cautionInfo` gets `{level: 0, label: "GREEN", enabled: false}`; a `null` `raceCtl` throws.
 Race control's flags — the flag machine in `js/race/race-control.js` over
 `DebrisWorld.hazards()`. The machine itself moves no car; `js/game.js` reads
 `raceCtl.level` and applies the caution speed cap (`cautionV`): VSC (level 2)

@@ -69,14 +69,18 @@ geometry bug.
 
 Where Escape goes, in order:
 1. `window` CAPTURE, ahead of every `document` listener whatever the registration order:
-   `js/ui/key-binds.js` `onKey` while a rebind is armed; the GARAGE camera panel
-   (`js/garage/setup-camera.js`); every `TopModal.claimEscape(fn)` claim, run by ONE listener in
+   `js/ui/key-binds.js` `onKey` while a rebind is armed; the paint editor's CANCEL while a livery is being created
+   (`js/garage/setup-sheet.js`, registered before and standing down for the GARAGE camera panel,
+   `js/garage/setup-camera.js`); the TRACK DESIGNER's `onBack` (`js/editor/designer.js`, lets go of a selected
+   point); the open arranger's `keydown` (`js/ui/screen-arranger.js`: ends the preview, else `finish(false)`); every `TopModal.claimEscape(fn)` claim, run by ONE listener in
    `js/ui/modal.js` (the peek in `js/ui/screen-looks.js`, the search clears in `js/ui/select-screen.js`
    and `js/ui/settings-search.js`, `js/editor/workspace.js`, the telemetry filter in `js/data/telemetry.js`, the
    options box in `js/data/telemetry-replay.js`, the ⋯ popover in `js/ui/watch-transport.js`). A screen's own "Escape ends this first"
    registers a claim, not a listener.
 2. `document` CAPTURE: `TopModal`'s `onEscape` (`js/ui/modal.js`, BEFORE the native `cancel`), beside
-   the edit modes `js/ui/dock-toolbar.js`, `js/ui/hud-arrange.js` and `js/ui/screen-arranger.js` (`cancelSwap`).
+   the edit modes `js/ui/dock-toolbar.js`, `js/ui/hud-arrange.js` and `js/ui/screen-arranger.js` (`cancelSwap`); the
+   drill card's `onKey` (`js/learn-drills/drill-card.js`, `back.click()` unless paused); the cockpit preview
+   (`js/camera/cockpit-preview.js`, closes it, `stopImmediatePropagation`).
 3. `door.click()` on the layer's `data-esc-close` control.
 4. Only when no screen claimed it: the pause switch in `js/input/input.js` (`window`, BUBBLE).
 
@@ -89,7 +93,7 @@ instead" starts in `modal.js`, not `input.js`.
 3. `UiLayers.top()` is null, or names another layer than the one on screen (step 1).
 4. A nested `:modal` inside the layer stands aside (`topModalInside`, back-stack item 2).
 5. The door is missing or `disabled` (step 2); native `cancel` (`wire()`) clicks a disabled door to no effect.
-6. On a Settings sub-page, BACK pops to `home` and does not close — by design (`SettingsNav.back()`).
+6. On a Settings sub-page, BACK pops to `home` and does not close — by design (`settingsNav.back()`).
 Static pins only (SKILL.md §Quick Reference); behaviour needs `menu-keyboard` / `ui-button-touch` (`ui` group, CI).
 
 ### Pause settings overlay
@@ -110,7 +114,7 @@ Back-stack (Escape/BACK goes to the wrong screen or closes TOO MUCH; does nothin
    closes, that inner dialog is not a `:modal` inside the layer.
 3. The chain: `TopModal` `cancel`/`onEscape` -> clicks the `data-esc-close` control
    (`#pm-settings-close`) -> `js/game.js` `if (settingsNav.back()) closeSettings()`.
-   `SettingsNav.back()` (`js/ui/settings-tabs.js`) pops a page to its parent (`stack`) and returns
+   `settingsNav.back()` (`js/ui/settings-tabs.js`) pops a page to its parent (`stack`) and returns
    `false`; on `home`, or on a page opened by `showDirect` (`openSettingsPage`, the title menu), it returns `true`
    on the first Escape, and `closeSettings()` unhides
    `#pausemenu` **only if `paused`** (title settings, `#mb-settings`, closes to the

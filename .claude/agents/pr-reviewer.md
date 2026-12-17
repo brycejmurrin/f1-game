@@ -45,12 +45,14 @@ A PR number (optionally a head sha). Nothing else is needed.
    issue: each member's Done-when.
 2. **Route the tests**: `node tools/ci/pick-tests.mjs --json <path> <path> …`
    (groups) and `node tools/ci/select-specs.mjs --files <a,b,…> --json` (the
-   browser specs CI would select), on the PR's changed paths. Read the routed
+   browser specs CI would select), on the PR's changed paths. The `--json` is ~400+ lines: redirect it
+   (`> scratch/pr-<n>-specs.json`), then `jq '{selected, overflow}' scratch/pr-<n>-specs.json`. Read the routed
    specs' assertions that name a symbol, id or string the diff changes.
 3. **Read around each hunk** on the current tree (Read with an offset). Run every command from the repo root. The
    PR's head file: `git fetch origin <head branch>` then `git show origin/<head branch>:<file>`, or `gh api
    "repos/brycejmurrin/f1-game/contents/<path>?ref=<head sha>" -H "Accept: application/vnd.github.raw"`; not
-   `FETCH_HEAD:<file>`, which breaks when the cwd differs. Take the changed paths from `pulls/<n>/files`, not a local
+   `FETCH_HEAD:<file>`, which breaks when the cwd differs. A big file's `git show` output truncates: redirect it
+   (`> scratch/pr-<n>-<basename>`) and Read that with offset/limit. Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
    `js/`, trace it through apex-lsp before you write a row about it (the tool arrives deferred: load it first with
    ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on each changed `js/` file, then
@@ -110,7 +112,10 @@ be red, or wrong for the player, if merged as is"; everything else is a `nit`.
 No finding: one line `FINDING none`, then the tally. Every numbered row must
 end with `test: …` (mandatory — the contract hook refuses a row without it); use
 `test: none` when no spec or unit test pins the claim. Every row cites a real
-`path:line` you READ (digits after the colon: `js/ui/hud.js:120`, never `file:line`), never one inferred from the diff header alone. A finding
+`path:line` you READ (digits after the colon: `js/ui/hud.js:120`, never `file:line`), never one inferred from the diff header alone.
+The cite is bare and ` — ` follows it at once: `FINDING 1 | nit | js/ui/hud.js:120 — <claim> — <why> — test: none`;
+the hook refuses a parenthetical between the cite and ` — ` (`js/ui/hud.js:120 (setGap) —`); a lsp count goes
+in the why cell. A finding
 about the PR body or the issue (a missed Done-when, a missing `docs/changelog.d/` fragment) still needs one: cite the
 changed file line the claim is about, else the rule that asks for it (`docs/changelog.d/README.md:3` for the
 changelog fragment). Do not

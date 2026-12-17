@@ -26,6 +26,7 @@ each emitting line with its source; the fix stays yours.
 4. Done = SKILL.md "Grounded". If the cause is the helper itself (`js/track/scenery/*.js`), the fix hits
    every circuit, and the fleet is CI's job, not a local run (AGENTS.md rule 3): the `sweeps` job
    (`.github/workflows/ci.yml`, group `test:sweeps`) runs the float, clip, coplanar and ground audits on every
-   circuit (`scenery-grounding`, `prop-clipping`, `coplanar-faces`, `scenery-ground-audit` tests). Locally run ONE
+   circuit (`scenery-grounding`, `prop-clipping`, `coplanar-faces`, `scenery-ground-audit` tests) on a ready PR
+   only (a draft's fast tier skips it). Locally run ONE
    dense circuit: `node tools/track/audit-circuit.cjs <id>` and `node tools/track/props-tris.cjs <id>` (no gate),
    each a background task (AGENTS.md rule 4).
