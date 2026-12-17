@@ -33,9 +33,10 @@ subject stations instead of repeating `hero,front,rear` or inventing another pat
 ```sh
 node tools/shot/garage-angles.mjs --list-cameras           # read-only JSON, no browser
 node tools/shot/garage-angles.mjs --list-cameras=cabinet   # literal metadata search
-node tools/shot/garage-angles.mjs --plan --team=mclaren --preset=workshop --fast --viewport=844x390 --budget=180s
+# 852x393 is Bryce's iPhone 15 window (tests/data/phone-windows.json); 844x390 is generic, not his phone.
+node tools/shot/garage-angles.mjs --plan --team=mclaren --preset=workshop --fast --viewport=852x393 --budget=180s
 # After the browser/load preflight, run the same command without --plan:
-node tools/shot/garage-angles.mjs --team=mclaren --preset=workshop --fast --viewport=844x390 --budget=180s --sheet=1 --out=artifacts/workshop-review
+node tools/shot/garage-angles.mjs --team=mclaren --preset=workshop --fast --viewport=852x393 --budget=180s --sheet=1 --out=artifacts/workshop-review
 ```
 
 `workshop` visits the bench/wall stations and `room` the opposite views of the
