@@ -69,6 +69,14 @@ test("a shifted design's styled mark never paints in the shell colour (#13097)",
       assert.ok(dist(s.alt, s.base) >= 0.30, `#${num} ${style}: mark ${s.alt} is the shell ${s.base}`);
     }
   }
+  // the issue's literal case: a car merely NEAR the driver's base, on a grid and a generated lid
+  const nudge = (c) => [Math.min(1, c[0] + 0.05), c[1], c[2]];
+  for (const num of [3, 99, 412]) {
+    const des = Helmets.designFor(num, nudge(Helmets.designFor(num).base));
+    assert.equal(des.shifted, true, `#${num} did not shift`);
+    const s = Helmets.styled(des, "stripe");
+    assert.ok(dist(s.alt, s.base) >= 0.30, `#${num} stripe: mark ${s.alt} is the shell ${s.base}`);
+  }
 });
 
 test("every colour is a real rgb triple in range, and every zone kind exists", () => {
