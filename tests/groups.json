@@ -126,6 +126,8 @@
     "tests/unit/atmosphere-inputs-vm.test.mjs",
     "tests/unit/audit-circuit.test.mjs",
     "tests/unit/audit-summary.test.mjs",
+    "// auto-sync: CI syncs a land PR on a real needs-sync verdict (#13303): scope, verdict → act, the push check.",
+    "tests/unit/auto-sync.test.mjs",
     "tests/unit/backend-surface-parity.test.mjs",
     "tests/unit/bahrain-grandstand-rake.test.mjs",
     "tests/unit/bahrain-trackside.test.mjs",
