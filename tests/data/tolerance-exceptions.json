@@ -264,6 +264,12 @@
       "line": "assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);",
       "to": 286,
       "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
+    },
+    {
+      "file": "tests/specs/steering.spec.js",
+      "line": "expect(storedDefault).toBe(0);",
+      "removed": true,
+      "reason": "#13158 m5: GameStore.store.get(\"raceLine\", 0) answers with the caller's own 0 once forgetStored drops the key, so the assertion read back the test's default and proved nothing; the live assist read from the sim stays asserted (PR #13243)."
     }
   ]
 }

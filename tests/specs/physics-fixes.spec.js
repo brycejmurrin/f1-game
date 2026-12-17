@@ -110,7 +110,13 @@ test.describe("Apex 26 — physics robustness", () => {
       window.__apex.clearInput();
       return { v, wallFrames, wallT };
     }, steer);
-    const gentle = await run(0.1);   // barely leaning on the wall
+    // 0.3, not 0.1: wall-clamp.js scrubs only past a 0.02 push-in on the FILTERED
+    // steer, and at 60 m/s an input of 0.15 or less never crosses it (vm-page
+    // trace 2026-12-17: 0.1 pinned 36/50 frames, wallT 0 throughout, 54.5 m/s;
+    // 0.2 is the first input that scrubs). 0.3 scrubs all 41 pinned frames and
+    // ends at 53.5 m/s against full lock's 38.6, so both runs scrub and the
+    // comparison measures how hard, not whether.
+    const gentle = await run(0.3);   // a light lean on the wall
     const hard = await run(1.0);     // full wheel into the wall
     for (const [name, r] of [["gentle", gentle], ["hard", hard]]) {
       expect(r.wallFrames, name + " run never pinned to the barrier").toBeGreaterThanOrEqual(25);
