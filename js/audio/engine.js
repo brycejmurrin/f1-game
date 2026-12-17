@@ -1395,7 +1395,7 @@ var GameAudio = (function () {
     // starting at the Web Audio default of 1.0).
     {
       const g = (typeof gear === "number" && isFinite(gear)) ? Math.max(1, Math.min(8, Math.round(gear))) : 8;
-      const rate = baseRate(revC) * (1 + 0.04 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (1 + 0.05 * revFlare);   // idle ~0.14x .. limiter ~0.71x on the shipped voice, the same in every gear
+      const rate = baseRate(revC) * (1 + 0.04 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (ph.powertrain?.pitch ?? 1) * (1 + 0.05 * revFlare);   // idle ~0.14x .. limiter ~0.71x on the shipped voice, the same in every gear
       const gearChanged = typeof gear === "number" && isFinite(gear) && isFinite(lastGearSeen) && g !== lastGearSeen;
       if (usingSamples) {
         // rateTrim is a CONSTANT per-manufacturer offset: pitch stays monotonic
@@ -1432,7 +1432,7 @@ var GameAudio = (function () {
         // Mirror lastRate so a later sample upgrade seeds the BufferSource at
         // the note the synth was already singing, not at 1.0.
         lastRate = rate;
-        const base = synthHz(revC) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (1 + 0.05 * revFlare);
+        const base = synthHz(revC) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (ph.powertrain?.pitch ?? 1) * (1 + 0.05 * revFlare);
         if (gearChanged) {
           snapParam(engA.frequency, base * 0.994, t);
           snapParam(engB.frequency, base * (1 + (voice.synthSpread - 1) * tune.detune), t);
@@ -1486,7 +1486,7 @@ var GameAudio = (function () {
     const cut = Math.min(ceil, (usingSamples
       ? Math.min(11000, 2600 + s * 5800 + rev * 2400 + b * 1500 + slipLoad * 2000 + brakeLoad * 1200)
       : Math.min(7200,  600  + s * 4200 + rev * 700  + b * 1400 + slipLoad * 1000 + brakeLoad * 600))
-      * voice.cutTrim * tune.brightness * (1 + 0.22 * loadLift) * (1 + 0.10 * thrOpen) * (1 - 0.22 * overrunAmt));
+      * voice.cutTrim * tune.brightness * (ph.powertrain?.brightness ?? 1) * (1 + 0.22 * loadLift) * (1 + 0.10 * thrOpen) * (1 - 0.22 * overrunAmt));
     aimParam(engFilter.frequency, cut * camMix.cut, t, 0.05, 1e-4);
     // Compensate the tape-speed tilt. lastRate is the pitch ratio the core was
     // just handed, ~0.14 idle to ~0.71 redline; resampling costs roughly
@@ -1511,7 +1511,7 @@ var GameAudio = (function () {
     // lvl·0.55 and the square wave swings it 0.10–1.00 × lvl.
     // AUTO below top gear: rev > 0.985 is only the instant before an upshift,
     // a buzz not a cue (#7717). Only an explicit manual:false gates it.
-    const topGear = gear >= ((typeof PhysicsConsts !== "undefined" && PhysicsConsts.GEARS) || 8);
+    const topGear = gear >= (ph.powertrain ? 6 : (typeof PhysicsConsts !== "undefined" && PhysicsConsts.GEARS) || 8);
     const limOn = layers.limiter && rev > 0.985 && s > 0.05 && (ph.manual !== false || topGear);
     if (limOn && topGear) { if (limSince == null) limSince = t; } else limSince = null;
     const limFade = limSince == null ? 1 : clamp01(1 - (t - limSince - LIM_HOLD) / LIM_FADE);
@@ -1561,10 +1561,11 @@ var GameAudio = (function () {
     // speed lift the 2026 electric layer so BOOST reads as half the power unit.
     const deploy01 = clamp01(ph.deploy != null ? ph.deploy : b);
     const lowGearFactor = g01 < 0.35 ? 0.85 + g01 * 0.43 : 1;   // compressed range in low gears
-    if (layerMoving(whineGain, layers.whine, t, 0.08))
+    const turbo = ph.powertrain ? (ph.powertrain.turbo ? clamp01(ph.spool || 0) : 0) : 1;
+    if (layerMoving(whineGain, layers.whine && turbo > 0, t, 0.08))
       aimParam(whineOsc.frequency, (voice.whineHz + rev * 2000 + deploy01 * 700 + s * deploy01 * 900) * lowGearFactor, t, 0.05, 1e-4);
     aimGain(whineGain,
-      layers.whine ? (0.004 + rev * 0.013 + deploy01 * 0.011 + b * 0.008) * (s > 0.04 ? 1 : 0) * (usingSamples ? 0.50 : 1)
+      layers.whine ? turbo * (0.004 + rev * 0.013 + deploy01 * 0.011 + b * 0.008) * (s > 0.04 ? 1 : 0) * (usingSamples ? 0.50 : 1)
         * voice.whineLvl * tune.whine * (1 + 0.55 * deploy01 * (0.3 + 0.7 * s)) : 0, t, 0.08);
 
     // SUB-OCTAVE, an octave under the engine's own fundamental. That
@@ -1621,7 +1622,8 @@ var GameAudio = (function () {
       decelTarget = Math.max(decelTarget, clamp01(brkDem * 0.9) * Math.min(1, s * 2.6));
     }
     const coastActive = thr < 0.06 && brkDem < 0.06 && deploy < 0.05 && s > 0.16;
-    const regenK = clamp01(ph.regen != null ? ph.regen : 0.55);
+    if (ph.powertrain) decelTarget = 0;
+    const regenK = ph.powertrain ? 0 : clamp01(ph.regen != null ? ph.regen : 0.55);
     const packFull = energy > 0.97;
     let coastTarget = 0;
     if (coastActive) {
@@ -1687,7 +1689,7 @@ var GameAudio = (function () {
     // the same). Only the sound changes.
     const partThr = thr > 0.1 && thr < 0.72 && deploy < 0.05 && s > 0.08;
     const packClip = packFull && deploy < 0.05 && (coastTarget > 0.04 || decelTarget > 0.08 || brkDem > 0.12);
-    const cylOn = layers.ers && (partThr || packClip);
+    const cylOn = !ph.powertrain && layers.ers && (partThr || packClip);
     const cylDepth = cylOn ? Math.min(engBase * 0.07, 0.011) * mult : 0;
     if (cylCutGain && cylCutGain._apexCylTgt !== cylDepth) {
       cylCutGain.gain.setTargetAtTime(cylDepth, t, 0.04);
@@ -1790,9 +1792,9 @@ var GameAudio = (function () {
     // moment the throttle closes, and re-arms only through another pull. It
     // is the turbo's sound, so the TURBO trim and switch own it. `pull` is on
     // the standard scale (aStd), so the 5 m/s² arm means the same at any PACE.
-    if (pull > 5 && rev > 0.45) { if (ctx.state === "running" && rawDt > 0.001) pullT += dt; }   // a stalled clock counts calls, not seconds
+    if (ph.powertrain ? turbo > .65 && thr > .6 : pull > 5 && rev > 0.45) { if (ctx.state === "running" && rawDt > 0.001) pullT += dt; }   // a stalled clock counts calls, not seconds
     else if (pull < 0.5) {
-      if (pullT > 0.5 && layers.whine && s > 0.1) {
+      if (pullT > 0.5 && layers.whine && s > 0.1 && (!ph.powertrain || ph.powertrain.turbo)) {
         wasteFired++;
         const k = (0.4 + 0.6 * rev) * voice.whineLvl * tune.whine;
         hiss(0.055 * k, 0.16, 3800, 1300);

@@ -242,8 +242,8 @@ const NetSession = (function () {
     const wireRole = typeof opts.role === "string" ? opts.role : null;
     const drops = Object.create(null);
     // HOST INGRESS RATE (#12492 N2): each row's RATES bucket, per session, before
-    // the decode. Keys match the handlers' own gates (lobby rosterEvent, netplay
-    // underHostRate, bindQuali): QUALI + QLIVE share "quali", each roster type
+    // the decode — the ONE host gate (#12890: netplay's buckets run only for a
+    // role-less session). QUALI + QLIVE share "quali", each roster type
     // its own. A guest's one link is the host relaying the room, which the
     // lobby coalesces per sender: a per-link cap here would drop the latest roster.
     const rateBuckets = new Map();
@@ -380,6 +380,9 @@ const NetSession = (function () {
       onSnapshot(fn) { snapshotHandlers.push(fn); return this; },
       // Handlers registered here receive NetWire-decoded values (NetWire.on reads this).
       wireDecoded: true,
+      // "host" means admit() already applies every row's host RATES bucket at
+      // ingress; NetPlay reads it to skip its role-less fallback gate (#12890).
+      wireRole,
       onEvent(type, fn) {
         if (!eventHandlers.has(type)) eventHandlers.set(type, []);
         eventHandlers.get(type).push(fn);

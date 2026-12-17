@@ -10,7 +10,7 @@ const NOW = Date.parse("2026-12-09T02:00:00Z");
 const ME = "cloud:session_me";
 const body = (owner) => ["## Plan", "- [ ] **now:** x", "- [ ] land: y", "## Hand-off", "```handoff", "head: abc1234", `owner: ${owner}`, "next: push", "```"].join("\n");
 
-function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, pr = {}, checkRuns = [], statuses = [], headAt = null } = {}) {
+function fixture(owner, { labels = [], comments = [], state = "open", conflict = false, postError = false, persist = false, rollbackFails = false, pr = {}, checkRuns = [], statuses = [], headAt = null } = {}) {
   let saved = body(owner);
   const writes = [], out = [];
   let head = "feedc0de1122";
@@ -24,7 +24,7 @@ function fixture(owner, { labels = [], comments = [], state = "open", conflict =
       commit: () => ({ json: headAt ? { commit: { committer: { date: headAt } } } : null }),
       patch: (kind, n, b, allowShrink, expected) => {
         writes.push(["PATCH", `${kind}/${n}`, b, expected]);
-        if (conflict) return { error: "body changed", bodyConflict: true };
+        if (conflict || (rollbackFails && writes.filter((w) => w[0] === "PATCH").length > 1)) return { error: "body changed", bodyConflict: true };
         saved = b; return { json: {} };
       },
       comments: () => ({ json: comments }),
@@ -97,19 +97,39 @@ test("--adopt refuses a live lease, a closed PR, misuse and a moved body with no
 });
 
 
-test("a missing receipt after a saved lease retries only the comment", () => {
+test("#12853: a refused adopt comment rolls the owner line back; a re-run adopts afresh", () => {
   const release = { body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" };
+  const read = body("released cloud:session_old");
   const f = fixture("released cloud:session_old", { comments: [release], postError: true });
   const argv = ["--adopt", "--pr", "7"];
   assert.equal(main(argv, f.deps), 3);
+  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "PATCH"]);
+  assert.deepEqual([f.writes[2][2], f.writes[2][3]], [read, f.writes[0][2]], "the rollback restores the read body, checked against the written one");
+  const saved = f.deps.get("pulls", 7).json.body;
+  assert.equal(saved, read, "the body's owner line is unchanged");
+  assert.equal(handoffLease(saved).owner, "released cloud:session_old");
+  assert.equal(f.out.at(-1), "gh-body: #7 adopt comment refused or unverified (response lost). Lease rolled back: the owner line is unchanged; re-run --adopt on #7.");
   const originalPost = f.deps.post;
   f.deps.post = (n, b) => {
     originalPost(n, b);
     return { json: {} };
   };
   assert.equal(main(argv, f.deps), 0, f.out.join("\n"));
-  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "POST"]);
-  assert.equal(f.writes[1][2], f.writes[2][2], "retries the same receipt");
+  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "PATCH", "PATCH", "POST"]);
+  assert.equal(handoffLease(f.deps.get("pulls", 7).json.body).owner, "cloud:session_me", "the re-run writes a fresh lease");
+});
+
+test("#12853: a lease the rollback cannot undo stays a pending adoption whose retry posts only the comment", () => {
+  const release = { body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" };
+  const f = fixture("released cloud:session_old", { comments: [release], postError: true, rollbackFails: true });
+  const argv = ["--adopt", "--pr", "7"];
+  assert.equal(main(argv, f.deps), 3);
+  assert.equal(f.out.at(-1), "gh-body: #7 adopt comment refused or unverified (response lost). Rolling the lease back failed (body changed): re-read #7; its owner line may still name cloud:session_me.");
+  const originalPost = f.deps.post;
+  f.deps.post = (n, b) => (originalPost(n, b), { json: {} });
+  assert.equal(main(argv, f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "PATCH", "POST"]);
+  assert.equal(f.writes[1][2], f.writes[3][2], "retries the same receipt");
 });
 
 test("a lost POST response confirms the persisted receipt without a duplicate", () => {
@@ -125,12 +145,12 @@ test("a pending receipt refuses a replacement head or competing adoption without
     (f) => f.changeHead("123456789abc"),
     (f) => f.comments.push({ body: "adopts PR #7 — cloud:session_other", created_at: "2026-12-09T02:02:00Z" }),
   ]) {
-    const f = fixture("none", { postError: true });
+    const f = fixture("none", { postError: true, rollbackFails: true });
     const argv = ["--adopt", "--pr", "7"];
     assert.equal(main(argv, f.deps), 3);
     change(f);
     assert.equal(main(argv, f.deps), 3);
-    assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST"]);
+    assert.deepEqual(f.writes.map(([method]) => method), ["PATCH", "POST", "PATCH"]);
   }
   const f = fixture("cloud:session_me until 2026-12-09T03:00Z",
     { comments: [{ body: "releases PR #7", created_at: "2026-12-09T01:30:00Z" }] });
@@ -427,4 +447,53 @@ test("trainProbeRed / closedRedAtHead: a lone car in a red train is red at its h
   const two = closedRedAtHead({ comments: [closedRed("feedc0de"), closedRed("feedc0de", { train: 12800, at: "2026-12-09T01:50:00Z" })], sha: "feedc0de1122" });
   assert.deepEqual(two.map((t) => t.train), [12800, 12797]);
   assert.equal(trainProbeRed({ comments: [closedRed("feedc0d")], number: 7, sha: "feedc0" }), null, "fewer than 7 hex never match");
+});
+
+// #12780 / #12827 T1 (#12806): a train closed red at the car's head, but the bot posted no left-out comment and no probe
+// pinned it. A lapsed or released landing lease has no live owner: the closed train's own red verdict is a red car.
+test("--adopt re-owns a lapsed or released `land` car on a closed-red train's verdict alone; a live landing lease still refuses", () => {
+  const CLOSED_WHY = (state) => "red train car: merge-train: train #12797 (5 cars) closed red with this car at feedc0d, " +
+    `and its ${state} lease left it ownerless (no left-out comment; the train's own red verdict counts)`;
+  const cases = [
+    ["lapsed", "landing cloud:session_old until 2026-12-09T01:00Z", []],
+    ["released", "released cloud:session_old", []],
+    ["released", "cloud:session_old until 2026-12-09T03:00Z", [{ body: "releases PR #7 — cloud:session_old", created_at: "2026-12-09T01:40:00Z" }]],
+  ];
+  for (const [state, owner, extra] of cases) {
+    const f = fixture(owner, { labels: ["land"], comments: [closedRed("feedc0de"), ...extra], pr: { number: 7, mergeable_state: "clean" },
+      checkRuns: [{ name: "unit", conclusion: "success" }] });
+    f.deps.probeRuns = () => ({ json: [] });
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, `${owner}: ${f.out.join("\n")}`);
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"], owner);
+    assert.ok(f.writes[0][2].includes(`red:${encodeURIComponent(CLOSED_WHY(state))} -->`), owner);
+    assert.equal(f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${CLOSED_WHY(state)}`, owner);
+    assert.ok(f.out.includes(`gh-body: #7 ${state} lease re-owned on a red car: ${CLOSED_WHY(state)}`), f.out.join("\n"));
+  }
+  // The live landing lease keeps the strict test: no left-out comment and no red probe → green, nothing written.
+  const live = landingFixture([closedRed("feedc0de")]);
+  live.deps.probeRuns = () => ({ json: [] });
+  assert.equal(main(["--adopt", "--pr", "7"], live.deps), 1, live.out.join("\n"));
+  assert.deepEqual(live.writes, []);
+  // An older head's close comment never counts, lapsed or not.
+  const old = fixture("landing cloud:session_old until 2026-12-09T01:00Z", { labels: ["land"], comments: [closedRed("0ddba11a")],
+    pr: { number: 7, mergeable_state: "clean" }, checkRuns: [{ name: "unit", conclusion: "success" }] });
+  assert.equal(main(["--adopt", "--pr", "7"], old.deps), 1, old.out.join("\n"));
+  assert.deepEqual(old.writes, []);
+});
+
+test("#12853: an adopt refused by a label names that label and the next step, with nothing written", () => {
+  const lapsed = "cloud:session_old until 2026-12-09T01:00Z";
+  const red = { checkRuns: [{ name: "unit", conclusion: "failure" }] };
+  const hold = "Bryce's veto; only his own click lifts it (AGENTS.md §Coordination): stand down and report";
+  const blocked = "the PR is parked on another PR: wait for that merge (the label's removal); a parked PR is never re-owned (lease.md §Park)";
+  for (const [labels, label, next, opts] of [
+    [["hold"], "hold", hold, {}],
+    [["land", "hold"], "hold", hold, red],
+    [["land", "blocked"], "blocked", blocked, red],
+  ]) {
+    const f = fixture(lapsed, { labels, ...opts });
+    assert.equal(main(["--adopt", "--pr", "7"], f.deps), 1);
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.out.at(-1), `gh-body: #7 adoption refused by label \`${label}\`: ${next}. Nothing written.`);
+  }
 });

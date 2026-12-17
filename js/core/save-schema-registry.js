@@ -59,8 +59,12 @@ const SaveSchemaRegistry = (function () {
   const AUTHORED_ID = "[A-Za-z0-9_-]{1,64}$";   // an authored garage row the mirror keeps: a bounded id
 
   const PREFIX = [
+    // Class designs (#12672) recover and mirror like parts (store.js LEGACY_AUTHORED).
+    { re: /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/, section: "garage", mirrorRe: /^carDesign\./, owner: "car-studio/profiles.mjs", lane: "json", v: 1, validate: validators.json },
     { re: /^trackPhoto\./, section: "device", owner: "js/ui/photo-library.js", lane: "raw", v: 1,
       validate: v => typeof v === "string" && v.length <= 84000 && v.startsWith("data:image/jpeg;base64,") },
+    // 3-race class cup standings, one per class and seat (classCup1/<class>/<driverId>).
+    { re: /^classCup1\/(F2|F3|GT)\/[A-Za-z0-9_-]{1,64}$/, section: "progress", owner: "car-studio/series.mjs", lane: "json", v: 1, validate: validators.json },
     { re: /^parts\./, section: "garage", mirrorRe: new RegExp("^parts\\." + AUTHORED_ID), owner: "js/garage/setup-sheet.js", lane: "json", v: 1, validate: validators.json },
     { re: /^livery\./, section: "garage", mirrorRe: new RegExp("^livery\\.(?:custom\\.)?" + AUTHORED_ID), owner: "js/car/custom-liveries.js", lane: "json", v: 1, validate: validators.json },
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },

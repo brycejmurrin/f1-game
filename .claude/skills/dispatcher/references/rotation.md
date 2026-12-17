@@ -16,9 +16,9 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   to 20k under the autocompact point (204k on this window), so a cap always fires before autocompact.
 - **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the
   newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
-  compaction, the 3rd compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
-  its last line reads `ROTATE` from the 3rd on;
-  Bryce, 2026-12-14 06:41Z, #11894), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
+  compaction, the 6th compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
+  its last line reads `ROTATE` from the 6th on;
+  Bryce, 2026-12-14 06:41Z, #11894; raised from 3 to 6, D-082), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
 - **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
   another budget says so in its own brief.
 - **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+120k`

@@ -40,11 +40,11 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
-3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you:
-   `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h` (`--owner <host>:<id>` off Claude). It writes your lease,
-   then the `adopts` comment, and refuses a live owner, a green `land` car (the sentinel's: report, write nothing),
-   `hold` or a park label; a plain `--lease --owner` checks none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
-   and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
+3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you. You boot on the deploy
+   tip; STATE names the branch to fetch (lease.md §Start): `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
+   (`--owner <host>:<id>` off Claude). It writes your lease, then the `adopts` comment, and refuses a live owner, a
+   green `land` car (the sentinel's: report, write nothing), `hold` or a park label; a plain `--lease --owner` checks
+   none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
    --lease 4h --head` (a `landing` lease adds its `--owner`, §Land 4). Adoption, **Park**: [`references/lease.md`](references/lease.md).
 4. **Already fixed** on the tip: comment the evidence (sha, repro) and close the issue as completed.
 5. **Cap.** At `STOP AT`, finish the unit, push, and refresh the Plan and Hand-off. A green draft with only ship left
