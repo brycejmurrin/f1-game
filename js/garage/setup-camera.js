@@ -1100,27 +1100,15 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     if (menus.every(el => el.hidden)) return;
     bayWatch.disconnect();
     const base = new URL("car-studio/", document.baseURI);
-    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href), import(new URL("handling.mjs", base).href)])
-      .then(([m, race, hand]) => { bindCarClass(hand.handling); pickCar = m.install(modelBay, G.dashKph, {
+    // The per-class cockpit scope (#12898, js/camera/cockpit-class.js) lands beside the class picker; a miss keeps F1's.
+    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
+      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], []).catch(() => 0)])
+      .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.install(modelBay, G.dashKph, {
         previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
         setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
         fixed: () => G.daily?.current()?.class === "standard",
       }, race.raceModel); })
       .catch(err => Log.warn("game", "Model picker unavailable", err));
-  };
-  // THE CLASS THE COCKPIT SETTINGS DRESS (#12898): the car on track in a race (its class drive, null = F1 in Time
-  // Trial, championships, daily and netplay), else the Garage / Race Settings pick. A pick, a click into a menu and
-  // the HUD's powertrain stamp at race start re-read it; CockpitOpts repaints only when it changed.
-  const bindCarClass = (handling) => {
-    if (typeof CockpitOpts === "undefined" || !CockpitOpts.bindClass) return;
-    const ids = Object.keys(handling), onTrack = { race: 1, count: 1, results: 1 };
-    CockpitOpts.bindClass(() => {
-      if (G.player && onTrack[G.state]) { const d = G.player.tyreBaseMods?.drive; return d ? ids.find(k => handling[k] === d) || "" : ""; }
-      return $("cs-model")?.value || "";
-    });
-    const reread = () => queueMicrotask(CockpitOpts.classChanged);
-    for (const type of ["change", "click"]) document.addEventListener(type, reread, true);
-    if (G.els.hud) new MutationObserver(reread).observe(G.els.hud, { attributeFilter: ["data-powertrain"] });
   };
   const bayWatch = new MutationObserver(loadPicker);
   for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
