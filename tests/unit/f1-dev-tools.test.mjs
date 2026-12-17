@@ -397,6 +397,40 @@ test('audit: design lab skips invalid entries, derives counts and retains existi
   assert.ok(!get('source-note').textContent.includes('123'),'the catalog pin is not the captures.json revision (#13013)');
 });
 
+test('audit: design-lab scope labels and intro counts track the loaded captures.json (#13014)', async () => {
+  const html=fs.readFileSync(path.join(root,'sites/design-lab/index.html'),'utf8');
+  const select=html.match(/<select id="review-scope">([\s\S]*?)<\/select>/)[1];
+  const opts=[...select.matchAll(/<option value="([^"]+)" data-label="([^"]+)">([^<]*)<\/option>/g)];
+  const stats=[...html.matchAll(/data-scope-count="([^"]+)"/g)].map(m=>m[1]);
+  // No literal gallery sizes left in the HTML: every option and intro count is filled at load.
+  assert.deepEqual({options:opts.map(m=>m[1]),digits:opts.filter(m=>/\d/.test(m[3])).length,stats:stats.sort()},
+    {options:['palettes','native','latest','current','all'],digits:0,stats:['current','latest','native','palettes']});
+  const run=async items=>{
+    class Element {
+      constructor(){this.children=[];this.listeners={};this.classList={add(){},toggle(){}};this.dataset={};this.hidden=false;}
+      append(...children){this.children.push(...children);} replaceChildren(...children){this.children=children;}
+      get firstElementChild(){return this.children[0];} setAttribute(){} addEventListener(n,fn){this.listeners[n]=fn;}
+      querySelector(){return {focus(){}};} focus(){}
+    }
+    const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+    get('review-scope').options=opts.map(m=>({value:m[1],dataset:{label:m[2].replace('&amp;','&')},textContent:m[3]}));
+    const counters=stats.map(scope=>({dataset:{scopeCount:scope},textContent:'—'}));
+    const ctx=vm.createContext({URL,Intl,Date,window:{location:{href:'http://localhost/',origin:'http://localhost'}},
+      document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:sel=>sel==='[data-scope-count]'?counters:[],addEventListener(){}},
+      fetch:async()=>({ok:true,json:async()=>({items,source:{}})})});
+    vm.runInContext(fs.readFileSync(path.join(root,'sites/design-lab/app.js'),'utf8'),ctx,{filename:path.join(root,'sites/design-lab/app.js')});
+    await new Promise(resolve=>setImmediate(resolve));
+    await new Promise(resolve=>setImmediate(resolve));
+    return {options:get('review-scope').options.map(o=>o.textContent),counts:Object.fromEntries(counters.map(c=>[c.dataset.scopeCount,c.textContent]))};
+  };
+  const mk=(n,extra)=>Array.from({length:n},(_,i)=>({title:'C'+i,src:'/c/'+i+'.png',...extra}));
+  const a=await run([...mk(3,{lane:'Current PR combinations'}),...mk(2,{lane:'Native CI capture'}),...mk(4,{geometryOnly:true})]);
+  assert.deepEqual(a,{options:['Color & finish studies · 3','All native screenshots · 5','Latest native captures · 2','Deploy geometry · 4','Complete collection · 9'],
+    counts:{palettes:'3',native:'5',latest:'2',current:'4'}});
+  const b=await run([...mk(1,{lane:'Current PR combinations'}),...mk(1,{geometryOnly:true})]);
+  assert.deepEqual(b.options,['Color & finish studies · 1','All native screenshots · 1','Latest native captures · 0','Deploy geometry · 1','Complete collection · 2']);
+});
+
 test('audit: design-lab deploy catalog is a dated snapshot whose roster and headline match the live bodies (#13013)', async () => {
   const html=fs.readFileSync(path.join(root,'sites/design-lab/index.html'),'utf8');
   const open=html.match(/<section[^>]*id="deploy-review"[^>]*>/)[0],start=html.indexOf(open);
