@@ -90,9 +90,7 @@ export function install(bay, speed, setup, raceModel) {
   help.append(note);
   field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
-  // index.html holds this row's slot with an inert copy (#13047): take its place, so LAPS never moves.
-  const slot = document.getElementById('rs-model');
-  if (slot) slot.replaceWith(row); else document.getElementById('rs-laps').before(row);
+  document.getElementById('rs-laps').before(row);
   const settings = document.getElementById('race-settings');
   const series=createSeries(row,setup,raceModel);
   const syncLock = () => { row.hidden = setup.fixed(); series.sync(); };
