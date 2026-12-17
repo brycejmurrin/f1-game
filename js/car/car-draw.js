@@ -298,6 +298,8 @@ const CarDraw = (function () {
     // stamp (catalog ids, once, on the car) joins the suffix, including ":sh".
     // Null visualSetup keeps the factory suffix, so the key does not move.
     function teamMesh(team, car, silhouette) {
+      const model = silhouette && car?.isPlayer && deps.raceModel?.();
+      if (model) return model.shadow(V.gfx);
       team = carTeam(team, car);
       const sil = silhouette === true || (car == null && silhouette !== false);
       const num = carDecalNum(team, car);
@@ -690,7 +692,7 @@ const CarDraw = (function () {
     }
     const _decalPrefixCache = new Map();
     function decalKeyEntry(team) {
-      const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag ? "" : draftTag(team);
+      const c = _decalPrefixCache.get(kid(team)), tag = team.peerTag && !team.classPaint ? "" : draftTag(team);
       if (c && c.rev === G.store.rev && c.tag === tag) return c;
       const val = team.id + ":" + (tag || livTag(team)) + ":";
       const e = { val, tag, rev: G.store.rev, full: new Map(), fullP: new Map() };
@@ -1255,13 +1257,13 @@ const CarDraw = (function () {
       return done;
     }
     function decalMeshFor(team, cockpit, usePlayerSetup, setup, stamp) {
-      const state = teamDecalState(team, usePlayerSetup, setup, stamp);
+      const state = setup?.classBody ? setup : teamDecalState(team, usePlayerSetup, setup, stamp);
       // A loaded GLB is a static body and does not consume procedural part recipes;
       // keep its overlay on stable default/legacy anchors as setup options change.
-      const legacyBody = !!carModelBuf;
-      const rl = livOf(team);
+      const legacyBody = !!carModelBuf && !state.classBody;
+      const rl = state.classLivery || livOf(team);
       return cockpit ? getCockpitDecalMesh(legacyBody ? null : state.parts, team.id, rl.bodyStyle) :
-        getCarDecalMesh(state.val, state.parts, legacyBody, team.id, rl.finShape, rl.spineHeight, rl.bodyStyle);
+        getCarDecalMesh(state.val, state.parts, legacyBody, team.id, rl.finShape, rl.spineHeight, state.classBody || rl.bodyStyle);
     }
     function warmDecalMesh(c) { decalMeshFor(paintTeam(c), false, !!c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp); }
     function drawCarDecals(team, modelMat, night, num, cockpit, usePlayerSetup, setup, stamp) {
@@ -1275,7 +1277,7 @@ const CarDraw = (function () {
       //
       // NOT folded into usePlayerSetup: that argument selects the player's
       // SETUP for teamDecalState above and means something else entirely.
-      const tex = decalTextureFor(team, num, usePlayerSetup);
+      const tex = decalTextureFor(setup?.classTeam || team, num, usePlayerSetup);
       if (mesh && tex) { _decalOpts.glow = night ? 0.35 : 0; V.gfx.drawDecal(mesh, modelMat, tex, _decalOpts); }
       // The race frees the parked previews once per frame, after its whole decal
       // queue (flushDecals). The garage draws one car straight through here and
@@ -1408,7 +1410,7 @@ const CarDraw = (function () {
       out[4] = _ckU[0]; out[5] = _ckU[1]; out[6] = _ckU[2]; out[7] = 0;
       out[8] = _ckF[0]; out[9] = _ckF[1]; out[10] = _ckF[2]; out[11] = 0;
       out[12] = _ckP[0]; out[13] = _ckP[1]; out[14] = _ckP[2]; out[15] = 1;
-      return cockpitShadowMesh(c.team, c);
+      return deps.raceModel?.()?.shadow(V.gfx) || cockpitShadowMesh(c.team, c);
     }
     // Hub transform (translate + upscale) + scratch matrices for the steering roll
     // and per-element LCD offsets. The rig z is NOT cosmetic: the cockpit near
@@ -1435,9 +1437,9 @@ const CarDraw = (function () {
     // PiP) — gets the sky-tint fallback. Exactly one of the two, every frame.
     const _glassBase = new Float32Array(16);
     let _glassQuads = null, _glassLive = 0, _glassFb = 0;
-    function drawMirrorLens(c, base, nite) {
+    function drawMirrorLens(c, base, nite, panel) {
       const cm = teamDecalState(c.team, true).parts, vis = cm && cm._visual && cm._visual.cockpit;
-      const quads = Car3D.cockpitMirrorGlass(vis && vis.mirror), gfx = V.gfx;
+      const quads = panel || Car3D.cockpitMirrorGlass(vis && vis.mirror), gfx = V.gfx;
       const mp = typeof MirrorPass !== "undefined" ? MirrorPass.instance() : null;
       _glassQuads = quads; _glassBase.set(base);
       const mesh = mp && mp.drawing() && typeof gfx.drawMirrorGlass === "function" ? getMirrorGlass(quads) : null;
@@ -1575,12 +1577,24 @@ const CarDraw = (function () {
       });
     }
     function drawCockpitRig(c, base, dt, paint) {
+      const model = c.isPlayer && deps.raceModel?.();
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
       // circuit on the default TOD. (Was the same check; kept next to the glass
       // so a wrong flag cannot leave the day sky-tint mesh on at night.)
       const nite = G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track.def.night);
       _cockpitOpts.emissive = nite ? 0.20 : 0.14;
       const opt = _cockpitOpts;
+      if (model) {
+        const liv = deps.resolveLivery(c.team);
+        const fitted = model.transform ? model.transform(base) : base;
+        if (model.transform) {
+          // Seal the footwell and both sidewalls with the same padded tub as F1.
+          const kind = CockpitOpts.interior();
+          V.gfx.draw(getCockpitCabin(kind === "classic" ? "team" : kind, liv), fitted, opt);
+        }
+        drawMirrorLens(c, fitted, nite, model.mirror);
+        return model.draw(V.gfx, c, base, base, dt, paint, true, liv);
+      }
       // The actual car around you: body (minus helmet) with the real paint, plus
       // the steering/spinning FRONT wheels (the rears sit right beside the camera
       // in the wide FOV and blob the bottom corners — skipped). Nudged 0.30 m

@@ -62,7 +62,7 @@ const BrakeCue = (function () {
     state.lat += (latTarget - state.lat) * alpha; state.brake += (brakeTarget - state.brake) * alpha;
     // One result object per state, refilled each tick: the cue runs every frame (#7676).
     const o = state.o || (state.o = {});
-    o.lat=(pc.LAT_MAX||PC.LAT_MAX)*state.lat;o.brake=(pc.BRAKE||PC.BRAKE)*state.brake;o.df=clamp(pc.DOWNFORCE||0,0,2);   // bound 2, not 1: DOWNFORCE 1.3 since #7922
+    o.lat=(pc.LAT_MAX||PC.LAT_MAX)*state.lat;o.brake=(pc.BRAKE||PC.BRAKE)*state.brake;o.df=clamp(pc.DOWNFORCE||0,0,2)*(player?.tyreBaseMods?.drive?.aero ?? 1);   // bound 2, not 1: DOWNFORCE 1.3 since #7922
     return o;
   }
 

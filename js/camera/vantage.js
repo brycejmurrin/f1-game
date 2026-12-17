@@ -342,7 +342,7 @@ function chaseLead(extra) {
   if (extra.reduceMotion || (typeof XrBoot !== "undefined" && XrBoot.comfort())) return 0;
   return typeof CockpitOpts !== "undefined" ? CockpitOpts.turnChaseLead() : 0;
 }
-function vantage(track, mode, s, x, spd, now, extra) {
+function vantage(track, mode, s, x, spd, now, extra, seat) {
   extra = extra || {};
   if (!isFinite(spd)) spd = 0;
   if (!isFinite(x)) x = 0;
@@ -434,7 +434,7 @@ function vantage(track, mode, s, x, spd, now, extra) {
     }
   } else if (onboard) {
     const driver = mode !== "hood";   // a driver's eye: cockpit and helmet (inside the lid)
-    const eyeFwd = driver ? seatFwd() : 0.55;   // the cockpit INTERIOR's seat (CockpitOpts.layout)
+    const eyeFwd = driver ? seatFwd() : (seat?.hood ?? 0.55);   // the cockpit INTERIOR's seat (CockpitOpts.layout)
     const eyeUp  = driver ? seatUp() : 0.95;
     if (extra.carPos) {
       // FREE-WORLD ONBOARD. These are bolted to the CAR, so they must sit at the
@@ -482,6 +482,12 @@ function vantage(track, mode, s, x, spd, now, extra) {
     // (R = F x up, the track's +x-right). A solve without the player's
     // attitude (PiP, debug previews) still seats the HELMET eye.
     const h = ownHead ? _head : headOffset(mode, extra, _headScr);
+    // Include the seat in the same displacement the first-person rig subtracts
+    // from the camera, so the car stays planted through bank and helmet motion.
+    if (driver && seat) {
+      h[0] += seat.right; h[1] += seat.up - eyeUp; h[2] += seat.forward - eyeFwd;
+      tgt[1] -= 3.6;
+    }
     if (driver && (h[0] || h[1] || h[2] || h[3])) {
       const fx = extra.carPos ? Math.sin(extra.carHead || 0) : t[0], fz = extra.carPos ? Math.cos(extra.carHead || 0) : t[2];
       const dx = -fz * h[0] + fx * h[2], dz = fx * h[0] + fz * h[2];
@@ -592,9 +598,10 @@ function vantage(track, mode, s, x, spd, now, extra) {
       fov = 44;
     }
   } else if (mode === "tcam") {
-    eye[0] = p[0] - t[0] * 0.52; eye[1] = p[1] + 1.46; eye[2] = p[2] - t[2] * 0.52;
+    const back = seat?.back ?? 0.52;
+    eye[0] = p[0] - t[0] * back; eye[1] = p[1] + (seat?.roof ?? 1.46); eye[2] = p[2] - t[2] * back;
     const avT = aheadPt(20, 0.35, x * 0.5);
-    tgt[0] = avT[0]; tgt[1] = avT[1]; tgt[2] = avT[2];
+    tgt[0] = avT[0]; tgt[1] = avT[1] - (seat?.drop ?? 0); tgt[2] = avT[2];
     fov = typeof CamFeel !== "undefined" ? CamFeel.modeFov(mode, spFov, dep) : 46 + dep * 2;
   } else if (mode === "rear") {
     eye[0] = p[0] - t[0] * 0.95; eye[1] = p[1] - t[1] * 0.95 + 1.38; eye[2] = p[2] - t[2] * 0.95;

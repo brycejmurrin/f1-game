@@ -58,6 +58,15 @@ function jsFiles() {
   return out.sort();
 }
 
+// ES modules the game imports at runtime outside js/ (setup-camera.js loads the car-studio
+// picker on the first menu visit): they CREATE ids the game looks up, but are not scanned for lookups.
+const RUNTIME_MODULES = ["car-studio/garage.mjs"];
+const creatorFiles = () => {
+  assert.match(read("js/garage/setup-camera.js"), /import\(new URL\("garage\.mjs", base\)/,
+    "setup-camera.js must still import car-studio/garage.mjs (RUNTIME_MODULES trusts it)");
+  return [...jsFiles(), ...RUNTIME_MODULES];
+};
+
 const idsInHtml = (html) => new Set([...html.matchAll(/\sid\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]));
 const lineOf = (src, at) => src.slice(0, at).split("\n").length;
 
@@ -135,7 +144,7 @@ function unresolved(indexHtml) {
   const files = jsFiles();
   const html = idsInHtml(indexHtml);
   const pages = pageIds();
-  const { exact, prefix } = runtimeIds(files);
+  const { exact, prefix } = runtimeIds(creatorFiles());
   const missing = new Map();
   let n = 0;
   for (const file of files) {
@@ -167,7 +176,7 @@ test("every hand-listed RUNTIME_IDS entry in tools/check/shell-ids.mjs is really
   // shell-ids.mjs exempts RUNTIME_IDS from its missing-id check by hand. An
   // entry whose builder was deleted or renamed stays exempt forever and hides
   // a lookup that now returns null; the derivation above must still find each.
-  const { exact, prefix } = runtimeIds(jsFiles());
+  const { exact, prefix } = runtimeIds(creatorFiles());
   const stale = Object.keys(RUNTIME_IDS).filter((id) => !exact.has(id) && ![...prefix.keys()].some((p) => id.startsWith(p)));
   assert.deepEqual(stale, [], "RUNTIME_IDS names ids no js source creates any more");
 });
