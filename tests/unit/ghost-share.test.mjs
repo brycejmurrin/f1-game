@@ -846,9 +846,9 @@ const lapContext = () => ({ physics: 7, tune: [0.84, 0], difficulty: "normal", t
   weather: "dry", weatherPlan: null, tod: "day", car: ["haas", 4, { brakes: 1, engine: 2 }],
   controls: { steer: "keyboard", assist: 0 }, layout: [1, 500, 5793] });
 
-test("wind and damage distinguish ghost classes in both directions", () => {
+test("wind, damage and vehicle distinguish ghost classes in both directions", () => {
   const { GhostShare } = harness();
-  for (const [option, label] of [[{ wind: "off" }, "weather"], [{ damage: true }, "driving model"]]) {
+  for (const [option, label] of [[{ wind: "off" }, "weather"], [{ damage: true }, "driving model"], [{ vehicle: "F3" }, "car setup"]]) {
     const normal = lapContext(), custom = { ...normal, ...option };
     for (const [a, b] of [[normal, custom], [custom, normal]]) {
       assert.equal(GhostShare.contextNotice(JSON.stringify(a), b), `Rival settings differ: ${label}.`);
@@ -1144,4 +1144,26 @@ test("I3: legacy pre-track h still verifies when the track field is honest (#578
   body.h = (h >>> 0).toString(36);
   assert.equal((await GhostShare.decode(JSON.stringify(body))).ok, true,
     "old links hashed without the track still load");
+});
+
+test("Guest ghosts follow the fitted vehicle without losing the imported lap", () => {
+  let context = JSON.stringify({ vehicle: "F3" });
+  const { GhostShare } = harness({ Ghost: { track: () => "monza", context: () => context, ...ghostSampler(minSampleSpan()) } });
+  const install = key => assert.ok(GhostShare.installGuest({ track: "monza", ghost: fixture, context: key }));
+  install(JSON.stringify({ vehicle: "F2", weather: "wet" }));
+  assert.equal(GhostShare.hasGuest(), false);
+  assert.equal(GhostShare.bestTime(), Infinity);
+  assert.equal(GhostShare.at(1), null);
+  context = JSON.stringify({ vehicle: "F2", weather: "dry" });
+  assert.ok(GhostShare.hasGuest(), "other setup differences remain advisory");
+  assert.equal(GhostShare.bestTime(), fixture.time);
+  context = "{}";
+  assert.equal(GhostShare.hasGuest(), false);
+  install(null);
+  assert.ok(GhostShare.hasGuest(), "legacy ghosts are F1");
+  context = JSON.stringify({ vehicle: "GT" });
+  assert.equal(GhostShare.hasGuest(), false);
+  install(context);
+  assert.ok(GhostShare.hasGuest(), "replacing a guest refreshes the cached comparison");
+  assert.equal(GhostShare.hasGuest("spa"), false);
 });

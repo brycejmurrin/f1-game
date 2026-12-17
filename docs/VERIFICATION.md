@@ -15,6 +15,8 @@ On Codex, prefix a command with `bash tools/env/codex-setup.sh --run`, for examp
 `bash tools/env/codex-setup.sh --run node --test tests/unit/car-axles-pin.test.mjs`.
 This selects Node 22 for the command and its children, downloading it locally if needed.
 It skips dependency installation and hook configuration. Use the same prefix with Git to cover its hooks.
+Setup itself (no `--run`) keeps its output in `setup-*.log` beside its Node 22 (newest 3) and exports `F1_GAME_CHECKOUT`.
+On `executor_registration_failed`, open one fresh task on the last-known-good environment version; do not retry in the same chat.
 
 ## By change
 

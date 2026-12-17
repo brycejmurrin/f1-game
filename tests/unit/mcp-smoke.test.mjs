@@ -403,6 +403,66 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
   }
 });
 
+// #12864: the whole script in a fixture tree with stub wrappers, so its first and last lines are real output.
+function readinessFixture(t, { smokeFail = "", evidence = null } = {}) {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-ready-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  for (const d of ["tools/env", "tools/mcp", "tools/lib", "scratch"]) fs.mkdirSync(path.join(fixture, d), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "tools/env/ensure-mcp-ready.sh"), path.join(fixture, "tools/env/ensure-mcp-ready.sh"));
+  fs.writeFileSync(path.join(fixture, "tools/lib/chromium-path.mjs"), "console.log('/opt/pw-browsers');\n");
+  fs.writeFileSync(path.join(fixture, "tools/mcp/apex-tools-mcp.mjs"), "if (process.argv[2] === 'call') console.log(JSON.stringify({ok:true}));\n");
+  fs.writeFileSync(path.join(fixture, "tools/mcp/mcp-smoke.mjs"),
+    smokeFail ? `console.log(${JSON.stringify(`mcp-smoke FAIL\nfail: ${smokeFail}`)}); process.exit(1);\n` : "console.log('mcp-smoke ok');\n");
+  if (evidence) fs.writeFileSync(path.join(fixture, "scratch/post-deploy-evidence.json"), JSON.stringify(evidence));
+  return fixture;
+}
+function runReadiness(fixture, args = [], env = {}) {
+  return spawnSync("bash", [path.join(fixture, "tools/env/ensure-mcp-ready.sh"), ...args],
+    { encoding: "utf8", timeout: 20000, env: cleanEnv({ APEX_SERVING_SHA: "", APEX_STATUS_FILE: "", ...env }) });
+}
+// The connector line as fields, or null when the line is not that shape.
+function connectorFields(line) {
+  const m = /^connector: (.+) servingSha=(unknown|[0-9a-f]{7,40}) HEAD=(unknown|[0-9a-f]{40}) \((match|STALE|unknown)\)$/.exec(line);
+  return m && { name: m[1], serving: m[2], head: m[3], verdict: m[4] };
+}
+const userActions = (r) => r.stdout.split("\n").filter((l) => l.startsWith("USER ACTION: "));
+
+test("ensure-mcp-ready's first line names the current connector and its serving SHA against HEAD (#12864)", (t) => {
+  const fixture = readinessFixture(t);
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+  const first = (r) => connectorFields(r.stdout.split("\n")[0]);
+  const none = runReadiness(fixture);
+  assert.equal(none.status, 0, none.stderr + none.stdout);
+  assert.deepEqual(first(none), { name: "F1 Cloud MCP", serving: "unknown", head, verdict: "unknown" });
+  assert.deepEqual(first(runReadiness(fixture, [], { APEX_SERVING_SHA: head.slice(0, 8) })), { name: "F1 Cloud MCP", serving: head.slice(0, 8), head, verdict: "match" });
+  const status = path.join(fixture, "scratch/status.json");
+  fs.writeFileSync(status, JSON.stringify({ ok: true, server: { checkout: "0".repeat(40) } }));
+  assert.deepEqual(first(runReadiness(fixture, [], { APEX_STATUS_FILE: status })), { name: "F1 Cloud MCP", serving: "0".repeat(40), head, verdict: "STALE" });
+  assert.deepEqual(userActions(none), [], "a pass names no user step");
+});
+
+test("ensure-mcp-ready --strict ends with one USER ACTION line only for a user-only failure (#12864)", (t) => {
+  const lastLine = (r) => r.stdout.trimEnd().split("\n").at(-1);
+  const secret = runReadiness(readinessFixture(t, { smokeFail: "launch gateway: APEX_GATEWAY_TOKEN is required" }), ["--strict"]);
+  assert.equal(secret.status, 1, secret.stderr + secret.stdout);
+  assert.equal(connectorFields(secret.stdout.split("\n")[0])?.name, "F1 Cloud MCP");
+  const secretStep = "USER ACTION: add the missing secret as a Codex environment secret, publish the environment, then start a NEW task (launch gateway: APEX_GATEWAY_TOKEN is required)";
+  assert.deepEqual(userActions(secret), [secretStep], "exactly one USER ACTION line");
+  assert.equal(lastLine(secret), secretStep, "and it is the last line");
+
+  const version = runReadiness(readinessFixture(t, { evidence: { cloud: { source_config_version_id: "v7", latest_published_config_version_id: "v8" } } }), ["--strict"]);
+  assert.equal(version.status, 1, version.stderr + version.stdout);
+  assert.equal(lastLine(version), "USER ACTION: publish the Codex environment version, then start a NEW task (this task runs v7; latest published is v8)");
+
+  const agentFix = runReadiness(readinessFixture(t, { smokeFail: "launch playwright: exit 3" }), ["--strict"]);
+  assert.equal(agentFix.status, 1);
+  assert.deepEqual(userActions(agentFix), [], "an agent-fixable failure names no user step");
+
+  const warnOnly = runReadiness(readinessFixture(t, { smokeFail: "launch gateway: APEX_GATEWAY_TOKEN is required" }));
+  assert.equal(warnOnly.status, 0, "without --strict a failure warns");
+  assert.deepEqual(userActions(warnOnly), []);
+});
+
 test("preflight waits on the lock file only and logs a missing sharp without waiting", (t) => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-preflight-"));
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
