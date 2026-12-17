@@ -99,6 +99,21 @@ test("each fx canvas is created once, after its anchor, with its own id", () => 
   assert.deepEqual(onlyGame.inserts, [{ id: "fx-visor", hidden: true, aria: "true", before: "after-game" }]);
 });
 
+// #12885 m2: the finder looked up #fx-droplets for any id but "fx-visor", then named a built canvas after id.
+test("lookupFxCanvas finds the element with the id it was asked for", () => {
+  const doc = fakeDoc();
+  const dropsEl = { id: "fx-droplets", nextSibling: null, parentNode: doc.parent };
+  doc.nodes.set("fx-droplets", dropsEl);
+  const D = bootFinder(doc.document);
+  assert.equal(D.lookupFxCanvas("fx-droplets", { after: ["game"] }), dropsEl);
+  const other = D.lookupFxCanvas("x", { after: ["game"] });
+  assert.notEqual(other, dropsEl, "an unknown id does not return #fx-droplets");
+  assert.equal(other.id, "x");
+  const xEl = { id: "x" };
+  doc.nodes.set("x", xEl);
+  assert.equal(D.lookupFxCanvas("x"), xEl, "an existing #x is found, not rebuilt");
+});
+
 test("_low and _lookup are each defined once across the two fx files", () => {
   const both = read("js/fx/droplets.js") + "\n" + read("js/fx/visor-optics.js");
   assert.equal(both.split("function _low(").length - 1, 1);

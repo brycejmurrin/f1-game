@@ -648,4 +648,10 @@ async function main(argv) {
   return out.length || landRed.length || unwatched.length || unownedDead.length || roles.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+// No top-level await (#12760): pr-board.mjs imports this module, so main()'s live `import("./pr-board.mjs")` waits
+// for this module's evaluation to finish. A top-level `await main()` keeps it evaluating forever: the import never
+// settles and Node exits 13 with no output. A plain promise lets evaluation end first; a rejection is reported.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; },
+    (e) => { console.error(`child-health: ${e?.stack || e}`); process.exitCode = 3; });
+}

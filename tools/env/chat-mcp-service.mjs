@@ -27,6 +27,11 @@ export function environmentChecks(root=ROOT){
   return {ok:!checks.some(c=>c.status==='fail'||c.status==='missing'),checks};
 }
 function identity(pid){try{return readProcStat(pid,fs).startTime;}catch{return null;}}
+// The hosted gateway drops the stdio handshake unless the client sends `notifications/initialized`
+// itself (#12740 row 11: ~20 h to find); tests/unit/free-design-tools.test.mjs pins the flag.
+export function gatewayRunArgs(healthFile,profilePath){
+  return['run','--health.url-file',healthFile,'--profile-file',profilePath,'--log.level','warn','--mcp.stdio-send-initialized-notification','--mcp.command',`command=${JSON.stringify(process.execPath)} ${JSON.stringify(GATEWAY)},channel=main`];
+}
 export function readService(record){
   try{const value=JSON.parse(fs.readFileSync(record,'utf8'));return {...value,running:!['stopped','failed'].includes(value.status)&&identity(value.pid)===value.identity&&!!value.identity};}catch{return {running:false};}
 }
@@ -71,7 +76,7 @@ export async function main(argv=process.argv.slice(2)){
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
   const launch=()=>{
     try{fs.unlinkSync(path.join(state,'health.url'));}catch(error){if(error.code!=='ENOENT')throw error;}
-    save('running');child=spawn(binary,['run','--health.url-file',path.join(state,'health.url'),'--profile-file',profilePath,'--log.level','warn','--mcp.stdio-send-initialized-notification','--mcp.command',`command=${JSON.stringify(process.execPath)} ${JSON.stringify(GATEWAY)},channel=main`],{cwd:ROOT,stdio:'ignore'});
+    save('running');child=spawn(binary,gatewayRunArgs(path.join(state,'health.url'),profilePath),{cwd:ROOT,stdio:'ignore'});
     child.once('error',()=>{save('failed');});
     child.once('close',()=>{child=null;if(stopping)return finish();if(++restarts>5){save('failed');try{fs.rmdirSync(lock);}catch{}process.exit(1);}save('restarting');timer=setTimeout(launch,Math.min(30000,1000*2**restarts));});
   };launch();

@@ -19,7 +19,9 @@ export function classParts(id, parts = {}, profile = {}) {
     frontSweep: bias(aero.frontSweep, .04, .132, .008),
     frontTaper: bias(aero.frontTaper, .98, .90, 1),
     frontRise: bias(aero.frontRise, .04, .055, .035),
-    fwCurve: aero.fwCurve ?? (junior ? .04 : .077),
+    fwCurve: aero.fwCurve ?? (junior ? .026 : .091),
+    // Rise per blade, in metres. Keep the tips seated in the endplates.
+    fwGap: aero.fwGap ?? (junior ? .012 : .016),
     epShape: aero.epShape ?? (junior ? 1 : 3),
     wsFlat: aero.wsFlat ?? false,
     epTip: aero.epTip ?? (junior ? 3 : 2),
@@ -29,6 +31,9 @@ export function classParts(id, parts = {}, profile = {}) {
     // crowns both F2 planes over their central support, level at the tips.
     rwBowl: aero.rwBowl ?? (junior ? 0 : -.155),
     rwCurve: aero.rwCurve ?? 0,
+    // F2 already has a broad opening below its single flap. The F3 stack
+    // carries an intermediate blade and needs more room above the main plane.
+    rwGap: aero.rwGap ?? (junior ? .033 : .012),
     rwPlanes: aero.rwPlanes ?? (junior ? 2 : 1),
     epChord: aero.epChord ?? (junior ? .65 : 1),
     floorEdge: bias(aero.floorEdge, 1, 1.04, .92),
@@ -41,11 +46,13 @@ export function classParts(id, parts = {}, profile = {}) {
   visual.engine = {
     ...engine,
     podWidth: bias(engine.podWidth, 1, 1.092, .93),
-    shoulderHeight: bias(engine.shoulderHeight, 1, 1.085, 1.0),
-    undercut: bias(engine.undercut, 1, 1.33, 1.1),
-    coke: bias(engine.coke, 1, 1.21, .86),
+    shoulderHeight: bias(engine.shoulderHeight, 1, 1.105, .955),
+    undercut: bias(engine.undercut, 1, 1.36, 1.045),
+    coke: bias(engine.coke, 1, 1.26, .835),
     tailWidth: bias(engine.tailWidth, 1, .89, 1.04),
-    coverHeight: bias(engine.coverHeight, 1, 1.13, .87)
+    coverHeight: bias(engine.coverHeight, 1, 1.13, .87),
+    scoopLip: engine.scoopLip ?? (junior ? 1 : 2),
+    outlet: engine.outlet ?? (junior ? 1 : 2)
   };
   visual.floor = {
     ...floor,
@@ -72,7 +79,7 @@ export function classParts(id, parts = {}, profile = {}) {
     Object.assign(wing, {
       frontSweep: junior ? -.025 : .054, frontTaper: junior ? 1.025 : .94,
       frontRise: junior ? .004 : .025, fwCurve: junior ? 0 : .023,
-      fwGap: .015, fwStep: 0, wsFlat: true, fwBridge: 0,
+      fwGap: .023, fwStep: 0, wsFlat: true, fwBridge: 0,
       epShape: junior ? 4 : 1, epTip: 0, arch: 0, casc: 0, gill: 0
     });
   } else if (profile.front === 'endurance') {
@@ -96,7 +103,7 @@ export function classParts(id, parts = {}, profile = {}) {
     // Full-chord louvred endplates (epChord 0), broad tips and a T-wing.
     Object.assign(wing, {
       epChord: 0, rearSweep: junior ? .082 : .137, rearTaper: junior ? 1.04 : .99,
-      rwBowl: junior ? 0 : -.163, rwPlanes: junior ? 2 : 1, rwGap: 0,
+      rwBowl: junior ? 0 : -.163, rwPlanes: junior ? 2 : 1, rwGap: .009,
       rwRise: 0, rwCurve: junior ? .036 : .012, rwSpoon: 0, swan: junior ? 1 : 0, tvane: 1
     });
   }

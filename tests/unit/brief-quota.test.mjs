@@ -1,7 +1,7 @@
 // @doc brief.mjs quota gate and model (#8502 item 10, #10182): the opt-in --quota / APEX_QUOTA gate refuses at allowed_warning without Bryce's quoted override; the LAUNCH block prints the model, default inherited; any role may take any listed model with a one-line modelWhy, which the sent brief carries as MODEL (plus ESCALATE below Opus).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, renderBrief, splitLaunch, specProblems, quotaState, quotaRefusal, modelOf, QUOTA_ENV, MODELS, MODEL_ESCALATE, needsModelWhy, isBelowOpus } from "../../tools/ci/brief.mjs";
+import { main, renderBrief, splitLaunch, specProblems, quotaState, quotaRefusal, modelOf, QUOTA_ENV, MODELS, MODEL_ESCALATE, needsModelWhy, isBelowOpus, SENTINEL_STOP_AT } from "../../tools/ci/brief.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -56,10 +56,12 @@ test("the model prints in the LAUNCH block; default inherited; Opus-tier and the
 test("#10182: any role on any listed model with a modelWhy; refused without it; MODEL and ESCALATE lines; fable accepted", () => {
   assert.deepEqual([...MODELS], ["inherited", "opus", "sonnet", "haiku", "fable"]);
   const why = "single-module bug batch with a unit-test Done-when";
+  // #12757: a sentinel spec also carries its absolute STOP AT and a lean-reconcile scope.
+  const ofRole = (role) => (role === "pr-sentinel" ? { ...SPEC, role, stopAt: SENTINEL_STOP_AT, scope: "each act line `sentinel-reconcile --board` prints" } : { ...SPEC, role });
   for (const role of ["worker", "pr-sentinel", "doc-writer", "ci-red-triage", "hunter"]) {
     for (const model of ["sonnet", "haiku", "fable", "claude-sonnet-5-5"]) {
-      assert.deepEqual(specProblems({ ...SPEC, role, model, modelWhy: why }), [], `${role} on ${model}`);
-      assert.deepEqual(specProblems({ ...SPEC, role, model }), [`model "${model}" needs modelWhy: one line on why this task fits ${model} (skill dispatcher §Model choice; the default stays inherited)`], `${role} on ${model} without a why`);
+      assert.deepEqual(specProblems({ ...ofRole(role), model, modelWhy: why }), [], `${role} on ${model}`);
+      assert.deepEqual(specProblems({ ...ofRole(role), model }), [`model "${model}" needs modelWhy: one line on why this task fits ${model} (skill dispatcher §Model choice; the default stays inherited)`], `${role} on ${model} without a why`);
     }
   }
   const { brief, launch } = splitLaunch(renderBrief({ ...SPEC, model: "sonnet", modelWhy: why }));

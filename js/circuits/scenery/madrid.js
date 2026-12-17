@@ -188,14 +188,15 @@
                 ARCADE_DARK, b);
             }
             // Ground-floor arcade openings — the shaded street level.
-            // 0.28, not 0.30: at exactly half the opening's own thickness the
+            // 0.26, not 0.30: at exactly half the opening's own thickness the
             // dark panel's outer face lands ON the facade plane, same-facing
             // and 6.9 m2 of it — 65 coplanar pairs across madrid's venue
-            // blocks (2026-09-22). 2 cm proud reads as a recessed opening just
-            // the same and puts the fight past 300 m.
+            // blocks (2026-09-22). 4 cm proud (> TrackGeom MIN_SEP) reads as a
+            // recessed opening just the same; 2 cm (0.28) fought from 174 m at
+            // the cockpit near plane 0.09 (#12290).
             for (let bay = -2; bay <= 2; bay++) {
               addBox(stage, vadd(vadd(vadd(a.c, a.t, bay * (d * 0.17)),
-                a.r, IN * (w * 0.5 - 0.28)), a.u, 2.0),
+                a.r, IN * (w * 0.5 - 0.26)), a.u, 2.0),
                 [0.6, 3.2, d * 0.09], ARCADE_DARK, b);
             }
             addBox(stage, vadd(a.c, a.u, bodyH + 0.3), [w, 0.6, d], trim, b);
@@ -877,7 +878,9 @@
           // Track-facing Madrid GP fascia (short — clear of end walls).
           addBox(stage, vadd(vadd(foot, a.r, IN * 5.8), a.u, 1.6),
             [0.22, 1.8, 20], MADRID_RED, b);
-          addBox(stage, vadd(vadd(foot, a.r, IN * 5.95), a.u, 2.3),
+          // 5.97 (was 5.95): the stripe's face stood 2 cm proud of the lowest tier's
+          // (±6 m) and fought from 174 m at near 0.09; 4 cm clears MIN_SEP (#12290).
+          addBox(stage, vadd(vadd(foot, a.r, IN * 5.97), a.u, 2.3),
             [0.14, 0.3, 16], GOLD, b);
         });
       }

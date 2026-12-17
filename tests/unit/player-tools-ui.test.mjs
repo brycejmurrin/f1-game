@@ -381,6 +381,9 @@ test("garage contour borrows the current decal mesh adapter for procedural and l
   h.sb.carDraw.modelBuf = { loaded: true }; draw(); assert.equal(draws[1].mesh, glbMesh, "a runtime GLB switch uses the existing pass's legacy anchors");
   assert.deepEqual(calls.map((args) => args.slice(2)), [[false, "mercedes", "none", "dorsal", "needle"], [true, "mercedes", "none", "dorsal", "needle"]]);
   assert.equal(calls[1][0], 2); assert.equal(calls[1][1], parts);
+  h.sb.concept = {}; draw();
+  assert.equal(draws.length, 2, "the F1 contour must not be applied to a class mesh");
+  h.sb.concept = null;
   delete h.sb.deps.previewDecalMesh; draw(); assert.equal(draws.length, 2, "no independent hardcoded mesh fallback");
 });
 

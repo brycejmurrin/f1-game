@@ -8,6 +8,7 @@
  * Run: node --test tests/unit/quali-persist.test.mjs
  */
 import { test } from "node:test";
+import { handling } from "../../car-studio/handling.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -90,8 +91,61 @@ function loadQuali(opts = {}) {
   vm.createContext(ctx);
   seedLog(ctx);
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/quali-model.js") });
-  return { q: ctx.Quali.create(G, { seasonRound: () => 0 }), G, saved, ctx };
+  return { q: ctx.Quali.create(G, { seasonRound: () => 0, classDrive: c => G.classDrive?.(c), classKey: () => G.classKey?.() }), G, saved, ctx };
 }
+
+test("qualifying simulates each class and measures the medal pole against the player’s class", () => {
+  const { G, q, ctx } = loadQuali();
+  ctx.Teams.TIER_V = [1];
+  G.player = G.cars[0];
+  const f1 = q.preview();
+  const pole = q.referencePole("medal");
+  const drives = new Map();
+  G.classDrive = c => drives.get(c);
+  drives.set(G.player, handling.GT);
+  drives.set(G.cars[1], handling.F2);
+  const rows = q.preview();
+  assert.equal(rows[0].driverId, "p2");
+  assert.ok(rows[1].t > rows[0].t && rows[0].t > f1[0].t);
+  const gtPole = q.referencePole("medal");
+  drives.set(G.player, handling.F3);
+  const f3Pole = q.referencePole("medal");
+  drives.set(G.player, handling.F2);
+  assert.ok(gtPole > f3Pole && f3Pole > q.referencePole("medal") && q.referencePole("medal") > pole);
+  drives.clear();
+  assert.deepEqual(q.preview(), f1);
+  assert.equal(q.referencePole("medal"), pole);
+});
+
+test("the fixed-wing GT ignores X-mode in simulated qualifying", () => {
+  const { G, q } = loadQuali();
+  const lap = () => q.carLap(G.cars[0], G.track, 1);
+  G.aeroZones = [{ start: 0, end: G.track.total }];
+  for (const drive of [handling.GT, handling.F2]) {
+    G.classDrive = () => drive;
+    G.xVmaxGain = () => 0;
+    const base = lap();
+    G.xVmaxGain = () => .1;
+    if (drive.fixedWing) assert.equal(lap(), base);
+    else assert.ok(lap() < base);
+  }
+});
+
+test("a driven grid stays with its class and field across reopen and reload", () => {
+  const season = { round: 0 };
+  const { G, q } = loadQuali({ season });
+  G.classKey = () => "F3/same";
+  q.simulate(78);
+  G.classKey = () => "F3/mixed";
+  assert.equal(q.rows(), null);
+  assert.equal(q.results(), null);
+  const next = loadQuali({ season });
+  assert.equal(next.q.results(), null, "F1 cannot inherit a class grid");
+  next.G.classKey = () => "GT/same";
+  assert.equal(next.q.results(), null);
+  next.G.classKey = () => "F3/same";
+  assert.equal(next.q.results().find(r => r.isPlayer).t, 78);
+});
 
 test("clear() keeps a driven persist; clear(true) forgets it", () => {
   const order = [
