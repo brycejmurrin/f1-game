@@ -235,3 +235,15 @@ test("#11840 I1: touch steer goes on the wire with at most 3 decimals and round-
   }
   assert.equal(JSON.parse(Codec.encodeSample({ seq: 1, thr: 0, brk: 0, held: 0, steer: 0.123456789 }))[6], 0.123);
 });
+
+// #12883 (#12866 R2): the code comes from the same part of the link as the relay.
+test("#12883: a query pad= never beats the fragment's code", () => {
+  const { Codec } = loadPhone();
+  assert.equal(Codec.pairingFromUrl("https://x/controller.html?pad=EVIL#pad=GOOD").code, "GOOD");
+  assert.equal(Codec.pairingFromUrl("https://x/controller.html?x&pad=EVIL#pad=GOOD").code, "GOOD", "an &pad= in the query is not the fragment's");
+  const relay = encodeURIComponent("https://relay.test/pair");
+  const mixed = Codec.pairingFromUrl("https://x/controller.html?x&pad=EVIL&relay=" + relay + "#pad=GOOD");
+  assert.deepEqual({ ...mixed }, { code: "GOOD", relay: null, invalid: false }, "code and relay both from the fragment");
+  assert.equal(Codec.pairingFromUrl("https://x/controller.html?x&pad=EVIL#other=1"), null, "a fragment without pad= has no code");
+  assert.equal(Codec.pairingFromUrl("https://x/controller.html?a=1&pad=ABC234").code, "ABC234", "no #: the whole link, as before");
+});
