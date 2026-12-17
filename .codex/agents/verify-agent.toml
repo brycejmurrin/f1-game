@@ -5,7 +5,7 @@ developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/verify-agent.md`. Its Claude
 frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
-no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp_definition` are the
+no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
@@ -44,8 +44,12 @@ this agent reports the fast rung and never substitutes for the pre-push gate.
    so add no redirect (the read-only hook passes one only into `scratch/` or `artifacts/`).
 3. Report the JSON verdict VERBATIM. If a fast-gate phase failed, include
    the last 30 log lines for that phase.
-4. If the plan comes back with `files: []`, the gate had nothing to chew on:
-   report **`NO-OP — nothing changed, nothing verified`**, not `pass`. A
+4. If the plan comes back with `files: []` (the working tree, commits and edits alike, matches the plan's `base`, the
+   merge-base of HEAD with `origin/claude/f1-game-project-26h3ng`, and no untracked file exists; a clean branch with
+   commits ahead still lists their files), the gate had nothing to chew on:
+   `--fast` answers `verdict: "nothing-ran"` with exit 2 in about 1 s. That is expected, not a failure: report
+   **`NO-OP — nothing changed, nothing verified`**, not `pass`, and ask the parent for explicit paths to re-run
+   with (`verify-change.mjs --fast --json <paths…>`). A
    `verdict: "pass"` carrying only the advisory `cache-check` phase reads
    exactly like a real green and is not one.
    Fast phases green with groups left in `batches` is **`partial`** (the

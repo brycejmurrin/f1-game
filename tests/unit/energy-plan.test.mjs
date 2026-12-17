@@ -317,3 +317,22 @@ test("#11261 C4: after a rewind the plan re-fires in a sector the discarded run 
   assert.deepEqual(run(true), { fired: true, learnedS2: 0 }, "rewound(): DEPLOY fires on re-entry, and no dE spans the rewind");
   assert.doesNotThrow(() => load().rewound(null));
 });
+
+test("#13094 m2: a new race's player car starts the forecast empty; a rewind keeps it", () => {
+  // makeCars builds new car objects per race: what track A's car learned must not feed track B's forecast.
+  const P = load();
+  const a = { _secIdx: 0, boostOn: false, energy: 0.8 };
+  P.toggleFor(a, false); P.sectorExit(a, true, false);
+  a.energy = 0.7; P.sectorExit(a, true, false);   // S1 learned off, -0.1
+  assert.equal(P._test.learned()[0].off.n, 1, "track A learns");
+  P.rewound(a);
+  P.toggleFor(a, false);
+  assert.equal(P._test.learned()[0].off.n, 1, "a rewind or retry keeps the same car and what it learned");
+  const b = { _secIdx: 0, boostOn: false, energy: 0.8 };   // track B: a fresh grid
+  P.toggleFor(b, false);
+  assert.equal(P._test.learned()[0].off.n, 0, "track B's first step drops track A's sector stats");
+  assert.equal(P.forecast(1, 0, false).conf, 0);
+  P._test.setOverride(1, -0.2);
+  assert.equal(P.report(b).learned[1].override, -0.2, "the same car's override stands");
+  assert.equal(P.report({ _secIdx: 0, energy: 1 }).learned[1].override, null, "…and a new race drops it too");
+});

@@ -22,8 +22,8 @@ BOT_ROLLING="refs/heads/bot/spec-timings"
 # of the tracking ref; no entry = a first push, nothing to compare), refuses the
 # push: someone else is live on your branch. land.yml's AUTO-SYNC merge of the
 # deploy branch (a clean two-parent merge with GitHub's update-branch subject)
-# is not foreign. APEX_FOREIGN_PUSH_OK=1 once, after you confirmed the branch is
-# yours again, pushes and moves the baseline.
+# is not foreign. When the branch is confirmed yours again, a human-only
+# override pushes once and moves the baseline. An agent stands down and reports.
 FOREIGN_HOURS="${APEX_FOREIGN_HOURS:-12}"
 sid() { printf '%s' "${1:-}" | sed -nE 's/.*(session|cse)_([A-Za-z0-9]+).*/\2/p'; }
 foreign() {   # $1 = branch, $2 = remote sha as fetched; prints the foreign commits
@@ -76,7 +76,7 @@ while read -r lref lsha rref rsha; do
   if [ "${APEX_FOREIGN_PUSH_OK:-}" != 1 ]; then
     found=$(foreign "${rref#refs/heads/}" "$rsha")
     if [ -n "$found" ]; then
-      printf 'pre-push: BLOCKED — %s gained commits from another author in the last %s h since this checkout last pushed it (shared safety ban 3):\n%s\nAnother session or a person is live on your branch: stand down and say so in one PR comment. When it is confirmed yours again, fetch and merge, then push once with APEX_FOREIGN_PUSH_OK=1.\n' "${rref#refs/heads/}" "$FOREIGN_HOURS" "$found" >&2
+      printf 'pre-push: BLOCKED — %s gained commits from another author in the last %s h since this checkout last pushed it (shared safety ban 3):\n%s\nAnother session or a person is live on your branch: stand down and report.\n' "${rref#refs/heads/}" "$FOREIGN_HOURS" "$found" >&2
       rc=1
     fi
   fi

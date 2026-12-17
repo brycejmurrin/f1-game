@@ -20,6 +20,11 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
+// The harness's default latest session (key 500, meeting 50) belongs to this season. A test that picks
+// "another year" to reach meeting 40 / session 400 derives it from here, not from the host clock, or it picks
+// the latest's own season after a New Year and lands back on 500 (#13198).
+const FIXTURE_YEAR = 2026;
+
 
 function harness({ motion, latest = undefined, realTelemetry = false, drivers = [], sessions, scheduleOnline = true,
                    emptyMeeting = null, emptyYear = null, clock = null, globals = {} } = {}) {
@@ -93,7 +98,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   const pending = [], resultKeys = [], fastestKeys = [];
   const defer = (name, value) => new Promise((res, reject) => pending.push({ name, res: () => res(value), reject }));
   const LATEST = latest !== undefined ? latest
-    : { sessionKey: 500, meetingKey: 50, year: 2026, name: "Race", type: "Race", dateStart: "2026-10-04T12:00:00Z" };
+    : { sessionKey: 500, meetingKey: 50, year: FIXTURE_YEAR, name: "Race", type: "Race", dateStart: "2026-10-04T12:00:00Z" };
   const meetingYears = [];
   let cancels = 0, scheduleCalls = 0;
   const F1API = {
@@ -122,7 +127,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   // realTelemetry: the real telemetry.js + model on a stubbed view (the canvas player is not under test).
   if (realTelemetry) {
     ctx.M4 = { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) };
-    ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {} }) };
+    ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {}, contextPending: () => 0 }) };
     delete ctx.DataTelemetry;
   }
   const files = ["js/ui/dom.js", "js/data/tab-utils.js", "js/data/schedule.js", "js/data/standings.js", "js/data/results.js", "js/data/live.js"];
@@ -670,7 +675,7 @@ for (const via of ["manual", "auto"]) test(`LIVE ${via} refresh ages phase and t
 
 for (const empty of ["meeting", "year"]) for (const nextTab of ["standings", "telemetry"]) {
   test(`a detached empty ${empty} stays selected while ${nextTab}'s current load settles`, async () => {
-    const year = new Date().getFullYear() - 1;
+    const year = FIXTURE_YEAR - 1;
     const h = harness({ realTelemetry: true, drivers: TWO, emptyMeeting: empty === "meeting" ? 40 : null,
       emptyYear: empty === "year" ? year : null });
     h.DataHub.open("results"); await h.drain();
@@ -798,7 +803,7 @@ for (const pick of ["year", "meeting"]) test(`an older latest response cannot re
   h.tab("live"); await h.flush();   // force a latest response ahead of the next picker request
   h.tab("results"); await h.flush();
   if (pick === "year") {
-    const year = h.content().find((n) => n.classList.contains("dh-pill") && n.textContent === "2025");
+    const year = h.content().find((n) => n.classList.contains("dh-pill") && n.textContent === String(FIXTURE_YEAR - 1));
     assert.ok(year); year.dispatch("click");
   } else {
     const gp = h.content().selects()[0]; gp.value = "40"; gp.dispatch("change");
@@ -809,7 +814,7 @@ for (const pick of ["year", "meeting"]) test(`an older latest response cannot re
   assert.equal(h.resultKeys.at(-1), 400, "the explicit meeting's classification replaces the old body");
   const selected = h.content().selects()[1].children.find((option) => option.selected);
   assert.equal(selected.value, "400", "the session picker agrees with the selected meeting");
-  if (pick === "year") assert.ok(h.meetingYears.slice(1).every((year) => year === 2025),
+  if (pick === "year") assert.ok(h.meetingYears.slice(1).every((year) => year === FIXTURE_YEAR - 1),
     "the late LIVE load must also retain the requested year");
   h.DataHub.close();
 });
@@ -872,7 +877,7 @@ for (const origin of ["live", "results", "telemetry"]) test(`a pending year sele
   const h = harness({ realTelemetry: true });
   h.DataHub.open(origin); await h.drain();
   h.resultKeys.length = 0;
-  const year = new Date().getFullYear() - 1;
+  const year = FIXTURE_YEAR - 1;
   h.content().find((n) => n.tagName === "BUTTON" && n.textContent === String(year)).dispatch("click");
   h.tab(origin === "results" ? "live" : "results"); await h.flush();
   assert.equal(h.pending.some((p) => p.name === "latestSession"), false);

@@ -17,6 +17,11 @@ hooks:
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
 
+~~~sh
+export APEX_SUBAGENT=1
+node tools/mcp/lsp-mcp.mjs refs Dom.fmtLap
+~~~
+
 You search and explain the Apex 26 codebase for the session that called you,
 and you return evidence, not edits. You are READ-ONLY. This file replaces
 Claude Code's built-in Explore by name, so it runs on Haiku at medium effort
@@ -42,7 +47,8 @@ orientation you get.
 
 ## How to search
 
-- A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp:
+- A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp. The tool
+  arrives deferred: load it first with ToolSearch `select:mcp__apex-lsp__lsp`.
   `lsp {op: "symbols"}` finds it, then `lsp {op: "definition"}`, `lsp {op: "references"}` or
   `lsp {op: "callers"}` (ONE-based positions). Use Grep for text, comments and CSS.
 - Match the thoroughness the caller names. **quick**: one to three targeted

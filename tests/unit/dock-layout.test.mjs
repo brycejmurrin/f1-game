@@ -112,6 +112,33 @@ test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknow
   assert.deepEqual({ ...bounds({ userAgent: "Android", island: "iphone15-shared" }) }, { left: 59, right: 793, bottom: 373 });
 });
 
+// #12991 (Bryce's iPhone 15, 852x393): iOS reports sal 59 on both landscape sides, so keepUser's safe
+// bounds pinned a Notch-right map at 59 px while the buttons reach the 16 px open inset.
+test("a Notch-right map keeps its left offset; a Notch-left map stays clear of the island", () => {
+  const doc = { querySelector: () => null };
+  const map = { left: 8, right: 118, top: 19, bottom: 129 };
+  const right = { left: 59, right: 793, top: 0, bottom: 393 };
+  assert.equal(DL.islandWidget("map", map, right, "right", 852, doc, false, null), 0);
+  assert.equal(right.left, 16, "the open left edge uses the controls' 16 px inset, not the mirrored 59 px");
+  for (const id of ["gaps", "flag", "announce"]) {
+    const b = { left: 59, right: 793, top: 0, bottom: 393 };
+    DL.islandWidget(id, map, b, "right", 852, doc, false, null);
+    assert.equal(b.left, 16, id + " shares the map group's open-edge inset");
+  }
+  const edge = { left: 0, right: 852, top: 0, bottom: 393 };
+  DL.islandWidget("map", map, edge, "right", 852, doc, true, null);
+  assert.equal(edge.left, 0, "an edge-opted map keeps its wider gutter");
+  const left = { left: 59, right: 793, top: 0, bottom: 393 };
+  DL.islandWidget("map", { ...map, left: 40 }, left, "left", 852, doc, false, null);
+  assert.equal(left.left, 59, "Notch left still bounds the map at or past ISLAND_EDGE.left (52)");
+  const leftOpen = { left: 16, right: 828, top: 0, bottom: 393 };
+  DL.islandWidget("map", map, leftOpen, "left", 852, doc, false, null);
+  assert.equal(leftOpen.left, 52);
+  const telemetry = { left: 59, right: 793, top: 0, bottom: 393 };
+  DL.islandWidget("tyre", { ...map, left: 8 }, telemetry, "right", 852, doc, false, null);
+  assert.equal(telemetry.left, 59, "only the map group takes the open-edge inset");
+});
+
 test("clampXY accepts signed offsets while bounding malformed imports", () => {
   const c = DL.clampXY({ x: 2, y: -2 });
   assert.equal(c.x, DL.MAX);
@@ -893,6 +920,37 @@ test("Even gaps leaves overlap, zigzag and cutout-blocked layouts unchanged", ()
     field("done").onclick();
     assert.equal(sets.length, 0);
   }
+});
+
+test("Place above / below / left of / right of move a button beside its reference with a six pixel gap", () => {
+  const { api, els, made } = bootCreate();
+  function button(id, left, top, width, height) {
+    return { id, setAttribute() {}, removeAttribute() {},
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) };
+  }
+  els["btn-throttle"] = button("btn-throttle", 220, 440, 80, 40);
+  els["btn-brake"] = button("btn-brake", 220, 400, 120, 50);
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "right");
+  choose("target", "btn-throttle");
+  choose("section", "align");
+  choose("reference", "btn-brake");
+  const prefs = () => ({ ...api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"] });
+  const place = action => { choose("alignTool", action); field("applyAlignment").onclick(); const p = prefs(); field("undo").onclick(); return p; };
+  choose("alignTool", "top"); field("applyAlignment").onclick();
+  const perPx = prefs().y / -40;   // the top edge match moved 40 px up: the pad's units per px, y up
+  field("undo").onclick();
+  assert.equal(place("above").y, (394 - 480) * perPx, "bottom edge to the brake's top less 6 px");
+  assert.equal(place("below").y, (456 - 440) * perPx, "top edge to the brake's bottom plus 6 px");
+  choose("alignTool", "right"); field("applyAlignment").onclick();
+  const perPxX = prefs().x / 40;   // the right edge match moved 40 px right: the pad's units per px in x
+  field("undo").onclick();
+  assert.equal(Math.round(place("left-of").x / perPxX), 214 - 300, "right edge to the brake's left less 6 px");
+  assert.equal(Math.round(place("right-of").x / perPxX), 346 - 220, "left edge to the brake's right plus 6 px");
 });
 
 test("matched and fully clamped alignments preserve an inherited notch layout", () => {

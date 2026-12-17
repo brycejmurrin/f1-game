@@ -332,6 +332,29 @@ export function openF1Fixture(url) {
 /** The season calendar, any year, any query (`?limit=100`, `&offset=`). */
 export const JOLPICA_SCHEDULE_ROUTE = /^https:\/\/api\.jolpi\.ca\/ergast\/f1\/\d{4}\.json(\?|$)/;
 
+/**
+ * The season a Jolpica standings URL asks for: `/<yyyy>/…standings`, or
+ * `/current/…` → the clock year (what Jolpica itself answers).
+ * @param {string} url
+ */
+export function standingsSeason(url) {
+  const m = /\/ergast\/f1\/(\d{4}|current)\//.exec(String(url));
+  return m && m[1] !== "current" ? m[1] : String(new Date().getFullYear());
+}
+
+/**
+ * A copy of a standings fixture labelled with the season `url` asks for.
+ * @template T
+ * @param {T} fixture
+ * @param {string} url
+ * @returns {T}
+ */
+export function standingsFor(fixture, url) {
+  const body = structuredClone(fixture);
+  for (const sl of /** @type {any} */ (body).MRData.StandingsTable.StandingsLists) sl.season = standingsSeason(url);
+  return body;
+}
+
 /** The clock the schedule fixture is written for (its races run through 2026-12-06). */
 export const MOCK_NOW = new Date("2026-06-15T12:00:00Z");
 
@@ -348,11 +371,17 @@ export async function setupApiMocks(page) {
   await page.route(JOLPICA_SCHEDULE_ROUTE, route =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify(SCHEDULE) }));
 
-  await page.route("**api.jolpi.ca**/driverstandings**", route =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify(DRIVER_STANDINGS) }));
+  // The standings table answers the season the URL asks for: js/data/api.js
+  // asks for the clock year and drops a table labelled with another season
+  // ("standings season mismatch"), so a fixed "2026" fell back to the
+  // LAST SEASON table from 2027-01-01 and the screen still "passed" (#13153).
+  await page.route("**api.jolpi.ca**/driverstandings**", (route, request) =>
+    route.fulfill({ contentType: "application/json",
+      body: JSON.stringify(standingsFor(DRIVER_STANDINGS, request.url())) }));
 
-  await page.route("**api.jolpi.ca**/constructorstandings**", route =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify(CONSTRUCTOR_STANDINGS) }));
+  await page.route("**api.jolpi.ca**/constructorstandings**", (route, request) =>
+    route.fulfill({ contentType: "application/json",
+      body: JSON.stringify(standingsFor(CONSTRUCTOR_STANDINGS, request.url())) }));
 
   await page.route("**api.jolpi.ca**/current/last/results**", route =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify(LAST_RACE) }));

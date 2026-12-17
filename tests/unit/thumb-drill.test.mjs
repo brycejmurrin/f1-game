@@ -287,3 +287,119 @@ test("the cue card writes textContent only when a line changes: 0 writes on an u
   assert.equal(writes, 0, "an unchanged frame writes no textContent");
   TD.stop();
 });
+
+// #12624: the menu timeout must track startRace, not #loading hiding early.
+test("with #loading hidden, a 6 s startRace pending does not run onFail (#12624)", async () => {
+  let now = 0;
+  const frames = [];
+  const dom = makeDom();
+  const { Tracks } = require("../../tools/lib/track-build-vm.cjs").buildContext({});
+  const vegas = Tracks.LIST.findIndex((d) => d.id === "vegas");
+  const sb = {
+    Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document,
+    Log: { info() {}, warn() {} },
+    performance: { now: () => now },
+    requestAnimationFrame: (f) => frames.push(f),
+    cancelAnimationFrame() {},
+    Tracks,
+    Input: { touchLevels: () => ({ left: 0, right: 0 }), brakeLevel: () => 0, throttleLevel: () => 1 },
+    DrillRegistry: { hold() {}, registryHostBusy: () => false },
+    MenuQuitTail: { keepFlow() {} },
+    UiExperience: { leavePracticePick() {} },
+    window: { addEventListener() {}, removeEventListener() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+  sb.window = sb;
+  ensureGameModes(sb);
+  for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"]) {
+    vm.runInContext(src(rel), sb, { filename: absSrc(rel) });
+  }
+  const TD = vm.runInContext("ThumbDrill", sb);
+  const loading = dom.document.createElement("div");
+  loading.id = "loading";
+  loading.hidden = true;
+  dom.document.body.appendChild(loading);
+  let fails = 0;
+  let resolveRace;
+  const G = {
+    state: "menu",
+    flow: "gp",
+    session: "tt",
+    trackIdx: vegas,
+    track: null,
+    player: null,
+    coach: { practiceGoal: () => null, setPracticeGoal() {}, canPractice: () => true, mark: () => true },
+    drills: () => ({ active: () => null }),
+    netPlay: { active: () => false },
+    startRace: () => new Promise((r) => { resolveRace = () => { G.state = "race"; G.track = { def: Tracks.LIST[vegas], total: 6200 }; r(true); }; }),
+  };
+  Object.defineProperty(G, "flow", { get: () => G._flow, set: (v) => { G._flow = v; } });
+  Object.defineProperty(G, "session", { get: () => G._session, set: (v) => { G._session = v; } });
+  Object.defineProperty(G, "trackIdx", { get: () => G._trackIdx, set: (v) => { G._trackIdx = v; } });
+  G._flow = "gp"; G._session = "tt"; G._trackIdx = vegas;
+  assert.equal(TD.launch(G, { onFail: () => fails++ }), true);
+  now = 6100;
+  frames.pop()();
+  assert.equal(fails, 0, "onFail must not fire while startRace is still pending");
+  resolveRace();
+  await Promise.resolve();
+  assert.equal(fails, 0);
+  TD.stop();
+});
+
+test("a startRace that resolves after the drill tore down calls G.quitToMenu (#12624)", async () => {
+  let now = 0;
+  const frames = [];
+  const dom = makeDom();
+  const { Tracks } = require("../../tools/lib/track-build-vm.cjs").buildContext({});
+  const vegas = Tracks.LIST.findIndex((d) => d.id === "vegas");
+  const sb = {
+    Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document,
+    Log: { info() {}, warn() {} },
+    performance: { now: () => now },
+    requestAnimationFrame: (f) => frames.push(f),
+    cancelAnimationFrame() {},
+    Tracks,
+    Input: { touchLevels: () => ({ left: 0, right: 0 }), brakeLevel: () => 0, throttleLevel: () => 1 },
+    DrillRegistry: { hold() {}, registryHostBusy: () => false },
+    MenuQuitTail: { keepFlow() {} },
+    UiExperience: { leavePracticePick() {} },
+    window: { addEventListener() {}, removeEventListener() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+  sb.window = sb;
+  ensureGameModes(sb);
+  for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"]) {
+    vm.runInContext(src(rel), sb, { filename: absSrc(rel) });
+  }
+  const TD = vm.runInContext("ThumbDrill", sb);
+  let quits = 0;
+  let resolveRace;
+  const G = {
+    state: "menu",
+    flow: "gp",
+    session: "tt",
+    trackIdx: vegas,
+    track: null,
+    player: null,
+    coach: { practiceGoal: () => null, setPracticeGoal() {}, canPractice: () => true, mark: () => true },
+    drills: () => ({ active: () => null }),
+    netPlay: { active: () => false },
+    quitToMenu: () => quits++,
+    startRace: () => new Promise((r) => { resolveRace = () => { G.state = "race"; G.track = { def: Tracks.LIST[vegas], total: 6200 }; r(true); }; }),
+  };
+  Object.defineProperty(G, "flow", { get: () => G._flow, set: (v) => { G._flow = v; } });
+  Object.defineProperty(G, "session", { get: () => G._session, set: (v) => { G._session = v; } });
+  Object.defineProperty(G, "trackIdx", { get: () => G._trackIdx, set: (v) => { G._trackIdx = v; } });
+  G._flow = "gp"; G._session = "tt"; G._trackIdx = vegas;
+  assert.equal(TD.launch(G), true);
+  TD.stop();
+  assert.equal(TD.state(), null);
+  resolveRace();
+  await Promise.resolve();
+  assert.equal(quits, 1, "late resolve must not leave a stray race running");
+});

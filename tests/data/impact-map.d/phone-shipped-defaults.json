@@ -1,0 +1,8 @@
+{
+  "pins": {
+    "car-studio/garage.mjs": { "narrow": ["tests/specs/phone-shipped-defaults.spec.js"] },
+    "car-studio/race.mjs": { "narrow": ["tests/specs/phone-shipped-defaults.spec.js"] },
+    "css/carsetup.css": { "narrow": ["tests/specs/phone-shipped-defaults.spec.js"] },
+    "css/menus.css": { "narrow": ["tests/specs/phone-shipped-defaults.spec.js"] }
+  }
+}

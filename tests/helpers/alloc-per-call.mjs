@@ -51,3 +51,18 @@ export function allocPerCall(setup, { prelude = [], warm = 20000, n = 20000 } = 
   const { delta, gcInside } = JSON.parse(line);
   return { bytes: delta, bytesPerCall: Math.floor(Math.max(0, delta) / n), gcInside };
 }
+
+/** Setup-source prefix for audio cases: a Web Audio stub (`ctx`) whose params allocate nothing per aim, and
+ *  GameAudioSignal re-bound to a copy whose `aim` keeps its opts reachable (`_aimOpts`). Inlined into a small
+ *  harness, V8 escape-analyses an opts literal away; in the game the frame is too big to inline, so the
+ *  literal is real garbage. Keeping it reachable measures the game's case, not the harness's. */
+export const AUDIO_STUB_SRC = `
+  const _aim = GameAudioSignal.aim; let _aimOpts = null;
+  GameAudioSignal = Object.assign({}, GameAudioSignal, { aim(p, tg, t, tau, o) { _aimOpts = o; return _aim(p, tg, t, tau, o); } });
+  const param = (v) => ({ value: v, setTargetAtTime(x) { this.value = x; }, setValueAtTime(x) { this.value = x; },
+    linearRampToValueAtTime(x) { this.value = x; }, exponentialRampToValueAtTime(x) { this.value = x; }, cancelScheduledValues() {}, cancelAndHoldAtTime() {} });
+  const node = () => ({ connect(t) { return t; }, disconnect() {}, start() {}, stop() {}, type: "", loop: false, buffer: null,
+    gain: param(1), frequency: param(440), Q: param(1), playbackRate: param(1), pan: param(0) });
+  const ctx = { currentTime: 0, state: "running", sampleRate: 8000, destination: node(),
+    createBuffer: (ch, len, sr) => ({ getChannelData: () => new Float32Array(len), sampleRate: sr, length: len, numberOfChannels: ch, duration: len / sr }),
+    createBufferSource: node, createBiquadFilter: node, createGain: node, createStereoPanner: node };`;

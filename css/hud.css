@@ -136,7 +136,7 @@
    In em, not ch: ch follows the face on screen, and a fit measured in the fallback (ch 0.56em vs
    0.416em) capped 667x375 at 0.89 instead of 0.97 (#3064). DELTA keeps its place (data-pending). */
 #hud-pos, #hud-lap { min-width: 2.489em; }
-#hud-time, #hud-best { min-width: 3.09em; }
+#hud-time, #hud-best, [data-timing-trial] > #hud-pos { min-width: 3.09em; }   /* TT: the POS plate holds REC, a lap time */
 #hud-delta-n { min-width: 2.914em; }
 /* DESKTOP: the labelled plate stays, only its value is invisible, so the four
    live boxes read centred (an invisible 5th box left them 56px off the flag's
@@ -578,7 +578,14 @@ body.hud-met-compact #hud-box-best { display: none; }
   position: relative; overflow: hidden;
   margin-bottom: calc(var(--gap) * 2 / 3);
 }
-#hud-energy-fill, #hud-tyre-fill { height: 100%; width: 100%; }
+/* LENGTH WITHOUT LAYOUT (#13065). js/ui/hud.js writes the fraction as --fill and the
+   bar scales from its left edge: a width write relayouted the cluster per step (and
+   for each 0.2 s tyre transition). scaleX squeezes the gradient with the bar, as the
+   width did, so the look is unchanged; --fill 1 (full) until the first tick. */
+#hud-energy-fill, #hud-tyre-fill {
+  height: 100%; width: 100%;
+  transform: scaleX(var(--fill, 1)); transform-origin: left center;
+}
 /* ENERGY IS NOT TYRES. The two bars sat side by side in the same green, so a
    glance could not tell "battery" from "rubber". The store takes the ERS blue
    (the palette's cool info pair), the tyre bar keeps the wear greens. While the
@@ -689,7 +696,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
   border-radius: var(--r-sm);
   position: relative; overflow: hidden;
 }
-#hud-tyre-fill { transition: width 0.2s linear; background: linear-gradient(90deg in oklab, var(--faster, #00c853), color-mix(in oklab, var(--faster, #00c853) 70%, var(--sec-best, #aeea00))); }
+#hud-tyre-fill { transition: transform 0.2s linear; background: linear-gradient(90deg in oklab, var(--faster, #00c853), color-mix(in oklab, var(--faster, #00c853) 70%, var(--sec-best, #aeea00))); }
 #hud-tyre[data-wear="warn"] #hud-tyre-fill {
   background: linear-gradient(90deg in oklab,
     color-mix(in oklab, var(--faster) 40%, var(--slower)),

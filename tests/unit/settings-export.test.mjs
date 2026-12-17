@@ -2639,6 +2639,21 @@ test("cockpit finish choices round-trip as camera preferences without exporting 
     assert.equal(dst.disk.get("apex26." + key), value);
 });
 
+// #12955: the F2 / F3 class wheels and their trim, grip and dash looks survive an export and import.
+test("F2 / F3 cockpit wheel and its trim, grip and dash round-trip", () => {
+  const picks = { cockpitWheel: "f3", cockpitWheelTrim: "ember", cockpitWheelGrip: "sport", cockpitWheelDash: "contrast" };
+  const disk = {};
+  for (const [key, value] of Object.entries(picks)) disk["apex26." + key] = value;
+  const src = boot({ disk });
+  const file = src.collect("all"), dst = boot();
+  for (const [key, value] of Object.entries(picks)) assert.equal(file.settings.camera[key], value, key);
+  dst.loadSettings(file);
+  for (const [key, value] of Object.entries(picks)) assert.equal(dst.disk.get("apex26." + key), value, key);
+  dst.loadSettings({ format: "apex26-settings-v1", settings: { camera: { cockpitWheel: "f2", cockpitWheelTrim: "neon" } } });
+  assert.equal(dst.disk.get("apex26.cockpitWheel"), "f2");
+  assert.equal(dst.disk.get("apex26.cockpitWheelTrim"), "ember", "an unknown trim is refused, the old pick stays");
+});
+
 test("storage health ends up after the SAVES & DATA heading when it self-booted first", () => {
   const dom = makeDom();
   const host = dom.byId("pm-panel-files");

@@ -1977,7 +1977,7 @@ body:not(.desktop) #carsetup #cs-customize {
 #carsetup.cs-arriving #cs-inner,
 #carsetup.cs-arriving #cs-stack { visibility: hidden; pointer-events: none; }
 #cs-arrival {
-  position: absolute; inset: auto 0 max(var(--pad), env(safe-area-inset-bottom));
+  position: absolute; inset: auto 0 max(var(--pad), var(--safe-b));
   display: flex; align-items: center; justify-content: center; gap: var(--gap);
   padding: var(--gap) var(--pad); background: var(--carbon);
   color: var(--text); pointer-events: auto;

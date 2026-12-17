@@ -112,9 +112,12 @@ test("the three doors guard the same GitHub tool set", () => {
   const claude = settings.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command.includes("github-mcp-guard.sh")));
   assert.ok(claude, "settings.json routes GitHub tools through github-mcp-guard.sh");
   const bodyOnly = ops(guard.match(/BODY_ONLY = "([a-z_|]+)"/)[1]);
+  const connectorOnly = ops(guard.match(/CONNECTOR_ONLY = "([a-z_|]+)"/)[1]);   // #12852
+  assert.ok(connectorOnly.every((o) => guarded.includes(o)), "CONNECTOR_ONLY ⊆ GUARDED");
   const claudeOps = ops(claude.matcher.match(/\(([^)]+)\)\$$/)[1]);
   assert.ok(claudeOps.every((o) => guarded.includes(o)), "settings.json matcher ⊆ GUARDED");
-  assert.deepEqual(guarded.filter((o) => !claudeOps.includes(o)).filter((o) => !bodyOnly.includes(o)), [], "settings.json matcher misses only BODY_ONLY tools");
+  assert.deepEqual(guarded.filter((o) => !claudeOps.includes(o)).filter((o) => !bodyOnly.includes(o) && !connectorOnly.includes(o)), [],
+    "settings.json matcher misses only BODY_ONLY and CONNECTOR_ONLY tools");
   const codex = JSON.parse(fs.readFileSync(path.join(ROOT, ".codex/hooks.json"), "utf8")).hooks.PreToolUse
     .find((g) => g.hooks.some((h) => h.command.includes("mcp-guard.sh")));
   assert.deepEqual(ops(codex.matcher.match(/\(([a-z_|]+)\)\$$/)[1]), guarded, ".codex/hooks.json matcher");
@@ -204,7 +207,7 @@ test("Codex's MCP door guards legacy and hosted GitHub operations: an ask become
   assert.ok(g, ".codex/hooks.json wires the MCP guard");
   const re = new RegExp(g.matcher);
   const prefixes = ["mcp__github__", "mcp__gh__", "mcp__custom_github__", "mcp__codex_apps__github_"];
-  const writes = ["push_files", "create_or_update_file", "create_branch", "delete_file"];
+  const writes = ["push_files", "create_or_update_file", "create_branch", "delete_file", "create_blob", "create_tree", "create_commit", "update_ref"];
   for (const prefix of prefixes)
     for (const op of ["merge_pull_request", "enable_pr_auto_merge", "disable_pr_auto_merge", "update_pull_request", "update_pull_request_branch", "issue_write", "actions_run_trigger", ...writes])
       assert.ok(re.test(prefix + op), prefix + op);
@@ -219,6 +222,12 @@ test("Codex's MCP door guards legacy and hosted GitHub operations: an ask become
     assert.equal(mcp(prefix + "actions_run_trigger", { method: "rerun_failed_jobs", run_id: 1 }), "deny", prefix + "re-run");
     assert.equal(mcp(prefix + "actions_run_trigger", { method: "cancel_workflow_run", run_id: 1 }), "deny", prefix + "cancel");
     for (const op of writes) assert.equal(mcp(prefix + op, {}), "deny", prefix + op);
+    for (const op of ["create_blob", "create_tree", "create_commit", "update_ref"]) {   // #12852: the reason names git push
+      const r = spawnSync("bash", [path.join(ROOT, ".codex/hooks/mcp-guard.sh")],
+        { input: JSON.stringify({ tool_name: prefix + op, tool_input: {}, hook_event_name: "PreToolUse" }), encoding: "utf8",
+          env: { ...HOOK_ENV, CLAUDE_PROJECT_DIR: ROOT } });
+      assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /git push/, prefix + op);
+    }
     assert.equal(mcp(prefix + "update_pull_request", { pullNumber: 1, draft: false }), null, prefix + "the ready flip passes");
     assert.equal(mcp(prefix + "update_pull_request", { pullNumber: 1, state: "closed" }), "deny", prefix + "close ask becomes a deny");
     assert.equal(mcp(prefix + "update_pull_request", { pullNumber: 1, body: "x" }), null, prefix + "body edit passes");
@@ -296,6 +305,11 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
     assert.equal(r.status, 1, "a foreign fresh commit refuses the push: " + r.stderr);
     assert.match(r.stderr, /another author/);
     assert.match(r.stderr, /theirs/);
+    assert.equal(/stand down and report/.test(r.stderr), true, r.stderr);
+    assert.equal(/APEX_FOREIGN_PUSH_OK/.test(r.stderr), false, r.stderr);
+    const hookSrc = fs.readFileSync(path.join(ROOT, ".githooks/pre-push"), "utf8");
+    assert.equal(/APEX_FOREIGN_PUSH_OK=1/.test(hookSrc), false, "the hook does not advertise the override");
+    assert.equal(/\$\{APEX_FOREIGN_PUSH_OK:-}/.test(hookSrc), true, "the human-only override still gates the check");
     assert.equal(push({ APEX_FOREIGN_PUSH_OK: "1" }).status, 0, "the owner's acknowledgement pushes once");
     // (each "pushed" marker below follows an own commit: a no-op ref update writes no reflog entry)
     // outside the window it is history, not news: a foreign commit dated three days ago

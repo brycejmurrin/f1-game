@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveGenBlocks, mergeJson3, mergePackageJson, pathListsFromSource, planTipCures, mergeGroupsJson, mergeStringList3 } from "../../tools/lib/conflict-cure.mjs";
 import * as generatedPaths from "../../tools/lib/generated-paths.mjs";
+import { parseConflicts, unionHunk, cureConflictText, renumberDecisions, rewriteCitations, resolveText, planConflictCures, cureReport } from "../../tools/ci/lib/conflict-hunks.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const SHELL = (scripts, extra = "", after = "") => `<head>
@@ -174,4 +175,100 @@ test("mergeStringList3: removals from either side go, additions keep their place
   assert.deepEqual(mergeStringList3(["a", "b", "c"], ["a", "c"], ["a", "b", "c", "d"]), ["a", "c", "d"]);
   assert.deepEqual(mergeStringList3(["z", "a"], ["z", "o", "a"], ["z", "a", "t"]), ["z", "o", "a", "t"], "unsorted: theirs lands after its predecessor");
   assert.deepEqual(mergeStringList3([], ["x"], ["w"]), ["w", "x"]);
+});
+
+// ── tools/ci/lib/conflict-hunks.mjs: sync-pr's hand-file cures (retro #13082 C-R10), one test per shape ──
+
+// Fixture paths and D-ids are built from parts: the docs-integrity and knowledge-retention guards read literals as
+// real paths and real ledger citations.
+const at = (...parts) => parts.join("/");
+const D = (n) => `D-${n}`;
+const D3 = (ours, base, theirs) => ["<<<<<<< HEAD", ...ours, "||||||| base", ...base, "=======", ...theirs, ">>>>>>> origin/tip"].join("\n");
+
+test("parseConflicts reads diff3 hunks and refuses an unterminated one", () => {
+  const p = parseConflicts(`a\n${D3(["o"], ["b"], ["t"])}\nz\n`);
+  assert.equal(p.parts.length, 3);
+  assert.deepEqual(p.parts[1], { line: 2, ours: ["o"], base: ["b"], theirs: ["t"] });
+  assert.equal(parseConflicts("<<<<<<< HEAD\nx\n=======\n").error, "unterminated conflict at line 1");
+});
+
+test("union: an appended test list keeps the tip's entry then the branch's, with list commas fixed (JSON tail)", () => {
+  const text = `{\n  "files": [\n${D3(['    "a.test.mjs",', '    "mine.test.mjs"'], ['    "a.test.mjs"'], ['    "a.test.mjs",', '    "tip.test.mjs"'])}\n  ]\n}\n`;
+  const r = cureConflictText(at("tests", "data", "list.json"), text);
+  assert.deepEqual(r.hand, []);
+  assert.deepEqual(JSON.parse(r.text).files, ["a.test.mjs", "tip.test.mjs", "mine.test.mjs"]);
+  assert.deepEqual(r.cures.map((c) => c.shape), ["union"]);
+  // A JS array with trailing commas: pure insertions, nothing to re-comma.
+  const js = cureConflictText(at("tools", "x.mjs"), `const L = [\n${D3(['  "b",'], [], ['  "c",'])}\n];\n`);
+  assert.equal(js.text, 'const L = [\n  "c",\n  "b",\n];\n');
+});
+
+test("union: docs and changelog lines appended by both sides keep both; a line both added once", () => {
+  const r = cureConflictText(at("docs", "notes", "X.md"), `# h\n${D3(["- shared", "- mine"], [], ["- shared", "- tip, with a comma,"])}\n`);
+  assert.equal(r.text, "# h\n- shared\n- tip, with a comma,\n- mine\n", "prose commas untouched, the shared line once");
+});
+
+test("union refuses: a side edited a base line, no diff3 base, the same key added twice, product code", () => {
+  assert.equal(unionHunk({ ours: ["x2"], base: ["x"], theirs: ["x", "y"] }).why, "the branch edited or removed lines here, not only added");
+  assert.equal(unionHunk({ ours: ["a"], base: null, theirs: ["b"] }).why, "no diff3 base section (merge with -c merge.conflictStyle=diff3)");
+  assert.equal(unionHunk({ ours: ['  "k": 1,'], base: [], theirs: ['  "k": 2,'] }, { list: true }).why, 'both sides added "k" with different text');
+  assert.equal(unionHunk({ ours: ["| x | mine |"], base: [], theirs: ["| x | tip |"] }, { md: true }).why, 'both sides added "x" with different text');
+  const js = cureConflictText(at("js", "x.js"), D3(["a();"], [], ["b();"]));
+  assert.equal(js.hand[0].why, "product code (js/, css/, index.html, sw.js): a hand merge");
+  assert.equal(js.text, D3(["a();"], [], ["b();"]), "a hand file keeps its markers");
+  const bad = cureConflictText(at("tests", "data", "x.json"), `{\n${D3(['  "a": 1'], [], ['  "b": 2'])}\n}\n`);
+  assert.equal(bad.hand[0].why.split(" (")[0], "the union is not valid JSON", "two keys with no comma between them is caught by the parse check");
+});
+
+test("decision: the branch's new D-rows renumber past the tip's, its own citations follow, the tip's stand", () => {
+  const head = `| id | date |\n|---|---|\n| ${D(99)} | old |`;
+  const text = `${head}\n${D3([`| ${D(100)} | mine | see ${D(100)} |`, `| ${D(101)} | mine 2 |`], [], [`| ${D(100)} | tip |`])}\n`;
+  const r = cureConflictText("docs/DECISIONS.md", text);
+  assert.deepEqual(r.hand, []);
+  assert.equal(r.text, `${head}\n| ${D(100)} | tip |\n| ${D(101)} | mine | see ${D(101)} |\n| ${D(102)} | mine 2 |\n`);
+  assert.deepEqual(r.renumbered, [{ from: D(100), to: D(101) }, { from: D(101), to: D(102) }]);
+  assert.deepEqual(r.cures.map((c) => c.shape), ["decision"]);
+  assert.deepEqual(renumberDecisions(parseConflicts(`${head}\n${D3([`| ${D(100)} | x |`], [], [])}`).parts).renumbered, [], "no clash, no renumber");
+  const mine = `mine cites ${D(100)} (${D(1000)} untouched)`;
+  const c = rewriteCitations(`tip cites ${D(100)}\n${mine}\n`, [mine], r.renumbered);
+  assert.equal(c.text, `tip cites ${D(100)}\nmine cites ${D(101)} (${D(1000)} untouched)\n`);
+  assert.equal(c.changed, 1);
+});
+
+test("generated: a hunk inside a @gen / GENERATED block or a generator-owned doc takes the tip's side and asks for npm run gen", () => {
+  const block = `<!-- @gen-arch:modules -->\n${D3(["| a | mine |"], ["| a |"], ["| a | tip |"])}\n<!-- /@gen-arch:modules -->\nhand\n`;
+  const r = cureConflictText("docs/ARCHITECTURE.md", block);
+  assert.deepEqual(r.hand, []);
+  assert.equal(r.regen, true);
+  assert.equal(r.text, "<!-- @gen-arch:modules -->\n| a | tip |\n<!-- /@gen-arch:modules -->\nhand\n");
+  const g = cureConflictText(at("docs", "X.md"), `<!-- GENERATED: t -->\n${D3(["m"], ["b"], ["t"])}\n<!-- /GENERATED -->\n${D3(["m2"], ["b2"], ["t2"])}\n`);
+  assert.equal(g.hand.length, 1, "the hunk after the block closes is a hand edit");
+  const whole = cureConflictText("docs/AGENT-SURFACE.md", D3(["m"], ["b"], ["t"]), { wholeGenerated: true });
+  assert.equal(whole.text, "t");
+  assert.deepEqual(whole.cures.map((c) => c.shape), ["generated-file"]);
+});
+
+test("planConflictCures sorts deploy-owned, cured and hand files; cureReport names each", () => {
+  const plan = planConflictCures([
+    { path: "package.json", text: "x" },
+    { path: at("docs", "a.md"), text: D3(["- a"], [], ["- b"]) },
+    { path: at("js", "x.js"), text: D3(["a"], [], ["b"]) },
+    { path: "gone.md", text: null },
+  ], { deployCureable: (p) => p === "package.json" });
+  assert.deepEqual(plan.deploy, ["package.json"]);
+  assert.deepEqual(plan.cured.map((c) => c.path), [at("docs", "a.md")]);
+  assert.deepEqual(plan.hand.map((h) => h.path), [at("js", "x.js"), "gone.md"]);
+  const lines = cureReport(plan);
+  assert.ok(lines.some((l) => l === `cured ${at("docs", "a.md")} (1 hunk: union)`));
+  assert.ok(lines.some((l) => l.startsWith(`HAND ${at("js", "x.js")} — line 1: product code`)));
+  assert.ok(lines.some((l) => l.startsWith("HAND gone.md — not a content conflict")));
+});
+
+test("resolveText --resolve: ours, theirs, and union (additions-only union, else tip then branch)", () => {
+  const t = `a\n${D3(["o1", "same"], ["b"], ["same", "t1"])}\nz`;
+  assert.equal(resolveText(t, "ours").text, "a\no1\nsame\nz");
+  assert.equal(resolveText(t, "theirs").text, "a\nsame\nt1\nz");
+  assert.equal(resolveText(t, "union").text, "a\nsame\nt1\no1\nz");
+  assert.equal(resolveText(t, "union").hunks, 1);
+  assert.equal(resolveText(t, "mine").error, "--resolve takes ours|theirs|union");
 });

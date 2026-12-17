@@ -60,7 +60,7 @@ tool, and the parent saves it.
    exactly so, one path per call (`git log --oneline -15 -- js/net/`), never
    with `git -C`, a pipe or a second command after it.
 2. For each suspect: every named JS symbol you trace (its definition, its callers, who reads it) goes through
-   apex-lsp FIRST (`lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
+   apex-lsp FIRST (the tool arrives deferred: load it once with ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
    OR `file`+`line`, never both; a `create(G)` instance member is asked by file+line from op `symbols`, not as
    `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a facade, a `deps` bag, `G.x`), add one Grep
    of `\.member\(` and give both numbers. A row's mechanism cell names the query behind its caller claim, e.g.
@@ -146,6 +146,15 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 
 Last three lines, always: `covered:`, `not covered:` and `tools used:` close every report, `FINDING none` included
 (`measured:` sits just above them); the contract hook refuses a report missing any of them.
+
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>`.
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 

@@ -45,7 +45,7 @@
  * ("mclaren") for that team's car only, "0" / "off" for none. Nothing chosen
  * is the DEFAULT, every car (it shipped opt-in first, A/B'd live, and turned
  * on 2026-10-02), so an opt-out is stored as "0" rather than removed. Read
- * once per page; set() saves it (the meshes rebuild on the next page load).
+ * once per page; set() test seam. Rebuild meshes next load.
  */
 const CarShade = (function () {
   const KEY = "apex26.carSmooth";

@@ -6,6 +6,7 @@
  *   node tools/net/jolpica-probe.mjs [--year 2026] [--json]
  *   node tools/net/jolpica-probe.mjs --page-expr [--clear]     # the live-page twin: an expression for evaluate_script / apex_eval
  *   node tools/net/jolpica-probe.mjs --openf1 [--json]         # OpenF1's latest session and its row counts
+ *   node tools/net/jolpica-probe.mjs --openf1 --shape [--json] # live OpenF1 keys vs the committed recording (weekly CI)
  *
  * Re-derives the "TAGGED, mid-season" row of the data-hub skill's season-year triage: the page asks the year from its
  * own clock (`season()` in js/data/api.js), reads `StandingsLists[0]` through `jStandingsList`, and `standingsSeasonOk`
@@ -20,21 +21,29 @@
  * WATCH & DRIVE read (OPENF1_COUNTS). Verdict: ok · empty (a 0 count: free data not published yet; the hub caches an
  * empty answer 10 min, EMPTY_TTL_MS) · lockout (a 401/403: OpenF1's live window, liveLockout in js/data/tab-utils.js;
  * `live=yes` says the clock is inside it, `live=no` with a 403 points at the proxy) · shape (no session row).
+ * --openf1 --shape re-reads the recorded session's bodies (SHAPE_BODIES) and diffs their keys against SHAPE_FIXTURE:
+ * verdict drift (a recorded key gone, i.e. a rename like pit_duration → lane_duration, or a key added on a raw body;
+ * exit 1), lockout (exit 1), ok. `.github/workflows/api-shape-probe.yml` runs it weekly and files one issue on drift.
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
 
-const USAGE = `usage: node tools/net/jolpica-probe.mjs [--year <yyyy>] [--json] | --page-expr [--clear] | --openf1 [--json]
+const USAGE = `usage: node tools/net/jolpica-probe.mjs [--year <yyyy>] [--json] | --page-expr [--clear] | --openf1 [--shape] [--json]
   Fetches Jolpica's driver standings for a season and reports the season it served, the row count and a verdict.
   --year <yyyy>  the season to ask (default: this machine's clock year, as the page's season() does)
   --json         the summary as JSON
   --page-expr    print the live-page expression (F1API.season() after ensureDataHub) instead of fetching
   --clear        with --page-expr: the expression also clears the apex26.api.* cache keys
   --openf1       OpenF1 instead: the latest session, its drivers/session_result/laps row counts, ok/empty/lockout/shape
-  exit: 0 ok, 1 empty/mismatch/shape/lockout, 2 bad args, 3 network/proxy error`;
+  --shape        with --openf1: diff the live keys of the recorded session against tests/fixtures/openf1-baku-2026-race.json: ok/drift/lockout
+  exit: 0 ok, 1 empty/mismatch/shape/lockout/drift, 2 bad args, 3 network/proxy error`;
 
 /** JOLPICA in js/data/api.js. */
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const JOLPICA = "https://api.jolpi.ca/ergast/f1";
 export const CACHE_PREFIX = "apex26.api.";
 /** OPENF1 in js/data/api.js, and the per-session endpoints --openf1 counts (RESULTS and WATCH & DRIVE read them). */
@@ -120,6 +129,64 @@ export function formatOpenf1(s) {
     `${s.start ? s.start.slice(0, 10) : "-"} live=${s.live ? "yes" : "no"}${counts}${why}`;
 }
 
+/** --shape: the committed OpenF1 recording and the endpoint each of its bodies came from. `raw` bodies were recorded
+ *  with every key (#13167), so a key OpenF1 ADDS there is drift too; the trimmed ones only check their keys survive.
+ *  `q` narrows a big endpoint to one driver: the keys are the same on every row. */
+export const SHAPE_FIXTURE = "tests/fixtures/openf1-baku-2026-race.json";
+export const SHAPE_BODIES = [
+  { body: "session", endpoint: "sessions" }, { body: "drivers", endpoint: "drivers" },
+  { body: "laps", endpoint: "laps", q: "&driver_number=63", raw: true }, { body: "stints", endpoint: "stints" },
+  { body: "pits", endpoint: "pit", raw: true }, { body: "raceControl", endpoint: "race_control" },
+  { body: "weather", endpoint: "weather" }, { body: "result", endpoint: "session_result" },
+  { body: "positions", endpoint: "position", q: "&driver_number=63" }, { body: "overtakes", endpoint: "overtakes" },
+  { body: "teamRadio", endpoint: "team_radio" },
+];
+
+/** Every key any row of a body carries (an object body is one row). Pure. */
+export function rowKeys(rows) {
+  const keys = new Set();
+  for (const r of Array.isArray(rows) ? rows : [rows]) if (r && typeof r === "object") for (const k of Object.keys(r)) keys.add(k);
+  return keys;
+}
+
+/** One body's key diff, recorded → live: `missing` (recorded, gone live: a rename or removal, always drift) and
+ *  `added` (live only: drift on a `raw` body). A live answer with no rows is `empty`, never drift. Pure. */
+export function keyDiff(recorded, live, { raw = false } = {}) {
+  const want = rowKeys(recorded), got = rowKeys(live);
+  if (!got.size) return { missing: [], added: [], empty: true, drift: false };
+  const missing = [...want].filter((k) => !got.has(k)).sort();
+  const added = [...got].filter((k) => !want.has(k)).sort();
+  return { missing, added, empty: false, drift: missing.length > 0 || (raw && added.length > 0) };
+}
+
+/** The --shape summary over every SHAPE_BODIES diff (`live` maps a body to its rows or `{ status }`). Pure. */
+export function summarizeShape(fixture, live) {
+  const bodies = {};
+  for (const { body, endpoint, raw = false } of SHAPE_BODIES) {
+    const l = live[body];
+    bodies[body] = l && !Array.isArray(l) && l.status ? { endpoint, status: l.status, drift: false }
+      : { endpoint, ...keyDiff(fixture[body], l, { raw }) };
+  }
+  const vals = Object.values(bodies);
+  const verdict = vals.some((b) => b.drift) ? "drift" : vals.some((b) => b.status === 401 || b.status === 403) ? "lockout" : "ok";
+  return { session: fixture.session && fixture.session.session_key, verdict, bodies };
+}
+
+/** The --shape report: one line, then one per drifting body. Pure. */
+export function formatShape(s) {
+  const lines = [`openf1 shape vs ${SHAPE_FIXTURE} (session ${s.session}): verdict=${s.verdict}`];
+  for (const [body, b] of Object.entries(s.bodies)) {
+    if (b.drift) lines.push(`  ${body} (/${b.endpoint}): missing=[${b.missing.join(",")}] added=[${b.added.join(",")}]`);
+  }
+  return lines.join("\n");
+}
+
+async function probeShape(fetchImpl, fixture) {
+  const key = fixture.session.session_key, live = {};
+  for (const { body, endpoint, q = "" } of SHAPE_BODIES) live[body] = await openf1Rows(fetchImpl, openf1Url(endpoint, key) + q);
+  return summarizeShape(fixture, live);
+}
+
 /** Rows of one OpenF1 read: the array, 0 for its 404 "No results found", `{ status }` for a 401/403; throws otherwise. */
 async function openf1Rows(fetchImpl, url) {
   const r = await fetchImpl(url, { headers: { Accept: "application/json", "User-Agent": "apex-jolpica-probe" } });
@@ -145,12 +212,13 @@ async function probeOpenf1(fetchImpl, now) {
 }
 
 export function parseArgs(argv) {
-  const o = { year: String(new Date().getFullYear()), json: false, pageExpr: false, clear: false, openf1: false };
+  const o = { year: String(new Date().getFullYear()), json: false, pageExpr: false, clear: false, openf1: false, shape: false };
   let yearSet = false;
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--json") o.json = true;
     else if (k === "--openf1") o.openf1 = true;
+    else if (k === "--shape") o.shape = true;
     else if (k === "--page-expr") o.pageExpr = true;
     else if (k === "--clear") o.clear = true;
     else if (k === "--year") {
@@ -160,15 +228,24 @@ export function parseArgs(argv) {
       yearSet = true;
     } else throw new Error(`unknown argument ${k}`);
   }
+  if (o.shape && !o.openf1) throw new Error("--shape goes with --openf1");
   if (o.clear && !o.pageExpr) throw new Error("--clear goes with --page-expr");
   if (o.openf1 && (o.pageExpr || yearSet)) throw new Error("--openf1 reads the latest session: no --year or --page-expr");
   return o;
 }
 
-export async function main(argv, { fetchImpl = proxyFetch, log = console.log, error = console.error, now = Date.now } = {}) {
+export async function main(argv, { fetchImpl = proxyFetch, log = console.log, error = console.error, now = Date.now,
+  fixture = null } = {}) {
   let o;
   try { o = parseArgs(argv); } catch (e) { error(`${e.message}\n${USAGE}`); return 2; }
   if (o.pageExpr) { log(pageExpr({ clear: o.clear })); return 0; }
+  if (o.shape) {
+    const fx = fixture || JSON.parse(fs.readFileSync(path.join(ROOT, SHAPE_FIXTURE), "utf8"));
+    let s;
+    try { s = await probeShape(fetchImpl, fx); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }
+    log(o.json ? JSON.stringify(s) : formatShape(s));
+    return s.verdict === "ok" ? 0 : 1;
+  }
   if (o.openf1) {
     let s;
     try { s = await probeOpenf1(fetchImpl, now()); } catch (e) { error(`fetch failed: ${String(e && e.message).slice(0, 200)}`); return 3; }

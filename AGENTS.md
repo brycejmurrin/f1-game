@@ -1,10 +1,8 @@
 # Apex 26 — engineering reference
 
-Unofficial 3D F1 fan game. Static IIFE scripts on GitHub Pages, no framework, no dev build (D-075). Three.js uses
-WebGPU, falling back to WebGL2. `CLAUDE.md` imports it. Cursor and Codex read it
-(`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. After an audit, fix the verified list
-unless told otherwise. On Codex, read matching `.claude/rules/` `paths:` rules before editing; child briefs: steward
-`codex-child.md`.
+Unofficial 3D F1 fan game: static IIFE scripts on GitHub Pages, no framework, no dev build (D-075). Bryce's word
+wins. After an audit, fix the verified list unless told otherwise. On Codex, read matching `.claude/rules/`
+`paths:` rules before editing (`.codex/config.toml`); child briefs: steward `codex-child.md`.
 
 ## The loop — every change, in order
 ```sh
@@ -31,7 +29,7 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
 4. Foreground only what takes under 2 minutes and the next step needs; anything longer is ONE background task logging
    to `artifacts/logs/`. Waits: skill `check-changes`.
 5. No local browser test runs. One interactive browser at a time (hook: `mcp-browser-guard.sh`, beside a live Playwright run).
-6. Never kill by name (`pkill`, `killall`, `pgrep … | kill`; hook: `bash-guard.sh`); kill only a PID you launched.
+6. Kill only a PID you launched, never by name (hook: `bash-guard.sh`).
 7. A timeout on a busy box measures the box; triage: skill `check-changes` `references/triage.md`.
 8. On CI, `cancelled` with zero failures is a timeout until proven otherwise, except a designed cancel:
    a newer run in a `cancel-in-progress` group replaced it (a draft's run and its
@@ -39,9 +37,8 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
 9. Never widen a tolerance or skip a test to get green. A pass that needed a retry or re-run is a red: name it in
    the PR (quarantine by name in `tests/data/flaky-quarantine.json`). Stopping with unverified groups named beats guessing; the same test red 3 runs is a stop (skill `check-changes`).
 10. A subagent never starts a browser (hooks: `bash-guard.sh`, `mcp-browser-guard.sh`; Claude Code only).
-11. Never hand-edit a generated file (hook: `protect-files.sh`): edit the source, then `npm run gen`. Files in
-    `BUILT_PATHS` (`tools/lib/generated-paths.mjs`) are built, never committed: gitignored, built by
-    `node tools/gen/ensure-built.mjs`.
+11. Never hand-edit a generated file (hook: `protect-files.sh`): edit the source, then `npm run gen`. `BUILT_PATHS`
+    (`tools/lib/generated-paths.mjs`) are built, never committed: gitignored, built by `node tools/gen/ensure-built.mjs`.
 12. Hand off through git: commit and push at every verified checkpoint and before any wait over ~10 min.
     Push: loop steps 4-6. A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
 13. Watch CI only while you own the head. Claude calls `subscribe_pr_activity` and ends the turn.
@@ -50,24 +47,19 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
     End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for Codex and Cursor.
 
 ## Seeing the game (cheapest first)
-1. `__apex` (`world`/`field`/`scene`; browser `info`/`probe`); `docs/DEBUG-HOOKS.md`,
-   `node tools/shot/agent.mjs <track> <cmd>`; skill `agent-view` / `apex_eval {vm:true}`.
-2. `render({what:"view"|"map"|"circuit"|"car"})`: the character raster of the scene.
-3. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion; Bryce is on a phone:
+1. `__apex` hooks, then `render({what:"view"|"map"|"circuit"|"car"})` (`docs/DEBUG-HOOKS.md`; skill `agent-view`).
+2. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion; Bryce is on a phone:
    send a gallery URL, not a local path.
 
-No real GPU: renderers blit onto `#game-soft`. A renderer's unit test is no evidence that it
-runs (`docs/ARCHITECTURE.md` §Boot evidence; live probes: skill `mcp-probe`, `mcp-probe/references/recipes.md`).
+No real GPU: renderers blit onto `#game-soft`. A renderer's unit test is no evidence that it runs
+(`docs/ARCHITECTURE.md` §Boot evidence; `mcp-probe/references/recipes.md`).
 
 ## Layout
-`js/track/` is the ENGINE, `js/circuits/` is the DATA (one file per circuit). The title screen loads only the
-generated picker roster `js/track/circuit-meta.js`; a circuit's full def hydrates when it is picked (`ensureCircuit`,
-`js/core/lazy-bundles.js`). Module roster and load order:
-`tools/manifest.cjs`, the truth; per-directory tables: `docs/ARCHITECTURE.md`.
+`js/track/` is the ENGINE, `js/circuits/` is the DATA (one file per circuit, hydrated when picked: `ensureCircuit`).
+Module roster and load order: `tools/manifest.cjs`, the truth; per-directory tables: `docs/ARCHITECTURE.md`.
 
 - `js/core/log.js` loads FIRST. `js/game.js` is the entry; it hands the `G` façade to the extracted modules — one
-  `Module.create(G)` per file, a module never reaches into game.js, and `types/game-ctx.d.ts` is the contract
-  (names and writability, not types). `js/agent/apex.js` is `__apex`.
+  `Module.create(G)` per file, a module never reaches into game.js; `types/game-ctx.d.ts` is the contract. `js/agent/apex.js` is `__apex`.
 - `js/render/gfx.js` picks TLX (`three/`, default), GLX (`glx/`, explicit WebGL2 and the fallback) or opt-in WGX
   (`webgpu/`); `shared/` is backend-agnostic. Only GENERIC tables live in `js/track/` (the `scenery(api)` contract is
   test-frozen; it and `js/circuits/` carry a nested `AGENTS.md`). `index.html` owns the static shell DOM; js/ builds the dynamic DOM.

@@ -208,7 +208,7 @@ const FULL = [
   "js/track/circuit-elevations.js",
   "js/track/tracks.js",
   "js/track/build-client.js", // TrackBuildClient: the build Worker's page side (apex26.buildWorker, default ON when multi-core)
-  "js/workers/bitmap-decode-client.js", // BitmapDecode: createImageBitmap in a Worker (js/workers/bitmap-decode-worker.js)
+  "js/workers/bitmap-decode-client.js", // BitmapDecode: pack-strip inflate lane in a Worker (js/workers/bitmap-decode-worker.js), apex26.packDecodeWorker, OFF unless "1"
   "js/ui/track-maps.js",
   // THE TRACK DESIGNER'S BOOT HALF (js/editor/): the theme presets and the
   // registry that appends the player's saved circuits to Tracks.LIST at eval,
@@ -1254,7 +1254,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
-  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): rivalsOf, wetLapsToStop, replan, think. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
+  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): replan, think, alignPlan. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
@@ -2142,7 +2142,7 @@ const LAZY_DRILL_FORK = ["js/race/drill-fork.js"];
 // fetches it; a failed load leaves debris off, as a Rapier failure does. Nothing reads DebrisPools at eval.
 const LAZY_DEBRIS = ["js/physics/debris-pools.js"];
 const SW_LEARN = [
-  "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css",
+  "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css", "learn/lab-shell.css", "learn/lab-shell.js",
   ...["chassis", "suspension", "deployment", "hybrid", "brake-blend", "tyre-heat",
     "racing-line", "rain", "pit-duel", "stint", "buttons"].flatMap(id => ["learn/" + id + "/index.html", "learn/" + id + "/lab.js"]),
   "learn/braking/index.html", "learn/braking/style.css", "learn/braking/lab.js",

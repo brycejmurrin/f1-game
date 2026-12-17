@@ -346,3 +346,30 @@ test("rain lab replay keeps the car and its risk ring on the track view", () => 
     assert.ok(x + ring < 402, `progress ${p}: ring right edge ${x + ring} clear of the panel`);
   }
 });
+
+test("#13079 LearnReplay mount → dispose → remount keeps one live page listener per event", () => {
+  const dom = makeDom();
+  // Stub document and window that count live page-level listeners by event type.
+  const live = new Map();
+  const target = base => Object.assign(base, {
+    addEventListener(type, fn) { if (!live.has(type)) live.set(type, new Set()); live.get(type).add(fn); },
+    removeEventListener(type, fn) { live.get(type)?.delete(fn); },
+  });
+  const document = target({hidden: false, createElement: tag => dom.document.createElement(tag)});
+  const window = target({});
+  const ctx = {document, window, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, exports: {}};
+  const replayPath = new URL("../../learn/replay.js", import.meta.url);
+  vm.runInNewContext(`${readFileSync(replayPath, "utf8")}\nexports.LearnReplay = LearnReplay;`, ctx, {filename: fileURLToPath(replayPath)});
+  const count = type => live.get(type)?.size ?? 0;
+  const mount = () => ctx.exports.LearnReplay.mount(dom.document.createElement("div"), {label: "lap", draw: () => ""});
+
+  const first = mount();
+  assert.equal(typeof first.dispose, "function", "mount returns dispose()");
+  assert.deepEqual([count("visibilitychange"), count("pagehide")], [1, 1], "first mount");
+  first.dispose();
+  assert.deepEqual([count("visibilitychange"), count("pagehide")], [0, 0], "after dispose");
+  const second = mount();
+  assert.deepEqual([count("visibilitychange"), count("pagehide")], [1, 1], "remount does not stack");
+  second.dispose();
+  assert.deepEqual([count("visibilitychange"), count("pagehide")], [0, 0], "second dispose");
+});

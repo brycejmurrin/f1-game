@@ -545,8 +545,9 @@ test("the speed digits, energy bar and sector red are set up to be read at a gla
   // (css/tokens.css measures it at ~2.6:1 on the page). No HUD text may use it.
   const hud = read("js/ui/hud.js").replace(/\/\/.*$/gm, "");
   assert.doesNotMatch(hud, /#e10600/i, "hud.js writes no text in the brand red");
-  assert.match(hud, /var\(--slower-ink\)/, "the ghost delta reads the shared red TEXT ink, --slower-ink (#4258)");
-  assert.match(hud, /var\(--faster\)/, "and --faster");
+  // The ghost delta lives in the DELTA tile alone (one delta in TT, #13191): its slow sign is CSS, not a hud.js style.
+  assert.equal(decl(rules, '#hud-delta[data-sign="slow"] .hud-value', "color"), "var(--slower-ink)", "the delta reads the shared red TEXT ink, --slower-ink (#4258)");
+  assert.equal(decl(rules, '#hud-delta[data-sign="fast"] .hud-value', "color"), "var(--faster)", "and --faster");
 });
 
 test("the TIME box's shell placeholder is fmtTime's own zero, so the first tick does not reflow it", () => {
@@ -1876,15 +1877,55 @@ test("a hidden ENERGY readout is not painted per tick, and paints the current va
   sb.HudElements = { isOn: (id) => !off.has(id) };
   const n = dom.byId("hud-energy-n");
   player.energy = 0.5; tick();
-  const shownText = n.textContent, shownWidth = els.energy.style.width;
-  assert.equal(shownWidth, "50%");
+  const fill = () => els.energy.style.getPropertyValue("--fill");
+  const shownText = n.textContent, shownFill = fill();
+  assert.equal(shownFill, "0.50");
   off.add("energy");
   player.energy = 0.3; tick();
   player.energy = 0.2; tick();
   assert.equal(n.textContent, shownText, "hidden: the MJ text is not rebuilt");
-  assert.equal(els.energy.style.width, shownWidth, "hidden: the bar is not written");
+  assert.equal(fill(), shownFill, "hidden: the bar is not written");
   off.delete("energy");
   tick();
-  assert.equal(els.energy.style.width, "20%", "shown again: the next tick paints the current pack");
+  assert.equal(fill(), "0.20", "shown again: the next tick paints the current pack");
+  assert.equal(els.energy.style.width || "", "", "the bar's width is never written (#13065)");
   assert.notEqual(n.textContent, shownText);
+});
+
+// #13065: ENERGY and TYRE lengths are a --fill custom property scaled by transform, not a
+// per-step `width` write (a layout), the same way #hud-rpm-fill is clipped at --rpm.
+test("ENERGY and TYRE fills write --fill (css/hud.css scaleX), never style.width (#13065)", () => {
+  const { G, els, dom, player, tick } = boot();
+  for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"])
+    els[key] = dom.byId("probe-" + key);
+  let spent = 0.25;
+  G.tyres = { on: () => true, spent: () => spent, lapsLeft: () => 6 };
+  player.energy = 0.7; tick();
+  assert.equal(els.energy.style.getPropertyValue("--fill"), "0.70");
+  assert.equal(els.tyreFill.style.getPropertyValue("--fill"), "0.75", "tyre bar reads life remaining");
+  spent = 1.4; player.energy = 1.2; tick();
+  assert.equal(els.tyreFill.style.getPropertyValue("--fill"), "0.00", "past its life: clamped empty");
+  assert.equal(els.energy.style.getPropertyValue("--fill"), "1.00", "clamped full");
+  assert.equal(els.energy.style.width || "", "", "no energy width write");
+  assert.equal(els.tyreFill.style.width || "", "", "no tyre width write");
+});
+
+// #13111 m1: the blue-flag memory cleared only at resetRace, so the same lapper
+// re-flagged after the flag dropped (same laps up) was never spoken again.
+test("a blue flag that drops and is raised again for the same car is spoken twice", () => {
+  const { sb, els, player, G, timers, tick } = boot();
+  const rival = { code: "BEA", prog: player.prog + G.track.total };
+  let flagged = null;
+  sb.SportingRegs = { BLUE_KEEP_S: 0, blueFlagCar: () => flagged };
+  let said = 0;
+  const step = () => {
+    tick();
+    while (timers.length) timers.shift()();
+    if (/BLUE FLAG, LET BEA THROUGH/.test(els.announceLive.textContent)) said++;
+    els.announceLive.textContent = "";
+  };
+  flagged = rival; step();
+  flagged = null; step();
+  flagged = rival; step();
+  assert.equal(said, 2, "blue car → none → the same car: two calls");
 });

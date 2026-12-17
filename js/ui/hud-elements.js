@@ -29,6 +29,13 @@ const HudElements = (function () {
   const store = typeof GameStore !== "undefined" ? GameStore.store : null;
   let fullRelative = false;
   let state;
+  // SHOW IN (Bryce 2026-12-17): a per-piece session filter set in ARRANGE HUD, stored as
+  // hudElements.modes {widgetId: key}. Outside its sessions a piece adds its tokens to data-hud-hide;
+  // its on/off preference (isOn) is untouched. MIRROR and the event-driven pieces are not offered.
+  const SHOW_IN = Object.freeze([["all", "ALL MODES", null], ["race", "RACE ONLY", ["race"]],
+    ["no-tt", "NOT IN TT", ["race", "quali", "practice"]], ["tt", "TT ONLY", ["tt"]]]);
+  const showInIds = (wid) => { const w = W.find((x) => x.id === wid); return !w ? [] : w.parts ? w.parts.map((p) => p[0]) : w.toggle ? [w.toggle] : wid === "map" || wid === "gaps" ? [wid] : []; };
+  let modes = {}, session = null;
 
   /** HUD style that decides REL's shipped default. Prefers HudLayout.profile()
    *  (live body class while racing, else the store); falls back in node
@@ -66,6 +73,8 @@ const HudElements = (function () {
   function readState() {
     const raw = (store && store.get(K, null)) ?? defaults();
     fullRelative = raw?.relDetail === "full";
+    modes = {};
+    for (const [wid, key] of Object.entries(raw?.modes || {})) if (showInIds(wid).length && SHOW_IN.some((m) => m[0] === key && m[2])) modes[wid] = key;
     const out = {};
     for (let i = 0; i < ELEMENTS.length; i++) out[ELEMENTS[i][0]] = shippedOf(ELEMENTS[i][0]);
     if (!raw || typeof raw !== "object") return out;
@@ -89,6 +98,7 @@ const HudElements = (function () {
     }
     if (fullRelative) slim.relDetail = "full";
     if (p.panelLayouts) slim.panelLayouts = p.panelLayouts;
+    if (p.modes) slim.modes = p.modes;
     store.set(K, slim);
   }
 
@@ -119,6 +129,7 @@ const HudElements = (function () {
     state = readState();
     if (typeof document === "undefined" || !document.body) return;
     const list = ELEMENTS.filter((e) => state[e[0]] === "off").map((e) => e[0]);
+    for (const wid of Object.keys(modes)) if (!sessionShows(wid)) list.push(...showInIds(wid).filter((t) => t in state && !list.includes(t)));   // map/gaps: GameHud's hud-hide-* classes
     if (list.length) document.body.dataset.hudHide = list.join(" ");
     else delete document.body.dataset.hudHide;
     if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();   // an attribute the fit key cannot see
@@ -126,6 +137,24 @@ const HudElements = (function () {
   }
 
   function isOn(id) { return state[id] !== "off"; }
+  /** Does piece `wid` show in session `s` (default: the live one; null before a session = yes)? */
+  function sessionShows(wid, s = session) {
+    const only = SHOW_IN.find((m) => m[0] === modes[wid])?.[2];
+    return !s || !only || only.includes(s);
+  }
+  const showIn = (wid) => showInIds(wid).length ? modes[wid] || "all" : null;
+  function setShowIn(wid, key) {
+    if (!store || !showInIds(wid).length || !SHOW_IN.some((m) => m[0] === key)) return false;
+    const next = { ...(store.get(K, null) ?? defaults()) }, m = { ...next.modes };
+    if (key === "all") delete m[wid]; else m[wid] = key;
+    if (Object.keys(m).length) next.modes = m; else delete next.modes;
+    const before = applies;
+    store.set(K, next);
+    if (applies === before) apply();
+    return true;
+  }
+  /** GameHud reports the live session ("race" | "quali" | "practice" | "tt", null off track); re-applies on a change. */
+  function setSession(s) { if (s !== session) { session = s || null; apply(); } }
 
   function set(id, on) {
     setMany([id], on);
@@ -167,6 +196,8 @@ const HudElements = (function () {
     }
     if (c.hudHidden || has("hud-hidden")) return result("hidden", "Hidden by Hide HUD");
     if (c.watching || has("bc-on")) return result("hidden", "Hidden by the replay broadcast overlay");
+    const wid = W.find((w) => showInIds(w.id).includes(id))?.id;
+    if (wid && !sessionShows(wid)) return result("hidden", "Hidden in this session by Show in (" + SHOW_IN.find((m) => m[0] === modes[wid])[1] + ")");
     if (profile === "minimal" && MINIMAL_HIDDEN.has(id)) return result("hidden", "Hidden by Minimal HUD style", "display", "pm-hudprofile-sel");
     if ((c.broadcastCamera || has("hud-bcam")) && (CAMERA_HIDDEN.has(id) || (id === "sectors" && profile !== "broadcast"))) return result("hidden", "Hidden by the current broadcast camera");
     if (id === "strat" && (c.timeTrial || c.practice || c.session === "quali")) return result("unavailable", "Strategy is available in races, not this session");
@@ -306,8 +337,8 @@ const HudElements = (function () {
   // Store key `K` stays module-local (settings-export / store use the string).
   // initUI runs here and from the settings gate; tests reach it through _test (#12108 C2).
   return {
-    ELEMENTS, defaults, phone, isOn, set, setMany, apply, profileOf, compactRelative,
-    effective, configure, refreshVisibility: syncChecks,
+    ELEMENTS, SHOW_IN, defaults, phone, isOn, set, setMany, apply, profileOf, compactRelative,
+    showIn, setShowIn, sessionShows, setSession, effective, configure, refreshVisibility: syncChecks,
     state: () => Object.assign({}, state),
     _test: Object.freeze({ initUI }),
   };

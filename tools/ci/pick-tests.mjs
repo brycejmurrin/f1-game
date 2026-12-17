@@ -144,6 +144,9 @@ export const SPECIFIC_RULES = [
   [/^js\/car\//, ["car"], "the car's mesh, livery and parts"],
   [/^js\/garage\/pit-signs\.js/, ["circuits", "sweeps"], "the pit bay signs' atlas + decal: pit-signs.spec.js rides in test:circuits, pit-signs.test.mjs in test:sweeps"],
   [/^js\/garage\//, ["car", "ui"], "the garage bay: the studio scene and the setup sheet the menu specs click through"],
+  // car-studio/ is ES-module code the garage imports at runtime: the F2/F3/GT models, the CAR MODEL row in
+  // Race Settings and its unit tests (car-studio*.test.mjs, tooling-fast); unclaimed before #13203.
+  [/^car-studio\//, ["tooling-fast", "car", "ui"], "the class car models and the CAR MODEL picker the garage and Race Settings import"],
 
   // ── the loop and the driving model ──────────────────────────────────────
   // js/game.js IS the physics — the bicycle model, the friction ellipse, the
@@ -319,9 +322,10 @@ export const SPECIFIC_RULES = [
   [/^js\/net\/scan\.js/, ["lifecycle-unit"], "camera cancellation is an async ownership boundary"],
   [/^js\/net\//, ["net-unit", "net"], "wire logic first (node only, no browser), then the browser session"],
   [/^vendor\/trystero-[^/]+\//, ["net-unit"], "vendored action framing, payload bounds and peer cleanup — net-trystero-api.test.mjs"],
-  // Same-named suite: real-race-script.test.mjs lives in state-unit. The
-  // directory rule below names hooks and lifecycle-unit, which do not run it.
-  [/^js\/data\/real-race-script\.js$/, ["state-unit"], "real-race-script.test.mjs — the OpenF1 script builder"],
+  // The real-race suites live in state-unit: real-race, -script, -tab-no-race and
+  // -tab-gap-refresh all load script, fetch and tab (tests/helpers/eval-real-race.mjs).
+  // The directory rule below names hooks and lifecycle-unit, which do not run them.
+  [/^js\/data\/real-race-(?:script|fetch|tab)\.js$/, ["state-unit"], "real-race*.test.mjs — the OpenF1 script builder, fetch and tab"],
   [/^js\/data\/real-race-[\w-]+\.js$/, ["modes"], "WATCH & DRIVE: real-race.spec.js (modes) is its browser proof"],
   [/^js\/data\//, ["hooks", "lifecycle-unit"], "the hook contracts (data-lifecycle + telemetry-compare ride test:hooks) and the async-lifecycle twins"],
   [/^sw\.js|^manifest\.json/, ["service-worker"], ""],

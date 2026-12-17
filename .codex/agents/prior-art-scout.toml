@@ -6,7 +6,7 @@ developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/prior-art-scout.md`. Its Claude
 frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
-no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp_definition` are the
+no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
@@ -71,6 +71,13 @@ Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/c
 Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so an allowlist can approve it. If a Bash call is denied, mark only that item UNREAD and continue with Read/Grep/Glob; if every route is denied, return your contract block marked UNREAD. Never route around a denial.
 
 ## Filled example — the shape the contract hook accepts
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
 
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 

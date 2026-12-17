@@ -150,8 +150,8 @@ test("layer is silent at an empty battery or with ERS off", () => {
   ctx.currentTime += 0.02;
   ErsLayer.update({ ...loud, t: ctx.currentTime, energy: 0 });
   assert.equal(ErsLayer.deployLevel(), 0, "empty pack silences deploy");
-  assert.equal(ErsLayer.harvestLevel(), 0, "empty pack silences harvest");
-  assert.equal(ErsLayer.sustainLevel(), 0, "empty pack silences boost sustain");
+  assert.equal(ErsLayer.inspect().harvest, 0, "empty pack silences harvest");
+  assert.equal(ErsLayer.inspect().sustain, 0, "empty pack silences boost sustain");
   ctx.currentTime += 0.02;
   ErsLayer.update({ ...loud, t: ctx.currentTime, energy: 1, layerOn: false });
   assert.equal(ErsLayer.deployLevel(), 0, "ERS layer switch off silences deploy");
@@ -165,23 +165,23 @@ test("layer is silent at an empty battery or with ERS off", () => {
 test("boost cue fires once per activation", () => {
   const { ErsLayer, ctx } = layer();
   ErsLayer.update({ t: ctx.currentTime, deploy: 0, energy: 1 });
-  assert.equal(ErsLayer.cueCount(), 0, "idle does not cue");
+  assert.equal(ErsLayer.inspect().cueFired, 0, "idle does not cue");
   ctx.currentTime += 0.05;
   ErsLayer.update({ t: ctx.currentTime, deploy: 1, energy: 1, boost: true });
-  assert.equal(ErsLayer.cueCount(), 1, "rising deploy fires the cue");
+  assert.equal(ErsLayer.inspect().cueFired, 1, "rising deploy fires the cue");
   for (let i = 0; i < 20; i++) {
     ctx.currentTime += 1 / 60;
     ErsLayer.update({ t: ctx.currentTime, deploy: 1, energy: 1, boost: true });
   }
-  assert.equal(ErsLayer.cueCount(), 1, "held boost does not re-fire");
+  assert.equal(ErsLayer.inspect().cueFired, 1, "held boost does not re-fire");
   ctx.currentTime += 0.2;
   ErsLayer.update({ t: ctx.currentTime, deploy: 0, energy: 1, boost: false });
   ctx.currentTime += 0.2;
   ErsLayer.update({ t: ctx.currentTime, deploy: 1, energy: 1, otOn: true });
-  assert.equal(ErsLayer.cueCount(), 2, "a second activation fires once more");
+  assert.equal(ErsLayer.inspect().cueFired, 2, "a second activation fires once more");
   ErsLayer.cueBoost(ctx.currentTime);
-  assert.equal(ErsLayer.cueCount(), 2, "re-arm window swallows a same-tick deployBoost hook");
-  assert.ok(ErsLayer.sustainLevel() > 0, "boost sustain sits under the cue while active");
+  assert.equal(ErsLayer.inspect().cueFired, 2, "re-arm window swallows a same-tick deployBoost hook");
+  assert.ok(ErsLayer.inspect().sustain > 0, "boost sustain sits under the cue while active");
 });
 
 test("ramps use setTargetAtTime and a steady update creates zero nodes", () => {
@@ -261,7 +261,7 @@ test("GameAudio.setEngine drives the layer through the init/update hook", async 
   for (const r of held.splice(0)) r();
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
   GameAudio.startEngine();
-  assert.ok(ErsLayer.attached(), "init/startEngine binds the fixed ERS graph");
+  assert.ok(ErsLayer.inspect().attached, "init/startEngine binds the fixed ERS graph");
   GameAudio.setEngine(0.75, 1, false, 0.75, 6, { deploy: 1, energy: 1 });
   assert.ok(GameAudio.probe.ersLevel() > 0, "setEngine deploy reaches ErsLayer");
   assert.ok(GameAudio.probe.ersAudio() && GameAudio.probe.ersAudio().deploy > 0, "ersAudio() exposes the layer");
@@ -273,18 +273,18 @@ test("GameAudio.setEngine drives the layer through the init/update hook", async 
 test("boost cue respects zero trim and muted ERS cancels an active cue", () => {
   const { ErsLayer: E, ctx, live } = layer();
   E.update({ deploy: 1, energy: 1, boostTune: 0 });
-  assert.equal(E.cueCount(), 0, "zero BOOST level also silences its onset cue");
+  assert.equal(E.inspect().cueFired, 0, "zero BOOST level also silences its onset cue");
   ctx.currentTime += 0.2;
   E.update({ deploy: 0, energy: 1 });
   E.update({ deploy: 1, energy: 1, boostTune: 0.5 });
-  assert.equal(E.cueCount(), 1);
+  assert.equal(E.inspect().cueFired, 1);
   const cueOsc = [...live].find(n => n.kind === "osc" && n.frequency.value === 660);
   const cue = cueOsc.connections[0];
   assert.ok(cue.gain.targets.some(x => x > 0 && x < 0.01), "half-level onset is below 0.01 gain");
   const cancels = cue.gain.cancels;
   E.update({ deploy: 1, energy: 1, layerOn: false });
   assert.equal(E.deployLevel(), 0);
-  assert.equal(E.sustainLevel(), 0);
+  assert.equal(E.inspect().sustain, 0);
   assert.equal(cue.gain.value, 0);
   assert.equal(cue.gain.cancels, cancels + 1, "muting cancels the outstanding cue envelope");
 });
@@ -301,14 +301,14 @@ test("a pause/resume with deploy still held does not re-fire the boost cue (#688
   const { ErsLayer: E, ctx } = layer();
   const frame = () => E.update({ t: ctx.currentTime, deploy: 1, energy: 1, layerOn: true, speed: 0.75 });
   frame();
-  assert.equal(E.cueCount(), 1, "precondition: the first activation chirps once");
+  assert.equal(E.inspect().cueFired, 1, "precondition: the first activation chirps once");
   E.silence(ctx.currentTime);   // pause: stopEngine
   ctx.currentTime += 30;        // far longer than CUE_REARM
   frame();                      // resume, deploy still held
-  assert.equal(E.cueCount(), 1, "no second chirp on resume");
+  assert.equal(E.inspect().cueFired, 1, "no second chirp on resume");
   E.update({ t: ctx.currentTime += 0.5, deploy: 0, energy: 1, layerOn: true, speed: 0.75 });
   E.update({ t: ctx.currentTime += 0.5, deploy: 1, energy: 1, layerOn: true, speed: 0.75 });
-  assert.equal(E.cueCount(), 2, "a genuine new activation after release still chirps");
+  assert.equal(E.inspect().cueFired, 2, "a genuine new activation after release still chirps");
 });
 
 test("ERS reuses pitch and gain tolerances while tracking deploy pitch through mute", () => {

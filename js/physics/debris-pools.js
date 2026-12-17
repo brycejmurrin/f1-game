@@ -83,7 +83,6 @@ let _lastForce = 0;      // max real force magnitude seen last tick (status)
 // ── A2: marbles (separate seeded sub-pool, cosmetic only — never touches grip) ─
 let _marbles = [];       // fixed pool: { body, live, restT, spawnTick, scale }
 let _marbleCap = 0;
-let _marbleSeq = 0;      // deterministic marble spawn sequence
 let _marbleRoll = 0;     // hot tyreMarble calls (the roll seed)
 
 // ── A3: clippable near-apex cones (dynamic, punted one-way by kinematic mirrors) ─
@@ -127,7 +126,7 @@ function build(track, cars) {
     // `s` is the arc the shard was thrown from, stamped on spawn — the hazard
     // query's projection hint (see projectHazard). Nothing else reads it, so it
     // is safe to be approximate; it is a search seed, never a position.
-    _slots.push({ body, live: false, scale: (hx + hz) * 5.0, restT: 0, spawnTick: 0, s: 0, sourceCars: null });
+    _slots.push({ body, live: false, scale: (hx + hz) * 5.0, restT: 0, spawnTick: 0, s: 0, sourceCars: null, restPose: null });
   }
   // A2: marble sub-pool — created AFTER the debris pool (fixed insertion order →
   // determinism). Tiny high-friction, low-restitution cuboids: they settle and
@@ -146,7 +145,7 @@ function build(track, cars) {
         .setMass(0.05 + r() * 0.08).setFriction(1.1).setRestitution(0.05),
       body);
     body.setEnabled(false);
-    _marbles.push({ body, live: false, restT: 0, spawnTick: 0, scale: h / MARBLE_REF_SCALE });
+    _marbles.push({ body, live: false, restT: 0, spawnTick: 0, scale: h / MARBLE_REF_SCALE, restPose: null });
   }
   // A3: near-apex cones — created AFTER the marble pool (fixed order). Dynamic
   // bodies that settle on the road trimesh from t=0 (deterministic, no RNG) and
@@ -187,7 +186,7 @@ function drop() {
 // The pools' half of DebrisWorld.reset(): the deterministic counters.
 function reset() {
   _seq = 0; _spawnedTotal = 0; _lastImpact = null;
-  _marbleSeq = 0; _marbleRoll = 0; _furnBuilt = false; _lastForce = 0;
+  _marbleRoll = 0; _furnBuilt = false; _lastForce = 0;
   _panelSeq = 0; _panelsBroken = 0;   // B2 counters (bodies torn down in drop)
 }
 
@@ -318,6 +317,15 @@ function burst(n, sev) {
   return k;
 }
 
+// The first value rng32(seed) would return (mulberry32, js/core/mat4.js), without
+// allocating its closure. Must stay bit-identical to rng32(seed)() — the
+// determinism pin in debris-step-skip.test.mjs compares the two.
+function _firstDraw(seed) {
+  const a = ((seed | 0) + 0x6D2B79F5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 // A2 game-side hook (called near the combined-slip block for player + AI). m =
 // { lock: axFrac 0..1, slip: max |slip angle| rad, speed: m/s }. Emits a marble
 // only under real lock-up / slide, rate-limited by a seeded stream (NO
@@ -333,8 +341,9 @@ function tyreMarble(c, m) {
   const seed = (Math.imul(W.tick + 1, 0x9E3779B1) ^ Math.imul(ci + 1, 0x85EBCA6B)
               ^ Math.imul(++_marbleRoll, 0xC2B2AE35)
               ^ (Math.floor((m.slip || 0) * 997) | 0)) | 0;
+  if (_firstDraw(seed) > 0.25) return;    // rate-limit: 75 % of hot calls stop here, no closure (#13061 D3)
   const r = rng32(seed);
-  if (r() > 0.25) return;                 // rate-limit
+  r();                                    // replay the gate draw: spawnMarble sees the same stream as before
   spawnMarble(c, m, r);
 }
 
@@ -377,7 +386,6 @@ function spawnMarble(c, m, r) {
   b.setRotation(_q, true);
   slot.live = true; slot.restT = 0; slot.spawnTick = W.tick; slot.restPose = null;
   W.posed();   // tyreMarble may re-seat a slot before the next world solve
-  _marbleSeq++;
 }
 
 function spawnImpact(imp, track) {

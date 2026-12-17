@@ -6,7 +6,7 @@ developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/gardener.md`. Its Claude
 frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
-no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp_definition` are the
+no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
@@ -32,10 +32,15 @@ Every number about a JS symbol (callers, consumer files, copies, free names) com
 row cites it. Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp". The call shapes are skill
 `code-nav`; the grep boundary is `.claude/rules/js-nav.md` (its one home).
 
-1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job).
+0. The lsp tool arrives deferred: load it first with ToolSearch `select:mcp__apex-lsp__lsp`.
+1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job). A single-factory
+   file (one `create(G)`) gives no job map (its jobs live inside the factory): Read it at offsets instead. A big
+   file's outline prints `[omitted N lines …]`: reread the full rows with `output_read` on its `artifact.path`.
 2. `lsp` op `references` / `callers` with `files: true`: fan-in per file. A `G.<member>` with one consumer module is
    state parked on `G`. A module that destructures `const {…} = G` hides consumers: re-check a "1 consumer" by Grep.
-3. `lsp {op: "symbols", query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`).
+3. `lsp {op: "symbols", query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`). It takes only
+   `query`, `limit` and `offset` (no `path`): the search is repo-wide, so keep the rows whose path starts with your slice.
+   Query an exact name (`fmtLap`), not a stem (`fmt` returns ~100 rows).
 4. `lsp {op: "definition", body: true}` on each suspected twin: a true copy, or one rule spelled two ways (say which).
 5. `lsp` op `hover` on a seam a move would cross (implicit `any`); `lsp_diagnostics` only on a file you were asked about.
 
@@ -68,4 +73,25 @@ re-emit every row in your final message; before your last two turns, deliver wha
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
 If a Bash call is denied, mark only that item UNREAD and continue with the LSP tools, Read, Grep and Glob; if every route is denied, return your contract block marked UNREAD. Never route around a denial.
+
+## Filled example — the shape the contract hook accepts
+
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp symbols fmtLap = 4 defs
+covered: js/ui/dom.js js/ui/hud.js
+not covered: none
+measured: none
+tools used: lsp 14 · grep 3 · read 6
+```
 '''

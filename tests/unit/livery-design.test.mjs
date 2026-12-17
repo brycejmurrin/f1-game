@@ -503,8 +503,8 @@ test("optional colour inheritance and palette selection stay accessible through 
   loadDom(ctx);   // Dom.paintPressed (#9662): dom.js loads long before this module
   vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
     + 'let paletteKey = null; const paletteColours = () => new Map([["#ff0000","PRIMARY"], ["#00ff00","ACCENT"]]);'
-    + fnSource(sheet, "const refreshPalettes = (drag) => {")
-    + ';\nfunction applyPreview(drag) { refreshPalettes(drag); }\n'
+    + fnSource(sheet, "const refreshPalettes = (drag, dragKey) => {")
+    + ';\nfunction applyPreview(drag, key) { refreshPalettes(drag, key); }\n'
     + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx);
   const row = vm.runInContext('colorRow("NOSE CAP", "nose", true)', ctx);
   const input = row.querySelector("input"), none = row.querySelector("button");
@@ -537,8 +537,8 @@ test("a colour drag tick moves at most two chip marks across 45 palette rows (#1
   ctx.COLS = cols;
   vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
     + 'let paletteKey = null; const paletteColours = () => new Map(COLS.map((c) => [c, c]));'
-    + fnSource(sheet, "const refreshPalettes = (drag) => {")
-    + ';\nfunction applyPreview(drag) { refreshPalettes(drag); }\n'
+    + fnSource(sheet, "const refreshPalettes = (drag, dragKey) => {")
+    + ';\nfunction applyPreview(drag, key) { refreshPalettes(drag, key); }\n'
     + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx, { filename: absSrc("js/garage/setup-sheet.js") });
   const rows = [];
   const colorRow = vm.runInContext("colorRow", ctx);
@@ -568,6 +568,45 @@ test("a colour drag tick moves at most two chip marks across 45 palette rows (#1
     for (const b of rows[i].querySelectorAll("button").filter((x) => x.dataset.csColour))
       assert.equal(b.classList.contains("active"), b.dataset.csColour === want, `row ${i} ${b.dataset.csColour}`);
   }
+});
+
+test("a colour drag tick reads only the dragged row's chips, never the palette key (#13027 m1)", () => {
+  const dom = makeDom(), draft = {}, cols = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
+  for (let i = 0; i < 30; i++) draft["k" + i] = cols[i % cols.length];
+  const ctx = vm.createContext({ document: dom.document, d: draft, LIV_ROW_HINT: {},
+    palRows: [], deps: [], surfaceControls: null, flushLivPreview() {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/livery-design-editor.js"), "utf8"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
+  const sheet = source("js/garage/setup-sheet.js");
+  loadDom(ctx);
+  ctx.COLS = cols; ctx.keyBuilds = 0;
+  vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
+    + 'let paletteKey = null; const paletteColours = () => { keyBuilds++; return new Map(COLS.map((c) => [c, c])); };'
+    + fnSource(sheet, "const refreshPalettes = (drag, dragKey) => {")
+    + ';\nfunction applyPreview(drag, key) { refreshPalettes(drag, key); }\n'
+    + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx, { filename: absSrc("js/garage/setup-sheet.js") });
+  const colorRow = vm.runInContext("colorRow", ctx), rows = [];
+  for (let i = 0; i < 30; i++) rows.push(colorRow("ROW " + i, "k" + i, false));
+  vm.runInContext("refreshPalettes(false)", ctx);
+  // Count every read of a chip's colour: the walk's one per-chip read.
+  const chipsOf = (r) => r.querySelectorAll("button").filter((b) => b.dataset.csColour);
+  let reads = 0;
+  for (const r of rows) for (const chip of chipsOf(r)) {
+    const hex = chip.dataset.csColour, ds = chip.dataset;
+    Object.defineProperty(ds, "csColour", { get: () => { reads++; return hex; }, configurable: true });
+  }
+  const row = 7, input = rows[row].querySelector("input");
+  const perRow = chipsOf(rows[row]).length;
+  assert.equal(perRow, cols.length);
+  ctx.keyBuilds = 0;
+  for (const hex of ["#0000ff", "#123456", "#ff00ff"]) {
+    reads = 0;
+    input.value = hex; input.oninput();
+    assert.equal(reads, perRow, `one drag tick read ${reads} chips; the dragged row has ${perRow} (all rows: ${perRow * rows.length})`);
+    for (const b of chipsOf(rows[row])) assert.equal(b.classList.contains("active"), b.dataset.csColour === hex);
+  }
+  assert.equal(ctx.keyBuilds, 0, "a drag tick builds no palette key");
+  input.onchange();
+  assert.equal(ctx.keyBuilds, 1, "the change event rebuilds once");
 });
 
 test("needDeflectors runs appearanceParts once while the style fields stay put (#12477 R7)", () => {
@@ -804,6 +843,28 @@ test("lumArr and LiveryTex lum are one sRGB relative luminance (50 colours, out-
   assert.equal(lumArr([1, 1, 1]), 1);
   assert.equal(lumArr([0, 0, 0]), 0);
   for (const bad of [null, undefined, "#ffffff", 0.5, {}, [], [0.1, 0.2]]) assert.equal(lumArr(bad), null, JSON.stringify(bad));
+});
+
+// #13030: sync() disabled pattern-row controls by re-querying every button and input on each tick.
+test("pattern row controls are cached across drag syncs (#13030)", () => {
+  const { root, editor, click } = editorFixture();
+  const rows = Array.from(root.querySelectorAll(".tune-row, .cs-liv-ed-row"));
+  const ctlScans = new Map();
+  for (const row of rows) {
+    const all = row.querySelectorAll.bind(row);
+    row.querySelectorAll = (sel) => {
+      if (sel === "button, input") ctlScans.set(row, (ctlScans.get(row) || 0) + 1);
+      return all(sel);
+    };
+  }
+  for (let i = 0; i < 5; i++) editor.changed(true);
+  for (const row of rows) assert.ok((ctlScans.get(row) || 0) <= 1, "at most one control listing per row across five drag syncs");
+  const repeat = root.querySelectorAll("input").find((input) => input.dataset.livField === "patternRepeat");
+  const left = root.querySelectorAll("button").find((b) => b.textContent === "LEFT");
+  click("GRADIENT"); assert.equal(repeat.disabled, true); assert.equal(left.disabled, true);
+  click("WRAP"); assert.equal(left.disabled, false);
+  click("HONEYCOMB"); assert.equal(repeat.disabled, false);
+  click("STRIPE"); assert.equal(repeat.disabled, true); assert.equal(left.disabled, true);
 });
 
 // #10710 H3: every slider input tick queued its own explain(), which re-queries every row and its buttons. A drag now

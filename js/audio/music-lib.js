@@ -365,12 +365,15 @@ window.MusicLib = (function () {
 
   // render stays module-local: every caller is inside this IIFE. Outside code
   // uses MusicLib.refresh / init / list / clear / add / remove / retry /
-  // playbackStatus. health is a TEST SEAM (no game caller): unit tests read a
-  // row's failure state through it; the UI reads the same map in render.
+  // playbackStatus. _test holds the seams with no game caller (#13134 m3):
+  // health (a row's failure state; the UI reads the same map in render),
+  // count and available.
   return {
     init, list, add, remove, clear, refresh, playbackStatus, retry,
-    health: (id) => health.has(id) ? Object.assign({}, health.get(id)) : null,
-    count() { return cache.length; },
-    available() { return usable; },
+    _test: Object.freeze({
+      health: (id) => health.has(id) ? Object.assign({}, health.get(id)) : null,
+      count() { return cache.length; },
+      available() { return usable; },
+    }),
   };
 })();

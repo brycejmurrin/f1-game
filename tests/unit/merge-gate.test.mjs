@@ -17,7 +17,7 @@ import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict,
+  memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
@@ -1130,6 +1130,82 @@ test("--trusted: only the rows no PR code decides (GitHub reads only), no throw-
   assert.equal(logs.at(-1), `= merge-gate passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok memory=ok ci-proof=500:1:2 pr=#7 sha=${HEAD} tip=${TIP}`);
   f.checks[1].status = "in_progress";
   assert.equal(main(["--pr", "7", "--sha", HEAD, "--trusted"], { ...f.deps, log: () => {} }), 3, "CI running is waiting");
+});
+
+// ---- #12295 (retro R14): --quick, the trusted rows from GitHub GET reads only, in seconds ----------------------
+
+test("--quick: the trusted rows from GitHub GETs only — no merge, tip gate, credit fetch or train verify; never writes", () => {
+  const f = fakes();
+  const seen = [];
+  const request = (p, o) => { seen.push([p, o?.method || "GET"]); return f.deps.request(p, o); };
+  const never = (what) => () => { throw new Error(`--quick must not run ${what}`); };
+  const deps = { ...f.deps, request, localMerge: never("the local merge"), tipCheck: never("the tip gate"), credit: never("the credit fetch"), trainCheck: never("the train verify"), root: ROOT };
+  const v = evaluate({ pr: 7, ...deps, quick: true });
+  assert.equal(v.ok, true, JSON.stringify(v.rows));
+  assert.equal(v.quick, true);
+  assert.deepEqual(Object.keys(v.rows), TRUSTED_ROWS, "no gen, ratchets or retest row");
+  assert.equal(v.ciProof, "", "a preview proves nothing to land.yml post");
+  assert.ok(seen.length && seen.every(([, m]) => m === "GET"), "GET reads only");
+  // Pages lags the tip: the full gate would run the tip-gate worktree; --quick WAITs the base row instead.
+  f.pages.runs[0].head_sha = "p".repeat(40);
+  const lag = evaluate({ pr: 7, ...deps, quick: true });
+  assert.equal(lag.rows.base.ok, false);
+  assert.equal(lag.rows.base.pending, true, lag.rows.base.evidence);
+  assert.equal(lag.waiting, true);
+  assert.deepEqual(f.tipCalls, [], "the throwing tipCheck stand-in proves the tip gate never ran");
+  f.pages.runs[0].head_sha = TIP;
+  // CI still running: no D-045 credit (it fetches with git); the ci row just WAITs.
+  f.checks[1].status = "in_progress";
+  const running = evaluate({ pr: 7, ...deps, quick: true });
+  assert.equal(running.rows.ci.pending, true);
+  f.checks[1].status = "completed";
+  // A train: the fold proof is git, so its car rows WAIT rather than pass or refuse.
+  f.pull.head.ref = "train/20261217T0000-1-2";
+  const train = evaluate({ pr: 7, ...deps, quick: true });
+  for (const k of ["config", "raise", "memory"]) assert.equal(train.rows[k].pending, true, `${k}: ${train.rows[k].evidence}`);
+  f.pull.head.ref = "cursor/x";
+  assert.deepEqual(f.calls, [], "the PR's scripts never run");
+});
+
+test("--quick: quickDeps refuses any non-GET request and stands in for every git dependency", () => {
+  const calls = [];
+  const q = quickDeps({ request: (p, o) => (calls.push(p), { json: {} }) });
+  assert.deepEqual(q.request("issues/7/labels", { method: "POST" }), { error: `${QUICK_NO_GIT}: refused POST issues/7/labels` });
+  assert.deepEqual(q.request("issues/7/comments", { method: "post" }), { error: `${QUICK_NO_GIT}: refused post issues/7/comments` });
+  assert.deepEqual(q.request("pulls/7"), { json: {} });
+  assert.deepEqual(calls, ["pulls/7"], "a write never reaches the transport");
+  assert.equal(q.root, null, "ratchet ceilings read through Contents, not the local object store");
+  assert.throws(() => q.localMerge(), { message: `${QUICK_NO_GIT}: no local merge` });
+  assert.deepEqual(q.tipCheck(), { error: `${QUICK_NO_GIT} (no tip-gate worktree)` });
+  assert.deepEqual(q.credit(), { none: `${QUICK_NO_GIT} (no git fetch for D-045 credit)` });
+  assert.equal(q.trainCheck().pending, true);
+});
+
+test("main --quick: rows then a `quick` summary land.yml's title grep never matches; write flags refused", () => {
+  const f = fakes();
+  const logs = [], notes = [];
+  const writes = [];
+  const deps = { ...f.deps, log: (l) => logs.push(l), note: (l) => notes.push(l), write: (...a) => writes.push(a) };
+  assert.equal(main(["--pr", "7", "--sha", HEAD, "--quick"], deps), 0);
+  assert.deepEqual(logs.slice(0, -1).map((l) => l.split(":")[0]), TRUSTED_ROWS.map((k) => `= gate ${k}`));
+  assert.equal(logs.at(-1), `= merge-gate quick passed — open=ok hold=ok plan=ok ci=ok base=ok config=ok raise=ok memory=ok pr=#7 sha=${HEAD} tip=${TIP} skipped=gen,ratchets,retest`);
+  assert.ok(!logs.some((l) => l.startsWith("= merge-gate passed")), "never the gate's own pass title");
+  assert.equal(notes[0].endsWith("PR #7 --quick: reading GitHub"), true, notes[0]);
+  assert.deepEqual(writes, [], "no file written");
+  f.pull.body = "## Plan\n- [ ] still open\n";
+  logs.length = 0;
+  assert.equal(main(["--pr", "7", "--quick"], deps), 2, "a refused row exits 2");
+  assert.equal(logs.at(-1), `= merge-gate quick refused — open=ok hold=ok plan=FAIL ci=ok base=ok config=ok raise=ok memory=ok pr=#7 sha=${HEAD} tip=${TIP} skipped=gen,ratchets,retest`);
+  f.pull.body = "## Plan\n- [x] done\n";
+  f.checks[1].status = "in_progress";
+  assert.equal(main(["--pr", "7", "--quick"], deps), 3, "CI running is waiting");
+  f.checks[1].status = "completed";
+  for (const flag of [["--trusted"], ["--json", "g.json"], ["--cache-out", "c.json"], ["--local-cache", "c.json"], ["--queue-candidate"]]) {
+    logs.length = 0;
+    assert.equal(main(["--pr", "7", "--quick", ...flag], deps), 1, flag[0]);
+    assert.equal(logs.at(-1), `= merge-gate error — --quick is read-only GitHub reads: drop ${flag[0]}`);
+  }
+  assert.equal(main(["--pr", "7", "--quick"], { ...deps, request: () => ({ error: "HTTP 403", rateLimited: true }) }), 4, "quota backoff");
 });
 
 test("--trusted reports quota solely from transport metadata", () => {
@@ -4808,8 +4884,8 @@ test("#9340 row G: the red-train watch runs only on a same-repo train PR, from t
   assert.equal(CI.jobs["train-red-watch"], undefined, "never back in ci.yml: pages.yml calls ci.yml with a read-only token");
   assert.ok(!CI.jobs["ci-verdict"].needs.includes("train-red-watch"));
   const WATCH = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/train-red-watch.yml"), "utf8"));
-  assert.deepEqual(WATCH.on.pull_request.types, ["opened", "synchronize", "reopened"], "starts with the train's CI run");
-  assert.deepEqual(WATCH.on.pull_request.branches, [DEPLOY_BRANCH]);
+  // #13184 D5: the train's own CI run starts it; a car's CI (234 skipped runs/24 h as a pull_request listener) starts nothing.
+  assert.deepEqual(WATCH.on, { workflow_run: { workflows: ["CI"], types: ["requested"], branches: ["train/**"] } }, "starts with the train's CI run");
   assert.deepEqual(WATCH.permissions, {}, "the workflow token grants nothing; the job asks for its own");
   const job = WATCH.jobs["train-red-watch"];
   assert.equal(job.needs, undefined, "starts at once");
@@ -4827,14 +4903,15 @@ test("#9340 row G: the red-train watch runs only on a same-repo train PR, from t
   const watch = job.steps.find((st) => /leg-early-exit\.mjs --watch "\$PR"/.test(st.run || ""));
   assert.ok(watch, "the watch step");
   assert.equal(watch["continue-on-error"], true, "advisory: never reds CI");
-  assert.equal(watch.env.PR, "${{ github.event.pull_request.number }}");
-  assert.equal(watch.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}", "finds the train's ci.yml run by its head");
-  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game" } = {}) =>
-    Boolean(evalTemplate(job.if, { github: { event_name: "pull_request", head_ref: ref, repository: "brycejmurrin/f1-game",
-      event: { pull_request: { head: { repo: { full_name: repo } } } } } }));
+  assert.equal(watch.env.PR, "${{ github.event.workflow_run.pull_requests[0].number }}");
+  assert.equal(watch.env.HEAD_SHA, "${{ github.event.workflow_run.head_sha }}", "finds the train's ci.yml run by its head");
+  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game", event = "pull_request" } = {}) =>
+    Boolean(evalTemplate(job.if, { github: { event_name: "workflow_run", repository: "brycejmurrin/f1-game",
+      event: { workflow_run: { event, head_branch: ref, head_repository: { full_name: repo } } } } }));
   assert.equal(on(), true, "a same-repo train PR is watched");
   assert.equal(on({ ref: "claude/x" }), false, "a car's red is the car's own");
   assert.equal(on({ repo: "someone/fork" }), false, "never a fork's head");
+  assert.equal(on({ event: "push" }), false, "only a train PR's CI run");
   const red = { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true", red: "9" } } };
   assert.equal(!!ghExpr(LAND.jobs.train.if, { ...red, needs: { kick_defer: { outputs: {} } } }), true, "the red kick builds the train");
   assert.equal(ghExpr(LAND.concurrency.group, red), "land-red-train", "a plain kick never replaces a pending red kick");

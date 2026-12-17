@@ -49,6 +49,9 @@ only `--desktop` (1280x720 mouse) or `--viewport WxH` changes it.
 Who owns a row (tune-row, set-row, the pause sheet and its chips): [references/loop.md §Who owns a row](references/loop.md#who-owns-a-row).
 An edit that changes nothing on screen: a LATER `@layer` or a more specific rule wins (loop.md §3).
 
+**Gallery first (D-006):** before a visual change merges, gather references, then show Bryce ONE living gallery
+whose shots visibly differ (before/after at his 852x393 window), not only in box metrics.
+
 ## Hard don'ts
 
 1. **Hide `#game` before shooting.** A live canvas starves the compositor (survey-ui-matrix).

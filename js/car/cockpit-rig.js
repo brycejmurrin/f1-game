@@ -7,10 +7,26 @@ let _gfx = null;
 // A null createMesh (lost GLX context, before its reload) is remembered per
 // builder with the context-lost state it failed under: the per-frame getters
 // skip the CPU build until init, a new key, or that state changes (a restore
-// without a reload retries once) (#11841 B1). null = no failure held.
+// without a reload retries once) (#11841 B1). null = no failure held; a not-lost null is
+// never held, it retries next call (#13098 m1: GLX nulls before ctxLost() flips).
 let _wheelFail = null, _dashFail = null, _cabinFail = null;
 const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
-function init(gfx) { _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; }
+// The class wheel and gloves are freed on the OLD backend first, so _gfx moves after _dropClass.
+function init(gfx) { _dropClass(true); _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; _heldNull.clear(); if (_classMod && !_classMod.cockpitWheel) _classMod = null; }
+// The instrument getters' shared memo (#13098 m2): a mesh is cached in cache[key]; a null under a
+// lost context is held (car-mesh's m1 stamp: only a lost null, never a not-lost one), so the
+// per-frame caller skips the CPU build until ctxLost() flips; a not-lost null retries next call.
+// Callers test cache[key] first, so a hit allocates no build closure.
+const _heldNull = new Map();   // cache → Set of keys whose build returned null while lost
+function _memoMesh(cache, key, build) {
+  const held = _heldNull.get(cache);
+  if (held && held.has(key) && _lostNow()) return null;
+  const m = build();
+  if (m) cache[key] = m;
+  if (!m && _lostNow()) { if (held) held.add(key); else _heldNull.set(cache, new Set([key])); }
+  else if (held) held.delete(key);
+  return m || null;
+}
 const _colKeys = new WeakMap();
 function colKey3(c) {
   if (!c) return "-";
@@ -431,8 +447,56 @@ function getCockpitWheel(liv, style) {
   }
   _wheelHands(out, acc, c1);
   cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
-  _wheelFail = cockpitWheelMesh ? null : _lostNow();
+  _wheelFail = cockpitWheelMesh || !_lostNow() ? null : true;
   return cockpitWheelMesh;
+}
+// F2 / F3 WHEELS (#12955): car-studio/race.mjs cockpitWheel, imported on the first frame one is picked, never
+// before. null until it is built: the caller draws the F1 wheel meanwhile, and for good after a failed import.
+// Studio metres x CLASS_SCALE = rig units, so its grips sit in the rig's gloves (getCockpitHands).
+const CLASS_IDS = { f2: "F2", f3: "F3" }, CLASS_SCALE = 1.4;
+let _classMod = null, _classWheel = null, _classKey = "", _handsMesh = null;
+// Frees the class wheel (and, on a re-init, the gloves) on the backend that built them; a dead context or a
+// backend with no freeMesh frees nothing and never throws (review #12955).
+function _dropClass(hands) {
+  try { if (_classWheel && _gfx && _gfx.freeMesh) _classWheel.release(); } catch (e) { Log.warn("game", "F2/F3 wheel release failed", e); }
+  _classWheel = null; _classKey = "";
+  if (!hands) return;
+  try { if (_handsMesh && _gfx && _gfx.freeMesh) _gfx.freeMesh(_handsMesh); } catch (e) { Log.warn("game", "F2/F3 gloves release failed", e); }
+  _handsMesh = null;
+}
+function useClassModule(m) { _classMod = m; _dropClass(false); }
+function classWheel(style, profile) {
+  const id = CLASS_IDS[style];
+  if (!id) return null;
+  if (_classMod === null) {
+    _classMod = false;
+    const fail = (e) => { _classMod = {}; Log.warn("game", "F2/F3 cockpit wheel unavailable", e); };
+    try { import(new URL("car-studio/race.mjs", document.baseURI).href).then((m) => { if (_classMod === false) _classMod = m; }, fail); }
+    catch (e) { fail(e); }
+  }
+  if (!_classMod || !_classMod.cockpitWheel) return null;
+  const key = id + "|" + (profile && profile.key);
+  if (key !== _classKey) {
+    _dropClass(false); _classKey = key;
+    try { _classWheel = _classMod.cockpitWheel(id, { surfaces: CarMaterials.SURFACES, profile }); }
+    catch (e) { Log.warn("game", "F2/F3 cockpit wheel build failed", e); }
+  }
+  return _classWheel;
+}
+// The rig's gloves alone, for a wheel that brings none.
+function getCockpitHands() {
+  if (!_handsMesh && _gfx) { const out = { pos: [], nrm: [], col: [], idx: [] }; _wheelHands(out); _handsMesh = _gfx.createMesh(_rigMaterials(out)); }
+  return _handsMesh;
+}
+const _classHub = new Float32Array(16), _classRead = { rpm: 0, v: 0, gear: 10, mph: false };
+// mat: the rolled wheel matrix (rig units); v: the dash speed already in the player's units, 0..999.
+function drawClassWheel(w, mat, paint, display, c, v, mph) {
+  for (let i = 0; i < 16; i++) _classHub[i] = i < 12 ? mat[i] * CLASS_SCALE : mat[i];
+  const R = _classRead;
+  R.rpm = ((c.rpm || PhysicsConsts.IDLE_RPM) - PhysicsConsts.IDLE_RPM) / (PhysicsConsts.MAX_RPM - PhysicsConsts.IDLE_RPM);
+  // Gear as the F1 wheel reads it (c.gear); no speed-literal reverse test (vstd-invariant).
+  R.v = v; R.gear = c.gear || 10; R.mph = !!mph;
+  w.draw(_gfx, _classHub, paint, display, M4.mulTo, R);
 }
 // STEERING LOCK. The wheel used to roll a fixed 0.80 rad (±46 deg) at full
 // steer, behind a second λ6 damp stacked on the already-damped steerVis: a
@@ -473,7 +537,7 @@ function getCockpitDash() {
   for (const side of [-1,1]) for (let i=0;i<4;i++)
     _rigRounded(out,side*(0.22+i*0.026),-0.080,0.298,0.012,0.078,0.008,0.003,DARK);
   cockpitDashMesh = _gfx.createMesh(_rigHero(_rigMaterials(out)));
-  _dashFail = cockpitDashMesh ? null : _lostNow();
+  _dashFail = cockpitDashMesh || !_lostNow() ? null : true;
   return cockpitDashMesh;
 }
 // The bodywork an interior adds around its seat, CAR-LOCAL (the frame the body
@@ -695,7 +759,7 @@ function getCockpitCabin(kind, liv) {
   }
 
   _cabinMesh = _gfx.createMesh(_rigMaterials(out));
-  _cabinFail = _cabinMesh ? null : _lostNow();
+  _cabinFail = _cabinMesh || !_lostNow() ? null : true;
   return _cabinMesh;
 }
 // One shared physical needle, transformed per instrument without allocating
@@ -722,11 +786,11 @@ function drawClassicTelemetry(mat,c,kph,opt) {
 // CLASSIC's aeroscreen glass, drawn with an alpha material (car-draw.js _glassOpts).
 const _glassMeshes = {};
 function getCockpitGlass(kind) {
-  if (_glassMeshes[kind]) return _glassMeshes[kind];
-  const out = { pos: [], nrm: [], col: [], idx: [] }, G = [0.55, 0.62, 0.70], back = [0, 0.55, -0.83];
-  for (const q of _classicScreen().panels) _rigQuad(out, q[0], q[1], q[2], q[3], back, G);
-  _glassMeshes[kind] = _gfx.createMesh(out);
-  return _glassMeshes[kind];
+  return _glassMeshes[kind] || _memoMesh(_glassMeshes, kind, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] }, G = [0.55, 0.62, 0.70], back = [0, 0.55, -0.83];
+    for (const q of _classicScreen().panels) _rigQuad(out, q[0], q[1], q[2], q[3], back, G);
+    return _gfx.createMesh(out);
+  });
 }
 const _ledMeshes = {};
 // THE SHIFT LIGHTS ARE THE BIGGEST THING ON THE WHEEL. At 3.4 mm the fifteen
@@ -746,16 +810,16 @@ const LED_ROWS = { std: { y: 0.082, half: 0.077, r: 0.005 }, gt: { y: 0.076, hal
 // standard row onto its own LCD — gets the standard one.
 function getLedStrip(lit, style) {
   const rowId = LED_ROWS[style] ? style : "std", key = rowId + lit;
-  if (_ledMeshes[key]) return _ledMeshes[key];
-  const out = { pos: [], nrm: [], col: [], idx: [] }, row = LED_ROWS[rowId];
-  const COLS = [[0.2,1.3,0.35],[1.2,0.82,0.12],[0.35,0.55,1.5]];
-  const count = Math.round(Math.max(0, Math.min(8, lit)) / 8 * 15);
-  for (let i = 0; i < 15; i++) {
-    const col = lit === 9 ? [0.35,0.55,1.5] : i < count ? COLS[Math.floor(i/5)] : [0.055,0.06,0.065];
-    _rigDisc(out, -row.half + i * row.half / 7, row.y, -0.030, row.r, 8, col);
-  }
-  _ledMeshes[key] = _gfx.createMesh(out);
-  return _ledMeshes[key];
+  return _ledMeshes[key] || _memoMesh(_ledMeshes, key, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] }, row = LED_ROWS[rowId];
+    const COLS = [[0.2,1.3,0.35],[1.2,0.82,0.12],[0.35,0.55,1.5]];
+    const count = Math.round(Math.max(0, Math.min(8, lit)) / 8 * 15);
+    for (let i = 0; i < 15; i++) {
+      const col = lit === 9 ? [0.35,0.55,1.5] : i < count ? COLS[Math.floor(i/5)] : [0.055,0.06,0.065];
+      _rigDisc(out, -row.half + i * row.half / 7, row.y, -0.030, row.r, 8, col);
+    }
+    return _gfx.createMesh(out);
+  });
 }
 
 // Wheel telemetry (7-seg readouts, ERS/aero/OT lamps, pedal plate, the 2000s wheel): moved verbatim from
@@ -774,37 +838,38 @@ function _seg7Layout(h, w, t, q) {
 // 7-seg GEAR digit, wheel-local on the LCD centre (cached per gear).
 const _gearMeshes = {};
 function getGearDigit(g) {
-  if (_gearMeshes[g]) return _gearMeshes[g];
-  const out = { pos: [], nrm: [], col: [], idx: [] };
-  const GRN = [1.3, 0.65, 0.12];   // original orange gear, with gentler bloom
-  const h = 0.030, w = h * 0.55, t = h * 0.16, q = h / 4, cy = 0.022, cz = -0.0335;
-  const L = _seg7Layout(h, w, t, q);
-  const seg = _SEG7[g % 10];
-  for (let i = 0; i < 7; i++) if (seg[i])
-    _rigBox(out, 0.014 + L[i][1], cy + L[i][0], cz, L[i][2], L[i][3], 0.006, GRN);
-  _gearMeshes[g] = _gfx.createMesh(out);
-  return _gearMeshes[g];
+  return _gearMeshes[g] || _memoMesh(_gearMeshes, g, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    const GRN = [1.3, 0.65, 0.12];   // original orange gear, with gentler bloom
+    const h = 0.030, w = h * 0.55, t = h * 0.16, q = h / 4, cy = 0.022, cz = -0.0335;
+    const L = _seg7Layout(h, w, t, q);
+    const seg = _SEG7[g % 10];
+    for (let i = 0; i < 7; i++) if (seg[i])
+      _rigBox(out, 0.014 + L[i][1], cy + L[i][0], cz, L[i][2], L[i][3], 0.006, GRN);
+    return _gfx.createMesh(out);
+  });
 }
 const _spdMeshes = {};
 function getSpeedDigit(d) {
-  if (_spdMeshes[d]) return _spdMeshes[d];
-  const out = { pos: [], nrm: [], col: [], idx: [] };
-  const CYN = [0.20, 1.2, 1.2];
-  const h = 0.017, w = h * 0.55, t = h * 0.16, q = h / 4;
-  const L = _seg7Layout(h, w, t, q);
-  const seg = _SEG7[d % 10];
-  for (let i = 0; i < 7; i++) if (seg[i])
-    _rigBox(out, L[i][1], L[i][0], 0, L[i][2], L[i][3], 0.006, CYN);
-  _spdMeshes[d] = _gfx.createMesh(out);
-  return _spdMeshes[d];
+  return _spdMeshes[d] || _memoMesh(_spdMeshes, d, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    const CYN = [0.20, 1.2, 1.2];
+    const h = 0.017, w = h * 0.55, t = h * 0.16, q = h / 4;
+    const L = _seg7Layout(h, w, t, q);
+    const seg = _SEG7[d % 10];
+    for (let i = 0; i < 7; i++) if (seg[i])
+      _rigBox(out, L[i][1], L[i][0], 0, L[i][2], L[i][3], 0.006, CYN);
+    return _gfx.createMesh(out);
+  });
 }
-let _ersBarMesh = null;
+// The one-off instrument meshes (ERS bar, aero bars, OT lamps), keyed by name in one _memoMesh cache.
+const _oneMeshes = {};
 function getErsBar() {
-  if (_ersBarMesh) return _ersBarMesh;
-  const out = { pos: [], nrm: [], col: [], idx: [] };
-  _rigBox(out, 0, 0.023, 0, 0.008, 0.046, 0.004, [0.25, 1.25, 0.5]);  // anchored at y=0
-  _ersBarMesh = _gfx.createMesh(out);
-  return _ersBarMesh;
+  return _oneMeshes.ers || _memoMesh(_oneMeshes, "ers", () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    _rigBox(out, 0, 0.023, 0, 0.008, 0.046, 0.004, [0.25, 1.25, 0.5]);  // anchored at y=0
+    return _gfx.createMesh(out);
+  });
 }
 function addAeroLamp(out, state) {
   const COL = state === 2 ? [0.30, 1.75, 2.20]      // X-MODE: the cyan the HUD chip uses
@@ -812,15 +877,14 @@ function addAeroLamp(out, state) {
             : [0.10, 0.10, 0.13];                   // dark: no zone here, or nothing to do
   _rigBox(out, 0.082, 0.024, -0.031, 0.019, 0.019, 0.003, COL);
 }
-let _aeroBarBg = null, _aeroBarFill = null;
 function getAeroBar(fill) {
-  if (fill ? _aeroBarFill : _aeroBarBg) return fill ? _aeroBarFill : _aeroBarBg;
-  const out = { pos: [], nrm: [], col: [], idx: [] };
-  const W = 0.030;
-  _rigBox(out, W / 2, 0, 0, W, 0.005, 0.003, fill ? [0.30, 1.75, 2.20] : [0.05, 0.06, 0.08]);
-  const m = _gfx.createMesh(out);
-  if (fill) _aeroBarFill = m; else _aeroBarBg = m;
-  return m;
+  const key = fill ? "aeroFill" : "aeroBg";
+  return _oneMeshes[key] || _memoMesh(_oneMeshes, key, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    const W = 0.030;
+    _rigBox(out, W / 2, 0, 0, W, 0.005, 0.003, fill ? [0.30, 1.75, 2.20] : [0.05, 0.06, 0.08]);
+    return _gfx.createMesh(out);
+  });
 }
 // The per-frame wheel extras — anything that needs live car state and would
 // otherwise cost the caller a draw call per part. Kept here rather than in
@@ -840,12 +904,11 @@ function _retroMotionReduced() {
     || (typeof document !== "undefined" && !!document.documentElement && document.documentElement.dataset.motion === "reduce");
 }
 function _retroDigit(n) {
-  if(!_retroDigits[n]) {
+  return _retroDigits[n] || _memoMesh(_retroDigits, n, () => {
     const out={pos:[],nrm:[],col:[],idx:[]},L=_seg7Layout(.011,.006,.0013,.00275);
     for(let j=0;j<7;j++)if(_SEG7[n][j])_rigBox(out,L[j][1],L[j][0],0,L[j][2],L[j][3],.001,[.58,.82,.40]);
-    _retroDigits[n]=_gfx.createMesh(out);
-  }
-  return _retroDigits[n];
+    return _gfx.createMesh(out);
+  });
 }
 // #5387 primeRace: each retro digit x4 places, at the caller's zero matrix.
 function primeRetroDigits(m) { for (let n = 0; n <= 9; n++) for (let k = 0; k < 4; k++) _gfx.draw(_retroDigit(n), m, _AX_FX); }
@@ -884,7 +947,9 @@ const _wheelStatus = [], _pedalFill = [];
 const PEDAL_X = [-0.049, -0.008], PEDAL_WIDTH = 0.028;
 function getWheelStatus(mph, lamp = -1) {
   const unit = (mph ? 1 : 0) + (lamp + 1) * 2;
-  if (_wheelStatus[unit]) return _wheelStatus[unit];
+  return _wheelStatus[unit] || _memoMesh(_wheelStatus, unit, () => _buildWheelStatus(mph, lamp));
+}
+function _buildWheelStatus(mph, lamp) {
   const out = { pos: [], nrm: [], col: [], idx: [] };
   _rigLabel(out, mph ? "MPH" : "KPH", -.034, .001, -.037, .0013, [.35, .75, .78]);
   for (let i = 0; i < PEDAL_X.length; i++) {
@@ -898,7 +963,7 @@ function getWheelStatus(mph, lamp = -1) {
     }
   }
   if (lamp >= 0) addAeroLamp(out, lamp);
-  return (_wheelStatus[unit] = _gfx.createMesh(out));
+  return _gfx.createMesh(out);
 }
 function drawPedalFill(mat, i, demand) {
   if (!(demand > 0)) return;
@@ -931,16 +996,15 @@ function primeWheelExtras(m) {
   _gfx.draw(getAeroBar(false), m, _AX_FX); _gfx.draw(getAeroBar(true), m, _AX_FX);
   _AX_PULSE.alpha = 0.65; _gfx.draw(getAeroBar(true), m, _AX_PULSE);
 }
-let _otArmedMesh = null, _otActiveMesh = null;
 function getOtLamp(active) {
-  if (active ? _otActiveMesh : _otArmedMesh) return active ? _otActiveMesh : _otArmedMesh;
-  const out = { pos: [], nrm: [], col: [], idx: [] };
-  _rigBox(out, -0.082, 0.024, -0.031, 0.019, 0.019, 0.003, active ? [1.6, 0.5, 2.2] : [1.2, 1.2, 1.3]);
-  const m = _gfx.createMesh(out);
-  if (active) _otActiveMesh = m; else _otArmedMesh = m;
-  return m;
+  const key = active ? "otActive" : "otArmed";
+  return _oneMeshes[key] || _memoMesh(_oneMeshes, key, () => {
+    const out = { pos: [], nrm: [], col: [], idx: [] };
+    _rigBox(out, -0.082, 0.024, -0.031, 0.019, 0.019, 0.003, active ? [1.6, 0.5, 2.2] : [1.2, 1.2, 1.3]);
+    return _gfx.createMesh(out);
+  });
 }
-  return { init, colKey3, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
+  return { init, colKey3, classWheel, useClassModule, getCockpitHands, drawClassWheel, CLASS_SCALE, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,
     LED_ROWS, COCKPIT_WHEELS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits };

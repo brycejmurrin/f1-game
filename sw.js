@@ -58,6 +58,10 @@ const OPTIONAL_ASSET_MS = 4000;
 // a longer window because the install fails on it, and a stall rejects exactly
 // as a network error does.
 const ESSENTIAL_ASSET_IDLE_MS = 15000;
+// The two shell reads (version.json, index.html) re-arm that idle window per
+// body chunk; this caps the whole read so a trickle can never hold install open
+// for good (#13222). ~390 KB in 3 min is ~2 KB/s: only a dead link exceeds it.
+const SHELL_READ_CEILING_MS = 180000;
 // A dev host serves the committed shell, whose asset tags all read `?v=dev`
 // (see the fetch handler). Playwright pages run on 127.0.0.1, so the suite
 // exercises this branch; the deployed site never does.
@@ -424,12 +428,8 @@ let _cacheNamePromise = null;
 let _cacheNameKnown = null;
 function currentCacheName() {
   if (_cacheNamePromise) return _cacheNamePromise;
-  _cacheNamePromise = fetch("version.json", { cache: "no-store" })
-    .then((r) => {
-      if (!r || !r.ok) throw new Error("Unable to read the deployed build");
-      return r.json();
-    })
-    .then((v) => {
+  _cacheNamePromise = readShellFile("version.json", (r) => r.json(), "Unable to read the deployed build")
+    .then(({ body: v }) => {
       if (isKillFlag(v)) throw Object.assign(new Error("Service worker retired by version.json swKill"), { swKill: true });
       const build = Number(v && v.build);
       if (!Number.isSafeInteger(build) || build <= 0) throw new Error("Invalid deployed build");
@@ -597,13 +597,14 @@ async function matchPreferCurrent(req, accept, found) {
   }
   try {
     // A different worker may have created a new generation since the order was
-    // memoised. A rejected legacy entry can mask that new hit in an all-cache lookup.
-    if (!accept) return await caches.match(req);
+    // memoised: walk only the names the loop above did not try (#13091 R5; an
+    // all-cache caches.match re-searched every one of them), and a rejected legacy
+    // entry can mask that new hit in an all-cache lookup.
     for (const name of await caches.keys()) {
       if (ordered.includes(name)) continue;
       let hit;
       try { hit = await caches.match(req, { cacheName: name }); } catch (_) { continue; }
-      if (hit && await accept(hit)) return hit;
+      if (hit && (!accept || await accept(hit))) return hit;
     }
   } catch (_) { /* cache unavailable: let the caller use the network */ }
 }
@@ -1262,6 +1263,8 @@ async function precacheAssetLists() {
     "learn/replay.css",
     "learn/sandbox.js",
     "learn/sandbox.css",
+    "learn/lab-shell.css",
+    "learn/lab-shell.js",
     "learn/chassis/index.html",
     "learn/chassis/lab.js",
     "learn/suspension/index.html",
@@ -1307,9 +1310,7 @@ async function precacheAssetLists() {
     "locales/manifest.json",
     // /@gen-shell:sw-optional
   ]);
-  const shell = await fetch("index.html", { cache: "no-store" });
-  if (!shell || !shell.ok) throw new Error("Unable to fetch the application shell");
-  const html = await shell.text();
+  const { res: shell, body: html } = await readShellFile("index.html", (r) => r.text(), "Unable to fetch the application shell");
   // ONE shell download seeds both shell keys: "./" and "index.html" are the
   // same document, and the install used to fetch it three times (this parse
   // plus one per key). A fresh Response per key, built from these bytes, also
@@ -1419,20 +1420,38 @@ async function cacheRequiredAsset(cache, url) {
 // query), so the bytes are checked against the key before they are trusted.
 // Every lazy file a deploy did not change then costs a CacheStorage copy, not
 // the network (R3-PHONE-8: ~1.9 MB gzip per deploy on a returning phone).
-async function reuseHashed(cache, url) {
+async function reuseHashed(cache, url, skip) {
   const want = /\?v=([0-9a-f]{12})$/.exec(url);
   const subtle = typeof crypto !== "undefined" && crypto && crypto.subtle;
   if (!want || !subtle) return false;
-  try {
-    const old = await caches.match(url);
-    if (!old || !old.ok) return false;
-    if (old.headers.get(VERIFIED_HASH_HEADER) === want[1]) { await cache.put(url, old); return true; }
+  return reuseFirstGood(cache, url, skip, async (old) => {
+    if (old.headers.get(VERIFIED_HASH_HEADER) === want[1]) return old;
     const body = await old.arrayBuffer();
     const hex = Array.from(new Uint8Array(await subtle.digest("SHA-256", body)), (b) => b.toString(16).padStart(2, "0")).join("");
-    if (hex.slice(0, 12) !== want[1]) return false;
-    await cache.put(url, stampVerified(url, new Response(body, { status: 200, headers: old.headers })));
-    return true;
-  } catch (_) { return false; }   // the network path below still runs
+    return hex.slice(0, 12) === want[1] ? stampVerified(url, new Response(body, { status: 200, headers: old.headers })) : null;
+  });
+}
+// EVERY OTHER GENERATION'S COPY IS TRIED, NOT ONLY THE FIRST (#13066 R4). caches.match(url) answers with the
+// first hit across all caches, so one stale copy that failed `accept` ended the reuse while a newer generation
+// held good bytes, and the file was downloaded again. Walks cacheOrder() (newest first) one cache at a time,
+// leaving out `skip` (the generation being filled), and puts the first copy `accept` returns.
+async function reuseFirstGood(cache, url, skip, accept) {
+  try {
+    let names;
+    try { names = await cacheOrder(); } catch (_) { names = []; }
+    // A generation another worker created after the memoised order is still tried, last (as matchPreferCurrent's fallback).
+    names = names.concat((await caches.keys()).filter((n) => !names.includes(n)));
+    for (const n of names) {
+      if (n === skip) continue;
+      let good = null;
+      try {
+        const old = await caches.match(url, { cacheName: n });
+        if (old && old.ok) good = await accept(old);
+      } catch (_) { /* this copy is unreadable: try the next generation */ }
+      if (good) { await cache.put(url, good); return true; }
+    }
+  } catch (_) { /* the network path below still runs */ }
+  return false;
 }
 
 // A PATH-PINNED FILE ANOTHER GENERATION HOLDS IS NOT DOWNLOADED AGAIN EITHER (#5007).
@@ -1440,14 +1459,9 @@ async function reuseHashed(cache, url) {
 // the path, so the copy any apex26-* cache keeps is this deploy's file. Before
 // this, the three.js island (~1.2 MB raw) re-downloaded at every deploy.
 const PATH_PINNED = /^(?:vendor\/[a-z0-9_-]+-\d+\.\d+\.\d+\/|assets\/fonts\/[^/?]+\.woff2$)/;
-async function reusePinned(cache, url) {
+async function reusePinned(cache, url, skip) {
   if (!PATH_PINNED.test(url) || url.includes("?")) return false;
-  try {
-    const old = await caches.match(url);
-    if (!old || !old.ok) return false;
-    await cache.put(url, old);
-    return true;
-  } catch (_) { return false; }   // the network path still runs
+  return reuseFirstGood(cache, url, skip, (old) => old);
 }
 
 // A CACHE-FIRST HIT FROM AN OLDER GENERATION IS PROMOTED (#7076 17c). Install copies
@@ -1533,7 +1547,11 @@ async function carryEntry(cache, req, old) {
     // the headers, so an unchanged body is never read.
     const same = res.status === 304 || (res.ok && (etag ? res.headers.get("ETag") === etag : res.headers.get("Last-Modified") === modified));
     if (same) { idle.clear(); await cache.put(req, old); return; }
-    if (!res.ok || url.search) return;                             // removed, or a keyed file that changed: drop
+    // Only a 404 / 410 says the deploy removed the file. A 5xx or 429 is the
+    // network or the host failing for now: keep the old copy, as a no-answer does.
+    if (res.status === 404 || res.status === 410) return;          // removed: drop
+    if (!res.ok) { idle.clear(); await cache.put(req, old); return; }
+    if (url.search) return;                                        // a keyed file that changed: drop
     // Changed: the new body, idle-bounded per chunk; a stall keeps the old copy.
     let fresh = null;
     try { fresh = await readIdle(res, idle); } catch (_) { fresh = null; }
@@ -1554,6 +1572,9 @@ async function carryRuntime(cache, name) {
   // table does not name keeps the revalidated carry below.
   const assets = new Map();
   for (const k of sources) {
+    // A sweep can delete k after the keys() read above; open() would recreate it empty
+    // and leave it until the next sweep (#13064 R7). has() never creates a cache.
+    if (!await caches.has(k)) continue;
     const src = await caches.open(k);
     for (const req of await src.keys()) {
       const url = new URL(req.url);
@@ -1626,7 +1647,39 @@ function idleDeadline(ms = OPTIONAL_ASSET_MS) {
     timer = setTimeout(() => { timer = null; if (ctrl) ctrl.abort(); fire(null); }, ms);
   };
   arm();
-  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear };
+  const expire = () => { clear(); if (ctrl) ctrl.abort(); fire(null); };
+  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear, expire };
+}
+// THE TWO SHELL READS ARE IDLE-BOUNDED (#13063 R3): version.json (currentCacheName)
+// and index.html (precacheAssetLists) are no-store reads that install and
+// repairGeneration wait on. A stalled request or body used to hold the install
+// open for good; now each waits at most ESSENTIAL_ASSET_IDLE_MS for the headers,
+// then the body is read chunk by chunk with that idle window re-armed per chunk
+// (#13222: a TOTAL body window failed a slow but moving ~390 KB index.html on
+// weak cellular, and a first install then had no offline shell). A stall, or
+// the whole read passing SHELL_READ_CEILING_MS, aborts and rejects like a
+// network error. Returns { res, body } with body = parse(res) of an ok answer.
+async function readShellFile(url, parse, failMsg) {
+  const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
+  let overCeiling = false;
+  const ceiling = setTimeout(() => { overCeiling = true; idle.expire(); }, SHELL_READ_CEILING_MS);
+  const stalled = () => new Error(overCeiling
+    ? url + " read exceeded " + SHELL_READ_CEILING_MS + " ms"
+    : url + " read stalled for " + ESSENTIAL_ASSET_IDLE_MS + " ms");
+  try {
+    const init = { cache: "no-store" };
+    if (idle.signal) init.signal = idle.signal;
+    // The abort this timer fires is the stall itself, not a second error.
+    const sent = fetch(url, init).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    const res = await Promise.race([sent, idle.expired]);
+    if (res === null) throw stalled();   // idle.expired, or the fetch its abort ended
+    if (!res || !res.ok) throw new Error(failMsg);
+    // An engine with no body stream reads under one idle window (readIdle). An
+    // abort can reject the pending read() instead of letting expired win: still a stall.
+    const buffered = await readIdle(res, idle).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    if (!buffered) throw stalled();
+    return { res: buffered, body: await parse(buffered) };
+  } finally { idle.clear(); clearTimeout(ceiling); }
 }
 // Reads an ok response's body chunk by chunk, re-arming `idle` on each one, and
 // returns an in-memory copy (null on a stall). Buffered, the later digest and
@@ -1690,14 +1743,17 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
 // concurrent requests against the same connection the page was still loading
 // through; a small pool gets the same total throughput without starving first
 // paint. Rejections still propagate, so an essential miss fails the install
-// exactly as before.
+// exactly as before. The first rejection also stops every worker from taking a
+// new item: the install has failed, and its target generation may already be
+// an orphan that dropFailedGeneration is deleting (#13063 R1).
 async function pooled(items, limit, fn) {
-  let next = 0;
+  let next = 0, failed = false;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     for (;;) {
+      if (failed) return;
       const i = next++;
       if (i >= items.length) return;
-      await fn(items[i]);
+      try { await fn(items[i]); } catch (e) { failed = true; throw e; }
     }
   });
   await Promise.all(workers);
@@ -1729,7 +1785,7 @@ async function precacheGeneration(onName) {
   const stampKey = (u) => u + "?v=" + (lazyV.get(u) || build);
   const required = urls.essential.filter((u) => !isShell(u)).concat(urls.optional.filter(isRequiredLazy).map(stampKey));
   await Promise.all(["./", "index.html"].map((u) => cache.put(u, urls.shellResponse())));
-  await pooled(required, 6, async (u) => { if (!(await reuseHashed(cache, u)) && !(await reusePinned(cache, u))) await cacheRequiredAsset(cache, u); });
+  await pooled(required, 6, async (u) => { if (!(await reuseHashed(cache, u, name)) && !(await reusePinned(cache, u, name))) await cacheRequiredAsset(cache, u); });
   // version.json was read twice (the cache name, then the precached copy): a deploy between the reads leaves
   // this generation holding another build's version.json. Retryable, never settled.
   const vres = await cache.match("version.json");
@@ -1771,13 +1827,13 @@ async function precacheGeneration(onName) {
   let optionalMissed = 0, firstMissed = "";
   for (const pool of [critical, background]) {
     await pooled(pool, 4, async (u) => {
-      if (!(await reuseHashed(cache, u)) && !(await reusePinned(cache, u)) && !(await cacheOptionalAsset(cache, u)) && !optionalMissed++) firstMissed = u;
+      if (!(await reuseHashed(cache, u, name)) && !(await reusePinned(cache, u, name)) && !(await cacheOptionalAsset(cache, u)) && !optionalMissed++) firstMissed = u;
     });
   }
   // Runtime-only doors (WGX, designer, XR, camera editors) are never fetched
   // here, but a door the player opened keeps its file across a deploy that
   // left its content hash alone (#5007): a CacheStorage copy, never the network.
-  await pooled(urls.optional.filter(isRuntimeOnlyOptional).map(stampKey), 4, (u) => reuseHashed(cache, u));
+  await pooled(urls.optional.filter(isRuntimeOnlyOptional).map(stampKey), 4, (u) => reuseHashed(cache, u, name));
   try { await carryRuntime(cache, name); } catch (e) { swLog("warn", "runtime carry: " + errMsg(e)); }
   if (optionalMissed) swLog("warn", "precache: " + optionalMissed + " of " + stamped.length + " optional assets not cached (first: " + firstMissed + ")");
   await cache.put(OFFLINE_STATUS_URL, new Response(JSON.stringify({
@@ -1843,6 +1899,9 @@ self.addEventListener("install", (event) => {
 // re-runs it anyway; hashed entries already present are reused, not refetched.
 const REPAIR_RETRY_MS = 10 * 60 * 1000;
 let _repair = null, _repairOk = "", _repairFailedAt = -Infinity;
+// A force asked for while a normal attempt is in flight runs once that attempt ends,
+// instead of joining it and losing the flag (#13064 R6).
+let _repairForced = false, _repairForceNext = false;
 function ownBuild() {
   try { return Number(new URL(self.location.href).searchParams.get("v")); } catch (_) { return NaN; }
 }
@@ -1858,12 +1917,25 @@ async function repairGeneration(force) {
   _repairOk = name;
   return true;
 }
+function repairOnce(force) {
+  return repairGeneration(force)
+    .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; });
+}
 function maybeRepair(force) {
-  if (!_repair) {
-    _repair = repairGeneration(force === true)
-      .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; })
-      .finally(() => { _repair = null; });
+  const forced = force === true;
+  if (_repair) {
+    if (forced && !_repairForced) _repairForceNext = true;
+    return _repair;
   }
+  _repairForced = forced;
+  _repair = repairOnce(forced)
+    .then(async (done) => {
+      if (!_repairForceNext) return done;
+      _repairForceNext = false;
+      _repairForced = true;
+      return (await repairOnce(true)) || done;
+    })
+    .finally(() => { _repair = null; _repairForced = false; _repairForceNext = false; });
   return _repair;
 }
 
@@ -2019,12 +2091,12 @@ async function pruneVoiceCache(cache, incomingId) {
   const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]));
   await Promise.all(keys.filter((r) => !keep.has(voiceIdOf(r))).map((r) => cache.delete(r)));
 }
-// One more persona, not the id we are trying to store. Used when the put still
-// throws QuotaExceededError after the pre-put prune: the .json can fit in the
-// slot a small pack left, and the .bin that follows it does not (#10879).
 function isQuotaExceeded(err) {
   return !!err && (err.name === "QuotaExceededError" || err.code === 22);
 }
+// One more persona, not the id we are trying to store. Used when the put still
+// throws QuotaExceededError after the pre-put prune: the .json can fit in the
+// slot a small pack left, and the .bin that follows it does not (#10879).
 async function evictOldestOtherVoice(cache, keepId) {
   const keys = await cache.keys();
   const last = new Map();
@@ -2053,7 +2125,9 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       // a slow CacheStorage write may hold a successful download hostage.
       const copy = res.clone();
       cacheWrite = (async () => {
-        if (fixedCache) {
+        // A forced reload (voice-pack.js after a digest failure) must replace a bad
+        // copy that shares the network's ETag (#13064 R10).
+        if (fixedCache && req.cache !== "reload") {
           const tag = copy.headers.get("etag");
           const had = tag && await matchFixed(req, fixedCache);
           if (had && had.headers.get("etag") === tag) return;
@@ -2245,6 +2319,10 @@ self.addEventListener("fetch", (event) => {
   if (_killed) return;   // retired: the network answers until this page navigates away
   maybeSweep(event, req.mode === "navigate");
 
+  // APEX HD CONTENT IS NETWORK-ONLY (#7919 C0): no respondWith, no cache write, so no generation (and no carry into
+  // the next one) ever holds assets/hd/ bytes. Only GfxQuality.hdUrl() asks for them, on an APEX desktop.
+  if (isHdAsset(url.pathname)) return;
+
   // STREAMED MUSIC ASKS FOR BYTE RANGES (perf-memory M-4b). A phone plays
   // assets/music/ through an <audio> element (js/audio/soundtrack.js
   // streamMusic), and media elements fetch with `Range:` — Safari requires a
@@ -2255,10 +2333,6 @@ self.addEventListener("fetch", (event) => {
   // never fetches a whole track to cache — the cost is that streamed music does
   // not play offline (it skips, then stops); the desktop decode path's plain
   // fetch is still cached as before.
-  // APEX HD CONTENT IS NETWORK-ONLY (#7919 C0): no respondWith, no cache write, so no generation (and no carry into
-  // the next one) ever holds assets/hd/ bytes. Only GfxQuality.hdUrl() asks for them, on an APEX desktop.
-  if (isHdAsset(url.pathname)) return;
-
   if (url.pathname.includes("/assets/music/") && req.headers && req.headers.get && req.headers.get("range")) return;
 
   // Network-first for the HTML shell + version.json: the existing "SHELL

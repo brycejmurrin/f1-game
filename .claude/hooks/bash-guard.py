@@ -15,6 +15,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      on its own line (the agent cards say so), else it is refused with the exact resend (never rewritten, #9348).
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
+     Unpushed work stays: no `git reset --hard <rev>` and no `git checkout -B` / `git switch -C` of the current branch
+     while it is ahead of its upstream (#13184 D1: a refused push, then a reset, dropped two units of work).
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
      forms through `gh api`, for every session; one exception: the orchestrator cancels a run with
      `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` (Bryce 2026-12-01). Never force-cancel.
@@ -27,10 +29,15 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
-  6. a poll: a simple `sleep N` with N ≥ 20, a bare `gh run watch` or `gh run view --watch`, and any
-     for/while/until whose body runs sleep, ci-watch.mjs, `gh api`, `gh run` or wait-for.mjs. A one-shot `gh api`
-     GET stays. CI waits with subscribe_github_ci; a local floor is one shot of
-     `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9`.
+  6. a poll: a simple `sleep N` with N ≥ 20, a bare `gh run watch` or `gh run view --watch`, any loop whose body
+     runs sleep or a watching ci-watch.mjs / wait-for.mjs, and a repeat loop (while/until, not `while read`) that
+     runs `gh api`, `gh run`, curl or wget. A `for` over a word list and a `while read` loop are finite reads. A
+     one-shot `gh api` GET stays. CI waits with subscribe_pr_activity (Cursor: subscribe_github_ci); a long sleep
+     chained to a read of a log or a task's .output gets the own-task message (the task wakes you).
+  7. `git push` runs alone: no pipe, redirect or chained command but `cd` (AGENTS.md loop step 6; settings.json
+     denies `git push -u origin <branch> <anything>`), with tools/ci/push.mjs as the piped-output route.
+
+Every refusal ends with FINAL: a refusal is final for that command (retro 2026-12-17 A-R8).
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
@@ -63,8 +70,15 @@ GUARD_ROOTS = [".claude/hooks/", ".claude/settings.json", ".githooks/", "tools/h
                ".codex/hooks"]
 
 
-def refuse(msg):
-    sys.stderr.write("BLOCKED: " + msg + "\n")
+# Retro 2026-12-17 A-R8/B-R3/C-R4: refused calls were re-sent verbatim, or re-worded to the same effect. Every refusal
+# says so. A hook sees only its own refusals, never a classifier's, so it keeps no denial state of its own.
+FINAL = (" This refusal is final for this command: do not resend it, verbatim or re-worded to the same effect. Take the "
+         "route named above, or report the refusal (skill steward references/denials.md).")
+
+
+def refuse(msg, final=True):
+    msg = msg.rstrip()
+    sys.stderr.write("BLOCKED: " + msg + (("" if msg.endswith((".", ")")) else ".") + FINAL if final else "") + "\n")
     sys.exit(2)
 
 
@@ -377,12 +391,61 @@ def rule_commit(cmds):
         if sub == "push" and not has_help(args) and push_hits_deploy(args):
             refuse("git push to the deploy branch (%s): it lands by PR through the gate ruleset (AGENTS.md §Git branch & deploy). "
                    "Push your own branch with 'git push -u origin <branch>' and add 'land'." % DEPLOY_BRANCH)
+        ahead = discards_branch(sub, args, git_dir_arg(c.argv)) if sub in ("reset", "checkout", "switch") else 0
+        if ahead:
+            refuse("git %s would drop %d commit(s) this branch has not pushed (#13184 D1). Push them first ('git push -u origin "
+                   "<branch>'); a refused push is a denial to report, and the work is kept as a patch: post "
+                   "'git format-patch @{u}..' on the PR before anything else (skill steward references/denials.md)." % (sub, ahead))
         if sub == "push" and not has_help(args):
             why = push_unsafe(args)
             if why:
                 refuse("git push %s: never (AGENTS.md rule 12 and §Git branch & deploy: never force-push or --no-verify; .githooks/pre-push is the "
                        "push gate). Push your own branch plainly with 'git push -u origin <branch>'; a conflict is cured by "
                        "'node tools/ci/sync-pr.mjs <branch>', a merge commit, never a rewrite." % why)
+
+
+def git_dir_arg(argv):
+    """The directory a `git -C <dir>` runs in (relative to CWD), else CWD."""
+    d, i = CWD or os.getcwd(), 1
+    while i < len(argv) - 1 and argv[i].startswith("-"):   # git's global options only, never the subcommand's
+        if argv[i] == "-C":
+            d = os.path.join(d, argv[i + 1])
+        i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env") else 1
+    return d
+
+
+def git_out(cwd, *args):
+    try:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def discards_branch(sub, args, cwd):
+    """'git reset --hard <rev>' / 'git checkout -B <current>' / 'git switch -C <current>' while the current branch has
+    commits its upstream lacks: the count, else 0. No upstream, no branch or an unreadable repo reads 0 (the seatbelt
+    judges only what it can see)."""
+    if has_help(args):
+        return 0
+    if sub == "reset":
+        if "--hard" not in args:
+            return 0
+        revs = [a for a in args if not a.startswith("-") and a != "--"]
+        if not revs or revs[0] in ("HEAD", "@"):
+            return 0                                  # resets the tree to HEAD: no commit is lost
+    elif sub in ("checkout", "switch"):
+        flag = "-B" if sub == "checkout" else "-C"
+        long_flag = "--force-create" if sub == "switch" else None
+        names = [args[i + 1] for i, a in enumerate(args[:-1]) if a == flag or (long_flag and a == long_flag)]
+        names += [a.split("=", 1)[1] for a in args if long_flag and a.startswith(long_flag + "=")]
+        names += [a[2:] for a in args if a.startswith(flag) and len(a) > 2]
+        if not names or names[0] != git_out(cwd, "symbolic-ref", "--short", "-q", "HEAD"):
+            return 0                                  # another branch: the current one keeps its commits
+    else:
+        return 0
+    n = git_out(cwd, "rev-list", "--count", "@{u}..HEAD")
+    return int(n) if n and n.isdigit() else 0
 
 
 def push_unsafe(args):
@@ -647,18 +710,55 @@ def protected_files_of(path):
 # exist yet. WRITTEN maps the absolute path of each file an EARLIER command of this call writes from a heredoc
 # (`cat > F <<'EOF'`, not in the gh call's own pipeline) to that body, so the guard judges the text the post will send.
 # CWD expands `$PWD` / `${PWD}`; UNREAD names why the last body could not be read, for the refusal.
-WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV = {}, None, False, "", {}
+# MOVED is the working directory an earlier `cd` of this call set: None (no cd), an absolute path (#12317: every cd
+# before it had a literal absolute target), or CD_UNKNOWN (a computed or relative target, pushd / popd, or a cd the
+# caller's shell may not keep: one in a subshell, a substitution, a pipeline or a background job).
+CD_UNKNOWN = object()
+WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV, SCRIPT = {}, None, None, "", {}, ""
 
 
-def local_path(p):
-    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded (None after a `cd` in this call), relative
-    paths against the hook's cwd. None when it holds any other expansion, which the guard cannot evaluate."""
-    if MOVED and not p.startswith("/"):
-        return None                          # a cd / pushd / popd earlier in this call moved $PWD and the relative base
-    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: CWD or os.getcwd(), p)
+def _forks(text, cmds):
+    """True when the call has a subshell `( … )` or a background `&` (heredoc bodies and quoted words left out): a cd
+    there may not move the caller's shell, so no cd of this call is trusted."""
+    for c in cmds:
+        for h in c.heredocs or []:
+            text = text.replace(h, "")
+    text = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "", text)
+    return bool(re.search(r"(?<![$<>=])\(", text) or re.search(r"(?<![&>|])&(?![&>])", text))
+
+
+def cd_state(cmds, upto):
+    """The directory the cds among cmds[:upto] leave the caller's shell in (see MOVED)."""
+    base = None
+    for c in cmds[:upto]:
+        if c.prog in ("pushd", "popd"):
+            return CD_UNKNOWN
+        if c.prog != "cd":
+            continue
+        args = [a for a in c.argv[1:] if a != "--"]
+        alone = sum(1 for x in cmds if x.pipe == c.pipe) == 1
+        if c.nested or not alone or _forks(SCRIPT, cmds) or len(args) != 1 or not args[0].startswith("/") \
+                or re.search(r"[$`~*?\[\\]", args[0]):
+            return CD_UNKNOWN
+        base = os.path.normpath(args[0])
+    return base
+
+
+_NOW = object()
+
+
+def local_path(p, moved=_NOW):
+    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded, relative paths against the directory the
+    call's earlier literal absolute `cd` set, else the hook's cwd (`moved`: a cd_state, default MOVED). None after a
+    cd the guard cannot follow, or when `p` holds any other expansion, which the guard cannot evaluate."""
+    moved = MOVED if moved is _NOW else moved
+    if moved is CD_UNKNOWN and not p.startswith("/"):
+        return None                          # a cd / pushd / popd it cannot follow moved $PWD and the relative base
+    base = moved if isinstance(moved, str) else (CWD or os.getcwd())
+    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: base, p)
     if re.search(r"[$`~]", p):
         return None
-    return os.path.normpath(os.path.join(CWD or os.getcwd(), p))
+    return os.path.normpath(os.path.join(base, p))
 
 
 def read_file(p):
@@ -667,7 +767,7 @@ def read_file(p):
     path = local_path(p)
     if path is None:
         UNREAD = ("%s holds an expansion the guard cannot evaluate (only $PWD is expanded), or is relative after a cd "
-                  "in the same call" % p)
+                  "in the same call that is not one literal absolute path (cd /abs/dir is followed)" % p)
         return None
     try:
         disk = open(path, encoding="utf8").read()
@@ -688,14 +788,14 @@ def read_file(p):
 def set_written(cmds, i):
     """Point field_values at what cmds[:i] wrote, and at literal assignments up to cmds[i]."""
     global WRITTEN, MOVED, ASSIGN_ENV
-    MOVED = any(x.prog in ("cd", "pushd", "popd") for x in cmds[:i])
+    MOVED = cd_state(cmds, i)
     WRITTEN = heredoc_writes(cmds, i)
     ASSIGN_ENV = literal_env(cmds, i)
 
 
 # Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
 # interpreter …) or any other output redirect in the call means the heredoc is not the last word on F, so none is read.
-QUIET = {"cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
+QUIET = {"cd", "cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
 
 
 def heredoc_writes(cmds, upto):
@@ -713,14 +813,14 @@ def heredoc_writes(cmds, upto):
             not any(x in ("-o", "--output") or x.startswith("--output=") for x in c.argv)
         if (c.prog not in QUIET and not gh_quiet) or (outs and not is_cat):
             return {}
-    for c in cmds[:upto]:
+    for j, c in enumerate(cmds[:upto]):
         if c.prog != "cat" or c.argv != ["cat"] or c.pipe == me.pipe or len(c.heredocs) != 1:
             continue
         tgt = [t for op, t in c.redirs if op in (">", ">|", "1>")]
         lit = (getattr(c, "heredoc_literal", None) or [False])[0]
         if len(tgt) != 1 or not [op for op, _ in c.redirs if op in ("<<", "<<-")]:
             continue
-        path = local_path(tgt[0])
+        path = local_path(tgt[0], cd_state(cmds, j))
         if path is not None:
             body = c.heredocs[0] + "\n"
             out[path] = body if lit or not re.search(r"[$`\\]", body) else None
@@ -1051,6 +1151,7 @@ def rule_gh_write(cmds):
 
 
 MARKER = "export APEX_SUBAGENT=1\n"
+INTERP = {"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS
 
 
 def rule_marker(cmd, cmds):
@@ -1058,22 +1159,38 @@ def rule_marker(cmd, cmds):
     script) starts with the APEX_SUBAGENT=1 export on its own line (the agent cards say so), else it is refused with
     the exact resend. Allow or refuse only: the hook never rewrites a command (#9348)."""
     progs = {c.prog for c in cmds}
-    if not progs & ({"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS) \
+    if not progs & INTERP \
             and not any(p.endswith((".mjs", ".js", ".cjs", ".sh", ".py")) for p in progs):
         return
     if cmd.startswith(MARKER):
         return
+    # #12320: an inline `APEX_SUBAGENT=1 <cmd>` prefix counts when every interpreter command of the call carries it
+    runs = [c for c in cmds if c.prog in INTERP or c.prog.endswith((".mjs", ".js", ".cjs", ".sh", ".py"))]
+    if cmd.startswith("APEX_SUBAGENT=1 ") and runs and all("APEX_SUBAGENT=1" in (c.assigns or []) for c in runs):
+        return
     refuse("a subagent's node / npm / shell / script command starts with `export APEX_SUBAGENT=1` alone on its first "
-           "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). Resend "
-           "it exactly as:\n" + MARKER + cmd)
+           "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). The "
+           "command as sent is refused for good. Resend it exactly as:\n" + MARKER + cmd, final=False)
 
 
 # Rule 6. CI waits with subscribe_github_ci. A local floor is one shot of wait-for.mjs (steward host-watch.md).
 # #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
-POLL_MSG = ("poll loop — subscribe_github_ci for CI, say so, end the turn (steward host-watch.md step 3). "
-            "A local floor is one shot: node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log "
-            "'^= (tooling-fast|bg)' --timeout 9. "
+POLL_MSG = ("poll loop — subscribe_pr_activity for CI (Cursor: subscribe_github_ci), say so, end the turn (steward "
+            "host-watch.md step 3). A local floor is ONE background call that waits by itself: node "
+            "tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await with run_in_background, then end the turn "
+            "until its task notification. Another log is one shot: node tools/ci/wait-for.mjs --log-matches "
+            "artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9. "
             "A background task re-invokes you when it exits; read its output once")
+# Retro 2026-12-17 A-R3/C-R3: `sleep N; cat <task .output>` / `sleep N; tail artifacts/logs/…` was refused ~22 times
+# with the generic text, then re-sent. This one names the wait route for your OWN task.
+OWN_TASK_MSG = ("sleep, then a read of a log or a task's .output — never sleep on your own task (skill check-changes, "
+                "Waiting on a long run): a background task re-invokes you when it exits, so end the turn and read its output once "
+                "then. The floor is ONE background call that prints its own verdict: node tools/ci/tooling-fast.mjs "
+                "--changed --jobs=3 --quiet --await. Any other log: node tools/ci/wait-for.mjs --background --timeout 45 "
+                "--log-matches <log> '^= ' as the background task. A local-floor wait has a median of 6 min (retro "
+                "window C follow-up §1); a sleep shortens none of it")
+_READERS = {"cat", "tail", "head", "less", "more", "grep", "rg", "wc", "ls", "stat", "test", "["}
+_OWN_OUTPUT = re.compile(r"(^|/)artifacts/logs/|/tasks/[^/\s]+\.output$|\.output$|\.log$")
 _POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
 
 
@@ -1087,10 +1204,22 @@ def _poll_sleep_n(argv):
     return float(m.group(1))
 
 
+def _reads_own_output(cmds):
+    """True when the call reads a log or a background task's .output (cat/tail/… of artifacts/logs/, *.log, *.output)."""
+    for c in cmds:
+        if not c.argv or os.path.basename(c.argv[0]) not in _READERS:
+            continue
+        if any(_OWN_OUTPUT.search(a) for a in c.argv[1:] if not a.startswith("-")):
+            return True
+    return False
+
+
 def _poll_body_tool(argv, polling=True):
     """A command a loop body must not run: sleep (any duration), ci-watch, wait-for, a watching `gh`, and `gh api` /
-    `gh run` when the loop polls (`polling`: a while/until loop). A `for`/`select` over a word list is a finite read:
-    `for n in 1 2; do gh api repos/a/b; done` passes (#9190 F10a); its `sleep` still makes it a poll."""
+    `gh run` / curl / wget when the loop repeats (`polling`: a while/until loop, not `while read`). A `for`/`select`
+    over a word list and a `while read` loop are finite reads: `for n in 1 2; do gh api repos/a/b; done` passes
+    (#9190 F10a), so does `… | while read n; do gh api repos/a/b/pulls/$n; done` (retro 2026-12-17 A-R4); a `sleep`
+    in either still makes it a poll."""
     if not argv:
         return False
     b = os.path.basename(argv[0])
@@ -1106,6 +1235,8 @@ def _poll_body_tool(argv, polling=True):
         if any(a == "--watch" or a.startswith("--watch=") for a in argv[1:]) or "watch" in rest[1:2]:
             return True
         return polling and bool(rest) and rest[0] in ("api", "run")
+    if b in ("curl", "wget"):
+        return polling
     return False
 
 
@@ -1126,6 +1257,7 @@ def _scan_poll(text, depth=0):
         return None
     loop = await_do = 0
     opened, kinds = [], []   # loop keywords awaiting `do`; the kinds of the loops we are inside
+    cond_first = False       # the next command is the first of a while/until condition (`while read` is finite)
     at_start = True
     i = 0
     n = len(toks)
@@ -1144,6 +1276,7 @@ def _scan_poll(text, depth=0):
             if text_w in _LOOP_OPEN:
                 await_do += 1
                 opened.append(text_w)
+                cond_first = text_w in ("while", "until")
                 i += 1
                 continue
             if text_w == "do" and await_do:
@@ -1167,6 +1300,10 @@ def _scan_poll(text, depth=0):
         except ParseError:
             argv = words
         at_start = False
+        if cond_first:
+            cond_first = False
+            if opened and opened[-1] == "while" and argv and os.path.basename(argv[0]) == "read":
+                opened[-1] = "read"   # `while read …; do` walks its input once: a finite read, like `for`
         # A while/until condition (await_do > 0, between the keyword and `do`) polls too: `until gh api x; do …`.
         polling = any(k in ("while", "until") for k in kinds) or any(k in ("while", "until") for k in opened)
         if (loop or (await_do and polling)) and _poll_body_tool(argv, polling):
@@ -1217,7 +1354,7 @@ def rule_poll(cmds, raw):
             refuse(POLL_MSG)
         secs = _poll_sleep_n(c.argv)
         if secs is not None and secs >= 20:
-            refuse(POLL_MSG)
+            refuse(OWN_TASK_MSG if _reads_own_output(cmds) else POLL_MSG)
     hit = _scan_poll(raw)
     if hit:
         refuse(hit)
@@ -1227,6 +1364,30 @@ def rule_poll(cmds, raw):
                 hit = _scan_poll(body)
                 if hit:
                     refuse(hit)
+
+
+# Rule 7. Retro 2026-12-17 A-R6/B-R2: `git push -u origin <b> 2>&1 | tail -N` met the settings.json deny rule every
+# time, with no route in the refusal. The hook refuses it first and names one.
+PUSH_ALONE = ("git push runs alone: one call, no pipe, no redirect, no chained command but cd (AGENTS.md loop step 6; "
+              "settings.json denies `git push -u origin <branch> <anything>`, so a piped or chained push never runs). "
+              "Send `git push -u origin <branch>` by itself, or `node tools/ci/push.mjs` (pushes the current branch, "
+              "retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict line)")
+
+
+def rule_push_alone(cmds):
+    pushes = []
+    for c in cmds:
+        if c.prog != "git":
+            continue
+        sub_args = git_split(c.argv)
+        if sub_args and sub_args[0] == "push" and not has_help(sub_args[1]):
+            pushes.append(c)
+    if not pushes:
+        return
+    # a substitution in the push's own arguments (`git push -u origin $(git branch --show-current)`) is not a chain
+    others = [c for c in cmds if c not in pushes and not c.nested and c.prog not in ("cd", "pushd")]
+    if others or len(pushes) > 1 or any(c.redirs for c in pushes):
+        refuse(PUSH_ALONE)
 
 
 def main():
@@ -1250,8 +1411,9 @@ def main():
         refuse("bash-guard could not tokenise this command (%s), so it cannot tell what would run and refuses it (fail "
                "closed). Fix the quoting, or put the script in a file under scratch/ and run that." % e)
     sub = isinstance(d.get("agent_id"), str) and d.get("agent_id").strip() != ""
-    global SUBAGENT, CWD
+    global SUBAGENT, CWD, SCRIPT
     CWD = d.get("cwd") if isinstance(d.get("cwd"), str) and os.path.isabs(d.get("cwd")) else os.getcwd()
+    SCRIPT = cmd
     SUBAGENT = sub
     rule_kill(cmds)
     if sub:
@@ -1260,6 +1422,7 @@ def main():
     rule_gh(cmds)
     rule_gh_write(cmds)
     rule_poll(cmds, cmd)
+    rule_push_alone(cmds)
     if sub:
         rule_marker(cmd, cmds)
     sys.exit(0)

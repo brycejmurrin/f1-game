@@ -51,9 +51,10 @@ that says where it stopped is safe, one that implies completeness is not.
    There is no `js/game/` directory: the 2026-09 restructure dissolved it, so
    a scope naming it greps nothing and the audit reports a clean tree it
    never read.
-2. Start from `lsp {op: "callers", symbol: "Tracks.curvature"}` (and op `references` for each alias binding it names:
+2. Load the deferred lsp tool first with ToolSearch `select:mcp__apex-lsp__lsp`.
+   Start from `lsp {op: "callers", symbol: "Tracks.curvature"}` (and op `references` for each alias binding it names:
    rows give the enclosing function, comments and strings excluded; Bash fallback `node tools/mcp/lsp-mcp.mjs callers Tracks.curvature`),
-   then grep `Tracks.curvature(` AND its aliases `kPath`, `c.kCur`, `S.k` (trace the human-branch `k` to its consumers), the other arc derivatives `pathK`, `bankAngle`, `lineAt` / `TrackLine.`, plus racing-line reads under `js/game.js` and the
+   then grep `Tracks.curvature(` AND its aliases `kPath`, `c.kCur`, and trace the local `k` in `updateCar` (a const, not a grep for `S.k`: it is handed on as `S.k` and destructured back to `k` in `updateCarLateral`/`updateCarBicycle`) to its human-branch consumers, the other arc derivatives `pathK`, `bankAngle`, `lineAt` / `TrackLine.`, plus racing-line reads under `js/game.js` and the
    directories the §Curvature channels table names (re-derive the list from it; it grows).
    A site that reads none of these but derives from the car's own state (its
    bicycle model, road pitch, slip) is not an arc read and takes no column:
@@ -80,6 +81,12 @@ that says where it stopped is safe, one that implies completeness is not.
 SITE  file:line  symbol  column:AI-only|assist-gated|broadcast-only|surface|BLOCKER|unverified  in-table:yes|no  why: "<one clause under 140 chars>"
 ```
 
+The contract hook (`subagent-contract.py`, the `physics-contract-auditor` row) matches
+`^SITE\s+\S+\s+\S+\s+column:<word>\s+in-table:(yes|no)`: write `SITE`, two spaces, `file:line` as one token, then a
+ONE-token symbol (`Tracks.curvature`, never `Tracks.curvature (alias k)`), then `column:` and `in-table:`. To stay
+under the 30-row cap, a row may group a file's further same-column lines in its why clause (`why: "also :412 :480,
+same AI branch"`).
+
 End with `vstd-invariant: pass|fail`, `curvature-channels: pass|fail` and `covered: <paths>  not covered: <paths>`,
 then `tools used: lsp <n> · grep <m> · read <k>` (the evidence rule: `.claude/agents/README.md` §LSP-first), e.g.:
 
@@ -100,3 +107,24 @@ Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/c
 On the first permission denial (a denied Bash call, tool or path), stop and return your contract block marked UNREAD; never route around a denial.
 In a linked worktree: verify a session-known file from the parent prompt
 exists; if it does not, STOP.
+
+## Filled example — the shape the contract hook accepts
+
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+SITE  js/race/ai-drive.js:212  kPath  column:AI-only  in-table:yes  why: "field cars brake for the arc; the c.human branch never reads it"
+vstd-invariant: pass
+curvature-channels: pass
+covered: js/race/ai-drive.js  not covered: none
+tools used: lsp 8 · grep 3 · read 4
+```

@@ -965,14 +965,14 @@ const CarDraw = (function () {
         if (c.isPlayer) playerBodyMesh(c.team, c); else teamBodyMesh(c.team, c, true);
         if (c.isPlayer && fpCam()) cockpitBodyMesh(c.team, c);
       } else if (ph === 1) {
-        // A deferred car defers the whole phase — the paint too, since GLX, WGX and mobile TLX upload inside
-        // createTexture, so deferring only the upload would be a no-op there (code-hunter, 2026-10-21).
+        // A deferred car defers the whole phase — the paint too (code-hunter, 2026-10-21).
         if (defer) { _deferredCarWarm.push({ c, atlas: true }); return; }
         warmDecalMesh(c);   // #5387: built here, drawn by primeRace
         const tex = getCarDecalTexture(paintTeam(c), carDecalNum(paintTeam(c), c), !!c.isPlayer);
-        // TLX defers every canvas to its first draw (gfx.js uploadTexture): push it
-        // now, as the menu prep does, or the first warm frame uploads the field's
-        // atlases in one go. GLX / WGX upload inside createTexture (no method).
+        // Upload paths: GLX / WGX and mobile TLX (tlx-texhandle.js renderer.initTexture, for the shared phone
+        // scratch atlas) upload inside createTexture, so the push below has nothing left to do there; desktop TLX defers every
+        // canvas to its first draw, so push it now, as the menu prep does, or the first warm frame uploads the
+        // field's atlases in one go (#13099 m2).
         if (sliced && tex && typeof V.gfx.uploadTexture === "function") V.gfx.uploadTexture(tex);
       } else if (ph === 2) {
         if (casters) { if (defer) _deferredCarWarm.push({ c, caster: true }); else teamMesh(c.team, c, true); }
@@ -1655,6 +1655,19 @@ const CarDraw = (function () {
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
+      // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999. Digits by arithmetic (#5057).
+      const dash = G.dashKph(c.speed || 0);
+      const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
+        ? HudReadouts.spdDigits(dash)
+        : Math.max(0, Math.min(999, typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(dash) : Math.round(dash)));
+      const kv = Math.max(0, Math.min(999, Math.round(kmh) || 0));
+      // F2 / F3 (#12955): the car-studio class wheel with the rig's gloves; the F1 wheel stands in until it loads.
+      const cls = typeof CockpitRig !== "undefined" && CockpitOpts.wheelClass && CockpitOpts.wheelClass(wheelStyle) ? CockpitRig.classWheel(wheelStyle, CockpitOpts.wheelProfile()) : null;
+      if (cls) {
+        V.gfx.draw(CockpitRig.getCockpitHands(), _rigB, opt);
+        CockpitRig.drawClassWheel(cls, _rigB, opt, _rigFx, c, kv, typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph");
+        return;
+      }
       if (typeof CockpitFinishes !== "undefined") CarMesh.wheelFinish(CockpitFinishes.get("wheel"));
       V.gfx.draw(getCockpitWheel(deps.resolveLivery(c.team), wheelStyle), _rigB, CarMesh.cockpitWheelOpts(opt));   // style + livery keyed: team grips/marker/gloves; finish opts (B·H33)
       // No forearm sleeves (CarMesh.drawForearms): the tubes from the cuffs to
@@ -1676,16 +1689,8 @@ const CarDraw = (function () {
       // ~7 Hz (it went 9 <-> 0 — dark half the frames), steady blue under reduced motion.
       V.gfx.draw(getLedStrip(rpmF > 0.965 ? (motionReduced() || G.raceT * 14 % 1 < 0.5 ? 9 : 8) : Math.round(rpmF * 8), wheelStyle), _rigB, fx);
       drawWheelExtras(_rigB, c, G.raceT);   // ACTIVE AERO lamp + flap-travel bar (car-mesh.js)
-      // Clamp to 0: a negative c.speed (e.g. hard braking to a near-stop, or a
-      // reversing glitch) would otherwise stringify with a "-" character that
-      // getSpeedDigit can't parse (+"-" is NaN -> SEG7[NaN] -> crash every frame).
-      // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999.
-      const dash = G.dashKph(c.speed || 0);
-      const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
-        ? HudReadouts.spdDigits(dash)
-        : Math.max(0, Math.min(999, typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(dash) : Math.round(dash)));
-      // Digits by arithmetic, not String(kmh) (#5057): both sources give an integer 0..999.
-      const kv = Math.max(0, Math.min(999, Math.round(kmh) || 0)), nd = kv >= 100 ? 3 : kv >= 10 ? 2 : 1;
+      // Clamped to 0..999 above: a negative c.speed would give getSpeedDigit a "-" (NaN -> crash every frame).
+      const nd = kv >= 100 ? 3 : kv >= 10 ? 2 : 1;
       for (let i = 0, div = nd === 3 ? 100 : nd === 2 ? 10 : 1; i < nd; i++, div /= 10) {
         _digT[12] = -0.034 + (i - (nd - 1) / 2) * 0.0135; _digT[13] = 0.022; _digT[14] = -0.0335;
         M4.mulTo(_digM, _rigB, _digT);
@@ -1866,14 +1871,8 @@ const CarDraw = (function () {
         const buf = await res.arrayBuffer();
         GLTF.toMesh(buf, { scale: CAR_MODEL_SCALE });   // validate before adopting
         carModelBuf = buf;
-        freeAll(teamMeshes);  // free old GPU buffers, then rebuild from model
-        freeAll(teamBodies, freeBodyPair);
-        _seatData.clear();
-        freeAll(playerBodies);
+        freeFactoryBodyCaches();  // free old GPU buffers, then rebuild from model
         freeSharedRivalBodies();
-        playerBodyOrder.length = teamMeshOrder.length = teamBodyOrder.length = 0;
-        freeAll(cockpitBodies);
-        cockpitBodyOrder.length = 0;
         freeWheelCaches();
         return true;
       } catch (e) { return false; }
@@ -1943,16 +1942,18 @@ const CarDraw = (function () {
     // before adopting a GLB). A sharedTest worker that already raced leaves
     // teamBodies warm; a Car3D.build probe installed later never fires. Specs
     // that instrument builds call this after the hook so the next warm rebuilds.
-    // Free and empty a whole mesh cache object, entry by entry (loadCarModel's GLB swap and the wipe below).
+    // Free and empty the four bounded mesh caches (loadCarModel's GLB swap and the wipe below) through
+    // BoundedCache.clear, which also drops each order array's LRU stamps (#13099 m1).
     function freeMesh1(m) { if (V.gfx.freeMesh) V.gfx.freeMesh(m); }
-    function freeAll(cache, one = freeMesh1) { for (const k in cache) { one(cache[k]); delete cache[k]; } }
-    function invalidateFactoryMeshCaches() {
-      freeAll(teamMeshes);
-      freeAll(teamBodies, freeBodyPair);
+    function freeFactoryBodyCaches() {
+      BoundedCache.clear(teamMeshes, teamMeshOrder, freeMesh1);
+      BoundedCache.clear(teamBodies, teamBodyOrder, freeBodyPair);
       _seatData.clear();
-      freeAll(playerBodies);
-      freeAll(cockpitBodies);
-      playerBodyOrder.length = teamMeshOrder.length = teamBodyOrder.length = cockpitBodyOrder.length = 0;
+      BoundedCache.clear(playerBodies, playerBodyOrder, freeMesh1);
+      BoundedCache.clear(cockpitBodies, cockpitBodyOrder, freeMesh1);
+    }
+    function invalidateFactoryMeshCaches() {
+      freeFactoryBodyCaches();
       freeWheelCaches();
       freeSharedRivalBodies();
       _teamMeshKeyCache.clear();

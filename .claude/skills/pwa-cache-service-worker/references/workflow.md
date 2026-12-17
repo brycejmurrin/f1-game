@@ -59,10 +59,9 @@ Playwright hang after a mid-run `version.json` bump.
 6. **Pre-push.** `node tools/ci/pick-tests.mjs` routes `sw.js`, `manifest.json` and
    `index.html` to `service-worker`, and `sw.js` also to the browser groups
    `test:stall-reload-sw` and `test:offline-precache` (CI's proof, AGENTS.md rule 5).
-   Two edits are not routed there although `service-worker` tests them: a roster source
-   edit (`tools/manifest.cjs`, which changes precache discovery through the built
-   `js/roster.js`) and `js/ui/update-check.js` (UpdateCheck, pinned by
-   `service-worker.test.mjs` and `sw-update-machine.test.mjs`). For either, run
+   `js/ui/update-check.js` routes to `service-worker` too. One edit is not routed there
+   although `service-worker` tests it: a roster source edit (`tools/manifest.cjs`, which
+   changes precache discovery through the built `js/roster.js`). For it, run
    `npm run test:service-worker` yourself.
 
 ## Common mistakes
@@ -105,10 +104,10 @@ clean = precache list is fine; a remaining miss is a stamping/timeout
 
 ## Diagnose: players still get the old shell until hard-refresh
 
-Run in order; stop at the first mismatch. Live URL: AGENTS.md §Git branch & deploy.
+Run in order; stop at the first mismatch. Live URL: `https://brycejmurrin.github.io/f1-game/` (`.claude/agents/deploy-research.md`).
 1. `bash tools/ci/pages-live-sha.sh <url>` = the deployed commit. Not the tip? Pages has not
    published it yet (deploy-research agent); nothing to fix in the shell.
-2. The PHONE's booted build vs the live `version.json` build (`curl -s <url>/version.json`).
+2. The PHONE's booted build vs the live `version.json` build (`curl -s "${url%/}/version.json"`, url in a shell var).
    Read the phone's build from the error-overlay footer ("build N"), `__apex.diag()` (`build`,
    from `window.__APEX_BUILD`) or `document.querySelector('meta[name=apex-build]').content`.
    Equal = the phone is current. Lower = it has not updated: go on. Do NOT compare the live

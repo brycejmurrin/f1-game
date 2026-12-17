@@ -21,6 +21,8 @@ Owners in `js/camera/` (locate symbols with apex-lsp, skill code-nav; when `ls j
 - `photo-looks.js` (`PhotoLooks`) — transient photo grades; `photo-kit.js` re-exports them.
 - `cam-groups.js` (`CamGroups`) — which modes count as onboard and take the cockpit HUD layout.
 - `cockpit-opts.js` / `cockpit-finishes.js` / `cockpit-preview.js` — first-person options, cockpit finishes, the isolated cockpit preview.
+- `cockpit-class.js` (`CockpitClass`) — per-class cockpit for F2, F3 and GT: which options dress a class car (WHEEL, BODY,
+  SEAT, HALO and PRESET are F1-only) and the per-class INTERIOR, HELMET EYE POSITION and TURN CHASING keys.
 - `flyby-sight.js` — what a Flyby eye can see (occlusion between eye and subject).
 - `photo-cam.js` (`Photomode`) / `photo-kit.js` — photo-mode enter/exit and fly-cam; grids, DoF hint, bookmarks.
 - `results-cam.js` (`ResultsCam`) — chequered-flag cut, results orbit, highlights montage.
@@ -38,7 +40,9 @@ Recipe for "cut jumps" (e.g. at a hairpin when switching to TV):
    `ts.cut` / Flyby `fb.cut` set `camSnapNext` in `js/game.js`. A snap between shots is not the bug (as a seek snap
    is not, `replay.md`); the framing after it, or a snap where no shot changed, may be.
 1. Measure the rig in Node first, no browser: `node tools/shot/cam-motion.mjs` (per-mode pose, speed-open, parked vs
-   live) and `node tools/shot/cam-corners.mjs` (straight-vs-corner swing on five circuits).
+   live) and `node tools/shot/cam-corners.mjs` (straight-vs-corner swing on five circuits). Neither has a `tv` mode:
+   check the TV director on its own, in Node with `tests/unit/director.test.mjs` and live with
+   `Director.live().status()` (`docs/DEBUG-HOOKS.md` camera table).
 2. Read the target mode's `cut` in `mode-switch.js`; a 0 means a hard cut by design.
 3. Live (parent, AGENTS.md rule 10): `__apex.race(id); __apex.go(); __apex.reset(frac, speed, 0, 42); __apex.camera("tv")`,
    then sample `__apex.camState()` each frame across the switch (`docs/DEBUG-HOOKS.md` for units).
