@@ -1,4 +1,4 @@
-/* Apex 26 — the data hub's EXPORT tab (dev tool): gathers one fast-lap GPS trace per circuit from OpenF1 and downloads a ZIP (traces JSON + labelled map PNG per c… */
+/* Apex 26 — the data hub's EXPORT tab (dev tool): gathers one fast-lap GPS trace per circuit from OpenF1 and downloads a ZIP of the traces JSON plus a labelled map PNG per circuit. */
 const DataExport = (function () {
   "use strict";
 
