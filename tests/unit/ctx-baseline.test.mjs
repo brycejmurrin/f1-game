@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { baseline, roleOf, serverOf, textLen, table, render, readJsonl } from "../../tools/ci/ctx-baseline.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const att = (attachment) => ({ type: "attachment", isSidechain: false, attachment });
 /** A fixture transcript in the local Claude Code shape: hook, brief, listings, snapshots, then the first usage. */
@@ -78,7 +78,7 @@ test("table and render: one column per transcript, groups with their members", (
 });
 
 test("CLI: a jsonl file prints the breakdown; no file is a usage error; no first turn exits 1", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ctxb-"));
+  const dir = mkTmpDir("ctxb-");
   try {
     const f = path.join(dir, "s.jsonl"), empty = path.join(dir, "e.jsonl");
     fs.writeFileSync(f, fixture().map((l) => JSON.stringify(l)).join("\n") + "\nnot json\n");
