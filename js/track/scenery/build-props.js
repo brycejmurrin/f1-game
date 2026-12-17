@@ -636,8 +636,11 @@ const TrackBuildProps = (function () {
           pitBuilt: !!(track.pit && track.pit.hasBays),
         });
       }
-    } catch (_) {
+    } catch (err) {
+      // Keep the null fallback so a build never aborts, but say so: the circuit
+      // otherwise loses its themed kits with no trace (#13016).
       sceneryTheme = landmarkKit = circuitKit = null;
+      Log.warn("scenery", `${def && def.id}: theme/kit setup threw (${err && err.message}) — building without themed kits`);
     }
     const modelGroup = (id, bounds, emit, opts) => models.modelGroup(id, bounds, emit, opts);
 
