@@ -17,6 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -1836,4 +1837,44 @@ test("lineage: block-named fleet sessions read FLEET, anchors are listed as ANCH
   const json = [];
   main(["lineage", "--blocks", "b", "--sessions", "s", "--json"], { log: (l) => json.push(l), read: (f) => files[f] });
   assert.deepEqual(JSON.parse(json[0]).anchors.map((a) => a.id), ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
+});
+
+// #12906: `render --comment <issue>` posts a Codex lane's brief as ONE comment on its issue (Bryce pastes only
+// `ISSUE <n>`); --dry-run prints it. The post is injected (postComment / ghComment's gh + run): no test writes to GitHub.
+test("render --comment: one post of the send text under the marker; --dry-run prints the same body; refusals post nothing", () => {
+  const C = { ...SPEC, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const go = (argv, { spec = C, post } = {}) => {
+    const out = [], posts = [];
+    const rc = main(["render", "--spec", "s", "--no-hold", "--no-dup", "--no-tip", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec),
+      listOpen: () => ({ json: [] }), readHold: () => null, env: {}, now: () => Date.parse("2026-11-25T03:00:00Z"),
+      postComment: post || ((n, body) => { posts.push([n, body]); return { url: `https://h/${n}` }; }) });
+    return { rc, out, posts };
+  };
+  const sent = go(["--comment", "6400"]);
+  assert.equal(sent.rc, 0, sent.out.join("\n"));
+  assert.equal(sent.posts.length, 1);
+  const [n, body] = sent.posts[0], lines = body.split("\n");
+  assert.deepEqual([n, lines[0], lines[3], lines[4]], ["6400", BRIEF_COMMENT_MARK, "````text", BRIEF_HEADER]);
+  assert.equal(lines.some((l) => l.startsWith("LAUNCH:")), false, "the create_session block stays out of the comment");
+  assert.equal(sent.out.at(-1), "= brief comment — posted the brief on #6400 (https://h/6400); Bryce pastes only `ISSUE 6400` into Codex");
+  const dry = go(["--comment", "#6400", "--dry-run"]);
+  assert.deepEqual([dry.rc, dry.posts.length, ...dry.out.slice(-2)], [0, 0, body.trimEnd(), "= brief comment dry-run — would POST repos/brycejmurrin/f1-game/issues/6400/comments (nothing written)"]);
+  for (const argv of [["--comment", "abc"], ["--comment"], ["--comment", "6400", "--prompt-out", "x.txt"]]) assert.deepEqual([go(argv).rc, go(argv).posts.length], [2, 0], argv.join(" "));
+  const mm = go(["--comment", "6401"]);
+  assert.deepEqual([mm.rc, mm.posts.length, mm.out.at(-1)], [2, 0, "= brief comment-mismatch — the spec is ISSUE 6400; --comment names #6401"]);
+  const failed = go(["--comment", "6400"], { post: () => ({ error: "HTTP 403" }) });
+  assert.deepEqual([failed.rc, failed.out.at(-1)], [3, "= brief comment-failed — #6400: HTTP 403"]);
+  const bad = go(["--comment", "6400"], { spec: { ...C, stopAt: undefined } });
+  assert.deepEqual([bad.rc !== 0, bad.posts.length], [true, 0], "a spec render refuses posts nothing");
+});
+
+test("ghComment: one gh api REST POST, body on stdin; briefCommentBody fences a brief that holds ```", () => {
+  const calls = [];
+  const fake = (bin, args, opts) => { calls.push([bin, args, JSON.parse(opts.input)]); return { status: 0, stdout: JSON.stringify({ html_url: "https://h/1" }) }; };
+  assert.deepEqual(ghComment("12906", "hi", { gh: "/fake/gh", run: fake }), { url: "https://h/1" });
+  assert.deepEqual(calls, [["/fake/gh", ["api", "-X", "POST", "repos/brycejmurrin/f1-game/issues/12906/comments", "--input", "-"], { body: "hi" }]]);
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ status: 1, stderr: "HTTP 404\n" }) }), { error: "HTTP 404" });
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ error: new Error("ENOENT") }) }), { error: "ENOENT" });
+  assert.equal(briefCommentBody("a\n```js\nx\n```\n", 7),
+    `${BRIEF_COMMENT_MARK}\nBRIEF for \`ISSUE 7\` (\`brief.mjs render --comment\`; the newest such comment binds):\n\n\`\`\`\`text\na\n\`\`\`js\nx\n\`\`\`\n\`\`\`\`\n`);
 });
