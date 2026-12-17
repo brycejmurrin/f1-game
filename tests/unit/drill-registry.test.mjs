@@ -397,21 +397,24 @@ test("the host's run loop: tick samples a live run, scores its finish, saves, sh
   assert.equal(drills.lastResult(), null);
 });
 
-test("a start that could not place the cars reopens nothing (review F1, #7168)", () => {
+test("a start that could not place the cars reopens its lesson with a notice (#12914; it reopened nothing, #7168)", () => {
   const { ctx } = loadCard();
   const log = [];
   const G = { state: "menu", netPlay: { active: () => false }, coach: { practiceGoal: () => "none", setPracticeGoal() {} }, startRace() {} };
   ctx.DrillRegistry.define({ id: "nope", lesson: "nope-lesson",
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "real" },
     begin: () => false });
-  const drills = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, reopenLesson: (lesson) => log.push(lesson) });
+  const drills = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, reopenLesson: (lesson, r, notice) => log.push([lesson, notice]) });
   drills.launch("nope");
   assert.equal(drills.begin(), false);
   drills.end("quit");   // game.js: quitToMenu() after a failed begin()
-  assert.deepEqual(log, [], "the title stays; the COULD NOT START announce is the only word");
+  const why = "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED";
+  assert.deepEqual(log, [["nope-lesson", why]], "the lesson says why: the title's announce sits hidden under LEARN");
+  assert.equal(ctx.DrillRegistry.lastFailure(), why);
   drills.launch("nope");
-  drills.end("quit");   // an ordinary quit (no failed begin) reopens the lesson
-  assert.deepEqual(log, ["nope-lesson"]);
+  assert.equal(ctx.DrillRegistry.lastFailure(), "", "a new launch clears the last reason");
+  drills.end("quit");   // an ordinary quit (no failed begin, e.g. backing out of the loading screen) reopens it, no notice
+  assert.deepEqual(log.at(-1), ["nope-lesson", ""]);
 });
 
 // ── #8338 m3 + m5: Charge's medal rule through the host, and the live-card chrome dive + charge share ──────────

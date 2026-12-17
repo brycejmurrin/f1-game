@@ -28,6 +28,7 @@ const DrillRegistry = (function () {
   const SETUP = ["flow", "session", "track", "weather", "changeable", "grid", "duel", "dirtyAir", "wind"];
   const SETUP_OPT = ["laps", "field"];   // optional race length and number of cars, including the player
   const defs = new Map();
+  let lastFailure = "";   // the last refused or failed LEARN drill start, the host's reason (#12914)
 
   function define(desc) {
     if (!desc || typeof desc.id !== "string" || !desc.id || typeof desc.begin !== "function" || !desc.setup ||
@@ -99,7 +100,7 @@ const DrillRegistry = (function () {
   }
 
   /** hooks: { retry() (the coach's RETRY LAP), setDirtyAir(level) (raceDirtyAir is a game.js let), insights() (the
-   *  coach's RaceInsights), reopenLesson?(lesson, result) (default LearnDoor.reopen) }. The host builds the DrillPort
+   *  coach's RaceInsights), reopenLesson?(lesson, result, notice) (default LearnDoor.reopen; notice: why a start failed) }. The host builds the DrillPort
    *  (types/game-ctx.d.ts) a drill's begin() and guide() get: G's own members plus the host's retry, never all of G. */
   function create(G, hooks) {
     const { setDirtyAir } = hooks;
@@ -118,6 +119,7 @@ const DrillRegistry = (function () {
     const hideCard = () => { if (typeof DrillCard !== "undefined") DrillCard.hide(); };   // DrillCard is LAZY_LEARN
     let lastResult = null;
     let failure = "";   // why the last launch() returned false, for the title's announce (#9174)
+    const refuse = (why) => { failure = lastFailure = why; return false; };   // #12914: LEARN reads the reason (lastFailure)
 
     // Preserve the original teammate and player for the default two-car drills.
     function field(cars, player) {
@@ -133,10 +135,11 @@ const DrillRegistry = (function () {
       const d = defs.get(id);
       failure = !d ? "NO DRILL " + id : G.netPlay.active() ? "A MULTIPLAYER SESSION IS OPEN" : G.state !== "menu" ? "THE GAME IS NOT AT THE TITLE"
         : current || thumbHostBusy() ? "ANOTHER DRILL IS STILL RUNNING" : "";
-      if (failure) return false;
+      lastFailure = "";
+      if (failure) return refuse(failure);
       const s = d.setup;
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
-      if (track < 0) { failure = "NO TRACK " + s.track; return false; }
+      if (track < 0) return refuse("NO TRACK " + s.track);
       const previous = {
         flow: G.flow, session: G.session, track: G.trackIdx, weather: G.raceWeather, changeable: G.raceChangeable, grid: G.raceGrid,
         duel: G.duel, dirtyAir: G.raceDirtyAir, wind: Wind.level(), goal: G.coach.practiceGoal(),
@@ -146,9 +149,8 @@ const DrillRegistry = (function () {
       let guide = null;
       try { guide = d.guide ? d.guide(G, port) : null; }
       catch (e) {   // #10220 L2: nothing is staged yet, so there is nothing to roll back
-        failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
         Log.warn("ui", "drill " + id + " guide threw: " + (e && e.stack || e));
-        return false;
+        return refuse("ERROR: " + String(e && e.message || e).slice(0, 80));
       }
       /** @type {null | (() => void)} */
       let undo = null;   // stage(G)'s own undo: a drill-scoped knob outside `setup` (the Thermal Lab's tyre wear)
@@ -218,7 +220,7 @@ const DrillRegistry = (function () {
       } catch (e) {
         const a = current;
         current = null;   // first: quitToMenu's end("quit") then reopens nothing (the LEARN door does)
-        failure = "ERROR: " + String(e && e.message || e).slice(0, 80);
+        refuse("ERROR: " + String(e && e.message || e).slice(0, 80));
         Log.warn("ui", "drill " + id + " launch threw: " + (e && e.stack || e));
         // #11026 G416: end()'s order, restore() first and on its own, so a throwing quit never skips it
         try { a.restore(); } catch (r) { Log.warn("ui", "drill " + id + " rollback threw: " + (r && r.message || r)); }
@@ -230,7 +232,9 @@ const DrillRegistry = (function () {
     }
 
     /** The drill's race ended or could not start (game.js quitToMenu): restore first, forget it, then reopen its
-     *  lesson with the last result (#6555 A2). A start that never placed the cars reopens nothing. */
+     *  lesson with the last result (#6555 A2). A start whose begin() could not place the cars reopens it with a
+     *  notice saying so (#12914): it reopened nothing, and on the title the HUD's announce is hidden, so the player
+     *  saw nothing happen. A quit before begin() (backing out of the loading screen) is the player's: no notice. */
     function end(reason) {
       if (!current) return false;
       const { d, failed } = current, result = lastResult;
@@ -240,9 +244,11 @@ const DrillRegistry = (function () {
         current = null;
         lastResult = null;
       }
-      if (!failed && reason !== "place-failed" && reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
-        const reopen = hooks.reopenLesson || ((lesson, r) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r));
-        reopen(d.lesson, result ? { id: d.id, result } : null);
+      if (reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
+        const notice = failed || reason === "place-failed" ? "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED" : "";
+        if (notice) lastFailure = notice;
+        const reopen = hooks.reopenLesson || ((lesson, r, n) => typeof LearnDoor !== "undefined" && LearnDoor.reopen(lesson, r, n));
+        reopen(d.lesson, result ? { id: d.id, result } : null, notice);
       }
       return true;
     }
@@ -358,6 +364,6 @@ const DrillRegistry = (function () {
     };
   }
 
-  return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined };
+  return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure };
 })();
 Object.freeze(DrillRegistry);

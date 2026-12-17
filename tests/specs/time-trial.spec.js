@@ -278,10 +278,10 @@ test.describe("Time Trial — mode flags", () => {
     expect(info.seasonMode).toBe(false);
   });
 
-  test("HUD shows TT position label", async ({ page }) => {
+  test("HUD's POS plate reads REC in a time trial (no position solo)", async ({ page }) => {
     await enterTT(page);
     await parkUntilHudReadable(page);
-    await expect(page.locator("#hud-pos")).toHaveText("TT");
+    await expect(page.locator("#hud-box-pos .hud-label")).toHaveText("REC");
   });
 });
 
@@ -351,11 +351,10 @@ test.describe("Time Trial — daily picker flow", () => {
 test.describe("Time Trial — ghost delta HUD", () => {
   test.use({ viewport: LANDSCAPE });
 
-  test("gap-behind shows REC placeholder when no record exists yet", async ({ page }) => {
+  test("the REC plate shows a dash when no record exists yet", async ({ page }) => {
     await enterTT(page);
     await parkUntilHudReadable(page);
-    // Same .screen / visibility:hidden trap as the TT POS label (hud-gaps).
-    await expect(page.locator("#hud-gap-behind")).toContainText(/REC/);
+    await expect(page.locator("#hud-pos")).toHaveText("\u2014");
   });
 
 // WAIT FOR THE GHOST TO BE WRITTEN. Ghost.finishLap() does not save — it calls
@@ -640,7 +639,7 @@ test.describe("Time Trial — results panel", () => {
     expect(await page.evaluate(() => GameStore.ttBoard("monza",null).length)).toBe(1);
     await page.locator("#res-next").click();
     await page.evaluate(() => window.__apex.park(0.1));
-    await expect(page.locator("#hud-gap-behind")).toContainText("REC 1:15.00");
+    await expect(page.locator("#hud-pos")).toHaveText("1:15.00");   // REC lives in the POS plate (Bryce 2026-12-17)
   });
 });
 
