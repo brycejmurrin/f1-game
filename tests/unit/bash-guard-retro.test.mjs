@@ -135,7 +135,10 @@ test("push.mjs: branch refusals, args, network classification", () => {
     "error: RPC failed; curl 56 Recv failure: Connection reset by peer", "fatal: the remote end hung up unexpectedly",
     "error: The requested URL returned error: 502"]) assert.equal(isNetworkError(t), true, t);
   for (const t of [" ! [rejected]        claude/x -> claude/x (non-fast-forward)", "BLOCKED: pre-push: force push refused",
-    "error: failed to push some refs"]) assert.equal(isNetworkError(t), false, t);
+    "error: failed to push some refs",
+    // pre-push hook output that only mentions a timeout or a 5xx is a hook failure, not the network
+    "not ok 3 - guard test timed out after 30000ms\nerror: failed to push some refs to 'github.com:a/b.git'",
+    "pre-push: 502 files checked\nerror: failed to push some refs"]) assert.equal(isNetworkError(t), false, t);
 });
 
 test("push.mjs: retries a network error with 2/4/8/16 s backoff, never a rejection; one verdict line", async () => {

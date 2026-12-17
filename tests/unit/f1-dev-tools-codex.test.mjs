@@ -239,7 +239,7 @@ test("Codex project workflows track reviewed upstream skills and resolve from th
     "js-debugger": "d9b0326dc1c70625ea3a6de9aa544334acc0d0d47d0a37460c84f8b95ab5f86e",
     "run-f1-game": "3bfefe65b33e75bd20a23cf54c0e5c72523659dcd23523ef705755b6eeeeace4",
     "code-nav": "aa7011e9e9a3fbd518ea66f1ac3829a9ab3f585af903f6ebeccb76a6410b146c",
-    "check-changes": "ad1332b9d1827bd5c9299ad8af0cd85a3215fa21860d16c73ca692705b0e06aa",
+    "check-changes": "6df020d52137a5a083e0f45216b2f0c02b3119a99d80add97badd4f579bacdd1",
     "runtime-hunt": "1f77979d82f54078a9aa1c28a07cb98c2da79573c69e5059939b3cf6e3f74339",
     "agent-view": "470b785bafd4f35dcf05a4a144a7d22fb15f73bcbd97891d2354568d85b44ed3",
     "survey-ui-matrix": "72f7820da17de5e363bcb58e85af7ab2df136e09faf9b56e718e7813357a0522",

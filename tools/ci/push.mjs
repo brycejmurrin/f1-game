@@ -28,9 +28,13 @@ export const BRANCH_PREFIXES = ["claude/", "cursor/", "codex/"];
 export const BACKOFF_S = [2, 4, 8, 16];
 const NETWORK = /could not resolve host|connection (reset|refused|timed out)|timed? ?out|rpc failed|unexpected disconnect|early eof|remote end hung up|the requested url returned error: 5\d\d|\b50[234]\b|gnutls|ssl_read|operation too slow|failed to connect/i;
 
-/** True when a failed push's output reads as a transient network error (retry), not a rejection or a hook. Pure. */
+/**
+ * True when a failed push's output reads as a transient network error (retry), not a rejection or a hook. Pure.
+ * Only git's own `fatal:` / `error:` lines are read: the output also carries the pre-push hook's, and a hook test
+ * that prints "timed out" or "502" is a hook failure (no retry), not the network.
+ */
 export function isNetworkError(text) {
-  return NETWORK.test(String(text || ""));
+  return String(text || "").split("\n").some((l) => /^\s*(fatal|error):/i.test(l) && NETWORK.test(l));
 }
 
 /** Why `branch` must not be pushed by this tool, or null. Pure. */
@@ -81,7 +85,8 @@ export async function pushWithRetry({ branch, tail = 8, run, sleep, sha = () => 
 }
 
 function git(args) {
-  const r = spawnSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // The pre-push hook's output rides along: a 64 MB buffer, so a long hook log is not cut off as ENOBUFS (exit 1).
+  const r = spawnSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   return { status: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
