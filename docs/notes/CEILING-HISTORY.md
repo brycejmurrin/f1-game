@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-17 — PR #<n> (cursor/livery-editor-row-controls-cache): livery-design-editor row ctl cache + #13030 unit spy
+## 2026-12-17 — PR #13209 (cursor/livery-editor-row-controls-cache): livery-design-editor row ctl cache + #13030 unit spy
 
 `(tree) eagerCodeBytes` 4109415 → **4109439** (+24). Deliberate raise past the absorb: cache pattern-row `button, input` lists in `livery-design-editor.js` and the stub-DOM #13030 drag-sync spy in `livery-design.test.mjs`.
 Fragment: `ratchets.d/cursor--livery-editor-row-controls-cache.json`.
