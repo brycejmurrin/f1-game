@@ -191,3 +191,65 @@ test("#11118 venue: a convolver of the live context gets the venue IR at its sam
   assert.equal(convolver.buffer.sampleRate, 8000);
   assert.ok(gains.length >= 1);
 });
+
+// #13133: a tone-slider input runs venue.apply() and nameForTune() per event. m1: apply() with an
+// unchanged venue re-aims neither reverb gain (a rebuild's fresh nodes still are). m2: no per-call copy.
+function venueRig() {
+  const v = vm.createContext({ Math, Map, Float32Array });
+  vm.runInContext(read("js/audio/venue.js") + "\nthis.V = GameAudioVenue;", v, { filename: absSrc("js/audio/venue.js") });
+  const ctx = { sampleRate: 8000, createBuffer: (ch, len, sr) => ({ sampleRate: sr, length: len, getChannelData: () => new Float32Array(len) }) };
+  const calls = { ret: 0, send: 0 };
+  const gainNode = (key) => ({ gain: { value: 0, setTargetAtTime: () => { calls[key]++; } } });
+  const nodes = { ret: gainNode("ret"), send: gainNode("send") };
+  let level = 1;
+  const host = { ctx: () => ctx, convolver: () => ({ context: ctx, buffer: null }), revReturn: () => nodes.ret,
+    revSend: () => nodes.send, wet: (l) => l * level, now: () => 0 };
+  return { venue: v.V.create(host), calls, nodes, gainNode, setLevel: (x) => { level = x; } };
+}
+
+test("#13133 m1 venue: apply() twice with the same venue aims each reverb param once", () => {
+  const { venue, calls } = venueRig();
+  venue.setVenue({ street: true });
+  venue.apply();
+  venue.apply();
+  assert.deepEqual(calls, { ret: 1, send: 1 });
+});
+
+test("#13133 m1 venue: a wet change, a venue change and a rebuilt graph still re-aim", () => {
+  const rig = venueRig();
+  rig.venue.setVenue({ street: true });
+  rig.setLevel(0.5); rig.venue.apply();                 // wet moved, send stays 1
+  assert.deepEqual(rig.calls, { ret: 2, send: 1 });
+  rig.setLevel(0); rig.venue.apply();                   // SPACE off: return 0, send mutes
+  assert.deepEqual(rig.calls, { ret: 3, send: 2 });
+  rig.setLevel(1); rig.venue.setVenue({ theme: "green-hills" });
+  assert.deepEqual(rig.calls, { ret: 4, send: 3 });
+  rig.nodes.ret = rig.gainNode("ret"); rig.nodes.send = rig.gainNode("send");   // a context rebuild
+  rig.venue.clearCache(); rig.venue.apply();
+  assert.deepEqual(rig.calls, { ret: 5, send: 4 });
+});
+
+test("#13133 m2 tone-model: nameForTune makes no per-call copy of a profile", () => {
+  const v = vm.createContext({});
+  vm.runInContext(read("js/audio/tone-model.js") + "\nthis.T = GameAudioToneModel;", v, { filename: absSrc("js/audio/tone-model.js") });
+  const T = v.T, names = Object.keys(T.SOUND_PROFILES);
+  assert.ok(names.length >= 2, "need two profiles to exercise the search");
+  const last = names[names.length - 1];
+  const tune = Object.assign({}, T.TUNE_DEF, T.SOUND_PROFILES[last]);
+  const toneKey = Object.keys(T.TUNE_DEF).find((k) => !T.MIX_KEYS.includes(k));
+  const custom = Object.assign({}, tune, { [toneKey]: -12345 });
+  // Count the context's own copy and key-list builtins, which the old body called per profile, per call.
+  vm.runInContext(`this.n = { assign: 0, keys: 0 };
+    { const a = Object.assign, k = Object.keys;
+      Object.assign = function () { n.assign++; return a.apply(Object, arguments); };
+      Object.keys = function (o) { n.keys++; return k(o); }; }`, v);
+  let found, other;
+  for (let i = 0; i < 50; i++) { found = T.nameForTune(tune, names[0]); other = T.nameForTune(custom, names[0]); }
+  assert.equal(found, last);
+  assert.equal(other, "custom");
+  assert.deepEqual({ ...v.n }, { assign: 0, keys: 0 });
+  // Semantics kept: the current name wins when it fits, a NaN tone value fits nothing, mix keys never count.
+  assert.equal(T.nameForTune(tune, last), last);
+  assert.equal(T.nameForTune(Object.assign({}, tune, { [toneKey]: NaN }), last), "custom");
+  assert.equal(T.nameForTune(Object.assign({}, tune, { [T.MIX_KEYS[0]]: -999 }), last), last);
+});

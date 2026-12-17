@@ -92,6 +92,9 @@ function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatch
       keysCalls += 1;
       return Array.from(stores.keys());
     },
+    async has(name) {
+      return stores.has(name);
+    },
     async delete(name) {
       if (deleteImpl) await deleteImpl(name);
       deleted.push(name);
@@ -3745,4 +3748,74 @@ test("pooled stops taking new items after the first rejection (#13063 R1)", asyn
   assert.ok(atReject > 0, "item 2 ran and rejected");
   assert.equal(calls.length, atReject, `no new item after the rejection: ${JSON.stringify(calls)}`);
   assert.ok(calls.length < items.length);
+});
+
+// #13064 R10: voice-pack.js re-asks with cache:"reload" after a digest failure. A bad
+// cached .bin sharing the network's ETag used to stay, so the pack re-downloaded every session.
+test("a cache:\"reload\" voice response replaces a bad cached copy with the same ETag; a normal one still skips the write (#13064 R10)", async () => {
+  const key = `${ORIGIN}/assets/voice/george.bin`;
+  const run = async (init) => {
+    const puts = [];
+    const h = createHarness({
+      putImpl: (name, req) => puts.push(`${name} ${typeof req === "string" ? req : req.url}`),
+      fetchImpl: async (request) => {
+        const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+        if (url.pathname.endsWith("/version.json")) return new Response('{"build":321}', { status: 200 });
+        return new Response("good-bytes", { status: 200, headers: { etag: '"x"' } });
+      },
+    });
+    h.stores.set("apex26-voice", new Map([[key, new Response("bad-bytes", { headers: { etag: '"x"' } })]]));
+    const ev = h.fetchEvent(new Request(key, init));
+    await (await ev.responsePromise).text();
+    await Promise.all(ev.lifetimes);
+    return { puts: puts.filter((p) => p.includes("/assets/voice/")), body: await h.stores.get("apex26-voice").get(key).clone().text() };
+  };
+  const reload = await run({ cache: "reload" });
+  assert.equal(reload.body, "good-bytes", "the forced reload replaces the bad cached bytes");
+  assert.equal(reload.puts.length, 1);
+  const normal = await run({ cache: "no-store" });
+  assert.deepEqual(normal.puts, [], "a normal network-first request with the same ETag still costs no write");
+  assert.equal(normal.body, "bad-bytes");
+});
+
+// #13064 R6: maybeRepair(true) during a normal attempt joined it and dropped the force.
+test("maybeRepair(true) during a pending maybeRepair(false) runs one forced repair after it (#13064 R6)", async () => {
+  const h = createHarness({ fetchImpl: async () => new Response("{}", { status: 200 }) });
+  const calls = [];
+  const first = deferred();
+  h.context.repairGeneration = (force) => {
+    calls.push(force);
+    return calls.length === 1 ? first.promise : Promise.resolve(true);
+  };
+  const a = h.context.maybeRepair(false);
+  const b = h.context.maybeRepair(true);
+  const c = h.context.maybeRepair(true);
+  assert.deepEqual(calls, [false], "one attempt in flight");
+  first.resolve(false);
+  assert.equal(await a, true);
+  assert.equal(await b, true);
+  assert.equal(await c, true);
+  assert.deepEqual(calls, [false, true], "exactly one forced repair follows, with force === true");
+  await h.context.maybeRepair(false);
+  assert.deepEqual(calls, [false, true, false], "the pending force is cleared once it ran");
+});
+
+// #13064 R7: a sweep that deletes a source generation between carryRuntime's keys() read
+// and its open() must not see open() recreate it empty.
+test("carryRuntime does not recreate a source cache deleted mid-carry (#13064 R7)", async () => {
+  const h = createHarness({ fetchImpl: async () => new Response(null, { status: 304 }) });
+  const sfx = (n) => [`${ORIGIN}/assets/sfx/${n}.mp3`, new Response(n, { status: 200, headers: { ETag: `"${n}"` } })];
+  h.stores.set("apex26-319", new Map([sfx("a")]));
+  h.stores.set("apex26-320", new Map([sfx("b")]));
+  const keys = h.context.caches.keys;
+  h.context.caches.keys = async () => {
+    const out = await keys();
+    h.stores.delete("apex26-319");   // the sweep lands right after the read
+    return out;
+  };
+  const target = await h.context.caches.open("apex26-321");
+  await h.context.carryRuntime(target, "apex26-321");
+  h.context.caches.keys = keys;
+  assert.equal((await h.context.caches.keys()).includes("apex26-319"), false, "the swept generation stays gone");
+  assert.equal(h.stores.has("apex26-320"), true);
 });

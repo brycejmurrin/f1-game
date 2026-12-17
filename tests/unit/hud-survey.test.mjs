@@ -893,14 +893,14 @@ test("shotTimeoutMs: 60 s under a 1280x720 frame, 180 s from that cell up", () =
 });
 
 // ── hud-mock.mjs / apex_hud_mock: the HUD on black, mocked widgets ─────────
-test("hud-mock: the default plan is phone landscape × 5 cams × shipped / all-on, and BUTTON SIZE only on touch", async () => {
+test("hud-mock: the default plan is Bryce's iPhone 15 landscape × 5 cams × shipped / all-on, and BUTTON SIZE only on touch", async () => {
   const { planCells } = await import("../../tools/shot/hud-mock.mjs");
   const { makeFlags } = await import("../../tools/lib/cli-args.mjs");
   const KNOWN = ["--devices", "--cams", "--hud-scale", "--ui-scale", "--btn-scale", "--sets", "--preset", "--matrix", "--track"];
   const plan = (argv) => planCells(makeFlags(argv, KNOWN));
   const d = plan([]);
   assert.equal(d.length, 10);
-  assert.ok(d.every((c) => c.device === "phone-landscape-844x390"));
+  assert.ok(d.every((c) => c.device === "bryce-852x393"), "his iPhone 15 window, not the 844 comparison cell (#13146)");
   assert.deepEqual([...d.find((c) => c.id.endsWith("-shipped")).off].sort(), ["inputs", "rel", "strat"]);
   assert.deepEqual(d.find((c) => c.id.endsWith("-all-on")).off, []);
   const mixed = plan(["--devices", "desktop-1280,phone-se-667x375", "--cams", "cockpit", "--sets", "all-on", "--btn-scale", "300"]);

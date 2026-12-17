@@ -285,16 +285,17 @@ const GfxDebug = (() => {
   // loop. The heartbeat is RELATIVE — frames completed since the last paint —
   // not a millisecond threshold: "staleMs > 1000" reads a healthy headless page
   // (measured 6993 ms) and a struggling phone as dead, while a count that does
-  // not move between two paints is a stall at any frame rate
-  function pushLoopState(lines) {
+  // not move between two paints is a stall at any frame rate. Only the timer
+  // paint (commit) moves the baseline: a text() probe ms after a paint must not
+  // shrink the window and print a false NO FRAME (#13025 m3).
+  function pushLoopState(lines, commit) {
     if (typeof LoopHealth === "undefined" || !LoopHealth.state) return;
     try {
       const h = LoopHealth.state();
       const t = nowMs();
       const dFrames = h.frames - lastFrames;
       const dtMs = lastPaintAt ? Math.round(t - lastPaintAt) : 0;
-      lastFrames = h.frames;
-      lastPaintAt = t;
+      if (commit) { lastFrames = h.frames; lastPaintAt = t; }
       lines.push(`loop: ${loopStatus(h, dFrames, dtMs)}` +
         `  total=${h.frames} staleMs=${h.staleMs == null ? "-" : h.staleMs}` +
         `  faults=${h.faults}/${h.totalCap} run=${h.run}/${h.cap}` +
@@ -309,7 +310,7 @@ const GfxDebug = (() => {
     } catch (_) { lines.push("loop: unreadable"); }
   }
 
-  function build() {
+  function build(commit) {
     const lines = [];
     const p = picks();
     lines.push(`APEX 26 GFX  build ${buildId() || "?"}`);
@@ -348,7 +349,7 @@ const GfxDebug = (() => {
     }
     pushMem(lines, glx);
     pushFrameState(lines, glx);
-    pushLoopState(lines);
+    pushLoopState(lines, commit);
 
     if (typeof window !== "undefined" && window.__apex && window.__apex.info) {
       try {
@@ -361,7 +362,7 @@ const GfxDebug = (() => {
 
   function tick() {
     if (!pre) return;
-    try { pre.textContent = build(); }
+    try { pre.textContent = build(1); }
     catch (e) { pre.textContent = "gfx-debug failed: " + (e && e.message); }
   }
 
@@ -412,7 +413,7 @@ const GfxDebug = (() => {
   // install / wanted stay module-local (auto-install on load); stop() clears the paint interval and the panel
   // (#10618: it had no caller); text() is the test/probe seam;
   // tiers() the census's structured record (tiersRecord / tiersProbe: its pure halves, for the node tests).
-  return { text: build, stop, tiers, tiersRecord, tiersProbe };
+  return { text: () => build(), stop, tiers, tiersRecord, tiersProbe };
 })();
 
 if (typeof window !== "undefined") window.GfxDebug = GfxDebug;

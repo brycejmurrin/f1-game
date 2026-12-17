@@ -185,7 +185,10 @@
       $('source-date').textContent = formatDate(source.capturedAt);
       const cpuCount = state.items.filter(item => item.geometryOnly).length;
       $('source-backend').textContent = `${state.items.length - cpuCount} native screenshots / ${cpuCount} CPU previews`;
-      $('source-note').textContent = 'Native screenshots retain their individual branch revisions. The geometry catalog is pinned to deploy snapshot '+String(source.revision || '').slice(0,12)+'. These sources are separate; appearance and triangle counts belong to the recorded recipe.';
+      // The geometry catalog's pin lives on #deploy-review (a dated snapshot, #13013), not in captures.json.
+      const catalog = ($('deploy-review') || {}).dataset || {};
+      const catalogPin = catalog.snapshotSha ? `dated deploy snapshot ${String(catalog.snapshotSha).slice(0, 12)}${catalog.snapshotDate ? ` (${catalog.snapshotDate})` : ''}` : 'a dated deploy snapshot';
+      $('source-note').textContent = `Native screenshots retain their individual branch revisions. The geometry catalog is pinned to ${catalogPin}, not the current deploy. These sources are separate; appearance and triangle counts belong to the recorded recipe.`;
       // Tab counts are owned by render()'s inScope filter — do not write a
       // second, scope-blind tally here (it was immediately overwritten and
       // disagreed with the gallery for status=archive rows).

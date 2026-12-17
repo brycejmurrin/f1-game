@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { allocPerCall, AUDIO_STUB_SRC } from "../helpers/alloc-per-call.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/audio/crowd.js"), "utf8");
@@ -521,4 +522,17 @@ test("setGridIdle reuses one options record per countdown step, like _ersArg/_sc
   const body = eng.slice(eng.indexOf("function setGridIdle("), eng.indexOf("const _gridArg"));
   assert.ok(body.length > 0 && /setEngine\([^)]*_gridArg|setEngine\([^)]*, a\)/.test(body), "setEngine gets the shared record");
   assert.doesNotMatch(body, /setEngine\([^;]*\{/, "no object literal allocated per step");
+});
+
+// #13132 m2: aim() passed a fresh { key, abs } literal on every call (4 B per
+// silence() over the pool before the fix); update() aims twice a frame.
+test("crowd aim allocates no opts object per call", () => {
+  const r = allocPerCall(`(() => { ${AUDIO_STUB_SRC}
+    const host = { context: () => ctx, bus: () => ctx.destination, sfxOk: () => true, now: () => ctx.currentTime };
+    GameAudioSignal.create(host); CrowdAudio.bindHost(host);
+    if (!CrowdAudio.attach(ctx, ctx.destination)) throw new Error("crowd attach failed");
+    return (i) => { CrowdAudio.silence(i * 0.016); };
+  })()`, { prelude: [path.join(ROOT, "js/audio/signal.js"), path.join(ROOT, "js/audio/crowd.js")] });
+  assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
+  assert.equal(r.bytesPerCall, 0, `silence allocates ${r.bytes} B over 20000 calls`);
 });

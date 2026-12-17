@@ -264,6 +264,78 @@
       "line": "assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);",
       "to": 286,
       "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await done, true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.ok(yields >= 2, \"waited across yields while uploading\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await p, false, \"stale abort leaves unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(timed, false, \"zero timeout exits unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(Object.isFrozen(ev.NAMES), true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.PREFIX, \"apex:\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual(Object.keys(ev.NAMES).sort(), [",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.NAMES.gfxLive, \"apex-gfx-live\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual([...values].sort(), [...WIRE].sort());",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/key-binds.test.mjs",
+      "line": "assert.match(game, /\\$\\(\"pm-quick-doors\"\\)\\.insertBefore\\(Object\\.assign\\(document\\.createElement\\(\"button\"\\), \\{ id: \"pm-recover\", type: \"button\", textContent: \"RECOVER CAR\", onclick: \\(\\) => \\{ setPaused\\(false\\); Input\\.requestRecover\\(\\); \\} \\}\\), \\$\\(\"pm-checkpoint\"\\)\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m1): game.js source-text assert replaced by the VM test \"the pause card's RECOVER CAR tile resumes the race and raises the recover edge (hunt3 7-F3)\" in tests/unit/race-flow-fixes-vm.test.mjs, which clicks #pm-recover and asserts the resume and the recover edge"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /const rs = \\$\\(\"race-settings\"\\);\\s*if \\(rs\\) \\{\\s*rs\\.hidden = true;/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
     }
   ]
 }

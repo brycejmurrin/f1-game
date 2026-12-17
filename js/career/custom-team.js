@@ -15,6 +15,7 @@ const CustomTeam = (function () {
 
   const CUSTOM_LOGO_KEY = "customLogo";
   const CUSTOM_LOGO_MAX = 384;
+  const CUSTOM_LOGO_BYTES = 8 * 1024 * 1024;
 
   function create(hooks) {
     const {
@@ -162,7 +163,10 @@ const CustomTeam = (function () {
       LiveryTex.setTeamLogo("custom", dataUrl || null);
     }
 
+    // done(null, why): refused unread (#13012)
     function readLogoFile(file, done, current) {
+      if (typeof file.size === "number" && file.size > CUSTOM_LOGO_BYTES) return done(null, "LOGO TOO LARGE");
+      if (file.type && !/^image\/|^application\/octet-stream$/.test(file.type)) return done(null, "LOGO NOT AN IMAGE");
       const fr = new FileReader();
       fr.onload = () => {
         if (!current()) return;
@@ -182,6 +186,7 @@ const CustomTeam = (function () {
         img.src = fr.result;
       };
       fr.onerror = () => done(null);
+      fr.onabort = fr.onerror;
       fr.readAsDataURL(file);
     }
 
@@ -383,10 +388,10 @@ const CustomTeam = (function () {
         if (!f) return;
         const generation = ++logoGeneration;
         const current = () => generation === logoGeneration;
-        readLogoFile(f, (dataUrl) => {
+        readLogoFile(f, (dataUrl, why) => {
           if (!current()) return;
-          // An unreadable or undecodable file says so (#10290 C4).
-          if (!dataUrl) return announce && announce("LOGO NOT LOADED", 3, "info");
+          // An unreadable, undecodable or refused file says so (#10290 C4).
+          if (!dataUrl) return announce && announce(why || "LOGO NOT LOADED", 3, "info");
           if (!keptIdentity(CUSTOM_LOGO_KEY, dataUrl)) return;
           applyCustomLogo(dataUrl);
           refreshCustomLogoUi(dataUrl);
@@ -442,7 +447,10 @@ const CustomTeam = (function () {
       applyCustomLogo(loadCustomLogo());
     }
 
+    let inited = false;
     function init() {
+      if (inited) return;
+      inited = true;
       if (typeof Career !== "undefined" && Career.onIdentityChange) Career.onIdentityChange(() => {
         ++logoGeneration; syncCustomTeam(); applyCustomLogo(loadCustomLogo()); refreshCustomLogoUi(loadCustomLogo()); spMeshBust();
       });
