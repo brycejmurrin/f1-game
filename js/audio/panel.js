@@ -157,8 +157,11 @@ var AudioPanel = (() => {
     }
     function battleNote(text) { const n = $("as-battle-status"); if (n) n.textContent = text; }
     let voicePreview = null;
+    let annSample = false;   // #13104 m1: the system-voice announcer TEST is the panel's to stop too
     function stopPanelPreviews() {
       stopBattlePreview();
+      // Only while it is still talking: a finished sample owns nothing, and stop() also retires a waiting wrap-up.
+      if (annSample) { annSample = false; if (G.announcer?.speaking?.() !== false) G.announcer?.stop?.(); }
       if (voicePreview) {
         const owned = voicePreview; voicePreview = null;
         owned.radio.stopPreviewIfGeneration(owned.generation);
@@ -315,7 +318,7 @@ var AudioPanel = (() => {
       const gaSrc = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
       return gaSrc && gaSrc.musicSource ? gaSrc.musicSource() : musicSrc;
     }
-    function syncMusicSrcRow() {
+    function syncMusicSrcRow(paint = true) {
       const counts = GameAudio.sourceCounts ? GameAudio.sourceCounts() : { builtin: 0, user: 0 };
       const spot = spotify()?.connected();
       const on = srcOn();
@@ -335,7 +338,7 @@ var AudioPanel = (() => {
             ? "Playing the " + counts.builtin + " shipped tracks. Add your own under YOUR TRACKS to use MY TRACKS."
           : "Playing everything: " + counts.builtin + " shipped + " + counts.user + " of yours.");
       }
-      paintAudioFolds();
+      if (paint) paintAudioFolds();
     }
 
     // Every track failed to load (an installed app offline streams nothing: sw.js leaves music Range requests to
@@ -344,11 +347,12 @@ var AudioPanel = (() => {
 
     // Keep the pause menu in charge of its own shortcuts and focus order.
     let pauseShortcut = null;
+    const pauseDefaultFocus = () => window.Screens?.row?.("pausemenu")?.focus;
     function openPausePlayer(sp, origin) {
       if (!sp?.connected?.() || $("pausemenu")?.hidden !== false) return;
       sp.openPanel?.(true, origin, () => {
         if ($("pausemenu")?.hidden !== false) return;
-        const defaultFocus = window.Screens?.row?.("pausemenu")?.focus;
+        const defaultFocus = pauseDefaultFocus();
         const fallback = pauseShortcut && !pauseShortcut.hidden ? pauseShortcut
           : $("pausemenu").querySelector(defaultFocus ? "#" + defaultFocus : "button");
         (origin.getAttribute("role") === "button" && origin.getClientRects?.().length ? origin : fallback)?.focus?.();
@@ -368,7 +372,13 @@ var AudioPanel = (() => {
         pauseShortcut.onclick = () => openPausePlayer(spotify(), pauseShortcut);
         tray.insertBefore(pauseShortcut, help);
       }
-      if (pauseShortcut) pauseShortcut.hidden = !connected;
+      if (!pauseShortcut) return;
+      // #13104 m2: hiding the focused shortcut would drop focus to <body>; hand it to the menu first.
+      if (!connected && document.activeElement === pauseShortcut) {
+        const defaultFocus = pauseDefaultFocus();
+        ((defaultFocus && $(defaultFocus)) || $("pm-howto"))?.focus?.();
+      }
+      pauseShortcut.hidden = !connected;
     }
     function pausePlayer() {
       const sp = spotify();
@@ -570,8 +580,8 @@ var AudioPanel = (() => {
       SettingRow.paint($("as-master"), G.soundOn ? "on" : "off", ONOFF);
       syncNowPlaying();
       if (typeof MusicLib !== "undefined" && MusicLib.refresh) MusicLib.refresh();
-      syncMusicSrcRow();
-      syncTonePanel();
+      syncMusicSrcRow(false);   // #13104 m3: one fold paint per sync, below
+      syncTonePanel(false);
       paintAudioFolds();
     }
 
@@ -838,12 +848,13 @@ var AudioPanel = (() => {
       inp.oninput = () => {
         const v = (+inp.value || 0) / 100;
         b.textContent = v.toFixed(2);
-        setTune(ch, { [key]: v });
+        // #13104 m3: a drag frame changes only this readout; the full panel repaints on change.
+        if (G.radio && G.radio.setTune) G.radio.setTune(ch, { [key]: v });
       };
       // The change, not every drag frame: speaking on `input` would queue a
       // sample per pixel of thumb travel and the synth would stutter through
       // them long after the drag stopped.
-      inp.onchange = () => preview(ch);
+      inp.onchange = () => { syncAudioPanel(); preview(ch); };
       row.append(cap, inp);
       return row;
     }
@@ -854,7 +865,7 @@ var AudioPanel = (() => {
     };
     // TEST is an explicit audition, independent of the automatic speech switch.
     const preview = (ch) => {
-      if (ch === "announcer" && !recordedFor(ch)) { if (G.announcer && G.announcer.sample) G.announcer.sample(); return; }
+      if (ch === "announcer" && !recordedFor(ch)) { if (G.announcer && G.announcer.sample) annSample = !!G.announcer.sample() || annSample; return; }
       const radio = G.radio, ok = !!(radio && radio.preview && radio.preview(ch));
       if (ok && radio.previewGeneration && radio.stopPreviewIfGeneration) voicePreview = { radio, generation: radio.previewGeneration() };
       // #12400: a refused TEST says so on its own button (until the next press) instead of doing nothing.

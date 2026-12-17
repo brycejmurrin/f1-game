@@ -113,7 +113,7 @@ var AudioPanelTone = (() => {
       }
     }
 
-    function syncTonePanel() {
+    function syncTonePanel(paint = true) {
       const tune = GameAudio.tune();
       for (const t of TONE) {
         const el = toneSlider(t);
@@ -141,7 +141,7 @@ var AudioPanelTone = (() => {
       setText(note, toneProfile() === "custom"
         ? "Your own tune. RESET returns to your team's engine sound."
         : (PROFILE_NOTE[toneProfile()] || ""));
-      paintAudioFolds();
+      if (paint) paintAudioFolds();
     }
 
     function setToneProfile(name) {
