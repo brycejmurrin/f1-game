@@ -232,6 +232,8 @@ export function mergeRate(merged = [], now = Date.now(), hours = 6) {
  * or another PR, so it holds no merge slot). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
  * with no merges in 6 h can restart. Advice only: Bryce's own N wins. Pure.
  */
+/** D-086 (#13312): the verdict line for hunters, surveyors and planners, which the queue level never launches. */
+export const ON_REQUEST = "Hunters, surveyors, planners: on request only (Bryce, or an orchestrator citing a signal: a tip red, a quarantined flaky test, phone telemetry; D-086)";
 export const LAUNCH = Object.freeze({ admitHours: 2, admitMax: 5, inFlightMax: 10, huntBelow: 20, intakePause: 30 });
 export function admitOf({ board = [], merged = [], now = Date.now() } = {}) {
   const rate = mergeRate(merged, now);
@@ -245,8 +247,9 @@ export function admitOf({ board = [], merged = [], now = Date.now() } = {}) {
 /**
  * What to launch now, as [["go"|"wait"|"stop", text]] — the §Launch precedence of the orchestrator brief applied to
  * this build's numbers: a non-green tip stops everything but its fixer; then a CONTINUE PR per red PR with no live
- * owner; then workers (at most admitOf's `admit`, fewer than 10 in flight, only for unclaimed batches); then hunters
- * (under 20 open batches), a gardener (under 20 and no red); 30+ open batches is the intake pause.
+ * owner; then workers (at most admitOf's `admit`, fewer than 10 in flight, only for unclaimed batches); then a gardener
+ * (under 20 open batches and no red); 30+ open batches is the intake pause. Hunters, surveyors and planners are never
+ * proposed on queue level: they launch on request only (D-086, #13312).
  */
 export function launchVerdict({ tipState, board = [], batches = [], live = [], merged = [], now = Date.now() }) {
   const verdict = [];
@@ -278,8 +281,7 @@ export function launchVerdict({ tipState, board = [], batches = [], live = [], m
   else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${admitWhy}; ${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
   else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of ${LAUNCH.inFlightMax})` : "No unclaimed batches for workers"]);
   if (batches.length >= LAUNCH.intakePause) verdict.push(["stop", `Intake pause: ${LAUNCH.intakePause}+ batches open, no hunters, gardeners or planners`]);
-  else if (batches.length < LAUNCH.huntBelow) verdict.push(["go", "Up to 2 hunters on uncovered slices"]);
-  else verdict.push(["wait", `No hunters: ${batches.length} batches open, workers drain to under ${LAUNCH.huntBelow} first`]);
+  else verdict.push(["wait", ON_REQUEST]);
   if (batches.length < LAUNCH.huntBelow && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
   return verdict;
 }
@@ -491,11 +493,11 @@ ${col("Landing", landing, "land.yml merges these")}
 <tr><td>Fixer</td><td class="t">The deploy tip is red. Everything else waits.</td><td>1</td></tr>
 <tr><td>PR owner</td><td class="t">A PR is red or conflicting and its owner is archived.</td><td>1 per PR</td></tr>
 <tr><td>Worker</td><td class="t">Tip green, an unclaimed batch whose merge-order deps have landed, and fewer than ${LAUNCH.inFlightMax} in flight (drafts plus workers still building).</td><td>${LAUNCH.admitMax} a cycle</td></tr>
-<tr><td>Hunter</td><td class="t">Fewer than ${LAUNCH.huntBelow} batches open, on a slice no recent hunt covered.</td><td>2 a cycle</td></tr>
+<tr><td>Hunter</td><td class="t">On request only: Bryce, or an orchestrator citing a signal (a tip red, a quarantined flaky test, phone telemetry), on a slice no recent hunt covered (D-086).</td><td>On request</td></tr>
 <tr><td>Gardener</td><td class="t">Fewer than ${LAUNCH.huntBelow} batches and nothing red: one structure survey. A carve only on Bryce's ready or decision.</td><td>1 a night</td></tr>
 <tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
-<tr><td>Planner</td><td class="t">Hunt staging issues are piling up un-batched, or fewer than 10 batches are left.</td><td>1</td></tr>
-<tr><td>Surveyor</td><td class="t">A UI PR merged since the last screenshot gallery.</td><td>1</td></tr>
+<tr><td>Planner</td><td class="t">On request only (D-086): Bryce, or an orchestrator citing a signal, for a named hunt staging issue.</td><td>On request</td></tr>
+<tr><td>Surveyor</td><td class="t">On request only (D-086): Bryce, or an orchestrator citing a signal (e.g. a UI PR merged since the last gallery).</td><td>On request</td></tr>
 <tr><td>Nothing new</td><td class="t">${LAUNCH.intakePause}+ batches open (intake pause), or admit is 0: round(${LAUNCH.admitHours} h × merges/h) minus PRs landing and active drafts.</td><td>–</td></tr>
 </tbody></table></div></div>
 </div></section>

@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { GH_MAX_BUFFER, LAUNCH, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { GH_MAX_BUFFER, LAUNCH, ON_REQUEST, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -47,7 +47,7 @@ test("launchVerdict: a non-green tip stops or holds everything", () => {
   assert.deepEqual(launchVerdict({ tipState: "unknown" }), [["wait", "Deploy tip state unread (the pages.yml GET failed): hold launches until it reads"]]);
 });
 
-test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters under 20", () => {
+test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters on request only", () => {
   const live = [{ id: "session_live01", role: "Worker" }];
   const board = [
     { number: 1, ci: "failure", owner: "released claude:session_dead01" },
@@ -58,7 +58,8 @@ test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 1
   assert.deepEqual(v[0], ["go", "CONTINUE PR worker for #1 (red, no live owner)"]);
   assert.ok(!v.some(([, t]) => t.includes("#2")), "a red with a live owner gets no launch");
   assert.ok(v.some(([k, t]) => k === "go" && /^Launch 5 batch workers/.test(t)), "at most 5 a cycle");
-  assert.ok(v.some(([k, t]) => k === "go" && /hunters/.test(t)));
+  assert.ok(!v.some(([k, t]) => k === "go" && /hunter|planner|surveyor/i.test(t)), "D-086: a low queue proposes no hunter, planner or surveyor");
+  assert.ok(v.some(([k, t]) => k === "wait" && t === ON_REQUEST));
   assert.ok(!v.some(([, t]) => /gardener/.test(t)), "no gardener while a PR is red");
 
   const nine = Array.from({ length: 9 }, (_, i) => ({ number: 10 + i, draft: true }));
@@ -82,8 +83,8 @@ test("red PRs with foreign or unlisted owners wait for reconciliation before dis
   ]);
 });
 
-test("launchVerdict: 20+ batches waits on hunters, 30+ is the intake pause, a full landing queue waits", () => {
-  assert.ok(launchVerdict({ tipState: "success", batches: many(22) }).some(([k, t]) => k === "wait" && /No hunters/.test(t)));
+test("launchVerdict: hunters wait on a request at any queue level, 30+ is the intake pause, a full landing queue waits", () => {
+  for (const n of [0, 5, 9, 22]) assert.ok(launchVerdict({ tipState: "success", batches: many(n) }).some(([k, t]) => k === "wait" && t === ON_REQUEST), `${n} open`);
   const v = launchVerdict({ tipState: "success", batches: many(31, true) });
   assert.ok(v.some(([k, t]) => k === "stop" && /Intake pause/.test(t)));
   assert.ok(v.some(([k, t]) => k === "wait" && /No unclaimed batches/.test(t)));

@@ -91,8 +91,9 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
-4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
+4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); a hunt, survey or plan
+   session launches on request only, never on queue level (D-086: Bryce's ask, or a cited tip red, quarantined
+   flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
