@@ -1322,7 +1322,8 @@ test("#2890 --changed CLI prints WIDENED first and the long-run hint when estima
   assert.match(src, /\(est\.criticalPathMs \|\| 0\) >= LONG_RUN_MS\) console\.log\(LONG_RUN_HINT\)/);
   assert.ok(LONG_RUN_MS >= 120_000);
   // AGENTS.md rules 3-4: the floor's own flags, one background task, no nohup/& (#5712).
-  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet --bg /);
+  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet --await /);
+  assert.doesNotMatch(LONG_RUN_HINT, /then --last/, "#12857 m1: the hint names the one-call --await, not --bg then --last");
   assert.doesNotMatch(LONG_RUN_HINT, /nohup|&\s*\(/);
 });
 
@@ -1666,6 +1667,47 @@ test("a second --await while a run is live attaches to it and never starts anoth
   const f = await awaitFloor(["--await"], fg.deps);
   assert.deepEqual(fg.calls.start, []);
   assert.equal(f.code, 2);
+});
+
+// ── #12857 m1: a repeat --last on the same live run names only the --await one-call form, not the waiter ────────
+test("a repeat --last on a live run prints the --await line, not the waiter; the first --last is unchanged", async () => {
+  const { lastReport, lastRepeat, AWAIT_COMMAND, LAST_REPEAT_MS } = await import("../../tools/ci/tooling-fast.mjs");
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CURSOR_AGENT; delete process.env.CODEX_THREAD_ID;
+  try {
+    const log = "[tooling-fast] --bg start at=2026-12-17T01:00:00.000Z progress=x argv=--changed\n[tooling-fast] START 1/2 a";
+    const rel = "artifacts/logs/floor-x.log";
+    let stored = null, t = 1_000_000;
+    const seams = () => ({ marker: "m.json", now: t, read: () => stored, write: (_p, v) => { stored = v; } });
+    const waiter = "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '";
+    // First --last: exactly the old report (the waiter to arm).
+    const first = lastRepeat(log, rel, 77, seams());
+    assert.equal(first, false);
+    const r1 = lastReport(log, rel, 77, null, { repeat: first });
+    assert.equal(r1.code, 3);
+    assert.equal(r1.lines.at(-1), `[tooling-fast] --last: no verdict yet (still running, pid 77); arm: ${waiter}`);
+    assert.deepEqual(r1, lastReport(log, rel, 77), "the first --last is byte-identical to the pre-#12857 report");
+    // Second --last on the same live run a minute later: only the --await line.
+    t += 60_000;
+    const again = lastRepeat(log, rel, 77, seams());
+    assert.equal(again, true);
+    const r2 = lastReport(log, rel, 77, null, { repeat: again });
+    assert.equal(r2.code, 3);
+    assert.match(r2.lines.at(-1), new RegExp(`polled again: block on it in ONE call \\(attaches to the live run\\): ${AWAIT_COMMAND.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    assert.equal(AWAIT_COMMAND, "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await");
+    assert.equal(r2.lines.some((l) => l.includes("wait-for.mjs")), false, "no waiter on a repeat");
+    // Not a repeat: past the window, a new run (new --bg start line), no live pid, or a verdict.
+    t += LAST_REPEAT_MS;
+    assert.equal(lastRepeat(log, rel, 77, seams()), false, "outside the window");
+    t += 1000;
+    assert.equal(lastRepeat(log.replace("01:00:00", "01:30:00"), rel, 77, seams()), false, "a new run");
+    t += 1000;
+    assert.equal(lastRepeat(log.replace("01:00:00", "01:30:00"), rel, null, seams()), false, "no live run");
+    assert.equal(lastRepeat(`${log.replace("01:00:00", "01:30:00")}\n= tooling-fast passed (2 files, 0 failed)`, rel, 77, seams()), false, "verdict");
+  } finally {
+    if (prevCursor === undefined) delete process.env.CURSOR_AGENT; else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID; else process.env.CODEX_THREAD_ID = prevCodex;
+  }
 });
 
 // #12858 row 1: a floor ended by a signal says so, so nobody re-runs it as a red test.

@@ -139,13 +139,26 @@ export function plan(comments, args, scope = null) {
   return { body, changed, commentId: live.comment.id, original: live.comment.body, session: live.block.session };
 }
 
+/** #12833 T5: true when a read-back comment body shows this launch row on its live block's models: line. The
+ *  readback once compared the whole body byte for byte with the body it PATCHed, so GitHub's own normalising
+ *  (trailing whitespace, line ends) or another row landing in between reported a written row as missing. Pure. */
+export function readbackHasRow(body, args, scope = null) {
+  const live = liveBlock([{ id: 0, body: String(body ?? "") }], scope);
+  if (live.error) return false;
+  const line = live.inner.split("\n").find((l) => /^\s*models\s*:/.test(l));
+  if (!line) return false;
+  const entries = line.replace(/^\s*models\s*:\s*/, "").trim().split(/\s*;\s*/).filter(Boolean);
+  return hasRow(entries, args);
+}
+
 export function main(argv, { api = githubApi, log = console.log, env = process.env } = {}) {
   const args = parseArgs(argv);
   if (args.help) { log(USAGE); return 0; }
   if (args.error) { log(`board-log: ${args.error}\n${USAGE}`); return 1; }
   const board = fetchBoard({ api });
   if (board.error) { log(`board-log: ${board.error}`); return 3; }
-  const p = plan(board.comments, args, blockScope({ env }));
+  const scope = blockScope({ env });
+  const p = plan(board.comments, args, scope);
   if (p.error) { log(`board-log: ${p.error}`); return 1; }
   const row = launchRow(args);
   if (!p.changed) { log(`= board-log unchanged — ${launchLabel(args.launch)} (${args.session}) already on the block of ${p.session}`); return 0; }
@@ -159,7 +172,7 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   const w = api(`issues/comments/${p.commentId}`, { method: "PATCH", body: { body: p.body } });
   if (w.error) log(`board-log: PATCH comment ${p.commentId}: ${w.error}${w.message ? `: ${w.message}` : ""}; reading back`);
   const back = api(`issues/comments/${p.commentId}`);
-  if (back.error || String(back.json?.body ?? "").replace(/\r\n/g, "\n") !== p.body) {
+  if (back.error || !readbackHasRow(back.json?.body, args, scope)) {
     log(`board-log: readback of comment ${p.commentId} does not show the row; nothing confirmed`);
     return 3;
   }

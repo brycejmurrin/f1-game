@@ -1488,6 +1488,7 @@ const LAZY_CAM_EDITOR = [
   "js/lighting/tuner-panel.js", // Lighting editor loads independently on its own door.
   "js/camera/tuner-panel.js",   // CamTunerEditor
   "js/camera/flyby-editor.js",  // FlybyEditor
+  "js/camera/cockpit-class.js", // CockpitClass (#12898): setup-camera.js also loads it alone beside the class picker
 ];
 const LAZY_CAM_EDITOR_EDGES = [];
 

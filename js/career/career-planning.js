@@ -90,7 +90,7 @@ const CareerPlanning = (function () {
       for (const cat of (Parts.CATALOG || [])) for (const opt of cat.options) {
         if (!opt.cost || (c().owned || []).includes(Parts.ownId ? Parts.ownId(opt) : opt.id)) continue;
         if (Parts.isOptionAvailable && !Parts.isOptionAvailable(opt, team)) continue;
-        if (nextBan && nextBan.has(opt.id)) continue;
+        if (nextBan && nextBan.has(Regulations.banKey(cat.id, opt.id))) continue;
         const current = Math.round(opt.cost * mult * (1 - Math.min(dMax, level * dStep)));
         const next = Math.round(opt.cost * mult * (1 - Math.min(dMax, (level + 1) * dStep)));
         savings += current - next; count++;
@@ -120,9 +120,9 @@ const CareerPlanning = (function () {
       const changes = [];
       for (const cat of (Parts.CATALOG || [])) {
         const opt = cat.options.find((o) => o.id === c().fitted[cat.id]);
-        if (!opt || !banned.has(opt.id)) continue;
+        if (!opt || !banned.has(Regulations.banKey(cat.id, opt.id))) continue;
         // Same equivalent/default fallback order as Parts._resolve; explicit future filter.
-        const available = (o) => o && !banned.has(o.id) && (!(o.teams || (o.team ? [o.team] : null)) || (o.teams || [o.team]).includes(team && team.id)) &&
+        const available = (o) => o && !banned.has(Regulations.banKey(cat.id, o.id)) && (!(o.teams || (o.team ? [o.team] : null)) || (o.teams || [o.team]).includes(team && team.id)) &&
           (!(o.suppliers || (o.supplier ? [o.supplier] : null)) || (o.suppliers || [o.supplier]).includes(team && team.engine));
         const equivalent = cat.options.find((o) => o.id === opt.equivalent);
         const replacement = available(equivalent) ? equivalent

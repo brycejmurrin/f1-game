@@ -67,6 +67,9 @@ const MOUNTS = { f1: [0.70, 0.26, 0.80], gt: [0.70, 0.26, 0.80], butterfly: [0.7
 const HALO_VALUES = ["0", "slim", "1", "thick", "fairing"];
 const HALO_LABELS = { "0": "OFF", slim: "SLIM", "1": "STANDARD", thick: "THICK", fairing: "FAIRED" };
 
+// PER-CLASS COCKPIT (#12898): js/camera/cockpit-class.js (lazy) scopes a class car's keys ("<F1 key>.<class>") and
+// defaults through K. Until it lands, and for F1, every key is the F1 one, so an F1 save loads unchanged.
+let K = null;
 let haloVal = null;
 let lead = readLead();
 const picked = {};
@@ -198,16 +201,17 @@ function setHalo(v, quiet) {
 }
 
 function choice(name) {
-  if (picked[name] === undefined) {
+  const s = K?.scope(name) || "", id = name + s;
+  if (picked[id] === undefined) {
     const C = CHOICES[name];
-    let v = GameStore.store.raw(C.key);
+    let v = GameStore.store.raw(C.key + s);
     try {
       const q = new RegExp("[?&]" + C.url + "=([a-z0-9]+)", "i").exec(location.search);
       if (q) v = q[1].toLowerCase();
     } catch (_) { /* no location in a headless VM: the stored value stands */ }
-    picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
+    picked[id] = C.values.includes(v) ? v : K?.def(name) || C.def || C.values[0];
   }
-  return picked[name];
+  return picked[id];
 }
 
 // One throwing consumer must not starve the rest, nor leave a preset half applied.
@@ -219,12 +223,12 @@ function notify(name, v) {
 
 // `quiet` stores the value without a listener round (setPreset notifies once).
 function setChoice(name, v, quiet) {
-  const C = CHOICES[name];
-  picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
-  GameStore.store.rawSet(C.key, picked[name]);
+  const C = CHOICES[name], s = K ? K.scope(name) : "", id = name + s;
+  picked[id] = C.values.includes(v) ? v : K?.def(name) || C.def || C.values[0];
+  GameStore.store.rawSet(C.key + s, picked[id]);
   if (name.startsWith("visor")) paintVisor();
-  if (!quiet) notify(name, picked[name]);
-  return picked[name];
+  if (!quiet) notify(name, picked[id]);
+  return picked[id];
 }
 
 function wheel() { return choice("wheel"); }
@@ -317,13 +321,14 @@ function layout(w, s) {
 function onWheel(fn) { listeners.push(fn); }
 
 function turnChaseLead() {
-  return lead;
+  return K?.lead() ?? lead;
 }
 
 function setTurnChaseLead(v) {
-  lead = clampLead(v);
-  GameStore.store.rawSet(KEY_LEAD, String(Math.round(lead * 100) / 100));
-  return lead;
+  const s = K?.scope("lead") || "", n = clampLead(v);
+  if (s) K.lead(n); else lead = n;
+  GameStore.store.rawSet(KEY_LEAD + s, String(Math.round(n * 100) / 100));
+  return n;
 }
 
 function turnChase() { return turnChaseLead() > 0; }
@@ -529,6 +534,7 @@ return {
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
+  carClass: () => K?.cls() || "", useClass: (k) => (K = k, notify),
   wheelHasScreen, onWheel, layout, turnChase, turnChaseLead, setTurnChaseLead, parseLead,
 };
 })();

@@ -381,7 +381,7 @@ const InputPadMenu = (function () {
         // A paging or shoulder press under a menu layer is consumed like OK/BACK
         // (a held trigger, or a rebound LB/RB, is not drive after close);
         // a bare popup (the in-race camera picker) pages nothing, so a held trigger keeps driving there.
-        for (const b of [6, 7]) if (!dpadOnly && btnEdge(pad, b)) { if (window.MenuNav?.activeLayer()) consumeButton(b); padDispatchKey(b < 7 ? "PageUp" : "PageDown", true); }
+        for (let b = 6; b < 8; b++) if (!dpadOnly && btnEdge(pad, b)) { if (window.MenuNav?.activeLayer()) consumeButton(b); padDispatchKey(b < 7 ? "PageUp" : "PageDown", true); }
         if (btnEdge(pad, 4)) { if (window.MenuNav?.activeLayer()) consumeButton(4); padNavKey("left", true); }
         if (btnEdge(pad, 5)) { if (window.MenuNav?.activeLayer()) consumeButton(5); padNavKey("right", true); }
       }

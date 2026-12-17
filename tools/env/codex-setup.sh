@@ -115,6 +115,29 @@ fi
 persist_node22 "$persist_bin"
 printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
+deploy_branch=claude/f1-game-project-26h3ng
+# A fresh task checkout that is only behind the deploy tip (clean tree, no commits of its own) fast-forwards to it:
+# stale checkouts started many of the archived threads' reds (#12798). Anything else only reports how far behind.
+# CODEX_SETUP_NO_SYNC=1 keeps HEAD where it is.
+sync_deploy_tip() {
+  if ! git fetch origin "$deploy_branch"; then
+    printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
+    return 0
+  fi
+  local behind ahead
+  behind=$(git rev-list --count HEAD..FETCH_HEAD)
+  ahead=$(git rev-list --count FETCH_HEAD..HEAD)
+  if (( behind == 0 )); then
+    printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
+  elif (( ahead == 0 )) && [[ -z "${CODEX_SETUP_NO_SYNC:-}" && -z "$(git status --porcelain --untracked-files=no)" ]] \
+      && git merge --ff-only --quiet FETCH_HEAD; then
+    printf 'Codex setup: fast-forwarded HEAD %s commit(s) to the tip of %s.\n' "$behind" "$deploy_branch"
+  else
+    printf 'Codex setup: HEAD is behind %s by %s commit(s); rebase onto it or report the stale checkout.\n' "$deploy_branch" "$behind"
+  fi
+}
+
+sync_deploy_tip
 npm ci
 git config core.hooksPath .githooks
 bash tools/env/mirror-skills.sh
@@ -142,15 +165,4 @@ else
   bash tools/env/ensure-mcp-ready.sh || printf 'WARN Codex setup: ensure-mcp-ready.sh exited %s; see the log above.\n' "$?" >&2
 fi
 
-deploy_branch=claude/f1-game-project-26h3ng
-# Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).
-if ! git fetch origin "$deploy_branch"; then
-  printf 'WARN Codex setup: could not fetch %s from origin; skipped the behind check.\n' "$deploy_branch" >&2
-  exit 0
-fi
-behind=$(git rev-list --count HEAD..FETCH_HEAD)
-if (( behind > 0 )); then
-  printf 'Codex setup: HEAD is behind %s by %s commit(s).\n' "$deploy_branch" "$behind"
-else
-  printf 'Codex setup: HEAD includes the fetched tip of %s.\n' "$deploy_branch"
-fi
+printf 'Codex setup: before claiming, check the board: node tools/ci/pr-board.mjs --brief and node tools/ci/ready-sweep.mjs --claims.\n'

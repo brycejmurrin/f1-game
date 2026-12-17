@@ -33,6 +33,7 @@ named in its last column; this table only points.
 | What state is every open PR in? | `node tools/ci/pr-board.mjs --brief` | `--json \| node -e` | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
 | How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
 | How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `.claude/skills/dispatcher/references/orchestrator-brief.md` §Before launching |
+| Codex orchestrator: launch a PR-owning worker? | `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--dry-run]` (claim, admit cap, `codex cloud exec`, task URL into the claim) | a hand-typed claim, exec and receipt | `.claude/skills/dispatcher/references/other-hosts.md` §Codex as orchestrator (D-083) |
 | Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
 | Did these PRs merge, at which head, with which labels or files? | `node tools/ci/pr-line.mjs <n> <n>… [--files]` (any state, one read each) | `gh api pulls/<n> --jq '…'`, or a `for n in …; do gh api` loop (the guard reads it as a poll) | `docs/notes/bash-mining-2026-12-08.md` rows 1, 3 |
 | What does this job or run log say (a train car, a tip run)? | `node tools/ci/job-log.mjs <job id> \| --run <id> [--job <re>] [--grep <re>]`; `--run <id> --list` for the run and its jobs | `actions/runs/<id>/jobs --jq` → `actions/jobs/<id>/logs \| sed \| grep` | `docs/notes/bash-mining-2026-12-08.md` row 4 |
@@ -60,7 +61,7 @@ surface without hand-wiring:
 | Claude stub | `CLAUDE.md` | A short stub (7 lines on 2026-10-26: a pointer plus the `@AGENTS.md` import); never duplicate rules. |
 | Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Do **not** copy into `.cursor/skills/`. |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
-| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex hosts may expose collaboration agents; when they do not, use the same persona contracts through launch prompts and `AGENTS.md`. Never create a second Codex persona tree. |
+| Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the read-only cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (8: the verifiers, triage, review, and the hunt and survey cards); never hand-edit or fork a Codex persona. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
 | Codex MCP | `.codex/config.toml` | Project `[mcp_servers.*]` lockstepped to `.mcp.json`. Loads only when the project is **trusted**; user overrides may live in `~/.codex/config.toml`. |
 | Claude MCP approve | `.claude/settings.json` → `enabledMcpjsonServers` | Lists the five catalog servers so Claude Code auto-approves project `.mcp.json` **after** workspace trust. Ignored until the trust dialog is accepted (Claude Code ≥2.1.196). |

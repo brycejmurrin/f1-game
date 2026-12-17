@@ -12,7 +12,8 @@ cold clone cannot see it.
 
 The cap is the brief's `STOP AT: [start+]<N>k` line (or env `APEX_CTX_SOFT`/`APEX_CTX_HARD`, D-060); `.claude/hooks/context-cap.py` advises against it and refuses
 spawns over the hard cap. A session without a brief has no cap: hand off when the user asks or the context is long.
-Before idling, write the follow-up prompts into the PR's Hand-off block. Name no model or messaging route the host
+On Codex, a thread owns one lane (status questions go to `pr-board`): offer a paste-ready
+fresh-thread prompt after the 3rd compaction or a topic change. Before idling, write the follow-up prompts into the PR's Hand-off block. Name no model or messaging route the host
 does not expose.
 
 1. **Push first.** A dirty tree or unverified work: commit it as WIP anyway, in two calls (`git add <paths>`, then

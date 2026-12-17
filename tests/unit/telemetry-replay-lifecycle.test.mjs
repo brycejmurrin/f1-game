@@ -475,3 +475,122 @@ test("#11971 R4: a theme change during playback drops the cached palette; dispos
   assert.equal(mqListeners.size, 0, "dispose removes the matchMedia listener");
   assert.ok(observers.every((o) => !o.live), "dispose disconnects the :root observer");
 });
+
+// #12912 Track Replay road band off Silverstone: a circuit with no width-aware geometry file drew only the
+// feed's centre line ("track width unavailable for this circuit"). The replay now strokes the feed line at the
+// game circuit's own width (TrackDefs baseHW, metres), scaled into feed units by lap length over lengthKm.
+// Pins: every OpenF1 venue name the Data Hub serves resolves to a game circuit with a width (Yas Marina →
+// abudhabi first), feedBand's maths, and a Yas Marina lap drawing the band, not a bare line.
+
+const BAND_START = Date.parse("2025-12-07T13:14:00Z");
+// OpenF1 circuit_short_name values, 2023-2026 meetings (real-race-script.js alias table, checked 2026-11-10).
+const VENUES = ["Sakhir", "Jeddah", "Melbourne", "Baku", "Miami", "Imola", "Monte Carlo", "Catalunya", "Montreal", "Spielberg",
+  "Silverstone", "Hungaroring", "Spa-Francorchamps", "Zandvoort", "Monza", "Singapore", "Suzuka", "Lusail", "Austin",
+  "Mexico City", "Interlagos", "Las Vegas", "Yas Marina Circuit", "Shanghai", "Madring", "Kuala Lumpur"];
+
+function bandHarness(log) {
+  const dom = makeDom();
+  const ctx = vm.createContext({
+    document: dom.document, Date, Math, Number, Promise, Map, Set, Error, JSON, Array, Object, String,
+    window: { devicePixelRatio: 1, innerWidth: 852, innerHeight: 393 },
+    performance: { now: () => 0 },
+    setTimeout: () => 0, clearTimeout() {},
+    Path2D: class { moveTo() {} lineTo() {} closePath() {} addPath() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "", color: "#eee" }),
+    DataTabUtils: { canvasRatio: () => 1 },
+    Dom: { paintPressed() {} },
+    fetch: () => { throw new Error("no geometry fetch off Silverstone"); },
+  });
+  for (const file of ["js/core/mat4.js", "js/track/circuit-meta.js", "js/data/telemetry-model.js", "js/data/telemetry-replay.js", "js/data/real-race-script.js"]) {
+    vm.runInContext(readFileSync(file, "utf8"), ctx, { filename: absSrc(file) });
+  }
+  ctx.el = (tag, cls, text) => {
+    const node = dom.document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    if (tag === "select") {
+      node.options = [];
+      const append = node.appendChild.bind(node);
+      node.appendChild = (child) => { node.options.push(child); return append(child); };
+    }
+    if (tag === "canvas") {
+      Object.defineProperty(node, "clientWidth", { get: () => 320 });
+      Object.defineProperty(node, "clientHeight", { get: () => 320 });
+      node.getContext = () => canvasCtx({ log });
+      node._rect = { left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 };
+      node.setPointerCapture = () => {}; node.releasePointerCapture = () => {}; node.hasPointerCapture = () => false;
+    }
+    return node;
+  };
+  return { dom, ctx, defs: ctx.window.TrackDefs, trackIdFor: vm.runInContext("DataRealRaceScript.trackIdFor", ctx), replay: vm.runInContext("DataTelemetryReplay", ctx) };
+}
+
+// A circular lap `km` long in OpenF1 feed units (10 per metre), one fix per 0.25 s.
+function ring(km, unit = 10, n = 360) {
+  const r = km * 1000 * unit / (2 * Math.PI);
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: r * Math.cos(2 * Math.PI * i / n), y: r * Math.sin(2 * Math.PI * i / n), date: BAND_START + i * 250 }));
+}
+
+test("#12912: every OpenF1 venue resolves to a game circuit with a width; Yas Marina is abudhabi", () => {
+  const { defs, trackIdFor } = bandHarness();
+  const missing = VENUES.filter((name) => {
+    const def = defs.find((t) => t.id === trackIdFor({ circuit_short_name: name }, defs, { exact: true }));
+    return !(def && def.baseHW > 0 && def.lengthKm > 0);
+  });
+  assert.deepEqual(missing, [], "venues with no game-circuit width fall back to the bare line");
+  assert.equal(trackIdFor({ circuit_short_name: "Yas Marina Circuit", country_name: "United Arab Emirates" }, defs, { exact: true }), "abudhabi");
+});
+
+test("#12912: feedBand scales the game half-width into feed units by lap length", () => {
+  const { defs, replay } = bandHarness();
+  const yas = defs.find((t) => t.id === "abudhabi");
+  const band = replay.feedBand(ring(yas.lengthKm), yas);
+  assert.ok(Math.abs(band.unit - 10) < 0.01, `10 feed units per metre (${band.unit})`);
+  assert.ok(Math.abs(band.width - 2 * yas.baseHW * 10) < 0.5, `width = 2·baseHW metres in feed units (${band.width})`);
+  assert.equal(band.id, "abudhabi");
+  // A lap with a gap spanning half the ring: the gapped segment is not counted as track.
+  const gapped = ring(yas.lengthKm).map((p, i) => i > 180 ? { ...p, date: p.date + 5000 } : p);
+  assert.ok(replay.feedBand(gapped, yas).unit < band.unit, "a >1.5 s gap is skipped, not bridged");
+  assert.equal(replay.feedBand(ring(yas.lengthKm), null), null, "no game circuit, no band");
+  // Production shapes (Tracks.LIST): no baseHW. A hydrated def averages its per-point hw (points[i][3]);
+  // an unhydrated stub throws on `points` and falls back to the boot meta in TrackDefs.
+  const hydrated = { id: "abudhabi", name: "ABU DHABI", lengthKm: yas.lengthKm, points: [[0, 0, 0, 7, 0], [1, 0, 1, 9, 0]] };
+  assert.ok(Math.abs(replay.feedBand(ring(yas.lengthKm), hydrated).width - 160) < 0.5, "hydrated def: mean per-point hw 8 m");
+  const stub = { id: "abudhabi", name: "ABU DHABI", lengthKm: yas.lengthKm, get points() { throw new Error("no path"); } };
+  assert.ok(Math.abs(replay.feedBand(ring(yas.lengthKm), stub).width - 2 * yas.baseHW * 10) < 0.5, "meta stub: TrackDefs baseHW");
+  assert.equal(replay.feedBand(ring(yas.lengthKm).slice(0, 10), yas), null, "too few fixes, no band");
+  assert.equal(replay.feedBand(ring(yas.lengthKm, 0.01), yas), null, "an implausible scale keeps the line");
+  assert.equal(replay.feedBand(ring(yas.lengthKm / 2), yas), null, "half a lap (5 units/m) keeps the line, not a half-width band");
+  assert.equal(replay.feedBand(ring(yas.lengthKm * 2), yas), null, "two laps (20 units/m) keeps the line");
+});
+
+test("#12912: a Yas Marina lap draws the road band at the circuit's width, not a bare line", () => {
+  const log = [];
+  const h = bandHarness(log);
+  const yas = h.defs.find((t) => t.id === "abudhabi");
+  const lane = (num) => ({
+    d: { num, name: "Driver " + num }, circuit: "Yas Marina Circuit",
+    lap: { dateStart: new Date(BAND_START).toISOString(), lapDuration: 90, s1: 30, s2: 30, s3: 30 },
+    loc: ring(yas.lengthKm), car: [{ t: 0, date: BAND_START, speed: 200 }],
+  });
+  const laps = [lane(1), lane(4)];
+  h.ctx.view = { playing: false, cursorT: 20, tMax: 90, rate: 1, primary: laps[0], laps, laneCols: [0, 1], hasDrs: false,
+    track: { id: yas.id, name: yas.name, lengthKm: yas.lengthKm, points: [[0, 0, 0, yas.baseHW, 0], [1, 0, 1, yas.baseHW, 0]] } };
+  const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
+  h.dom.document.body.appendChild(replay.element);
+  replay.resize();
+  const note = replay.element.querySelectorAll("p").find((p) => p.className === "dh-live-sub" && p.textContent.includes("Lap clocks"));
+  assert.equal(note.textContent.split(" Lap clocks")[0], "Feed-position replay · road width from the game's ABU DHABI circuit (16 m, approximate).");
+  const widths = log.filter(([k]) => k === "lineWidth").map(([, v]) => v);
+  assert.ok(widths.some((v) => Math.abs(v - 160) < 1), `the band strokes at 16 m = 160 feed units (${widths.slice(0, 6)})`);
+  replay.dispose();
+
+  // Same lap with no game circuit: the old line-only fallback and its note.
+  const bare = bandHarness([]);
+  bare.ctx.view = { ...h.ctx.view, track: null };
+  const plain = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", bare.ctx);
+  const plainNote = plain.element.querySelectorAll("p").find((p) => p.className === "dh-live-sub" && p.textContent.includes("Lap clocks"));
+  assert.equal(plainNote.textContent.split(" Lap clocks")[0], "Feed-position replay · track width unavailable for this circuit.");
+  plain.dispose();
+});

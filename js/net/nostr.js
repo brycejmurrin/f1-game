@@ -348,16 +348,18 @@ const NetNostr = (function () {
       // Every deadline goes through later() so finish() can reclaim it — an
       // orphaned host-timeout timer otherwise retains this whole closure
       // (sockets, module, payloads) long after the exchange settled.
+      // A fired or cancelled timer leaves the list, so a long listen with
+      // flapping relays holds only live ids (#12889).
       const timers = [];
-      const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
+      const forget = (id) => { const i = timers.indexOf(id); if (i >= 0) timers.splice(i, 1); };
+      const later = (fn, ms) => { const id = setTimeout(() => { forget(id); fn(); }, ms); timers.push(id); return id; };
+      const cancel = (id) => { clearTimeout(id); forget(id); };
       let unlisten = null;   // the visibility listener's teardown (set once the sockets exist)
       let again = null;   // the reply's re-publish interval (heard, below)
       let expireTimer = null;
       const clearExpire = () => {
         if (expireTimer == null) return;
-        clearTimeout(expireTimer);
-        const i = timers.indexOf(expireTimer);
-        if (i >= 0) timers.splice(i, 1);
+        cancel(expireTimer);
         expireTimer = null;
       };
       const finish = (r) => {
@@ -477,7 +479,7 @@ const NetNostr = (function () {
         // during the 5.2 s re-post window (a late find + answer used to land
         // past 12 s and codeJoin printed "Nobody answered…" while connected).
         clearExpire();
-        if (replyTimer != null) clearTimeout(replyTimer);
+        if (replyTimer != null) cancel(replyTimer);
         // Publish it a few more times before leaving: a relay that dropped the
         // first copy must not cost the whole handshake, and this is cheap.
         let n = 0;
@@ -487,7 +489,7 @@ const NetNostr = (function () {
           await publish(out);
         }, 1200);
         if (settled) return;
-        if (settleTimer != null) clearTimeout(settleTimer);
+        if (settleTimer != null) cancel(settleTimer);
         settleTimer = later(() => {
           clearInterval(iv);
           if (!reanswer) { finish({ ok: true, payload: text }); return; }

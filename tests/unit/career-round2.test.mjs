@@ -190,7 +190,7 @@ test("budget repair preserves a banned stored id whose resolved category costs n
   h.c.fitted.fuel = "custom_formula";
   h.c.owned.push("custom_formula");
   const banned = h.run('Regulations.bannedIds("powertrain")');
-  assert.ok(banned.has("custom_formula"));
+  assert.ok(banned.has("fuel:custom_formula"));
   Career.engage(true);
   assert.equal(h.c.fitted.fuel, "custom_formula", "the shelved choice is not erased by a cap repair");
   assert.ok(Parts.getCost(h.c.fitted, team) <= Career.budget());
