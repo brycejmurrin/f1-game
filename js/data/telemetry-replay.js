@@ -108,8 +108,19 @@ const DataTelemetryReplay = (function () {
   // Road band for a circuit with no width-aware geometry (#12912): the game circuit's own half-width
   // (`baseHW`, metres) scaled into feed units by the lap's drawn length over the circuit's `lengthKm`.
   // Gapped segments are skipped; an implausible scale (bad feed, wrong circuit) returns null, the line stays.
+  // Half-width in metres: a hydrated Tracks.LIST def has no baseHW but carries per-point hw (points[i][3],
+  // hwZones applied); an unhydrated stub throws on `points`, so fall back to the boot meta in TrackDefs.
+  function halfWidth(track) {
+    try {
+      const pts = track.points;
+      if (pts?.length) { const hw = pts.reduce((a, p) => a + p[3], 0) / pts.length; if (finite(hw)) return hw; }
+    } catch (_) { /* meta stub: no path until hydrated */ }
+    if (finite(track.baseHW)) return track.baseHW;
+    const meta = typeof window !== "undefined" && Array.isArray(window.TrackDefs) ? window.TrackDefs.find((d) => d.id === track.id) : null;
+    return meta?.baseHW;
+  }
   function feedBand(loc, track) {
-    const hw = track?.baseHW, km = track?.lengthKm;
+    const hw = track ? halfWidth(track) : null, km = track?.lengthKm;
     if (!(finite(hw) && hw > 2 && hw < 20 && finite(km) && km > 1 && km < 10) || !(loc?.length > 20)) return null;
     let length = 0;
     for (let i = 1; i < loc.length; i++) {

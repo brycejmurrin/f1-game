@@ -553,6 +553,12 @@ test("#12912: feedBand scales the game half-width into feed units by lap length"
   const gapped = ring(yas.lengthKm).map((p, i) => i > 180 ? { ...p, date: p.date + 5000 } : p);
   assert.ok(replay.feedBand(gapped, yas).unit < band.unit, "a >1.5 s gap is skipped, not bridged");
   assert.equal(replay.feedBand(ring(yas.lengthKm), null), null, "no game circuit, no band");
+  // Production shapes (Tracks.LIST): no baseHW. A hydrated def averages its per-point hw (points[i][3]);
+  // an unhydrated stub throws on `points` and falls back to the boot meta in TrackDefs.
+  const hydrated = { id: "abudhabi", name: "ABU DHABI", lengthKm: yas.lengthKm, points: [[0, 0, 0, 7, 0], [1, 0, 1, 9, 0]] };
+  assert.ok(Math.abs(replay.feedBand(ring(yas.lengthKm), hydrated).width - 160) < 0.5, "hydrated def: mean per-point hw 8 m");
+  const stub = { id: "abudhabi", name: "ABU DHABI", lengthKm: yas.lengthKm, get points() { throw new Error("no path"); } };
+  assert.ok(Math.abs(replay.feedBand(ring(yas.lengthKm), stub).width - 2 * yas.baseHW * 10) < 0.5, "meta stub: TrackDefs baseHW");
   assert.equal(replay.feedBand(ring(yas.lengthKm).slice(0, 10), yas), null, "too few fixes, no band");
   assert.equal(replay.feedBand(ring(yas.lengthKm, 0.01), yas), null, "an implausible scale keeps the line");
   assert.equal(replay.feedBand(ring(yas.lengthKm / 2), yas), null, "half a lap (5 units/m) keeps the line, not a half-width band");
@@ -569,7 +575,8 @@ test("#12912: a Yas Marina lap draws the road band at the circuit's width, not a
     loc: ring(yas.lengthKm), car: [{ t: 0, date: BAND_START, speed: 200 }],
   });
   const laps = [lane(1), lane(4)];
-  h.ctx.view = { playing: false, cursorT: 20, tMax: 90, rate: 1, primary: laps[0], laps, laneCols: [0, 1], hasDrs: false, track: yas };
+  h.ctx.view = { playing: false, cursorT: 20, tMax: 90, rate: 1, primary: laps[0], laps, laneCols: [0, 1], hasDrs: false,
+    track: { id: yas.id, name: yas.name, lengthKm: yas.lengthKm, points: [[0, 0, 0, yas.baseHW, 0], [1, 0, 1, yas.baseHW, 0]] } };
   const replay = vm.runInContext("DataTelemetryReplay.create(view, { el, cssColor: color => String(color) }, { pauseAnim() {}, paintFrame() {} })", h.ctx);
   h.dom.document.body.appendChild(replay.element);
   replay.resize();
