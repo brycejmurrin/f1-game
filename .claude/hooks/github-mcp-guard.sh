@@ -2,15 +2,12 @@
 # PreToolUse table for the GitHub MCP tools — ONE script behind three doors: .claude/settings.json (matcher below),
 # .cursor/hooks/mcp-guard.sh and .codex/hooks/mcp-guard.sh (Cursor sends the bare tool name and tool_input as a JSON
 # string; Codex normalises its hosted spelling first). GUARDED must stay identical to the Codex matcher; the Claude
-# matcher holds GUARDED minus BODY_ONLY minus CONNECTOR_ONLY (Claude's GitHub MCP is retired; its writes go through
-# bash-guard.py; CONNECTOR_ONLY is the hosted connectors' Git Data API, #12852).
+# matcher holds GUARDED minus BODY_ONLY and CONNECTOR_ONLY (Claude's GitHub MCP is retired; writes use bash-guard.py).
 #
 #   DENY  merge_pull_request, enable_pr_auto_merge, disable_pr_auto_merge
 #         (no session merges or arms: land.yml lands — AGENTS.md §Coordination)
-#   DENY  push_files, create_or_update_file, delete_file, create_branch
-#         (a file write on the admin token lands on any branch with no PR, no CI)
-#   DENY  create_blob, create_tree, create_commit, update_ref (use git push: the Git Data API skips pre-push and
-#         every guard, #12852)
+#   DENY  push_files, create_or_update_file, delete_file, create_branch, CONNECTOR_ONLY (Git Data: blob/tree/commit/ref)
+#         (a file or ref write on the admin token lands on any branch with no PR, no CI, no pre-push; #12852)
 #   DENY  update_pull_request_branch (sync through tools/ci/sync-pr.mjs)
 #   DENY  actions_run_trigger: any *cancel* / *rerun* method, run_workflow of
 #         pages.yml / ci.yml; the ORCHESTRATOR (steward §CI; github_rules.is_orchestrator) passes cancels, rerun_failed_jobs, ci.yml, deploy-branch pages.yml
@@ -27,8 +24,7 @@ python3 /dev/fd/3 "$(cd "$(dirname "$0")" && pwd)" 3<<'PY'
 import json, os, re, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 from github_rules import is_orchestrator, protected_files, label_change_refusal, create_labels_refusal, body_refusal
-BODY_ONLY = "add_issue_comment|create_pull_request|pull_request_review_write|add_comment_to_pending_review|add_reply_to_pull_request_comment|create_issue|update_issue"
-CONNECTOR_ONLY = "create_blob|create_tree|create_commit|update_ref"
+BODY_ONLY = "add_issue_comment|create_pull_request|pull_request_review_write|add_comment_to_pending_review|add_reply_to_pull_request_comment|create_issue|update_issue"; CONNECTOR_ONLY = "create_blob|create_tree|create_commit|update_ref"
 GUARDED = re.compile(r"__(merge_pull_request|enable_pr_auto_merge|disable_pr_auto_merge|update_pull_request|update_pull_request_branch|issue_write|actions_run_trigger|push_files|create_or_update_file|create_branch|delete_file|add_issue_comment|create_pull_request|pull_request_review_write|add_comment_to_pending_review|add_reply_to_pull_request_comment|create_issue|update_issue|create_blob|create_tree|create_commit|update_ref)$")
 def emit(decision, reason):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}))
@@ -65,10 +61,8 @@ def slug():
         return None
 if op in ("merge_pull_request", "enable_pr_auto_merge", "disable_pr_auto_merge"):
     emit("deny", "No session merges, arms or disarms (AGENTS.md §Coordination): add the `land` label; land.yml's gate arms auto-merge with the MERGE method. `hold` is the only veto.")
-if op in ("push_files", "create_or_update_file", "create_branch", "delete_file"):
-    emit("deny", op + " writes repository contents through the API: on the admin token it lands on any branch with no PR and no CI. Commit on a cursor/* branch and push.")
-if op in ("create_blob", "create_tree", "create_commit", "update_ref"):
-    emit("deny", op + " publishes through the Git Data API and skips .githooks/pre-push and every guard: use `git push` (a 401: refresh auth or hand off; steward vendors.md §Codex thread Push 401).")
+if op in ("push_files", "create_or_update_file", "create_branch", "delete_file") or op in CONNECTOR_ONLY.split("|"):
+    emit("deny", op + (" publishes through the Git Data API and skips .githooks/pre-push and every guard: use `git push` (a 401: refresh auth or hand off; steward vendors.md §Codex thread Push 401)." if op in CONNECTOR_ONLY.split("|") else " writes repository contents through the API: on the admin token it lands on any branch with no PR and no CI. Commit on a cursor/* branch and push."))
 if op == "update_pull_request_branch":
     emit("deny", "update-branch merges the base on GitHub as the token's owner; sync through `node tools/ci/sync-pr.mjs <branch>` instead.")
 if op == "actions_run_trigger":

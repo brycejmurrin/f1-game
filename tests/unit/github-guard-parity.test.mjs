@@ -107,7 +107,7 @@ test("#10708 H4-5: the Claude settings.json matcher for github-mcp-guard.sh is G
   const names = (re) => { const m = re.exec(guard); assert.ok(m, `github-mcp-guard.sh lost ${re}`); return m[1].split("|"); };
   const guarded = names(/^GUARDED = re\.compile\(r"__\(([^)]+)\)\$"\)/m);
   const bodyOnly = new Set(names(/^BODY_ONLY = "([^"]+)"/m));
-  const connectorOnly = new Set(names(/^CONNECTOR_ONLY = "([^"]+)"/m));   // #12852: hosted connectors' Git Data API
+  const connectorOnly = new Set(names(/\bCONNECTOR_ONLY = "([^"]+)"/));   // #12852: hosted connectors' Git Data API
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
   const hooks = settings.hooks.PreToolUse.filter((h) => h.hooks.some((x) => /github-mcp-guard\.sh/.test(x.command)));
   assert.equal(hooks.length, 1, "one settings.json matcher reaches github-mcp-guard.sh");
