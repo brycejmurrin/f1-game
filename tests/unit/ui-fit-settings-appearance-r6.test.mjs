@@ -73,8 +73,8 @@ test("phone preset tiles are at least three taps wide and name at --fs-micro (ga
 test("studio buttons keep the --tap / --tap-paint floors", () => {
   assert.equal(decl(rules, "#appearance-studio button", "min-height"), "var(--tap)");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preset-list\"] button", "min-height"),
-    "max(var(--tap-paint), calc(var(--tap) * 2.35))",
-    "preset tiles keep the taller art box and never drop below --tap-paint");
+    "max(var(--tap-paint), calc(var(--tap) * 1.55))",
+    "preset tiles keep the compact art box and never drop below --tap-paint");
   assert.equal(decl(rules, "#appearance-studio input, #appearance-studio select", "min-height"), "var(--tap-paint)");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"segment\"] > button", "min-width"), "var(--tap-paint)",
     "HOME / HUD / device chips never shrink below --tap-paint");
