@@ -41,6 +41,12 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   last sync: a config push voids it, and so does a sync that touched the PR's config files (steward `references/labels.md`). Never let the PR's own worker add either. A PROTECTED path
   (merge-gate `PROTECTED_CONFIG_PATH`: the gate's import closure, `land.yml`, every host's hooks and settings) needs
   Bryce's own tap (#5455): batch those taps from `node tools/ci/pr-board.mjs --taps` into one message per wave.
+- **Guard files** (a hook, settings, `.githooks/`, `tools/hooks/`, `.mcp.json`, a host's hooks: protect-files.py
+  `GUARD`) are never a worker's edit: an issue whose fix IS a guard edit gets an attended brief (`brief.mjs render`
+  makes one when OWNED holds a PROTECTED path), never a worker launch (#13082 C-R6: workers stalled on it). A worker
+  whose fix needs one sends `GUARD-PATCH #<pr> <comment id>` (the brief's `GUARD PATHS:` line): in the session Bryce
+  attends, review the ```diff comment and relay it to Bryce (AskUserQuestion, its link first): he applies it or allows
+  the push himself, then taps `config-ok`. Never apply or push it yourself (D-084).
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every

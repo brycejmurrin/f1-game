@@ -39,9 +39,11 @@ for that line only (session-status, ci-watch, the statuses GET, the log rule, th
 **Live** needs the deployed sha: agent `deploy-research` returns it, then pass `--live-sha`. An open, unmerged
 PR is `live: no` without it.
 
-A red job: name the failing job and test in the CI line and say the next step is agent `ci-red-triage`, then
-`steward`. /check itself only reports; the session that owns the PR still treats the red as work now (AGENTS.md
-rule 13). Several PRs → `check-status.mjs --pr <n>` per PR (seconds); the whole board (`node tools/ci/pr-board.mjs`)
+A red job: name the failing job and test in the CI line (the check-status line names none: read them with
+`node tools/ci/ci-watch.mjs --pr <n> --once --failures-only --tests`, read-only; on a wide red it runs to hundreds of
+lines: name only the jobs with a `test:` line, and give the knock-on legs (red or cancelled, no `test:`) as a count) and say the next step is agent
+`ci-red-triage`, then `steward`. /check itself only reports; the session that owns the PR still treats the red as
+work now (AGENTS.md rule 13). Several PRs → `check-status.mjs --pr <n>` per PR (seconds); the whole board (`node tools/ci/pr-board.mjs`)
 is slow, so run it in the background or only when asked for it.
 
 Edits to `tools/ci/check-status.mjs`: `node --test tests/unit/check-status.test.mjs`.

@@ -12,9 +12,10 @@ const src = (file) => fs.readFileSync(new URL("../../" + file, import.meta.url),
 // A transactional async fixture: readwrite transactions commit in creation
 // order, requests can enqueue more work, and aborts never publish staged puts.
 function database() {
-  const dbs = new Map(), handles = []; let failures = 0, losses = 0, down = false;
+  const dbs = new Map(), handles = []; let failures = 0, losses = 0, down = false, stallCommits = 0;
   return {
     dbs, handles, failNext() { failures++; },
+    stallNextCommit() { stallCommits++; },
     // iOS: the next transaction dies with UnknownError and the handle is dead; no close event.
     loseNext() { losses++; }, down(on) { down = on; },
     open(name) {
@@ -35,6 +36,7 @@ function database() {
           const gone = Object.assign(Error("Connection to Indexed Database server lost. Refresh the page to try again."), { name: "UnknownError" });
           const finish = () => {
             if (operations.length || busy) { drain(); return; }
+            if (stallCommits > 0 && mode === "readwrite") { stallCommits--; release(); return; }
             if (lose) { tx.error = gone; if (tx.onabort) tx.onabort({ target: tx }); }
             else if (fail) { if (tx.onabort) tx.onabort(); }
             else { if (mode === "readwrite") stores.set(s, staged); if (tx.oncomplete) tx.oncomplete(); }
@@ -73,7 +75,8 @@ function boot({ idb = database(), initial = [], disk = new Map(initial), navigat
   let blocked = false;
   const storage = { get length() { return disk.size; }, key: (i) => [...disk.keys()][i], getItem: (k) => disk.get(k) ?? null,
     setItem(k, v) { if (blocked) throw Object.assign(new Error("full"), { name: "QuotaExceededError" }); disk.set(k, String(v)); }, removeItem: (k) => disk.delete(k) };
-  const c = vm.createContext({ console, setTimeout, clearTimeout, Promise, navigator, indexedDB: idb, localStorage: storage,
+  const c = vm.createContext({ console, setTimeout: (...a) => globalThis.setTimeout(...a), clearTimeout: (...a) => globalThis.clearTimeout(...a),
+    Promise, navigator, indexedDB: idb, localStorage: storage,
     Log: { info() {}, warn() {} }, Teams: { LIST: [] }, window: { addEventListener() {} } });
   seedSaveMigrate(c);
   // The shell loads the registry just before store.js; its families drive the mirror and SaveHealth (#6602).
@@ -591,6 +594,25 @@ test("legacy failed authored rows without a persisted baseline preserve an exist
   h.idb.dbs.get("apex26-store").get("kv").set("apex26.setup.ferrari", { k: "apex26.setup.ferrari", v: '{"n":1}', lsOk: false });
   const fresh = boot({ idb: h.idb, initial: [["apex26.setup.ferrari", '{"n":2}']] }); await fresh.store.mirror.ready;
   assert.equal(fresh.store.get("setup.ferrari").n, 2);
+});
+
+test("a restore-point transaction that never settles is refused before import hangs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = boot(); await h.store.mirror.ready;
+  h.idb.stallNextCommit();
+  const p = points(h);
+  const pending = p.capture("driver", 0, save(1), { reason: "before-import" });
+  await tick();
+  let settled = false;
+  pending.then(() => { settled = true; });
+  t.mock.timers.tick(7999);
+  await tick();
+  assert.equal(settled, false, "capture still pending before TX_MS");
+  t.mock.timers.tick(1);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "history-write-failed");
+  t.mock.timers.reset();
 });
 
 test('capture health is per-slot, bounded, separate from primary durability and clears on success', async () => {

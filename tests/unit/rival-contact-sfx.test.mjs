@@ -167,23 +167,26 @@ test("fieldContact: hard cap of pool size — excess denied", () => {
 });
 
 test("fieldContact: gain falls with distance (far quieter than near)", () => {
-  const { GameAudio, ctx } = boot({
+  const { GameAudio, ctx, gains } = boot({
     external: true, x: 0, z: 0, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0, valid: true,
   });
-  // Peek at live gain via fieldContactState.live and by reading pool after fire.
-  // Near at REF (8 m) vs far (~80 m): both fire, near peak > far peak.
-  const peaks = [];
-  const spy = GameAudio.fieldContactState;
-  // Re-fire after cooldown with different distances; capture gain.value after env.
-  assert.equal(GameAudio.fieldContact("bump", 1, 4, 0, 1), true);
-  // The fake env sets gain to peak then to floor — last set is the floor.
-  // Instead compare deniedGate for out-of-range.
-  ctx.currentTime += 0.3;
-  assert.equal(GameAudio.fieldContact("bump", 1, 0, 200, 2), false, "200 m past CONTACT_RANGE");
+  // The envelope's attack is the one linear ramp a fire schedules; its target is
+  // the voice's peak gain. Same kind, impact and bearing — only distance differs.
+  function peakAt(dz, carKey) {
+    ctx.currentTime += 1;
+    const before = gains.map(n => n.gain.calls.length);
+    assert.equal(GameAudio.fieldContact("bump", 1, 0, dz, carKey), true, `${dz} m fires`);
+    const ramps = gains.flatMap((n, i) => n.gain.calls.slice(before[i]).filter(c => c[0] === "linear"));
+    assert.equal(ramps.length, 1, "one attack ramp per fire");
+    return ramps[0][1];
+  }
+  const near = peakAt(4, 1), mid = peakAt(10, 2), far = peakAt(40, 3);
+  assert.ok(far > 0, `40 m is inside CONTACT_RANGE and audible, got ${far}`);
+  assert.ok(near > mid && mid > far, `peak falls with distance: 4 m ${near}, 10 m ${mid}, 40 m ${far}`);
+  assert.ok(far < near * 0.5, `40 m at most half the 4 m peak, got ${far} vs ${near}`);
+  ctx.currentTime += 1;
+  assert.equal(GameAudio.fieldContact("bump", 1, 0, 200, 4), false, "200 m past CONTACT_RANGE");
   assert.ok(GameAudio.fieldContactState().deniedGate >= 1);
-  ctx.currentTime += 0.3;
-  assert.equal(GameAudio.fieldContact("bump", 1, 0, 10, 3), true, "10 m still audible");
-  void spy; void peaks;
 });
 
 test("fieldContact: silent in countdown (setGridIdle) and when SFX off", () => {

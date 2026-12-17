@@ -92,6 +92,9 @@ function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatch
       keysCalls += 1;
       return Array.from(stores.keys());
     },
+    async has(name) {
+      return stores.has(name);
+    },
     async delete(name) {
       if (deleteImpl) await deleteImpl(name);
       deleted.push(name);
@@ -181,6 +184,7 @@ function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatch
   }
 
   return {
+    context,   // the worker's globals: a top-level sw.js function is callable as context.<name>
     stores,
     deleted,
     get skipped() {
@@ -2445,7 +2449,7 @@ test("install rejects mismatched or missing shell generation before opening a ca
   for (const meta of ['<meta name="apex-build" content="320">', '']) {
     const ordinary = installFetch();
     let offline = false;
-    const h = createHarness({ immediateTimeout: true, fetchImpl: (request) => offline ? Promise.reject(new Error("offline")) : requestKey(request).endsWith('/index.html')
+    const h = createHarness({ fetchImpl: (request) => offline ? Promise.reject(new Error("offline")) : requestKey(request).endsWith('/index.html')
       ? Promise.resolve(new Response(meta + '<script src="js/game.js?v=320"></script>')) : ordinary(request) });
     h.stores.set("apex26-320", new Map([
       [`${ORIGIN}/index.html`, new Response("healthy old shell")],
@@ -2972,7 +2976,7 @@ test("a failed install drops its partial cache only when an older settled genera
   await assert.rejects(resettle.lifecycleEvent("install").done());
   assert.deepEqual(resettle.deleted, [], "a generation that already settled is never deleted by a failed re-install");
 
-  const update = createHarness({ immediateTimeoutMs: 15000, navigator: { onLine: true }, fetchImpl: installFetch({ failEssential: true }) });
+  const update = createHarness({ navigator: { onLine: true }, fetchImpl: installFetch({ failEssential: true }) });
   update.stores.set("apex26-320", settledGen("shell 320"));
   await assert.rejects(update.lifecycleEvent("install").done());
   assert.deepEqual(update.deleted, ["apex26-321"]);
@@ -3670,4 +3674,220 @@ test("a rejected voice cache lookup for an ETag does not discard a fresh downloa
   assert.equal(await (await ev.responsePromise).text(), "fresh index");
   await Promise.all(ev.lifetimes);
   assert.equal(await h.stores.get("apex26-voice")?.get(key)?.text(), "fresh index");
+});
+
+// #13063 R3: THE TWO SHELL READS ARE IDLE-BOUNDED. version.json (currentCacheName) and
+// index.html (precacheAssetLists) had no deadline, so a request or body that never
+// arrives held the install open for good. The essential idle window is scaled to 30 ms.
+function stallingShellFetch(file, mode, seen) {
+  const ordinary = installFetch();
+  return (request, init) => {
+    if (!requestKey(request).endsWith("/" + file)) return ordinary(request, init);
+    seen.signal = init && init.signal;
+    if (mode === "request") return new Promise(() => {});
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); } });   // never closes
+    return Promise.resolve(new Response(body, { status: 200 }));
+  };
+}
+for (const file of ["index.html", "version.json"]) for (const mode of ["request", "body"]) {
+  test(`a stalled ${file} ${mode} rejects the install within the idle bound (#13063 R3)`, { timeout: 5000 }, async () => {
+    const seen = {}, posted = [];
+    const h = createHarness({ fetchImpl: stallingShellFetch(file, mode, seen), globals: scaledEssentialTimer, posted });
+    essentialFired.n = 0;
+    const t0 = Date.now();
+    await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read stalled|aborted/i.test(String(e && (e.message || e.name))));
+    assert.ok(Date.now() - t0 < 2000, "rejected within the scaled bound, not a host timeout");
+    assert.ok(essentialFired.n >= 1, "the idle bound fired the rejection");
+    assert.equal(seen.signal && seen.signal.aborted, true, "the stalled read is aborted, not left open");
+    assert.equal(h.skipped, 0, "a failed install never skips waiting");
+  });
+}
+
+// #13063 R2: only a 404 / 410 means the deploy removed a carried runtime file. A 503 or
+// 429 to the conditional request is a flaky network: the old copy carries forward.
+test("a transient error to a carry revalidation keeps the entry; a 404 or 410 still drops it (#13063 R2)", async () => {
+  const statuses = { flaky503: 503, flaky429: 429, removed404: 404, removed410: 410 };
+  const base = installFetch();
+  const fetchImpl = async (request, init) => {
+    const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    const m = /^\/assets\/sfx\/(\w+)\.mp3$/.exec(url.pathname);
+    if (m) {
+      assert.equal((init.headers || {})["If-None-Match"], `"${m[1]}"`, "a conditional request");
+      return new Response("err", { status: statuses[m[1]] });
+    }
+    return base(request, init);
+  };
+  const h = createHarness({ fetchImpl });
+  h.stores.set("apex26-320", new Map([
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+    ...Object.keys(statuses).map((k) => [`${ORIGIN}/assets/sfx/${k}.mp3`, new Response("old-" + k, { status: 200, headers: { ETag: `"${k}"` } })]),
+  ]));
+  await h.lifecycleEvent("install").done();
+  const now = h.stores.get("apex26-321");
+  const text = async (k) => (now.has(`${ORIGIN}/assets/sfx/${k}.mp3`) ? now.get(`${ORIGIN}/assets/sfx/${k}.mp3`).clone().text() : undefined);
+  assert.equal(await text("flaky503"), "old-flaky503", "a 503 keeps the carried entry in the new generation");
+  assert.equal(await text("flaky429"), "old-flaky429", "a 429 keeps the carried entry in the new generation");
+  assert.equal(await text("removed404"), undefined, "a 404 drops it");
+  assert.equal(await text("removed410"), undefined, "a 410 drops it");
+});
+
+// #13063 R1: after the first rejection no worker takes a new item; the install has failed
+// and its target generation may already be an orphan being deleted.
+test("pooled stops taking new items after the first rejection (#13063 R1)", async () => {
+  const h = createHarness();
+  const calls = [];
+  let atReject = -1;
+  const items = Array.from({ length: 20 }, (_, i) => i);
+  const run = h.context.pooled(items, 4, async (i) => {
+    calls.push(i);
+    await new Promise((r) => setTimeout(r, 1));
+    if (i === 2) { atReject = calls.length; throw new Error("item 2 failed"); }
+  });
+  await assert.rejects(run, /item 2 failed/);
+  for (let k = 0; k < 10; k++) await new Promise((r) => setTimeout(r, 2));   // let any straggler worker run on
+  assert.ok(atReject > 0, "item 2 ran and rejected");
+  assert.equal(calls.length, atReject, `no new item after the rejection: ${JSON.stringify(calls)}`);
+  assert.ok(calls.length < items.length);
+});
+
+// #13222: THE SHELL BODY BOUND IS IDLE, NOT TOTAL. A ~390 KB index.html on weak cellular
+// arrives slowly but keeps moving; a total 15 s body window failed that first install.
+// Timers scale 1/50 here (idle 15 s → 300 ms, the read ceiling 180 s → 3.6 s), so a
+// chunk every 2 s for 40 s in total is a chunk every 40 ms for 800 ms.
+const SHELL_CEILING_MS = Number(/const SHELL_READ_CEILING_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
+const shellScaled = { n: 0 };
+const shellScaledTimer = { setTimeout: (cb, ms, ...a) => (ms === ESSENTIAL_IDLE_MS || ms === SHELL_CEILING_MS)
+  ? setTimeout(() => { if (ms === ESSENTIAL_IDLE_MS) shellScaled.n++; cb(...a); }, ms / 50)
+  : setTimeout(cb, ms, ...a) };
+function tricklingShellFetch(chunks, everyMs, sent, { stall = false } = {}) {
+  const ordinary = installFetch();
+  return async (request, init) => {
+    if (!requestKey(request).endsWith("/index.html")) return ordinary(request, init);
+    const html = await (await ordinary(request, init)).text();
+    const enc = new TextEncoder();
+    let timer = null;
+    const body = new ReadableStream({
+      start(c) {
+        const step = () => {
+          if (init && init.signal && init.signal.aborted) { c.error(init.signal.reason); return; }   // the abort ends the trickle
+          if (sent.n >= chunks) { if (!stall) c.close(); return; }   // a stall never closes
+          const i = sent.n++;
+          // the real shell arrives in the first chunks; every later chunk is trailing whitespace
+          c.enqueue(enc.encode(i === 0 ? html : " "));
+          timer = setTimeout(step, everyMs);
+        };
+        timer = setTimeout(step, everyMs);
+      },
+      cancel() { clearTimeout(timer); },
+    });
+    return new Response(body, { status: 200 });
+  };
+}
+test("a slow but progressing index.html (a chunk every 2 s for 40 s) still installs (#13222)", { timeout: 10000 }, async () => {
+  assert.ok(Number.isFinite(SHELL_CEILING_MS) && SHELL_CEILING_MS > 40000, "the shell read ceiling outlasts a 40 s trickle");
+  const sent = { n: 0 }, posted = [];
+  const h = createHarness({ fetchImpl: tricklingShellFetch(20, 40, sent), globals: shellScaledTimer, posted });
+  shellScaled.n = 0;
+  const t0 = Date.now();
+  await h.lifecycleEvent("install").done();
+  const took = Date.now() - t0;
+  assert.equal(sent.n, 20, "every chunk of the trickle was read");
+  assert.ok(took >= 2 * (ESSENTIAL_IDLE_MS / 50), `the read outlived two idle windows (${took} ms), so the bound is not total`);
+  const cached = h.stores.get("apex26-321");
+  assert.ok(cached && cached.has(`${ORIGIN}/index.html`) && cached.has(`${ORIGIN}/`), "both shell keys are seeded");
+  assert.ok(cached.has(`${ORIGIN}/js/game.js?v=321`), "the trickled shell was parsed: its script is precached");
+});
+test("index.html that sends one chunk then stalls still rejects within the idle bound (#13222)", { timeout: 10000 }, async () => {
+  const sent = { n: 0 }, seen = {};
+  const base = tricklingShellFetch(1, 40, sent, { stall: true });
+  const fetchImpl = (request, init) => {
+    if (requestKey(request).endsWith("/index.html")) seen.signal = init && init.signal;
+    return base(request, init);
+  };
+  const h = createHarness({ fetchImpl, globals: shellScaledTimer, posted: [] });
+  shellScaled.n = 0;
+  const t0 = Date.now();
+  await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read stalled/i.test(String(e && e.message)));
+  assert.ok(Date.now() - t0 < SHELL_CEILING_MS / 50, "the idle bound fired, not the ceiling");
+  assert.equal(sent.n, 1, "one chunk arrived");
+  assert.ok(shellScaled.n >= 1, "the idle bound fired the rejection");
+  assert.equal(seen.signal && seen.signal.aborted, true, "the stalled read is aborted, not left open");
+  assert.equal(h.skipped, 0, "a failed install never skips waiting");
+});
+test("a never-ending index.html trickle rejects at the shell read ceiling (#13222)", { timeout: 10000 }, async () => {
+  const sent = { n: 0 };
+  const h = createHarness({ fetchImpl: tricklingShellFetch(Infinity, 40, sent), globals: shellScaledTimer, posted: [] });
+  await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read exceeded/i.test(String(e && e.message)));
+  assert.ok(sent.n > 20, "the trickle kept moving past every idle window");
+  assert.equal(h.skipped, 0, "a failed install never skips waiting");
+});
+
+// #13064 R10: voice-pack.js re-asks with cache:"reload" after a digest failure. A bad
+// cached .bin sharing the network's ETag used to stay, so the pack re-downloaded every session.
+test("a cache:\"reload\" voice response replaces a bad cached copy with the same ETag; a normal one still skips the write (#13064 R10)", async () => {
+  const key = `${ORIGIN}/assets/voice/george.bin`;
+  const run = async (init) => {
+    const puts = [];
+    const h = createHarness({
+      putImpl: (name, req) => puts.push(`${name} ${typeof req === "string" ? req : req.url}`),
+      fetchImpl: async (request) => {
+        const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+        if (url.pathname.endsWith("/version.json")) return new Response('{"build":321}', { status: 200 });
+        return new Response("good-bytes", { status: 200, headers: { etag: '"x"' } });
+      },
+    });
+    h.stores.set("apex26-voice", new Map([[key, new Response("bad-bytes", { headers: { etag: '"x"' } })]]));
+    const ev = h.fetchEvent(new Request(key, init));
+    await (await ev.responsePromise).text();
+    await Promise.all(ev.lifetimes);
+    return { puts: puts.filter((p) => p.includes("/assets/voice/")), body: await h.stores.get("apex26-voice").get(key).clone().text() };
+  };
+  const reload = await run({ cache: "reload" });
+  assert.equal(reload.body, "good-bytes", "the forced reload replaces the bad cached bytes");
+  assert.equal(reload.puts.length, 1);
+  const normal = await run({ cache: "no-store" });
+  assert.deepEqual(normal.puts, [], "a normal network-first request with the same ETag still costs no write");
+  assert.equal(normal.body, "bad-bytes");
+});
+
+// #13064 R6: maybeRepair(true) during a normal attempt joined it and dropped the force.
+test("maybeRepair(true) during a pending maybeRepair(false) runs one forced repair after it (#13064 R6)", async () => {
+  const h = createHarness({ fetchImpl: async () => new Response("{}", { status: 200 }) });
+  const calls = [];
+  const first = deferred();
+  h.context.repairGeneration = (force) => {
+    calls.push(force);
+    return calls.length === 1 ? first.promise : Promise.resolve(true);
+  };
+  const a = h.context.maybeRepair(false);
+  const b = h.context.maybeRepair(true);
+  const c = h.context.maybeRepair(true);
+  assert.deepEqual(calls, [false], "one attempt in flight");
+  first.resolve(false);
+  assert.equal(await a, true);
+  assert.equal(await b, true);
+  assert.equal(await c, true);
+  assert.deepEqual(calls, [false, true], "exactly one forced repair follows, with force === true");
+  await h.context.maybeRepair(false);
+  assert.deepEqual(calls, [false, true, false], "the pending force is cleared once it ran");
+});
+
+// #13064 R7: a sweep that deletes a source generation between carryRuntime's keys() read
+// and its open() must not see open() recreate it empty.
+test("carryRuntime does not recreate a source cache deleted mid-carry (#13064 R7)", async () => {
+  const h = createHarness({ fetchImpl: async () => new Response(null, { status: 304 }) });
+  const sfx = (n) => [`${ORIGIN}/assets/sfx/${n}.mp3`, new Response(n, { status: 200, headers: { ETag: `"${n}"` } })];
+  h.stores.set("apex26-319", new Map([sfx("a")]));
+  h.stores.set("apex26-320", new Map([sfx("b")]));
+  const keys = h.context.caches.keys;
+  h.context.caches.keys = async () => {
+    const out = await keys();
+    h.stores.delete("apex26-319");   // the sweep lands right after the read
+    return out;
+  };
+  const target = await h.context.caches.open("apex26-321");
+  await h.context.carryRuntime(target, "apex26-321");
+  h.context.caches.keys = keys;
+  assert.equal((await h.context.caches.keys()).includes("apex26-319"), false, "the swept generation stays gone");
+  assert.equal(h.stores.has("apex26-320"), true);
 });

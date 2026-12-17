@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
-  fetchBoarding, transcriptStats, parseArgs, deployRefLag, staleRefMessage } from "../../tools/ci/retro-stats.mjs";
+  fetchBoarding, transcriptStats, cleanPrefix, readShareLine, parseArgs, deployRefLag, staleRefMessage } from "../../tools/ci/retro-stats.mjs";
 import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -95,7 +95,7 @@ test("boarding --since fetches train manifests and each car's land events (faked
   assert.throws(() => fetchBoarding("x", () => ({ error: "HTTP 502" })), /pulls page 1: HTTP 502/);
 });
 
-test("transcripts: one summary line and five tallies; inline get_session fields refuse another session's page", () => {
+test("transcripts: one summary line, five tallies and the waits line; inline get_session fields refuse another session's page", () => {
   const ev = (s, k, body) => ({ created_at: `2026-12-08T10:00:0${s}Z`, [k]: { uuid: `r${s}`, internal_anthropic_catchall: body } });
   const events = [
     ev(1, "user", { message: { role: "user", content: "retro please" } }),
@@ -105,7 +105,8 @@ test("transcripts: one summary line and five tallies; inline get_session fields 
   ];
   const page = JSON.stringify({ ccr: { data: events, has_more: false } });
   const s = transcriptStats([page]);
-  assert.equal(s.lines.length, 6);
+  assert.equal(s.lines.length, 7);
+  assert.equal(s.lines[6], "= waits 0 gaps ≥ 3m · total 0m");
   assert.deepEqual(s.lines[0].split(" | ").slice(0, 2), ["retro please", "$0.40"]);
   assert.equal(s.lines[1], "= tools 2 calls: Bash×1 Skill×1");
   assert.equal(s.lines[2], "= bash 1 calls: grep×1");
@@ -122,6 +123,35 @@ test("transcripts: one summary line and five tallies; inline get_session fields 
   const salvaged = transcriptStats([mixed], { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z" });
   assert.ok(salvaged.lines);
   assert.equal(salvaged.lines[4], "= skills 1 calls: retro×1");
+});
+
+test("transcripts: a later page that is another session's keeps the clean prefix and reports the read share (#13081 A-R11)", () => {
+  const ev = (iso, k, body, u) => ({ created_at: iso, [k]: { uuid: u, internal_anthropic_catchall: body } });
+  const mine = [
+    ev("2026-12-08T10:00:01Z", "user", { message: { role: "user", content: "newest" } }, "m1"),
+    ev("2026-12-08T10:00:02Z", "assistant", { message: { content: [{ type: "tool_use", id: "c1", name: "Bash", input: { command: "ls" } }] } }, "m2"),
+  ];
+  const older = [ev("2026-12-08T09:30:00Z", "user", { message: { role: "user", content: "older, still mine" } }, "m0")];
+  // An archived session's later page carrying another runtime session's events inside this session's span: no
+  // drop-and-continue salvage applies (two runtime ids), so the read stops at that page.
+  const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
+  for (const e of [...mine, ...older]) e[Object.keys(e).find((k) => k !== "created_at")].internal_anthropic_catchall.session_id = A;
+  const foreign = [ev("2026-12-08T09:10:00Z", "user", { session_id: B, message: { role: "user", content: "someone else" } }, "f1"),
+    ev("2026-12-08T09:10:05Z", "user", { session_id: B, message: { role: "user", content: "someone else 2" } }, "f2")];
+  const page = (data) => JSON.stringify({ ccr: { data, has_more: true } });
+  const meta = { created: "2026-12-08T09:00:00Z", updated: "2026-12-08T11:00:00Z" };
+  const p = cleanPrefix([mine, older, foreign], { created_at: meta.created, updated_at: meta.updated });
+  assert.deepEqual([p.read, p.total, p.readEvents, p.totalEvents], [2, 3, 3, 5]);
+  assert.equal(p.why[0], "2 runtime session ids in the pages");
+  const line = readShareLine(p);
+  assert.equal(line, "= read 2/3 pages · 3/5 events (60%) — PARTIAL: page 3 is not this session's (2 runtime session ids in the pages); the clean prefix is reported");
+  const s = transcriptStats([page(mine), page(older), page(foreign)], meta);
+  assert.equal(s.misattributed, undefined, "a clean first page is read, not refused");
+  assert.equal(s.lines.at(-1), line);
+  assert.equal(readShareLine(cleanPrefix([mine], { created_at: meta.created, updated_at: meta.updated })), "= read 1/1 pages · 2/2 events (100%)");
+  // Not even the first page is the session's: still refused (exit 3 at the CLI).
+  const stale = [ev("2026-12-01T08:00:00Z", "user", { message: { role: "user", content: "a week before" } }, "s1")];
+  assert.equal(transcriptStats([page(stale), page(mine)], meta).misattributed[0], "1 event(s) before the session was created (2026-12-08T09:00:00Z)");
 });
 
 test("CLI: usage errors exit 2; boarding --from reads the fixture offline", () => {

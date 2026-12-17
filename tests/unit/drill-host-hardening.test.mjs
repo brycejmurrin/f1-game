@@ -46,7 +46,7 @@ test("Thumb: a rejecting startRace restores flow/session/track and runs onFail a
   assert.equal(ctx.ThumbDrill.state(), null, "the drill is gone");
 });
 
-test("Thumb: a sync throw and the 5 s no-race timeout both run onFail once", () => {
+test("Thumb: a sync throw and the 5 s no-race timeout both run onFail once", async () => {
   let now = 0;
   const frames = [];
   const { ctx } = load(["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"],
@@ -55,11 +55,12 @@ test("Thumb: a sync throw and the 5 s no-race timeout both run onFail once", () 
   assert.equal(ctx.ThumbDrill.launch(makeG({ startRace() { throw new Error("x"); } }).G, { onFail: () => a++ }), false);
   assert.equal(a, 1);
   let b = 0;
-  const { G } = makeG();
+  const { G } = makeG({ startRace: () => Promise.resolve(false) });
   assert.equal(ctx.ThumbDrill.launch(G, { onFail: () => b++ }), true);
+  await Promise.resolve();
   now = 6000;
   frames.pop()();
-  assert.equal(b, 1);
+  assert.equal(b, 1, "5 s in menu after startRace settled without a race");
   assert.equal(G.session, "quali");
 });
 

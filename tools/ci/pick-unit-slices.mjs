@@ -318,20 +318,22 @@ export const CHARACTERIZATION = {
   spec: "tests/specs/physics-characterization.spec.js",
 };
 const CHARACTERIZATION_ENGINE = [/^js\/track\/tracks\.js$/, /^js\/track\/core\//, /^js\/car\/parts\.js$/];
-export function characterizationCircuits() {
+export function characterizationCircuits(copy = undefined) {
+  // copy "vm" | "spec": the circuits that one copy races (#13156: the VM twin races monaco and zandvoort too, the
+  // browser spec only monza); no copy: their union. null = unknown → every circuit.
   const ids = new Set();
-  for (const f of Object.values(CHARACTERIZATION)) {
+  for (const f of copy ? [CHARACTERIZATION[copy]] : Object.values(CHARACTERIZATION)) {
     const sub = circuitsOf(f);
     if (sub === null || sub.size === 0) return null;   // unknown → every circuit
     for (const id of sub) ids.add(id);
   }
   return ids;
 }
-function characterizationWhy(f, raced) {
+function characterizationWhy(f, raced, copy) {
   if (CHARACTERIZATION_ENGINE.some((re) => re.test(f))) return `physics characterization input: ${f}`;
   const m = /^js\/circuits\/(?:scenery\/)?([^/]+)\.js$/.exec(f);
   if (!m) return "";
-  return raced === null || raced.has(m[1]) ? `circuit ${m[1]} is raced by the physics characterization` : "";
+  return raced === null || raced.has(m[1]) ? `circuit ${m[1]} is raced by the physics characterization (${copy})` : "";
 }
 
 /** THE BROWSER PLAN'S HALF OF THE SUBSTITUTION (#5241 G3). select-specs drops a twinned spec from the browser legs
@@ -391,8 +393,8 @@ export function pick(files, opts = {}) {
   };
   const addPages = (why) => { add("page-a", why); add("page-b", why); };
   const unmatched = [];
-  let racedMemo;
-  const raced = () => (racedMemo === undefined ? (racedMemo = characterizationCircuits()) : racedMemo);
+  const racedMemo = {};
+  const raced = (copy) => (copy in racedMemo ? racedMemo[copy] : (racedMemo[copy] = characterizationCircuits(copy)));
 
   for (const f of files) {
     let hit = false;
@@ -426,10 +428,12 @@ export function pick(files, opts = {}) {
     const sourceWhy = adaptedSourceWhy(f);
     if (sourceWhy) { hit = true; addPages(sourceWhy); }
 
-    const charWhy = characterizationWhy(f, raced());
+    // Each copy follows the circuits IT races: a monaco edit owes the VM twin, not the browser driving-model job.
+    const specWhy = characterizationWhy(f, raced("spec"), "browser spec");
+    if (specWhy) { hit = true; add("driving-model", specWhy); }
+    const charWhy = characterizationWhy(f, raced("vm"), "VM twin");
     if (charWhy) {
       hit = true;
-      add("driving-model", charWhy);
       const vmOwners = owners.get(CHARACTERIZATION.vm);
       // Not in any slice's group (moved, renamed): select every node slice, never none.
       for (const s of vmOwners && vmOwners.size ? vmOwners : NODE_SLICES) add(s, charWhy);

@@ -130,14 +130,25 @@ var GameAudioToneModel = (function () {
   // matches, and a one-way flip to "custom" would leave the row dark until the
   // player pressed RESET. The current name wins any tie so identical presets
   // could never make the row jump between two equally-true labels.
+  // Runs per setTune (every tone-slider input), so no per-call copy (#13133):
+  // the compared keys and the profile names are hoisted, and a profile's value
+  // falls back to TUNE_DEF in place.
+  const TONE_KEYS = Object.freeze(Object.keys(TUNE_DEF).filter((k) => !MIX_KEYS.includes(k)));
+  const PROFILE_NAMES = Object.freeze(Object.keys(SOUND_PROFILES));
+  function fitsProfile(tune, name) {
+    if (!Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name)) return false;
+    const p = SOUND_PROFILES[name] || TUNE_DEF;
+    for (let i = 0; i < TONE_KEYS.length; i++) {
+      const k = TONE_KEYS[i];
+      const want = Object.prototype.hasOwnProperty.call(p, k) ? p[k] : TUNE_DEF[k];
+      if (!(Math.abs(tune[k] - want) < 1e-9)) return false;
+    }
+    return true;
+  }
   function nameForTune(tune, profileName) {
-    const fits = (name) => {
-      if (!Object.prototype.hasOwnProperty.call(SOUND_PROFILES, name)) return false;
-      const want = Object.assign({}, TUNE_DEF, SOUND_PROFILES[name] || {});
-      return Object.keys(TUNE_DEF).every((k) => MIX_KEYS.includes(k) || Math.abs(tune[k] - want[k]) < 1e-9);
-    };
-    if (fits(profileName)) return profileName;
-    return Object.keys(SOUND_PROFILES).find(fits) || "custom";
+    if (fitsProfile(tune, profileName)) return profileName;
+    for (let i = 0; i < PROFILE_NAMES.length; i++) if (fitsProfile(tune, PROFILE_NAMES[i])) return PROFILE_NAMES[i];
+    return "custom";
   }
 
   return { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES, MIX_KEYS, patchTune, nameForTune };

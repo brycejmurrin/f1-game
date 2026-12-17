@@ -5,6 +5,8 @@ const ApexTrack = (function () {
 
   function hooks(G, deps) {
     const { smp, wrapS } = deps;
+    // One finite-number guard: +"" and +null are 0, so "" / null sampled lap 0 (#13022; apex-cam's previewCam `bad`).
+    const badFin = (v) => v === null || v === "" || !Number.isFinite(+v);
 
     return {
 // World position and orientation of a track node by fraction (0-1).
@@ -35,7 +37,7 @@ nodeAt(frac, opts) {
   },
 projTest(frac, lateral) {
     if (!G.track) return null;
-    if ((frac != null && !Number.isFinite(+frac)) || (lateral != null && !Number.isFinite(+lateral))) {   // "x" sampled NaN (#10714)
+    if ((frac != null && badFin(frac)) || (lateral != null && badFin(lateral))) {   // "x" sampled NaN (#10714); "" lap 0 (#13022)
       return { ok: false, error: "bad_argument", message: "projTest(frac, lateral) needs a finite lap fraction (0-1) and lateral (m)", fix: "pass e.g. projTest(0.45, 2)" };
     }
     const s = wrapS((frac || 0) * G.track.total);
@@ -115,7 +117,7 @@ maxWallOvershoot() {
 // it. roadY/gap keep the raw-centreline meaning so nothing silently changes.
 groundY(f, lat = 0) {
     if (!G.track) return false;
-    if (!Number.isFinite(+f) || f === null || f === "" || !Number.isFinite(+lat) || lat === null) {   // NaN reached Tracks.sample (#10714)
+    if (badFin(f) || badFin(lat)) {   // NaN reached Tracks.sample (#10714); lat "" too (#13022)
       return { ok: false, error: "bad_argument", message: "groundY(f, lat) needs a finite lap fraction (0-1) and lateral (m)", fix: "pass e.g. groundY(0.45, 0)" };
     }
     const s = ((f % 1) + 1) % 1 * G.track.total;

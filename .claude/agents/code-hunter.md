@@ -60,7 +60,7 @@ tool, and the parent saves it.
    exactly so, one path per call (`git log --oneline -15 -- js/net/`), never
    with `git -C`, a pipe or a second command after it.
 2. For each suspect: every named JS symbol you trace (its definition, its callers, who reads it) goes through
-   apex-lsp FIRST (`lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
+   apex-lsp FIRST (the tool arrives deferred: load it once with ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on the file to start, then `callers` / `references` per suspect; pass `symbol`
    OR `file`+`line`, never both; a `create(G)` instance member is asked by file+line from op `symbols`, not as
    `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a facade, a `deps` bag, `G.x`), add one Grep
    of `\.member\(` and give both numbers. A row's mechanism cell names the query behind its caller claim, e.g.

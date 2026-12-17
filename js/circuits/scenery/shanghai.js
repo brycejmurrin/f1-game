@@ -25,6 +25,18 @@
         const FALLOW = [0.42, 0.40, 0.31];
         const REED   = [0.52, 0.54, 0.36];
         const REED_D = [0.44, 0.47, 0.31];
+        // The marsh pool (waterSurface "shanghai-marsh-pool" below: K(0.62), -1,
+        // gap 120, 70 x 80) floods part of the 0.615 block: a paddy under it put
+        // its top 19 mm from the pool's and fought from 171 m (#12815). No paddy
+        // under standing water — skip any whose footprint meets the pool.
+        const pool = anchor(K(0.62), -1, 120 + 35);
+        const underPool = (p) => {
+          const d = [p[0] - pool.c[0], 0, p[2] - pool.c[2]];
+          const dot = (v) => d[0] * v[0] + d[2] * v[2];
+          // + 19: a paddy's half-diagonal (24 x 28 bund), since its block frame is
+          // turned against the pool's along a curving lap.
+          return Math.abs(dot(pool.r)) < 35 + 19 && Math.abs(dot(pool.t)) < 40 + 19;
+        };
         for (const [sf, side, gap] of [
           [0.145, -1, 108], [0.205, -1, 146], [0.330,  1, 122],
           [0.395,  1, 158], [0.545, -1, 118], [0.615, -1, 152],
@@ -38,7 +50,7 @@
             for (let c = 0; c < 3; c++) {
               const hv = hash(kk * 29 + r * 17 + c * 11);
               const p = vadd(vadd(a0.c, a0.r, r * 26), a0.t, (c - 1) * 30);
-              if (onTrack(p[0], p[2], 20)) continue;
+              if (onTrack(p[0], p[2], 20) || underPool(p)) continue;
               // Seat EACH paddy on its own ground (anchor's 0.3 m embed), not
               // the block anchor's: the far row is 26 m out on a slope and its
               // bund, water and shoots were whole-top buried (ground-audit).

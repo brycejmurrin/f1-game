@@ -1,0 +1,1 @@
+Improved: in Time Trial the POS plate (which only said TT) now shows your record lap as REC, and the box under the map no longer repeats the ghost delta: DELTA in the timing bar is the one delta; the box keeps your LAST lap and says when you are racing a rival ghost.

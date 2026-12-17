@@ -66,8 +66,13 @@ test("progress advances ~linearly with speed", async () => {
   for (let i = 0; i < 60; i++) a.step(1 / 60, 1);  // 1 s
   const p = a.probe();
   a.clearInput();
-  const ds = ((p.s - s0) + 1e6) % 1e6;
-  gt(ds, 35);          // ~46 m at ~46 m/s
+  // Unwrap by the LAP length, not 1e6: `(ds + 1e6) % 1e6` turned a backward
+  // move into ~1e6 and passed it (#13155 m1). A forward second crossing the
+  // line still unwraps to ~40 m; a backward one becomes ~total and fails.
+  const total = a.info().total;
+  const ds = (((p.s - s0) % total) + total) % total;
+  gt(ds, 35);          // ~39 m: 50 m/s coasting for 1 s at PACE 1
+  lt(ds, 60);          // and not the far side of the lap
   assert.ok(Number.isFinite(p.x));
 });
 

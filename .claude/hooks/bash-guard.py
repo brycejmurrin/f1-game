@@ -659,18 +659,55 @@ def protected_files_of(path):
 # exist yet. WRITTEN maps the absolute path of each file an EARLIER command of this call writes from a heredoc
 # (`cat > F <<'EOF'`, not in the gh call's own pipeline) to that body, so the guard judges the text the post will send.
 # CWD expands `$PWD` / `${PWD}`; UNREAD names why the last body could not be read, for the refusal.
-WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV = {}, None, False, "", {}
+# MOVED is the working directory an earlier `cd` of this call set: None (no cd), an absolute path (#12317: every cd
+# before it had a literal absolute target), or CD_UNKNOWN (a computed or relative target, pushd / popd, or a cd the
+# caller's shell may not keep: one in a subshell, a substitution, a pipeline or a background job).
+CD_UNKNOWN = object()
+WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV, SCRIPT = {}, None, None, "", {}, ""
 
 
-def local_path(p):
-    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded (None after a `cd` in this call), relative
-    paths against the hook's cwd. None when it holds any other expansion, which the guard cannot evaluate."""
-    if MOVED and not p.startswith("/"):
-        return None                          # a cd / pushd / popd earlier in this call moved $PWD and the relative base
-    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: CWD or os.getcwd(), p)
+def _forks(text, cmds):
+    """True when the call has a subshell `( … )` or a background `&` (heredoc bodies and quoted words left out): a cd
+    there may not move the caller's shell, so no cd of this call is trusted."""
+    for c in cmds:
+        for h in c.heredocs or []:
+            text = text.replace(h, "")
+    text = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "", text)
+    return bool(re.search(r"(?<![$<>=])\(", text) or re.search(r"(?<![&>|])&(?![&>])", text))
+
+
+def cd_state(cmds, upto):
+    """The directory the cds among cmds[:upto] leave the caller's shell in (see MOVED)."""
+    base = None
+    for c in cmds[:upto]:
+        if c.prog in ("pushd", "popd"):
+            return CD_UNKNOWN
+        if c.prog != "cd":
+            continue
+        args = [a for a in c.argv[1:] if a != "--"]
+        alone = sum(1 for x in cmds if x.pipe == c.pipe) == 1
+        if c.nested or not alone or _forks(SCRIPT, cmds) or len(args) != 1 or not args[0].startswith("/") \
+                or re.search(r"[$`~*?\[\\]", args[0]):
+            return CD_UNKNOWN
+        base = os.path.normpath(args[0])
+    return base
+
+
+_NOW = object()
+
+
+def local_path(p, moved=_NOW):
+    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded, relative paths against the directory the
+    call's earlier literal absolute `cd` set, else the hook's cwd (`moved`: a cd_state, default MOVED). None after a
+    cd the guard cannot follow, or when `p` holds any other expansion, which the guard cannot evaluate."""
+    moved = MOVED if moved is _NOW else moved
+    if moved is CD_UNKNOWN and not p.startswith("/"):
+        return None                          # a cd / pushd / popd it cannot follow moved $PWD and the relative base
+    base = moved if isinstance(moved, str) else (CWD or os.getcwd())
+    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: base, p)
     if re.search(r"[$`~]", p):
         return None
-    return os.path.normpath(os.path.join(CWD or os.getcwd(), p))
+    return os.path.normpath(os.path.join(base, p))
 
 
 def read_file(p):
@@ -679,7 +716,7 @@ def read_file(p):
     path = local_path(p)
     if path is None:
         UNREAD = ("%s holds an expansion the guard cannot evaluate (only $PWD is expanded), or is relative after a cd "
-                  "in the same call" % p)
+                  "in the same call that is not one literal absolute path (cd /abs/dir is followed)" % p)
         return None
     try:
         disk = open(path, encoding="utf8").read()
@@ -700,14 +737,14 @@ def read_file(p):
 def set_written(cmds, i):
     """Point field_values at what cmds[:i] wrote, and at literal assignments up to cmds[i]."""
     global WRITTEN, MOVED, ASSIGN_ENV
-    MOVED = any(x.prog in ("cd", "pushd", "popd") for x in cmds[:i])
+    MOVED = cd_state(cmds, i)
     WRITTEN = heredoc_writes(cmds, i)
     ASSIGN_ENV = literal_env(cmds, i)
 
 
 # Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
 # interpreter …) or any other output redirect in the call means the heredoc is not the last word on F, so none is read.
-QUIET = {"cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
+QUIET = {"cd", "cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
 
 
 def heredoc_writes(cmds, upto):
@@ -725,14 +762,14 @@ def heredoc_writes(cmds, upto):
             not any(x in ("-o", "--output") or x.startswith("--output=") for x in c.argv)
         if (c.prog not in QUIET and not gh_quiet) or (outs and not is_cat):
             return {}
-    for c in cmds[:upto]:
+    for j, c in enumerate(cmds[:upto]):
         if c.prog != "cat" or c.argv != ["cat"] or c.pipe == me.pipe or len(c.heredocs) != 1:
             continue
         tgt = [t for op, t in c.redirs if op in (">", ">|", "1>")]
         lit = (getattr(c, "heredoc_literal", None) or [False])[0]
         if len(tgt) != 1 or not [op for op, _ in c.redirs if op in ("<<", "<<-")]:
             continue
-        path = local_path(tgt[0])
+        path = local_path(tgt[0], cd_state(cmds, j))
         if path is not None:
             body = c.heredocs[0] + "\n"
             out[path] = body if lit or not re.search(r"[$`\\]", body) else None
@@ -1063,6 +1100,7 @@ def rule_gh_write(cmds):
 
 
 MARKER = "export APEX_SUBAGENT=1\n"
+INTERP = {"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS
 
 
 def rule_marker(cmd, cmds):
@@ -1070,10 +1108,14 @@ def rule_marker(cmd, cmds):
     script) starts with the APEX_SUBAGENT=1 export on its own line (the agent cards say so), else it is refused with
     the exact resend. Allow or refuse only: the hook never rewrites a command (#9348)."""
     progs = {c.prog for c in cmds}
-    if not progs & ({"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS) \
+    if not progs & INTERP \
             and not any(p.endswith((".mjs", ".js", ".cjs", ".sh", ".py")) for p in progs):
         return
     if cmd.startswith(MARKER):
+        return
+    # #12320: an inline `APEX_SUBAGENT=1 <cmd>` prefix counts when every interpreter command of the call carries it
+    runs = [c for c in cmds if c.prog in INTERP or c.prog.endswith((".mjs", ".js", ".cjs", ".sh", ".py"))]
+    if cmd.startswith("APEX_SUBAGENT=1 ") and runs and all("APEX_SUBAGENT=1" in (c.assigns or []) for c in runs):
         return
     refuse("a subagent's node / npm / shell / script command starts with `export APEX_SUBAGENT=1` alone on its first "
            "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). The "
@@ -1083,7 +1125,9 @@ def rule_marker(cmd, cmds):
 # Rule 6. CI waits with subscribe_github_ci. A local floor is one shot of wait-for.mjs (steward host-watch.md).
 # #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
 POLL_MSG = ("poll loop — subscribe_pr_activity for CI (Cursor: subscribe_github_ci), say so, end the turn (steward "
-            "host-watch.md step 3). A local floor is one shot: node tools/ci/wait-for.mjs --log-matches "
+            "host-watch.md step 3). A local floor is ONE background call that waits by itself: node "
+            "tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await with run_in_background, then end the turn "
+            "until its task notification. Another log is one shot: node tools/ci/wait-for.mjs --log-matches "
             "artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9. "
             "A background task re-invokes you when it exits; read its output once")
 # Retro 2026-12-17 A-R3/C-R3: `sleep N; cat <task .output>` / `sleep N; tail artifacts/logs/…` was refused ~22 times
@@ -1316,8 +1360,9 @@ def main():
         refuse("bash-guard could not tokenise this command (%s), so it cannot tell what would run and refuses it (fail "
                "closed). Fix the quoting, or put the script in a file under scratch/ and run that." % e)
     sub = isinstance(d.get("agent_id"), str) and d.get("agent_id").strip() != ""
-    global SUBAGENT, CWD
+    global SUBAGENT, CWD, SCRIPT
     CWD = d.get("cwd") if isinstance(d.get("cwd"), str) and os.path.isabs(d.get("cwd")) else os.getcwd()
+    SCRIPT = cmd
     SUBAGENT = sub
     rule_kill(cmds)
     if sub:

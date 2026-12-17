@@ -13,8 +13,8 @@ Deep reference: `../../../docs/CAREER.md`. Live ERS values: `physState()` ([agen
 ## Who owns which shot
 
 This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `--serve --watch`, `--pair`), its BEFORE pack,
-`spine-station.mjs` and `audit-parts.mjs`. Studio and car-only stills (`render-car.mjs`, `carshot.mjs`,
-`carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
+`tools/car/spine-station.mjs` and `tools/car/audit-parts.mjs`. Studio and car-only stills (`tools/car/render-car.mjs`,
+`tools/car/carshot.mjs`, `tools/carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
 
 ## When NOT to Use
 
@@ -40,7 +40,7 @@ This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `-
 
 ```sh
 node tools/car/garage-check.mjs [--base <ref>] [--plan]  # node: THE gate (garage-unit + ladder + factory + touched crest/cover/contrast)
-node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands
+node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands; --occlude: "clear" = under 5 % hidden (HIDDEN_PART)
 node tools/shot/garage-angles.mjs --plan --team=redbull --spineLogo=wrap                # node: the shot matrix, no Chromium
 node tools/shot/garage-angles.mjs --team=redbull --spineLogo=wrap                       # BROWSER
 node tools/car/audit-parts.mjs [--cats=engine,aero]                                     # BROWSER (needs :3456)
@@ -49,6 +49,9 @@ node tools/car/audit-parts.mjs [--cats=engine,aero]                             
 `garage-check` is ~50 s on an idle box and minutes on a busy one: run it as ONE background task logging to
 `artifacts/logs/` (AGENTS.md rule 4), never a bare foreground call. `node tools/ci/pick-tests.mjs` names the
 groups the PR runs. A BROWSER line boots Chromium: one at a time, never in a subagent (AGENTS.md rules 5, 10).
+
+**Gallery first (D-006):** before any visual change merges, gather references, then show Bryce ONE living gallery
+whose shots visibly differ (close-up framing, a pixel diff), not only in metrics; publish it before `land`.
 
 A NUMBER / MARK unreadable on its paint: the fix is in the ink pickers of `js/car/liverytex.js` or a team's
 `logo3` in `js/data/teams.js`; `garage-check` runs `crest-marks` when you touch them.

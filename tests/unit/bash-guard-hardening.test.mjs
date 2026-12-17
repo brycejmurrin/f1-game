@@ -122,6 +122,12 @@ test("2b. a subagent's node/npm/shell command must carry APEX_SUBAGENT=1: refuse
   }
   refused("node tools/ci/test-bg.mjs smoke", /subagent never starts a browser run/, SUB);  // the browser rule still speaks first
   refused(MARK + "npm test", /subagent never starts a browser run/, SUB);                  // and the marker lifts nothing
+  // #12320 (#12634 m3): an inline env prefix counts when every interpreter command of the call carries it
+  allowed("APEX_SUBAGENT=1 node tools/shot/agent.mjs monza info --vm", SUB);
+  allowed("APEX_SUBAGENT=1 npx eslint js", SUB);
+  allowed("APEX_SUBAGENT=1 node a.mjs && APEX_SUBAGENT=1 node b.mjs", SUB);
+  for (const cmd of ["APEX_SUBAGENT=1 cd js && node -v", "APEX_SUBAGENT=1 node a.mjs && node b.mjs", "APEX_SUBAGENT=0 node a.mjs", "X=1 APEX_SUBAGENT=1node a.mjs"])
+    assert.equal(run(cmd, SUB).status, 2, cmd);
   for (const cmd of ["git status", "ls js", "grep -rn Tracks js", "cat README.md"]) allowed(cmd, SUB);   // no interpreter: no marker
   assert.equal(run(MARK + "node x.mjs", SUB).stdout, "", "a marked command passes as written");
   // the launcher side: launchChromium refuses with the marker set, before it touches Playwright
@@ -434,7 +440,16 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
     refused(`cat > ${f} <<EOF\n$(printf decision): x\nEOF\n${post}`, /unquoted heredoc.*quote its delimiter/);
     refused(`cat > ${f} <<'EOF' | ${post}\nx\nEOF`, /does not exist yet/);
     refused(`${post}; cat > ${f} <<'EOF'\nx\nEOF`, /does not exist yet/);
-    refused(`cd /; cat > body.md <<'EOF'\nx\nEOF\ngh api repos/a/b/issues/1/comments -F body=@body.md`, /cannot evaluate|relative after a cd/);
+    // #12317 (#12634 m1): a literal absolute cd is followed; a computed one, pushd / popd and a cd the caller's
+    // shell does not keep (subshell, pipeline, background) still refuse a relative body file
+    allowed(`cd /; cat > body.md <<'EOF'\nx\nEOF\ngh api repos/a/b/issues/1/comments -F body=@body.md`);
+    fs.writeFileSync(path.join(dir, "rel.md"), "decision: x\n");
+    refused(`cd ${dir}; gh api repos/a/b/issues/1/comments -F body=@rel.md`, /reads as Bryce's own decision/);  // reads /abs/rel.md
+    fs.writeFileSync(path.join(dir, "rel.md"), "ok\n");
+    allowed(`cd ${dir}; gh api repos/a/b/issues/1/comments -F body=@rel.md`);
+    allowed(`cd ${dir} && gh api repos/a/b/issues/1/comments -F body=@./rel.md`);
+    for (const pre of ['cd "$X"; ', "cd sub; ", `pushd ${dir}; `, `popd; `, `(cd ${dir}); `, `cd ${dir} | true; `, `cd ${dir} & `, "cd; ", "cd ~/x; "])
+      refused(`${pre}gh api repos/a/b/issues/1/comments -F body=@rel.md`, /cannot evaluate|relative after a cd/);
     refused("gh api repos/a/b/issues/1/comments -F body=@$HOME/x.md", /cannot evaluate/);
     // the refusal names both causes and the recipe
     refused("gh api repos/a/b/issues/1/comments -F body=@missing-note.md",
@@ -509,6 +524,13 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "for n in 10196 10198; do node tools/ci/ci-watch.mjs --pr $n --once 2>&1 | head -3; done",
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
+  // #12319 (#12634 m2): the refusal names the local floor's own --await route and its task notification first
+  // #13190: sleep-then-read gets the own-task refusal (bash-guard-retro.test.mjs), which names --await first too
+  for (const [cmd, word] of [["sleep 60", "task notification"], ["sleep 60; cat artifacts/logs/x.log", "re-invokes you"]]) {
+    const poll = String(run(cmd).stderr);
+    assert.ok(poll.includes("--await") && poll.includes(word)
+      && poll.indexOf("tooling-fast.mjs --changed") < poll.indexOf("wait-for.mjs"), poll);
+  }
   assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
 });
 

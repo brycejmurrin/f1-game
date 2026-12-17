@@ -164,6 +164,8 @@ const F1API = (function () {
       return sl && sl.DriverStandings;
     }).then(function (page) {
       if (!standingsSeasonOk(jStandingsList(page.first), year)) { page.drop(); return []; }
+      // An empty table changes the day the opener is scored: never keep it (as schedule(), #13109 m1).
+      if (!page.rows.length) page.drop();
       return page.rows.map(function (s) {
         const d = (s && s.Driver) || {};
         // The feed lists a season's constructors in the order the driver drove for
@@ -191,6 +193,8 @@ const F1API = (function () {
       return sl && sl.ConstructorStandings;
     }).then(function (page) {
       if (!standingsSeasonOk(jStandingsList(page.first), year)) { page.drop(); return []; }
+      // An empty table changes the day the opener is scored: never keep it (as schedule(), #13109 m1).
+      if (!page.rows.length) page.drop();
       return page.rows.map(function (s) {
         const cons = (s && s.Constructor) || {};
         return {
@@ -263,7 +267,8 @@ const F1API = (function () {
     // never ?year=null or ?year=NaN (whose empty answer was cached as a path).
     const y = seasonOf(year);
     const url = OPENF1 + "/meetings?year=" + encodeURIComponent(y);
-    return request(url, TTL_SCHEDULE).then(function (list) {
+    // A finished year's list never changes: TTL_HISTORIC, as schedule() and standingsUrl() (#13109 m2).
+    return request(url, y < season() ? TTL_HISTORIC : TTL_SCHEDULE).then(function (list) {
       // An empty year changes the day OpenF1 publishes it: never keep it (as schedule(), #9044 C5).
       if (!arr(list).length) forget(url);
       return arr(list).map(function (m) {

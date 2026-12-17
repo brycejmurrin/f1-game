@@ -282,6 +282,8 @@ export function install(bay, speed, setup, raceModel) {
     try { model = refresh(); series.fit(model,api); }
     catch (error) { unavailable(error); }
   }
+  // Every row this module adds is in the DOM: a box-comparing spec waits on this, not on frames (#13047).
+  document.documentElement.dataset.modelPicker = 'ready';
   return update => {
     if (setup.fixed()) return null;
     if (update && refresh) updateModel();

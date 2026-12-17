@@ -10,7 +10,8 @@ let _gfx = null;
 // without a reload retries once) (#11841 B1). null = no failure held.
 let _wheelFail = null, _dashFail = null, _cabinFail = null;
 const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
-function init(gfx) { _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; }
+// The class wheel and gloves are freed on the OLD backend first, so _gfx moves after _dropClass.
+function init(gfx) { _dropClass(true); _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; if (_classMod && !_classMod.cockpitWheel) _classMod = null; }
 const _colKeys = new WeakMap();
 function colKey3(c) {
   if (!c) return "-";
@@ -433,6 +434,54 @@ function getCockpitWheel(liv, style) {
   cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
   _wheelFail = cockpitWheelMesh ? null : _lostNow();
   return cockpitWheelMesh;
+}
+// F2 / F3 WHEELS (#12955): car-studio/race.mjs cockpitWheel, imported on the first frame one is picked, never
+// before. null until it is built: the caller draws the F1 wheel meanwhile, and for good after a failed import.
+// Studio metres x CLASS_SCALE = rig units, so its grips sit in the rig's gloves (getCockpitHands).
+const CLASS_IDS = { f2: "F2", f3: "F3" }, CLASS_SCALE = 1.4;
+let _classMod = null, _classWheel = null, _classKey = "", _handsMesh = null;
+// Frees the class wheel (and, on a re-init, the gloves) on the backend that built them; a dead context or a
+// backend with no freeMesh frees nothing and never throws (review #12955).
+function _dropClass(hands) {
+  try { if (_classWheel && _gfx && _gfx.freeMesh) _classWheel.release(); } catch (e) { Log.warn("game", "F2/F3 wheel release failed", e); }
+  _classWheel = null; _classKey = "";
+  if (!hands) return;
+  try { if (_handsMesh && _gfx && _gfx.freeMesh) _gfx.freeMesh(_handsMesh); } catch (e) { Log.warn("game", "F2/F3 gloves release failed", e); }
+  _handsMesh = null;
+}
+function useClassModule(m) { _classMod = m; _dropClass(false); }
+function classWheel(style, profile) {
+  const id = CLASS_IDS[style];
+  if (!id) return null;
+  if (_classMod === null) {
+    _classMod = false;
+    const fail = (e) => { _classMod = {}; Log.warn("game", "F2/F3 cockpit wheel unavailable", e); };
+    try { import(new URL("car-studio/race.mjs", document.baseURI).href).then((m) => { if (_classMod === false) _classMod = m; }, fail); }
+    catch (e) { fail(e); }
+  }
+  if (!_classMod || !_classMod.cockpitWheel) return null;
+  const key = id + "|" + (profile && profile.key);
+  if (key !== _classKey) {
+    _dropClass(false); _classKey = key;
+    try { _classWheel = _classMod.cockpitWheel(id, { surfaces: CarMaterials.SURFACES, profile }); }
+    catch (e) { Log.warn("game", "F2/F3 cockpit wheel build failed", e); }
+  }
+  return _classWheel;
+}
+// The rig's gloves alone, for a wheel that brings none.
+function getCockpitHands() {
+  if (!_handsMesh && _gfx) { const out = { pos: [], nrm: [], col: [], idx: [] }; _wheelHands(out); _handsMesh = _gfx.createMesh(_rigMaterials(out)); }
+  return _handsMesh;
+}
+const _classHub = new Float32Array(16), _classRead = { rpm: 0, v: 0, gear: 10, mph: false };
+// mat: the rolled wheel matrix (rig units); v: the dash speed already in the player's units, 0..999.
+function drawClassWheel(w, mat, paint, display, c, v, mph) {
+  for (let i = 0; i < 16; i++) _classHub[i] = i < 12 ? mat[i] * CLASS_SCALE : mat[i];
+  const R = _classRead;
+  R.rpm = ((c.rpm || PhysicsConsts.IDLE_RPM) - PhysicsConsts.IDLE_RPM) / (PhysicsConsts.MAX_RPM - PhysicsConsts.IDLE_RPM);
+  // Gear as the F1 wheel reads it (c.gear); no speed-literal reverse test (vstd-invariant).
+  R.v = v; R.gear = c.gear || 10; R.mph = !!mph;
+  w.draw(_gfx, _classHub, paint, display, M4.mulTo, R);
 }
 // STEERING LOCK. The wheel used to roll a fixed 0.80 rad (±46 deg) at full
 // steer, behind a second λ6 damp stacked on the already-damped steerVis: a
@@ -940,7 +989,7 @@ function getOtLamp(active) {
   if (active) _otActiveMesh = m; else _otArmedMesh = m;
   return m;
 }
-  return { init, colKey3, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
+  return { init, colKey3, classWheel, useClassModule, getCockpitHands, drawClassWheel, CLASS_SCALE, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,
     LED_ROWS, COCKPIT_WHEELS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits };

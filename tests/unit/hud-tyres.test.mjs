@@ -193,3 +193,30 @@ test("paint memoizes the aria-label: same words skip label(), a change rebuilds 
   H.paint(el, info, { code: "S", lapsLeft: 0.3, spent: 0 });
   assert.match(attrs["aria-label"], /^Weich-Reifen/);
 });
+
+// #13112 m1: the label inputs compare as scalars, so an unchanged 10 Hz tick writes nothing to the DOM.
+test("paint: an unchanged tick does no DOM write", () => {
+  const H = load();
+  const writes = [];
+  const chip = { dataset: {}, textContent: "M", isConnected: true };
+  const attrs = {};
+  const watch = (o, tag) => new Proxy(o, { set(t, k, v) { writes.push(tag + "." + String(k)); t[k] = v; return true; },
+    deleteProperty(t, k) { writes.push(tag + " delete " + String(k)); delete t[k]; return true; } });
+  chip.dataset = watch(chip.dataset, "chip.dataset");
+  const el = { dataset: watch({}, "dataset"), querySelector: () => chip,
+    setAttribute: (k, v) => { writes.push("attr " + k); attrs[k] = v; }, getAttribute: (k) => attrs[k] ?? null };
+  const info = { tempS: 60, tempOpt: 90, tempWindow: 15 };
+  H.paint(el, info, { code: "M", lapsLeft: 5.2, spent: 0.2, plan: "BOX L12" });
+  assert.ok(writes.length > 0, "the first paint writes temp and the label");
+  assert.equal(attrs["aria-label"], "Medium tyres, cold, about 5 laps left, BOX L12");
+  writes.length = 0;
+  for (let i = 0; i < 10; i++) H.paint(el, info, { code: "M", lapsLeft: 5.2 - i * 0.02, spent: 0.2 + i * 0.01, plan: "BOX L12" });
+  assert.deepEqual(writes, [], "unchanged ticks: no DOM write");
+  H.paint(el, info, { code: "M", lapsLeft: 5.2, spent: 0.2, plan: "BOX NOW" });
+  assert.deepEqual(writes, ["attr aria-label"], "a changed plan rewrites the label only");
+  writes.length = 0;
+  H.paint(el, info, { code: "M", lapsLeft: NaN, spent: 0.2, plan: "BOX NOW" });
+  writes.length = 0;
+  H.paint(el, info, { code: "M", lapsLeft: NaN, spent: 0.2, plan: "BOX NOW" });
+  assert.deepEqual(writes, [], "a NaN laps value keys stably, not as a change every tick");
+});

@@ -10,14 +10,17 @@ import { settleInPage } from "../helpers/title-fit.mjs";
 
 const EXPORT_FILE = "tests/data/phone-appearance-2026-11-20.json";
 const BOOT = 60000;
+/** car-studio/garage.mjs adds its rows by dynamic import after these screens show: wait for its ready flag, never
+ *  for frames, or one context measures before the rows land and the other after (#13047, tip-red signature C). */
+const picker = (p) => p.waitForFunction(() => document.documentElement.dataset.modelPicker === "ready", null, { polling: 100, timeout: BOOT });
 /** Per screen: how a player opens it from the title, and the boxes compared. */
 const MENUS = [
   { id: "title", open: async () => {}, ids: ["menu-buttons", "menu-retention", "mb-career", "mb-race", "mb-garage", "mb-data", "mb-photo", "mb-settings", "mb-saves"] },
-  { id: "select", open: async (p) => { await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])"); },
+  { id: "select", open: async (p) => { await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])"); await picker(p); },
     ids: ["sel-inner", "select-title", "sel-track-search", "sel-map-btn", "sel-back", "sel-car", "sel-go"] },
-  { id: "race settings", open: async (p) => { await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])"); await p.click("#sel-go"); await p.waitForSelector("#race-settings:not([hidden])"); },
+  { id: "race settings", open: async (p) => { await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])"); await p.click("#sel-go"); await p.waitForSelector("#race-settings:not([hidden])"); await picker(p); },
     ids: ["dlg-racesettings", "rs-laps-prev", "rs-laps-sel", "rs-laps-next", "rs-weather-next", "rs-cancel", "rs-go"] },
-  { id: "garage", open: async (p) => { await p.click("#mb-garage"); await p.waitForSelector("#carsetup:not([hidden]) #cs-category"); await p.waitForFunction(() => { const b = document.getElementById("cs-done"); return b && b.getBoundingClientRect().width > 0; }, null, { polling: 100 }); },
+  { id: "garage", open: async (p) => { await p.click("#mb-garage"); await p.waitForSelector("#carsetup:not([hidden]) #cs-category"); await p.waitForFunction(() => { const b = document.getElementById("cs-done"); return b && b.getBoundingClientRect().width > 0; }, null, { polling: 100 }); await picker(p); },
     ids: ["cs-category", "cs-options"] },
   { id: "designer", open: async (p) => { await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])"); await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100 }); },
     ids: ["td-close", "td-title", "td-tab-design", "td-tab-library", "td-tab-howto"] },
