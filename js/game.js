@@ -654,7 +654,7 @@ function dirtyAirMul(wake, speed) {
 
 // ---------- state ----------
 let state = "menu", titleVisit = 0, homeDataHubActivation = 0;
-function setState(next, why) { if (next !== state) Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); if (next !== state) titleVisit++; state = next; }   // THE one writer: every transition is logged
+function setState(next, why) { if (next !== state) { Log.info("game", "State " + state + "->" + next + " why=" + why + " raceT=" + (+raceT || 0).toFixed(1)); titleVisit++; if (next === "menu") HudElements.setSession(null); } state = next; }   // THE one writer: every transition is logged
 let track = null, builtTrackId = null, builtTrackNight = null;
 const photoRaceLens = { visit: -1, aspect: 0, viewport: 0, mode: -1, fovY: 0 };
 let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — see there

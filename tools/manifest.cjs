@@ -2142,7 +2142,7 @@ const LAZY_DRILL_FORK = ["js/race/drill-fork.js"];
 // fetches it; a failed load leaves debris off, as a Rapier failure does. Nothing reads DebrisPools at eval.
 const LAZY_DEBRIS = ["js/physics/debris-pools.js"];
 const SW_LEARN = [
-  "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css",
+  "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css", "learn/lab-shell.css", "learn/lab-shell.js",
   ...["chassis", "suspension", "deployment", "hybrid", "brake-blend", "tyre-heat",
     "racing-line", "rain", "pit-duel", "stint", "buttons"].flatMap(id => ["learn/" + id + "/index.html", "learn/" + id + "/lab.js"]),
   "learn/braking/index.html", "learn/braking/style.css", "learn/braking/lab.js",
