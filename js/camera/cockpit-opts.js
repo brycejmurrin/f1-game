@@ -531,7 +531,7 @@ if (typeof document !== "undefined") {
 return {
   KEY_LEAD, LEAD_DEFAULT, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES,
   preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
-  visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, visorBeams, setVisorBeams, visorRain, visorDropSize, setVisorDropSize, visorRunoff,
+  visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
   carClass: () => K?.cls() || "", useClass: (k) => (K = k, notify),
