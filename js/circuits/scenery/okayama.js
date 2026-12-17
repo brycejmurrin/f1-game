@@ -388,7 +388,9 @@
       // place()'s four slots; 10 cm back it clears it on every slot.
       box(0.0430, -1, 12.1, [0.6, 5.0, 9.0], [0.14, 0.15, 0.17]);     // scoreboard
       billboard(K(0.0430), -1, 12, 8, 3.4, [0.95, 0.95, 0.92]);
-      spectatorHill(0.000, 0.014, -1, 10, { col: GRASS });
+      // Gap 10.2 (was 10): at 10 its terrace risers stood 18 mm off the pit-straight
+      // crowd band's face and fought from 165 m at near 0.09 (coplanar-audit, #12290).
+      spectatorHill(0.000, 0.014, -1, 10.2, { col: GRASS });
       spectatorHill(0.055, 0.070, -1, 10, { col: GRASS_D });
       for (let i = 0; i < 4; i++)                     // marquees behind the bank
         box(0.0180 + i * 0.0110, -1, 21, [6.5, 2.8, 6.0],

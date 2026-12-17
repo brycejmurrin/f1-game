@@ -670,8 +670,10 @@
         tyreWall(T(8) - 0.003, T(8) + 0.007, -1, 15, TYRE_CAP);
         bed(T(9) - 0.003, T(9) + 0.005, -1, 2.5, 5, GRAVEL);
         tyreWall(T(9) - 0.002, T(9) + 0.006, -1, 8, TYRE_CAP);
-        // Hairpin (left): gravel on the outside.
-        bed(T(11) - 0.006, T(11) + 0.006, 1, 2.0, 16, GRAVEL);
+        // Hairpin (left): gravel on the outside. Gap 2.1 (was 2.0): at 2.0 the bed's
+        // inner face stood 2 cm off the barrier stack's footing (hw + 2.2 - 0.18) and
+        // fought from 174 m at near 0.09 (coplanar-audit, #12290).
+        bed(T(11) - 0.006, T(11) + 0.006, 1, 2.1, 16, GRAVEL);
         // Spoon (left, left): gravel then tyres on the outside.
         bed(T(13) - 0.006, T(14) + 0.006, 1, 2.5, 18, GRAVEL);
         tyreWall(T(13) - 0.004, T(14) + 0.006, 1, 21, TYRE_CAP);
