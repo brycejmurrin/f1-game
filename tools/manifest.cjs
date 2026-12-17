@@ -208,7 +208,7 @@ const FULL = [
   "js/track/circuit-elevations.js",
   "js/track/tracks.js",
   "js/track/build-client.js", // TrackBuildClient: the build Worker's page side (apex26.buildWorker, default ON when multi-core)
-  "js/workers/bitmap-decode-client.js", // BitmapDecode: createImageBitmap in a Worker (js/workers/bitmap-decode-worker.js)
+  "js/workers/bitmap-decode-client.js", // BitmapDecode: pack-strip inflate lane in a Worker (js/workers/bitmap-decode-worker.js), apex26.packDecodeWorker, OFF unless "1"
   "js/ui/track-maps.js",
   // THE TRACK DESIGNER'S BOOT HALF (js/editor/): the theme presets and the
   // registry that appends the player's saved circuits to Tracks.LIST at eval,

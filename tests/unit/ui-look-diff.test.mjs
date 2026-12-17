@@ -42,7 +42,8 @@ test("knobValues: cycle = every non-default value, range = min and max minus the
 
 test("parseArgs: defaults, lists, viewport and threshold", () => {
   const o = parseArgs([], catalog);
-  assert.deepEqual(o.viewport, { width: 844, height: 390 });
+  assert.deepEqual(o.viewport, { width: 852, height: 393 });
+  assert.deepEqual(parseArgs(["--touch"], catalog).viewport, { width: 852, height: 393 });
   assert.equal(o.threshold, 0.5);
   assert.equal(o.touch, false);
   assert.equal(o.outDir, path.join(ROOT, "artifacts", "look-diff"));
@@ -117,7 +118,7 @@ test("report.md and index.html: a table per screen, relative image paths, no inl
       geometry: { changed: false, moved: [] }, shot: "select/full/head__centre.png" },
     { screen: "select", key: "tile", label: "TILE SIZE", value: 70, def: 100, class: "ERROR", error: "timeout" },
   ];
-  const report = { generated: "2026-10-30T00:00:00Z", viewport: { width: 844, height: 390 }, touch: true, threshold: 0.5,
+  const report = { generated: "2026-10-30T00:00:00Z", viewport: { width: 852, height: 393 }, touch: true, threshold: 0.5,
     screens: [{ id: "select", title: "TRACK SELECTOR", noisePct: 0, default: "select/full/default.png" }, { id: "garage", title: "GARAGE", error: "boot" }], rows };
   assert.deepEqual(tally(rows), { DEAD: 1, SUBTLE: 0, VISIBLE: 1, ERROR: 1 });
   const md = renderMarkdown(report).split("\n");

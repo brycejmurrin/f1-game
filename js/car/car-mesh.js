@@ -3,9 +3,10 @@ const CarMesh = (function () {
   "use strict";
 
 let _gfx = null;            // renderer handle, set once by init()
-// A null createMesh (lost context) is never a cache hit, so a getter records the
-// lost state at its failure and skips the CPU build until that state flips —
-// cockpit-rig's _lostNow gate (#12479, as #11789).
+// A null createMesh (lost context) is never a cache hit, so a getter records a
+// failure only while ctxLost() reads true and skips the CPU build until it flips.
+// A null while it reads false (GLX's gl.isContextLost() before the event) is not
+// held: the next call retries (#12479, as #11789; #13098 m1).
 const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
 function init(gfx) { Log.info("game", "CarMesh.init"); _gfx = gfx; _cockpitDecalFail = null; CockpitRig.init(gfx); }
 
@@ -467,7 +468,7 @@ function getCockpitDecalMesh(parts, teamId, bodyStyle) {
     for (let k = 0; k < 4; k++) { d.pos.push(c[k][0], c[k][1], c[k][2]); d.nrm.push(0, 1, 0.05); d.uv.push(uvs[k][0], uvs[k][1]); }
     d.idx.push(0, 1, 2, 0, 2, 3);
     _cockpitDecalMesh = _gfx.createTexMesh(d);
-    _cockpitDecalFail = _cockpitDecalMesh ? null : false;
+    _cockpitDecalFail = _cockpitDecalMesh || !_lostNow() ? null : true;   // a not-lost null retries (#13098 m1)
   }
   return _cockpitDecalMesh;
 }
@@ -641,8 +642,11 @@ function _flatQuadData(w, h, col) {
   return out;
 }
 const _exhaustMeshes = new Map();   // per fuel fxFlame colour (colKey3: one per colour, not per float spelling)
+// The default flame is one frozen array: colKey3 memoises on array identity, so a fresh literal per call
+// missed its WeakMap on every exhaust-pop frame (#13098 m3, as FLAP_DEF_COL).
+const EXHAUST_DEF_COL = Object.freeze([2.6, 1.05, 0.25]);
 function getExhaustFlame(color) {
-  const R = Array.isArray(color) ? color : [2.6, 1.05, 0.25];
+  const R = Array.isArray(color) ? color : EXHAUST_DEF_COL;
   const key = CockpitRig.colKey3(R);
   let m = _exhaustMeshes.get(key);
   if (m) return m;
@@ -869,7 +873,7 @@ function getMirrorFallback(quads, night) {
   }
   const m = _gfx.createMesh(out);
   slot[key] = m;
-  slot.fail[key] = m ? null : false;
+  slot.fail[key] = m || !_lostNow() ? null : true;   // never hold a not-lost null (#13098 m1)
   return m;
 }
 // LIVE MIRROR GLASS (gfx.drawMirrorGlass): the same lens quads as a TEXTURED

@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, cureMerge, resolvePaths, pushGitConfigEnv, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -389,4 +389,122 @@ test("#11895 m1: verify and guards stages never inherit APEX_RATCHET_BRANCH; the
   for (const st of stages) assert.equal(runStage(st, "/x", { run, env }), 0);
   assert.equal(seen.length, stages.length);
   for (const e of seen) { assert.equal("APEX_RATCHET_BRANCH" in e, false); assert.equal(e.PATH, "/bin"); }
+});
+
+// ── the hand-file cures (retro #13082 C-R10): real conflicted merges, the shapes the transcripts hand-resolved ──
+// Fixture paths are built from parts: docs-integrity reads a quoted literal as a real repo path.
+const at = (...parts) => parts.join("/");
+const NOTE = at("docs", "note.md"), LIST = at("tests", "list.json");
+function cureFixture(prefix) {
+  const root = mkTmpDir(prefix);
+  const read = (a, o = {}) => gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root, ...o });
+  const g = (...a) => gitMust(read(a), a.join(" "));
+  const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
+  const get = (f) => fs.readFileSync(path.join(root, f), "utf8");
+  g("init", "-q", "-b", "tip");
+  put("docs/DECISIONS.md", "| id | x |\n|---|---|\n| D-001 | a |\n");
+  put(LIST, '{\n  "files": [\n    "a.test.mjs"\n  ]\n}\n');
+  put(NOTE, "# n\nbase\n");
+  put("package.json", '{\n  "name": "x"\n}\n');
+  g("add", "-A"); g("commit", "-qm", "base");
+  g("checkout", "-qb", "topic");
+  put("docs/DECISIONS.md", get("docs/DECISIONS.md") + "| D-002 | mine |\n");
+  put(NOTE, "# n\nbase\nmine cites D-002\n");
+  put(LIST, '{\n  "files": [\n    "a.test.mjs",\n    "mine.test.mjs"\n  ]\n}\n');
+  g("add", "-A"); g("commit", "-qm", "the PR");
+  g("checkout", "-q", "tip");
+  put("docs/DECISIONS.md", get("docs/DECISIONS.md") + "| D-002 | tip |\n");
+  put(LIST, '{\n  "files": [\n    "a.test.mjs",\n    "tip.test.mjs"\n  ]\n}\n');
+  g("add", "-A"); g("commit", "-qm", "the tip");
+  g("checkout", "-q", "topic");
+  return { root, read, g, put, get, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test("cureMerge cures appended lists and a decision clash in a real merge, rewrites the branch's citation, leaves no rr-cache", async () => {
+  const f = cureFixture("sync-pr-cure-");
+  try {
+    let finished = false;
+    const r = await cureMerge({ readGit: f.read, cwd: f.root, tipRef: "tip", generated: new Set(), gen: () => true,
+      finish: () => { f.g("commit", "-q", "--no-edit"); finished = true; } });
+    assert.equal(r.merged, true, r.lines.join("\n"));
+    assert.ok(finished);
+    assert.deepEqual(JSON.parse(f.get(LIST)).files, ["a.test.mjs", "tip.test.mjs", "mine.test.mjs"]);
+    assert.equal(f.get("docs/DECISIONS.md"), "| id | x |\n|---|---|\n| D-001 | a |\n| D-002 | tip |\n| D-003 | mine |\n");
+    assert.equal(f.get(NOTE), "# n\nbase\nmine cites D-003\n", "the branch's own citation follows its renumbered row");
+    assert.ok(r.lines.some((l) => /cured docs\/DECISIONS\.md .*D-002→D-003/.test(l)));
+    assert.equal(f.g("rev-list", "--parents", "-n1", "HEAD").split(" ").length, 3, "a real merge commit");
+    assert.equal(fs.existsSync(path.join(f.root, ".git/rr-cache")), false, "the cure leaves rerere off for later merges");
+  } finally { f.done(); }
+});
+
+test("cureMerge hands the deploy-cureable rest to mergeDeployTip: git rerere replays the hand cures on its merge", async () => {
+  const f = cureFixture("sync-pr-rerere-");
+  try {
+    f.g("checkout", "-q", "tip"); f.put("package.json", '{\n  "name": "tip"\n}\n'); f.g("commit", "-qam", "tip pkg");
+    f.g("checkout", "-q", "topic"); f.put("package.json", '{\n  "name": "mine"\n}\n'); f.g("commit", "-qam", "my pkg");
+    let unmergedInDeploy = null;
+    const deployMerge = async () => {   // stands in for mergeDeployTip: a plain merge, then its own cure of package.json
+      f.read(["merge", "--no-edit", "tip"]);
+      unmergedInDeploy = f.g("diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean);
+      f.read(["checkout", "--theirs", "--", "package.json"]); f.g("add", "package.json"); f.g("commit", "-q", "--no-edit");
+      return "merged (package.json merged by key)";
+    };
+    const envBefore = process.env.GIT_CONFIG_COUNT;
+    const r = await cureMerge({ readGit: f.read, cwd: f.root, tipRef: "tip", generated: new Set(), deployMerge });
+    assert.equal(r.merged, true, r.lines.join("\n"));
+    assert.deepEqual(unmergedInDeploy, ["package.json"], "rerere resolved and staged the hand files; only deploy's file was left");
+    assert.deepEqual(r.summary.split(/[;:] /).slice(0, 2), ["merged (package.json merged by key)", "hand-file cures replayed by rerere"]);
+    assert.deepEqual(JSON.parse(f.get(LIST)).files, ["a.test.mjs", "tip.test.mjs", "mine.test.mjs"]);
+    assert.equal(f.get("docs/DECISIONS.md"), "| id | x |\n|---|---|\n| D-001 | a |\n| D-002 | tip |\n| D-003 | mine |\n");
+    assert.equal(f.get(NOTE), "# n\nbase\nmine cites D-003\n", "a clean file's citation, lost with the abort, is rewritten after the replay");
+    assert.equal(f.g("log", "-1", "--format=%s"), "sync-pr: the branch's citations follow its renumbered D-ids (D-002→D-003)", "in its own commit");
+    assert.equal(process.env.GIT_CONFIG_COUNT, envBefore, "the rerere env is restored");
+    assert.equal(fs.existsSync(path.join(f.root, ".git/rr-cache")), false);
+  } finally { f.done(); }
+});
+
+test("cureMerge aborts on a hand hunk and names it; --leave-conflict applies the cures and leaves only the hand file", async () => {
+  const f = cureFixture("sync-pr-hand-");
+  try {
+    f.g("checkout", "-q", "tip"); f.put(NOTE, "# n\ntip rewrote base\n"); f.g("commit", "-qam", "tip prose");
+    f.g("checkout", "-q", "topic");
+    const head = f.g("rev-parse", "HEAD");
+    const r = await cureMerge({ readGit: f.read, cwd: f.root, tipRef: "tip", generated: new Set() });
+    assert.equal(r.merged, false);
+    assert.deepEqual(r.plan.hand.map((h) => h.path), [NOTE]);
+    assert.ok(r.lines.some((l) => /^HAND docs\/note\.md — line \d+: the (branch|tip) edited or removed lines/.test(l)), r.lines.join("\n"));
+    assert.equal(f.read(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code, 1, "aborted");
+    assert.equal(f.g("rev-parse", "HEAD"), head);
+    f.g("checkout", "-qb", "sync-pr-topic");
+    const h = leaveConflict("topic", "sync-pr-topic", f.read, "tip", { cwd: f.root, generated: new Set() });
+    assert.deepEqual(h.conflicted, [NOTE], "only the hand file stays unmerged");
+    assert.ok(h.lines.some((l) => l.startsWith(`cured ${LIST}`)));
+    assert.ok(f.get(NOTE).split("\n").some((l) => l.startsWith("||||||| ")), "the hand file carries the diff3 base section");
+    // --resolve takes a side for the hand file, then the printed commit finishes the merge.
+    const said = [];
+    assert.equal(resolvePaths("union", [NOTE], { readGit: f.read, cwd: f.root, report: (m) => said.push(m) }), 0, said.join("\n"));
+    assert.equal(f.get(NOTE), "# n\ntip rewrote base\nbase\nmine cites D-003\n");
+    assert.equal(f.g("diff", "--name-only", "--diff-filter=U"), "");
+    const again = [];
+    assert.equal(resolvePaths("ours", [NOTE], { readGit: f.read, cwd: f.root, report: (m) => again.push(m) }), 1, "a resolved file is refused, never re-conflicted");
+    assert.ok(again.some((m) => m.endsWith(`git checkout --merge --conflict=diff3 -- ${NOTE}`)), again.join("\n"));
+    assert.equal(f.get(NOTE), "# n\ntip rewrote base\nbase\nmine cites D-003\n", "the refusal leaves the file alone");
+    f.g("commit", "-q", "--no-edit");
+    assert.equal(resolvePaths("ours", [NOTE], { readGit: f.read, cwd: f.root, report: () => {} }), 3, "no merge in progress");
+  } finally { f.done(); }
+});
+
+test("pushGitConfigEnv appends to the container's own GIT_CONFIG_* keys and restore() puts them back", () => {
+  const env = { GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "credential.interactive", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "url.x.insteadOf", GIT_CONFIG_VALUE_1: "y" };
+  const before = { ...env };
+  const restore = pushGitConfigEnv([["rerere.enabled", "true"], ["merge.conflictStyle", "diff3"]], env);
+  assert.equal(env.GIT_CONFIG_COUNT, "4");
+  assert.equal(env.GIT_CONFIG_KEY_0, "credential.interactive", "the existing keys stay");
+  assert.equal(env.GIT_CONFIG_KEY_2, "rerere.enabled");
+  assert.equal(env.GIT_CONFIG_VALUE_3, "diff3");
+  restore();
+  assert.deepEqual(env, before);
+  const bare = {};
+  pushGitConfigEnv([["a.b", "1"]], bare)();
+  assert.deepEqual(bare, {}, "no count before, none after");
 });

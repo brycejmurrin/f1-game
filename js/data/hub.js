@@ -90,6 +90,8 @@ const DataHub = (function () {
   }
   const state = {};               // id -> {node, at}
   const gen = {};                 // id -> load generation (ignores stale resolutions)
+  const inflight = {};            // id -> {gen, at} of an unsettled load (#13102: reused on return)
+  const INFLIGHT_REUSE_MS = 90 * 1000;   // past 15 s timeouts + 60 s 429 backoff: a hung load is replaced
 
   const el = Dom.el;   // js/ui/dom.js — the one createElement helper
   // Shared DOM helpers (#7932 member 1): one definition each, in js/data/tab-utils.js.
@@ -388,6 +390,13 @@ const DataHub = (function () {
     if (contentEl) contentEl.classList.toggle("dh-has-split", id === "live" || id === "telemetry");
     const st = state[id];
     const maxAge = MAX_AGE[id] || 60 * MINUTE;
+    // #13102: back on a tab whose load is still in flight — repaint its loading
+    // view and let that load land; a second loadTab would bump gen and drop it.
+    const fl = inflight[id];
+    if (fl && fl.gen === gen[id] && Date.now() - fl.at < INFLIGHT_REUSE_MS) {
+      paintLoading(id, st);
+      return;
+    }
     if (st && st.status === "failed") {
       clear(contentEl);
       contentEl.appendChild(errorBlock(id, st.error, !!st.node && st.hasData !== false));
@@ -413,8 +422,18 @@ const DataHub = (function () {
     loadTab(id);
   }
 
+  function paintLoading(id, cached) {
+    clear(contentEl);
+    contentEl.appendChild(spinner());
+    if (cached?.node && cached.hasData !== false) {
+      contentEl.appendChild(cached.node);
+      footer(id, cached);
+    }
+  }
+
   function loadTab(id, retry) {
     const myGen = (gen[id] = (gen[id] || 0) + 1);
+    inflight[id] = { gen: myGen, at: Date.now() };
     lastEmpty = "";
     Log.info("data", "tab " + id + " load");
     const cached = state[id];
@@ -422,17 +441,11 @@ const DataHub = (function () {
     if (keepRetry) {
       retry.textContent = I18n.t("hub.refreshing", null, "REFRESHING…");
       retry.setAttribute("aria-disabled", "true");
-    } else {
-      clear(contentEl);
-      contentEl.appendChild(spinner());
-      if (cached?.node && cached.hasData !== false) {
-        contentEl.appendChild(cached.node);
-        footer(id, cached);
-      }
-    }
+    } else paintLoading(id, cached);
     const stale = DataTabUtils.staleTracker();   // tracks nothing without F1API (hand-made test stubs)
 
     function onOk(node) {
+      if (inflight[id]?.gen === myGen) delete inflight[id];
       if (gen[id] !== myGen) {
         if (node && typeof node.dispose === "function") node.dispose();
         return;
@@ -462,6 +475,7 @@ const DataHub = (function () {
       }
     }
     function onErr(err) {
+      if (inflight[id]?.gen === myGen) delete inflight[id];
       if (gen[id] !== myGen) return;
       Log.warn("data", "tab " + id + " fail");
       // KEEP the stale node. Dropping it (state[id] = null) leaves a tab that

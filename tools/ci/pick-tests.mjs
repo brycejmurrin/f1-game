@@ -144,6 +144,9 @@ export const SPECIFIC_RULES = [
   [/^js\/car\//, ["car"], "the car's mesh, livery and parts"],
   [/^js\/garage\/pit-signs\.js/, ["circuits", "sweeps"], "the pit bay signs' atlas + decal: pit-signs.spec.js rides in test:circuits, pit-signs.test.mjs in test:sweeps"],
   [/^js\/garage\//, ["car", "ui"], "the garage bay: the studio scene and the setup sheet the menu specs click through"],
+  // car-studio/ is ES-module code the garage imports at runtime: the F2/F3/GT models, the CAR MODEL row in
+  // Race Settings and its unit tests (car-studio*.test.mjs, tooling-fast); unclaimed before #13203.
+  [/^car-studio\//, ["tooling-fast", "car", "ui"], "the class car models and the CAR MODEL picker the garage and Race Settings import"],
 
   // ── the loop and the driving model ──────────────────────────────────────
   // js/game.js IS the physics — the bicycle model, the friction ellipse, the

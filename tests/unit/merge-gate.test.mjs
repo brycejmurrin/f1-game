@@ -4884,8 +4884,8 @@ test("#9340 row G: the red-train watch runs only on a same-repo train PR, from t
   assert.equal(CI.jobs["train-red-watch"], undefined, "never back in ci.yml: pages.yml calls ci.yml with a read-only token");
   assert.ok(!CI.jobs["ci-verdict"].needs.includes("train-red-watch"));
   const WATCH = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/train-red-watch.yml"), "utf8"));
-  assert.deepEqual(WATCH.on.pull_request.types, ["opened", "synchronize", "reopened"], "starts with the train's CI run");
-  assert.deepEqual(WATCH.on.pull_request.branches, [DEPLOY_BRANCH]);
+  // #13184 D5: the train's own CI run starts it; a car's CI (234 skipped runs/24 h as a pull_request listener) starts nothing.
+  assert.deepEqual(WATCH.on, { workflow_run: { workflows: ["CI"], types: ["requested"], branches: ["train/**"] } }, "starts with the train's CI run");
   assert.deepEqual(WATCH.permissions, {}, "the workflow token grants nothing; the job asks for its own");
   const job = WATCH.jobs["train-red-watch"];
   assert.equal(job.needs, undefined, "starts at once");
@@ -4903,14 +4903,15 @@ test("#9340 row G: the red-train watch runs only on a same-repo train PR, from t
   const watch = job.steps.find((st) => /leg-early-exit\.mjs --watch "\$PR"/.test(st.run || ""));
   assert.ok(watch, "the watch step");
   assert.equal(watch["continue-on-error"], true, "advisory: never reds CI");
-  assert.equal(watch.env.PR, "${{ github.event.pull_request.number }}");
-  assert.equal(watch.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}", "finds the train's ci.yml run by its head");
-  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game" } = {}) =>
-    Boolean(evalTemplate(job.if, { github: { event_name: "pull_request", head_ref: ref, repository: "brycejmurrin/f1-game",
-      event: { pull_request: { head: { repo: { full_name: repo } } } } } }));
+  assert.equal(watch.env.PR, "${{ github.event.workflow_run.pull_requests[0].number }}");
+  assert.equal(watch.env.HEAD_SHA, "${{ github.event.workflow_run.head_sha }}", "finds the train's ci.yml run by its head");
+  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game", event = "pull_request" } = {}) =>
+    Boolean(evalTemplate(job.if, { github: { event_name: "workflow_run", repository: "brycejmurrin/f1-game",
+      event: { workflow_run: { event, head_branch: ref, head_repository: { full_name: repo } } } } }));
   assert.equal(on(), true, "a same-repo train PR is watched");
   assert.equal(on({ ref: "claude/x" }), false, "a car's red is the car's own");
   assert.equal(on({ repo: "someone/fork" }), false, "never a fork's head");
+  assert.equal(on({ event: "push" }), false, "only a train PR's CI run");
   const red = { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true", red: "9" } } };
   assert.equal(!!ghExpr(LAND.jobs.train.if, { ...red, needs: { kick_defer: { outputs: {} } } }), true, "the red kick builds the train");
   assert.equal(ghExpr(LAND.concurrency.group, red), "land-red-train", "a plain kick never replaces a pending red kick");

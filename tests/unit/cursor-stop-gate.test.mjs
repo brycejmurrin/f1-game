@@ -323,6 +323,74 @@ test("a markdown heading ends the OWNED block so Plan and Verified paths are ign
   assert.equal(/tests\/unit\/b\.test\.mjs/.test(msg), false, msg);
 });
 
+test("#13205 OWNED tests is its own list and each missing file is named once", () => {
+  const dir = state();
+  fs.writeFileSync(claim(dir), "claim");
+  const file = unit("assets-pack.test.mjs");
+  const kept = unit("kept-out.test.mjs");
+  // Brief plus the same PR body (brief_text already includes the fixture body).
+  // The old reader treated "OWNED tests:" as another OWNED heading, appended the
+  // body again, and let section() repeat the nag sentence's paths.
+  fs.writeFileSync(path.join(dir, "brief.txt"), "OWNED:\n- .cursor/hooks/stop-gate.py\nOWNED tests:\n- " + file + "\n");
+  const body = [
+    "OWNED:",
+    "- " + file,
+    "OWNED tests: " + file,
+    "OWNED unit tests: no pass in this session for " + file + ", " + file,
+    "",
+    "## Verified",
+    "- " + kept,
+    "FORBIDDEN:",
+    "- js/**",
+  ].join("\n");
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: true,
+    ci_runs: [{ status: "completed" }],
+    pr_body: body,
+  }));
+  const msg = JSON.parse(py(dir, [], { status: "completed" }, { APEX_STOP_FIXTURE: fx }).stdout).followup_message || "";
+  assert.equal(msg.split(file).length - 1, 1, msg);
+  assert.equal(new RegExp(kept.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(msg), false, msg);
+  has(msg, /OWNED unit tests: no pass in this session for /);
+});
+
+test("#13205 a brief whose only marker is OWNED tests still names that file once", () => {
+  const dir = state();
+  fs.writeFileSync(claim(dir), "claim");
+  const file = unit("only-tests.test.mjs");
+  fs.writeFileSync(path.join(dir, "brief.txt"), "OWNED tests:\n- " + file + "\n- " + file + "\n");
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 1,
+    draft: true,
+    ci_runs: [],
+    pr_body: "",
+  }));
+  const msg = JSON.parse(py(dir, [], { status: "completed" }, { APEX_STOP_FIXTURE: fx }).stdout).followup_message || "";
+  assert.equal(msg.split(file).length - 1, 1, msg);
+  has(msg, /no pass in this session/);
+});
+
+test("#13205 an unreadable ci.yml runs read says so and does not call the run missing", () => {
+  const dir = state();
+  fs.writeFileSync(claim(dir), "claim");
+  const owned = unit("cursor-stop-gate.test.mjs");
+  writeLedger(dir, [{ file: owned, result: "pass" }]);
+  const fx = path.join(dir, "fx.json");
+  fs.writeFileSync(fx, JSON.stringify({
+    changed_files: 2,
+    draft: false,
+    ci_runs: null,
+    pr_body: "OWNED:\n- " + owned + "\n",
+  }));
+  const msg = JSON.parse(py(dir, [], { status: "completed" }, { APEX_STOP_FIXTURE: fx }).stdout).followup_message || "";
+  has(msg, /the ci\.yml runs read failed \(unreadable\)\. Stop GitHub reads and reply in one line\./);
+  assert.equal(/could not read ci\.yml runs for the head/.test(msg), false, msg);
+  assert.equal(/run is missing|no ci\.yml run|runs are missing/.test(msg), false, msg);
+});
+
 test("a line starting with # that is not an ATX heading does not end the OWNED block", () => {
   const dir = state();
   const a = unit("a.test.mjs");

@@ -220,6 +220,14 @@ const DataTelemetry = (function () {
       });
     }
 
+    // Stints + pits for the primary lane. Optional: a failure is an empty panel, never a failed load.
+    function fetchExtras(sessionKey, num) {
+      return Promise.all([
+        F1API.stints(sessionKey, num).catch(function () { return []; }),
+        F1API.pits(sessionKey, num).catch(function () { return []; })
+      ]);
+    }
+
     // fetch one driver's fastest-lap bundle (extras = stints + pits for primary)
     function fetchDriverTel(sessionKey, d, withExtras) {
       return F1API.fastestLap(sessionKey, d.num).then(function (lap) {
@@ -235,11 +243,9 @@ const DataTelemetry = (function () {
           F1API.carData(sessionKey, d.num, paddedStart, end, start),
           F1API.locationData(sessionKey, d.num, paddedStart, end)
         ];
-        if (withExtras) {
-          jobs.push(F1API.stints(sessionKey, d.num).catch(function () { return []; }));
-          jobs.push(F1API.pits(sessionKey, d.num).catch(function () { return []; }));
-        }
+        if (withExtras) jobs.push(fetchExtras(sessionKey, d.num));
         return Promise.all(jobs).then(function (res) {
+          const extras = res[2] || [[], []];
           // CLIP BACK TO THE LAP. The window above overshoots by 1.5s so the last
           // samples of the lap are certainly returned, but that tail must not be
           // drawn: it is ~100m of extra track past the line, and how much of it
@@ -250,7 +256,7 @@ const DataTelemetry = (function () {
           // different shape in one session than the other.
           const loc = DataTelemetryModel.clipLocations(DataTelemetryModel.dropStrays(res[1] || []), ms, ms + dur * 1000);
           return { d: d, lap: lap, car: DataTelemetryModel.clipCar(res[0], dur), loc: loc,
-                   nativeCar: res[0], nativeLoc: res[1], stints: res[2] || [], pits: res[3] || [] };
+                   nativeCar: res[0], nativeLoc: res[1], stints: extras[0], pits: extras[1], extras: !!withExtras };
         });
       });
     }
@@ -306,7 +312,7 @@ const DataTelemetry = (function () {
       }
       telemReturnFocus = null;
       if (restore && restore.isConnected && restore.focus) restore.focus();
-      if (leavingTab !== true || !(telLanes || contextPending?.())) return false;   // + lap context (#9471)
+      if (leavingTab !== true || !(telLanes || contextPending())) return false;   // + lap context (#9471)
       F1API.cancelAll();
       return true;
     }
@@ -436,8 +442,23 @@ const DataTelemetry = (function () {
       }))
         .then(function (tels) {
           if (myGen !== telGen) return;
-          if (syncChips) syncChips();
-          openTelemPopup(tels, returnFocus);
+          // The view's primary is the first lane WITH car data (telemetry-view
+          // buildTelemetryView), not tray[0]: when tray[0] has no lap, fetch the
+          // extras for the lane that takes its place, else its stint panel is blank.
+          // The common case opens synchronously, as before (the harness's tick count).
+          const primary = tels.find(function (t) { return t.car && t.car.length; });
+          const open = function () {
+            if (myGen !== telGen) return;
+            if (syncChips) syncChips();
+            openTelemPopup(tels, returnFocus);
+          };
+          if (!primary || primary.extras) return open();
+          telLanes++;
+          return fetchExtras(primary.sessionKey, primary.d.num).then(function (extras) {
+            telLanes--;
+            primary.stints = extras[0]; primary.pits = extras[1]; primary.extras = true;
+            open();
+          });
         }, function (err) {
           if (myGen !== telGen) return;
           clear(detail);

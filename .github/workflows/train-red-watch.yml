@@ -15,24 +15,31 @@ name: Red train watch
 # that grant at startup, skipped jobs included, so this job's actions: write made every Pages run a startup_failure
 # with zero jobs (runs 48098914892, 48102138715). Out here the deploy gate's token stays read-only;
 # tests/unit/workflow-lint-call-permissions.test.mjs pins the subset rule for every local call.
+# STARTS ONLY FOR A TRAIN'S CI (#13184 D5). Until 2026-12-17 this listened to every PR's pull_request event and the job's
+# `if:` skipped all but train heads: 295 runs/24 h, 234 of them skipped no-ops. GitHub cannot filter pull_request by
+# HEAD branch, but it filters workflow_run by the triggering run's head branch, so the train's ci.yml run itself starts
+# the watch (`requested`: at once, not at its end) and a car's CI starts nothing. spec-timings.yml filters the same way.
+# The webhook carries the CI run's head and creation time; the watch matches the run by both (PR_EVENT_AT is the run's
+# own created_at, so "fresh" admits this run and none older). PR_ACTION is `synchronize` for every start: the CI run
+# came from an opened, synchronize or reopened event (a train is never a draft), and a later reopen starts a new CI run
+# whose watch replaces this one through the concurrency group.
 on:
-  pull_request:
-    # The same events that start a train's ci.yml run (a train PR is never a draft, so ready_for_review never comes).
-    types: [opened, synchronize, reopened]
-    branches:
-      - claude/f1-game-project-26h3ng
+  workflow_run:   # zizmor: ignore[dangerous-triggers] checkout is the deploy branch by name; nothing of the train head runs
+    workflows: [CI]
+    types: [requested]
+    branches: ["train/**"]
 
 permissions: {}
 
 concurrency:
-  # One watch per train PR; a new head replaces the old head's watch (its CI run is replaced too).
-  group: train-red-watch-${{ github.event.pull_request.number }}
+  # One watch per train branch (one train PR); a new CI run on it replaces the old run's watch (that run is replaced too).
+  group: train-red-watch-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
   train-red-watch:
     name: Red train watch
-    if: ${{ startsWith(github.head_ref, 'train/') && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'train/') && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -51,9 +58,9 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_ACTION: ${{ github.event.action }}
-          PR_EVENT_AT: ${{ github.event.action == 'opened' && github.event.pull_request.created_at || github.event.pull_request.updated_at }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          PR_ACTION: synchronize
+          PR_EVENT_AT: ${{ github.event.workflow_run.created_at }}
         run: node tools/ci/leg-early-exit.mjs --watch "$PR"

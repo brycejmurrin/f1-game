@@ -683,6 +683,33 @@ test("garage: a tab revisit does not run buildSetup; a state change does", () =>
   assert.notEqual($("cs-options").querySelector(".cs-liv-create"), create);
 });
 
+// #13027 m2: an in-place edit (livery search, mood pick) re-keys its pane, so the park still restores it.
+for (const edit of ["search", "mood"]) test(`garage: a ${edit} edit in place keeps the parked pane (#13027 m2)`, () => {
+  let mood = "shipped";
+  const GarageScene = { MOODS: { shipped: {}, night: {} }, mood: () => mood, setMood: (id) => { mood = id; } };
+  const { $, ui, sb } = loadSetupUi({ extra: { GarageScene } });
+  let builds = 0;
+  const getCost = sb.Parts.getCost;
+  sb.Parts.getCost = (...a) => { builds++; return getCost(...a); };   // once per buildSetup head
+  const click = (id) => [...$("cs-tabs").querySelectorAll('[role="tab"]')].find((t) => t.dataset.csCat === id).onclick();
+  ui.openSetup();
+  click("team");
+  assert.equal(builds, 2, "LIVERY then TEAM, one build each");
+  const home = edit === "search" ? "livery" : "team", away = edit === "search" ? "team" : "livery";
+  if (edit === "search") {
+    click("livery");
+    const search = $("cs-options").querySelector(".cs-liv-search");
+    search.value = "zzz"; search.oninput();
+  } else {
+    [...$("cs-look-mood").children].find((b) => b.dataset.csLook === "mood:night").onclick();
+    assert.equal(mood, "night");
+  }
+  click(away); click(home);
+  assert.equal(builds, 2, `a ${edit} edit then a tab round trip runs no buildSetup`);
+  if (edit === "search") assert.equal($("cs-options").querySelector(".cs-liv-search").value, "zzz");
+  else assert.equal($("cs-look-mood").querySelector(".active").dataset.csLook, "mood:night");
+});
+
 test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup work", () => {
   const rafQueue = [];
   const dom = makeDom();

@@ -119,7 +119,8 @@ const DataTelemetryContext = (function () {
     const content = el("div", "dh-live-sub", "Loading tyres, weather, timing, race-control and traffic context…"); box.appendChild(content);
     function line(text) { content.appendChild(el("p", null, text)); }
     box.addEventListener("toggle", () => { if (box.open) ensure(tel); });
-    // Reopening the popup reuses the lane's completed request instead of refetching.
+    // One popup reuses the lane's contextPromise; a reopen builds fresh lanes, so ensure() requests again and
+    // api-transport's per-URL response cache answers what it still holds.
     tel._onContext = (p) => p.then((context) => {
       tel.context = context;
       tel._replayRedraw?.();
