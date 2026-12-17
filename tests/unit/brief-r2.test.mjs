@@ -105,3 +105,31 @@ test("row 16: AGENTS.md in OWNED needs its byte-cap headroom, in the spec and in
   assert.deepEqual(lintBrief(bare), [`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${h} B left now under agentsMdBytes)`]);
   assert.deepEqual(lintBrief(bare.replace("OWNED: AGENTS.md, ", "OWNED: js/track/AGENTS.md, ")), [], "a nested AGENTS.md is not the root cap");
 });
+
+// brief.mjs domain-skill routing (#13081 A-R12): 1 of 29 PR workers loaded a domain skill, because the SKILLS: line
+// named only what the issue body spelled. OWNED paths now route to the domain skill.
+import { DOMAIN_SKILL_ROUTES, domainSkills, withDomainSkills, domainSkillWarning, skillNames } from "../../tools/ci/brief.mjs";
+
+test("every route target is a skill directory", () => {
+  const have = new Set(skillNames());
+  for (const [, k] of DOMAIN_SKILL_ROUTES) assert.ok(have.has(k), `${k} is not under .claude/skills`);
+});
+
+test("OWNED paths route to their domain skills, most-owned first, at most two; narrow prefixes win", () => {
+  assert.deepEqual(domainSkills(["js/circuits/scenery/monza.js", "js/circuits/monza.js"]), ["scenery-dress", "new-track"]);
+  assert.deepEqual(domainSkills(["js/physics/ai-drive.js"]), ["ai-racecraft"]);
+  assert.deepEqual(domainSkills(["js/ui/a11y-opts.js", "js/ui/appearance-opts.js", "css/hud.css", "sw.js", "js/audio/engine.js"]), ["ui-menu-a11y", "css-play"]);
+  assert.deepEqual(domainSkills(["tools/ci/brief.mjs", "docs/DECISIONS.md"]), []);
+});
+
+test("withDomainSkills appends to a PR worker's skills only; render warns when they are missing", () => {
+  const s = { kind: "ISSUE", number: 1, owned: ["js/audio/engine.js"], skills: ["steward"] };
+  const r = withDomainSkills(s);
+  assert.deepEqual(r.spec.skills, ["steward", "audio-debug"]);
+  assert.deepEqual(r.added, ["audio-debug"]);
+  assert.deepEqual(withDomainSkills(r.spec).added, [], "idempotent");
+  assert.equal(domainSkillWarning(s), 'owned routes to skill `audio-debug` (DOMAIN_SKILL_ROUTES), not on skills: add ["audio-debug"] so the SKILLS: line names it');
+  assert.equal(domainSkillWarning(r.spec), null);
+  assert.deepEqual(withDomainSkills({ ...s, kind: "TASK", slug: "x" }).added, [], "a TASK edits by its own brief");
+  assert.deepEqual(withDomainSkills({ ...s, readOnly: true }).added, []);
+});

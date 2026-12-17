@@ -552,6 +552,56 @@ export function specWarnings(s, skills = skillNames()) {
   return [`profile names a skill (${hit.join(", ")}): PROFILE is the phone settings export; use \`skills\`: ${JSON.stringify(hit)}`];
 }
 
+/** #13081 A-R12: 1 of 29 PR workers loaded a domain skill (scenery, HUD, i18n and audio batches included), because the
+ *  SKILLS: line named only what the issue body spelled. The domain skill a path routes to, first match wins; the
+ *  order puts the narrower prefix first. Each target is a skill directory (brief.test.mjs pins that). */
+export const DOMAIN_SKILL_ROUTES = Object.freeze([
+  [/^js\/(?:circuits|track)\/scenery\//, "scenery-dress"],
+  [/^js\/(?:circuits|track|editor)\//, "new-track"],
+  [/^js\/physics\/ai-/, "ai-racecraft"],
+  [/^js\/physics\//, "tune-physics"],
+  [/^js\/race\/(?:damage|incident|flag|safety|debris|reliab)/, "race-incidents-control"],
+  [/^js\/race\//, "race-weekend"],
+  [/^js\/(?:camera|fx)\//, "f1-animation-cameras"],
+  [/^js\/(?:garage|car)\//, "garage-parts-livery"],
+  [/^js\/career\//, "career-mode"],
+  [/^js\/lighting\//, "lighting-tuner"],
+  [/^js\/(?:render|xr)\//, "renderer-debug"],
+  [/^js\/audio\//, "audio-debug"],
+  [/^js\/net\//, "multiplayer-debug"],
+  [/^js\/input\//, "input-controls"],
+  [/^js\/data\//, "data-hub"],
+  [/^js\/ui\//, "ui-menu-a11y"],
+  [/^css\//, "css-play"],
+  [/^(?:sw\.js|version\.json|manifest\.json)$/, "pwa-cache-service-worker"],
+  [/^assets\/pack\//, "asset-pack"],
+]);
+/** At most this many routed skills on one brief: a batch over many areas names its two most-owned. */
+export const DOMAIN_SKILL_MAX = 2;
+/** The domain skills an OWNED list routes to, most-owned first, at most DOMAIN_SKILL_MAX. Pure. */
+export function domainSkills(owned = []) {
+  const count = new Map();
+  for (const raw of owned) {
+    const p = String(raw || "").trim().replace(/^\.\//, "");
+    const hit = DOMAIN_SKILL_ROUTES.find(([re]) => re.test(p));
+    if (hit) count.set(hit[1], (count.get(hit[1]) || 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, DOMAIN_SKILL_MAX).map(([k]) => k);
+}
+/** The spec with its routed domain skills appended to `skills` (after any the issue named), and the ones added.
+ *  A read-only TASK, a sentinel and a shepherd edit nothing, so they get none. Pure. */
+export function withDomainSkills(s) {
+  if (!s || s.readOnly || !WORKER_KINDS.includes(s.kind)) return { spec: s, added: [] };
+  const have = new Set(s.skills || []);
+  const added = domainSkills(s.owned).filter((k) => !have.has(k));
+  return added.length ? { spec: { ...s, skills: [...(s.skills || []), ...added] }, added } : { spec: s, added };
+}
+/** The render warning for a PR-worker spec whose OWNED routes to a domain skill its `skills` lacks. Pure. */
+export function domainSkillWarning(s) {
+  const { added } = withDomainSkills(s);
+  return added.length ? `owned routes to ${added.map((k) => `skill \`${k}\``).join(", ")} (DOMAIN_SKILL_ROUTES), not on skills: add ${JSON.stringify(added)} so the SKILLS: line names it` : null;
+}
+
 /** Validate a spec; returns the problems (empty = good). Pure given `now` (epoch ms; the default is the clock). */
 export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) {
   const p = [];
@@ -1298,6 +1348,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     }
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
     r.spec = proposeModel(r.spec, roleEnv(envRoleOf(r.spec)));
+    const routed = withDomainSkills(r.spec);
+    r.spec = routed.spec;
+    if (routed.added.length) r.notes.push(`SKILLS: routed ${routed.added.map((k) => `\`${k}\``).join(", ")} from the OWNED paths (DOMAIN_SKILL_ROUTES, #13081 A-R12)`);
     r.notes.forEach((x) => log(`note: ${x}`));
     // #10219 m1: a live planner on the same staging issue refuses the spec (the slug is the issue's, so `dup --task`).
     if (planner && cmd === "spec" && !rest.includes("--no-dup")) {
@@ -1442,7 +1495,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
-    specWarnings(spec).forEach((x) => log(`warning: ${x}`));
+    [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
       if (code) return code;
