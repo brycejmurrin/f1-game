@@ -3,7 +3,8 @@
 //
 // Replaces hand-rolled `until pgrep …; sleep` / `timeout N bash -c 'until awk … /proc/loadavg'` loops, which
 // were killed with their worker and whose exit codes were misread (issue #2386). Run it as ONE background
-// task (AGENTS.md rule 4); a foreground wait up to 9 minutes is fine, longer is `--background`. Conditions combine with AND; polling is in-process.
+// task (AGENTS.md rule 4); a foreground wait up to 9 minutes is fine, longer is `--background`. Conditions combine with AND;
+// `--any` makes them OR and names the one(s) met, so N floor logs are ONE waiter (#12857 m2). Polling is in-process.
 //
 // --timeout is in MINUTES and defaults to DEFAULT_TIMEOUT_MIN (9 = 540 s, under the 590 s foreground cap), so a
 // bare call is never refused; a longer wait is a run_in_background task and says --background:
@@ -13,12 +14,13 @@
 //   node tools/ci/wait-for.mjs --pid-gone 12345 --timeout 30 --background
 //   node tools/ci/wait-for.mjs --log-matches artifacts/logs/x.log '^= (run|bg exit)' --timeout 45 --background
 //   node tools/ci/wait-for.mjs --merged <sha> --timeout 240 --background   # the sanctioned merge watch (steward §7)
+//   node tools/ci/wait-for.mjs --any --log-matches a.log '^= ' --log-matches b.log '^= ' --background --timeout 45
 //
 // On a hold, a --log-matches file that is a tooling-fast floor log prints its verdict lines after `= wait held`
 // (the FAIL lines, `failing files:` and the closing `= tooling-fast …`), so no separate `tooling-fast --last` call;
 // --print-tail <n> prints the last n lines of any --log-matches file instead (#9587).
 //
-// Exit 0 every condition held · 124 timeout (nothing is killed) · 2 usage error (an unknown flag, or a foreground --timeout over the cap).
+// Exit 0 every condition held (with --any: one did) · 124 timeout (nothing is killed) · 2 usage error (an unknown flag, or a foreground --timeout over the cap).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +43,7 @@ export const FOREGROUND_CAP_SEC = 590;
  *  — and every header example without --background — was refused with exit 2 (W25 row 13). */
 export const DEFAULT_TIMEOUT_MIN = 9;
 
-export const FLAGS = ["--load-below", "--file-nonempty", "--log-matches", "--pid-gone", "--merged", "--timeout", "--poll", "--background", "--print-tail", "--help"];
+export const FLAGS = ["--load-below", "--file-nonempty", "--log-matches", "--pid-gone", "--merged", "--timeout", "--poll", "--background", "--print-tail", "--any", "--help"];
 export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeout <min, default ${DEFAULT_TIMEOUT_MIN}>] [--poll <sec>] [--background]
   --load-below <n>        1-min loadavg < n
   --file-nonempty <path>  file exists with size > 0
@@ -51,9 +53,11 @@ export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeou
                           the one sanctioned merge watch — never a hand-rolled 'while … sleep' loop (AGENTS.md rules 4, 13)
   --print-tail <n>        on a hold, print the last n lines of each --log-matches file (a tooling-fast log
                           prints its verdict lines without it)
+  --any                   return when ANY condition holds (default: ALL); "= wait held (any)" names each one met.
+                          Repeat --log-matches to watch N floor logs with ONE waiter, never a cat/date poll loop
   --background            this waiter IS the run_in_background task: no cap on --timeout
   a foreground --timeout over ${FOREGROUND_CAP_SEC} s exits 2 (Bash's own limit is 600 s); longer ones belong in run_in_background with --background.
-  conditions combine with AND; exit 0 held / 124 timeout / 2 usage. Run it as one background task.`;
+  conditions combine with AND unless --any; exit 0 held / 124 timeout / 2 usage. Run it as one background task.`;
 
 const shQuote = (v) => /^[\w./=:@%+,-]+$/.test(String(v)) ? String(v) : `'${String(v).replace(/'/g, `'\\''`)}'`;
 
@@ -111,7 +115,7 @@ export class UsageError extends Error {}
 
 export function parseArgs(argv) {
   const conds = [];
-  let timeoutMin = DEFAULT_TIMEOUT_MIN, pollSec = 3, background = false, printTail = 0;
+  let timeoutMin = DEFAULT_TIMEOUT_MIN, pollSec = 3, background = false, printTail = 0, any = false;
   const num = (name, v, { positive = true } = {}) => {
     const n = Number(v);
     if (v === undefined || v.startsWith?.("-") || !Number.isFinite(n) || (positive && n <= 0)) throw new UsageError(`${name} needs a positive number, got ${JSON.stringify(v)}`);
@@ -124,6 +128,7 @@ export function parseArgs(argv) {
     if (!FLAGS.includes(name)) throw new UsageError(`unknown flag ${name}\n  accepts: ${FLAGS.join(" ")}`);
     if (name === "--help") return { help: true };
     if (name === "--background") { background = true; continue; }
+    if (name === "--any") { any = true; continue; }
     if (val === undefined) val = argv[++i];
     if (name === "--timeout") timeoutMin = num(name, val);
     else if (name === "--poll") pollSec = num(name, val);
@@ -157,7 +162,7 @@ export function parseArgs(argv) {
   // A --merged poll fetches from GitHub: never faster than every 30 s.
   if (conds.some((c) => c.kind === "merged") && pollSec < MERGED_POLL_MIN_SEC) pollSec = MERGED_POLL_MIN_SEC;
   if (printTail && !conds.some((c) => c.kind === "log")) throw new UsageError("--print-tail needs a --log-matches condition");
-  return { conds, timeoutMin, pollSec, background, printTail };
+  return { conds, timeoutMin, pollSec, background, printTail, any };
 }
 
 /** Is `sha` on the deploy tip? Fetches first so a stale clone never answers "no" forever. */
@@ -171,7 +176,7 @@ export function mergedOnDeploy(sha, { cwd = ROOT, run } = {}) {   // run: a spaw
 export function resolveCondPaths(conds, root = ROOT) {
   return conds.map((c) => {
     if ((c.kind === "file" || c.kind === "log") && c.path && !path.isAbsolute(c.path)) {
-      return { ...c, path: path.resolve(root, c.path) };
+      return { ...c, path: path.resolve(root, c.path), arg: c.arg ?? c.path };
     }
     return c;
   });
@@ -181,24 +186,32 @@ export const load1 = () => {
   try { return Number(fs.readFileSync("/proc/loadavg", "utf8").split(" ")[0]); } catch { return os.loadavg()[0]; }
 };
 
-/** One evaluation: `{ ok, pending[] }` — pending names what still blocks. */
-export function check(conds, deps = {}) {
+/** How a condition is named in a hold or a timeout: the path as the caller typed it. Pure. */
+const condName = (c) => c.kind === "load" ? `load < ${c.max}` : c.kind === "pid" ? `pid ${c.pid} gone` :
+  c.kind === "merged" ? `${c.sha.slice(0, 9)} merged` : c.kind === "log" ? `${c.arg ?? c.path} matches ${c.re.source}` : `${c.arg ?? c.path} non-empty`;
+
+/** One evaluation: `{ ok, pending[], met[] }` — pending names what still blocks, met the conditions that hold.
+ *  `any` (--any): ok once one condition holds; default ALL. */
+export function check(conds, deps = {}, { any = false } = {}) {
   const { load = load1, alive = pidAlive, merged = mergedOnDeploy, read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } }, size = (p) => { try { return fs.statSync(p).size; } catch { return 0; } } } = deps;
-  const pending = [];
+  const pending = [], met = [];
   for (const c of conds) {
-    if (c.kind === "load") { const l = load(); if (!(l < c.max)) pending.push(`load ${l.toFixed(2)} >= ${c.max}`); }
-    else if (c.kind === "pid") { if (alive(c.pid)) pending.push(`pid ${c.pid} alive`); }
-    else if (c.kind === "merged") { if (!merged(c.sha)) pending.push(`${c.sha.slice(0, 9)} not yet on origin/${DEPLOY_BRANCH}`); }
-    else if (c.kind === "log") { if (!c.re.test(read(c.path))) pending.push(`${c.path} has no line matching ${c.re.source}`); }
-    else if (!(size(c.path) > 0)) pending.push(`${c.path} empty or missing`);
+    let miss = null;
+    if (c.kind === "load") { const l = load(); if (!(l < c.max)) miss = `load ${l.toFixed(2)} >= ${c.max}`; }
+    else if (c.kind === "pid") { if (alive(c.pid)) miss = `pid ${c.pid} alive`; }
+    else if (c.kind === "merged") { if (!merged(c.sha)) miss = `${c.sha.slice(0, 9)} not yet on origin/${DEPLOY_BRANCH}`; }
+    else if (c.kind === "log") { if (!c.re.test(read(c.path))) miss = `${c.arg ?? c.path} has no line matching ${c.re.source}`; }
+    else if (!(size(c.path) > 0)) miss = `${c.arg ?? c.path} empty or missing`;
+    if (miss) pending.push(miss); else met.push(c);
   }
-  return { ok: !pending.length, pending };
+  return { ok: any ? met.length > 0 : !pending.length, pending, met };
 }
 
-export async function waitFor(conds, { timeoutMin, pollSec = 3, deps, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+export async function waitFor(conds, { timeoutMin, pollSec = 3, any = false, deps, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
   const deadline = now() + timeoutMin * 60_000;
   for (;;) {
-    const r = check(conds, deps);
+    const r = check(conds, deps, { any });
+    if (r.ok && any) return { code: 0, met: r.met, text: `= wait held (any) — met: ${r.met.map(condName).join("; ")}` };
     if (r.ok) return { code: 0, text: conds.some((c) => c.kind === "merged") ? `= wait held — merged: ${conds.filter((c) => c.kind === "merged").map((c) => c.sha.slice(0, 9)).join(" ")} on origin/${DEPLOY_BRANCH}` : "= wait held" };
     if (now() >= deadline) return { code: 124, text: `= wait timeout after ${timeoutMin} min — still: ${r.pending.join("; ")}` };
     // A long poll must not extend the user's deadline. Node also turns timer
@@ -218,7 +231,8 @@ async function main() {
   const conds = resolveCondPaths(a.conds);
   const r = await waitFor(conds, a);
   console.log(r.text);
-  if (r.code === 0) for (const l of heldReport(conds, { printTail: a.printTail })) console.log(l);
+  // --any reports only the logs that matched: the others have no verdict yet.
+  if (r.code === 0) for (const l of heldReport(a.any ? r.met : conds, { printTail: a.printTail })) console.log(l);
   return r.code;
 }
 

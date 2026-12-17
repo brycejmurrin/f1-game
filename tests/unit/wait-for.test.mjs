@@ -323,3 +323,36 @@ test("waiterCommand under CODEX_THREAD_ID prints the foreground form, never --ba
     else process.env.CODEX_THREAD_ID = prevCodex;
   }
 });
+
+// ── #12857 m2: --any waits on N logs with ONE waiter and names the one that matched; AND stays the default ──────
+test("--any returns on the second log's match and names it; without --any the same pair keeps waiting (AND)", async () => {
+  const dir = tmp();
+  try {
+    const a = path.join(dir, "floor-a.log"), b = path.join(dir, "floor-b.log");
+    fs.writeFileSync(a, "[tooling-fast] START 1/2 x\n");
+    fs.writeFileSync(b, "[tooling-fast] FAIL y.test.mjs\n= tooling-fast failed (2 files, 1 failed)\n");
+    const argv = ["--log-matches", a, "^= ", "--log-matches", b, "^= "];
+    assert.equal(parseArgs(argv).any, false, "AND is the default");
+    const parsed = parseArgs(["--any", ...argv]);
+    assert.equal(parsed.any, true);
+    const allOf = check(parsed.conds);
+    assert.equal(allOf.ok, false, "default check ANDs: one log has no verdict yet");
+    const anyOf = check(parsed.conds, {}, { any: true });
+    assert.equal(anyOf.ok, true);
+    assert.deepEqual(anyOf.met.map((c) => c.path), [b]);
+    const c = fakeClock();
+    const andWait = await waitFor(parsed.conds, { timeoutMin: 1, pollSec: 30, ...c });
+    assert.equal(andWait.code, 124);
+    assert.match(andWait.text, /floor-a\.log has no line matching/);
+    // The CLI end to end: held at once, names log b (not a), prints only b's floor verdict.
+    const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--any", ...argv, "--timeout", "1"], { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv() });
+    assert.equal(r.status, 0, r.stderr);
+    const out = r.stdout.split("\n");
+    assert.equal(out[0], `= wait held (any) — met: ${b} matches ^= `);
+    assert.doesNotMatch(r.stdout, /floor-a\.log/);
+    assert.ok(out.includes("= tooling-fast failed (2 files, 1 failed)"), r.stdout);
+    // And without --any the CLI does not return on b alone.
+    const and = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", ...argv, "--timeout", "0.02", "--poll", "0.2"], { cwd: REPO_ROOT, encoding: "utf8", env: cleanEnv() });
+    assert.equal(and.status, 124, and.stdout + and.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
