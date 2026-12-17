@@ -3208,7 +3208,11 @@ test("#6263: resetRow with focus:false shows the confirmation without moving foc
   assert.ok(confirm, "the prompt is shown");
   assert.equal(b.dom.document.activeElement === other, true, "focus stays where the player put it");
   b.SettingsExport.resetRow("controls", launcher);
-  assert.equal(b.dom.document.activeElement?.textContent, "CONFIRM RESET & RELOAD", "the default still focuses the confirmation");
+  const cancel = b.dom.document.activeElement;
+  assert.equal(cancel?.textContent, "CANCEL", "a second Enter must not reset settings");
+  cancel.click();
+  assert.equal(b.reloads(), 0);
+  assert.equal(b.dom.document.activeElement === launcher, true, "cancel returns to the reset launcher");
 });
 
 for (const v of ["auto", "off", "on"]) test(`#6907 cbCues ${v} round-trips through an all-keys settings file`, () => {
@@ -3456,4 +3460,16 @@ test("the garage file restores class paint and hardware without replacing the F1
   assert.equal(JSON.parse(next.disk.get("apex26.livery.GT_ferrari")),paint.id);
   assert.equal(JSON.parse(next.disk.get("apex26.livery.ferrari")),"default");
   assert.equal(JSON.parse(next.disk.get("apex26.livery.custom.GT_ferrari"))[0].name,paint.name);
+});
+
+test("changing Saves & Data tabs dismisses the pending all-preferences reset", () => {
+  const b = bootImportUI();
+  const launcher = b.dom.document.createElement("button");
+  b.dom.byId("pm-panel-files").appendChild(launcher);
+  b.SettingsExport.resetRow("files", launcher);
+  const prompt = () => [...b.dom.document.querySelectorAll("button")].find(x => x.textContent === "CONFIRM RESET & RELOAD");
+  assert.ok(prompt());
+  b.dom.byId("pm-files-show-restore").click();
+  assert.equal(Boolean(prompt()), false);
+  assert.equal(b.reloads(), 0);
 });

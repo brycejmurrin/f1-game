@@ -83,13 +83,11 @@ const RainDrill = (function () {
     };
   }
 
-  /** The live task line (#learn-rain-guide, role=status): the groove's side and distance, and the grip under you. */
+  /** The live task line (#learn-rain-guide; the shared chrome's role=status task, #12622): the groove's side and
+   *  distance, and the grip under you. Text only, no RETRY. */
   function guide(G) {
-    const root = document.createElement("div");
-    root.id = "learn-rain-guide";
-    root.hidden = true;
-    root.setAttribute("role", "status");
-    document.body.append(root);
+    const { root, scope, task } = DrillCard.liveCard("rain", null);
+    scope.remove();
     let last = "";
     return {
       draw() {
@@ -98,7 +96,7 @@ const RainDrill = (function () {
         const g = grooveFrom(G, p);
         const side = g.under >= IN_GROOVE ? "IN THE GROOVE" : "GROOVE " + (g.off > 0 ? "▶ " : "◀ ") + Math.abs(g.off).toFixed(1) + " m";
         const text = side + " · road " + HOLD.toFixed(2) + " wet · grip ×" + G.gripMult(p).toFixed(3);
-        if (text !== last) { root.textContent = last = text; }
+        if (text !== last) { task.textContent = last = text; }
         root.hidden = false;
         return false;   // no road markings: the HUD line is the cue
       },
@@ -118,4 +116,3 @@ const RainDrill = (function () {
 
   return Object.freeze({ define, begin, sample, score, MEDALS });
 })();
-Object.freeze(RainDrill);

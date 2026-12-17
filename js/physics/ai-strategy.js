@@ -166,7 +166,10 @@ const AiStrategy = (function () {
   const CLASSES = ["soft", "medium", "hard"];
   function stintPlan(ctx) {
     const laps = Math.max(1, Math.round(ctx.laps || 1));
-    const lifeLaps = ctx.lifeLaps || ((cls) => (TYRE[cls] ? laps * 0.7 : laps));
+    // Each caller prices life from TyreModel (ai-pitwall, pit-strategy). No fallback: a flat life for every
+    // compound would price a plan that ignores durability (#12618).
+    const lifeLaps = ctx.lifeLaps;
+    if (typeof lifeLaps !== "function") throw new TypeError("AiStrategy.stintPlan needs ctx.lifeLaps(cls)");
     const pitLossLaps = ctx.pitLossLaps != null ? ctx.pitLossLaps : PIT_LOSS_FALLBACK;
     const roll = clamp(ctx.roll || 0, 0, 1);
     // TWO tastes, because one is not enough to spread a field. Biasing only the

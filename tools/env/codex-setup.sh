@@ -4,6 +4,17 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
+# --run reuses the setup runtime in a new shell, including for child processes and hooks.
+if (( $# )) && [[ "$1" != --run || $# -lt 2 ]]; then
+  echo "usage: bash tools/env/codex-setup.sh [--run command [args...]]" >&2
+  exit 2
+fi
+
+compatible_node() {
+  local version
+  version=$("$1" --version) && [[ "$version" =~ ^v22\.([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 12 ))
+}
+
 setup_dir="$(git rev-parse --absolute-git-dir)/codex-setup"
 if [[ "$PWD" == /workspace/f1-game ]]; then
   setup_dir=/workspace/.f1-game-dev
@@ -17,25 +28,95 @@ else
   mkdir -p "$npm_config_cache"
 fi
 
-if [[ "$(node --version)" != v22.* ]]; then
+# Codex runs each later command in a fresh `bash -lc`, so an `export PATH` here dies with this process: those
+# shells ran the image's Node 24 and failed the mesh-hash snapshots on unchanged code (18 of 18 archived threads).
+# Setup (not --run) always persists the Node 22 it ran with, as $setup_dir/node22/bin/node (installed, or a link to
+# a compatible node already on PATH, e.g. nvm's), three ways, each idempotent and skipped when not writable:
+#  - SYSTEM-WIDE as root: a node symlink in the bin dir (default /usr/local/bin) and /etc/profile.d/apex-node22.sh,
+#    so every process in the container, Codex's own tooling and global npm bins included, runs Node 22. Whatever
+#    node the bin dir held (a real file or another symlink) is kept as node.pre-apex; `mv node.pre-apex node`
+#    undoes it. The link dangles if $setup_dir is deleted. CODEX_SETUP_BIN_DIR= / CODEX_SETUP_PROFILE_DIR= (empty)
+#    opt out of either.
+#  - one guarded source line in ~/.bashrc and in the login rc bash reads (~/.bash_profile, ~/.bash_login or
+#    ~/.profile); only the login rc covers `bash -lc`.
+# CODEX_SETUP_BIN_DIR / CODEX_SETUP_PROFILE_DIR / HOME redirect them (tests/unit/env-installers.test.mjs).
+persist_node22() {
+  local bin="$1" env_file="$setup_dir/node22-env.sh" marker='# apex-node22 (tools/env/codex-setup.sh)'
+  local bin_dir="${CODEX_SETUP_BIN_DIR-/usr/local/bin}" profile_dir="${CODEX_SETUP_PROFILE_DIR-/etc/profile.d}"
+  mkdir -p "$setup_dir"
+  printf '%s\ncase "$PATH" in "%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$marker" "$bin" "$bin" > "$env_file"
+  if [[ -n "$bin_dir" && -d "$bin_dir" && -w "$bin_dir" ]]; then
+    local cur="$bin_dir/node"
+    # Skip when the bin dir already runs this binary (our link from an earlier run, or the active node itself:
+    # linking over it would make a loop).
+    if [[ "$(readlink -f "$cur" 2>/dev/null)" != "$(readlink -f "$bin/node")" ]]; then
+      if [[ -L "$cur" && "$(readlink "$cur")" == "$bin/node" ]]; then :
+      elif [[ -e "$cur" || -L "$cur" ]]; then mv -f "$cur" "$bin_dir/node.pre-apex"; fi
+      ln -sfn "$bin/node" "$cur"
+    fi
+  fi
+  if [[ -n "$profile_dir" && -d "$profile_dir" && -w "$profile_dir" ]]; then
+    cp "$env_file" "$profile_dir/apex-node22.sh"
+  fi
+  local login_rc="$HOME/.profile" rc
+  for rc in "$HOME/.bash_profile" "$HOME/.bash_login"; do
+    if [[ -f "$rc" ]]; then login_rc="$rc"; break; fi
+  done
+  for rc in "$HOME/.bashrc" "$login_rc"; do
+    if [[ -f "$rc" ]] && grep -qF "$marker" "$rc"; then continue; fi
+    if [[ -e "$rc" && ! -w "$rc" ]] || [[ ! -e "$rc" && ! -w "$HOME" ]]; then continue; fi
+    printf '\nif [ -f "%s" ]; then . "%s"; fi %s\n' "$env_file" "$env_file" "$marker" >> "$rc"
+  done
+}
+
+node_dir=''
+if ! compatible_node node; then
   node_dir="$setup_dir/node22"
-  if [[ ! -x "$node_dir/bin/node" ]] || [[ "$("$node_dir/bin/node" --version)" != v22.* ]]; then
+  if [[ ! -x "$node_dir/bin/node" ]] || ! compatible_node "$node_dir/bin/node"; then
     case "$(uname -m)" in
       x86_64) node_package=node-linux-x64 ;;
       aarch64) node_package=node-linux-arm64 ;;
       *) echo 'Activate Node 22 before running Codex setup on this architecture.' >&2; exit 1 ;;
     esac
-    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@22.23.5"
+    npm install --prefix "$node_dir" --no-package-lock --ignore-scripts "$node_package@$(<.nvmrc)"
     mkdir -p "$node_dir/bin"
     ln -sfn "../node_modules/$node_package/bin/node" "$node_dir/bin/node"
   fi
+  compatible_node "$node_dir/bin/node" || { echo 'Codex setup requires Node 22.12 or later in the 22.x series.' >&2; exit 1; }
   export PATH="$node_dir/bin:$PATH"
 fi
-printf 'Codex setup: using Node %s.\n' "$(node --version)"
+if (( $# )); then
+  shift
+  exec "$@"
+fi
+# Persist even when the setup shell's own node is already 22 (nvm, a rerun): later login shells may not have it.
+persist_bin="$setup_dir/node22/bin"
+if [[ -z "$node_dir" ]]; then
+  active_node="$(readlink -f "$(command -v node)")"
+  mkdir -p "$persist_bin"
+  if [[ "$(readlink -f "$persist_bin/node" 2>/dev/null)" != "$active_node" ]]; then ln -sfn "$active_node" "$persist_bin/node"; fi
+fi
+persist_node22 "$persist_bin"
+printf 'Codex setup: using Node %s. For new shells use bash tools/env/codex-setup.sh --run <command>.\n' "$(node --version)"
 
 npm ci
 git config core.hooksPath .githooks
 bash tools/env/mirror-skills.sh
+
+# Informational: a PID 1 that does not reap leaves a zombie behind every orphaned tool process.
+pid1="$(cat "${CODEX_SETUP_PID1_COMM:-/proc/1/comm}" 2>/dev/null || true)"
+case "$pid1" in
+  ''|tini|docker-init|dumb-init|systemd|init|s6-svscan|catatonit) ;;
+  *) printf 'WARN: PID 1 is %s, which does not reap zombies; tooling-fast re-execs under tools/env/with-subreaper.py\n' "$pid1" >&2 ;;
+esac
+
+# What the agent's later commands run: a fresh login shell, as Codex starts one.
+login_node_bin="$(bash -lc 'command -v node' 2>/dev/null || true)"
+login_node="$([[ -n "$login_node_bin" ]] && "$login_node_bin" --version 2>/dev/null || true)"
+printf 'Codex setup: node -v in a new login shell: %s\n' "${login_node:-none}"
+if [[ -z "$login_node_bin" ]] || ! compatible_node "$login_node_bin" 2>/dev/null; then
+  printf 'WARN Codex setup: a new login shell does not run Node 22.12+; use bash tools/env/codex-setup.sh --run <command>\n' >&2
+fi
 
 deploy_branch=claude/f1-game-project-26h3ng
 # Informational only: setup already succeeded, so an offline run or a missing origin is a WARN (#11540 m2).

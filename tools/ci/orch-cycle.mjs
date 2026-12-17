@@ -3,7 +3,9 @@
 // @doc Cycle reads in parallel: one log per step, one filtered summary when all are done.
 // @skill dispatcher
 //
-//   node tools/ci/orch-cycle.mjs [--sessions <list_sessions page>…] [--only a,b] [--timeout <s>] [--dir <d>]
+//   node tools/ci/orch-cycle.mjs [--sessions <list_sessions page>[,<page>…] [<page>…]]… [--only a,b] [--timeout <s>] [--dir <d>]
+//   (every page of list_sessions {mine:true}: repeat the flag, list pages after it, or comma-join them; each one
+//   reaches every step that reads sessions, #12827 T3)
 //   node tools/ci/orch-cycle.mjs --list
 //
 // Why (Bryce, 2026-12-14 21:26Z: "I feel like the orchestrator is blocked too much by commands, can we try running
@@ -34,7 +36,8 @@ const USAGE = "usage: node tools/ci/orch-cycle.mjs [--sessions <page>…] [--onl
 const DEPLOY = DEPLOY_BRANCH;
 const TIP_JQ = '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\\(.name) \\(.status) \\(.conclusion)"';
 
-/** The steps, in routines.md order. `sessions` are saved list_sessions pages. Pure. */
+/** The steps, in routines.md order. `sessions` are saved list_sessions pages; every pr-board read gets all of them
+ *  (prboard: OWNER-GONE and coverage; gates: ownerlessDraft). Pure. */
 export function cycleSteps(sessions = []) {
   const s = sessions.flatMap((f) => ["--sessions", f]);
   return [
@@ -44,7 +47,7 @@ export function cycleSteps(sessions = []) {
     { name: "stall", cmd: "node", args: ["tools/ci/land-stall.mjs"] },
     // Each land PR's merge gate, from the `gate` commit status pr-board reads (one board read for every PR), never a
     // per-PR `merge-gate --pr` (60–163 s each; 3 reads lost to exit 143 in one cycle, retro #11889 R14).
-    { name: "gates", cmd: "node", args: ["tools/ci/pr-board.mjs", "--json"] },
+    { name: "gates", cmd: "node", args: ["tools/ci/pr-board.mjs", "--json", ...s] },
     { name: "carry", cmd: "node", args: ["tools/ci/config-carry.mjs"] },
     { name: "sync", cmd: "node", args: ["tools/ci/needs-sync.mjs", "--all-land"] },
     { name: "deploy", cmd: "node", args: ["tools/ci/deploy.mjs", "--train"] },
@@ -124,12 +127,25 @@ export function run(step, dir, timeoutS, { graceS = KILL_GRACE_S } = {}) {
   });
 }
 
+/** The saved pages one `--sessions` takes at argv[i]: `--sessions=a,b`, or the value after it plus every following
+ *  non-flag argument, each split on commas. Returns { pages, next } (next = the last index consumed); a flag with
+ *  no value gives pages [""] so the caller's usage check fires. Pure. */
+export function sessionPages(argv, i) {
+  const a = argv[i];
+  const split = (v) => String(v).split(",").map((p) => p.trim());
+  if (a.startsWith("--sessions=")) return { pages: split(a.slice(11)), next: i };
+  const vals = [];
+  let j = i + 1;
+  for (; j < argv.length && !argv[j].startsWith("--"); j++) vals.push(...split(argv[j]));
+  return { pages: vals.length ? vals : [""], next: j - 1 };
+}
+
 export async function main(argv) {
   const sessions = [];
   let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--sessions") sessions.push(argv[++i]);
+    if (a === "--sessions" || a.startsWith("--sessions=")) { const { pages, next } = sessionPages(argv, i); sessions.push(...pages); i = next; }
     else if (a === "--only") only = new Set(String(argv[++i]).split(","));
     else if (a === "--dir") dir = argv[++i];
     else if (a === "--timeout") timeoutS = Number(argv[++i]);

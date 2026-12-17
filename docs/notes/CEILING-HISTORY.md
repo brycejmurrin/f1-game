@@ -4536,3 +4536,17 @@ Fragment: `ratchets.d/cursor--harness-wave2-rules-drift-3da2.json`.
 `(tree) assertPins` 8710 → **8711** (+1). Deliberate raise past the absorb: one source pin in `tests/unit/tlx-recovery-lifecycle.test.mjs` that forbids regressing to per-frame fallback arrays.
 `(tree) assertPinsAll` 11284 → **11286** (+2). The same test's `doesNotMatch`/`match` pair; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--tlx-post-fallback-hoist-26dd.json`.
+
+## 2026-12-16 — PR #12672 (codex/class-studio): playable F2, F3 and GT cars (pick A, #12672); payback #12725
+
+Measured on 7ab5201a merged with tip 0529c9e7 (net, whole PR). Bryce's `ratchet-raise` (2026-12-16 09:49Z) was first recorded as `eagerCodeBytes` +1756 and game.js +1/+2; Bryce approved the full raise below through the orchestrator's AskUserQuestion (~16:30Z, recorded in #12672 comment 7778117929), which is the class feature's eager integration.
+`(tree) eagerCodeBytes` 4097973 → **4103526** (+5553). The eager hooks the lazy `car-studio/` modules plug into: game.js +2098 (class drive hooks in `updateCar`/longitudinal/bicycle for six-speed gearing, braking, coast, lock and aero; `classOn()`/`raceModel()` gate; per-class parts owner; player model draw), `js/garage/setup-camera.js` +1526 (lazy model-picker loader, bay concept preview and departure), `js/car/car-draw.js` +641 (class body shadow, decals and cockpit), `js/garage/setup-sheet.js` +472 (per-model paint catalogue swap), the rest ≤ 175 each (vantage seat, save schema, settings export, custom liveries, select screen, player-forces, brake-cue, store, car-mesh). Payback: #12725.
+`js/game.js codeLines` 5570 → **5594** (+24); `lines` 9700 → **9729** (+29). The same game.js hooks.
+`css/hud.css codeLines` 2363 → **2365** (+2); `lines` 2648 → **2651** (+3). The `data-powertrain` HUD rule: no energy or overtake readout on F2/F3/GT, no aero readout on GT's fixed wing.
+`js/audio/engine.js lines` 2662 → **2663** (+1). Class powertrain engine sound: pitch, six-speed top gear, no ERS regen or hybrid layer.
+`js/ui/select-screen.js lines` 1465 → **1466** (+1). The picked class name on the Race Settings car button and its label.
+The earlier `js/car/car3d.js lines` +14 row is dropped: the merged tree needs no car3d raise.
+Fragment: `ratchets.d/codex--class-studio.json`.
+## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
+
+`(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.

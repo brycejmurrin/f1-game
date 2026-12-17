@@ -49,6 +49,7 @@ const CircuitLore = (function () {
       night: "Under the floodlights the desert cools fast, and the track comes alive with it.",
     },
     baku: {
+      night: "Floodlit and fast, with the barriers closer than they look at this speed.",
       line: "A street circuit through Baku, half medieval castle walls and half full-throttle seafront.",
       corner: "The castle section is barely wider than a car, and it leads onto the longest straight of the year.",
       wet: "Rain on these polished city stones takes the grip away everywhere at once.",
@@ -265,10 +266,12 @@ const CircuitLore = (function () {
     },
   };
 
-  /** The authored lines for a circuit, or null. Pure. */
+  /** The authored lines for a circuit, or null. Pure. Own keys only: a plain
+   *  lookup would hand back Object.prototype members for "constructor" or
+   *  "__proto__" (the same guard as DriverRatings.get). */
   function forId(id) {
-    const row = LORE[String(id || "")];
-    return row || null;
+    const key = String(id || "");
+    return Object.hasOwn(LORE, key) ? LORE[key] : null;
   }
 
   return { LORE, forId, ids: () => Object.keys(LORE) };

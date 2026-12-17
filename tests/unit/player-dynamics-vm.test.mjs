@@ -654,3 +654,19 @@ test("garage classes separate braking, launch, coasting and high-speed grip on t
     }
   } finally { game.close(); }
 });
+
+test("garage classes race only in solo free play: Time Trial and championships keep F1 handling (#12672 pick A)", async () => {
+  const {handling} = await import("../../car-studio/handling.mjs");
+  const game = await createGame({ track:"monza", seat:"pin", storage:{autoThrottle:false} });
+  const G = game.G, cam = G.setupCam, prev = cam.raceModel, flow0 = G.flow, session0 = G.session;
+  try {
+    await game.race("monza");
+    cam.raceModel = () => ({ drive: handling.F2 });
+    const classOn = () => { G.recomputePlayerMods(); return !!G.player.tyreBaseMods.drive; };
+    assert.equal(classOn(), true, "a solo free-play race takes the class handling");
+    G.session = "tt";
+    assert.equal(classOn(), false, "Time Trial (records, ghosts) keeps F1");
+    G.session = session0; G.flow = "season";
+    assert.equal(classOn(), false, "a championship keeps F1");
+  } finally { cam.raceModel = prev; G.flow = flow0; G.session = session0; game.close(); }
+});

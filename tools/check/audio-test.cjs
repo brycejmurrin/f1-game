@@ -21,7 +21,6 @@
  *   - the same rev reads the same rate in every gear (pitch is rpm alone)
  *   - boost adds a few percent
  */
-const { chromium } = require("playwright");
 const path = require("node:path");
 
 const argv = process.argv.slice(2);
@@ -36,6 +35,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
 }
 
 (async () => {
+  const { chromium } = require("playwright");
   // Chromium from harness.mjs's ladder (CHROME / PW_CHROMIUM / the known
   // paths), like offline-precache-check: playwright's own registry pin may
   // not be installed in a container whose egress blocks cdn.playwright.dev.

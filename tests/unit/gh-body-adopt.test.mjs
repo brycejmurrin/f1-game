@@ -1,8 +1,9 @@
 // @doc gh-body --adopt (#9591 m3): a lapsed, released or Codex-held lease is adopted with one checked PATCH and one adopt comment; a live lease refuses and writes nothing. Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptCheck, redLandingReason, trainLeftOut } from "../../tools/ci/gh-body.mjs";
+import { main, adoptCheck, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
+import { handoffLease, leaseWord } from "../../tools/ci/lib/lease.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
 const NOW = Date.parse("2026-12-09T02:00:00Z");
@@ -16,6 +17,7 @@ function fixture(owner, { labels = [], comments = [], state = "open", conflict =
   return {
     writes, out, comments,
     changeHead: (sha) => { head = sha; },
+    setBody: (b) => { saved = b; },
     deps: {
       get: (kind, n) => ({ json: { number: Number(n), state, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head }, ...pr } }),
       checks: () => ({ json: checkRuns }), statuses: () => ({ json: statuses }),
@@ -269,4 +271,160 @@ test("trainLeftOut: newest matching comment's first line; marker prefix match ne
   assert.equal(trainLeftOut({ comments: [newer, older], number: 7, sha: "feedc0de1122" }), "merge-train: #7 left out of train #12180 — fold red: e2e.");
   assert.equal(trainLeftOut({ comments: [older], number: 7, sha: "" }), null);
   assert.equal(redLandingReason({ pr: { number: 7, head: { sha: "feedc0de1122" } }, comments: [older] }), TRAIN_WHY);
+});
+
+// #12669: #11958's landing lease lapsed while trains left it out red; a lapsed lease on a `land` car takes the same red test.
+test("--adopt re-owns a lapsed landing lease on a red `land` car (train left out at its head), reason recorded; green refuses", () => {
+  const lapsed = "landing cloud:session_old until 2026-12-09T01:00Z";
+  const f = fixture(lapsed, { labels: ["land"], comments: [leftOut("feedc0de1122")], pr: { number: 7, mergeable_state: "clean" },
+    checkRuns: [{ name: "unit", conclusion: "success" }] });
+  assert.equal(adoptCheck({ body: body(lapsed), labels: ["land"], comments: [], number: 7, self: ME }, NOW).state, "lapsed");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+  assert.ok(f.writes[0][2].includes(`red:${encodeURIComponent(TRAIN_WHY)} -->`));
+  assert.equal(f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${TRAIN_WHY}`);
+  assert.ok(f.out.some((l) => l === `gh-body: #7 lapsed lease re-owned on a red car: ${TRAIN_WHY}`), f.out.join("\n"));
+
+  for (const owner of [lapsed, "cloud:session_old until 2026-12-09T01:00Z"]) {
+    const g = fixture(owner, { labels: ["land"], pr: { number: 7, mergeable_state: "clean" }, checkRuns: [{ name: "unit", conclusion: "success" }] });
+    assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
+    assert.deepEqual(g.writes, []);
+    const shown = owner === lapsed ? "landing cloud:session_old" : "cloud:session_old";
+    assert.equal(g.out.at(-1), `gh-body refused: PR #7 lease is lapsed (owner: ${shown} until 2026-12-09T01:00Z); it carries \`land\`: ` +
+      "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land; a green car's lapsed lease is a nudge, not an adopt); " +
+      "the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.");
+  }
+  const held = fixture(lapsed, { labels: ["land", "hold"], comments: [leftOut("feedc0de1122")], pr: { number: 7, mergeable_state: "clean" } });
+  assert.equal(main(["--adopt", "--pr", "7"], held.deps), 1, "hold still vetoes");
+  assert.deepEqual(held.writes, []);
+});
+
+// #12720: a same-owner release ends the prior adoption marker; they may adopt again on the same head.
+test("adopt → release → adopt by the same owner renews the receipt; another owner's adoption in between refuses", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  const marker1 = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) -->/.exec(f.writes[0][2]);
+  assert.ok(marker1, "first adoption writes a marker");
+  const receipt1 = marker1[1];
+
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0, f.out.join("\n"));
+  assert.equal(leaseWord(handoffLease(f.writes.at(-2)[2]).owner), "released", "release patches the hand-off");
+
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  const adoptWrites = f.writes.filter((w) => w[0] === "PATCH" && w[1] === "pulls/7");
+  const lastBody = adoptWrites.at(-1)[2];
+  const marker2 = /<!-- adoption: feedc0de1122 [a-f0-9]{64} ([a-f0-9-]{36}) -->/.exec(lastBody);
+  assert.ok(marker2, "second adoption refreshes the marker");
+  assert.notEqual(marker2[1], receipt1, "receipt id changes after release");
+  const postLines = f.writes.filter((w) => w[0] === "POST").map((w) => w[2].split(/\r?\n/, 1)[0]);
+  assert.equal(postLines.filter((l) => l.startsWith("adopts PR #7")).length, 2, "two adopt comments");
+  assert.equal(handoffLease(lastBody).owner, ME, "lease names the adopter");
+
+  // Renew lease on the same head with the stale marker, then adopt again with a new receipt.
+  const g = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], g.deps), 0);
+  assert.equal(main(["--pr", "7", "--lease", "4h", "--head", "--owner", ME], g.deps), 0);
+  const staleMarker = /receipt ([a-f0-9-]{36})/.exec(g.writes.find((w) => w[0] === "POST")?.[2] || "")?.[1];
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 0, g.out.join("\n"));
+  const refreshed = /receipt ([a-f0-9-]{36})/.exec(g.writes.at(-1)[2])?.[1];
+  assert.notEqual(refreshed, staleMarker);
+
+});
+
+test("another owner's release refuses a prior adopter when the body still shows their live lease", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  const staleLiveBody = f.writes[0][2];
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  f.setBody(staleLiveBody);
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 3);
+  assert.equal(f.out.at(-1), "gh-body: #7 ownership changed since the adoption receipt.");
+  assert.equal(f.writes.length, writesBefore);
+});
+
+test("same-owner release with a renewed live lease refreshes only the adoption marker", () => {
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--pr", "7", "--lease", "4h", "--head", "--owner", ME], f.deps), 0);
+  const ownerBefore = handoffLease(f.writes.at(-1)[2]).owner;
+  const untilBefore = handoffLease(f.writes.at(-1)[2]).until;
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.equal(f.writes.length, writesBefore + 2, "one marker PATCH and one adopt comment");
+  const patched = f.writes.at(-2)[2];
+  assert.equal(handoffLease(patched).owner, ownerBefore);
+  assert.equal(handoffLease(patched).until, untilBefore);
+});
+
+test("a live lease held by another owner refuses the prior adopter with nothing written", () => {
+  const OTHER = "cloud:session_other";
+  const f = fixture("none");
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0);
+  assert.equal(main(["--release", "--pr", "7", "--owner", ME], f.deps), 0);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner", OTHER], f.deps), 0);
+  const writesBefore = f.writes.length;
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 1);
+  assert.equal(f.writes.length, writesBefore);
+});
+
+// Orchestrator R11 (train #12797, #12672 comment 7781903586): the per-car close comment names no culprit; the base-run
+// SUSPECT PROBE run `… train #T car #N` pins it. A landing lease on that car is re-owned at its current head only.
+const BASE = "d0806171c78f4026d0e1cd3090f7434fae597c13";
+const closedRed = (head, { cars = 5, train = 12797, at = "2026-12-09T01:30:00Z", user = BOT } = {}) => ({ user, created_at: at,
+  body: `merge-train: train #${train} (${cars} car${cars > 1 ? "s" : ""}) closed red — CI failure on the train head.\n\nFirst failure: x.\n\n` +
+    `${head ? `This PR rode it at \`${head}\`. ` : ""}Each car ran the failed specs alone on the train's base (SUSPECT PROBES): a car red alone is left out until its head changes.\n\n---\n_x_` });
+const probe = (conclusion, { pr = 7, train = 12797, id = 49869715120, status = "completed" } = {}) =>
+  ({ id, status, conclusion, display_title: `base-run ${BASE} train #${train} car #${pr}` });
+const PROBE_WHY = "red train car: merge-train: train #12797 closed red and its suspect probe pinned #7 red alone at feedc0d (run 49869715120 failure), left out until its head changes";
+
+test("--adopt re-owns a landing lease on a probe-pinned car at its current head; an older head or a car that rode green refuses", () => {
+  const run = (comments, runs, extra = {}) => {
+    const f = landingFixture(comments, extra);
+    let reads = 0;
+    f.deps.probeRuns = () => (reads++, { json: runs });
+    return { f, rc: main(["--adopt", "--pr", "7"], f.deps), reads: () => reads };
+  };
+  const pinned = run([closedRed("feedc0de")], [probe("success", { pr: 8, id: 2 }), probe("failure")]);
+  assert.equal(pinned.rc, 0, pinned.f.out.join("\n"));
+  assert.deepEqual(pinned.f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+  assert.equal(pinned.f.writes[1][2].split("\n")[1], `reason: re-owned a landing lease on a red car (steward §After land): ${PROBE_WHY}`);
+  // No rode-at sha: counts only when newer than the head commit.
+  const dated = run([closedRed(null)], [probe("timed_out")], { headAt: "2026-12-09T01:00:00Z" });
+  assert.equal(dated.rc, 0, dated.f.out.join("\n"));
+
+  const refuse = (label, r) => {
+    assert.equal(r.rc, 1, `${label}: ${r.f.out.join("\n")}`);
+    assert.deepEqual(r.f.writes, [], label);
+    assert.equal(r.f.out.at(-1).endsWith("the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written."), true, label);
+  };
+  const older = run([closedRed("0ddba11a")], [probe("failure")]);
+  refuse("older head", older);
+  assert.equal(older.reads(), 0, "no close comment at this head: the probe runs are never read");
+  refuse("rode green", run([closedRed("feedc0de")], [probe("success")]));
+  refuse("probe still running", run([closedRed("feedc0de")], [probe(null, { status: "in_progress" })]));
+  refuse("another car's probe", run([closedRed("feedc0de")], [probe("failure", { pr: 8 })]));
+  refuse("another train's probe", run([closedRed("feedc0de")], [probe("failure", { train: 12000 })]));
+  refuse("not the CI bot", run([closedRed("feedc0de", { user: { login: "brycejmurrin", type: "User" } })], [probe("failure")]));
+  refuse("undated markerless", run([closedRed(null, { at: "2026-12-09T00:30:00Z" })], [probe("failure")], { headAt: "2026-12-09T01:00:00Z" }));
+
+  const err = landingFixture([closedRed("feedc0de")]);
+  err.deps.probeRuns = () => ({ error: "HTTP 502" });
+  assert.equal(main(["--adopt", "--pr", "7"], err.deps), 3);
+  assert.deepEqual(err.writes, []);
+});
+
+test("trainProbeRed / closedRedAtHead: a lone car in a red train is red at its head; newest close comment first", () => {
+  assert.equal(trainProbeRed({ comments: [closedRed("feedc0de", { cars: 1 })], number: 7, sha: "feedc0de1122" }),
+    "merge-train: train #12797 (1 car) closed red with this car alone at feedc0d (a car alone in a red train waits for a new head)");
+  assert.equal(trainProbeRed({ comments: [closedRed("feedc0de", { cars: 1 })], number: 7, sha: "0ddba11a1122" }), null);
+  const two = closedRedAtHead({ comments: [closedRed("feedc0de"), closedRed("feedc0de", { train: 12800, at: "2026-12-09T01:50:00Z" })], sha: "feedc0de1122" });
+  assert.deepEqual(two.map((t) => t.train), [12800, 12797]);
+  assert.equal(trainProbeRed({ comments: [closedRed("feedc0d")], number: 7, sha: "feedc0" }), null, "fewer than 7 hex never match");
 });

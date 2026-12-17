@@ -53,7 +53,9 @@ const { A, D, T, RC } = load();
 
 // Pit loss as a fraction of a lap: the 23.6 s measured at Monza over a ~160 s lap.
 const PIT_LOSS_LAPS = 23.6 / 160;
-const lifeFor = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
+// The production planner's life (planLaps at `real`, a neutral circuit), not a test-only copy of its formula (#12621).
+const planner = (laps) => { const m = T.create({ lapsTarget: laps, track: { def: {} } }); m.setLevel("real"); return m; };
+const lifeFor = (laps) => { const m = planner(laps); return (cls) => m.planLaps(T.AI_CLASS[cls].life, laps); };
 const plan = (laps, roll) => A.stintPlan({ laps, lifeLaps: lifeFor(laps), pitLossLaps: PIT_LOSS_LAPS, roll });
 /** A whole 20-car field's worth of plans at one distance. */
 const field = (laps) => Array.from({ length: 20 }, (_, i) => plan(laps, (i + 0.5) / 20));
@@ -175,7 +177,7 @@ test("the field's plans spread: several strategies at 25 laps, two-stops at a fu
   // The roll's taste moved the plan so little that a race split into two plans
   // (TASTE_BIAS 0.66, TASTE_SOFTEN 0.006: at 25 laps HM or MS, nothing else).
   // 21 evenly spread rolls stand in for a grid.
-  const lives = (laps) => (cls) => T._t.lifeLaps(T.AI_CLASS[cls].life, laps);
+  const lives = lifeFor;
   const spread = (laps) => {
     const out = new Map();
     for (let i = 0; i <= 20; i++) {
@@ -646,4 +648,8 @@ test("one reach rule each: pitNow fires caution/cover/undercut exactly where cau
   assert.equal(A.cautionWindow(1) || A.cautionWindow(4), false, "a yellow is not, nor a red flag");
   // ONE vocabulary (#7930 m5): the pit wall's window IS race control's, level by level.
   for (const lv of Object.values(RC.LEVEL)) assert.equal(A.cautionWindow(lv), RC.pitWindowOpen(lv), `level ${lv}`);
+});
+
+test("#12618 stintPlan has no flat-life fallback: lifeLaps is required", () => {
+  assert.throws(() => A.stintPlan({ laps: 10, pitLossLaps: 0.2, roll: 0.5 }), /lifeLaps/);
 });

@@ -239,3 +239,16 @@ test("bench-capture breadcrumb through GameStore.store when present (#9200)", as
   assert.equal(ls.size, 0, "localStorage untouched");
   assert.ok(["raw", "rawSet", "rawDel"].every((k) => via.includes(k)), String(via));
 });
+
+test("bench-capture: rAF gaps live in a fixed-size ring; 25000 pushes keep the newest GAP_CAP and the summary (#12610 B1)", () => {
+  const { B } = load();
+  const r = B.gapRing(), all = [];
+  const buf = r.buf;
+  for (let i = 0; i < 25000; i++) { const g = 16 + ((i * 7919) % 1200) * (i % 97 === 0 ? 1 : 0.01); all.push(g); B.gapPush(r, g); }
+  assert.equal(r.buf, buf, "the store is the same buffer: no reallocation");
+  assert.equal(r.buf.length, B.GAP_CAP);
+  assert.equal(r.n, B.GAP_CAP);
+  assert.deepEqual(J(B.gapStats(r)), J(B.gapStats(all.slice(-B.GAP_CAP))), "the ring's summary is the old newest-20000 array's");
+  const small = B.gapRing(); [16, 17, 40, 60, 120, 300, 1500].forEach((g) => B.gapPush(small, g));
+  assert.deepEqual(J(B.gapStats(small)), { frames: 7, max: 1500, over33: 5, over50: 4, over100: 3, over250: 2, over1000: 1 });
+});

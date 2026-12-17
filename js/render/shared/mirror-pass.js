@@ -270,7 +270,10 @@ const MirrorPass = (function () {
       // A rotation or resize moves the frame NOW; the MEASURE_MS clock alone
       // painted the old rect for up to half a second after a phone turned.
       const remeasure = () => { _measureAt = -Infinity; _pipMeasureAt = -Infinity; };
-      if (typeof window !== "undefined" && window.addEventListener) {
+      // Watch can hide the frame without resizing the window. Drop its cached viewport too.
+      const pip = pipEl();
+      if (pip && typeof ResizeObserver !== "undefined") new ResizeObserver(remeasure).observe(pip);
+      if (globalThis.window?.addEventListener) {
         window.addEventListener("resize", remeasure);
         window.addEventListener("orientationchange", remeasure);
       }

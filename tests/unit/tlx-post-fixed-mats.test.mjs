@@ -33,7 +33,7 @@ test("tsl-post exposes fixed H/V blur and per-mip bloom materials with unique ke
 test("tlx-post present uses fixed mats by default and keeps a swap fallback", () => {
   const src = read("js/render/three/tlx-post.js");
   assert.match(src, /apex26\.tlxPostFixedMats/);
-  assert.match(src, /let _fixedMats = true/);
+  assert.match(src, /const _fixedMats = TLXUtil\.latchOn\("apex26\.tlxPostFixedMats"\)/);
   assert.match(src, /function bindFixedAO\(\)/);
   assert.match(src, /function bindFixedGR\(\)/);
   assert.match(src, /function bindFixedBloom\(\)/);

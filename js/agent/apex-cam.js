@@ -29,6 +29,9 @@ function clearShot(n, place) {
 }
 const CLEAR_AZ = [0, 20, -20, 40, -40, 60, -60, 90, -90];             // orbit: swing round the subject
 const CLEAR_SIDE = [[1, 1], [1, 0.7], [1, 0.45], [-1, 1], [-1, 0.7], [-1, 0.45]];   // roadside/view: step in, then the other side
+// eye/target must be 3 finite numbers: a NaN one wrote a NaN free-cam (the #11738 black frame), a non-array threw (#12598)
+const badVec3 = (v) => !(Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)));
+const badVec = (name) => ({ ok: false, error: "bad_argument", message: "view(): " + name + " must be [x, y, z] finite numbers", fix: "pass e.g. view({eye:[0,20,0], target:[0,0,0]})" });
 const badFrac = (hook, name) => ({ ok: false, error: "bad_argument", message: hook + "(): " + name + " must be a finite fraction of the lap (0-1)", fix: "pass e.g. " + hook + "(0.45, ...)" });   // never touches G.dbgCam (#10525)
 // Every other numeric arg: a NaN lat/h/az/dist wrote a NaN G.dbgCam (black frame, #11738). null/undefined take the default.
 const badNums = (hook, args) => {
@@ -182,6 +185,8 @@ view(opts) {
     opts = opts || {};
     // free-look: explicit eye, aimed by yaw (0 = -Z, +90 = +X) and pitch (deg)
     if (opts.eye && (opts.yaw != null || opts.pitch != null)) {
+      if (badVec3(opts.eye)) return badVec("eye");
+      for (const k of ["yaw", "pitch"]) if (opts[k] != null && !Number.isFinite(opts[k])) return { ok: false, error: "bad_argument", message: "view(): " + k + " must be a finite number (deg)", fix: "pass e.g. view({eye:[0,20,0], yaw:90, pitch:-10})" };
       const yaw = (opts.yaw || 0) * Math.PI / 180, pit = Math.min(80, Math.max(-80, opts.pitch || 0)) * Math.PI / 180;
       const d = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), -Math.cos(yaw) * Math.cos(pit)];
       const e = opts.eye;
@@ -189,6 +194,8 @@ view(opts) {
       return { eye: e.slice(), yaw: opts.yaw || 0, pitch: opts.pitch || 0 };
     }
     if (opts.eye && opts.target) {
+      if (badVec3(opts.eye)) return badVec("eye");
+      if (badVec3(opts.target)) return badVec("target");
       const dc = { eye: opts.eye.slice(), target: opts.target.slice(), fov: Math.min(170, Math.max(1, opts.fov || 60)), far: opts.far || 6000, fog: opts.fog };
       G.dbgCam = dc;
       return { eye: dc.eye.slice(), target: dc.target.slice(), fov: dc.fov, far: dc.far, fog: dc.fog };

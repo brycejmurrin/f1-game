@@ -1303,7 +1303,7 @@ const CarDraw = (function () {
     const _wheels = CarWheels.createRaceWheels(G, V, { putBoundedMesh, carDetail, carTeam, livOf, teamDecalState, getFarWheels,
       resolveLivery: deps.resolveLivery });
     const { WHEELS, coOpt, ringOpts: _ringOpts, freeWheelPair, getFieldWheelMeshes, freeWheelCaches, drawPlayerWheels, drawPitCrew,
-      pitCrewDrawn } = _wheels;
+      pitCrewDrawn, steerFrac } = _wheels;
     // ── decal-queue ─────────────────────────────────────────────────
     // Deferred car-decal batch (same pattern as the blob shadows above):
     // interleaving V.gfx.draw(body) with V.gfx.drawDecal per car costs ~2
@@ -1647,15 +1647,16 @@ const CarDraw = (function () {
       // works identically for tilt / buttons / touch (steerVis is the resolved,
       // damped steering whatever the input mode). A second, light damping stage
       // (λ12) gives the wheel visual WEIGHT (it settles rather than flicking);
-      // the lock is progressive to ~±86° (CarMesh.cockpitWheelRoll).
-      c._whlVis = deps.damp(c._whlVis == null ? 0 : c._whlVis, M4.clamp(c.steerVis || 0, -1, 1), CarMesh.WHEEL_ROLL_LAMBDA, dt);
+      // the lock is progressive to ~±86° (CarMesh.cockpitWheelRoll). steerFrac: an AI or a
+      // WATCH & DRIVE puppet has no input to show, so its wheel follows the arc it drives (#12751).
+      c._whlVis = deps.damp(c._whlVis == null ? 0 : c._whlVis, steerFrac(c), CarMesh.WHEEL_ROLL_LAMBDA, dt);
       const a = CarMesh.cockpitWheelRoll(c._whlVis);
       const ca = Math.cos(a), sa = Math.sin(a);
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
       if (typeof CockpitFinishes !== "undefined") CarMesh.wheelFinish(CockpitFinishes.get("wheel"));
-      V.gfx.draw(getCockpitWheel(deps.resolveLivery(c.team), wheelStyle), _rigB, CarMesh.cockpitWheelOpts(opt));   // style + livery keyed: team grips/marker; finish opts (B·H33)
+      V.gfx.draw(getCockpitWheel(deps.resolveLivery(c.team), wheelStyle), _rigB, CarMesh.cockpitWheelOpts(opt));   // style + livery keyed: team grips/marker/gloves; finish opts (B·H33)
       // No forearm sleeves (CarMesh.drawForearms): the tubes from the cuffs to
       // the bottom of the frame read as pipes on the wheel (user, 2026-10-04).
       // A wheel with no screen (CLASSIC) has nowhere to show the readouts: the

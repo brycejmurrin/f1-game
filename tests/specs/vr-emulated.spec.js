@@ -141,9 +141,9 @@ test("head pose stays seated, preserves physical movement, and repeated recenter
     s.requestAnimationFrame((_t, frame) => {
       let stable = true;
       if (center) {
-        stable = XrSession.recenter(frame);
+        stable = XrSession._test.recenter(frame);
         const first = Array.from(XrSession.eyeFrames(null, frame)[0].view);
-        stable = XrSession.recenter(frame) && stable;
+        stable = XrSession._test.recenter(frame) && stable;
         const second = XrSession.eyeFrames(null, frame)[0].view;
         stable = stable && first.every((v, i) => Math.abs(v - second[i]) < 1e-5);
       }
@@ -365,7 +365,7 @@ test("VR RENDERER WEBGPU still runs the WebGL2 session (the feature is not reque
       without: XrSession._test.featureGranted(fake, "webgpu"),
       withIt: XrSession._test.featureGranted({ enabledFeatures: ["local-floor", "webgpu"] }, "webgpu"),
       // The attach is WebGL-only (XRWebGLLayer): the feature is never requested.
-      init: XrSession.sessionInit(true).optionalFeatures.includes("webgpu"),
+      init: XrSession._test.sessionInit(true).optionalFeatures.includes("webgpu"),
     };
   });
   expect(granted.without).toBe(false);

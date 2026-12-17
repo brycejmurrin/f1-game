@@ -18,6 +18,7 @@ const ExtraRigs = (function () {
   const PIT_SCAN = 0.25;         // m per inward re-site step
 
   const _smpA = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
+  const _pitRib = {};             // Tracks.pitLaneAt scratch: pitWall() runs per frame
   const _smpB = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
   const _idealEye = [0, 0, 0], _idealTgt = [0, 0, 0];
   const _droneEye = [0, 0, 0], _droneTgt = [0, 0, 0];
@@ -160,7 +161,7 @@ const ExtraRigs = (function () {
     const hw = _smpA.hw || 7;
     let lat = side * (hw + PIT_EYE_OUT);
     // In the pit complex, stand on the garage side of the working lane.
-    const rib = (typeof Tracks !== "undefined" && Tracks.pitLaneAt) ? Tracks.pitLaneAt(track, s) : null;
+    const rib = (typeof Tracks !== "undefined" && Tracks.pitLaneAt) ? Tracks.pitLaneAt(track, s, _pitRib) : null;
     if (rib) {
       const outer = rib.outer != null ? rib.outer : rib.centre + side * 4;
       lat = outer + side * 2.5;
@@ -385,7 +386,6 @@ const ExtraRigs = (function () {
 
   return {
     solve, reset, resetAuto, pickRival, tickPitAuto, pitCamAuto, pitEntryShot, localBattles,
-    BATTLE_S, FALLBACK_S, DRONE_BACK, DRONE_UP,
   };
 })();
 // A camera cut (mode switch or snapGameCam): the drone forgets its pose. First in the camera-mode order; ctx.mode is the NEW mode.

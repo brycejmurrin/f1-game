@@ -519,3 +519,25 @@ test("#10222 the brake-tone and corner-call sequence over a fixture lap is uncha
   // Golden: recorded on the pre-#10222 source (b9640aee), where cornerSide ran every tick.
   assert.equal(seq.join(","), "B0,L0,B4,B7,B10,B13,B16,B22,R27,B29,B36,B42,B46,B49,B52,B55,B71,L76,B78,B85,B91,B94,B97,B100,B103,B111,R116,B118,B125,B131,B135,B138,B141,B144,B160,L165,B167,B174,B180,B183,B186,B189,B192,B200,R205,B207,B214,B220,B224,B227,B230,B233,B249,L254,B256,B263,B269,B272,B275,B278,B281,B289,R294,B296,B303,B309,B313,B316,B319,B322,B338,L342,B345,B352,B358,B361,B364,B367,B370,B378,R382,B385,B392,B398");
 });
+
+test("#12602 R3 a spaced tick reads at most nS + 1 curvatures: the side comes from the urgency pass", () => {
+  const ctx = load();
+  ctx.Tracks.curvature = (track, s) => { ctx.curvatureCalls.push(s); return 0; };   // a straight: spaced, no call
+  const G = {
+    paused: false, state: "race", soundOn: true,
+    player: { s: 5, speed: 55, axEstSm: 0, finished: false, retired: false },
+    track: { total: 2000 },
+    vTop: () => 72,
+  };
+  ctx.DrivingCues.create(G);
+  ctx.DrivingCues.setLevel(10);
+  const look = Math.min(Math.max(55 * ctx.DrivingCues.debug().lookSec, 28), 72 * 72 / 44);
+  const nS = Math.min(16, Math.max(4, Math.round(look / 30)));
+  for (let i = 0; i < 5; i++) {
+    ctx.curvatureCalls.length = 0;
+    ctx._t = i * 1000; G.player.s = 5 + i * 40;
+    ctx.DrivingCues.tick();
+    assert.ok(ctx.curvatureCalls.length <= nS + 1, `tick ${i}: read ${ctx.curvatureCalls.length} curvatures, nS=${nS}`);
+  }
+  assert.equal(ctx._calls.length, 0, "a straight calls nothing");
+});

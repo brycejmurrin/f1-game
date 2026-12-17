@@ -107,7 +107,7 @@ const AnnounceBanner = (function () {
       if ((deps.hudProfile()) !== "broadcast") {
         const camId = (deps.camModes())[(deps.camMode())].id;
         if (camId === "heli" || camId === "side" || camId === "cinematic" || camId === "low" || camId === "overhead"
-            || camId === "rival" || camId === "pitwall" || camId === "drone") {
+            || camId === "rival" || camId === "pitwall" || camId === "drone" || camId === "trackside" || camId === "tv") {
           // The cinematic cameras drop the two quiet channels so a film shot is not
           // captioned. That is a LOOK choice, and it must not silence the engineer:
           // the engineer's REPORTS are "info", so before this returned a verdict a
@@ -151,7 +151,7 @@ const AnnounceBanner = (function () {
     // optional property, riding the one hook G.announce forwards): the engineer re-offers its wear step and
     // the radio un-spends its once line (#11846 R1). still() false is the caller's own verdict: no hand-back.
     const dead = (q) => {
-      if (q.still && !q.still()) return true;
+      if (q.still && !q.still()) { q.still.onInvalid?.(); return true; }
       if (q.pri > ANN_PRI.info || q.age * 1000 <= ANN_STALE_MS) return false;
       if (q.still && typeof q.still.onDrop === "function") q.still.onDrop("stale");
       return true;

@@ -1401,6 +1401,11 @@
       "presentation": "native",
       "preserve": "Exit codes, fixed safe errors, output paths, counts and pagination/reference completeness limits; credentials and private records must never be logged."
     },
+    "tools/env/codex-login.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Exactly the device-auth URL and one-time code on stdout, fixed failure reasons, exit codes and the log path; tokens and emails are never printed."
+    },
     "tools/env/codex-setup.sh": {
       "action": "keep-native",
       "presentation": "native",
@@ -1410,6 +1415,16 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Existing tunnel identity and credential references, overwrite refusal, non-secret output profile path."
+    },
+    "tools/env/drive-login.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The sign-in URL as the only stdout line of a start, account count and token state, failure exits; never the token, code or account email."
+    },
+    "tools/env/drive-upload.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Folder id and URL lines, one OK line per uploaded file, Drive error status, failure exits; never the token."
     },
     "tools/env/ensure-mcp-ready.sh": {
       "action": "keep-native",
@@ -2132,6 +2147,11 @@
       "preserve": "@c3"
     },
     "tools/lib/proxy-fetch.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/reaper.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"

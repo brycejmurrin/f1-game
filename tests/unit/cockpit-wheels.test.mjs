@@ -14,6 +14,7 @@ import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 import { loadCar3D } from "../../tools/car/cockpit-pale-sweep.mjs";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -222,7 +223,7 @@ test("all modern wheels carry the readouts, and a change reaches listeners", () 
   assert.deepEqual(seen, ["wheel:round", "seat:low"]);
 });
 
-test("the refined wheel styles fit their mounts and keep the shared LCD and camera clearance", () => {
+test("the refined wheel styles fit their mounts and keep the shared LCD and hand clearance", () => {
   const { CarMesh } = loadMesh();
   const f1 = CarMesh.getCockpitWheel(LIV, "f1").d;
   assert.equal(CarMesh.getCockpitWheel(LIV), CarMesh.getCockpitWheel(LIV, "f1"), "no style uses the modern wheel cache");
@@ -232,14 +233,10 @@ test("the refined wheel styles fit their mounts and keep the shared LCD and came
     const d = CarMesh.getCockpitWheel(LIV, st).d, { mn, mx } = bounds(d);
     assert.ok(!hasVertex(d, ...lcd), `${st} has no big screen`);
     assert.ok(mx[0] <= 0.224 && mn[0] >= -0.224 && mx[1] <= 0.19 && mn[1] >= -0.19, `${st} fits the F1 wheel's footprint`);
-    assert.ok(mn[2] >= -0.072, `${st}: rim stays clear of the camera (${mn[2]})`);
-  }
-  for (const st of CarMesh.COCKPIT_WHEELS) {
-    const d = CarMesh.getCockpitWheel(LIV, st).d;
-    for (const side of [-1,1]) assert.ok(d.pos.some((v,i) => i%3===0 && Math.abs(v-side*.17)<.04
-      && Math.abs(d.pos[i+1])<.06), `${st}: rim at both grips`);
-    assert.ok(!d.col.some((r,i) => i%3===0 && Math.abs(r-.14)<.001
-      && Math.abs(d.col[i+1]-.155)<.001 && Math.abs(d.col[i+2]-.175)<.001), `${st}: no glove fabric`);
+    assert.ok(mn[2] >= -0.072, `${st}: nothing nearer the driver than the F1 wheel's wrists (${mn[2]})`);
+    // The shaped palms must still cover the nine-and-three grip points.
+    for (const side of [-1,1]) assert.ok(d.pos.some((v,i) => i%3===0 && Math.abs(v-side*0.165)<0.025
+      && Math.abs(d.pos[i+1])<0.060 && d.pos[i+2]<-0.02), `${st}: a palm at the ${side<0?"left":"right"} grip`);
   }
   assert.deepEqual([...CarMesh.COCKPIT_WHEELS], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round"], "NONE is getCockpitDash, not a wheel");
 });
@@ -391,10 +388,14 @@ test("the rig draws the chosen wheel at the seat's mount and the interior; NONE 
 test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the HUD hand-back", () => {
   const draw = read("js/car/car-draw.js");
   const rig = draw.slice(draw.indexOf("function drawCockpitRig("), draw.indexOf("function playerBodyMesh("));
+  // No forearm sleeves in the cockpit (removed 2026-10-04): the tubes from the
+  // cuffs to the bottom of the frame read as pipes meeting the wheel. The
+  // gloves stay on the grips; neither the race cockpit nor the preview draws arms.
   assert.ok(!/CarMesh\.drawForearms\(/.test(rig), "the race cockpit draws no forearm sleeves");
   assert.ok(!/CarMesh\.drawForearms\(/.test(read("js/camera/cockpit-preview.js")), "the cockpit preview draws none either");
   // The lock: progressive, through the shared roll curve, behind a λ12 damp (was a flat 0.80 rad behind λ6).
-  assert.match(rig, /deps\.damp\(c\._whlVis == null \? 0 : c\._whlVis, M4\.clamp\(c\.steerVis \|\| 0, -1, 1\), CarMesh\.WHEEL_ROLL_LAMBDA, dt\);/);
+  // steerFrac (js/car/car-wheels.js): the player's clamped steerVis; an AI or WATCH puppet adds its arc (#12751).
+  assert.match(rig, /deps\.damp\(c\._whlVis == null \? 0 : c\._whlVis, steerFrac\(c\), CarMesh\.WHEEL_ROLL_LAMBDA, dt\);/);
   assert.match(rig, /const a = CarMesh\.cockpitWheelRoll\(c\._whlVis\);/);
   assert.match(rig, /getLedStrip\([^;]*, wheelStyle\), _rigB, fx\)/, "each fascia gets its own shift-light row");
   assert.match(draw, /":H" \+ haloSz \+ ":B" \+ body\b/, "the cockpit body is cached per halo size (body = CockpitOpts.body())");
@@ -445,7 +446,7 @@ test("fifteen shift lenses keep the existing ramp/flash states, with the origina
     assert.ok(r >= 0.0044 && r <= 0.0052, `${style}: lens radius ${(r * 1000).toFixed(1)} mm`);
     assert.ok(gap > 0.0005, `${style}: lenses ${(gap * 1000).toFixed(2)} mm apart — a row of lamps, not a bar`);
     // The fascia plate's driver-side face (_rigPlate z 0.014, depth 0.042) is
-    // the only geometry at z -0.007 inboard of the grips; its
+    // the only geometry at z -0.007 inboard of the gloves (|x| >= 0.169); its
     // convex outline must hold the row.
     const wheel = CarMesh.getCockpitWheel(LIV, style).d, plate = [];
     for (let i = 0; i < wheel.pos.length; i += 3)
@@ -631,7 +632,7 @@ test("modern wheel alternatives retain the shared live LCD and have distinct sha
   for (const d of meshes) {
     assert.ok(hasVertex(d, -0.056, -0.01, -0.031), "live LCD face stays at its telemetry mount");
     const { mn, mx } = bounds(d);
-    assert.ok(mn[2] >= -0.072 && mx[0] <= 0.224 && mn[0] >= -0.224, "rim and near-plane clearance");
+    assert.ok(mn[2] >= -0.072 && mx[0] <= 0.224 && mn[0] >= -0.224, "hands and near-plane clearance");
     assert.ok(mx[1] * 0.80 + 0.70 < 0.82, "modern rim stays below the STANDARD eye");
   }
   for (let i=0;i<meshes.length;i++) for (let j=0;j<i;j++) assert.notDeepEqual(meshes[i].pos, meshes[j].pos);
@@ -1072,3 +1073,133 @@ test("a held cockpit-rig failure retries when the context comes back or the fini
   C2.wheelFinish(other); C2.getCockpitWheel(undefined, "f1");
   assert.equal(calls, 2, "a new wheel finish tries a fresh build");
 });
+
+// #12559: the cockpit Settings fold and its finish rows boot from the lazy race group, and the PRESET row applies
+// all five fields before telling anyone.
+// C1: a lazy load at readyState "interactive" runs AFTER DOMContentLoaded, so a file that waits for DCL there never
+// builds. Each file is evaluated at "interactive" and its fold must exist with no DCL fired.
+// C2: setPreset writes every field, then ONE listener round; a throwing listener neither starves the rest nor leaves
+// the preset half applied.
+{
+// The smallest DOM initUI needs: elements exist only once created and given an id (mini-dom invents any id asked
+// for, which would trip initUI's "already built" guard).
+function fakeDoc(readyState) {
+  const ids = new Map(), dcl = [];
+  const el = (tag) => {
+    const node = {
+      tagName: tag, children: [], parentNode: null, attrs: {}, style: {}, hidden: false, textContent: "",
+      get id() { return this.attrs.id || ""; },
+      set id(v) { this.attrs.id = v; ids.set(v, this); },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") ids.set(String(v), this); },
+      appendChild(c) { return this.insertBefore(c, null); },
+      insertBefore(c, before) {
+        c.parentNode = this;
+        const i = before ? this.children.indexOf(before) : -1;
+        this.children.splice(i < 0 ? this.children.length : i, 0, c);
+        return c;
+      },
+      addEventListener() {},
+    };
+    return node;
+  };
+  const body = el("body");
+  const document = {
+    readyState, body,
+    getElementById: (id) => ids.get(id) || null,
+    createElement: el,
+    createTextNode: (t) => ({ textContent: t }),
+    addEventListener: (t, fn) => { if (t === "DOMContentLoaded") dcl.push(fn); },
+  };
+  const panel = el("div"); panel.id = "pm-panel-display"; body.appendChild(panel);
+  return { document, dcl, byId: (id) => ids.get(id) || null };
+}
+
+function context(document, disk = new Map(), extra = {}) {
+  const warns = [];
+  const ctx = {
+    document,
+    GameStore: { store: { raw: (k) => (disk.has(k) ? disk.get(k) : null), rawSet: (k, v) => { disk.set(k, v); return true; } } },
+    Log: { info() {}, warn: (...a) => warns.push(a) },
+    SettingRow: {
+      build: (id) => { const row = document.createElement("div"); row.id = id; return { row }; },
+      wire() {}, paint() {},
+    },
+    ...extra,
+  };
+  ctx.globalThis = ctx;
+  return { ctx, warns };
+}
+
+const run = (ctx, file) => loadJs(vm.isContext(ctx) ? ctx : vm.createContext(ctx), file);
+
+test("cockpit-opts.js evaluated at readyState \"interactive\" builds the COCKPIT fold with no DOMContentLoaded (#12559 C1)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.dcl.length, 0, "past DCL: waiting for it would wait forever");
+  assert.ok(d.byId("pm-cockpit"), "initUI ran: the #pm-cockpit fold exists");
+  assert.ok(d.byId("pm-halo"), "the rows are built inside it");
+  assert.equal(d.document.body.attrs["data-helmet-visor"] !== undefined, true, "paintVisor ran");
+});
+
+test("cockpit-opts.js at \"interactive\" still goes through the Settings lazy gate when one is loaded (#4798, #12559 C1)", () => {
+  const d = fakeDoc("interactive"), queued = [];
+  const { ctx } = context(d.document, new Map(), { SettingsNav: { lazy: (fn) => queued.push(fn) } });
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.dcl.length, 0);
+  assert.equal(d.byId("pm-cockpit"), null, "not before the gate");
+  assert.equal(queued.length, 1, "queued at the gate");
+  queued[0]();
+  assert.ok(d.byId("pm-cockpit"), "built when the gate flushes");
+});
+
+test("a \"loading\" document still waits for DOMContentLoaded (#12559 C1)", () => {
+  const d = fakeDoc("loading");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");
+  assert.equal(d.byId("pm-cockpit"), null);
+  assert.equal(d.dcl.length, 1);
+  d.dcl[0]();
+  assert.ok(d.byId("pm-cockpit"));
+});
+
+test("cockpit-finishes.js evaluated at readyState \"interactive\" builds the finish rows (#12559 C1)", () => {
+  const d = fakeDoc("interactive");
+  const { ctx } = context(d.document);
+  run(ctx, "js/camera/cockpit-opts.js");   // manifest order: the fold body the finish rows mount into
+  run(ctx, "js/camera/cockpit-finishes.js");
+  assert.equal(d.dcl.length, 0);
+  for (const name of ["wheel", "body", "halo"]) assert.ok(d.byId("pm-ckfinish-" + name), "finish row " + name);
+});
+
+function loadOpts(disk) {
+  const { ctx, warns } = context(undefined, disk);
+  delete ctx.document;
+  loadJs(vm.createContext(ctx), "js/camera/cockpit-opts.js", { tail: "\nthis.exported = CockpitOpts;" });
+  return { opts: ctx.exported, warns };
+}
+
+test("setPreset applies all five fields past a throwing listener, in ONE listener round (#12559 C2)", () => {
+  const disk = new Map();
+  const { opts, warns } = loadOpts(disk);
+  const rounds = [];
+  opts.onWheel(() => { throw new Error("boom"); });
+  opts.onWheel((name, v) => rounds.push([name, v]));
+  assert.equal(opts.setPreset("modern"), "modern");
+  assert.equal(opts.body(), "sculpted");
+  assert.equal(opts.interior(), "carbon");
+  assert.equal(opts.wheel(), "f1");
+  assert.equal(opts.seat(), "std");
+  assert.equal(opts.haloSize(), opts.HALO_VALUES.indexOf("fairing"));
+  assert.equal(disk.get("apex26.cockpitHalo"), "fairing", "the halo is stored too");
+  assert.deepEqual(rounds, [["preset", "modern"]], "one round per setPreset, after every field is written");
+  assert.equal(warns.length, 1, "the throw is logged, not propagated");
+  rounds.length = 0;
+  opts.setPreset("historic");
+  assert.deepEqual(rounds, [["preset", "historic"]]);
+  assert.equal(opts.preset(), "historic");
+  rounds.length = 0;
+  opts.setSeat("low");
+  assert.deepEqual(rounds, [["seat", "low"]], "a single setter still notifies its own field");
+});
+}

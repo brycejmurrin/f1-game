@@ -1011,7 +1011,8 @@ const GameStore = (function () {
     const classes = [], at = new Map();
     return { v: 2, classes, laps: laps.map(e => {
       const o = {};
-      for (const k of Object.keys(e)) if (k !== "context") o[k] = e[k];
+      // `c` is the packer's own key: a stray one on a v1 row would index the wrong class.
+      for (const k of Object.keys(e)) if (k !== "context" && k !== "c") o[k] = e[k];
       if (e.context) {
         if (!at.has(e.context)) { at.set(e.context, classes.length); classes.push(e.context); }
         o.c = at.get(e.context);
@@ -1067,7 +1068,7 @@ const GameStore = (function () {
   function seasonDriverId(teamId, driverIndex) { return teamId + ":" + driverIndex; }
 
   function migrateSeasonPoints(season) {
-    return SaveMigrate.migrateSeasonPoints(store, season);
+    return SaveMigrate.migrateSeasonPoints(season);
   }
 
   function pitKey(G, id) {

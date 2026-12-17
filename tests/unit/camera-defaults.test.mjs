@@ -229,6 +229,18 @@ test("the CAMERA TUNER tunes HELMET as its own camera, apart from COCKPIT", () =
   assert.match(panel, /CamTune\.set\(curMode\(\), d\.id/);
 });
 
+// Trackside's long lens is 18° (trackside.js), under FOV_MIN. A FOV bias used to clamp
+// the result to [FOV_MIN, FOV_MAX], so a −1 "tighten" widened 18 to 20.
+test("CamTune.apply never lifts a sub-FOV_MIN lens to FOV_MIN under a FOV bias", () => {
+  const CamTune = loadCamTune();
+  CamTune.comfortSet("fovBias", -1);
+  assert.equal(CamTune.apply("trackside", [0, 1, 0], [0, 1, 30], 18), 18, "a tighten bias holds 18° (the lens is its own floor), never widens it to 20°");
+  CamTune.comfortSet("fovBias", 1);
+  assert.equal(CamTune.apply("trackside", [0, 1, 0], [0, 1, 30], 18), 19, "a widen bias moves 18° to 19°");
+  CamTune.comfortSet("fovBias", -1);
+  assert.equal(CamTune.apply("trackside", [0, 1, 0], [0, 1, 30], 60), 59, "an in-range lens still takes the bias");
+});
+
 test("CORNER HANG ships at 1 and 0 stays stored", () => {
   const CamTune = loadCamTune();
   const def = CamTune.CAM_TUNE_DEFS.find((d) => d.id === "cornerHang");

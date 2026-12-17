@@ -105,8 +105,8 @@ const Ghost = (function () {
     let size = byteLength(json);
     while (oldest.length > 1 && size > MAX_STORE_BYTES) {
       const id = oldest.shift();
-      // `"id":<value>,` — the comma is present for every entry but the last,
-      // and one over-count per eviction only makes the estimate conservative.
+      // `"id":<value>,` — n object keys imply n−1 separator commas; while n >= 2,
+      // dropping one entry shrinks the JSON by exactly this entry plus one comma.
       size -= byteLength(JSON.stringify(id) + ":" + JSON.stringify(store[id]) + ",");
       delete store[id];
       changed = true;

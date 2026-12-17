@@ -1145,6 +1145,31 @@ test("a quota-refused cache write must not discard a good response", async () =>
   assert.equal(await asset.text(), "fresh");
 });
 
+test("a hosted preview updates Spotify code and styles without a build bump, keeping the latest offline", async () => {
+  let revision = "old";
+  const preview = createHarness({
+    hostname: "example--3456--preview.chatgpt.site",
+    fetchImpl: async req => {
+      const path = new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+      if (path === "/js/audio/spotify.js" || path === "/css/tuner.css") {
+        if (!revision) throw new TypeError("offline");
+        return new Response(revision);
+      }
+      return installFetch()(req);
+    },
+  });
+  await preview.lifecycleEvent("install").done();
+  for (const path of ["js/audio/spotify.js?v=321", "css/tuner.css?v=dev"]) {
+    for (const version of ["old", "updated", null]) {
+      revision = version;
+      const event = preview.fetchEvent(new Request(ORIGIN + "/" + path));
+      const response = await event.responsePromise;
+      await Promise.all(event.lifetimes);
+      assert.equal(await response.text(), version || "updated", path + " revision " + version);
+    }
+  }
+});
+
 // The committed shell reads `?v=dev` for every asset (tools/gen/gen-shell.mjs);
 // hashes exist only in the deploy's staged copy. A cache-first worker on a
 // dev host would therefore pin the first js/css it saw for the life of the

@@ -52,6 +52,7 @@ const Input = (function () {
   const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
   const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
   const DRIVE_EDGE_IDS = ["overtake", "aero", "shiftUp", "shiftDown", "recover", "mirror"];
+  const VIEW_EDGE_IDS = ["camera", "cameraMenu", "radio"];   // clearEdges() runs every warming/paused frame: no per-call array
   const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
   const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
   // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
@@ -369,10 +370,13 @@ const Input = (function () {
      held when they LEFT tilt, and the car steered off-centre until RECALIBRATE
      or the next lamp 1. While the local sensor is attached but has not read
      yet, the calibration is taken on the first reading that arrives instead.
-     (A phone controller's roll and a detached sensor keep the immediate zero.) */
+     (A phone controller's roll and a detached sensor keep the immediate zero.)
+     A phone roll that no longer steers (older than REMOTE_STALE_MS, or a roll-less
+     phone) is no reading either: localTiltFresh() never expires a remote sample, so a half-open link (no remoteLost yet) zeroed
+     on the phone's last lean and the next local reading steered off-centre (#12629). */
   let calibPending = false;
   function calibrate() {
-    if (gyroAttached && !localTiltFresh() && !remoteSteers()) { calibPending = true; return; }
+    if (gyroAttached && (tiltRemote || !localTiltFresh()) && !remoteSteers()) { calibPending = true; return; }
     calibPending = false;
     tiltZero = tiltRaw;
     oePrev = tiltRaw; oeDPrev = 0; oeInit = true;
@@ -2496,13 +2500,13 @@ const Input = (function () {
      (The permission prompt Chrome announced for 131 was cancelled, so this
      needs no gesture beyond the fullscreen request that precedes it.) */
   function lockEscape() {
-    const kb = typeof navigator !== "undefined" && navigator.keyboard;
-    if (!kb || typeof kb.lock !== "function") return Promise.resolve(false);
+    const kb = globalThis.navigator?.keyboard;
+    if (typeof kb?.lock !== "function") return Promise.resolve(false);
     return Promise.resolve(kb.lock(["Escape"])).then(() => true).catch(() => false);
   }
   function unlockEscape() {
-    const kb = typeof navigator !== "undefined" && navigator.keyboard;
-    if (kb && typeof kb.unlock === "function") { try { kb.unlock(); } catch (_) { /* not locked */ } }
+    const kb = globalThis.navigator?.keyboard;
+    try { kb?.unlock?.(); } catch (_) { /* not locked */ }
   }
   /* LANDSCAPE LOCK, the touch half of the same fullscreen request. Android
      Chrome honours screen.orientation.lock() only while the document is in
@@ -2517,12 +2521,12 @@ const Input = (function () {
   // stayed pinned to landscape until the next race (B·H11 hunt).
   let _landscapeLocked = false, _landscapeWanted = false;
   function landscapeUnlockNow() {
-    const o = typeof screen !== "undefined" && screen.orientation;
-    if (o && typeof o.unlock === "function") { try { o.unlock(); } catch (_) { /* not locked */ } }
+    const o = globalThis.screen?.orientation;
+    try { o?.unlock?.(); } catch (_) { /* not locked */ }
   }
   function lockLandscape() {
-    const o = typeof screen !== "undefined" && screen.orientation;
-    if (!o || typeof o.lock !== "function" || !touchControlsNeeded()) return Promise.resolve(false);
+    const o = globalThis.screen?.orientation;
+    if (typeof o?.lock !== "function" || !touchControlsNeeded() || globalThis.document?.body?.dataset?.watchReplay !== undefined) return Promise.resolve(false);
     _landscapeWanted = true;
     return Promise.resolve(o.lock("landscape")).then(() => {
       if (!_landscapeWanted) { landscapeUnlockNow(); return false; }   // unlocked while the lock was pending
@@ -2914,8 +2918,7 @@ const Input = (function () {
       }
     } catch (_) { /* opt-in dev overlay only; blocked localStorage or a detached document must not break input init */ }
 
-    if (typeof screen !== "undefined" && screen.orientation &&
-        typeof screen.orientation.addEventListener === "function") {
+    if (typeof globalThis.screen?.orientation?.addEventListener === "function") {
       screen.orientation.addEventListener("change", onScreenRotate);
     } else {
       window.addEventListener("orientationchange", onScreenRotate);
@@ -3035,7 +3038,7 @@ const Input = (function () {
   }
   function clearEdges() {
     clearDriveEdges();
-    clearEdge(["camera", "cameraMenu", "radio"]);
+    clearEdge(VIEW_EDGE_IDS);
     padCamDownAt = -1;
   }
 
@@ -3133,6 +3136,8 @@ const Input = (function () {
     lockEscape, unlockEscape, lockLandscape, unlockLandscape,
     tiltActive,
     REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD, DEVICE_CHANNELS,
+    // remoteCamera is a TEST SEAM (no production reader; poll() feeds photoCamera.setRemoteCameraInput itself):
+    // tests/unit/phone-pad.test.mjs reads the held camera contacts through it (#12629).
     remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,

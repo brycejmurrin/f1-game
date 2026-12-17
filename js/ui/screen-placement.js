@@ -138,10 +138,13 @@ window.ScreenPlacement = (function () {
     }
   }
   // Nodes are queried on every clamp: a tab or list the host rebuilds after
-  // apply is picked up (and observed) the next time anything re-runs it.
+  // apply is picked up (and observed) the next time anything re-runs it. A node
+  // the host replaced is dropped first, so the Set and observer never pin a
+  // detached subtree (#12510 U3).
   function clampRegions(id) {
     const entry = clamped.get(id);
     if (!entry) return;
+    for (const node of entry.nodes) if (!node.isConnected) { entry.nodes.delete(node); observer?.unobserve(node); }
     for (const { target, axes } of entry.regions) {
       for (const node of document.querySelectorAll(target)) {
         if (!entry.nodes.has(node)) { entry.nodes.add(node); observer?.observe(node); }

@@ -213,6 +213,11 @@ var RadioVoice = (function () {
   // a guess about every word that will ever be written here.
   const KEEP_CAPS = /^(DRS|ERS|VSC|SC|MGU|PB|P\d{1,2})$/;
 
+  function channelLevel(speaker, tune) {
+    const level = tune && tune[speaker] && tune[speaker].level;
+    return Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
+  }
+
   /** The prosody a channel actually speaks with: the shipped default, with any
    *  stored tune laid over it and clamped. Pure — no store, no synth. */
   function toneFor(speaker, tune) {
@@ -394,6 +399,8 @@ var RadioVoice = (function () {
     // about to start, asked for by name through sayPreRace() below.
     if (o.state !== "race" && o.state !== "count" && !o.preRace) { out.reason = "not-racing"; return out; }
     const speaker = SPEAKERS[kind] || "radio";
+    out.volume *= channelLevel(speaker, o.tune);
+    if (!(out.volume > 0)) { out.reason = "muted"; return out; }
     const tone = toneFor(speaker, o.tune);
     const text = speakable(o.msg);
     if (!text) { out.reason = "empty"; return out; }
@@ -440,8 +447,8 @@ var RadioVoice = (function () {
       setPackOn: () => {}, packOn: () => !1, prepare: () => {}, soundOn: () => {}, busy: () => !1, yieldToSpotter: () => !1,
       voiceList: () => [], tuneFor: (sp) => Object.assign(toneFor(sp, null), { name: "" }), setTune: () => false,
       recordedVoice: (sp) => PACK_VOICE[sp], recordedPack: (sp) => PACK_VOICE[sp], recordedVoices: () => [], setRecordedVoice: () => false,
-      announcerPackOn: () => !1, recordedOn: () => !1,
-      setEnabled: () => {}, setVolume: (v) => v, available: () => false,
+      announcerPackOn: () => !1, recordedOn: () => !1, previewGeneration: () => 0, stopPreviewIfGeneration: () => !1,
+      releaseRaceLoadGate: () => {}, setEnabled: () => {}, setVolume: (v) => v, available: () => false,
       debug: () => ({ available: false, enabled: false, voices: 0, last: null, asked: 0, started: 0, squelch: null }),
     });
   }
@@ -453,7 +460,7 @@ var RadioVoice = (function () {
     const pack = typeof VoicePack !== "undefined" && audioHost() ? VoicePack.create(G, { host: () => host }) : null;
     if (!api && !pack) { Log.info("audio", "RadioVoice: no speechSynthesis — the radio stays written"); return inert(); }
     let enabled = !!G.store.get("radioVoice", false);
-    let volume = G.store.get("volRadio");
+    let volume = G.store.get("volRadio", 0.8) ?? 0.8;
     // ONE store key holding all three channels, not nine flat ones: the repo
     // guards that a key means exactly one type (store-key-types), and a channel
     // is naturally a record. Absent keys and absent channels both mean "the
@@ -828,7 +835,7 @@ var RadioVoice = (function () {
       const ok = pack.speak(id, p.text, {
         // `fx`: the channel's sound (js/audio/engine.js VOICE_CH) — the
         // commentator is a broadcast, not a team radio.
-        leadS: p.leadMs / 1000, budgetS: p.budgetMs / 1000, channel: "radio", fx: p.speaker, volume,
+        leadS: p.leadMs / 1000, budgetS: p.budgetMs / 1000, channel: "radio", fx: p.speaker, volume: p.volume,
         onEnd: () => {
           if (tok !== current) return;
           current = null;
@@ -1018,8 +1025,9 @@ var RadioVoice = (function () {
       if (!canSpeak({ soundOn: audioOn(G) })) return false;
       const sp = TONE[speaker] ? speaker : "radio";
       const t = toneFor(sp, tune);
+      const level = () => volume * channelLevel(sp, tune);
       const words = speakable(text || SAMPLE[sp] || SAMPLE.radio);
-      if (!words) return false;
+      if (!words || !(level() > 0)) return false;
       if (G.announcer && G.announcer.stop) G.announcer.stop();
       stop();
       // Preview the actual engineer source. Its tuning rows select SYSTEM;
@@ -1033,7 +1041,7 @@ var RadioVoice = (function () {
         try { synth.cancel(); } catch (e) { /* nothing queued */ }
         const u = new Utter(words);
         u.voice = voiceFor(sp);
-        u.rate = t.rate; u.pitch = t.pitch; u.volume = volume;
+        u.rate = t.rate; u.pitch = t.pitch; u.volume = level();
         u.onstart = () => { started++; };
         current = u;
         u.onend = u.onerror = () => { ours.delete(u); if (current === u) current = null; };
@@ -1043,8 +1051,8 @@ var RadioVoice = (function () {
       };
       if (packFor(sp)) {
         const id = recordedPack(sp), gen = previewGen;
-        const live = () => gen === previewGen && canSpeak({ soundOn: audioOn(G) });
-        const play = () => live() && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
+        const live = () => gen === previewGen && level() > 0 && canSpeak({ soundOn: audioOn(G) });
+        const play = () => live() && speakPack({ speaker: sp, text: words, volume: level(), leadMs: 0, budgetMs: 15000 }, true);
         // #12400: a pack whose fetch failed stays `failed` for RETRY_MS and
         // load() resolves false — the TEST press then fell silent for up to
         // 30 s. The system voice speaks the sample instead, so the press is
@@ -1090,18 +1098,18 @@ var RadioVoice = (function () {
         return true;
       },
       /** The stored tune, or the shipped default for a channel with none. */
-      tuneFor: (speaker) => Object.assign(toneFor(speaker, tune), { name: (tune[speaker] && tune[speaker].name) || "" }),
+      tuneFor: (speaker) => Object.assign(toneFor(speaker, tune), { level: channelLevel(speaker, tune), name: (tune[speaker] && tune[speaker].name) || "" }),
       /** Patch one channel. A null patch RESETS it — see the readTune note. */
       setTune(speaker, patch) {
         if (!TONE[speaker]) return false;
         if (patch == null) delete tune[speaker];
-        else tune[speaker] = Object.assign({}, tune[speaker], patch, speaker === "announcer" ? { source: "system" } : {});
+        else tune[speaker] = Object.assign({}, tune[speaker], patch, speaker === "announcer" && ("pitch" in patch || "rate" in patch || "name" in patch) ? { source: "system" } : {});
         G.store.set("voiceTune", tune);
         return true;
       },
       setEnabled(b) { enabled = !!b; if (!enabled) stop(); else ensureVoices(); },
       pack,
-      volume: () => volume,
+      volume: (speaker) => speaker ? volume * channelLevel(speaker, tune) : volume,
       setPackOn(b) {
         if (packOn !== !!b) {
           if (G.announcer && G.announcer.stop) G.announcer.stop();
@@ -1147,10 +1155,10 @@ var RadioVoice = (function () {
     };
   }
 
-  // hashSeed / PACK_STOP_TAIL_S, WORDS_PER_S (read it through estimate), the squelch
+  // hashSeed / PACK_STOP_TAIL_S, LEAD_RESERVE_S (#12605), WORDS_PER_S (read it through estimate), the squelch
   // bounds and RADIO_LO/HI (home: GameAudioRadioFx) stay module-local (#10298 m2).
   return { create, inert, plan, audioOn, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
-           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S,
+           PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
            radioBand, squelchPlan };
 })();

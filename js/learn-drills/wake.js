@@ -4,7 +4,7 @@
    most of the grip; staying in line keeps the tow.
    A run is RaceInsights' "corner" goal (race-insights.js: it ends at the corner's exit; contact or leaving the track
    fails it), so no eager code grows; this file adds the leash: over LEASH_M behind, or past the rival, fails the run. GRIP RETAINED, the score, is the time-weighted mean of
-   c._dirtyAirMul (the multiplier player-forces actually applied) over the corner window, in %. Medal tiers: MEDALS
+   the grip the wake left (PlayerForces.wakeGripRatio: wakeAeroGrip / clearGrip, #12434) over the corner window, in %. Medal tiers: MEDALS
    below, from VM rollouts (tests/data/learn-drill-refs.json "wake", tests/unit/drill-wake-vm.test.mjs).
    THE ARC NEVER REACHES THE DRIVER: sample(), score() and the guide read car positions and the stashed wake fields;
    the corner is the curated track.def.turns, never the curvature table. Nothing is written to a car outside begin()'s
@@ -35,7 +35,7 @@ const WakeDrill = (function () {
     acc.t = G.raceT;
     if (acc.n == null) Object.assign(acc, { n: 0, sumS: 0, mul: 0, minMul: 1, hotS: 0, offS: 0, gapMin: Infinity, gapMax: 0, series: [] });
     if (p.s < a - WIN_IN || p.s > a + WIN_OUT || !dt) return;   // the leash binds inside the scored window
-    const mul = Number.isFinite(p._dirtyAirMul) ? p._dirtyAirMul : 1, gap = r.prog - p.prog;
+    const mul = PlayerForces.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p)), gap = r.prog - p.prog;
     if (!acc.fail) acc.fail = gap > LEASH_M ? "fell over " + LEASH_M + " m behind" : gap < -SIDE_M ? "went past the rival" : "";
     acc.n++;
     acc.sumS += dt;
@@ -122,7 +122,7 @@ const WakeDrill = (function () {
       const now = typeof performance !== "undefined" ? performance.now() : 0, p = G.player, r = rivalOf(G);
       if (now < next || !p || !r) return false;
       next = now + 100;
-      const gap = r.prog - p.prog, dx = (p.x || 0) - (r.x || 0), grip = Number.isFinite(p._dirtyAirMul) ? p._dirtyAirMul : 1;
+      const gap = r.prog - p.prog, dx = (p.x || 0) - (r.x || 0), grip = PlayerForces.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p));
       paint(gap, -dx);   // +x is LEFT: draw the player on the screen side he sits
       readout.textContent = "Wake " + (p.wake || 0).toFixed(2) + " · grip −" + Math.max(0, Math.round(100 * (1 - grip)))
         + " % · tow " + (p.towing || 0).toFixed(2) + " · gap " + gap.toFixed(0) + " m";
@@ -144,4 +144,3 @@ const WakeDrill = (function () {
 
   return Object.freeze({ define, sample, score, MEDALS, LEAD_M, GAP_M, WIN_IN, WIN_OUT });
 })();
-Object.freeze(WakeDrill);

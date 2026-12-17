@@ -388,9 +388,10 @@ function nextLogNs(dir) { return logNsPick.next(dir); }
 function setLogLvl(name) { return logLvlPick.set(name); }
 function nextLogLvl(dir) { return logLvlPick.next(dir); }
 
+// A focused BUTTON consumes only Space/Enter, so it must not swallow ` / F9 and the page keys (#12617).
 function typingTarget(t) {
   return t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||
-    t.tagName === "SELECT" || t.tagName === "BUTTON" || t.isContentEditable);
+    t.tagName === "SELECT" || t.isContentEditable);
 }
 
 function insertAfter(host, anchor, el) {

@@ -2060,7 +2060,7 @@ void main() {
     } else if (finishId == 62) {   // fluoro: re-emits absorbed light -> glows in its hue, in shade too (an emissive floor); a
       // near-neutral livery cannot fluoresce in its own hue, so it takes safety yellow-green
       float flS = max(pvHue.r, max(pvHue.g, pvHue.b)) - min(pvHue.r, min(pvHue.g, pvHue.b));
-      vec3 flH = mix(vec3(0.80, 1.0, 0.06), pow(pvHue, vec3(2.6)), smoothstep(0.20, 0.50, flS));
+      vec3 flH = mix(vec3(0.80, 1.0, 0.06), pow(max(pvHue, vec3(1e-4)), vec3(2.6)), smoothstep(0.20, 0.50, flS));
       float flK = smoothstep(0.05, 0.14, pvA);   // black panels stay black
       color = color * mix(vec3(1.0), flH, 0.6 * flK) + flH * (uAmbSky * 1.6 + uSunColor * 0.55 * pvSun + vec3(0.22)) * flK;
     } else if (finishId == 63) {   // burnt titanium on the satin metal: silver nose -> straw -> gold -> bronze -> purple -> blue tail
@@ -2127,7 +2127,7 @@ void main() {
       float bL = pvA;
       float bLit = min(pvLit, 1.6);
       float bSun = pvSun;
-      float bNH = pvNH;
+      float bNH = max(pvNH, 1e-4);
       if (finishId == 81) {   // ghostpearl: livery face; a strong complementary pearl over a wide sheen skirt and mid flop (violet on
         // a neutral livery, so it shows on white), never the silhouette
         vec3 gpK = vec3(1.0) - pvHue;
@@ -2165,7 +2165,7 @@ void main() {
       if (finishId == 71) {   // truematte (RB matte navy): no gloss at all -- capped well below any highlight, greyed, shadows
         // lifted (a rough surface scatters light back) and a chalky grey lift toward the edges
         vec3 tmAlb = mix(vec3(pvA), albedo, 0.55);
-        color = tmAlb * pow(min(pvLit, 0.85), 0.55) * 0.82 + vec3(dot(uAmbSky, vec3(0.299, 0.587, 0.114)) * 0.10 + 0.03)
+        color = tmAlb * pow(clamp(pvLit, 1e-4, 0.85), 0.55) * 0.82 + vec3(dot(uAmbSky, vec3(0.299, 0.587, 0.114)) * 0.10 + 0.03)
           + mix(vec3(0.62), albedo, 0.35) * 0.55 * smoothstep(0.25, 0.95, pvG) * pvEdge;
       } else if (finishId == 72) {   // pearlwhite: tri-coat white, a cream face, a faint pink pearl band, a cool blue edge; livery ignored
         vec3 pwT = mix(vec3(1.0, 0.92, 0.80), vec3(0.70, 0.82, 1.05), smoothstep(0.10, 0.70, pvG));

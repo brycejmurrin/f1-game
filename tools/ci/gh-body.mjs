@@ -35,7 +35,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
 import { FOOTER_HOSTS, bodyRefusal, footerFor, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
-import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS } from "./lib/lease.mjs";
+import { spawnSync } from "node:child_process";
+import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS, standDown } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
 
@@ -60,6 +61,9 @@ READS (one GET per issue, nothing written):
 ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
   node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment
     (a landing lease only on a red car: failed check, refused gate or conflict; the reason goes in the comment)
+  node tools/ci/gh-body.mjs --adopt --foreign-green --pr 7   a LIVE codex:/cursor: lease on a green draft (Bryce's
+    standing grant, #12325, D-080): the head's checks all green and ready-gate exit 0 on it; reason: on the comment
+  node tools/ci/gh-body.mjs --stand-down --pr 7   before the flip: exit 0 while the head is the adopted one, 1 if it moved
 RELEASE (your own lease, at a park with code left; refuses another owner's or a land PR's):
   node tools/ci/gh-body.mjs --release --pr 7 [--owner <host:id>] [--why <text>] [--dry-run]   owner: released, then the releases PR comment
   --adopt and --release take --footer <claude|cursor|codex|grok>: the host named in the comment footer (default claude, #10801)`;
@@ -410,24 +414,61 @@ export function trainLeftOut({ comments = [], number, sha = "", headAt } = {}) {
   }).sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0));
   return hits.length ? String(hits[0].body).split(/\r?\n/, 1)[0] : null;
 }
+/* PROBE-PINNED CARS (orchestrator R11, train #12797, #12672): a red train's per-car close comment reads "merge-train:
+ * train #T (N cars) closed red — …  This PR rode it at `<head8>`. … a car red alone is left out until its head
+ * changes" but names no culprit; merge-train.mjs readProbes pins one by its SUSPECT PROBE, a base-run.yml run titled
+ * `base-run <base> train #T car #N` (probeTitle). So a car is red here when a CI-bot close comment rode its CURRENT
+ * head (the rode-at sha, or, with none, newer than the head commit) and either the train was that car alone or its
+ * probe run concluded red (failure / timed_out). A green probe, a pending one, an older head or another author never
+ * counts. The failed-spec match readProbes adds needs job logs; a red probe with none still blocks that car's ride. */
+const CLOSED_RED = /^merge-train: train #(\d+) \((\d+) cars?\) closed red — /;
+const RODE_AT = /This PR rode it at `([a-f0-9]{7,40})`/;
+const headMatch = (sha, mark) => !!sha && (sha.startsWith(mark) || mark.startsWith(sha)) && Math.min(sha.length, mark.length) >= 7;
+/** CI-bot close comments of red trains this PR rode at its CURRENT head, newest first → [{ train, cars, line }]. Pure. */
+export function closedRedAtHead({ comments = [], sha = "", headAt } = {}) {
+  const at = Date.parse(headAt || "");
+  return (Array.isArray(comments) ? comments : []).flatMap((c) => {
+    if (c?.user?.type !== "Bot" || !CI_BOT.test(c?.user?.login || "")) return [];
+    const body = String(c.body || ""), m = CLOSED_RED.exec(body);
+    if (!m) return [];
+    const rode = RODE_AT.exec(body);
+    const ok = rode ? headMatch(sha, rode[1]) : Number.isFinite(at) && Date.parse(c.created_at || "") > at;
+    return ok ? [{ train: Number(m[1]), cars: Number(m[2]), at: Date.parse(c.created_at || "") || 0, line: body.split(/\r?\n/, 1)[0] }] : [];
+  }).sort((a, b) => b.at - a.at);
+}
+/** Why a car the merge train pinned red alone at its current head is red (closedRedAtHead + its probe run among
+ *  `runs`, base-run.yml workflow runs); null when none. Pure. */
+export function trainProbeRed({ comments = [], number, sha = "", headAt, runs = [] } = {}) {
+  for (const t of closedRedAtHead({ comments, sha, headAt })) {
+    if (t.cars === 1) return `${t.line.replace(/ — .*$/, "")} with this car alone at ${String(sha).slice(0, 7)} (a car alone in a red train waits for a new head)`;
+    const title = new RegExp(`^base-run [0-9a-f]{40} train #${t.train} car #${Number(number)}$`);
+    const run = (Array.isArray(runs) ? runs : []).filter((r) => title.test(String(r?.display_title || "")))
+      .sort((a, b) => Number(b.id) - Number(a.id))[0];
+    if (run?.status === "completed" && RED_CONCLUSIONS.includes(run.conclusion)) {
+      return `merge-train: train #${t.train} closed red and its suspect probe pinned #${number} red alone at ${String(sha).slice(0, 7)} (run ${run.id} ${run.conclusion}), left out until its head changes`;
+    }
+  }
+  return null;
+}
 /** Why a `landing` PR is a red car steward §After land lets a new owner re-own before the lease's until-time: a
  *  conflict, a failed check on the head, a refused (failure / error) newest `gate` status, or a red train car (a CI-bot
- *  left-out comment at the current head, trainLeftOut); null when green. Pure. */
-export function redLandingReason({ pr = {}, checkRuns = [], statuses = [], comments = [], headAt } = {}) {
+ *  left-out comment at the current head, trainLeftOut, or a probe-pinned car, trainProbeRed); null when green. Pure. */
+export function redLandingReason({ pr = {}, checkRuns = [], statuses = [], comments = [], headAt, probeRuns = [] } = {}) {
   if (pr.mergeable_state === "dirty" || pr.mergeable === false) return "conflict (mergeable_state dirty)";
   const failed = (Array.isArray(checkRuns) ? checkRuns : []).filter((c) => RED_CONCLUSIONS.includes(c?.conclusion));
   if (failed.length) return `failed check ${failed.map((c) => `${c.name} (${c.conclusion})`).join(", ")}`;
   const gate = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate")
     .sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0))[0];
   if (gate && ["failure", "error"].includes(gate.state)) return `refused gate (${gate.state}${gate.description ? `: ${gate.description}` : ""})`;
-  const left = trainLeftOut({ comments, number: pr.number, sha: pr.head?.sha, headAt });
+  const left = trainLeftOut({ comments, number: pr.number, sha: pr.head?.sha, headAt })
+    || trainProbeRed({ comments, number: pr.number, sha: pr.head?.sha, headAt, runs: probeRuns });
   return left ? `red train car: ${left}` : null;
 }
 
 // Saved with the lease PATCH, so a later invocation can distinguish a partial
 // adoption from an ordinary lease or a newer owner. The comment completes it.
 // A red-car re-own (#10559) carries its reason, URI-encoded, so a retried receipt still records it.
-const ADOPTION = /^<!-- adoption: ([a-f0-9]+) ([a-f0-9]{64}) ([a-f0-9-]{36})(?: red:(\S+))? -->$/m;
+const ADOPTION = ADOPTION_MARKER_RE;
 const adoptionState = (body, comments, n) => createHash("sha256")
   .update(JSON.stringify([handoffLease(body), ownerEvents(comments, n)])).digest("hex");
 const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
@@ -435,13 +476,84 @@ const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
 const adoptionBlocked = (labels, red = false) => labels.some((label) => ["hold", ...(red ? [] : ["land"]), ...PARK_LABELS].includes(label));
 const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
+const RELEASE_OWNER_RE = /^releases PR #(\d+) — (\S+)/;
+
+/** The owner named on the newest `releases PR #<n> — <owner>` comment, else null. */
+function newestReleaseOwner(comments, number) {
+  let owner = null, at = -Infinity;
+  for (const c of comments || []) {
+    const line = String(c?.body || "").split(/\r?\n/, 1)[0];
+    const m = RELEASE_OWNER_RE.exec(line);
+    if (!m || Number(m[1]) !== Number(number)) continue;
+    const t = Date.parse(c?.created_at || 0);
+    if (t >= at) { at = t; owner = ownerKey(m[2]); }
+  }
+  return owner;
+}
+
+/** True when the newest owner act is another session's adopt, or a release not by `owner`. */
+function latestOwnerConflict(comments, number, owner) {
+  const latest = ownerEvents(comments, number).at(-1);
+  if (!latest) return false;
+  if (latest.kind === "adopt") return !sameOwner(leaseOwnerKey(latest.session), owner);
+  if (latest.kind === "release") {
+    const rel = newestReleaseOwner(comments, number);
+    return !(rel && sameOwner(rel, owner));
+  }
+  return false;
+}
+
+/** Same owner released after adopting: the saved marker may remain, but the lease cycle ended (#12720). */
+function ownReleaseEndedAdoption(comments, number, owner) {
+  const latest = ownerEvents(comments, number).at(-1);
+  if (latest?.kind !== "release") return false;
+  const rel = newestReleaseOwner(comments, number);
+  return !!(rel && sameOwner(rel, owner));
+}
+
+/** The --foreign-green gate (#12638): the PR is a draft, every check run on its head is completed green, ready-gate
+ *  exits 0, and the head did not move while ready-gate ran. → { ok } or { error, rc }. */
+function foreignGreenGate({ n, pr, owner, state, labels, checks, readyGate, get }) {
+  const sha = pr.head?.sha;
+  if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return { error: "--foreign-green refused: no head sha. Nothing written.", rc: 1 };
+  // Cheap refusals first: host, labels, draft; then the head's check runs; ready-gate last.
+  const pre = foreignGreenCheck({ owner, state, labels, draft: pr.draft, checkRuns: [{ status: "completed", conclusion: "success" }], readyGateExit: 0 });
+  if (pre.error) return { error: pre.error, rc: 1 };
+  const runs = checks(sha);
+  if (runs.error) return { error: `reading head checks failed: ${runs.error}; nothing written`, rc: 3 };
+  const mid = foreignGreenCheck({ owner, state, labels, draft: pr.draft, checkRuns: runs.json, readyGateExit: 0 });
+  if (mid.error) return { error: mid.error, rc: 1 };
+  const fin = foreignGreenCheck({ owner, state, labels, draft: pr.draft, checkRuns: runs.json, readyGateExit: readyGate(n) });
+  if (fin.error) return { error: fin.error, rc: 1 };
+  const again = get("pulls", n);
+  if (again.error) return { error: `re-reading the head failed: ${again.error}; nothing written`, rc: 3 };
+  if (again.json?.head?.sha !== sha) return { error: `--foreign-green refused: the head moved while ready-gate ran (${sha.slice(0, 7)} → ${String(again.json?.head?.sha).slice(0, 7)}): stand down. Nothing written.`, rc: 1 };
+  return { ok: true };
+}
+
+/** `--stand-down --pr <n>` (#12638): read-only, right before the flip on a PR adopted under the grant. Exit 0 while
+ *  the PR head is the one the adoption marker pinned, 1 when it moved (the owner pushed: flip nothing) or no marker,
+ *  3 on an API error. */
+export function standDownMain(v, seq, { get, log }) {
+  if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --stand-down takes --pr <n>"), 1;
+  const extra = seq.filter((s) => s.name !== "--stand-down");
+  if (extra.length) return log(`gh-body: --stand-down takes only --pr (drop ${extra.map((s) => s.name).join(" ")})`), 1;
+  const n = v["--pr"];
+  const r = get("pulls", n);
+  if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
+  const s = standDown(githubBody(r.json), r.json?.head?.sha);
+  if (s.error) return log(`gh-body: #${n} ${s.error}`), 1;
+  log(`gh-body: #${n} head ${s.sha.slice(0, 7)} is the adopted head: go on to ship-pr`);
+  return 0;
+}
+
 /** `--adopt --pr <n> [--owner <host:id>] [--lease 4h]` (#9591 m3): read the PR and its comments, refuse a live lease
  *  (a Codex owner's excepted, and a Cursor or Grok owner quiet 60 min by its head commit time, #11975; a `landing` one on a red car, #10559, records why), then write the new `owner: … until …` (one PATCH, checked against the read body) and
  *  post `adopts PR #<n> — <owner> head <sha7>`. Exit: 0 adopted or already yours, 1 refused / usage, 3 API error. */
-export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }) }) {
+export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, host = "claude", checks = () => ({ json: [] }), statuses = () => ({ json: [] }), commit = () => ({ json: null }), probeRuns = () => ({ json: [] }), foreignGreen = false, readyGate = () => 3 }) {
   if (!("--pr" in v) || "--issue" in v || !/^\d{1,7}$/.test(v["--pr"] || "")) return log("gh-body: --adopt takes --pr <n>"), 1;
-  const extra = seq.filter((s) => !["--adopt", "--owner", "--lease"].includes(s.name));
-  if (extra.length) return log(`gh-body: --adopt takes only --owner and --lease (drop ${extra.map((s) => s.name).join(" ")})`), 1;
+  const extra = seq.filter((s) => !["--adopt", "--owner", "--lease", "--foreign-green"].includes(s.name));
+  if (extra.length) return log(`gh-body: --adopt takes only --owner, --lease and --foreign-green (drop ${extra.map((s) => s.name).join(" ")})`), 1;
   const n = v["--pr"], dur = seq.findLast((s) => s.name === "--lease")?.value || "4h";
   const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
   if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --adopt needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
@@ -463,25 +575,46 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (hc.error) return log(`gh-body: reading #${n} head commit failed: ${hc.error}; nothing written`), 3;
     headAt = hc.json?.commit?.committer?.date || null;
   }
-  const chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt }, now());
+  let chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt }, now());
+  // #12638 / D-080: Bryce's standing grant takes a live codex:/cursor: lease on a green draft, opt-in only.
+  let grant = null;
+  if (foreignGreen && !chk.mine) {
+    const g = foreignGreenGate({ n, pr: r.json, owner: held, state: chk.state, labels, checks, readyGate, get });
+    if (g.error) return log(`gh-body: #${n} ${g.error}`), g.rc;
+    grant = FOREIGN_GREEN_REASON;
+    if (chk.error) chk = { state: chk.state, owner: chk.owner, until: chk.until, ok: true };
+    log(`gh-body: #${n} ${held} lease taken under ${grant}: draft, head ${sha.slice(0, 7)} checks green, ready-gate 0`);
+  }
   if (chk.quiet) log(`gh-body: #${n} live lease taken from a quiet non-cloud owner: ${chk.quiet}`);
   const existing = ADOPTION.exec(cur);
   // Steward §After land: a `landing` lease is re-owned before its until-time only on a red car (#10559).
   let red = chk.mine ? redReasonOf(existing) : null;
-  if (chk.error && chk.state === "landing") {
-    if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`gh-body ${chk.error}`), 1;
+  // #12669: a lapsed (or released/ownerless) lease on a `land` car is re-owned on the same red test; a green one refuses.
+  const landCar = !chk.mine && (chk.error ? chk.state === "landing" : labels.includes("land"));
+  const greenRefusal = chk.error ? `gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}` :
+    `gh-body refused: PR #${n} lease is ${chk.state}${chk.owner ? ` (owner: ${chk.owner}${chk.until ? ` until ${chk.until}` : ""})` : ""}; it carries \`land\`: ` +
+    "re-own only on a red check, a refused gate, a conflict or a red train car (steward §After land; a green car's lapsed lease is a nudge, not an adopt)";
+  if (landCar) {
+    if (!/^[a-f0-9]{7,40}$/.test(sha || "")) return log(`${greenRefusal}. Nothing written.`), 1;
     const runs = checks(sha), sts = statuses(sha);
     if (runs.error || sts.error) return log(`gh-body: reading #${n} checks failed: ${runs.error || sts.error}; nothing written`), 3;
     // The head commit's date dates a markerless left-out comment; unreadable, only a marked one counts.
     let hc = null;
     try { hc = commit(sha); } catch { /* unreadable: marked comments only */ }
     const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
-    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt });
-    if (!red) return log(`gh-body ${chk.error.replace(/\. Nothing written\.$/, "")}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
-    log(`gh-body: #${n} landing lease re-owned on a red car: ${red}`);
+    // The base-run probe runs are read only when a red train's close comment rode this head (trainProbeRed).
+    let probes = [];
+    if (closedRedAtHead({ comments: c.json, sha, headAt }).length) {
+      const pb = probeRuns();
+      if (pb.error) return log(`gh-body: reading base-run probe runs failed: ${pb.error}; nothing written`), 3;
+      probes = pb.json;
+    }
+    red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt, probeRuns: probes });
+    if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
+    log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
-  const latest = ownerEvents(c.json, n).at(-1);
-  const otherOwnerEvent = latest && (latest.kind === "release" || !sameOwner(leaseOwnerKey(latest.session), owner));
+  const otherOwnerEvent = latestOwnerConflict(c.json, n, owner);
+  const freshAfterOwnRelease = ownReleaseEndedAdoption(c.json, n, owner);
   const owned = `gh-body: PR #${n} is already yours (${chk.state}); renew with --pr ${n} --lease 4h --head`;
   if (chk.mine && !existing) {
     if (otherOwnerEvent) return log(`gh-body: #${n} saved lease conflicts with ownership history; adoption unresolved.`), 3;
@@ -493,7 +626,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const hasReceipt = (rows, line) => rows.some((row) => row?.body?.split(/\r?\n/, 1)[0] === line);
   if (chk.mine && hasReceipt(c.json, receiptLine(existing[1], existing[3]))) {
     if (otherOwnerEvent) return log(`gh-body: #${n} ownership changed since the adoption receipt.`), 3;
-    return log(owned), 0;
+    if (!freshAfterOwnRelease) return log(owned), 0;
   }
 
   if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels, !!red)) {
@@ -503,7 +636,19 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   let expected = existing?.[2];
   let id = existing?.[3];
   if (chk.mine) {
-    if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
+    if (freshAfterOwnRelease) {
+      const res = leaseWord(handoffLease(cur).owner) === "released" || !chk.until || Date.parse(chk.until) <= now()
+        ? applyOp(cur, "lease", dur, { owner, now: now() })
+        : { body: cur, change: null };
+      if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
+      id = randomUUID();
+      expected = adoptionState(res.body, c.json, n);
+      const marker = `<!-- adoption: ${sha} ${expected} ${id}${red ? ` red:${encodeURIComponent(red)}` : ""} -->`;
+      prepared = res.body.replace(ADOPTION, marker);
+      const w = patch("pulls", n, prepared, false, cur);
+      if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+      if (res.change) { log(`- ${res.change.was}`); log(`+ ${res.change.now}`); }
+    } else if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
         chk.owner !== owner || adoptionState(cur, c.json, n) !== expected) {
       return log(`gh-body: #${n} pending adoption no longer matches the head, lease or ownership history.`), 3;
     }
@@ -534,7 +679,8 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   if (adoptionState(prepared, refreshed.json, n) !== expected) {
     return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
   }
-  const p = post(n, withFooter(red ? `${line}\nreason: re-owned a landing lease on a red car (steward §After land): ${red}` : line, host));
+  const reason = red ? `re-owned a landing lease on a red car (steward §After land): ${red}` : foreignGreen ? FOREIGN_GREEN_REASON : null;
+  const p = post(n, withFooter(reason ? `${line}\nreason: ${reason}` : line, host));
   if (p.error) {
     const readback = comments(n);
     if (readback.error || !Array.isArray(readback.json) || !hasReceipt(readback.json, line) ||
@@ -670,18 +816,24 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   post = (n, body) => request(`issues/${n}/comments`, { method: "POST", body: { body } }), self = () => sessionOwner(),
   checks = (sha) => readRows(request, `commits/${sha}/check-runs`, (j) => j?.check_runs),
   statuses = (sha) => readRows(request, `commits/${sha}/statuses`, (j) => j),
-  commit = (sha) => request(`commits/${sha}`) } = {}) {
+  commit = (sha) => request(`commits/${sha}`),
+  // One page, newest first: a probe runs minutes after its train, and the whole history would hit getAll's page cap.
+  probeRuns = () => { const r = request("actions/workflows/base-run.yml/runs?event=workflow_dispatch&per_page=100");
+    return r.error ? r : Array.isArray(r.json?.workflow_runs) ? { json: r.json.workflow_runs } : { error: "not a list" }; },
+  readyGate = (n) => spawnSync(process.execPath, [fileURLToPath(new URL("./ready-gate.mjs", import.meta.url)), "--pr", String(n)], { stdio: "inherit" }).status ?? 3 } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release"], multi: [...OPS, ...mods, "--adopt", "--release"] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release", "--foreign-green", "--stand-down"], multi: [...OPS, ...mods, "--adopt", "--release", "--foreign-green", "--stand-down"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
   const host = String(v["--footer"] ?? "claude").trim().toLowerCase();
   if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
   if (a.flags.has("--adopt")) {
     if (a.flags.has("--dry-run")) { log("gh-body: --adopt has no --dry-run; it refuses a live lease before any write"); return 1; }
-    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit });
+    return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, probeRuns, foreignGreen: a.flags.has("--foreign-green"), readyGate });
   }
+  if (a.flags.has("--foreign-green")) { log("gh-body: --foreign-green goes with --adopt"); return 1; }
+  if (a.flags.has("--stand-down")) return standDownMain(v, a.seq, { get, log });
   if (a.flags.has("--release")) return releaseMain(v, a.seq, { get, patch, comments, post, log, self, host, dryRun: a.flags.has("--dry-run") });
   const plan = planOps(a.seq);
   if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }

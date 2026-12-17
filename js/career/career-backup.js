@@ -1044,14 +1044,17 @@ const CareerBackup = (function () {
     exportAll: exportAll,
     validate: validate,
     recoveryEnvelope: recoveryEnvelope,
-    apply: apply,
     applyWithUndo: applyWithUndo,
     preview: preview,
-    writeSlot: writeSlot,
     revisionOf: revisionOf,
     slotSheets: slotSheets,
     sheetValue: sheetValue,
     SHEETS_PER_SLOT: SHEETS_PER_SLOT,
+    // Test seam (#12680): no js/ or tools/ caller. Production imports go through
+    // applyWithUndo; with CareerRestorePoints loaded, apply refuses a saved slot
+    // ("undo-required"), so only the unit tests (restore points unloaded) use these.
+    apply: apply,
+    writeSlot: writeSlot,
   };
 })();
 Object.freeze(CareerBackup);

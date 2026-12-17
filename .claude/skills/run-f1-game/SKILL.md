@@ -90,9 +90,9 @@ node tools/shot/agent.mjs monza world --detail brief --vm
   (`raceGrid` defaults `quali`). `sim 5 1` from the lights at Monza read 104 km/h vs 71. Compare like with like.
 - **`three-webgpu` captures black headless.** It boots and races (`renderer="three"`) and the HUD draws, but the 3D
   view reads ~4/255; `settle` flags it. Pixel sign-off needs `three` or a real GPU (skill `phone-bridge`).
-- **`bridge nav {"flow":"race",…}` stalled at the quali screen on Bryce's profile** (step `rs-go` timed out with
-  BACK / DRIVE MY LAP / SIMULATE showing); use `run menu-race` here. nav/batch/plan answer `ok:true` with the real
-  verdict in `value.ok`, which the driver turns into `ERR`.
+- **`bridge nav {"flow":"race",…}` passes the qualifying sheet** Bryce's profile opens (SIMULATE, then TO THE
+  GRID; `"quali":"stop"` stays on it). nav/batch/plan answer `ok:true` with the real verdict in `value.ok`, which the
+  driver turns into `ERR`.
 - **Holding brake at a standstill reverses.** `sim 2 0 0 1` from 71 km/h read −18 km/h.
 - **`text=RACE` (as a `click` selector) times out**: it matches the first hidden node. `press` never picks a hidden
   node.

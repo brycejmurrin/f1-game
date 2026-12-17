@@ -41,7 +41,7 @@ test("free-play class fits survive model changes and leave the fixed daily and o
   const data = new Map();
   const ctx = vm.createContext({
     garageBuild: { model: "" }, teamIdx: 0, Teams: { LIST: [{ id: "ferrari" }, { id: "mercedes" }] },
-    careerFitted: () => null, daily: { current: () => null },
+    careerFitted: () => null, classOn: () => true,
     store: { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) },
     Parts: { getFactorySetup: () => ({ aero: "factory" }) }
   });
@@ -57,7 +57,12 @@ test("free-play class fits survive model changes and leave the fixed daily and o
     assert.equal(ctx.getTeamParts("ferrari").aero, id || "F1");
     assert.equal(ctx.getTeamParts("mercedes").aero, "factory");
   }
+  // Outside solo free play (Time Trial, championships, daily, netplay: classOn() false) the
+  // F1 set is read AND saved; the class set is untouched (#12672 pick A).
   ctx.garageBuild.model = "GT";
-  ctx.daily.current = () => ({ class: "standard" });
+  ctx.classOn = () => false;
   assert.equal(ctx.getTeamParts("ferrari").aero, "F1");
+  ctx.saveTeamParts("ferrari", { aero: "tt" });
+  assert.equal(data.get("parts.GT_ferrari").aero, "GT", "a Time Trial fit never writes the class set");
+  assert.equal(data.get("parts.ferrari").aero, "tt");
 });

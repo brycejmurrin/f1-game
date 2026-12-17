@@ -122,6 +122,9 @@ var RadioVoice = (function () {
     SPEAKERS: { radio: "radio", control: "control", coach: "coach", announcer: "announcer" },
     inert, create: () => inert(),
     plan: () => ({}), speakable: () => true, estimate: () => 0,
+    // race-radio.js durFor (LAZY_RACE_SESSION) reads these; the real defaults, the
+    // shortest card (ANN_CARD_MIN_S - ANN_CARD_PAD_S) for any line (#12605).
+    RADIO_LEAD_S: 0.425, CONTROL_LEAD_S: 0.25, cardDurS: () => 2.5,
   };
 })();
 var Announcer = (function () {

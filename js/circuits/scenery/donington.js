@@ -175,10 +175,10 @@
       // guard and left a roof slab 5.5 m over the ground (ground-audit
       // unsupported, also with gap 24 / depth 11); the engine pit garages
       // cover that stretch.
-      building(K(sl(0.9748)), 1, 26, 14, 4.8, 52, { col: WALL, roof: ROOF });
-      building(K(sl(0.032)), 1, 19, 12, 5.5, 34, { col: WALL_2, roof: ROOF });
+      building(K(sl(0.9748)), 1, 26, 14, 4.8, 52, { wall: WALL });
+      building(K(sl(0.032)), 1, 19, 12, 5.5, 34, { wall: WALL_2 });
       // Race control / timing over the end of the garage run — still club scale.
-      building(K(sl(0.004)), 1, 25, 10, 7.0, 16, { col: CREAM, roof: ROOF_D });
+      building(K(sl(0.004)), 1, 25, 10, 7.0, 16, { wall: CREAM });
       // Paddock apron behind the garages — keep patches apart so tops do not
       // share a plane (was flatCoplanar 42 m² between the two hardstandings).
       groundPatch(K(sl(0.000)), 1, 34, [32, 0.16, 70], TARMACISH);
@@ -186,13 +186,13 @@
       // paddock berm even at gap 46 (ground-audit); tents read the same from afar.
       for (let i = 0; i < 4; i++)
         safeBox(K(sl(0.978 + i * 0.012)), 1, 48 + (i % 2) * 4, [3.2, 3.0, 10], TRUCKS[i % 5]);
-      broadcastCompound(K(sl(0.020)), 1, 32, { col: WALL_2 });
+      broadcastCompound(K(sl(0.020)), 1, 32, { vanCol: WALL_2 });
       cameraTower(K(sl(0.004)), 1, 20, { h: 11 });
       // --- paddock DEPTH: transporter row, workshops, tyre bay, team awnings.
       for (let i = 0; i < 7; i++) safeBox(K(sl(0.966 + i * 0.009)), 1, 52, [3.4, 3.9, 13], TRUCKS[i % 5]);
       // Drop the brick workshop that kept burying into the paddock berm; steel
       // shed further out covers the depth rank.
-      building(K(sl(0.984)), 1, 58, 14, 5.4, 26, { col: STEEL, roof: ROOF_D, flat: true });
+      building(K(sl(0.984)), 1, 58, 14, 5.4, 26, { wall: STEEL, arch: "flat" });
       groundPatch(K(sl(0.994)), 1, 76, [22, 0.22, 54], GRAVEL);
       for (let i = 0; i < 3; i++) safeBox(K(sl(0.030 + i * 0.013)), 1, 62, [9, 4.0, 12], TENT);
       // Team/competitor parking behind the workshops, then the estate treeline.
@@ -218,8 +218,8 @@
       //     and a belt of estate trees closing the view out.
       for (let i = 0; i < 5; i++)
         safeBox(K(sl(0.996 + i * 0.013)), -1, 38, [6, 3.3, 9], i % 2 ? TENT : CREAM);
-      building(K(sl(0.052)), -1, 44, 10, 4.6, 22, { col: BRICK_D, roof: ROOF_R });
-      building(K(sl(0.972)), -1, 42, 9, 4.2, 16, { col: STEEL, roof: ROOF_D, flat: true });
+      building(K(sl(0.052)), -1, 44, 10, 4.6, 22, { wall: BRICK_D });
+      building(K(sl(0.972)), -1, 42, 9, 4.2, 16, { wall: STEEL, arch: "flat" });
       groundPatch(K(sl(0.020)), -1, 62, [30, 0.16, 96], GRAVEL);
       carPark(sl(0.960), sl(0.070), -1, 66, 9, 4, 143);
       // relief 1.5: on the Wheatcroft line this rank reaches the Redgate
@@ -231,7 +231,7 @@
       //    5 Nov 2018 (Derby Telegraph / Wikipedia). Keep the long hall as a
       //    disused exhibition block — do not present it as an open museum.
       //    gap 58, not the brief's 34: closer than ~55 the hall overlaps tarmac.
-      building(K(0.048), 1, 58, 24, 7.5, 64, { col: WALL, roof: ROOF, flat: true });
+      building(K(0.048), 1, 58, 24, 7.5, 64, { wall: WALL, arch: "flat" });
       // The long hall's circular crown cannot clear the neighbouring road.
       // Seat its retained rooftop plant on a rectangular curb within the roof.
       {
@@ -239,14 +239,14 @@
         addBox(out, vadd(a.c, a.u, 8.25), [7, 1.65, 20], CONCRETE,
           [a.r, a.u, a.t]);
       }
-      building(K(0.072), 1, 28, 12, 4.8, 18, { col: WALL_2, roof: ROOF, flat: true });
+      building(K(0.072), 1, 28, 12, 4.8, 18, { wall: WALL_2, arch: "flat" });
       groundPatch(K(0.046), 1, 24, [26, 0.18, 54], TARMACISH);
       hedge(0.034, 0.060, 1, 17, 2.2, HEDGE_C);   // ends before the Redgate apex (0.0663)
       for (let i = 0; i < 4; i++) specimen(K(0.040 + i * 0.011), 1, 60, i * 7);
       // --- the closed museum still reads as a SITE: second wing, entrance
       //     block, coach apron and visitor parking (empty hardstanding).
-      building(K(0.062), 1, 62, 18, 6.2, 34, { col: CREAM, roof: ROOF_D, flat: true });
-      building(K(0.030), 1, 54, 10, 5.0, 16, { col: BRICK, roof: ROOF_R });
+      building(K(0.062), 1, 62, 18, 6.2, 34, { wall: CREAM, arch: "flat" });
+      building(K(0.030), 1, 54, 10, 5.0, 16, { wall: BRICK });
       safeBox(K(0.050), 1, 40, [11, 3.8, 9], CONCRETE);          // entrance canopy
       groundPatch(K(0.052), 1, 38, [18, 0.16, 46], GRAVEL);      // coach apron
       for (let i = 0; i < 5; i++) safeBox(K(0.038 + i * 0.006), 1, 37, [3.0, 3.6, 12], TRUCKS[i % 5]);
@@ -258,7 +258,7 @@
       // 5. s 0.0663 -1 12 — REDGATE (first-corner right off the straight)
       guardrail(0.055, 0.098, -1, 12, ARMCO);
       tyreWall(0.060, 0.080, -1, 12.5, TW_R);
-      spectatorHill(0.052, 0.105, -1, 22, { h: 7.5, col: GRASS });
+      spectatorHill(0.052, 0.105, -1, 22, { col: GRASS });
       marshalPost(K(0.0663), -1, 15);
       billboard(K(0.090), -1, 16, 9, 3.2, [0.72, 0.72, 0.70]);
       forestEdge(0.050, 0.110, -1, 48, { col: LEAF_D });
@@ -333,15 +333,15 @@
         }
         // Garage 39 restaurant & bar — 2017–18 MSV works (Wikipedia; MSV map).
         // gap 58: at 48 the hall buried into the Hollywood bank grade.
-        building(K(0.198), side, 58, 14, 5.5, 26, { col: CREAM, roof: ROOF_D, flat: true });
-        building(K(0.208), side, 60, 8, 4.0, 14, { col: WALL_2, roof: ROOF, flat: true });
+        building(K(0.198), side, 58, 14, 5.5, 26, { wall: CREAM, arch: "flat" });
+        building(K(0.208), side, 60, 8, 4.0, 14, { wall: WALL_2, arch: "flat" });
       }
       // Grass banks clear of the Hollywood stand footprint (was coplanar with
       // the modelGroup pad when the hill ran under s≈0.16–0.19).
-      spectatorHill(0.118, 0.148, -1, 30, { h: 6.5, col: GRASS });
+      spectatorHill(0.118, 0.148, -1, 30, { col: GRASS });
       // Ends at 0.240 (was 0.255): the S/F stand (sl(0.014), gap 32) now
       // starts ~0.246 on the Wheatcroft line and its crowd bank z-fought this hill.
-      spectatorHill(0.220, 0.240, -1, 30, { h: 7.0, col: GRASS });
+      spectatorHill(0.220, 0.240, -1, 30, { col: GRASS });
       forestEdge(0.120, 0.250, -1, 52, { col: LEAF, spacing: 15 });
       guardrail(0.120, 0.250, -1, 11, ARMCO);
       fence(0.130, 0.235, -1, 14, 3.2, FENCE_C);
@@ -350,8 +350,8 @@
       // --- the crowd's own depth: catering row, store block, car park, treeline.
       for (let i = 0; i < 5; i++)
         safeBox(K(0.142 + i * 0.015), -1, 44, [5.4, 3.3, 8], i % 2 ? TENT : CREAM);
-      building(K(0.225), -1, 50, 9, 4.2, 18, { col: STEEL, roof: ROOF_D, flat: true });
-      building(K(0.134), -1, 48, 8, 4.0, 14, { col: BRICK_D, roof: ROOF_R });
+      building(K(0.225), -1, 50, 9, 4.2, 18, { wall: STEEL, arch: "flat" });
+      building(K(0.134), -1, 48, 8, 4.0, 14, { wall: BRICK_D });
       groundPatch(K(0.190), -1, 54, [18, 0.16, 56], GRAVEL);
       carPark(0.150, 0.230, -1, 70, 8, 4, 407);
       hut(K(0.200), -1, 38, CREAM);
@@ -388,7 +388,7 @@
       // 9. s 0.3342 +1 15 — OLD HAIRPIN (not the lap's low point: that is ~-26 m at 0.6175, Schwantz)
       // Leave breaks in the two hedgerows where the inside of the bend pinches
       // their offset paths together. Keep the guardrail continuous.
-      spectatorHill(0.318, 0.372, 1, 18, { h: 8.0, col: GRASS });
+      spectatorHill(0.318, 0.372, 1, 18, { col: GRASS });
       hedge(0.314, 0.324, 1, 15, 1.9, HEDGE_C);
       hedge(0.344, 0.378, 1, 15, 1.9, HEDGE_C);
       guardrail(0.310, 0.380, 1, 12, ARMCO);
@@ -443,7 +443,7 @@
 
       // 12. s 0.5713 +1 18 — McLEANS
       tyreWall(0.562, 0.584, 1, 12, TW_Y);
-      spectatorHill(0.558, 0.594, 1, 19, { h: 5.5, col: GRASS });
+      spectatorHill(0.558, 0.594, 1, 19, { col: GRASS });
       marshalPost(K(0.5713), 1, 14);
       for (let i = 0; i < 6; i++) specimen(K(0.556 + i * 0.013), 1, 40 + (i % 2) * 14, 300 + i * 11);
       guardrail(0.550, 0.600, 1, 12, ARMCO);
@@ -525,7 +525,7 @@
       safeBox(K(0.7636), -1, 26, [2.4, 3.4, 6], CONCRETE);
       for (let i = 0; i < 4; i++)
         safeBox(K(0.736 + i * 0.012), -1, 34, [5.2, 3.2, 8], i % 2 ? TENT : CREAM);
-      spectatorHill(0.726, 0.746, -1, 24, { h: 4.5, col: GRASS });
+      spectatorHill(0.726, 0.746, -1, 24, { col: GRASS });
       groundPatch(K(0.772), -1, 36, [20, 0.16, 58], GRAVEL);
       carPark(0.768, 0.792, -1, 40, 4, 3, 1823);
       hut(K(0.780), -1, 24, CREAM);
@@ -540,8 +540,8 @@
       for (let i = 0; i < 3; i++) specimen(K(0.776 + i * 0.018), 1, 52, 400 + i * 15);
       // --- the rural tell: a brick farm building group well back behind the
       //     hedge, a field gate onto rough grazing, and hedgerow standards.
-      building(K(0.802), 1, 74, 12, 5.2, 22, { col: BRICK, roof: ROOF_R });
-      building(K(0.812), 1, 70, 10, 4.4, 16, { col: STEEL, roof: ROOF_D, flat: true });
+      building(K(0.802), 1, 74, 12, 5.2, 22, { wall: BRICK });
+      building(K(0.812), 1, 70, 10, 4.4, 16, { wall: STEEL, arch: "flat" });
       for (let i = 0; i < 4; i++) safeBox(K(0.784 + i * 0.006), 1, 66, [3.4, 2.4, 4.5], i % 2 ? ROUGH : GRASS_D);
       groundPatch(K(0.792), 1, 44, [24, 0.14, 70], ROUGH);
       hedge(0.787, 0.822, 1, 60, 1.9, HEDGE_L);
@@ -556,7 +556,7 @@
       // --- farmland beyond the boundary: a second hedge line making a field,
       //     a stock barn, bales on the stubble and hedgerow standards.
       hedge(0.836, 0.912, -1, 66, 2.0, HEDGE_L);
-      building(K(0.884), -1, 78, 13, 5.0, 26, { col: BRICK_D, roof: ROOF_R });
+      building(K(0.884), -1, 78, 13, 5.0, 26, { wall: BRICK_D });
       safeBox(K(0.896), -1, 74, [8, 3.6, 12], STEEL);
       for (let i = 0; i < 6; i++) safeBox(K(0.842 + i * 0.008), -1, 56, [2.8, 2.2, 3.2], i % 2 ? ROUGH : GRASS_D);
       groundPatch(K(0.860), -1, 50, [26, 0.14, 74], GRASS_D);
@@ -572,10 +572,10 @@
       // plus the S/F stands; Hollywood is the required landmark this wave.
       sponsorHoarding(0.930, 0.972, -1, 13);
       marshalPost(K(0.9437), 1, 14);
-      building(K(0.962), 1, 24, 8, 5.0, 10, { col: WALL_2, roof: ROOF });
+      building(K(0.962), 1, 24, 8, 5.0, 10, { wall: WALL_2 });
       guardrail(0.925, 0.985, -1, 11.5, ARMCO);
       safeBox(K(0.970), 1, 17, [3.0, 3.4, 12], CONCRETE);
-      building(K(0.978), 1, 26, 10, 4.6, 18, { col: BRICK, roof: ROOF_R });
+      building(K(0.978), 1, 26, 10, 4.6, 18, { wall: BRICK });
       groundPatch(K(0.968), 1, 38, [22, 0.16, 54], TARMACISH);
       for (let i = 0; i < 4; i++)
         safeBox(K(0.932 + i * 0.013), -1, 44, [5.2, 3.2, 8], i % 2 ? TENT : CREAM);
@@ -637,8 +637,8 @@
 
       // Modest standing banks where the crowd actually gathers — keep clear of
       // the Goddards grandstandEx (was coplanar with its crowdBank).
-      spectatorHill(0.660, 0.700, -1, 20, { h: 5.0, col: GRASS });
-      spectatorHill(0.910, 0.935, -1, 28, { h: 5.5, col: GRASS });
+      spectatorHill(0.660, 0.700, -1, 20, { col: GRASS });
+      spectatorHill(0.910, 0.935, -1, 28, { col: GRASS });
 
       // Continuous armco on the PUBLIC (+1) side so the whole edge reads as a
       // circuit, not a lane. The side −1 lap-wide rail was dropped: the

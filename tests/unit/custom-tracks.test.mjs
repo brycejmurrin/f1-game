@@ -813,22 +813,28 @@ test("an edit under a full quota keeps the old circuit's board and ghosts until 
   const { C, data, ctx } = s;
   const old = C.upsert(design({ pts: ellipse(36, 700, 450) })).id;
   data["ttlb." + old] = [{ t: 80 }];
+  data["trackPhoto." + old] = "still";
   const durableWrite = ctx.GameStore.store.write;
   ctx.GameStore.store.write = (k, v) => { data[k] = v; return { ok: true, durable: false, reason: "quota" }; };
   const r = C.upsert(design({ pts: ellipse(36, 760, 455) }), { replace: old });
   assert.equal(r.ok, true); assert.equal(r.durable, false);
   assert.deepEqual(data["ttlb." + old], [{ t: 80 }], "the board survives a refused write");
   assert.deepEqual(cleared, [], "no ghost is cleared on a refused write");
+  assert.equal(data["trackPhoto." + old], "still");
   // remove() under the same refusal keeps them too.
   const other = C.upsert(design({ pts: ellipse(36, 720, 450) })).id;
   data["ttlb." + other] = [{ t: 81 }];
+  data["trackPhoto." + other] = "other";
   C.remove(other);
   assert.deepEqual(data["ttlb." + other], [{ t: 81 }]);
+  assert.equal(data["trackPhoto." + other], "other");
   // The next durable write carries the edit to disk, and only then do they go.
   ctx.GameStore.store.write = durableWrite;
   C.upsert(design({ pts: ellipse(36, 740, 450) }));
   assert.equal(data["ttlb." + old], undefined, "dropped once the replacing design is durable");
   assert.equal(data["ttlb." + other], undefined);
+  assert.equal(data["trackPhoto." + old], undefined);
+  assert.equal(data["trackPhoto." + other], undefined);
   assert.deepEqual(cleared.sort(), ["ghost:" + old, "ghost:" + other, "input:" + old, "input:" + other].sort());
 });
 
@@ -892,4 +898,56 @@ test("CustomTracks.q is the one 0.25 m lattice, exported beside LIMITS (#8338 ro
   const keys = Object.keys(C);
   assert.equal(keys[keys.indexOf("LIMITS") + 1], "q");
   for (const v of [0, 0.1, 0.125, 0.13, -0.13, 1.2, 7.9, -10000.2]) assert.equal(C.q(v), Math.round(v * 4) / 4);
+});
+
+test("sanitize caps node-height grade: a 0/60 m zigzag on 8 m chords cannot reach the engine as a wall (#12607 A1)", () => {
+  const { C } = boot();
+  // 200 nodes on a circle with ~8.3 m chords (lattice rounding keeps every chord ≥ the 8 m spacing).
+  const q = (v) => Math.round(v * 4) / 4, R = 265, pts = [];
+  for (let i = 0; i < 200; i++) { const t = (i / 200) * Math.PI * 2; pts.push([q(R * Math.cos(t)), q(R * Math.sin(t))]); }
+  const heights = pts.map((_, i) => (i % 2 ? 60 : 0));
+  const it = C.sanitize(design({ pts, heights }));
+  assert.ok(it, "the loop itself is legal");
+  let worst = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = it.pts[i], b = it.pts[(i + 1) % pts.length];
+    worst = Math.max(worst, Math.abs(it.heights[(i + 1) % pts.length] - it.heights[i]) / Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  assert.ok(worst <= C.LIMITS.gradeMax, "steepest chord " + worst + " is under the cap");
+  // Idempotent: the capped record sanitizes to the same heights and id (share code round trip).
+  const again = C.sanitize(plain(it));
+  assert.deepEqual(plain(again.heights), plain(it.heights));
+  assert.equal(again.id, it.id);
+  // A loose draft / validator preview keeps the authored wall, so the CHECKS list can show it red.
+  assert.deepEqual(plain(C.sanitize(design({ pts, heights }), { loose: true }).heights), heights);
+  // Capped or not, authored node heights still drop stacked cosine elevations.
+  const mixed = C.sanitize(design({ pts, heights, elevations: [{ s: 0.5, halfM: 400, rise: 10 }] }));
+  assert.equal(mixed.elevations, null);
+});
+
+test("a sharp but validator-legal step (6 m on one 8 m chord, 15 % over 40 m) is kept as authored (#12607 A1)", () => {
+  const { C } = boot();
+  const q = (v) => Math.round(v * 4) / 4, R = 265, pts = [];
+  for (let i = 0; i < 200; i++) { const t = (i / 200) * Math.PI * 2; pts.push([q(R * Math.cos(t)), q(R * Math.sin(t))]); }
+  const heights = pts.map((_, i) => (i >= 50 && i < 150 ? 2.5 : 0));   // 2.5 m on ~8.3 m: ~30 %
+  const it = C.sanitize(design({ pts, heights }));
+  assert.deepEqual(plain(it.heights), heights);
+});
+
+test("a legal designed hill keeps its heights and its content id under the grade cap (#12607 A1)", () => {
+  const { C } = boot();
+  const q = (v) => Math.round(v * 4) / 4, pts = ellipse();
+  const heights = pts.map((_, i) => q(12 * Math.sin((i / pts.length) * Math.PI * 2)));
+  const it = C.sanitize(design({ heights }));
+  assert.deepEqual(plain(it.heights), heights);
+  assert.equal(it.id, "custom-c7b75e96", "pinned from the tree before the cap (af341bf9)");
+});
+
+test("sanitize refuses non-number points: [null, null] and [\"\", \"1\"] are not the origin (#12607 A2)", () => {
+  const { C } = boot();
+  for (const bad of [[null, null], ["", "1"], ["5", "5"], [true, 0]]) {
+    const pts = ellipse(); pts[3] = bad;
+    assert.equal(C.sanitize(design({ pts })), null, JSON.stringify(bad));
+  }
+  assert.ok(C.sanitize(design()), "a numeric design still sanitizes");
 });

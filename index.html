@@ -1223,13 +1223,13 @@
       <nav id="pm-settings-index" class="pm-doors" aria-label="Settings">
         <button id="pm-open-controls" data-settings-category="Driving and controls" type="button" autofocus>CONTROLS&hellip;<small>Steering, pedals &amp; bindings</small></button>
         <button id="pm-open-driving" type="button">DRIVING AIDS&hellip;<small>Presets, assistance, gears &amp; coaching</small></button>
-        <button id="pm-open-display" data-settings-category="Interface" type="button">HUD &amp; CAMERA&hellip;<small>Readouts, map &amp; camera views</small></button>
-        <button id="pm-open-appearance" type="button">APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds</small></button>
-        <button id="pm-open-screen-layouts" type="button" data-settings-jump="appearance" data-jump-target="appearance-arrange-screen">SCREEN LAYOUTS&hellip;<small>Move menus and page regions</small></button>
-        <button id="pm-open-a11y" type="button">ACCESSIBILITY&hellip;<small>Motion, keyboard focus &amp; colourblind cues</small></button>
+        <button id="pm-open-display" data-settings-category="HUD and layouts" type="button">HUD &amp; CAMERA&hellip;<small>Readouts, map &amp; camera views</small></button>
+        <button id="pm-open-screen-layouts" type="button" data-settings-jump="appearance" data-jump-target="appearance-arrange-screen">SCREEN LAYOUTS&hellip;<small>Move menus in Appearance</small></button>
+        <button id="pm-open-appearance" data-settings-category="Appearance and accessibility" type="button">APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds</small></button>
+        <button id="pm-open-a11y" type="button">ACCESSIBILITY&hellip;<small>Motion, focus &amp; colour cues</small></button>
         <button id="pm-audio" data-settings-category="Graphics and sound" type="button">MUSIC &amp; SOUND&hellip;<small>Music, radio, spotter &amp; voices</small></button>
         <button id="pm-open-graphics" type="button">GRAPHICS&hellip;<small>Renderer, resolution & effects</small></button>
-        <button id="pm-open-visual" type="button">VISUAL STUDIO&hellip;<small>Camera, lighting, flyby & garage arrival</small></button>
+        <button id="pm-open-visual" type="button">VISUAL STUDIO&hellip;<small>Camera tuning, lighting &amp; flybys</small></button>
         <button id="pm-open-progress" data-settings-category="Progress and data" type="button">PROGRESS&hellip;<small>Licence badges</small></button>
         <button id="pm-open-files" type="button">SAVES &amp; DATA&hellip;<small>Preferences, storage &amp; restore points</small></button>
         <button id="pm-open-credits" type="button">ABOUT &amp; CREDITS&hellip;<small>Data sources, licences &amp; notices</small></button>
@@ -1289,7 +1289,7 @@
               <li>Apex 26 &middot; CC0 &middot; 6 model items in the asset pack</li>
             </ul>
           </details>
-          <p class="adv-help" data-help="keep">Full licence texts ship beside each component (the links above) and in THIRD-PARTY-NOTICES, in the project&rsquo;s repository and inside the desktop and Android apps. The Android app also includes Capacitor 9.1.1 (MIT), Capacitor Filesystem 9.0.0 (MIT) and Capacitor Share 9.0.2 (MIT).</p>
+          <p class="adv-help" data-help="keep">Full licence texts ship beside each component (the links above) and in THIRD-PARTY-NOTICES, in the project&rsquo;s repository and inside the desktop and Android apps. The Android app also includes Capacitor 9.2.0 (MIT), Capacitor Filesystem 9.0.0 (MIT) and Capacitor Share 9.0.2 (MIT).</p>
           <!-- /@gen-notices:credits -->
         </section>
 
@@ -1477,35 +1477,12 @@
         <section id="pm-panel-files" class="pm-group" role="region" aria-labelledby="dlg-settings" hidden>
           <details id="daily-history" class="adv-help" data-help="keep" style="grid-column:1 / -1;min-width:0">
             <summary class="adv-more-btn">DAILY HISTORY · RECENT DAYS</summary>
-            <p id="daily-history-note">Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
+            <p>Up to 7 saved days and 4 classes per day on this device. Class numbers are local to each day, not a comparison across days. Historical medals are not available.</p>
             <ul id="daily-history-list" style="overflow-wrap:anywhere"><li>No saved Daily laps yet. Complete a valid Daily lap to start your history.</li></ul>
           </details>
         </section>
         <section id="pm-panel-controls" class="pm-group" role="region"
           aria-labelledby="dlg-settings" hidden>
-<details id="adv-feel-details">
-    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
-    <div role="group" aria-label="Steering feel">
-    <div class="adv-item">
-      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
-        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
-      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
-    </div>
-    <div class="adv-item">
-      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
-        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
-        <div>
-          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
-          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
-          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
-        </div>
-      </div>
-      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
-    </div>
-    </div>
-    </details>
-<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Response curves, dead zones &amp; steering bias</small></button>
-
           <!-- Every preference on this sheet is a SETTING ROW (js/ui/setting-row.js):
                LABEL on the left, ‹ VALUE › on the right, one line at every UI
                SIZE. The value is a native select (tap = the platform picker with
@@ -1536,6 +1513,29 @@
             <summary>Compare throttle modes</summary>
             <p class="adv-help" data-help="keep">HOLD keeps your thumb on GAS. LATCH makes GAS a switch &mdash; tap once for full throttle, tap again to lift. AUTO drives the throttle for you so you only steer and brake &mdash; less tiring over a long race, and the way TOUCH steering has always worked.</p>
           </details>
+<details id="adv-feel-details">
+    <summary id="adv-feel-sum" class="adv-more-btn">FEEL · NORMAL</summary>
+    <div role="group" aria-label="Steering feel">
+    <div class="adv-item">
+      <div id="pm-feel" class="set-row" role="group" aria-labelledby="pm-feel-label">
+        <span class="tune-label" id="pm-feel-label" data-i18n="pause.steering">STEERING</span>
+        <div>
+          <button id="pm-feel-prev" type="button" data-step="-1" aria-label="Previous steering">&lsaquo;</button>
+          <select id="pm-feel-sel" aria-labelledby="pm-feel-label"></select>
+          <button id="pm-feel-next" type="button" data-step="1" aria-label="Next steering">&rsaquo;</button>
+        </div>
+      </div>
+      <p class="adv-help">Overall steering feel, from forgiving and stable to sharp and direct. CUSTOM means the ADVANCED sliders moved off a named step.</p>
+    </div>
+    <div class="adv-item">
+      <label class="tune-row"><span class="tune-label">TILT SENSITIVITY <b id="pm-tiltsimple-v">8</b></span>
+        <input id="pm-tiltsimple" type="range" min="1" max="10" step="1" value="8" aria-label="Tilt sensitivity"></label>
+      <p class="adv-help">How sharply the car answers your phone tilt. Higher = less tilt needed for full lock (more sensitive); lower = relaxed, bigger tilts.</p>
+    </div>
+    </div>
+    </details>
+<button id="pm-advanced">ADVANCED INPUT &amp; HANDLING&hellip;<small>Overall speed, response curves &amp; dead zones</small></button>
+
           <div id="pm-mirror" class="set-row" role="group" aria-labelledby="pm-mirror-label">
             <span class="tune-label" id="pm-mirror-label">LEFT-HANDED</span>
             <div>
@@ -1943,7 +1943,7 @@
           <details id="pm-general" class="pm-renderer-sub">
           <summary class="adv-more-btn" id="pm-general-sum">GENERAL · SPEED UNITS &amp; HELP TEXT</summary>
           <div id="pm-general-body" role="group" aria-label="General appearance">
-          <button id="pm-general-jump" type="button" class="adv-more-btn" data-settings-jump="appearance" data-jump-target="pm-uitheme-sel">THEME, ACCENTS, SIZES &amp; CONTRAST are in MENU · GLOBAL &rsaquo;</button>
+          <button id="pm-general-jump" type="button" class="adv-more-btn" data-settings-jump="appearance" data-jump-target="pm-uitheme-sel">THEME, SIZE &amp; CONTRAST IN APPEARANCE &rsaquo;</button>
           <div id="pm-units" class="set-row" role="group" aria-labelledby="pm-units-label">
             <span class="tune-label" id="pm-units-label">SPEED UNITS</span>
             <div>
@@ -2037,7 +2037,7 @@
          come from the element for free, and the JS handler in
          steer-tuning.js only has to play the click sound. -->
     <details id="adv-details">
-    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">ADVANCED</summary>
+    <summary id="adv-more" class="adv-more-btn" aria-expanded="false" aria-controls="adv-extra">INPUT TUNING &amp; CAR HANDLING</summary>
     <div id="adv-extra">
     <h3 class="adv-sec">TILT INPUT <span>how phone motion becomes steering (tilt mode)</span></h3>
     <div class="adv-item">
@@ -2413,61 +2413,83 @@
         <p id="as-p-note" class="as-note"></p>
         <h3 class="adv-sec">PITCH CURVE</h3>
         <p class="as-note">How the note climbs with the revs. Each readout is a trim percentage on that control (100&nbsp;=&nbsp;1&times;). TEAM profile is your manufacturer&rsquo;s factory mix, so the numbers are not all 100&nbsp;&mdash; PITCH, REV&nbsp;RANGE, SUB and DEPTH follow the team sound. RESET&nbsp;TO&nbsp;TEAM&nbsp;SOUND restores that profile. IDLE is the bottom, PITCH shifts the whole note, REV&nbsp;RANGE the spread to the limiter, CURVE how early it rises.</p>
-        <label class="tune-row"><span class="tune-label">IDLE <b id="as-t-idle-v">100</b></span>
-          <input id="as-t-idle" type="range" min="0" max="22" step="1" value="10" aria-label="Idle pitch"></label>
-        <label class="tune-row"><span class="tune-label">PITCH <b id="as-t-pitch-v">85</b></span>
-          <input id="as-t-pitch" type="range" min="0" max="120" step="1" value="25" aria-label="Engine pitch"></label>
-        <label class="tune-row"><span class="tune-label">REV RANGE <b id="as-t-range-v">130</b></span>
-          <input id="as-t-range" type="range" min="0" max="380" step="1" value="110" aria-label="Rev range"></label>
-        <label class="tune-row"><span class="tune-label">CURVE <b id="as-t-curve-v">100</b></span>
-          <input id="as-t-curve" type="range" min="0" max="42" step="1" value="12" aria-label="Rev curve bend: low hangs low and climbs late, high rises early"></label>
+        <b id="as-t-idle-v">100</b>
+          <input id="as-t-idle" type="range" min="0" max="22" step="1" value="10" aria-label="Idle pitch" data-tone-label="IDLE">
+        <b id="as-t-pitch-v">85</b>
+          <input id="as-t-pitch" type="range" min="0" max="120" step="1" value="25" aria-label="Engine pitch" data-tone-label="PITCH">
+        <b id="as-t-range-v">130</b>
+          <input id="as-t-range" type="range" min="0" max="380" step="1" value="110" aria-label="Rev range" data-tone-label="REV RANGE">
+        <b id="as-t-curve-v">100</b>
+          <input id="as-t-curve" type="range" min="0" max="42" step="1" value="12" aria-label="Rev curve bend: low hangs low and climbs late, high rises early" data-tone-label="CURVE">
         <h3 class="adv-sec">CHARACTER</h3>
         <p class="as-note">The engine&rsquo;s timbre: GRAVEL is low-rev roughness, DETUNE a thicker, less pure note, BRIGHTNESS the treble, SUB the low-octave weight.</p>
-        <label class="tune-row"><span class="tune-label">GRAVEL LEVEL <b id="as-t-gravel-v">100</b></span>
-          <input id="as-t-gravel" type="range" min="0" max="80" step="1" value="20" aria-label="Low-rev roughness"></label>
-        <label class="tune-row"><span class="tune-label">DETUNE <b id="as-t-detune-v">0</b></span>
-          <input id="as-t-detune" type="range" min="0" max="80" step="1" value="0" aria-label="Engine detune"></label>
-        <label class="tune-row"><span class="tune-label">BRIGHTNESS <b id="as-t-bright-v">100</b></span>
-          <input id="as-t-bright" type="range" min="0" max="220" step="1" value="70" aria-label="Engine brightness"></label>
-        <label class="tune-row"><span class="tune-label">SUB LEVEL <b id="as-t-sub-v">25</b></span>
-          <input id="as-t-sub" type="range" min="0" max="80" step="1" value="5" aria-label="Sub-octave weight"></label>
+        <b id="as-t-gravel-v">100</b>
+          <input id="as-t-gravel" type="range" min="0" max="80" step="1" value="20" aria-label="Low-rev roughness" data-tone-label="GRAVEL LEVEL">
+        <b id="as-t-detune-v">0</b>
+          <input id="as-t-detune" type="range" min="0" max="80" step="1" value="0" aria-label="Engine detune" data-tone-label="DETUNE">
+        <b id="as-t-bright-v">100</b>
+          <input id="as-t-bright" type="range" min="0" max="220" step="1" value="70" aria-label="Engine brightness" data-tone-label="BRIGHTNESS">
+        <b id="as-t-sub-v">25</b>
+          <input id="as-t-sub" type="range" min="0" max="80" step="1" value="5" aria-label="Sub-octave weight" data-tone-label="SUB LEVEL">
         <h3 class="adv-sec">LIMITER</h3>
         <p class="as-note">The rev-limiter cut: DEPTH is how hard it chops, RATE how fast, PITCH SAG how far the note dips on each cut.</p>
-        <label class="tune-row"><span class="tune-label">DEPTH <b id="as-t-lim-v">225</b></span>
-          <input id="as-t-lim" type="range" min="0" max="60" step="1" value="45" aria-label="Rev limiter chop depth"></label>
-        <label class="tune-row"><span class="tune-label">RATE <b id="as-t-limrate-v">80</b></span>
-          <input id="as-t-limrate" type="range" min="0" max="26" step="1" value="4" aria-label="Rev limiter chop rate"></label>
-        <label class="tune-row"><span class="tune-label">PITCH SAG <b id="as-t-limsag-v">0</b></span>
-          <input id="as-t-limsag" type="range" min="0" max="80" step="1" value="0" aria-label="Rev limiter pitch sag on each cut"></label>
+        <b id="as-t-lim-v">225</b>
+          <input id="as-t-lim" type="range" min="0" max="60" step="1" value="45" aria-label="Rev limiter chop depth" data-tone-label="DEPTH">
+        <b id="as-t-limrate-v">80</b>
+          <input id="as-t-limrate" type="range" min="0" max="26" step="1" value="4" aria-label="Rev limiter chop rate" data-tone-label="RATE">
+        <b id="as-t-limsag-v">0</b>
+          <input id="as-t-limsag" type="range" min="0" max="80" step="1" value="0" aria-label="Rev limiter pitch sag on each cut" data-tone-label="PITCH SAG">
         <h3 class="adv-sec">BOOST</h3>
         <p class="as-note">While ERS deploys: LEVEL is the electric whine and whoosh, REV LIFT how far the note rises.</p>
-        <label class="tune-row"><span class="tune-label">LEVEL <b id="as-t-boost-v">112</b></span>
-          <input id="as-t-boost" type="range" min="0" max="400" step="1" value="112" aria-label="ERS deploy whine and whoosh level"></label>
-        <label class="tune-row"><span class="tune-label">REV LIFT <b id="as-t-boostlift-v">100</b></span>
-          <input id="as-t-boostlift" type="range" min="0" max="16" step="1" value="4" aria-label="Engine pitch lift while deploying"></label>
+        <b id="as-t-boost-v">112</b>
+          <input id="as-t-boost" type="range" min="0" max="400" step="1" value="112" aria-label="ERS deploy whine and whoosh level" data-tone-label="LEVEL">
+        <b id="as-t-boostlift-v">100</b>
+          <input id="as-t-boostlift" type="range" min="0" max="16" step="1" value="4" aria-label="Engine pitch lift while deploying" data-tone-label="REV LIFT">
         <h3 class="adv-sec">LAYERS</h3>
         <p class="as-note">The sounds stacked on the engine. The sliders set their levels; the switches under them mute a layer entirely.</p>
-        <label class="tune-row"><span class="tune-label">TURBO LEVEL <b id="as-t-whine-v">62</b></span>
-          <input id="as-t-whine" type="range" min="0" max="400" step="1" value="62" aria-label="Turbo whine and wastegate level"></label>
-        <label class="tune-row"><span class="tune-label">HARVEST LEVEL <b id="as-t-harvest-v">100</b></span>
-          <input id="as-t-harvest" type="range" min="0" max="80" step="1" value="20" aria-label="MGU-K harvest whirr level"></label>
-        <label class="tune-row"><span class="tune-label">WIND LEVEL <b id="as-t-wind-v">100</b></span>
-          <input id="as-t-wind" type="range" min="0" max="80" step="1" value="20" aria-label="Airflow level"></label>
-        <label class="tune-row"><span class="tune-label">TYRES LEVEL <b id="as-t-tyres-v">100</b></span>
-          <input id="as-t-tyres" type="range" min="0" max="80" step="1" value="20" aria-label="Tyre screech level"></label>
-        <label class="tune-row"><span class="tune-label">BRAKES LEVEL <b id="as-t-brakes-v">100</b></span>
-          <input id="as-t-brakes" type="range" min="0" max="80" step="1" value="20" aria-label="Brake roar level"></label>
-        <label class="tune-row"><span class="tune-label">SHIFT LEVEL <b id="as-t-shift-v">100</b></span>
-          <input id="as-t-shift" type="range" min="0" max="60" step="1" value="20" aria-label="Gear-shift crack level"></label>
-        <label class="tune-row"><span class="tune-label">RIVALS LEVEL <b id="as-t-rivals-v">100</b></span>
-          <input id="as-t-rivals" type="range" min="0" max="80" step="1" value="20" aria-label="Rival engine level"></label>
-        <label class="tune-row"><span class="tune-label">SPACE LEVEL <b id="as-t-rev-v">100</b></span>
-          <input id="as-t-rev" type="range" min="0" max="16" step="1" value="4" aria-label="Circuit reverb amount"></label>
-        <label class="tune-row"><span class="tune-label">OVERRUN LEVEL <b id="as-t-ovr-v">100</b></span>
-          <input id="as-t-ovr" type="range" min="0" max="16" step="1" value="4" aria-label="Off-throttle crackle"></label>
+        <b id="as-t-whine-v">62</b>
+          <input id="as-t-whine" type="range" min="0" max="400" step="1" value="62" aria-label="Turbo whine and wastegate level" data-tone-label="TURBO LEVEL">
+        <b id="as-t-harvest-v">100</b>
+          <input id="as-t-harvest" type="range" min="0" max="80" step="1" value="20" aria-label="MGU-K harvest whirr level" data-tone-label="HARVEST LEVEL">
+        <b id="as-t-wind-v">100</b>
+          <input id="as-t-wind" type="range" min="0" max="80" step="1" value="20" aria-label="Airflow level" data-tone-label="WIND LEVEL">
+        <b id="as-t-tyres-v">100</b>
+          <input id="as-t-tyres" type="range" min="0" max="80" step="1" value="20" aria-label="Tyre screech level" data-tone-label="TYRES LEVEL">
+        <b id="as-t-brakes-v">100</b>
+          <input id="as-t-brakes" type="range" min="0" max="80" step="1" value="20" aria-label="Brake roar level" data-tone-label="BRAKES LEVEL">
+        <b id="as-t-shift-v">100</b>
+          <input id="as-t-shift" type="range" min="0" max="60" step="1" value="20" aria-label="Gear-shift crack level" data-tone-label="SHIFT LEVEL">
+        <b id="as-t-rivals-v">100</b>
+          <input id="as-t-rivals" type="range" min="0" max="80" step="1" value="20" aria-label="Rival engine level" data-tone-label="RIVALS LEVEL">
+        <b id="as-t-rev-v">100</b>
+          <input id="as-t-rev" type="range" min="0" max="16" step="1" value="4" aria-label="Circuit reverb amount" data-tone-label="SPACE LEVEL">
+        <b id="as-t-ovr-v">100</b>
+          <input id="as-t-ovr" type="range" min="0" max="16" step="1" value="4" aria-label="Off-throttle crackle" data-tone-label="OVERRUN LEVEL">
+        <h3 class="adv-sec">TRACK &amp; MENU SOUNDS</h3>
+        <p class="as-note">Kerb pitch changes the entry thud and rumble tone. The bumps still follow car speed. Use TEST RACE MIX to hear a kerb before the upshift. Weather covers rain, spray and thunder. Race alerts include start lights, lap, finish and penalty tones.</p>
+        <b id="as-t-engine-v">100</b>
+          <input id="as-t-engine" type="range" min="0" max="40" step="1" value="20" aria-label="Engine core level" data-tone-label="ENGINE CORE LEVEL">
+        <b id="as-t-kerb-v">100</b>
+          <input id="as-t-kerb" type="range" min="0" max="40" step="1" value="20" aria-label="Kerb level" data-tone-label="KERB LEVEL">
+        <b id="as-t-kerb-pitch-v">100</b>
+          <input id="as-t-kerb-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Kerb pitch" data-tone-label="KERB PITCH">
+        <b id="as-t-crowd-v">100</b>
+          <input id="as-t-crowd" type="range" min="0" max="40" step="1" value="20" aria-label="Crowd level" data-tone-label="CROWD LEVEL">
+        <b id="as-t-weather-v">100</b>
+          <input id="as-t-weather" type="range" min="0" max="40" step="1" value="20" aria-label="Weather level" data-tone-label="WEATHER LEVEL">
+        <b id="as-t-impact-v">100</b>
+          <input id="as-t-impact" type="range" min="0" max="40" step="1" value="20" aria-label="Impact level" data-tone-label="IMPACT LEVEL">
+        <b id="as-t-alerts-v">100</b>
+          <input id="as-t-alerts" type="range" min="0" max="40" step="1" value="20" aria-label="Race alerts level" data-tone-label="RACE ALERTS LEVEL">
+        <b id="as-t-alert-pitch-v">100</b>
+          <input id="as-t-alert-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Race alerts pitch" data-tone-label="RACE ALERTS PITCH">
+        <b id="as-t-menu-v">100</b>
+          <input id="as-t-menu" type="range" min="0" max="40" step="1" value="20" aria-label="Menu clicks level" data-tone-label="MENU CLICKS LEVEL">
+        <b id="as-t-menu-pitch-v">100</b>
+          <input id="as-t-menu-pitch" type="range" min="0" max="30" step="1" value="10" aria-label="Menu clicks pitch" data-tone-label="MENU CLICKS PITCH">
         <!-- Layer switches. Each names a real node in the engine graph, so an
              off layer is silent rather than merely quiet. -->
-        <div id="as-layer-row" class="opt-row" role="group" aria-label="Engine layers">
+        <div class="opt-row" role="group" aria-label="Engine layers">
           <button id="as-l-whine" class="opt-btn" type="button" aria-pressed="true">TURBO</button>
           <button id="as-l-harvest" class="opt-btn" type="button" aria-pressed="true">HARVEST</button>
           <button id="as-l-ers" class="opt-btn" type="button" aria-pressed="true">ERS</button>
@@ -2480,6 +2502,9 @@
           <button id="as-l-rivals" class="opt-btn" type="button" aria-pressed="true">RIVALS</button>
           <button id="as-l-reverb" class="opt-btn" type="button" aria-pressed="true">SPACE</button>
           <button id="as-l-overrun" class="opt-btn" type="button" aria-pressed="true">OVERRUN</button>
+          <button id="as-l-kerb" class="opt-btn" type="button" aria-pressed="true">KERB</button>
+          <button id="as-l-crowd" class="opt-btn" type="button" aria-pressed="true">CROWD</button>
+          <button id="as-l-weather" class="opt-btn" type="button" aria-pressed="true">WEATHER</button>
         </div>
         <button id="as-t-reset" class="adv-more-btn" type="button">RESET TO TEAM SOUND</button>
       </details>
@@ -2510,24 +2535,13 @@
            reads dataset.spState off #as-sp-wrap; tag-agnostic, untouched). -->
       <details id="as-sp-wrap" class="as-sec">
         <summary class="adv-more-btn" id="as-sp-sum">SPOTIFY · OFF</summary>
-        <!-- autocapitalize/autocorrect off: a client id is 32 hex characters and
-             a phone keyboard will happily capitalise and "fix" it. -->
-        <label class="tune-row"><span class="tune-label">CLIENT ID</span>
-          <input id="as-sp-id" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="paste your Spotify app client id" aria-label="Spotify client ID"></label>
-        <div class="opt-row">
-          <button id="as-sp-save" class="opt-btn" type="button">SAVE</button>
-          <button id="as-sp-connect" class="opt-btn" type="button">CONNECT</button>
-          <button id="as-sp-disconnect" class="opt-btn" type="button">DISCONNECT</button>
-        </div>
-        <!-- HOW TO PLAY. REMOTE drives Spotify on a device you already have
-             (phone, laptop) over the Web API — no DRM, no SDK, works on iOS.
-             IN BROWSER makes this tab the player via the Web Playback SDK,
-             which iOS Safari cannot run at all. -->
         <div class="opt-row" role="group" aria-label="Spotify playback mode">
           <button id="as-sp-mode-remote" class="opt-btn" type="button">REMOTE</button>
           <button id="as-sp-mode-browser" class="opt-btn" type="button">IN BROWSER</button>
         </div>
-        <p class="as-note">REMOTE plays through the Spotify app on your phone or computer &mdash; open it once so OPEN PLAYER can pick it. IN BROWSER plays here, but needs desktop Chrome/Edge/Firefox.</p>
+        <p class="as-note">IN BROWSER plays here. REMOTE controls an available Spotify device. Choose another music source to stop automatic reconnect.</p>
+        <p class="as-note" role="status"><b id="as-sp-status">not configured</b></p>
+        <p class="as-note"><b id="as-sp-now">&mdash;</b></p>
         <!-- WHAT TO PLAY and WHERE. The playlist and device pickers live only in
              the player sheet (#sp-playlist2 / #sp-device2): one home, not two
              copies with the same handlers (#2847). PLAY here resumes whatever
@@ -2537,23 +2551,31 @@
           <button id="as-sp-pause" class="opt-btn" type="button">&#10074;&#10074; PAUSE</button>
           <button id="as-sp-next" class="opt-btn" type="button">&#9197; NEXT</button>
         </div>
-        <!-- CHECK ACCOUNT asks Spotify's own API which of the two invisible
-             causes is the real one: plan (GET /me -> product) or a token with no
-             streaming permission. Without it both surface as one opaque error. -->
-        <button id="as-sp-check" class="adv-more-btn" type="button">CHECK ACCOUNT</button>
         <!-- The full player (art, progress, shuffle/repeat, device volume,
              playlist search) lives in its own sheet — too much to inline here,
              and worth keeping. It is reached from beside the settings that
              enable it rather than from a permanently-greyed pause-menu button. -->
         <button id="as-sp-open" class="adv-more-btn" type="button" disabled>&#9835; OPEN PLAYER&hellip;</button>
-        <p class="as-note">Status: <b id="as-sp-status">not configured</b></p>
-        <p class="as-note">Playing: <b id="as-sp-now">&mdash;</b></p>
-        <!-- The setup rules are static, so they live here rather than being
-             burned into the live status line. -->
-        <p class="as-note">Personal use only. Needs Spotify <b>Premium</b> (not Mini/Lite), your own app at developer.spotify.com, and your account on that app&rsquo;s user allowlist. Register this exact Redirect URI on it:</p>
-        <p class="as-note"><b id="as-sp-uri" class="sp-uri">&mdash;</b></p>
-        <p class="as-note">CONNECT sends you to Spotify to sign in and reloads the game on the way back &mdash; do it from the menu, not mid-race. This panel reopens when you return.</p>
-        <p class="as-note">Running it locally? Serve from <b>http://127.0.0.1:&lt;port&gt;/</b> &mdash; Spotify rejects <b>localhost</b> as a redirect URI.</p>
+        <details id="as-sp-setup" open>
+          <summary class="adv-more-btn">CLIENT ID &amp; SIGN-IN</summary>
+          <label class="tune-row"><span class="tune-label">CLIENT ID</span>
+            <input id="as-sp-id" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Paste your Spotify app client ID" aria-label="Spotify client ID"></label>
+          <div class="opt-row">
+            <button id="as-sp-save" class="opt-btn" type="button">SAVE</button>
+            <button id="as-sp-connect" class="opt-btn" type="button">CONNECT</button>
+          </div>
+          <p class="as-note">Personal use only. Requires Spotify Premium, your own app at developer.spotify.com and an account on its allowlist.</p>
+          <p class="as-note">Register this exact redirect URI in your Spotify app settings.</p>
+          <p id="as-sp-uri" class="as-note sp-uri">&mdash;</p>
+          <p class="as-note">Connect from the menu. Signing in reloads the game and reopens these settings.</p>
+          <p class="as-note">For local play, use http://127.0.0.1:&lt;port&gt;/ instead of localhost.</p>
+        </details>
+        <!-- CHECK ACCOUNT is an action, styled like OPEN PLAYER (adv-more-btn,
+             no disclosure arrow); DISCONNECT stays a row button. -->
+        <button id="as-sp-check" class="adv-more-btn" type="button">CHECK ACCOUNT</button>
+        <div class="opt-row">
+          <button id="as-sp-disconnect" class="opt-btn" type="button">DISCONNECT</button>
+        </div>
       </details>
       </div>
         </section>
@@ -2785,7 +2807,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="co-title">END OF SEASON</h2></div>
     <div class="sheet-body pane" id="co-body"></div>
-    <div class="sheet-foot" id="co-foot">
+    <div class="sheet-foot">
       <button id="co-back" autofocus class="bigbtn alt" type="button">DECIDE LATER</button>
     </div>
   </div>
@@ -2801,7 +2823,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="cg-title">HOW CAREER WORKS</h2></div>
     <div class="sheet-body pane" id="cg-body"></div>
-    <div class="sheet-foot" id="cg-foot">
+    <div class="sheet-foot">
       <button id="cg-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -2811,7 +2833,7 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="ch-title">CAREER HISTORY</h2></div>
     <div class="sheet-body pane" id="ch-body"></div>
-    <div class="sheet-foot" id="ch-foot">
+    <div class="sheet-foot">
       <button id="ch-back" autofocus class="bigbtn alt" type="button">BACK</button>
     </div>
   </div>
@@ -3495,10 +3517,10 @@
       <div>
         <span class="cs-pan-lbl" aria-hidden="true">WINGS</span>
         <div id="cs-wing-views" role="group" aria-label="Wing framings">
-          <button type="button" id="cs-wing-front" class="cs-view-btn" data-cs-view="wingFront"
+          <button type="button" class="cs-view-btn" data-cs-view="wingFront"
                   title="Frame the FRONT wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the front wing">FRONT</button>
-          <button type="button" id="cs-wing-rear" class="cs-view-btn" data-cs-view="wingRear"
+          <button type="button" class="cs-view-btn" data-cs-view="wingRear"
                   title="Frame the REAR wing from a three-quarter angle — the best view of its elements opening"
                   aria-label="View the rear wing">REAR</button>
         </div>
@@ -3730,7 +3752,7 @@
         <dt>QUALIFYING</dt>
         <dd>Championship weekends start with a flying lap. DRIVE MY LAP sets your own time; SIMULATE calculates one. The result sets your starting grid.</dd>
         <dt>DATA HUB</dt>
-        <dd>Real Formula 1 schedules, standings and results. RACE IT replays a real Grand Prix: JUMP IN at any lap in a real driver&rsquo;s seat, or WATCH it or its HIGHLIGHTS recreated.</dd>
+        <dd>Find Formula 1 schedules, standings and results. Open WATCH &amp; DRIVE to replay a Grand Prix. WATCH the race, see HIGHLIGHTS or JUMP IN at any lap as a driver.</dd>
         <dt>TRACK DESIGNER</dt>
         <dd>Design your own circuit: RANDOMISE or DRAW a loop, drag points, stamp corners, pick a theme, then SAVE and RACE it. Red checks block saving — FIX repairs them. Share a circuit as a link.</dd>
         <dt>GARAGE</dt>
@@ -3755,21 +3777,7 @@
 <dialog id="spotifypanel" class="screen dim" data-esc-close="sp-close" aria-labelledby="dlg-spotify" hidden>
   <div id="spotifypanel-inner" class="sheet">
     <div class="sheet-head"><h2 id="dlg-spotify">SPOTIFY</h2></div>
-    <div class="sheet-body pane">
-      <div class="sp-now">
-        <img id="sp-art" class="sp-art" alt="" hidden>
-        <div class="sp-now-txt">
-          <div id="sp-title" class="sp-title">&mdash;</div>
-          <div id="sp-artist" class="sp-artist"></div>
-          <div id="sp-on" class="sp-on"></div>
-        </div>
-      </div>
-      <div class="sp-bar" aria-hidden="true"><div id="sp-bar-fill" class="sp-bar-fill"></div></div>
-      <div class="opt-row">
-        <button id="sp-prev" class="opt-btn" type="button" aria-label="Previous track">&#9198;</button>
-        <button id="sp-toggle" class="opt-btn" type="button" aria-label="Play or pause">&#9654;</button>
-        <button id="sp-fwd" class="opt-btn" type="button" aria-label="Next track">&#9197;</button>
-      </div>
+    <div id="sp-pane" class="sheet-body pane">
       <!-- Two setting rows (js/ui/setting-row.js). Was a ringed SHUFFLE toggle
            beside a `REPEAT: OFF` word button — two grammars in one row. -->
       <div id="sp-shuffle" class="set-row" role="group" aria-labelledby="sp-shuffle-label">
@@ -3788,22 +3796,14 @@
           <button id="sp-repeat-next" type="button" data-step="1" aria-label="Next repeat">&rsaquo;</button>
         </div>
       </div>
-      <label class="tune-row"><span class="tune-label">DEVICE VOLUME <b id="sp-vol-v">&mdash;</b></span>
-        <input id="sp-vol" type="range" min="0" max="100" step="5" value="50" aria-label="Spotify device volume"></label>
-      <p id="sp-vol-note" class="as-note"></p>
-
-      <h3 class="adv-sec">PLAY FROM</h3>
-      <label class="tune-row"><span class="tune-label">YOUR PLAYLISTS</span>
-        <select id="sp-playlist2" aria-label="Spotify playlist"></select></label>
-      <input id="sp-search" type="search" placeholder="search playlists&hellip;" aria-label="Search Spotify playlists"
-             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <div id="sp-results" class="music-list"></div>
+      <label class="tune-row" id="sp-vol-row" hidden><span class="tune-label">DEVICE VOLUME <b id="sp-vol-v">&mdash;</b></span>
+        <input id="sp-vol" type="range" min="0" max="100" step="5" value="50" aria-label="Spotify device volume" aria-describedby="sp-vol-note"></label>
+      <p id="sp-vol-note" class="as-note" role="status"></p>
 
       <h3 class="adv-sec">DEVICE</h3>
       <label class="tune-row"><span class="tune-label">PLAYING ON</span>
         <select id="sp-device2" aria-label="Spotify device"></select></label>
       <button id="sp-refresh2" class="adv-more-btn" type="button">&#8635; REFRESH DEVICES</button>
-      <p id="sp-status2" class="as-note"></p>
     </div>
     <div class="sheet-foot"><button id="sp-close" autofocus class="bigbtn alt" type="button">CLOSE</button></div>
   </div>

@@ -73,21 +73,10 @@ const TorqueDrill = (function () {
 
   /** The live card: one instruction line, the store and the push, and RETRY. Render-only. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-torque-guide";
-    root.hidden = true;
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-torque-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
-    const copy = document.createElement("div");
-    copy.append(task, readout, retry);
-    root.append(copy);
-    document.body.append(root);
+    // The shared chrome (#12622): #learn-torque-guide / #learn-torque-retry. Text only, so the card's canvas goes.
+    const { root, scope, task, readout, retry, copy } = DrillCard.liveCard("torque", port);
+    scope.remove();
+    copy.append(retry);
     let next = 0;
     function draw() {
       if (G.state !== "race") { root.hidden = true; return false; }

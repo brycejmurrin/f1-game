@@ -19,7 +19,7 @@
     // The pit complex (TrackPit): the STREET one, on +1 where this def's pit
     // art has always stood (the real lane is on the inside — a survey-track
     // job with the grandstands and the Caspian exclusion, not a key flip).
-    pit: { mode: "street", side: 1 },
+    pit: { side: 1 },
     lengthKm: 6,
     tyreSeverity: 0.82,  // Long straights, low lateral deg; one-stop Baku band below Monaco 1.01 (Pirelli previews)
     baseHW: 6,

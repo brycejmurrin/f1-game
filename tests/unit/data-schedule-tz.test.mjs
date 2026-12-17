@@ -162,7 +162,7 @@ test("F1API.schedule preserves Jolpica weekend session dates and times", async (
   const noop = () => {};
   const apiCtx = vm.createContext({
     F1Transport: { create: () => ({
-      request: () => Promise.resolve(body), cancelAll: noop, cacheEntryT: noop,
+      request: () => Promise.resolve(body), cancelAll: noop,
       staleMark: noop, staleSince: noop, forget: noop
     }) }
   });

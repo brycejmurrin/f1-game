@@ -92,10 +92,10 @@ function harness() {
     sessionDrivers: () => liveAnswer("drivers", []),
     fastestLap: () => defer("fastestLap", null),
     driverStandings: () => defer("driverStandings", []), constructorStandings: () => defer("constructorStandings", []),
-    weather: () => liveAnswer("weather", null),
+    liveWeather: () => liveAnswer("weather", { value: null, cursor: null }),
     livePositions: () => liveAnswer("pos", { values: [], cursor: null }),
     liveIntervals: () => liveAnswer("int", { values: {}, cursor: null }),
-    cancelAll() {}, cacheEntryT: () => null,
+    cancelAll() {},
   };
   const ctx = vm.createContext({ I18n: i18nStub(), document, F1API, Log: { info() {}, warn() {} }, navigator: { onLine: true }, queueMicrotask, console,
     Date, localStorage: { length: 0, key: () => null, getItem: () => null }, setTimeout, clearTimeout, Teams: { LIST: [] },

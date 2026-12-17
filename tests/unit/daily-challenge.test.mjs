@@ -39,11 +39,12 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
     const G = { player, teamIdx: Teams.LIST.indexOf(team), driverIdx: 0, seed: 37,
       store: { rev: 1, get: (k, d) => d }, getTeamParts: () => saved, getLiveryId: () => "default",
       gfx: { createMesh: data => ({ serial: ++builds, ...data }), freeMesh() {} } };
-    const ctx = vm.createContext({ G, Parts, Teams, els: { hud: { dataset: {} } }, Float32Array, CarMesh: {},
+    const ctx = vm.createContext({ G, Parts, Teams, Float32Array, CarMesh: {},
       Log: { info() {}, warn() {} },
       Car3D: { ...Car3D, build: (c1, c2, o) => ({ ids: { ...Car3D.appearanceParts(o.parts, o.livery)._ids },
         kind: o.cockpit ? "cockpit" : o.silhouette ? "shadow" : "body" }) },
       CockpitOpts: { haloSize: () => 2, body: () => "full" }, Input: { setSteerSpeedRef() {} },
+      els: { hud: { dataset: {} } },   // recomputePlayerMods tags the HUD powertrain
       Tracks: { SEASON: [{ id: "fixture" }], LIST: [{ id: "fixture" }] },
       getTeamParts: () => saved, getLiveryId: () => "default",
       SetupTune: { mods() {}, BB_REF: 0.5, brakeBias() {}, balance() {}, aero() {} },
@@ -640,6 +641,13 @@ test("stop() resumes the sim stream where the Daily found it (G.simSeed(seed, st
   assert.equal(stream, 123456, "the stream is back where race 1 left it");
 });
 
+// ShareCard.extension from the real module, so the daily stubs name files the way the game does.
+const realExtension = (() => {
+  const sb = vm.createContext({ Object, Array, String, Number, Math, Promise, setTimeout, clearTimeout });
+  vm.runInContext(readFileSync(join(ROOT, "js/share/share-card.js"), "utf8"), sb, { filename: absSrc("js/share/share-card.js") });
+  return vm.runInContext("ShareCard", sb).extension;
+})();
+
 // #5821: the share-card stack rides LAZY_RESULTS_SHEET (off the boot wall). Daily shareCard() loads that
 // group through GameResults.ensureLoaded before painting, instead of throwing "unavailable" at the title.
 test("shareCard() loads the lazy share-card group before rendering, and the stack is off the boot wall", async () => {
@@ -649,7 +657,7 @@ test("shareCard() loads the lazy share-card group before rendering, and the stac
   ctx.GameResults = { ensureLoaded: () => {
     loads++;
     ctx.ShareCardData = { fromDaily: () => ({ link: null }) };
-    ctx.ShareCard = { render: () => Promise.resolve({ type: "image/png" }), deliver: (blob, name) => { delivered.push(name); return Promise.resolve("shared"); } };
+    ctx.ShareCard = { render: () => Promise.resolve({ type: "image/png" }), extension: realExtension, deliver: (blob, name) => { delivered.push(name); return Promise.resolve("shared"); } };
     return Promise.resolve(true);
   } };
   assert.equal(await d.shareCard("gold"), "shared");
@@ -673,6 +681,7 @@ test("shareCard passes retry and reports a blocked Web Share (#7923)", async () 
   ctx.ShareCardData = { fromDaily: () => ({ link: "https://example.test/daily" }) };
   ctx.ShareCard = {
     render: () => Promise.resolve({ type: "image/png" }),
+    extension: realExtension,
     deliver: (_blob, name, opts) => { delivered.push({ name, opts }); return Promise.resolve("blocked"); },
   };
   assert.equal(await d.shareCard("gold"), "blocked");
@@ -682,6 +691,25 @@ test("shareCard passes retry and reports a blocked Web Share (#7923)", async () 
   assert.equal(delivered[0].opts.url, "https://example.test/daily");
   assert.equal(delivered[0].opts.text.split(" · ").at(-1), "GOLD");
   assert.equal(delivered[0].name.slice(0, 12), "apex26-daily");
+});
+
+// #12544: ShareCard.render re-encodes a card over its byte budget as JPEG; the daily card must
+// then be delivered under a .jpg name, not the hard-coded .png it used to carry.
+test("shareCard names the file by the rendered blob's type: JPEG → .jpg, PNG → .png (#12544)", async () => {
+  for (const [type, ext] of [["image/jpeg", ".jpg"], ["image/png", ".png"]]) {
+    const { d, ctx } = load();
+    const names = [];
+    ctx.ShareCardData = { fromDaily: () => ({ link: null }) };
+    ctx.ShareCard = {
+      render: () => Promise.resolve(new Blob([new Uint8Array(4)], { type })),
+      extension: realExtension,
+      deliver: (_blob, name) => { names.push(name); return Promise.resolve("shared"); },
+    };
+    assert.equal(await d.shareCard("gold"), "shared");
+    assert.equal(names.length, 1);
+    assert.equal(names[0].startsWith("apex26-daily-"), true, names[0]);
+    assert.equal(names[0].endsWith(ext), true, type + " → " + names[0]);
+  }
 });
 
 // #8619 PIN, captured on tip 4802e27d before the Evening Run landed: the daily plan and its

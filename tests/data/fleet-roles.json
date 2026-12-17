@@ -26,6 +26,15 @@
         "planner": {
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
+        },
+        "groomer": {
+          "env": "worker",
+          "model": "sonnet",
+          "purpose": "a TASK groom-<scope> on the open issue queue (#12728, Bryce 2026-12-16): reads the tree, writes only issue labels, closes and its one ledger (skill fleet references/groomer.md fixes those powers); runs in the worker environment on sonnet"
+        },
+        "retro": {
+          "env": "worker",
+          "purpose": "a TASK retro-<window> (#12728, Bryce 2026-12-16): runs in the worker environment on the inherited model; skill fleet references/retro.md (retro-stats.mjs, one retro issue and one report comment)"
         }
       }
     },
@@ -53,6 +62,15 @@
         "planner": {
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
+        },
+        "groomer": {
+          "env": "worker",
+          "model": "sonnet",
+          "purpose": "a TASK groom-<scope> on the open issue queue (#12728, Bryce 2026-12-16): reads the tree, writes only issue labels, closes and its one ledger (skill fleet references/groomer.md fixes those powers); runs in the worker environment on sonnet"
+        },
+        "retro": {
+          "env": "worker",
+          "purpose": "a TASK retro-<window> (#12728, Bryce 2026-12-16): runs in the worker environment on the inherited model; skill fleet references/retro.md (retro-stats.mjs, one retro issue and one report comment)"
         }
       }
     },
@@ -80,6 +98,15 @@
         "planner": {
           "env": "worker",
           "purpose": "a read-only planner TASK plan-<area>-<n> on a hunt staging issue (#10219): runs in the worker environment on the inherited model; brief.mjs spec --planner --issue <n> writes its spec (env: planner), so `brief.mjs role planner` resolves"
+        },
+        "groomer": {
+          "env": "worker",
+          "model": "sonnet",
+          "purpose": "a TASK groom-<scope> on the open issue queue (#12728, Bryce 2026-12-16): reads the tree, writes only issue labels, closes and its one ledger (skill fleet references/groomer.md fixes those powers); runs in the worker environment on sonnet"
+        },
+        "retro": {
+          "env": "worker",
+          "purpose": "a TASK retro-<window> (#12728, Bryce 2026-12-16): runs in the worker environment on the inherited model; skill fleet references/retro.md (retro-stats.mjs, one retro issue and one report comment)"
         }
       }
     }

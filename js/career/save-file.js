@@ -526,6 +526,7 @@ const SaveFile = (function () {
     return out;
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, download, settingsView, toStorage, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
-    FILE_CAP, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, download, settingsView, toStorage, MAX_BYTES, FILE_CAP,
+    /* test seam (#12680): no js/ or tools/ reader; the save-file unit tests pin the format with these */
+    ttlbVersion, FORMAT, V, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();

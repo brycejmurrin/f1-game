@@ -478,7 +478,7 @@ body[data-width="narrow"] [data-nextgp="countdown"] { grid-column: 1; grid-row: 
 /* Hide local time on very narrow phones to save vertical space */
 body[data-width="narrow"] .dh-race-time { display: none; }
 .dh-race-next { background: color-mix(in oklab, var(--red) 10%, transparent); border-radius: var(--r-md); }
-.dh-chip-next { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: var(--red); color: var(--ink-on-accent); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
+.dh-chip-next { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: var(--red-fill); color: var(--ink-on-accent); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
 .dh-chip-sprint { font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4); background: #4a4a9a; color: var(--ink-on-accent); padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5); border-radius: var(--r-sm); }
 
 /* standings */
@@ -596,7 +596,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-table tbody tr[aria-expanded] > td:first-child::before { content: "\25B8"; display: inline-block; width: 1.1em; text-align: center; vertical-align: middle; line-height: 1; opacity: 0.7; transition: transform var(--dur-2-slow); }
 .dh-table tbody tr[aria-expanded="true"] > td:first-child::before { transform: rotate(90deg); opacity: 1; }
 .dh-table tbody tr[aria-expanded="true"] { background: var(--wash-subtle); }
-.dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: var(--wash-subtle); }
+.dh-table tbody tr.dh-lap-board > td { padding: 0 0 calc(var(--gap) * 0.5) calc(var(--gap) * 1.2); background: color-mix(in oklab, var(--text) 3%, transparent); }
 @media (prefers-reduced-motion: reduce) { .dh-table tbody tr[aria-expanded] > td:first-child::before { transition: none; } }
 .dh-td-pos { width: 26px; text-align: right; color: var(--dim); }
 /* chip + driver name side by side in the driver cell */
@@ -707,7 +707,6 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 :root[data-look-datahub-stripes="on"] #datahub .dh-table tbody tr:nth-child(even):not(.dh-cut, .dh-lap-board, .dh-lr-p1, .dh-lr-p2, .dh-lr-p3, [aria-expanded="true"]) {
   background: color-mix(in oklab, var(--plate) 50%, transparent);
 }
-
 /* live */
 .dh-livecard, .dh-card.dh-livecard { display: flex; flex-direction: column; gap: calc(var(--gap) / 3); }
 .dh-live-title { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--gap) * 0.5); font-size: var(--fs-4); font-weight: 800; font-style: italic; color: var(--text); }
@@ -746,7 +745,6 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
   flex: 0 0 auto; width: 8ch; /* +###.### */
   text-align: right; white-space: nowrap; overflow: hidden;
 }
-
 /* weather */
 .dh-weather { margin: calc(var(--gap) * 0.5) 0 var(--gap); }
 /* min(...) floors throughout — see #sel-teams in css/menus.css: `minmax(90px,
@@ -755,7 +753,6 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-wx-cell { background: var(--plate); border-radius: var(--r-md); padding: 8px 10px; }
 .dh-wx-label { font-size: var(--fs-1); letter-spacing: var(--ls-4); color: var(--dim); }
 .dh-wx-value { font-size: var(--fs-5); font-weight: 700; color: var(--text); margin-top: calc(var(--gap) / 6); }
-
 /* ---------- telemetry tab ---------- */
 .dh-driverpick { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 10px; }
 .dh-dchip {
@@ -780,19 +777,12 @@ body[data-width="narrow"] .dh-dchip > span { display: none; }
   background: #07070c; border: 1px solid var(--card-line);
   border-radius: var(--r-md); display: block;
   cursor: ew-resize;
-  /* The trace is SCRUBBED by dragging it (js/data/telemetry.js attachScrub), and
-     without this the drag is not ours to have: the hub's .dh-content scroller
-     claims a touch that starts here, Safari fires pointercancel, and the panel
-     scrolls while the cursor stays put. setPointerCapture does not prevent
-     that — only touch-action does. */
+  /* Keep chart drags with attachScrub instead of Safari’s parent scroller. */
   touch-action: none;
 }
 .dh-canvas.dh-map {
   cursor: default;
-  /* --svhz, not dvh: this canvas lives inside the zoomed .dh-card (the
-     card's own header says heights here use the compensated units), and dvh
-     is explicitly not the house unit (tokens.css). The plain 320px first
-     line stays as the no-var fallback. */
+  /* --svhz compensates for popup zoom. */
   max-width: 320px; max-width: min(320px, calc(42 * var(--svhz)));
   margin: 0 auto;
   aspect-ratio: 1 / 1;
@@ -831,10 +821,16 @@ body[data-density="compact"] .dh-canvas.dh-map { max-width: 220px; }
   button.dh-legend-item:hover { background: var(--plate); }
 }
 button.dh-legend-item:active { background: var(--wash-hover); }
-.dh-legend-item.dh-off { opacity: 0.35; }
-.dh-legend-item.dh-legend-static { cursor: default; font-style: italic; }
-/* a colour key is not a target: no chip tap floor, so the map key stays a few short lines */
-.dh-legend-item.dh-legend-static { min-height: 0; min-width: 0; }
+.dh-legend-item.dh-off { opacity: 0.65; }
+.dh-leg-group:has([aria-pressed="true"]) { border-color: var(--plate-line); background: var(--wash-subtle); }
+.dh-legend-item.dh-legend-static { cursor: default; font-style: italic; min-height: 0; min-width: 0; }
+.dh-tpopup .dh-legend > button.dh-codechip { min-width: var(--chip-h); min-height: var(--chip-h); }
+.dh-legend > button.dh-off { opacity: .55; text-decoration: line-through; }
+body[data-width] .dh-legend:has(button.dh-codechip) { column-gap: calc(var(--gap) / 3); }
+@media (pointer: coarse) {
+  .dh-tpopup :is(.dh-trestart, .dh-ratebtn, button.dh-legend-item), #datahub .dh-dchip { min-width: var(--chip-h); justify-content: center; }
+  #datahub .dh-lane-x, [data-braking-duel] summary { min-height: var(--chip-h); min-width: var(--chip-h); }
+}
 /* compare-mode legend group: [LABEL][solid chip][dashed chip] — the label
    toggles both lines, each chip toggles that driver's line */
 .dh-leg-group {
@@ -847,33 +843,37 @@ button.dh-legend-item:active { background: var(--wash-hover); }
 .dh-leg-line { border-left: 1px solid var(--wash-hover); }
 .dh-leg-line .dh-legend-dot { width: 14px; }
 .dh-legend-dot { width: 10px; height: 3px; border-radius: var(--r-xs); display: inline-block; }
-
 /* ---------- lap-replay transport + gauge dashboard ---------- */
 /* the three live-tab control strips share one flex-centre statement */
 .dh-transport, .dh-livecontrols, .dh-class-head { display: flex; align-items: center; }
 .dh-transport { gap: calc(var(--gap) * 2 / 3); margin: calc(var(--gap) * 0.5) 0; flex-wrap: wrap; row-gap: calc(var(--gap) * 0.5); }
-.dh-tbtn {
-  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-3);
-  padding: 7px 14px; border-radius: var(--r-pill);
-  background: var(--plate);
-  border: 1px solid var(--plate-line);
-  color: var(--text);
+.dh-tbtn, .dh-ratebtn {
+  font-weight: 800; border-radius: var(--r-pill);
+  background: var(--plate); border: 1px solid var(--plate-line); color: var(--text);
 }
+.dh-tbtn { font-size: var(--fs-micro); letter-spacing: var(--ls-3); padding: 7px 14px; }
+[data-braking-duel] { padding: var(--gap); background: var(--wash-subtle); border-radius: var(--r-md); font-size: var(--fs-2); }
+[data-braking-duel] summary { cursor: pointer; font-weight: 800; padding-block: calc(var(--gap) / 2); }
+[data-braking-duel] > div:first-of-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-block: var(--gap); }
+[data-braking-duel] > div:first-of-type .dh-pick-select { width: 100%; max-width: none; margin-top: calc(var(--gap) / 3); }
+[data-braking-duel] table { width: 100%; table-layout: fixed; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+[data-braking-duel] td { text-align: center; }
+[data-braking-duel] th:first-child { text-align: start; }
+[data-braking-duel] .dh-tbtn { width: 100%; white-space: normal; padding-inline: calc(var(--gap) / 3); }
+[data-braking-duel] small { display: block; color: var(--steel); font-size: var(--fs-micro); margin-top: var(--gap); }
 .dh-trestart { padding: 7px var(--gap); }
 .dh-trates { display: flex; gap: calc(var(--gap) / 3); }
-.dh-ratebtn {
-  font-size: var(--fs-2); font-weight: 800;
-  padding: calc(var(--gap) * 0.5) 10px; border-radius: var(--r-pill);
-  background: var(--plate);
-  border: 1px solid var(--plate-line);
-  color: var(--text);
-}
-.dh-thint { font-size: var(--fs-2); color: var(--steel); font-style: italic; margin-left: auto; }
-/* On very narrow portrait, hide the scrub hint to keep transport on one row */
-body[data-width="narrow"] .dh-thint { display: none; }
+.dh-ratebtn { font-size: var(--fs-2); padding: calc(var(--gap) * 0.5) 10px; }
+[data-chart-seek] { display: flex; align-items: center; gap: calc(var(--gap) / 2); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+[data-chart-seek] .dh-tbtn { min-width: var(--chip-h); font-size: var(--fs-4); }
+.dh-thint { margin-left: auto; color: var(--dim); font-size: var(--fs-1); }
+body:is([data-density="compact"], [data-width="narrow"]) .dh-thint, [data-track-focus] [data-chart-seek] { display: none; }
+body[data-width] .dh-telem-main .dh-transport .dh-tplay { min-width: max(var(--chip-h), 5.4em); padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
+[data-chart-time] { min-width: 7ch; text-align: center; }
+[data-chart-time][data-sector]::before { content: attr(data-sector); display: block; font-weight: 700; }
+.dh-tpopup .dh-canvas:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
 .dh-onboard.dh-tplaying { background: #2a6df0; border-color: #2a6df0; color: var(--ink-on-accent); }
 .dh-delta { max-width: 600px; height: auto; margin-top: -2px; }
-
 .dh-dash {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(68px, 100%), 1fr)); gap: calc(var(--gap) * 2 / 3);
   margin: calc(var(--gap) * 0.5) 0 calc(var(--gap) * 2 / 3); padding: 10px var(--gap);
@@ -895,16 +895,9 @@ body[data-width="narrow"] .dh-thint { display: none; }
 .dh-gbar2 { height: 5px; margin-top: calc(var(--gap) * 0.25); }
 .dh-gfill2 { opacity: 0.6; }
 .dh-gdrs-pill.dh-gdrs2 { font-size: var(--fs-2); opacity: 0.85; }
-/* SIGN CONVENTION, shared with the lane board below. The telemetry module
-   computes both deltas as `timeAtDist(other, d) - t` and comments both
-   ">0: … is behind", so dh-pos is the SLOWER side on each. These two were the
-   wrong way round — the TELEMETRY tab's compare gauge painted the trailing
-   driver green and the leading one red — while the lane-board pair fifty lines
-   down, keyed on the identical expression, had it right. Keep them matched;
-   delta-sign-colour asserts it. */
+/* Like the lane board, a positive gap means the comparison driver is behind. */
 .dh-gdelta.dh-pos { color: var(--slower-ink); }   /* behind the compare reference */
 .dh-gdelta.dh-neg { color: var(--faster); }   /* ahead of it */
-
 /* ---------- live controls + sortable classification ---------- */
 .dh-livecontrols { gap: calc(var(--gap) * 2 / 3); margin-bottom: 10px; }
 .dh-livebtn {
@@ -943,15 +936,25 @@ body[data-width="narrow"] .dh-thint { display: none; }
   .dh-lane-x:hover { background: color-mix(in oklab, var(--red) 80%, transparent); border-color: var(--red); }
 }
 .dh-lane-clear { background: var(--wash-subtle); }
+[data-hub-part="lanes"] .dh-row { flex-wrap: wrap; gap: calc(var(--gap) / 2); }
+[data-hub-part="lanes"] .dh-row > .dh-tbtn { padding-inline: calc(var(--gap) / 2); white-space: nowrap; }
+[data-hub-part="lanes"] .dh-codechip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+body[data-width="narrow"] [data-hub-part="lanes"] .dh-row .dh-name { flex-basis: 38%; min-width: 0; overflow-wrap: anywhere; }
+body[data-width="narrow"] [data-hub-part="lanes"] .dh-row:has(.dh-tbtn)::after { content: ""; flex-basis: 100%; }
+body[data-width="narrow"] [data-hub-part="lanes"] button { order: 1; }
 /* the 3-4 lane readout board in the gauge column */
-.dh-laneboard { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.25); margin-top: calc(var(--gap) * 2 / 3); grid-column: 1 / -1; }
-.dh-laneboard-row { display: flex; align-items: center; gap: calc(var(--gap) * 0.5); font-size: var(--fs-2); }
-.dh-laneboard-code { font-weight: 800; letter-spacing: var(--ls-2); min-width: 34px; }
-.dh-laneboard-spd { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.9; }
-.dh-laneboard-dl {
-  min-width: 46px; text-align: right; font-variant-numeric: tabular-nums;
-  color: var(--dim);
-}
+.dh-laneboard { grid-column: 1 / -1; line-height: 1.2; font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.dh-laneboard > small { display: block; text-align: center; }
+.dh-laneboard-row { padding-block: calc(var(--gap) / 4); border-top: 1px solid var(--plate-line); }
+.dh-laneboard-row > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: calc(var(--gap) / 3); }
+.dh-laneboard-row > div + div > span { flex: 1; text-align: center; }
+.dh-laneboard-row :is(.dh-gbar, .dh-gfill) { display: block; height: 0.28em; }
+.dh-laneboard-code { font-weight: 800; }
+.dh-laneboard-row[data-filtered] { opacity: .6; }
+.dh-laneboard-spd { margin-left: auto; }
+.dh-laneboard-dl { min-width: 5ch; text-align: right; color: var(--dim); }
+body[data-width="narrow"] .dh-laneboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); column-gap: var(--gap); }
+body[data-width="narrow"] .dh-laneboard > small { grid-column: 1 / -1; }
 .dh-laneboard-dl.dh-pos { color: var(--slower-ink); }   /* behind the reference */
 .dh-laneboard-dl.dh-neg { color: var(--faster); }   /* ahead of the reference */
 .dh-live-updated { font-size: var(--fs-2); color: var(--steel); margin-left: auto; }
@@ -965,7 +968,6 @@ body[data-width="narrow"] .dh-thint { display: none; }
   border: 1px solid var(--plate-line);
   color: var(--text);
 }
-
 /* ---------- session picker (LIVE + TELEMETRY) ---------- */
 .dh-picker {
   display: flex; flex-wrap: wrap; gap: calc(var(--gap) * 2 / 3) var(--gap); align-items: flex-end;
@@ -1002,7 +1004,6 @@ body[data-width="narrow"] .dh-thint { display: none; }
   flex: 0 0 auto;
 }
 .dh-pill:disabled { opacity: 0.4; cursor: default; }
-
 /* ---------- TAP TARGETS ----------
    Every one of these is something you tap — a season, a driver, a sort order, a
    playback control, a legend trace. They were sized purely by their text and
@@ -1061,9 +1062,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 /* Narrow local width: selects take full width so they don't truncate names */
 body[data-width="narrow"] .dh-pick-field { width: 100%; }
 body[data-width="narrow"] .dh-pick-select { max-width: none; width: 100%; }
-
 body[data-width="narrow"] .dh-tab { font-size: var(--fs-1); padding: calc(var(--gap) * 0.5) 10px; }
-
 /* Dashboard metric cells can shrink below a label's min-content width on
    split-view phones. Let MAX SPEED / DISTANCE wrap inside their auto-fit cell
    instead of spilling into the neighbouring metric. */
@@ -1072,7 +1071,6 @@ body[data-width="narrow"] .dh-glabel {
   overflow-wrap: anywhere;
   line-height: 1.15;
 }
-
 /* Last Race: hide secondary columns before they can overflow. Driver, position,
    time/status, and points remain. Compact landscape is often still "wide" in
    --wide-at units, so density also drops TEAM. */
@@ -1082,16 +1080,13 @@ body[data-width="narrow"] .dh-th-grid,
 body[data-width="narrow"] .dh-td-grid { display: none; }
 body[data-density="compact"] .dh-th-team,
 body[data-density="compact"] .dh-td-team { display: none; }
-
 body[data-width="narrow"] .dh-table td,
 body[data-width="narrow"] .dh-table thead th { padding: calc(var(--gap) * 0.5) calc(var(--gap) / 3); }
 body[data-width="narrow"] .dh-td-time { width: auto; font-size: var(--fs-micro); }
 body[data-width="narrow"] .dh-td-pts { width: 28px; }
-
 body[data-density="compact"] .dh-row { padding: 4px 4px; font-size: var(--fs-2); }
 body[data-density="compact"] .dh-pts { min-width: 36px; }
 body[data-density="compact"] .dh-gap { min-width: 30px; margin-right: calc(var(--gap) / 2); }
-
 /* A 320px window (iPad Slide Over / Split View) leaves ~264 own px of row —
    the 150+100px LIVE floors and the 200px constructors floor clip behind
    .dh-content's overflow-x: hidden from ~110% UI SIZE up. Let the rows
@@ -1241,15 +1236,8 @@ body[data-density="compact"][data-width="wide"] {
 }
 
 /* ── Telemetry player popup ───────────────────────────── */
-/* A runtime <dialog> since round 11 — the SCRIM STAYS ON THE ELEMENT: the
-   dialog is stretched full-viewport (the UA sizes a dialog fit-content with
-   auto margins, hence the explicit margin/width/height, same lesson as
-   #track-detail), so backdrop-click targets the dialog itself and the paint
-   is identical to the old fixed div. ::backdrop is therefore silenced.
-   The closed-state rule is restated HERE because this file is @layer
-   overlays, which outranks components' generic dialog.screen:not([open])
-   guard — without it a closed-but-unhidden dialog lays out in the seam and
-   Chromium drops boxes on top-layer re-attach (the round-10 #customize bug). */
+/* The full-viewport dialog owns the scrim and outside taps. Keep the
+   closed rule in overlays so the generic component styles cannot reopen it. */
 .dh-tpopup {
   position: fixed; inset: 0; z-index: var(--z-popup);
   margin: 0; border: 0;
@@ -1258,26 +1246,18 @@ body[data-density="compact"][data-width="wide"] {
   background: rgba(4, 4, 8, 0.88);
   color: inherit;
   display: flex; align-items: center; justify-content: center;
-  /* Shared safe tokens, same as the hub and every other overlay — the raw
-     env() here could not be reached by the notch simulation and, paired with a
-     98vw card, left the trace panel poking under a landscape notch. */
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
 }
 .dh-tpopup:not([open]) { display: none; }
 .dh-tpopup::backdrop { background: none; }
 .dh-tpopup-card {
   width: min(860px, 100%);
-  /* The .dh-card treatment this popup never got: it is appended to #datahub
-     (a SIBLING of the zoomed card), so SETTINGS ▸ UI SIZE silently did not
-     apply to the whole telemetry screen — the exact A13/A14 defect the hub
-     card fixed. Fit-managed with the capped zoom var, and the svh family
-     divides by the zoom so heights stay a constant fraction of the screen. */
+  /* This dialog is a sibling of the scaled hub card, so apply the zoom here too. */
   zoom: var(--sheet-scale, var(--ui-scale));
   --fit-at: 240px;
   --svhz: calc(1svh / var(--sheet-scale, var(--ui-scale)));
   --tap-paint: max(24px, calc(var(--tap-paint-at) / var(--sheet-scale, var(--ui-scale))));
-  /* The dialog's own padding (--safe-*), so the centred card cannot outgrow its box: a cap on the raw insets was 8 px
-     taller than the box and hung 4 px under the home indicator once --safe-* stopped adding the gutter (#5201). */
+  /* Subtract the same safe-area gutters as the parent dialog. */
   max-height: calc(100 * var(--svhz) - (var(--safe-t) + var(--safe-b)) / var(--sheet-scale, var(--ui-scale)));
   background: var(--surf-1);
   border: 1px solid var(--card-line);
@@ -1290,9 +1270,6 @@ body[data-density="compact"][data-width="wide"] {
   display: flex; align-items: center; gap: 10px;
   padding: calc(var(--pad) * 0.5) calc(var(--gap) * 4 / 3);
   border-bottom: 1px solid var(--card-line);
-  /* Same paint as every .sheet-head — the popup keeps its denser padding and
-     its title+subtitle stack (the #cr-titlebar shape), but the wash is the
-     shared token, not a third hand-mixed gradient. */
   background: var(--grad-head);
   flex: 0 0 auto;
 }
@@ -1308,7 +1285,6 @@ body[data-density="compact"][data-width="wide"] {
   flex: 1; min-height: 0;
   display: flex; flex-direction: column;
   overflow-y: auto;
-  /* what .pane gives every other scroll region in the app */
   overscroll-behavior-y: contain; touch-action: manipulation;
 }
 
@@ -1317,19 +1293,42 @@ body[data-density="compact"][data-width="wide"] {
   display: flex; flex-direction: column; gap: 10px;
   padding: calc(var(--gap) * 7 / 6) calc(var(--gap) * 4 / 3);
 }
-/* Compact one-line driver headers inside the popup — swatch · name ·
-   sectors · lap time, so the chart gets the vertical space */
+[data-lap-strip] { display: flex; flex-wrap: wrap; gap: calc(var(--gap) / 2) var(--gap); }
+[data-lap-strip] > span {
+  display: inline-flex; align-items: center; gap: calc(var(--gap) / 2); white-space: nowrap;
+  font: 700 var(--fs-2) var(--font-hud); font-variant-numeric: tabular-nums;
+}
+[data-lap-strip] :is([data-lane="0"], [data-lane="1"]) .dh-swatch { width: 16px; height: 4px; }
+[data-lap-strip] [data-lane="1"] .dh-swatch { mask: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px); }
+[data-lap-strip] [data-lane="2"] .dh-swatch { border-radius: 50%; }
+[data-lap-strip] [data-lane="3"] .dh-swatch { transform: rotate(45deg); border-radius: 0; }
+[data-lap-strip] [data-lane="4"] .dh-swatch { clip-path: polygon(50% 0,100% 100%,0 100%); }
+[data-lap-strip] [data-lane="5"] .dh-swatch { border-radius: 0; }
+[data-lap-detail] { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+.dh-telem-main > .dh-transport { margin: 0; }
+.dh-telem-main > .dh-canvas { flex: none; }
+[data-chart-options] { display: flex; gap: calc(var(--gap) / 3); flex: 1 1 calc(12 * var(--fs-1)); margin-left: auto; max-width: 18em; min-width: 0; }
+.dh-transport [data-chart-layout] { min-width: max(var(--chip-h), 5.8em); letter-spacing: normal; white-space: nowrap; }
+body[data-width] .dh-telem-main [data-chart-preset] {
+  width: auto; margin-left: auto; font-size: var(--fs-1); font-weight: 700; border-color: var(--plate-line);
+  flex: 1 1 calc(6 * var(--fs-1)); max-width: 12em; padding-inline: calc(var(--gap) / 3);
+}
+[data-chart-rate], [data-track-focus] .dh-transport :is([data-chart-preset], [data-chart-options]) { display: none; }
+body:is([data-density="compact"], [data-width="narrow"]) .dh-tpopup-body:not([data-track-focus]) .dh-transport {
+  .dh-trates:has(+ [data-chart-rate]) { display: none; }
+  [data-chart-rate] { display: block; flex: none; width: max(var(--tap-paint), 4em); padding-inline: calc(var(--gap) / 3); font-size: var(--fs-1); }
+}
+body[data-density="compact"] .dh-telem-main [data-chart-seek] { gap: calc(var(--gap) / 6); }
+body[data-density="compact"] [data-track-toolbar] .dh-tbtn { padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
+body[data-width="narrow"] [data-chart-seek] { margin-left: auto; }
+body[data-density="compact"] .dh-telem-main .dh-transport { gap: calc(var(--gap) / 3); }
+body[data-width="narrow"] .dh-telem-main .dh-transport .dh-tbtn { padding-inline: calc(var(--gap) / 2); }
 .dh-tpopup .dh-livecard { gap: calc(var(--gap) / 6); }
 .dh-tpopup .dh-live-title { font-size: var(--fs-micro); }
 .dh-tpopup .dh-live-sub { font-size: var(--fs-1); }
 .dh-thead { display: flex; align-items: center; gap: calc(var(--gap) * 0.5); min-width: 0; }
 .dh-thead .dh-swatch { width: 10px; height: 10px; }
-/* The lane's NAME wins the squeeze. Both of these ellipsise, so the only
-   question is which one loses characters first — and "George Russel" is a
-   worse thing to show than a clipped sector string the numbers below already
-   repeat. `flex: 1 1 0` on the sector strip gives it a basis of ZERO, so it
-   claims only leftover space instead of joining the initial distribution and
-   dragging the name down with it. */
+/* Sector text gets only the remaining space after driver and lap time. */
 .dh-tname { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dh-tsect { font-family: var(--font-hud); font-variant-numeric: tabular-nums;
   flex: 1 1 0; min-width: 0; margin-left: auto;
@@ -1348,15 +1347,12 @@ body[data-density="compact"][data-width="wide"] {
   padding: 0 calc(var(--gap) * 4 / 3) calc(var(--gap) * 7 / 6);
 }
 body[data-width="narrow"] .dh-telem-main { padding: 10px var(--gap); gap: calc(var(--gap) * 2 / 3); }
-/* A phone: the lane header is two lines, not one squeezed into ellipses
-   ("PRIMARY T…  S1 22.456 …"). Name and lap time on the first; the role and
-   the sectors wrap under them (the ::after is the line break). */
+/* Phone headers put the role and sector splits on a second line. */
 body[data-width="narrow"] .dh-thead { flex-wrap: wrap; row-gap: 0; }
 body[data-width="narrow"] .dh-thead::after { content: ""; order: 1; flex-basis: 100%; }
 body[data-width="narrow"] .dh-thead .dh-tlap { margin-left: auto; }
 body[data-width="narrow"] .dh-thead .dh-tsect { order: 2; flex: 0 1 auto; margin-left: 0; text-align: left; }
 body[data-width="narrow"] .dh-telem-side { padding: 0 var(--gap) 10px; gap: calc(var(--gap) * 2 / 3); }
-
 /* Wide local viewport: chart left, gauges + map right. Compact chrome stays
    density-keyed so UI SIZE 200% on a landscape phone still tightens the header. */
 body[data-width="wide"] {
@@ -1374,30 +1370,25 @@ body[data-width="wide"] {
   }
 }
 body[data-width="wide"][data-density="compact"] {
-  .dh-telem-main { padding: 10px var(--gap); gap: 7px; }
-  .dh-telem-side { width: 200px; padding: 10px var(--gap); gap: 8px; }
+  .dh-telem-main { padding: calc(var(--gap) / 3) var(--gap); gap: calc(var(--gap) / 3); }
+  .dh-tpopup-card:has([data-driver-filter]) [data-lap-strip] { display: none; }
+  .dh-telem-side { width: min(240px, 28%); padding: calc(var(--gap) / 2); gap: calc(var(--gap) / 2); }
   .dh-telem-side .dh-canvas.dh-map { max-width: 176px; }
-  .dh-telem-side .dh-dash { gap: 5px; padding: 8px 10px; }
+  .dh-telem-side .dh-dash { gap: calc(var(--gap) / 2); padding: calc(var(--gap) * 2 / 3); margin: 0; }
   .dh-telem-side .dh-gval { font-size: var(--fs-2); }
   .dh-telem-side .dh-glabel { font-size: var(--fs-micro); }
-  /* Short landscape phone: the body is the one scroller (a column that scrolled
-     on its own hid the map legend behind the card edge), the chart takes the
-     free width, and the readout is two fixed columns whose labels wrap. */
+  /* Short landscape shares a scroller so the map legend stays reachable. */
   .dh-tpopup-body { overflow-y: auto; align-items: flex-start; overscroll-behavior-y: contain; touch-action: manipulation; }
   .dh-telem-main { overflow: visible; }
   .dh-telem-side { overflow: visible; }
   .dh-telem-main .dh-canvas, .dh-telem-main .dh-delta { max-width: none; }
   .dh-telem-side .dh-dash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* The readout labels wrap instead of colliding with their neighbour column. */
 .dh-telem-side .dh-glabel { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; letter-spacing: var(--ls-1); }
 @media (pointer: fine), (min-height: 600px) {   /* gap 21: desktop only, see the .dh-card rule */
 body[data-width="wide"][data-density="normal"] {
   .dh-telem-main { padding: var(--gap) calc(var(--gap) * 7 / 6); }
-  .dh-telem-side { width: 340px; padding: var(--gap) calc(var(--gap) * 7 / 6); }
-  /* --svhz, not dvh — same correction as the base rule this overrides: this
-     canvas lives inside the zoomed .dh-card, and a raw 42dvh at 200% painted
-     672 of 800 physical px for a sidebar mini-map (intended: 336). */
+  .dh-telem-side { width: min(340px, 32%); padding: var(--gap) calc(var(--gap) * 7 / 6); }
   .dh-telem-side .dh-canvas.dh-map { max-width: min(100%, calc(42 * var(--svhz))); }
   .dh-telem-main .dh-canvas { max-width: none; }
   .dh-tpopup-card { width: min(1280px, 96vw); max-width: none; }
@@ -1419,11 +1410,9 @@ body[data-density="compact"] {
   .dh-tpopup .dh-close { width: var(--tap-paint); height: var(--tap-paint); font-size: var(--fs-4); border-radius: var(--r-sm); }
   .dh-tpopup .dh-legend { gap: calc(var(--gap) * 0.25) 8px; font-size: var(--fs-1); margin-top: -4px; }
   .dh-tpopup .dh-legend-item { padding: 2px 4px; }
-  .dh-tpopup .dh-transport { gap: 5px; flex-wrap: nowrap; margin: 2px 0; }
-  .dh-tpopup .dh-thint { display: none; }
+  .dh-tpopup .dh-transport { gap: calc(var(--gap) / 2); flex-wrap: wrap; margin: 0; }
   .dh-tpopup .dh-tbtn { padding: 5px calc(var(--pad) * 0.5); font-size: var(--fs-micro); }
 }
-
 /* Solid hub card for prefers-reduced-transparency / prefers-contrast (the
    remedy css/components.css gives `.sheet`). Restated here because this file's
    @layer overlays outranks components, so the base `.dh-card { background:
@@ -1436,7 +1425,6 @@ body[data-density="compact"] {
    opaque too, instead of staying the translucent --panel over the live circuit
    (UI scaling contract gap 23). */
 :root[data-ui-contrast="high"] .dh-card { background: var(--surf-1); }
-
 /* Short landscape: ONE CHROME ROW — title, the tab strip, ⋯, ✕ — and the strip
    is the row's one scroller (UI scaling contract gap 15). Wrapped destinations
    ate the schedule on 844×390; tall portrait keeps the 3-column grid
@@ -1502,7 +1490,6 @@ body[data-density="compact"] [data-xscroll] :is(th:first-child, .dh-td-pos) {
     width: min(1080px, 100%);
   }
 }
-
 /* Track-focused telemetry reuses the native popup, cursor and playback loop. */
 [data-track-seek] { display: none; }
 body[data-width] .dh-tpopup-body[data-track-focus] { flex-direction: column; overflow-y: auto; overscroll-behavior: contain; align-items: stretch; }
@@ -1510,11 +1497,11 @@ body[data-width] [data-track-focus] .dh-telem-main { flex: none; overflow: visib
 body[data-width] [data-track-focus] .dh-telem-main > :not(.dh-transport) { display: none; }
 body[data-width] [data-track-focus] .dh-transport { margin: 0; }
 [data-track-focus] .dh-transport > :is(button, .dh-trates) { flex: none; white-space: nowrap; }
-body[data-width] [data-track-focus] .dh-thint { display: none; }
 body[data-width] [data-track-focus] [data-track-seek] { display: flex; align-items: center; gap: var(--gap); width: 100%; min-width: 0; }
 [data-track-seek] input { flex: 1; min-width: 0; min-height: var(--tap-paint); }
 [data-track-time] { font-variant-numeric: tabular-nums; }
-[data-track-toolbar], [data-track-map-frame] { display: contents; }
+[data-track-map-frame] { display: contents; }
+[data-track-toolbar] { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: calc(var(--gap) / 2); }
 [data-track-toolbar] > [data-map-zoom-controls] { display: none; }
 body[data-width] .dh-tpopup-card:has(.dh-tpopup-body[data-track-focus]) { width: 100%; height: 100%; }
 body[data-width] [data-track-focus] .dh-telem-side {
@@ -1542,7 +1529,6 @@ body[data-width] [data-track-focus] .dh-telem-side .dh-canvas.dh-map {
   width: 100%; height: 100%; min-height: 0; min-width: 0; max-width: none; aspect-ratio: auto; object-fit: fill;
 }
 [data-track-focus] [data-map-alignment] { flex-basis: 100%; }
-
 /* Keep the toolbar on one row and reserve space for the circuit note so the
    portrait map stays framed when the legend switches. */
 body[data-width="narrow"] [data-track-focus] [data-track-toolbar] {
@@ -1566,7 +1552,6 @@ body[data-width="narrow"] [data-track-focus] [data-map-scale] {
   line-height: 1.35;
 }
 body[data-width="narrow"] [data-track-focus] [data-map-scale] .dh-legend-item { padding: 0; }
-
 /* Wide maps get a rail for secondary controls. Each region remains addressable
    by Arrangement, and the track shares no rows with wrapping legends. */
 body[data-width="wide"] [data-track-focus] .dh-telem-side {
@@ -1611,38 +1596,88 @@ body[data-width="wide"][data-density="compact"] [data-track-focus] [data-map-sca
 [data-track-focus] .dh-telem-side > [data-hub-part] { display: none; }
 
 } /* @layer overlays */
-
 @layer overlays {
-  [data-telemetry-views] { display: flex; flex: none; gap: calc(var(--gap) / 3); }
-  [data-telemetry-views] > button { min-height: var(--tap-paint); white-space: nowrap; }
-  [data-telemetry-views] > [aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
-  body[data-width="narrow"] [data-telemetry-view-header] { flex-wrap: wrap; }
-  body[data-width="narrow"] [data-telemetry-views] { order: 1; width: 100%; }
-  .dh-tpopup[open] .dh-tpopup-body[data-telemetry-replay-view] {
-    flex-direction: column; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; touch-action: manipulation;
-    padding: 0 calc(var(--gap) * 4 / 3);
+  .dh-tpopup-hdr:has([data-driver-filter]) { position: relative; }
+  [data-driver-filter] { flex: none; }
+  [data-driver-filter] > button { white-space: nowrap; min-height: var(--tap-paint); }
+  [data-driver-filter] > [aria-expanded="true"] { background: var(--plate-on); border-color: var(--red); }
+  [data-driver-panel] {
+    position: absolute; top: 100%; right: 0; z-index: var(--z-transport); width: min(100%, 34rem);
+    max-height: calc(100 * var(--svhz) - 2 * var(--tap-paint) - 2 * var(--gap)); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surf-1); color: var(--text); padding: calc(var(--gap) * 2 / 3) var(--gap); border: 1px solid var(--card-line); border-radius: var(--r-md); box-shadow: var(--lift-2);
   }
-  .dh-tpopup-body > [data-telemetry-replay] { flex: none; }
+  body[data-width="wide"] [data-driver-panel] { max-height: calc(100 * var(--svhz) - var(--tap-paint) - 4 * var(--gap)); }
+  [data-driver-heading], [data-driver-actions] { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--gap) / 2); }
+  :is([data-driver-heading], [data-replay-heading]) button.dh-tbtn { min-width: var(--chip-h); }
+  [data-driver-panel] > small { display: block; color: var(--dim); font-size: var(--fs-1); }
+  [data-driver-list] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: calc(var(--gap) / 2) var(--gap); margin-block: calc(var(--gap) * 2 / 3); }
+  [data-driver-row] { display: grid; grid-template-columns: minmax(0, 1fr) max(var(--chip-h), 3.3em); gap: calc(var(--gap) / 3); }
+  [data-driver-row] .dh-codechip {
+    display: flex; align-items: center; gap: calc(var(--gap) / 2); min-height: var(--chip-h); flex-wrap: wrap;
+    color: var(--text); background: color-mix(in oklab, var(--driver-color) 12%, var(--surf-1)); border-left-color: var(--driver-color);
+    font: 700 var(--fs-3) var(--font-hud); font-variant-numeric: tabular-nums;
+  }
+  [data-driver-row] .dh-codechip > span { margin-left: auto; font-weight: 500; }
+  [data-driver-row] .dh-codechip::before { content: "✓"; font: bold var(--fs-2) system-ui; }
+  [data-driver-row] .dh-off::before { content: "−"; }
+  [data-driver-row] .dh-off, :is([data-lap-strip], [data-map-driver-key]) [data-filtered] { opacity: .65; text-decoration: line-through; }
+  [data-driver-row] [aria-disabled="true"] { cursor: default; border-style: dashed; }
+  [data-driver-ref] { display: grid; place-content: center; font-size: var(--fs-1); font-weight: 800; color: var(--dim); }
+  [data-driver-row] [data-driver-vs] { border-radius: var(--r-sm); padding-inline: 0; }
+  [data-driver-vs][aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
+  [data-driver-actions] button { flex: 1; padding-inline: calc(var(--gap) / 2); }
+  [data-telemetry-views] { display: flex; flex: none; gap: calc(var(--gap) / 3); }
+  [data-telemetry-views] > button { min-width: var(--chip-h); min-height: var(--tap-paint); white-space: nowrap; }
+  [data-telemetry-views] > [aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
+  body[data-width="narrow"] [data-telemetry-view-header] { flex-wrap: wrap; gap: calc(var(--gap) / 3); padding: calc(var(--gap) / 2); }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-tpopup-title { flex: 1 1 100%; min-width: 0; flex-direction: row; align-items: baseline; gap: var(--gap); font-size: var(--fs-2); }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-tpopup-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-close { margin-left: auto; }
+  body[data-width="narrow"] [data-telemetry-view-header] .dh-tbtn { padding-inline: calc(var(--gap) / 3); letter-spacing: normal; }
+  .dh-tpopup[open] .dh-tpopup-body[data-telemetry-replay-view], .dh-tpopup[open][data-replay-expanded] .dh-tpopup-body {
+    flex-direction: column; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; touch-action: manipulation;
+    padding: calc(var(--gap) / 2) var(--gap);
+  }
   .dh-tpopup-body > :is(.dh-telem-main, .dh-telem-side, [data-telemetry-replay])[hidden] { display: none; }
-  [data-telemetry-replay] { min-width: 0; width: 100%; padding-block: var(--gap); }
-  [data-telemetry-replay] .dh-transport { flex-wrap: wrap; }
-  [data-replay-actions] { padding-inline: calc(var(--gap) / 3); }
-  [data-replay-actions] > .bigbtn { flex: 1 1 0; width: auto; min-width: 0; margin: 0; font-size: var(--fs-2); padding: calc(var(--gap) / 2) var(--gap); }
-  [data-replay-fields] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--gap) * 2 / 3); margin-bottom: var(--gap); }
-  body[data-width="wide"] [data-replay-fields] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  [data-telemetry-replay] > label { min-width: 0; width: 100%; }
-  [data-telemetry-replay] input[type="range"] { width: 100%; min-width: 0; min-height: var(--tap-paint); accent-color: var(--red); touch-action: pan-y; }
-  [data-telemetry-replay] .dh-canvas { width: 100%; max-width: none; height: clamp(160px, calc(36 * var(--svhz)), 360px); touch-action: pan-y; }
+  .dh-tpopup-body > [data-telemetry-replay] { display: grid; flex: none; min-width: 0; grid-template-columns: minmax(0, 1fr); column-gap: var(--gap); }
+  [data-telemetry-replay] > *, [data-replay-options] > :not([data-replay-fields]) { grid-column: 1 / -1; min-width: 0; }
+  [data-telemetry-replay], [data-replay-map] { position: relative; }
+  [data-replay-stop] { position: absolute; right: var(--gap); bottom: var(--gap); }
+  body[data-width="wide"] .dh-tpopup-body > [data-telemetry-replay] { grid-template-columns: min(54%, 440px) minmax(0, 1fr); }
+  body[data-width="wide"] [data-telemetry-replay] > [data-replay-actions] { grid-area: 1 / 1; }
+  body[data-width="wide"] [data-replay-seek] { grid-area: 1 / 2; }
+  [data-replay-seek], [data-replay-heading] { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); font-variant-numeric: tabular-nums; }
+  [data-replay-seek] output { min-width: 8ch; white-space: nowrap; }
+  [data-replay-seek] label { flex: 1; min-width: 0; }
+  [data-telemetry-replay] input[type="range"] { width: 100%; min-width: 0; min-height: var(--tap-paint); margin: 0; accent-color: var(--red); touch-action: pan-y; }
+  [data-replay-actions] { padding-inline: calc(var(--gap) / 3); margin: 0; }
+  [data-replay-actions] > .bigbtn { flex: 1 1 0; width: auto; min-width: 0; margin: 0; font-size: var(--fs-1); padding: calc(var(--gap) / 3); overflow-wrap: anywhere; }
+  [data-replay-actions] > :is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--plate-on); border-color: var(--red); }
+  [data-replay-options]:not([hidden]) { position: absolute; grid-row: 2; inset: 0 auto auto 0; z-index: var(--z-transport); width: min(100%, 440px);
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); padding: var(--gap); background: var(--surf-1); border: 1px solid var(--card-line); border-radius: var(--r-md); box-shadow: var(--lift-2);
+    max-height: max(140px, calc(100 * var(--svhz) - 3 * var(--tap-paint) - 4 * var(--gap))); overflow-y: auto; overscroll-behavior: contain; }
+  [data-replay-options] [data-replay-fields] { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--gap) / 2); }
+  [data-replay-status] { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--gap) / 2); padding-block: calc(var(--gap) / 3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+  [data-replay-source] { margin-right: auto; color: var(--dim); }
+  body[data-width="narrow"] [data-replay-source] { flex-basis: 100%; }
+  body[data-width="narrow"] [data-replay-gap] { flex-basis: 30%; max-width: none; }
+  body[data-width="narrow"] [data-replay-status]:has(> :last-child:nth-child(5)) [data-replay-gap] { flex-basis: 45%; }
+  [data-replay-gap] { flex: 1 1 0; min-width: var(--chip-h); max-width: 11em; min-height: var(--chip-h); background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-sm); font: inherit; font-weight: 800; padding: 0; }
+  [data-replay-gap][aria-current="true"] { background: var(--plate-on); border-color: currentColor; }
+  [data-replay-gap]:not([data-inputs=""])::after { content: attr(data-inputs); display: block; font-size: var(--fs-micro); font-weight: 500; color: var(--text); }
+  [data-replay-gap]:disabled { opacity: .65; cursor: default; }
+  [data-telemetry-replay] .dh-canvas { width: 100%; max-width: none; height: clamp(160px, calc(66 * var(--svhz)), 840px); touch-action: pan-y; cursor: default; }
+  body[data-width="narrow"] [data-telemetry-replay] .dh-canvas { height: clamp(160px, calc(100 * var(--svhz) - 424px - var(--chip-h)), calc(58 * var(--svhz))); }
+  body[data-density="compact"] [data-telemetry-replay] .dh-canvas { height: max(140px, calc(100 * var(--svhz) - 212px - var(--chip-h))); }
+  [data-replay-expanded] .dh-tpopup-card { width: 100%; height: 100%; }
+  body[data-density="normal"] [data-replay-expanded] .dh-canvas { height: clamp(160px, calc(100 * var(--svhz) - 310px), calc(68 * var(--svhz))); }
+  body[data-width="narrow"] [data-replay-seek] { grid-row: 2; }
   [data-telemetry-replay] .dh-canvas[data-map-gestures="true"] { touch-action: none; cursor: grab; }
+  [data-replay-empty] { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--surf-1); padding: var(--gap); border-radius: var(--r-md); text-align: center; }
   [data-telemetry-replay] p { margin-block: calc(var(--gap) / 3); }
-  [data-replay-lanes] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--gap); }
-  [data-replay-expanded] .dh-tpopup-body { flex-direction: column; align-items: stretch; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; touch-action: manipulation; padding: var(--gap) calc(var(--gap) * 4 / 3); }
-  [data-replay-expanded] [data-telemetry-replay] { padding-block: 0; }
-  [data-replay-expanded] [data-telemetry-replay] > .dh-section { display: none; }
+  [data-replay-lanes] { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--gap); }
   /* Cycle 6: Light-theme hairlines, podium sticky cells, DRS/NEXT contrast, mobile NEXT GP 3+2 grid */
   .dh-tabs, .dh-race, .dh-row, .dh-table tbody tr, .dh-picker { border-color: var(--card-line); }
-  .dh-table tbody tr.dh-lap-board > td { background: color-mix(in oklab, var(--text) 3%, transparent); }
-  .dh-chip-next { background: var(--red-fill); }
   body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p1 .dh-td-pos { background: color-mix(in srgb, var(--gold) 10%, var(--panel)); }
   body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p2 .dh-td-pos { background: color-mix(in srgb, var(--silver) 10%, var(--panel)); }
   body[data-width="narrow"] [data-xscroll] .dh-table tbody tr.dh-lr-p3 .dh-td-pos { background: color-mix(in srgb, var(--bronze) 10%, var(--panel)); }

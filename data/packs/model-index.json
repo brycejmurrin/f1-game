@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Metadata-only pack model roles. placed = scenery bakedModel literals; nature_bake = reserved tree LODs (#1619/#3958); kit_catalog = Kenney Racing Kit not yet placed. file/md5 stay in assets/pack/manifest.json. Prune helper: js/assets/pack-index.mjs (adjacent to #4028, not overlapping GPU load paths).",
+  "note": "Metadata-only pack model roles. placed = scenery bakedModel literals; nature_bake = reserved tree LODs (#1619/#3958); kit_catalog = Kenney Racing Kit not yet placed. file/md5 stay in assets/pack/manifest.json. Diff helper: js/assets/pack-index.mjs (diffRoleIndex; the prune is rememberPack in js/render/shared/assets.js) (adjacent to #4028, not overlapping GPU load paths).",
   "roles": [
     "placed",
     "kit_catalog",

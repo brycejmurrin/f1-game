@@ -2,8 +2,8 @@
  *
  * P1: a pairing that throws (swap/acceptInvite/rtc) ends with a bad status and
  *     CONNECT enabled, never an unhandled rejection.
- * P2: normalisePlace filters by PLACE_IDS before it caps, so junk keys can't
- *     push the real entries out of a wheel file.
+ * P2: normalisePlace filters by PLACE_IDS, so junk keys can't push the real
+ *     entries out of a wheel file (the dead cap and re-check went in #12630).
  * P3: dispose() on a linked pad leaves no timer behind; the export set lost
  *     ARRANGE_MIN_PX and applyLayout (no reader outside the file).
  *
@@ -99,6 +99,28 @@ test("P2: 45 junk keys ahead of a real entry keep the real entry", () => {
   const out = PhonePadPage.normaliseLayout({ place }).place;
   assert.deepEqual(Object.keys(out), ["gas"]);
   assert.equal(out.gas.x, 5);
+});
+
+test("#12630: a typed bare code after a #pad=&relay= link drops the private relay", async () => {
+  const urls = [];
+  const href = "https://example.test/controller.html#pad=OLD234&relay=" + encodeURIComponent("https://relay.example.test");
+  const mk = () => PhonePad.pad(padDom(), { href, timers: fakeTimers(), deps: baseDeps({
+    privateRelay: () => false,
+    setSessionUrl: (u) => { urls.push(u); return true; },
+    rtc: () => NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(3) })[0],
+    swap: async () => { throw new Error("stop here"); },
+  }) });
+  const typed = mk();
+  try {
+    await typed.connect("abc234");
+    assert.deepEqual(urls, [null], "the typed public code clears the link's relay");
+  } finally { typed.dispose(); }
+  urls.length = 0;
+  const same = mk();
+  try {
+    await same.connect("old234");
+    assert.deepEqual(urls, ["https://relay.example.test"], "the link's own code keeps its relay");
+  } finally { same.dispose(); }
 });
 
 test("P3: dispose() on a linked pad leaves no pending timer and stops the rAF pump", async () => {

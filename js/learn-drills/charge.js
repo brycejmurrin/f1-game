@@ -37,7 +37,7 @@ const ChargeDrill = (function () {
 
   // ── the ledger (display-only) ───────────────────────────────────────────────
   /** A fresh ledger: per sector the energy (0..1 store) each class moved, and the clipped-harvest seconds. */
-  const ledger = () => ({ e: null, t: null, sec: [0, 1, 2].map(() => ({ deploy: 0, brake: 0, coast: 0, part: 0 })), clippedS: 0, exits: [null, null, null] });
+  const ledger = () => ({ e: null, t: null, sec: [0, 1, 2].map(() => ({ deploy: 0, brake: 0, coast: 0, part: 0 })), clippedS: 0, lastSec: 0 });
   /** Which flow the car is in, from flags it already carries. */
   function classOf(c) {
     if (c.deploying) return "deploy";
@@ -52,7 +52,6 @@ const ChargeDrill = (function () {
       L.sec[sec][classOf(c)] += e - L.e;
       if ((c.brakeDemand || 0) > 0.05 && e >= 1 - 1e-6) L.clippedS += Math.max(0, t - L.t);
     }
-    if (L.lastSec != null && sec !== L.lastSec) L.exits[L.lastSec] = L.e;   // the store as the car left that sector
     L.lastSec = sec;
     L.e = e;
     L.t = t;
@@ -72,11 +71,9 @@ const ChargeDrill = (function () {
       acc.e0 = +c.energy || 0;
       acc.plan = EnergyPlan.plan();
       acc.fc = EnergyPlan.forecast(acc.e0, 0, !!c.boostOn).rows.map(r => r.end);
-      acc.depS = 0;
       acc.prog0 = c.prog;
     }
     acc.prog = c.prog;
-    if (c.deploying && acc.L.t != null) acc.depS += Math.max(0, G.raceT - acc.L.t);
     ledgerAdd(acc.L, c, G.raceT);
   }
 

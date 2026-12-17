@@ -8,7 +8,8 @@
  * buffer. What is pinned, against the real game.js in the game-vm harness:
  *   1. a race step calls Array.prototype.sort and Array.prototype.concat ZERO times from game.js code anywhere
  *      below update() (the whole stack is walked, helpers included), with a car parked on the road (the concat
- *      path) as well as without; two positive controls prove the walk sees sorts below update();
+ *      path) as well as without, and after the flag with two finishers (rankFinishers, #12688 R3); race-facts'
+ *      post-flag sort is the positive control that proves the walk sees sorts below update();
  *   2. the ranking is exactly what the stable built-in sort gave from the same input (car order, progress
  *      descending, ties in car order): every running car's c.rank matches, step after step.
  * The digest side (no sim change) is the physics-characterization gate's; this file pins the call count.
@@ -100,17 +101,19 @@ test("a car parked on the road: no concat per step, still collides as part of th
   for (const [c, r] of want) assert.equal(c.rank, r);
 });
 
-// LAST: it marks cars finished. Positive control for game.js's own helpers: with two finishers update() calls
-// rankFinishers(), which sorts _finRanked by RaceControl.finishOrder, one frame below update(). The counter must
-// credit that to game.js, or a sort moved into rankByProg would pass unseen.
-test("positive control: a game.js helper's sort below update() is counted", () => {
+// LAST: it marks cars finished. With two finishers update() calls rankFinishers() every step, which ordered
+// _finRanked with Array.prototype.sort until #12688 R3 moved it onto the stable insertion sortStable: game.js must
+// make ZERO sorts below update() after the flag too. The positive control is now race-facts' post-flag sort, a
+// built-in sort in ANOTHER module below update(), which proves the stack walk sees sorts there.
+test("after the flag: rankFinishers sorts nothing below update(); the walk still sees race-facts' sort", () => {
   const G = g.G;
   const two = G.cars.filter((c) => !c.retired).slice(0, 2);
   for (const c of two) c.finished = true;
   const byFile = countBelowUpdate("sort", () => g.step(3));
-  assert.ok(gameJs(byFile) >= 3, `rankFinishers' sort must count once a step, got ${JSON.stringify(byFile)}`);
-  // Second control: a sort in ANOTHER module below update(). race-facts ranks with an insertion sort until a car
-  // has finished (byRace is not transitive after the flag), so its built-in sort only shows here, with finishers.
+  // Control: race-facts ranks with an insertion sort until a car has finished (byRace is not transitive after the
+  // flag), so its built-in sort only shows here, with finishers.
   assert.ok((byFile["js/race/race-facts.js"] || 0) > 0,
     `the stack walk must see race-facts' post-flag sort below update(), got ${JSON.stringify(byFile)}`);
+  assert.equal(gameJs(byFile), 0,
+    `game.js called Array.prototype.sort ${gameJs(byFile)}x below update() with two finishers (${JSON.stringify(byFile)})`);
 });

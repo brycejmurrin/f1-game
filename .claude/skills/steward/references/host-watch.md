@@ -61,6 +61,20 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
 
+### Codex `wait` rule
+
+The one home of this rule; other Codex guidance links here (#12798 C1, C2, C4: 12,292 `wait` calls held agents
+145 h, a median 50 s each, and only 4.8% returned because a child finished).
+
+1. **`wait` only with a child running**, and with a long timeout (the child's expected run, not 60 s). With no
+   child running, do other work or end the turn; never `wait` as a poll or a sleep.
+2. **A leaf child never waits for a slot.** A child with no children of its own that finishes, or has to wait for a
+   validation slot, a CI run or a sibling, returns and hands back (Codex orchestration checkpoints §3 in
+   [`other-hosts.md`](../../dispatcher/references/other-hosts.md)), freeing its seat; the parent re-dispatches.
+3. **No poll while your own waiter runs.** While your floor (`tooling-fast --await`), gate or watcher (`ci-watch`,
+   `wait-for`) still runs, send no status read, `tail`, `wait-for` or `ci-watch --once` of the same thing: its exit
+   prints the verdict. Do independent work until it exits.
+
 ### CI notices relayed to Codex
 
 Keep the CI receipt on the PR. If the primary needs to notify a Codex orchestrator or transfer ownership,

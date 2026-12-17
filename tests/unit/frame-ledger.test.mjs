@@ -120,3 +120,49 @@ test("incident-sim: a non-finite Rapier velocity keeps a finite car speed (#1091
   assert.ok(Number.isFinite(cars[0].speed), "an Infinity velocity keeps the last raw speed: " + cars[0].speed);
   assert.ok(Number.isFinite(cars[0].vLat), "vLat stays finite: " + cars[0].vLat);
 });
+
+// #12615: while an incident is live, postStep copied _incidents and inc.cars
+// (.slice), allocated a fresh last-good snapshot and raw-pose literal per owned
+// car, and refiltered _incidents, on every tick. Steady-state ticks now copy no
+// arrays and store no new map entries: the snapshots are rewritten in place.
+test("incident-sim: a live incident's postStep copies no arrays and allocates no snapshots per tick (#12615)", async () => {
+  const { readFileSync } = fs;
+  const { join } = await import("node:path");
+  const { PhysicsConsts } = await import("../helpers/physics-consts.mjs");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const pose = { x: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vz: 12, wx: 0, wy: 0, wz: 0, sleeping: false };
+  const DebrisWorld = { active: () => true, rapierReady: () => true, worldGen: () => 1,
+    promoteCarDynamic: () => true, demoteCarKinematic() {}, carBodyPose: () => pose };
+  let stored = new Set(), counting = false;
+  class CountingMap extends Map { set(k, v) { if (counting && v && typeof v === "object") stored.add(v); return super.set(k, v); } }
+  const ctx = vm.createContext({ PhysicsConsts, Math, JSON, Object, Array, String, Number, Map: CountingMap, Set, Uint8Array,
+    isNaN, isFinite, console, DebrisWorld, TrackPit: { EXIT_WALL_W: 0.35 },
+    Tracks: { sample() {}, wallAt: () => 8, postLimits() {} } });
+  seedLog(ctx);
+  for (const file of ["js/core/mat4.js", "js/race/race-control.js", "js/physics/contact-geometry.js", "js/physics/incident-sim.js"])
+    vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  // Array literals in the module belong to the context realm: count its copies.
+  const copies = { slice: 0, filter: 0 };
+  const AP = vm.runInContext("Object.getPrototypeOf([])", ctx);
+  for (const name of ["slice", "filter"]) {
+    const orig = AP[name];
+    AP[name] = function (...args) { if (counting) copies[name]++; return orig.apply(this, args); };
+  }
+  const mkCar = (s, human) => ({ px: 0, pz: 0, head: 0, speed: 40, s, x: 0, vLat: 0, yawRateCur: 0, prog: s, finished: false, retired: false, human });
+  const cars = [mkCar(100, true), mkCar(103, false)];
+  const G = { cars, player: cars[0], track: { total: 5000 }, PACE: 1, pace: { k: 1 }, vTop: () => 72,
+    worldFromTrack: () => ({ x: 0, z: 0 }), rescuePlayer() {}, smp: {} };
+  const sim = vm.runInContext("IncidentSim", ctx).create(G, null, { trackFrom: () => ({ s: 100, x: 0 }) });
+  sim.notifyCar(cars[0], cars[1], 30);
+  sim.preStep(1 / 60);
+  assert.equal(sim.status().owned, 2, "the pair is incident-owned");
+  sim.postStep(1 / 60);   // the first tick seats the raw-pose entries
+  counting = true;
+  for (let t = 0; t < 30; t++) sim.postStep(1 / 60);
+  counting = false;
+  assert.equal(sim.status().owned, 2, "the incident is still live (no handback during the window)");
+  assert.deepEqual(copies, { slice: 0, filter: 0 }, "steady-state postStep must not copy arrays");
+  assert.equal(stored.size, 0, "steady-state postStep must not store new snapshot objects");
+  assert.ok(Math.abs(cars[0].speed - 12) < 1e-9, "the in-place snapshots still track Rapier: " + cars[0].speed);
+});

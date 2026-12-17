@@ -40,11 +40,11 @@ function loadCamFeel(disk, extra) {
     ...(extra || {}),
   };
   vm.runInNewContext(
-    ["fov-mode.js", "feel.js"]
+    ["offsets.js", "fov-mode.js", "feel.js"]   // offsets.js first, as tools/manifest.cjs: CamFeel aims through CamTune.aim
       .map((f) => fs.readFileSync(path.join(root, "js/camera", f), "utf8")).join("\n")
-      + "\nthis.exported = CamFeel; this.DriveLens = CamFeel.lens;",
+      + "\nthis.exported = CamFeel; this.DriveLens = CamFeel.lens; this.CamTuneRef = CamTune;",
     ctx);
-  return { CamFeel: ctx.exported, DriveLens: ctx.DriveLens, store };
+  return { CamFeel: ctx.exported, DriveLens: ctx.DriveLens, store, ctx };
 }
 
 test("DriveLens.read reuses one bag across broadcast frames (no per-frame literal)", () => {
@@ -453,4 +453,43 @@ test("look-back mirrors the player's solve only; extra.noLook opts out (bug-hunt
   assert.ok(Math.abs(mirrored.tgt[2] - mirrored.eye[2] - -(fwd.tgt[2] - fwd.eye[2])) < 1e-6, "the player's own solve still mirrors");
   assert.deepEqual(tv.tgt, fwd.tgt, "a TV/results solve (noLook) ignores a latched rear view");
   assert.deepEqual(tv.eye, fwd.eye);
+});
+
+test("CamFeel.applyAim and CamTune.apply yaw/pitch land on identical targets (#12561 D3)", () => {
+  const { CamFeel, ctx } = loadCamFeel();
+  const CamTune = ctx.CamTuneRef;
+  const cases = [
+    { name: "yaw 30° / pitch 20°", eye: [3, 2, -4], tgt: [5, 1.5, 8], yaw: 30, pitch: 20 },
+    { name: "straight-down aim", eye: [1, 30, 2], tgt: [1, 0, 2], yaw: 0, pitch: 20 },
+  ];
+  for (const c of cases) {
+    CamTune.resetAll && CamTune.resetAll();
+    CamTune.set("chase", "yaw", c.yaw); CamTune.set("chase", "pitch", c.pitch);
+    const e1 = c.eye.slice(), t1 = c.tgt.slice(), e2 = c.eye.slice(), t2 = c.tgt.slice();
+    CamTune.apply("chase", e1, t1, 60);
+    CamFeel.applyAim(e2, t2, c.yaw, c.pitch);
+    assert.deepEqual(e1, c.eye, `${c.name}: the eye stays put`);
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(t1[i] - t2[i]) < 1e-9, `${c.name}: tgt[${i}] ${t1[i]} vs ${t2[i]}`);
+    assert.ok(Math.hypot(t1[0] - c.tgt[0], t1[1] - c.tgt[1], t1[2] - c.tgt[2]) > 0.1, `${c.name}: the aim moved`);
+  }
+  // Straight down re-seats on the view axis (+Z fallback), not on +X.
+  const e = [1, 30, 2], t = [1, 0, 2];
+  CamFeel.applyAim(e, t, 0, 20);
+  assert.ok(t[2] > e[2] && Math.abs(t[0] - e[0]) < 1e-9);
+});
+
+test("CamTune.aim pins the yaw/pitch maths to an independent spherical answer and the ±1.45 rad clamp (#12561 D3)", () => {
+  const { CamFeel } = loadCamFeel();
+  // Expected by hand: heading atan2(dx, dz) turns by -yaw (x' = x cos − z sin), elevation adds pitch, length kept.
+  const eye = [3, 2, -4], tgt = [5, 1.5, 8], d = tgt.map((v, i) => v - eye[i]);
+  const len = Math.hypot(...d), yaw = 30 * Math.PI / 180, pitch = 20 * Math.PI / 180;
+  const head = Math.atan2(d[0], d[2]) - yaw, el = Math.atan2(d[1], Math.hypot(d[0], d[2])) + pitch;
+  const want = [eye[0] + len * Math.cos(el) * Math.sin(head), eye[1] + len * Math.sin(el), eye[2] + len * Math.cos(el) * Math.cos(head)];
+  const t = tgt.slice();
+  CamFeel.applyAim(eye, t, 30, 20);
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(t[i] - want[i]) < 1e-9, `tgt[${i}] ${t[i]} vs ${want[i]}`);
+  // A pitch past vertical clamps at 1.45 rad elevation.
+  const e2 = [0, 0, 0], t2 = [0, 0, 10];
+  CamFeel.applyAim(e2, t2, 0, 120);
+  assert.ok(Math.abs(Math.atan2(t2[1], Math.hypot(t2[0], t2[2])) - 1.45) < 1e-9, "elevation clamps at 1.45 rad");
 });

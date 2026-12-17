@@ -112,6 +112,7 @@ test("Daily Challenge exposes a delivery hook built from its canonical result", 
     ShareCardData: { fromDaily(...args) { rendered.push(["model", ...args]); return { kind: "daily" }; } },
     ShareCard: {
       async render(model, spec) { rendered.push(["render", model, spec]); return { type: "image/png", size: 7 }; },
+      extension: (blob) => blob.type === "image/jpeg" ? ".jpg" : ".png",
       async deliver(...args) { delivered.push(args); return "downloaded"; },
     },
   });

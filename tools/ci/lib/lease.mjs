@@ -158,3 +158,48 @@ export function ownerLiveness({ owner, until = null, headAt = null, comments = [
   const quiet = `no activity in ${OWNER_RECENT_MIN} min${host === "cloud" ? `, get_session ${sessionStatus || "missing"}` : ""}`;
   return { host, verdict: "gone", why: until ? `lease lapsed ${until}, ${quiet}` : `no lease, ${quiet}` };
 }
+
+// FOREIGN-GREEN (#12638, D-080): Bryce's standing grant (relayed on #12325, 2026-12-15 22:36 PT) lets the PR shepherd
+// adopt, flip and `land` a green Codex or Cursor draft even while its owner's lease is live. Opt-in only
+// (`gh-body.mjs --adopt --foreign-green`); a newer push by the owner makes the shepherd stand down (standDown).
+/** Owner hosts the standing grant covers; `cloud:` and `grok:` owners still refuse a live-lease adopt. */
+export const FOREIGN_GREEN_HOSTS = ["codex", "cursor"];
+/** The `reason:` line the adopt comment carries under the grant. */
+export const FOREIGN_GREEN_REASON = "Bryce standing grant (#12325)";
+/** Check-run conclusions that count as green (a pending, cancelled or failed run does not). */
+export const GREEN_CONCLUSIONS = ["success", "neutral", "skipped"];
+/** The adoption marker gh-body writes with the lease PATCH: <!-- adoption: <head sha> <state hash> <receipt id> [red:…] -->. */
+export const ADOPTION_MARKER_RE = /^<!-- adoption: ([a-f0-9]+) ([a-f0-9]{64}) ([a-f0-9-]{36})(?: red:(\S+))? -->$/m;
+
+/** Whether the standing grant lets an adopter take this PR: { ok: true, host } or { error }. Input: the Hand-off
+ *  `owner`, the leaseState `state`, the PR's labels, `draft`, the head's check runs and ready-gate's exit code on that
+ *  head. Refuses a non-codex/cursor owner, a `landing` word or state, `hold`, `land` or a park label, a parked lease,
+ *  a ready (non-draft) PR, a head with no check runs or any run not completed green, and a ready-gate exit other than 0.
+ *  Pure. */
+export function foreignGreenCheck({ owner, state, labels = [], draft, checkRuns = [], readyGateExit } = {}) {
+  const key = leaseOwnerKey(owner);
+  const host = key && key.includes(":") ? key.slice(0, key.indexOf(":")).toLowerCase() : null;
+  const no = (why) => ({ host, error: `--foreign-green refused: ${why} (${FOREIGN_GREEN_REASON} covers green codex/cursor drafts only). Nothing written.` });
+  if (!FOREIGN_GREEN_HOSTS.includes(host)) return no(`owner ${key || "-"} is not a codex: or cursor: session`);
+  if (leaseWord(owner) || ["landing", "parked"].includes(state)) return no(`the lease is ${leaseWord(owner) || state}`);
+  const bad = labels.filter((l) => ["hold", "land", ...PARK_LABELS].includes(l));
+  if (bad.length) return no(`label ${bad.join(", ")}`);
+  if (draft !== true) return no("the PR is not a draft");
+  const runs = Array.isArray(checkRuns) ? checkRuns : [];
+  if (!runs.length) return no("no check runs on the head");
+  const notGreen = runs.filter((c) => c?.status !== "completed" || !GREEN_CONCLUSIONS.includes(c?.conclusion));
+  if (notGreen.length) return no(`head checks not green: ${notGreen.map((c) => `${c?.name} (${c?.conclusion || c?.status})`).join(", ")}`);
+  if (readyGateExit !== 0) return no(`ready-gate exited ${readyGateExit ?? "?"} on the head`);
+  return { ok: true, host };
+}
+
+/** The stand-down test before a flip under the grant: the body's adoption marker pins the head the adopter judged; a
+ *  head that moved since (the owner pushed) stands the adopter down. → { ok: true, sha } or { error }. Pure. */
+export function standDown(body, headSha) {
+  const m = ADOPTION_MARKER_RE.exec(String(body || ""));
+  if (!m) return { error: "no adoption marker in the body: adopt first (gh-body.mjs --adopt)" };
+  const head = String(headSha || "");
+  if (!/^[a-f0-9]{7,40}$/.test(head)) return { error: `no head sha (${JSON.stringify(headSha)})` };
+  if (head !== m[1]) return { error: `stand down: the head moved since the adopt (${m[1].slice(0, 7)} → ${head.slice(0, 7)}); the owner pushed, flip nothing` };
+  return { ok: true, sha: head };
+}

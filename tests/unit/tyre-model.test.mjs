@@ -40,7 +40,8 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-model.js"]) {
+                   "js/car/parts.js", "js/physics/tyre-model.js",
+                   "js/race/weather-arc.js"]) {   // arcFrac reads WeatherArc.TAU_DRY at call time (#12621)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return { T: vm.runInContext("TyreModel", ctx), Parts: vm.runInContext("Parts", ctx), grip: ctx.PhysicsConsts.WET_GRIP };
@@ -367,7 +368,7 @@ test("a very short race cannot demand a stop: MIN_LIFE_LAPS floors the stint", (
   // arcade end of the lap ladder becomes a strategy game nobody asked for.
   const s = ctxFor({ laps: 3 }); s.setLevel("real");
   const softest = Math.min(...TYRES.map((o) => o.life));
-  assert.ok(T._t.lifeLaps(softest, 3) >= T.MIN_LIFE_LAPS,
+  assert.ok(s.planLaps(softest, 3) >= T.MIN_LIFE_LAPS,
     "the shortest-lived compound over the shortest race is under the stint floor");
   // Driven cleanly — a player who spends the whole blast sideways can still cook
   // a set, and should. The claim is that the DISTANCE alone never demands a stop.
@@ -484,12 +485,13 @@ test("planLaps plans against the circuit's severity, as the wear does", () => {
 });
 
 test("info().lifeLaps is the planner's life (planLaps), severity and level included (#10142)", () => {
-  // info() reported the nominal lifeLaps(), blind to severity and level: ~2x the plan at Austria (1.97).
+  // info() reported the nominal level-free life, blind to severity and level: ~2x the plan at Austria (1.97).
+  const neutral = ctxFor({ laps: 20 }); neutral.setLevel("real");
   for (const level of ["real", "light"]) {
     const s = ctxFor({ laps: 20, severity: 1.97 }); s.setLevel(level);
     const c = freshCar(s, 0.74);
     assert.equal(s.info(c).lifeLaps, +s.planLaps(0.74, 20).toFixed(2), `${level}: info ${s.info(c).lifeLaps}`);
-    const nominal = T._t.lifeLaps(0.74, 20) / T._t.LEVELS[level];
+    const nominal = neutral.planLaps(0.74, 20) / T._t.LEVELS[level];
     assert.ok(Math.abs(s.info(c).lifeLaps - nominal / 1.97) < 0.01, `${level}: severity shortens it (${s.info(c).lifeLaps} vs ${nominal})`);
   }
   // Wear off: the set lasts the whole race.
@@ -981,7 +983,8 @@ test("the life spread is a real strategy range at a real race distance", () => {
   // lap ladder offers below FULL.
   const dry = TYRES.filter((o) => !o.wetTread);
   const laps = 25;
-  const stints = dry.map((o) => T._t.lifeLaps(o.life, laps));
+  const s = ctxFor({ laps }); s.setLevel("real");
+  const stints = dry.map((o) => s.planLaps(o.life, laps));
   const longest = Math.max(...stints), shortest = Math.min(...stints);
   assert.ok(longest >= laps, "no compound can go the distance — every race would be a forced stop");
   assert.ok(shortest < laps / 2, "even the softest compound goes over half distance — nothing is a two-stopper");
@@ -1469,6 +1472,30 @@ test("R1: ambient and track temperature are continuous across a local shower's e
   assert.equal(temps(cell.life - 1, false)[1], temps(cell.life, false)[1] + 0, "held at `to` until the shower passes");
 });
 
+// #12621: the dry-back lag is WeatherArc's one TAU_DRY, read at call time — not a private copy that drifts on a retune.
+test("arcFrac's dry-back tau follows WeatherArc.TAU_DRY (no private copy)", () => {
+  // weather-arc.js binds a frozen script-level const, so this VM loads the tyre model alone and supplies
+  // the WeatherArc global itself: whatever TAU_DRY it holds is the lag arcFrac must use.
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  const Tm = vm.runInContext("TyreModel", ctx);
+  const waCtx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/weather-arc.js"), "utf8"), waCtx, { filename: absSrc("js/race/weather-arc.js") });
+  const TAU = vm.runInContext("WeatherArc.TAU_DRY", waCtx);
+  const life = 400, arc = { from: "dry", to: "rain", t: life + TAU, dur: 100, cell: { life } };
+  const amb = () => Tm.create({ lapsTarget: 25, track: { total: 5386, def: {} }, LAT_MAX: 22, aTop: () => 7, vTop: () => 60,
+    raceWeather: "dry", weatherArc: arc }).ambient();
+  const dry = Tm._t.T_AMBIENT.dry, rain = Tm._t.T_AMBIENT.rain;
+  // One tau past cell.life: f = e^-1 at the shipped tau, e^-0.5 once the tau doubles.
+  ctx.WeatherArc = { TAU_DRY: TAU };
+  assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-1))) < 1e-9, `shipped tau: ${amb()}`);
+  ctx.WeatherArc = { TAU_DRY: TAU * 2 };
+  assert.ok(Math.abs(amb() - (dry + (rain - dry) * Math.exp(-0.5))) < 1e-9, `retuned tau reaches arcFrac: ${amb()}`);
+});
+
 test("lapsOn: a stop in a box BEFORE the line is not a lap old at the next crossing", () => {
   const s = ctxFor({ laps: 10 });
   const rec = T.classRecord("hard");
@@ -1692,7 +1719,8 @@ function info(s, c) { return s.info(c); }
     const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
     seedLog(ctx);
     ctx.window = ctx;
-    for (const f of ["js/core/mat4.js", "js/physics/consts.js", ...TYRE_FILES])
+    // arcFrac reads WeatherArc.TAU_DRY at call time (#12621).
+    for (const f of ["js/core/mat4.js", "js/physics/consts.js", ...TYRE_FILES, "js/race/weather-arc.js"])
       vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
     return vm.runInContext("TyreModel", ctx);
   }
@@ -1777,7 +1805,7 @@ function info(s, c) { return s.info(c); }
     "MIN_LIFE_LAPS", "freeze", "thaw", "optTemp", "brakeBeta", "brakeFront", "arcTemps", "T_WINDOW", "BLIST_OVER", "classRecord",
     "optionRecord", "startRecord", "AI_CLASS", "treadFor", "treadOf", "carGrip", "classForTread", "wetness", "weatherGrip", "RAIN", "aquaInto",
     "DROP_LIN", "DROP_CLIFF", "LONG_SHARE", "FUEL_LOAD", "create", "_t"];
-  const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "lifeLaps", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
+  const T_KEYS = ["LEVELS", "CURVE_FLOOR", "CURVE_FALL_W", "gripFor", "humanLoad", "aiLoad", "fuelFrac", "frozen",
     "warmRate", "coolFor", "tempInto", "tempGrip", "grainStep", "blisterStep", "axleTilt", "AXLE_LONG", "AXLE_REST", "BB_REF", "T_AMBIENT",
     "T_TRACK_DELTA", "T_BLANKET", "T_INTER_BLANKET", "T_OPT_MID", "HEAT_K", "HEAT_ROLL", "HEAT_SLIP", "SINK_TRACK", "SEVERITY_DEFAULT", "GRAIN_GRIP",
     "BLIST_GRIP", "applyCompound", "codeForLife", "WET_ROAD", "aquaplane", "aquaplaneSafeV", "AQUA_WET", "AQUA_ONSET",

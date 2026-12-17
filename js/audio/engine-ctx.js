@@ -288,8 +288,14 @@ var GameAudioCtx = (function () {
      */
     function resumeIfNeeded(gestureEv) {
       const ctx = h.ctx();
-      if (!ctx || document.hidden || !h.enabled()) return;
+      if (document.hidden || !h.enabled()) return;
       const isGesture = isActivationGesture(gestureEv);
+      // The initial unlock listener is gone after first playback. A constructor
+      // failure during rebuild leaves the permanent gesture listeners in charge.
+      if (!ctx) {
+        if (isGesture && !gestureEv.repeat) init();
+        return;
+      }
       if (isGesture) h.gestureSeen();
       if (isGesture && deviceRebuildPending) {
         if (performOutputDeviceRebuild("deferred-gesture")) return;
@@ -306,7 +312,8 @@ var GameAudioCtx = (function () {
         rebuildCtx();
         return;
       }
-      if (isGesture) lastFailedResume = Date.now();
+      // Repeated input must not move the start of a stalled resume forward.
+      if (isGesture && !lastFailedResume) lastFailedResume = Date.now();
       const generation = ctxGen;
       const p = ctx.resume();
       if (p && p.then) {

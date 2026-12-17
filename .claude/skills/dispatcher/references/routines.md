@@ -76,7 +76,10 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)). Read each live worker; archive a
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
+   launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and tell Bryce. Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
@@ -179,10 +182,14 @@ the brief read back and then sent). Their results land in the caller's context a
 so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
 the orchestrator sees one line per session. That route is for WORKER waves only: the PR sentinel, the PR shepherd and
 an orchestrator successor come from the orchestrator's own `create_session` (dispatcher SKILL §Session or subagent). The ids to archive come from
-`node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page>`: one `ARCHIVE <id>…` line (a row
-whose summary says `UNOWNED #<n>` or `DONE`, or whose status category is `finished`; not already archived, not
-mid-turn, never the orchestrator, sentinel or shepherd). Pass that one list to the subagent; never call
-`archive_session` yourself.
+`node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page> [--handbacks <ledger>]`: one
+`ARCHIVE <id>…` line, judged on GitHub by the session's tag (#12653: the platform paraphrases the row's summary and
+never sets `finished`): an `apex:issue-<n>` or `apex:pr-<n>` whose PR is merged, closed, or ready + `land` +
+`watched=sentinel@…` (or whose issue is closed), an `apex:task-<slug>` once `completed`; else a `<session> UNOWNED #n
+<head7>` / `<session> DONE` line you wrote to the ledger on reading that message; else the row's own `UNOWNED`/`DONE`
+text. Never one already archived, mid-turn, failed, the orchestrator, sentinel or shepherd, nor the orchestrator anchor
+or its backup: it reads them from the Board's blocks, or `--blocks <saved #1780 comments>`, plus any `--keep <id>`;
+D-081. Pass that one list to the subagent; never call `archive_session` yourself.
 
 1. **Launch:** `node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n>…] --admit <N> --sessions <page>` runs
    `brief.mjs launch` per issue, writes `artifacts/tmp/orch/launch/issue-<n>.json` (the create_session args, as is)

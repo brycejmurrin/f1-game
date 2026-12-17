@@ -6,8 +6,8 @@
    race; end(reason) puts every one back (the flow through G's setter, MenuQuitTail.keepFlow last, #6713).
    active() and guide() are read every frame: they return stable references and allocate nothing. `staging` stays a
    plain field on the active drill, so game.js holds the countdown until begin() runs.
-   A scored drill also names `goal` (the RaceInsights practice goal whose finish ends one run), `sample(G, acc)` (a
-   read-only accumulator, run by tick() while the run is live), `score(G, last, acc)` and `medals` (DrillCard.medalOf
+   A scored drill also names `goal` (the RaceInsights practice goal whose finish ends one run), `sample(G, acc, port, summary)` (a
+   read-only accumulator, run by tick() while the run is live; summary is the tick's RaceInsights summary), `score(G, last, acc)` and `medals` (DrillCard.medalOf
    tiers); `stage(G)` (optional) sets a drill-scoped knob `setup` does not name and returns its undo, run by end().
    tick() turns each finished run into a result, persists it (DrillCard.record, apex26.learnMedals.v1) and
    shows the card: RETRY is retry() (the coach's checkpoint), BACK TO LESSON quits the race, and end() then reopens
@@ -164,8 +164,10 @@ const DrillRegistry = (function () {
         failed: false,
         variant: variantOf(d, variant).id,
         history: [],     // this launch's finished results, oldest first (a medal function's second argument)
+        tickWarned: false,   // tick() warns once per launch/RETRY: a persistent throw reruns every frame (#12614)
         begin() {
           this.staging = false;
+          this.tickWarned = false;
           if (guide) guide.hide();
           const ok = d.begin(G, port);
           if (!ok) this.failed = true;   // game.js quits; end() then reopens nothing
@@ -253,7 +255,7 @@ const DrillRegistry = (function () {
       hideCard();
       a.result = null;
       a.run = null;
-      a.d.abort?.(G);
+      try { a.d.abort?.(G); } catch (e) { Log.warn("ui", "drill " + a.d.id + " abort threw: " + (e && e.message || e)); }   // #12614: RESTART still runs
       return true;
     }
 
@@ -264,6 +266,7 @@ const DrillRegistry = (function () {
       hideCard();
       current.result = null;
       current.run = null;
+      current.tickWarned = false;
       if (typeof current.d.vary === "function") current.d.vary(G, current.variant);   // the one call per rerun() too (#11792)
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
       return !!hooks.retry();
@@ -311,8 +314,8 @@ const DrillRegistry = (function () {
      *  REWIND restart it, and a backward jump in progress starts a new accumulator. */
     function tick() {
       try { return drillTickBody(); } catch (e) {
-        Log.warn("ui", "drill tick failed: " + (e && e.message || e));
-        if (current) current.run = null;   // drop the run: the next tick starts a fresh accumulator
+        if (!current || !current.tickWarned) Log.warn("ui", "drill tick failed: " + (e && e.message || e));
+        if (current) { current.run = null; current.tickWarned = true; }   // drop the run: the next tick starts a fresh accumulator
         return null;
       }
     }
@@ -329,7 +332,7 @@ const DrillRegistry = (function () {
           a.run = { acc: {}, prog: p.prog };
         }
         a.run.prog = p.prog;
-        if (a.d.sample) a.d.sample(G, a.run.acc, port);
+        if (a.d.sample) a.d.sample(G, a.run.acc, port, s);   // s: this tick's summary, reused (#12619)
         return null;
       }
       if (!a.run || !s.lastDrill) return null;

@@ -7,6 +7,15 @@ TESTING.md and plans link here instead of restating a command. Merged
 ladder note `notes/PREPUSH-GATE-LADDER.md` and TESTING.md's §1 command blocks and
 §3 flake procedure.
 
+## Node version
+
+Use Node 22 like CI. Node 24 can round powers differently and change exact mesh hashes.
+With nvm, run `nvm install` once and `nvm use` in each new shell from the checkout.
+On Codex, prefix a command with `bash tools/env/codex-setup.sh --run`, for example
+`bash tools/env/codex-setup.sh --run node --test tests/unit/car-axles-pin.test.mjs`.
+This selects Node 22 for the command and its children, downloading it locally if needed.
+It skips dependency installation and hook configuration. Use the same prefix with Git to cover its hooks.
+
 ## By change
 
 What to run for each kind of change (AGENTS.md §Verification points here). Agents run no browser test locally: the
@@ -63,8 +72,10 @@ While a background floor runs, `node tools/ci/tooling-fast.mjs --last` shows its
 
 On Linux containers where PID 1 leaves orphaned zombies, a dead process group can still answer signal zero.
 Check `ps -eo pid,ppid,pgid,stat,comm` for members in state `Z` with PPID 1. Prefer a container init that reaps
-children. For an existing workspace, prefix the test command with `python3 tools/env/with-subreaper.py`
-to collect orphaned descendants while the command runs. For example, use
+children. `tooling-fast.mjs` and `sync-pr.mjs` do this automatically: when `/proc/1/comm` is not a known init
+(Codex runs `tail`), they re-run themselves under `tools/env/with-subreaper.py` (`tools/lib/reaper.mjs`;
+`APEX_SUBREAPER=0` opts out; CI and known inits run in place). For any other command, prefix it with
+`python3 tools/env/with-subreaper.py` to collect orphaned descendants while the command runs. For example, use
 `python3 tools/env/with-subreaper.py node --test tests/unit/mcp-listing-cost.test.mjs`.
 For the background floor, keep `--await` so the wrapper lives through the run. It cannot collect earlier
 zombies or supervise jobs that outlive the foreground command. For scripted termination, signal only the

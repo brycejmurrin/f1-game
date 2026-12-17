@@ -67,6 +67,7 @@ import { gitRun, gitMust } from "../lib/git-run.mjs";
 import { pathListsFromSource, planTipCures } from "../lib/conflict-cure.mjs";
 import * as localGenerated from "../lib/generated-paths.mjs";
 import { register, release, stop as stopRun } from "../lib/run-pid.mjs";
+import { ensureSubreaper } from "../lib/reaper.mjs";
 import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 
@@ -525,6 +526,8 @@ export async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   strictFlags(argv, KNOWN_FLAGS, USAGE);
+  // A PID 1 that never reaps (Codex: `tail`): the merge + verify stages run under tools/env/with-subreaper.py.
+  if (!["--help", "-h", "--plan", "--stop"].some((f) => argv.includes(f))) await ensureSubreaper("sync-pr");
   try { const r = main(); if (r && typeof r.then === "function") r.then((c) => process.exit(c), (e) => { log("ERROR " + e.message); process.exit(1); }); else process.exit(r); }
   catch (e) { log("ERROR " + (e && e.message ? e.message : e)); process.exit(1); }
 }

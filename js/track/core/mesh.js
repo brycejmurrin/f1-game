@@ -377,10 +377,10 @@ const TrackMesh = (function () {
     const n = track.n, def = track.def, L = track.kerbStripL = new Uint8Array(n), R = track.kerbStripR = new Uint8Array(n);
     const B = track.kerbStripBand = new Float64Array(4 * n);   // per node: loL, hiL, loR, hiR (f64: the 1.9 default must compare exact)
     for (const z of def.kerbStrips || []) {
-      const r = TrackSpace.sceneryRange(def, z[0], z[1]), right = (def.reverse ? -z[2] : z[2]) > 0;
+      const r = TrackSpace.sceneryRange(def, z[0], z[1], n), right = (def.reverse ? -z[2] : z[2]) > 0;
       const m = right ? R : L, lo = z[3] != null ? z[3] : 0.8, hi = z[4] != null ? z[4] : 1.9;
-      // sceneryRange's whole lap is {0, 1}, and wrapIndex(n, n) = 0 would make it one node: span every node.
-      const k0 = M4.wrapIndex(r.s0 * n, n), span = r.s1 - r.s0 >= 1 - 1e-9 ? n - 1 : (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
+      // A whole lap ({0, 1}, or ends that round to one node) would wrap to one node: span every node (#12687).
+      const k0 = M4.wrapIndex(r.s0 * n, n), span = TrackSpace.fullLap(r.s0, r.s1, n) ? n - 1 : (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
       for (let i = 0; i <= span; i++) {
         const k = (k0 + i) % n, o = 4 * k + (right ? 2 : 0);
         B[o] = m[k] ? Math.min(B[o], lo) : lo; B[o + 1] = m[k] ? Math.max(B[o + 1], hi) : hi; m[k] = 1;

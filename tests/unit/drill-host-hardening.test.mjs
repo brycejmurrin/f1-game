@@ -99,6 +99,20 @@ test("DrillCard: Escape/R are inert under the pause menu and in inputs; NaN keep
   assert.equal(C.read(store)["a|b"].best, 5);
 });
 
+// #12616: a non-finite score prints "—", never "NO MEDAL · NaN".
+test("DrillCard.show: a non-finite value prints a dash, not NaN", () => {
+  const { ctx } = load(["js/learn-drills/drill-card.js"]);
+  let card = null;
+  ctx.document.body.append = (c) => { card = c; };
+  const medalText = (value) => {
+    ctx.DrillCard.show({ title: "x", value, unit: "m" }, { retry() {}, back() {} });
+    const find = (n) => !n || typeof n !== "object" ? null : n.id === "drill-card-medal" ? n : (n.children || []).map(find).find(Boolean) || null;
+    return find(card)?.textContent;
+  };
+  for (const value of [NaN, Infinity, undefined]) assert.equal(medalText(value), "NO MEDAL · —", String(value));
+  assert.equal(medalText(2.25), "NO MEDAL · 2.3 m", "a finite value still prints");
+});
+
 test("registry tick: a throwing sample does not propagate and drops the run", () => {
   const { ctx } = load(["js/learn-drills/registry.js"], { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
   ctx.DrillRegistry.define({ id: "t", lesson: "t", goal: "g", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
@@ -109,6 +123,38 @@ test("registry tick: a throwing sample does not propagate and drops the run", ()
   G.state = "race";
   assert.equal(host.tick(), null);
   assert.equal(host.state().live, false);
+});
+
+// #12614 rows 2-3: a persistent tick throw warned every frame; a throwing abort escaped Pause RESTART.
+test("registry tick: a persistent throw warns once per launch, again after RETRY", () => {
+  const warns = [];
+  const { ctx } = load(["js/learn-drills/registry.js"], { Log: { info() {}, debug() {}, warn: (_, m) => warns.push(m) },
+    MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", goal: "g", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
+    begin: () => true, score() {}, sample() { throw new Error("boom"); } });
+  const { G } = makeG({ raceDirtyAir: "x", player: { prog: 1 } });
+  const host = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, insights: () => ({ summary: () => ({ drill: { mode: "g", done: false } }) }) });
+  assert.equal(host.launch("t"), true);
+  G.state = "race";
+  for (let k = 0; k < 30; k++) assert.equal(host.tick(), null);
+  assert.equal(warns.filter((m) => /drill tick failed/.test(m)).length, 1, "one warn over 30 throwing ticks");
+  host.retry();
+  for (let k = 0; k < 30; k++) host.tick();
+  assert.equal(warns.filter((m) => /drill tick failed/.test(m)).length, 2, "RETRY re-arms the warn once");
+});
+
+test("registry restart: a throwing abort is logged and RESTART still returns true", () => {
+  const warns = [];
+  const { ctx } = load(["js/learn-drills/registry.js"], { Log: { info() {}, debug() {}, warn: (_, m) => warns.push(m) },
+    MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.DrillRegistry.define({ id: "t", lesson: "t", setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "calm" },
+    begin: () => true, score() {}, abort() { throw new Error("abort boom"); } });
+  const { G } = makeG({ raceDirtyAir: "x" });
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {} });
+  assert.equal(host.launch("t"), true);
+  assert.equal(host.restart(), true);
+  assert.ok(warns.some((m) => /abort threw: abort boom/.test(m)), JSON.stringify(warns));
+  assert.ok(host.active(), "the drill stays live for the restarted race");
 });
 
 // #7414 (ledger #7346 row 10): a keyup lost to a blur (alt-tab, a system sheet) left the drill's arrow held.
@@ -572,4 +618,68 @@ test("#11663 H3: the pit duel's out-lap ends (no stale \"out-lap\") when a new r
   assert.equal(w.ctx.UndercutDrill.state().driveResult, null, "no time was recorded");
   assert.equal(vm.runInContext("SimDrill.shown()", w.ctx), null, "no card over the new race");
   assert.equal(w.frames.length, 0, "no frame loop left running");
+});
+
+// #12619: the grip sample ran a second RaceInsights summary() each tick; the host now hands it the tick's own.
+test("registry tick + grip sample: one summary() per tick, and sample reads the host's summary", () => {
+  const { ctx } = load(["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/grip.js"],
+    { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} } });
+  ctx.document.createElement = () => Object.assign(el(), { getContext: () => null });   // the grip widget's canvas
+  let calls = 0;
+  const insights = { summary: () => { calls++; return { drill: { mode: "grip", done: false, apexProg: 1e9 } }; } };
+  const player = { prog: 1, px: 0, speed: 80, axFrac: 0.8, axEstSm: -40, frontUtil: 0.5, rearUtil: 0.4, brakeDemand: 0.9 };
+  const { G } = makeG({ raceDirtyAir: "x", player, raceT: 0 });
+  G.coach.insights = insights;
+  const host = ctx.DrillRegistry.create(G, { retry() {}, setDirtyAir() {}, insights: () => insights });
+  assert.equal(host.launch("grip"), true, host.failure());
+  G.state = "race";
+  G.track = {};   // port.physState() (DrillRegistry.physOf) reads the player above
+  for (let k = 1; k <= 3; k++) { G.raceT = k * 0.1; G.player.prog = 1 + k; host.tick(); }
+  assert.equal(calls, 3, "one summary() per tick: the sample reuses the host's");
+  assert.equal(host.state().live, true, "the run is live");
+  const acc = host.active().run.acc;
+  assert.equal(acc.n, 3, "the grip sample ran each tick");
+  assert.ok(acc.zoneS > 0, "the zone opened on the host's summary (apexProg)");
+});
+
+// #12622: torque, grip, telemetry and rain build their live card through DrillCard.liveCard: one set of ids and aria.
+test("#12622: the torque, grip, telemetry and rain live cards are DrillCard.liveCard's chrome", () => {
+  const attached = [];
+  const dom = (tag) => {
+    const e = el(), attrs = {};
+    Object.assign(e, { tagName: tag.toUpperCase(), getContext: () => ({}), setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? null, remove() { e.removed = true; for (const p of attached) p.children = p.children.filter((c) => c !== e); } });
+    e.append = (...c) => { if (!attached.includes(e)) attached.push(e); e.children.push(...c); };
+    return e;
+  };
+  const files = ["registry", "drill-card", "torque", "grip", "telemetry", "rain-groove"].map((f) => `js/learn-drills/${f}.js`);
+  const { ctx } = load(files, { MenuQuitTail: { keepFlow() {} }, UiExperience: { leavePracticePick() {} }, Wind: { level: () => "calm", setLevel() {} },
+    PhysicsConsts: {}, AppearanceOpts: { speed: (k) => Math.round(k), units: () => "kmh" } });
+  ctx.document.createElement = dom;
+  const roots = [];
+  ctx.document.body.append = (r) => roots.push(r);
+  const kids = (n) => n.children.flatMap((c) => [c, ...kids(c)]);
+  for (const [id, name, retries] of [["torque", "torque", true], ["grip", "grip", true], ["telemetry", "telemetry", false], ["rain", "rain", false]]) {
+    let retried = 0;
+    const port = { retry: () => retried++, rerun() {}, variant: () => null, physState: () => null };
+    const d = ctx.DrillRegistry.get(id);
+    assert.ok(d, id + " is defined");
+    assert.match(src(`js/learn-drills/${id === "rain" ? "rain-groove" : id}.js`), /DrillCard\.liveCard\(/, id + " builds through liveCard");
+    const g = d.guide({ state: "menu" }, port);
+    const root = roots.at(-1), all = kids(root);
+    assert.equal(root.id, "learn-" + name + "-guide", id + ": the root id");
+    assert.equal(root.hidden, true, id + ": hidden until the race");
+    const task = all.find((n) => n.tagName === "STRONG");
+    assert.equal(task?.getAttribute("role"), "status", id + ": the task line is the role=status live region");
+    const canvas = all.find((n) => n.tagName === "CANVAS");
+    if (id === "grip") {
+      assert.deepEqual([canvas?.width, canvas?.height, canvas?.getAttribute("aria-hidden")], [148, 148, "true"], "grip: the 148 px circle, aria-hidden");
+      assert.equal(task.id, "learn-grip-task");
+    } else assert.equal(canvas, undefined, id + ": a text-only card drops the chrome's canvas");
+    const retry = all.find((n) => n.id === "learn-" + name + "-retry");
+    assert.equal(!!retry, retries, id + ": RETRY " + (retries ? "placed" : "not placed"));
+    if (retry) { assert.equal(retry.textContent, "RETRY"); retry.click(); assert.equal(retried, 1, id + ": RETRY calls port.retry"); }
+    g.remove();
+    assert.equal(root.removed, true, id + ": remove() takes the card off the body");
+  }
 });

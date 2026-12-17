@@ -1,6 +1,6 @@
 ---
 name: steward
-description: "Use when you own a PR at any stage: launched on an issue or `CONTINUE PR #n`, opening it, pushing, a red/cancelled/conflicting PR, ready, land, after land. Not for: status only → check; picking tests → check-changes."
+description: "Use when you own a PR at any stage: launched on an issue or `CONTINUE PR #n`, opening it, pushing, review before ready, a red/cancelled/conflicting PR, ready, land, after land. Not for: status only → check; picking tests → check-changes."
 ---
 
 # Steward — one PR, from launch to landed
@@ -33,9 +33,9 @@ The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`r
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
 
-1. **Claim.** `open-pr.mjs` (§Open 2) claims at the first commit; to claim before it, comment
-   `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment
-   wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
+1. **Claim first, before any edit** (#12321): no open PR on the issue from any host (`pr-board.mjs --json`) and not
+   fixed on the tip (§Lane 4), then comment `claims #<n> — <host>:<session id>` and add `claimed`; `open-pr.mjs`'s
+   claim refusal is the backstop. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
    issue per call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, several
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).

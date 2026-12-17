@@ -344,3 +344,15 @@ test("look end() keeps a key the user changed during the look", () => {
   assert.equal(live.contrast, 9.9);
   for (const id of PK.LOOK_KEYS) if (id !== "contrast") assert.equal(live[id], before[id]);
 });
+
+test("hideOverlays hides the grid and DoF overlays and tolerates a missing one (#12561 D1)", () => {
+  const PhotoKit = load();
+  const el = () => ({ hidden: false, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
+  const grid = el(), dof = el();
+  PhotoKit.hideOverlays(grid, dof);
+  for (const o of [grid, dof]) { assert.equal(o.hidden, true); assert.equal(o.attrs["aria-hidden"], "true"); }
+  const dof2 = el();
+  PhotoKit.hideOverlays(null, dof2);
+  assert.equal(dof2.hidden, true, "a null grid (TLX real DoF path) still hides the DoF overlay");
+  assert.ok(!Object.keys(PhotoKit).some((k) => /^show\w*Overlays$/.test(k)), "the show-that-only-hides name is gone");
+});

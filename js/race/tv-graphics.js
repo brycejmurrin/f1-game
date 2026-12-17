@@ -46,11 +46,13 @@ const TvGraphics = (function () {
     const style = doc.createElement("style");
     style.id = "tvg-style";
     style.textContent = [
+      "@layer hud{", // Keep defaults below the spectator overrides in watch-transport.css.
       "#tvg{position:fixed;inset:0;z-index:24;pointer-events:none;color:#fff;font:800 13px/1.15 system-ui,sans-serif;letter-spacing:.08em}",
       "#tvg [hidden]{display:none!important}.tvg-battle{position:absolute;top:8%;left:50%;translate:-50% 0;padding:9px 14px;border-top:4px solid #e10600;background:rgba(7,8,13,.9);font-variant-numeric:tabular-nums}",
       "#tvg-lower{position:absolute;left:7%;bottom:18%;min-width:260px;padding:13px 18px;border-left:5px solid #e10600;background:rgba(7,8,13,.93);font-size:16px}",
       "#tvg-lower::before{content:'OVERTAKE';display:block;margin-bottom:4px;color:#b7bac5;font-size:10px;letter-spacing:.18em}",
       "#tvg-fastest{position:absolute;right:6%;bottom:18%;padding:12px 16px;border-left:5px solid #b94cff;background:rgba(7,8,13,.93);color:#e29cff}",
+      "}",
     ].join("");
     doc.head.appendChild(style);
   }
