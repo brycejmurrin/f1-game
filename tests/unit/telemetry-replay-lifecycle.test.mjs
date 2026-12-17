@@ -710,3 +710,34 @@ test("#12995: landscape anchors the car a little low; a jittering parked car kee
   assert.deepEqual(playing.map((v) => +v.toFixed(9)), paused.map((v) => +v.toFixed(9)), "play/pause at one t draws the same frame");
   replay.dispose();
 });
+
+// #13140 m1: a main-thread stall between two frames is not playback time. A 5 s gap advances the cursor by at
+// most MAX_STEP × rate, so it neither jumps ahead nor wraps the lap.
+test("#13140 m1: playback clamps the frame step after a stall", () => {
+  const frames = [], listeners = [];
+  const ctx = vm.createContext({
+    Math, Number, Object, Array, String,
+    document: { hidden: false, addEventListener: (type, fn) => listeners.push([type, fn]), removeEventListener() {} },
+    requestAnimationFrame: (fn) => frames.push(fn),
+    cancelAnimationFrame() {},
+  });
+  for (const file of ["js/core/mat4.js", "js/data/telemetry-model.js", "js/data/telemetry-player.js"]) {
+    vm.runInContext(readFileSync(file, "utf8"), ctx, { filename: absSrc(file) });
+  }
+  const Player = vm.runInContext("DataTelemetryPlayer", ctx);
+  let paints = 0;
+  const player = Player.create({ el: () => ({}) }, {});
+  // paintFrame reads only the view: an open replay takes the frame and skips the charts.
+  const view = { playing: false, cursorT: 2, tMax: 10, rate: 2, laps: [], replay: { element: { hidden: false }, draw() { paints++; } } };
+  player.playAnim(view);
+  const tick = (ts) => frames.shift()(ts);
+  tick(1000);                                   // first frame only starts the clock
+  assert.equal(view.cursorT, 2);
+  tick(6000);                                   // 5 s stall
+  const moved = view.cursorT - 2;
+  assert.ok(moved > 0 && moved <= Player.MAX_STEP * view.rate + 1e-9, `cursor moved ${moved} s after a 5 s stall`);
+  tick(6016);                                   // a normal frame still advances at the play rate
+  assert.ok(Math.abs(view.cursorT - (2 + moved + 0.016 * view.rate)) < 1e-9);
+  assert.ok(paints >= 2, "each advanced frame paints");
+  player.pauseAnim(view);
+});
