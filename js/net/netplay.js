@@ -555,10 +555,8 @@ const NetPlay = (function () {
       };
       s.clearHandlers();
       digestGates.set(id, NetWire.gate("digest", role === "host" ? "host" : "guest"));
-      // Real sessions already validate/decode once. Byte-only test/legacy
-      // sessions retain the old callback contract and decode at this boundary.
-      if (typeof s.onSnapshot === "function") s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
-      else s.onState((bytes, at) => onState(NetSnapshot.decodeSnapshot(bytes), s, id, at));
+      // The session already validated and decoded this frame once.
+      s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
       // A clock step re-times every packet: buffered poses carry the OLD offset.
       // A host keeps one session per guest, each with its own clock: only the
       // stepping guest's car is stale (#7711 row 2). A guest's one session
