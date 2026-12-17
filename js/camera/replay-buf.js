@@ -9,13 +9,13 @@ const ReplayBuf = (function () {
   const scrubPoseByCar = new WeakMap();
   function audioRetired(car) {
     let entry = scrubPoseByCar.get(car);
-    if (entry && !entry.owner.valid()) { entry.owner.release(); entry = scrubPoseByCar.get(car); }
+    if (entry && !entry.owner.valid(car, entry.slot)) { entry.owner.release(); entry = scrubPoseByCar.get(car); }
     return entry ? !!(entry.status & 1) : !!car.retired;
   }
   /** The replayed stop's progress (PitLane.stopAnim's u, 0..1) for a car a scrub shows in its box; -1 otherwise. */
   function boxU(car) {
     const entry = scrubPoseByCar.get(car);
-    return entry && entry.owner.valid() ? entry.box : -1;
+    return entry && entry.owner.valid(car, entry.slot) ? entry.box : -1;
   }
   const HZ = 30;
   const WINDOW_S = 20;
@@ -72,14 +72,28 @@ const ReplayBuf = (function () {
   function create(G, eligible, photoState) {
     Log.info("game", "ReplayBuf.create");
     let audioCars = null;
+    // valid() runs per car per frame (rivals audio, pit boxes) while a replay scrubs: walk
+    // the field once per epoch (bumped by apply/tickScrub/begin/end), and again only when
+    // G.cars' identity or length changes in between (#12888). A per-car lookup passes its
+    // car and slot: an in-place swap of that car is caught at once, O(1).
+    let validEpoch = 0, validAt = -1, validCars = null, validLen = -1, validOk = false;
+    const revalidate = () => { validEpoch++; };
     const audioOwner = {
-      valid: () => !!audioCars && !!G.cars && G.cars.length === audioCars.length && audioCars.every((c, i) => G.cars[i] === c),
+      valid: (car, slot) => {
+        if (!audioCars || !G.cars) return false;
+        if (validAt !== validEpoch || validCars !== G.cars || validLen !== G.cars.length) {
+          validAt = validEpoch; validCars = G.cars; validLen = G.cars.length;
+          validOk = validLen === audioCars.length && audioCars.every((c, i) => G.cars[i] === c);
+        }
+        if (validOk && car !== undefined && G.cars[slot] !== car) validOk = false;
+        return validOk;
+      },
       release: () => {
         if (audioCars) for (const c of audioCars) {
           const entry = scrubPoseByCar.get(c);
           if (entry && entry.owner === audioOwner) scrubPoseByCar.delete(c);
         }
-        audioCars = null;
+        audioCars = null; validCars = null; revalidate();
       },
     };
     const allowed = () => (!eligible || eligible()) && !(G.netPlay && G.netPlay.active && G.netPlay.active());
@@ -306,6 +320,7 @@ const ReplayBuf = (function () {
         // Private pose rows refresh in place on every apply. Register once per
         // car and reclaim the mapping if another replay took ownership.
         if (scrubPoseByCar.get(c) !== p) { p.owner = audioOwner; scrubPoseByCar.set(c, p); }
+        p.slot = i;
       }
       if (typeof GameAudio !== "undefined" && GameAudio.syncReplayRpms) GameAudio.syncReplayRpms(cars);   // revs follow the replayed speed
     }
@@ -314,7 +329,7 @@ const ReplayBuf = (function () {
       if (!scrubbing) discardTimeline(G.raceT);   // a paused clock jump can precede the next sample
       if (scrubbing || count < 2) return false;
       liveSnap = snapLive(G.cars);
-      audioCars = G.cars.slice();
+      audioCars = G.cars.slice(); revalidate();
       scrubbing = true; shownK = -1;
       scrubPlaying = true;
       scrubRate = 1;
@@ -337,6 +352,10 @@ const ReplayBuf = (function () {
     let shownK = -1;       // out.k of the last applied pose
     function apply(t, continuous = false) {
       if (!scrubbing) return false;
+      revalidate();   // a seek re-checks the field; tickScrub already did for its frame
+      return applyFrame(t, continuous);
+    }
+    function applyFrame(t, continuous) {
       // Indexed footage belongs to the captured field, never replacement cars.
       // The field was replaced mid-scrub: end the scrub (no live restore — the
       // snapshot belongs to the old cars), or tickScrub keeps advancing the
@@ -388,6 +407,7 @@ const ReplayBuf = (function () {
       if (!scrubbing) return false;
       // Exit can precede the first tick after a field change. Both the live snapshot
       // and the indexed recording belong exclusively to the previous cars.
+      revalidate();
       if (audioOwner.valid()) {
         sheetGeneration++; sheetBusy = false; scrubInputU = null;
         audioOwner.release();
@@ -429,10 +449,11 @@ const ReplayBuf = (function () {
     }
     function tickScrub(dt) {
       if (!scrubbing) return false;
+      revalidate();   // one field walk per rendered scrub frame, shared by apply and every per-car lookup
       if (!sheetBusy && scrubPlaying && dt > 0) {
         const w = windowInfo();
         scrubT = Math.min(w.t1, scrubT + dt * scrubRate);
-        apply(scrubT, true);   // playback retains normal rig damping
+        applyFrame(scrubT, true);   // playback retains normal rig damping
         if (scrubT >= w.t1) scrubPlaying = false;
       }
       paintDock();
