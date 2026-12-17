@@ -300,7 +300,7 @@ test("every registered drill's TRY IT IN THE CAR link posts its own scenario mes
       location: { origin: "https://apex.test" }, addEventListener() {} };
     const ctx = vm.createContext({ document: dom.document, window });
     vm.runInContext(read("learn/appearance.js") + "\nglobalThis.LearnAppearance = LearnAppearance;", ctx, { filename: join(ROOT, "learn/appearance.js") });
-    const launch = vm.runInContext(`LearnAppearance.drill(${JSON.stringify(id)}, "Drill")`, ctx);
+    const launch = ctx.LearnAppearance.drill(id, "Drill");
     assert.ok(launch, `${id}: the link is built inside the game's LEARN frame`);
     assert.equal(launch.hidden, false, `${id}: the link shows`);
     launch.click();   // a touch tap lands as a click on the button
