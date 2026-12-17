@@ -14,7 +14,7 @@ export function preflightReplayFixture(data, track) {
   for (const path of ['js/core/log.js', 'js/core/mat4.js', 'js/data/teams.js', ...CIRCUITS.map((id) => `js/circuits/${id}.js`), 'js/data/real-race-script.js', 'js/data/real-race-fetch.js', 'js/data/real-race-tab.js', 'js/race/real-race-pace.js', 'js/race/real-race-boot.js', 'js/race/real-race.js']) {
     vm.runInContext(readFileSync(resolve(ROOT, path), 'utf8'), context, { filename: path, timeout: 1000 });
   }
-  const Data = vm.runInContext('DataRealRace', context), Teams = vm.runInContext('Teams.LIST', context);
+  const Script = vm.runInContext('DataRealRaceScript', context), Teams = vm.runInContext('Teams.LIST', context);
   const integer = (n, max) => Number.isInteger(n) && n > 0 && n <= max;
   const finiteOrNull = (n) => n === null || Number.isFinite(n);
   let script, format;
@@ -27,10 +27,10 @@ export function preflightReplayFixture(data, track) {
     if (!Array.isArray(data.laps) || !data.laps.length || data.laps.length > 100000 || !data.laps.every((l) => numbers.has(l?.driver_number) && integer(l.lap_number, 2000) && finiteOrNull(l.lap_duration) && (l.lap_duration == null || l.lap_duration > 0))) throw new Error('fixture OpenF1 laps require driver_number/lap_number/lap_duration columns');
     for (const key of ['stints', 'pits', 'raceControl', 'weather', 'result', 'positions', 'overtakes', 'teamRadio']) if (data[key] != null && !Array.isArray(data[key])) throw new Error(`fixture OpenF1 ${key} must be an array`);
     if (data.result?.some((r) => !Number.isInteger(r?.number_of_laps) || r.number_of_laps < 0 || r.number_of_laps > 2000)) throw new Error('fixture classification requires bounded number_of_laps');
-    script = Data.build(data, (name) => Teams.find((t) => t.name === name) || null, context.window.TrackDefs);
+    script = Script.build(data, (name) => Teams.find((t) => t.name === name) || null, context.window.TrackDefs);
   }
   if (script.trackId !== track || !CIRCUITS.includes(script.trackId)) throw new Error('fixture script track does not match requested catalog track');
-  if (script.v !== Data.SCRIPT_V || !integer(script.laps, 2000) || !Array.isArray(script.drivers) || script.drivers.length < 2 || script.drivers.length > 64) throw new Error('fixture script requires current version, bounded laps and at least two drivers');
+  if (script.v !== Script.SCRIPT_V || !integer(script.laps, 2000) || !Array.isArray(script.drivers) || script.drivers.length < 2 || script.drivers.length > 64) throw new Error('fixture script requires current version, bounded laps and at least two drivers');
   const numbers = new Set(), codes = new Set();
   for (const driver of script.drivers) {
     if (!integer(driver?.num, 999) || !/^[A-Z0-9]{1,3}$/.test(driver.code || '') || numbers.has(driver.num) || codes.has(driver.code) || !Array.isArray(driver.laps) || driver.laps.length > script.laps || !driver.laps.every((n) => finiteOrNull(n) && (n == null || n > 0))) throw new Error('fixture script driver num/code/laps columns invalid');
@@ -141,7 +141,7 @@ async function replayCameraProbe(opts, fixture) {
       await page.addScriptTag({ url: new URL('/js/data/real-race-tab.js', page.url()).href });
       context.phase = "fixture-build";
       await page.evaluate(({ data, track }) => {
-        const script = data.script || DataRealRace.build(data, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+        const script = data.script || DataRealRaceScript.build(data, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
         if (!script?.drivers?.length || script.trackId !== track) throw new Error('fixture script has no drivers or mismatched track');
         const traces = data.traces?.frame === 'track' ? data.traces : { frame: 'track', cars: {} };
         if (!data.traces?.frame) {
