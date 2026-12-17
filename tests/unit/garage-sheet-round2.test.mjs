@@ -274,7 +274,7 @@ test("fitting an existing paint after a storage refusal keeps the current select
 test("G2: an era ban never erases a fitted part from the career garage; a permanent lock still remaps", () => {
   const stored = { engine: "hybrid_max", ers: "overcharge", fuel: "custom_formula" };
   const h = harness({ career: true, era: "powertrain", stored });
-  assert.ok(h.sb.Regulations.isLegal("overcharge", "open") && !h.sb.Regulations.isLegal("overcharge", "powertrain"),
+  assert.ok(h.sb.Regulations.isLegal("ers", "overcharge", "open") && !h.sb.Regulations.isLegal("ers", "overcharge", "powertrain"),
     "the fixture really is banned in this era");
   h.ui.buildSetup();
   assert.equal(h.saved.length, 0, "opening the garage under the ban saves nothing");
