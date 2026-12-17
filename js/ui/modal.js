@@ -482,13 +482,20 @@ window.TopModal = (function () {
     el.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229 || e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (!window.UiLayers || window.UiLayers.top() !== el || topModalInside(el)) return;
-      const stops = Dom.usableFocusables(el).filter((n) => n.tabIndex >= 0);
-      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      const all = el.querySelectorAll(Dom.FOCUSABLE);   // measure from the edge in, not every control (#13101)
+      const edge = stop(all, e.shiftKey ? 0 : 1);
       if (!edge || document.activeElement !== edge) return;
       e.preventDefault();
       // A forward wrap lands on the first non-text stop (#8334 row 9); Shift+Tab still reaches the field.
-      focusShown(e.shiftKey ? stops[stops.length - 1] : (stops.find((n) => !isTexty(n)) || stops[0]));
+      focusShown(stop(all, e.shiftKey ? 1 : 0, !e.shiftKey));
     });
+  }
+  function stop(list, last, nonText) {
+    for (let k = 0, n; k < list.length; k++) {
+      n = list[last ? list.length - 1 - k : k];
+      if (n.tabIndex >= 0 && Dom.focusUsable(n) && !(nonText && isTexty(n))) return n;
+    }
+    return nonText ? stop(list, last) : null;
   }
 
   function wireLayer(el) {
