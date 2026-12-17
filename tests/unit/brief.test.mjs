@@ -1129,7 +1129,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at}), up to 4 batches`);
   assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
   assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
-  assert.equal(run(planner, [])[0], 2, "D-086: no --admit still reads the count and waits");
+  assert.equal(run(planner, [])[0], 2, "D-087: no --admit still reads the count and waits");
   open = 29;
   assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
   assert.equal(run(planner, [])[0], 0, "under 30 with no --admit too");
@@ -1137,7 +1137,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
 });
 
-test("#13312 D-086: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
+test("#13312 D-087: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
   const files = {};
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
   let open = 30, reads = 0;
