@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-17 — PR #TBD (cursor/ship-pr-session-status-13041): #13041 ship-pr/session-status unit cases (R25-R27)
+## 2026-12-17 — PR #13399 (cursor/ship-pr-session-status-13041): #13041 ship-pr/session-status unit cases (R25-R27)
 
 `(tree) assertPins` 8818 → **8822** (+4). Deliberate raise past the absorb: #13041 R25–R27 unit cases in `ship-pr.test.mjs` and `session-status.test.mjs`.
 `(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same #13041 push-verification and handoff `next:` coverage.
