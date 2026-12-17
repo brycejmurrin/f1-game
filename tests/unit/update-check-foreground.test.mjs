@@ -99,6 +99,39 @@ test('L2: focus reads version.json but sends the worker no generation probe', as
   h.api.stop();
 });
 
+test('#13068: a nudge to N+1 before the boot reg() for N still ends on sw.js?v=<N+1>; the ordinary order too', async () => {
+  // Stale shell: UpdateCheck's check finds 105 and registers it before index.html's deferred reg() for 100.
+  let reg = fakeRegister();
+  let h = harness({ register: reg.fn });
+  assert.equal(await h.api.check(true), true); await flush();
+  await h.U.registerWorker(100, reg.fn); await flush();   // index.html reg(): UpdateCheck.registerWorker(loaded, swUrl)
+  assert.equal(reg.urls.at(-1), 'sw.js?v=105', 'the boot reg() must not point the registration back at the older build');
+  assert.ok(!reg.urls.includes('sw.js?v=100'));
+  h.api.stop();
+  // Ordinary order: boot reg() first, the nudge later.
+  reg = fakeRegister();
+  h = harness({ register: reg.fn });
+  await h.U.registerWorker(100, reg.fn); await flush();
+  assert.equal(await h.api.check(true), true); await flush();
+  assert.deepEqual([...reg.urls], ['sw.js?v=100', 'sw.js?v=105']);
+  h.api.stop();
+  // A failed register gives its build back: the boot reg() then registers its own build.
+  const urls = [];
+  h = harness({ register: (u) => { urls.push(u); return Promise.reject(Error('5xx')); } });
+  await h.api.check(true); await flush();
+  await h.U.registerWorker(100, (u) => { urls.push(u); return Promise.resolve({}); }); await flush();
+  assert.equal(urls.at(-1), 'sw.js?v=100');
+  h.api.stop();
+  // The foreground re-register of an old controller follows the same rule: never back below the nudge.
+  reg = fakeRegister();
+  h = harness({ controller: 90, register: reg.fn });
+  await h.api.check(true); await flush();
+  h.advance(11 * 60 * 1000); h.api.onVisible(); await flush();
+  assert.ok(!reg.urls.includes('sw.js?v=100'), reg.urls.join());
+  assert.equal(reg.urls.at(-1), 'sw.js?v=105');
+  h.api.stop();
+});
+
 test('L1: the default register is navigator.serviceWorker.register()', async () => {
   const urls = [];
   const sb = vm.createContext({ Promise, Number, Date, Object, AbortController, setTimeout: () => 1, clearTimeout() {},
