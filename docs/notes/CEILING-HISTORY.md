@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-17 — PR #<n> (cursor/cs-arrival-safe-b): #13062 source pin for #cs-arrival --safe-b contract
+## 2026-12-17 — PR #13207 (cursor/cs-arrival-safe-b): #13062 source pin for #cs-arrival --safe-b contract
 
 `(tree) assertPins` 8786 → **8787** (+1). Deliberate raise past the absorb: `#13062` pins `#cs-arrival` bottom inset on `var(--safe-b)` and bans raw `env()` in `carsetup.css`.
 `(tree) assertPinsAll` 11388 → **11390** (+2). Deliberate raise past the absorb: same `#13062` garage-arrival CSS contract test.
