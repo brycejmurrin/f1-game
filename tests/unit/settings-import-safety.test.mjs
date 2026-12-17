@@ -242,3 +242,22 @@ test("a malformed favourites list cannot erase the device's circuits on import",
     assert.equal(b.disk.get(key), favTracks === null ? undefined : JSON.stringify(favTracks));
   }
 });
+
+// #13100 m1: typeOk was typeof-only, so a free string row took up to SETTINGS_MAX_BYTES into storage.
+test("#13100 m1: an oversized free string is skipped, a normal one still lands", () => {
+  const b = boot();
+  const r = b.load({ driving: { tyreWear: "x".repeat(1e6) } });
+  assert.equal(r.skipped, 1, "the oversized row is counted as skipped");
+  assert.equal(b.disk.has("apex26.tyreWear"), false, "nothing reached storage");
+  const ok = b.load({ driving: { tyreWear: "off" }, appearance: { menuAccentHex: "#00ff00" } });
+  assert.equal(ok.skipped, 0);
+  assert.equal(b.disk.get("apex26.tyreWear"), JSON.stringify("off"));
+});
+
+test("#13100 m1: a non-finite number on a numeric row without normalize is skipped", () => {
+  const b = boot();
+  const r = b.SE.applySettings({ format: FORMAT, settings: { audio: { volMusic: Infinity }, camera: { camMode: NaN } } }, { gfx: { isMobile: false } });
+  assert.equal(r.skipped, 2);
+  assert.equal(b.disk.has("apex26.volMusic"), false);
+  assert.equal(b.disk.has("apex26.camMode"), false);
+});
