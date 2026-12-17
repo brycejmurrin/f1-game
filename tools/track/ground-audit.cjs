@@ -236,10 +236,9 @@ function analyse(env, track, prims, opt) {
     : footprint.analyseFootprints(props, groundY);
 
   // ---- flat coplanar ---------------------------------------------------------
-  // Pinned to the pre-#12290 near plane (0.3): at coplanar-audit's NEAR 0.09 this sweep flags 177 horizontal spots on
-  // 47 circuits; #12815 fixes them and drops this pin (pick B on #12813).
+  // At coplanar-audit's near plane (DEFAULTS.near: 0.09, the cockpit _nearM since #12203; #12815 dropped the 0.3 pin).
   const flat = opt.coplanar === false ? null
-    : coplanar.analyse(track, prims, Object.assign({}, coplanar.DEFAULTS, { horizontal: true, flat: true, near: 0.3 }));
+    : coplanar.analyse(track, prims, Object.assign({}, coplanar.DEFAULTS, { horizontal: true, flat: true }));
 
   return {
     props: props.length,
