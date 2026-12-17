@@ -444,17 +444,26 @@ const Helmets = (function () {
   const isVisorEdge = (t, az) => !visorAt(t, az, 0) && visorAt(t, az, 0.020);
   const isVisor = (t, az) => visorAt(t, az, 0);
 
-  /* (t, az) -> { c, glass } for one vertex of the shell: the design's paint,
-     or the visor. */
+  /* (t, az) -> { c, glass, rubber } for one vertex of the shell: the design's paint, the visor, or the
+     dark rubber seals (the eye-port gasket and the neck roll), which take the rubber surface, not paint. */
   function shell(design) {
     const paint = painter(design);
     const visor = design.visor || C.black;
     return function (t, az) {
       if (isVisor(t, az)) return { c: visor, glass: true };
-      if (isVisorEdge(t, az)) return { c: TRIM, glass: false };   // the gasket round the eye port
-      if (t >= 0.955) return { c: TRIM, glass: false };   // the dark band round the neck opening
+      if (isVisorEdge(t, az)) return { c: TRIM, glass: false, rubber: true };   // the gasket round the eye port
+      if (t >= 0.955) return { c: TRIM, glass: false, rubber: true };   // the dark band round the neck opening
       return { c: paint(t, az), glass: false };
     };
+  }
+
+  /* A car surface id for a helmet part: S names it (S.carbon / S.rubber / S.metal), else CarMaterials'
+     table (loaded after this file, read at build time), else the paint id — a bare node test stays one
+     surface. No new surface and no texture: the parts take the ids the rest of the car already draws. */
+  function surf(S, k) {
+    if (S && S[k] != null) return S[k];
+    try { const v = CarMaterials.SURFACES[k]; if (v != null) return v; } catch (_) { /* not loaded */ }
+    return S ? S.paint : 0;
   }
 
   /* The shape. TRACED, not judged by eye. Four rounds of eyeballing a reference photo
@@ -666,7 +675,15 @@ const Helmets = (function () {
 
      Paint is the design's own at each root, so the parts belong to the lid;
      the mouth, the lip's underside and the strip are dark. Field and shadow
-     builds (simplePaint) keep the two silhouette parts and drop the strip. */
+     builds (simplePaint) keep the two silhouette parts and drop the strip.
+
+     THE 2026 LID (#12965) adds, on full builds only (player, garage, crew;
+     never simplePaint, so the AI field and shadow casters cost what they did):
+     the gurney becomes a carbon SPOILER with endplate fins; the visor strip is
+     carbon and carries a forward PEAK; a CHIN BAR with three louvred intakes;
+     the two HANS tether ANCHORS; and the TEAR-OFF edges plus their pull tab.
+     Surfaces are the car's own (carbon, rubber, metal, glass; surf() below),
+     and the eye-port gasket and neck roll move from paint to rubber. */
   function surfAt(t, az) {
     const a = az * Math.PI / 180, e = 0.01, ea = 0.02;
     const p = pointAt(t, a);
@@ -689,7 +706,8 @@ const Helmets = (function () {
     const paint = simplePaint ? () => design.base : painter(design);
     // One flat triangle, wound so its face normal leans the way `ref` says is
     // outward — the shell's own convention (counter-clockwise from outside).
-    const tri = (a, b, c, col, ref) => {
+    const CF = simplePaint ? S.paint : surf(S, "carbon"), MET = simplePaint ? S.paint : surf(S, "metal");
+    const tri = (a, b, c, col, ref, mat) => {
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       const m = Math.hypot(n[0], n[1], n[2]);
@@ -699,11 +717,12 @@ const Helmets = (function () {
       const i = out.pos.length / 3, cc = [Math.min(col[0], 1), Math.min(col[1], 1), Math.min(col[2], 1)];
       for (const q of [a, b, c]) {
         out.pos.push(cx + q[0], cy + q[1], cz + q[2]); out.nrm.push(n[0], n[1], n[2]);
-        out.col.push(cc[0], cc[1], cc[2]); out.mat.push(S.paint);
+        out.col.push(cc[0], cc[1], cc[2]); out.mat.push(mat == null ? S.paint : mat);
       }
       out.idx.push(i, i + 1, i + 2);
     };
-    const quad = (a, b, c, d, col, ref) => { tri(a, b, c, col, ref); tri(a, c, d, col, ref); };
+    const quad = (a, b, c, d, col, ref, mat) => { tri(a, b, c, col, ref, mat); tri(a, c, d, col, ref, mat); };
+    const flip = (r) => [-r[0], -r[1], -r[2]];
     const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
     const UP = [0, 1, 0];
 
@@ -716,14 +735,20 @@ const Helmets = (function () {
       const top = surfAt(TG, az), low = surfAt(TU, az);
       gs.push({ r: top.p, u: low.p, n: top.n, tip: _add(_add(top.p, top.n, h), UP, h * 0.35), c: paint(TG, az) });
     }
+    // Full builds lay the blade up in bare carbon (field lids keep the design's base, as before).
+    const bladeC = (g) => (simplePaint ? g.c : C.carbon);
     for (let i = 0; i < NG - 1; i++) {
       const a = gs[i], b = gs[i + 1];
-      quad(a.r, b.r, b.tip, a.tip, a.c, _add(a.n, UP, 0.6));                 // the upper face, in paint
-      quad(a.u, b.u, b.tip, a.tip, AERO_DARK, [-a.n[0], -1, -a.n[2]]);     // its dark underside
+      quad(a.r, b.r, b.tip, a.tip, bladeC(a), _add(a.n, UP, 0.6), CF);      // the upper face
+      quad(a.u, b.u, b.tip, a.tip, AERO_DARK, [-a.n[0], -1, -a.n[2]], CF); // its dark underside
     }
     for (const g of [gs[0], gs[NG - 1]]) {
       const side = [g.r[0], 0, 0];
-      tri(g.r, g.tip, g.u, g.c, side);
+      tri(g.r, g.tip, g.u, bladeC(g), side, CF);
+      // ENDPLATE (full only): a carbon fin standing a few mm proud of the blade's tip at each end, both faces.
+      if (simplePaint) continue;
+      const ft = _add(g.tip, UP, 0.004), fr = _add(_add(g.r, g.n, 0.006), UP, 0.002);
+      quad(g.u, g.tip, ft, fr, C.carbon, side, CF); quad(g.u, g.tip, ft, fr, C.carbon, flip(side), CF);
     }
 
     // TOP INTAKE on the centreline: front (mouth) to back (faired into the crown).
@@ -751,16 +776,93 @@ const Helmets = (function () {
     for (let az = -70; az <= 70.001; az += 14) {
       const tTop = t0g + (t1g - t0g) * Math.asin(Math.min(1, Math.abs(az) / AZW)) / Math.PI;
       const lo = surfAt(tTop - 0.004, az), hi = surfAt(tTop - 0.064, az);
-      vs.push({ li: _add(lo.p, lo.n, -0.001), lo: _add(lo.p, lo.n, 0.0035), ho: _add(hi.p, hi.n, 0.0035), hi: _add(hi.p, hi.n, -0.001), n: mid(lo.n, hi.n) });
+      vs.push({ li: _add(lo.p, lo.n, -0.001), lo: _add(lo.p, lo.n, 0.0035), ho: _add(hi.p, hi.n, 0.0035), hi: _add(hi.p, hi.n, -0.001),
+        pk: _add(_add(lo.p, lo.n, 0.0095), UP, -0.0015), n: mid(lo.n, hi.n) });
     }
     for (let i = 0; i < vs.length - 1; i++) {
       const a = vs[i], b = vs[i + 1];
-      quad(a.lo, b.lo, b.ho, a.ho, AERO_DARK, a.n);
-      quad(a.ho, b.ho, b.hi, a.hi, AERO_DARK, [0, 1, 0]);
-      quad(a.li, b.li, b.lo, a.lo, AERO_DARK, [0, -1, 0]);
+      quad(a.lo, b.lo, b.ho, a.ho, C.carbon, a.n, CF);
+      quad(a.ho, b.ho, b.hi, a.hi, C.carbon, [0, 1, 0], CF);
+      quad(a.li, b.li, b.lo, a.lo, C.carbon, [0, -1, 0], CF);
+      // VISOR PEAK: a carbon lip kicked forward off the strip's lower edge, over the lens; both faces.
+      quad(a.lo, b.lo, b.pk, a.pk, C.carbon, _add(a.n, UP, 1), CF); quad(a.lo, b.lo, b.pk, a.pk, AERO_DARK, flip(_add(a.n, UP, 1)), CF);
     }
-    for (const v of [vs[0], vs[vs.length - 1]]) quad(v.li, v.lo, v.ho, v.hi, AERO_DARK, [v.lo[0], 0, 0]);
+    for (const v of [vs[0], vs[vs.length - 1]]) quad(v.li, v.lo, v.ho, v.hi, C.carbon, [v.lo[0], 0, 0], CF);
+    buildChin(paint, surfAt, quad, CF);
+    buildHans(quad, MET);
+    buildTearOffs(design, quad, S);
     return out;
+  }
+
+  /* THE FACE BELOW THE VISOR. A modern lid's chin bar stands proud of the shell under the eye port and
+     carries the vents that feed the visor and the driver: a raised band in the design's own paint from
+     t 0.705 (just under the gasket, which ends at 0.68) to 0.80, across the front +-56 degrees, with three
+     louvred dark intakes on its face. Rooted on surfAt, so it moves with SHAPE/SCALE. */
+  const CHIN_T0 = 0.705, CHIN_T1 = 0.80, CHIN_AZ = 56, CHIN_STEP = 14, CHIN_LIFT = 0.0045;
+  const CHIN_VENTS = [[-24, 6], [0, 8], [24, 6]], VENT_SLATS = [[0.725, 0.745], [0.758, 0.778]];
+  function buildChin(paint, sAt, quad, CF) {
+    const st = [];
+    for (let az = -CHIN_AZ; az <= CHIN_AZ + 1e-6; az += CHIN_STEP) {
+      const top = sAt(CHIN_T0, az), bot = sAt(CHIN_T1, az);
+      st.push({ az, tO: _add(top.p, top.n, CHIN_LIFT), tI: _add(top.p, top.n, -0.001),
+        bO: _add(bot.p, bot.n, CHIN_LIFT), bI: _add(bot.p, bot.n, -0.001), n: top.n });
+    }
+    for (let i = 0; i < st.length - 1; i++) {
+      const a = st[i], b = st[i + 1], col = paint((CHIN_T0 + CHIN_T1) / 2, ((a.az + b.az) / 2 + 360) % 360);
+      quad(a.tO, b.tO, b.bO, a.bO, col, a.n);                              // the face
+      quad(a.tI, b.tI, b.tO, a.tO, col, [a.n[0], 1, a.n[2]]);              // its upper flank, under the gasket
+      quad(a.bO, b.bO, b.bI, a.bI, col, [a.n[0], -1, a.n[2]]);             // its lower flank
+    }
+    for (const e of [st[0], st[st.length - 1]]) {
+      quad(e.tI, e.tO, e.bO, e.bI, paint(0.75, (e.az + 360) % 360), [Math.sign(e.az), 0, 0]);
+    }
+    // the intakes: two dark slats per vent, a hair proud of the face so they never fight it for depth
+    for (const [vaz, w] of CHIN_VENTS) {
+      for (const [t0, t1] of VENT_SLATS) {
+        const p = (t, az) => { const s = sAt(t, az); return _add(s.p, s.n, CHIN_LIFT + 0.001); };
+        quad(p(t0, vaz - w), p(t0, vaz + w), p(t1, vaz + w), p(t1, vaz - w), AERO_DARK, sAt((t0 + t1) / 2, vaz).n, CF);
+      }
+    }
+  }
+
+  /* HANS TETHER ANCHORS. The two posts the HANS device's tethers clip to, low on each side behind the ear
+     (t 0.80, az 110 / 250): a squat frustum 14 mm across, 6.5 mm proud, in dark anodised metal. */
+  const HANS_T = 0.80, HANS_AZ = 110, HANS_DT = 0.025, HANS_DA = 4.5, HANS_H = 0.0065;
+  const HANS_C = [0.22, 0.23, 0.25];
+  function buildHans(quad, MET) {
+    for (const az of [HANS_AZ, 360 - HANS_AZ]) {
+      const c = surfAt(HANS_T, az);
+      const base = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const s = surfAt(HANS_T + u * HANS_DT, az + v * HANS_DA); return _add(s.p, s.n, -0.001); });
+      const top = base.map((q) => _add(_add(c.p, [(q[0] - c.p[0]) * 0.7, (q[1] - c.p[1]) * 0.7, (q[2] - c.p[2]) * 0.7], 1), c.n, HANS_H));
+      for (let k = 0; k < 4; k++) {
+        const j = (k + 1) % 4, out = [0, 1, 2].map((x) => (base[k][x] + base[j][x]) / 2 - c.p[x]);
+        quad(base[k], base[j], top[j], top[k], HANS_C, out, MET);
+      }
+      quad(top[0], top[1], top[2], top[3], HANS_C, c.n, MET);
+    }
+  }
+
+  /* TEAR-OFFS. A race visor carries a stack of clear films the driver pulls off one by one; what shows is
+     their EDGES, stepped at each side of the lens, and the pull tab on the driver's left. Three laminae
+     per side (1.2 mm apart, each 2.5 degrees further in) over the lens's straight run (t 0.46-0.61, where
+     the aperture is its full +-76 degrees), in a lighter tint of the visor, on the glass surface; the tab
+     is a pale paint quad standing off the gasket at the left temple. */
+  const TEAR_T = [0.46, 0.51, 0.56, 0.61], TEAR_LAYERS = 3;
+  function buildTearOffs(design, quad, S) {
+    const v = design.visor || C.black, film = v.map((x) => Math.min(1, x * 0.6 + 0.26));
+    for (const sd of [1, -1]) {
+      for (let k = 0; k < TEAR_LAYERS; k++) {
+        const a0 = sd * (VISOR_AZ - 3 - 2.5 * k), a1 = sd * (VISOR_AZ - 0.5 - 2.5 * k), lift = 0.0012 * (k + 1);
+        const p = (t, az) => { const s = surfAt(t, az); return _add(s.p, s.n, lift); };
+        for (let i = 0; i < TEAR_T.length - 1; i++) {
+          const ta = TEAR_T[i], tb = TEAR_T[i + 1];
+          quad(p(ta, a0), p(ta, a1), p(tb, a1), p(tb, a0), film, surfAt((ta + tb) / 2, (a0 + a1) / 2).n, S.glass);
+        }
+      }
+    }
+    const tp = (t, az) => { const s = surfAt(t, az); return _add(s.p, s.n, 0.0042); };
+    const tA0 = -(VISOR_AZ - 2), tA1 = -(VISOR_AZ + 9);
+    quad(tp(0.50, tA0), tp(0.50, tA1), tp(0.55, tA1), tp(0.55, tA0), [0.90, 0.90, 0.92], surfAt(0.525, tA1).n);
   }
 
   /* A LID IS A PURE FUNCTION OF ITS ARGUMENTS (B·H13, 2026-10-21): where it sits, its design (plain data)
@@ -807,7 +909,7 @@ const Helmets = (function () {
     // At tens of pixels the design zones are sub-pixel; player/garage/cockpit
     // builds keep the full painter and boundary subdivision.
     const simplePaint = !!(S && S.simplePaint);
-    const skin = simplePaint ? null : shell(design);
+    const skin = simplePaint ? null : shell(design), rubberId = surf(S, "rubber");
     // S.hi (meshHi, detail >= 1, full paint only): RINGS x2 and SLICES x2. ringT(2i) at 2*RINGS IS ringT(i) at
     // RINGS, so every band snapped to a detail-0 ring line (snapT) still lands on a ring line of the finer grid.
     const hi = !simplePaint && !!(S && S.hi);
@@ -856,7 +958,7 @@ const Helmets = (function () {
     // one sample per TRIANGLE, at its centroid: flat paint, mesh-crisp edges
     const paintTri = (v0, v1, v2) => {
       const v = sample((v0.t + v1.t + v2.t) / 3, (v0.az + v1.az + v2.az) / 3);
-      return { c: clamp1(v.c), mat: v.glass ? S.glass : S.paint };
+      return { c: clamp1(v.c), mat: v.glass ? S.glass : v.rubber ? rubberId : S.paint };
     };
     const emit = (a, b, c) => {
       const paint = paintTri(a, b, c);

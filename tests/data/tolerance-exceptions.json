@@ -216,6 +216,54 @@
       "line": "fire(); input({ target: { value: '' } }); assert.equal(ctx.results.length, 0); await resolve(1, 'REAPPEARED'); assert.equal(ctx.results.length, 0);",
       "removed": true,
       "reason": "Moved, not dropped (#12707): searchPlaylists/playUri no longer exist to slice, so the same stale-search contract (a late reply during the debounce, and after the input is cleared, is ignored) is pinned against the real module in tests/unit/spotify-refresh.test.mjs 'Spotify actual input invalidates pending searches synchronously, including clear'."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"engine:hybrid_max\": 10058",
+      "to": 10058,
+      "reason": "#12965 helmet parts: the engine:hybrid_max option census moves 9888 -> 10058 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"engine:plenum_max\": 10238",
+      "to": 10238,
+      "reason": "#12965 helmet parts: the engine:plenum_max option census moves 10068 -> 10238 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"aero:outwash_max\": 10042",
+      "to": 10042,
+      "reason": "#12965 helmet parts: the aero:outwash_max option census moves 9872 -> 10042 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:mgu_k_max\": 9814",
+      "to": 9814,
+      "reason": "#12965 helmet parts: the ers:mgu_k_max option census moves 9644 -> 9814 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:thermal_max\": 9838",
+      "to": 9838,
+      "reason": "#12965 helmet parts: the ers:thermal_max option census moves 9668 -> 9838 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"ers:harvest_max\": 10150",
+      "to": 10150,
+      "reason": "#12965 helmet parts: the ers:harvest_max option census moves 9980 -> 10150 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"wheels:deflector_max\": 11158",
+      "to": 11158,
+      "reason": "#12965 helmet parts: the wheels:deflector_max option census moves 10988 -> 11158 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/unit/helmets.test.mjs",
+      "line": "assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);",
+      "to": 286,
+      "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
     }
   ]
 }

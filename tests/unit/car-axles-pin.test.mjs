@@ -51,6 +51,7 @@ test("garage turntable wheel transforms are identical (pinned before the axle ca
   assert.equal(crypto.createHash("sha256").update(JSON.stringify(draws)).digest("hex").slice(0, 16), GARAGE_PIN);
 });
 
-const PIN = { body: "14281652597f184c", wheel: "3bfcd8da868d2725", wheelDefaultW: "708b6896d41435c5",
+// body re-pinned for #12965 (2026 helmet parts on the full-paint lid; wheels and garage transforms unchanged)
+const PIN = { body: "a3e2033afcaf3c2a", wheel: "3bfcd8da868d2725", wheelDefaultW: "708b6896d41435c5",
   layersRot: "d268864eea99f9ea", layersFixed: "93b2015dd52b0b7a", far: "cd8a3f10d3e95936" };
 const GARAGE_PIN = "6ff78bf576708ad9";
