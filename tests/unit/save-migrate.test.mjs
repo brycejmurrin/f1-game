@@ -329,6 +329,14 @@ test("SaveMigrate's clamp limits equal career.js's TDEV_MAX / DEV_MAX / EXP_MAX"
   }
 });
 
+test("#12869 R9: migrate does not invent tally.starts when an older save never stored it", () => {
+  const SM = load();
+  const c = SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), {
+    tally: { seasons: 3, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
+  }));
+  assert.equal(c.tally.starts, undefined, "starts stay absent so the UI can label an estimate");
+});
+
 test("a save from before the tally derives it once from its history; a present tally is kept", () => {
   const SM = load();
   const hist = [{ pos: 1, cPos: 2, wins: 5, podiums: 8, pts: 300 }, { pos: 3, cPos: 1, wins: 1, podiums: 4, pts: 150 }, null];
