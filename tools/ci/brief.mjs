@@ -2,6 +2,7 @@
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
 //   node tools/ci/brief.mjs watch <pr>   # the one `WATCH #<pr> <head7> …` line for the PR sentinel
+//   node tools/ci/brief.mjs render --spec <spec.json> --comment <issue> [--dry-run] [render's flags]   (#12906: post the brief as ONE comment on a lane:codex issue; --dry-run prints it)
 //   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
@@ -131,6 +132,7 @@
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
@@ -146,10 +148,10 @@ import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck }
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
-import { DEPLOY } from "./github-api.mjs";
+import { DEPLOY, REPO } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -1084,7 +1086,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }) } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body) } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -1325,6 +1327,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
     const promptOut = flag(rest, "--prompt-out");
+    if (rest.includes("--comment")) return commentBrief(spec, rest, { log, listOpen, api, readHold, readTip, now, env, postComment, promptOut });
     if (!promptOut) return renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: log });
     let rendered = "";
     const code = renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: (t) => { rendered = t; } });
@@ -1343,6 +1346,34 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   }
   log(USAGE);
   return 2;
+}
+
+/** #12906: the first line of a brief posted on an issue; a Codex lane reads the newest comment that starts with it
+ *  (skill steward references/vendors.md §Codex start). */
+export const BRIEF_COMMENT_MARK = "<!-- apex:brief -->";
+/** The comment body: the marker, one line naming the issue, the brief in a text fence. Pure. */
+export const briefCommentBody = (brief, n) =>
+  `${BRIEF_COMMENT_MARK}\nBRIEF for \`ISSUE ${n}\` (\`brief.mjs render --comment\`; the newest such comment binds):\n\n\`\`\`\`text\n${String(brief).trimEnd()}\n\`\`\`\`\n`;
+/** POST one issue comment through `gh api` REST (body on stdin). `gh` and `run` are injectable: tests never write. */
+export function ghComment(n, body, { gh = "gh", run = spawnSync } = {}) {
+  const r = run(gh, ["api", "-X", "POST", `repos/${REPO}/issues/${n}/comments`, "--input", "-"], { input: JSON.stringify({ body }), encoding: "utf8" });
+  if (r?.error || r?.status !== 0) return { error: String(r?.error?.message || r?.stderr || `exit ${r?.status}`).trim() };
+  try { return { url: JSON.parse(r.stdout || "{}").html_url || "" }; } catch { return { url: "" }; }
+}
+/** `render --comment <issue>`: render with every render check, then post the send text (no LAUNCH: block) on the issue. */
+function commentBrief(spec, rest, { postComment, promptOut, ...o }) {
+  const n = String(flag(rest, "--comment") || "").replace(/^#/, "");
+  if (!/^\d{1,7}$/.test(n) || promptOut) { o.log(USAGE); return 2; }
+  if (spec?.kind === "ISSUE" && String(spec.number) !== n) { o.log(`= brief comment-mismatch — the spec is ISSUE ${spec.number}; --comment names #${n}`); return 2; }
+  let rendered = "";
+  const code = renderChecked(spec, rest, { ...o, emit: (t) => { rendered = t; } });
+  if (code) return code;
+  const body = briefCommentBody(splitLaunch(rendered).brief, n);
+  if (rest.includes("--dry-run")) { o.log(body.trimEnd()); o.log(`= brief comment dry-run — would POST repos/${REPO}/issues/${n}/comments (nothing written)`); return 0; }
+  const r = postComment(n, body);
+  if (r?.error) { o.log(`= brief comment-failed — #${n}: ${r.error}`); return 3; }
+  o.log(`= brief comment — posted the brief on #${n}${r?.url ? ` (${r.url})` : ""}; Bryce pastes only \`ISSUE ${n}\` into Codex`);
+  return 0;
 }
 
 /** #10219 m1: the live count of open `batch` issues (pull requests left out), the D-059 intake input; null when unread. */
