@@ -150,7 +150,7 @@ const LearnDoor = (function () {
       const close = Dom.el("button", "bigbtn alt", "BACK");
       close.id = "learn-close";
       close.type = "button";
-      notice = Dom.el("p", "learn-notice");
+      notice = Dom.el("p", "");
       notice.id = "learn-notice";
       notice.setAttribute("role", "alert");
       notice.hidden = true;
