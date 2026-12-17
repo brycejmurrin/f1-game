@@ -228,7 +228,7 @@ test("VSC Next marker visits the reference restart after the lead has passed", (
 test("VSC lab plays through LearnReplay on the model clock, with no rAF tick of its own", () => {
   const html = readFileSync(new URL("../../learn/vsc/index.html", import.meta.url), "utf8");
   assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]),
-    ["../appearance.js", "../replay.js", "model.js", "lab.js"], "vsc/index.html loads learn/replay.js before the lab");
+    ["../appearance.js", "../replay.js", "model.js", "lab.js", "../lab-shell.js"], "vsc/index.html loads learn/replay.js before the lab");
 
   // With LearnReplay stubbed, no lab control asks for a frame: the only tick is LearnReplay's.
   const stub = replayFixture();
@@ -448,4 +448,71 @@ test("lesson coverage fails on an undrilled lesson with no row (positive control
   const pending = PENDING.filter(id => id !== "pit-duel");
   const missing = ids.filter(id => !drilled.has(id) && !pending.includes(id) && !TRAINERS.includes(id));
   assert.deepEqual(missing, ["pit-duel"]);
+});
+
+/* #13004: every Learn lab uses the shared shell (learn/lab-shell.{css,js}), and TRY IT IN THE CAR says why when the
+ * game does not answer or refuses (learn/appearance.js START_WAIT_MS, apex-learn-refused). */
+const SHELL_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const shellRead = (p) => readFileSync(SHELL_ROOT + p, "utf8");
+const SHELL_LABS = readdirSync(SHELL_ROOT + "learn", { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+
+test("all 14 labs load the shared shell: its stylesheet, and its script after lab.js", () => {
+  assert.ok(SHELL_LABS.length >= 14, "every lab directory");
+  for (const lab of SHELL_LABS) {
+    const html = shellRead("learn/" + lab + "/index.html");
+    const sheets = Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g), m => m[1]);
+    assert.equal(sheets.filter((href) => href === "../lab-shell.css").length, 1, lab + " links lab-shell.css once");
+    const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(scripts.at(-1), "../lab-shell.js", lab + " runs lab-shell.js last");
+    assert.equal(scripts.at(-2), "lab.js", lab + " runs lab-shell.js right after lab.js");
+  }
+});
+
+/** appearance.js in the game's LEARN frame, with a fake clock; returns the drill button and the posted messages. */
+function bootDrill() {
+  const dom = makeDom();
+  const listeners = [], posts = [], timers = [];
+  const parent = { postMessage: (data) => posts.push(data) };
+  const window = { frameElement: { id: "learn-lab" }, parent, location: { origin: "https://apex.test" },
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); } };
+  const ctx = vm.createContext({ document: dom.document, window,
+    setTimeout: (fn, ms) => timers.push({ fn, ms }) , clearTimeout: () => { timers.length = 0; } });
+  vm.runInContext(shellRead("learn/appearance.js") + "\nglobalThis.LearnAppearance = LearnAppearance;", ctx,
+    {filename: fileURLToPath(new URL("../../learn/appearance.js", import.meta.url))});
+  const launch = ctx.LearnAppearance.drill("aero", "Aero Drill", { parent: dom.document.body });
+  ctx.LearnAppearance.drill("wake", "Wake Drill", { parent: dom.document.body });
+  const send = (data) => listeners.forEach((fn) => fn({ origin: "https://apex.test", source: parent, data }));
+  return { ctx, launch, posts, timers, listeners, send };
+}
+
+test("one message listener serves every drill on the page (#12956 R1)", () => {
+  assert.equal(bootDrill().listeners.length, 1);
+});
+
+test("a tap the game never answers says why after START_WAIT_MS and offers a retry", () => {
+  const { ctx, launch, posts, timers } = bootDrill();
+  assert.equal(launch.getAttribute("data-drill-state"), "idle");
+  launch.click();
+  assert.equal(posts.length, 1);
+  assert.equal(launch.getAttribute("data-drill-state"), "starting");
+  launch.click();
+  assert.equal(posts.length, 1, "a second tap while starting posts nothing");
+  assert.equal(timers.at(-1).ms, ctx.LearnAppearance.START_WAIT_MS);
+  assert.equal(ctx.LearnAppearance.START_WAIT_MS, 4000);
+  timers.at(-1).fn();
+  assert.equal(launch.getAttribute("data-drill-state"), "failed");
+  assert.equal(launch.textContent, "Retry: Aero Drill");
+  assert.equal(launch.title, "The game did not answer. Close any other screen and try again.");
+  launch.click();
+  assert.equal(posts.length, 2, "Retry posts again");
+});
+
+test("a refusal from the game shows its reason; another drill's refusal does not", () => {
+  const { launch, send } = bootDrill();
+  launch.click();
+  send({ type: "apex-learn-refused", id: "wake", reason: "Not this one" });
+  assert.equal(launch.getAttribute("data-drill-state"), "starting");
+  send({ type: "apex-learn-refused", id: "aero", reason: "A race is already running." });
+  assert.equal(launch.getAttribute("data-drill-state"), "failed");
+  assert.equal(launch.title, "A race is already running.");
 });

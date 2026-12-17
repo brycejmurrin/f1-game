@@ -1,0 +1,45 @@
+/* Apex 26 — the shared Learn lab shell (#13004, direction A "split cockpit"); learn/lab-shell.js builds it.
+ * The instrument on the left in landscape, tabs for the lesson's parts, and a pinned TRY IT IN THE CAR bar.
+ * Selectors carry html.lab-shell so they outrank each lab's own #lab / #learn-studio rules. */
+html.lab-shell :is(#lab, main).shell-root { display: block; max-width: 1100px; margin: auto; padding: 0 var(--pad, 14px); }
+html.lab-shell .shell-instrument { display: grid; gap: var(--gap, .75rem); padding-block: var(--pad, 14px) .5rem; min-width: 0; }
+/* A lab's own grid-area names (aero .airflow / .results) mean nothing in the shell's grids: stack them instead. */
+html.lab-shell :is(.shell-instrument, .shell-panel) > * { min-width: 0; margin: 0; grid-area: auto; }
+html.lab-shell .shell-tabs { position: sticky; top: 0; z-index: 3; display: flex; overflow-x: auto; scrollbar-width: none;
+  background: var(--bg); border-bottom: 1px solid var(--plate-line); margin-inline: calc(-1 * var(--pad, 14px)); padding-inline: var(--pad, 14px); }
+html.lab-shell .shell-tab { flex: 1 0 auto; min-height: var(--tap, 44px); padding: 0 .8em; background: none; border: 0;
+  border-bottom: 3px solid transparent; border-radius: 0; color: var(--dim); font-weight: 650; white-space: nowrap; }
+html.lab-shell .shell-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--red); }
+html.lab-shell .shell-panel { display: grid; gap: var(--gap, .75rem); padding-block: var(--pad, 14px); min-width: 0; }
+html.lab-shell .shell-panel[hidden] { display: none; }
+html.lab-shell .shell-panel > details { padding: 0; }
+html.lab-shell .shell-panel > details > summary { display: none; }
+html.lab-shell .shell-drill { position: sticky; bottom: 0; z-index: 3; display: grid; gap: .35rem;
+  margin-inline: calc(-1 * var(--pad, 14px)); padding: .5rem var(--pad, 14px) calc(.5rem + env(safe-area-inset-bottom, 0px));
+  background: var(--bg); border-top: 1px solid var(--plate-line); }
+html.lab-shell .shell-drill[hidden], html.lab-shell .shell-instrument[hidden] { display: none; }
+html.lab-shell .shell-drill-results:empty { display: none; }
+html.lab-shell .shell-drill-results > [role="status"] { margin: 0; font-size: var(--fs-2, 14px); color: var(--dim); font-weight: 600; }
+html.lab-shell .shell-drill-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+html.lab-shell .shell-drill-buttons > button { flex: 1 1 12rem; min-height: max(48px, var(--tap, 44px)); margin: 0;
+  background: var(--red); border: 1px solid var(--red); border-radius: var(--r-sm); color: #fff; font-weight: 800; letter-spacing: .02em; }
+html.lab-shell .shell-drill-buttons > button[hidden] { display: none; }
+html.lab-shell .shell-drill-buttons > button[data-drill-state="starting"] { opacity: .65; cursor: progress; }
+html.lab-shell .shell-drill-buttons > button[data-drill-state="failed"] { background: var(--plate); color: var(--text); border-color: var(--focus, #f9bb64); }
+html.lab-shell .shell-drill-status { flex-basis: 100%; margin: 0; font-weight: 650; color: var(--text); }
+html.lab-shell .shell-drill-status[hidden] { display: none; }
+
+/* Landscape phone (852×393 and the LEARN frame inside it): the instrument holds the left column, the tabs, the
+   panel and the drill bar share the right one. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.lab-shell :is(#lab, main).shell-root { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto; column-gap: var(--gap, .75rem); padding-inline: .5rem; max-width: none; }
+  html.lab-shell .shell-instrument { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 0; align-self: start;
+    max-height: 100dvh; overflow-y: auto; padding-block: .5rem; }
+  html.lab-shell .shell-tabs, html.lab-shell .shell-panel, html.lab-shell .shell-drill { grid-column: 2; margin-inline: 0; }
+  html.lab-shell .shell-tabs { grid-row: 1; padding-inline: 0; }
+  html.lab-shell .shell-panel { grid-row: 2; align-content: start; }
+  html.lab-shell .shell-drill { grid-row: 3; padding-inline: 0; }
+  html.lab-shell .shell-instrument:is([hidden]) ~ * { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { html.lab-shell .shell-tabs { scroll-behavior: auto; } }

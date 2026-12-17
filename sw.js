@@ -1262,6 +1262,8 @@ async function precacheAssetLists() {
     "learn/replay.css",
     "learn/sandbox.js",
     "learn/sandbox.css",
+    "learn/lab-shell.css",
+    "learn/lab-shell.js",
     "learn/chassis/index.html",
     "learn/chassis/lab.js",
     "learn/suspension/index.html",
