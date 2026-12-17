@@ -170,8 +170,11 @@ const NetLoopback = (function () {
     // ICE failure. `connectDelayMs` holds both ends CONNECTING that long;
     // `failConnect` ends that wait the way a failed ICE does (stats report
     // ice/connection "failed", both ends close with reason "failed"). A close()
-    // during the wait wins. Neither set: the instant open below, unchanged.
-    const staged = opts.connectDelayMs > 0 || !!opts.failConnect;
+    // during the wait wins. `hold` (#13170 m4) waits for the caller instead:
+    // both ends stay CONNECTING until `a.release()` / `b.release()` — the
+    // moment a test's signalling has really carried offer and answer across.
+    // None set: the instant open below, unchanged.
+    const staged = opts.connectDelayMs > 0 || !!opts.failConnect || !!opts.hold;
     let ice = staged ? "checking" : "connected";
     function settle() {
       if (a.status !== STATUS.CONNECTING || b.status !== STATUS.CONNECTING) return;
@@ -185,7 +188,8 @@ const NetLoopback = (function () {
       a.status = b.status = STATUS.OPEN;
       a._emit("open"); b._emit("open");
     }
-    if (staged) setTimeout(settle, opts.connectDelayMs > 0 ? opts.connectDelayMs : 0);
+    if (opts.hold) a.release = b.release = settle;
+    else if (staged) setTimeout(settle, opts.connectDelayMs > 0 ? opts.connectDelayMs : 0);
     else settle();
     Log.info("net", "loopback create");
     return [a, b];
