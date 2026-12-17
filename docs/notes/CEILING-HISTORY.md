@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
+
+`(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
+`(tree) assertPinsAll` 11405 → **11419** (+14). Deliberate raise past the absorb: the same `#13303` auto-sync contract suite.
+Fragment: `ratchets.d/claude--auto-sync-13303.json`.
+
 ## 2026-12-17 — PR #13207 (cursor/cs-arrival-safe-b): #13062 source pin for #cs-arrival --safe-b contract
 
 `(tree) assertPins` 8786 → **8787** (+1). Deliberate raise past the absorb: `#13062` pins `#cs-arrival` bottom inset on `var(--safe-b)` and bans raw `env()` in `carsetup.css`.
