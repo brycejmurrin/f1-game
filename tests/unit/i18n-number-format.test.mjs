@@ -34,3 +34,24 @@ test("prose numbers localise: I18n.n groups per locale", () => {
   assert.equal(en.n(12345.6), "12,345.6");
   assert.equal(de.n(12345.6), "12.345,6");
 });
+
+test("I18n.n with no opts never calls JSON.stringify; a reused opts object stringifies once (#13024 m3)", () => {
+  const ctx = load("de");
+  const I18n = ctx.I18n;
+  const VJSON = vm.runInContext("JSON", ctx); // the vm realm's own JSON, the one i18n.js calls
+  const real = VJSON.stringify;
+  let calls = 0;
+  VJSON.stringify = function () { calls++; return real.apply(this, arguments); };
+  try {
+    I18n.n(1234);
+    assert.equal(I18n.n(1234), "1.234");
+    assert.equal(calls, 0, "bare I18n.n(1234) stringifies nothing");
+    const opts = { maximumFractionDigits: 1 };
+    I18n.n(12.345, opts);
+    assert.equal(I18n.n(12.345, opts), "12,3");
+    assert.equal(calls, 1, "one opts object stringifies once");
+    assert.equal(I18n.n(12.345, { maximumFractionDigits: 2 }), "12,35", "a new opts object keys its own formatter");
+  } finally {
+    VJSON.stringify = real;
+  }
+});
