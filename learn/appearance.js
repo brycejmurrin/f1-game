@@ -123,8 +123,14 @@ const LearnAppearance = (function () {
     d.launch.setAttribute("aria-busy", String(state === "starting"));
     d.launch.textContent = state === "idle" ? d.label : state === "failed" ? "Retry: " + d.label.replace(/^Try it (in the car|in a race|on track): /i, "") : text;
     d.launch.title = state === "failed" ? text : "";
+    // The shell's one status line is shared by every drill in its bar (pit-duel, brake-blend): a drill clears only
+    // the reason it wrote, so starting drill B keeps drill A's failure on screen.
     const status = d.launch.parentNode?.querySelector?.(".shell-drill-status");
-    if (status) { status.textContent = state === "failed" ? text : ""; status.hidden = state !== "failed"; }
+    if (status && (state === "failed" || status.getAttribute("data-drill") === d.id)) {
+      status.textContent = state === "failed" ? text : "";
+      status.hidden = state !== "failed";
+      status.setAttribute("data-drill", state === "failed" ? d.id : "");
+    }
   }
   function fail(d, why) { setState(d, "failed", why || NO_ANSWER); }
 
@@ -139,9 +145,19 @@ const LearnAppearance = (function () {
       const d = drills.get(data?.id);
       if (!d) return;
       if (data.type === "apex-learn-refused") fail(d, typeof data.reason === "string" && data.reason ? data.reason : NO_ANSWER);
-      if (data.type === "apex-learn-result" && data.result) d.onResult(data);
+      if (data.type === "apex-learn-result" && data.result) {
+        // The game answered: a start still waiting is over, so its NO_ANSWER timer must not fire beside the result.
+        if (d.launch.getAttribute("data-drill-state") === "starting") setState(d, "idle");
+        d.onResult(data);
+      }
     });
     window.addEventListener("pagehide", () => { for (const d of drills.values()) if (d.timer) clearTimeout(d.timer); });
+    // A page restored from the back-forward cache comes back with its timers cleared above: a button left on
+    // "Starting…" would ignore every tap, so it returns to idle.
+    window.addEventListener("pageshow", event => {
+      if (!event.persisted) return;
+      for (const d of drills.values()) if (d.launch.getAttribute("data-drill-state") === "starting") setState(d, "idle");
+    });
   }
 
   return Object.freeze({mount, drill, START_WAIT_MS});

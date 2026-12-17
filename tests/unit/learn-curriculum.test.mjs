@@ -471,19 +471,56 @@ test("all 14 labs load the shared shell: its stylesheet, and its script after la
 /** appearance.js in the game's LEARN frame, with a fake clock; returns the drill button and the posted messages. */
 function bootDrill() {
   const dom = makeDom();
-  const listeners = [], posts = [], timers = [];
+  const listeners = [], posts = [], timers = [], pageshow = [];
   const parent = { postMessage: (data) => posts.push(data) };
   const window = { frameElement: { id: "learn-lab" }, parent, location: { origin: "https://apex.test" },
-    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); } };
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); if (type === "pageshow") pageshow.push(fn); } };
+  // The shell's shared status line, beside both buttons as lab-shell.js puts it.
+  const status = dom.document.createElement("p");
+  status.className = "shell-drill-status";
+  status.hidden = true;
+  dom.document.body.appendChild(status);
   const ctx = vm.createContext({ document: dom.document, window,
     setTimeout: (fn, ms) => timers.push({ fn, ms }) , clearTimeout: () => { timers.length = 0; } });
   vm.runInContext(shellRead("learn/appearance.js") + "\nglobalThis.LearnAppearance = LearnAppearance;", ctx,
     {filename: fileURLToPath(new URL("../../learn/appearance.js", import.meta.url))});
   const launch = ctx.LearnAppearance.drill("aero", "Aero Drill", { parent: dom.document.body });
-  ctx.LearnAppearance.drill("wake", "Wake Drill", { parent: dom.document.body });
+  const other = ctx.LearnAppearance.drill("wake", "Wake Drill", { parent: dom.document.body });
   const send = (data) => listeners.forEach((fn) => fn({ origin: "https://apex.test", source: parent, data }));
-  return { ctx, launch, posts, timers, listeners, send };
+  return { ctx, launch, other, status, posts, timers, listeners, pageshow, send };
 }
+
+test("a second drill starting keeps the first drill's failure reason on the shared status line", () => {
+  const { launch, other, status, send } = bootDrill();
+  launch.click();
+  send({ type: "apex-learn-refused", id: "aero", reason: "A race is already running." });
+  assert.equal(status.textContent, "A race is already running.");
+  other.click();
+  assert.equal(other.getAttribute("data-drill-state"), "starting");
+  assert.equal(status.textContent, "A race is already running.", "drill B's start leaves drill A's reason");
+  assert.equal(status.hidden, false);
+  launch.click();
+  assert.equal(status.textContent, "", "drill A's retry clears its own reason");
+});
+
+test("a result that arrives while starting ends the wait: no Retry beside a fresh result", () => {
+  const { launch, timers, send } = bootDrill();
+  launch.click();
+  assert.equal(timers.length, 1);
+  send({ type: "apex-learn-result", id: "aero", result: { value: 1, medal: "gold", verdict: "" } });
+  assert.equal(launch.getAttribute("data-drill-state"), "idle");
+  assert.equal(timers.length, 0, "the NO_ANSWER timer is cleared");
+});
+
+test("a page restored from the back-forward cache returns a starting button to idle", () => {
+  const { launch, pageshow } = bootDrill();
+  launch.click();
+  pageshow.forEach((fn) => fn({ persisted: false }));
+  assert.equal(launch.getAttribute("data-drill-state"), "starting", "a normal load changes nothing");
+  pageshow.forEach((fn) => fn({ persisted: true }));
+  assert.equal(launch.getAttribute("data-drill-state"), "idle");
+  assert.equal(launch.getAttribute("aria-busy"), "false");
+});
 
 test("one message listener serves every drill on the page (#12956 R1)", () => {
   assert.equal(bootDrill().listeners.length, 1);
