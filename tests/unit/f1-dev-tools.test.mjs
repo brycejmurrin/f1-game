@@ -394,6 +394,31 @@ test('audit: design lab skips invalid entries, derives counts and retains existi
   assert.ok(fetched.some(f=>f.url.includes('collection')&&f.method==='HEAD'),'probeSidecars HEADs collection/');
   assert.ok(!fetched.some(f=>f.url.includes('captures.json')&&f.method==='HEAD'),'does not double-HEAD captures.json');
   assert.equal(get('preview-notice').hidden,true,'sidecars present → no preview banner');
+  assert.ok(!get('source-note').textContent.includes('123'),'the catalog pin is not the captures.json revision (#13013)');
+});
+
+test('audit: design-lab deploy catalog is a dated snapshot whose roster and headline match the live bodies (#13013)', async () => {
+  const html=fs.readFileSync(path.join(root,'sites/design-lab/index.html'),'utf8');
+  const open=html.match(/<section[^>]*id="deploy-review"[^>]*>/)[0],start=html.indexOf(open);
+  const block=html.slice(start,html.indexOf('<div class="catalog-categories">',start));
+  const attr=name=>(open.match(new RegExp(`${name}="([^"]*)"`))||[])[1]||'';
+  const {loadParts}=await import('../../tools/car/parts-sweep.mjs');
+  const live=Object.keys(loadParts().Car3D.BODY_STYLES);
+  const rows=[...block.matchAll(/data-review-body="([^"]+)"/g)].map(m=>m[1]);
+  const missing=attr('data-snapshot-missing-bodies').split(/\s+/).filter(Boolean);
+  const sha=attr('data-snapshot-sha'),date=attr('data-snapshot-date');
+  const eyebrow=block.match(/<p class="eyebrow">([^<]*)</)[1];
+  const headline=block.match(/<h2 id="deploy-title">[^<]*?(\d+) bodies at ([0-9a-f]{7,})/)||[];
+  const cap=id=>id[0].toUpperCase()+id.slice(1);
+  // m1: dated snapshot, never "current"; m2: rows + documented missing = live roster; m3: headline = rows at the pin.
+  assert.deepEqual({
+    current:/CURRENT/i.test(eyebrow), dated:eyebrow.includes(`SNAPSHOT ${date}`), shaOk:/^[0-9a-f]{40}$/.test(sha),
+    linked:block.includes(`/commit/${sha}"`),
+    roster:[...rows,...missing].sort(), dupes:rows.length-new Set(rows).size,
+    unnamed:missing.filter(id=>!new RegExp(`\\b${cap(id)}\\b`).test(block)),
+    headline:[Number(headline[1]),sha.startsWith(headline[2]||'-')],
+    summary:block.includes(`All ${rows.length} body styles at this snapshot`),
+  },{current:false,dated:true,shaOk:true,linked:true,roster:[...live].sort(),dupes:0,unnamed:[],headline:[rows.length,true],summary:true});
 });
 
 test('audit: design-lab hides the collection link when the sidecar 404s', async () => {
