@@ -134,20 +134,39 @@ test.describe("garage active aero", () => {
 
   test("full travel actually MOVES the wing geometry, by a visible amount", async ({ page }) => {
     await openGarage(page);
+    // game.js's gfx and drawAeroFlaps are script-level bindings: page.evaluate
+    // cannot read them off window. Bind through a classic <script>.
+    await page.addScriptTag({ content: "window.__flapGfx = gfx; window.__drawAeroFlaps = drawAeroFlaps;" });
     const moved = await page.evaluate(() => {
-      // Where each element's leading edge sits at the two ends of the travel —
-      // the same rotation-about-the-pivot the draw applies.
-      // The rear stack shares one pivot, off most elements' chord lines (FIA
-      // C3.11.6), so rotate the design-pose LE about it.
-      const at = (e, d) => {
-        const dy = e.le[1] - e.y, dz = e.le[0] - e.z, c = Math.cos(d), s = Math.sin(d);
-        return [dy * s + dz * c + e.z, dy * c - dz * s + e.y];
+      // Read the DRAWN flap transform (#13158 m4): call the real drawAeroFlaps
+      // near each end of the travel and capture the matrix it hands gfx.draw
+      // for every element. A blend strictly inside (0,1) takes the per-element
+      // path, so each draw carries that element's own world matrix.
+      const g = window.__flapGfx, draw = window.__drawAeroFlaps;
+      const flaps = Car3D.aeroFlaps(2, null);
+      const ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      const drawn = (b) => {
+        const mats = [], orig = g.draw;
+        g.draw = function (_mesh, m) { mats.push(Array.from(m)); };
+        try { draw(Teams.LIST[0], 2, b, ID, {}, null, null, false); } finally { g.draw = orig; }
+        return mats;
       };
-      return Car3D.aeroFlaps(2, null).map((e) => {
-        const c = at(e, e.zAngle), o = at(e, e.xAngle);
+      const shut = drawn(1e-4), open = drawn(1 - 1e-4);
+      if (shut.length < flaps.length || open.length < flaps.length) {
+        throw new Error("garage-aero: drawAeroFlaps drew " + shut.length + "/" + open.length + " of " + flaps.length + " flaps");
+      }
+      // The design-pose leading edge in the element's own frame (pivot origin),
+      // carried through the drawn matrix: y = W·u-column, z = W·f-column.
+      const le = (e, W) => {
+        const dy = e.le[1] - e.y, dz = e.le[0] - e.z;
+        return [W[5] * dy + W[9] * dz + W[13], W[6] * dy + W[10] * dz + W[14]];
+      };
+      return flaps.map((e, i) => {
+        const c = le(e, shut[i]), o = le(e, open[i]);
         return { id: e.id, wing: e.wing, mm: Math.round(Math.hypot(o[0] - c[0], o[1] - c[1]) * 1000) };
       });
     });
+    expect(moved.length).toBeGreaterThan(0);
     // Every moveable element must actually move, and the rear wing — the one a
     // player is looking at when they press the button — by a lot.
     for (const m of moved) expect(m.mm, `${m.id} leading edge travel`).toBeGreaterThan(5);
