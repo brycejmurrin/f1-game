@@ -82,3 +82,19 @@ test("#10729 C6: --run pages the jobs list, so a failed job past the first 100 i
   assert.deepEqual(calls.filter((c) => c.includes("/jobs")), ["actions/runs/48/jobs?filter=latest&per_page=100&page=1", "actions/runs/48/jobs?filter=latest&per_page=100&page=2"]);
   assert.ok(out.some((l) => l.includes("== job 1101 shard 101 (failure)")), out.join("\n"));
 });
+
+test("a failed log read keeps its status: a redirect 403 names the connector route, a 401 the token, a 404 stays expired (#12854)", async () => {
+  const { jobLog } = await import("../../tools/ci/ci-watch.mjs");
+  const reply = (r) => () => r;
+  assert.deepEqual(jobLog(5, reply({ status: 200, text: "ok" })), { text: "ok", status: 200 });
+  assert.equal(jobLog(5, reply({ status: 404, text: "" })), null);
+  const blob = jobLog(5, reply({ status: 403, text: "<Error/>", redirected: true }));
+  assert.equal(blob.status, 403);
+  assert.equal(blob.why, "HTTP 403 on the blob-storage log redirect: read it with the connector `fetch_workflow_job_logs 5`");
+  assert.equal(jobLog(5, reply({ status: 401, authExpired: true })).why, "token expired: use the connector or hand off");
+  const r403 = run(["77"], { logs: (id) => jobLog(id, reply({ status: 403, text: "", redirected: true })) });
+  assert.equal(r403.code, 3);
+  assert.deepEqual(r403.out, ["== job 77 — log unavailable (HTTP 403 on the blob-storage log redirect: read it with the connector `fetch_workflow_job_logs 77`)"]);
+  const gone = run(["77"], { logs: (id) => jobLog(id, reply({ status: 404 })) });
+  assert.match(gone.out[0], /still running, expired or not a job id; --run <id> --list/);
+});

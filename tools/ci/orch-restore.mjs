@@ -19,9 +19,13 @@
  *
  *   node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board]
  *   node tools/ci/orch-restore.mjs --offline <board comments.json> <needs comments.json> [--bus <bus comments.json>] ...
- *   node tools/ci/orch-restore.mjs --bus-only [--bus <bus comments.json>]
+ *   node tools/ci/orch-restore.mjs --bus-only [--bus <bus comments.json>] [--host codex]
+ *   node tools/ci/orch-restore.mjs --needs-only [--offline <board> <needs comments.json>]                # print the Needs list
  *   node tools/ci/orch-restore.mjs --list                                                       # the paths it writes (ORCH_WRITES)
  *
+ * --host codex (D-083, #12917): the bus reader is the newest Codex orchestrator block's `session: codex:<id>` (or
+ * APEX_CODEX_SESSION), so bus.json lists the requests to `codex` / that id, never Claude's. A `codex:` block is never a
+ * Claude session: state.json keeps the newest Claude block as `orchestrator` and names the Codex one as `codex`.
  * A state.json already in --dir keeps its `screens` and `notes` (they are the orchestrator's own); every other key is
  * rebuilt. Without --sessions, sessions.json is left as it is (or written as [] when absent) and a warning says so.
  * `brief.mjs lint --routine` refuses a routine prompt or hand-off naming a scratch/ path outside ORCH_WRITES.
@@ -32,7 +36,7 @@ import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseOrchestratorBlocks, newestBlock, isArchived, trustedAuthor, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { parseOrchestratorBlocks, newestBlock, sessionHost, isArchived, trustedAuthor, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { sessionsFrom } from "./child-health.mjs";
 import { busActorKey, isBusActor, isBusDestination, matchesBusDestination } from "./lib/bus-routing.mjs";
 import { isOrchestrator } from "../../.claude/hooks/session-ctx.mjs";
@@ -84,13 +88,14 @@ export function parseNeeds(body) {
 const newestBlockText = (body) => [...String(body || "").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)].pop()?.[1] || "";
 
 /** The comment carrying the newest ```orchestrator block, and that block; a comment by a non-Board login (#10511 H5-1)
- *  is never one, nor a block of another account than `scope`'s (lib/roles.mjs blockScope; null: any). Pure. */
-export function newestRotation(comments, scope = null) {
+ *  is never one, nor a block of another account than `scope`'s (lib/roles.mjs blockScope; null: any). `host`: "claude"
+ *  (default) or "codex" blocks only (D-083). Pure. */
+export function newestRotation(comments, scope = null, { host = "claude" } = {}) {
   let best = null;
   for (const c of comments || []) {
     if (!trustedAuthor(c?.user?.login)) continue;
     const blocks = scopeBlocks(parseOrchestratorBlocks([String(c?.body || "")]).blocks, scope);
-    const b = newestBlock(blocks);
+    const b = newestBlock(blocks, { host });
     if (b && (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.block.at) || 0))) best = { comment: c, block: b };
   }
   return best;
@@ -123,17 +128,19 @@ export function sessionRows(rows) {
 /** status-board's state.json from the two issues' comments. `prev` (the old state.json) lends screens and notes. Pure. */
 export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now(), scope = null }) {
   const rot = newestRotation(boardComments, scope);
+  const codex = newestRotation(boardComments, scope, { host: "codex" });
   const handoff = findHandoff(boardComments);
   const mirror = findMirror(boardComments);
   const needs = findNeeds(needsComments);
   const statusUrl = [needs?.body, mirror?.body, handoff?.body].map((b) => ARTIFACT_RE.exec(String(b || ""))?.[0]).find(Boolean) || prev.statusUrl || null;
   const problems = [];
-  if (!rot) problems.push(`no \`\`\`orchestrator block on #${BOARD_ISSUE} in the comments read`);
+  if (!rot && !codex) problems.push(`no \`\`\`orchestrator block on #${BOARD_ISSUE} in the comments read`);
   if (!mirror) problems.push(`no \`## Living playbook\` comment on #${BOARD_ISSUE} in the comments read`);
   if (!needs) problems.push(`no \`Needs Bryce\` comment on #${NEEDS_ISSUE} in the comments read`);
   const mirrorBytes = mirror ? Buffer.byteLength(String(mirror.body || "")) : 0;
   const state = {
     orchestrator: rot?.block.session || prev.orchestrator || "",
+    codex: codex?.block.session || prev.codex || "",
     rotation: rot?.comment.html_url || prev.rotation || "",
     handoff: handoff?.html_url || prev.handoff || "",
     routines: rot ? routinesOf(newestBlockText(rot.comment.body)) : prev.routines || [],
@@ -151,6 +158,9 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
 /** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2: 3; raised to 6 by Bryce 2026-12-17, D-082;
  *  dispatcher rotation.md §Threshold). */
 export const ROTATE_AT = 6;
+/** A Codex thread rotates at the same count (#12903): it counts its own compactions in the PR Hand-off
+ *  (steward host-watch.md §Codex thread rotation, which a unit test pins to this constant). */
+export const CODEX_ROTATE_AT = ROTATE_AT;
 
 /** One more compaction for `session` on top of state.json's `compactions` (a new session restarts at 1). Pure. */
 export function countCompaction(prev, session) {
@@ -192,8 +202,18 @@ function busMessage(comment) {
     kind: fields.KIND?.toUpperCase(), replyTo: explicit.length ? explicit : [Number(legacy)], explicit: explicit.length > 0 };
 }
 
+/** The bus identity of an orchestrator session (D-083): a `codex:<id>` reads as host codex, that address; anything
+ *  else as host claude, `claude:<session>` (none: the bare host). Pure. */
+export function busSelf(session) {
+  const s = String(session || "");
+  if (s === "codex") return { host: "codex", actor: undefined };
+  if (sessionHost(s) === "codex") return { host: "codex", actor: s };
+  return { host: "claude", actor: s ? busActorKey(`claude:${s}`) : undefined };
+}
+
 /** Rebuild from GitHub receipts every time. The scan cursor orders comments at the same second. ACKs determine
- *  which requests were handled, even after an interruption between posting an ACK and saving local state. */
+ *  which requests were handled, even after an interruption between posting an ACK and saving local state.
+ *  `session` is the reader: a Claude session id, or a `codex:<id>` (D-083: the requests to `codex` / that id). */
 export function restoreBus(comments, session, now = Date.now()) {
   if (!Array.isArray(comments) || comments.some((c) => !Number.isSafeInteger(c?.id) || c.id <= 0
       || !Number.isFinite(Date.parse(c.created_at)) || typeof c.body !== "string")) {
@@ -202,11 +222,11 @@ export function restoreBus(comments, session, now = Date.now()) {
   const unique = [...new Map(comments.map((c) => [c.id, c])).values()];
   const list = unique.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id);
   const pending = new Map();
-  const actor = session ? busActorKey(`claude:${session}`) : undefined;
+  const { host, actor } = busSelf(session);
   for (const c of list) {
     const m = busMessage(c);
     if (!m) continue;
-    if (m.kind === "ACK" && m.from.split(":")[0] === "claude") {
+    if (m.kind === "ACK" && m.from.split(":")[0] === host) {
       for (const id of m.replyTo) {
         const original = pending.get(id);
         if (original && (!original.to.includes(":") || original.to === m.from)
@@ -214,16 +234,16 @@ export function restoreBus(comments, session, now = Date.now()) {
           pending.delete(id); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
         }
       }
-    } else if (replyKind(m.kind, m.createdAt) && m.from.split(":")[0] !== "claude"
-        && matchesBusDestination(m.to, "claude", actor)) {
+    } else if (replyKind(m.kind, m.createdAt) && m.from.split(":")[0] !== host
+        && matchesBusDestination(m.to, host, actor)) {
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
     } else if (actor && replyKind(m.kind, m.createdAt) && m.to === actor && m.from !== actor) {
-      // A predecessor can address its Claude successor directly. The successor can acknowledge that handoff.
+      // A predecessor can address its successor (same host) directly. The successor can acknowledge that handoff.
       pending.set(m.id, { ...m, url: `https://github.com/${REPO}/issues/${BUS_ISSUE}#issuecomment-${m.id}` });
     }
   }
   const last = list.at(-1);
-  return { checkedAt: new Date(now).toISOString(), cursor: last ? { createdAt: last.created_at, commentId: last.id } : null,
+  return { checkedAt: new Date(now).toISOString(), reader: actor || host, cursor: last ? { createdAt: last.created_at, commentId: last.id } : null,
     pending: [...pending.values()] };
 }
 
@@ -242,8 +262,25 @@ export function issueComments(n, { days = 7, get = ghGet, now = Date.now() } = {
   throw new Error(`#${n} comment history exceeds the page limit`);
 }
 
+/** Who reads the bus: for `--host codex` APEX_CODEX_SESSION (a `codex:<id>`), else the newest Codex block on the Board
+ *  (read here when --bus-only skipped it), else the bare host `codex`; otherwise the Claude session env, else the newest
+ *  Claude block. */
+function busReader(host, { env, boardComments, get, now }) {
+  if (host === "codex") {
+    if (sessionHost(env.APEX_CODEX_SESSION) === "codex") return env.APEX_CODEX_SESSION;
+    const board = boardComments ?? issueComments(BOARD_ISSUE, { get, now });
+    return newestRotation(board, blockScope({ env }), { host: "codex" })?.block.session || "codex";
+  }
+  return env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments, blockScope({ env }))?.block.session;
+}
+
+/** One Needs row as an act line. Pure. */
+export const needsLine = (n) => `NEEDS ${n.what} ${n.link}${n.decision ? ` — ${n.decision}` : ""}`;
+/** One unmatched bus request as an act line (the ACK names its id). Pure. */
+export const busPendingLine = (m) => `BUS-PENDING ${m.id} ${m.kind || "?"} ${m.from} → ${m.to} ${m.url}`;
+
 const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; } };
-const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--list]
+const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex] [--needs-only] [--list]
 Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
 
 export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env } = {}) {
@@ -258,11 +295,23 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     else if (a === "--no-board") opt.noBoard = true;
     else if (a === "--offline") opt.offline = [argv[++i], argv[++i]];
     else if (a === "--bus-only") opt.busOnly = true;
+    else if (a === "--needs-only") opt.needsOnly = true;
+    else if (a === "--host") { opt.host = argv[++i]; if (!["claude", "codex"].includes(opt.host)) { warn(`orch-restore: --host claude|codex\n${USAGE}`); return 2; } }
     else if (a === "--bus") { opt.bus = argv[++i]; if (!opt.bus) { warn(USAGE); return 2; } }
     else { warn(`orch-restore: unknown arg ${a}\n${USAGE}`); return 2; }
   }
   if (!opt.dir || opt.sessions.some((f) => !f) || (opt.offline && opt.offline.some((f) => !f))) { warn(USAGE); return 2; }
 
+  if (opt.needsOnly) {
+    // D-083 (#12917): orch-cycle --host codex's Needs step; reads #7148 only, writes nothing.
+    let comments;
+    try { comments = opt.offline ? JSON.parse(fs.readFileSync(opt.offline[1], "utf8")) : issueComments(NEEDS_ISSUE, { get, now }); } catch (e) { warn(`orch-restore: ${String(e.message).split("\n")[0]}`); return opt.offline ? 2 : 3; }
+    const needs = findNeeds(comments);
+    const rows = needs ? parseNeeds(needs.body) : [];
+    rows.forEach((n) => log(needsLine(n)));
+    log(`= orch-restore needs: ${rows.length} item(s)${needs ? ` (${needs.html_url || `#${NEEDS_ISSUE}`})` : `: no Needs comment on #${NEEDS_ISSUE} in the comments read`}`);
+    return 0;
+  }
   let boardComments, needsComments, sessions = null, busComments, bus;
   try {
     if (opt.offline) [boardComments, needsComments] = opt.offline.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
@@ -275,7 +324,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
       needsComments = issueComments(NEEDS_ISSUE, { get, now });
     }
     if (!opt.offline && !opt.bus) busComments = issueComments(BUS_ISSUE, { days: null, get, now });
-    if (busComments !== undefined) bus = restoreBus(busComments, env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments, blockScope({ env }))?.block.session, now);
+    if (busComments !== undefined) bus = restoreBus(busComments, busReader(opt.host, { env, boardComments, get, now }), now);
   } catch (e) { warn(`orch-restore: bus or GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
   if (opt.busOnly && !bus) { warn("orch-restore: --bus-only needs --bus when offline"); return 2; }
 
@@ -287,7 +336,8 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     wrote.push("bus.json");
   }
   if (opt.busOnly) {
-    log(`= orch-restore: ${at("bus.json")}; ${bus.pending.length} unmatched bus request(s)`);
+    bus.pending.forEach((m) => log(busPendingLine(m)));
+    log(`= orch-restore: ${at("bus.json")}; ${bus.pending.length} unmatched bus request(s)${opt.host === "codex" ? ` for ${bus.reader || "codex"}` : ""}`);
     return 0;
   }
   const prev = readJson(at("state.json"), {});
@@ -320,7 +370,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   }
   r.problems.forEach((p) => warn(`orch-restore: warning: ${p}`));
   if (r.mirrorBytes > MIRROR_MAX_BYTES) warn(`orch-restore: warning: the playbook mirror is ${r.mirrorBytes} B, over ${MIRROR_MAX_BYTES} B: move stable rules to skill dispatcher references/orchestrator-brief.md and keep only dated state (#8019 D2)`);
-  log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
+  log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}${r.state.codex ? ` (codex ${r.state.codex})` : ""}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
   if (rotate) log(rotate);
   return 0;
 }
