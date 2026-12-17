@@ -75,7 +75,7 @@ import fs from "node:fs";
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api as sharedApi, request as sharedRequest, REPO, DEPLOY, AUTH_EXPIRED_HINT, isAuthExpired, githubMessage } from "./github-api.mjs";
+import { api as sharedApi, request as sharedRequest, REPO, DEPLOY } from "./github-api.mjs";
 import { failingTests } from "./tip-alarm.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { loadQuarantine, QUARANTINE } from "../../tests/helpers/flaky-policy.mjs";
@@ -99,9 +99,7 @@ const ETAGS = new Map();
  *  ETag store, injectable for tests. The client is github-api.mjs's (one door,
  *  2026-10-26); this wrapper only defaults the store to this process's map. */
 export function api(pathQs, opts = {}) {
-  const r = sharedApi(pathQs, { ...opts, etags: opts.etags === undefined ? ETAGS : opts.etags });
-  // A 401 names itself (#12854): every `= ci unknown — …` line then says what to do, once, instead of a bare status.
-  return r?.error && isAuthExpired(r) ? { ...r, error: `${r.error} — ${AUTH_EXPIRED_HINT}` } : r;
+  return sharedApi(pathQs, { ...opts, etags: opts.etags === undefined ? ETAGS : opts.etags });
 }
 
 /** Every run on `sha` (up to 5 pages of 50) as a `{json:{workflow_runs}}` | `{error}`; page 1 keeps the
@@ -302,9 +300,8 @@ const LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/;
 /** `--tests` (#8052 R3): a red job's failing test titles (tip-alarm's failingTests) and the last `tail` log lines up to
  *  the job log's LAST `##[error]` (the runner's "Process completed with exit code N" of the last failing step; with
  *  several failed steps that is the last one, and the whole log's end when there is none). Pure over the log text. */
-export function testLines(log, { tail = 20, max = 10 } = {}) {
-  const logText = logTextOf(log);
-  if (logText == null) return [`    tests: job log unavailable (${log?.why || "expired or unreadable"}); read the job page`];
+export function testLines(logText, { tail = 20, max = 10 } = {}) {
+  if (logText == null) return ["    tests: job log unavailable (expired or unreadable); read the job page"];
   const out = [];
   // tooling-fast shards (the commonest red) prefix their TAP: `[tooling-fast] FAIL  n/N <file>` then `  | not ok k - <title>`.
   const plain = String(logText).split(/\r?\n/).map((l) => l.replace(LOG_STAMP, "")).join("\n").replace(/^\[tooling-fast\]\s+\|\s+/gm, "");
@@ -333,31 +330,11 @@ export function testLines(log, { tail = 20, max = 10 } = {}) {
   return out;
 }
 
-/** Why a job log could not be read, as one clause. A 403 off the blob-storage redirect is the Codex proxy refusing the
- *  log host (hunt #12743 row 7: 23 failed reads called it "expired"); the connector reads it. Pure. */
-export function jobLogWhy(r, jobId) {
-  if (r == null) return "still running, expired or not a job id";
-  if (r.why) return r.why;
-  if (r.error) return `log read failed: ${String(r.error).split("\n")[0]}`;
-  if (isAuthExpired(r)) return AUTH_EXPIRED_HINT;
-  const msg = githubMessage(r.json);
-  if (r.status === 403) {
-    return `HTTP 403${r.redirected ? " on the blob-storage log redirect" : msg ? ` (${msg})` : ""}: read it with the connector \`fetch_workflow_job_logs ${jobId}\``;
-  }
-  return `HTTP ${r.status}${msg ? ` (${msg})` : ""}`;
-}
-
-/** A job's log (302 to blob storage, so curl follows) → `{ text, status }` on a 2xx; null on a 404 (still running,
- *  expired or not a job id); any other failure keeps its status: `{ text: null, status, why }` (#12854). */
+/** A job's log text (302 to blob storage, so curl follows) or null. */
 export function jobLog(jobId, req = sharedRequest) {
   const r = req(`actions/jobs/${jobId}/logs`, { follow: true, etags: null, timeoutS: 60 });
-  if (!r?.error && r?.status >= 200 && r.status < 300) return { text: r.text, status: r.status };
-  if (!r?.error && r?.status === 404) return null;
-  return { text: null, status: r?.status || 0, why: jobLogWhy(r, jobId) };
+  return !r?.error && r.status >= 200 && r.status < 300 ? r.text : null;
 }
-
-/** jobLog()'s text, or null; a plain string (a test stub, an older reader) passes through. Pure. */
-export const logTextOf = (x) => (typeof x === "string" ? x : x?.text ?? null);
 
 /** Read-only triage lines for a red job (#2665): is it already red on the deploy tip, is it a known flake?
  *  `baseRun`/`baseJobs` are the deploy branch's latest completed run of the same workflow and its jobs (null = unknown);

@@ -10,10 +10,6 @@ import {
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
-import { busSelf } from "../../tools/ci/orch-restore.mjs";
-import { resolveRecipient, codexReach } from "../../tools/ci/brief.mjs";
-import { parseOrchestratorBlocks, routableBlocks, newestBlock, sessionHost, lineageOrchestrators, reapActs } from "../../tools/ci/lib/roles.mjs";
-import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 // Hermetic: restore picks an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -239,96 +235,4 @@ test("#12072: every KIND but ACK awaits an ACK from ALL_KINDS_SINCE; older block
   // 7632501862 (2026-12-11 DONE grok:DAD -> claude) is one of the ten never-listed blocks that stay history.
   const old = [msg(7632501862, before, "DONE"), msg(961, before, "HELLO", "codex:t", "all"), msg(962, before, "ASK")];
   assert.deepEqual(restoreBus(old, "session_017BBBBBBB").pending.map((m) => m.id), [962]);
-});
-
-// D-083 (#12917): a Codex orchestrator's ```orchestrator block names `session: codex:<thread-or-task-id>`. It is read and
-// listed, never routed a send_message, and never makes the Claude orchestrator's routines read as stale.
-const cblock = (session, at, extra = []) => ["```orchestrator", `session: ${session}`, "account: brycejmurrin", "env-role: orchestrator",
-  ...extra, `at: ${at}`, "```"].join("\n");
-const CLAUDE_B = cblock("session_017AAAAAAA", "2026-12-17T01:00:00Z", ["triggers: trig_01FULL (:34 FULL)", "lineage: 3/8"]);
-const CODEX_B = cblock("codex:thread-9f3a", "2026-12-17T02:00:00Z"); // newer, and no triggers: line
-const bc = (id, body, login = "brycejmurrin") => ({ ...c(id, "2026-12-17T02:00:00Z", body), user: { login } });
-
-test("codex block: parses clean with host codex and no triggers line; a bad codex id is a problem", () => {
-  const { blocks, problems } = parseOrchestratorBlocks([CODEX_B]);
-  assert.deepEqual(problems, []);
-  assert.deepEqual([blocks[0].session, blocks[0].host, blocks[0].triggers], ["codex:thread-9f3a", "codex", []]);
-  assert.deepEqual([sessionHost("codex:task-1"), sessionHost("session_017AAAAAAA"), sessionHost("")], ["codex", "claude", "claude"]);
-  const claude = parseOrchestratorBlocks([CLAUDE_B]);
-  assert.deepEqual([claude.problems, "host" in claude.blocks[0]], [[], false], "a Claude block keeps its old shape");
-  assert.deepEqual(parseOrchestratorBlocks([cblock("codex:bad id!", "2026-12-17T02:00:00Z")]).problems,
-    ['block 0: session "codex:bad id!" is not a codex:<thread-or-task-id> id']);
-  assert.deepEqual(parseOrchestratorBlocks([cblock("session_017AAAAAAA", "2026-12-17T02:00:00Z")]).problems, ["block 0: missing triggers:"]);
-});
-
-test("codex block routing: newestBlock keeps the Claude orchestrator; a codex id is never a lineage, reap or send target", () => {
-  const { blocks, skipped } = routableBlocks([CLAUDE_B, CODEX_B]);
-  assert.deepEqual([blocks.length, skipped], [2, []]);
-  assert.deepEqual([newestBlock(blocks).session, newestBlock(blocks, { host: "codex" }).session, newestBlock(blocks, { host: "any" }).session],
-    ["session_017AAAAAAA", "codex:thread-9f3a", "codex:thread-9f3a"]);
-  assert.deepEqual([...lineageOrchestrators(blocks)], ["session_017AAAAAAA"]);
-  const triggers = [{ id: "trig_01FULL", enabled: true, persistent_session_id: "session_017AAAAAAA", cron_expression: "34 * * * *" }];
-  assert.deepEqual(reapActs({ blocks, triggers, sessions: [] }), [], "a newer Codex block does not stale the Claude FULL routine");
-  assert.deepEqual(resolveRecipient("orchestrator", blocks).session, "session_017AAAAAAA");
-  assert.deepEqual(resolveRecipient("codex:thread-9f3a", blocks), { error: codexReach("codex:thread-9f3a"), code: "codex-orchestrator" });
-  assert.deepEqual(resolveRecipient("orchestrator", routableBlocks([CODEX_B]).blocks),
-    { error: `the only orchestrator on #1780 is Codex: ${codexReach("codex:thread-9f3a")}`, code: "codex-orchestrator" });
-});
-
-test("brief orchestrator / send with a codex block: Claude id first plus a codex: line; Codex-only prints its id; send refuses", () => {
-  const run = (argv, text) => {
-    const out = [];
-    return { code: briefMain(argv, { log: (m) => out.push(String(m)), read: () => JSON.stringify([text]), env: {} }), out };
-  };
-  const reach = codexReach("codex:thread-9f3a");
-  assert.deepEqual(run(["orchestrator", "--blocks", "b.json"], `${CLAUDE_B}\n\n${CODEX_B}`), { code: 0, out: [
-    "session_017AAAAAAA", "= brief orchestrator session_017AAAAAAA — block at 2026-12-17T01:00:00Z; lineage 3/8",
-    `codex: codex:thread-9f3a — block at 2026-12-17T02:00:00Z; ${reach}`] });
-  assert.deepEqual(run(["orchestrator", "--blocks", "b.json"], CODEX_B), { code: 0, out: [
-    "codex:thread-9f3a", `= brief orchestrator codex:thread-9f3a — block at 2026-12-17T02:00:00Z; host codex: ${reach}`] });
-  assert.deepEqual(run(["send", "orchestrator", "hello", "--blocks", "b.json"], CODEX_B),
-    { code: 1, out: [`= brief codex-orchestrator — the only orchestrator on #1780 is Codex: ${reach}`] });
-});
-
-test("orch-restore with a codex block: state.json keeps the Claude orchestrator and names the Codex one", () => {
-  const board = [bc(11, CLAUDE_B), bc(12, CODEX_B), bc(13, cblock("codex:forged", "2026-12-17T03:00:00Z"), "someone-else")];
-  assert.deepEqual([newestRotation(board).block.session, newestRotation(board, null, { host: "codex" }).block.session],
-    ["session_017AAAAAAA", "codex:thread-9f3a"], "an untrusted author never counts");
-  const { state, problems } = restoreState({ boardComments: board, needsComments: [] });
-  assert.deepEqual([state.orchestrator, state.codex, state.routines.map((r) => r.id)], ["session_017AAAAAAA", "codex:thread-9f3a", ["trig_01FULL"]]);
-  assert.deepEqual(problems.filter((p) => /orchestrator block/.test(p)), []);
-  const only = restoreState({ boardComments: [bc(12, CODEX_B)], needsComments: [] });
-  assert.deepEqual([only.state.orchestrator, only.state.codex, only.problems.filter((p) => /orchestrator block/.test(p))], ["", "codex:thread-9f3a", []]);
-});
-
-test("orch-restore bus as a codex: reader: the requests to codex, cleared by a codex ACK; Claude's view unchanged", () => {
-  const at = "2026-12-17T02:10:00Z";
-  const msg = (id, from, to, kind, body = "x") => c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "```", body].join("\n"));
-  const asks = [msg(201, "claude:session_017AAAAAAA", "codex", "ASK"), msg(202, "codex:thread-9f3a", "claude", "ASK"), msg(203, "grok:DAD", "all", "REPORT")];
-  assert.deepEqual([busSelf("codex:thread-9f3a"), busSelf("codex"), busSelf("session_017AAAAAAA").host],
-    [{ host: "codex", actor: "codex:thread-9f3a" }, { host: "codex", actor: undefined }, "claude"]);
-  const codex = restoreBus(asks, "codex:thread-9f3a");
-  assert.deepEqual([codex.pending.map((m) => m.id), codex.reader], [[201, 203], "codex:thread-9f3a"]);
-  assert.deepEqual(restoreBus(asks, "session_017AAAAAAA").pending.map((m) => m.id), [202, 203]);
-  const ack = msg(204, "codex:thread-9f3a", "claude:session_017AAAAAAA", "ACK", "ACK-ID: 201");
-  assert.deepEqual(restoreBus([...asks, ack], "codex:thread-9f3a").pending.map((m) => m.id), [203]);
-});
-
-test("orch-restore main --host codex: the bus reader is the Board's Codex block; --needs-only prints NEEDS rows", () => {
-  const dir = mkTmpDir("orch-codex-");
-  const at = "2026-12-17T02:10:00Z";
-  const bus = [c(301, at, ["```bus", "FROM: grok:DAD", "TO: codex:thread-9f3a", "KIND: ASK", "```", "q"].join("\n"))];
-  const get = (p) => (p.includes("/issues/1780/") ? [bc(11, CLAUDE_B), bc(12, CODEX_B)] : p.includes("/issues/8679/") ? bus : []);
-  const out = [], err = [];
-  assert.equal(main(["--bus-only", "--host", "codex", "--dir", dir], { log: (m) => out.push(m), warn: (m) => err.push(m), get, env: {} }), 0, err.join("\n"));
-  assert.deepEqual(out, [`BUS-PENDING 301 ASK grok:DAD → codex:thread-9f3a ${"https://github.com/brycejmurrin/f1-game/issues/8679#issuecomment-301"}`,
-    `= orch-restore: ${path.join(dir, "bus.json")}; 1 unmatched bus request(s) for codex:thread-9f3a`]);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "bus.json"), "utf8")).reader, "codex:thread-9f3a");
-  assert.equal(main(["--host", "grok"], { log: () => {}, warn: () => {} }), 2);
-  const needsFile = path.join(dir, "needs.json");
-  fs.writeFileSync(needsFile, JSON.stringify([c(9, at, "## Needs Bryce\n- [#1 pick A or B](https://github.com/brycejmurrin/f1-game/issues/1) — comment `decision: A`")]));
-  const n = [];
-  assert.equal(main(["--needs-only", "--offline", needsFile, needsFile], { log: (m) => n.push(m), warn: () => {} }), 0);
-  assert.deepEqual(n, ["NEEDS #1 pick A or B https://github.com/brycejmurrin/f1-game/issues/1 — comment `decision: A`",
-    `= orch-restore needs: 1 item(s) (${url(9)})`]);
 });

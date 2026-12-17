@@ -31,11 +31,6 @@ export const ROLES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url))
 /** A literal cloud-environment id (the platform's form: `env_` and a long base62 tail). */
 export const ENV_LITERAL_RE = /\benv_[A-Za-z0-9]{20,}\b/g;
 export const SESSION_RE = /^session_[A-Za-z0-9]+$/;
-/** D-083 (#12917): a Codex orchestrator's block names `session: codex:<thread-or-task-id>`. It is never a Claude session:
- *  no send_message, no create_session child, no routine; it is reached through GitHub (a PR comment, bus #8679). */
-export const CODEX_SESSION_RE = /^codex:[A-Za-z0-9][\w.-]{0,199}$/;
-/** The host of a block's (or a bare) session id: "codex" for `codex:…`, else "claude". Pure. */
-export const sessionHost = (id) => (String(id || "").startsWith("codex:") ? "codex" : "claude");
 export const TRIGGER_RE = /^trig_[A-Za-z0-9]+$/;
 
 /** Which account's roles to use (2026-12-07, Bryce: "mention both depending on which Claude account"). Each Claude
@@ -156,7 +151,6 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         if (mm) kv[mm[1]] = mm[2];
       }
       const index = blocks.length;
-      const host = sessionHost(kv.session);
       const lin = LINEAGE_RE.exec(kv.lineage || "");
       const b = { session: kv.session || "", account: kv.account || "", envRole: (kv["env-role"] || "").split(/\s/)[0],
         triggers: /^none\b/i.test(kv.triggers || "") ? [] : (kv.triggers || "").replace(/\([^)]*\)/g, " ").split(/[,\s]+/).filter(Boolean), at: kv.at || "",
@@ -164,8 +158,6 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         watch: [...String(kv.watch || "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])),
         predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0],
         index };
-      // D-083: only a Codex block carries `host` (a Claude block keeps its old shape).
-      if (host === "codex") b.host = "codex";
       // `sentinel:` / `shepherd:` only when the block names one, so a block without them keeps its old shape. The old
       // `reviewer:` line reads as `shepherd:` (back-compat for one rotation; drop after 2026-12-26).
       for (const [k, from] of [["sentinel", ["sentinel"]], ["shepherd", ["shepherd", "reviewer"]]]) {
@@ -177,10 +169,8 @@ export function parseOrchestratorBlocks(texts, roles = null) {
       const anchor = parseAnchor(kv.anchor);
       if (anchor.anchor) Object.assign(b, anchor);
       const bad = (why) => problems.push(`block ${index}: ${why}`);
-      // A Codex orchestrator has no routines (D-083): its block may leave out `triggers:`.
-      for (const k of KEYS) if (!(k in kv) && !(host === "codex" && k === "triggers")) bad(`missing ${k}:`);
-      if (b.session && host === "claude" && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);
-      if (host === "codex" && !CODEX_SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a codex:<thread-or-task-id> id`);
+      for (const k of KEYS) if (!(k in kv)) bad(`missing ${k}:`);
+      if (b.session && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);
       if (findEnvLiterals(m[1]).length) bad("names an env_… id: write the role (env-role: orchestrator)");
       else if (b.envRole && roles && !roles[b.envRole]) bad(`env-role "${b.envRole}" is not a role in tests/data/fleet-roles.json`);
       for (const tr of b.triggers) if (!TRIGGER_RE.test(tr)) bad(`trigger "${tr}" is not a trig_… id`);
@@ -270,15 +260,10 @@ export function scopeBlocks(blocks, scope) {
   return (blocks || []).filter((b) => blockAccount(b, scope.json) === scope.key);
 }
 
-/** The newest block: the latest `at`, ties to the later one in the texts. `host` (D-083): "claude" (the default) reads
- *  only Claude blocks, so every send_message / lineage / reap router keeps a Claude session; "codex" only Codex blocks;
- *  "any" every block. Pure. */
-export function newestBlock(blocks, { host = "claude" } = {}) {
+/** The newest block: the latest `at`, ties to the later one in the texts. Pure. */
+export function newestBlock(blocks) {
   let best = null;
-  for (const b of blocks || []) {
-    if (host !== "any" && (b?.host || "claude") !== host) continue;
-    if (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.at) || 0)) best = b;
-  }
+  for (const b of blocks || []) if (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.at) || 0)) best = b;
   return best;
 }
 

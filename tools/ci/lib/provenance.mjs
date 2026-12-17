@@ -47,49 +47,6 @@ export function byAgent(evt, owner = OWNER) {
   return actorOf(evt) === owner && !!app && typeof app === "object" && app.slug === AGENT_APP_SLUG;
 }
 
-/** The GitHub App slug a Codex thread writes through (the ChatGPT Codex connector; docs/notes/GATE-PROVENANCE-2026-12-03.md). */
-export const CODEX_APP_SLUG = "chatgpt-codex-connector";
-/** The orchestrator bus issue (other-hosts.md §Orchestrator bus). */
-export const BUS_ISSUE = 8679;
-/** How long (ms) a Codex orchestrator's `ACTIVE` / `FALLBACK` on the bus stays live for a routine `config-ok` (D-083 (3)):
- *  12 h, one working session. A fresh `ACTIVE` re-opens it; a `HANDBACK` closes it. */
-export const CODEX_ORCH_WINDOW_MS = 12 * 3_600_000;
-
-/** Did a Codex thread perform this event: the owner's login AND `performed_via_github_app.slug` is CODEX_APP_SLUG? Pure. */
-export function byCodex(evt, owner = OWNER) {
-  if (!evt || !owner) return false;
-  const app = evt.performed_via_github_app;
-  return actorOf(evt) === owner && !!app && typeof app === "object" && app.slug === CODEX_APP_SLUG;
-}
-
-/** A bus comment's ```bus block → { from, kind, at } (FROM lower-cased, KIND upper-cased), or null. Pure. */
-export function busBlock(c) {
-  const m = /^\s*```bus[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/.exec(String(c?.body || ""));
-  if (!m) return null;
-  const f = Object.fromEntries([...m[1].matchAll(/^[ \t]*(FROM|KIND)[ \t]*:[ \t]*(\S+)/gim)].map(([, k, v]) => [k.toUpperCase(), v]));
-  return f.FROM && f.KIND ? { from: f.FROM.toLowerCase(), kind: f.KIND.toUpperCase(), at: msOf(c) } : null;
-}
-
-/** D-083 (3): is a `config-ok` labeled event a live Codex orchestrator's? It must be byCodex, and the bus (#8679's
- *  comments, `bus`) must hold an `ACTIVE` or `FALLBACK` FROM `codex:*`, written through the Codex connector, posted
- *  at most CODEX_ORCH_WINDOW_MS before the event, with no `HANDBACK` from that same orchestrator between it and the
- *  event. `bus` null/undefined (unread) is no grant. → { ok, evidence }. Pure. */
-export function codexOrchestratorLive(evt, bus, owner = OWNER, windowMs = CODEX_ORCH_WINDOW_MS) {
-  if (!byCodex(evt, owner)) return { ok: false, evidence: `not a Codex connector write (${describeActor(evt)})` };
-  if (!Array.isArray(bus)) return { ok: false, evidence: `the #${BUS_ISSUE} bus could not be read` };
-  const t = msOf(evt);
-  if (!t) return { ok: false, evidence: "the label event has no time" };
-  const msgs = bus.filter((c) => byCodex(c, owner)).map(busBlock)
-    .filter((b) => b && b.from.startsWith("codex:") && b.at && b.at <= t).sort((a, b) => a.at - b.at);
-  const open = msgs.filter((b) => b.kind === "ACTIVE" || b.kind === "FALLBACK").at(-1);
-  if (!open) return { ok: false, evidence: `no Codex orchestrator ACTIVE or FALLBACK on #${BUS_ISSUE} before it` };
-  const iso = (ms) => new Date(ms).toISOString();
-  const back = msgs.find((b) => b.kind === "HANDBACK" && b.from === open.from && b.at >= open.at);
-  if (back) return { ok: false, evidence: `${open.from} posted HANDBACK on #${BUS_ISSUE} at ${iso(back.at)}, after its ${open.kind} at ${iso(open.at)}` };
-  if (t - open.at > windowMs) return { ok: false, evidence: `${open.from}'s ${open.kind} on #${BUS_ISSUE} at ${iso(open.at)} expired (${windowMs / 3_600_000} h window)` };
-  return { ok: true, evidence: `${open.from} ${open.kind} on #${BUS_ISSUE} at ${iso(open.at)}` };
-}
-
 /** Was this comment edited after it was posted (`updated_at` later than `created_at`)? Pure. */
 export const isEdited = (c) => !!c?.updated_at && (Date.parse(c.updated_at) || 0) > (Date.parse(c.created_at || "") || 0);
 

@@ -3,14 +3,6 @@
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
 Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
 
-## Contents
-
-- Claude cloud
-- Dependency merge wakes
-- When the host has no subscription
-- A refused subscription
-- Codex and Cursor
-
 ## Claude cloud
 
 The SKILL.md verbs, as Claude Code tools:
@@ -74,9 +66,6 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
 - **Codex CI** (#12741 R3): one `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint
   per wake, nothing else. Never read `actions/*` (runs, jobs) through the GitHub connector or `gh api`: one batch
   made 1,305 connector fetches and 193 run-jobs calls. The banned loop forms are in step 3 above.
-- **A 401** (#12854): the tools print one `token expired: use the connector or hand off` line and stop. Take ONE
-  connector read per checkpoint (a job log, or a `job-log` blob-redirect 403: `fetch_workflow_job_logs <job>`), never
-  a poll loop (one 401 thread made 2,251 polls); no connector: hand off. Waits: the [`wait` rule](#codex-wait-rule).
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
 
@@ -94,15 +83,6 @@ The one home of this rule; other Codex guidance links here (#12798 C1, C2, C4: 1
 3. **No poll while your own waiter runs.** While your floor (`tooling-fast --await`), gate or watcher (`ci-watch`,
    `wait-for`) still runs, send no status read, `tail`, `wait-for` or `ci-watch --once` of the same thing: its exit
    prints the verdict. Do independent work until it exits.
-
-### Codex thread rotation
-
-The one home of this rule (#12903): D-082's orchestrator rotation for Codex (`CODEX_ROTATE_AT` reuses `ROTATE_AT`
-in `tools/ci/orch-restore.mjs`; a unit test pins this page to it). Long threads repeated finished steps, lost owner
-lines and kept stale heads. Codex has no compaction hook, so the thread counts: each resume from a compacted context
-bumps a `compactions: <n>` line in its PR's Hand-off block (`gh-body.mjs`); a fresh thread starts at 0. At its 6th
-compaction in one thread, it writes its Hand-off into the PR body (skill `steward`), leaves `next: CONTINUE PR <n>`
-there so Bryce or the orchestrator opens a fresh thread, and ends.
 
 ### CI notices relayed to Codex
 

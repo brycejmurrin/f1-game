@@ -1,6 +1,6 @@
 import {createSeries} from './series.mjs';
 import {renderParts} from './parts-preview.mjs';
-import {profiles,choices as partChoices} from './profiles.mjs';
+import {profiles} from './profiles.mjs';
 import {createPanel} from './profile-panel.mjs';
 
 // The bay draws one indexed, vertex-coloured mesh per parked car. Bake the
@@ -98,32 +98,39 @@ export function install(bay, speed, setup, raceModel) {
   syncLock();
   bay.querySelector('#cs-titlebar').append(picker,bar.row);
   const aero = bay.querySelector('#cs-aero');
-  // #12952: F2/F3/GT hardware is the Garage sheet's own PARTS tab, beside LIVERY, never a
-  // dialog over it. This bay button is a shortcut to that tab, in place of ACTIVE AERO.
   const edit = document.createElement('button');
   edit.type='button';
   edit.className='cs-view-btn';
   edit.textContent='PARTS';
-  edit.style.cssText='flex:1;letter-spacing:normal;padding-inline:5px;min-height:44px';
-  edit.setAttribute('aria-controls','cs-options');
+  edit.style.cssText='flex:1;letter-spacing:normal;padding-inline:5px';
+  edit.setAttribute('aria-haspopup','dialog');
   edit.hidden=true;
-  edit.onclick=()=>document.getElementById('cs-tab-model')?.click();
   aero.after(edit);
-  const stats=bay.querySelector('#cs-stats-inner');
+  const quick=edit.cloneNode(true);
+  quick.style.cssText='margin-top:5px;min-height:var(--tap,44px);width:100%';
+  quick.textContent='MODEL PARTS';
+  help.append(quick);
+  const dialog=document.createElement('dialog');
+  dialog.id='cs-design';
+  dialog.setAttribute('aria-labelledby','cs-profile-title');
+  dialog.style.cssText='background:transparent;padding:0;border:0;pointer-events:auto;width:min(366px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 20px);color-scheme:dark';
   const style=document.createElement('style');
-  style.textContent='#cs-stats-inner[data-summary]::before{content:attr(data-summary);grid-column:1/-1;font-weight:700;font-size:var(--label);color:#91e7fa}';
-  document.head.append(style);
+  style.textContent='#cs-design::backdrop{background:rgba(0,0,0,.32)} #cs-design[data-bay]::backdrop{background:rgba(0,0,0,.12)}';
+  const stats=bay.querySelector('#cs-stats-inner');
+  style.textContent+='#cs-stats-inner[data-summary]::before{content:attr(data-summary);grid-column:1/-1;font-weight:700;font-size:var(--label);color:#91e7fa}';
+  dialog.append(style);
+  document.body.append(dialog);
   const saved='Auto-saved for this team and model. Visual changes only.';
-  const paintDoor=document.createElement('button');
-  paintDoor.type='button';
+  const paintDoor=edit.cloneNode(true);
+  paintDoor.hidden=false;
   paintDoor.textContent='EDIT LIVERY';
+  paintDoor.removeAttribute('aria-haspopup');
   paintDoor.style.cssText='width:100%;min-height:var(--tap,44px);margin:8px 0';
-  // Both are tabs of one sheet: the door only switches tab, in place.
-  paintDoor.onclick=()=>setup.openPaint();
+  paintDoor.onclick=()=>{dialog.close();setup.openPaint();};
   const concept=document.createElement('a');
   concept.target='_blank';
   concept.rel='noopener';
-  concept.style.cssText='display:block;color:#c0c8d8;padding:12px 0;text-align:center;min-height:var(--tap,44px)';
+  concept.style.cssText='display:block;color:#c0c8d8;padding:12px 0;text-align:center';
   let session, inside, makeSample, pending, sample, rendered, renderedInside;
   function releaseSample() {
     sample?.release();
@@ -131,11 +138,10 @@ export function install(bay, speed, setup, raceModel) {
   }
   function report(ok,text=saved) {
     panel.status.textContent=ok ? text : 'Storage unavailable. Changes apply to this session.';
-    // The bay car behind the sheet is the main preview: refit it on every change.
-    if (refresh) updateModel();
     paintPanel();
   }
   const panel=createPanel({
+    onClose:()=>dialog.close(),
     onChange:patch=>{
       inside=!!patch && Object.keys(patch).every(k=>['trim','wheel','dash'].includes(k));
       report(session.apply(patch));
@@ -149,11 +155,11 @@ export function install(bay, speed, setup, raceModel) {
       paintPanel();
     }
   });
+  dialog.append(panel.element);
   const fields=panel.element.querySelector('.cp-fields');
   panel.paintSlot.append(paintDoor);
   fields.append(concept);
   function paintPanel() {
-    if (!session) return;
     const team=setup.team(), base=setup.livery();
     panel.paint(session.id,setup.profiles.read(session.id,team.id),{
       name:team.name,color:base?.c1 ?? team.color,color2:base?.c2 ?? team.color2
@@ -162,7 +168,7 @@ export function install(bay, speed, setup, raceModel) {
     const profile=session.preview();
     if (rendered===profile && renderedInside===inside) return;
     pending=requestAnimationFrame(()=>{
-      if (!panel.element.isConnected || !session) return;
+      if (!dialog.open || !session) return;
       try {
         // The running car owns GPU buffers. Never swap its graphics backend
         // for the small CPU preview, even while the game is paused.
@@ -181,36 +187,39 @@ export function install(bay, speed, setup, raceModel) {
       }
     });
   }
-  // One editing session per tab visit: Before and Undo cover this visit only. A rebuild
-  // of the same team and car (the sheet rebuilds on state changes) keeps it.
-  function openDesign() {
-    if (!picker.value || !model || setup.fixed()) return;
-    const team=setup.team().id;
-    if (session?.id===picker.value && session.team===team) return paintPanel();
-    session=setup.profiles.edit(picker.value,team);
+  function openDesign(event) {
+    if (!picker.value || setup.fixed()) return;
+    const garage=event.currentTarget===edit;
+    paintDoor.hidden=!garage;
+    dialog.toggleAttribute('data-bay',garage);
+    dialog.style.margin=garage ? 'auto 10px auto auto' : 'auto';
+    session=setup.profiles.edit(picker.value,setup.team().id);
     inside=false;
     releaseSample();
     panel.canvas.getContext('2d')?.clearRect(0,0,panel.canvas.width,panel.canvas.height);
-    panel.status.textContent=saved;
+    panel.status.textContent=saved+(garage ? '' : ' Edit paint in Garage → Livery.');
     paintPanel();
+    dialog.showModal();
+    panel.element.querySelector('.cp-close').focus({preventScroll:true});
+    fields.scrollTop=0;
   }
-  function closeDesign() {
+  edit.onclick=quick.onclick=openDesign;
+  dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
+  dialog.addEventListener('close',()=>{
+    if (dialog.open) return;
     cancelAnimationFrame(pending);
     releaseSample();
     session=null;
-  }
-  // The sheet owns the tab, its focus, keys and Back; this module owns only the pane body.
-  // The sheet builds the tab inside setModelPaint, before picker.value is set: bake in the id.
-  const pane=id=>({
-    label:'PARTS',
-    sub:()=>id,
-    custom:()=>{
-      const fitted=setup.profiles.read(id,setup.team().id);
-      return Object.keys(partChoices).some(k=>fitted[k]!==partChoices[k][0]);
-    },
-    build:el=>{ el.append(panel.element); openDesign(); },
-    leave:closeDesign
+    if (refresh) updateModel();
   });
+  // The game listens at window level for Back. Consume Escape here before
+  // it can also dismiss the underlying garage or race setup.
+  window.addEventListener('keydown',event=>{
+    if (!dialog.open || event.key!=='Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    dialog.close();
+  },true);
   let model = null, refresh = null, api = null;
   function reset() {
     model?.release();
@@ -219,8 +228,8 @@ export function install(bay, speed, setup, raceModel) {
     stats?.removeAttribute('data-summary');
     picker.value = '';
     show('');
-    edit.hidden = true;
-    closeDesign();
+    edit.hidden = quick.hidden = true;
+    if (dialog.open) dialog.close();
     aero.hidden = false;
   }
   function unavailable(error) {
@@ -234,7 +243,7 @@ export function install(bay, speed, setup, raceModel) {
   // synchronously so Start Race immediately after a change uses the new seat.
   function choose(id) {
     const paint=id ? CustomLiveries.create({store:GameStore.store,model:id}) : null;
-    if (!setup.setModelPaint(paint,id,id ? pane(id) : null)) {
+    if (!setup.setModelPaint(paint,id)) {
       picker.value=model?.id || '';
       show(picker.value);
       note.textContent='Save or cancel this livery before changing car.';
@@ -260,16 +269,14 @@ export function install(bay, speed, setup, raceModel) {
       makeSample=profile=>fittedModel(raceModel,{...setup,profiles:{read:()=>profile}},api,id)();
       refresh = fittedModel(raceModel,setup,api,id);
       model = refresh(); series.fit(model,api);
-      note.textContent=model.drive.description + ' No hybrid boost. Garage ratings cover the team and setup only. Parts: Garage → PARTS.';
+      note.textContent=model.drive.description + ' No hybrid boost. Garage ratings cover the team and setup only.';
       const trait={F2:'Turbo V6',F3:'Light turn-in',GT:'Brake early'};
       stats?.setAttribute('data-summary',id+' · '+trait[id]+' / Ratings for team & setup only');
-      edit.hidden = false;
-      edit.title='Edit '+id+' parts';
+      edit.hidden = quick.hidden = false;
+      edit.title=quick.title='Edit '+id+' parts';
       concept.href='car-studio/studio.html?cockpit='+id;
       concept.textContent='View original '+id+' design study ↗';
       aero.hidden = true;
-      // The sheet built this tab before the car was ready; fill it now.
-      if (panel.element.isConnected) openDesign();
     } catch (error) {
       unavailable(error);
     }

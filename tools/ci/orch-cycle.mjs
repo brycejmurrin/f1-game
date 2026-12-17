@@ -7,13 +7,6 @@
 //   (every page of list_sessions {mine:true}: repeat the flag, list pages after it, or comma-join them; each one
 //   reaches every step that reads sessions, #12827 T3)
 //   node tools/ci/orch-cycle.mjs --list
-//   node tools/ci/orch-cycle.mjs --host codex [--only a,b] [--timeout <s>] [--dir <d>]   (D-083, #12917)
-//
-// --host codex: one checkpoint of a Codex orchestrator, still ONE background job (Bryce types `tick` in the Codex
-// thread to run one). A Codex thread has no routines, create_session, send_message or send_later: GitHub is the whole
-// bus. The steps are the board, the land gates, ready-sweep, the #8679 requests addressed to codex, and the #7148
-// Needs list (codexSteps); after the summaries it prints `### codex checkpoint`, the actions for that checkpoint
-// (codexActions): ACK on the bus, steer on GitHub, launch through `node tools/ci/codex-launch.mjs`, one Needs list.
 //
 // Why (Bryce, 2026-12-14 21:26Z: "I feel like the orchestrator is blocked too much by commands, can we try running
 // more commands in background?"): run one after another in the foreground, the FULL/LIGHT reads (pr-board,
@@ -37,10 +30,7 @@ export const DEFAULT_TIMEOUT_S = 900;
 /** Seconds between the timeout's SIGTERM and the SIGKILL that follows if the step is still alive. */
 export const KILL_GRACE_S = 10;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const HOSTS = Object.freeze(["claude", "codex"]);
-/** The Codex launch tool (D-083 (1)): one Codex Cloud task per claimed issue. */
-export const CODEX_LAUNCH = "node tools/ci/codex-launch.mjs";
-const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex] | --help\n" +
+const USAGE = "usage: node tools/ci/orch-cycle.mjs [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list | --help\n" +
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
   "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
 const DEPLOY = DEPLOY_BRANCH;
@@ -65,50 +55,8 @@ export function cycleSteps(sessions = []) {
   ];
 }
 
-/** A Codex orchestrator's checkpoint steps (D-083, #12917): no list_sessions pages exist on Codex, so no step reads
- *  sessions; the bus step reads the requests to `codex`, and `sweep` / `needs` add the launch and Bryce lists. Pure. */
-export function codexSteps() {
-  const byName = new Map(cycleSteps().map((s) => [s.name, s]));
-  return [
-    byName.get("tip"),
-    { name: "bus", cmd: "node", args: ["tools/ci/orch-restore.mjs", "--bus-only", "--host", "codex"] },
-    byName.get("prboard"),
-    byName.get("gates"),
-    byName.get("stall"),
-    byName.get("sync"),
-    { name: "sweep", cmd: "node", args: ["tools/ci/ready-sweep.mjs"] },
-    { name: "needs", cmd: "node", args: ["tools/ci/orch-restore.mjs", "--needs-only"] },
-  ];
-}
-
-/** The steps for a host. Pure. */
-export const stepsFor = (host, sessions = []) => (host === "codex" ? codexSteps() : cycleSteps(sessions));
-
-/** The `### codex checkpoint` block: what a Codex orchestrator does with this checkpoint's results, GitHub only
- *  (other-hosts.md §Codex as orchestrator). `results` are run() results (name, text). Pure. */
-export function codexActions(results) {
-  const text = (n) => String(results.find((r) => r.name === n)?.text || "");
-  const lines = (n, re) => text(n).split("\n").filter((l) => re.test(l));
-  const bus = lines("bus", /^BUS-PENDING /), launch = lines("sweep", /\bLAUNCHABLE #\d+/), needs = lines("needs", /^NEEDS /);
-  const hold = lines("sweep", /^= ready-sweep: hold\b/).length > 0;
-  const prs = new Set(["prboard", "stall", "sync"].flatMap((n) => actLines(n, text(n), 1e9)).filter((l) => !l.startsWith("= ")));
-  const gated = lines("gates", /^GATE #\d+ .*\|/);
-  const out = ["### codex checkpoint (D-083: GitHub is the bus; no create_session, send_message or send_later)"];
-  out.push(bus.length ? `1. ACK ${bus.length} bus request(s) on #8679: one \`\`\`bus block each (FROM: codex:<this thread>, KIND: ACK, an \`ACK-ID: <id>\` line), after acting on it`
-    : "1. bus #8679: no request to codex awaits an ACK");
-  out.push(prs.size || gated.length ? `2. ${prs.size + gated.length} PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an \`orchestrator:\` PR comment or the Hand-off \`next:\`), adopt only by steward lease.md`
-    : "2. PRs: nothing to act on");
-  out.push(hold ? "3. launch nothing: ready-sweep reads a queue hold"
-    : launch.length ? `3. ${launch.length} launchable issue(s): at most \`admit N\` (status-board), each claimed first (\`claims #<n> — codex:<task>\`), then \`${CODEX_LAUNCH}\` for it; record the task URL in the claim`
-      : "3. launch: no launchable issue");
-  out.push(needs.length ? `4. ${needs.length} Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact \`decision:\` line), else \`needs-decision\` + one comment`
-    : "4. Needs: none listed");
-  out.push("5. next checkpoint: Bryce types `tick` (no timer on Codex)");
-  return out;
-}
-
 /** Lines a routine acts on (the verbs routines.md names), plus `= ` tallies. Pure. */
-const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b/;
+const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending)\b/;
 export function actLines(name, text, max = 20) {
   if (name === "gates") return gateLines(text, { max });
   const lines = String(text).split("\n").filter((l) => l.trim());
@@ -194,29 +142,25 @@ export function sessionPages(argv, i) {
 
 export async function main(argv) {
   const sessions = [];
-  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false;
+  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--sessions" || a.startsWith("--sessions=")) { const { pages, next } = sessionPages(argv, i); sessions.push(...pages); i = next; }
     else if (a === "--only") only = new Set(String(argv[++i]).split(","));
     else if (a === "--dir") dir = argv[++i];
     else if (a === "--timeout") timeoutS = Number(argv[++i]);
-    else if (a === "--host" || a.startsWith("--host=")) { host = a.includes("=") ? a.slice(7) : argv[++i]; if (!HOSTS.includes(host)) { console.error(USAGE); return 2; } }
-    else if (a === "--list") list = true;
+    else if (a === "--list") { console.log(cycleSteps().map((s) => `${s.name}: ${s.cmd} ${s.args.join(" ")}`).join("\n")); return 0; }
     else if (a === "--help" || a === "-h") { console.log(USAGE); return 0; }
     else { console.error(USAGE); return 2; }
   }
-  if (list) { console.log(stepsFor(host).map((s) => `${s.name}: ${s.cmd} ${s.args.join(" ")}`).join("\n")); return 0; }
   if (!(timeoutS > 0) || sessions.some((f) => !f)) { console.error("orch-cycle: bad --timeout or --sessions"); return 2; }
-  if (host === "codex" && sessions.length) { console.error("orch-cycle: --host codex reads no list_sessions pages (a Codex thread has none)"); return 2; }
-  const steps = stepsFor(host, sessions).filter((s) => !only || only.has(s.name));
-  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${stepsFor(host).map((s) => s.name).join(",")})`); return 2; }
+  const steps = cycleSteps(sessions).filter((s) => !only || only.has(s.name));
+  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${cycleSteps().map((s) => s.name).join(",")})`); return 2; }
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   const results = await Promise.all(steps.map((s) => run(s, dir, timeoutS)));
   for (const r of results) console.log(summarize(r));
-  if (host === "codex") console.log(codexActions(results).join("\n"));
   const bad = results.filter(failed);
   console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}`);
   return bad.length ? 3 : 0;

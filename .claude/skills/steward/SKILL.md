@@ -194,6 +194,6 @@ dispatch with `update_baseline` on the PR's own branch, then `node tools/ci/bles
 - [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md) — a cancelled run; a sync and its conflicts.
 - [`references/sync-worker.md`](references/sync-worker.md) — launched as `SYNC <n>`.
 - [`references/land.md`](references/land.md) — the `gate` after `land`, review, batches, `config-ok`.
-- [`references/vendors.md`](references/vendors.md) — Cursor, Codex, Grok, `LAND_TOKEN`; a Codex child's brief: [`references/codex-child.md`](references/codex-child.md).
+- [`references/vendors.md`](references/vendors.md) — Cursor, Codex, Grok, `LAND_TOKEN`.
 - [`../check-changes/references/sync-pr.md`](../check-changes/references/sync-pr.md) — a conflict `sync-pr` hands back.
 - [`../check-changes/references/triage.md`](../check-changes/references/triage.md) — after a `sync-pr` cure, before `npm run gen`.

@@ -101,7 +101,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { ciEvidenceKey, draftRunEvidence, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
@@ -255,11 +255,9 @@ export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = n
 }
 
 /** Which kind of `config-ok` labeled event is this: "owner" (his own click, byOwner), "agent" (owner login through the
- *  Claude app, byAgent), "codex" (a live Codex orchestrator's, D-083 (3): byCodex and `ctx.bus`, #8679's comments,
- *  passes codexOrchestratorLive; routine paths only, like "agent") or null (anything else). Pure. */
+ *  Claude app, byAgent) or null (anything else: another app, another login, no app field). Pure. */
 export const configLabelKind = (e, owner = OWNER, ctx = undefined) => (e?.event !== "labeled" ? null
-  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent"
-  : ctx?.bus && codexOrchestratorLive(e, ctx.bus, owner).ok ? "codex" : null);
+  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent" : null);
 
 /** How close (ms) an app-attributed `labeled` must follow an unattributed `unlabeled` of the same label for
  *  the pair to be an agent's remove-and-re-add (#8670, option a). GitHub records no app on DELETE, so that
@@ -308,18 +306,14 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
   if (!names.includes(CONFIG_LABEL)) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the diff edits ${shown}${protNote}`);
   const kind = configLabelKind(last, owner, ctx && { events, ...ctx });
   if (!kind) {
-    const codex = byCodex(last, owner) ? `; a Codex orchestrator's counts on routine paths only while live (D-083): ${codexOrchestratorLive(last, ctx?.bus, owner).evidence}` : "";
-    if (codex && !prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was last added by ${describeActor(last)}${codex} (the diff edits ${shown})`);
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
-  if (kind !== "owner") {
+  if (kind === "agent") {
     if (prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`);
     const veto = ownerVeto(events, CONFIG_LABEL, owner);
     if (veto) return row(false, `needs ${CONFIG_LABEL} from ${owner}: he removed it himself at ${veto.created_at || "?"}, so an agent's re-add does not count until his own (the diff edits ${shown})`);
   }
-  const by = kind === "owner" ? `${CONFIG_LABEL} by owner (${owner}`
-    : kind === "codex" ? `${CONFIG_LABEL} by a live Codex orchestrator (D-083), routine paths only (${codexOrchestratorLive(last, ctx.bus, owner).evidence}`
-    : `${CONFIG_LABEL} by agent (${AGENT_APP_SLUG} app), routine paths only (${describeActor(last)}`;
+  const by = kind === "owner" ? `${CONFIG_LABEL} by owner (${owner}` : `${CONFIG_LABEL} by agent (${AGENT_APP_SLUG} app), routine paths only (${describeActor(last)}`;
   if (push?.state === "after") return row(false, `needs a fresh ${CONFIG_LABEL}: ${push.evidence} after the label at ${last.created_at || "?"} (${by}; remove and re-add it)`);
   if (push?.state === "unknown") return { ...row(false, `${by}) found, head push not resolved yet: ${push.evidence}`), pending: true };
   return row(true, `${by}) at ${last.created_at || "?"} covers ${shown}${push?.evidence ? ` (${push.evidence})` : ""}`);
@@ -1505,12 +1499,6 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const cm = listAll(`issues/${pr}/comments`, request, (j) => j, 10);
   const iss = request(`issues/${pr}`);
   const prov = { events: ev.rows, comments: cm.error ? null : cm.rows, issue: iss.error ? null : iss.json };
-  // D-083 (3): a Codex connector's `config-ok` counts on routine paths while its orchestrator is live on the bus.
-  // Read #8679 only then; unreadable (null) is no grant.
-  if (byCodex(newestLabelEvent(ev.rows, CONFIG_LABEL), owner)) {
-    const bus = listAll(`issues/${BUS_ISSUE}/comments`, request, (j) => j, 30);
-    prov.bus = bus.error ? null : bus.rows;
-  }
   rows.hold = holdVerdict(pull.labels, ev.rows, owner, prov);
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
@@ -1603,7 +1591,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     if (generated.ok) changed = changed.filter((f) => f !== GENERATED_PKG);
   }
   const cfgLast = newestLabelEvent(ev.rows, CONFIG_LABEL);
-  const needsPush = !policy?.error && (policyChanged || configFiles(changed).length) && !!configLabelKind(cfgLast, owner, prov.bus ? { bus: prov.bus } : undefined);
+  const needsPush = !policy?.error && (policyChanged || configFiles(changed).length) && !!configLabelKind(cfgLast, owner);
   const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request: configRequest }).ok) : null;
   const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at,
     request: configRequest, base, pkgGeneratedAt, runnerPolicy: true, ...(credited ? { credited: credited.sha } : {}) }) : null;

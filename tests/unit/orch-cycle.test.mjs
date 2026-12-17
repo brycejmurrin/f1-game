@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages } from "../../tools/ci/orch-cycle.mjs";
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
@@ -133,44 +133,4 @@ test("failed: the gates step fails on unreadable JSON or any non-zero exit", () 
   assert.equal(failed({ name: "gates", code: 0, timedOut: false, text: "TypeError: boom" }), true);
   assert.equal(failed({ name: "gates", code: 1, timedOut: false, text: ok }), true);
   assert.equal(failed({ name: "gates", code: 4, timedOut: false, text: ok }), true);
-});
-
-// D-083 (#12917): `--host codex`, one Codex checkpoint as one background job; GitHub is its whole bus.
-test("--host codex: the checkpoint steps read no sessions pages; --list prints them; bad hosts and pages are usage errors", async () => {
-  const steps = codexSteps();
-  assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "gates", "stall", "sync", "sweep", "needs"]);
-  assert.deepEqual(["bus", "sweep", "needs"].map((n) => steps.find((s) => s.name === n).args),
-    [["tools/ci/orch-restore.mjs", "--bus-only", "--host", "codex"], ["tools/ci/ready-sweep.mjs"], ["tools/ci/orch-restore.mjs", "--needs-only"]]);
-  assert.deepEqual(steps.filter((s) => s.args.includes("--sessions")), []);
-  assert.deepEqual(stepsFor("claude", ["a.json"]), cycleSteps(["a.json"]));
-  const seen = [];
-  const log = console.log, err = console.error;
-  console.log = (m) => seen.push(String(m)); console.error = (m) => seen.push(String(m));
-  try {
-    assert.equal(await main(["--host", "codex", "--list"]), 0);
-    assert.deepEqual(seen[0].split("\n").map((l) => l.split(":")[0]), steps.map((s) => s.name));
-    assert.equal(await main(["--host", "grok"]), 2);
-    assert.equal(await main(["--host", "codex", "--sessions", "a.json"]), 2, "a Codex thread has no list_sessions pages");
-  } finally { console.log = log; console.error = err; }
-});
-
-test("--host codex codexActions: GitHub-only actions, the launch tool named, a queue hold launches nothing", () => {
-  const head = "### codex checkpoint (D-083: GitHub is the bus; no create_session, send_message or send_later)";
-  const tick = "5. next checkpoint: Bryce types `tick` (no timer on Codex)";
-  assert.equal(CODEX_LAUNCH, "node tools/ci/codex-launch.mjs");
-  assert.deepEqual(codexActions([
-    { name: "bus", text: "BUS-PENDING 301 ASK grok:DAD → codex https://x\n= orch-restore: bus.json; 1 unmatched bus request(s) for codex\n" },
-    { name: "prboard", text: "#12900 RED owner live\n= pr-board 1 PR\n" },
-    { name: "sweep", text: "LAUNCHABLE #12917 — a\nLAUNCHABLE #12918 — b\n= ready-sweep: 2\n" },
-    { name: "needs", text: "NEEDS #1 pick https://x — decision: A\n= orch-restore needs: 1 item(s)\n" },
-  ]), [head,
-    "1. ACK 1 bus request(s) on #8679: one ```bus block each (FROM: codex:<this thread>, KIND: ACK, an `ACK-ID: <id>` line), after acting on it",
-    "2. 1 PR line(s) above: a red on a live owner's head is the owner's; steer on GitHub (an `orchestrator:` PR comment or the Hand-off `next:`), adopt only by steward lease.md",
-    "3. 2 launchable issue(s): at most `admit N` (status-board), each claimed first (`claims #<n> — codex:<task>`), then `node tools/ci/codex-launch.mjs` for it; record the task URL in the claim",
-    "4. 1 Needs item(s): ONE list in Bryce's chat while he is chatting here (links + the exact `decision:` line), else `needs-decision` + one comment",
-    tick]);
-  assert.equal(codexActions([{ name: "sweep", text: "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n" }])[3], "3. launch nothing: ready-sweep reads a queue hold");
-  assert.deepEqual(codexActions([]), [head, "1. bus #8679: no request to codex awaits an ACK", "2. PRs: nothing to act on",
-    "3. launch: no launchable issue", "4. Needs: none listed", tick]);
-  assert.deepEqual(actLines("sweep", "noise\nLAUNCHABLE #3 — y\n= ready-sweep: 1"), ["LAUNCHABLE #3 — y", "= ready-sweep: 1"]);
 });

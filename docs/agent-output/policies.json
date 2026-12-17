@@ -681,11 +681,6 @@
       "presentation": "native",
       "preserve": "Library: OWNER_ONLY_LABELS, bodyRefusal / labelRefusal, withFooter, parseArgs, sessionOwner for the PR write CLIs; no CLI output"
     },
-    "tools/ci/codex-launch.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "one line per act (claimed URL, launched task URL, released), the refusal line verbatim, every call line under --dry-run, one line per task/claim then = codex-launch --status tally; exit 0, 1 refused, 3 gh or codex error"
-    },
     "tools/ci/open-pr.mjs": {
       "action": "keep-native",
       "presentation": "native",

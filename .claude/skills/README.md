@@ -44,7 +44,6 @@ Descriptions route; this table is a pointer, not a second router. Rules for addi
 | **race-incidents-control** | debris, flags, VSC, safety car, retirements |
 | **race-weekend** | tyres, pit stops, strategy HUD, AI pit calls, quali, weather, sporting rules |
 | **renderer-debug** | a wrong or black canvas on TLX/GLX/WGX |
-| **round** | `round <N> <target>`: N parallel read-only children over named slices, one verified ranked list, then the fix |
 | **run-f1-game** | run the game locally and drive it like a player: serve, menu-to-race REPL driver, screenshots |
 | **runtime-hunt** | a full session hunting bugs by RUNNING the game: perf/leak loops or scripted play, ranked findings filed as an issue |
 | **scenery-dress** | track scenery: props, grandstands, barriers, `scenery(api)` |

@@ -129,20 +129,8 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
   `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
   §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
-  [repository role cards](../../../agents/README.md) for scoped briefs. Every child brief carries the
-  [Codex child contract](codex-child.md) (file list, own worktree, `BLOCKED <reason>`, wait only while running).
+  [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
   State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
-- **Thread rotation.** A thread counts its own compactions and rotates at a fixed count:
-  [`host-watch.md`](host-watch.md) §Codex thread rotation.
-- **End-of-turn report.** Every Codex lane ends each turn with these five lines, in this order:
-  ```
-  PR: #<n>
-  head: <full 40-character sha>
-  CI: <verdict line of node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once>
-  next: <one step>
-  owner: <who does it: this thread, Bryce, the orchestrator or CONTINUE PR <n>>
-  ```
-  With no PR yet, `PR: none` and `CI: none`; never a CI state from memory.
 - **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
   (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in

@@ -15,7 +15,7 @@
 // GITHUB_TOKEN call made between them (other workflows, skipped runs), not only the later run's own.
 // Read-only, on the caller's own token (never GITHUB_TOKEN). Exit: 0 read, 2 usage, 3 a list or log read failed.
 import { pathToFileURL } from "node:url";
-import { api, jobLog, jobLogWhy, logTextOf } from "./ci-watch.mjs";
+import { api, jobLog } from "./ci-watch.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
 const KNOWN_FLAGS = ["--hours", "--since", "--max", "--json", "--help"];
@@ -143,9 +143,9 @@ export function main(argv, { log = console.log, request = api, logs = jobLog, no
     const job = j.json.jobs.find((x) => x.name === "resolve");
     if (!job || job.conclusion === "skipped") { noLine++; continue; }
     if (job.status && job.status !== "completed") { unreadable++; continue; } // still running: skipped, not a failure
-    const got = logs(job.id), text = logTextOf(got);
+    const text = logs(job.id);
     if (text == null && job.conclusion === "cancelled") { noLine++; continue; } // cancelled before it logged: no line, not a failure
-    if (text == null) { unreadable++; errors.push(`run ${run.id}: resolve log unavailable (${got ? jobLogWhy(got, job.id) : "running or expired"})`); continue; }
+    if (text == null) { unreadable++; errors.push(`run ${run.id}: resolve log unavailable (running or expired)`); continue; }
     const s = sampleFromLog(text);
     if (!s) { noLine++; continue; }
     samples.push({ ...s, at: s.at || run.created_at, event: run.event, run: run.id });

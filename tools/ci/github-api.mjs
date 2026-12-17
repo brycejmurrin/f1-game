@@ -10,8 +10,7 @@
  * advisoryGet and remote-group's dispatch all call it.
  *
  *   api(pathQs, opts)      → { json } | { error }   (2xx; `cached: true` on a 304 reuse)
- *   request(pathQs, opts)  → { status, json, text, etag, cached?, error?, authExpired?, redirected? }  (any status; error only
- *                            when curl failed; `authExpired` on a 401, `redirected` when a `follow` reply came off a redirect)
+ *   request(pathQs, opts)  → { status, json, text, etag, cached?, error? }  (any status; error only when curl failed)
  *
  * `pathQs` is relative to repos/<REPO>/ or a full https:// URL.
  * opts: method (GET), body (JSON-encoded onto curl's stdin config), token
@@ -50,8 +49,7 @@ function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, an
   const prior = conditional ? etags.get(url) : undefined;
   // -w: the status code, the response ETag and Retry-After on the last line (`%header{}`, curl >= 7.84).
   const quota = deferRateLimit || !!quotaWait;
-  const report = "\n%{http_code} %header{etag} %header{retry-after}" + (quota ? " %header{x-ratelimit-remaining} %header{x-ratelimit-reset}" : "") +
-    (follow ? " %{num_redirects}" : "");
+  const report = "\n%{http_code} %header{etag} %header{retry-after}" + (quota ? " %header{x-ratelimit-remaining} %header{x-ratelimit-reset}" : "");
   const args = ["-sS", ...(follow ? ["-L"] : []), "--max-time", String(timeoutS), ...(token ? ["-K", "-"] : []),
     ...(method !== "GET" ? ["-X", method] : []), "-w", report,
     "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28",
@@ -72,10 +70,7 @@ function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, an
   if (r.status !== 0) return { error: (r.stderr || r.error?.code || "curl failed").trim() };
   const out = (r.stdout || "").split("\n");
   // Split on single spaces: an absent header prints as an empty field ("429  3": no ETag, Retry-After 3).
-  const fields = (out.pop() || "").replace(/\r/g, "").replace(/^\s+/, "").split(" ");
-  const [codeText = "", etag = "", retryAfter = ""] = fields;
-  const [remaining = "", reset = ""] = quota ? fields.slice(3, 5) : [];
-  const redirects = follow ? Number(fields[quota ? 5 : 3]) || 0 : 0;
+  const [codeText = "", etag = "", retryAfter = "", remaining = "", reset = ""] = (out.pop() || "").replace(/\r/g, "").replace(/^\s+/, "").split(" ");
   const status = Number(codeText);
   if (status === 304 && prior) return { status: 200, json: prior.json, text: "", etag: prior.etag, cached: true };
   const text = out.join("\n");
@@ -88,8 +83,7 @@ function requestOnce(pathQs, { run = spawnSync, env = process.env, gh, token, an
   }
   const rateLimited = deferRateLimit && (status === 429 ||
     (status === 403 && (remaining === "0" || !!retryAfter || /rate limit/i.test(json?.message || ""))));
-  return { status, json, text, etag, ...(status === 401 ? { authExpired: true } : {}), ...(redirects > 0 ? { redirected: true } : {}),
-    ...(rateLimited ? { rateLimited: true } : {}), ...(retryAfter ? { retryAfter: Number(retryAfter) } : {}),
+  return { status, json, text, etag, ...(rateLimited ? { rateLimited: true } : {}), ...(retryAfter ? { retryAfter: Number(retryAfter) } : {}),
     ...(quota && remaining ? { remaining: Number(remaining) } : {}), ...(quota && reset ? { reset: Number(reset) } : {}), ...(bad ? { badJson: true } : {}) };
 }
 
@@ -203,18 +197,11 @@ export function shrinkGuard(pathQs, opts = {}) {
 export const MESSAGE_MAX = 200;
 export const githubMessage = (json) => String(typeof json?.message === "string" ? json.message : "").replace(/\s+/g, " ").trim().slice(0, MESSAGE_MAX);
 
-/** AUTH EXPIRED (#12854, hunt #12743 row 2): a 401 is the token dying mid-session, not a red. One thread that read it
- *  as a bare status polled the connector 2,251 times. A caller prints this ONE line and stops (steward host-watch.md). */
-export const AUTH_EXPIRED_HINT = "token expired: use the connector or hand off";
-/** True when a request()/api() reply (or a `{ status }`) is a 401. Pure. */
-export const isAuthExpired = (r) => Boolean(r?.authExpired || r?.status === 401);
-
 /** api()'s non-2xx shape: `error` stays the bare `HTTP <status>` (closing-refs.mjs matches it exactly); `status` and
- *  GitHub's `message` ride beside it for a caller that names the call (merge-train's --build); a 401 adds `authExpired`. */
+ *  GitHub's `message` ride beside it for a caller that names the call (merge-train's --build). */
 function httpError(r) {
   const message = githubMessage(r.json);
-  return { error: `HTTP ${r.status}`, status: r.status, ...(message ? { message } : {}), ...(r.rateLimited ? { rateLimited: true } : {}),
-    ...(r.status === 401 ? { authExpired: true } : {}) };
+  return { error: `HTTP ${r.status}`, status: r.status, ...(message ? { message } : {}), ...(r.rateLimited ? { rateLimited: true } : {}) };
 }
 
 /** True when a non-2xx reply is a rate limit: api()'s own `rateLimited`, any 429, or a 403 whose message names a

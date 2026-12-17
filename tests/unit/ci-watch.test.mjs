@@ -928,15 +928,3 @@ test("--tests runs inside the watch: a red job's annotations are followed by its
   const quiet = await watch(fixture([{ ...PR_RUN, conclusion: "failure" }], jobs), { failuresOnly: true, fetchLog: () => { throw new Error("no --tests, no log fetch"); } });
   assert.equal(quiet.code, 1);
 });
-
-test("a dead token (401) prints ONE named line and stops the watch (#12854)", async () => {
-  let calls = 0;
-  const request = (p) => (calls++, api(p, { token: "t", etags: null, retries: [], run: () => ({ status: 0, stdout: '{"message":"Bad credentials"}\n401' }) }));
-  const r = await watch(request);
-  assert.equal(r.code, 3);
-  assert.deepEqual(r.lines, ["= ci unknown — API: HTTP 401 — token expired: use the connector or hand off"]);
-  assert.equal(calls, 1, "no poll after a 401");
-  const { testLines: tl } = await import("../../tools/ci/ci-watch.mjs");
-  assert.deepEqual(tl({ text: null, status: 401, why: "token expired: use the connector or hand off" }),
-    ["    tests: job log unavailable (token expired: use the connector or hand off); read the job page"]);
-});
