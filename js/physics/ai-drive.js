@@ -9,6 +9,8 @@ const AiDrive = (function () {
   const { TRAIL_WIN_S, TRAIL_NEAR_S, TRAIL_FAR_S, scriptPaceOf, trailStep, trailN, trailYieldStep, trailYieldCorner, trailYieldEase: bandYieldEase } = AiBand;
   const R = PhysicsConsts.VMAX;
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
+  // Null bag or missing field → mid-grid 0.75, never NaN (#13059).
+  const traitOf = (t, k) => (t && t[k] != null ? t[k] : 0.75);
 
   // ratings on the car (0..1), with a mid-grid default — DriverRatings.toTraits
   // is the one mapping (#7506 phase 12), read at call time.
@@ -191,9 +193,9 @@ const AiDrive = (function () {
     const edge = ((fasterV || 0) - (slowerV || 0)) / ref;
     const lo = floor != null ? floor : PASS_EDGE;
     if (edge < lo) return 0;
-    const hi = full > lo ? full : (floor != null ? lo + (PASS_EDGE_FULL - PASS_EDGE) : PASS_EDGE_FULL);
-    const span = hi - lo;
-    return span > 0 ? clamp((edge - lo) / span, 0, 1) : 1;
+    // floor callers pass full > floor (#13059)
+    const hi = full > lo ? full : PASS_EDGE_FULL;
+    return clamp((edge - lo) / (hi - lo), 0, 1);
   }
   // Pace edge from vmax (m/s, over vTop) and/or scripted pace (tierV×skill, a
   // unitless multiplier near 1 — its edge is the ratio, the same one ai-tactics
@@ -217,7 +219,7 @@ const AiDrive = (function () {
     const edgeN = pairEdgeN(ctx.ourVmax, ctx.blockerVmax, ctx.ourPace, ctx.blockerPace, ctx.vTop);
     if (!edgeN) return 1;
     const stuckN = clamp((ctx.queueT || 0) / 12, 0, 1);
-    const craft = lerp(0.75, 1.15, ctx.traits ? ctx.traits.craft : 0.75);
+    const craft = lerp(0.75, 1.15, traitOf(ctx.traits, "craft"));
     return 1 + edgeN * Math.max(stuckN, 0.25) * 1.15 * craft;
   }
   // passHunger for the per-AI-per-tick caller (game.js) through ONE pooled bag: a fresh literal per call was most of the
@@ -240,8 +242,8 @@ const AiDrive = (function () {
     const edgeN = pairEdgeN(ctx.chaserVmax, ctx.ourVmax, ctx.chaserPace, ctx.ourPace, ctx.vTop, CONCEDE_EDGE_FULL);
     if (!edgeN) return 0;
     const t = ctx.traits || {};
-    return edgeN * lerp(0.55, 1.0, t.awareness != null ? t.awareness : 0.75)
-      * lerp(0.55, 1.0, t.experience != null ? t.experience : 0.75);
+    return edgeN * lerp(0.55, 1.0, traitOf(t, "awareness"))
+      * lerp(0.55, 1.0, traitOf(t, "experience"));
   }
 
   // FULL BRAKES AT +3 m/s, AT ANY GAP, was the shape on permanents — and it
@@ -360,7 +362,7 @@ const AiDrive = (function () {
     // Shared with the player path in game.js — ai-human contactPct can rise
     // above tip; a player-aware carve needs a game.js flag (outside this PR).
     const aggr = clamp(t && t.aggression != null ? t.aggression : 0, -1, 1);
-    const give = lerp(0.55, 0.25, t.awareness) * (1 - aggr * 0.16);
+    const give = lerp(0.55, 0.25, traitOf(t, "awareness")) * (1 - aggr * 0.16);
     return street ? give * 0.72 : give;
   }
 
@@ -692,7 +694,7 @@ const AiDrive = (function () {
     // every OVERALL SPEED setting (and at low pace may receive no brake at all).
     const pace = Math.max(0.05, Number.isFinite(ctx.pace) ? ctx.pace : 1);
     const excessStd = excess / pace;
-    const d = (ctx.traits.consistency != null ? ctx.traits.consistency : 0.75) - 0.75;
+    const d = traitOf(ctx.traits, "consistency") - 0.75;
     const soft = 1 - d * 0.8, full = 7 - d * 2;
     let brakeLvl = 0, ff = 0;
     let braking = false;
@@ -790,7 +792,7 @@ const AiDrive = (function () {
     // out of the tow and off-line through every corner (silverstone SAI<STR).
     const v = Math.max(ctx.speed || 0, 1), tNear = tN * clamp((TRAIL_FAR_S * v - gap) / ((TRAIL_FAR_S - TRAIL_NEAR_S) * v), 0, 1);
     const pull = lerp(0.8, 2.6, Math.max(clamp(1 - gap / reach, 0, 1), tNear))
-      * clamp(need / 2.2, 0, 1) * lerp(0.75, 1.3, t.craft) * house;
+      * clamp(need / 2.2, 0, 1) * lerp(0.75, 1.3, traitOf(t, "craft")) * house;
     // ...on the ROAD: `need` measures to the run-off edge (hw + 5), and a full
     // trail pull with the yielder stepping the other way put the attacker
     // 9-10 m wide on the grass, slower than the car lifting for it (silverstone).
@@ -1137,7 +1139,7 @@ const AiDrive = (function () {
     const deficit = clamp((((ctx.freeSpeed || 0) - bv) / ref - 0.06) / 0.06, 0, 1);
     if ((ctx.blockerSpeed || 0) < 0.12 * ref) q = 1; else q = Math.max(q, 0.6 * deficit);
     const closing = clamp(((ctx.speed || 0) - (ctx.blockerSpeed || 0)) / (6 * ref / R), 0.25, 1);
-    const craft = lerp(0.7, 1.25, ctx.traits ? ctx.traits.craft : 0.75);
+    const craft = lerp(0.7, 1.25, traitOf(ctx.traits, "craft"));
     const roll = 0.85 + 0.3 * (ctx.roll != null ? ctx.roll : 0.5);
     q *= 1 - (1 - START_ATTACK) * (ctx.calm || 0);   // the first lap: not lap 20 into turn 1 (startCalm)
     // Soft pace edge (#2356): a 0.3–0.7 % car in the dirty-air band shows no
@@ -1199,7 +1201,7 @@ const AiDrive = (function () {
   function queuePatience(t) {
     // High aggression burns patience faster → higher queuePress sooner → otWant.
     const aggr = clamp(t && t.aggression != null ? t.aggression : 0, -1, 1);
-    return lerp(7, 3.5, t ? t.craft : 0.75) * lerp(1.12, 0.88, (aggr + 1) * 0.5);
+    return lerp(7, 3.5, traitOf(t, "craft")) * lerp(1.12, 0.88, (aggr + 1) * 0.5);
   }
   function queuePress(ctx) {
     return clamp((ctx.queueT || 0) / queuePatience(ctx.traits), 0, 1);
@@ -1371,7 +1373,7 @@ const AiDrive = (function () {
   // The cap is the sharpest reach at vTop() (#10300 A3): a raw VMAX cap was 0.75 s at PACE 1.34.
   function mirrorReach(t, speed, vTop) {
     const v = Math.max(speed || 0, 10);
-    return clamp(v * lerp(0.6, 1.05, t ? t.awareness : 0.75), 13, 1.05 * (vTop > 0 ? vTop : R));
+    return clamp(v * lerp(0.6, 1.05, traitOf(t, "awareness")), 13, 1.05 * (vTop > 0 ? vTop : R));
   }
   // THE LAPPER BEHIND (#10300 A2): letPassCase yields at LET_PASS_GAP_S of the lapper's speed, past a dull
   // driver's 0.6 s mirrors, so a lapper 1.05-1.2 s back was never the chaser. A blue flag is not a mirror:
@@ -1395,7 +1397,7 @@ const AiDrive = (function () {
   // The COVER WINDOW, in seconds behind: the flat 12 m gate was 0.2 s at racing speed,
   // so the one defensive move (defendOnce) was spent with the attacker already on the
   // gearbox — too late to be a cover. Awareness widens it: 0.35 s .. 0.7 s.
-  function defendWindowT(t) { return lerp(0.35, 0.7, t ? t.awareness : 0.75); }
+  function defendWindowT(t) { return lerp(0.35, 0.7, traitOf(t, "awareness")); }
 
   // MID-TRAIN TOO (2026-10-01): a car with a car ahead never defended at all,
   // so every car in a train was a free pass. It defends when the attack
@@ -1444,7 +1446,7 @@ const AiDrive = (function () {
     // ROAD edge (roomL/R reach into the run-off on a permanent circuit).
     const road = coverSide > 0 ? ctx.roadR : ctx.roadL;
     const edgeCap = road != null ? Math.max(0, road - 2.5) : Infinity;
-    let mag = lerp(0.2, 1.1, ctx.traits.craft)
+    let mag = lerp(0.2, 1.1, traitOf(ctx.traits, "craft"))
       * clamp(1 - gT / winT, 0, 1) * clamp(coverRoom / 2, 0, 1)
       * houseMulCtx(ctx, 0.90, 1.12, "hold")
       * ordersMul(ctx.team, ctx.seat, ctx.other, "defend");
@@ -1484,7 +1486,7 @@ const AiDrive = (function () {
   // this budget, rescue may arm even while dig-out is still on. Streets escalate
   // sooner: the walls leave less room for dig-out to succeed.
   function digOutBudget(t, street) {
-    const base = lerp(3.5, 2.0, t && t.awareness != null ? t.awareness : 0.75);
+    const base = lerp(3.5, 2.0, traitOf(t, "awareness"));
     return street ? base * 0.6 : base;
   }
   function digOutEscalated(stuckT, t, street) {
