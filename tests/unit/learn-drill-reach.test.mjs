@@ -252,3 +252,150 @@ test("a partial LEARN bundle retries its missing script before exposing the dire
     assert.equal(ev('DrillRegistry.get("grip")?.id'), "grip");
   } finally { g.close(); }
 });
+
+// #12914 (Bryce, iPhone): Learn → Aero Lab → "Try it in the car: Aero Drill" did nothing. A refused launch reopened the
+// same lesson ~100 ms later and its reason went to the race HUD's #announce, hidden under LEARN at the title, so the
+// tap looked dead. These pin: every drill's link posts its scenario; the Aero link races the Monza Aero Drill; every
+// failure to start shows on the sheet (#learn-notice); a title ranked above LEARN no longer drops the tap.
+
+/** LEARN open on `lesson`, from the title (a drill's end may have reopened it on another). */
+async function openLesson(g, ev, lesson) {
+  await g.settleAsync(() => g.G.state === "menu" && ev("UiLayers.top()?.id") === "overlay");
+  ev('document.getElementById("mb-learn").click()');
+  assert.ok(await g.settleAsync(() => ev('typeof LearnDoor !== "undefined" && document.getElementById("learn")?.hidden === false')), "LEARN opened");
+  if (ev('document.getElementById("learn-lab").hidden === false')) ev('document.getElementById("learn-close").click()');
+  ev(`document.getElementById("learn-open-${lesson}").click()`);
+  assert.equal(ev('document.getElementById("learn-lab").getAttribute("src")'), `learn/${lesson}/index.html`);
+}
+
+/** The lab's TRY IT IN THE CAR message, from the lesson frame, as learn/appearance.js posts it. */
+const tap = (ev, id) => ev(`dispatchEvent({ type: "message", origin: location.origin, source: document.getElementById("learn-lab").contentWindow, data: { type: "apex-learn-scenario", id: ${JSON.stringify(id)} } })`);
+
+const notice = (ev) => plain(ev('(n => n ? { text: n.textContent, hidden: n.hidden, inLearn: !!n.closest("#learn") } : null)(document.getElementById("learn-notice"))'));
+
+/** Pump the VM until LEARN is back on `lesson` (reopen() polls for the title on setTimeout, which the VM fires by hand). */
+async function reopened(g, ev, lesson) {
+  const now = () => ev(`document.getElementById("learn").hidden === false && document.getElementById("learn-lab").getAttribute("src") === "learn/${lesson}/index.html"`);
+  for (let i = 0; i < 40; i++) {
+    if (now()) return true;
+    await g.settleAsync(() => true);
+    g.flushTimers(true);
+    await new Promise(r => setTimeout(r, 10));
+  }
+  return now();
+}
+
+test("every registered drill's TRY IT IN THE CAR link posts its own scenario message", async () => {
+  const { g, ev } = await boot();
+  let ids;
+  try {
+    ev('document.getElementById("mb-learn").click()');
+    assert.ok(await g.settleAsync(() => ev('typeof DrillRegistry !== "undefined" && DrillRegistry.ids().length > 0')));
+    ids = plain(ev("DrillRegistry.ids()"));
+  } finally { g.close(); }
+  assert.equal(ids.indexOf("aero") >= 0 && ids.length >= 11, true, "the registry lists the drills: " + ids);
+  for (const id of ids) {
+    const dom = makeDom(), posts = [];
+    const window = { frameElement: { id: "learn-lab" }, parent: { postMessage: (data, origin) => posts.push([data, origin]) },
+      location: { origin: "https://apex.test" }, addEventListener() {} };
+    const ctx = vm.createContext({ document: dom.document, window });
+    vm.runInContext(read("learn/appearance.js") + "\nglobalThis.LearnAppearance = LearnAppearance;", ctx, { filename: join(ROOT, "learn/appearance.js") });
+    const launch = vm.runInContext(`LearnAppearance.drill(${JSON.stringify(id)}, "Drill")`, ctx);
+    assert.ok(launch, `${id}: the link is built inside the game's LEARN frame`);
+    assert.equal(launch.hidden, false, `${id}: the link shows`);
+    launch.click();   // a touch tap lands as a click on the button
+    assert.deepEqual(plain(posts), [[{ type: "apex-learn-scenario", id }, "https://apex.test"]], `${id}: the tap posts its scenario`);
+  }
+});
+
+test("Learn → Aero Lab → Try it in the car: Aero Drill races the Monza Aero Drill", async () => {
+  const { g, ev } = await boot();
+  try {
+    await openLesson(g, ev, "aero");
+    tap(ev, "aero");
+    await g.settleAsync(() => g.G.state !== "menu" || g.apex.drillState().active);
+    assert.equal(ev('document.getElementById("learn").hidden'), true, "LEARN closed for the drill");
+    assert.equal(g.apex.drillState().id, "aero", "the registry launched the Aero Drill");
+    const raced = await g.stepUntil(() => g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
+    assert.ok(raced.ok, "the drill race started: " + JSON.stringify(g.apex.drillState()));
+    assert.equal(ev(`Tracks.LIST[${g.G.trackIdx}].id`), "monza", "at Monza");
+    g.G.quitToMenu();
+    assert.equal(g.apex.drillState().active, false);
+    assert.ok(await reopened(g, ev, "aero"), "BACK TO LESSON reopens the Aero Lab");
+    assert.equal(notice(ev).hidden, true, "a drill that ran leaves no failure notice");
+  } finally { g.close(); }
+});
+
+test("a refused Aero Drill reopens the Aero Lab and says why on the LEARN sheet, not under it", async () => {
+  const { g, ev } = await boot();
+  try {
+    await openLesson(g, ev, "aero");
+    ev("DrillRegistry.hold(true, () => true)");   // a live Thumb drill host: launch() refuses
+    tap(ev, "aero");
+    assert.ok(await reopened(g, ev, "aero"), "the Aero Lab is back");
+    assert.equal(g.apex.drillState().active, false, "no drill started");
+    const n = notice(ev);
+    assert.equal(n.inLearn, true, "the notice is on the LEARN sheet");
+    assert.equal(n.hidden, false, "and shows");
+    assert.equal(n.text, "COULD NOT START THE DRILL — ANOTHER DRILL IS STILL RUNNING");
+    ev("DrillRegistry.hold(false)");
+    ev('document.getElementById("learn-close").click()');
+    assert.equal(notice(ev).hidden, true, "leaving the lesson clears it");
+    ev('document.getElementById("learn-open-aero").click()');
+    assert.equal(notice(ev).hidden, true, "and it is not shown again on a later visit");
+  } finally { g.close(); }
+});
+
+test("a drill whose begin() cannot place the cars reopens its lesson with a notice", async () => {
+  const { g, ev } = await boot();
+  try {
+    await openLesson(g, ev, "aero");
+    const reg = g.G.drills(), launch = reg.launch;
+    // The descriptor's begin() refusing (its cars could not be placed): what the host's begin() then records.
+    reg.launch = (id, v) => {
+      const ok = launch(id, v);
+      if (ok) reg.active().begin = function () { this.staging = false; this.begun = true; this.failed = true; return false; };
+      return ok;
+    };
+    tap(ev, "aero");
+    const quit = await g.stepUntil(() => g.G.state === "menu" && !g.apex.drillState().active, { maxSteps: 600 });
+    reg.launch = launch;
+    assert.ok(quit.ok, "the failed start went back to the title");
+    assert.ok(await reopened(g, ev, "aero"), "the Aero Lab is back (it reopened nothing before #12914)");
+    assert.equal(notice(ev).text, "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED");
+    assert.equal(ev("DrillRegistry.lastFailure()"), "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED");
+  } finally { g.close(); }
+});
+
+test("a drill that did not load says so and keeps the lesson open", async () => {
+  const { g, ev } = await boot();
+  try {
+    await openLesson(g, ev, "aero");
+    tap(ev, "no-such-drill");
+    await g.settleAsync(() => false, 5);
+    assert.equal(ev('document.getElementById("learn").hidden'), false, "LEARN stayed open");
+    assert.equal(notice(ev).text, "COULD NOT START THE DRILL — IT DID NOT LOAD. RELOAD THE GAME AND TRY AGAIN.");
+    assert.equal(notice(ev).hidden, false);
+  } finally { g.close(); }
+});
+
+test("a layer rank that puts the title above LEARN still starts the drill; a layer above the sheet says so", async () => {
+  for (const [fake, starts] of [['document.getElementById("overlay")', true], ['({ id: "settings" })', false]]) {
+    const { g, ev } = await boot();
+    try {
+      await openLesson(g, ev, "aero");
+      ev(`globalThis.__realTop = UiLayers.top; UiLayers.top = () => ${fake};`);
+      tap(ev, "aero");
+      ev("UiLayers.top = globalThis.__realTop");
+      if (starts) {   // the title beneath LEARN ranked first (a WebKit layer rank): still LEARN's tap
+        await g.settleAsync(() => g.apex.drillState().active);
+        assert.equal(g.apex.drillState().id, "aero", "the tap launched the drill");
+      } else {
+        await g.settleAsync(() => false, 5);
+        assert.equal(g.apex.drillState().active, false, "nothing started under another screen");
+        assert.equal(ev('document.getElementById("learn").hidden'), false, "LEARN stayed open");
+        assert.equal(notice(ev).text, "COULD NOT START THE DRILL — ANOTHER SCREEN IS OPEN. TRY AGAIN.");
+      }
+    } finally { g.close(); }
+  }
+});
