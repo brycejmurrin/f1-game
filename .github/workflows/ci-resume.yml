@@ -1,0 +1,68 @@
+name: CI resume
+
+# The other half of ci.yml's freeze (#13305, Bryce 2026-12-17). While the deploy tip is red (an open issue labelled
+# `deploy:red`) a draft PR's ci.yml run pauses at its `ci-freeze` job, and while `dispatch:ci-pause` is set on the open
+# `Dispatch` issue every PR run pauses. When the brake lifts, this re-runs (actions/runs/<id>/rerun) the NEWEST ci.yml
+# pull_request run on each open PR's current head whose freeze step marked it paused and which the freeze now lets
+# run, at most RESUME_CAP per pass (tools/ci/ci-freeze.mjs selectResume, unit-tested). No agent has to re-push.
+#
+# WHY A RE-RUN, NOT workflow_dispatch: a dispatched ci.yml run is the nightly tier on the branch (its own group, no
+# PR), never the PR's own pull_request tier; a re-run replays the PR event in the PR's `ci-pr-<n>` group, and its
+# ci-freeze job reads the live brakes again.
+#
+# WHEN: tip-alarm.yml's every completed run (it lifts `deploy:red` with GITHUB_TOKEN, which fires no `issues` event);
+# an `unlabeled` event (the orchestrator or Bryce lifting `dispatch:ci-pause`); an hourly backstop; and a dispatch
+# whose `dry_run` (default true) prints what it would re-run and writes nothing.
+#
+# Trust: workflow_run and issues run the default branch's file; the checkout pins the deploy branch's copy of the one
+# tool (sparse, no credentials, no npm install, no PR code). No event field is interpolated into a script.
+
+on:
+  workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, deploy-only code, no field of the run is interpolated or run
+    workflows: ["Tip alarm"]
+    types: [completed]
+  issues:
+    types: [unlabeled]
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "print the re-runs and write nothing"
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+# One pass at a time, never cancelled: two passes together would re-run the same run twice.
+concurrency:
+  group: ci-resume
+  cancel-in-progress: false
+
+jobs:
+  resume:
+    name: Re-run paused PR CI
+    if: >-
+      github.event_name != 'issues'
+      || github.event.label.name == 'dispatch:ci-pause'
+      || github.event.label.name == 'deploy:red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          sparse-checkout: tools/ci/ci-freeze.mjs
+          sparse-checkout-cone-mode: false
+      - name: Re-run the paused runs the freeze now lets run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: node tools/ci/ci-freeze.mjs --resume

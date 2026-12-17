@@ -716,6 +716,11 @@
       "presentation": "shared-levels",
       "preserve": "Advisory is not blocking; fixed coverage is not selected execution"
     },
+    "tools/ci/ci-freeze.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "GITHUB_OUTPUT verdict=/reason= lines; resume receipt per PR; exits 0 (decide) or 0/1 (resume)"
+    },
     "tools/ci/ci-pr-base.sh": {
       "action": "protocol-only",
       "presentation": "native",
