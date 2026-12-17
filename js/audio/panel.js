@@ -375,8 +375,9 @@ var AudioPanel = (() => {
       if (!pauseShortcut) return;
       // #13104 m2: hiding the focused shortcut would drop focus to <body>; hand it to the menu first.
       if (!connected && document.activeElement === pauseShortcut) {
+        // Resolve the row's id inside #pausemenu (a literal-id root), the same lookup openPausePlayer uses.
         const defaultFocus = pauseDefaultFocus();
-        ((defaultFocus && $(defaultFocus)) || $("pm-howto"))?.focus?.();
+        ((defaultFocus && $("pausemenu")?.querySelector("#" + defaultFocus)) || $("pm-howto"))?.focus?.();
       }
       pauseShortcut.hidden = !connected;
     }
