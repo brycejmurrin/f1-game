@@ -97,13 +97,25 @@ test.describe("Apex 26 — physics robustness", () => {
       window.__apex.setPhysics({ drift: 0 });
       window.__apex.jump(0.2, 60, 4.5);   // already against the right barrier
       window.__apex.setInput({ steer: st, throttle: false });
-      for (let i = 0; i < 50; i++) window.__apex.step(1 / 60, 1);
+      // The comparison means nothing unless BOTH runs ride the barrier (#13158 m2):
+      // count the frames wall-clamp.js marks the player as on the wall.
+      const me = () => window.__apex.carState().find((c) => c.isPlayer);
+      let wallFrames = 0;
+      for (let i = 0; i < 50; i++) {
+        window.__apex.step(1 / 60, 1);
+        if (me().wasOnWall) wallFrames++;
+      }
       const v = window.__apex.probe().speed;
+      const wallT = me().wallT;   // 0.35 while the steer-into-wall scrub fires
       window.__apex.clearInput();
-      return v;
+      return { v, wallFrames, wallT };
     }, steer);
     const gentle = await run(0.1);   // barely leaning on the wall
     const hard = await run(1.0);     // full wheel into the wall
-    expect(gentle).toBeGreaterThan(hard + 8);
+    for (const [name, r] of [["gentle", gentle], ["hard", hard]]) {
+      expect(r.wallFrames, name + " run never pinned to the barrier").toBeGreaterThanOrEqual(25);
+      expect(r.wallT, name + " run never scrubbed against the barrier").toBeGreaterThan(0);
+    }
+    expect(gentle.v).toBeGreaterThan(hard.v + 8);
   });
 });
