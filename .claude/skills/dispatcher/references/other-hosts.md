@@ -43,6 +43,8 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
   claim. `codex cloud status <task>` exits 1 until the task is READY; `codex cloud list --json` lists them. Launch at
   most `admit N` per checkpoint (`status-board.mjs`). The orchestrator's container needs a Codex login
   (`tools/env/codex-login.mjs`) and a Codex Cloud environment for the repo; never write the login into the repo or a log.
+  One call does it: `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <b>] [--dry-run]` (claim, admit
+  cap, exec, task URL into the claim, release on a failed launch; `--status` maps claims to `codex cloud list`).
 - **A read-only helper inside the turn** = a native subagent from `.codex/agents` (verifier, hunter, triage, reviewer).
 - **Steer a running worker** = GitHub only (Hand-off `next:` or an `orchestrator:` PR comment): the CLI cannot
   message a cloud task.
