@@ -14,8 +14,9 @@ viewports × DPRs**. Every number is a list, every list takes a range, and
 that cannot paint anything, without booting. Size the run before paying for it:
 
 ```sh
+# 852x393 is Bryce's iPhone 15 window (tests/data/phone-windows.json); 844x390 is generic, not his phone.
 node tools/shot/garage-angles.mjs --plan --team=redbull \
-  --spineLogo=wrap --views=side --az=50deg..130deg:5 --viewport=1280x720,844x390 --budget=10m
+  --spineLogo=wrap --views=side --az=50deg..130deg:5 --viewport=1280x720,852x393 --budget=10m
 ```
 
 `--budget=600s|10m` refuses a run the estimate says will not fit (exit 2).
@@ -50,7 +51,7 @@ only what was set — `side`, `bay`, `bay_az100`, `side_atCrown_lampOff`,
 ```sh
 # Nine azimuths across the flank, looking at the crown, two viewports:
 node tools/shot/garage-angles.mjs --team=ferrari --spineSide=logo \
-  --views=side --az=50deg..130deg:9 --target=crown --viewport=1280x720,844x390
+  --views=side --az=50deg..130deg:9 --target=crown --viewport=1280x720,852x393
 
 # The same corner with the lamp parked vs aimed at the flank:
 node tools/shot/garage-angles.mjs --team=redbull --cam=bay --lamp=off,side
