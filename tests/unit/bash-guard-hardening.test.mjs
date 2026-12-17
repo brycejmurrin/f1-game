@@ -667,3 +667,22 @@ test("#10480: the force-push refusal cites a real AGENTS.md section", () => {
   assert.ok(cites.length > 0, "bash-guard.py cites AGENTS.md sections");
   for (const c of cites) assert.ok([...heads].some((h) => h === c || h.startsWith(c)), `AGENTS.md has no section '${c}'`);
 });
+
+test("3d. #13184 D1: reset --hard / checkout -B of the current branch is refused while it is ahead of its upstream", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "ahead-"));
+  try {
+    const git = (...a) => { const r = spawnSync("git", a, { cwd: path.join(dir, "w"), encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+    spawnSync("git", ["init", "-q", "--bare", path.join(dir, "o.git")]);
+    spawnSync("git", ["clone", "-q", path.join(dir, "o.git"), path.join(dir, "w")]);
+    git("config", "user.email", "t@t"); git("config", "user.name", "t"); git("checkout", "-q", "-b", "b");
+    git("commit", "-q", "--allow-empty", "-m", "one"); git("push", "-q", "-u", "origin", "b");
+    const at = { cwd: path.join(dir, "w") };
+    for (const cmd of ["git reset --hard origin/b", "git checkout -B b origin/b", "git switch -C b origin/b"]) allowed(cmd, at);  // even
+    git("commit", "-q", "--allow-empty", "-m", "two");                                                                         // ahead 1
+    for (const cmd of ["git reset --hard origin/b", "git reset --hard HEAD~1", "git -C . reset --hard origin/b", "git checkout -B b origin/b",
+      "git switch -C b origin/b", "git switch --force-create=b origin/b", "git status && git reset --hard origin/b"])
+      refused(cmd, /would drop 1 commit\(s\).*format-patch/, at);
+    for (const cmd of ["git reset --hard", "git reset --hard HEAD", "git reset --soft origin/b", "git checkout -B other origin/b",
+      "git switch -C other", "git reset --help"]) allowed(cmd, at);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

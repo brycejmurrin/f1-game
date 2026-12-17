@@ -227,7 +227,7 @@ window.UiLayers = (function () {
     if (!navObs) return topNow();
     const now = clock();
     if (!navDirty() && topMemo !== undefined && now - topMemoAt < NAV_MEMO_MS
-      && (!topMemo || topMemo.isConnected !== false)) return topMemo;
+      && (!topMemo || (topMemo.isConnected !== false && !topMemo.hidden))) return topMemo; // nor a hidden one (#13101)
     const best = topNow();
     topMemo = best;
     topMemoAt = now;
@@ -271,6 +271,7 @@ window.UiLayers = (function () {
   // node independently so a missing editor doesn't rebuild the shell every poll.
   const gateIds = DEFS.filter((d) => d.gate !== false).map((d) => d.id);
   const gateNodes = new Array(gateIds.length).fill(null);
+  const freeIds = DEFS.filter((d) => d.gate === false).map((d) => d.id);
 
   function refreshGateNodes() {
     let changed = false;
@@ -373,8 +374,8 @@ window.UiLayers = (function () {
     if (!navObs) return true;
     if (navObs.takeRecords().length) navStale = true;
     if (openObs && openObs.takeRecords().length) navStale = true;
-    navWatch(document.getElementById("overlay"), true);
-    navWatch(document.getElementById("rotate-device"), true);
+    // gate:false layers (lazy #ceremony-cooldown too, #13101) are not in gateNodes.
+    for (const id of freeIds) navWatch(document.getElementById(id), true);
     const stale = navStale;
     navStale = false;
     if (stale) { gateMemo = null; navMemo = null; topMemo = undefined; } // one dirty flag, three memos: whoever reads it must drop all

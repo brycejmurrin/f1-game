@@ -16,7 +16,8 @@ function boot() {
     getBoundingClientRect() { reads.rect++; return this.shown ? { width: 800, height: 600 } : { width: 0, height: 0 }; },
   });
   const els = new Map();
-  for (const id of ["overlay", "rotate-device", "pausemenu"]) els.set(id, mk(id, false));
+  for (const id of ["overlay", "rotate-device", "pausemenu", "ceremony-cooldown"]) els.set(id, mk(id, false));
+  els.get("ceremony-cooldown").hidden = true;
   els.get("pausemenu").hidden = true;
   let pending = [];
   const observed = new Set();
@@ -124,4 +125,20 @@ test("top() breaks a z-index tie by document order, not by the layer table's ord
     t.els.get("pausemenu").hidden = false;
     assert.equal(t.U.top().id, docOrder[1], `document order ${docOrder.join(" < ")}`);
   }
+});
+
+// #13101 m1: #ceremony-cooldown is gate:false, so it was never in gateNodes nor watched; its
+// `hidden` flip went unseen and top() handed out the closed cooldown for up to NAV_MEMO_MS.
+test("top() never returns a layer that went hidden inside the memo window (#13101 m1)", () => {
+  const t = boot();
+  t.els.get("overlay").hidden = true;
+  const cd = t.els.get("ceremony-cooldown");
+  assert.equal(t.U.top(), null);
+  assert.ok(t.observed.has(cd), "the gate:false cooldown is watched once mounted");
+  cd.hidden = false; t.mutate(cd);
+  assert.equal(t.U.top(), cd, "shown");
+  t.advance(10);
+  cd.hidden = true;   // no record: the hide must still be seen inside 250 ms
+  assert.notEqual(t.U.top(), cd, "hidden within the memo window");
+  assert.equal(t.U.top(), null);
 });

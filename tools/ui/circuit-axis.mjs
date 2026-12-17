@@ -12,9 +12,9 @@
 // appeared at an extreme — Jeddah at 0.50, Singapore at 1.55. A matrix with no
 // cell that can fail is not covering the axis, however many cells it has.
 //
-// The maths of the fit is guarded separately and cheaply by
-// tests/unit/track-preview-plan.test.mjs. This axis is for what that test
-// cannot see: the CSS and rendering around the numbers.
+// The fit arithmetic (TrackMaps.fitCanvas) has node unit tests of its own.
+// This axis is for what those cannot see: the CSS and rendering around the
+// numbers.
 
 // Five circuits spanning the range the picker actually shows, tall to wide.
 // The aspects are TrackMaps.aspect() as measured, not eyeballed from an
