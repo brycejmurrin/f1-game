@@ -221,6 +221,22 @@ flight: the sweep re-gates its stale pending after 900 s, or a push or label fli
 `sync-pr.mjs` onto the tip after the conflicting car lands, and the next fold takes it. The orchestrator's escape for
 a stuck or looping train is a hand close with the `merge-train-result` stale marker.
 
+## Merge tiers and the docs lane (#13306, D-086, 2026-12-17)
+
+Boarding order was `priority`, then STARVED, then the stable fold order, then age, so a red fix, a `priority` PR, a
+normal PR and a docs-only PR shared one queue and prose waited behind code trains. `tools/ci/merge-priority.mjs`
+(pure) now decides: `tierOf` (0 red-fix: `deploy:red`, `revert/*`, a `redFix: true` body line; 1 `priority`;
+2 normal; 3 docs), `boardOrder` (tier, then STARVED, then the fold seat, then age, then PR number: a total order),
+`laneOf` (`docs` | `code`) and `splitLanes`. Docs means prose to both pages.yml's `paths-ignore` (no Pages train on
+merge) and CI's `isCiDocs` (the code steps skip), both imported; pages.yml alone would make `.claude/hooks/*.py` docs.
+Unread files are never docs.
+
+Wiring is PROTECTED (merge-train.mjs, land.yml) and attended: `carCandidates` takes `rank` / `lane` / `filesOf`
+(without them, today's order). merge-train imports merge-priority statically, so merge-priority.mjs, pages-rearm.mjs,
+change-kind.mjs and tools/lib/git-run.mjs join the gate's import closure, which PROTECTED_CONFIG_PATH must cover
+(#5467): the attended patch adds them there. land.yml then keeps one open train per lane. The
+patch and its merge-train test ride the PR for #13306.
+
 ## Residual risks (accepted)
 
 - A `hold` added to a car after the train's `gate` success and before GitHub merges the train is not re-read. This is
