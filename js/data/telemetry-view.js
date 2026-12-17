@@ -231,6 +231,7 @@ const DataTelemetryView = (function () {
         // lane onto the next colour, disagreeing with its own header swatch.
         laneCols: laps.map(function (t) { return laneCols[tels.indexOf(t)]; }),
         primary: primary,
+        track: track || null,      // the game circuit (exact match) — the replay's road width (#12912)
         compare: compare,          // already known to carry car telemetry (`laps`)
         multi: laps.length > 2, overlay: false, laneVisible: laps.map(() => true), pairIndex: null,
         laneLabels: laps.map(t => dcode(t.d) + DataTabUtils.sessionSuffix(dupNum, t.d.num, t.sessionLabel)),
