@@ -4,7 +4,7 @@
 // @doc Race-HUD layout shots on black: mocked widgets, labelled boxes, overlaps in red; portrait race boots with portraitOk.
 // @skill survey-ui-matrix
 //
-//   node tools/shot/hud-mock.mjs                                   # phone landscape: shipped + all-on x the main cameras
+//   node tools/shot/hud-mock.mjs                                   # his iPhone 15 landscape (bryce-852x393): shipped + all-on x the main cameras
 //   node tools/shot/hud-mock.mjs --devices phone-landscape-844x390,phone-se-667x375 --cams cockpit,chase
 //   node tools/shot/hud-mock.mjs --hud-scale 70,100,200 --btn-scale 100,300
 //   node tools/shot/hud-mock.mjs --matrix scratch/my-cells.json   # hud-survey's cell schema (normalizeCell)
@@ -69,7 +69,7 @@ export function planCells(F) {
     const spec = JSON.parse(fs.readFileSync(path.resolve(ROOT, F.flag("--matrix", "")), "utf8"));
     return (Array.isArray(spec) ? spec : spec.cells).map((r) => { const c = normalizeCell(r, { track }); return { ...c, id: cellId(c) }; });
   }
-  const devices = list("--devices", "phone-landscape-844x390");
+  const devices = list("--devices", "bryce-852x393");   // his iPhone 15 window (852x393, insets 59/0/59/20), not the 844 comparison cell
   for (const d of devices) if (!DEVICES[d]) throw new CliArgError(`--devices: unknown ${d} (known: ${Object.keys(DEVICES).join(", ")})`);
   const cams = list("--cams", "cockpit,chase,hood,helmet,tv");
   const sets = list("--sets", "shipped,all-on");
