@@ -532,6 +532,17 @@ test("resolves corner, car and span ids", async () => {
   assert.equal(car.type, "car");
   assert.equal(car.team === null || typeof car.team === "string", true);
   contains(["ahead", "behind", "self"], car.rel);
+  // #13023 m2: a caller editing trackInfo().corners or a describe() row edits a copy, never
+  // the cache that render/scene/describe read.
+  const turnsOf = () => host(g.apex.render({ what: "circuit" })).layout.turns;
+  const visOf = () => host(g.apex.scene({ visible: true })).corners.map((x) => x.turn + x.dir).sort();
+  const before = { turns: turnsOf(), vis: visOf(), radiusM: c.corner.radiusM };
+  for (const row of g.apex.trackInfo().corners) { row.turn = "ZZ"; row.dir = "X"; row.radiusM = -1; }
+  c.corner.radiusM = -1;
+  deepEq(turnsOf(), before.turns);
+  deepEq(visOf(), before.vis);
+  assert.equal(g.apex.describe("corner:" + turn).corner.radiusM, before.radiusM);
+  assert.notEqual(g.apex.trackInfo().corners[0].turn, "ZZ");
 });
 
 test("unknown ids are typed errors that say how to find a real one", async () => {
@@ -1594,4 +1605,19 @@ test("a corner split across s=0 is one merged row", () => {
   const cs = a.corners();
   assert.equal(cs.length, 1);
   assert.equal(cs[0].turn, "T1-T2");
+  // #13023 m3: the last turn drives BEFORE the line, T1 after it — the label reads T<last>-T1,
+  // also when the last row was already fused in-lap (T3+T4, then wrapped into T1).
+  const w = cornersFor([0.002, 0.5, 0.995], [[0, 50], [2480, 2520], [4935, 5000]]).corners();
+  deepEq(w.map((c) => c.turn), ["T3-T1", "T2"]);
+  const w4 = cornersFor([0.002, 0.5, 0.98, 0.995], [[0, 50], [2480, 2520], [4890, 5000]]).corners();
+  deepEq(w4.map((c) => c.turn), ["T3-T1", "T2"]);
+  // #13023 m2: internal readers share the frozen cache; corners() hands out copies.
+  const rows = a.cornerRows();
+  assert.equal(a.cornerRows(), rows, "cornerRows() is the cache, not a copy");
+  assert.ok(rows.every((r) => Object.isFrozen(r)), "cached rows are frozen");
+  const pub = a.corners();
+  assert.notEqual(pub[0], rows[0], "corners() copies each row");
+  pub[0].turn = "ZZ";
+  assert.equal(a.cornerRows()[0].turn, "T1-T2");
 });
+
