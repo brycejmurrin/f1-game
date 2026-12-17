@@ -120,6 +120,11 @@ test("2b. a subagent's node/npm/shell command must carry APEX_SUBAGENT=1: refuse
     allowed(MARK + cmd, SUB);                                                              // the resend passes
     allowed(cmd);                                                                          // the main session is untouched
   }
+  // #12320: an inline `APEX_SUBAGENT=1` prefix marks the command it prefixes; it must prefix every launcher-capable one
+  allowed("APEX_SUBAGENT=1 node x.mjs", SUB);
+  allowed("APEX_SUBAGENT=1 node x.mjs && APEX_SUBAGENT=1 npm run gen", SUB);
+  for (const cmd of ["APEX_SUBAGENT=0 node x.mjs", "node x.mjs APEX_SUBAGENT=1", "echo APEX_SUBAGENT=1; node x.mjs",
+    "APEX_SUBAGENT=1 node x.mjs && node y.mjs"]) refused(cmd, /Resend it exactly as/, SUB);
   refused("node tools/ci/test-bg.mjs smoke", /subagent never starts a browser run/, SUB);  // the browser rule still speaks first
   refused(MARK + "npm test", /subagent never starts a browser run/, SUB);                  // and the marker lifts nothing
   for (const cmd of ["git status", "ls js", "grep -rn Tracks js", "cat README.md"]) allowed(cmd, SUB);   // no interpreter: no marker
@@ -434,7 +439,15 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
     refused(`cat > ${f} <<EOF\n$(printf decision): x\nEOF\n${post}`, /unquoted heredoc.*quote its delimiter/);
     refused(`cat > ${f} <<'EOF' | ${post}\nx\nEOF`, /does not exist yet/);
     refused(`${post}; cat > ${f} <<'EOF'\nx\nEOF`, /does not exist yet/);
-    refused(`cd /; cat > body.md <<'EOF'\nx\nEOF\ngh api repos/a/b/issues/1/comments -F body=@body.md`, /cannot evaluate|relative after a cd/);
+    refused(`cd "$X"; cat > body.md <<'EOF'\nx\nEOF\ngh api repos/a/b/issues/1/comments -F body=@body.md`, /cannot evaluate|relative after a cd/);
+    // #12317: every earlier cd with a literal absolute target sets the relative base; a computed one, pushd, popd do not
+    const fdir = path.dirname(f), rel = path.basename(f);
+    refused(`cd ${fdir}; cat > ${rel} <<'EOF'\ndecision: ship it\nEOF\ngh api repos/a/b/issues/1/comments -F body=@${rel}`, /reads as Bryce's own decision/);
+    allowed(`cd ${fdir}; cat > ${rel} <<'EOF'\nok\nEOF\ngh api repos/a/b/issues/1/comments -F body=@${rel}`);
+    allowed(`cd / && cd ${fdir} && cat > ${rel} <<'EOF'\nok\nEOF\ngh api repos/a/b/issues/1/comments -F body=@${rel}`);
+    refused(`pushd ${fdir}; cat > ${rel} <<'EOF'\nok\nEOF\ngh api repos/a/b/issues/1/comments -F body=@${rel}`, /relative after a cd/);
+    refused(`cat > ${rel} <<'EOF'\nok\nEOF\ncd ${fdir}; gh api repos/a/b/issues/1/comments -F body=@${rel}`, /does not exist yet/);  // written in the old cwd
+    refused(`cd ${fdir}; cd sub; cat > ${rel} <<'EOF'\nok\nEOF\ngh api repos/a/b/issues/1/comments -F body=@${rel}`, /relative after a cd/);
     refused("gh api repos/a/b/issues/1/comments -F body=@$HOME/x.md", /cannot evaluate/);
     // the refusal names both causes and the recipe
     refused("gh api repos/a/b/issues/1/comments -F body=@missing-note.md",
@@ -466,7 +479,7 @@ test("5d. owner-only and orchestrator-only labels are matched case-insensitively
 // 6. A CI wait is subscribe_github_ci, then the turn ends. A long sleep, and a loop whose body polls, are refused.
 //    `wait <pid>` and `tail --pid` stay. Text that only mentions a loop is data.
 test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", () => {
-  const POLL = /poll loop — subscribe_github_ci.*\. A background task re-invokes you when it exits; read its output once/;  // #11897 m2 (H3)
+  const POLL = /poll loop — a local floor is ONE background call.*subscribe_github_ci.*\. A background task re-invokes you when it exits; read its output once/;  // #11897 m2 (H3), #12319
   for (const cmd of ["sleep 20", "sleep 20.0", "sleep 20s", "  sleep 30", "command sleep 25", "FOO=1 sleep 20"]) refused(cmd, POLL);
   for (const cmd of ["sleep 19", "sleep 5", "sleep 0", "sleep 19.9"]) allowed(cmd);
   for (const cmd of [
@@ -509,15 +522,18 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
     "for n in 10196 10198; do node tools/ci/ci-watch.mjs --pr $n --once 2>&1 | head -3; done",
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
-  assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
+  // #12319: the refusal names the --await floor first and the task notification that ends the wait
+  const msg = String(run("sleep 60; cat artifacts/logs/x.log").stderr);
+  assert.ok(msg.includes("node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await") && msg.includes("task notification")
+    && msg.indexOf("--await") < msg.indexOf("subscribe_github_ci"), msg);
 });
 
 test("6b. bare gh run watch and gh run view --watch are polls; one-shot gh api GETs stay", () => {
-  const one = "node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9";
+  const one = "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await";
   for (const cmd of ["gh run watch 1", "gh run watch 12345", "gh run view 1 --watch", "gh run view 9 --watch --exit-status"]) {
     const r = run(cmd);
     assert.equal(r.status, 2, cmd + "\n" + r.stderr);
-    assert.equal(String(r.stderr).includes("poll loop — subscribe_github_ci") && String(r.stderr).includes(one), true, cmd + "\n" + r.stderr);
+    assert.equal(String(r.stderr).includes("subscribe_github_ci") && String(r.stderr).includes(one), true, cmd + "\n" + r.stderr);
   }
   for (const cmd of ["gh run watch --help", "gh api repos/a/b/pulls/1", "gh api repos/a/b/actions/runs/1", "gh run view 1", "gh run view 1 --log", "gh run list"])
     allowed(cmd);

@@ -650,15 +650,23 @@ def protected_files_of(path):
 WRITTEN, CWD, MOVED, UNREAD, ASSIGN_ENV = {}, None, False, "", {}
 
 
-def local_path(p):
-    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded (None after a `cd` in this call), relative
-    paths against the hook's cwd. None when it holds any other expansion, which the guard cannot evaluate."""
-    if MOVED and not p.startswith("/"):
-        return None                          # a cd / pushd / popd earlier in this call moved $PWD and the relative base
-    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: CWD or os.getcwd(), p)
+_GLOBAL = object()
+
+
+def local_path(p, moved=_GLOBAL):
+    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded, relative paths against the hook's cwd or
+    the literal absolute `cd` before it (`moved`, default MOVED: see moved_to). None when it holds any other expansion,
+    or follows a move the guard cannot evaluate."""
+    base = CWD or os.getcwd()
+    moved = MOVED if moved is _GLOBAL else moved
+    if moved is not False:
+        if moved is None:
+            return None                      # a computed cd, pushd or popd earlier in this call: the base is unknown
+        base = moved                         # #12317: every earlier cd had a literal absolute target; the last one wins
+    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: base, p)
     if re.search(r"[$`~]", p):
         return None
-    return os.path.normpath(os.path.join(CWD or os.getcwd(), p))
+    return os.path.normpath(os.path.join(base, p))
 
 
 def read_file(p):
@@ -685,17 +693,31 @@ def read_file(p):
     return disk
 
 
+def moved_to(cmds):
+    """False when no earlier command moves $PWD; the last target when every move is `cd <literal absolute path>`;
+    None for any other move (pushd, popd, a computed or relative cd), which leaves the relative base unknown."""
+    target = False
+    for x in cmds:
+        if x.prog not in ("cd", "pushd", "popd"):
+            continue
+        args = x.argv[1:]
+        if x.prog != "cd" or len(args) != 1 or not args[0].startswith("/") or re.search(r"[$`~*?]", args[0]):
+            return None
+        target = os.path.normpath(args[0])
+    return target
+
+
 def set_written(cmds, i):
     """Point field_values at what cmds[:i] wrote, and at literal assignments up to cmds[i]."""
     global WRITTEN, MOVED, ASSIGN_ENV
-    MOVED = any(x.prog in ("cd", "pushd", "popd") for x in cmds[:i])
+    MOVED = moved_to(cmds[:i])
     WRITTEN = heredoc_writes(cmds, i)
     ASSIGN_ENV = literal_env(cmds, i)
 
 
 # Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
 # interpreter …) or any other output redirect in the call means the heredoc is not the last word on F, so none is read.
-QUIET = {"cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
+QUIET = {"cd", "cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
 
 
 def heredoc_writes(cmds, upto):
@@ -713,14 +735,14 @@ def heredoc_writes(cmds, upto):
             not any(x in ("-o", "--output") or x.startswith("--output=") for x in c.argv)
         if (c.prog not in QUIET and not gh_quiet) or (outs and not is_cat):
             return {}
-    for c in cmds[:upto]:
+    for j, c in enumerate(cmds[:upto]):
         if c.prog != "cat" or c.argv != ["cat"] or c.pipe == me.pipe or len(c.heredocs) != 1:
             continue
         tgt = [t for op, t in c.redirs if op in (">", ">|", "1>")]
         lit = (getattr(c, "heredoc_literal", None) or [False])[0]
         if len(tgt) != 1 or not [op for op, _ in c.redirs if op in ("<<", "<<-")]:
             continue
-        path = local_path(tgt[0])
+        path = local_path(tgt[0], moved_to(cmds[:j]))
         if path is not None:
             body = c.heredocs[0] + "\n"
             out[path] = body if lit or not re.search(r"[$`\\]", body) else None
@@ -1051,6 +1073,7 @@ def rule_gh_write(cmds):
 
 
 MARKER = "export APEX_SUBAGENT=1\n"
+_MARKED_PROGS = {"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS
 
 
 def rule_marker(cmd, cmds):
@@ -1058,21 +1081,27 @@ def rule_marker(cmd, cmds):
     script) starts with the APEX_SUBAGENT=1 export on its own line (the agent cards say so), else it is refused with
     the exact resend. Allow or refuse only: the hook never rewrites a command (#9348)."""
     progs = {c.prog for c in cmds}
-    if not progs & ({"node", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "python", "python3", "make"} | SHELLS) \
+    if not progs & _MARKED_PROGS \
             and not any(p.endswith((".mjs", ".js", ".cjs", ".sh", ".py")) for p in progs):
         return
     if cmd.startswith(MARKER):
+        return
+    # #12320: `APEX_SUBAGENT=1 <cmd>` marks the one command it prefixes, so every command that could reach the
+    # launcher must carry it; a mid-line mention or another value marks nothing.
+    runs = [c for c in cmds if c.prog in _MARKED_PROGS or c.prog.endswith((".mjs", ".js", ".cjs", ".sh", ".py"))]
+    if re.match(r"APEX_SUBAGENT=1[ \t]", cmd) and runs and all("APEX_SUBAGENT=1" in (c.assigns or []) for c in runs):
         return
     refuse("a subagent's node / npm / shell / script command starts with `export APEX_SUBAGENT=1` alone on its first "
            "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). Resend "
            "it exactly as:\n" + MARKER + cmd)
 
 
-# Rule 6. CI waits with subscribe_github_ci. A local floor is one shot of wait-for.mjs (steward host-watch.md).
+# Rule 6. CI waits with subscribe_github_ci. A local floor is ONE background `tooling-fast … --await` call: it prints
+# the verdict and the task notification re-invokes you (#12319: the message named wait-for.mjs, never --await).
 # #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
-POLL_MSG = ("poll loop — subscribe_github_ci for CI, say so, end the turn (steward host-watch.md step 3). "
-            "A local floor is one shot: node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log "
-            "'^= (tooling-fast|bg)' --timeout 9. "
+POLL_MSG = ("poll loop — a local floor is ONE background call: node tools/ci/tooling-fast.mjs --changed --jobs=3 "
+            "--quiet --await with run_in_background, then wait for its task notification (it prints the verdict). "
+            "CI: subscribe_github_ci, say so, end the turn (steward host-watch.md step 3). "
             "A background task re-invokes you when it exits; read its output once")
 _POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
 
