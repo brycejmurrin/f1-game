@@ -525,12 +525,12 @@ test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", ()
   ]) allowed(cmd);
   refused("if true; then sleep 25; fi", POLL);
   // #12319 (#12634 m2): the refusal names the local floor's own --await route and its task notification first
+  const poll = String(run("sleep 60").stderr);
+  assert.ok(poll.includes("--await") && poll.includes("task notification"), poll);
+  assert.ok(poll.indexOf("tooling-fast.mjs --changed") < poll.indexOf("wait-for.mjs"), poll);
   // #13190: sleep-then-read gets the own-task refusal (bash-guard-retro.test.mjs), which names --await first too
-  for (const [cmd, word] of [["sleep 60", "task notification"], ["sleep 60; cat artifacts/logs/x.log", "re-invokes you"]]) {
-    const poll = String(run(cmd).stderr);
-    assert.ok(poll.includes("--await") && poll.includes(word)
-      && poll.indexOf("tooling-fast.mjs --changed") < poll.indexOf("wait-for.mjs"), poll);
-  }
+  const own = String(run("sleep 60; cat artifacts/logs/x.log").stderr);
+  assert.ok(own.includes("--await") && own.indexOf("tooling-fast.mjs --changed") < own.indexOf("wait-for.mjs"), own);
   assert.equal(String(run("sleep 20").stderr).includes("node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9"), true);
 });
 
