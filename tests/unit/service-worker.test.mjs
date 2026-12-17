@@ -3750,6 +3750,78 @@ test("pooled stops taking new items after the first rejection (#13063 R1)", asyn
   assert.ok(calls.length < items.length);
 });
 
+// #13222: THE SHELL BODY BOUND IS IDLE, NOT TOTAL. A ~390 KB index.html on weak cellular
+// arrives slowly but keeps moving; a total 15 s body window failed that first install.
+// Timers scale 1/50 here (idle 15 s → 300 ms, the read ceiling 180 s → 3.6 s), so a
+// chunk every 2 s for 40 s in total is a chunk every 40 ms for 800 ms.
+const SHELL_CEILING_MS = Number(/const SHELL_READ_CEILING_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
+const shellScaled = { n: 0 };
+const shellScaledTimer = { setTimeout: (cb, ms, ...a) => (ms === ESSENTIAL_IDLE_MS || ms === SHELL_CEILING_MS)
+  ? setTimeout(() => { if (ms === ESSENTIAL_IDLE_MS) shellScaled.n++; cb(...a); }, ms / 50)
+  : setTimeout(cb, ms, ...a) };
+function tricklingShellFetch(chunks, everyMs, sent, { stall = false } = {}) {
+  const ordinary = installFetch();
+  return async (request, init) => {
+    if (!requestKey(request).endsWith("/index.html")) return ordinary(request, init);
+    const html = await (await ordinary(request, init)).text();
+    const enc = new TextEncoder();
+    let timer = null;
+    const body = new ReadableStream({
+      start(c) {
+        const step = () => {
+          if (init && init.signal && init.signal.aborted) { c.error(init.signal.reason); return; }   // the abort ends the trickle
+          if (sent.n >= chunks) { if (!stall) c.close(); return; }   // a stall never closes
+          const i = sent.n++;
+          // the real shell arrives in the first chunks; every later chunk is trailing whitespace
+          c.enqueue(enc.encode(i === 0 ? html : " "));
+          timer = setTimeout(step, everyMs);
+        };
+        timer = setTimeout(step, everyMs);
+      },
+      cancel() { clearTimeout(timer); },
+    });
+    return new Response(body, { status: 200 });
+  };
+}
+test("a slow but progressing index.html (a chunk every 2 s for 40 s) still installs (#13222)", { timeout: 10000 }, async () => {
+  assert.ok(Number.isFinite(SHELL_CEILING_MS) && SHELL_CEILING_MS > 40000, "the shell read ceiling outlasts a 40 s trickle");
+  const sent = { n: 0 }, posted = [];
+  const h = createHarness({ fetchImpl: tricklingShellFetch(20, 40, sent), globals: shellScaledTimer, posted });
+  shellScaled.n = 0;
+  const t0 = Date.now();
+  await h.lifecycleEvent("install").done();
+  const took = Date.now() - t0;
+  assert.equal(sent.n, 20, "every chunk of the trickle was read");
+  assert.ok(took >= 2 * (ESSENTIAL_IDLE_MS / 50), `the read outlived two idle windows (${took} ms), so the bound is not total`);
+  const cached = h.stores.get("apex26-321");
+  assert.ok(cached && cached.has(`${ORIGIN}/index.html`) && cached.has(`${ORIGIN}/`), "both shell keys are seeded");
+  assert.ok(cached.has(`${ORIGIN}/js/game.js?v=321`), "the trickled shell was parsed: its script is precached");
+});
+test("index.html that sends one chunk then stalls still rejects within the idle bound (#13222)", { timeout: 10000 }, async () => {
+  const sent = { n: 0 }, seen = {};
+  const base = tricklingShellFetch(1, 40, sent, { stall: true });
+  const fetchImpl = (request, init) => {
+    if (requestKey(request).endsWith("/index.html")) seen.signal = init && init.signal;
+    return base(request, init);
+  };
+  const h = createHarness({ fetchImpl, globals: shellScaledTimer, posted: [] });
+  shellScaled.n = 0;
+  const t0 = Date.now();
+  await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read stalled/i.test(String(e && e.message)));
+  assert.ok(Date.now() - t0 < SHELL_CEILING_MS / 50, "the idle bound fired, not the ceiling");
+  assert.equal(sent.n, 1, "one chunk arrived");
+  assert.ok(shellScaled.n >= 1, "the idle bound fired the rejection");
+  assert.equal(seen.signal && seen.signal.aborted, true, "the stalled read is aborted, not left open");
+  assert.equal(h.skipped, 0, "a failed install never skips waiting");
+});
+test("a never-ending index.html trickle rejects at the shell read ceiling (#13222)", { timeout: 10000 }, async () => {
+  const sent = { n: 0 };
+  const h = createHarness({ fetchImpl: tricklingShellFetch(Infinity, 40, sent), globals: shellScaledTimer, posted: [] });
+  await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read exceeded/i.test(String(e && e.message)));
+  assert.ok(sent.n > 20, "the trickle kept moving past every idle window");
+  assert.equal(h.skipped, 0, "a failed install never skips waiting");
+});
+
 // #13064 R10: voice-pack.js re-asks with cache:"reload" after a digest failure. A bad
 // cached .bin sharing the network's ETag used to stay, so the pack re-downloaded every session.
 test("a cache:\"reload\" voice response replaces a bad cached copy with the same ETag; a normal one still skips the write (#13064 R10)", async () => {

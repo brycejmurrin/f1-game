@@ -707,7 +707,7 @@ function speakHud(player, cars, timeTrial) {
       _blueSaid = blueCar; _blueLaps = lapsUp;
       sayFlag(null, "BLUE FLAG, LET " + (blueCar.code || "THE LEADER") + " THROUGH");
     }
-  }
+  } else { _blueSaid = null; _blueLaps = 0; }   // re-raised: speak again (#13111)
   return { cn, caution, blueCar, txt };
 }
 

@@ -58,6 +58,10 @@ const OPTIONAL_ASSET_MS = 4000;
 // a longer window because the install fails on it, and a stall rejects exactly
 // as a network error does.
 const ESSENTIAL_ASSET_IDLE_MS = 15000;
+// The two shell reads (version.json, index.html) re-arm that idle window per
+// body chunk; this caps the whole read so a trickle can never hold install open
+// for good (#13222). ~390 KB in 3 min is ~2 KB/s: only a dead link exceeds it.
+const SHELL_READ_CEILING_MS = 180000;
 // A dev host serves the committed shell, whose asset tags all read `?v=dev`
 // (see the fetch handler). Playwright pages run on 127.0.0.1, so the suite
 // exercises this branch; the deployed site never does.
@@ -1629,17 +1633,25 @@ function idleDeadline(ms = OPTIONAL_ASSET_MS) {
     timer = setTimeout(() => { timer = null; if (ctrl) ctrl.abort(); fire(null); }, ms);
   };
   arm();
-  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear };
+  const expire = () => { clear(); if (ctrl) ctrl.abort(); fire(null); };
+  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear, expire };
 }
 // THE TWO SHELL READS ARE IDLE-BOUNDED (#13063 R3): version.json (currentCacheName)
 // and index.html (precacheAssetLists) are no-store reads that install and
 // repairGeneration wait on. A stalled request or body used to hold the install
 // open for good; now each waits at most ESSENTIAL_ASSET_IDLE_MS for the headers,
-// then one more window for the body, and a stall aborts and rejects like a
+// then the body is read chunk by chunk with that idle window re-armed per chunk
+// (#13222: a TOTAL body window failed a slow but moving ~390 KB index.html on
+// weak cellular, and a first install then had no offline shell). A stall, or
+// the whole read passing SHELL_READ_CEILING_MS, aborts and rejects like a
 // network error. Returns { res, body } with body = parse(res) of an ok answer.
 async function readShellFile(url, parse, failMsg) {
   const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
-  const stalled = () => new Error(url + " read stalled for " + ESSENTIAL_ASSET_IDLE_MS + " ms");
+  let overCeiling = false;
+  const ceiling = setTimeout(() => { overCeiling = true; idle.expire(); }, SHELL_READ_CEILING_MS);
+  const stalled = () => new Error(overCeiling
+    ? url + " read exceeded " + SHELL_READ_CEILING_MS + " ms"
+    : url + " read stalled for " + ESSENTIAL_ASSET_IDLE_MS + " ms");
   try {
     const init = { cache: "no-store" };
     if (idle.signal) init.signal = idle.signal;
@@ -1648,11 +1660,12 @@ async function readShellFile(url, parse, failMsg) {
     const res = await Promise.race([sent, idle.expired]);
     if (res === null) throw stalled();   // idle.expired, or the fetch its abort ended
     if (!res || !res.ok) throw new Error(failMsg);
-    idle.arm();
-    const read = await Promise.race([Promise.resolve().then(() => parse(res)).then((body) => ({ body })), idle.expired]);
-    if (!read) throw stalled();
-    return { res, body: read.body };
-  } finally { idle.clear(); }
+    // An engine with no body stream reads under one idle window (readIdle). An
+    // abort can reject the pending read() instead of letting expired win: still a stall.
+    const buffered = await readIdle(res, idle).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    if (!buffered) throw stalled();
+    return { res: buffered, body: await parse(buffered) };
+  } finally { idle.clear(); clearTimeout(ceiling); }
 }
 // Reads an ok response's body chunk by chunk, re-arming `idle` on each one, and
 // returns an in-memory copy (null on a stall). Buffered, the later digest and
