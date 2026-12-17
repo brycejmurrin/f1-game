@@ -60,7 +60,7 @@ import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, planHash, LAND_ITEM, NOW_ITEM, draftProblem } from "./ready-gate.mjs";
 import { ADOPT_RE, RELEASE_RE, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { adoptedUnleased, FOREIGN_GREEN_REASON, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents, standDown } from "./lib/lease.mjs";
+import { ADOPTION_MARKER_RE, adoptedUnleased, FOREIGN_GREEN_REASON, handoffField, handoffLease, leaseOwnerKey as leaseKey, leaseWord, ownerEvents, standDown } from "./lib/lease.mjs";
 import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs";
 import { applyOps, openItems } from "./gh-body.mjs";
 
@@ -296,6 +296,21 @@ export function foreignGreenStandDown(pr, body, head, comments) {
   return s.ok ? [] : [`ship --apply refused #${pr}: ${s.error} (a --foreign-green adopt under ${FOREIGN_GREEN_REASON}; D-080). Nothing flipped.`];
 }
 
+/** #12758: refusal lines when the body carries gh-body's adoption marker but no `adopts PR #<n> — … (receipt <id>)`
+ *  comment records it (the adopt PATCHed the lease, then printed "No adopt comment posted."), else []. Without the
+ *  comment the lease ledger cannot show who owned the head at land, so nothing ships until --adopt posts it. Pure. */
+export function adoptReceiptRefusal(pr, body, comments) {
+  const m = ADOPTION_MARKER_RE.exec(String(body || ""));
+  if (!m) return [];
+  const has = (comments || []).some((c) => {
+    const line = String(c?.body || "").split(/\r?\n/, 1)[0];
+    return Number(ADOPT_RE.exec(line)?.[1]) === Number(pr) && line.includes(`(receipt ${m[3]})`);
+  });
+  if (has) return [];
+  return [`ship --apply refused #${pr}: the body's adoption marker (head ${m[1].slice(0, 7)}, receipt ${m[3]}) has no adopt comment, so the ownership history is unverified. Nothing flipped.`,
+    `  post the receipt first: node tools/ci/gh-body.mjs --adopt --pr ${pr} (it writes only the missing comment, or refuses), then re-run ship-pr`];
+}
+
 const ghFlip = (n) => {
   const r = ghSpawn(["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`]);
   return r.status === 0 ? { json: null } : { error: (r.stderr || r.error?.code || "gh failed").trim() };
@@ -313,7 +328,7 @@ function checkLease(pr, p, getComments, log, { apply = false } = {}) {
     log(`ship --apply refused #${pr}: the latest ownership comment releases the PR`);
     return 1;
   }
-  const refusal = [...leaseRefusal(pr, p.body, cs.json), ...(apply ? foreignGreenStandDown(pr, p.body, p.head?.sha, cs.json) : [])];
+  const refusal = [...leaseRefusal(pr, p.body, cs.json), ...(apply ? [...adoptReceiptRefusal(pr, p.body, cs.json), ...foreignGreenStandDown(pr, p.body, p.head?.sha, cs.json)] : [])];
   refusal.forEach(log);
   return refusal.length ? 1 : 0;
 }

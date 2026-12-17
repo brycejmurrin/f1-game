@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -33,7 +33,7 @@ test("load wait: default and explicit durations obey the foreground contract wit
 test("load wait: busy box invokes a valid foreground waiter and reports the actual duration", () => {
   const messages = [];
   let called = 0;
-  const result = waitForLoad(loadWaitMinutes(), { load: () => 4.56, report: (m) => messages.push(m), run: (cmd, args, opts) => {
+  const result = waitForLoad(loadWaitMinutes(), { load: () => 4.56, cores: 4, report: (m) => messages.push(m), run: (cmd, args, opts) => {
     called++;
     assert.equal(cmd, process.execPath);
     assert.deepEqual(args, ["tools/ci/wait-for.mjs", "--load-below", "2.8", "--timeout", "9"]);
@@ -45,20 +45,41 @@ test("load wait: busy box invokes a valid foreground waiter and reports the actu
   } });
   assert.deepEqual(result, { ok: true });
   assert.equal(called, 1);
-  assert.deepEqual(messages, ["loadavg 4.56 >= 2.8 — waiting up to 9 min for it to drop"]);
+  assert.deepEqual(messages, ["loadavg 4.56 >= 2.8 (4 cores) — waiting up to 9 min for it to drop"]);
 });
 
 test("load wait: idle and explicit zero avoid waiting; threshold still starts the waiter", () => {
   const unexpected = () => assert.fail("no waiter should run");
-  assert.equal(waitForLoad(9, { load: () => 2.79, run: unexpected }).ok, true);
-  assert.equal(waitForLoad(0, { load: () => 4.56, run: unexpected }).ok, true);
+  assert.equal(waitForLoad(9, { load: () => 2.79, cores: 4, run: unexpected }).ok, true);
+  assert.equal(waitForLoad(0, { load: () => 4.56, cores: 4, run: unexpected }).ok, true);
   let called = 0;
-  assert.equal(waitForLoad(0.25, { load: () => 2.8, report: () => {}, run: (_cmd, args) => {
+  assert.equal(waitForLoad(0.25, { load: () => 2.8, cores: 4, report: () => {}, run: (_cmd, args) => {
     called++;
     assert.equal(args.at(-1), "0.25");
     return { status: 0 };
   } }).ok, true);
   assert.equal(called, 1);
+});
+
+test("load wait scales with cores (#12858 row 3): an 8-core box at load 4.0 syncs; a 4-core box at 4.0 still holds", () => {
+  assert.equal(loadThreshold(1), 2.8);
+  assert.equal(loadThreshold(4), 2.8);
+  assert.equal(loadThreshold(6), 4.2);
+  assert.equal(loadThreshold(8), 5.6);
+  const unexpected = () => assert.fail("an 8-core box at load 4.0 is under its line: no waiter");
+  assert.deepEqual(waitForLoad(9, { load: () => 4.0, cores: 8, run: unexpected }), { ok: true });
+  const seen = [];
+  const held = waitForLoad(9, { load: () => 4.0, cores: 4, report: (m) => seen.push(m), run: (_cmd, args) => {
+    assert.deepEqual(args, ["tools/ci/wait-for.mjs", "--load-below", "2.8", "--timeout", "9"]);
+    return { status: 124 };
+  } });
+  assert.deepEqual(held, { ok: false, error: "load did not drop below 2.8 within 9 min" });
+  assert.deepEqual(seen, ["loadavg 4.00 >= 2.8 (4 cores) — waiting up to 9 min for it to drop"]);
+  // The waiter's --load-below is the same line the check used, not a fixed 2.8.
+  waitForLoad(9, { load: () => 6.0, cores: 8, report: () => {}, run: (_cmd, args) => {
+    assert.deepEqual(args.slice(1, 3), ["--load-below", "5.6"]);
+    return { status: 0 };
+  } });
 });
 
 test("load wait: timeout, refusal, spawn error and signal all stop the sync", () => {
@@ -70,7 +91,7 @@ test("load wait: timeout, refusal, spawn error and signal all stop the sync", ()
     [{ status: null, signal: "SIGTERM" }, "load waiter failed (SIGTERM); nothing synced"],
   ];
   for (const [outcome, error] of cases) {
-    const result = waitForLoad(9, { load: () => 4.56, report: () => {}, run: () => outcome });
+    const result = waitForLoad(9, { load: () => 4.56, cores: 4, report: () => {}, run: () => outcome });
     assert.deepEqual(result, { ok: false, error });
   }
 });

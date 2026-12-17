@@ -352,7 +352,7 @@ const CamFeel = (function () {
      sqrt(a/(2−a)), a = 1−e^(−λ·dt), so a crash shook the chase cam 2.2x harder
      at 30 fps than at 144 — and onboard (λ400 passes everything) it threw the
      eye ±0.45 m, through the survival cell the cockpit rig budgets in
-     centimetres (eye 0.46 m from the wheel, near plane 0.3).
+     centimetres (eye 0.46 m from the wheel, near plane 0.09 since #12203).
      Now the noise is a smooth sum of sines in REAL time (the speed-buzz idea),
      so the same signal reaches the damper at any frame rate: rms after the
      chase λ18 is 0.111/0.105/0.103 at 30/60/144 Hz (was 0.156/0.111/0.072 —
