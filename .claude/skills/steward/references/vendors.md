@@ -138,10 +138,6 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
-- **Push 401.** A `git push` that fails auth means refresh the thread's GitHub auth and push again, or hand off
-  (`next:` names the unpushed head). Never publish through the connector's Git Data ops (`create_blob`,
-  `create_tree`, `create_commit`, `update_ref`): they skip `.githooks/pre-push`, and both hosts' MCP guards refuse
-  them (#12852).
 - **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
