@@ -3608,6 +3608,23 @@ test("a rejecting per-generation match in matchPreferCurrent falls through to th
   await Promise.allSettled(ev.lifetimes);
 });
 
+test("matchPreferCurrent checks each cache once on a miss and still finds a generation made after memoisation (#13091 R5)", async () => {
+  const calls = [];
+  const h = createHarness({ storageMatchImpl: (_req, options) => { calls.push(options && options.cacheName != null ? options.cacheName : "*"); } });
+  h.stores.set("apex26-320", new Map());
+  h.stores.set("apex26-321", new Map());
+  const url = `${ORIGIN}/js/core/log.js?v=${hash12("body")}`;
+  await h.context.cacheOrder();   // memoise the two-generation order
+  calls.length = 0;
+  assert.equal(await h.context.matchPreferCurrent(url), undefined, "a miss");
+  assert.deepEqual(calls.slice().sort(), ["apex26-320", "apex26-321"], "each cache searched once, no all-cache re-walk");
+  h.stores.set("apex26-322", new Map([[url, new Response("new gen", { status: 200 })]]));
+  calls.length = 0;
+  const hit = await h.context.matchPreferCurrent(url);
+  assert.equal(await hit.text(), "new gen", "a generation created after the order was memoised is still found");
+  assert.deepEqual(calls, ["apex26-321", "apex26-320", "apex26-322"], "the fallback walks only the untried name");
+});
+
 // #10318 M2 + M3: a worker on N whose online /index.html navigation learns N+1 before N+1 installs.
 // M3: that navigation's shell write goes through runtimeCache(), so no apex26-<N+1> is created
 // outside an install. M2: offline afterwards, the generation query answers N (what is served), not
