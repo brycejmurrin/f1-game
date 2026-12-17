@@ -1055,22 +1055,20 @@ function create(G, deps) {
     finally { if (gen === st.generation) busy(false); }
   }
   function chooseBackground(image, aspect) {
-    const slot = PhotoStudio.slotFor(aspect), name = slot === "portrait" ? "Portrait" : "Landscape";
+    const slot = PhotoStudio.slotFor(aspect), name = slotName(slot);
     if (!PhotoStudio.setBackground(image, slot)) { say(name + " background could not be saved. Device storage may be full" + (PhotoStudio.background(slot) ? "; the previous one is kept." : ".")); return; }
     paintBackgroundActions(); backgroundSlots.open = true;
     const result = AppearanceStudio.setScene("photo");
     say(result?.durable === false ? name + " menu background selected for this visit." : name + " menu background set.");
   }
-  const composedAspect = (canvas) => st.aspect === "portrait" ? 4 / 5 : canvas.width / canvas.height;
-  const slotName = (slot) => slot === "portrait" ? "Portrait" : "Landscape";
+  const composedAspect = (canvas) => st.aspect === "portrait" ? 4 / 5 : canvas.width / canvas.height, slotName = (slot) => slot === "portrait" ? "Portrait" : "Landscape";
   function trackStill(canvas) {
     const track = capturedOptions?.track;
     if (!st.open || !track || !last || st.busy || st.closing) return;
     const stored = PhotoLibrary.trackPhoto(track, canvas);
     if (stored !== true) return say(!canvas ? "Default circuit image could not be restored." : stored === "circuits" ? "Circuit image could not be updated. Restore another circuit image to free space."
       : stored === "encode" ? "Circuit image could not be encoded. Capture again and retry." : "Circuit image could not be updated: device storage is full. Clearing a menu background frees the most space.");
-    paintBackgroundActions();
-    if (!canvas) E["ps-track-photo"].focus();
+    paintBackgroundActions(); if (!canvas) E["ps-track-photo"].focus();
     say(track.name + (canvas ? " photo set for Circuit Select on this device." : " default circuit image restored."));
   }
   function paintBackgroundActions() {
