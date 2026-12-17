@@ -1254,7 +1254,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
-  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): rivalsOf, wetLapsToStop, replan, think. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
+  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): replan, think, alignPlan. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
