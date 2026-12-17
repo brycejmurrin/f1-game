@@ -107,6 +107,9 @@ test("obs().done is true when wrong-way is active", async () => {
     if (obs.wrongWay) break;
   }
   A.headless(false);
+  // The loop breaks on either; without this the flag could never set and the
+  // test would still pass on 80 ticks of a done that some other cause raised.
+  assert.equal(obs.wrongWay, true, "driving backwards must raise the wrong-way flag");
   assert.equal(obs.done, true);
 });
 

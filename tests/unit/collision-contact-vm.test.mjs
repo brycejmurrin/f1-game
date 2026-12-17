@@ -378,18 +378,88 @@ test("reversing the bucket sweep visits exactly the same pairs", () => {
   assert.notEqual(f.map((p) => p.join("-")).join(","), r.map((p) => p.join("-")).join(","));
 });
 
-test("both solver paths alternate the sweep, not just the small-field one", () => {
-  // The asymmetry this closes: the all-pairs branch has always reversed on odd
-  // passes, and the BUCKET branch — the one every race over twelve cars takes —
-  // always walked forward. The symmetrised solver was running only on the
-  // field sizes that need it least.
-  const src = readFileSync(join(ROOT_C, "js/physics/collide.js"), "utf8");
-  assert.match(src, /_colForBucketPairs\(nB, _colResolveCB, \(pass & 1\) === 0\)/,
-    "the bucket relaxation must alternate like the all-pairs branch");
-  assert.match(src, /const fwd = \(pass & 1\) === 0;/,
-    "...and the all-pairs branch must still do so");
-  // The separation pass runs once and stays forward — no alternation to do.
-  assert.match(src, /_colForBucketPairs\(nB, _colSepCB\)/);
+// The real solver in a bare VM (the pileup test's fixture, below): a straight
+// 6000 m lap, walls out of reach, every hook a recorder. `fx` is the pair spy:
+// a closing contact fires collideFx exactly once per pair per step
+// (firstPairFx), so the pairs it names are the pairs the sweep resolved.
+function bucketSolver() {
+  const fx = [];
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+    Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
+    IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false, carImpact() {} } });
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+    vm.runInContext(readFileSync(join(ROOT_C, file), "utf8"), ctx, { filename: absSrc(file) });
+  const L = 6000;
+  const G = { track: { total: L }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: 1 }, raceT: 0,
+    wrapS: (s) => (s % L + L) % L, worldFromTrack: (s, x) => ({ x, z: s }) };
+  const solver = vm.runInContext("Collide", ctx).create(G, (a, b) => fx.push([a.id, b.id]));
+  return { solver, fx, L };
+}
+// The broadphase's bucket width (collide.js LCAR_MAX: two yawed cars can span it).
+const COL_W = 2 * Math.hypot(4.8 / 2, 2.0 / 2);
+
+test("the bucket broadphase resolves every pair an all-pairs scan finds in contact", () => {
+  // P1-06 / T4 row 9. Over twelve cars resolveCollisions walks arc buckets one
+  // car-length wide: each bucket against itself and its FORWARD neighbour, the
+  // wrap edge (nB-1 -> 0) included. A pair straddling a bucket edge is found
+  // only through that neighbour, so this field puts a contact on every kind of
+  // edge and compares what the real sweep resolved with an all-pairs reference.
+  const { solver, fx, L } = bucketSolver();
+  const nB = Math.floor(L / COL_W);
+  const car = (id, prog, speed, more) => ({ id, prog, s: ((prog % L) + L) % L, x: 0, speed, human: false, ...more });
+  const edge = (k) => k * COL_W;
+  const field = [
+    car("edgeRear", edge(100) - 1.2, 43), car("edgeFront", edge(100) + 1.3, 40),          // across an edge
+    car("inRear", edge(200) + 0.5, 43), car("inFront", edge(200) + 3.5, 40),              // inside one bucket
+    car("wrapRear", edge(nB) - 0.6, 43), car("lapped", edge(nB) + 1.9 + L, 40),           // the wrap edge, a lap ahead
+    car("chaser", edge(300) - 1.1, 45), car("finisher", edge(300) + 1.2, 40, { finished: true }),   // a finisher still blocks
+    car("sideL", edge(500) - 0.2, 42, { x: -0.75 }), car("sideR", edge(500) + 0.2, 40, { x: 0.75 }),   // wheel to wheel on an edge
+    car("missRear", edge(700) - 2.6, 43), car("missFront", edge(700) + 2.5, 40),          // 5.1 m apart: no contact
+  ];
+  for (let i = 0; i < 8; i++) field.push(car("far" + i, 4000 + i * 200, 40));
+  assert.ok(field.length > 12, "the bucket path runs only over twelve cars");
+  const bucket = (c) => Math.floor((((c.prog % L) + L) % L) / COL_W) % nB;
+  const by = Object.fromEntries(field.map((c) => [c.id, c]));
+  // Anti-vacuity: the edge pairs really sit in different (adjacent) buckets.
+  for (const [a, b] of [["edgeRear", "edgeFront"], ["chaser", "finisher"], ["sideL", "sideR"]])
+    assert.equal(bucket(by[b]), bucket(by[a]) + 1, `${a}/${b} straddle a bucket edge`);
+  assert.deepEqual([bucket(by.wrapRear), bucket(by.lapped)], [nB - 1, 0], "the wrap pair spans the nB-1 -> 0 edge");
+  assert.equal(bucket(by.inRear), bucket(by.inFront), "the control pair shares one bucket");
+
+  // All-pairs reference on the real narrowphase. pairContact reads the track the
+  // first resolve hands it, so prime the solver on an empty field.
+  solver.resolveCollisions([], DT);
+  const key = (a, b) => [a, b].sort().join("+");
+  const want = [];
+  for (let i = 0; i < field.length; i++) for (let j = i + 1; j < field.length; j++)
+    if (solver.pairContact(field[i], field[j])) want.push(key(field[i].id, field[j].id));
+  assert.deepEqual(want.sort(), [key("chaser", "finisher"), key("edgeFront", "edgeRear"), key("inFront", "inRear"),
+    key("lapped", "wrapRear"), key("sideL", "sideR")].sort(), "the reference sees exactly the five seeded contacts");
+
+  solver.resolveCollisions(field, DT);
+  assert.deepEqual(fx.map(([a, b]) => key(a, b)).sort(), want, "the bucket sweep resolved a different pair set than all-pairs");
+});
+
+test("both solver paths alternate the sweep direction pass by pass", () => {
+  // Relaxation is Gauss-Seidel, so the sweep direction biases a chain. Both the
+  // all-pairs branch (twelve cars or fewer) and the bucket branch reverse on odd
+  // passes. A three-car chain spread over three buckets is the smallest case the
+  // order shows in; its settled poses are frozen from the tree that alternates
+  // (recorded 2026-12-17). Walking forward on every pass moves the middle car
+  // by ~6 mm on either path, far outside the 1e-9 m tolerance.
+  const run = (fillers) => {
+    const { solver } = bucketSolver();
+    const base = 100 * COL_W, mk = (id, p) => ({ id, prog: p, s: p, x: 0, speed: 40, human: false });
+    const cars = [mk("a", base - 0.2), mk("b", base + 4.0), mk("c", base + 8.2)];
+    for (let i = 0; i < fillers; i++) cars.push(mk("far" + i, 3000 + i * 200));
+    solver.resolveCollisions(cars, DT);
+    return cars.slice(0, 3).map((c) => c.prog);
+  };
+  const near = (got, want, what) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${what} car ${i}: ${v} vs ${want[i]}`));
+  // The two paths settle the chain identically: same pairs, same alternation.
+  const CHAIN = [519.3928285055996, 523.98295969408, 528.62421180032];
+  near(run(0), CHAIN, "all-pairs");
+  near(run(12), CHAIN, "buckets");
 });
 
 test("bump bounciness is taken from a pre-step speed, the impulse from the live one", () => {
