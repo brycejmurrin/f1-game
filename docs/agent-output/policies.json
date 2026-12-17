@@ -746,6 +746,11 @@
       "presentation": "native",
       "preserve": "Pending/none/unknown/cancelled/superseded; head SHA run attempt and final exit"
     },
+    "tools/ci/claim.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "one line per act (claim comment, claimed label, or already claimed by this owner), the refusal line verbatim (older claim, a PR, closed issue, open PR closing it), every would-add line under --dry-run, then the claim: #<n> is yours line; exit 0, 1 refused, 3 API error"
+    },
     "tools/ci/claude-agents.mjs": {
       "action": "keep-native",
       "presentation": "native",
