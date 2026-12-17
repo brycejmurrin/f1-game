@@ -7,12 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { LISTED_TOOLS as LSP_LISTED } from "../../tools/mcp/lsp-mcp.mjs";
 import { LISTED_TOOLS as DEBUGGER_LISTED } from "../../tools/mcp/js-debugger-mcp.mjs";
 import { handleRpc } from "../../tools/mcp/apex-tools-mcp.mjs";
-
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 // The output-level gateway (tools/mcp/output-level-mcp.mjs) wraps every .mcp.json server and adds these.
 const GATEWAY = ["output_read"];
