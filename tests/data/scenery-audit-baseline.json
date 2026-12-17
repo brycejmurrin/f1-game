@@ -33,13 +33,13 @@
     "fuji": 1,
     "hungaroring": 1,
     "jeddah": 1,
-    "korea": 7,
+    "korea": 6,
     "madrid": 1,
     "miami": 7,
     "monaco": 8,
     "paul_ricard": 6,
     "shanghai": 1,
-    "silverstone": 3,
+    "silverstone": 2,
     "sochi": 1,
     "zandvoort": 4
   },
@@ -211,7 +211,6 @@
       ],
       "korea": [
         "spot@-1,14",
-        "spot@-15,-14",
         "spot@0,13",
         "spot@0,14",
         "spot@15,2",
@@ -253,7 +252,6 @@
       ],
       "silverstone": [
         "spot@-13,-7",
-        "spot@-16,2",
         "spot@-6,2"
       ],
       "sochi": [
