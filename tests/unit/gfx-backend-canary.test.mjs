@@ -4766,7 +4766,7 @@ test("GLX software GL knees when lowest rung sheds bloom (tier 4 stall watchdog)
   assert.ok(gar.includes("PerfGov.lookPostShed") && gar.includes("_presentOpts.bloom = shed ? 0 :"));
   const glow = read("js/render/shared/post-common.js");
   assert.ok(glow.includes("softwareGlowScale") && glow.includes("PerfGov.softwareRaster()") && glow.includes("0.22 : 0.55") && glow.includes("lookPostShed"));
-  assert.ok(gameUnionCode().includes("PostCommon.softwareGlowScale(LT.glareStr)"));
+  assert.ok(gameUnionCode().includes("PostCommon.softwareGlowScale(LT.glareStr * _glowF)"));   // the live corona draw (render(), after the cars); drawWorldMeshes' dead withGlow copy went in #13096
 });
 
 test("softwareGlowScale tier-4 knee follows lookPostShed on software GL (watchdog userTier shed)", () => {

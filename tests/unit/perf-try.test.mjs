@@ -310,7 +310,7 @@ test("env-probe radial cull is 150 m without a toggle", () => {
   const game = shader("js/game.js");
   assert.match(game, /chunkRibbons:\s*PerfGov\.tier\(\)\s*<\s*3/);
   assert.doesNotMatch(game, /envCull|PerfTry/);
-  assert.match(game, /drawWorldMeshes\(frame,\s*night,\s*wet,\s*_floodEmit,\s*false,\s*true\)/,
+  assert.match(game, /drawWorldMeshes\(frame,\s*night,\s*wet,\s*_floodEmit,\s*true\)/,
     "probe face passes envProbe so drawWorldMeshes can skip city/chunked");
 
   // WGX / TLX: the same 150 m cap, read from source (no shared mock-device

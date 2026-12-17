@@ -2785,7 +2785,7 @@ async function startRaceBody() {
   const entryPlayer = player;
   if (!headlessMode && !document.hidden)
     await RaceEntryProfile.spanAsync("mirrorPrepare", () => mirrorPass.prepareRace());
-  feel.countHold = false; if (stale()) return false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
+  if (stale()) return false; feel.countHold = false; if (gfxContextLost()) { quitToMenuAfterCtxLost(); return false; }   // lights count from here
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
@@ -6920,7 +6920,7 @@ const _wmWaterWet = { roughness: 0.16, specular: 0.85, metalness: 0.05 };
 const _wmWaterDry = { roughness: 0.10, specular: 0.92, metalness: 0.05 };
 const _wmGateWet = { roughness: 0.32, metalness: 0.35, specular: 0.65 };
 const _wmGateDry = { roughness: 0.45, metalness: 0.30, specular: 0.50 };
-function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewPlanes) {
+function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
   // Base floor first (under everything) — fills the void on street circuits (no
   // terrain ribbon) and the far infield/horizon on open circuits. No detail noise
   // so the huge plane stays flat and recedes into fog.
@@ -6998,12 +6998,6 @@ function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewP
   }
   if (!hideMeshes.startline && track.meshes.startline) gfx.draw(track.meshes.startline, MAT_IDENT,
     wet ? _wmStartWet : (night ? _wmStartN : _wmStartD));
-  // Per-lamp lens CORONAS: soft additive billboards at every active lamp — each
-  // light gets a visible halo (colored per lamp) without inflating bloom.
-  // (Skipped for the studio rig — its lamps have no fixtures, and floating
-  // glow-cone billboards ringing the car read as artifacts. Skipped in the env
-  // probe too: 64px additive halos just smear the reflection.)
-  if (withGlow && frame.lights && !_studioRig) gfx.drawGlow(frame.glowLights || frame.lights, PostCommon.softwareGlowScale(LT.glareStr));
   if (!hideMeshes.props) {
     let m;
     // Lit windows / signage / neon glow whenever the session is dark enough to
@@ -7825,7 +7819,7 @@ function render(dt) {
         // THE `finally` IS LOAD-BEARING: envFaceBegin raises `_envActive`; envFaceEnd
         // is its ONLY lowering — a throw here froze the tab into a 64px cube (2026-09-22).
         let accepted;
-        try { drawWorldMeshes(frame, night, wet, _floodEmit, false, true); gfx.drawSky(frameSky); }
+        try { drawWorldMeshes(frame, night, wet, _floodEmit, true); gfx.drawSky(frameSky); }
         finally { accepted = gfx.envFaceEnd(nextFace); }
         // A refused begin leaves this face pending. A rejected capture starts
         // a fresh cycle, even when a previous cube is still available.
@@ -7874,7 +7868,7 @@ function render(dt) {
   // Main-view props and rival cars share these planes. The mirror has already drawn with its own view.
   const _carCullPlanes = (gfx.makeFrustumPlanes && frame.viewProj)
     ? gfx.makeFrustumPlanes(frame.viewProj, _pbPlanes) : null;
-  drawWorldMeshes(frame, night, wet, _floodEmit, false, false, _carCullPlanes);
+  drawWorldMeshes(frame, night, wet, _floodEmit, false, _carCullPlanes);
   gfx.drawSky(frameSky);
   // The pit bay signs: one decal after the sky (opaque → sky → decal; it depth-tests, never writes).
   // …and the entrance lamps go GREEN over their steady red once you are called
@@ -8361,7 +8355,7 @@ function render(dt) {
   // a darker frame — not a low-threshold wash that milks the whole image. Strong
   // teal-orange split-tone gives cinematic colour separation without brightening.
   let _grade, _bloom = 0.55, _thresh = 0.78;
-  if (raceTimeOfDay === "night" || (raceTimeOfDay === "default" && track.def.night)) {
+  if (night) {   // render()'s one night predicate (above), so the grade cannot drift from lamp/material night
     _grade = _gradeNight;
     // Moderate bloom, HIGH threshold: only the genuinely bright HDR sources
     // (lamps, neon, lit windows >1.0) bloom into halos — the dark scene between

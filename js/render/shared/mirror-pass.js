@@ -767,7 +767,7 @@ const MirrorPass = (function () {
         began = g.mirrorBegin(frame, w, h, skip != null);   // the rear view skips the player; broadcast PiP includes its subject
         if (began) {
           _lastW = w; _lastH = h;   // drawing() is also read by the car LOD pass below
-          drawWorldMeshes(frame, night, wet, floodEmit, false);
+          drawWorldMeshes(frame, night, wet, floodEmit);
           drawCars(wet, night, q.reach, centre, skip);
           g.drawSky(frameSky);   // opaque first, then sky (gfx.js)
           _drawn++;
