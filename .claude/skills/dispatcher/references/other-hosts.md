@@ -1,6 +1,6 @@
 # Orchestrating independent sessions from Codex or Cursor
 
-Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Launch Codex work on `codex/<slug>`.
+Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane (`tools/env/codex-setup.sh` fetches it and fast-forwards a clean checkout with no commits of its own). If HEAD is still behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Before a claim, check the board (`pr-board.mjs --brief`, `ready-sweep.mjs --claims`): one live owner per PR. Launch Codex work on `codex/<slug>`.
 
 Read when the orchestrator is a Codex thread or a Cursor agent, for example because the Claude tokens ran out. Those
 hosts coordinate independent sessions through GitHub. The issue comment carries the brief, the PR Plan and Hand-off

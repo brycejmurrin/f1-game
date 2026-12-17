@@ -28,9 +28,14 @@ const RUNNABLE_PREFIXES = ["tools/track/", "tools/shot/", ".claude/skills/"];
 export function runnableBasenames(root = ROOT) {
   const names = new Set();
   const relOk = (rel) => RUNNABLE_PREFIXES.some((p) => rel.startsWith(p) || rel.includes(p));
+  // scratch/ and artifacts/ hold regenerable output and other tests' temp fixtures (copies of tools/ included),
+  // created and deleted while this walk runs: skipping them ended an ENOENT race in tooling-fast.
   (function walk(abs) {
-    for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
+    let ents;
+    try { ents = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) { if (e.code === "ENOENT") return; throw e; }
+    for (const ent of ents) {
       if (ent.name === "node_modules" || ent.name === "vendor" || ent.name === ".git") continue;
+      if (abs === root && (ent.name === "scratch" || ent.name === "artifacts")) continue;
       const p = path.join(abs, ent.name);
       const rel = path.relative(root, p).split(path.sep).join("/");
       if (ent.isDirectory()) walk(p);
