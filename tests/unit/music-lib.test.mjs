@@ -71,24 +71,24 @@ test("CLEAR during a pending add ends with an empty library", async () => {
   f.held.shift()();
   await Promise.all([first, second, cleared]);
   await flush();
-  assert.equal(f.lib.count(), 0, "an import queued before CLEAR landed after it");
+  assert.equal(f.lib._test.count(), 0, "an import queued before CLEAR landed after it");
   assert.equal((await f.lib.list()).length, 0);
   assert.equal(f.rows.size, 0, "the store still holds a cleared import");
   assert.equal(f.playlist.size, 0, "a cleared track is still in the playlist");
   assert.equal(f.revoked.length, f.urls(), "every URL minted for an import is revoked");
   // The queue is free again: a pick after CLEAR imports normally.
   const after = await f.lib.add([file("d.mp3")]);
-  assert.equal(after.added, 1); assert.equal(f.lib.count(), 1);
+  assert.equal(after.added, 1); assert.equal(f.lib._test.count(), 1);
 });
 
 test("a DB version change revokes every URL and empties the cache", async () => {
   const f = fixture();
   await f.lib.init();
   await f.lib.add([file("a.mp3"), file("b.mp3", 200), file("c.mp3", 300)]);
-  assert.equal(f.lib.count(), 3); assert.equal(f.urls(), 3);
+  assert.equal(f.lib._test.count(), 3); assert.equal(f.urls(), 3);
   f.hooks().onVersionChange();
-  assert.equal(f.lib.count(), 0, "the list still renders tracks the closed DB no longer serves");
+  assert.equal(f.lib._test.count(), 0, "the list still renders tracks the closed DB no longer serves");
   assert.deepEqual([...f.revoked].sort(), ["blob:music-1", "blob:music-2", "blob:music-3"]);
   assert.equal(f.playlist.size, 0, "the playlist still points at revoked URLs");
-  assert.equal(f.lib.available(), false);
+  assert.equal(f.lib._test.available(), false);
 });

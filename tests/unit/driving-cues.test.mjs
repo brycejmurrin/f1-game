@@ -140,13 +140,20 @@ test("urgencyOf is BrakeCue's: no local copy of the maths, every call delegates 
   assert.equal(ctx.DrivingCues.urgencyOf(70, 0.04, 40, 0, 22, 22), 0, "no BrakeCue yet (LAZY_AUDIO before the race tier): no cue");
 });
 
-test("cornerSide maps +k to LEFT and -k to RIGHT", () => {
-  const ctx = load();
-  const track = { total: 200 };
-  // From s=5, look covers the +k peak at 30..55.
-  assert.equal(ctx.DrivingCues.cornerSide(track, 5, 60, 8), 1);
-  // From s=100, look covers the -k peak at 120..145.
-  assert.equal(ctx.DrivingCues.cornerSide(track, 100, 60, 8), -1);
+test("a +k peak is called LEFT and a -k peak RIGHT", () => {
+  // The live path: the side comes from tick's curvature pass (#12602 R3).
+  const first = (s0) => {
+    const ctx = load();
+    const G = { paused: false, state: "race", soundOn: true,
+      player: { s: s0, speed: 55, axEstSm: 0, finished: false, retired: false }, track: { total: 200 }, vTop: () => 72 };
+    ctx.DrivingCues.create(G);
+    ctx.DrivingCues.setLevel(7);
+    for (let i = 0; i < 40 && ctx._calls.length === 0; i++) { ctx._t = i * 50; G.player.s = s0 + i * 0.5; ctx.DrivingCues.tick(); }
+    return ctx._calls[0];
+  };
+  // From s=5 the window reaches the +k peak at 30..55; from s=100 the -k peak at 120..145.
+  assert.equal(first(5), "L");
+  assert.equal(first(100), "R");
 });
 
 test("one call per turn: a long sweeper is called ONCE, and the next turn on the same side is called again", () => {
@@ -307,10 +314,16 @@ test("crawling through a chicane: opposite-side flips are spaced, not machine-gu
   };
   ctx.DrivingCues.create(G);
   ctx.DrivingCues.setLevel(7);
+  // The fixture's own peak side over the call window (28 m floor * 0.85, 4 samples).
+  const peakSide = (s0) => {
+    let bestK = 0;
+    for (let j = 1; j <= 4; j++) { const k = ctx.Tracks.curvature(G.track, s0 + 28 * 0.85 * j / 4); if (Math.abs(k) > Math.abs(bestK)) bestK = k; }
+    return Math.abs(bestK) < 0.012 ? 0 : Math.sign(bestK);   // K_CALL
+  };
   let flips = 0, prev = 0;
   for (let i = 0; i < 180; i++) {               // 3 s at 60 Hz, 2 m/s
     ctx._t = i * 1000 / 60; G.player.s = 480 + i * 2 / 60;
-    const side = ctx.DrivingCues.cornerSide(G.track, G.player.s, 28 * 0.85, 4);
+    const side = peakSide(G.player.s);
     if (side && side !== prev) { flips++; prev = side; }
     ctx.DrivingCues.tick();
   }
@@ -475,7 +488,7 @@ test("the corner call and brake tone obey GameAudio.enabled(), not the stored so
   assert.ok(run(true) > 0, "mixer on: the cue fires");
 });
 
-test("#10222 inside the post-call gap a tick reads at most nS curvatures (cornerSide skipped)", () => {
+test("#10222 inside the post-call gap a tick reads at most nS curvatures (the side scan is skipped)", () => {
   const ctx = load();
   const G = {
     paused: false, state: "race", soundOn: true,
@@ -516,7 +529,7 @@ test("#10222 the brake-tone and corner-call sequence over a fixture lap is uncha
     if (ctx._calls.length > c) seq.push(ctx._calls[ctx._calls.length - 1] + i);
   }
   assert.ok(seq.some((e) => e[0] === "L") && seq.some((e) => e[0] === "R"), JSON.stringify(seq));
-  // Golden: recorded on the pre-#10222 source (b9640aee), where cornerSide ran every tick.
+  // Golden: recorded on the pre-#10222 source (b9640aee), where a separate side scan ran every tick.
   assert.equal(seq.join(","), "B0,L0,B4,B7,B10,B13,B16,B22,R27,B29,B36,B42,B46,B49,B52,B55,B71,L76,B78,B85,B91,B94,B97,B100,B103,B111,R116,B118,B125,B131,B135,B138,B141,B144,B160,L165,B167,B174,B180,B183,B186,B189,B192,B200,R205,B207,B214,B220,B224,B227,B230,B233,B249,L254,B256,B263,B269,B272,B275,B278,B281,B289,R294,B296,B303,B309,B313,B316,B319,B322,B338,L342,B345,B352,B358,B361,B364,B367,B370,B378,R382,B385,B392,B398");
 });
 

@@ -38,9 +38,9 @@ const HudLayout = (function () {
   const LAYOUT_SET = typeof CamGroups !== "undefined" && CamGroups.layoutSet ? CamGroups.layoutSet : (id) => (COCKPIT_CAMS[id] ? "cockpit" : "other");
   const LIM = Object.freeze({ x: [-Infinity, Infinity], y: [-Infinity, Infinity], s: [0, Infinity] });
   const DEF = Object.freeze({ x: 0, y: 0, s: 100 });
-  const fz = (o) => { for (const k in o) Object.freeze(o[k]); return Object.freeze(o); };
+  const fz = (o) => { for (const k in o) if (typeof o[k] === "object") fz(o[k]); return Object.freeze(o); };   // deep (#13124 m3)
   // Fixed placements in the standard phone HUD. Other profiles retain their automatic layout.
-  const PHONE_STANDARD = {
+  const PHONE_STANDARD = fz({
     helmet: {
       tower: { x: 0.4694835680751307, y: 1.4418999151823524, s: 70 },
       map: { x: -1.2910798122065723, y: 2.714164546225618, s: 85.9375 },
@@ -68,7 +68,7 @@ const HudLayout = (function () {
       ot: { x: -7.5, y: -19.08, s: 100 },
       aero: { x: 10.5, y: -19.08, s: 100 },
     },
-  };
+  });
   // Retired factory seeds: a stored entry still equal to one was never moved, so it takes today's seed.
   const RETIRED_SEED = { other: {
     speed: { x: 9.474031690140844, y: 2.038273960983889, s: 100 },
@@ -82,14 +82,14 @@ const HudLayout = (function () {
   // stack in the left column above the steer row, off the car (#8623 N2: on the centre line, read at 10 px, they sat
   // on the chase car). Not the landscape lane: a portrait screen has no side room.
   // Shares hold from 360×780 to 430×932: the controls and the cluster are pixels, the offsets a share of the screen.
-  const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
-    ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } };
+  const PORTRAIT_OTHER = fz({ speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
+    ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } });
   const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
   // Portrait helmet (#11192, probe at 393×852 on bryce-393x852): the landscape x -73.9 put LIMITS on the minimap's
   // top-right corner (67.8,129.5 → 94.8,141.3 over map 2.7,135.5 → 88.5,221.3). Same row, right of the mirror
   // (ends x 234) and above TYRES / SECTORS (top y 163): about 273 → 300. The other helmet pieces cleared.
-  const PORTRAIT_HELMET = { limits: { x: -21.68, y: -9.446883262265425, s: 60 } };
-  const PHONE_PORTRAIT = { helmet: Object.assign({}, PHONE_STANDARD.helmet, PORTRAIT_HELMET), other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
+  const PORTRAIT_HELMET = fz({ limits: { x: -21.68, y: -9.446883262265425, s: 60 } });
+  const PHONE_PORTRAIT = fz({ helmet: { ...PHONE_STANDARD.helmet, ...PORTRAIT_HELMET }, other: { ...PHONE_STANDARD.other, ...PORTRAIT_OTHER } });
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
@@ -115,17 +115,14 @@ const HudLayout = (function () {
     bb: { x: -18, y: 0, s: 100 },
   };
   // Desktop visor readout measurements: docs/notes/HELMET-VISOR-HUD-2026-10-05.md.
-  const HELMET_STRIP = Object.assign({}, COCKPIT_STRIP, { gearbox: { x: -30, y: -20, s: 100 }, speed: { x: -30, y: -30, s: 100 } });
+  const HELMET_STRIP = { ...COCKPIT_STRIP, gearbox: { x: -30, y: -20, s: 100 }, speed: { x: -30, y: -30, s: 100 } };
   // The touch visor keeps gear on the wheel and speed beside it.
   const HELMET_TOUCH = { energy: { x: 0, y: -6, s: 100 }, tyre: { x: 0, y: -2, s: 100 },
     gearbox: { x: 0, y: 0, s: 100 }, speed: { x: 12, y: -5, s: 100 } };
-  const SHIPPED = Object.freeze({
-    standard: Object.freeze({ cockpit: fz(Object.assign({}, COCKPIT_STRIP)), helmet: fz(Object.assign({}, HELMET_STRIP)), other: fz({}) }),
-    minimal: Object.freeze({ cockpit: fz(Object.assign({}, COCKPIT_STRIP)), helmet: fz(Object.assign({}, HELMET_STRIP)), other: fz({}) }),
-    broadcast: Object.freeze({ cockpit: fz(Object.assign({}, COCKPIT_STRIP)), helmet: fz(Object.assign({}, HELMET_STRIP)), other: fz({}) }),
-  });
+  const shipped = () => ({ cockpit: { ...COCKPIT_STRIP }, helmet: { ...HELMET_STRIP }, other: {} });
+  const SHIPPED = fz({ standard: shipped(), minimal: shipped(), broadcast: shipped() });
   // Per SET, the shipped layout a TOUCH screen takes instead (every style).
-  const TOUCH_SHIPPED = Object.freeze({ helmet: fz(Object.assign({}, HELMET_TOUCH)) });
+  const TOUCH_SHIPPED = fz({ helmet: { ...HELMET_TOUCH } });
   // TOUCH DEVICES keep the cockpit's shipped hide of ENERGY / TYRES / OVERTAKE /
   // AERO / BRAKE BIAS (css/track-detail.css): the OT / AERO / BOOST buttons carry
   // those states, and on a phone the pedal and steer columns leave no room beside
@@ -156,14 +153,14 @@ const HudLayout = (function () {
   // chips, gearbox x OT / AERO). Bryce, 2026-10-21: hide them on touch rather than design phone twins.
   const TOUCH_UNFIT = Object.freeze({ big: 1, corners: 1, clean: 1 });
   const presetFits = (pid) => !(touch() && TOUCH_UNFIT[pid]);
-  const PRESETS = Object.freeze([
+  const PRESETS = fz([
     ["shipped", "SHIPPED", {}],
     // Top-band only: size-only OT/AERO would detach to the centre home and stack.
     ["clean", "CLEAN", { tower: { s: 85 }, map: { s: 85 }, gaps: { s: 90 }, sectors: { s: 90 },
       limits: { s: 90 } }],
     ["big", "BIG", { tower: { s: 115 }, map: { s: 120 }, gaps: { x: 7, s: 100 }, gearbox: { x: -32, y: -18, s: 115 } }],
     ["corners", "CORNERS", { gearbox: { x: 38, y: -18 }, energy: { x: -32, y: 0 }, tyre: { x: -44, y: 0 } }],
-  ].map((p) => Object.freeze([p[0], p[1], fz(p[2])])));
+  ]);
 
   const store = typeof GameStore !== "undefined" ? GameStore.store : null;
   const doc = typeof document !== "undefined" ? document : null;
@@ -247,8 +244,13 @@ const HudLayout = (function () {
     const side = doc?.body?.getAttribute?.("data-hud-edit-island") ?? doc?.documentElement?.getAttribute?.("data-hud-island");
     return side === "left" || side === "right" ? side : "";
   }
+  // #13124 m1: save() keeps its live draft's decode; callers edit a copy's sets, never entries.
+  let memo = null;
+  const copySt = (st) => Object.fromEntries(PROFILES.map((p) => [p, Object.fromEntries(SETS.map((s) => [s, { ...st[p][s] }]))]));
   function stored() {
-    const raw = rawLayout(), st = migrate(raw), bank = raw.byIsland?.[islandSlot()];
+    const raw = rawLayout(), side = islandSlot();
+    if (!side && raw === draft && memo?.src === raw && memo.ps === phoneStandard()) return copySt(memo.st);
+    const st = migrate(raw), bank = raw.byIsland?.[side];
     for (const pn of PROFILES) for (const sn of SETS) {
       const own = bank?.[pn]?.[sn];
       if (own && typeof own === "object" && !Array.isArray(own)) st[pn][sn] = normSet(own, sn, pn);
@@ -295,14 +297,17 @@ const HudLayout = (function () {
       out.byIsland = { ...raw.byIsland, [side]: bank };
       if (!Object.keys(bank).length) delete out.byIsland[side];
       if (!Object.keys(out.byIsland).length) delete out.byIsland;
-    } else for (const profile of PROFILES) {
-      const p = normProf(st[profile], profile);
-      if (emptyProf(p)) delete out[profile];
-      else out[profile] = p;
+    } else {
+      st = { ...st, [pn]: { ...st[pn], [sn]: normSet(st[pn][sn], sn, pn) } };
+      for (const profile of PROFILES) {
+        if (emptyProf(st[profile])) delete out[profile];
+        else out[profile] = st[profile];
+      }
     }
     draft = live ? out : null;
     if (live) draftBase = store ? store.get(KEY, null) : null;
     else persist(out);
+    memo = !side && live && { src: out, ps: phoneStandard(), st: reseed(copySt(st)) };
   }
   /** Save the live edits set(…, live) painted; false when there were none. */
   function commit() {
@@ -572,7 +577,7 @@ const HudLayout = (function () {
     // land RELATIVE / INPUTS / SECTORS on a phone's touch discs. After the
     // edge clamp, nudge those three left/up off any visible .touchbtn (and
     // INPUTS off SPEED & GEAR) so a placed chip cannot cover a tap target.
-    clearControls(W, H);
+    clearControls(W, H, a);
     keepUser(W, H);
     // Pack primary instruments, then secondary readouts. Neither correction is saved.
     packPhone(W, H, true);   // reset above
@@ -607,11 +612,11 @@ const HudLayout = (function () {
   }
   const hits = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
   // Rounds of read all, then write all (#11674 L4): each re-measures what it moved, so a HUD scale is never predicted.
-  function clearControls(W, H) {
+  function clearControls(W, H, lay) {   // lay: fit()'s read (#13124 m2)
     if (!doc || !doc.querySelectorAll) return;
     const btns = visibleRects(".touchbtn, #hud-gearbox, #hud-speed");
     if (!btns.length) return;
-    const a = all()[shown()];
+    const a = lay || all()[shown()];
     let live = [];
     for (const [id, , sel] of ELEMENTS) {
       if (!CLEAR_CTRL[id]) continue;
@@ -1015,7 +1020,7 @@ const HudLayout = (function () {
     if (typeof v.edge !== "boolean" && !carriesGeometry) return previous;
     const kept = { ...previous };   // a null card field clears it (#11316)
     for (const k of cardKeys) if (v[k] === null) delete kept[k];
-    const e = normEl(Object.assign({}, kept, v), kept, cardSizing(id));
+    const e = normEl({ ...kept, ...v }, kept, cardSizing(id));
     st[p][sn][id] = e;
     save(st, live, sn, p);
     apply(!!(live && paintOnly && bodyAttr("data-hud-arrange")));
@@ -1099,7 +1104,7 @@ const HudLayout = (function () {
     const out = {};
     for (const id of IDS) {
       const over = hold && hold[id] ? null : p[2][id];
-      out[id] = normEl(Object.assign({}, factory[id] || shippedEl(id, sn, pr), over || {}));
+      out[id] = normEl({ ...factory[id] || shippedEl(id, sn, pr), ...over });
     }
     return out;
   }

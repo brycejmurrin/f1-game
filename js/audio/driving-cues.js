@@ -44,22 +44,6 @@ var DrivingCues = (function () {
     return bestK > 0 ? 1 : -1;
   }
 
-  // Sign of peak curvature ahead: +1 = LEFT (+k), -1 = RIGHT, 0 = straight.
-  function cornerSide(track, s0, lookM, samples) {
-    if (!track || typeof Tracks === "undefined" || !(lookM > 0)) return 0;
-    const L = track.total || 1;
-    const n = Math.max(2, samples | 0);
-    let bestK = 0, bestAbs = 0;
-    for (let i = 1; i <= n; i++) {
-      const dist = lookM * i / n;
-      const s = ((s0 + dist) % L + L) % L;
-      const k = Tracks.curvature(track, s);
-      const a = Math.abs(k);
-      if (a > bestAbs) { bestAbs = a; bestK = k; }
-    }
-    return sideOfPeak(bestK);
-  }
-
   // Metres ahead of s0 where the called corner ends: from the NEAREST entry of
   // `side` in the window (first sample with k*side >= K_CALL), walk on until the
   // turn opens (|k| < K_CALL/2, hysteresis so a double-apex dip stays one turn)
@@ -260,12 +244,12 @@ var DrivingCues = (function () {
       };
     }
 
-    inst = { tick, setLevel, setConditionAware, debug, fromSlider, urgencyOf, cornerSide, on: () => cfg.on };
+    inst = { tick, setLevel, setConditionAware, debug, fromSlider, urgencyOf, on: () => cfg.on };
     return inst;
   }
 
   return Object.freeze({
-    create, fromSlider, urgencyOf, cornerSide, labelOf,
+    create, fromSlider, urgencyOf, labelOf,
     tick() { if (inst) inst.tick(); },
     on() { return !!inst && inst.on(); },
     debug() { return inst ? inst.debug() : null; },

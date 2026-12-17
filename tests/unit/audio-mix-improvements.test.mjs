@@ -52,8 +52,8 @@ test('music library health is scoped to an existing upload and focused Retry doe
   vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") }); const L = ctx.MusicLib; await L.init();
   assert.equal(L.playbackStatus('user:unknown', { state: 'failed' }), false);
   L.playbackStatus('user:1', { state: 'failed', reason: 'unsupported format' }); L.playbackStatus('user:2', { state: 'failed', reason: 'unavailable' });
-  assert.equal(L.health('user:1').reason, 'unsupported format'); L.retry('user:1'); assert.deepEqual(played, ['user:1']); assert.equal(L.health('user:1'), null); assert.equal(L.health('user:2').state, 'failed');
-  L.playbackStatus('user:2', { state: 'playing' }); assert.equal(L.health('user:2'), null);
+  assert.equal(L._test.health('user:1').reason, 'unsupported format'); L.retry('user:1'); assert.deepEqual(played, ['user:1']); assert.equal(L._test.health('user:1'), null); assert.equal(L._test.health('user:2').state, 'failed');
+  L.playbackStatus('user:2', { state: 'playing' }); assert.equal(L._test.health('user:2'), null);
 });
 function auditionMusicHarness() {
   const timers = new Map(), media = []; let timerId = 0;
@@ -191,7 +191,7 @@ test('MY TRACKS IndexedDB contract: same DB name and version, put/list/delete/cl
   assert.deepEqual(idb.disk.opens, [['apex26.music', 1]]);
   assert.deepEqual([...idb.disk.stores.keys()], ['tracks']);
   assert.deepEqual(idb.disk.stores.get('tracks').opts, { keyPath: 'id', autoIncrement: true });
-  assert.equal(a.L.available(), true);
+  assert.equal(a.L._test.available(), true);
 
   const r = await a.L.add([song('First_Song', 1111), song('second song', 2222)]);
   assert.equal(r.added, 2);
@@ -231,10 +231,10 @@ test('MY TRACKS IndexedDB: a lost connection reopens once and the write lands; v
   const live = idb.disk.dbs[idb.disk.dbs.length - 1];
   live.onversionchange();
   assert.equal(idb.disk.closes, 2, 'another tab upgrading closes this connection');
-  assert.equal(L.available(), false);
+  assert.equal(L._test.available(), false);
   assert.deepEqual((await L.list()).map((m) => m.name), ['x'], 'the next init reopens and reads the disk');
   assert.equal(idb.disk.opens.length, 3);
-  assert.equal(L.available(), true);
+  assert.equal(L._test.available(), true);
 });
 for (const action of ['remove', 'clear']) {
   test(`MY TRACKS can retry ${action} after a transient reopen failure`, async () => {
@@ -249,15 +249,15 @@ for (const action of ['remove', 'clear']) {
     };
     const attempt = () => action === 'clear' ? L.clear() : L.remove(1);
     await attempt();
-    assert.equal(L.available(), false);
-    assert.equal(L.count(), 1);
+    assert.equal(L._test.available(), false);
+    assert.equal(L._test.count(), 1);
     assert.deepEqual(removed, []);
 
     idb.indexedDB.open = open;
     await attempt();
-    assert.equal(L.available(), true);
+    assert.equal(L._test.available(), true);
     assert.equal(idb.disk.stores.get('tracks').rows.size, 0);
-    assert.equal(L.count(), 0);
+    assert.equal(L._test.count(), 0);
     assert.deepEqual(removed, ['user:1']);
   });
 }
@@ -269,8 +269,8 @@ test('one non-Blob record skips only that track; the rest of the library stays u
   ctx.window = ctx;
   seedGameAudioSignalBridge(ctx);
   vm.runInContext(read('js/audio/music-db.js'), ctx, { filename: absSrc('js/audio/music-db.js') }); vm.runInContext(read('js/audio/music-lib.js'), ctx, { filename: absSrc("js/audio/music-lib.js") }); const L = ctx.MusicLib; await L.init();
-  assert.equal(L.available(), true, 'the library stays usable');
-  assert.equal(L.count(), 2);
+  assert.equal(L._test.available(), true, 'the library stays usable');
+  assert.equal(L._test.count(), 2);
   assert.deepEqual(copy((await L.list()).map((t) => t.id)), [1, 3]);
   assert.deepEqual([...new Set(added.map((e) => e.id))], ['user:1', 'user:3'], 'only the good records reach the playlist');
 });

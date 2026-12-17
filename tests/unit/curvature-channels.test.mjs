@@ -55,7 +55,7 @@ function readsCurvature(src) {
 // new site in the docs/PHYSICS.md row. Counted on comment-stripped source.
 const SITES = {
   "js/garage/exterior-geometry.js": 1,
-  "js/agent/agentview.js": 2, "js/agent/apex.js": 9, "js/audio/driving-cues.js": 4,
+  "js/agent/agentview.js": 2, "js/agent/apex.js": 9, "js/audio/driving-cues.js": 3,
   "js/camera/extra-rigs.js": 2, "js/camera/vantage.js": 3, "js/editor/validate.js": 1,
   "js/game.js": 10, "js/physics/aero-zones.js": 1, "js/physics/brake-cue.js": 1,
   "js/perf/soak-run.js": 2, "js/physics/debris-world.js": 1, "js/race/pit-geom.js": 1, "js/race/quali-model.js": 1,
@@ -136,7 +136,7 @@ const TOKEN_RE = /\bkCur\b|\bkPath\b|\bpathK\b|\blineRoadK\b|\blineK\b|\bTrackLi
 const tokenHits = (src) => (codeOnly(src).match(TOKEN_RE) || []).length;
 const TOKENS = {
   "js/agent/agentview-corners.js": 4, "js/agent/agentview.js": 6, "js/agent/apex.js": 12,
-  "js/audio/driving-cues.js": 4, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 2,
+  "js/audio/driving-cues.js": 3, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 2,
   "js/camera/vantage.js": 3, "js/car/car-wheels.js": 1,
   "js/circuits/scenery/abudhabi.js": 4, "js/circuits/scenery/bahrain.js": 4, "js/circuits/scenery/baku.js": 1,
   "js/circuits/scenery/catalunya.js": 1, "js/circuits/scenery/hungaroring.js": 1, "js/circuits/scenery/indianapolis.js": 3,
