@@ -270,7 +270,7 @@ export function renderReplay(r) {
 
 // ---- cli --------------------------------------------------------------------------------------------------
 
-const USAGE = "usage: node tools/ci/train-replay.mjs fetch --since <iso> --save <file> | stats --from <file> [--json] | replay --from <file> [--json] [--rerun-share <0..1>]";
+const USAGE = "usage: node tools/ci/train-replay.mjs fetch --since <iso> --save <file> | stats --from <file> [--json] | replay --from <file> [--json] [--rerun-share <0..1>]\n  stats json keys: { window, trains, carsPerTrain, mergedCars, classes, redToNextMin, cycleMin, queueDepth }\n  replay json keys: { cars, bad, cycleMin, rerunShare, stats, actual, policies }";
 export async function main(argv = process.argv.slice(2)) {
   const [cmd, ...rest] = argv;
   const f = makeFlags(rest, ["--since", "--save", "--from", "--json", "--rerun-share", "--help"]);
