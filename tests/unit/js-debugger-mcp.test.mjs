@@ -1179,3 +1179,26 @@ test("breakpoint/logpoint URL guidance recommends the query-less form; page-JS t
   assert.equal(byName.debugger_remove_breakpoint.annotations.destructiveHint, false);
   assert.equal(byName.debugger_exceptions.annotations.destructiveHint, false);
 });
+
+test("a 70 KB tools/call line gets an id-matched -32600 naming the size, not a null-id parse error (#13046 m3)", () => {
+  const pad = "x".repeat(70 * 1024);
+  const head = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call",
+    params: { name: "debugger_evaluate", arguments: { expression: pad } } });
+  const tail = `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"debugger_evaluate","arguments":{"expression":"${pad}"}},"id":"req-9"}`;
+  const garbage = "{" + pad; // oversized with no readable id: still the size error, id null
+  const r = spawnSync(process.execPath, ["tools/mcp/js-debugger-mcp.mjs"],
+    { cwd: ROOT, input: `${head}\n${tail}\n${garbage}\n{not json\n`, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  const replies = r.stdout.trim().split("\n").map(l => JSON.parse(l));
+  assert.equal(replies.length, 4, r.stdout.slice(0, 2000));
+  const [a, b, c, d] = replies;
+  assert.equal(a.id, 7);
+  assert.equal(b.id, "req-9");
+  assert.equal(c.id, null);
+  for (const [x, line] of [[a, head], [b, tail], [c, garbage]]) {
+    assert.equal(x.error.code, -32600);
+    assert.equal(x.error.message, `request too large (${line.length} chars; limit 64000 chars)`);
+  }
+  assert.equal(d.id, null);
+  assert.equal(d.error.code, -32700);
+});
