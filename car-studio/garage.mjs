@@ -95,12 +95,14 @@ export function install(bay, speed, setup, raceModel) {
   field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
   // index.html reserves #rs-model with this markup, so the swap moves nothing (#13203).
-  document.getElementById('rs-model').replaceWith(row);
+  const slot = document.getElementById('rs-model');
+  slot.parentNode?.insertBefore(row,slot);
+  slot.remove();
   const settings = document.getElementById('race-settings');
   const series=createSeries(row,setup,raceModel);
   const syncLock = () => {
     const fixed=setup.fixed();
-    for (const b of field.radios) b.disabled=b._ctOff || (fixed && !!b.dataset.value);
+    for (const b of field.group.children) b.disabled=b._ctOff || (fixed && !!b.dataset.value);
     show(picker.value);
     note.hidden=fixed;
     lock.hidden=!fixed;

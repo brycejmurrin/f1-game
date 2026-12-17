@@ -207,7 +207,7 @@ test("index.html reserves #rs-model above LAPS with the tile row garage.mjs swap
   const note = garage.match(/const description = '([^']+)'/)[1];
   assert.ok(slot[1].includes(`<p id="rs-model-help" class="adv-help" aria-live="polite"><span>${note}</span></p>`), "the same help line");
   // The import swaps the slot in place and never hides it (a standard-class daily locks the tiles instead, F2).
-  assert.ok(garage.includes("document.getElementById('rs-model').replaceWith(row)"), "swapped in place");
+  assert.ok(garage.includes("slot.parentNode?.insertBefore(row,slot);\n  slot.remove();"), "swapped in place");
   assert.ok(!/\brow\.hidden\s*=/.test(garage), "the CAR MODEL row is never hidden: LAPS would jump");
   assert.ok(!garage.includes("getElementById('rs-laps').before"), "no insert above LAPS at import time");
 });
