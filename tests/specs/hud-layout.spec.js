@@ -15,7 +15,7 @@
 // the notch is exactly where a 59px inset eats the width these rules assume.
 import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
-import { openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
+import { openBrycePhone, readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, awaitTrackBuild, bootApex, waitApex } from "../helpers/fixtures.js";
@@ -1995,9 +1995,14 @@ test.describe("moved radio card on his short Safari window (live export)", () =>
         await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));   // the steer switch's dock refit
         // Both legs must really differ (the row exists with the menu shut) and paint his MOVED card's saved spot.
         const st = await page.evaluate(() => ({ steer: document.body.classList.contains("steer-" + document.getElementById("pm-steer-sel")?.value) && document.getElementById("pm-steer-sel").value,
-          y: HudLayout.get("announce").y }));
+          y: HudLayout.get("announce").y,
+          island: document.body.getAttribute("data-hud-edit-island") ?? document.documentElement.getAttribute("data-hud-island") }));
         expect(st.steer, "steering mode applied").toBe(steer);
-        expect(Math.abs(st.y - 18.19), `his saved radio y (${st.y})`).toBeLessThan(0.05);
+        // His saved spot comes from the live profile (bryce-phone.mjs: never a dated literal), from the bank the page
+        // paints: the island's own bank when it has one (HudLayout.stored), else the shared one.
+        const hl = readProfile("live").settings.hud.hudLayout;
+        const want = (hl.byIsland?.[st.island]?.standard?.helmet?.announce ?? hl.standard.helmet.announce).y;
+        expect(Math.abs(st.y - want), `his saved radio y (${st.y}, live export ${want}, island ${st.island || "none"})`).toBeLessThan(0.05);
         const m = await page.evaluate(radioBoxes);
         expect(m.placed, "the live export moves the radio card (data-radio-placed)").toBe(true);
         expect(m.card, "the radio card paints").not.toBeNull();
