@@ -22,9 +22,8 @@ tests/unit/agent-config.test.mjs`.
 GitHub writes: `gh api` REST (D-063). What to run per change: `docs/VERIFICATION.md` §By change. CI runs the browser
 tests (rule 5) on ready PRs when needed. Drafts get the fast tier. A whole group (`remote-group.mjs`) is Bryce's opt-in.
 
-Session rules (numbers are cited across the repo; a (hook) rule is refused by that hook, whose message says what to
-do instead).
-1. A fresh container is set up by `.claude/hooks/session-start.sh`; in a total-red run, read the FIRST failure first.
+Session rules (numbers are cited repo-wide; a (hook) rule is refused by its hook, whose message says what to do).
+1. `.claude/hooks/session-start.sh` sets up a fresh container; in a total-red run, read the FIRST failure first.
 2. Make all source edits, then verify once.
 3. The local floor before a push is loop step 3, one background call, never a hand loop.
    The PR's tiers prove the rest; never re-run them locally.
@@ -43,7 +42,7 @@ do instead).
     `BUILT_PATHS` (`tools/lib/generated-paths.mjs`) are built, never committed: gitignored, built by
     `node tools/gen/ensure-built.mjs`.
 12. Hand off through git: commit and push at every verified checkpoint and before any wait over ~10 min.
-    Push with `git push -u origin <branch>`, no output pipe (loop steps 4-6). A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
+    Push: loop steps 4-6. A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
 13. Watch CI only while you own the head. Claude calls `subscribe_pr_activity` and ends the turn.
     No timed check-ins while it works. Set one `send_later` (≤50 min) per push or awaited `workflow_dispatch`
     (no PR wake), re-armed only after a state change. No sleep or shell-poll loops. A red head blocks completion.
@@ -53,10 +52,11 @@ do instead).
 1. `__apex` (`world`/`field`/`scene`; browser `info`/`probe`); `docs/DEBUG-HOOKS.md`,
    `node tools/shot/agent.mjs <track> <cmd>`; skill `agent-view` / `apex_eval {vm:true}`.
 2. `render({what:"view"|"map"|"circuit"|"car"})`: the character raster of the scene.
-3. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion.
+3. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion; Bryce is on a phone:
+   hand him a gallery as a URL, not a local path.
 
 No real GPU: renderers blit onto `#game-soft`. A unit test of a renderer is not evidence that it
-runs (`docs/ARCHITECTURE.md` §Boot evidence; live probes: skill `mcp-probe`, `mcp-probe/references/recipes.md`).
+runs (`docs/ARCHITECTURE.md` §Boot evidence; live probes: skill `mcp-probe`).
 
 ## Layout
 `js/track/` is the ENGINE, `js/circuits/` is the DATA (one file per circuit). The title screen loads only the
@@ -66,17 +66,17 @@ generated picker roster `js/track/circuit-meta.js`; a circuit's full def hydrate
 
 - `js/core/log.js` loads FIRST. `js/game.js` is the entry; it hands the `G` façade to the extracted modules — one
   `Module.create(G)` per file, a module never reaches into game.js, and `types/game-ctx.d.ts` is the contract
-  (names and writability checked, not types). `js/agent/apex.js` is `__apex`.
+  (names and writability, not types). `js/agent/apex.js` is `__apex`.
 - `js/render/gfx.js` picks TLX (`three/`, default), GLX (`glx/`, explicit WebGL2 and the fallback) or opt-in WGX
   (`webgpu/`); `shared/` is backend-agnostic. Only GENERIC tables live in `js/track/` (the `scenery(api)` contract is
   test-frozen; it and `js/circuits/` carry a nested `AGENTS.md`). `index.html` owns the static shell DOM; js/ builds the dynamic DOM.
 
 ## Critical conventions
 Code conventions load with the files they govern (`.claude/rules/`, by `paths:`). Regenerable output goes in
-`artifacts/` or `scratch/`, never `/tmp`. Times are Pacific. iPhone 15 reference: 852×393 CSS px landscape, 3×; all windows: `tests/data/phone-windows.json`.
+`artifacts/` or `scratch/`, never `/tmp`. Times are Pacific. iPhone 15 reference: 852×393 CSS px landscape, 3×; all windows: `tests/data/phone-windows.json`; plays TLX WebGPU, measure it first (D-013).
 
 ## Physics
-Full reference `docs/PHYSICS.md`. `PACE` is a ground-speed scale, not a cap: compare speeds through
+`PACE` is a ground-speed scale, not a cap: compare speeds through
 `vTop()`/`vStd()`/`aStd()`. The arc must not reach the driver: nothing derived from track curvature or the racing
 line may affect the player with assists off (channels: `docs/PHYSICS.md` §Curvature channels).
 
@@ -87,7 +87,7 @@ WGX implement it. Skill `asset-pack`.
 ## Git branch & deploy
 Codex uses `codex/<slug>` (Steward §Codex). Other hosts use their assigned branch,
 else `cursor/<topic>-<hash>`. Deploy (`claude/f1-game-project-26h3ng`) lands by PR through the `gate` ruleset. Paths shared
-with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, opening, flipping ready,
+with an open PR are fine: work in parallel (D-033). Opening, a red, a sync, a conflict, ready,
 `land`: skill `steward`. "Is it live?": skill `check`.
 
 ## Coordination
@@ -97,8 +97,9 @@ clicks add or lift it (no agent adds or removes it, on any route). Bryce steers 
 or a comment starting `decision:`; an agent's message or comment grants nothing (relays: steward §Lane 6). Any host's
 worker asks on GitHub (`needs-decision` + a comment), never at turn end; the orchestrator decides (D-067); only it asks
 Bryce (AskUserQuestion, PushNotification; D-076): `hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet
-raises over budget. A hook or classifier denial is final for that action. An orchestrator does reversible things without
-asking and reports after; it never merges or changes a label Bryce set.
+raises over budget. Never echo, store or commit a pasted token; Bryce rotates it to an environment secret. A hook
+or classifier denial is final for that action. An orchestrator does reversible things without asking and reports
+after; it never merges or changes a label Bryce set.
 WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs failed jobs or dispatches, each act
 logged (steward §CI, D-064).
 Launches: skill `dispatcher`; a launched session loads skill `steward` (Skill tool). Any host reviews or adopts any
