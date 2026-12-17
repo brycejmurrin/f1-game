@@ -1976,7 +1976,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
   h.c.GarageDepartureMotion = DepartureMotion;
   h.c.GarageDepartureWheels = Wheels;
   assert.equal(h.start('out'), true);
-  const at = (t) => { const p = h.playing(); p.t = t; return h.fn('previewPose')(p); };
+  const at = (t) => { const p = h.playing(); p.t = t; return { ...h.fn('previewPose')(p) }; };   // a copy: the preview refills one pose (#13028)
   // Roll-out begins at door+hold (=2.9 s). Sample the cruise window and the first moving beat.
   const a = at(5.0), b = at(5.1), early = at(3.1), early2 = at(3.2);
   assert.ok(Number.isFinite(early.distance) && early2.distance > early.distance, 'distance is live from the first centimetres of roll');
