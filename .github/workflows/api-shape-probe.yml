@@ -1,0 +1,67 @@
+name: API shape probe
+
+# Weekly live check of the Data Hub's OpenF1 feed shape (#13167, test-audit T6 row 11). OpenF1 renamed
+# `pit_duration` → `lane_duration` and the repo only noticed after the fact (tests/unit/real-race-script.test.mjs,
+# "race scripts read lane_duration after OpenF1 removes pit_duration"). This re-reads the session the committed
+# recording came from (tests/fixtures/openf1-baku-2026-race.json, SHAPE_BODIES in tools/net/jolpica-probe.mjs) and
+# diffs every body's keys: a recorded key gone live (a rename or removal), or a new key on a body recorded raw, is
+# drift. On drift it opens ONE issue, or comments on the open one; ok and lockout (OpenF1's live window) do nothing.
+# Advisory: an issue blocks nothing.
+#
+# Least privilege: contents: read for the checkout, issues: write for the one issue (GITHUB_TOKEN; an issue made with
+# it starts no workflow run). The tool imports only node builtins and tools/lib, so there is no npm install.
+# Schedule: Thursday, away from race weekends (no live-window lockout); the minute :26 is its own
+# (tests/unit/workflow-schedule-stagger.test.mjs). Schedules run from the default branch and can be delayed:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+
+on:
+  schedule:
+    - cron: "26 12 * * 4"   # Thursdays 12:26 UTC (04:26 Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: api-shape-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Diff live OpenF1 keys against the committed recording
+        id: probe
+        run: |
+          set +e
+          node tools/net/jolpica-probe.mjs --openf1 --shape > shape.txt
+          code=$?
+          set -e
+          cat shape.txt
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ge 2 ]; then echo "::error::probe failed (exit $code)"; exit "$code"; fi
+          if grep -q 'verdict=drift' shape.txt; then echo "drift=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Open or comment on the drift issue
+        if: steps.probe.outputs.drift == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Data Hub API drift: OpenF1 keys differ from the committed recording"
+        run: |
+          set -euo pipefail
+          RUN="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$(printf 'The weekly shape probe (`.github/workflows/api-shape-probe.yml`, run %s) found OpenF1 keys that differ from `tests/fixtures/openf1-baku-2026-race.json`:\n\n```\n%s\n```\n\n`missing` = a recorded key OpenF1 no longer sends (a rename or removal: check every reader in `js/data/`); `added` on a raw body = a new key. Fix the readers, then re-record the fixture (its `_provenance` note). Re-run: `node tools/net/jolpica-probe.mjs --openf1 --shape`.' "$RUN" "$(cat shape.txt)")"
+          n="$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=area:net&per_page=100" --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")"
+          if [ -n "$n" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$BODY" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$BODY" -f "labels[]=area:net" --jq .html_url
+          fi
