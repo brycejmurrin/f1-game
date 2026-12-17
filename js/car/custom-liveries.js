@@ -72,10 +72,11 @@ const CustomLiveries = (function () {
   }
 
   function create(deps) {
-    const { store } = deps;
+    const { store, model } = deps;
+    const paintId = teamId => model ? model + "_" + teamId : teamId;
 
     function identityOwner(teamId) {
-      if (teamId !== "custom" || typeof Career === "undefined" || !Career.inCareer || !Career.inCareer()) return null;
+      if (model || teamId !== "custom" || typeof Career === "undefined" || !Career.inCareer || !Career.inCareer()) return null;
       return Career.data && Career.data() && Career.data().flavour === "myteam" ? Career : null;
     }
     function identityValue(teamId, key, fallback) {
@@ -87,18 +88,18 @@ const CustomLiveries = (function () {
       // A refused slot write must never fall through into the global GP paint.
       return owner ? owner.setIdentityValue(key, value) : store.set(key, value, options);
     }
-    function getLiveryId(teamId) { return identityValue(teamId, "livery." + teamId, "default"); }
-    function saveLiveryId(teamId, id) { return setIdentityValue(teamId, "livery." + teamId, id, { requireDurable: true }); }
+    function getLiveryId(teamId) { return identityValue(teamId, "livery." + paintId(teamId), "default"); }
+    function saveLiveryId(teamId, id) { return setIdentityValue(teamId, "livery." + paintId(teamId), id, { requireDurable: true }); }
     // Player-created liveries, stored per team as [{id,name,c1,c2,stripe?}].
     function getCustomLiveries(teamId) {
       // A MY TEAM identity captured before any livery was saved holds null here, not the [] fallback;
       // concat(null) puts a null row in the list and resolveLivery's find throws on it.
-      const v = identityValue(teamId, "livery.custom." + teamId, []);
+      const v = identityValue(teamId, "livery.custom." + paintId(teamId), []);
       return Array.isArray(v) ? v.filter((l) => l && typeof l === "object") : [];
     }
-    function setCustomLiveries(teamId, arr) { return setIdentityValue(teamId, "livery.custom." + teamId, arr); }
+    function setCustomLiveries(teamId, arr) { return setIdentityValue(teamId, "livery.custom." + paintId(teamId), arr); }
     function saveAndFitLivery(teamId, oldId, liv) {
-      const listKey = "livery.custom." + teamId, fitKey = "livery." + teamId;
+      const listKey = "livery.custom." + paintId(teamId), fitKey = "livery." + paintId(teamId);
       const existing = getCustomLiveries(teamId);
       const replacing = existing.some(row => row.id === oldId);
       const others = existing.filter(row => row.id !== liv.id);
@@ -118,7 +119,7 @@ const CustomLiveries = (function () {
       return { ok: true, keptCopy };
     }
     function removeCustomLivery(teamId, id) {
-      const listKey = "livery.custom." + teamId, fitKey = "livery." + teamId;
+      const listKey = "livery.custom." + paintId(teamId), fitKey = "livery." + paintId(teamId);
       const rows = getCustomLiveries(teamId).filter(row => row.id !== id);
       const fitted = getLiveryId(teamId) === id;
       const owner = identityOwner(teamId);
