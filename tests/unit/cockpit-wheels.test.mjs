@@ -1047,7 +1047,7 @@ test("the wheel LCD draws kmh's digits by arithmetic, centred, as String(kmh) di
 
 test("a null createMesh (lost GLX context) builds the wheel, dash and cabin once, not per frame (#11841 B1)", () => {
   let calls = 0;
-  const { CarMesh } = loadMesh({}, { createMesh() { calls++; return null; } });
+  const { CarMesh } = loadMesh({}, { ctxLost: () => true, createMesh() { calls++; return null; } });
   const liv = { c1: [0.8, 0.1, 0.1], c2: [1, 1, 1] };
   for (let i = 0; i < 10; i++) assert.equal(CarMesh.getCockpitWheel(liv, "f1"), null);
   assert.equal(calls, 1, "10 getCockpitWheel calls run the geometry build once");
@@ -1067,13 +1067,64 @@ test("a held cockpit-rig failure retries when the context comes back or the fini
   lost = false;   // webglcontextrestored with no reload (budget spent or hidden tab)
   assert.ok(CarMesh.getCockpitWheel(undefined, "f1"), "the restored context gets a wheel");
   assert.equal(calls, 2);
-  const { CarMesh: C2 } = loadMesh({}, { createMesh() { calls++; return null; } });
+  const { CarMesh: C2 } = loadMesh({}, { ctxLost: () => true, createMesh() { calls++; return null; } });
   calls = 0;
   C2.getCockpitWheel(undefined, "f1"); C2.getCockpitWheel(undefined, "f1");
   assert.equal(calls, 1);
   const other = Object.keys(C2.WHEEL_FINISHES).find((k) => k !== C2.wheelFinish());
   C2.wheelFinish(other); C2.getCockpitWheel(undefined, "f1");
   assert.equal(calls, 2, "a new wheel finish tries a fresh build");
+});
+
+// #13098 m2: the instrument getters (shift lights, 7-seg digits, ERS/aero bars, OT lamps, status plate, glass)
+// cached only a truthy mesh, so a lost context rebuilt their CPU geometry every frame. They share _memoMesh:
+// a lost null is held until ctxLost() flips; a not-lost null retries (m1's stamp).
+test("instrument getters hold a lost-context null: 100 getLedStrip calls build once (#13098 m2)", () => {
+  let calls = 0, lost = true;
+  const { CarMesh } = loadMesh({}, { ctxLost: () => lost, createMesh(d) { calls++; return lost ? null : { d }; } });
+  const R = CarMesh;
+  for (let i = 0; i < 100; i++) assert.equal(R.getLedStrip(5, "std"), null);
+  assert.equal(calls, 1, "100 getLedStrip calls run the build once while lost");
+  const each = [() => R.getGearDigit(3), () => R.getSpeedDigit(7), () => R.getErsBar(), () => R.getAeroBar(true),
+    () => R.getAeroBar(false), () => R.getOtLamp(true), () => R.getOtLamp(false), () => R.getCockpitGlass("classic")];
+  for (const get of each) {
+    const before = calls;
+    for (let i = 0; i < 20; i++) assert.equal(get(), null);
+    assert.equal(calls, before + 1, "one build per getter while lost: " + get);
+  }
+  lost = false;   // restored without a reload
+  const m = R.getLedStrip(5, "std");
+  assert.ok(m, "the restored context gets the strip");
+  assert.equal(R.getLedStrip(5, "std"), m, "then a cache hit");
+  const n = calls;
+  for (const get of each) assert.ok(get(), "every getter builds after the restore");
+  assert.equal(calls, n + each.length);
+  for (const get of each) get();
+  assert.equal(calls, n + each.length, "and hits its cache after");
+});
+
+test("wheel, dash and cabin retry a not-lost null instead of holding it (#13098 m1)", () => {
+  let calls = 0, nul = true;
+  const { CarMesh } = loadMesh({}, { ctxLost: () => false, createMesh(d) { calls++; return nul ? null : { d }; } });
+  const liv = { c1: [0.8, 0.1, 0.1], c2: [1, 1, 1] };
+  for (const get of [() => CarMesh.getCockpitWheel(liv, "f1"), () => CarMesh.getCockpitDash(), () => CarMesh.getCockpitCabin("team", liv)]) {
+    nul = true; const before = calls;
+    assert.equal(get(), null, "createMesh returns null once, not lost");
+    nul = false;
+    const m = get();
+    assert.ok(m, "the second call returns the mesh: " + get);
+    assert.equal(get(), m);
+    assert.equal(calls, before + 2);
+  }
+});
+
+test("instrument getters retry a not-lost null (#13098 m2, m1's stamp)", () => {
+  let calls = 0, nul = true;
+  const { CarMesh } = loadMesh({}, { ctxLost: () => false, createMesh(d) { calls++; return nul ? null : { d }; } });
+  assert.equal(CarMesh.getLedStrip(9, "yoke"), null);
+  nul = false;
+  assert.ok(CarMesh.getLedStrip(9, "yoke"), "the second call returns the mesh");
+  assert.equal(calls, 2);
 });
 
 // #12559: the cockpit Settings fold and its finish rows boot from the lazy race group, and the PRESET row applies

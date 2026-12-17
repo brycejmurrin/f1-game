@@ -436,8 +436,9 @@ test("a backend without createTexMesh still answers null without building", () =
 // #12479 R5: a lost-context null from createMesh/createTexMesh was never a cache
 // hit, so getMirrorFallback (every frame) and getCockpitDecalMesh rebuilt their
 // CPU geometry on every call. Now no build runs while ctxLost() reads true, a
-// null while it reads false builds once until the lost state flips, and the
-// first call after a restore returns the new mesh.
+// null while it reads false is never held (#13098 m1: GLX's createMesh sees
+// gl.isContextLost() before ctxLost() flips, and a held false outlived the
+// restore), and the first call after a restore returns the new mesh.
 function lossGfx() {
   const st = { lost: false, nullMesh: false, built: 0, tex: 0 };
   const gfx = {
@@ -457,16 +458,12 @@ test("mirror fallback: no CPU build while lost, one per window, mesh after resto
   st.lost = true;
   for (let i = 0; i < 50; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), null);
   assert.equal(st.built, 0, "no build while the context is lost");
-  st.lost = false; st.nullMesh = true;   // restore flagged, but createMesh still null
-  for (let i = 0; i < 50; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), null);
-  assert.equal(st.built, 1, "a null outside a loss builds once, not per call");
-  st.lost = true; CarMesh.getMirrorFallback(Q1, false);
   st.lost = false; st.nullMesh = false;
   const m = CarMesh.getMirrorFallback(Q1, false);
   assert.ok(m, "the getter returns the mesh once createMesh does");
-  assert.equal(st.built, 2);
+  assert.equal(st.built, 1);
   for (let i = 0; i < 10; i++) assert.equal(CarMesh.getMirrorFallback(Q1, false), m);
-  assert.equal(st.built, 2, "the mesh is a cache hit");
+  assert.equal(st.built, 1, "the mesh is a cache hit");
 });
 
 test("cockpit decal: no CPU build while lost, one per window, mesh after restore (#12479)", () => {
@@ -477,15 +474,39 @@ test("cockpit decal: no CPU build while lost, one per window, mesh after restore
   st.lost = true;
   for (let i = 0; i < 50; i++) assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), null);
   assert.equal(st.tex, 0, "no build while the context is lost");
-  st.lost = false; st.nullMesh = true;
-  for (let i = 0; i < 50; i++) assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), null);
-  assert.equal(st.tex, 1, "a null outside a loss builds once, not per call");
-  st.lost = true; P.CarMesh.getCockpitDecalMesh(parts, team.id);
   st.lost = false; st.nullMesh = false;
   const m = P.CarMesh.getCockpitDecalMesh(parts, team.id);
   assert.ok(m, "the getter returns the mesh once createTexMesh does");
   assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), m);
-  assert.equal(st.tex, 2);
+  assert.equal(st.tex, 1);
+});
+
+// #13098 m1: a null while ctxLost() still reads false (GLX's createMesh tests gl.isContextLost() first) was held
+// as `false`, and `false === _lostNow()` answered the cached null forever if no getter ran during the loss.
+test("mirror fallback and cockpit decal: a not-lost null is retried, not held (#13098 m1)", () => {
+  const { CarMesh } = load();
+  const { st, gfx } = lossGfx();
+  CarMesh.init(gfx);
+  st.nullMesh = true;
+  assert.equal(CarMesh.getMirrorFallback(Q1, true), null, "createMesh returns null once, not lost");
+  st.nullMesh = false;
+  const m = CarMesh.getMirrorFallback(Q1, true);
+  assert.ok(m, "the second call returns the mesh");
+  assert.equal(st.built, 2);
+  assert.equal(CarMesh.getMirrorFallback(Q1, true), m, "then a cache hit");
+  assert.equal(st.built, 2);
+
+  const P = loadReal({ shade: true });
+  const { team, parts } = factoryParts(P);
+  const L = lossGfx();
+  P.CarMesh.init(L.gfx);
+  L.st.nullMesh = true;
+  assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), null);
+  L.st.nullMesh = false;
+  const d = P.CarMesh.getCockpitDecalMesh(parts, team.id);
+  assert.ok(d, "the decal's second call returns the mesh");
+  assert.equal(P.CarMesh.getCockpitDecalMesh(parts, team.id), d);
+  assert.equal(L.st.tex, 2);
 });
 
 test("CarMesh no longer re-exports CockpitRig.wheelFinishPass (#12479 R12)", () => {
