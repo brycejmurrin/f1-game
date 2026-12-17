@@ -117,3 +117,39 @@ test("renderClock refuses a non-finite t and keeps G.skyT", async () => {
     assert.equal(G.skyHold, false);
   } finally { g.close(); }
 });
+
+// #13022 m1: a non-numeric view() radius/zoom/fov (and dolly fov, roadside lookAhead) wrote a NaN G.dbgCam.
+test("view()/dolly()/roadside() refuse a non-numeric camera argument and leave G.dbgCam alone", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    const A = g.apex, G = g.G;
+    const ok = A.view({ s: 0.5, radius: 120 });
+    assert.ok(ok && Array.isArray(ok.eye) && ok.eye.every(Number.isFinite), "a valid view() no longer places the camera");
+    const before = JSON.stringify(G.dbgCam);
+    for (const [call, args] of [
+      ["view", [{ s: 0.5, radius: "x" }]], ["view", [{ s: 0.5, zoom: "far" }]], ["view", [{ zoom: NaN }]],
+      ["view", [{ s: 0.5, side: 1, dist: "x" }]], ["view", [{ s: 0.5, side: "x" }]], ["view", [{ eye: [0, 20, 0], target: [0, 0, 0], fov: "wide" }]],
+      ["dolly", [0.5, 0, 0, 5, { fov: "x" }]], ["roadside", [0.5, 1, 10, 2.5, { lookAhead: "x" }]],
+    ]) {
+      const r = A[call](...args);
+      assert.equal(r && r.ok, false, `${call}(${JSON.stringify(args)}) did not refuse`);
+      assert.equal(r.error, "bad_argument");
+      assert.equal(JSON.stringify(G.dbgCam), before, `${call}(${JSON.stringify(args)}) changed G.dbgCam`);
+    }
+  } finally { g.close(); }
+});
+
+// #13022 m2: +"" is 0, so projTest("") sampled lap 0 and groundY(f, "") read the centreline.
+test("projTest(\"\") and groundY(f, \"\") refuse an empty-string argument", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    const A = g.apex;
+    for (const r of [A.projTest(""), A.projTest(0.5, ""), A.groundY(0.5, ""), A.groundY("", 0), A.groundY(0.5, null)]) {
+      assert.equal(r && r.ok, false, "an empty / null argument did not refuse");
+      assert.equal(r.error, "bad_argument");
+    }
+    assert.ok(Number.isFinite(A.projTest(0.5, 2).s), "a valid projTest() no longer samples");
+    assert.ok(Number.isFinite(A.projTest().s), "projTest() with no frac must keep its lap-0 default");
+    assert.notEqual(A.groundY(0.5, 0).ok, false, "a valid groundY() refused");
+  } finally { g.close(); }
+});

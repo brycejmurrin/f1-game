@@ -42,7 +42,8 @@ orientation you get.
 
 ## How to search
 
-- A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp:
+- A named JS symbol (`Name`, `Head.member`, `G.x`) goes to apex-lsp. The tool
+  arrives deferred: load it first with ToolSearch `select:mcp__apex-lsp__lsp`.
   `lsp {op: "symbols"}` finds it, then `lsp {op: "definition"}`, `lsp {op: "references"}` or
   `lsp {op: "callers"}` (ONE-based positions). Use Grep for text, comments and CSS.
 - Match the thoroughness the caller names. **quick**: one to three targeted

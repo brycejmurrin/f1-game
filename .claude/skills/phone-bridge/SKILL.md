@@ -48,7 +48,8 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
   `ApexBridge` handler), so a bad arg fails here, not while Bryce holds the game in front. It opens a browser, so a
   subagent hands the bodies to its parent for this (AGENTS.md rule 10).
 - Send one command and wait for its reply: `node tools/bridge/send.mjs --issue <n> --by <driver> --cmd '<json>' --wait`
-  (`--dry-run` prints the fence only). It refuses a `cmd` (or `batch` step) not in the page's `CMDS`, writes the
+  (`--dry-run` prints the fence only). It refuses a `cmd` (or `batch` step) not in the page's `CMDS` (names only, even
+  under `--dry-run`: args such as `nav.to` are checked on the page, so rehearse them above), writes the
   ` ```apex-cmd ` fence with `by`, matches the OWNER reply on `re`, and flags a truncated value. Send `by` even with no
   lease: a lease added mid-run then still holds. Only one fence per comment is read; use `batch` for several steps.
   Fallback: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/comments -F body=@scratch/<file>` with that fence

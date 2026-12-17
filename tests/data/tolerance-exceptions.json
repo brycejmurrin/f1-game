@@ -272,6 +272,60 @@
       "reason": "#13158 m5: GameStore.store.get(\"raceLine\", 0) answers with the caller's own 0 once forgetStored drops the key, so the assertion read back the test's default and proved nothing; the live assist read from the sim stays asserted (PR #13243)."
     },
     {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await done, true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.ok(yields >= 2, \"waited across yields while uploading\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(await p, false, \"stale abort leaves unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
+      "line": "assert.equal(timed, false, \"zero timeout exits unsettled\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m1): LazyBundles.awaitPackSettled had no production caller and a microtask-spin default, so it is deleted; nothing is left to assert. loading-screen-pack-gate.test.mjs still pins that startRaceBody never awaits a pack settle."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(Object.isFrozen(ev.NAMES), true);",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.PREFIX, \"apex:\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual(Object.keys(ev.NAMES).sort(), [",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.equal(ev.NAMES.gfxLive, \"apex-gfx-live\");",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
+      "file": "tests/unit/apex-events-names.test.mjs",
+      "line": "assert.deepEqual([...values].sort(), [...WIRE].sort());",
+      "removed": true,
+      "reason": "Dropped with the code (#13024 m2): ApexEvents.NAMES had no production reader and is deleted from js/core/scopes.js. The wire list lives on as WIRE in this test, whose js/ scan still fails on an unlisted or unused app event name."
+    },
+    {
       "file": "tests/unit/key-binds.test.mjs",
       "line": "assert.match(game, /\\$\\(\"pm-quick-doors\"\\)\\.insertBefore\\(Object\\.assign\\(document\\.createElement\\(\"button\"\\), \\{ id: \"pm-recover\", type: \"button\", textContent: \"RECOVER CAR\", onclick: \\(\\) => \\{ setPaused\\(false\\); Input\\.requestRecover\\(\\); \\} \\}\\), \\$\\(\"pm-checkpoint\"\\)\\)/",
       "removed": true,

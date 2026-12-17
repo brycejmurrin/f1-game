@@ -51,7 +51,7 @@ test("select-specs routes the resolver and any dated export to the four specs th
 // #7607 (#7404 row 7): a test that wants his CURRENT profile reads it through the resolver, so a superseded export
 // is never read as "live" and can be deleted. Only the deliberately pinned history may be named by its date.
 test("no test or tool names a dated export by path except the pinned history and the newest", () => {
-  const PINNED = new Set(["2026-11-09", "2026-11-10"]);   // nov10 legacy profile, scale-defaults; see bryce-phone.mjs
+  const PINNED = new Set(["2026-11-09", "2026-11-10", "2026-11-26"]);   // nov10 legacy profile, scale-defaults, nov26 measured pins; see bryce-phone.mjs
   const newest = newestLiveExport().match(/(\d{4}-\d{2}-\d{2})/)[1];
   const self = path.join("tests", "unit", "live-export-resolver.test.mjs");
   const hits = [];
