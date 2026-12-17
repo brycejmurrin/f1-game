@@ -2,8 +2,9 @@
  *
  * js/data/real-race-tab.js turns nine OpenF1 bodies into the compact script
  * js/race/real-race.js replays. The fixture is the 2026 Azerbaijan GP as
- * OpenF1 published it (tests/fixtures/openf1-baku-2026-race.json, trimmed to
- * the fields the builder reads): 22 drivers, 51 laps, two safety-car windows,
+ * OpenF1 published it (tests/fixtures/openf1-baku-2026-race.json; pits and laps
+ * are raw rows re-recorded 2026-12-17, #13167, see its `_provenance`; the other
+ * bodies are trimmed to the fields the builder reads): 22 drivers, 51 laps, two safety-car windows,
  * seven retirements. The things that matter, in order:
  *
  *  1. THE GRID IS THE PRE-START SNAPSHOT, not the classification — OpenF1 has
@@ -1085,6 +1086,24 @@ test("race scripts read lane_duration after OpenF1 removes pit_duration", () => 
     { driver_number: 63, lap_number: 36, pit_duration: 23.4 }];
   const script = host(D.build(raw, findTeam, TRACKS));
   assert.deepEqual(script.drivers.find((d) => d.num === 63).pitDur, [22.2, 23.4]);
+});
+
+test("the recorded Baku pit rows carry lane_duration, and the replay uses it over a drifted legacy pit_duration", () => {
+  // #13167: the fixture's pits are the raw OpenF1 rows (both keys, equal today), so the replay runs the field the
+  // builder reads first. Drifting every recorded pit_duration proves which operand wins on all 36 real stops.
+  assert.ok(FIXTURE.pits.length >= 30 && FIXTURE.pits.every((p) => typeof p.lane_duration === "number"),
+    "the recording carries OpenF1's lane_duration on every stop");
+  const { D, findTeam } = load();
+  const raw = host(FIXTURE);
+  for (const p of raw.pits) p.pit_duration = p.lane_duration + 50;
+  const script = host(D.build(raw, findTeam, TRACKS));
+  let stops = 0;
+  for (const d of script.drivers) {
+    const want = FIXTURE.pits.filter((p) => p.driver_number === d.num).map((p) => p.lane_duration);
+    assert.deepEqual(d.pitDur || [], want, `driver ${d.num}: pitDur is the recorded lane_duration`);
+    stops += want.length;
+  }
+  assert.ok(stops >= 30, `the recorded stops reached the script (${stops})`);
 });
 
 test("complete timing covers every classified distance, including retired and explicitly untimed laps", () => {
