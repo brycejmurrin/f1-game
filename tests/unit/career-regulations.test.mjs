@@ -85,13 +85,13 @@ test("a ban takes the DEAREST options, is derived from the catalog, and never ta
     assert.ok(banned.size >= era.cats.length * Regulations.BAN_TOP,
       `${era.id} takes at least BAN_TOP from each of its categories`);
     for (const cat of Parts.CATALOG) {
-      const hit = cat.options.filter((o) => banned.has(o.id));
+      const hit = cat.options.filter((o) => banned.has(Regulations.banKey(cat.id, o.id)));
       if (!era.cats.includes(cat.id)) {
         assert.equal(hit.length, 0, `${era.id} must not touch ${cat.id}`);
         continue;
       }
       // Every banned option outprices every surviving priced one.
-      const kept = cat.options.filter((o) => !banned.has(o.id) && (o.cost || 0) > 0);
+      const kept = cat.options.filter((o) => !banned.has(Regulations.banKey(cat.id, o.id)) && (o.cost || 0) > 0);
       for (const b of hit) for (const k of kept)
         assert.ok((b.cost || 0) >= (k.cost || 0),
           `${era.id}/${cat.id}: ${b.id} (${b.cost}) should outprice kept ${k.id} (${k.cost})`);
@@ -115,7 +115,7 @@ test("NO ERA EVER EMPTIES A CATEGORY — _resolve() always has somewhere to fall
   for (const era of Regulations.ERAS) {
     const banned = Regulations.bannedIds(era.id);
     for (const cat of Parts.CATALOG) {
-      const legal = cat.options.filter((o) => !banned.has(o.id));
+      const legal = cat.options.filter((o) => !banned.has(Regulations.banKey(cat.id, o.id)));
       assert.ok(legal.length > 0, `${era.id} left ${cat.id} with nothing legal`);
       assert.ok(legal.some((o) => o.id === Parts.DEFAULTS[cat.id]),
         `${era.id} must leave ${cat.id}'s DEFAULT legal — it is the fallback`);
@@ -158,7 +158,7 @@ test("the factory CACHE cannot serve a pre-regulation build", () => {
   const regulated = Parts.getFactorySetup(team);
   const banned = Regulations.bannedIds(era.id);
   for (const cat of era.cats)
-    assert.ok(!banned.has(regulated[cat]),
+    assert.ok(!banned.has(Regulations.banKey(cat, regulated[cat])),
       `${team.id} is still fitting a banned ${cat} — the cache served a stale build`);
   assert.notEqual(Parts.legalityKey(), "", "the ruleset identifies itself to the cache");
   Parts.setLegality(null, "");
@@ -169,14 +169,14 @@ test("a banned option resolves to something legal rather than throwing or sticki
   const { Parts, Teams, Regulations } = load();
   const team = Teams.LIST.find((t) => Teams.isReal(t));
   const era = Regulations.ERAS.find((e) => e.cats.length);
-  const banned = [...Regulations.bannedIds(era.id)];
-  const cat = Parts.CATALOG.find((c) => c.options.some((o) => o.id === banned[0]));
-  const setup = { [cat.id]: banned[0] };
+  const [catId, optId] = [...Regulations.bannedIds(era.id)][0].split(":");
+  const cat = Parts.CATALOG.find((c) => c.id === catId);
+  const setup = { [cat.id]: optId };
 
   Parts.setLegality(Regulations.legalityFor(era.id), era.id);
   const res = Parts.resolveSetup(setup, team);
   assert.ok(res.setup[cat.id], "the category still resolves to something");
-  assert.notEqual(res.setup[cat.id], banned[0], "and it is not the banned option");
+  assert.notEqual(res.setup[cat.id], optId, "and it is not the banned option");
   assert.ok(Number.isFinite(res.cost), "the build still prices");
   Parts.setLegality(null, "");
 });
@@ -218,7 +218,7 @@ test("next-era impact preview preserves inventory and active legality with resol
   const banned = Regulations.bannedIds("powertrain");
   const fitted = {};
   for (const cat of Parts.CATALOG) {
-    const opt = cat.options.find((o) => banned.has(o.id));
+    const opt = cat.options.find((o) => banned.has(Regulations.banKey(cat.id, o.id)));
     if (opt) fitted[cat.id] = opt.id;
   }
   const data = { team: team.id, fitted, owned: Object.values(fitted), year: 2029 };
@@ -247,7 +247,7 @@ test("bannedIds result is read-only: mutating it cannot change the next result (
   assert.throws(() => first.add("not-a-part"), { name: "TypeError" });
   assert.throws(() => first.clear(), { name: "TypeError" });
   assert.deepEqual([...Regulations.bannedIds("powertrain")].sort(), before);
-  assert.equal(Regulations.isLegal(victim, "powertrain"), false);
+  assert.equal(Regulations.isLegal(...victim.split(":"), "powertrain"), false);
   const open = Regulations.bannedIds("open");
   assert.throws(() => open.add("x"), { name: "TypeError" });
   assert.equal(Regulations.bannedIds("open").size, 0);
@@ -261,22 +261,20 @@ test("the open era's empty ban set is cached: two calls return the same object (
   assert.strictEqual(Regulations.bannedIds("powertrain"), Regulations.bannedIds("powertrain"));
 });
 
-test("#11603 H5: every id an era bans names ONE option across the whole catalog (bans key on the bare id)", () => {
-  // bannedIds / isLegal / legalityFor key on opt.id alone. Ids such as `standard`, `sport`,
-  // `stock` and `medium` repeat across categories, so banning one would silently ban its
-  // namesake in every other category. Today the cost-0 filter and the cost ladder keep
-  // every banned id unique; a repriced catalog that breaks that must fail here.
+test("#12894 R2: a ban on one category's option id leaves the same id in another category legal", () => {
+  // `sport` names a suspension option and a brakes option. Reprice suspension's to
+  // the top of its ladder (before the first bannedIds read caches the era) so the
+  // AERO RESET era bans it; the brakes `sport` must stay legal.
   const { Parts, Regulations } = load();
-  const homes = new Map();
-  for (const cat of Parts.CATALOG) for (const o of cat.options) {
-    if (!homes.has(o.id)) homes.set(o.id, new Set());
-    homes.get(o.id).add(cat.id);
-  }
-  assert.ok([...homes.values()].some((s) => s.size > 1), "the catalog does repeat ids, so the invariant bites");
-  for (const era of Regulations.ERAS) {
-    for (const id of Regulations.bannedIds(era.id)) {
-      const cats = [...(homes.get(id) || [])];
-      assert.equal(cats.length, 1, `era ${era.id} bans "${id}", which names options in ${cats.join(", ")}`);
-    }
-  }
+  const opt = (catId) => Parts.CATALOG.find((c) => c.id === catId).options.find((o) => o.id === "sport");
+  const susp = opt("suspension"), brakes = opt("brakes");
+  assert.ok(susp && brakes, "the catalog repeats `sport` across suspension and brakes");
+  Object.assign(susp, { cost: 9999, cornering: 1.5 });
+  const era = Regulations.ERAS.find((e) => e.cats.includes("suspension") && !e.cats.includes("brakes"));
+  assert.ok(Regulations.bannedIds(era.id).has(Regulations.banKey("suspension", "sport")), "suspension sport is banned");
+  assert.equal(Regulations.isLegal("suspension", "sport", era.id), false);
+  assert.equal(Regulations.isLegal("brakes", "sport", era.id), true, "brakes sport stays legal");
+  const legal = Regulations.legalityFor(era.id);
+  assert.equal(legal(susp), false);
+  assert.equal(legal(brakes), true, "the Parts predicate keeps brakes sport legal");
 });

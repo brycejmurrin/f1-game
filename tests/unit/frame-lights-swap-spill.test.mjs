@@ -182,3 +182,45 @@ test("emit mode: tailStart names the first tail record, as an integer", () => {
   assert.equal(frame.tailStart, frame.lights.length / 15 - 2);
   assert.equal(frame.lights[frame.tailStart * 15 + 2], 500 - 2.4, "the first tail record is the player's");
 });
+
+// Issue #12850 R1 (#12688): frame.glowLights is written only by
+// appendCarTailLights on the flood path. `frame` outlives a night->day flip, so
+// the per-frame reset in renderLightingPrep must clear it too, or the
+// hasAlwaysLamps branch halos and the plain-else branch road-spills the stale
+// night set in daylight. Runs game.js's own lamp-branch region in a VM.
+test("glowLights is cleared when the frame leaves the flood path (#12850)", async () => {
+  const { symbolSource, GAME_REL } = await import("../helpers/game-source.mjs");
+  const fn = symbolSource("function renderLightingPrep(");
+  const a = fn.indexOf("const _floodActive = isFloodActiveSession();"), b = fn.indexOf("// Studio rig override");
+  assert.ok(a > 0 && b > a, "lamp-branch region found in renderLightingPrep");
+  const lamp = [0, 8, 0, 1, 1, 1, 40, 0, -1, 0, -1, 0, 0, 0, 1];
+  const ctx = vm.createContext({
+    Math, flood: true,
+    frame: { sunColor: [0.1, 0.1, 0.1], sunDir: [0, -1, 0] },
+    LT: { floodDay: 0, lampLevel: 1, lampTemp: 0, perChunkLights: 0, lampBake: 1, tailLightEmit: 0 },
+    gfx: { hasLampBake: true }, GfxQuality: { feature: () => false }, PerfGov: { autoTier: () => 0, autoShed: () => 0 },
+    player: { s: 0 }, _studioRig: false, _perChunkOff: false, raceTimeOfDay: "night",
+    clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    track: { _lights: lamp, _alwaysLights: lamp, hasAlwaysLamps: false },
+    buildTrackLights: () => lamp, LampBake: { forTrack: () => ({ bake: 1 }), budget: () => 0 },
+    _floodRGB: [0, 0, 0], _alRGB: [0, 0, 0], _lightFwd: [0, 0, 1], camTgt: [0, 0, 1], camEye: [0, 0, 0],
+  });
+  vm.runInContext(`
+    function isFloodActiveSession() { return flood; }
+    function setFrameLights() { frame.lights = [1]; }
+    function appendCarTailLights() { frame.glowLights = frame.lights.concat([2]); frame.tailCount = 1; }
+    function lampRegion() {\n${fn.slice(a, b)}\n}`, ctx, { filename: absSrc(GAME_REL) });
+  const run = (isFlood, always) => { ctx.flood = isFlood; ctx.track.hasAlwaysLamps = always; vm.runInContext("lampRegion()", ctx); };
+  run(true, false);
+  assert.ok(Array.isArray(ctx.frame.glowLights), "the flood path sets glowLights (tail halos)");
+  assert.ok(ctx.frame.lampBake, "the flood path sets the baked lamp pools");
+  run(false, true);
+  assert.equal(ctx.frame.glowLights, null, "hasAlwaysLamps branch: no stale night glow set");
+  assert.equal(ctx.frame.lampBake, null, "hasAlwaysLamps branch: no stale lamp bake");
+  run(true, false);
+  assert.ok(ctx.frame.glowLights, "flood again");
+  run(false, false);
+  assert.equal(ctx.frame.glowLights, null, "plain-else branch: no stale night glow set");
+  assert.equal(ctx.frame.lampBake, null, "plain-else branch: no stale lamp bake");
+  assert.equal(ctx.frame.lights, null);
+});
