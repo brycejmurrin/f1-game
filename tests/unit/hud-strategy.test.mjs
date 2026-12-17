@@ -1,6 +1,7 @@
 /* hud-strategy — the opt-in STRATEGY panel's pure core (js/ui/hud-strategy.js):
    tyre laps / pit loss / next stop formatting and the undercut rule, plus a
-   fake-DOM tick that shows it only in a wear race and reads only. */
+   fake-DOM tick that shows it only in a wear race and reads only; and, at the end, the
+   panel and the DAMAGE chip painted through the real js/ui/hud.js tick (#13173). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,6 +10,9 @@ import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-strategy.js"), "utf8");
 
@@ -303,4 +307,153 @@ test("tick with isOn() false builds no root: no rows, no createElement, the host
   assert.equal(root.hidden, false);
   S.tick(G, p);
   assert.equal(root.children.length, 5, "and not rebuilt");
+});
+
+// ---------------------------------------------------------------------------
+// hud.js GLUE (#13173 m1, test-audit T2 row 3). Everything above loads hud-strategy.js alone, and
+// hud-feel.test.mjs stubs HudDamage and HudStrategy, so nothing failed if updateHud stopped calling
+// either. Below, the real js/ui/hud.js runs on mini-dom with the real js/race/damage.js,
+// js/ui/hud-damage.js and js/ui/hud-strategy.js beside it (the hud-feel harness shape) and the test reads
+// the painted #hud-damage and #hud-strat. Breaks that must turn these red: drop updateHud's
+// `HudDamage.sync(player)` call, or its `dep.HudStrategy?.tick?.(…)` one. (The DAMAGE chip's glue lives
+// here too: one harness, one file.)
+const readRoot = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+const srcVar = (p) => readRoot(p).replace(/^const\b/gm, "var");
+const IDLE_RPM = 5000, MAX_RPM = 15000;
+// The shell's static chip and panel, from index.html itself (mini-dom makes ids on demand, empty).
+const SHELL = readRoot("index.html");
+const DAMAGE_HTML = /<div id="hud-damage"[^>]*>[\s\S]*?<\/div>/.exec(SHELL)[0];
+const DAMAGE_PARTS = [...DAMAGE_HTML.matchAll(/data-part="(\w+)"/g)].map((m) => m[1]);
+
+function bootHud() {
+  const dom = makeDom();
+  const rawCreate = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const el = rawCreate(tag);
+    if (String(tag).toLowerCase() === "canvas") el.getContext = () => canvasCtx({});
+    return el;
+  };
+  const sb = {
+    Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, WeakSet, RegExp, Date, parseFloat, parseInt, isFinite, Infinity,
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    document: dom.document,
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1,
+    M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
+    PhysicsConsts: { IDLE_RPM, MAX_RPM },
+    PaceMath: { V_FALLBACK: 80 },
+    Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
+    GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
+    TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
+    setTimeout: () => 0, clearTimeout: () => {},
+    performance: { now: () => 1000 },
+  };
+  sb.window = sb;
+  loadDom(sb);
+  withI18n(sb);
+  const run = (p) => vm.runInContext(srcVar(p), sb, { filename: absSrc(p) });
+  for (const p of ["js/ui/cvd-palette.js", "js/ui/live-region.js", "js/ui/hud-skin.js", "js/ui/hud-minimap.js",
+    "js/ui/hud-radio-lane.js", "js/ui/hud-readouts.js", "js/race/race-control.js", "js/ui/hud-fit.js",
+    // The two panels under test, real (hud-feel stubs both).
+    "js/race/damage.js", "js/ui/hud-damage.js", "js/ui/hud-strategy.js",
+    "js/ui/hud.js", "js/race/overtake-mode.js"]) run(p);
+
+  const $ = (id) => dom.byId(id);
+  const damage = $("hud-damage"), strat = $("hud-strat");
+  damage.hidden = / hidden>/.test(DAMAGE_HTML);
+  strat.hidden = /<div id="hud-strat"[^>]* hidden>/.test(SHELL);
+  for (const part of DAMAGE_PARTS) { const el = dom.makeElement("rect"); el.setAttribute("data-part", part); damage.appendChild(el); }
+  if (DAMAGE_HTML.includes("data-dmg-text")) { const t = dom.makeElement("span"); t.setAttribute("data-dmg-text", ""); damage.appendChild(t); }
+  $("minimap").getContext = () => canvasCtx({});
+  const els = {
+    pos: $("hud-pos"), lap: $("hud-lap"), time: $("hud-time"), best: $("hud-best"),
+    speed: $("hud-speed-n"), energy: $("hud-energy-fill"), ot: $("hud-ot"), aero: $("hud-aero"),
+    btnOT: $("btn-ot"), btnAero: $("btn-aero"), btnBoost: $("btn-boost"),
+    gapA: $("hud-gap-ahead"), gapB: $("hud-gap-behind"), hudSectors: $("hud-sectors"),
+    flag: $("hud-flag"), minimap: $("minimap"), gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
+    announceLive: $("announce-live"),
+  };
+  const player = {
+    team: { id: "t1", color: [1, 0, 0] }, code: "YOU", rank: 1, lap: 2, lapTime: 12, best: Infinity,
+    speed: 50, energy: 0.5, gear: 3, rpm: IDLE_RPM, boostOn: false, tyre: { code: "M" },
+    otT: 0, otArmed: false, otE: 0, otEarned: false, aeroX: 0, xArmed: false, s: 10, prog: 10, retired: false,
+  };
+  const G = {
+    els, player, cars: [player], ranked: [player], timeTrial: false, state: "race",
+    lapsTarget: 20, track: { map: [[0, 0], [0.5, 0.5], [1, 1]], total: 1000, def: {} },
+    sectorLast: [null, null, null], sectorBests: [Infinity, Infinity, Infinity], fieldSectorBests: [Infinity, Infinity, Infinity],
+    aeroZones: [{}], ttRecord: Infinity,
+    fmtTime: (t) => (isFinite(t) && t > 0 ? t.toFixed(2) : "-"),
+    dashKph: (v) => v * 3.6, vTop: () => 90, otEnabled: () => true, cssCol: () => "#f00",
+    // A wear race with a one-stop plan: the STRATEGY panel's three model reads.
+    tyres: { on: () => true, spent: () => 0.3, lapsLeft: () => 12.4 },
+    pits: { planInfo: () => ({ next: 4, code: "H", stops: 1, lapsToStop: 2 }), lossS: () => 21.4,
+      cue: () => null, commitFrac: () => 0, info: () => ({}) },
+  };
+  const hud = sb.GameHud.create(G);
+  // mini-dom has no descendant combinator: the row by data-k, then its <b> value.
+  const stratRow = (k) => strat.querySelector(`[data-k="${k}"]`)?.querySelector("b")?.textContent ?? null;
+  return { sb, G, player, damage, strat, stratRow, tick: () => hud.updateHud(true) };
+}
+
+test("index.html's chip carries the parts and the text slot hud-damage.js paints", () => {
+  assert.deepEqual(DAMAGE_PARTS.filter((p) => p !== "body").sort(), ["floor", "fwL", "fwR", "knock", "rw"]);
+  assert.ok(DAMAGE_HTML.includes("data-dmg-text"));
+});
+
+test("a front-wing hit reaches #hud-damage through hud.js's tick (HudDamage.sync is called)", () => {
+  const { sb, player, damage, tick } = bootHud();
+  tick();
+  assert.equal(damage.hidden, true, "an undamaged car shows no chip");
+  const r = sb.Damage.apply(sb.Damage.get(player), 3, -0.5, 0.5);   // nose, left of centre: the left wing half
+  assert.ok(r.fwL > r.fwR && r.fwL >= 0.15 && !r.knock, `the hit lands on FW L, no knock (fwL ${r.fwL})`);
+  tick();
+  assert.equal(damage.hidden, false, "hud.js's tick un-hides the chip");
+  assert.equal(damage.querySelector("[data-dmg-text]").textContent, `FW L ${Math.round(r.fwL * 10) * 10}%`);
+  assert.equal(damage.querySelector('[data-part="fwL"]').getAttribute("data-lvl"), String(sb.HudDamage.level(r.fwL)));
+  assert.match(damage.getAttribute("aria-label"), /front wing left \d+%/);
+});
+
+test("HUD ELEMENTS › DAMAGE off: hud.js skips the sync, so the chip is never painted", () => {
+  const { sb, player, damage, tick } = bootHud();
+  sb.HudElements = { isOn: (id) => id !== "damage" };
+  sb.Damage.apply(sb.Damage.get(player), 3, -0.5, 0.9);
+  tick(); tick();
+  assert.equal(damage.hidden, true, "the gate is hudShown('damage') in updateHud");
+  assert.equal(damage.querySelector("[data-dmg-text]").textContent, "", "no text built");
+  sb.HudElements = { isOn: () => true };
+  tick();
+  assert.equal(damage.hidden, false, "back on: the next tick paints the damage already booked");
+});
+
+test("the STRATEGY panel's rows are built and filled through hud.js's tick (HudStrategy.tick is called)", () => {
+  const { strat, stratRow, tick } = bootHud();
+  assert.equal(strat.hidden, true, "index.html ships #hud-strat hidden");
+  tick();
+  assert.equal(strat.hidden, false, "a wear race shows the panel");
+  assert.equal(stratRow("tyre"), "M 12 L");
+  assert.equal(stratRow("loss"), "21 s");
+  assert.equal(stratRow("next"), "L4 H");
+  assert.match(strat.getAttribute("aria-label"), /tyres M 12 L, pit loss 21 s, next stop L4 H/);
+});
+
+test("STRATEGY reads the plan hud.js already built this tick (pitReadouts), not a second planInfo", () => {
+  const { G, stratRow, tick } = bootHud();
+  let plans = 0;
+  const plan = G.pits.planInfo;
+  G.pits.planInfo = (...a) => { plans++; return plan(...a); };
+  tick();
+  assert.equal(stratRow("next"), "L4 H");
+  assert.equal(plans, 1, "one planInfo per tick: hud.js hands its readouts to HudStrategy.tick");
+});
+
+test("STRATEGY hidden by HUD ELEMENTS, or no tyre wear: the panel stays hidden and builds no rows", () => {
+  const { sb, G, strat, stratRow, tick } = bootHud();
+  sb.HudElements = { isOn: (id) => id !== "strat" };
+  tick();
+  assert.equal(strat.hidden, true);
+  assert.equal(stratRow("tyre"), null, "an off panel builds no rows (#13112)");
+  sb.HudElements = { isOn: () => true };
+  G.tyres.on = () => false;
+  tick();
+  assert.equal(strat.hidden, true, "no wear, no strategy");
 });
