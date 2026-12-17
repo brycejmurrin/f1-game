@@ -241,7 +241,6 @@ var ErsLayer = (function () {
   function deployLevel() { return deployG ? +deployG.gain.value : 0; }
   function harvestLevel() { return harvestG ? +harvestG.gain.value : 0; }
   function sustainLevel() { return sustainG ? +sustainG.gain.value : 0; }
-  function cueCount() { return cueFired | 0; }
   function builds() { return built | 0; }
 
   function inspect() {
@@ -262,8 +261,7 @@ var ErsLayer = (function () {
   const layerHooks = { order: 30, idle(on) { idle(on); } };
   publishAudioLayer("ers", layerHooks);
   const api = {
-    attach, detach, silence, update, cueBoost, inspect, attached, idle,
-    deployLevel, harvestLevel, sustainLevel, cueCount,
+    attach, detach, silence, update, cueBoost, inspect, idle, deployLevel,
     // Test seams only (tests/unit/ers-audio-layer.test.mjs); no js/ or tools/ reader (#10299 m2).
     _test: Object.freeze({ builds, deployHz, harvestHz, isLive }),
   };
