@@ -45,6 +45,7 @@ A Codex thread may orchestrate in parallel with Claude or as the fallback when C
   (`tools/env/codex-login.mjs`) and a Codex Cloud environment for the repo; never write the login into the repo or a log.
   One call does it: `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <b>] [--dry-run]` (claim, admit
   cap, exec, task URL into the claim, release on a failed launch; `--status` maps claims to `codex cloud list`).
+- **One checkpoint** = `node tools/ci/orch-cycle.mjs --host codex` as one background job when Bryce types `tick`; its rotation record on #1780 is an ```` ```orchestrator ```` block with `session: codex:<thread-or-task-id>`, which `orch-restore` and `brief.mjs orchestrator` list but never route a `send_message` to.
 - **A read-only helper inside the turn** = a native subagent from `.codex/agents` (verifier, hunter, triage, reviewer).
 - **Steer a running worker** = GitHub only (Hand-off `next:` or an `orchestrator:` PR comment): the CLI cannot
   message a cloud task.
