@@ -315,6 +315,22 @@ test("host ingress buckets match the handler gates: QUALI+QLIVE share one, each 
   assert.equal(host.stats().wireDrops.rate, 1);
 });
 
+test("a host session alone caps LAP at its RATES row; NetPlay needs no second bucket (#12890 N5)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(8) });
+  const host = NetSession.create({ transport: tb, role: "host" });
+  assert.equal(host.wireRole, "host", "NetPlay reads wireRole to skip its role-less fallback gate");
+  let laps = 0;
+  host.onEvent("lap", () => laps++);
+  const limit = NetWire.RATES.lap.host;
+  assert.equal(limit, 4, "five LAP frames in one window is one over the host cap");
+  for (let i = 0; i < 5; i++) ta.send("event", JSON.stringify({ t: "lap", d: { lap: i + 1, time: 80 + i, code: "D1" } }));
+  host.pump(10);
+  assert.equal(laps, limit);
+  assert.equal(host.stats().wireDrops.rate, 1);
+  const [, td] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(9) });
+  assert.equal(NetSession.create({ transport: td }).wireRole, null, "a role-less session keeps NetPlay's fallback gate");
+});
+
 test("events survive a lossy link because they ride the reliable channel", () => {
   // Lap times and race settings cannot be dropped. 60% loss on the state
   // channel must not touch them.
