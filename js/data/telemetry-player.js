@@ -2,6 +2,10 @@
 const DataTelemetryPlayer = (function () {
   "use strict";
 
+  // Longest wall-clock step one playback frame may advance, in seconds: a slow
+  // 5 fps device still plays in real time, a stall advances at most this much.
+  const MAX_STEP = 0.25;
+
   function create({ el, cssColor }, renderer) {
     const { clamp, laneRole, summaryTime, signed, summaryValue, dcode, drsOpen, sampleAt, rowSample,
             chartLeft, PADR, distAtT, timeAtDist, speedUnit, speedValue, speedText } = DataTelemetryModel;
@@ -495,7 +499,9 @@ const DataTelemetryPlayer = (function () {
       view._raf = requestAnimationFrame(function step(ts) {
         if (!view.playing) return;
         if (!document.hidden) {
-          const dt = view._last ? Math.max(0, (ts - view._last) / 1000) : 0;
+          // A main-thread stall (GC, a long task) is not playback time: clamp the
+          // step so the cursor cannot leap seconds ahead or past the lap end (#13140 m1).
+          const dt = view._last ? Math.min(MAX_STEP, Math.max(0, (ts - view._last) / 1000)) : 0;
           view._last = ts;
           let nt = (view.cursorT || 0) + dt * view.rate;
           if (nt >= view.tMax) nt = 0;        // loop the lap
@@ -518,6 +524,6 @@ const DataTelemetryPlayer = (function () {
     return { buildTransport, buildBrakingDuel, buildGauges, attachScrub, playAnim, pauseAnim, paintFrame, toggleTrack, updateTextSummary };
   }
 
-  return { create };
+  return { create, MAX_STEP };
 })();
 Object.freeze(DataTelemetryPlayer);
