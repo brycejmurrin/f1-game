@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #<n> (cursor/livery-editor-row-controls-cache): livery-design-editor row ctl cache + #13030 unit spy
+
+`(tree) eagerCodeBytes` 4109415 → **4109439** (+24). Deliberate raise past the absorb: cache pattern-row `button, input` lists in `livery-design-editor.js` and the stub-DOM #13030 drag-sync spy in `livery-design.test.mjs`.
+Fragment: `ratchets.d/cursor--livery-editor-row-controls-cache.json`.
+
 ## 2026-12-16 — PR #12942 (cursor/career-ordinal-starts-12869-c599): #12869 R8/R9 career-guide and save-migrate tests
 
 `(tree) assertPinsAll` 11370 → **11371** (+1). Deliberate raise past the absorb: `#12869 R8` ordinal helper test and `#12869 R9` legacy starts estimate assertions in `career-guide.test.mjs` and `save-migrate.test.mjs`.
