@@ -1421,3 +1421,57 @@ test("ending a replay cannot release another owner's audio and pit mapping on th
   assert.equal(R.audioRetired(car), false);
   assert.equal(R.boxU(car), -1);
 });
+
+// #12888: owner.valid() walked the whole grid per lookup, and rivals audio and pit
+// boxes ask per car per frame while a replay scrubs (O(N²)). One walk per scrub tick.
+test("a scrub tick walks the field once however many per-car audio and pit lookups follow (#12888)", () => {
+  let walks = 0;
+  class CountingCars extends Array {
+    every(...args) { walks++; return super.every(...args); }
+  }
+  const R = boot(), field = CountingCars.from(cars(22));
+  const game = { cars: field, pits: { stopAnim: () => ({ u: 0.5 }) } };
+  const api = R.create(game);
+  for (let k = 0; k < 4; k++) api.sample(k / 4, field);
+  assert.equal(api.beginScrub(false), true);
+  api.apply(0);
+  for (const playing of [true, false]) {
+    if (api.status().scrubPlaying !== playing) api.togglePlay();
+    for (let frame = 0; frame < 3; frame++) {
+      walks = 0;
+      api.tickScrub(1 / 60);
+      for (const c of field) { R.audioRetired(c); R.boxU(c); }
+      assert.ok(walks <= 1, `${playing ? "playing" : "paused"} frame ${frame}: ${walks} field walks`);
+    }
+  }
+  // The cache still sees a replaced field: the next lookup re-walks and the scrub ends.
+  const old = field[0];
+  game.cars = CountingCars.from(cars(22));
+  walks = 0;
+  assert.equal(R.audioRetired(old), false, "a replaced field drops the replay mapping");
+  assert.ok(walks <= 1, `a replaced field re-walks once: ${walks}`);
+  assert.equal(api.tickScrub(1 / 60), true);
+  api.apply(0);
+  assert.equal(api.isScrubbing(), false, "a scrub over replaced cars ends");
+});
+
+test("an in-place swap of a scrubbed car drops its mapping on the next lookup without a field walk (#12888)", () => {
+  let walks = 0;
+  class CountingCars extends Array {
+    every(...args) { walks++; return super.every(...args); }
+  }
+  const R = boot(), field = CountingCars.from(cars(3));
+  const api = R.create({ cars: field, pits: { stopAnim: () => ({ u: 0.5 }) } });
+  field[1].retired = true;
+  api.sample(0, field); api.sample(1, field);
+  assert.equal(api.beginScrub(false), true);
+  api.apply(0);
+  const old = field[1];
+  old.retired = false;
+  assert.equal(R.audioRetired(old), true, "the replay row answers while the car holds its slot");
+  walks = 0;
+  field[1] = cars(1)[0];
+  assert.equal(R.audioRetired(old), false, "the swapped car falls back to its live state");
+  assert.equal(walks, 0, "the slot check, not a walk, caught it");
+  assert.equal(api.apply(0), false, "the next seek ends the scrub");
+});
