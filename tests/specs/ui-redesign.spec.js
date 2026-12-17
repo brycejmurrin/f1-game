@@ -1235,6 +1235,7 @@ test("Learn Grip & Braking lets the player release brake into the force envelope
   await expect(lab.locator("#delivered")).toHaveText("4.2 / 5.6 kN");
   await expect(lab.locator("#utilization")).toHaveText("142.9%");
   await expect(lab.locator("#brakeLimit")).toHaveText("Lateral demand alone exceeds cap");
+  await lab.getByRole("tab", { name: "Predict" }).click();
   await lab.getByRole("button", { name: "8 kN", exact: true }).click();
   await expect(lab.locator("#answer")).toContainText("11.3 kN");
   await lab.getByRole("button", { name: "6 kN", exact: true }).click();

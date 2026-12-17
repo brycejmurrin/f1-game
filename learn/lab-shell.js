@@ -98,6 +98,15 @@ const LabShell = (function () {
       });
       if (focus) tabList[i].tab.focus();
     }
+    // A lab's own focus() into another tab (braking's "Plot the 6 kN limit" focuses the brake slider in Explore)
+    // selects that tab first: a hidden element cannot take focus, so the lab's hand-off would silently fail.
+    const nativeFocus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) {
+      const hidden = this.closest?.(".shell-panel[hidden]");
+      const i = hidden ? tabList.findIndex(t => t.panel === hidden) : -1;
+      if (i >= 0) select(i, false);
+      return nativeFocus.call(this, options);
+    };
     tabs.addEventListener("click", e => {
       const i = tabList.findIndex(t => t.tab === e.target.closest?.(".shell-tab"));
       if (i >= 0) select(i, false);
