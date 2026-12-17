@@ -596,6 +596,8 @@ left the free camera flying (js/input/input.js wires exactly that listener for
 exactly this reason). `js/career/career.js`'s `prizeFor(0)` returned
 `PRIZE[-1]`, i.e. `undefined`, which would make `career.money` NaN for the rest
 of a save — defensive, no caller reaches it today.
+- photo-cam blur release: FIXED (#11762, `bef6f88c`) — `photo-cam.js` adds the
+  `window "blur"` release on open and removes it on close.
 
 **2026-09-22 — the TELEMETRY tab coloured its compare delta backwards. FIXED.**
 `js/data/telemetry.js` computes the compare gauge's delta and the lane board's
