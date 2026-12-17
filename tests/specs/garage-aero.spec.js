@@ -52,7 +52,7 @@ async function waitGarage(page, ms) {
   }, null, { polling: 100, timeout: ms });
 }
 
-async function openGarage(page) {
+async function openGarage(page, keepFlap = false) {
   // Always title → #mb-garage. Re-entry resets the turntable (js/game.js
   // openGarage); short-circuiting when already open left spin=false and failed
   // "AIMS at the rear wing" on harden CI #3233.
@@ -82,6 +82,7 @@ async function openGarage(page) {
     }
   }
   if (lastErr) throw lastErr;
+  if (keepFlap) return;   // the flap-capture test re-enters at a pose it set itself
   await page.evaluate(() => {
     window.__apex.garageAero(false);
     window.__apex.garageStep(1 / 60, 120);   // 2 s of closing: X_CLOSE_RATE reaches 0 well inside it
@@ -133,21 +134,76 @@ test.describe("garage active aero", () => {
   });
 
   test("full travel actually MOVES the wing geometry, by a visible amount", async ({ page }) => {
-    await openGarage(page);
-    const moved = await page.evaluate(() => {
-      // Where each element's leading edge sits at the two ends of the travel —
-      // the same rotation-about-the-pivot the draw applies.
-      // The rear stack shares one pivot, off most elements' chord lines (FIA
-      // C3.11.6), so rotate the design-pose LE about it.
-      const at = (e, d) => {
-        const dy = e.le[1] - e.y, dz = e.le[0] - e.z, c = Math.cos(d), s = Math.sin(d);
-        return [dy * s + dz * c + e.z, dy * c - dz * s + e.y];
-      };
-      return Car3D.aeroFlaps(2, null).map((e) => {
-        const c = at(e, e.zAngle), o = at(e, e.xAngle);
-        return { id: e.id, wing: e.wing, mm: Math.round(Math.hypot(o[0] - c[0], o[1] - c[1]) * 1000) };
+    // Read the DRAWN flap transform (#13158 m4) from the game's own garage
+    // render: drawAeroFlaps (game.js) and its gfx live inside game.js's async
+    // IIFE, so no script can bind them (the old addScriptTag bind left them
+    // undefined on train #13267). What a spec CAN reach is the draw's seams:
+    // gfx IS the GLX global (renderer-boot copies the backend onto it for
+    // specs that patch GLX.* by identity, as parts-mesh-cache does), and a
+    // blend strictly inside (0,1) takes the per-element path, which calls
+    // Car3D.aeroFlaps once and then hands gfx.draw ONE shared world matrix per
+    // element. A frame with dt > 0 steps the ease first, so at ε shut (X off)
+    // or 1-ε open (X on) it lands on the baked rest set and makes no batch:
+    // only the real draw at the pose set here can.
+    const capture = async (open) => {
+      await openGarage(page);
+      const pose = await page.evaluate((open) => {
+        const a = window.__apex;
+        if (open) { a.garageAero(true); a.garageStep(1 / 60, 120); a.garageAero(false); a.garageStep(1e-4, 1); a.garageAero(true); }
+        else { a.garageAero(true); a.garageStep(1e-4, 1); a.garageAero(false); }
+        const batches = [];
+        const flapsOf = Car3D.aeroFlaps, draw = GLX.draw;
+        window.__flapCap = { batches, flapsOf, draw };
+        // Only drawAeroFlaps' own call opens a batch: CarMesh.getAeroFlapSet
+        // (the baked rest set) calls aeroFlaps too, then draws with the model matrix.
+        Car3D.aeroFlaps = function () {
+          const f = flapsOf.apply(this, arguments);
+          const caller = String(new Error().stack || "").split("\n")[2] || "";
+          if (/\bdrawAeroFlaps\b/.test(caller)) batches.push({ flaps: f, draws: [] });
+          else batches.push(null);   // closes any open batch
+          return f;
+        };
+        GLX.draw = function (mesh, m) {
+          const b = batches[batches.length - 1];
+          if (b && m && b.draws.length < 64) b.draws.push({ ref: m, m: Array.from(m) });
+          return draw.apply(this, arguments);
+        };
+        return a.garageAero().aeroX;
+      }, open);
+      if (open) expect(pose, "pose just short of full travel").toBeGreaterThan(0.99);
+      else expect(pose, "pose just off shut").toBeGreaterThan(0);
+      if (!open) expect(pose).toBeLessThan(0.01);
+      try {
+        // Re-enter: the garage door draws one frame at the current pose (the
+        // entry frame on software GL; the turntable loop elsewhere).
+        await openGarage(page, true);
+        await page.waitForFunction(() => window.__flapCap.batches.some((b) => b && b.flaps.length > 0
+          && b.draws.length >= b.flaps.length && b.draws.slice(0, b.flaps.length).every((d) => d.ref === b.draws[0].ref)),
+        null, { polling: 100, timeout: 30_000 });
+      } finally {
+        await page.evaluate(() => { const c = window.__flapCap; if (c) { Car3D.aeroFlaps = c.flapsOf; GLX.draw = c.draw; } });
+      }
+      return page.evaluate(() => {
+        const b = window.__flapCap.batches.find((x) => x && x.flaps.length > 0 && x.draws.length >= x.flaps.length
+          && x.draws.slice(0, x.flaps.length).every((d) => d.ref === x.draws[0].ref));
+        window.__flapCap = null;
+        return b.flaps.map((e, i) => ({ id: e.id, wing: e.wing, le: e.le.slice(), y: e.y, z: e.z, W: b.draws[i].m }));
       });
+    };
+    const shut = await capture(false), open = await capture(true);
+    expect(open.length, "the same flap set drew at both ends").toBe(shut.length);
+    // The design-pose leading edge in the element's own frame (pivot origin),
+    // carried through the drawn matrix: point = u·dy + f·dz + t.
+    const le = (e, W) => {
+      const dy = e.le[1] - e.y, dz = e.le[0] - e.z;
+      return [0, 1, 2].map((k) => W[4 + k] * dy + W[8 + k] * dz + W[12 + k]);
+    };
+    const moved = shut.map((e, i) => {
+      const c = le(e, e.W), o = le(open[i], open[i].W);
+      return { id: e.id, wing: e.wing, mm: Math.round(Math.hypot(o[0] - c[0], o[1] - c[1], o[2] - c[2]) * 1000) };
     });
+    await page.evaluate(() => { window.__apex.garageAero(false); window.__apex.garageStep(1 / 60, 120); });
+    expect(moved.length).toBeGreaterThan(0);
     // Every moveable element must actually move, and the rear wing — the one a
     // player is looking at when they press the button — by a lot.
     for (const m of moved) expect(m.mm, `${m.id} leading edge travel`).toBeGreaterThan(5);
