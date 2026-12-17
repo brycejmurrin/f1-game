@@ -111,7 +111,9 @@ test("the three doors guard the same GitHub tool set", () => {
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
   const claude = settings.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command.includes("github-mcp-guard.sh")));
   assert.ok(claude, "settings.json routes GitHub tools through github-mcp-guard.sh");
-  const bodyOnly = ops(guard.match(/BODY_ONLY = "([a-z_|]+)"/)[1]);
+  const connectorOnly = ops(guard.match(/CONNECTOR_ONLY = "([a-z_|]+)"/)[1]);
+  assert.ok(connectorOnly.every((o) => guarded.includes(o)), "CONNECTOR_ONLY ⊆ GUARDED");
+  const bodyOnly = [...ops(guard.match(/BODY_ONLY = "([a-z_|]+)"/)[1]), ...connectorOnly];
   const claudeOps = ops(claude.matcher.match(/\(([^)]+)\)\$$/)[1]);
   assert.ok(claudeOps.every((o) => guarded.includes(o)), "settings.json matcher ⊆ GUARDED");
   assert.deepEqual(guarded.filter((o) => !claudeOps.includes(o)).filter((o) => !bodyOnly.includes(o)), [], "settings.json matcher misses only BODY_ONLY tools");
@@ -204,7 +206,7 @@ test("Codex's MCP door guards legacy and hosted GitHub operations: an ask become
   assert.ok(g, ".codex/hooks.json wires the MCP guard");
   const re = new RegExp(g.matcher);
   const prefixes = ["mcp__github__", "mcp__gh__", "mcp__custom_github__", "mcp__codex_apps__github_"];
-  const writes = ["push_files", "create_or_update_file", "create_branch", "delete_file"];
+  const writes = ["push_files", "create_or_update_file", "create_branch", "delete_file", "create_blob", "create_tree", "create_commit", "update_ref"];
   for (const prefix of prefixes)
     for (const op of ["merge_pull_request", "enable_pr_auto_merge", "disable_pr_auto_merge", "update_pull_request", "update_pull_request_branch", "issue_write", "actions_run_trigger", ...writes])
       assert.ok(re.test(prefix + op), prefix + op);

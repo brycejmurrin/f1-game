@@ -88,6 +88,19 @@ test("bash-guard and github-mcp-guard agree on every label and comment rule (one
     const codex = spawnSync("bash", [path.join(ROOT, ".codex/hooks/mcp-guard.sh")], { cwd: ROOT, encoding: "utf8", env: envOf(dir, "", [], []),
       input: JSON.stringify({ tool_name: "mcp__codex_apps__github_add_issue_comment", tool_input: { issueNumber: 1, body: "decision: x" } }) });
     assert.equal(JSON.parse(codex.stdout).hookSpecificOutput.permissionDecision, "deny", codex.stdout + codex.stderr);
+    // #12852 m1: the hosted connectors' Git Data ops skip pre-push; every door denies them and names git push
+    for (const op of ["create_blob", "create_tree", "create_commit", "update_ref"]) {
+      const r = spawnSync("bash", [path.join(ROOT, ".claude/hooks/github-mcp-guard.sh")], { cwd: ROOT, encoding: "utf8", env: envOf(dir, "orchestrator", [], []),
+        input: JSON.stringify({ tool_name: `mcp__github__${op}`, tool_input: {} }) });
+      const out = JSON.parse(r.stdout).hookSpecificOutput;
+      assert.equal(out.permissionDecision, "deny", op);
+      assert.match(out.permissionDecisionReason, /git push/, op);
+      const cx = spawnSync("bash", [path.join(ROOT, ".codex/hooks/mcp-guard.sh")], { cwd: ROOT, encoding: "utf8", env: envOf(dir, "", [], []),
+        input: JSON.stringify({ tool_name: `mcp__codex_apps__github_${op}`, tool_input: {} }) });
+      const cout = JSON.parse(cx.stdout).hookSpecificOutput;
+      assert.equal(cout.permissionDecision, "deny", `codex ${op}: ${cx.stdout}${cx.stderr}`);
+      assert.match(cout.permissionDecisionReason, /git push/, `codex ${op}`);
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -107,6 +120,9 @@ test("#10708 H4-5: the Claude settings.json matcher for github-mcp-guard.sh is G
   const names = (re) => { const m = re.exec(guard); assert.ok(m, `github-mcp-guard.sh lost ${re}`); return m[1].split("|"); };
   const guarded = names(/^GUARDED = re\.compile\(r"__\(([^)]+)\)\$"\)/m);
   const bodyOnly = new Set(names(/^BODY_ONLY = "([^"]+)"/m));
+  const connectorOnly = names(/^CONNECTOR_ONLY = "([^"]+)"/m);
+  assert.ok(connectorOnly.every((x) => guarded.includes(x)), "CONNECTOR_ONLY is a subset of GUARDED");
+  for (const x of connectorOnly) bodyOnly.add(x);
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
   const hooks = settings.hooks.PreToolUse.filter((h) => h.hooks.some((x) => /github-mcp-guard\.sh/.test(x.command)));
   assert.equal(hooks.length, 1, "one settings.json matcher reaches github-mcp-guard.sh");
