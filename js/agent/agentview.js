@@ -258,7 +258,7 @@ const AgentView = (function () {
       return null;
     }
 
-    const { corners, nextCorner, upcomingCorners, trackSections } = AgentCorners.create({ G, r1, wrapS, smoothK, sweep, severityOf,
+    const { corners, cornerRows, copyCorner, nextCorner, upcomingCorners, trackSections } = AgentCorners.create({ G, r1, wrapS, smoothK, sweep, severityOf,
       LAT_GRIP, BRAKE_DECEL, STRAIGHT_R, STRAIGHT_EXIT_M });
 
     function paceSev(radiusM) {
@@ -772,7 +772,7 @@ const AgentView = (function () {
     }
 
     const _raster = AgentRaster.create({
-      G, fail, resolveCamera, model, corners, nextCorner, carWorld, scr,
+      G, fail, resolveCamera, model, cornerRows, nextCorner, carWorld, scr,
       clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS, numOr,
     });
     const frame = _raster.frame, plan = _raster.plan, carRender = _raster.carRender, unitRight = _raster.unitRight;
@@ -1217,7 +1217,7 @@ const AgentView = (function () {
 
       if (kind === "corner") {
         const want = String(ref).toUpperCase();
-        const c = corners().find((x) => x.turn.toUpperCase() === want);
+        const c = cornerRows().filter((x) => x.turn.toUpperCase() === want).map(copyCorner)[0];   // copy: handed out
         if (!c) {
           return fail("NotFoundError", 'no corner "' + ref + '" on ' + track.def.id,
                       'call trackInfo({what:"corners"}) for the turn ids');
@@ -1308,7 +1308,7 @@ const AgentView = (function () {
           out.bearingDeg = bearingDegTo(dx, dz, G.player.head);
         }
         // Which corner it stands by — the anchor a driver would actually use.
-        const cs = corners();
+        const cs = cornerRows();
         if (cs.length) {
           let best = null, bestD = Infinity;
           for (const c of cs) {
@@ -1546,7 +1546,7 @@ const AgentView = (function () {
       const track = G.track, total = track.total, def = track.def;
       const reg = track.props;
       const m = model();
-      const cs = corners();
+      const cs = cornerRows();
 
       const byKind = byKindOf(reg);
       const spanByKind = {};
@@ -1705,7 +1705,7 @@ const AgentView = (function () {
       try {
       if (o.input !== undefined) G._testInput = o.input || null;
 
-      const p = G.player, list = corners();
+      const p = G.player, list = cornerRows();
       const startProg = p.prog || 0, startT = G.raceT || 0, startLap = p.lap || 0;
       const startFrac = p.s / G.track.total;
       let minSpeed = Infinity, maxSpeed = -Infinity, sumSpeed = 0;
@@ -2278,7 +2278,7 @@ const AgentView = (function () {
       out.carsInFrame = out.cars.filter((c) => c.inFrame).length;
 
       out.corners = [];
-      for (const c of corners()) {
+      for (const c of cornerRows()) {
         Tracks.sample(G.track, c.s, scr);
         const wx = scr.p[0], wz = scr.p[2];
         const d = distTo(wx, wz);
