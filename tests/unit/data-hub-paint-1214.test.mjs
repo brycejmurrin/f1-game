@@ -120,7 +120,7 @@ function harness() {
   docRoot.appendChild(root); byId.datahub = root;
   DataHub.init(root);
   const content = () => root.find((n) => n.id === "dh-panel");
-  return { DataHub, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; } };
+  return { DataHub, root, content, settle, drain, flush, document, pending, setLive: (v) => { live = v; } };
 }
 
 test("#11834 B2: an all-fail LIVE refresh after a partial one leaves exactly one .dh-error", async () => {
@@ -160,5 +160,24 @@ test("#11834 B3: a RESULTS pick keeps the focused select and the panel scroll th
   assert.match(panel.textContent, /Car 44/, "the picked session's results painted");
   assert.equal(h.document.activeElement, gpSel, "focus survives the ready repaint");
   assert.equal(panel.scrollTop, 140, "scroll survives the ready repaint");
+  h.DataHub.close();
+});
+
+test("#13102: a tab switched away mid-load and back reuses the load in flight (A→B→A fetches once)", async () => {
+  const h = harness();
+  const tab = (id) => h.root.find((n) => n.id === "dh-tab-" + id);
+  h.DataHub.open("standings");
+  await h.flush();
+  const calls = () => h.pending.filter((p) => p.name === "driverStandings").length;
+  assert.equal(calls(), 1, "STANDINGS started one deferred load");
+  tab("schedule").dispatch("click"); await h.flush();
+  tab("standings").dispatch("click"); await h.flush();
+  assert.equal(calls(), 1, "returning mid-load did not start a second load()");
+  assert.ok(h.content().find((n) => n.classList.contains("dh-spinner") || /LOADING/i.test(n._text)), "the loading view is back");
+  await h.drain();
+  assert.ok(!h.content().find((n) => n.classList.contains("dh-spinner")), "the first load landed and painted");
+  tab("schedule").dispatch("click"); await h.flush();
+  tab("standings").dispatch("click"); await h.flush();
+  assert.equal(h.pending.length, 0, "a settled tab is reused, not refetched");
   h.DataHub.close();
 });
