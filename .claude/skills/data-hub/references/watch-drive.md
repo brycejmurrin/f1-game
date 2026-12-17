@@ -13,12 +13,12 @@ node is never reused across pickers.
 
 Design and the pace loop: `docs/notes/REAL-RACE-2026-09-27.md`.
 
-Tests (node, seconds):
+Tests (node, ~35 s):
 
 ```sh
 node --test tests/unit/{real-race,real-race-script,real-race-lazy,real-race-tab-no-race,real-race-tab-gap-refresh,data-replay-improvements}.test.mjs
 ```
 
 The browser proof is `tests/specs/real-race.spec.js` in the `modes` group (`tests/groups.json` `test:modes`), run by
-the PR shard, never locally. `pick-tests.mjs` does NOT select `modes` for a `js/data/real-race-*.js` edit: name the
-group in the PR yourself.
+the PR shard, never locally. `pick-tests.mjs` selects `modes` for any `js/data/real-race-*.js` edit (its
+`real-race-[\w-]+\.js` rule), so the PR's tiers run it.
