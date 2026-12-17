@@ -24,7 +24,7 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
-import { loadCareerUi, hubCareer, hubState, texts, TEAMS } from "../helpers/career-ui-vm.mjs";
+import { loadCareerUi, hubCareer, hubState, texts, TEAMS, rowValue } from "../helpers/career-ui-vm.mjs";
 
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 
@@ -237,6 +237,43 @@ test("#12467 D3: the hub contract and THE TEAM cards format salary and bonus thr
   own.ui.openHub();
   assert.deepEqual(missed(m.seen, [1837]), [], "the hired driver's salary reached I18n.n");
   assert.equal(texts(own.$("cr-left"), ".cr-row-v").filter((v) => v === "1,837 cr / round").length, 1);
+});
+
+// #12869 R8: MY TEAM blurbs read the grid ordinal from CareerGuide, not a literal.
+test("#12869 R8: with twelve real teams the guide and both MY TEAM blurbs say thirteenth", () => {
+  const dozen = Array.from({ length: 12 }, (_, i) => ({ id: "t" + i, name: "T" + i, tier: 2, drivers: [] }));
+  const teams = { LIST: dozen.concat([{ id: "custom", custom: true, name: "My Team" }]),
+    byId: (id) => dozen.find((t) => t.id === id) || { id: "custom", custom: true, name: "My Team" },
+    POINTS: [25], isReal: (t) => !!t && !t.custom && !t.legends };
+  const guideSb = { I18n: i18nStub(), Career: careerStub(), Teams: teams, Tracks: { SEASON: [] },
+    Reliability: { REASONS: ["engine"], TIER_RISK: [0.02] }, PhysicsConsts: { DIFF: { EASY: 1 } },
+    DriverRatings: { AXES: ["pace"] }, Math, Object, Array, String, Number };
+  vm.runInNewContext(src("js/career/career-guide.js"), guideSb, { filename: absSrc("js/career/career-guide.js") });
+  assert.equal(guideSb.CareerGuide.customTeamOrdinal(), "thirteenth");
+  assert.ok(guideSb.CareerGuide.sections("myteam").some((s) => s.paras.some((p) => typeof p === "string" && p.startsWith("You own the thirteenth team"))));
+
+  const h = loadCareerUi({}, { Teams: teams });
+  h.ui.openSlots();
+  const modeNote = h.$("cr-right").querySelector(".cr-note").textContent;
+  assert.ok(modeNote.startsWith("Own the thirteenth team and drive"), "career-ui modes note");
+  h.$("cr-right").querySelectorAll(".cr-slot.empty")[0].querySelector(".cr-slot-main").onclick();
+  const myteamBlurb = [...h.dom.document.querySelectorAll(".cr-flavour")].map((b) => b.querySelector(".cr-flavour-blurb").textContent)
+    .find((t) => t.startsWith("Own the thirteenth team. Run the money"));
+  assert.ok(myteamBlurb, "career-setup flavour blurb");
+});
+
+// #12869 R9: a legacy tally without starts is labelled an estimate, not a fact.
+test("#12869 R9: legacy tally without starts shows an estimated race-start count", () => {
+  const career = Object.assign(hubCareer(), {
+    tally: { seasons: 3, wins: 2, podiums: 5, titles: 0, cTitles: 0, pts: 90 },
+    history: [{ year: 2024, team: "haas", pos: 8, wins: 1, podiums: 2, pts: 30 }],
+    results: [],
+    ended: { reason: "retired", year: 2026 },
+  });
+  const h = loadCareerUi({ career, state: hubState() });
+  h.Career.setCareer(career);
+  h.ui.openHistory();
+  assert.equal(rowValue(h.$("ch-body"), "Race starts"), "about 72");
 });
 
 test("#12467 D3: the NEW CAREER team tiles and hire tiles format salary and ask through I18n.n", () => {

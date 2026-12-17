@@ -167,14 +167,20 @@ test("reselecting the current driver-career team keeps its tile and form mounted
     { id: "haas", name: "Haas", stats, drivers: [{ name: "Driver A" }] },
     { id: "alpine", name: "Alpine", stats, drivers: [{ name: "Driver B" }] },
   ];
+  const vmSrc = (p) => read(p).replace(/^const\b/gm, "var");
   const ctx = vm.createContext({
     document,
     Career: { AMBITION: [], salaryFor: () => 30 },
+    Teams: { LIST: teams, isReal: (t) => !!t && !t.custom },
     Tracks: { SEASON: [] },
+    Reliability: { REASONS: ["engine"], TIER_RISK: [0.02] },
+    PhysicsConsts: { DIFF: { EASY: 1 } },
+    DriverRatings: { AXES: ["pace"] },
     I18n: i18nStub(),   // the tile salary is formatted (#12467 D3)
   });
+  ctx.globalThis = ctx;
   for (const file of ["js/ui/dom.js", "js/career/career-guide.js", "js/career/career-setup-ui.js"]) {
-    vm.runInContext(read(file), ctx, { filename: absSrc(file) });
+    vm.runInContext(vmSrc(file), ctx, { filename: absSrc(file) });
   }
   const ui = vm.runInContext("CareerSetupUI", ctx);
   const setup = {
