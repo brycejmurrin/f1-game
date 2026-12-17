@@ -18,7 +18,7 @@ backing.geometry.setIndex([...idx]);
 backing.material.side=T.DoubleSide;
 
 for (const id of ['F2','F3']) {
-  test(id+' covers native tub behind shoulder pockets and switch banks',()=>{
+  test(`${id} covers native tub behind shoulder pockets and switch banks`,()=>{
     const root=cabinTrim(id);
     root.updateMatrixWorld();
     // Sample horizontal sections through both known intersections in
@@ -31,7 +31,7 @@ for (const id of ['F2','F3']) {
       }
     }
   });
-  test(id+' bakes local pocket shading without the exterior carbon weave',()=>{
+  test(`${id} bakes local pocket shading without the exterior carbon weave`,()=>{
     const root=cabinTrim(id);
     root.updateMatrixWorld();
     const ray=new T.Raycaster(new T.Vector3(.16,.52,.32),new T.Vector3(1,0,0));

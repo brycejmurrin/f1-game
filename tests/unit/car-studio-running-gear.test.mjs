@@ -12,7 +12,7 @@ const api={wheelKit:Car3D,wheels:{tints:()=>({})}};
 const empty=()=>({pos:[],nrm:[],col:[],idx:[],mat:[]});
 
 for (const id of ['F2','F3','GT']) {
-  test(id+' shares wear variants per axle and restores the garage wheels after a stop',()=>{
+  test(`${id} shares wear variants per axle and restores the garage wheels after a stop`,()=>{
     const spec=cars[id];
     const [front,opposite,rear]=runningGear(api,id,spec,empty(),parts);
     const car={tyreWear:.7,tyreWearF:.49,tyreWearR:0};
