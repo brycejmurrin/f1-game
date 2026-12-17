@@ -128,6 +128,16 @@ test("non-integer and out-of-range ids never fold onto wire id 0", () => {
   assert.equal(agedOut.cars[0].id, 2);
 });
 
+test("a decoded car has one shape, plain or aged: age is in the literal (#12890 N7)", () => {
+  const plain = NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(50, [{ id: 1, car: car({ s: 10 }) }])).cars[0];
+  const aged = NetSnapshot.decodeSnapshot(NetSnapshot.encodeAged([
+    { id: 1, at: 40, car: car({ s: 10 }) }, { id: 2, at: 50, car: car({ s: 20 }) },
+  ])).cars[0];
+  assert.deepEqual(Object.keys(plain), Object.keys(aged), "same keys in the same order");
+  assert.equal(plain.age, 0);
+  assert.equal(aged.age, 10, "the aged car is 10 ms older than the header tick");
+});
+
 test("a truncated packet decodes to nothing rather than a garbage car", () => {
   const bytes = NetSnapshot.encodeSnapshot(1, [{ id: 0, car: car({ s: 500 }) }]);
   assert.equal(NetSnapshot.decodeSnapshot(bytes.slice(0, bytes.length - 4)), null);

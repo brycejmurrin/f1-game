@@ -437,7 +437,9 @@
       field(0.398, -1, 56, 32, 50, STUB);
       field(0.360, -1, 118, 54, 74, MEADOW);
       field(0.392, -1, 126, 50, 68, WHEAT);
-      vineyard(0.338, -1, 86, 6, 52, 7);
+      // 86.1 (was 86): at 86 two of its drapes stood 19 mm apart on the slope and
+      // fought from 169 m at near 0.09 (coplanar-audit, #12290).
+      vineyard(0.338, -1, 86.1, 6, 52, 7);
       vineyard(0.412, -1, 72, 5, 44, 7);
       // Valley hedges @ gap 132/138 omitted (#3348): on this 3.8 km lap they
       // land on the far-side clip corridor (severe addBox×addBox @ frac 0.466
@@ -639,7 +641,9 @@
       //     paddock and its gravel apron sit behind the stand.
       grandstandEx(0.950, -1, 14, 88, null, null,
         { livery: "steel", endWalls: false });
-      sponsorHoarding(0.900, 0.986, -1, 11, { h: 1.5, step: 8 });
+      // Gap 10.9 (was 11): the lap-wide gap-12 marshal chain hangs its flag panel
+      // at 11.0 m; at 11 the board stood 2 cm off it, fighting from 174 m at near 0.09 (#12290).
+      sponsorHoarding(0.900, 0.986, -1, 10.9, { h: 1.5, step: 8 });
       cameraTower(K(0.964), -1, 20, { h: 13, col: STEEL });
       marshalPost(K(0.994), -1, 13);
       field(0.944, -1, 40, 30, 58, GRAVEL);

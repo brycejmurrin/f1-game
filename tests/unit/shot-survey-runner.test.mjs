@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
-import { buildSurveyGallery, galleryEntries } from "../../tools/shot/shot-gallery.cjs";
+import { buildSurveyGallery, galleryEntries, publishHint } from "../../tools/shot/shot-gallery.cjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { pngBytesProblem } from "../../tools/lib/track-shot-survey.mjs";
 import {
@@ -122,7 +122,7 @@ test("#1983: a fixture with colliding names keeps distinct gallery entries", () 
   assert.notEqual(entries[0].image, entries[1].image);
   const dir = fs.mkdtempSync(path.join(TMP_BASE, "apex-gallery-collide-"));
   try {
-    const built = buildSurveyGallery(dir, { track: "monza", label: "repro", shots });
+    const built = buildSurveyGallery(dir, { track: "monza", label: "repro", shots, quiet: true });
     assert.equal(built.entries.length, 2);
     const html = fs.readFileSync(built.file, "utf8");
     assert.equal((html.match(/class="capture /g) || []).length, 2);
@@ -131,6 +131,13 @@ test("#1983: a fixture with colliding names keeps distinct gallery entries", () 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("#12848: a built gallery names the publish step, never just the local path", () => {
+  const dir = path.join(process.cwd(), "artifacts", "Survey Monza_2");
+  assert.equal(publishHint(dir),
+    "next: hand over a URL, not this path: node tools/shot/publish-evidence.mjs --dir \"artifacts/Survey Monza_2\" --label survey-monza-2");
+  assert.equal(publishHint("artifacts/--").split(" --label ")[1], "gallery");
 });
 
 test("#1982: the real CLI and the real MCP handler produce the same survey manifest", async () => {

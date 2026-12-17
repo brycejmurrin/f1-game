@@ -1104,7 +1104,7 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
       import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], [], { strict: true }).catch(() => 0)])
       .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.install(modelBay, G.dashKph, {
-        previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
+        game: G, factoryLivery: deps.factoryLivery, previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
         setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
         fixed: () => G.daily?.current()?.class === "standard",
       }, race.raceModel); })
@@ -1406,7 +1406,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
   if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
-  else gfx.draw(carMesh, arrivalCar, spMat);
+  else { gfx.draw(carMesh, arrivalCar, spMat); if (concept) model.drawGlass(gfx, arrivalCar); }
   if (!concept) drawDepartureReflection(arrivalCar, spMat);
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The

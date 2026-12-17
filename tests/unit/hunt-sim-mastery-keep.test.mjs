@@ -50,3 +50,14 @@ test("merged legacy classes keep the newest run's place when banking into a full
   assert.deepEqual(JSON.parse(JSON.stringify(saved.at(-2))), { key: lap, best: 78, completed: 7 });
   assert.equal(saved.at(-1).key, "next");
 });
+
+// #12891: Math.min(best, NaN) is NaN, JSON stores it as null and read() then drops the key: the saved best was lost.
+test("banking a non-finite score keeps the saved best and completed count", () => {
+  const data = new Map();
+  const store = { get: (k, d) => (data.has(k) ? data.get(k) : d), set: (k, v) => data.set(k, JSON.parse(JSON.stringify(v))) };
+  assert.equal(MS.bank(store, "spa:lap", 80), false);
+  for (const bad of [NaN, Infinity, undefined]) {
+    assert.equal(MS.bank(store, "spa:lap", bad), false, `bank(${bad}) improves nothing`);
+    assert.deepEqual(JSON.parse(JSON.stringify(MS.read(store, "spa:lap"))), { best: 80, completed: 1 }, `bank(${bad}) keeps the best`);
+  }
+});

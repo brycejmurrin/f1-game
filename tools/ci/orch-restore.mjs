@@ -148,9 +148,9 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
   return { state, mirror, needs, problems, mirrorBytes };
 }
 
-/** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2;
+/** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2: 3; raised to 6 by Bryce 2026-12-17, D-082;
  *  dispatcher rotation.md §Threshold). */
-export const ROTATE_AT = 3;
+export const ROTATE_AT = 6;
 
 /** One more compaction for `session` on top of state.json's `compactions` (a new session restarts at 1). Pure. */
 export function countCompaction(prev, session) {

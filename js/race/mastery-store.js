@@ -70,13 +70,12 @@ const MasteryStore = (function () {
     return found && Number.isFinite(found.best) ? { best: found.best, completed: Math.max(0, Math.floor(found.completed) || 0) } : null;
   }
   // Mastery keeps the MINIMUM and counts the clean runs; it is separate from lap records and never awards career
-  // currency. Returns whether `score` beat a stored best.
+  // currency. Returns whether `score` beat a stored best; a non-finite one banks nothing (#12891).
   function bank(store, key, score) {
-    const all = entries(store), found = all.find(e => e.key === key);
-    const improved = Number.isFinite(found?.best) && score < found.best;
-    const best = Number.isFinite(found?.best) ? Math.min(found.best, score) : score;
-    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best, completed: Math.min(9999, (Number.isFinite(found?.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
-    return improved;
+    if (!Number.isFinite(score)) return false;
+    const all = entries(store), found = all.find(e => e.key === key), had = Number.isFinite(found?.best);
+    store.set("circuitMastery", { version: 1, entries: all.filter(e => e.key !== key).concat({ key, best: had ? Math.min(found.best, score) : score, completed: Math.min(9999, (Number.isFinite(found?.completed) ? Math.max(0, Math.floor(found.completed)) : 0) + 1) }).slice(-KEEP) });
+    return had && score < found.best;
   }
   return Object.freeze({ DRILLS, needsRivals, keyOf, normalizeMasteryEntries, entries, read, bank, KEEP });
 })();

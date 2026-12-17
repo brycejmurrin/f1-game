@@ -285,8 +285,10 @@ function values(mode) {
 function get(mode, id) {
   const d = DEF_BY_ID[id];
   if (!d) return 0;
-  const layers = [scopedMode("track", mode), scopedMode("car", mode), _store[mode], _global];
-  for (const layer of layers) if (layer && typeof layer[id] === "number") return layer[id];
+  for (let i = 0; i < 4; i++) {   // track > car > mode > global (#12886)
+    const l = i < 2 ? scopedMode(i ? "car" : "track", mode) : i < 3 ? _store[mode] : _global;
+    if (l && typeof l[id] === "number") return l[id];
+  }
   return d.def;
 }
 function getModeOnly(mode, id) {

@@ -68,8 +68,11 @@ var SessionRecords = (function () {
       dailyRestore = null;
     }
     function config() {
-      const c = G.player, t = G.track;
+      const c = G.player, t = G.track, vehicle = c?.tyreBaseMods?.drive?.id;
       return { physics: PhysicsConsts.REVISION, circuit: t && t.def.id, layout: t && [t.def.revision || 1, t.n, t.total],
+        // Key the fitted powertrain, never the preview selection. Missing means
+        // F1 so existing PBs, input ghosts and historical wear variants survive.
+        ...(vehicle && vehicle !== "F1" ? { vehicle } : null),
         car: c && [c.team.id, c.tierV, c.mods, c.aeroLoad, c.ersDeploy, c.ersRegen, c.tread, c.brakeBias, c.rollBalance],
         tune: PHYS.map(k => G[k]), controls: G.recordControls(), weather: G.weatherArc ? G.weatherArc.from : G.raceWeather,
         weatherPlan: G.weatherArc ? [G.weatherArc.from, G.weatherArc.to, G.weatherArc.dur] : null,
@@ -120,12 +123,14 @@ var SessionRecords = (function () {
       }
       const b = comparableBoard(G.track.def.id);
       G.ttRecord = b.length ? b[0].t : Infinity;
-      if (typeof GhostShare !== "undefined" && GhostShare.hasGuest(G.track.def.id)) {
-        const guest = GhostShare.guest();
-        if (guest !== comparedGuest || key !== comparedKey) {
+      const guest = typeof GhostShare !== "undefined" && GhostShare.guest?.();
+      if (guest && (guest !== comparedGuest || key !== comparedKey)) {
+        if (GhostShare.hasGuest(G.track.def.id)) {
           G.announce(GhostShare.contextNotice(keys.includes(guest.context) ? key : guest.context, key), 6, "info");
-          comparedGuest = guest; comparedKey = key;
+        } else if (guest.track === G.track.def.id) {
+          G.announce("RIVAL GHOST HIDDEN — DIFFERENT CAR CLASS", 4, "info");
         }
+        comparedGuest = guest; comparedKey = key;
       }
       return key;
     }

@@ -131,23 +131,30 @@ const Regulations = (function () {
       const ranked = [...classes.values()].map((opts) => ({ opts, cost: opts[0].cost || 0, rep: classRep(opts) }))
         .sort((a, b) => b.cost - a.cost
           || tieHash(eraId, a.rep) - tieHash(eraId, b.rep) || (a.rep < b.rep ? -1 : a.rep > b.rep ? 1 : 0));
-      for (const c of ranked.slice(0, BAN_TOP)) for (const o of c.opts) set.add(o.id);
+      for (const c of ranked.slice(0, BAN_TOP)) for (const o of c.opts) set.add(banKey(cat.id, o.id));
     }
     set = readOnly(set);
     _banCache.set(eraId, set);
     return set;
   }
-  function isLegal(optId, eraId) { return !bannedIds(eraId).has(optId); }
-  // The predicate Parts.setLegality() installs, bound to one era.
+  // PER CATEGORY (#12894 R2): ids such as `sport` repeat across categories, so a
+  // ban names `cat:id`; banning suspension's `sport` leaves brakes' `sport` legal.
+  function banKey(catId, optId) { return catId + ":" + optId; }
+  function isLegal(catId, optId, eraId) { return !bannedIds(eraId).has(banKey(catId, optId)); }
+  // The predicate Parts.setLegality() installs, bound to one era. Parts hands it
+  // the option alone, so it matches the catalog's option objects, not bare ids.
   function legalityFor(eraId) {
     const banned = bannedIds(eraId);
-    return banned.size ? (opt) => !banned.has(opt.id) : null;
+    if (!banned.size) return null;
+    const out = new Set();
+    for (const cat of Parts.CATALOG) for (const o of cat.options) if (banned.has(banKey(cat.id, o.id))) out.add(o);
+    return (opt) => !out.has(opt);
   }
 
   return {
     // eraAt / eraIndexFor stay module-local (eraFor / bannedIds only).
     ERAS, ERA_SEASONS, BAN_TOP,
-    eraFor, seasonsLeft, bannedIds, isLegal, legalityFor,
+    eraFor, seasonsLeft, bannedIds, banKey, isLegal, legalityFor,
   };
 })();
 Object.freeze(Regulations);

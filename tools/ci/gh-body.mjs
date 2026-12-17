@@ -473,7 +473,16 @@ const adoptionState = (body, comments, n) => createHash("sha256")
   .update(JSON.stringify([handoffLease(body), ownerEvents(comments, n)])).digest("hex");
 const prLabels = (pr) => (pr.labels || []).map((label) => label?.name || label);
 // `land` blocks an adoption unless the car is red: then the re-owner takes it with the label still on (#10559).
-const adoptionBlocked = (labels, red = false) => labels.some((label) => ["hold", ...(red ? [] : ["land"]), ...PARK_LABELS].includes(label));
+const adoptionBlockingLabel = (labels, red = false) => ["hold", ...(red ? [] : ["land"]), ...PARK_LABELS].find((label) => labels.includes(label)) || null;
+const adoptionBlocked = (labels, red = false) => !!adoptionBlockingLabel(labels, red);
+/** #12853 m2: the next step a refusal names for each blocking label. */
+const ADOPT_LABEL_NEXT = {
+  hold: "Bryce's veto; only his own click lifts it (AGENTS.md §Coordination): stand down and report",
+  land: "a green `land` car is the sentinel's, re-owned only on a red check, a refused gate, a conflict or a red train car (steward §After land): report, write nothing",
+  "needs-decision": "the PR is parked on a decision: wait for its answer (the label's removal), or ask the orchestrator (steward §Lane 6)",
+  blocked: "the PR is parked on another PR: wait for that merge (the label's removal); a parked PR is never re-owned (lease.md §Park)",
+  park: "the PR is parked: wait for the label's removal (lease.md §Park)",
+};
 const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
 const RELEASE_OWNER_RE = /^releases PR #(\d+) — (\S+)/;
@@ -604,12 +613,19 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
     // The base-run probe runs are read only when a red train's close comment rode this head (trainProbeRed).
     let probes = [];
-    if (closedRedAtHead({ comments: c.json, sha, headAt }).length) {
+    const rode = closedRedAtHead({ comments: c.json, sha, headAt });
+    if (rode.length) {
       const pb = probeRuns();
       if (pb.error) return log(`gh-body: reading base-run probe runs failed: ${pb.error}; nothing written`), 3;
       probes = pb.json;
     }
     red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt, probeRuns: probes });
+    // #12780 / #12827 T1: a lapsed or released landing lease has no live owner to protect, so the closed train's own red
+    // verdict at this head counts as a red car even when the bot posted no left-out comment and no probe pinned it. A
+    // LIVE landing lease (chk.error) keeps the stricter test above.
+    if (!red && !chk.error && rode.length) {
+      red = `red train car: ${rode[0].line.replace(/ — .*$/, "")} with this car at ${sha.slice(0, 7)}, and its ${chk.state} lease left it ownerless (no left-out comment; the train's own red verdict counts)`;
+    }
     if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
     log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
@@ -629,9 +645,20 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     if (!freshAfterOwnRelease) return log(owned), 0;
   }
 
-  if (!/^[a-f0-9]{7,40}$/.test(sha || "") || adoptionBlocked(labels, !!red)) {
-    return log(`gh-body: #${n} adoption refused; head or labels do not permit the write.`), 1;
+  if (!/^[a-f0-9]{7,40}$/.test(sha || "")) {
+    return log(`gh-body: #${n} adoption refused: the PR has no head sha (${JSON.stringify(sha ?? null)}); re-read it with pr-line.mjs ${n} and re-run --adopt. Nothing written.`), 1;
   }
+  const blocking = adoptionBlockingLabel(labels, !!red);
+  if (blocking) return log(`gh-body: #${n} adoption refused by label \`${blocking}\`: ${ADOPT_LABEL_NEXT[blocking] || ADOPT_LABEL_NEXT.park}. Nothing written.`), 1;
+  // #12853 m1: this run's own PATCH is undone when no adopt receipt follows, so a refused or lost comment never leaves
+  // the owner line switched with no adoption on record (a pending marker from an earlier, killed run is left as is).
+  let wrote = null;
+  const unwind = (msg) => {
+    if (!wrote) return log(msg), 3;
+    const back = patch("pulls", n, wrote.from, false, wrote.to);
+    if (back.error) return log(`${msg} Rolling the lease back failed (${back.error}): re-read #${n}; its owner line may still name ${owner}.`), 3;
+    return log(`${msg} Lease rolled back: the owner line is unchanged; re-run --adopt on #${n}.`), 3;
+  };
   let prepared = cur;
   let expected = existing?.[2];
   let id = existing?.[3];
@@ -647,6 +674,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
       prepared = res.body.replace(ADOPTION, marker);
       const w = patch("pulls", n, prepared, false, cur);
       if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+      wrote = { from: cur, to: prepared }; // an unknown PATCH outcome too: the rollback is checked against `prepared`
       if (res.change) { log(`- ${res.change.was}`); log(`+ ${res.change.now}`); }
     } else if (sha !== existing[1] || Date.parse(chk.until) <= now() || !chk.until ||
         chk.owner !== owner || adoptionState(cur, c.json, n) !== expected) {
@@ -661,6 +689,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     prepared = existing ? res.body.replace(ADOPTION, marker) : `${res.body}\n\n${marker}`;
     const w = patch("pulls", n, prepared, false, cur);
     if (w.bodyConflict) return log(`gh-body: PATCH #${n} refused: ${w.error} (the body moved since the read: re-read and re-check the lease)`), 3;
+    wrote = { from: cur, to: prepared };
     log(`- ${res.change.was}`); log(`+ ${res.change.now}`);
   }
 
@@ -671,13 +700,13 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const saved = get("pulls", n);
   const line = receiptLine(sha, id);
   if (refreshed.error || !Array.isArray(refreshed.json) || !stillActionable(saved)) {
-    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted.`), 3;
+    return unwind(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758).`);
   }
   if (hasReceipt(refreshed.json, line) && sameOwner(leaseOwnerKey(ownerEvents(refreshed.json, n).at(-1)?.session), owner)) {
     return log(owned), 0;
   }
   if (adoptionState(prepared, refreshed.json, n) !== expected) {
-    return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
+    return unwind(`gh-body: #${n} ownership history changed. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758).`);
   }
   const reason = red ? `re-owned a landing lease on a red car (steward §After land): ${red}` : foreignGreen ? FOREIGN_GREEN_REASON : null;
   const p = post(n, withFooter(reason ? `${line}\nreason: ${reason}` : line, host));
@@ -685,7 +714,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     const readback = comments(n);
     if (readback.error || !Array.isArray(readback.json) || !hasReceipt(readback.json, line) ||
         !sameOwner(leaseOwnerKey(ownerEvents(readback.json, n).at(-1)?.session), owner) || !stillActionable(get("pulls", n))) {
-      return log(`gh-body: lease written, but the adopt comment is unverified (${p.error}); retry --adopt on #${n}.`), 3;
+      return unwind(`gh-body: #${n} adopt comment refused or unverified (${p.error}).`);
     }
   }
   log(`gh-body: PR #${n} adopted: ${line}`);
