@@ -97,8 +97,10 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
 - Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
   `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
 - Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,
-  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child. For read-only work,
-  give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
+  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child; it has no
+  `node_modules` until its first commit, so borrow the main checkout's first:
+  `[ -e node_modules ] || ln -s "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/node_modules" node_modules`.
+  For read-only work, give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
 - Waiting on children follows the [Codex `wait` rule](../../steward/references/host-watch.md#codex-wait-rule):
   wait only with a child running and a long timeout; a leaf child hands back instead of waiting for a slot.
 - Use native messages for children in this task. For independent sessions, use the issue or PR and its current lease.
