@@ -153,6 +153,12 @@ apex-lsp list-tools) — that validates the VM, not host MCP attachment. If `env
 **`name`** on each row, re-**Save** the environment from git’s
 `.cursor/environment.json`, then start a **new** agent with all five MCPs enabled.
 
+**Codex cloud (iOS / web):** the host loads no `.codex/config.toml` MCP servers
+and no self-made plugins, so the shell route (`bash tools/mcp/apex-tools-mcp.sh call …`)
+is the default there, not a fallback. A tool counts as exposed only when it is in the
+HOST's own tool list: a local bridge or `mcp-smoke` answering proves the VM, not the
+host (one batch made 0 of 6,118 MCP calls to apex-tools; #12740).
+
 When the host catalog is empty, use the Fallback column below (and
 `./tools/mcp/apex-tools-mcp.sh call …`). Repo `mcpServerAllowlist` rows name only
 the five `.mcp.json` servers. Optional Cursor **plugin** MCPs (e.g. **browser-use**
