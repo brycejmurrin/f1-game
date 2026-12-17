@@ -19,14 +19,19 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   compaction, the 6th compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
   its last line reads `ROTATE` from the 6th on;
   Bryce, 2026-12-14 06:41Z, #11894; raised from 3 to 6, D-082), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
-- **Worker:** `STOP AT: start+150k` (pass `stopAt: "start+150k"` to `brief.mjs render`) and $10 soft cost. A role that needs
-  another budget says so in its own brief.
-- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, `STOP AT: start+120k`
-  on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
+- **Caps that fit the window** (D-086, #13310): every cap fires at least 20k under autocompact's LOW end (224k), so
+  at most 204k. A fresh session's first turn is ~100k (`tools/ci/ctx-baseline.mjs`;
+  `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
+  `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
+  `brief.mjs lint` advises on a hand-written one past it.
+- **Worker** (and sync, planner, groomer, retro): `STOP AT: start+100k` and $10 soft cost. A role that needs another
+  budget says so in its own brief, inside the cap.
+- **PR sentinel:** compact in place (`compact-resume.mjs`, as the orchestrator) up to its cap, an absolute `STOP AT: 270k`
+  above autocompact (`SENTINEL_STOP_AT`; a relative cap is refused, #12757) on `model: sonnet` (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR shepherd:** `STOP AT: start+160k` on the inherited model; at it, rotate as skill `fleet`
+- **PR shepherd:** `STOP AT: start+100k` on the inherited model; at it, rotate as skill `fleet`
   [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
