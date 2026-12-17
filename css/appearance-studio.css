@@ -127,13 +127,13 @@
 #appearance-studio [data-as="preset-list"] button {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   min-width: 0;
   width: 100%;
-  min-height: max(var(--tap-paint), calc(var(--tap) * 2.35));
+  min-height: max(var(--tap-paint), calc(var(--tap) * 1.55));
   gap: calc(var(--gap) * .35);
   padding: calc(var(--gap) * .4);
-  align-content: stretch;
+  align-content: center;
   align-items: stretch;
   justify-content: stretch;
   overflow: hidden;
@@ -156,7 +156,7 @@
   text-align: center;
   max-width: 100%;
   min-width: 0;
-  align-self: end;
+  align-self: center;
   padding-block: 0.15em 0.25em;
 }
 #appearance-studio [data-as="preset-list"] button[aria-pressed="true"] {
@@ -180,13 +180,13 @@
 }
 #appearance-studio [data-preset="paddock"] [data-as="preset-art"] {
   background-color: var(--carbon);
-  background-image: linear-gradient(135deg, var(--red), var(--carbon));
+  background-image: linear-gradient(135deg, var(--accent, var(--red)) 0 42%, #15151E 42% 100%);
 }
 #appearance-studio [data-preset="broadcast"] [data-as="preset-art"] {
-  background-image: linear-gradient(135deg, var(--red), var(--carbon));
+  background-image: linear-gradient(90deg, var(--red) 0 18%, #181a24 18% 100%);
 }
 #appearance-studio [data-preset="focus"] [data-as="preset-art"] {
-  background-image: linear-gradient(135deg, var(--surf-3), var(--carbon));
+  background-image: linear-gradient(135deg, #2b2d3a, #12131a);
 }
 #appearance-studio [data-preset="sunlight"] [data-as="preset-art"] {
   background-image: linear-gradient(135deg, var(--look-sunlight-hi), var(--look-sunlight-lo));
@@ -263,7 +263,10 @@
   #appearance-studio [data-as="preview-side"] { order: 0; position: sticky; top: 0; padding: var(--pad); }
   #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 auto; }
   #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #appearance-studio [data-as="preset-list"] button { min-height: var(--tap-paint); min-width: var(--tap-paint); }
+  #appearance-studio [data-as="preset-list"] button {
+    min-height: max(var(--tap-paint), calc(var(--tap) * 1.55));
+    min-width: var(--tap-paint);
+  }
 }
 /* UI Fit r6: Settings APPEARANCE studio — phone / high-scale reflow.
    Survey rank 7: #pm-panel-appearance 300×3604 @ 390×844 and 222×5059 @
@@ -363,21 +366,6 @@ body[data-density="compact"] #pm-panel-appearance .set-row button[data-step] {
 }
 /* Cycle 6: Light-theme preview brand contrast, compact preset swatches, landscape preview fit */
 #appearance-studio [data-as="preview-brand"] { color: var(--red-ink, var(--red)); }
-#appearance-studio [data-as="preset-list"] button {
-  grid-template-rows: auto auto;
-  align-content: center;
-  min-height: max(var(--tap-paint), calc(var(--tap) * 1.55));
-}
-#appearance-studio [data-as="preset-list"] strong { align-self: center; }
-#appearance-studio [data-preset="paddock"] [data-as="preset-art"] {
-  background-image: linear-gradient(135deg, var(--accent, var(--red)) 0 42%, #15151E 42% 100%);
-}
-#appearance-studio [data-preset="broadcast"] [data-as="preset-art"] {
-  background-image: linear-gradient(90deg, var(--red) 0 18%, #181a24 18% 100%);
-}
-#appearance-studio [data-preset="focus"] [data-as="preset-art"] {
-  background-image: linear-gradient(135deg, #2b2d3a, #12131a);
-}
 #pmsettings-inner[data-density="compact"] #appearance-studio [data-as="preview-side"] {
   padding: calc(var(--pad) * .45);
 }

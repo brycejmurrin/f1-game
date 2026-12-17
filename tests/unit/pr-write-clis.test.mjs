@@ -32,6 +32,7 @@ test("parity (#10800): the JS BRAKE_LABELS and ORCH_ONLY_LABELS equal github_rul
   }
   for (const l of ["deploy:red", "dispatch:merge-pause"]) assert.ok(labelRefusal(l, { remove: true }), `remove ${l}`);
   assert.ok(labelRefusal("dispatch:merge-pause"), "add the pause");
+  assert.ok(labelRefusal("dispatch:ci-pause"), "add the CI pause (#13326): orchestrator or Bryce only");
   assert.equal(labelRefusal("deploy:red"), null, "a fixer's deploy:red claim (D-039) stays a worker add");
   assert.equal(labelRefusal("land", { remove: true }), null);
 });

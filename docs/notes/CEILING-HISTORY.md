@@ -4,6 +4,10 @@
 
 `(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.
 Fragment: `ratchets.d/cursor--sheetshape-settled-13106.json`.
+## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
+
+`(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).
+Fragment: `ratchets.d/cursor--contact-batch-13092.json`.
 
 ## 2026-12-17 — PR #13207 (cursor/cs-arrival-safe-b): #13062 source pin for #cs-arrival --safe-b contract
 
