@@ -3,7 +3,19 @@
 const LazyBundles = (function () {
 "use strict";
 function create(deps) {
-const { els, loadBackendScripts: loadScripts } = deps;
+const { els, loadBackendScripts: loadScriptsRaw } = deps;
+// idle() is read-only: no bundle load in flight, and no idle prefetch still queued.
+// hold() covers a promise that yields between files, so that gap is not "idle".
+let loadsInFlight = 0, idleQueued = 0;
+function hold(p) {
+  if (!p || typeof p.then !== "function") return p;
+  loadsInFlight++;
+  const end = () => { loadsInFlight--; };
+  p.then(end, end);
+  return p;
+}
+function idle() { return loadsInFlight === 0 && idleQueued === 0; }
+const loadScripts = (...a) => hold(Promise.resolve(loadScriptsRaw(...a)));
 const ctxOrNull = () => {
   try { return typeof deps.getContext === "function" ? deps.getContext() : null; }
   catch (_) { return null; }
@@ -68,7 +80,7 @@ function ensureRaceSession() {
     raceSessionLoad = Promise.resolve(true);
     return raceSessionLoad;
   }
-  raceSessionLoad = loadRaceSessionSerial({
+  raceSessionLoad = hold(loadRaceSessionSerial({
     strict: true, loaded: rs.loaded, ...SLOW,
     ready: (src) => !rs.ready[src] || rs.ready[src](),
   }).then((ok) => {
@@ -96,7 +108,7 @@ function ensureRaceSession() {
     Log.warn("race", "the race-session load rejected: " + (e && e.message));
     raceSessionLoad = null;
     return false;
-  });
+  }));
   return raceSessionLoad;
 }
 // BUNDLES (#7492 P7): one descriptor per roster group. `key` is the roster list (`_EDGES` beside it), `ready` maps
@@ -332,7 +344,7 @@ function sceneryModels(def) {
   if (typeof Assets === "undefined" || !Assets.modelsReady) return Promise.resolve();
   let treesHi = false;
   try { treesHi = GfxQuality.feature("treesHi"); } catch (_) { /* no quality settings in the preview harness */ }
-  return Assets.modelsReady(0, typeof TrackDef === "undefined" ? "" : TrackDef.scenerySource(def, window.TrackScenery, treesHi));
+  return hold(Assets.modelsReady(0, typeof TrackDef === "undefined" ? "" : TrackDef.scenerySource(def, window.TrackScenery, treesHi)));
 }
 // One fetch of the closure, shared by every caller in flight. The loader RESOLVES
 // false on an error (offline, a CDN 404, a refused stale-build request), so the
@@ -460,7 +472,7 @@ function ensureDataHub(opts) {
   if (dataHubLoad) { if (cb) { if (dataHubSlow === true) cb(); else if (dataHubSlow) dataHubSlow.push(cb); } return dataHubLoad; }
   dataHubSlow = cb ? [cb] : [];
   const markSlow = () => { const cbs = dataHubSlow; if (Array.isArray(cbs)) { dataHubSlow = true; cbs.forEach((f) => f()); } };
-  dataHubLoad = (async () => {
+  dataHubLoad = hold((async () => {
     const maxAttempts = ScriptLoader.retryMs.length + 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) await dataHubRetryDelay(attempt);
@@ -487,7 +499,7 @@ function ensureDataHub(opts) {
     Log.warn("data", "data hub threw: " + (e && e.message));
     dataHubLoad = null;
     return false;
-  });
+  }));
   return dataHubLoad;
 }
 
@@ -693,8 +705,8 @@ function prefetchAudio() {
     const href = typeof ScriptLoader !== "undefined" && ScriptLoader.url ? ScriptLoader.url(src) : src + "?v=" + (window.__APEX_BUILD || 0);
     const miss = () => { audioPrefetched.delete(src); };
     try {
-      fetch(href, { priority: "low", credentials: "same-origin", mode: "cors" })
-        .then((r) => (r && r.ok ? r.arrayBuffer() : miss())).catch(miss);
+      hold(fetch(href, { priority: "low", credentials: "same-origin", mode: "cors" })
+        .then((r) => (r && r.ok ? r.arrayBuffer() : miss())).catch(miss));
     } catch (_) { miss(); /* a throwing fetch shim: the gesture load still works */ }
   }
 }
@@ -817,7 +829,7 @@ function ensureAudio() {
   // fully ready engine when this promise resolves.
   // D·IP2: openSettings / mb-settings kick ensureAudio; serial chunks + extra
   // paint yields keep the Settings hub interactive instead of one 3–4 s LOAF.
-  audioLoad = (async () => {
+  audioLoad = hold((async () => {
     await audioYieldToMain("paint");
     const ok = await loadBackendScripts(AUDIO_FILES, au.edges, {
       strict: true, loaded: au.loaded,
@@ -866,7 +878,7 @@ function ensureAudio() {
     Log.warn("audio", "the audio load rejected: " + (e && e.message));
     audioLoadFailed();
     return false;
-  });
+  }));
   return audioLoad;
 }
 // SettingsNav's MUSIC & SOUND gate: GameAudio turns real before onAudioReady wires the rows.
@@ -1086,14 +1098,14 @@ function ensureSavesData() {
 // startRace awaits so buildResults at the flag stays synchronous.
 function ensureResultsSheet() {
   if (typeof GameResultsSheet !== "undefined") return Promise.resolve(true);
-  if (typeof GameResults !== "undefined" && GameResults.ensureLoaded) return GameResults.ensureLoaded().then((ok) => !!ok && typeof GameResultsSheet !== "undefined");
+  if (typeof GameResults !== "undefined" && GameResults.ensureLoaded) return hold(GameResults.ensureLoaded().then((ok) => !!ok && typeof GameResultsSheet !== "undefined"));
   return Promise.resolve(false);
 }
 // Qualifying needs QualiSheet AND GameResultsSheet.row. ensureResultsSheet stays
 // true once the race sheet exists, so a 404'd quali-sheet.js would look loaded.
 function ensureQualiSheet() {
   if (typeof GameResults === "undefined" || !GameResults.ensureQuali) return Promise.resolve(false);
-  return Promise.resolve().then(() => GameResults.ensureQuali()).then((v) => v !== false, () => false);
+  return hold(Promise.resolve().then(() => GameResults.ensureQuali()).then((v) => v !== false, () => false));
 }
 /** Save-Data on, or a 2G link: the title skips its idle lighting, race-session and
  *  audio prefetches (#3110); RACE! still loads them on demand. No Network Information API (Safari,
@@ -1104,8 +1116,10 @@ function lowDataLink() {
 }
 function scheduleIdle(fn, timeoutMs) {
   const ms = timeoutMs != null ? timeoutMs : 2000;
-  if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: ms });
-  else setTimeout(fn, Math.min(ms, 800));
+  idleQueued++;   // idle() stays false until this prefetch callback has run
+  const run = () => { try { fn(); } finally { idleQueued--; } };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: ms });
+  else setTimeout(run, Math.min(ms, 800));
 }
 
 function raceAssets() {
@@ -1219,7 +1233,7 @@ function need(names, opts) {
     return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
   })).then((all) => all.every(Boolean));
 }
-return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels };
+return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, idle };
 }
   // The instance game.js made, for modules that load outside it (#5555): the global is only this factory.
   let live = null;
