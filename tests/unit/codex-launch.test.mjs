@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { main, launchRefusal, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine } from "../../tools/ci/codex-launch.mjs";
 
@@ -31,7 +31,8 @@ process.stdout.write(process.env.STUB_CODEX_OUT + "\\n");
 `;
 
 function rig({ issue = {}, comments = [], prs = [], codexExit = "" } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-launch-"));
+  const dir = mkTmpDir("codex-launch-");
+  fs.writeFileSync(path.join(dir, "package.json"), "{\"type\": \"commonjs\"}\n"); // the repo is type:module; the extensionless stubs are CommonJS
   const gh = path.join(dir, "gh"), codex = path.join(dir, "codex");
   fs.writeFileSync(gh, GH_STUB, { mode: 0o755 });
   fs.writeFileSync(codex, CODEX_STUB, { mode: 0o755 });
