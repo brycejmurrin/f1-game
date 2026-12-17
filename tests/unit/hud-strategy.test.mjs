@@ -13,6 +13,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { canvasCtx } from "../helpers/canvas-ctx.mjs";
+import gameVm from "../../tools/lib/game-vm.cjs";
+
+const { loadJs } = gameVm;
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-strategy.js"), "utf8");
 
@@ -318,7 +321,6 @@ test("tick with isOn() false builds no root: no rows, no createElement, the host
 // `HudDamage.sync(player)` call, or its `dep.HudStrategy?.tick?.(…)` one. (The DAMAGE chip's glue lives
 // here too: one harness, one file.)
 const readRoot = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
-const srcVar = (p) => readRoot(p).replace(/^const\b/gm, "var");
 const IDLE_RPM = 5000, MAX_RPM = 15000;
 // The shell's static chip and panel, from index.html itself (mini-dom makes ids on demand, empty).
 const SHELL = readRoot("index.html");
@@ -350,12 +352,11 @@ function bootHud() {
   sb.window = sb;
   loadDom(sb);
   withI18n(sb);
-  const run = (p) => vm.runInContext(srcVar(p), sb, { filename: absSrc(p) });
   for (const p of ["js/ui/cvd-palette.js", "js/ui/live-region.js", "js/ui/hud-skin.js", "js/ui/hud-minimap.js",
     "js/ui/hud-radio-lane.js", "js/ui/hud-readouts.js", "js/race/race-control.js", "js/ui/hud-fit.js",
     // The two panels under test, real (hud-feel stubs both).
     "js/race/damage.js", "js/ui/hud-damage.js", "js/ui/hud-strategy.js",
-    "js/ui/hud.js", "js/race/overtake-mode.js"]) run(p);
+    "js/ui/hud.js", "js/race/overtake-mode.js"]) loadJs(sb, p, { constToVar: true });
 
   const $ = (id) => dom.byId(id);
   const damage = $("hud-damage"), strat = $("hud-strat");
