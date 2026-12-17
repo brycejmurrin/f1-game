@@ -1203,3 +1203,97 @@ test("setPreset applies all five fields past a throwing listener, in ONE listene
   assert.deepEqual(rounds, [["seat", "low"]], "a single setter still notifies its own field");
 });
 }
+
+// #12898: F2, F3 and GT keep their own cockpit and camera settings. Runs the real js/camera/cockpit-opts.js and
+// js/camera/offsets.js in node vms over one shared store: the F1 keys never move (an F1 save loads unchanged), each
+// class reads and writes "<F1 key>.<class>", a reload (a fresh VM on the same store) keeps every class's choice,
+// and the rows that do not dress a class car hide for it. No browser (~0.1 s).
+
+function loadClassOpts(store, cls) {
+  const box = { cls };
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, Number, console,
+    GameStore: { store: { raw: (k) => (store.has(k) ? store.get(k) : null), rawSet: (k, v) => { store.set(k, v); return true; } } },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    location: { search: "" },
+  });
+  vm.runInContext(read("js/camera/cockpit-opts.js") + "\n;this.CockpitOpts = CockpitOpts;", ctx, { filename: absSrc("js/camera/cockpit-opts.js") });
+  ctx.CockpitOpts.bindClass(() => box.cls);
+  return { opts: ctx.CockpitOpts, box };
+}
+
+test("an F1 save loads unchanged and the F1 keys are the only ones an F1 session writes", () => {
+  const store = new Map([["apex26.cockpitInterior", "suede"], ["apex26.helmetEye", "tucked"], ["apex26.cockpitTurnChaseLead", "0.7"]]);
+  const { opts } = loadClassOpts(store, "");
+  assert.equal(opts.carClass(), "");
+  assert.equal(opts.interior(), "suede");
+  assert.equal(opts.helmetEye(), "tucked");
+  assert.equal(opts.turnChaseLead(), 0.7);
+  opts.setInterior("ribbed");
+  opts.setTurnChaseLead(0.2);
+  assert.deepEqual([...store.keys()].sort(), ["apex26.cockpitInterior", "apex26.cockpitTurnChaseLead", "apex26.helmetEye"]);
+});
+
+test("each class keeps its own interior, helmet eye and turn chasing across a reload", () => {
+  const store = new Map([["apex26.cockpitInterior", "suede"]]);
+  const a = loadClassOpts(store, "F3");
+  assert.equal(a.opts.interior(), "team", "F3's own default, not the F1 pick");
+  assert.equal(a.opts.turnChaseLead(), 0.45);
+  a.opts.setInterior("classic");
+  a.opts.setTurnChaseLead(0.6);
+  a.box.cls = "GT";
+  assert.equal(a.opts.helmetEye(), "upright", "GT's default eye");
+  a.opts.setHelmetEye("high");
+  a.box.cls = "F2";
+  assert.equal(a.opts.interior(), "carbon");
+  assert.equal(store.get("apex26.cockpitInterior.F3"), "classic");
+  assert.equal(store.get("apex26.cockpitTurnChaseLead.F3"), "0.6");
+  assert.equal(store.get("apex26.helmetEye.GT"), "high");
+  assert.equal(store.get("apex26.cockpitInterior"), "suede", "F1's value untouched by class edits");
+
+  const b = loadClassOpts(store, "F3");   // reload
+  assert.equal(b.opts.interior(), "classic");
+  assert.equal(b.opts.turnChaseLead(), 0.6);
+  b.box.cls = "GT";
+  assert.equal(b.opts.helmetEye(), "high");
+  b.box.cls = "";
+  assert.equal(b.opts.interior(), "suede");
+  assert.equal(b.opts.turnChaseLead(), 0.4);
+});
+
+test("F1-only cockpit rows do not apply to a class car; GT has no interior row", () => {
+  const { opts } = loadClassOpts(new Map(), "");
+  for (const name of ["wheel", "body", "seat", "halo", "preset", "interior", "helmetEye"]) assert.equal(opts.applies(name, ""), true, name);
+  for (const cls of ["F2", "F3", "GT"]) {
+    for (const name of ["wheel", "body", "seat", "halo", "preset"]) assert.equal(opts.applies(name, cls), false, cls + " " + name);
+    assert.equal(opts.applies("helmetEye", cls), true);
+  }
+  assert.equal(opts.applies("interior", "F3"), true);
+  assert.equal(opts.applies("interior", "GT"), false);
+});
+
+test("a class change notifies listeners once; an unknown class reads as F1", () => {
+  const { opts, box } = loadClassOpts(new Map(), "");
+  const seen = [];
+  opts.onWheel((name, v) => { if (name === "class") seen.push(v); });
+  box.cls = "GT"; opts.classChanged(); opts.classChanged();
+  box.cls = "LMP"; opts.classChanged();
+  assert.deepEqual(seen, ["GT", ""]);
+});
+
+test("CamTune's CAR scope keys a class car as <team>.<class> and F1 as the bare team", () => {
+  const disk = new Map();
+  const box = { cls: "" };
+  const store = { rev: 0, get: (k, d) => (disk.has(k) ? disk.get(k) : d), set: (k, v) => { disk.set(k, v); store.rev++; }, raw: () => null, rawSet() {} };
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, console, GameStore: { store },
+    M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, Log: { info() {}, warn() {}, debug() {}, error() {} },
+    CockpitOpts: { carClass: () => box.cls } });
+  vm.runInContext(read("js/camera/offsets.js") + "\n;this.CamTune = CamTune;", ctx, { filename: absSrc("js/camera/offsets.js") });
+  const T = ctx.CamTune;
+  T.bindContext(() => ({ track: "monza", car: "mclaren" }));
+  assert.equal(T.context().car, "mclaren");
+  box.cls = "GT";
+  assert.equal(T.context().car, "mclaren.GT");
+  box.cls = "F2";
+  assert.equal(T.context().car, "mclaren.F2");
+});

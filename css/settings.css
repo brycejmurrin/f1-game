@@ -637,3 +637,7 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 #spotifypanel button[data-play-uri] img { width: 2rem; height: 2rem; object-fit: contain; vertical-align: middle; margin-inline-end: calc(var(--gap) / 2); }
 #sp-pane [role="tabpanel"][hidden], #sp-filter[hidden], #sp-track-panel[hidden] { display: none; }
 } /* @layer components */
+/* CLASS CARS (#12898, body[data-car-class] from js/camera/cockpit-opts.js): F2, F3 and GT have no hybrid, so the
+   energy review and forecast go; GT also has a fixed wing, so its ACTIVE AERO row and help line go too. */
+body[data-car-class] :is(#pm-last-lap-energy, #pm-energy-forecast),
+body[data-car-class="GT"] :is(#pm-aero, #pm-aero + .adv-help) { display: none; }

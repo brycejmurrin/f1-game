@@ -218,6 +218,7 @@ function refreshStoredContext() {
   const team = store.get("team", 2);
   _storedContext.car = Number.isInteger(team) && list && list[team] ? list[team].id : null;
 }
+const _classCar = {};   // class -> team -> "<team>.<class>", built once (no string per frame)
 const _ctxOut = { track: null, car: null };   // shared: scopeKey reads it a dozen times a chase frame; the public context() copies
 function contextShared() {
   const live = (_readContext ? _readContext() : _context) || {};
@@ -228,6 +229,9 @@ function contextShared() {
     if (!_readContext || !track) track = _storedContext.track || track;
     if (!_readContext || !car) car = _storedContext.car || car;
   }
+  // A class car (F2/F3/GT, #12898) keeps its own CAR overrides under "<team>.<class>"; F1 keeps the bare team id.
+  const cls = car && typeof CockpitOpts !== "undefined" && CockpitOpts.carClass ? CockpitOpts.carClass() : "";
+  if (cls) { const m = _classCar[cls] || (_classCar[cls] = {}); car = m[car] || (m[car] = car + "." + cls); }
   _ctxOut.track = track; _ctxOut.car = car;
   return _ctxOut;
 }

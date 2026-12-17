@@ -251,6 +251,9 @@ const SPEC = [
   { k: "cockpitSeat", lane: "raw", group: "camera", def: "fwd", src: "js/camera/cockpit-opts.js CHOICES.seat", oneOf: ["std", "low", "high", "fwd"] },
   { k: "cockpitInterior", lane: "raw", group: "camera", def: "team", src: "js/camera/cockpit-opts.js CHOICES.interior", oneOf: ["carbon", "team", "suede", "ribbed", "classic"] },
   { k: "cockpitTurnChaseLead", lane: "raw", group: "camera", def: "0.4", src: "js/camera/cockpit-opts.js LEAD_DEFAULT" },
+  // Per-class cockpit values (#12898): "<F1 key>.<class>", CockpitOpts CLASS_SCOPED / CLASS_DEFAULTS.
+  ...[["cockpitInterior", "carbon", "team"], ["helmetEye", "standard", "standard", "upright"], ["cockpitTurnChaseLead", "0.4", "0.45", "0.3"]].flatMap(([k, ...defs]) =>
+    defs.map((def, i) => ({ k: k + "." + ["F2", "F3", "GT"][i], lane: "raw", group: "camera", def, src: "js/camera/cockpit-opts.js CLASS_DEFAULTS" }))),
   { k: "lookBackLatch", lane: "json", group: "camera", def: false, src: "js/camera/feel.js LOOK BACK LATCH (hold vs press-to-latch)", scope: ["input"] },
   { k: "speedVignette", lane: "json", group: "camera", def: false, src: "js/camera/feel.js SPEED VIGNETTE (off by default)" },
   { k: "impactHold", lane: "json", group: "camera", def: true, src: "js/camera/feel-fx.js IMPACT HOLD (feel.js row; #7095)" },

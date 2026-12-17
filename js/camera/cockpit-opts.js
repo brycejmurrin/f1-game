@@ -67,9 +67,30 @@ const MOUNTS = { f1: [0.70, 0.26, 0.80], gt: [0.70, 0.26, 0.80], butterfly: [0.7
 const HALO_VALUES = ["0", "slim", "1", "thick", "fairing"];
 const HALO_LABELS = { "0": "OFF", slim: "SLIM", "1": "STANDARD", thick: "THICK", fairing: "FAIRED" };
 
+// PER-CLASS COCKPIT (#12898). F2, F3 and GT (car-studio/) draw their own wheel, body and cabin, so WHEEL, BODY,
+// SEAT, HALO and PRESET dress only the F1 car. INTERIOR (the F2/F3 tub), HELMET EYE POSITION and TURN CHASING keep
+// one value per class under "<F1 key>.<class>"; the F1 keys never move, so an F1 save loads unchanged. The class is
+// the car on track in a race, else the Garage / Race Settings pick (bindClass, js/garage/setup-camera.js).
+const CLASSES = ["F2", "F3", "GT"];
+const CLASS_SCOPED = { interior: true, helmetEye: true };
+const F1_ONLY = { wheel: true, body: true, seat: true, halo: true, preset: true };
+const CLASS_DEFAULTS = { F2: { interior: "carbon" }, F3: { interior: "team", lead: 0.45 }, GT: { helmetEye: "upright", lead: 0.3 } };
+/** @type {(() => string) | null} */
+let readClass = null;
+let shownClass = "";
+function carClass() {
+  let c = "";
+  try { c = readClass ? readClass() : ""; } catch (_) { /* a reader mid-boot: F1 */ }
+  return CLASSES.includes(c) ? c : "";
+}
+// Does this option change the active (or the named) class's car? "" is F1.
+function applies(name, cls) {
+  const c = cls === undefined ? carClass() : cls;
+  return !c || (!F1_ONLY[name] && !(name === "interior" && c === "GT"));
+}
 let haloVal = null;
-let lead = readLead();
-const picked = {};
+const leads = { "": readLead() };
+const picked = { "": {}, F2: {}, F3: {}, GT: {} };
 const listeners = [];
 
 // VISOR BEAMS: a 0..2 factor (the slider shows 0–200 %) on the streaks the HELMET shield adds — each lamp's beam
@@ -197,17 +218,19 @@ function setHalo(v, quiet) {
   return halo();
 }
 
+function choiceKey(name, cls) { return CHOICES[name].key + (cls && CLASS_SCOPED[name] ? "." + cls : ""); }
 function choice(name) {
-  if (picked[name] === undefined) {
+  const cls = CLASS_SCOPED[name] ? carClass() : "", bag = picked[cls];
+  if (bag[name] === undefined) {
     const C = CHOICES[name];
-    let v = GameStore.store.raw(C.key);
+    let v = GameStore.store.raw(choiceKey(name, cls));
     try {
       const q = new RegExp("[?&]" + C.url + "=([a-z0-9]+)", "i").exec(location.search);
       if (q) v = q[1].toLowerCase();
     } catch (_) { /* no location in a headless VM: the stored value stands */ }
-    picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
+    bag[name] = C.values.includes(v) ? v : (cls && CLASS_DEFAULTS[cls][name]) || C.def || C.values[0];
   }
-  return picked[name];
+  return bag[name];
 }
 
 // One throwing consumer must not starve the rest, nor leave a preset half applied.
@@ -219,12 +242,12 @@ function notify(name, v) {
 
 // `quiet` stores the value without a listener round (setPreset notifies once).
 function setChoice(name, v, quiet) {
-  const C = CHOICES[name];
-  picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
-  GameStore.store.rawSet(C.key, picked[name]);
+  const C = CHOICES[name], cls = CLASS_SCOPED[name] ? carClass() : "", bag = picked[cls];
+  bag[name] = C.values.includes(v) ? v : (cls && CLASS_DEFAULTS[cls][name]) || C.def || C.values[0];
+  GameStore.store.rawSet(choiceKey(name, cls), bag[name]);
   if (name.startsWith("visor")) paintVisor();
-  if (!quiet) notify(name, picked[name]);
-  return picked[name];
+  if (!quiet) notify(name, bag[name]);
+  return bag[name];
 }
 
 function wheel() { return choice("wheel"); }
@@ -317,13 +340,30 @@ function layout(w, s) {
 function onWheel(fn) { listeners.push(fn); }
 
 function turnChaseLead() {
-  return lead;
+  const cls = carClass();
+  if (leads[cls] === undefined) {
+    const def = CLASS_DEFAULTS[cls].lead ?? LEAD_DEFAULT;
+    leads[cls] = parseLead(null, urlTurnChase()) ?? parseLead(GameStore.store.raw(KEY_LEAD + "." + cls), null) ?? def;
+  }
+  return leads[cls];
 }
 
 function setTurnChaseLead(v) {
-  lead = clampLead(v);
-  GameStore.store.rawSet(KEY_LEAD, String(Math.round(lead * 100) / 100));
+  const cls = carClass(), lead = leads[cls] = clampLead(v);
+  GameStore.store.rawSet(KEY_LEAD + (cls ? "." + cls : ""), String(Math.round(lead * 100) / 100));
   return lead;
+}
+
+// The class changed (a Garage / Race Settings pick, a race start): repaint every row and the body attribute
+// css/settings.css reads to hide the hybrid and active-aero rows a class car does not have.
+function bindClass(fn) { readClass = typeof fn === "function" ? fn : null; return classChanged(); }
+function classChanged() {
+  const c = carClass();
+  if (typeof document !== "undefined" && document.body) {
+    if (c) document.body.setAttribute("data-car-class", c); else document.body.removeAttribute("data-car-class");
+  }
+  if (c !== shownClass) { shownClass = c; notify("class", c); }
+  return c;
 }
 
 function turnChase() { return turnChaseLead() > 0; }
@@ -363,7 +403,7 @@ function initUI() {
   const sum = document.createElement("summary");
   sum.className = "adv-more-btn";
   sum.id = "pm-cockpit-sum";
-  const paintSum = () => { sum.textContent = "COCKPIT · " + (CHOICES.wheel.labels[wheel()] || wheel()); };
+  const paintSum = () => { const c = carClass(); sum.textContent = "COCKPIT · " + (c ? c + " CAR" : CHOICES.wheel.labels[wheel()] || wheel()); };
   paintSum();
   onWheel(paintSum);
   const content = document.createElement("div");
@@ -409,8 +449,23 @@ function initUI() {
     onWheel(() => SettingRow.paint(r.row, read()));
     help(title);   // the visible help line under the row (a phone never shows a title)
   }
+  // The car these rows dress, named: a class car keeps its own interior, eye and turn chasing.
+  const classNote = document.createElement("p");
+  classNote.id = "pm-ckclass";
+  classNote.className = "adv-help";
+  classNote.setAttribute("role", "status");
+  const paintClassNote = () => {
+    const c = carClass();
+    classNote.hidden = !c;
+    classNote.textContent = c ? "Showing settings for the " + c + " car. Its wheel, body" + (applies("interior", c) ? " and halo are" : ", halo and closed cabin are") + " its own; " + (applies("interior", c) ? "interior, " : "") + "helmet eye position and turn chasing are saved for each car." : "";
+  };
+  paintClassNote();
+  onWheel(paintClassNote);
+  place(classNote);
+  section = subgroup(content, () => !carClass());
   row("pm-ckpreset", "PRESET", ["custom","modern","historic"], {custom:"CUSTOM",modern:"MODERN F1",historic:"HISTORIC"},
     "Apply a coordinated cockpit, or mix individual options below. HISTORIC uses leather, gauges, a round wheel and no halo.", preset, setPreset);
+  section = content;
   const C = CHOICES;
   row("pm-helmet-visor", "HELMET VISOR", C.visor.values, C.visor.labels,
     "Optional see-through shield in HELMET camera only. CLEAR adds a curved rim and faint reflections; TINTED adds your chosen lens color and intensity. OFF removes the visor and its frame: a plain, unframed helmet view.", visor, setVisor);
@@ -495,7 +550,7 @@ function initUI() {
     200, 1, visorDropSize, setVisorDropSize, 50);
   row("pm-visor-runoff", "WATER RUNOFF", C.visorRunoff.values, C.visorRunoff.labels,
     "How quickly visor water slides away. Airflow moves drops at speed; stopped drops sag downward. REDUCED MOTION keeps drops still.", visorRunoff, setVisorRunoff);
-  section = content;
+  section = subgroup(content, () => !carClass());
   row("pm-ckwheel", "WHEEL", C.wheel.values, C.wheel.labels,
     "The steering wheel. CLASSIC and NONE have no screen, so the HUD shows gear and speed.", wheel, setWheel);
   row("pm-ckbody", "BODY", C.body.values, C.body.labels,
@@ -504,13 +559,16 @@ function initUI() {
     "Where you sit in the car. The wheel moves with the seat.", seat, setSeat);
   row("pm-halo", "HALO", HALO_VALUES, HALO_LABELS,
     "The halo over the cockpit. FAIRED adds a broad carbon roof and curved centre junction.", haloSetting, setHalo);
+  section = subgroup(content, () => applies("interior"));
   row("pm-ckint", "INTERIOR", C.interior.values, C.interior.labels,
     "The cockpit trim: carbon, team padding, suede, ribbed pads, or a 1960s cockpit with an aeroscreen and round gauges.", interior, setInterior);
+  section = content;
 
   slider("pm-turnchase", "TURN CHASING", "Turn chasing",
     "How far the cockpit view glances into the corner ahead. 0% stays locked to the car's nose; 100% aims 30 m down the road.",
     100, 5, turnChaseLead, setTurnChaseLead);
-  if (typeof CockpitPreview !== "undefined") CockpitPreview.mount(content);
+  // The preview builds the F1 tub: a class car has its own cabin, so it shows with F1 only.
+  if (typeof CockpitPreview !== "undefined") CockpitPreview.mount(subgroup(content, () => !carClass()));
 }
 
 if (typeof document !== "undefined") {
@@ -529,6 +587,7 @@ return {
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
+  CLASSES, carClass, bindClass, classChanged, applies,
   wheelHasScreen, onWheel, layout, turnChase, turnChaseLead, setTurnChaseLead, parseLead,
 };
 })();

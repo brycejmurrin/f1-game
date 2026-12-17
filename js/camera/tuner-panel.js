@@ -377,7 +377,7 @@ function updateCtProfileLabel(tick) {
   } else if (_scope === "track" || _scope === "car") {
     const ctx = CamTune.context(), key = ctx[_scope] || "unavailable";
     const n = CamTune.countScoped(_scope, curMode()) + CamTune.countScoped(_scope);   // framing + comfort
-    host.textContent = (_scope === "track" ? "TRACK " : "CAR ") + String(key).toUpperCase()
+    host.textContent = (_scope === "track" ? "TRACK " : "CAR ") + String(key).toUpperCase().replace(".", " · ")
       + (n ? "  (" + n + (n === 1 ? " override)" : " overrides)") : "  (no overrides)");
   } else {
     const n = CamTune.count(curMode());
