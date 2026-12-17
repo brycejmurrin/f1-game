@@ -1489,7 +1489,7 @@ test("CockpitRig.classWheel loads lazily, keys on class + profile, and draws at 
   const hands = ckRig.getCockpitHands();
   assert.ok(hands.d.pos.length > 0, "the rig's gloves build alone");
   ckRig.init({ createMesh: (d) => ({ d }) });
-  assert.ok(released.includes(b) && gfx.freed.includes(hands), "a re-init frees the class wheel and the gloves on the old backend");
+  assert.deepEqual([released.includes(b), gfx.freed.includes(hands)], [true, true], "a re-init frees the class wheel and the gloves on the old backend");
   assert.doesNotThrow(() => { ckRig.classWheel("f2", p); ckRig.init({ createMesh: (d) => ({ d }) }); }, "a backend with no freeMesh never throws");
   ckRig.useClassModule(null);
 });

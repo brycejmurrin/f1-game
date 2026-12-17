@@ -477,7 +477,8 @@ function drawClassWheel(w, mat, paint, display, c, v, mph) {
   for (let i = 0; i < 16; i++) _classHub[i] = i < 12 ? mat[i] * CLASS_SCALE : mat[i];
   const R = _classRead;
   R.rpm = ((c.rpm || PhysicsConsts.IDLE_RPM) - PhysicsConsts.IDLE_RPM) / (PhysicsConsts.MAX_RPM - PhysicsConsts.IDLE_RPM);
-  R.v = v; R.gear = (c.speed || 0) < -0.1 ? 11 : c.gear || 10; R.mph = !!mph;
+  // Gear as the F1 wheel reads it (c.gear); no speed-literal reverse test (vstd-invariant).
+  R.v = v; R.gear = c.gear || 10; R.mph = !!mph;
   w.draw(_gfx, _classHub, paint, display, M4.mulTo, R);
 }
 // STEERING LOCK. The wheel used to roll a fixed 0.80 rad (±46 deg) at full
