@@ -842,7 +842,7 @@ const HudArrange = (() => {
       if (showInPick) {
         const mode = selected && showInOf(selected);
         showInPick.hidden = !mode || lookId() !== selected;
-        if (mode) showInPick.value = mode;
+        if (mode) { showInPick.value = mode; showInPick.setAttribute("aria-label", "Show " + labelOf(selected) + " in these game modes"); }
       }
       move.textContent = expanded ? "Close tools" : "Tools";
       move.setAttribute("aria-label", expanded ? "Close tools" : "Open layout tools. Arrow keys move the selected HUD element");

@@ -919,9 +919,11 @@ test("Place above / below / left of / right of move a button beside its referenc
   field("undo").onclick();
   assert.equal(place("above").y, (394 - 480) * perPx, "bottom edge to the brake's top less 6 px");
   assert.equal(place("below").y, (456 - 440) * perPx, "top edge to the brake's bottom plus 6 px");
-  const left = place("left-of").x, right = place("right-of").x;
-  assert.ok(left !== undefined && right !== undefined && Math.sign(left) !== Math.sign(right),
-    "left of and right of move the button opposite ways: " + left + " / " + right);
+  choose("alignTool", "right"); field("applyAlignment").onclick();
+  const perPxX = prefs().x / 40;   // the right edge match moved 40 px right: the pad's units per px in x
+  field("undo").onclick();
+  assert.equal(Math.round(place("left-of").x / perPxX), 214 - 300, "right edge to the brake's left less 6 px");
+  assert.equal(Math.round(place("right-of").x / perPxX), 346 - 220, "left edge to the brake's right plus 6 px");
 });
 
 test("matched and fully clamped alignments preserve an inherited notch layout", () => {

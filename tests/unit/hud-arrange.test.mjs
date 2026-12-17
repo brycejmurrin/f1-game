@@ -1792,6 +1792,7 @@ test('editor: Show in is drafted with the layout, undone with it and saved only 
   assert.equal(pick.hidden, false);
   assert.equal(pick.value, 'all');
   assert.deepEqual(pick.children.map(o => o.value), ['all', 'race', 'no-tt', 'tt']);
+  assert.equal(pick.getAttribute('aria-label'), 'Show Piece in these game modes', 'the label names the piece (the harness labels it Piece)');
   pick.value = 'no-tt'; pick.onchange();
   assert.deepEqual(e.showInWrites, [], 'nothing is saved while drafting');
   e.ids.get('hud-arrange-undo').onclick();

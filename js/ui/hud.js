@@ -867,6 +867,7 @@ function updateHud(force, dtMs) {
     }
     return;
   }
+  dep.HudElements?.setSession?.(sessionOf(timeTrial));   // before the MAP/GAPS classes read Show in (js/ui/hud-elements.js)
   syncHudCamClasses();
   const skinRev = G.store ? G.store.rev : 0;
   if (player.team && (player.team.id !== _teamSkin || skinRev !== _teamSkinRev)) {
@@ -901,7 +902,6 @@ function updateHud(force, dtMs) {
   // it ends), so it read "1/1"; in PRACTICE the rank is road order with
   // nothing at stake. Both say what the session is instead, like TT.
   const sess = sessionOf(timeTrial);
-  dep.HudElements?.setSession?.(sess);
   build?.grid?.hud();
   hText(els.pos, sess === "tt" ? "TT" : player.retired ? "DNF" : sess === "quali" ? "Q"
     : sess === "practice" ? "PRAC" : (player.rank || player.gridPos || "-") + "/" + cars.length);

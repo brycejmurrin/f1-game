@@ -318,6 +318,19 @@ test("Show in hides a piece outside its sessions without touching its on/off pre
   assert.equal(H.setShowIn("mirror", "race"), false);
 });
 
+test("leaving the track (setSession null) shows a RACE ONLY piece again in the menus", () => {
+  const ctx = load();
+  const H = ctx.HudElements;
+  const hidden = () => (ctx.__body.dataset.hudHide || "").split(" ").filter(Boolean);
+  H.setShowIn("tower", "race");
+  H.setSession("tt");
+  assert.equal(hidden().includes("pos"), true, "hidden through the time trial");
+  H.setSession(null);   // game.js setState("menu")
+  assert.deepEqual(["pos", "lap", "time", "best", "delta", "lastout"].filter((t) => hidden().includes(t)), [], "the tower is not filtered off track");
+  assert.equal(H.sessionShows("tower"), true);
+  assert.equal(H.effective("pos").text === "Hidden in this session by Show in (RACE ONLY)", false);
+});
+
 test("Show in survives an on/off edit and a reload, and ignores junk in the store", () => {
   const ctx = load({ hudElements: { modes: { ot: "no-tt", map: "tt", mirror: "race", tower: "bogus" } } });
   const H = ctx.HudElements;
