@@ -57,6 +57,30 @@ test("clear() disposes every entry and empties the order and its stamps", () => 
   assert.deepEqual(disposed.slice(3), ["x"]);
 });
 
+test("car-draw.js empties its four bounded caches through BoundedCache.clear on both paths (#13099 m1)", () => {
+  // put 3 then clear: the order array's stamp map is gone, not left holding the freed keys.
+  const seen = [];
+  class SpyWeakMap extends WeakMap { constructor() { super(); seen.push(this); } }
+  const ctx = vm.createContext({ WeakMap: SpyWeakMap });
+  vm.runInContext(fs.readFileSync("js/car/bounded-cache.js", "utf8") + "\n;this.BoundedCache = BoundedCache;", ctx,
+    { filename: absSrc("js/car/bounded-cache.js") });
+  const BC = ctx.BoundedCache, stamps = seen[0], cache = {}, order = [];
+  for (const id of ["a", "b", "c"]) BC.put(cache, order, id, () => ({ id }), 5, null);
+  assert.equal(stamps.get(order).size, 3);
+  BC.clear(cache, order, null);
+  assert.equal(stamps.get(order), undefined, "clear drops the stamp map");
+  // Both wipe paths (loadCarModel's GLB swap, invalidateFactoryMeshCaches) share ONE helper that clears each cache
+  // with its own order array, and nothing hand-rolls `<order>.length = 0`, which would skip the stamps.
+  const src = fs.readFileSync("js/car/car-draw.js", "utf8");
+  for (const [cache, order] of [["teamMeshes", "teamMeshOrder"], ["teamBodies", "teamBodyOrder"],
+    ["playerBodies", "playerBodyOrder"], ["cockpitBodies", "cockpitBodyOrder"]]) {
+    assert.equal((src.match(new RegExp(`BoundedCache\\.clear\\(${cache}, ${order}, `, "g")) || []).length, 1, cache);
+    assert.doesNotMatch(src, new RegExp(`\\b${order}\\.length = `), `${order} emptied by hand`);
+  }
+  assert.equal((src.match(/freeFactoryBodyCaches\(\);/g) || []).length, 2, "loadCarModel and invalidateFactoryMeshCaches");
+  assert.doesNotMatch(src, /function freeAll\(/, "no hand-rolled free loop left");
+});
+
 test("drop() disposes one key and takes it off the order", () => {
   const BC = load();
   const cache = {}, order = [], disposed = [];
