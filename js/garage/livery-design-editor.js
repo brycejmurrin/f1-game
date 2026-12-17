@@ -103,7 +103,7 @@ const GarageLiveryDesignEditor = (function () {
         attrIf(item.row, "aria-disabled", String(off)); item.row.classList.toggle("tune-off", off);
         propIf(item.row, "title", !enabled ? "Choose an adjustable design in SPINE TOP" : off ? "Not used by the current design or area" : "");
         // SWAP and RESET are set by their own binding below; writing them here too flipped SWAP every sync.
-        for (const input of item.row.querySelectorAll("button, input")) if (input !== swap && input !== reset) propIf(input, "disabled", off);
+        for (const input of (item.ctl ||= Array.from(item.row.querySelectorAll("button, input")))) if (input !== swap && input !== reset) propIf(input, "disabled", off);
       }
     });
     const palettes = row("PALETTE"), paletteButtons = document.createElement("span"); paletteButtons.className = "cs-liv-ed-finish";

@@ -5,6 +5,10 @@
 `(tree) assertPins` 8786 → **8787** (+1). Deliberate raise past the absorb: `#13062` pins `#cs-arrival` bottom inset on `var(--safe-b)` and bans raw `env()` in `carsetup.css`.
 `(tree) assertPinsAll` 11388 → **11390** (+2). Deliberate raise past the absorb: same `#13062` garage-arrival CSS contract test.
 Fragment: `ratchets.d/cursor--cs-arrival-safe-b.json`.
+## 2026-12-17 — PR #13209 (cursor/livery-editor-row-controls-cache): livery-design-editor row ctl cache + #13030 unit spy
+
+`(tree) eagerCodeBytes` 4109415 → **4109439** (+24). Deliberate raise past the absorb: cache pattern-row `button, input` lists in `livery-design-editor.js` and the stub-DOM #13030 drag-sync spy in `livery-design.test.mjs`.
+Fragment: `ratchets.d/cursor--livery-editor-row-controls-cache.json`.
 
 ## 2026-12-16 — PR #12931 (cursor/restore-points-tx-timeout-dd7f): restore-points capture TX timeout (R10 #12869)
 
