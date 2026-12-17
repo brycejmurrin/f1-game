@@ -631,6 +631,7 @@ function harness() {
     COUNTERS,
     "const W = { world: {}, tick: 0 }; const _marbles = [{}]; const G = { cars: [] };",
     "function spawnMarble() { spawned++; }",
+    extractFn(POOLS, "_firstDraw"),
     extractFn(POOLS, "tyreMarble"),
   ].join("\n"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
   return ctx;
@@ -839,4 +840,49 @@ test("drop() releases the furniture arc cache with the dropped world's cones (#1
   assert.equal(forList, null, "the dropped world's cones are no longer referenced");
   assert.equal(n, -1);
   assert.equal(len, 0);
+});
+
+// #13061 D3 determinism pin: tyreMarble gates on the seed's first draw without building the rng32
+// closure. The gate decision and the stream spawnMarble draws from must match the old
+// `const r = rng32(seed); if (r() > 0.25) return; spawnMarble(c, m, r)` for every seed.
+test("tyreMarble: closure-free gate keeps the gate decision and spawn stream bit-identical", () => {
+  const M4ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", M4ctx, { filename: absSrc("js/core/mat4.js") });
+  const realRng = vm.runInContext("M4.rng32", M4ctx);
+  const constants = ["MARBLE_MIN_SPEED", "MARBLE_LOCK_GATE", "MARBLE_SLIP_GATE"]
+    .map(name => POOLS.match(new RegExp(`const ${name} = [^;]+;`))[0]).join("\n");
+  let made = 0;
+  const spawns = [];
+  const cars = [{ s: 0, x: 0 }, { s: 5, x: 1 }, { s: 9, x: -1 }];
+  const ctx = vm.createContext({
+    W: { world: {}, tick: 0 }, _marbles: [{}], G: { cars }, _marbleRoll: 0,
+    rng32: (seed) => { made++; return realRng(seed); },
+    spawnMarble: (c, m, r) => spawns.push([cars.indexOf(c), r(), r(), r(), r()]),
+  });
+  vm.runInContext(`${constants}\nvar _marbleRoll = 0;\n${extractFn(POOLS, "_firstDraw")}\n${extractFn(POOLS, "tyreMarble")}`, ctx,
+    { filename: absSrc("js/physics/debris-pools.js") });
+  const fd = vm.runInContext("_firstDraw", ctx), tyreMarble = vm.runInContext("tyreMarble", ctx);
+
+  const edge = [0, 1, -1, 0x7fffffff, -0x80000000, 0x6D2B79F5, -0x6D2B79F5, 0x3A7B, 0x5EED];
+  for (let i = 0; i < 4000; i++) edge.push(Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(i, 0x85EBCA6B));
+  for (const seed of edge) assert.equal(fd(seed), realRng(seed)(), `first draw differs for seed ${seed}`);
+
+  // Reference: the pre-#13061 body, replayed from the same seed formula.
+  const expected = [];
+  let roll = 0, gated = 0;
+  for (let tick = 0; tick < 300; tick++) {
+    ctx.W.tick = tick;
+    cars.forEach((c, ci) => {
+      const m = { lock: 0.95, slip: 0.02 + ((tick * 7 + ci) % 13) * 0.01, speed: 40 };
+      const seed = (Math.imul(tick + 1, 0x9E3779B1) ^ Math.imul(ci + 1, 0x85EBCA6B)
+                  ^ Math.imul(++roll, 0xC2B2AE35) ^ (Math.floor(m.slip * 997) | 0)) | 0;
+      const r = realRng(seed);
+      if (r() > 0.25) gated++;
+      else expected.push([ci, r(), r(), r(), r()]);
+      tyreMarble(c, m);
+    });
+  }
+  assert.deepEqual(spawns, expected, "gate decisions and spawn draws match the old rng32 path");
+  assert.ok(gated > 0 && expected.length > 0, "the seed list exercises both sides of the gate");
+  assert.equal(made, expected.length, "a gated-out call builds no rng32 closure");
 });

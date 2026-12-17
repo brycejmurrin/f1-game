@@ -34,7 +34,7 @@ const OWNED = {
   "js/physics/incident-sim.js": { part: "incidents", lets: ["_fallbacks", "_forced", "_handbacks", "_incidents", "_lastKind", "_promoted", "_seq", "_tick"] },
   "js/physics/debris-world.js": { part: "debris", lets: ["_active", "_stepSkips", "_tick"] },
   // The pools' counters (LAZY_DEBRIS, #8255): DebrisWorld.reset() calls DebrisPools' reset(), which assigns them.
-  "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
+  "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll",
     "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal"] },
   "js/race/race-control.js": { part: "raceControl", lets: ["neutralNow", "neutralSeq", "st"] },
   // The pit wall's per-step memo record (#10752): captured and restored through PitStrategy.stepMemo(G).
