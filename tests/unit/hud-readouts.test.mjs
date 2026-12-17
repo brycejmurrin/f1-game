@@ -263,6 +263,8 @@ function boot(opts = {}) {
     flag: $("hud-flag"), minimap: $("minimap"), gear: $("hud-gear"), rpmFill: $("hud-rpm-fill"), tach: $("hud-tach"),
     announceLive: $("announce-live"),
   };
+  { const box = dom.document.createElement("div"), lbl = dom.document.createElement("div");   // the shell's POS plate: label + value
+    lbl.classList.add("hud-label"); lbl.textContent = "POS"; box.appendChild(lbl); box.appendChild(els.pos); }
   els.minimap.getContext = () => opts.mm || new Proxy({}, { get: () => () => {}, set: () => true });
   const mk = (o) => ({ team: { id: "t1", color: [1, 0, 0] }, lap: 1, lapTime: 12, best: Infinity, speed: 50, energy: 0.5, gear: 3, rpm: 5000,
     otT: 0, otE: 0, aeroX: 0, s: 10, prog: 10, retired: false, ...o });
@@ -479,7 +481,7 @@ test("hud.js: the flag and the radio go through the one writer", () => {
 });
 
 // ── the timing tower and its chips ────────────────────────────────────────────
-test("hud.js: POS is session-aware — TT, Q in qualifying, PRAC in practice, rank/field in a race", () => {
+test("hud.js: POS is session-aware — REC in a time trial, Q in qualifying, PRAC in practice, rank/field in a race", () => {
   const { els, G, tick } = boot();
   tick();
   assert.equal(els.pos.textContent, "2/2");
@@ -488,7 +490,23 @@ test("hud.js: POS is session-aware — TT, Q in qualifying, PRAC in practice, ra
   G.session = "race"; G.practice = true; G.cars = [G.rival || G.cars[0], G.player]; tick();
   assert.equal(els.pos.textContent, "PRAC", "practice ranks road order with nothing at stake");
   G.practice = false; G.timeTrial = true; tick();
-  assert.equal(els.pos.textContent, "TT");
+  const label = () => els.pos.parentElement.querySelector(".hud-label").textContent;
+  assert.equal(label(), "REC", "a time trial has no position: the plate names the record");
+  assert.equal(els.pos.textContent, "\u2014", "no record yet");
+  G.ttRecord = 75; tick();
+  assert.equal(els.pos.textContent, "75.00");
+  G.timeTrial = false; tick();
+  assert.equal(label(), "POS");
+});
+
+test("hud.js: one delta in a time trial — the gaps plate keeps LAST and names a rival ghost, not a second GHOST ±s", () => {
+  const { els, G, player, tick } = boot();
+  G.timeTrial = true; G.cars = [player]; tick();
+  assert.equal(els.gapA.textContent, "", "nothing before a lap is done");
+  assert.equal(els.gapB.textContent, "", "REC moved to the POS plate");
+  player.lastLap = 80; tick();
+  assert.equal(els.gapA.textContent, "LAST 80.00");
+  assert.doesNotMatch(els.gapA.textContent + els.gapB.textContent, /GHOST [+-]/);
 });
 
 test("hud.js: POS in the countdown is the grid slot, not '-/N' (#5883)", () => {
@@ -611,14 +629,16 @@ test("R2-06: a delta that ROUNDS to zero never paints -0.000", () => {
   }
 });
 
-test("R2-06: the TT ghost chip takes its sign from the rounded value too", () => {
-  for (const [d, want] of [[-0.0003, "GHOST +0.000s"], [0.0003, "GHOST +0.000s"], [-0.25, "GHOST -0.250s"], [0.25, "GHOST +0.250s"]]) {
-    const { els, player, G, sb, tick } = boot();
+test("R2-06: in a time trial the ghost delta lives in the DELTA tile alone, signed from the rounded value", () => {
+  for (const [d, want] of [[-0.0003, "+0.000"], [0.0003, "+0.000"], [-0.25, "-0.250"], [0.25, "+0.250"]]) {
+    const { $, els, player, G, sb, tick } = boot();
     G.timeTrial = true; G.cars = [player]; G.ranked = [player];
     sb.Ghost.hasGhost = () => true;
     sb.Ghost.timeAt = () => player.lapTime - d;
     tick();
-    assert.equal(els.gapA.textContent, want, "delta " + d);
+    assert.equal($("hud-delta-n").textContent, want, "delta " + d);
+    assert.equal($("hud-delta").dataset.ref, "ghost");
+    assert.doesNotMatch(els.gapA.textContent, /GHOST/, "one delta: the gaps plate does not repeat it (Bryce 2026-12-17)");
   }
 });
 
@@ -638,7 +658,7 @@ test("S4: before the first line crossing the ghost chip, delta and minimap dot d
   assert.equal($("hud-delta").dataset.pending, "", "DELTA stays pending");
   player.lap = 1; player.lapTime = 0.4; player.s = 20;
   tick();
-  assert.match(els.gapA.textContent, /^GHOST [+-]\d/, "lap 1: the chip is live");
+  assert.equal(els.gapA.textContent, "", "lap 1: the DELTA tile carries the ghost, the gaps plate stays quiet");
   assert.ok(ghostDots() >= 1, "lap 1: the ghost dot is drawn");
   assert.notEqual($("hud-delta").dataset.pending, "");
 });

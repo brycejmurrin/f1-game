@@ -308,3 +308,28 @@ test("a 5xx on GET or PUT is still retried (#10647 keeps idempotent backoff)", (
     assert.deepEqual(r, { json: { ok: 1 } }, method);
   }
 });
+
+test("a 401 names itself: request() and api() carry authExpired, the error stays the bare status (#12854)", async () => {
+  const { request: req, AUTH_EXPIRED_HINT, isAuthExpired } = await import("../../tools/ci/github-api.mjs");
+  const run = () => ({ status: 0, stdout: '{"message":"Bad credentials"}\n401' });
+  const r = req("pulls/1", { token: "t", run });
+  assert.equal(r.status, 401);
+  assert.equal(r.authExpired, true);
+  const a = api("pulls/1", { token: "t", run });
+  assert.equal(a.error, "HTTP 401", "closing-refs matches the bare status");
+  assert.equal(a.authExpired, true);
+  assert.equal(isAuthExpired(a), true);
+  assert.equal(isAuthExpired(api("pulls/1", { token: "t", run: () => ({ status: 0, stdout: "{}\n403" }) })), false, "a 403 is no expired token");
+  assert.match(AUTH_EXPIRED_HINT, /^token expired: use the connector or hand off$/);
+});
+
+test("request() with follow reports a reply that came off a redirect (the job-log blob hop)", async () => {
+  const { request: req } = await import("../../tools/ci/github-api.mjs");
+  let seen;
+  const hop = req("actions/jobs/9/logs", { token: "t", follow: true, run: (_c, args) => (seen = args, { status: 0, stdout: "<Error/>\n403   1" }) });
+  assert.equal(hop.status, 403);
+  assert.equal(hop.redirected, true);
+  assert.ok(seen.at(seen.indexOf("-w") + 1).endsWith(" %{num_redirects}"));
+  assert.equal(req("actions/jobs/9/logs", { token: "t", follow: true, run: () => ({ status: 0, stdout: "x\n403   0" }) }).redirected, undefined);
+  assert.equal(req("pulls", { token: "t", run: () => ({ status: 0, stdout: "{}\n200" }) }).redirected, undefined);
+});

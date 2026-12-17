@@ -146,31 +146,41 @@ function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
 // Only scan on an explicit save. Count every key and value as UTF-16, including
 // other apps on this origin. At 2M code units a 5 MB store retains at least
 // 1 MB for progress. Smaller or blocked stores can still refuse the write.
+// Read: trackPhoto(track) → bool. Write: true, or why the old image is kept (#12913):
+// "circuits" (other circuit stills hold the 1M collection), "storage" (the origin
+// budget or the device quota), "encode" (no step encodes a JPEG within 84000 chars).
+// A 3x phone canvas (2556×1179) steps down until it fits; 84000 matches showStill's cap.
+const TRACK_STEPS = [[1280, 0.76], [960, 0.76], [720, 0.72], [640, 0.7], [480, 0.66], [360, 0.6]];
 function trackPhoto(track, canvas) {
   const prefix = PhotoStudio.TRACK_PHOTO, trackPhotoKey = prefix + track.id;
+  if (canvas === undefined) { try { return !!localStorage.getItem(trackPhotoKey); } catch (_) { return false; } }
+  if (!canvas) { try { localStorage.removeItem(trackPhotoKey); return true; } catch (_) { return "storage"; } }
+  let available = 2000000 - trackPhotoKey.length, collection = 1000000, smallest = Infinity;
   try {
-    if (canvas === undefined) return !!localStorage.getItem(trackPhotoKey);
-    if (!canvas) { localStorage.removeItem(trackPhotoKey); return true; }
-    let available = 2000000 - trackPhotoKey.length, collection = 1000000;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k === null || k === trackPhotoKey) continue;
       const length = localStorage.getItem(k)?.length || 0;
       available -= k.length + length;
       if (k.startsWith(prefix)) collection -= length;
-      if (available <= 0 || collection <= 0) return false;
     }
-    const room = Math.min(available, collection, 84000);
-    for (const edge of [1280, 960, 640, 480]) {
-      const image = thumbnail(canvas, edge, edge, 0.76);
-      if (image.length > room || !image.startsWith("data:image/jpeg;base64,")) continue;
-      // Atomic and best effort. A cosmetic write must never evict caches or
-      // enter GameStore's save retry queue and bypass the size check later.
-      localStorage.setItem(trackPhotoKey, image);
-      return true;
-    }
-  } catch (_) { /* a blocked read, failed encode or refused write keeps the old image */ }
-  return false;
+  } catch (_) { return "storage"; }
+  const room = Math.min(available, collection, 84000);
+  for (const [edge, quality] of TRACK_STEPS) {
+    let image;
+    // An iOS canvas-memory throw at a large step leaves the smaller steps to try.
+    try { image = thumbnail(canvas, edge, edge, quality); } catch (_) { continue; }
+    if (!image.startsWith("data:image/jpeg;base64,")) continue;
+    smallest = Math.min(smallest, image.length);
+    if (image.length > room) continue;
+    // Atomic and best effort. A cosmetic write must never evict caches or
+    // enter GameStore's save retry queue and bypass the size check later.
+    try { localStorage.setItem(trackPhotoKey, image); } catch (_) { return "storage"; }
+    return true;
+  }
+  if (smallest > 84000) return "encode";
+  // Restoring every other circuit still frees its share of both budgets.
+  return collection < smallest && available + (1000000 - collection) >= smallest ? "circuits" : "storage";
 }
 function homeImage(canvas) {
   // One selected image lives in localStorage. Bound the encoded size as well as the dimensions.

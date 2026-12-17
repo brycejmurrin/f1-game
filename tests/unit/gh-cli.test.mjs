@@ -89,3 +89,19 @@ test("raw gh spawns in tools/ are only the PROTECTED and standalone rows; everyt
   assert.deepEqual(found, ALLOWED, "route new gh calls through tools/lib/gh-cli.mjs");
   for (const rel of Object.keys(PROTECTED_RAW)) assert.ok(isProtectedConfigPath(rel), `${rel} is not PROTECTED: move it onto gh-cli.mjs`);
 });
+
+test("ghApiText names a 401 once per process: one line, not one per call (#12854)", async () => {
+  const { ghAuthExpired, resetAuthWarning } = await import("../../tools/lib/gh-cli.mjs");
+  const { AUTH_EXPIRED_HINT: libHint } = await import("../../tools/lib/gh-cli.mjs");
+  const { AUTH_EXPIRED_HINT: apiHint } = await import("../../tools/ci/github-api.mjs");
+  assert.equal(libHint, apiHint, "one wording in both doors");
+  const dead = () => ({ status: 1, stdout: "", stderr: "gh: Bad credentials (HTTP 401)\n" });
+  const said = [];
+  resetAuthWarning();
+  assert.equal(ghApiText(["x"], {}, dead, (s) => said.push(s)), null);
+  assert.equal(ghApiText(["y"], {}, dead, (s) => said.push(s)), null);
+  assert.deepEqual(said, ["= gh token expired: use the connector or hand off (HTTP 401)"]);
+  assert.equal(ghAuthExpired({ status: 1, stderr: "HTTP 404" }), false);
+  assert.equal(ghAuthExpired({ status: 0, stderr: "HTTP 401" }), false);
+  resetAuthWarning();
+});

@@ -661,10 +661,12 @@ test("LIVE session time copy agrees with the status badge", () => {
   const live = liveMergeHelpers();
   const meta = { dateStart: "2026-09-18T10:00:00Z" };
   const fmt = (value) => `[${value}]`;
-  assert.equal(live._sessionTimeLabel(meta, "UPCOMING", fmt), "Starts [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel(meta, "LIVE", fmt), "Started [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel(meta, "COMPLETED", fmt), "Started [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel({}, "COMPLETED", fmt), "");
+  // `now` is pinned to the fixture's year: off it, the label rightly appends ", 2026" (#13198).
+  const sameDay = Date.parse("2026-09-18T12:00:00Z");
+  assert.equal(live._sessionTimeLabel(meta, "UPCOMING", fmt, sameDay), "Starts [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel(meta, "LIVE", fmt, sameDay), "Started [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel(meta, "COMPLETED", fmt, sameDay), "Started [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel({}, "COMPLETED", fmt, sameDay), "");
   // Hunt #5694 I2: a session from another year names its year.
   const now = Date.parse("2026-11-18T12:00:00Z");
   assert.equal(live._sessionTimeLabel({ dateStart: "2023-11-26T13:00:00Z" }, "COMPLETED", fmt, now), "Started [2023-11-26T13:00:00Z], 2023");

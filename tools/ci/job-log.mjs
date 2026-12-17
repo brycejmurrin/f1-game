@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { api, jobLog, testLines } from "./ci-watch.mjs";
+import { api, jobLog, jobLogWhy, logTextOf, testLines } from "./ci-watch.mjs";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
@@ -125,9 +125,15 @@ export function main(argv, { log = console.log, request = api, logs = jobLog, wr
     if (!jobs.length) { log(`= job-log run ${run}: no ${nameRe ? `job matching ${nameRe}` : F.has("--all") ? "completed job" : "failed job"} among ${all.length} (--list shows them; --job <re> or --all picks others)`); return 0; }
   }
   for (const j of jobs) {
-    const raw = logs(j.id);
+    const got = logs(j.id), raw = logTextOf(got);
     const head = `== job ${j.id}${j.name ? ` ${j.name}` : ""}${j.conclusion ? ` (${j.conclusion})` : ""}`;
-    if (raw == null) { errors.push(`job ${j.id}: log unavailable (still running, expired or not a job id)`); text.push(`${head} — log unavailable (still running, expired or not a job id; --run <id> --list shows a run's job ids)`); continue; }
+    if (raw == null) {
+      // The status survives (#12854): a 401 or a redirect 403 names its own route; only a 404 is "expired".
+      const why = jobLogWhy(got || null, j.id);
+      errors.push(`job ${j.id}: log unavailable (${why})`);
+      text.push(`${head} — log unavailable (${why}${got ? "" : "; --run <id> --list shows a run's job ids"})`);
+      continue;
+    }
     const lines = cleanLog(raw);
     const row = { ...j, lines: lines.length };
     if (save) { row.saved = path.join(save, `job-${j.id}.log`); write(row.saved, lines.join("\n") + "\n"); }
