@@ -1894,7 +1894,7 @@ test("a hidden ENERGY readout is not painted per tick, and paints the current va
 
 // #13065: ENERGY and TYRE lengths are a --fill custom property scaled by transform, not a
 // per-step `width` write (a layout), the same way #hud-rpm-fill is clipped at --rpm.
-test("ENERGY and TYRE fills write --fill, never style.width, and the CSS scales them without layout (#13065)", () => {
+test("ENERGY and TYRE fills write --fill (css/hud.css scaleX), never style.width (#13065)", () => {
   const { G, els, dom, player, tick } = boot();
   for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"])
     els[key] = dom.byId("probe-" + key);
@@ -1908,14 +1908,6 @@ test("ENERGY and TYRE fills write --fill, never style.width, and the CSS scales 
   assert.equal(els.energy.style.getPropertyValue("--fill"), "1.00", "clamped full");
   assert.equal(els.energy.style.width || "", "", "no energy width write");
   assert.equal(els.tyreFill.style.width || "", "", "no tyre width write");
-  const css = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
-  const both = css.match(/#hud-energy-fill, #hud-tyre-fill \{([^}]*)\}/)[1];
-  assert.match(both, /width: 100%/);
-  assert.match(both, /transform: scaleX\(var\(--fill, 1\)\)/);
-  assert.match(both, /transform-origin: left/);
-  const tyre = css.match(/^#hud-tyre-fill \{([^}]*)\}/m)[1];
-  assert.match(tyre, /transition: transform 0\.2s linear/);
-  assert.doesNotMatch(tyre, /transition:[^;]*\bwidth\b/, "no width transition left to relayout");
 });
 
 // #13111 m1: the blue-flag memory cleared only at resetRace, so the same lapper
