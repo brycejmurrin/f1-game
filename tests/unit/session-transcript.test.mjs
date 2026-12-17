@@ -474,3 +474,42 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
   assert.match(jsonOut.stderr, /foreign events dropped: 1/);
   assert.doesNotThrow(() => JSON.parse(jsonOut.stdout), "stdout is JSON only after span drop notice on stderr");
 });
+
+// #13081 lens 1: the waits-by-cause tally reads the raw main-thread events, so a retro measures where a session sat.
+import { waitRows, renderWaits, waitCause, WAIT_CAUSES } from "../../tools/ci/session-transcript.mjs";
+
+test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-decision, sleep, timer, message, user)", () => {
+  let u = 0;
+  const T = (m, s = 0) => `2026-12-16T10:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
+  const w = (k, iso, body) => ({ created_at: iso, [k]: { uuid: `w${u++}`, internal_anthropic_catchall: body } });
+  const a = (iso, content, parent = null) => w("assistant", iso, { parent_tool_use_id: parent, message: { role: "assistant", content } });
+  const h = (iso, content) => w("user", iso, { parent_tool_use_id: null, message: { role: "user", content } });
+  const bash = (id, command) => ({ type: "tool_use", id, name: "Bash", input: { command } });
+  const r = (id) => [{ type: "tool_result", tool_use_id: id, content: "ok" }];
+  const ev = [
+    h(T(0), "TASK go"),
+    a(T(0, 5), [bash("b1", "sleep 240; cat out.log")]), h(T(4, 5), r("b1")),                                     // sleep 4m
+    a(T(4, 10), [bash("b2", "node tools/ci/tooling-fast.mjs --changed --await")]), h(T(9, 10), r("b2")),       // floor 5m
+    a(T(9, 20), [{ type: "text", text: "pushed; ending" }]),
+    h(T(30, 20), '<wake reason="external-event"><event source="github" type="check_run">green</event></wake>'), // pr-wake 21m
+    a(T(30, 30), [bash("b3", "gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=needs-decision'")]), h(T(30, 31), r("b3")),
+    a(T(30, 40), [{ type: "text", text: "asked" }]),
+    h(T(50, 40), "<agent-message from orchestrator>decision: a</agent-message>"),                           // needs-decision 20m
+    a(T(50, 50), [{ type: "text", text: "ok" }]),
+    h(T(55, 50), "<task-notification><task-id>x</task-id> tooling-fast floor PASS</task-notification>"),      // floor 5m
+    a(T(56, 0), [{ type: "text", text: "next" }]),
+    h(T(59, 30), "SHEPHERD cycle"),                                                                          // timer 3.5m
+    a(T(59, 31), [bash("s1", "sleep 999")], "agentX"),                                                       // subagent: ignored
+  ];
+  const rows = waitRows(ev);
+  assert.deepEqual(rows.map((x) => [x.cause, x.secs]), [["sleep", 240], ["floor", 300], ["pr-wake", 1260], ["needs-decision", 1200], ["floor", 300], ["timer", 210]]);
+  const out = renderWaits(rows).split("\n");
+  assert.equal(out.at(-1), "= waits 6 gaps ≥ 3m · total 59m · pr-wake 1 (21m) · floor 2 (10m) · needs-decision 1 (20m) · sleep 1 (4m) · timer 1 (4m)");
+  assert.equal(out[0].slice(0, 23), "10:09:20 +21m pr-wake: ", "the longest gap first");
+  assert.equal(renderWaits([]), "= waits 0 gaps ≥ 3m · total 0m");
+  // Between turns with no needs-decision: a peer message and a typed prompt.
+  const idle = { kind: "assistant", uses: [], results: new Set() };
+  assert.equal(waitCause(idle, { kind: "injected", text: "<agent-message>x</agent-message>", results: new Set() }), "message");
+  assert.equal(waitCause(idle, { kind: "user", text: "how is it going", results: new Set() }), "user");
+  assert.equal(WAIT_CAUSES.at(-1), "other");
+});

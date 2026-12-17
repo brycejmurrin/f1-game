@@ -50,6 +50,9 @@ node tools/car/audit-parts.mjs [--cats=engine,aero]                             
 `artifacts/logs/` (AGENTS.md rule 4), never a bare foreground call. `node tools/ci/pick-tests.mjs` names the
 groups the PR runs. A BROWSER line boots Chromium: one at a time, never in a subagent (AGENTS.md rules 5, 10).
 
+**Gallery first (D-006):** before any visual change merges, gather references, then show Bryce ONE living gallery
+whose shots visibly differ (close-up framing, a pixel diff), not only in metrics; publish it before `land`.
+
 A NUMBER / MARK unreadable on its paint: the fix is in the ink pickers of `js/car/liverytex.js` or a team's
 `logo3` in `js/data/teams.js`; `garage-check` runs `crest-marks` when you touch them.
 

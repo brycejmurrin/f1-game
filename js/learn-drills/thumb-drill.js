@@ -144,10 +144,18 @@ const ThumbDrill = (function () {
     Log.info("ui", "ThumbDrill launch vegas");
     // startRace is async: a rejection (circuit load, entry refused) never reaches a try/catch, so hook the promise.
     const failed = (e) => { Log.warn("ui", "ThumbDrill could not start: " + (e && e.message || e)); handle.fail(); };
+    const settled = () => { handle.starting(false); };
     try {
+      handle.starting(true);
       const p = G.startRace();
-      if (p && typeof p.then === "function") p.then(undefined, failed);
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          settled();
+          if (handle.left()) { if (typeof G.quitToMenu === "function") G.quitToMenu(); return; }
+        }, (e) => { settled(); failed(e); });
+      } else settled();
     } catch (e) {
+      settled();
       failed(e);
       return false;
     }
@@ -162,7 +170,7 @@ const ThumbDrill = (function () {
     const keys = { left: false, right: false };
     let scorer = null, marks = null, total = 0, raf = 0, left = false, raced = false, marked = false, armedLap = false;
     let flash = null, cardUntil = 0, cueText = "", subText = "";
-    let loadSeen = performance.now();
+    let loadSeen = performance.now(), starting = false;
     const root = document.createElement("div");
     root.id = "thumb-drill";
     root.hidden = true;
@@ -226,12 +234,14 @@ const ThumbDrill = (function () {
     function tick() {
       raf = requestAnimationFrame(tick);
       if (G.state === "menu") {
-        // The race loads with the state still "menu" behind #loading (minutes on a slow box): wait while it is up. Back
-        // at the menu after a race, or 5 s after a load that never became one (a refused or failed start), restore.
-        const loading = document.getElementById("loading");
-        if (!raced && loading && !loading.hidden) loadSeen = performance.now();
+        // startRace is async: while its promise is in flight, #loading can drop before the state leaves "menu". The
+        // 5 s start timeout keys off that promise (starting), not when #loading last hid (#12624).
         if (raced) stop();
-        else if (performance.now() - loadSeen > 5000) fail();
+        else if (!starting) {
+          const loading = document.getElementById("loading");
+          if (loading && !loading.hidden) loadSeen = performance.now();
+          else if (performance.now() - loadSeen > 5000) fail();
+        }
         return;
       }
       raced = true;
@@ -277,6 +287,8 @@ const ThumbDrill = (function () {
       stop();
       onFail?.();
     }
+    function setStarting(on) { starting = !!on; }
+    function wasLeft() { return left; }
     function stop() {
       if (left) return;
       left = true;
@@ -292,7 +304,7 @@ const ThumbDrill = (function () {
       Log.info("ui", "ThumbDrill closed");
     }
     raf = requestAnimationFrame(tick);
-    return { stop, fail, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
+    return { stop, fail, starting: setStarting, left: wasLeft, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
   }
 
   const isLive = () => !!live;
