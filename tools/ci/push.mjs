@@ -20,8 +20,10 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { DEPLOY_BRANCH };
+
 export const BRANCH_PREFIXES = ["claude/", "cursor/", "codex/"];
 export const BACKOFF_S = [2, 4, 8, 16];
 const NETWORK = /could not resolve host|connection (reset|refused|timed out)|timed? ?out|rpc failed|unexpected disconnect|early eof|remote end hung up|the requested url returned error: 5\d\d|\b50[234]\b|gnutls|ssl_read|operation too slow|failed to connect/i;
