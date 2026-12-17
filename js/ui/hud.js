@@ -150,10 +150,11 @@ function syncHudVisClasses(modeId) {
   const onboard = !!ONBOARD_IDS[modeId];
   const prof = G.hudPrefs?.hudProfile || "standard";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal");
+  const shows = (id) => dep.HudElements?.sessionShows?.(id) !== false;   // ARRANGE HUD › Show in (js/ui/hud-elements.js)
+  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal") || !shows("map");
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal");
+  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal") || !shows("gaps");
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
   const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
@@ -900,6 +901,7 @@ function updateHud(force, dtMs) {
   // it ends), so it read "1/1"; in PRACTICE the rank is road order with
   // nothing at stake. Both say what the session is instead, like TT.
   const sess = sessionOf(timeTrial);
+  dep.HudElements?.setSession?.(sess);
   build?.grid?.hud();
   hText(els.pos, sess === "tt" ? "TT" : player.retired ? "DNF" : sess === "quali" ? "Q"
     : sess === "practice" ? "PRAC" : (player.rank || player.gridPos || "-") + "/" + cars.length);

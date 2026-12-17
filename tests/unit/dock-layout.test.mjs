@@ -895,6 +895,35 @@ test("Even gaps leaves overlap, zigzag and cutout-blocked layouts unchanged", ()
   }
 });
 
+test("Place above / below / left of / right of move a button beside its reference with a six pixel gap", () => {
+  const { api, els, made } = bootCreate();
+  function button(id, left, top, width, height) {
+    return { id, setAttribute() {}, removeAttribute() {},
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) };
+  }
+  els["btn-throttle"] = button("btn-throttle", 220, 440, 80, 40);
+  els["btn-brake"] = button("btn-brake", 220, 400, 120, 50);
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "right");
+  choose("target", "btn-throttle");
+  choose("section", "align");
+  choose("reference", "btn-brake");
+  const prefs = () => ({ ...api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"] });
+  const place = action => { choose("alignTool", action); field("applyAlignment").onclick(); const p = prefs(); field("undo").onclick(); return p; };
+  choose("alignTool", "top"); field("applyAlignment").onclick();
+  const perPx = prefs().y / -40;   // the top edge match moved 40 px up: the pad's units per px, y up
+  field("undo").onclick();
+  assert.equal(place("above").y, (394 - 480) * perPx, "bottom edge to the brake's top less 6 px");
+  assert.equal(place("below").y, (456 - 440) * perPx, "top edge to the brake's bottom plus 6 px");
+  const left = place("left-of").x, right = place("right-of").x;
+  assert.ok(left !== undefined && right !== undefined && Math.sign(left) !== Math.sign(right),
+    "left of and right of move the button opposite ways: " + left + " / " + right);
+});
+
 test("matched and fully clamped alignments preserve an inherited notch layout", () => {
   for (const [action, brakeTop, brakeWidth, controls] of [
     ["width", 55, 80, {}],

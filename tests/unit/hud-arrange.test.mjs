@@ -238,6 +238,9 @@ function editor(pieceId = "piece", options = {}) {
   const elements = { phone: () => !!options.phone, isOn: id => on.has(id), setMany(ids, enabled) {
     for (const id of ids) { visibilityWrites.push({ id, enabled }); if (enabled) on.add(id); else on.delete(id); }
   }, apply() {} };
+  const showInWrites = [];
+  if (options.showIn) Object.assign(elements, { SHOW_IN: [["all", "ALL MODES"], ["race", "RACE ONLY"], ["no-tt", "NOT IN TT"], ["tt", "TT ONLY"]],
+    showIn: id => options.showIn[id] || null, setShowIn(id, key) { showInWrites.push([id, key]); options.showIn[id] = key; } });
   const preferences = options.preferences || {}, rows = {};
   for (const [id, key] of [['map', 'hudMapVis'], ['gaps', 'hudGapsVis'], ['mirror', 'hudMirror']]) {
     preferences[key] = options.visibility || (id === 'mirror' ? 'auto' : 'on');
@@ -267,7 +270,7 @@ function editor(pieceId = "piece", options = {}) {
   const api = ctx.HudArrange.create({ $: id => ids.get(id) }, { switchToButtons: options.switchToButtons });
   const fire = (name, args = {}) => { const e = { target: ids.get(pieceId), pointerId: 1, clientX: 100, clientY: 100, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...args }; for (const fn of listeners[name] || []) fn(e); };
   const tick = () => { const todo = [...frames.values()]; frames.clear(); for (const fn of todo) fn(); };
-  return { api, fire, tick, writes, stats, ids, frames, doc, get, observers, on, visibilityWrites, preferences, viewport,
+  return { api, fire, tick, writes, stats, ids, frames, doc, get, observers, on, visibilityWrites, showInWrites, preferences, viewport,
     chooseTool(value) { const select = ids.get("hud-arrange-section"); select.value = value; select.onchange(); },
     chooseVisibility(value) { const select = ids.get('hud-arrange-vis'); select.value = value; select.dispatchEvent({ type: 'change' }); },
     context(sn, pn = profile) { set = sn; profile = pn; for (const fn of observers) fn(); } };
@@ -367,6 +370,34 @@ test("place above and below retain the horizontal position and leave a six pixel
   assert.equal(piece.getBoundingClientRect().width, 40);
   e.ids.get("hud-arrange-undo").onclick();
   assert.equal(piece.getBoundingClientRect().bottom, 94);
+});
+
+test("place left of and right of retain the vertical position and leave a six pixel gap", () => {
+  const e = editor("piece", {
+    layoutWidth: 800, layoutHeight: 400,
+    rect: { left: 20, top: 40, width: 40, height: 20 },
+    references: { map: { left: 180, top: 100, width: 80, height: 30 } },
+  });
+  e.api.setEditing(true);
+  e.ids.get("hud-arrange-move").onclick();
+  e.chooseTool("align");
+  const reference = e.ids.get("hud-arrange-reference");
+  const action = e.ids.get("hud-arrange-reference-action");
+  const apply = e.ids.get("hud-arrange-apply-alignment");
+  const piece = e.ids.get("piece");
+  reference.value = "map";
+  reference.onchange();
+  const labels = [...action.children].map(o => o.textContent);
+  assert.deepEqual(labels.slice(labels.indexOf("Place above"), labels.indexOf("Place above") + 4), ["Place above", "Place below", "Place left of", "Place right of"]);
+  const choose = value => { action.value = value; action.onchange(); apply.onclick(); };
+  choose("left-of");
+  assert.equal(piece.getBoundingClientRect().right, 174);
+  assert.equal(piece.getBoundingClientRect().top, 40);
+  choose("right-of");
+  assert.equal(piece.getBoundingClientRect().left, 266);
+  assert.equal(piece.getBoundingClientRect().top, 40);
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.equal(piece.getBoundingClientRect().right, 174);
 });
 
 test("visible control groups are position references and offer no size match", () => {
@@ -1751,4 +1782,30 @@ test("#11316 H12: size(+1) on a card metric with the element absent throws nothi
   assert.doesNotThrow(() => button("larger").onclick());
   assert.equal(button("undo").disabled, undoBefore, "no Undo entry for an edit that could not happen");
   assert.equal(e.writes.length, writes, "nothing written");
+});
+
+test('editor: Show in is drafted with the layout, undone with it and saved only on DONE', () => {
+  const e = editor('gaps', { showIn: { gaps: 'all' } });
+  e.api.setEditing(true);
+  const pick = e.ids.get('hud-arrange-show-in');
+  assert.ok(pick, 'the Show in picker is built');
+  assert.equal(pick.hidden, false);
+  assert.equal(pick.value, 'all');
+  assert.deepEqual(pick.children.map(o => o.value), ['all', 'race', 'no-tt', 'tt']);
+  pick.value = 'no-tt'; pick.onchange();
+  assert.deepEqual(e.showInWrites, [], 'nothing is saved while drafting');
+  e.ids.get('hud-arrange-undo').onclick();
+  assert.equal(pick.value, 'all', 'undo restores the drafted choice');
+  pick.value = 'race'; pick.onchange();
+  e.ids.get('hud-arrange-done').onclick();
+  assert.deepEqual(e.showInWrites, [['gaps', 'race']]);
+  const cancelled = editor('gaps', { showIn: { gaps: 'all' } });
+  cancelled.api.setEditing(true);
+  const p2 = cancelled.ids.get('hud-arrange-show-in');
+  p2.value = 'tt'; p2.onchange();
+  cancelled.api.setEditing(false, true, false);
+  assert.deepEqual(cancelled.showInWrites, [], 'a cancelled draft saves nothing');
+  const event = editor('flag', { showIn: {} });
+  event.api.setEditing(true);
+  assert.equal(event.ids.get('hud-arrange-show-in').hidden, true, 'event-driven pieces offer no Show in');
 });
