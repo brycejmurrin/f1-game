@@ -1217,8 +1217,7 @@ const AgentView = (function () {
 
       if (kind === "corner") {
         const want = String(ref).toUpperCase();
-        const row = cornerRows().find((x) => x.turn.toUpperCase() === want);
-        const c = row ? copyCorner(row) : null;   // one copy: this row is handed out
+        const c = cornerRows().filter((x) => x.turn.toUpperCase() === want).map(copyCorner)[0];   // copy: handed out
         if (!c) {
           return fail("NotFoundError", 'no corner "' + ref + '" on ' + track.def.id,
                       'call trackInfo({what:"corners"}) for the turn ids');
