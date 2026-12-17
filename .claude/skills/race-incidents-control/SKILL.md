@@ -72,7 +72,7 @@ Hooks:
 Commands:
 
 ```sh
-# the local floor first (AGENTS.md rule 3); the full suite runs on the PR
+# a narrow check first; the full suite runs on the PR
 node --test tests/unit/race-control.test.mjs   # flags/caution rules, seconds; also reliability, debris-*.test.mjs
 node --test tests/unit/incident-gate.test.mjs  # R2/R3/C1 takeovers: promote, window, handback, release
 APEX_VM_PAGE_GROUP=b APEX_VM_PAGE_ONLY=tests/specs/race-control.spec.js node --test tests/unit/adapted-specs.test.mjs   # race-control.spec alone (flags only, no IncidentSim), VM-adapted, NO browser; ~100 s, so background it (rule 4)

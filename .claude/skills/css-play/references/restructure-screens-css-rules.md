@@ -39,7 +39,12 @@ document — past its own content. **This rule's fix already landed: the modal
 dialogs carry `autofocus` on purpose** — run
 `grep -c '<dialog' index.html` and `grep -c autofocus index.html` before
 treating this as an open problem, and do not "fix" (remove) an autofocus
-attribute you find; it was added on purpose.
+attribute you find; it was added on purpose. On 2026-12-17 those read 22 and
+18: two `<dialog` hits are comments (the loading-screen and track-designer
+notes), so the shell has 20 dialogs, all opened modally. 17 carry `autofocus`;
+the 18th is `#sel-go`, outside any dialog. The three without one are
+`#results`, `#datahub` and `#trackdesigner` (the last two build their chrome at
+runtime).
 
 **5. Use `showModal()` and let the platform own inertness, Escape, backdrop and
 focus-return. Never hand-roll a focus trap.** *Prevents:* re-implementing 406
@@ -105,7 +110,8 @@ context overrides beats N variant classes.
 
 **13. Do not split a monolithic HTML file on node count alone — but this shell
 has now crossed the line it used to sit under.** Lighthouse warns at ~800 body
-nodes and errors at ~1,400; the shell is past the warning line (run
+nodes and errors at ~1,400; the shell is past both (`shellNodes` 2320 on
+2026-12-17; run
 `node tools/check/tree-counts.mjs` for the ratchet's `shellNodes`, or
 `grep -oE '<[a-zA-Z][a-zA-Z0-9-]*' index.html | wc -l`). The original argument
 was "comfortably under the error line, so leave it alone"; that premise is

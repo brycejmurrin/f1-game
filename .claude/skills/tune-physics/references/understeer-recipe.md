@@ -6,10 +6,13 @@ Node VM only, no browser.
 1. Baseline: `node tools/check/player-dyn.mjs --json > scratch/pd-base.json` (the bare `pin` seat: McLaren, empty parts sheet; a
    player's desktop boots `--seat shipped`, so baseline that too before reading a player's report). `TRACK`/`FRAC` only pick the
    straight the car is pinned to (position only), so they do not select a corner. Slow corner = `skidpad` rows whose
-   STANDARD speed `vStd(v) = v / PACE` (read `g.apex.tuning().pace`) falls in the `lockTaper` blend (its thresholds: `updateCarBicycle`, js/game.js;
+   STANDARD speed `vStd(v) = v / PACE` (`player-dyn --json` has no tuning field; read PACE with
+   `node -e 'require("./tools/lib/game-vm.cjs").createGame().then(g=>console.log(g.apex.tuning().pace))'`) falls in the `lockTaper` blend (its thresholds: `updateCarBicycle`, js/game.js;
    the script's `30` mirrors the upper one). At shipped PACE only the `v` 20 rows land there
    (the speeds `[20, 30, 45, 60, 72]` are fixed in `player-dyn.mjs`, no flag): add a slower row to sample the blend.
-2. Sweep one knob per call, a fresh game per value (the tool is this step; do not hand-copy its loop):
+2. Sweep one knob per call, a fresh game per value (the tool is this step; do not hand-copy its loop). A
+   three-value sweep (6 VM games) takes ~11-17 s on a busy box: run it in the foreground; only a wider sweep that
+   nears 2 min goes to a background task logging to `artifacts/logs/` (or `apex_job_start`; AGENTS.md rule 4):
    `node tools/check/physics-ab-sweep.mjs --param maxSlip --values 0.315,0.35,0.385 --base 0.35 --weights 5,10 [--seat pin|shipped] [--json]`
    (braking: `node tools/check/lockup-bench.mjs --json`). Read the shipped value from `tuning()` and step it ±10%, so
    knobs compare at the same relative step. Which knob moves the slow (vStd ≤ 30) rows, measured 2026-12-14 at ±10%
