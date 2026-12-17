@@ -2403,3 +2403,50 @@ test("control: the same setup passes with the flag cleared, and with the yellow 
   const other = await passRun("other");
   assert.ok(other.latched > 0, "a yellow in ANOTHER sector stopped the pass: the gate is not per sector");
 });
+
+// #13059 A3/A2: a traits bag missing a field (or no bag) reads the mid-grid default, never NaN.
+test("trait reads default per field: {} traits equal null traits, all finite (#13059 A3/A2)", () => {
+  const T = A._t;
+  for (const [name, f] of [["queuePatience", T.queuePatience], ["defendWindowT", T.defendWindowT],
+    ["mirrorReach", (t) => A.mirrorReach(t, 60, 72)], ["contactGive", (t) => A.contactGive(true, t)],
+    ["contactGive street", (t) => A.contactGive(true, t, true)]]) {
+    const a = f({}), b = f(null);
+    assert.ok(Number.isFinite(a) && Number.isFinite(b), `${name}: ${a} / ${b} not finite`);
+    assert.equal(a, b, `${name}: {} traits ${a} != null traits ${b}`);
+  }
+  const mid = { craft: 0.75, awareness: 0.75 };
+  assert.equal(A.contactGive(true, null), A.contactGive(true, mid), "null traits give the mid-grid contactGive");
+  assert.equal(T.queuePress({ queueT: 3, traits: {} }), T.queuePress({ queueT: 3, traits: null }));
+  // defendPull's craft and otPull's pull-reach craft (A2 :1447, :793): {} reads the same as the explicit default.
+  const cover = { speed: 50, chaser: true, chaserGap: 6, chaserSpeed: 54, kA: 0.01, roomL: 3.0, roomR: 1.0, street: false };
+  const dEmpty = A.defendPull({ ...cover, traits: {} }), dMid = A.defendPull({ ...cover, traits: mid });
+  assert.ok(Number.isFinite(dEmpty) && dEmpty !== 0, `defendPull {} traits: ${dEmpty}`);
+  assert.equal(dEmpty, dMid, "defendPull: {} traits read the default craft");
+  const ot = { street: false, blockerSpeed: 40, blockerGap: 8, roomL: 4, roomR: 4, kAhead: 0, lane: 0,
+    team: null, seat: null, stats: null, other: null, speed: 46, freeSpeed: 0 };
+  const oEmpty = A.otPull({ ...ot, traits: {} }), oMid = A.otPull({ ...ot, traits: mid });
+  assert.ok(Number.isFinite(oEmpty) && oEmpty !== 0, `otPull {} traits: ${oEmpty}`);
+  assert.equal(oEmpty, oMid, "otPull: {} traits read the default craft");
+});
+
+// #13059 A1: paceEdgeN lost its dead `floor` arm of `hi`; the soft and hard edges are bit-identical to the old formula.
+test("pace edges match the pre-#13059 paceEdgeN on a grid (dead floor arm removed)", () => {
+  const T = A._t, PASS_EDGE = T.PASS_EDGE, PASS_EDGE_FULL = 0.012;
+  const old = (fv, sv, vTop, full, floor) => {
+    const edge = ((fv || 0) - (sv || 0)) / (vTop > 0 ? vTop : 72);
+    const lo = floor != null ? floor : PASS_EDGE;
+    if (edge < lo) return 0;
+    const hi = full > lo ? full : (floor != null ? lo + (PASS_EDGE_FULL - PASS_EDGE) : PASS_EDGE_FULL);
+    const span = hi - lo;
+    return span > 0 ? Math.min(1, Math.max(0, (edge - lo) / span)) : 1;
+  };
+  for (let d = 0; d <= 1.2; d += 0.05) {
+    const fv = 70 + d, sv = 70;
+    assert.equal(T.softPairEdgeN(fv, sv, 0, 0, 72), old(fv, sv, 72, 0.007, T.PULL_EDGE), `soft d=${d}`);
+    const c = T.coverConcede({ chaserVmax: fv, ourVmax: sv, vTop: 72, traits: null });
+    assert.ok(Math.abs(c - old(fv, sv, 72, 0.008) * 0.8875 * 0.8875) < 1e-12, `concede d=${d}`);
+    const h = A.hungerOf(false, null, 72, 6, sv, fv, 0, 0);
+    const e = old(fv, sv, 72);
+    assert.equal(h, e ? 1 + e * 0.5 * 1.15 * (0.75 + (1.15 - 0.75) * 0.75) : 1, `hunger d=${d}`);
+  }
+});

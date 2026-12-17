@@ -238,3 +238,41 @@ test("a current-year standings node built on New Year's Eve flips at 1 Jan 00:00
   assert.equal(wrap.nextFlipAt, new RealDate(2027, 0, 1).getTime());
   assert.ok(wrap.nextFlipAt - eve <= 30 * 60 * 1000, "reused for at most the half hour to midnight");
 });
+
+// #13109 m1: an EMPTY current-year table (Jan 1 to the opener) was kept for TTL_STANDINGS, so the
+// 30-min LAST SEASON rebuild re-read the cached [] for up to an hour after the first table published.
+test("api.js forgets an empty standings answer: the next call refetches and returns the table", async () => {
+  const API = fs.readFileSync(path.join(ROOT, "js/data/api.js"), "utf8");
+  const answers = { driverstandings: [[], DRIVERS], constructorstandings: [[], CONS] };
+  const cache = new Map();
+  const fetched = [];
+  const body = (what, rows) => ({ MRData: { total: String(rows.length), StandingsTable: { StandingsLists: rows.length
+    ? [{ season: String(new Date().getFullYear()), [what === "driverstandings" ? "DriverStandings" : "ConstructorStandings"]:
+      rows.map((r) => what === "driverstandings"
+        ? { position: String(r.pos), points: String(r.points), wins: String(r.wins), Driver: { code: r.code }, Constructors: [{ name: r.team }] }
+        : { position: String(r.pos), points: String(r.points), wins: String(r.wins), Constructor: { name: r.name } }) }]
+    : [] } } });
+  const noop = () => {};
+  const ctx = vm.createContext({ F1Transport: { create: () => ({
+    request(url) {
+      if (cache.has(url)) return Promise.resolve(cache.get(url));
+      const what = /\/(driverstandings|constructorstandings)\.json/.exec(url)[1];
+      fetched.push(what);
+      const json = body(what, answers[what].shift());
+      cache.set(url, json);
+      return Promise.resolve(json);
+    },
+    forget: (url) => cache.delete(url), cancelAll: noop, staleMark: noop, staleSince: noop,
+  }) } });
+  vm.runInContext(API + ";globalThis.F1API = F1API;", ctx, { filename: absSrc("js/data/api.js") });
+  const api = ctx.F1API;
+  assert.equal((await api.driverStandings()).length, 0, "the opener is not scored yet");
+  assert.equal((await api.constructorStandings()).length, 0);
+  assert.deepEqual(Array.from(await api.driverStandings(), (d) => d.code), ["NOR", "PIA", "TST", null]);
+  assert.deepEqual(Array.from(await api.constructorStandings(), (c) => c.name), ["McLaren", "Black Racing"]);
+  assert.deepEqual(fetched, ["driverstandings", "constructorstandings", "driverstandings", "constructorstandings"],
+    "the empty answer was refetched, not served from the cache");
+  // A full table is kept: a third call is a cache hit.
+  await api.driverStandings();
+  assert.equal(fetched.length, 4, "a full table stays cached");
+});

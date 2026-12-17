@@ -806,6 +806,28 @@ test("lumArr and LiveryTex lum are one sRGB relative luminance (50 colours, out-
   for (const bad of [null, undefined, "#ffffff", 0.5, {}, [], [0.1, 0.2]]) assert.equal(lumArr(bad), null, JSON.stringify(bad));
 });
 
+// #13030: sync() disabled pattern-row controls by re-querying every button and input on each tick.
+test("pattern row controls are cached across drag syncs (#13030)", () => {
+  const { root, editor, click } = editorFixture();
+  const rows = Array.from(root.querySelectorAll(".tune-row, .cs-liv-ed-row"));
+  const ctlScans = new Map();
+  for (const row of rows) {
+    const all = row.querySelectorAll.bind(row);
+    row.querySelectorAll = (sel) => {
+      if (sel === "button, input") ctlScans.set(row, (ctlScans.get(row) || 0) + 1);
+      return all(sel);
+    };
+  }
+  for (let i = 0; i < 5; i++) editor.changed(true);
+  for (const row of rows) assert.ok((ctlScans.get(row) || 0) <= 1, "at most one control listing per row across five drag syncs");
+  const repeat = root.querySelectorAll("input").find((input) => input.dataset.livField === "patternRepeat");
+  const left = root.querySelectorAll("button").find((b) => b.textContent === "LEFT");
+  click("GRADIENT"); assert.equal(repeat.disabled, true); assert.equal(left.disabled, true);
+  click("WRAP"); assert.equal(left.disabled, false);
+  click("HONEYCOMB"); assert.equal(repeat.disabled, false);
+  click("STRIPE"); assert.equal(repeat.disabled, true); assert.equal(left.disabled, true);
+});
+
 // #10710 H3: every slider input tick queued its own explain(), which re-queries every row and its buttons. A drag now
 // explains once a frame; the committing change still explains on the next microtask.
 test("a slider drag explains the rows once a frame, not once per input tick (#10710 H3)", async () => {

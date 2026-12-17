@@ -401,10 +401,8 @@ test("busy(): the card over the scrim without a circuit, no timer, no skip, not 
   const game = gameSource();
   assert.match(game, /if \(!loadingScreen\.phase\(\)\) \{ loadingScreen\.building\(loadingInfo\(\)\) \|\| loadingScreen\.busy\("Starting race"\); \}/,
     "startRace raises the card before ensureScenery / stopHome");
-  assert.match(game, /const rs = \$\("race-settings"\);\s*if \(rs\) \{\s*rs\.hidden = true;/,
-    "startRace closes the settings dialog so #loading is not under a top-layer sheet");
-  assert.match(game, /rs\.open && typeof rs\.close === "function"\) rs\.close\(\)/,
-    "startRace sync-closes :modal (TopModal MutationObserver is a later task)");
+  // startRace's sync hide + close of #race-settings is driven in the game VM (#13162 m2):
+  // race-flow-fixes-vm.test.mjs "startRace() hides and closes the RACE SETTINGS dialog before it yields".
   assert.match(game, /if \(garageReturn !== "pit" && !loadingScreen\.phase\(\)\) loadingScreen\.busy\("Returning"\)/,
     "CLOSE GARAGE / BACK raise the plate before hiding #carsetup");
   assert.match(game, /if \(!_introSheet \|\| sheetPrep\) loadingScreen\.prep\(info\);/,

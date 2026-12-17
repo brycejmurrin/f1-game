@@ -1,7 +1,9 @@
-/* apex-events-names.test.mjs — ApexEvents.NAMES is the one table of the app's DOM
- * event names (#7923 m24, #6545 P12). The scan reads js/ and fails, naming
- * file:line, when a dispatched or listened `apex…` spelling is not a NAMES
- * value. Platform events (input, change, cancel, visibilitychange) are not app
+/* apex-events-names.test.mjs — WIRE is the one table of the app's DOM event
+ * names (#7923 m24, #6545 P12). It lived in js/core/scopes.js as ApexEvents.NAMES
+ * until #13024 m2 dropped it: no production code read it, so it lives here,
+ * where its only reader is. The scan reads js/ and fails, naming file:line,
+ * when a dispatched or listened `apex…` spelling is not a WIRE value, or a
+ * WIRE value is no longer used. A new name takes the `apex:` prefix. Platform events (input, change, cancel, visibilitychange) are not app
  * events and stay out of the table. Old spellings stay the wire strings.
  *
  * Run: node --test tests/unit/apex-events-names.test.mjs
@@ -10,8 +12,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const WIRE = Object.freeze([
@@ -27,13 +27,6 @@ const WIRE = Object.freeze([
   "apex:spotify-arrange-return",
   "apex26:photo-background",
 ]);
-
-function loadApexEvents() {
-  const src = fs.readFileSync(path.join(ROOT, "js/core/scopes.js"), "utf8");
-  const ctx = vm.createContext({ Log: { warn() {} } });
-  vm.runInContext(src.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/scopes.js") });
-  return ctx.ApexEvents;
-}
 
 // Blank comments, keep newlines, so a commented-out call is not a live name
 // and file:line still matches the source.
@@ -124,27 +117,9 @@ function scanTree(allowed) {
   return { bad, found };
 }
 
-test("ApexEvents.NAMES is the frozen wire table, once, aliases unchanged", () => {
-  const ev = loadApexEvents();
-  assert.equal(Object.isFrozen(ev), true);
-  assert.equal(Object.isFrozen(ev.NAMES), true);
-  assert.equal(ev.PREFIX, "apex:");
-  assert.deepEqual(Object.keys(ev.NAMES).sort(), [
-    "buttonProfileApply",
-    "controllerProfileChange",
-    "gfxLive",
-    "graphicsShed",
-    "hapticsChange",
-    "holdModeChange",
-    "musicChange",
-    "photoBackground",
-    "settingsReveal",
-    "spotifyArrangeReturn",
-    "spotifyAuthorizing",
-  ]);
-  assert.equal(ev.NAMES.gfxLive, "apex-gfx-live");
-  const values = new Set(Object.values(ev.NAMES));
-  assert.deepEqual([...values].sort(), [...WIRE].sort());
+test("WIRE lists each app event once and no platform event", () => {
+  const values = new Set(WIRE);
+  assert.equal(values.size, WIRE.length);
   for (const platform of ["input", "change", "cancel", "visibilitychange"]) {
     assert.equal(values.has(platform), false);
   }
@@ -171,9 +146,8 @@ test("an unlisted apex event name fails and names the file:line", () => {
   ]);
 });
 
-test("every app DOM event name in js/ is a NAMES value, and every value is used", () => {
-  const ev = loadApexEvents();
-  const allowed = new Set(Object.values(ev.NAMES));
+test("every app DOM event name in js/ is a WIRE value, and every value is used", () => {
+  const allowed = new Set(WIRE);
   const { bad, found } = scanTree(allowed);
   assert.deepEqual(bad, []);
   const unused = [...allowed].filter((name) => !found.has(name)).sort();

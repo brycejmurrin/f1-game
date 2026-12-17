@@ -172,3 +172,85 @@ for (const s of SCENARIOS) {
     }
   });
 }
+
+// ── Beyond monza: banking, a hairpin, and the ROOKIE assists (T4 row 18) ─────
+//
+// Every scenario above runs on monza with no assist, so two of the model's
+// regions had no number pinned at all: the banked-road terms (bankMu and
+// crossGrade in game.js updateCar, from Tracks.banking) and the steering
+// assists a ROOKIE player drives with (road-follow help and racing-line pull,
+// the channel AGENTS.md §Physics lets the curvature reach the driver through).
+// These rows are VM-ONLY goldens recorded on this tree (2026-12-17): the
+// browser baseline above is blessed by the browser spec alone, so these are
+// NOT in tests/data/physics-baseline.json and never written to it. Same recipe
+// shape, same run(), same 1e-4 rounding. A change that moves them is a physics
+// change: re-record deliberately and say why in the PR, never loosen.
+//
+// Fracs measured on the VM: zandvoort 0.895 runs into the Arie Luyendyk
+// banking (roll -0.31 rad at 0.911, a right-hander: k < 0); monaco 0.38 brakes to a
+// near stop at the Grand Hotel hairpin's apex (k 0.097 at 0.384, a left) and
+// leaves on full lock, the open-loop line that stays off the walls. ROOKIE is applied the
+// way a player does it, the SETTINGS chip's own click handler.
+const EXTRA = [
+  { name: "zandvoort banked right", track: "zandvoort", seed: 5, frac: 0.895, speed: 55, wide: true,
+    steps: [{ n: 90, in: { throttle: true, steer: 0.4 } }] },
+  { name: "monaco hairpin", track: "monaco", seed: 5, frac: 0.38, speed: 10, wide: true,
+    steps: [{ n: 30, in: { brake: true, steer: 1 } }, { n: 60, in: { throttle: true, steer: 1 } }] },
+];
+// Assist-off rows first, then the chip, then the ROOKIE twins: the chip is a
+// stored setting and nothing here hands it back.
+const EXTRA_RUNS = [...EXTRA.map((s) => ({ ...s, rookie: false })), ...EXTRA.map((s) => ({ ...s, rookie: true }))];
+const EXTRA_GOLDEN = {
+  "zandvoort banked right": [
+    [3774.2697, -0.003, 55.0045, 0.0644, 0.3837, 3774.2697, 0.0539, 8, 0, 1],
+    [3787.9853, -0.6271, 55.0447, -1.0782, 0.3322, 3787.9853, 0.2508, 8, 0, 1],
+    [3801.5122, -2.203, 54.9823, -1.5569, 0.2678, 3801.5122, 0.2607, 8, 0, 1],
+    [3814.6124, -4.5206, 54.8384, -1.571, 0.2023, 3814.6124, 0.2625, 8, 0, 1],
+    [3827.8445, -7.1151, 54.4964, -1.483, 0.1365, 3827.8445, 0.2639, 8, 0, 1],
+    [3839.8637, -9.8729, 52.9925, -1.8084, 0.0695, 3839.8637, 0.2727, 8, 0, 1],
+  ],
+  "monaco hairpin": [
+    [1252.2112, 0.0352, 9.3963, 1.7532, -2.1118, 1252.2112, 0.2512, 2, 0, 1],
+    [1253.4397, 0.5602, 1.7996, 13.5406, -2.2271, 1253.4397, 0.3548, 1, 0, 1],
+    [1253.397, 0.5483, -0.7258, -0.0425, -2.2298, 1253.397, -0.2092, 1, 0, 1],
+    [1253.4266, 0.5571, 0.8833, -0.0471, -2.209, 1253.4266, 0.1274, 1, 0, 1],
+    [1253.8005, 0.7251, 2.4561, 13.0146, -2.2661, 1253.8005, 0.3592, 1, 0, 1],
+    [1254.3987, 1.2063, 3.9607, 10.1121, -2.3576, 1254.3987, 0.3667, 1, 0, 1],
+  ],
+  "zandvoort banked right (ROOKIE)": [
+    [3774.2695, 0.0005, 54.9939, 0.1853, 0.382, 3774.2695, 0.1552, 8, 0, 1],
+    [3787.9931, -0.199, 54.714, -3.1543, 0.2344, 3787.9931, 0.7228, 8, 0, 1],
+    [3801.5618, -0.2, 53.7504, -5.0289, 0.0394, 3801.5618, 0.8246, 8, 0, 1],
+    [3814.8995, 0.6574, 52.6039, -5.558, -0.1617, 3814.8995, 0.7341, 8, 0, 1],
+    [3827.8602, 2.807, 51.9509, -4.4525, -0.322, 3827.8602, 0.5761, 8, 0, 1],
+    [3841.1139, 5.9685, 51.6624, -3.6287, -0.464, 3841.1139, 0.5704, 8, 0, 1],
+  ],
+  "monaco hairpin (ROOKIE)": [
+    [1252.2128, 0.0345, 9.4848, 1.433, -2.1111, 1252.2128, 0.2072, 2, 0, 1],
+    [1253.5494, 0.4416, 2.0986, 4.721, -2.1713, 1253.5494, 0.1787, 1, 0, 1],
+    [1253.5364, 0.4377, -0.6423, -0.0321, -2.1728, 1253.5364, -0.1096, 1, 0, 1],
+    [1253.5868, 0.4508, 0.9668, -0.0474, -2.169, 1253.5868, 0.1409, 1, 0, 1],
+    [1253.9935, 0.5888, 2.5386, 5.3435, -2.2121, 1253.9935, 0.1739, 1, 0, 1],
+    [1254.6833, 0.9319, 4.0604, 4.495, -2.2546, 1254.6833, 0.1681, 1, 0, 1],
+  ],
+};
+
+let g2 = null;
+after(() => { if (g2) g2.close(); });
+for (const s of EXTRA_RUNS) {
+  const label = `${s.name}${s.rookie ? " (ROOKIE)" : ""}`;
+  test(`"${label}" reproduces its recorded VM golden number for number`, async () => {
+    if (!g2) g2 = await createGame({ track: s.track, wx: "dry", storage: { pace: 11, adaptiveButtons: 5 } });
+    if (g2.apex.info().track !== s.track) await g2.race(s.track, "day", "dry");
+    assert.equal(g2.apex.info().track, s.track);
+    const preset = () => JSON.parse(g2.sandbox.localStorage.getItem("apex26.preset") || "null");
+    if (s.rookie && preset() !== "rookie") {
+      g2.sandbox.document.getElementById("pm-preset-rookie").onclick();
+      assert.equal(preset(), "rookie", "the ROOKIE chip did not take");
+    }
+    assert.equal(preset() === "rookie", s.rookie, "assist state differs from the recipe");
+    const v = run(g2.apex, s), w = EXTRA_GOLDEN[label];
+    assert.ok(Array.isArray(w), `no golden for "${label}": vm=${JSON.stringify(v)}`);
+    assert.deepEqual(v, w, `"${label}" moved: vm=${JSON.stringify(v)}`);
+  });
+}

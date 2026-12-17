@@ -171,12 +171,14 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
 ## Grok launcher (DAD)
 
 DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
-a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` right after launch) and `land` once
+a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-085) and `land` once
 `ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
 pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
 `owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
 reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
-issue and for OWNED-path overlap and prefers replying to the live owner over a second launch.
+issue and for OWNED-path overlap and prefers replying to the live owner over a second launch. DAD asks Bryce only on GitHub (`needs-decision` + one comment), never in its own chat, even when he opens one; the
+Claude orchestrator relays it (D-076, D-085). It never runs `gh pr ready` itself: the ready flip is the PR owner's
+`ship-pr` route.
 
 ## Every non-Claude host
 

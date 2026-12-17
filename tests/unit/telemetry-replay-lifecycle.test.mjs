@@ -584,6 +584,16 @@ test("#12912: a Yas Marina lap draws the road band at the circuit's width, not a
   assert.equal(note.textContent.split(" Lap clocks")[0], "Feed-position replay · road width from the game's ABU DHABI circuit (16 m, approximate).");
   const widths = log.filter(([k]) => k === "lineWidth").map(([, v]) => v);
   assert.ok(widths.some((v) => Math.abs(v - 160) < 1), `the band strokes at 16 m = 160 feed units (${widths.slice(0, 6)})`);
+  // #12995 full-width road: ink edges just outside ±width/2, then an opaque surface at the band width, then a faint,
+  // thin dashed centre guide — not a 14% wash under a bright centre line.
+  const surface = log.findIndex(([k, v], i) => k === "lineWidth" && Math.abs(v - 160) < 1 && log[i - 1]?.[0] === "strokeStyle" && log[i - 1][1] === "#111");
+  assert.ok(surface > 0, "the road surface is stroked opaque (surface colour) at the band width");
+  const edges = log.slice(0, surface).findLast(([k]) => k === "lineWidth")[1];
+  assert.ok(edges > 160 && edges < 180, `edge lines sit just outside the band (${edges})`);
+  assert.ok(!log.some(([k, v]) => k === "globalAlpha" && v === .14), "no 14% wash");
+  const guide = log.slice(surface).findIndex(([k, v]) => k === "globalAlpha" && v === .35);
+  const guideWidth = log.slice(surface, surface + guide).findLast(([k]) => k === "lineWidth")[1];
+  assert.ok(guide > 0 && guideWidth < edges - 160, `the centre line is a faint guide thinner than an edge (${guideWidth})`);
   replay.dispose();
 
   // Same lap with no game circuit: the old line-only fallback and its note.
@@ -593,4 +603,141 @@ test("#12912: a Yas Marina lap draws the road band at the circuit's width, not a
   const plainNote = plain.element.querySelectorAll("p").find((p) => p.className === "dh-live-sub" && p.textContent.includes("Lap clocks"));
   assert.equal(plainNote.textContent.split(" Lap clocks")[0], "Feed-position replay · track width unavailable for this circuit.");
   plain.dispose();
+});
+
+// #12995 heading-up follow: the Follow car view rotates so the followed car drives UP the panel, anchored below centre
+// in portrait; a stopped car holds its heading; overview stays north-up; text is drawn unrotated; a drag follows the finger.
+// The recorder tracks the canvas transform, so `at(name)` reads the matrix in force when that call was made.
+function matrixCtx() {
+  let m = [1, 0, 0, 1, 0, 0];
+  const stack = [], calls = [];
+  const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const ops = {
+    save: () => stack.push(m), restore: () => { m = stack.pop() || m; },
+    setTransform: (a, b, c, d, e, f) => { m = [a, b, c, d, e, f]; },
+    translate: (x, y) => { m = mul(m, [1, 0, 0, 1, x, y]); }, scale: (x, y) => { m = mul(m, [x, 0, 0, y, 0, 0]); },
+    rotate: (r) => { m = mul(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); },
+  };
+  const store = {};
+  const ctx = new Proxy({}, {
+    get: (_, k) => k in store ? store[k] : (...args) => { calls.push({ name: k, m, args }); ops[k]?.(...args); },
+    set: (_, k, v) => { store[k] = v; return true; },
+  });
+  return { ctx, calls, clear: () => { calls.length = 0; } };
+}
+const screenOf = (m, x = 0, y = 0) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+const linear = (m, x, y) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
+
+function headingReplay({ width = 180, loc } = {}) {
+  const h = harness(), one = lane(1, loc ? { loc } : { loc: Array.from({ length: 11 }, (_, i) => ({ x: i * 10, y: 0, date: START + i * 1000 })) });
+  const replay = create(h, [one]), canvas = replay.element.querySelector("canvas"), rec = matrixCtx();
+  canvas._rect.width = width; canvas._rect.right = width;
+  canvas.getContext = () => rec.ctx;
+  replay.resize();
+  // The first arc of a draw is the followed car on the main map (the inset draws after it).
+  const car = () => rec.calls.find((c) => c.name === "arc").m;
+  const redraw = () => { rec.clear(); replay.draw(true); return car(); };
+  return { h, replay, canvas, rec, car, redraw };
+}
+
+test("#12995: Follow car is heading-up — an eastbound car drives up the panel, below centre in portrait", () => {
+  const { replay, redraw } = headingReplay();
+  const m = redraw(), [x, y] = screenOf(m), [ex, ey] = linear(m, 1, 0);
+  assert.ok(ey < 0 && Math.abs(ex) < 1e-6 * Math.abs(ey), `east (+x map) renders straight up the canvas (${ex}, ${ey})`);
+  assert.ok(Math.abs(x - 90) < 1e-6, `the car is centred across (${x})`);
+  assert.ok(y > 320 / 2 + 40, `the car sits below centre in portrait 180×320 (${y})`);
+  replay.dispose();
+});
+
+test("#12995: heading tracks every sample, holds when stopped, and overview stays north-up", () => {
+  // East for 4 s, then north for 3 s, then parked.
+  const loc = Array.from({ length: 11 }, (_, i) => ({ x: Math.min(i, 4) * 10, y: Math.min(Math.max(i - 4, 0), 3) * 10, date: START + i * 1000 }));
+  const { h, replay, redraw, rec } = headingReplay({ loc });
+  const up = (m, dx, dy) => { const [sx, sy] = linear(m, dx, dy); return sy < 0 && Math.abs(sx) < 1e-6 * Math.abs(sy); };
+  h.ctx.view.cursorT = 2;
+  assert.ok(up(redraw(), 1, 0), "t=2: eastbound points up");
+  h.ctx.view.cursorT = 5.5;
+  assert.ok(up(redraw(), 0, 1), "t=5.5: northbound points up");
+  h.ctx.view.cursorT = 9;
+  assert.ok(up(redraw(), 0, 1), "t=9: parked, the last heading (north) is held");
+  // Text and badges are never drawn rotated.
+  assert.ok(rec.calls.filter((c) => c.name === "fillText").every((c) => c.m[1] === 0 && c.m[2] === 0), "fillText runs unrotated");
+  const box = replay.element, view = box.querySelectorAll("select").find((s) => s.getAttribute("aria-label") === "View");
+  view.value = "overview"; h.dom.dispatch(view, { type: "change" });
+  const m = redraw();
+  assert.ok(m[1] === 0 && m[2] === 0 && m[3] < 0, "overview is the unrotated north-up map");
+  replay.dispose();
+});
+
+test("#12995: drag-pan follows the finger while rotated; + zooms and 0 recentres", () => {
+  const { h, replay, canvas, redraw } = headingReplay();
+  const home = screenOf(redraw());
+  const gestures = replay.element.querySelectorAll("button").find((b) => b.textContent === "MOVE MAP");
+  h.dom.dispatch(gestures, { type: "click" });
+  h.dom.dispatch(canvas, { type: "pointerdown", pointerId: 1, pointerType: "touch", clientX: 50, clientY: 50 });
+  h.dom.dispatch(canvas, { type: "pointermove", pointerId: 1, clientX: 80, clientY: 30 });
+  const dragged = screenOf(redraw());
+  assert.ok(Math.abs(dragged[0] - home[0] - 30) < 1e-6 && Math.abs(dragged[1] - home[1] + 20) < 1e-6,
+    `the car moves with the finger (+30, −20): ${dragged.map((v, i) => (v - home[i]).toFixed(3))}`);
+  h.dom.dispatch(canvas, { type: "keydown", key: "ArrowUp", preventDefault() {} });
+  const keyed = screenOf(redraw());
+  assert.ok(Math.abs(keyed[0] - dragged[0]) < 1e-6 && Math.abs(keyed[1] - dragged[1] - 30) < 1e-6, "ArrowUp looks up the screen (map slides down)");
+  const before = Math.hypot(...linear(redraw(), 1, 0));
+  h.dom.dispatch(canvas, { type: "keydown", key: "+", preventDefault() {} });
+  assert.ok(Math.hypot(...linear(redraw(), 1, 0)) > before * 1.2, "+ zooms in");
+  h.dom.dispatch(canvas, { type: "keydown", key: "0", preventDefault() {} });
+  const reset = screenOf(redraw());
+  assert.ok(Math.abs(reset[0] - home[0]) < 1e-6 && Math.abs(reset[1] - home[1]) < 1e-6, "0 recentres the car at its anchor");
+  replay.dispose();
+});
+
+test("#12995: landscape anchors the car a little low; a jittering parked car keeps its heading; play/pause never jumps", () => {
+  const wide = headingReplay({ width: 850 });
+  const [, y] = screenOf(wide.redraw());
+  assert.ok(y > 160 && y < 0.7 * 320, `landscape 850×320: slightly below centre, not the portrait 70% (${y})`);
+  wide.replay.dispose();
+  // East for 4 s, then parked with ±0.01-unit feed jitter for the rest of the lap. With no band, one "metre" is
+  // extent/1400 = 0.029 units here, so the jitter is ~0.4 m: under the 2 m stop threshold.
+  const loc = Array.from({ length: 41 }, (_, i) => ({ x: Math.min(i, 16) * 2.5 + (i > 16 ? (i % 2 ? .01 : -.01) : 0), y: i > 16 ? (i % 3 - 1) * .01 : 0, date: START + i * 250 }));
+  const { h, replay, redraw } = headingReplay({ loc });
+  // Within 0.01 rad: the last moving window straddles the stop and catches a jitter sample or two.
+  const east = (m) => { const [sx, sy] = linear(m, 1, 0); return sy < 0 && Math.abs(sx) < .01 * Math.abs(sy); };
+  for (const t of [9, 7.3, 8.6]) { h.ctx.view.cursorT = t; const m = redraw(); assert.ok(east(m), `parked at t=${t}: heading held east (${linear(m, 1, 0)})`); }
+  // Same t, paused vs playing: one formula, so the rotation is identical.
+  h.ctx.view.cursorT = 3.95;
+  const paused = redraw(); h.ctx.view.playing = true; const playing = redraw();
+  assert.deepEqual(playing.map((v) => +v.toFixed(9)), paused.map((v) => +v.toFixed(9)), "play/pause at one t draws the same frame");
+  replay.dispose();
+});
+
+// #13140 m1: a main-thread stall between two frames is not playback time. A 5 s gap advances the cursor by at
+// most MAX_STEP × rate, so it neither jumps ahead nor wraps the lap.
+test("#13140 m1: playback clamps the frame step after a stall", () => {
+  const frames = [], listeners = [];
+  const ctx = vm.createContext({
+    Math, Number, Object, Array, String,
+    document: { hidden: false, addEventListener: (type, fn) => listeners.push([type, fn]), removeEventListener() {} },
+    requestAnimationFrame: (fn) => frames.push(fn),
+    cancelAnimationFrame() {},
+  });
+  for (const file of ["js/core/mat4.js", "js/data/telemetry-model.js", "js/data/telemetry-player.js"]) {
+    vm.runInContext(readFileSync(file, "utf8"), ctx, { filename: absSrc(file) });
+  }
+  const Player = vm.runInContext("DataTelemetryPlayer", ctx);
+  let paints = 0;
+  const player = Player.create({ el: () => ({}) }, {});
+  // paintFrame reads only the view: an open replay takes the frame and skips the charts.
+  const view = { playing: false, cursorT: 2, tMax: 10, rate: 2, laps: [], replay: { element: { hidden: false }, draw() { paints++; } } };
+  player.playAnim(view);
+  const tick = (ts) => frames.shift()(ts);
+  tick(1000);                                   // first frame only starts the clock
+  assert.equal(view.cursorT, 2);
+  tick(6000);                                   // 5 s stall
+  const moved = view.cursorT - 2;
+  assert.ok(moved > 0 && moved <= Player.MAX_STEP * view.rate + 1e-9, `cursor moved ${moved} s after a 5 s stall`);
+  tick(6016);                                   // a normal frame still advances at the play rate
+  assert.ok(Math.abs(view.cursorT - (2 + moved + 0.016 * view.rate)) < 1e-9);
+  assert.ok(paints >= 2, "each advanced frame paints");
+  player.pauseAnim(view);
 });

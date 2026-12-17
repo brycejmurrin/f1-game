@@ -31,6 +31,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
 
 
@@ -1013,28 +1014,33 @@ test("optionRecord reads a catalog row, classRecord an AI draw, and both agree i
   assert.equal(T.optionRecord(TYRES.find((o) => o.id === "intermediate")).code, "I");
 });
 
-test("the SHIPPED default turns the pit feature on", () => {
+test("the SHIPPED default turns the pit feature on", async () => {
   // OFF gates the entire pit feature — no lane, no box, no stop, no prompt, and
   // the AI never pits either. It shipped OFF, so a player who never opened
   // SETTINGS had a pit lane built into every circuit and no way to find out any
   // of it existed.
   //
-  // This is asserted from SOURCE because tests/helpers/fixtures.js pins the key
-  // to "off" for every browser spec, so that the physics baselines measure the
-  // driving model rather than the current default. That pin is right, and it
-  // means no spec would notice this default silently going back to OFF. This is
-  // what notices.
-  const all = gameSource(), src = all.slice(0, all.indexOf("\n// ==== ", 1));   // game.js's own section, not the carves
-  const m = src.match(/raceTyreWear = store\.get\("tyreWear",\s*"([a-z]+)"\)/);
-  assert.ok(m, "could not find the shipped TYRE WEAR default in js/game.js");
-  assert.ok(T.isLevel(m[1]), `the shipped default "${m[1]}" is not a TyreModel level`);
-  assert.notEqual(m[1], "off",
-    "TYRE WEAR ships OFF again — that switches the whole pit lane back off for every new player");
+  // tests/helpers/fixtures.js (and the game VM) pin the key to "off" so the
+  // physics baselines measure the driving model rather than the current
+  // default; that pin means no spec would notice this default going back to
+  // OFF. This boots the real game with the pin LIFTED (storage tyreWear: null,
+  // the store's miss path) and reads G after boot — it used to regex game.js
+  // (#13155 m5).
+  const fresh = await createGame({ carMeshes: false, storage: { tyreWear: null } });
+  let level;
+  try {
+    level = fresh.G.raceTyreWear;
+    assert.ok(T.isLevel(level), `the shipped default "${level}" is not a TyreModel level`);
+    assert.notEqual(level, "off",
+      "TYRE WEAR ships OFF again — that switches the whole pit lane back off for every new player");
+    assert.equal(fresh.G.tyres.level(), level, "the live model boots at the shipped level");
+  } finally { fresh.close(); }
   // …and the garbage-stored-value fallback must agree with it, or a corrupted
   // key would silently put a player on a different level than a fresh one.
-  const f = src.match(/if \(!TyreModel\.isLevel\(raceTyreWear\)\) raceTyreWear = "([a-z]+)"/);
-  assert.ok(f, "could not find the TYRE WEAR validation fallback");
-  assert.equal(f[1], m[1], "the fallback level disagrees with the shipped default");
+  const junk = await createGame({ carMeshes: false, storage: { tyreWear: "bogus" } });
+  try {
+    assert.equal(junk.G.raceTyreWear, level, "the fallback level disagrees with the shipped default");
+  } finally { junk.close(); }
 });
 
 // ── The two load paths are calibrated to the same mean ───────────────────────
@@ -1111,18 +1117,28 @@ test("the AI's compound classes agree with the same classifier", () => {
       `AI_CLASS.${name} codes "${cls.code}" at life ${cls.life}`);
 });
 
-test("the TYRE WEAR setting reaches the live model, not just the store", () => {
+test("the TYRE WEAR setting reaches the live model, not just the store", async () => {
   // planLaps() divides by LEVELS[level]. The setter pushes on write; create()
   // must also seed from G.raceTyreWear. Without create sync, a fresh boot kept
   // the model at "off" until the next write or gridUp — STRATEGY previewed
-  // "NO STOP" while the UI said wear was on.
-  const all = gameSource(), src = all.slice(0, all.indexOf("\n// ==== ", 1));   // game.js's own section, not the carves
-  const setter = src.match(/set raceTyreWear\(v\) \{[\s\S]*?\n  \},/);
-  assert.ok(setter, "could not find the raceTyreWear setter in js/game.js");
-  assert.match(setter[0], /tyres\.setLevel\(/,
-    "setting TYRE WEAR must push the level into the model the STRATEGY preview reads");
-  // gridUp's rule is the one to mirror: a time trial runs the model off.
-  assert.match(setter[0], /isTimeTrial\(\) \? "off" : v/);
+  // "NO STOP" while the UI said wear was on. Driven through the real game's
+  // setter (it used to regex game.js, #13155 m5).
+  const h = await createGame({ carMeshes: false });
+  try {
+    const G = h.G;
+    await h.race("monza", "day", "dry");
+    assert.equal(G.timeTrial, false);
+    G.raceTyreWear = "light";
+    assert.equal(G.tyres.level(), "light", "setting TYRE WEAR must push the level into the model the STRATEGY preview reads");
+    G.raceTyreWear = "real";
+    assert.equal(G.tyres.level(), "real");
+    // gridUp's rule is the one to mirror: a time trial runs the model off.
+    h.apex.tt("monza");
+    assert.ok(await h.settle(() => G.timeTrial && G.track && G.player), "time trial started");
+    G.raceTyreWear = "light";
+    assert.equal(G.raceTyreWear, "light", "the setting itself is stored");
+    assert.equal(G.tyres.level(), "off", "a time trial runs the wear model off");
+  } finally { h.close(); }
 });
 
 test("TyreModel.create seeds level from G.raceTyreWear (cold-boot sync)", () => {

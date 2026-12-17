@@ -2117,6 +2117,30 @@ test("#7491: a batch reply over the cap keeps every step's ok (fitSteps), not {v
   assert.ok(JSON.stringify(r.value).length <= 58000);
 });
 
+// #13022 m3: fitSteps keeps the total by delta instead of re-stringifying the reply per cut; the cuts are unchanged.
+test("#13022: fitSteps trims an over-budget batch exactly as the whole-reply re-stringify loop did", async () => {
+  const sizes = [30000, 9000, 28000, 100, 26000];
+  const vals = sizes.map((n, i) => (i === 1 ? { rows: Array.from({ length: n / 10 }, (_, k) => k) } : String.fromCharCode(97 + i).repeat(n)));
+  const apex = Object.fromEntries(vals.map((v, i) => ["m" + i, () => v]));
+  const { api } = load({ search: "", apex });
+  const r = await api.handle({ cmd: "batch", args: { steps: vals.map((_, i) => ({ cmd: "call", args: { method: "m" + i } })) } });
+  const got = JSON.parse(JSON.stringify(r.value));
+  assert.ok(got.some((s) => s.cut), "the batch was not over budget");
+  // Rebuild the untrimmed reply, then run the old loop on it as the reference.
+  const full = got.map((s, i) => { const o = { ...s, value: JSON.parse(JSON.stringify(vals[i])) }; delete o.cut; delete o.head; return o; });
+  const size = (v) => (v === undefined ? 0 : JSON.stringify(v).length);
+  const ref = full.slice();
+  while (JSON.stringify(ref).length > 58000) {
+    let big = -1, n = 0;
+    ref.forEach((s, i) => { const k = size(s.value); if (k > n) { n = k; big = i; } });
+    if (big < 0) break;
+    const s = ref[big];
+    ref[big] = Object.assign({}, s, { value: undefined, cut: n, head: JSON.stringify(s.value).slice(0, 200) });
+  }
+  assert.deepEqual(got, JSON.parse(JSON.stringify(ref)));
+  assert.deepEqual(got.map((s) => s.cut || 0), [30000, 0, 28000, 0, 0].map((n) => (n ? n + 2 : 0)));
+});
+
 const GPU_SRC = fs.readFileSync(new URL("../../js/agent/apex-gpu-capture.js", import.meta.url), "utf8");
 // #7490 row 4 — hello facts must not leak query/hash beyond apex+bridge.
 test("#7490 row 4: facts href is origin, path and apex/bridge params only", async () => {

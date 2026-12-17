@@ -101,8 +101,10 @@ const DockToolbar = (() => {
       Object.assign(record(right.id), moveButton(right.id, 0, offset));
       commitLayout();
     }
+    // [selected edge, reference edge, axis, gap px]: an edge match, or a Place that leaves ARRANGE HUD's 6 px gap.
     const alignments = {
-      left: ["left", "x"], right: ["right", "x"], top: ["top", "y"], bottom: ["bottom", "y"],
+      left: ["left", "left", "x", 0], right: ["right", "right", "x", 0], top: ["top", "top", "y", 0], bottom: ["bottom", "bottom", "y", 0],
+      above: ["bottom", "top", "y", -6], below: ["top", "bottom", "y", 6], "left-of": ["right", "left", "x", -6], "right-of": ["left", "right", "x", 6],
     };
     const alignmentTolerance = 0.5; // CSS px, to ignore subpixel differences in painted controls.
     function alignOrMatch(action) {
@@ -121,7 +123,7 @@ const DockToolbar = (() => {
       } else {
         const edge = alignments[action];
         if (!edge) return;
-        const [property, axis] = edge, delta = b[property] - a[property];
+        const [from, to, axis, gap] = edge, delta = b[to] + gap - a[from];
         if (Math.abs(delta) < alignmentTolerance) return;
         const d = docks(), side = d.L?.contains(selected) ? "L" : "R", pad = measurePad(d);
         const previous = boundedControlXY(null, side, pad, target, true);
@@ -475,7 +477,8 @@ const DockToolbar = (() => {
       });
       const alignTool = select("alignTool", "Align or match the selected button", [
         ["", "Align or match"], ["left", "Align left edges"], ["right", "Align right edges"],
-        ["top", "Align top edges"], ["bottom", "Align bottom edges"], ["width", "Match width"],
+        ["top", "Align top edges"], ["bottom", "Align bottom edges"], ["above", "Place above"], ["below", "Place below"],
+        ["left-of", "Place left of"], ["right-of", "Place right of"], ["width", "Match width"],
         ["height", "Match height"], ["size", "Match size"],
       ], paintBar);
       mk("applyAlignment", "Align", "Apply alignment or match dimensions", () => alignOrMatch(alignTool.value));

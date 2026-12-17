@@ -1311,7 +1311,8 @@ test('circuit exterior surface samples an inclined raised road, excludes paint a
   assert.equal(sample(surface, 0, 111), null); assert.equal(sample(surface, 0, 30), null);
   assert.ok(surface.triangles.every(Number.isFinite));
   assert.ok(surface.maxFaces <= 256 && surface.refs <= 400000);
-  assert.ok(Object.values(surface.cells).every(v => v.length <= 256 && v.every(i => i >= 0 && i * 9 < surface.triangles.length)));
+  const buckets = [...surface.cells.values()];   // a Map on numeric cell keys (#13028)
+  assert.ok(buckets.length > 0 && buckets.every(v => v.length <= 256 && v.every(i => i >= 0 && i * 9 < surface.triangles.length)));
 });
 
 test('Bahrain at night and Monaco by day retain departure contact heights and visible neighboring bays', async () => {
@@ -1505,8 +1506,10 @@ test('circuit exterior retains distant rendered road while tyre lookup remains a
   assert.equal(h.builder.sampleHeight(r.surface, 150, 21), null); assert.equal(h.builder.sampleHeight(r.surface, 0, 140), null);
   assert.equal(h.builder.sampleHeight(r.surface, .5, 21), 0);
   assert.deepEqual(Array.from(r.surface.bounds), [-55, 55, 6.4, 110]);
-  for (const key of Object.keys(r.surface.cells)) {
-    const [x, z] = key.split(',').map(Number);
+  assert.ok(r.surface.cells.size > 0, 'the contact index has cells');
+  for (const key of r.surface.cells.keys()) {
+    const x = Math.round(key / 65536), z = key - x * 65536;   // GarageExteriorGeometry.cellKey's inverse
+    assert.equal(h.builder.cellKey(x, z), key);
     assert.ok(x >= -28 && x <= 27 && z >= 3 && z <= 55, 'all cell references remain in contact bounds');
   }
 });

@@ -13,8 +13,8 @@ Deep reference: `../../../docs/CAREER.md`. Live ERS values: `physState()` ([agen
 ## Who owns which shot
 
 This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `--serve --watch`, `--pair`), its BEFORE pack,
-`spine-station.mjs` and `audit-parts.mjs`. Studio and car-only stills (`render-car.mjs`, `carshot.mjs`,
-`carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
+`tools/car/spine-station.mjs` and `tools/car/audit-parts.mjs`. Studio and car-only stills (`tools/car/render-car.mjs`,
+`tools/car/carshot.mjs`, `tools/carview.html`, `node tools/shot/shot.mjs`) belong to [playwright-probe car studio](../playwright-probe/references/car-studio.md).
 
 ## When NOT to Use
 
@@ -40,7 +40,7 @@ This skill owns the GARAGE shots: `node tools/shot/garage-angles.mjs` (batch, `-
 
 ```sh
 node tools/car/garage-check.mjs [--base <ref>] [--plan]  # node: THE gate (garage-unit + ladder + factory + touched crest/cover/contrast)
-node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands
+node tools/car/spine-station.mjs --team=redbull [--logo=wrap] [--png=artifacts/spine]   # node: where the ink lands; --occlude: "clear" = under 5 % hidden (HIDDEN_PART)
 node tools/shot/garage-angles.mjs --plan --team=redbull --spineLogo=wrap                # node: the shot matrix, no Chromium
 node tools/shot/garage-angles.mjs --team=redbull --spineLogo=wrap                       # BROWSER
 node tools/car/audit-parts.mjs [--cats=engine,aero]                                     # BROWSER (needs :3456)

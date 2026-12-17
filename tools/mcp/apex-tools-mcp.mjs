@@ -984,7 +984,7 @@ const CATALOG = [
     inputSchema: {
       type: "object",
       properties: {
-        devices: { type: "array", items: { type: "string", enum: HUD_ENUMS.device }, description: "Default [phone-landscape-844x390]." },
+        devices: { type: "array", items: { type: "string", enum: HUD_ENUMS.device }, description: "Default [bryce-852x393] (the owner iPhone 15 window; phone-landscape-844x390 is the iPhone 12-14 comparison cell)." },
         cams: { type: "array", items: { type: "string", enum: HUD_ENUMS.cam }, description: "Default cockpit, chase, hood, helmet, tv." },
         sets: { type: "array", items: { type: "string", enum: ["shipped", "all-on"] }, description: "shipped = opt-in RELATIVE / STRATEGY / INPUTS off; all-on = every element. Default both." },
         hudScale: { type: "array", items: { type: "number" }, description: "HUD SIZE percents (40..200)." },

@@ -50,8 +50,12 @@ this agent reports the fast rung and never substitutes for the pre-push gate.
    so add no redirect (the read-only hook passes one only into `scratch/` or `artifacts/`).
 3. Report the JSON verdict VERBATIM. If a fast-gate phase failed, include
    the last 30 log lines for that phase.
-4. If the plan comes back with `files: []`, the gate had nothing to chew on:
-   report **`NO-OP — nothing changed, nothing verified`**, not `pass`. A
+4. If the plan comes back with `files: []` (the working tree, commits and edits alike, matches the plan's `base`, the
+   merge-base of HEAD with `origin/claude/f1-game-project-26h3ng`, and no untracked file exists; a clean branch with
+   commits ahead still lists their files), the gate had nothing to chew on:
+   `--fast` answers `verdict: "nothing-ran"` with exit 2 in about 1 s. That is expected, not a failure: report
+   **`NO-OP — nothing changed, nothing verified`**, not `pass`, and ask the parent for explicit paths to re-run
+   with (`verify-change.mjs --fast --json <paths…>`). A
    `verdict: "pass"` carrying only the advisory `cache-check` phase reads
    exactly like a real green and is not one.
    Fast phases green with groups left in `batches` is **`partial`** (the

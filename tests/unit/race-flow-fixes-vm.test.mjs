@@ -443,6 +443,44 @@ test("a second startRace() while the first is in flight joins it: one race, roun
   } finally { barrier.release(); g.ctx.RaceEntryProfile = profile; g.close(); }
 });
 
+// #13162 m1: the pause card's RECOVER CAR tile is built in game.js; key-binds.test.mjs proves Input.requestRecover()
+// raises the edge, this drives the tile itself: it resumes AND leaves the edge for the next frame's consumeRecover gate.
+test("the pause card's RECOVER CAR tile resumes the race and raises the recover edge (hunt3 7-F3)", async () => {
+  const g = await freshRace();
+  try {
+    const G = g.G, $ = (id) => g.sandbox.document.getElementById(id);
+    g.step(60 * 3);
+    assert.equal(G.state, "race");
+    $("pausebtn").click();
+    assert.equal(G.paused, true, "the pause card is up");
+    vm.runInContext("Input.consumeRecover()", g.ctx);   // no stale edge from the boot
+    const tile = $("pm-recover");
+    assert.equal(tile.textContent, "RECOVER CAR");
+    tile.click();
+    assert.equal(G.paused, false, "RECOVER CAR resumes");
+    assert.equal(vm.runInContext("Input.consumeRecover()", g.ctx), true, "…and raises the edge the R key raises, after the resume's clear");
+  } finally { g.close(); }
+});
+
+// #13162 m2: startRace() closes RACE SETTINGS synchronously, so #loading is not trapped under a top-layer sheet for
+// the rest of the start's long task (TopModal's MutationObserver mirror is a later task).
+test("startRace() hides and closes the RACE SETTINGS dialog before it yields", async () => {
+  const g = await createGame({ track: "monza", carMeshes: false });   // own boot: RACE SETTINGS arms MIXED
+  try {
+    const G = g.G, rs = g.sandbox.document.getElementById("race-settings");
+    G.quitToMenu(); g.flushTimers();
+    G.openRaceSettings("select");
+    assert.equal(rs.hidden, false, "the sheet is up");
+    let closes = 0;
+    rs.open = true; rs.close = () => { closes++; rs.open = false; };   // the stub DOM has no <dialog>: the :modal half
+    const started = G.startRace();
+    assert.equal(rs.hidden, true, "hidden in startRace's synchronous prefix");
+    assert.equal(closes, 1, "an open :modal sheet is closed in the same task");
+    await started;
+    delete rs.open; delete rs.close;   // (own boot, but leave the stub DOM as found)
+  } finally { g.close(); }
+});
+
 test("manual RECOVER does nothing to a car serving a pit stop; on the track it still puts the car back", async () => {
   const g = await freshRace();
   try {
@@ -971,7 +1009,7 @@ test("QUIT over the pit-stop garage closes it: no turntable, no stale RETURN TO 
     assert.equal(G.setupPreviewOn, false, "the garage turntable no longer draws over the title");
     // The "pit" return path went too: DONE on that stale screen ran closePitWork()
     // in state "menu" (a dead race's player, the engine restarted).
-    $("race-settings").hidden = true;
+    assert.equal($("race-settings").hidden, true, "the race's start left RACE SETTINGS down");   // no hand-set: DONE must be what raises it
     $("cs-done").click(); g.flushTimers();
     assert.equal($("race-settings").hidden, false, "DONE takes the picker path (garageReturn reset), not RETURN TO RACE");
   } finally { g.close(); }
