@@ -156,6 +156,16 @@ test("#11897 m3: a start+<N>k cap clamps to 20k below autocompact on the configu
       "context-cap: context 175k / cap 170k (brief STOP AT start 20k+150k; hard 220k). " + SOFT_TAIL, "under the limit: no clamp");
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(205)]), session_id: "c4" }, { APEX_CTX_COMPACT_K: "300" }),
       "", "APEX_CTX_COMPACT_K names the autocompact point: 280k limit, cap 258k");
+    // #13310: the autocompact fraction and margin come from tests/data/fleet-roles.json `context` (the one home)
+    fs.mkdirSync(path.join(dir, "tests", "data"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "tests", "data", "fleet-roles.json"), JSON.stringify({ context: { windowK: 300, autocompactK: 224, marginK: 30 } }));
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(195)]), session_id: "c6" }, W),
+      "context-cap: context 195k / cap 194k (brief STOP AT start 108k+150k, clamped below autocompact; hard 244k). " + SOFT_TAIL,
+      "fleet-roles marginK 30: 224k - 30k = 194k");
+    fs.writeFileSync(path.join(dir, "tests", "data", "fleet-roles.json"), "{ not json");
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([brief, at(108), at(203)]), session_id: "c7" }, W), "",
+      "a malformed fleet-roles.json falls back to 224/300 and 20k: cap 204k");
+    fs.rmSync(path.join(dir, "tests"), { recursive: true, force: true });
     const abs = { type: "user", message: { content: "ISSUE 1. STOP AT: 250k." } };
     assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: write([abs, at(108), at(230)]), session_id: "c5" }, W), "",
       "an absolute cap is the brief's own number, never clamped");
