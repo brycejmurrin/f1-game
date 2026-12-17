@@ -41,6 +41,7 @@ floating tree and not reach the line that places it.
    browser evidence. If a framing is missing, report what the parent must capture.
 2. Establish numerical baselines without a browser:
    ```sh
+   export APEX_SUBAGENT=1
    node tools/track/verify-track.cjs <id>
    node tools/track/float-audit.cjs <id> --json
    ```
@@ -91,6 +92,7 @@ floating tree and not reach the line that places it.
    `js/track/core/def.js`).
 4. After completing all assigned pair edits, verify once:
    ```sh
+   export APEX_SUBAGENT=1
    node tools/track/verify-track.cjs <id>
    node tools/track/coplanar-audit.cjs <id>
    node tools/track/float-audit.cjs <id>    # if the survey flagged floats
