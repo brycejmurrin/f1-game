@@ -194,6 +194,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/lib/lease.mjs** | The Hand-off `owner:` lease: its parser, the seven lease states and the adopted-unleased check. | — |
 | **ci/lib/merge-status.mjs** | The merge-gate `gate` commit status (land.yml): its state, age, measured tip and the STALE / REFUSED / ARM-RACE flags. | — |
 | **ci/live-run-check.mjs** | Prints WARN if this branch has in-progress ci.yml runs (3 s API lookup); exit 0 always. | check-changes |
+| **ci/merge-priority.mjs** | Merge priority tiers (red-fix > priority > normal > docs) and the docs\|code train lane; pure, no I/O. | — |
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
 | **ci/orch-cycle.mjs** | Cycle reads in parallel: one log per step, one filtered summary when all are done. | dispatcher |
 | **ci/orch-launch.mjs** | Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each. | dispatcher |
@@ -856,6 +857,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ci-resolve-before.sh** | Resolves the selected-specs CI base (`EVENT`/`PUSH_BEFORE`/`PR_BASE`); a Pages call with no base selects all. |
 | **ci/ci-select-specs-step.sh** | The CI "select specs for this change" step body: base via `ci-resolve-before.sh`, then `select-specs.mjs --since`. |
 | **ci/ci-verdict.mjs** | Aggregate GitHub Actions `needs` results into one required-check verdict. |
+| **ci/claim.mjs** | Claims an issue before any edit: refuses an older claim or another open PR closing it, then comment + label. |
 | **ci/codex-launch.mjs** | Codex orchestrator launch (D-083): claim the issue, admit-capped `codex cloud exec`, task URL into the claim. |
 | **ci/config-carry.mjs** | Land PRs whose sync voided config-ok: carry (tip merges only, own config change unmoved) or re-read. |
 | **ci/coverage-merge.mjs** | Merges raw V8 coverage (APEX_JS_COVERAGE browser runs + NODE_V8_COVERAGE) into one lcov/html report. |
@@ -902,7 +904,9 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/preflip-probe.mjs** | Pre-flip probe: merge the deploy tip into a PR head in a temp worktree, run ratchets + fixture audit + diff units. |
 | **ci/prepush-live-run.mjs** | Warn-only pre-push notice: a live ci.yml run this push cancels, a HOLD ALL on the Board, or a train car's branch. |
 | **ci/process-dashboard.mjs** | Nightly CI process dashboard: per-job p50/p90, cancel and re-gate rates, push-to-live. |
+| **ci/push.mjs** | Pushes the current branch alone (`git push -u origin <b>`), retries a network error 4× with backoff, ends `= push`. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
+| **ci/rate-limit.mjs** | One `= rate_limit` line: REST core / search / graphql remaining for the calling token; hourly JSONL log. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |
 | **ci/reuse-draft-fast.sh** | On ready_for_review, reuse a green draft fast-tier run for the same PR head SHA and base SHA. |

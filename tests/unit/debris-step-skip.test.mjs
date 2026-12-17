@@ -547,9 +547,8 @@ test("debris draw: wake, reseat generation, body replacement and scale each inva
   assert.equal(h.calls.uploads.at(-1)[0], 2);
   const replacement = h.slot(4); s.body = replacement.body;
   h.draw(list, 4); assert.equal(h.calls.uploads.at(-1)[12], 4);
-  // Without a producer generation, the helper remains conservative for legacy callers.
-  replacement.state.x = 5; h.draw(list, undefined);
-  replacement.state.x = 6; h.draw(list, undefined);
+  replacement.state.x = 5; h.draw(list, 5);
+  replacement.state.x = 6; h.draw(list, 6);
   assert.equal(h.calls.uploads.at(-1)[12], 6);
 });
 

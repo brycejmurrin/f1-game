@@ -597,13 +597,14 @@ async function matchPreferCurrent(req, accept, found) {
   }
   try {
     // A different worker may have created a new generation since the order was
-    // memoised. A rejected legacy entry can mask that new hit in an all-cache lookup.
-    if (!accept) return await caches.match(req);
+    // memoised: walk only the names the loop above did not try (#13091 R5; an
+    // all-cache caches.match re-searched every one of them), and a rejected legacy
+    // entry can mask that new hit in an all-cache lookup.
     for (const name of await caches.keys()) {
       if (ordered.includes(name)) continue;
       let hit;
       try { hit = await caches.match(req, { cacheName: name }); } catch (_) { continue; }
-      if (hit && await accept(hit)) return hit;
+      if (hit && (!accept || await accept(hit))) return hit;
     }
   } catch (_) { /* cache unavailable: let the caller use the network */ }
 }
@@ -1419,20 +1420,38 @@ async function cacheRequiredAsset(cache, url) {
 // query), so the bytes are checked against the key before they are trusted.
 // Every lazy file a deploy did not change then costs a CacheStorage copy, not
 // the network (R3-PHONE-8: ~1.9 MB gzip per deploy on a returning phone).
-async function reuseHashed(cache, url) {
+async function reuseHashed(cache, url, skip) {
   const want = /\?v=([0-9a-f]{12})$/.exec(url);
   const subtle = typeof crypto !== "undefined" && crypto && crypto.subtle;
   if (!want || !subtle) return false;
-  try {
-    const old = await caches.match(url);
-    if (!old || !old.ok) return false;
-    if (old.headers.get(VERIFIED_HASH_HEADER) === want[1]) { await cache.put(url, old); return true; }
+  return reuseFirstGood(cache, url, skip, async (old) => {
+    if (old.headers.get(VERIFIED_HASH_HEADER) === want[1]) return old;
     const body = await old.arrayBuffer();
     const hex = Array.from(new Uint8Array(await subtle.digest("SHA-256", body)), (b) => b.toString(16).padStart(2, "0")).join("");
-    if (hex.slice(0, 12) !== want[1]) return false;
-    await cache.put(url, stampVerified(url, new Response(body, { status: 200, headers: old.headers })));
-    return true;
-  } catch (_) { return false; }   // the network path below still runs
+    return hex.slice(0, 12) === want[1] ? stampVerified(url, new Response(body, { status: 200, headers: old.headers })) : null;
+  });
+}
+// EVERY OTHER GENERATION'S COPY IS TRIED, NOT ONLY THE FIRST (#13066 R4). caches.match(url) answers with the
+// first hit across all caches, so one stale copy that failed `accept` ended the reuse while a newer generation
+// held good bytes, and the file was downloaded again. Walks cacheOrder() (newest first) one cache at a time,
+// leaving out `skip` (the generation being filled), and puts the first copy `accept` returns.
+async function reuseFirstGood(cache, url, skip, accept) {
+  try {
+    let names;
+    try { names = await cacheOrder(); } catch (_) { names = []; }
+    // A generation another worker created after the memoised order is still tried, last (as matchPreferCurrent's fallback).
+    names = names.concat((await caches.keys()).filter((n) => !names.includes(n)));
+    for (const n of names) {
+      if (n === skip) continue;
+      let good = null;
+      try {
+        const old = await caches.match(url, { cacheName: n });
+        if (old && old.ok) good = await accept(old);
+      } catch (_) { /* this copy is unreadable: try the next generation */ }
+      if (good) { await cache.put(url, good); return true; }
+    }
+  } catch (_) { /* the network path below still runs */ }
+  return false;
 }
 
 // A PATH-PINNED FILE ANOTHER GENERATION HOLDS IS NOT DOWNLOADED AGAIN EITHER (#5007).
@@ -1440,14 +1459,9 @@ async function reuseHashed(cache, url) {
 // the path, so the copy any apex26-* cache keeps is this deploy's file. Before
 // this, the three.js island (~1.2 MB raw) re-downloaded at every deploy.
 const PATH_PINNED = /^(?:vendor\/[a-z0-9_-]+-\d+\.\d+\.\d+\/|assets\/fonts\/[^/?]+\.woff2$)/;
-async function reusePinned(cache, url) {
+async function reusePinned(cache, url, skip) {
   if (!PATH_PINNED.test(url) || url.includes("?")) return false;
-  try {
-    const old = await caches.match(url);
-    if (!old || !old.ok) return false;
-    await cache.put(url, old);
-    return true;
-  } catch (_) { return false; }   // the network path still runs
+  return reuseFirstGood(cache, url, skip, (old) => old);
 }
 
 // A CACHE-FIRST HIT FROM AN OLDER GENERATION IS PROMOTED (#7076 17c). Install copies
@@ -1771,7 +1785,7 @@ async function precacheGeneration(onName) {
   const stampKey = (u) => u + "?v=" + (lazyV.get(u) || build);
   const required = urls.essential.filter((u) => !isShell(u)).concat(urls.optional.filter(isRequiredLazy).map(stampKey));
   await Promise.all(["./", "index.html"].map((u) => cache.put(u, urls.shellResponse())));
-  await pooled(required, 6, async (u) => { if (!(await reuseHashed(cache, u)) && !(await reusePinned(cache, u))) await cacheRequiredAsset(cache, u); });
+  await pooled(required, 6, async (u) => { if (!(await reuseHashed(cache, u, name)) && !(await reusePinned(cache, u, name))) await cacheRequiredAsset(cache, u); });
   // version.json was read twice (the cache name, then the precached copy): a deploy between the reads leaves
   // this generation holding another build's version.json. Retryable, never settled.
   const vres = await cache.match("version.json");
@@ -1813,13 +1827,13 @@ async function precacheGeneration(onName) {
   let optionalMissed = 0, firstMissed = "";
   for (const pool of [critical, background]) {
     await pooled(pool, 4, async (u) => {
-      if (!(await reuseHashed(cache, u)) && !(await reusePinned(cache, u)) && !(await cacheOptionalAsset(cache, u)) && !optionalMissed++) firstMissed = u;
+      if (!(await reuseHashed(cache, u, name)) && !(await reusePinned(cache, u, name)) && !(await cacheOptionalAsset(cache, u)) && !optionalMissed++) firstMissed = u;
     });
   }
   // Runtime-only doors (WGX, designer, XR, camera editors) are never fetched
   // here, but a door the player opened keeps its file across a deploy that
   // left its content hash alone (#5007): a CacheStorage copy, never the network.
-  await pooled(urls.optional.filter(isRuntimeOnlyOptional).map(stampKey), 4, (u) => reuseHashed(cache, u));
+  await pooled(urls.optional.filter(isRuntimeOnlyOptional).map(stampKey), 4, (u) => reuseHashed(cache, u, name));
   try { await carryRuntime(cache, name); } catch (e) { swLog("warn", "runtime carry: " + errMsg(e)); }
   if (optionalMissed) swLog("warn", "precache: " + optionalMissed + " of " + stamped.length + " optional assets not cached (first: " + firstMissed + ")");
   await cache.put(OFFLINE_STATUS_URL, new Response(JSON.stringify({
@@ -2077,12 +2091,12 @@ async function pruneVoiceCache(cache, incomingId) {
   const keep = new Set([...last].sort((a, b) => b[1] - a[1]).slice(0, limit).map((e) => e[0]));
   await Promise.all(keys.filter((r) => !keep.has(voiceIdOf(r))).map((r) => cache.delete(r)));
 }
-// One more persona, not the id we are trying to store. Used when the put still
-// throws QuotaExceededError after the pre-put prune: the .json can fit in the
-// slot a small pack left, and the .bin that follows it does not (#10879).
 function isQuotaExceeded(err) {
   return !!err && (err.name === "QuotaExceededError" || err.code === 22);
 }
+// One more persona, not the id we are trying to store. Used when the put still
+// throws QuotaExceededError after the pre-put prune: the .json can fit in the
+// slot a small pack left, and the .bin that follows it does not (#10879).
 async function evictOldestOtherVoice(cache, keepId) {
   const keys = await cache.keys();
   const last = new Map();
@@ -2305,6 +2319,10 @@ self.addEventListener("fetch", (event) => {
   if (_killed) return;   // retired: the network answers until this page navigates away
   maybeSweep(event, req.mode === "navigate");
 
+  // APEX HD CONTENT IS NETWORK-ONLY (#7919 C0): no respondWith, no cache write, so no generation (and no carry into
+  // the next one) ever holds assets/hd/ bytes. Only GfxQuality.hdUrl() asks for them, on an APEX desktop.
+  if (isHdAsset(url.pathname)) return;
+
   // STREAMED MUSIC ASKS FOR BYTE RANGES (perf-memory M-4b). A phone plays
   // assets/music/ through an <audio> element (js/audio/soundtrack.js
   // streamMusic), and media elements fetch with `Range:` — Safari requires a
@@ -2315,10 +2333,6 @@ self.addEventListener("fetch", (event) => {
   // never fetches a whole track to cache — the cost is that streamed music does
   // not play offline (it skips, then stops); the desktop decode path's plain
   // fetch is still cached as before.
-  // APEX HD CONTENT IS NETWORK-ONLY (#7919 C0): no respondWith, no cache write, so no generation (and no carry into
-  // the next one) ever holds assets/hd/ bytes. Only GfxQuality.hdUrl() asks for them, on an APEX desktop.
-  if (isHdAsset(url.pathname)) return;
-
   if (url.pathname.includes("/assets/music/") && req.headers && req.headers.get && req.headers.get("range")) return;
 
   // Network-first for the HTML shell + version.json: the existing "SHELL

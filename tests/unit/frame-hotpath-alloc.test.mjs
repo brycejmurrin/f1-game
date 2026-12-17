@@ -180,6 +180,36 @@ test("CarMesh.getAeroFlapSet: a (record, pose) memo returns the same baked mesh 
   assert.notEqual(again, a, "it is rebuilt");
 });
 
+// #13098 m3: getExhaustFlame's no-fxFlame default was a fresh [2.6, 1.05, 0.25] per call, and colKey3 memoises on
+// array identity (a WeakMap entry per array), so every exhaust-pop frame missed it and left an entry behind.
+test("CarMesh.getExhaustFlame: the default colour is one frozen array, so colKey3 hits its memo (#13098 m3)", () => {
+  let sets = 0;
+  class CountingWeakMap extends WeakMap { set(k, v) { sets++; return super.set(k, v); } }
+  const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap: CountingWeakMap, Date };
+  ctx.Log = { info() {}, warn() {}, error() {}, debug() {} };
+  vm.createContext(ctx);
+  vm.runInContext(read("js/car/cockpit-rig.js"), ctx, { filename: absSrc("js/car/cockpit-rig.js") });
+  vm.runInContext(read("js/car/car-mesh.js"), ctx, { filename: absSrc("js/car/car-mesh.js") });
+  const CarMesh = vm.runInContext("CarMesh", ctx);
+  let made = 0;
+  CarMesh.init({ createMesh: () => ({ id: ++made }), draw() {}, freeMesh() {} });
+  const m = CarMesh.getExhaustFlame(), before = sets;
+  for (let i = 0; i < 100; i++) assert.equal(CarMesh.getExhaustFlame(), m);
+  assert.equal(sets - before, 0, `${sets - before} colKey3 WeakMap entries for 100 default exhaust frames (was one per call)`);
+  assert.equal(made, 1, "one mesh for the default colour");
+  const body = lift(read("js/car/car-mesh.js"), "getExhaustFlame");
+  assert.ok(!/\[\s*2\.6\s*,/.test(body), "no per-call default colour literal in getExhaustFlame");
+});
+
+test("CockpitRig instrument getters test their cache before building a _memoMesh closure (#13098 m2)", () => {
+  const rig = read("js/car/cockpit-rig.js");
+  const pins = { getCockpitGlass: "_glassMeshes[kind] ||", getLedStrip: "_ledMeshes[key] ||", getGearDigit: "_gearMeshes[g] ||",
+    getSpeedDigit: "_spdMeshes[d] ||", getErsBar: "_oneMeshes.ers ||", getAeroBar: "_oneMeshes[key] ||", _retroDigit: "_retroDigits[n] ||",
+    getWheelStatus: "_wheelStatus[unit] ||", getOtLamp: "_oneMeshes[key] ||" };
+  for (const [name, guard] of Object.entries(pins))
+    assert.ok(lift(rig, name).includes(guard + " _memoMesh("), `${name}: a hit returns before the build closure is allocated`);
+});
+
 // ---- perf hunt 2 F2 (2026-10-13) -----------------------------------------------------------------
 test("CarMesh.drawRearLights / drawMirrorLights: one draw per car, the old per-light offsets baked into the vertices", () => {
   const M = loadParts();

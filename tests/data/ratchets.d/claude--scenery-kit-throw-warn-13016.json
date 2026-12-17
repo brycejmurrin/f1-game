@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/track/scenery/build-props.js": {
+      "lines": 3
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1
+  }
+}

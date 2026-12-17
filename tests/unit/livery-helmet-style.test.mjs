@@ -110,13 +110,15 @@ test("the garage lists the HELMET pill row, both colour rows and an editor secti
   assert.deepEqual(Array.from(H.STYLES), ["team", "solid", "cap", "band", "stripe", "chevron", "flash", "split", "doodle"]);
 });
 
-test("a shifted design keeps its accent under a helmet style (#6864 H2)", () => {
+test("a shifted design keeps an accent under a helmet style (#6864 H2, #13097)", () => {
   const plain = H.designFor(3, null);
   assert.ok(plain.alt, "VER has an alt");
   const shifted = H.designFor(3, plain.base);
   assert.equal(shifted.shifted, true);
+  // the shell took the alt, so the mark takes the driver's own base, never the shell colour
   const accent = (des) => H.styled(des, "cap", null, null).zones[0].c;
-  assert.deepEqual(Array.from(accent(shifted)), Array.from(accent(plain)));
+  assert.deepEqual(Array.from(accent(shifted)), Array.from(plain.base));
+  assert.notDeepEqual(Array.from(accent(shifted)), Array.from(shifted.base));
 });
 
 test("string colour slots never give NaN cockpit vertex colours (#6864 H4)", () => {

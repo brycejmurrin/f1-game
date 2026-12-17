@@ -937,7 +937,8 @@ function updateHud(force, dtMs) {
   // unit, the OVERTAKE chip's too) and deploy/harvest (js/ui/hud-readouts.js).
   // Hidden by HUD ELEMENTS: no per-tick strings (#7406); _ePrev still follows the pack.
   const eOn = hudShown("energy");
-  if (eOn) hStyle(els.energy, "width", (player.energy * 100).toFixed(0) + "%");
+  // --fill drives transform: scaleX (css/hud.css): a style/composite write, not a width relayout (#13065).
+  if (eOn) hStyle(els.energy, "--fill", clamp(player.energy, 0, 1).toFixed(2));
   if (_ro) {
     if (eOn) {
       const st = _ro.ersState(!!player.deploying, player.energy, _ePrev);
@@ -969,7 +970,7 @@ function updateHud(force, dtMs) {
   if (tyreOn) {
     const spent = tyres.spent(player);
     hText(els.tyreCode, (player.tyre && player.tyre.code) || "-");
-    hStyle(els.tyreFill, "width", (clamp(1 - spent, 0, 1) * 100).toFixed(0) + "%");
+    hStyle(els.tyreFill, "--fill", clamp(1 - spent, 0, 1).toFixed(2));
     hData(els.tyre, "wear", spent >= 1 ? "gone" : spent >= TYRE_WARN ? "warn" : "ok");
     // …and how many LAPS that is, at the rate this driver has been using it:
     // a percentage says how worn, only laps say whether it reaches the flag.
