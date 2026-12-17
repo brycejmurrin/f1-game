@@ -21,23 +21,33 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   const white = new T.MeshBasicMaterial({color:0xf3ffff})
   const runningLight = front === 'endurance' ? new T.MeshBasicMaterial({color:0xffc732}) : white
   const red = new T.MeshBasicMaterial({color:0xff1939})
+  const pull = red.clone()
+  pull.name='GT door pulls'
   const trim = mat(0x384050)
   const padding = mat(0x10141c,0,.81)
   const panelFinish = mat(0x242a32,.32,.36)
   const ice = mat(0x45ddff), flame = mat(0xff5423), lime = mat(0xb8fa2b)
   const piping = ({ice,ember:flame,lime})[profile.trim] ?? accent
   const skins = new Map()
+  // Tinted safety glass and its opaque border share the same surface type.
+  // Only the clear portion goes into the renderer's alpha pass.
+  const border = glass.clone()
+  border.color.setHex(0x101a26)
+  border.opacity = .9
   // Assemble one indexed skin per material while keeping hard panel seams.
   let reverse = false
-  function sheet(rows, material) {
+  function sheet(rows, material, shade) {
     // The native game pass uses vertex normals even on double-sided panels.
     if (reverse) rows.reverse()
     if (!skins.has(material)) skins.set(material, { vertices:[], faces:[] })
-    const {vertices, faces} = skins.get(material)
+    const skin = skins.get(material)
+    const {vertices, faces} = skin
+    if (shade && !skin.light) skin.light = Array(vertices.length/3).fill(1)
     const n = rows[0].length
     rows.forEach((row,i) => row.forEach((point,j) => {
       const k = vertices.length / 3
       vertices.push(...point)
+      if (skin.light) skin.light.push(shade?.[j] ?? 1)
       if (i && j) faces.push(k-n-1,k-n,k, k-n-1,k,k-1)
     }))
   }
@@ -62,7 +72,7 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     [.31,.89,.731,.768],[.90,.961,.71,.786],[1.37,1.01,.66,.839],
     [1.80,1,.601,.782],[2.12,.960,.554,.657],[2.24,.929,.532,.594],[2.32,.878,.487,.519]
   ]
-  const zs = [...stations.map(a=>a[0]),-1.71,-1.4,1.41,1.71,1.78]
+  const zs = [...stations.map(a=>a[0]),-.72,.77,-1.71,-1.4,1.41,1.71,1.78]
   for (const axle of [-1.37,1.37]) {
     for (let i=0;i<=24;i++) zs.push(axle+.389*Math.cos(i*Math.PI/24))
     for (const side of [-1,1]) zs.push(axle+side*.39)
@@ -99,11 +109,12 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
         strip(list.filter(r=>r.z>=1.78),.19,.49,paint)
       }
     }
-    // Continue the body inboard beneath the window line.
-    sheet(sections.map(r=>[
-      point(r,.585,r.h),point(r,.735,r.h+.68*(r.y-r.h)),
-      point(r,.81,r.y)
-    ]),paint)
+    // Return the shoulder into the outer window seal between the pillars.
+    // Extending the hood width through the cabin would cover the door pulls.
+    sheet(sections.map(r=>r.z>=-.72 && r.z<=.77
+      ? [[s*.712,.758,r.z],[s*.716,.774,r.z],point(r,.81,r.y)]
+      : [point(r,.585,r.h),point(r,.735,r.h+.68*(r.y-r.h)),point(r,.81,r.y)]
+    ),paint)
     sheet(sections.map(r=>[
       point(r,.94,r.y-.005),point(r,.986,r.y-.025),
       point(r,1,r.y-.055)
@@ -179,7 +190,12 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
       [.169,1.209,.748,.634],[.82,.779,.736,.736],[.90,.71,.736,.748]
     ]
     const crown = roof.map(([z,y,,w])=>[[0,y,z],[s*w*.74,y-.013,z],[s*w,y-.042,z]])
-    sheet(crown.slice(0,3),glass)
+    function between(a,b,t) {
+      return a.map((p,i)=>p.map((v,j)=>v+t*(b[i][j]-v)))
+    }
+    const rearSeal=between(crown[0],crown[1],.093)
+    sheet([crown[0],rearSeal],border)
+    sheet([rearSeal,crown[1],crown[2]],glass)
     const cap = roof.slice(2,6)
     const roofStrip = (a,b,m) => sheet(cap.map(([z,y,,w])=>[a,b].map(f=>
       [s*f*w,y-.013*f/.74,z])),m)
@@ -209,9 +225,11 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
       }
     }
     // Ceramic header and perimeter seals leave the driver's eye line clear.
-    const header = crown[6].map((p,i)=>p.map((v,j)=>v+.071*(crown[7][i][j]-v)))
+    const header = between(crown[6],crown[7],.071)
+    const scuttle = between(crown[7],crown[8],.56)
     sheet([crown[6],header],dark)
-    sheet([header,...crown.slice(7)],glass)
+    sheet([header,crown[7],scuttle],glass)
+    sheet([scuttle,crown[8]],border)
     for (const row of [crown[0],crown[2],header,crown[8]]) {
       rod(row[0],row[1],.009,rubber)
       rod(row[1],row[2],.009,rubber)
@@ -219,7 +237,10 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     const belt = roof.map(([z,,y])=>[s*(.806+.061*z*z),y-.038,z])
     const side = crown.map((row,i)=>[row[2],belt[i]])
     sheet(side.slice(0,3),paint)
-    sheet(side.slice(2,8),glass)
+    const windows = side.slice(2,8)
+    const windowEdge = windows.map(([top,base])=>top.map((v,j)=>v+.105*(base[j]-v)))
+    sheet(windows.map(([top],i)=>[top,windowEdge[i]]),border)
+    sheet(windows.map(([,base],i)=>[windowEdge[i],base]),glass)
     rod(...side[2],.014,rubber)
     rod(...side[7],.014,rubber)
     sheet(side.slice(7),paint)
@@ -408,14 +429,14 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     const rim = [[0,.061],[.76,.061],[1,.114],[1,.37],[.73,.415],[0,.415],[0,.061]]
     const pocket = (scale,d)=>rim.map(([u,z])=>point(.5+(u-.5)*scale,.238+(z-.238)*scale,d))
     const surround=pocket(1,0), edge=pocket(.86,-.006), floor=pocket(.66,.055)
-    sheet([surround,edge],trim)
-    sheet([edge,floor],carbon)
+    sheet(surround.map((p,i)=>[p,edge[i]]),trim,[.72,1])
+    sheet(edge.map((p,i)=>[p,floor[i]]),carbon,[.64,.17])
     sheet([[floor[0],floor[1]],[point(.17,.156,.055),floor[2]],[point(.17,.325,.055),floor[3]],[floor[5],floor[4]]],dark)
     for(const [a,b] of [[.061,.114],[.415,.37]]) {
       sheet([[point(.76,a),point(1,b)],[point(1,a),point(1,b)]],carbon)
     }
     const strap = [[.124,.03],[.153,-.005],[.198,-.019],[.292,-.012],[.349,.03]]
-    sheet(strap.map(([z,d])=>[point(.35,z,d),point(.66,z,d)]),red)
+    sheet(strap.map(([z,d])=>[point(.35,z,d),point(.66,z,d)]),pull)
     sheet(strap.map(([z,d])=>[point(.41,z,d-.001),point(.436,z,d-.001)]),white)
     for(const z of [.124,.349]) {
       box(s*.641,.689,z,.058,.023,.033,panelFinish).rotation.z=s*.29
@@ -431,14 +452,14 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   // from the rails so the weave is visible even without material textures.
   rod([-.55,1.106,-.68],[.668,1.106,-.68],.015,trim)
   rod([-.55,.538,-.68],[.668,.538,-.68],.015,trim)
-  const webbing = mat(0x222732,.08,.79)
-  const binding = mat(0x414753,.1,.78)
+  const webbing = mat(0x292d34,.08,.79)
+  const binding = mat(0x4e5560,.1,.78)
   for (const side of [-1,1]) {
     const outer=side===1
-    const x=outer ? .627 : .099
-    const y=outer ? .819 : .775
-    const z=outer ? .401 : .341
-    const rearX=outer ? .649 : .033
+    const x=outer ? .627 : -.163
+    const y=outer ? .819 : .761
+    const z=outer ? .401 : .302
+    const rearX=outer ? .649 : -.094
     const anchor=[x,y,z]
     const back=[rearX,.824,-.68]
     rod([rearX,.531,-.68],[rearX,1.118,-.68],.016,trim)
@@ -446,19 +467,33 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     const at = (t,lane,offset=0,layer=0)=>[
       x+(back[0]-x)*t+side*(.013*Math.sin(t*Math.PI)+layer),
       y+(back[1]+lane*.267-y)*t+offset,z+(back[2]-z)*t]
+    const ties=[.225,.39,.563,.728,.896]
     const path=[.044,.147,.315,.48,.67,.835,1]
     for (const lane of [-1,0,1]) {
-      sheet(path.map(t=>[at(t,lane,-.021,-.002),at(t,lane,.021,-.002)]),webbing)
-      sheet(path.map(t=>[at(t,lane,-.021,.002),at(t,lane,.021,.002)]),webbing)
-      for (const edge of [-.021,.021]) {
-        sheet(path.map(t=>[at(t,lane,edge,-.002),at(t,lane,edge,.002)]),binding)
+      // The faces point in opposite directions. A rounded selvage catches
+      // highlights, with a dark line where each strap tucks under a cross tie.
+      reverse=!outer
+      sheet(path.map(t=>[at(t,lane,-.021),at(t,lane,-.018,-.003),
+        at(t,lane,.018,-.003),at(t,lane,.021)]),webbing,[.38,.7,1,.63])
+      reverse=outer
+      sheet(path.map(t=>[at(t,lane,-.021),at(t,lane,-.018,.003),
+        at(t,lane,.018,.003),at(t,lane,.021)]),webbing)
+      reverse=!outer
+      sheet(path.map(t=>[at(t,lane,.016,-.0033),at(t,lane,.018,-.0033)]),binding)
+      box(...at(1,lane),.036,.054,.048,metal)
+    }
+    for(const t of ties) {
+      const tie = [-1,0,1]
+      reverse=outer
+      sheet(tie.map(lane=>[at(t-.024,lane,0,-.004),at(t+.024,lane,0,-.004)]),dark)
+      sheet(tie.map(lane=>[at(t-.018,lane,0,-.0045),at(t-.015,lane,0,-.009),
+        at(t+.015,lane,0,-.009),at(t+.018,lane,0,-.0045)]),binding,[.4,.89,1,.5])
+      for (const lane of [-1,1]) {
+        sheet([-.009,.009].map(offset=>[at(t-.01,lane,offset,-.0095),
+          at(t+.01,lane,offset,-.0095)]),webbing)
       }
-      const mount=at(1,lane)
-      box(...mount,.036,.054,.048,metal)
     }
-    for(const t of [.225,.39,.563,.728,.896]) {
-      sheet([-1,0,1].map(lane=>[at(t-.018,lane,0,-.005),at(t+.018,lane,0,-.005)]),binding)
-    }
+    reverse=false
     // Retaining pin, forged latch and red release tab.
     rod([x,y-.067,z+.094],anchor,.017,metal)
     rod(anchor,[x,y,z-.06],.025,padding)
@@ -501,8 +536,8 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
 
   // Switch panel pitched towards the seat. All controls and legends share
   // this basis, including the native renderer's vertex-colour-only path.
-  const orientation = new T.Quaternion().setFromEuler(new T.Euler(.345,-.354,0,'YXZ'))
-  const centre = new T.Vector3(-.022,.593,.374)
+  const orientation = new T.Quaternion().setFromEuler(new T.Euler(.427,-.428,0,'YXZ'))
+  const centre = new T.Vector3(-.029,.615,.374)
   const panelPoint = (x,y,d)=>new T.Vector3(x,y,-d).applyQuaternion(orientation).add(centre)
   function key(x,y,d,w,h,depth,finish) {
     const part=box(0,0,0,w,h,depth,finish)
@@ -539,7 +574,8 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
   // Main isolator, starter and lights use independent safety colours.
   for (const [x,name,finish] of [[.083,'IGN',flame],[0,'START',red],[-.083,'LGT',ice]]) {
     const y=.083
-    label(name,x,.123,.006,.003)
+    key(x,.121,.005,.076,.026,.003,dark)
+    label(name,x,.121,.0075,.0038)
     dial(x,y,.004,.031,.009,dark)
     dial(x,y,.013,.026,.005,metal)
     dial(x,y,.018,.023,.007,finish)
@@ -564,28 +600,33 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
       const a=j*.466
       key(x+.042*Math.sin(a),y+.042*Math.cos(a),.008,.003,.008,.002,j===0?finish:white).rotateZ(-a)
     }
-    label(name,x,y-.045,.008,.0027)
+    label(name,x,y-.045,.009,.0036)
   }
   for (const [x,name,finish] of [[.083,'PIT',lime],[0,'FAN',ice],[-.083,'RAIN',flame]]) {
     key(x,-.139,.011,.066,.059,.015,dark)
     key(x,-.139,.02,.053,.042,.007,panelFinish)
     key(x,-.125,.025,.041,.004,.002,finish)
-    label(name,x,-.144,.025,.0029)
+    label(name,x,-.144,.025,.0033)
   }
   rod([-.078,.732,.906],[-.352,.797,.791],.009,carbon)
   rod([-.671,.766,.798],[.082,.806,.797],.011,carbon)
   rod([0,1.101,.183],[0,1.222,.109],.012,carbon)
   box(0,1.101,.183,.31,.091,.043,carbon)
   box(0,1.101,.159,.278,.063,.008,metal)
-  for (const [material,{vertices,faces}] of skins) {
+  for (const [material,{vertices,faces,light}] of skins) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+    if (light) geo.setAttribute('cabinShade',new T.Float32BufferAttribute(light,1))
     geo.setIndex(faces)
     geo.computeVertexNormals()
     const finish = material === primary ? primary : material.clone()
     finish.side = T.DoubleSide
     const panel = mesh(geo,finish)
+    if (material === border) panel.userData.gtGlass = true
     if (material === glass) {
+      // One triangle layer avoids counting the opacity twice during baking.
+      finish.side = T.FrontSide
+      panel.userData.gtPane = true
       finish.color.setHex(0x34485c)
       finish.metalness = .6
       finish.roughness = .17

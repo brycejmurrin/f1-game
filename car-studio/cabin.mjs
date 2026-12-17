@@ -27,8 +27,14 @@ export function cabin({T,root,mesh,box,rod,carbon,rubber,metal,mat},id,finish) {
 
   // A sealed dash bulkhead overlaps the lower tub and the padded coaming.
   // The opening behind the steering rack must never expose the inboard hubs.
-  box(0,.472,.462,.615,.454,.036,graphite);
-  box(0,.693,.435,.468,.021,.055,carbon);
+  // The exterior carbon shader resolves as centimetre-scale checks from
+  // this close. Use a matte liner with baked recess shadows inside the tub.
+  const liner=mat(0x202630,.09,.77), flock=mat(0x10151c,.05,.84);
+  const bulkhead=box(0,.472,.462,.615,.454,.036,flock);
+  const corners=bulkhead.geometry.attributes.position;
+  const depth=Array.from({length:corners.count},(_,i)=>corners.getY(i)>0 ? .82 : .32);
+  bulkhead.geometry.setAttribute('cabinShade',new T.Float32BufferAttribute(depth,1));
+  box(0,.693,.435,.468,.021,.055,liner);
   const f3=id==='F3';
   const trim=mat(finish?.tape ?? (f3 ? 0x20c7d2 : 0xf3592b),.22,.36);
   const suede=mat(finish?.plate ?? 0x242933,.06,.74);
@@ -58,10 +64,16 @@ export function cabin({T,root,mesh,box,rod,carbon,rubber,metal,mat},id,finish) {
     // Cross-section winds from the footwell up the carbon shell, into
     // the undercut, over the padded roll and down into the painted sill.
     const rings=surround.map(([z,x,y,b,w])=>{
-      const h=y-b, shoulder=Math.max(.214,x+.019);
-      return [[.20,.257],[.201,.405],[.211,.45],[shoulder,.501],
-        [shoulder+.006,b-.033],[shoulder+.003,b-.017],[x+.014,b-.01],
-        [x+.018,b],[x+.012,b+.025*h],[x+.005,b+.085*h],
+      // The native lower liner tapers inwards behind the switches. Limit
+      // pocket depth independently of the upper pad, leaving the seat
+      // buckle near z=.17 exposed and the backing shell fully covered.
+      const h=y-b, pocket=Math.max(0,1-((z-.20)/.17)**2);
+      const shoulder=Math.min(.222,x+.012);
+      return [[.20,.257],[.201,.405],[.211,.45],[.213,.476],
+        [.212,.488],[.217,.494],[.221+pocket*.011,.509],
+        [.223+pocket*.014,b-.055],[.221+pocket*.008,b-.042],
+        [shoulder,b-.031],[shoulder-.002,b-.017],[shoulder+.002,b-.01],
+        [shoulder+.003,b],[shoulder,b+.025*h],[x+.004,b+.085*h],
         [x,b+.21*h],[x-.002,b+.54*h],[x,b+.77*h],[x+.004,b+.86*h],
         [x+.009,b+.90*h],[x+.012,b+.877*h],[x+.014,b+.935*h],
         [x+.021,b+.98*h],[x+.031,y],[w-.006,y-.003],
@@ -70,9 +82,17 @@ export function cabin({T,root,mesh,box,rod,carbon,rubber,metal,mat},id,finish) {
     });
     // Share vertices within each finish so curved highlights flow fore to
     // aft. Break normals at the recessed welt and the lower return.
-    function sweep(from,to,finish) {
-      const pos=[],idx=[],stride=to-from+1;
-      for(const ring of rings) for(let i=from;i<=to;i++) pos.push(...ring[i]);
+    function sweep(from,finish,exposure) {
+      const pos=[],idx=[],shades=[],stride=exposure.length;
+      for(const ring of rings) {
+        const z=ring[0][2];
+        // The scuttle and switch banks shade the forward end of the roll.
+        const shelter=1-.35*Math.max(0,(z-.235)/.216);
+        for(let i=0;i<stride;i++){
+          pos.push(...ring[from+i]);
+          shades.push(exposure[i]*shelter);
+        }
+      }
       for(let i=0;i<rings.length-1;i++) for(let j=0;j<stride-1;j++) {
         const a=i*stride+j,b=a+stride;
         if(s>0) idx.push(a,b,a+1,a+1,b,b+1);
@@ -80,26 +100,28 @@ export function cabin({T,root,mesh,box,rod,carbon,rubber,metal,mat},id,finish) {
       }
       const geo=new T.BufferGeometry();
       geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      geo.setAttribute('cabinShade',new T.Float32BufferAttribute(shades,1));
       geo.setIndex(idx);
       geo.computeVertexNormals();
       mesh(geo,finish);
     }
-    sweep(0,5,carbon);
-    sweep(5,8,recess);
-    sweep(8,14,suede);
-    sweep(14,16,graphite);
-    sweep(16,19,rubber);
-    sweep(19,23,graphite);
+    // Darken returns and seams, leave the rounded high points exposed.
+    sweep(0,liner,[.27,.43,.54,.75,.85,.55,.41,.34,.52,.66,.35]);
+    sweep(10,recess,[.58,.27,.35,.56]);
+    sweep(13,suede,[.35,.51,.68,.77,.89,.96,.71]);
+    sweep(19,flock,[.57,.26,.64]);
+    sweep(21,rubber,[.77,.95,1,.86]);
+    sweep(24,flock,[.73,.63,.47,.39,.26]);
     // Removable side pad catches. The fastener sits inside a black socket
     // and the short webbing tab folds over the rounded leading shoulder.
     for(const i of [7,11]){
-      const [x,y,z]=rings[i][11];
+      const [x,y,z]=rings[i][16];
       rod([x+s*.003,y,z],[x-s*.002,y,z],.009,recess);
       rod([x-s*.002,y,z],[x-s*.003,y,z],.005,alloy);
       rod([x-s*.003,y-.002,z],[x-s*.003,y+.002,z],.001,graphite);
     }
     const tab=[],faces=[];
-    for(const [x,y,z] of rings[9].slice(11,19)){
+    for(const [x,y,z] of rings[9].slice(16,24)){
       const n=tab.length/3;
       tab.push(x-s*.003,y+.003,z-.006,x-s*.003,y+.003,z+.006);
       if(n) faces.push(n-2,n-1,n,n,n-1,n+1);

@@ -56,7 +56,7 @@ const vpH = () => { vpSync(); return _vp.h; };
 
 // GameHud.invalidateFit(): the live instance's re-fit trigger (null until create).
 let _invalidateFit = null, _syncPhoneFit = null, _secFlashRead = null;
-function create(G) {
+function create(G, build) {
 Log.info("ui", "GameHud.create");
 
 const els = G.els;
@@ -900,6 +900,7 @@ function updateHud(force, dtMs) {
   // it ends), so it read "1/1"; in PRACTICE the rank is road order with
   // nothing at stake. Both say what the session is instead, like TT.
   const sess = sessionOf(timeTrial);
+  build?.grid?.hud();
   hText(els.pos, sess === "tt" ? "TT" : player.retired ? "DNF" : sess === "quali" ? "Q"
     : sess === "practice" ? "PRAC" : (player.rank || player.gridPos || "-") + "/" + cars.length);
   // Countdown: the grid slot. Overtake flash ~0.6 s.
