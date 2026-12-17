@@ -107,7 +107,7 @@ test("factory() skips the next era's banned ids while the open era is live", () 
     if (!opt.cost || (career.owned || []).includes(opt.id)) continue;
     if (Parts.isOptionAvailable && !Parts.isOptionAvailable(opt, team)) continue;
     naive++;
-    if (!banned.has(opt.id)) expected++;
+    if (!banned.has(Regulations.banKey(cat.id, opt.id))) expected++;
   }
   assert.ok(naive > expected, "open-era naive count still includes next-era bans");
 

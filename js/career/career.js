@@ -244,6 +244,7 @@ if (store.subscribe) store.subscribe((change) => {
   calendarProtection = null;
   career = change.clear ? null : adoptCalendar(readSlot(slotFlavour, slotIdx));
   armRevision();
+  identityChanged(); applyRegs();   // like every other swap (#12894 R1)
 });
 
 // Reading a save never writes (#7338 C): a menu hint, an import refresh or a
@@ -1039,13 +1040,13 @@ function budgetCap() {
   const e = inCareer() ? era() : null;
   const key = e ? e.id : "";
   if (_budgetCap == null || _budgetCapKey !== key) {
-    const legal = (o) => !e || typeof Regulations === "undefined"
-      || Regulations.isLegal(o.id, e.id);
+    const legal = (cat, o) => !e || typeof Regulations === "undefined"
+      || Regulations.isLegal(cat.id, o.id, e.id);
     let all = 0;
     let top = 0;
     for (const cat of Parts.CATALOG) {
       let hi = 0;
-      for (const o of cat.options) if (legal(o)) hi = Math.max(hi, o.cost || 0);
+      for (const o of cat.options) if (legal(cat, o)) hi = Math.max(hi, o.cost || 0);
       all += hi;
       top = Math.max(top, hi);
     }
@@ -2106,7 +2107,7 @@ return {
   renewHire, hireDriver, hirePending, HIRE_MIN,
   salaryFor, expectedFinish, tierFinish, driverOverride, devFor,
   AMBITION, ambition, ambitionOf, setAmbition, goalValueFor,
-  GOAL_KINDS, GOAL_ORDER, goalFor, goalLabel, goalNow, goalOnTrack, goalTypeFor,
+  GOAL_KINDS, GOAL_ORDER, goalLabel, goalNow, goalOnTrack, goalTypeFor,
   era, eraSeasonsLeft, seasonsElapsed, applyRegs,
   gridDrivers, freeAgents, MYTEAM_WORKS,
   paceMult, teamStats, aiSetup,

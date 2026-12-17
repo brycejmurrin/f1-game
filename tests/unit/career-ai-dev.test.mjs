@@ -103,10 +103,10 @@ test("an era ban prevents fitting a banned option", () => {
   // resolves to its fallback at race time); the STEP itself is never banned,
   // and nothing banned survives resolution.
   for (const [cat, id] of Object.entries(fitted)) {
-    if (id !== works[cat]) assert.equal(banned.has(id), false, `banned ${id} must not be bought`);
+    if (id !== works[cat]) assert.equal(banned.has(Regulations.banKey(cat, id)), false, `banned ${id} must not be bought`);
   }
-  for (const id of Object.values(Parts.resolveSetup(fitted, team).setup)) {
-    assert.equal(banned.has(id), false, `banned ${id} must not resolve`);
+  for (const [cat, id] of Object.entries(Parts.resolveSetup(fitted, team).setup)) {
+    assert.equal(banned.has(Regulations.banKey(cat, id)), false, `banned ${id} must not resolve`);
   }
   Parts.setLegality(null, "");
 });
@@ -131,9 +131,9 @@ test("scrubFitted fits the best legal OWNED part over a banned one, shelves it, 
   const banned = Regulations.bannedIds(era.id);
   let bannedId = null, catId = null;
   for (const cat of Parts.CATALOG) {
-    if (banned.has(factory[cat.id])) continue;       // a category whose works part stays legal
+    if (banned.has(Regulations.banKey(cat.id, factory[cat.id]))) continue;       // a category whose works part stays legal
     for (const opt of cat.options) {
-      if (banned.has(opt.id) && Parts.isOptionAvailable(opt, team)) { bannedId = opt.id; catId = cat.id; break; }
+      if (banned.has(Regulations.banKey(cat.id, opt.id)) && Parts.isOptionAvailable(opt, team)) { bannedId = opt.id; catId = cat.id; break; }
     }
     if (bannedId) break;
   }
@@ -157,7 +157,7 @@ test("a works part banned by an era is the works part again once the era lapses"
   const team = Teams.LIST.find((t) => t.id === "ferrari");
   const works = Parts.getFactorySetup(team);
   const engine = works.engine;
-  assert.ok(Regulations.bannedIds("powertrain").has(engine), `the powertrain era bans Ferrari's works engine ${engine}`);
+  assert.ok(Regulations.bannedIds("powertrain").has(Regulations.banKey("engine", engine)), `the powertrain era bans Ferrari's works engine ${engine}`);
   const career = { year: 2026, aiParts: {} };
   const tStand = [{ id: "ferrari", pos: 1 }];
   const expect = new Map([["ferrari", 8]]);
@@ -391,7 +391,7 @@ test("#10998 G246: scrubFitted never restores an owned part past the team cap", 
     for (const team of Teams.LIST.filter((t) => Teams.isReal(t))) {
       const factory = Parts.getFactorySetup(team);
       for (const cat of Parts.CATALOG) {
-        const ban = cat.options.find((o) => banned.has(o.id) && o.id !== factory[cat.id]);
+        const ban = cat.options.find((o) => banned.has(Regulations.banKey(cat.id, o.id)) && o.id !== factory[cat.id]);
         if (!ban) continue;
         // The team owns every option in the category; a ban forces a scrub of this category.
         Career.setCap(0);   // teamCap falls to the works build's cost
