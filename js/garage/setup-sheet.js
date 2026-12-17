@@ -1879,6 +1879,7 @@ if (typeof MutationObserver === "function") {
     cs.removeAttribute("aria-busy");
     clearSurfaceControls();
     if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end();
+    modelPane?.leave();
     discardLivDraft();
     resetLivSearch();
     tuneExperiments.close();
