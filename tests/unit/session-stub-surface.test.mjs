@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
 
 const require = createRequire(import.meta.url);
 const M = require(join(ROOT, "tools/manifest.cjs"));
@@ -266,4 +267,49 @@ test("the stub Damage's constants and blank() record match the real Damage", () 
 test("the stub Reliability's TIER_RISK and REASONS match the real Reliability", () => {
   const stub = stubGlobal("Reliability"), real = REAL.Reliability();
   for (const k of ["TIER_RISK", "REASONS"]) assert.deepEqual([...stub[k]], [...real[k]], `Reliability.${k}`);
+});
+
+// #13094 m3: the stub INSTANCES drift too. The PitLane stub instance carried toBox / roadOf / inWindow / status /
+// setNext (absent from the real instance, no caller) and stopAnim's u 0 where the real off-box answer is -1;
+// FlyingStart lacked rearm / retry and RaceCeremony eligible / podiumCount. Every stub key must exist on the real
+// object with the same type, bar the allowlist.
+const STUB_ONLY = new Set(["_stub"]);
+const G1 = () => ({ els: {}, store: { get: (_k, d) => d, set() {} } });
+const realBox = (files) => {
+  const rbox = { window: {}, Math, Float32Array, console };
+  rbox.window = rbox;
+  vm.createContext(rbox);
+  seedLog(rbox);
+  for (const f of files) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), rbox, { filename: absSrc(f) });
+  return rbox;
+};
+const SURFACES = {
+  "PitLane.create(G)": {
+    stub: () => stubGlobal("PitLane").create(G1()),
+    real: () => realBox(["js/core/mat4.js", "js/race/pit-geom.js", "js/race/pit-strategy.js", "js/race/pit-lane.js"]).PitLane.create(G1()),
+  },
+  "FlyingStart.create(G)": {
+    stub: () => stubGlobal("FlyingStart").create(G1(), {}),
+    real: () => realBox(["js/race/flying-start.js"]).FlyingStart.create(G1(), {}),
+  },
+  RaceCeremony: { stub: () => stubGlobal("RaceCeremony"), real: () => realBox(["js/race/ceremony.js"]).RaceCeremony },
+};
+for (const [name, s] of Object.entries(SURFACES)) {
+  test(`#13094 m3: the stub ${name}'s keys are a subset of the real one's (same type), bar the allowlist`, () => {
+    const stub = s.stub(), real = s.real();
+    const drift = Object.keys(stub).filter((k) => !STUB_ONLY.has(k))
+      .filter((k) => !(k in real) || (typeof stub[k] !== typeof real[k] && !(stub[k] === null && typeof real[k] === "object")))
+      .map((k) => `${name}.${k}: stub ${typeof stub[k]}, real ${k in real ? typeof real[k] : "absent"}`);
+    assert.deepEqual(drift, [], "a stub member the real object lacks, or of another type, is drift");
+  });
+}
+test("#13094 m3: the stubs answer like the real objects off the box and before a ceremony", () => {
+  const stub = SURFACES["PitLane.create(G)"].stub(), real = SURFACES["PitLane.create(G)"].real();
+  assert.deepEqual({ ...stub.stopAnim(null) }, { ...real.stopAnim(null) }, "stopAnim off the box: u -1, not 0");
+  const fls = SURFACES["FlyingStart.create(G)"].stub();
+  assert.equal(typeof fls.rearm, "function");
+  assert.ok("retry" in fls && fls.retry === null, "retry: the real api's LapRetry slot, null with no bundle");
+  const rc = stubGlobal("RaceCeremony");
+  assert.equal(rc.eligible({ session: "race" }), false, "no ceremony runs before the bundle lands");
+  assert.equal(rc.podiumCount([]), 0);
 });

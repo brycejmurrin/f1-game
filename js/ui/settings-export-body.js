@@ -261,6 +261,8 @@ function collectGarage() {
 // Both importers return {ok, applied, skipped, reason}. Treat files as player input.
 // Silently skip unknown keys. Only SPEC settings and isGarageKey garage entries
 // may write to the storage namespace.
+// The longest string setting a real file carries is a short id, a hex colour or a log namespace list.
+const FREE_STRING_MAX = 1024;
 function typeOk(v, def, row) {
   // A null default normally accepts any shape. Keep IDs for circuits absent from this device.
   if (row?.k === "favTracks") return v === null || (Array.isArray(v) && v.every(id => typeof id === "string" && id.trim().length > 0));
@@ -271,6 +273,9 @@ function typeOk(v, def, row) {
   if (row && row.lane === "raw" && v !== null && typeof v === "object") return false;
   if (def === null || def === undefined) return true;   // "unset" default: any shape
   if (typeof def === "object") return v !== null && typeof v === "object" && Array.isArray(v) === Array.isArray(def);
+  // A free string row (no oneOf, no normalize) would otherwise take up to SETTINGS_MAX_BYTES into storage (#13100 m1).
+  if (typeof def === "string") return typeof v === "string" && v.length <= FREE_STRING_MAX;
+  if (typeof def === "number") return Number.isFinite(v);
   return typeof v === typeof def;
 }
 // Which kind of device this page runs on, read the way collect() writes file.device.desktop.
@@ -494,7 +499,7 @@ function applyGarage(file) {
     try { if (store.set(k, prepared[k]) !== false) applied++; else failed++; } catch (_) { failed++; }
   }
   if (failed) {
-    restoreKeys(before);
+    restoreKeys(store, before);
     applied = 0;
   }
   // A rollback applied nothing: the file did not load (#11000 G268).
@@ -510,29 +515,36 @@ function applyGarage(file) {
 // setup.*) cannot linger, then apply GarageDefaults.file() through the same
 // loader a hand-picked export uses. Career / season / settings stay out.
 // Put [key, storedValue] pairs back (undefined removes); a refusing store keeps what it can.
-function restoreKeys(pairs) {
+function restoreKeys(store, pairs) {
   for (const [k, prev] of pairs) {
-    try { GameStore.store.set(k, prev); } catch (_) { /* storage is refusing */ }
+    try { store.set(k, prev); } catch (_) { /* storage is refusing */ }
   }
 }
+// Every sibling is read through `dep` at call time (:16): a harness or lazy unload can drop
+// GarageDefaults or GameStore while mirror.ready is pending (#13100 m2).
 async function resetGarage() {
-  const gd = dep.GarageDefaults; if (!gd || !gd.file) {
-    return { ok: false, reason: "no shipped garage defaults", applied: 0, skipped: 0 };
-  }
-  const store = GameStore.store;
+  const noDefaults = { ok: false, reason: "no shipped garage defaults", applied: 0, skipped: 0 };
+  const noStore = { ok: false, reason: "garage storage is unavailable", applied: 0, skipped: 0 };
+  if (!dep.GarageDefaults?.file) return noDefaults;
+  const store = dep.GameStore?.store; if (!store) return noStore;
   try { if (store.mirror) await store.mirror.ready; }
-  catch (_) { return { ok: false, reason: "garage storage is unavailable", applied: 0, skipped: 0 }; }
+  catch (_) { return noStore; }
   if (store.mirror && !store.mirror.inventoryKnown) return { ok: false, reason: "garage recovery is unavailable — reload and retry", applied: 0, skipped: 0 };
+  // Read the shipped file before clearing anything, so a missing one costs the player nothing.
+  const gd = dep.GarageDefaults;
+  let shipped = null;
+  try { shipped = gd && gd.file ? gd.file() : null; } catch (_) { shipped = null; }
+  if (!isObj(shipped)) return noDefaults;
   const doomed = store.knownKeys().filter(isGarageKey);
   // A refused default write must not cost the player the team, liveries and setups it cleared (#6478 row 1).
   const snapshot = doomed.map((k) => [k, store.getStored ? store.getStored(k) : store.get(k, undefined)]);
   let failed = 0;
   for (const k of doomed) {
-    try { if (GameStore.store.set(k, undefined) === false) failed++; } catch (_) { failed++; }
+    try { if (store.set(k, undefined) === false) failed++; } catch (_) { failed++; }
   }
   // A refused delete leaves a half-cleared garage: put it back and apply nothing (#11000 G268).
-  const result = failed ? { ok: false, applied: 0, skipped: 0, failed: 0 } : applyGarage(GarageDefaults.file());
-  if (result.failed || failed) { restoreKeys(snapshot); result.restored = true; }
+  const result = failed ? { ok: false, applied: 0, skipped: 0, failed: 0 } : applyGarage(shipped);
+  if (result.failed || failed) { restoreKeys(store, snapshot); result.restored = true; }
   result.failed = (result.failed || 0) + failed;
   // A reload must not restore a quota-refused garage row from its old mirror.
   if (store.mirror && (store.mirror.pending || store.mirror.inFlight)) {

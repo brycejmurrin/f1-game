@@ -746,6 +746,11 @@
       "presentation": "native",
       "preserve": "Pending/none/unknown/cancelled/superseded; head SHA run attempt and final exit"
     },
+    "tools/ci/claim.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "one line per act (claim comment, claimed label, or already claimed by this owner), the refusal line verbatim (older claim, a PR, closed issue, open PR closing it), every would-add line under --dry-run, then the claim: #<n> is yours line; exit 0, 1 refused, 3 API error"
+    },
     "tools/ci/claude-agents.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -896,6 +901,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/conflict-hunks.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: pure diff3 conflict-hunk parse and cures for sync-pr; returns cured text, HAND reasons and report lines; nothing is printed."
+    },
     "tools/ci/lib/github-fetch.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -970,6 +980,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Every row's verdict and evidence; the gated head and tip; passed/refused/unknown exit distinct; the receipt path"
+    },
+    "tools/ci/merge-priority.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "A library with no output: tierOf, laneOf and boardOrder are pure"
     },
     "tools/ci/merge-train.mjs": {
       "action": "keep-native",
@@ -1076,10 +1091,20 @@
       "presentation": "native",
       "preserve": "Read-only census; the closing = pool-share line; API failure exit 3"
     },
+    "tools/ci/push.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The one = push verdict line; exit 1 refusal, 2 rejected push, 3 network after 5 attempts"
+    },
     "tools/ci/queue-depth.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Informational gauge versus historical hold policy; timeout 124 and API 3"
+    },
+    "tools/ci/rate-limit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The one `= rate_limit` line (or --json reading), the ::notice annotation, the hourly JSONL append; exit 1 only when gh cannot read rate_limit"
     },
     "tools/ci/ready-gate.mjs": {
       "action": "keep-native",

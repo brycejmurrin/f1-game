@@ -14,9 +14,7 @@ const Collide = (() => {
   const wrapDelta = M4.wrapDelta, TWO_PI = 2 * Math.PI;
   // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
   const FIXED_DT = PhysicsConsts.FIXED_DT;
-  const LCAR = 4.8, WCAR = 2.0;
-  // Per-car half extents; LCAR/WCAR above are the COMBINED pair extents.
-  const HL = LCAR / 2, WL = WCAR / 2;          // 2.4 long, 1.0 wide
+  const HL = ContactGeometry.HALF_LONG, WL = ContactGeometry.HALF_WIDE, LCAR = HL + HL, WCAR = WL + WL;
 
   // YAW-AWARE EXTENTS — the spun-car hole.
   //

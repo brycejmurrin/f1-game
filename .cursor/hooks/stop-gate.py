@@ -30,8 +30,10 @@ FORBIDDEN glob, edits and shell commands that name a production path are denied
 the same way. The globs are read from .cursor/state/brief.txt and, if that file
 has no FORBIDDEN section, from the open PR body (one gh read per HEAD, cached).
 OWNED is read from the same places. Markers are a line OWNED: or FORBIDDEN:,
-then paths or globs (bullets or commas). If neither source has the marker, the
-3-fail block still runs and the FORBIDDEN production rule does not.
+then paths or globs (bullets or commas). OWNED tests: is a separate list of
+test files, not a second copy of OWNED. A sentence that only starts with OWNED
+(the nag "OWNED unit tests:") is not a marker. If neither source has the
+marker, the 3-fail block still runs and the FORBIDDEN production rule does not.
 
 Tests set APEX_STATE_DIR and APEX_STOP_FIXTURE. APEX_STOP_OFFLINE=1 skips gh.
 """
@@ -45,7 +47,9 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 REL_IMPORT = re.compile(r"""(?:from|import|require\()\s*(?:\(\s*)?['"](\.[^'"]+)['"]""")
 QUOTED_PROD = re.compile(r"""['"]((?:\.cursor/|\.claude/hooks/|js/|tools/)[^'"]+\.(?:mjs|js|cjs|py|sh))['"]""")
-HEADER = re.compile(r"^(?:#{1,6}\s*)?(OWNED|FORBIDDEN)\b\s*:?\s*(.*)$", re.I)
+HEADER_FORBIDDEN = re.compile(r"^(?:#{1,6}\s*)?FORBIDDEN\b\s*:?\s*(.*)$", re.I)
+HEADER_OWNED = re.compile(r"^(?:#{1,6}\s*)?OWNED\b(.*)$", re.I)
+OWNED_TESTS_REST = re.compile(r"\s+tests\s*(?::\s*(.*)|\s*)$", re.I)
 ATX = re.compile(r"^#{1,6}\s")
 FAIL_SUM = re.compile(r"(?m)^[ℹ#]\s*fail\s+(\d+)")
 MARK_LINE = re.compile(r"^\s*([✔✓✖✘×])\s+(\S+)")
@@ -259,17 +263,36 @@ def split_paths(text):
     return out
 
 
+def heading(stripped):
+    """OWNED: and FORBIDDEN: stay section headings. OWNED tests: is its own list.
+    'OWNED unit tests: …' is the nag sentence, not a heading."""
+    forbidden = HEADER_FORBIDDEN.match(stripped)
+    if forbidden:
+        return "FORBIDDEN", forbidden.group(1) or ""
+    owned = HEADER_OWNED.match(stripped)
+    if not owned:
+        return None
+    rest = owned.group(1) or ""
+    tests = OWNED_TESTS_REST.match(rest)
+    if tests:
+        return "OWNED TESTS", tests.group(1) or ""
+    if re.match(r"\s*:", rest) or re.match(r"\s*$", rest):
+        colon = re.match(r"\s*:\s*(.*)$", rest)
+        return "OWNED", (colon.group(1) if colon else "") or ""
+    return None
+
+
 def section(text, name):
     want = name.upper()
     mode = None
     out = []
     for line in (text or "").splitlines():
         stripped = line.strip()
-        header = HEADER.match(stripped)
-        if header:
-            mode = header.group(1).upper()
-            if mode == want and header.group(2).strip():
-                out.extend(split_paths(header.group(2)))
+        found = heading(stripped)
+        if found:
+            mode, tail = found
+            if mode == want and tail.strip():
+                out.extend(split_paths(tail))
             continue
         if mode != want or not stripped or stripped.startswith("```"):
             if stripped.startswith("```"):
@@ -279,7 +302,14 @@ def section(text, name):
             mode = None
             continue
         out.extend(split_paths(stripped))
-    return out
+    seen = set()
+    uniq = []
+    for path in out:
+        if path in seen:
+            continue
+        seen.add(path)
+        uniq.append(path)
+    return uniq
 
 
 def glob_match(pat, path):
@@ -779,12 +809,24 @@ def same_file(left, right):
     return left == right or left.endswith("/" + right) or right.endswith("/" + left)
 
 
+def dedupe_paths(paths):
+    seen = set()
+    out = []
+    for path in paths:
+        key = canonical_rel(path)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
+
+
 def owned_misses(text, rows):
-    if text is None or not re.search(r"(?im)^(?:#{1,6}\s*)?OWNED\b", text):
+    if text is None or not re.search(r"(?im)^(?:#{1,6}\s*)?OWNED(?:\s+tests)?\s*(?::|\s*$)", text):
         return ["OWNED unit tests: the OWNED list could not be read from .cursor/state/brief.txt or the PR body"]
     tests = []
     directory = False
-    for path in section(text, "OWNED"):
+    for path in dedupe_paths(section(text, "OWNED") + section(text, "OWNED TESTS")):
         if path.endswith((".test.mjs", ".test.js", ".test.cjs")) and "tests/unit/" in path:
             tests.append(path)
         elif path.rstrip("/") == "tests/unit" or (path.startswith("tests/unit/") and path.endswith("/")):
@@ -808,7 +850,7 @@ def ci_miss(snapshot):
         return ["ready-tier ci.yml: could not read whether the PR is still a draft"]
     runs = snapshot.get("ci_runs")
     if runs is None:
-        return ["ready-tier ci.yml: could not read ci.yml runs for the head"]
+        return ["ready-tier ci.yml: the ci.yml runs read failed (unreadable). Stop GitHub reads and reply in one line."]
     for run in runs:
         status = (run or {}).get("status")
         if status in CI_BUSY:
@@ -834,8 +876,9 @@ def collect_misses(snapshot=None):
         misses.append("changed_files: PR changed_files is %s (need > 0)" % shown)
     text = brief_text(fetch=False)
     body = snapshot.get("pr_body") or ""
-    if body:
-        text = body if text is None else text + "\n" + body
+    # brief_text already appends the cached body (and a fixture's pr_body).
+    if body and (not text or body not in text):
+        text = body if not text else text + "\n" + body
     misses.extend(owned_misses(text, rows))
     for path, count in sorted(fail_counts(rows).items()):
         if count >= 3:

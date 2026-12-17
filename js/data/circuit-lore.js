@@ -274,6 +274,6 @@ const CircuitLore = (function () {
     return Object.hasOwn(LORE, key) ? LORE[key] : null;
   }
 
-  return { LORE, forId, ids: () => Object.keys(LORE) };
+  return { forId, _test: Object.freeze({ LORE, ids: () => Object.keys(LORE) }) };
 })();
 Object.freeze(CircuitLore);

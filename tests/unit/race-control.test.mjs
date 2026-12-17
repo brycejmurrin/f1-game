@@ -2046,6 +2046,29 @@ test("green laps: a lap counts only when no VSC/SC/red flew during it; shortRun 
   assert.deepEqual({ ...R.shortRun([{ lap: 4 }], 20) }, { laps: 3, of: 20 });
 });
 
+test("green laps: a CAUTIONS off→on toggle between two safety cars cannot reuse a seq (#13094 m1)", () => {
+  // setEnabled(false) resets race control; zeroing neutralSeq there let the second SC re-mint seq 1, so a lap
+  // stamped at seq 1 after the first SC and spoiled by the second still counted green.
+  const R = load({ active: () => true, hazards: () => hazards(0, 0) });
+  const rc = R.create(makeCtx({ netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} } }));
+  const lead = { lap: 0, prog: 0 };
+  const cars = [lead];
+  const flagTo = (level) => { rc.apply({ level, sinceT: 0 }); rc.update(1 / 60); };
+  const cross = () => R.lineTransition(lead, 995, 5, 10, 1000, 20, cars, 0);
+  flagTo(0);
+  cross(); cross(); cross();                 // lap 3: two green laps done
+  assert.equal(lead.greenLaps, 2);
+  flagTo(3); flagTo(0);                      // the first SC comes and goes…
+  cross();                                   // …spoiling lap 3; lap 4 begins green
+  assert.equal(lead.greenLaps, 2);
+  rc.setEnabled(false); rc.setEnabled(true); // CAUTIONS off→on mid-lap
+  flagTo(3); flagTo(0);                      // the second SC, inside lap 4
+  cross();
+  assert.equal(lead.greenLaps, 2, "the lap the second SC flew in is not green");
+  cross();
+  assert.equal(lead.greenLaps, 3, "…and the next clean lap counts");
+});
+
 test("green laps survive a red-flag restart's lap rewind without counting the re-run (#10446 F5)", () => {
   // game.js redFlagRestart sets c.lap = lapNew (the lap in progress is re-run
   // from the grid) and leaves the stamp alone; the red's seq bump spoils the

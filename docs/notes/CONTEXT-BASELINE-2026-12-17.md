@@ -1,7 +1,7 @@
 # Context baseline per role — 2026-12-17 (#13310)
 
 Bryce, 2026-12-17 ~19:52Z: "let's re consider our session limits per role and when compaction happens and if we should
-change that"; he picked **Trim the start-up load** and **Caps that fit the window** (D-086).
+change that"; he picked **Trim the start-up load** and **Caps that fit the window** (D-087).
 
 Kind: measurement · Re-measure-by: 2027-01-17
 

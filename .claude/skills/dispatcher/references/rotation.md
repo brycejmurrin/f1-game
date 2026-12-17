@@ -19,7 +19,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   compaction, the 6th compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and
   its last line reads `ROTATE` from the 6th on;
   Bryce, 2026-12-14 06:41Z, #11894; raised from 3 to 6, D-082), or Bryce's ask. No `STOP AT` line in an orchestrator brief.
-- **Caps that fit the window** (D-086, #13310): every cap fires at least 20k under autocompact's LOW end (224k), so
+- **Caps that fit the window** (D-087, #13310): every cap fires at least 20k under autocompact's LOW end (224k), so
   at most 204k. A fresh session's first turn is ~100k (`tools/ci/ctx-baseline.mjs`;
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and

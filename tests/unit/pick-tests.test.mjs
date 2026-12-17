@@ -490,3 +490,12 @@ test("a new tools/ CLI selects tools-help-ratchet, which reads the roster by reg
     assert.ok(!coupledTests({ changed: [f], sources: new Map() }).some((r) => r.file === TOOLS_HELP_RATCHET), f);
   }
 });
+
+test("car-studio/ is claimed: the class models and the CAR MODEL row route to their groups (#13203)", () => {
+  for (const file of ["car-studio/garage.mjs", "car-studio/race.mjs", "car-studio/studio.css"]) {
+    const result = json(file);
+    assert.equal(result.reason, "matched", file);
+    assert.deepEqual(result.unclaimed, [], file);
+    assert.deepEqual(result.groups.map(row => row.group).sort(), ["car", "tooling-fast", "ui"], file);
+  }
+});

@@ -81,6 +81,14 @@ test("DTSTART is UTC with a Z; the UID names the session and survives a changed 
   assert.ok(Number(props(b, "SEQUENCE")[0].split(":")[1]) > Number(props(a, "SEQUENCE")[0].split(":")[1]), "the newer export wins");
 });
 
+// #13141: SEQUENCE counted days, so two exports on one UTC day tied and a client could keep the stale event.
+test("a same-day re-export an hour later carries a greater SEQUENCE", () => {
+  const seq = (now) => Number(props(I.build([CONVENTIONAL], { now }), "SEQUENCE")[0].split(":")[1]);
+  const first = seq(NOW), second = seq(NOW + 3600000);
+  assert.equal(new Date(NOW).getUTCDate(), new Date(NOW + 3600000).getUTCDate(), "both exports fall on one UTC day");
+  assert.ok(second > first, `second SEQUENCE ${second} > first ${first}`);
+});
+
 test("sprint weekend carries SQ and Sprint; conventional carries FP2/FP3", () => {
   const uids = (r) => props(I.build([r], { now: NOW }), "UID").map((l) => l.slice(4).split("@")[0].split("-").pop());
   assert.deepEqual(uids(SPRINT), ["fp1", "sq", "s", "q", "r"]);

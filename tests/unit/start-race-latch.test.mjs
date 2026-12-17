@@ -84,3 +84,37 @@ test("a delayed optional-physics prerequisite cannot start a race after the play
     assert.equal(apex.info().state, "menu", "late readiness must not resurrect the abandoned countdown");
   } finally { sandbox.DebrisWorld.ready = orig; }
 });
+
+test("a superseded body finishing its mirror prepare does not clear the newer body's countdown hold", async () => {
+  // #13096 m1: startRaceBody sets feel.countHold at the countdown seam, then awaits
+  // mirrorPass.prepareRace(). An OLDER body still parked on that await used to run
+  // `feel.countHold = false` before its own stale() check, releasing the NEWER
+  // body's hold, so a pm-restart during the count could start the lights early.
+  const { G, sandbox } = g;
+  const mp = sandbox.MirrorPass.instance();
+  const orig = mp.prepareRace;
+  const gates = [];
+  mp.prepareRace = () => new Promise((resolve) => { gates.push(resolve); });
+  const until = async (pred, what) => {
+    for (let i = 0; i < 4000 && !pred(); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(pred(), "timed out waiting for " + what);
+  };
+  try {
+    const pA = G.startRace();
+    await until(() => gates.length === 1, "body A to park on prepareRace");
+    G.quitToMenu();   // supersedes A (pm-restart path: a newer start owns the screen)
+    const pB = G.startRace();
+    assert.notStrictEqual(pB, pA, "the second start is a new session, not the latched one");
+    await until(() => gates.length === 2, "body B to park on prepareRace");
+    assert.equal(G.feel.countHold, true, "body B holds the countdown while its mirror prepares");
+    gates[0](false);   // A's await settles late
+    await Promise.allSettled([pA]);
+    assert.equal(G.feel.countHold, true, "the stale body A must not release body B's countdown hold");
+    gates[1](false);
+    await Promise.allSettled([pB]);
+    assert.equal(G.feel.countHold, false, "body B releases its own hold once its mirror settles");
+  } finally {
+    mp.prepareRace = orig;
+    for (const r of gates) r(false);
+  }
+});

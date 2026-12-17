@@ -1183,7 +1183,9 @@ window.SpotifyMusic = (function () {
     return response.then(r => {
       if (gen !== sessionGen || revision !== sourceRevision || device !== deviceId2() || !connected()) return;
       if (r?.status === 429) pollHoldUntil = Math.max(pollHoldUntil, Date.now() + retryAfterMs(r));
-      if (seq !== commandSequence) return;
+      // A newer next/seek must not swallow this refusal's rollback (#13103 m1);
+      // a newer pause or play bumps sourceRevision and bails above instead.
+      if (seq !== commandSequence) { if (!r?.ok && onFailure) { onFailure(); emit(); } return; }
       if (r?.ok) {
         if (action === "pause") {
           transportSettleUntil = Date.now() + 2200;
@@ -1276,10 +1278,13 @@ window.SpotifyMusic = (function () {
     const gen = sessionGen;
     // Gestures on different speakers retain their own values, even if the
     // player switches away and back before this batch is sent.
-    volTimer = setTimeout(() => {
+    volTimer = setTimeout(function send() {
       volTimer = null;
+      if (gen !== sessionGen) { volPend.clear(); return; }
+      // A 429 hold delays the newest value, never drops it: devVol already shows it (#13103 m2).
+      const hold = pollHoldUntil - Date.now();
+      if (hold > 0) { volTimer = setTimeout(send, hold); return; }
       const pending = Array.from(volPend); volPend.clear();
-      if (gen !== sessionGen || Date.now() < pollHoldUntil) return;
       for (const [targetDevice, v] of pending) {
         // The capability can change during a drag. Never retarget an
         // untargeted gesture to a speaker that connected during the debounce.
@@ -1630,8 +1635,8 @@ window.SpotifyMusic = (function () {
       playChosen();
     },
     stop() {
-      // Race transitions can restart synchronously. Roll back a refused
-      // pause only if no newer user command has replaced it.
+      // Race transitions can restart synchronously. A newer pause or play
+      // (sourceRevision) cancels this rollback; a newer next or seek does not.
       const wasPaused = paused, owned = playedForUs;
       paused = true;
       emit();
@@ -1995,8 +2000,9 @@ window.SpotifyMusic = (function () {
     clockTimer = null;
   }
 
+  // Hidden: skip the rebuild every poll and emit would pay; openPanel renders on show (#13103 m3).
   function renderPlayer() {
-    if (!el("spotifypanel")) return;
+    if (el("spotifypanel")?.hidden !== false) return;
     const live = BACKEND.active() && !movingTo;
     const remote = mode() === "remote";
     dis("sp-queue-refresh", !live || !remote);
@@ -2124,8 +2130,6 @@ window.SpotifyMusic = (function () {
       }
     }
     paintSelection();
-    const canOpen = available() && connected();
-    dis("as-sp-open", !canOpen);
   }
 
   function pauseMenuNowText() {
@@ -2136,6 +2140,8 @@ window.SpotifyMusic = (function () {
 
   function render() {
     renderPlayer();
+    // The settings door must enable while the player is hidden (renderPlayer skips then).
+    dis("as-sp-open", !(available() && connected()));
     const wrap = el("as-sp-wrap");
     if (!wrap) return;
     // Leave manual disclosure changes alone during playback and device polls.
