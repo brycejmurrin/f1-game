@@ -185,10 +185,11 @@ function busMessage(comment) {
   if (!isBusActor(fields.FROM ?? "") || !isBusDestination(fields.TO ?? "")) return null;
   const detail = body.slice(fence[0].length);
   const refs = [...detail.matchAll(/https:\/\/github\.com\/brycejmurrin\/f1-game\/issues\/8679#issuecomment-(\d+)\b/g)];
-  const explicit = /^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/m.exec(detail)?.[1];
+  // Every `ACK-ID:` line counts: one ACK may answer several requests (#12827 T2; a non-global exec cleared the first).
+  const explicit = [...detail.matchAll(/^[ \t]*ACK-ID:[ \t]*(\d+)[ \t]*$/gm)].map((m) => Number(m[1]));
   const legacy = /^c(\d+)(?=[ \t]|$)/.exec(fields.RE ?? "")?.[1] ?? (refs.length === 1 ? refs[0][1] : null);
   return { id: comment.id, createdAt: comment.created_at, from: busActorKey(fields.FROM), to: busActorKey(fields.TO),
-    kind: fields.KIND?.toUpperCase(), replyTo: Number(explicit ?? legacy), explicit: explicit != null };
+    kind: fields.KIND?.toUpperCase(), replyTo: explicit.length ? explicit : [Number(legacy)], explicit: explicit.length > 0 };
 }
 
 /** Rebuild from GitHub receipts every time. The scan cursor orders comments at the same second. ACKs determine
@@ -206,10 +207,12 @@ export function restoreBus(comments, session, now = Date.now()) {
     const m = busMessage(c);
     if (!m) continue;
     if (m.kind === "ACK" && m.from.split(":")[0] === "claude") {
-      const original = pending.get(m.replyTo);
-      if (original && (!original.to.includes(":") || original.to === m.from)
-          && (m.to === original.from || m.to === original.from.split(":")[0] || (m.to === "all" && m.explicit))) {
-        pending.delete(m.replyTo); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
+      for (const id of m.replyTo) {
+        const original = pending.get(id);
+        if (original && (!original.to.includes(":") || original.to === m.from)
+            && (m.to === original.from || m.to === original.from.split(":")[0] || (m.to === "all" && m.explicit))) {
+          pending.delete(id); // `TO: all` clears only with an exact `ACK-ID:` line (12-08: 10 such ACKs never matched)
+        }
       }
     } else if (replyKind(m.kind, m.createdAt) && m.from.split(":")[0] !== "claude"
         && matchesBusDestination(m.to, "claude", actor)) {

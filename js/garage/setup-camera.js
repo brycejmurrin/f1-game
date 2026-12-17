@@ -1091,6 +1091,28 @@ function _stampRect(out, r) {
 }
 const BAY_MIN_MS = 24, BAY_GAP_MS = 250;
 let _bayAt = 0, _bayAcc = 0, _bayBusy = true, refusal = "";   // refusal: why the last bay frame drew nothing (the curtain's hold reason, #7908)
+let pickCar = (_update = false) => null;
+// Load on the first menu visit, independent of renderer readiness or a trip to the bay.
+const modelBay = $("carsetup");
+if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined") {
+  const menus = [modelBay, G.els.select, $("race-settings")].filter(Boolean);
+  const loadPicker = () => {
+    if (menus.every(el => el.hidden)) return;
+    bayWatch.disconnect();
+    const base = new URL("car-studio/", document.baseURI);
+    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
+      .then(([m, race]) => { pickCar = m.install(modelBay, G.dashKph, {
+        game: G, factoryLivery: deps.factoryLivery, previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
+        setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
+        fixed: () => G.daily?.current()?.class === "standard",
+      }, race.raceModel); })
+      .catch(err => Log.warn("game", "Model picker unavailable", err));
+  };
+  const bayWatch = new MutationObserver(loadPicker);
+  for (const el of menus) bayWatch.observe(el, { attributeFilter: ["hidden"] });
+  loadPicker();
+}
+
 // SEQUENCE LIGHTING and CINEMA BARS (GARAGE ENTER & LEAVE): a playing sequence's
 // pose names a GarageScene mood and the bars; the garage's own mood comes back
 // (mood(), never setMood: nothing is saved) on the first frame without one.
@@ -1371,20 +1393,27 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   arrivalCar[1] = arrivalCar[4] = arrivalCar[6] = arrivalCar[9] = arrivalCar[13] = 0; arrivalCar[5] = 1;
   if (context.realExterior && arriving) GarageExterior.poseMatrix(arriving, arrivalCar);
   const team = Teams.LIST[G.teamIdx];
-  const carMesh = getSetupPreviewMesh();
-  context.reflectionHull = _spHull;
-  context.departureWheels = departureWheels ? drawDepartureReflection : null;
+  // The bay uses a static copy. Only the player gets the animated model on track.
+  const bay = !home.active && !driveOut && !preview && $("carsetup");
+  const parked = bay && !bay.hidden && !arriving?.active;
+  const model = (parked || driveOut) && pickCar(true);
+  const concept = model && GarageScene.previewMesh(model.key, model.key, model.build);
+  if (concept) _spMeshKey = "";   // concept variants can evict the previously parked F1 from the shared preview LRU
+  const carMesh = concept ? concept.mesh : getSetupPreviewMesh();
+  context.reflectionHull = concept ? concept.hull : _spHull;
+  context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
-  gfx.draw(carMesh, arrivalCar, spMat);
-  drawDepartureReflection(arrivalCar, spMat);
+  if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
+  else { gfx.draw(carMesh, arrivalCar, spMat); if (concept) model.drawGlass(gfx, arrivalCar); }
+  if (!concept) drawDepartureReflection(arrivalCar, spMat);
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The
   // tuner's REAR LIGHT can force it on, off or flashing (GarageArrival.rearLightOn).
-  if (arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
+  if (!concept && arriving && arriving.active && GarageArrival.rearLightOn(arriving, context.night || /rain|wet|storm/.test(String(context.weather || ""))) && CarMesh.drawRearLights)
     CarMesh.drawRearLights(arrivalCar, 1);
   // The moveable wings, so a player can watch active aero work before ever
   // driving — and see what their own AERO parts choice did to the flap size.
-  {
+  if (!concept) {
     const aSt = teamDecalState(team, true);
     drawAeroFlaps(team, aSt.val, setupPreviewAeroX, arrivalCar, spMat,
       aSt.aero);
@@ -1397,9 +1426,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // The decal shader is sun + ambient + glow only, so without this the liveries'
   // logos and numbers would darken with the skylight and nothing would lift them.
   const gSeat = garageSeat();
-  drawCarDecals(team, arrivalCar, true,
-    (gSeat && gSeat.num) || carDecalNum(team, null), false, true);
-  if (surfaceOutline && typeof GarageSurfaceInspection !== "undefined" && GarageSurfaceInspection.field()) {
+  if (!concept || model.decals) drawCarDecals(team, model?.decals ? model.transform(arrivalCar) : arrivalCar, true,
+    (gSeat && gSeat.num) || carDecalNum(team, null), false, true, model?.decals);
+  if (!concept && surfaceOutline && typeof GarageSurfaceInspection !== "undefined" && GarageSurfaceInspection.field()) {
     // The injected getter uses the same body-mode decision as drawCarDecals.
     // In particular a loaded GLB must borrow its legacy-anchor decal mesh.
     const mesh = deps.previewDecalMesh ? deps.previewDecalMesh(team) : null;
@@ -1646,6 +1675,7 @@ if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.bind
 // The camera's own state, published for the G façade (js/game.js keeps the
 // spellings __apex.garageCam() and types/game-ctx.d.ts already name).
 return {
+  raceModel: () => pickCar(),
   beginHome, endHome, renderHome(dt) { return home.active && renderSetupPreview(dt); }, homeState: () => home.state(),
   captureCamera, restoreCamera, currentFov: () => _spStockFov,
   // A sequence's bars and mood go with it even when no garage frame follows (the race, a quit).
@@ -1682,6 +1712,7 @@ return {
   // garage is on screen. The cleared key makes the next getSetupPreviewMesh rebuild.
   release() {
     if (G.setupPreviewOn) return false;
+    pickCar(true);   // settle edits made just before leaving the setup sheet
     if (departureWheels) departureWheels.release();
     releaseExterior(true); GarageScene.release(); _spMesh = null; _spMeshKey = ""; _spBase = null;   // the hull is CPU-only and frames the next visit
     return true;

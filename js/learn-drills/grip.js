@@ -121,21 +121,12 @@ const GripDrill = (function () {
 
   /** The live widget: the circle with a 2 s tail, decel, % of the circle, the variant chips and RETRY. Render-only. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-grip-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
+    // The shared chrome (#12622): #learn-grip-guide / #learn-grip-retry; the circle is a 148 px square.
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("grip", port);
+    scope.width = 148;
     task.id = "learn-grip-task";
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
     const chips = document.createElement("div");
-    const copy = document.createElement("div");
-    copy.append(task, readout, chips);
-    root.append(scope, copy);
+    copy.append(chips);
     const variant = () => port.variant() || VARIANTS[0].id;   // the host's: a chip, or the card's NEXT (rerun)
     const buttons = VARIANTS.map(v => {
       const b = document.createElement("button");
@@ -145,13 +136,7 @@ const GripDrill = (function () {
       b.addEventListener("click", () => port.rerun(v.id));
       return b;
     });
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-grip-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
     chips.append(...buttons, retry);
-    document.body.append(root);
     const TAIL = 30, tail = new Float32Array(TAIL * 2);   // 2 s at 15 Hz
     let head = 0, filled = 0, next = 0;
     function paint(c, locked) {

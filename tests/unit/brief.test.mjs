@@ -4,10 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1004,16 +1004,37 @@ test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside
 // ── #9189 (from #9173 F4, F5, F8): the LAUNCH block carries the repository and the report tool; admit 0 is a gate ──
 const launchOf = (spec) => splitLaunch(renderBrief(spec)).launch;
 
-test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), source_revision when the spec names a branch; an empty sourceUrl is refused", () => {
+test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), source_revision when a non-CONTINUE spec names a branch; an empty sourceUrl is refused", () => {
   for (const spec of [KIND_SPECS.ISSUE, KIND_SPECS["CONTINUE PR"]]) {
     assert.equal(lineOf(launchOf(spec), "  source_url:"), `  source_url: ${REPO_URL}`, spec.kind);
     assert.equal(lineOf(splitLaunch(renderBrief(spec)).brief, "  source_url:"), undefined, "metadata, not sent text");
   }
   assert.equal(REPO_URL, "https://github.com/brycejmurrin/f1-game");
-  assert.equal(lineOf(launchOf({ ...KIND_SPECS["CONTINUE PR"], branch: "claude/x-1" }), "  source_url:"), `  source_url: ${REPO_URL} · source_revision claude/x-1`);
+  assert.equal(lineOf(launchOf({ ...KIND_SPECS.ISSUE, branch: "claude/x-1" }), "  source_url:"), `  source_url: ${REPO_URL} · source_revision claude/x-1`);
   const URL_PROBLEM = `sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`;
   for (const sourceUrl of ["", null]) assert.deepEqual(specProblems({ ...SPEC, sourceUrl }), [URL_PROBLEM], String(sourceUrl));
-  assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision)"]);
+  assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)"]);
+});
+
+test("#12831 (#12724 fix A): a CONTINUE PR boots on the deploy tip (no source_revision); its STATE names the branch to fetch", () => {
+  const cont = { ...KIND_SPECS["CONTINUE PR"], branch: "codex/old-1", state: "labels bug" };
+  const args = launchArgs(cont, "t", renderBrief(cont), { roles: loadRoles() });
+  assert.equal("source_revision" in args, false, "create_session gets no source_revision");
+  assert.equal(sourceRevision(cont), null);
+  const fetchLine = "git fetch origin codex/old-1 && git switch codex/old-1";
+  const { brief, launch } = splitLaunch(renderBrief(cont));
+  assert.ok(lineOf(brief, "STATE:").startsWith("STATE: labels bug; you boot on the deploy tip: "), lineOf(brief, "STATE:"));
+  assert.ok(lineOf(brief, "STATE:").includes(`\`${fetchLine}\``), "the fetch command, verbatim");
+  assert.equal(lineOf(launch, "  source_url:"), `  source_url: ${REPO_URL} · deploy tip (no source_revision; STATE names the branch)`);
+  const bare = { ...KIND_SPECS["CONTINUE PR"], branch: "codex/old-1" };
+  delete bare.state;
+  assert.equal(lineOf(renderBrief(bare), "STATE:"), `STATE: ${continueFetch(bare)}`, "a STATE line even when the spec has none");
+  assert.equal(renderBrief(KIND_SPECS["CONTINUE PR"]).includes("git fetch origin"), false, "no branch: no fetch clause");
+  for (const kind of ["ISSUE", "DEPLOY-RED"]) {
+    const spec = { ...(KIND_SPECS[kind] || { ...SPEC, kind }), branch: "claude/x-1" };
+    assert.equal(launchArgs(spec, "t", renderBrief(spec), { roles: loadRoles() }).source_revision, "claude/x-1", `${kind} unchanged`);
+    assert.equal(continueFetch(spec), null, kind);
+  }
 });
 
 test("F8: routine launches carry send_message; a protected edit has only an attended handoff", () => {
@@ -1486,6 +1507,23 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
     assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
     assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
   }
+});
+
+// #12757: the PR sentinel compacts in place (D-068), so its STOP AT is absolute and above autocompact (a relative
+// start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
+test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
+  const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
+  const { brief } = splitLaunch(renderBrief(spec));
+  assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K, "above autocompact's high end (~257k of 300k)");
+  assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
+  const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
+  assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
+  for (const stopAt of ["start+120k", "start+200k", "204k"]) {
+    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /compacts in place/.test(p)), stopAt);
+  }
+  assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
+  assert.equal(sentinelStopProblem({ role: "pr-shepherd", stopAt: "start+160k" }), null, "the shepherd keeps its own cap");
 });
 
 test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {

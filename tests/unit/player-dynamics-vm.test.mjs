@@ -622,3 +622,51 @@ test("pinned at a manual gear limiter, axEstSm reads the real ~0 pull, not the e
     assert.ok(Math.abs(P.axEstSm) < 0.15, `axEstSm ≈ 0 at the limiter (got ${P.axEstSm}; the phantom read ~0.41)`);
   } finally { gl.close(); }
 });
+
+test("garage classes separate braking, launch, coasting and high-speed grip on the same surface", async () => {
+  const {handling} = await import("../../car-studio/handling.mjs");
+  const game = await createGame({ track:"monza", seat:"pin", storage:{autoThrottle:false} });
+  try {
+    await game.race("monza");
+    const {P, reset, step, vTop} = bench(game);
+    const base = P.tyreBaseMods, mods = P.mods;
+    const rows = [null, handling.F2, handling.F3, handling.GT].map(drive => {
+      P.tyreBaseMods = drive ? drive.fit({...base}) : base;
+      P.mods = {...mods};
+      if (drive) for (const key of ["speed","accel","braking","cornering"]) P.mods[key] *= drive[key];
+      reset(0); P.gear = 1; P.shiftT = 0;
+      for (let i=0;i<300;i++) step({steer:0,throttle:true});
+      const launch = P.speed;
+      reset(vTop());
+      step({steer:0,throttle:true,boost:true});
+      assert.equal(P.gear, drive ? 6 : 8);
+      if (drive) assert.equal(P.deploying,false);
+      const grip = P.gripFront;
+      reset(40);
+      for (let i=0;i<30;i++) step({steer:0,brake:true});
+      const brake = 40-P.speed;
+      reset(40);
+      for (let i=0;i<30;i++) step({steer:0,throttle:false});
+      return {launch,brake,grip,coast:40-P.speed};
+    });
+    for (const key of Object.keys(rows[0])) {
+      for(let i=1;i<rows.length;i++) assert.ok(rows[i-1][key]>rows[i][key],key+" "+JSON.stringify(rows));
+    }
+  } finally { game.close(); }
+});
+
+test("garage classes race only in solo free play: Time Trial and championships keep F1 handling (#12672 pick A)", async () => {
+  const {handling} = await import("../../car-studio/handling.mjs");
+  const game = await createGame({ track:"monza", seat:"pin", storage:{autoThrottle:false} });
+  const G = game.G, cam = G.setupCam, prev = cam.raceModel, flow0 = G.flow, session0 = G.session;
+  try {
+    await game.race("monza");
+    cam.raceModel = () => ({ drive: handling.F2 });
+    const classOn = () => { G.recomputePlayerMods(); return !!G.player.tyreBaseMods.drive; };
+    assert.equal(classOn(), true, "a solo free-play race takes the class handling");
+    G.session = "tt";
+    assert.equal(classOn(), false, "Time Trial (records, ghosts) keeps F1");
+    G.session = session0; G.flow = "season";
+    assert.equal(classOn(), false, "a championship keeps F1");
+  } finally { cam.raceModel = prev; G.flow = flow0; G.session = session0; game.close(); }
+});

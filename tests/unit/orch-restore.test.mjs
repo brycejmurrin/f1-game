@@ -181,6 +181,18 @@ test("a broadcast ACK clears its request only with an exact ACK-ID line", () => 
   assert.deepEqual(restoreBus([ask, other, ...acks], "session_017BBBBBBB").pending, []);
 });
 
+test("one ACK with several ACK-ID lines clears every request it names (#12827 T2)", () => {
+  const at = "2026-12-16T20:00:00Z";
+  const msg = (id, from, to, kind, body) =>
+    c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, "```", body].join("\n"));
+  const asks = [msg(9101, "grok:DAD", "all", "ASK", "one"), msg(9102, "codex:task-a", "claude", "REPORT", "two"),
+    msg(9103, "grok:DAD", "claude", "DONE", "three")];
+  const ack = msg(9200, "claude:session_017BBBBBBB", "all", "ACK", "ACK-ID: 9101\nACK-ID: 9102\n  ACK-ID: 9103  \nAll seen.");
+  assert.deepEqual(restoreBus([...asks, ack], "session_017BBBBBBB").pending, []);
+  const partial = msg(9201, "claude:session_017BBBBBBB", "all", "ACK", "ACK-ID: 9101\nACK-ID: 9103");
+  assert.deepEqual(restoreBus([...asks, partial], "session_017BBBBBBB").pending.map(({ id }) => id), [9102]);
+});
+
 test("the retired legacy startup flag is a usage error with no Board read (#10731)", () => {
   for (const self of ["cse_017AAAAAAA", ""]) {
     const logs = [];

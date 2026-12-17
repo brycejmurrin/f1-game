@@ -3,6 +3,14 @@
 Read when you take over a PR (`CONTINUE PR #<n>`), judge whether its owner is alive, or park one. Home of the
 ownership rules skill `steward` §Lane 3 points at.
 
+- **Start** (#12831, #12724 fix A). A `CONTINUE PR` launch boots on the deploy tip, not the PR branch (the
+  create_session carries no `source_revision`), so the tip's `tools/ci` is what you start with: a branch that
+  predated a tools fix once lacked `gh-body --foreign-green`. Run the adopt from the tip, then the fetch the brief's
+  STATE names (`git fetch origin <branch> && git switch <branch>`). When the branch's `tools/ci` is older than the
+  tip's (`git diff --quiet origin/claude/f1-game-project-26h3ng HEAD -- tools/ci` fails and `needs-sync` says the
+  branch is behind), run the API tools (`gh-body`, `pr-line`, `ship-pr`) from a tip worktree
+  (`git worktree add scratch/tip origin/claude/f1-game-project-26h3ng`, then `node scratch/tip/tools/ci/<tool>.mjs`)
+  until a sync brings the branch level; never copy tip files onto the branch by hand.
 - **Adopt line.** `gh-body.mjs --adopt` (below) posts `adopts PR #<n> — <host>:<session id> head <sha7>` after it
   writes the lease, and prints the `needs-owner` DELETE; do not hand-post it before the lease (a launching
   orchestrator may already have posted one). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it

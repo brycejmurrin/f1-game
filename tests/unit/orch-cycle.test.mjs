@@ -4,14 +4,40 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages } from "../../tools/ci/orch-cycle.mjs";
 
-test("cycleSteps: the routine reads, sessions passed to pr-board only", () => {
+test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
   assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "stall", "gates", "carry", "sync", "deploy", "status"]);
-  const pr = steps.find((s) => s.name === "prboard");
-  assert.deepEqual(pr.args.slice(-4), ["--sessions", "a.json", "--sessions", "b.json"]);
-  assert.ok(steps.filter((s) => s.name !== "prboard").every((s) => !s.args.includes("--sessions")));
+  for (const name of ["prboard", "gates"]) {
+    assert.deepEqual(steps.find((s) => s.name === name).args.slice(-4), ["--sessions", "a.json", "--sessions", "b.json"], name);
+  }
+  assert.ok(steps.filter((s) => !["prboard", "gates"].includes(s.name)).every((s) => !s.args.includes("--sessions")));
+});
+
+test("sessionPages: repeated flags, a comma list, pages after one flag and --sessions= all count (#12827 T3)", () => {
+  const all = (argv) => {
+    const pages = [];
+    for (let i = 0; i < argv.length; i++) {
+      if (argv[i] === "--sessions" || argv[i].startsWith("--sessions=")) { const r = sessionPages(argv, i); pages.push(...r.pages); i = r.next; }
+    }
+    return pages;
+  };
+  assert.deepEqual(all(["--sessions", "a", "--sessions", "b"]), ["a", "b"]);
+  assert.deepEqual(all(["--sessions", "a,b,c"]), ["a", "b", "c"]);
+  assert.deepEqual(all(["--sessions", "a", "b", "--only", "prboard"]), ["a", "b"]);
+  assert.deepEqual(all(["--sessions=a,b", "--sessions", "c"]), ["a", "b", "c"]);
+  assert.deepEqual(sessionPages(["--sessions", "a", "b", "--dir", "d"], 0), { pages: ["a", "b"], next: 2 });
+  assert.deepEqual(sessionPages(["--sessions"], 0).pages, [""], "a bare flag is a usage error upstream");
+});
+
+test("main: a bare or empty --sessions is a usage error", async () => {
+  const err = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await main(["--sessions"]), 2);
+    assert.equal(await main(["--sessions", "a,"]), 2);
+  } finally { console.error = err; }
 });
 
 test("actLines keeps the lines a routine acts on and the tallies", () => {
@@ -82,7 +108,7 @@ test("run: a crash on exit 1 with no verdict line is a failure; a timeout is kil
 // land PR, never one `merge-gate --pr` (60–163 s) each.
 test("gates step: pr-board --json, one GATE line per land PR, never merge-gate --pr", () => {
   const steps = cycleSteps(["a.json"]);
-  assert.deepEqual(steps.find((s) => s.name === "gates").args, ["tools/ci/pr-board.mjs", "--json"]);
+  assert.deepEqual(steps.find((s) => s.name === "gates").args, ["tools/ci/pr-board.mjs", "--json", "--sessions", "a.json"]);
   assert.ok(steps.every((s) => !s.args.some((a) => /merge-gate/.test(a))));
   const now = Date.parse("2026-12-15T09:00:00Z");
   const row = (number, extra = {}) => ({ number, land: true, merge: { state: "none", at: null, tip: null, rows: [] }, mergeFlags: [], ...extra });
