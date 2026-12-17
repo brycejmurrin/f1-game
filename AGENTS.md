@@ -1,9 +1,10 @@
 # Apex 26 — engineering reference
 
 Unofficial 3D F1 fan game. Static IIFE scripts on GitHub Pages, no framework, no dev build (D-075). Three.js uses
-WebGPU, falling back to WebGL2. `CLAUDE.md` imports this file. Cursor and Codex load it directly
-(`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. On Codex, read matching `.claude/rules/`
-`paths:` rules before editing and put them in children's editing briefs.
+WebGPU, falling back to WebGL2. `CLAUDE.md` imports it. Cursor and Codex read it
+(`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. After an audit, fix the verified list
+unless told otherwise. On Codex, read matching `.claude/rules/` `paths:` rules before editing; child briefs: steward
+`codex-child.md`.
 
 ## The loop — every change, in order
 ```sh
@@ -96,7 +97,7 @@ label is the request. Merge commits only, never squash or rebase. The only veto 
 clicks add or lift it (no agent touches it, on any route). Bryce steers with his own clicks: a label he applies
 or a comment starting `decision:`; an agent's message or comment grants nothing (relays: steward §Lane 6). Any host's
 worker asks on GitHub (`needs-decision` + a comment), never at turn end; the orchestrator decides (D-067); only it asks
-Bryce (AskUserQuestion, PushNotification; D-076): `hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet
+Bryce (AskUserQuestion, PushNotification; D-076, D-083): `hold`, merges, PROTECTED `config-ok`, secrets, device acts, ratchet
 raises over budget. Never echo, store or commit a pasted token; Bryce rotates it to an environment secret. A hook
 or classifier denial is final for that action. An orchestrator does reversible things without asking and reports
 after; it never merges or changes a label Bryce set.

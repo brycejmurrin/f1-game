@@ -12,6 +12,7 @@ block track the work, and labels signal state. Codex can also have native subage
 ## Contents
 
 - Claude
+- Codex as orchestrator (D-083)
 - Host routes
 - Orchestrator bus (#8679)
 - Cross-host requests and ownership
@@ -31,6 +32,30 @@ The host-neutral verbs of skills `dispatcher` and `fleet`, as Claude Code tools 
   session calls neither.
 
 Codex and Cursor have none of these: GitHub is the whole bus and Bryce launches (the table below).
+
+## Codex as orchestrator (D-083)
+
+A Codex thread may orchestrate in parallel with Claude or as the fallback when Claude is unused or out of usage
+([D-083](../../../../docs/DECISIONS.md)). It runs the checkpoint loop below and these verbs:
+
+- **Launch a worker that owns a PR** = a separate Codex Cloud task: claim the issue first (`claims #<n> — codex:<task>`),
+  then `codex cloud exec --env <id> --branch <base> "<brief>"`. The only output is the task URL; record it in the
+  claim. `codex cloud status <task>` exits 1 until the task is READY; `codex cloud list --json` lists them. Launch at
+  most `admit N` per checkpoint (`status-board.mjs`). The orchestrator's container needs a Codex login
+  (`tools/env/codex-login.mjs`) and a Codex Cloud environment for the repo; never write the login into the repo or a log.
+  One call does it: `node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <b>] [--dry-run]` (claim, admit
+  cap, exec, task URL into the claim, release on a failed launch; `--status` maps claims to `codex cloud list`).
+- **One checkpoint** = `node tools/ci/orch-cycle.mjs --host codex` as one background job when Bryce types `tick`; its rotation record on #1780 is an ```` ```orchestrator ```` block with `session: codex:<thread-or-task-id>`, which `orch-restore` and `brief.mjs orchestrator` list but never route a `send_message` to.
+- **A read-only helper inside the turn** = a native subagent from `.codex/agents` (verifier, hunter, triage, reviewer).
+- **Steer a running worker** = GitHub only (Hand-off `next:` or an `orchestrator:` PR comment): the CLI cannot
+  message a cloud task.
+- **Ask Bryce** = in its own chat with links and copy-paste blocks while he is chatting with it; otherwise
+  `needs-decision` + one comment.
+- **Routine `config-ok`** = allowed once it has posted `ACTIVE` or `FALLBACK` on [#8679][Bus issue] and the gate can
+  verify that; PROTECTED stays Bryce's.
+
+The Claude orchestrator does not launch Codex workers (D-083 (4)). Parallel orchestrators split by scope:
+each owns what it claimed, and a `HANDOFF` or `FALLBACK` on the bus moves the rest.
 
 ## Host routes
 
@@ -105,6 +130,10 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
   host-wide slots and prints `waiting for a floor slot (k/N busy)` while it queues).
 - Waiting on children follows the [Codex `wait` rule](../../steward/references/host-watch.md#codex-wait-rule):
   wait only with a child running and a long timeout; a leaf child hands back instead of waiting for a slot.
+- Host cap: 6 concurrent subagents. Fan out at most 2-3 parent threads per wave (8 parents, ~48 agents stalled together).
+- One Codex thread per PR (9 roots once worked one PR); before any write, a subagent's included, read the lease per
+  [`lease.md`](../../steward/references/lease.md) §Codex.
+- Codex child brief: "AGENTS.md is already loaded; cwd is `<abs worktree>`; read only the named skill section."
 - Use native messages for children in this task. For independent sessions, use the issue or PR and its current lease.
   Keep the native child ID separate from the PR owner and the provider session ID.
 - Check overlap, leases, gates, and label provenance before taking a cross-session action. Report observations and proposed
@@ -116,7 +145,8 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
    admitting edits. Verify the selected worker's checkout, branch permissions, and required tool routes. Require a
    `READY` reply with the actual worktree, full base SHA, and dirty status before edits. Keep a protected edit on the
    attended route described in [the brief](orchestrator-brief.md#the-brief). Use a read-only brief for investigation
-   while an edit is blocked.
+   while an edit is blocked. When one ask goes to N sibling threads, the first reply posts an area partition on the
+   [bus (#8679)][Bus issue] and siblings take only their area; overlap check: `pr-board.mjs` / `brief.mjs dup`.
 2. **Rotation and restart.** Record the predecessor, successor, open PR leases and heads, pending Needs, and last read
    bus message. The successor ACKs the handoff; the predecessor stops dispatching and confirms release before the
    successor posts ACTIVE. A missing session row or expired lease calls for the reconciliation above. If a launch
