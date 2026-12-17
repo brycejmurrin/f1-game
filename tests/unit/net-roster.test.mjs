@@ -53,12 +53,12 @@ globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; ret
 function fakeSession() {
   const handlers = new Map();
   const sent = [];
-  let onClose = null, onStateFn = null;
+  let onClose = null, onSnapFn = null;
   return {
     sent, closed: 0,
     clearHandlers() { handlers.clear(); return this; },
-    onState(fn) { onStateFn = fn; return this; },
-    deliverState(bytes) { if (onStateFn) onStateFn(bytes); },
+    onSnapshot(fn) { onSnapFn = fn; return this; },
+    deliverState(bytes) { if (onSnapFn) onSnapFn(NetSnapshot.decodeSnapshot(bytes)); },
     onClose(fn) { onClose = fn; return this; },
     onEvent(type, fn) {
       if (!handlers.has(type)) handlers.set(type, []);

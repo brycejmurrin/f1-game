@@ -105,6 +105,35 @@ const DataTelemetryReplay = (function () {
   function path(points, close) {
     const p = new Path2D(); points.forEach((v, i) => i ? p.lineTo(...v) : p.moveTo(...v)); if (close) p.closePath(); return p;
   }
+  // Road band for a circuit with no width-aware geometry (#12912): the game circuit's own half-width
+  // (`baseHW`, metres) scaled into feed units by the lap's drawn length over the circuit's `lengthKm`.
+  // Gapped segments are skipped; an implausible scale (bad feed, wrong circuit) returns null, the line stays.
+  // Half-width in metres: a hydrated Tracks.LIST def has no baseHW but carries per-point hw (points[i][3],
+  // hwZones applied); an unhydrated stub throws on `points`, so fall back to the boot meta in TrackDefs.
+  function halfWidth(track) {
+    try {
+      const pts = track.points;
+      if (pts?.length) { const hw = pts.reduce((a, p) => a + p[3], 0) / pts.length; if (finite(hw)) return hw; }
+    } catch (_) { /* meta stub: no path until hydrated */ }
+    if (finite(track.baseHW)) return track.baseHW;
+    const meta = typeof window !== "undefined" && Array.isArray(window.TrackDefs) ? window.TrackDefs.find((d) => d.id === track.id) : null;
+    return meta?.baseHW;
+  }
+  function feedBand(loc, track) {
+    const hw = track ? halfWidth(track) : null, km = track?.lengthKm;
+    if (!(finite(hw) && hw > 2 && hw < 20 && finite(km) && km > 1 && km < 10) || !(loc?.length > 20)) return null;
+    let length = 0;
+    for (let i = 1; i < loc.length; i++) {
+      if (DataTelemetryModel.isGap(loc, i, 1500)) continue;
+      const dx = loc[i].x - loc[i - 1].x, dy = loc[i].y - loc[i - 1].y;
+      if (finite(dx) && finite(dy)) length += Math.hypot(dx, dy);
+    }
+    // OpenF1 x/y are ~decimetres (Yas Marina 2024, VER laps 30-31: 9.99 and 9.85 units/m). Outside 7-13 the
+    // lap is partial, doubled or not this circuit, and a wrong-width band is worse than the bare line.
+    const unit = length / (km * 1000);
+    if (!(unit >= 7 && unit <= 13)) return null;
+    return { id: track.id || "", name: track.name || "", unit, width: 2 * hw * unit };
+  }
   function measureBounds(points) {
     if (!points.length) return null;
     const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
@@ -267,6 +296,7 @@ const DataTelemetryReplay = (function () {
       return p ? [p.x, p.y] : null;
     }
     let bounds = measureBounds(fallbackLine);
+    const band = feedBand(raw, view.track);
     function resize() {
       if (disposed || !box.isConnected) return;
       const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -317,13 +347,15 @@ const DataTelemetryReplay = (function () {
         const badges = overview && overlay.value !== "off";
         const mapW = w - (badges && !narrow ? badgeW + 8 : 0);
         const top = badges && narrow ? badgeH + 8 : 0;
-        const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : extent / 10));
+        const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : band ? 140 * band.unit : extent / 10));
         lastScale = scale;
         function scene(cx, cy, s, ox, oy, mini) {
           if (s <= 0) return;
           c.save(); c.translate(ox, oy); c.scale(s, -s); c.translate(-cx, -cy);
           if (road) { c.globalAlpha = .14; c.fillStyle = ink; c.fill(road, "evenodd"); c.globalAlpha = 1;
             c.strokeStyle = ink; c.lineWidth = (mini ? .5 : 1) / s; edges.forEach((p) => c.stroke(p)); }
+          else if (band) { // at least 3 px so the zoomed-out overview still reads as a road, not the line
+            c.save(); c.globalAlpha = .14; c.strokeStyle = ink; c.lineWidth = Math.max(band.width, 3 / s); c.lineJoin = c.lineCap = "round"; c.stroke(linePath); c.restore(); }
           c.strokeStyle = ink; c.lineWidth = (mini ? 1 : 1.5) / s;
           if (geometry) c.setLineDash([5 / s, 4 / s]); c.stroke(linePath); c.setLineDash([]);
           function strokeTrail(i, rank) {
@@ -529,7 +561,9 @@ const DataTelemetryReplay = (function () {
       if (view.laps.length > 1) note.textContent += " Gaps use equal estimated distance. Positive values mean behind.";
       if (view.laps.length > 2) note.textContent += " T = throttle, B = brake.";
     }
-    const fallback = (linePath ? "Feed-position replay · track width unavailable for this circuit." : "Location data unavailable for this lap.") + " Lap clocks aligned, not simultaneous race positions.";
+    const fallback = (!linePath ? "Location data unavailable for this lap." : band
+      ? "Feed-position replay · road width from the game's " + band.name + " circuit (" + Math.round(band.width / band.unit) + " m, approximate)."
+      : "Feed-position replay · track width unavailable for this circuit.") + " Lap clocks aligned, not simultaneous race positions.";
     const supported = view.laps.every(supports);
     note.textContent = supported ? "Loading Silverstone geometry…" : fallback;
     showSource(supported);
@@ -569,6 +603,6 @@ const DataTelemetryReplay = (function () {
       for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
     } };
   }
-  return { supports, validGeometry, motion, interpolate, contextAt, sampleLaneAt, trailAt, create };
+  return { supports, validGeometry, feedBand, motion, interpolate, contextAt, sampleLaneAt, trailAt, create };
 })();
 Object.freeze(DataTelemetryReplay);
