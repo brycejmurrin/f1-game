@@ -127,7 +127,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   // realTelemetry: the real telemetry.js + model on a stubbed view (the canvas player is not under test).
   if (realTelemetry) {
     ctx.M4 = { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) };
-    ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {} }) };
+    ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {}, contextPending: () => 0 }) };
     delete ctx.DataTelemetry;
   }
   const files = ["js/ui/dom.js", "js/data/tab-utils.js", "js/data/schedule.js", "js/data/standings.js", "js/data/results.js", "js/data/live.js"];
