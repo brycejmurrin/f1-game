@@ -42,7 +42,7 @@ function load() {
 
 const chunkedDraws = (ctx, envProbe) => {
   ctx.calls.length = 0;
-  vm.runInContext(`drawWorldMeshes({}, false, false, 0, false, ${envProbe}, null)`, ctx);
+  vm.runInContext(`drawWorldMeshes({}, false, false, 0, ${envProbe}, null)`, ctx);
   return ctx.calls.filter((c) => c[0] === "drawChunked").map((c) => c[1]).sort();
 };
 
