@@ -4,9 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { baseline, roleOf, serverOf, textLen, table, render, readJsonl } from "../../tools/ci/ctx-baseline.mjs";
-import { ROOT } from "../helpers/root.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const att = (attachment) => ({ type: "attachment", isSidechain: false, attachment });
 /** A fixture transcript in the local Claude Code shape: hook, brief, listings, snapshots, then the first usage. */
@@ -85,7 +84,7 @@ test("CLI: a jsonl file prints the breakdown; no file is a usage error; no first
     fs.writeFileSync(f, fixture().map((l) => JSON.stringify(l)).join("\n") + "\nnot json\n");
     fs.writeFileSync(empty, JSON.stringify({ type: "user", message: { content: "hi" } }) + "\n");
     assert.equal(readJsonl(f).length, fixture().length, "a bad line is skipped");
-    const run = (...a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ctx-baseline.mjs"), ...a], { encoding: "utf8" });
+    const run = (...a) => nodeRun("tools/ci/ctx-baseline.mjs", a);
     const ok = run(f, "--role", "shepherd");
     assert.equal(ok.status, 0, ok.stderr);
     assert.equal(ok.stdout.split(" (")[0], "= ctx-baseline shepherd s.jsonl first turn 1.0k");
