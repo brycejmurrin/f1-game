@@ -122,9 +122,9 @@ refuses a live non-Codex lease (the tool's check); whether to adopt at all is th
 [`lease.md`](lease.md) §When to adopt, for a Codex owner too (the notice to it is a courtesy, not a wait). AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
-- **Floor in one call.** Run the floor as `node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await`: it
-  starts the run (or attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat
-  `--last` on a live run prints only that line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
+- **Floor in one call.** Run the floor as AGENTS.md loop step 3 says (its `--await` form): it starts the run (or
+  attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat `--last` on a live
+  run prints only the `--await` line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
   `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
   §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
