@@ -795,7 +795,7 @@ function fakeNetSession(made) {
     const s = {
       sent: [],
       onEvent(t, fn) { handlers.set(t, fn); return s; },
-      onState() { return s; }, onClose() { return s; },
+      onSnapshot() { return s; }, onClose() { return s; },
       sendEvent(t, d) { s.sent.push({ t, d }); return true; },
       deliver(t, d) { const fn = handlers.get(t); if (fn) fn(d); },
       pump() {}, close() {}, clearHandlers() {},

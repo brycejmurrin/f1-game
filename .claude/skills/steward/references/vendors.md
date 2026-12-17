@@ -123,6 +123,11 @@ refuses a live non-Codex lease (the tool's check); whether to adopt at all is th
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its **Codex CI** line: one
 `ci-watch.mjs --once` checkpoint per wake, never `actions/*` through the connector).
+- **Floor in one call.** Run the floor as AGENTS.md loop step 3 says (its `--await` form): it starts the run (or
+  attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat `--last` on a live
+  run prints only the `--await` line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
+  `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
+  §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
   [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
   State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
@@ -133,6 +138,7 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
+- **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.
@@ -145,13 +151,13 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its *
 ## Grok launcher (DAD)
 
 DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
-a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-083) and `land` once
+a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-084) and `land` once
 `ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
 pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
 `owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
 reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
 issue and for OWNED-path overlap and prefers replying to the live owner over a second launch. DAD asks Bryce only on GitHub (`needs-decision` + one comment), never in its own chat, even when he opens one; the
-Claude orchestrator relays it (D-076, D-083). It never runs `gh pr ready` itself: the ready flip is the PR owner's
+Claude orchestrator relays it (D-076, D-084). It never runs `gh pr ready` itself: the ready flip is the PR owner's
 `ship-pr` route.
 
 ## Every non-Claude host

@@ -17,7 +17,7 @@ function fakeSession() {
   let stateFn = null;
   return {
     clearHandlers() { h.clear(); stateFn = null; return this; },
-    onState(fn) { stateFn = fn; return this; },
+    onSnapshot(fn) { stateFn = fn; return this; },
     onClose() { return this; },
     onEvent(t, fn) { (h.get(t) || h.set(t, []).get(t)).push(fn); return this; },
     sendEvent() { return true; },
@@ -31,7 +31,7 @@ function fakeSession() {
     localToPeer: (t) => t,
     stats: () => ({}),
     close() { return true; },
-    deliverState(bytes, at) { if (stateFn) stateFn(bytes, at); },
+    deliverState(pkt, at) { if (stateFn) stateFn(pkt, at); },
   };
 }
 
@@ -70,7 +70,7 @@ test("net-owned rivals at speed use rpmFor gear/speed, not makeCars IDLE_RPM", a
         id: wid(c),
         car: c === rival ? truth : { s: G.wrapS(player.s - 600), x: 0, head: 0, speed: 70, gear: 7, lap: 1 },
       }));
-      s.deliverState(sb.NetSnapshot.encodeSnapshot(Math.round(now), entries), now);
+      s.deliverState(sb.NetSnapshot.decodeSnapshot(sb.NetSnapshot.encodeSnapshot(Math.round(now), entries)), now);
       G.netPlay.tick(now);
       g.step(1);
     }

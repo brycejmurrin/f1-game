@@ -32,6 +32,8 @@ const CareerGuide = (function () {
   const ORD = { one: "first", two: "second", three: "third", five: "fifth", eight: "eighth", nine: "ninth", twelve: "twelfth" };
   const nth = (n) => words(n).replace(/([a-z]+)$/, (w) => ORD[w] || (w.endsWith("y") ? w.slice(0, -1) + "ieth" : w + "th"));
   const realTeams = () => Teams.LIST.filter(Teams.isReal).length;
+  // MY TEAM is the grid slot after every real team; shared by the guide and the mode blurbs (#12869 R8).
+  function customTeamOrdinal() { return nth(realTeams() + 1); }
   const gridLen = (my) => 2 * (realTeams() + (my ? 1 : 0));
   // Career.state().budgetMax: the RAISE THE CAP rungs; null outside a career, and the copy then states no count.
   const capRaises = () => { const st = Career.state(); return st && Number.isFinite(st.budgetMax) ? st.budgetMax : null; };
@@ -216,7 +218,7 @@ const CareerGuide = (function () {
     const pays = Career.SPONSOR_KINDS.map((k) => k.pay);
     const out = [];
     out.push(guideSection("THE IDEA", [
-      `You own the ${nth(realTeams() + 1)} team, and you drive one of its two cars. The other `
+      `You own the ${customTeamOrdinal()} team, and you drive one of its two cars. The other `
       + "seat is a driver you hire and pay.",
       "So there are two championships in play at once: yours, and the "
       + "constructors' — which your team-mate scores in as well as you.",
@@ -329,5 +331,5 @@ const CareerGuide = (function () {
     return (flavour === "myteam" ? myTeamGuide() : driverGuide()).concat(goodToKnow());
   }
 
-  return Object.freeze({ CARD, sections });
+  return Object.freeze({ CARD, sections, customTeamOrdinal });
 })();
