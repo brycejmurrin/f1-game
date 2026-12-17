@@ -1110,6 +1110,9 @@ test("export Download: the ZIP holds the JSON then one map per circuit, with CRC
   const wrap = await context.DataExport.create({ el: (t, c, x) => new El(t, c, x), clear() {}, isOpen: () => true }).loadExport();
   const [gather, download] = wrap.children.find((c) => c.className === "dh-export-row").children;
   const settle = async (done) => { for (let i = 0; i < 5000 && !done(); i++) await new Promise((r) => setImmediate(r)); };
+  // The gathered year is the default (first) year pill, read from the realm's clock: the expected file
+  // name follows that same value, so the test holds across a New Year (#13198).
+  const year = context.DataTabUtils.openf1Years()[0];
   gather.click();
   await settle(() => !download.disabled);
   assert.equal(download.disabled, false, "gather finished and unlocked Download");
@@ -1128,10 +1131,10 @@ test("export Download: the ZIP holds the JSON then one map per circuit, with CRC
     local.push({ name, offset: o, data });
     o += 30 + n + sz;
   }
-  assert.deepEqual(local.map((e) => e.name), ["startlines-2026.json", "img/Monza.png", "img/Marina_Bay.png"],
+  assert.deepEqual(local.map((e) => e.name), [`startlines-${year}.json`, "img/Monza.png", "img/Marina_Bay.png"],
     "JSON first, then one map per circuit in gather order (safeName applied)");
   const json = JSON.parse(local[0].data.toString("utf8"));
-  assert.equal(json.year, 2026);
+  assert.equal(json.year, year);
   assert.deepEqual(Object.keys(json.circuits), ["Monza", "Marina Bay"]);
   assert.deepEqual([...local[1].data], [...PNG]);
   // End of central directory → central entries agree with the local ones.

@@ -33,7 +33,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 
 1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
    <each saved list_sessions {mine:true} page>` **(bg)**. Board #1780 records fleet state and message routing.
-2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`. Before
+2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`: ONE drain per wake, acted on
+   from its `NOTIF` lines and `<k> remaining` count (#13177 T3: 17 bare drains were 87.9k characters in one orchestrator). Before
    dispatch or shared writes, re-read the affected issue claim, PR lease, queue reservation or exact run/head. If it
    overlaps another live assignment, coordinate that item and keep independent work moving.
 3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
@@ -200,7 +201,8 @@ D-081. Pass that one list to the subagent; never call `archive_session` yourself
 2. **The subagent's brief** names the files or ids and nothing else to do: for each `issue-<n>.json`, create_session
    with its args unchanged; for each session id, archive_session (only an id the routine already cleared: §LIGHT
    step 3, orchestrator-brief §While workers run); ReadNotifications until it reports 0 remaining; `list_sessions
-   {mine:true}` pages. It saves every raw result with Write, one file each, under `artifacts/tmp/orch/launch/`
+   {mine:true, limit:25}` pages (a further page only when the caller asks for one: pr-board's `OWNER-UNKNOWN`; `{children:true}`
+   for the orchestrator's own launches; (#13177 T6: one `limit:100` page is ~45k characters)). It saves every raw result with Write, one file each, under `artifacts/tmp/orch/launch/`
    (`issue-<n>.result.txt`, `archive-<id>.txt`, `notif-<k>.txt`, `sessions-<k>.json`), runs
    `node tools/ci/orch-launch.mjs digest <those files>` and returns that output verbatim plus the saved page paths,
    nothing else. A notification it digests is delivered: the `NOTIF <source> <ref> <kind> — <text>` line is the

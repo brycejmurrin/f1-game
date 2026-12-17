@@ -17,6 +17,8 @@
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
 //     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
+//   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
+//     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -140,7 +142,7 @@ import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
-import { prRow } from "./pr-line.mjs";
+import { prRow, fetchSentinel } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
@@ -149,7 +151,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -168,6 +170,9 @@ export const BRIEF_HEADER = "This message is your launch brief from the orchestr
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
  *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
+/** #13082 C-R6 (D-084): an unattended worker never edits a guard file (protect-files.py GUARD: a hook, settings,
+ *  .githooks, tools/hooks, .mcp.json, a host's hooks); it hands the change on as a patch, which the orchestrator relays to Bryce. */
+export const GUARD_LINE = "GUARD PATHS (.claude/hooks/, .claude/settings*.json, .githooks/, tools/hooks/, .mcp.json, .cursor/hooks*, .codex/hooks*): never edit one yourself. Write the change as a unified diff against your head, post it on your PR as a comment in a ```diff block with the unit tests that cover it already committed (they may fail until it lands; say so), add needs-decision and send the orchestrator `GUARD-PATCH #<pr> <comment id>`, then carry on with the rest of the PR; the orchestrator reviews it and relays it to Bryce, who applies it or allows the push himself (D-084).";
 /** #12302: the tail of an attended brief, addressed to its reader. Pure. */
 export const attendedTail = (paths = []) => `ATTENDED:${paths.length ? ` ${paths.join(", ")}.` : ""} You are Bryce's attended session: make this edit yourself; Bryce taps config-ok on the PR.`;
 /** #12302: an attended brief's STOP AND TELL ME: the default stop loses its PROTECTED clause (the brief owns a
@@ -552,6 +557,56 @@ export function specWarnings(s, skills = skillNames()) {
   return [`profile names a skill (${hit.join(", ")}): PROFILE is the phone settings export; use \`skills\`: ${JSON.stringify(hit)}`];
 }
 
+/** #13081 A-R12: 1 of 29 PR workers loaded a domain skill (scenery, HUD, i18n and audio batches included), because the
+ *  SKILLS: line named only what the issue body spelled. The domain skill a path routes to, first match wins; the
+ *  order puts the narrower prefix first. Each target is a skill directory (brief.test.mjs pins that). */
+export const DOMAIN_SKILL_ROUTES = Object.freeze([
+  [/^js\/(?:circuits|track)\/scenery\//, "scenery-dress"],
+  [/^js\/(?:circuits|track|editor)\//, "new-track"],
+  [/^js\/physics\/ai-/, "ai-racecraft"],
+  [/^js\/physics\//, "tune-physics"],
+  [/^js\/race\/(?:damage|incident|flag|safety|debris|reliab)/, "race-incidents-control"],
+  [/^js\/race\//, "race-weekend"],
+  [/^js\/(?:camera|fx)\//, "f1-animation-cameras"],
+  [/^js\/(?:garage|car)\//, "garage-parts-livery"],
+  [/^js\/career\//, "career-mode"],
+  [/^js\/lighting\//, "lighting-tuner"],
+  [/^js\/(?:render|xr)\//, "renderer-debug"],
+  [/^js\/audio\//, "audio-debug"],
+  [/^js\/net\//, "multiplayer-debug"],
+  [/^js\/input\//, "input-controls"],
+  [/^js\/data\//, "data-hub"],
+  [/^js\/ui\//, "ui-menu-a11y"],
+  [/^css\//, "css-play"],
+  [/^(?:sw\.js|version\.json|manifest\.json)$/, "pwa-cache-service-worker"],
+  [/^assets\/pack\//, "asset-pack"],
+]);
+/** At most this many routed skills on one brief: a batch over many areas names its two most-owned. */
+export const DOMAIN_SKILL_MAX = 2;
+/** The domain skills an OWNED list routes to, most-owned first, at most DOMAIN_SKILL_MAX. Pure. */
+export function domainSkills(owned = []) {
+  const count = new Map();
+  for (const raw of owned) {
+    const p = String(raw || "").trim().replace(/^\.\//, "");
+    const hit = DOMAIN_SKILL_ROUTES.find(([re]) => re.test(p));
+    if (hit) count.set(hit[1], (count.get(hit[1]) || 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, DOMAIN_SKILL_MAX).map(([k]) => k);
+}
+/** The spec with its routed domain skills appended to `skills` (after any the issue named), and the ones added.
+ *  A read-only TASK, a sentinel and a shepherd edit nothing, so they get none. Pure. */
+export function withDomainSkills(s) {
+  if (!s || s.readOnly || !WORKER_KINDS.includes(s.kind)) return { spec: s, added: [] };
+  const have = new Set(s.skills || []);
+  const added = domainSkills(s.owned).filter((k) => !have.has(k));
+  return added.length ? { spec: { ...s, skills: [...(s.skills || []), ...added] }, added } : { spec: s, added };
+}
+/** The render warning for a PR-worker spec whose OWNED routes to a domain skill its `skills` lacks. Pure. */
+export function domainSkillWarning(s) {
+  const { added } = withDomainSkills(s);
+  return added.length ? `owned routes to ${added.map((k) => `skill \`${k}\``).join(", ")} (DOMAIN_SKILL_ROUTES), not on skills: add ${JSON.stringify(added)} so the SKILLS: line names it` : null;
+}
+
 /** Validate a spec; returns the problems (empty = good). Pure given `now` (epoch ms; the default is the clock). */
 export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) {
   const p = [];
@@ -701,6 +756,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
+    ...(att || s.readOnly ? [] : [GUARD_LINE]),
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
@@ -1298,6 +1354,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     }
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
     r.spec = proposeModel(r.spec, roleEnv(envRoleOf(r.spec)));
+    const routed = withDomainSkills(r.spec);
+    r.spec = routed.spec;
+    if (routed.added.length) r.notes.push(`SKILLS: routed ${routed.added.map((k) => `\`${k}\``).join(", ")} from the OWNED paths (DOMAIN_SKILL_ROUTES, #13081 A-R12)`);
     r.notes.forEach((x) => log(`note: ${x}`));
     // #10219 m1: a live planner on the same staging issue refuses the spec (the slug is the issue's, so `dup --task`).
     if (planner && cmd === "spec" && !rest.includes("--no-dup")) {
@@ -1334,6 +1393,19 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(splitLaunch(rendered).launch.trimEnd());
     return 0;
   }
+  if (cmd === "handover") {
+    const out = flag(rest, "--out") || HANDOVER_FILE;
+    const poll = flag(rest, "--poll-only");
+    if (poll != null && !/^#?\d{1,7}(,#?\d{1,7})*$/.test(poll)) { log(`handover: --poll-only takes PR numbers, comma-separated\n${USAGE}`); return 2; }
+    const got = fetchSentinel((p) => api(p));
+    if (got.error) { log(`= brief handover cannot-judge — ${got.error}`); return 3; }
+    const h = handoverList(got.sentinel, poll ? poll.split(",") : []);
+    write(out, h.text);
+    log(`= brief handover ${h.entries.length} PR(s) → ${out} (the ${got.sentinel.session} block at ${got.sentinel.at})` +
+      (h.skipped.length ? `; poll-only, never subscribed: ${h.skipped.map((n) => `#${n}`).join(" ")}` : ""));
+    log("NEXT: the successor subscribes each line once, copies the file to scratch/sentinel/watch.txt, then runs the board reconcile (skill fleet sentinel.md HOW 0)");
+    return 0;
+  }
   if (cmd === "watch") {
     const n = (rest[0] || "").replace(/^#/, "");
     const r = fetchPr(n, (p) => api(p));
@@ -1343,6 +1415,20 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
   }
   log(USAGE);
   return 2;
+}
+
+/** Where a rotating sentinel's subscription list goes (gitignored scratch, read by its successor). */
+export const HANDOVER_FILE = "scratch/sentinel/handover.txt";
+
+/** #13081 A-R9 / #13080 B-R6: the published watch list (pr-line `parseSentinelBlock`) minus the poll-only PRs, as
+ *  watch.txt lines (`#<n> <sha8>`), so the successor subscribes each held PR once and never a poll-only one
+ *  (5 sentinels retried #11958's refused subscribe). Pure. */
+export function handoverList(sentinel, pollOnly = []) {
+  const skip = new Set(pollOnly.map((n) => Number(String(n).replace(/^#/, ""))));
+  const all = [...(sentinel?.watch || new Map()).entries()].sort((a, b) => a[0] - b[0]);
+  const entries = all.filter(([n]) => !skip.has(n));
+  const skipped = all.filter(([n]) => skip.has(n)).map(([n]) => n);
+  return { entries, skipped, text: entries.map(([n, sha]) => `#${n} ${sha}`).join("\n") + (entries.length ? "\n" : "") };
 }
 
 /** #10219 m1: the live count of open `batch` issues (pull requests left out), the D-059 intake input; null when unread. */
@@ -1442,7 +1528,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
-    specWarnings(spec).forEach((x) => log(`warning: ${x}`));
+    [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
       if (code) return code;

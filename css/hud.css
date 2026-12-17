@@ -136,7 +136,7 @@
    In em, not ch: ch follows the face on screen, and a fit measured in the fallback (ch 0.56em vs
    0.416em) capped 667x375 at 0.89 instead of 0.97 (#3064). DELTA keeps its place (data-pending). */
 #hud-pos, #hud-lap { min-width: 2.489em; }
-#hud-time, #hud-best { min-width: 3.09em; }
+#hud-time, #hud-best, [data-timing-trial] > #hud-pos { min-width: 3.09em; }   /* TT: the POS plate holds REC, a lap time */
 #hud-delta-n { min-width: 2.914em; }
 /* DESKTOP: the labelled plate stays, only its value is invisible, so the four
    live boxes read centred (an invisible 5th box left them 56px off the flag's
