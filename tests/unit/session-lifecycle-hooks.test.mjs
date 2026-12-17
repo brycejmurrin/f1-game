@@ -43,6 +43,9 @@ function fixture({ branch = "claude/x", pulls = [] } = {}) {
   const env = {
     ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_GH_BIN: path.join(bin, "gh"), PATH: `${bin}:${process.env.PATH}`,
     CLAUDE_CODE_REMOTE_SESSION_ID: SESSION.replace("session_", "cse_"), APEX_ROLE: "", APEX_SESSION_REPORT: "",
+    // A launched container exports CLAUDE_CODE_CHILD_SESSION=1 (and an orchestrator's APEX_ORCH_ENV); either one
+    // decides roleOf, so a worker container read the orchestrator cases as "worker" (subtests 4 and 8).
+    CLAUDE_CODE_CHILD_SESSION: "", APEX_ORCH_ENV: "",
   };
   return { dir, env, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "") };
 }
