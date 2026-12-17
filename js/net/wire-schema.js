@@ -355,8 +355,8 @@ const NetWire = (function () {
 
   return Object.freeze({
     EV: Object.freeze(EV), LOBBY_EV: Object.freeze(LOBBY_EV), ROWS, RATES, EVENT_WINDOW_MS, MAX_FRAME_BYTES,
-    QUALI_MIN_S, QUALI_MAX_S, STRATEGY,
+    QUALI_MAX_S, STRATEGY,
     bucket, gate, row, decode, accept, on,
-    validQuali, validQualiLive, lapRecord,
+    validQuali,
   });
 })();

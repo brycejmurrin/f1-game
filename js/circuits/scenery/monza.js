@@ -396,7 +396,9 @@
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       for (const [s, side, gap] of [
         [0.94, -1, 12], [0.97, -1, 12], [0.015, -1, 14], [0.04, -1, 14],
-        [0.95, 1, 26], [0.03, 1, 36],
+        // 35.9 (was 36): at 36 the panel's outer face stood 19 mm off a pit-side
+        // build-props slab and fought from 170 m at near 0.09 (coplanar-audit, #12290).
+        [0.95, 1, 26], [0.03, 1, 35.9],
       ]) {
         const a = anchor(K(s), side, gap);
         if (onTrack(a.c[0], a.c[2], 6)) continue;

@@ -12,7 +12,7 @@
 //   node tools/ci/sync-pr.mjs <branch> --resume --from=<stage>   # re-verify the kept sync-pr-<branch>
 //   node tools/ci/sync-pr.mjs <branch> --leave-conflict          # on real conflicts: hand back the merge in progress on <branch>
 //   node tools/ci/sync-pr.mjs <branch> --stop                    # stop that branch's running sync (whole process tree; no pkill -f)
-//   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < 2.8 (0 = refuse at once)
+//   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores) (0 = refuse at once)
 //
 // STAGED, TIMED, DIFF-AWARE VERIFY (#2186, 2026-10-15). It ran tooling-fast at
 // --jobs=1 and EVERY ci.yml node suite (game-vm-a/b1/b2, vm-page, node-slow …)
@@ -118,14 +118,22 @@ export function forceCleanBehindWarning(v) {
   ];
 }
 
+/** The sync's load line (#12858 row 3): 2.8 on a box of 4 cores or fewer, 0.7 x cores above it. A fixed 2.8 held
+ *  every sync on a box running parallel worktrees whose cores were not busy. Pure. */
+export const LOAD_FLOOR = 2.8;
+export function loadThreshold(cores = os.availableParallelism()) {
+  return Math.max(LOAD_FLOOR, Number((0.7 * (Number(cores) || 1)).toFixed(2)));
+}
+
 /** No fetch or verification may follow a waiter that failed, was refused, or timed out. */
-export function waitForLoad(waitMin, { load = () => os.loadavg()[0], run = spawnSync, report = log } = {}) {
+export function waitForLoad(waitMin, { load = () => os.loadavg()[0], cores = os.availableParallelism(), run = spawnSync, report = log } = {}) {
   const current = load();
-  if (waitMin === 0 || current < 2.8) return { ok: true };
-  report(`loadavg ${current.toFixed(2)} >= 2.8 — waiting up to ${waitMin} min for it to drop`);
-  const r = run(process.execPath, ["tools/ci/wait-for.mjs", "--load-below", "2.8", "--timeout", String(waitMin)], { cwd: ROOT, stdio: "inherit" });
+  const below = loadThreshold(cores);
+  if (waitMin === 0 || current < below) return { ok: true };
+  report(`loadavg ${current.toFixed(2)} >= ${below} (${cores} cores) — waiting up to ${waitMin} min for it to drop`);
+  const r = run(process.execPath, ["tools/ci/wait-for.mjs", "--load-below", String(below), "--timeout", String(waitMin)], { cwd: ROOT, stdio: "inherit" });
   if (r.status === 0 && !r.error && !r.signal) return { ok: true };
-  return { ok: false, error: r.status === 124 ? `load did not drop below 2.8 within ${waitMin} min` :
+  return { ok: false, error: r.status === 124 ? `load did not drop below ${below} within ${waitMin} min` :
     `load waiter failed (${r.error?.message || r.signal || `exit ${r.status ?? "unknown"}`}); nothing synced` };
 }
 
@@ -226,7 +234,7 @@ export const USAGE = [
     "  --leave-conflict  on real (hand-written) conflicts, check out <branch> itself with the merge IN PROGRESS and print",
     "            the unmerged files and the commit command, instead of aborting back to where you started (#10557)",
     "  --resume  re-verify the kept sync-pr-<branch> (no fetch, no merge); --from=<stage> starts at that stage",
-    "  --stop    stop a live sync of <branch> (its registered run); --wait-load=<min> waits up to <min> (default 9, max 590 s) for loadavg < 2.8, 0 refuses at once",
+    "  --stop    stop a live sync of <branch> (its registered run); --wait-load=<min> waits up to <min> (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores), 0 refuses at once",
     "  An unknown --flag prints this usage and exits 2, before any fetch.",
   ].join("\n");
 

@@ -95,7 +95,7 @@ export function cabinTrim(id,transform,profile) {
   return root;
 }
 
-export function build(id,{race=false,parts,num,column,paint,accent,profile,livery}={}) {
+export function build(id,{race=false,rival=false,parts,num,column,paint,accent,profile,livery}={}) {
   const spec=cars[id], root=new T.Group(), k=kit(root,spec);
   if(id==='GT') {
     // The race and garage use the selected team. Standalone study keeps its palette.
@@ -108,6 +108,18 @@ export function build(id,{race=false,parts,num,column,paint,accent,profile,liver
     k.num=num;
     formula(k,id==='F3');
     chassis(k,spec,id==='F3');
+  }
+  if (rival) {
+    // A fixed suit and yoke occupy the cockpit at field distances. The helmet
+    // is fitted separately per driver, so teammates can share this mesh.
+    const [x,y,z]=column ?? [.355,.795,.325];
+    const shoulder=id==='GT' ? [.82,-.286] : [.56,-.08];
+    k.box(x,shoulder[0]-.075,shoulder[1],.29,.18,.15,k.rubber);
+    k.box(x,y,z,.245,.064,.028,k.carbon);
+    for (const side of [-1,1]) {
+      k.rod([x+side*.11,...shoulder],[x+side*.10,y,z],.035,k.rubber);
+    }
+    return {root};
   }
   if (!race) wheels(k,spec,id);
   const wheel=new T.Group();
