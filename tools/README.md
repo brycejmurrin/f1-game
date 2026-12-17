@@ -900,6 +900,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/preflip-probe.mjs** | Pre-flip probe: merge the deploy tip into a PR head in a temp worktree, run ratchets + fixture audit + diff units. |
 | **ci/prepush-live-run.mjs** | Warn-only pre-push notice: a live ci.yml run this push cancels, a HOLD ALL on the Board, or a train car's branch. |
 | **ci/process-dashboard.mjs** | Nightly CI process dashboard: per-job p50/p90, cancel and re-gate rates, push-to-live. |
+| **ci/push.mjs** | Pushes the current branch alone (`git push -u origin <b>`), retries a network error 4× with backoff, ends `= push`. |
 | **ci/queue-depth.mjs** | Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots. |
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/retro-stats.mjs** | Retro numbers: sync merge-tree conflict replay, Actions job queue waits, train boarding gaps, transcript tallies. |

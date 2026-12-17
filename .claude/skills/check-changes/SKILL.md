@@ -62,6 +62,10 @@ A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | g
 
 Waiting on a long run (rule 4):
 
+- **Never sleep on your own task:** a background task re-invokes you when it exits, so end the turn; `sleep N; cat`
+  or `tail` of its `.output` or log only costs a refusal (about 22 in one window; a floor wait's median is 6 min, retro
+  #13082 follow-up §1).
+
 - **The floor:** loop step 3 (`--await`) blocks and prints the verdict and FAIL lines itself, so add no `--last`,
   `| tail` or `| grep`, and never pgrep or tail a task `.output`. `tooling-fast --last` only re-reads a floor log you
   did not wait on (exit 0/1, 2 no log, 3 running); `--bg` detaches and prints a `wait-for` line to arm.
