@@ -3,6 +3,14 @@
 Read when you take over a PR (`CONTINUE PR #<n>`), judge whether its owner is alive, or park one. Home of the
 ownership rules skill `steward` §Lane 3 points at.
 
+- **Start** (#12831, #12724 fix A). A `CONTINUE PR` launch boots on the deploy tip, not the PR branch (the
+  create_session carries no `source_revision`), so the tip's `tools/ci` is what you start with: a branch that
+  predated a tools fix once lacked `gh-body --foreign-green`. Run the adopt from the tip, then the fetch the brief's
+  STATE names (`git fetch origin <branch> && git switch <branch>`). When the branch's `tools/ci` is older than the
+  tip's (`git diff --quiet origin/claude/f1-game-project-26h3ng HEAD -- tools/ci` fails and `needs-sync` says the
+  branch is behind), run the API tools (`gh-body`, `pr-line`, `ship-pr`) from a tip worktree
+  (`git worktree add scratch/tip origin/claude/f1-game-project-26h3ng`, then `node scratch/tip/tools/ci/<tool>.mjs`)
+  until a sync brings the branch level; never copy tip files onto the branch by hand.
 - **Adopt line.** `gh-body.mjs --adopt` (below) posts `adopts PR #<n> — <host>:<session id> head <sha7>` after it
   writes the lease, and prints the `needs-owner` DELETE; do not hand-post it before the lease (a launching
   orchestrator may already have posted one). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
@@ -33,7 +41,10 @@ ownership rules skill `steward` §Lane 3 points at.
   labels still refuse. Right before the flip, `gh-body.mjs --stand-down --pr <n>` exits 1 if the owner pushed since
   the adopt: flip nothing. Notify a gone foreign owner
   through the [cross-host procedure](../../dispatcher/references/other-hosts.md) (a courtesy, not a wait).
-  The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). A `landing` lease (a
+  The route is `node tools/ci/gh-body.mjs --adopt --pr <n>` (lease, then the adopt comment). When the comment is
+  refused or unverified it rolls its own lease back (exit 3, owner line unchanged; #12853): re-run `--adopt`. A refusal
+  names the blocking label and its next step. A Codex lease is adoptable while live: ping the live Codex owner on the
+  PR before the takeover, so it does not push a tested commit onto a PR it no longer owns. A `landing` lease (a
   `land` PR, or `owner: landing …`) is re-owned before its until-time only on a red car, as steward §After land says:
   `--adopt` reads the head's check runs, its newest `gate` status and `mergeable_state`, takes the lease on a failed
   check, a refused `gate` or a conflict, and writes the reason on the adopt comment's `reason:` line; on a green car

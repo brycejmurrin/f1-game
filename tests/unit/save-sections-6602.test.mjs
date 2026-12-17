@@ -40,6 +40,9 @@ function oracle(short) {
   // same garage recovery and mirroring contract as the original parts.
   if (/^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/.test(short))
     return { health: "Garage work", mirror: "authored", writerLock: false };
+  // 3-race class cup standings (#12696) came later too: player progress, never mirrored.
+  if (/^classCup1\/(F2|F3|GT)\/[A-Za-z0-9_-]{1,64}$/.test(short))
+    return { health: "Laps and ghosts", mirror: null, writerLock: false };
   const k = "apex26." + short;
   return { health: OLD.health(k), mirror: OLD.career.test(k) ? "career" : OLD.authored.test(k) ? "authored" : null, writerLock: OLD.lock.test(k) };
 }
@@ -48,7 +51,7 @@ function oracle(short) {
 // shapes the authored mirror refuses (a space, an over-64 id) to pin the bounded-id gate.
 const LONG = "x".repeat(65);
 const PREFIX_EXAMPLES = [
-  "carDesign.F2.ferrari", "carDesign.F3.haas", "carDesign.GT.mercedes",
+  "carDesign.F2.ferrari", "carDesign.F3.haas", "carDesign.GT.mercedes", "classCup1/F2/verstappen", "classCup1/GT/norris",
   "parts.mercedes", "parts.a b", "parts." + LONG, "livery.ferrari", "livery.custom.ferrari", "livery.custom." + LONG, "livery.a.b.c",
   "setup.haas", "setup.bad key", "careerSetup.driver.0.haas", "careerSetup.myteam.2.custom_1", "setupPresets.haas", "setupPresets." + LONG,
   "ttlb.cota", "career.driver.0", "career.myteam.2", "api.jolpica.2026", "realrace.monza", "ghost.v1", "ghost.monza",
@@ -58,7 +61,7 @@ const PREFIX_EXAMPLES = [
 
 // Keys no registry row knows (another build's, or retired): each caller keeps the legacy answer.
 const UNKNOWN = ["trackDesigner", "tracks.cota", "careerArchive", "career.driver.9", "seasonOld", "careerSetup.driver.0.bad id",
-  "ghost2", "inputGhostOld", "customTrackDraftX", "zzUnknown", "api", "realraceX"];
+  "ghost2", "inputGhostOld", "customTrackDraftX", "zzUnknown", "api", "realraceX", "classCup1/F1/verstappen"];
 
 function registryCtx() {
   const ctx = vm.createContext({ console, Math, JSON, Object, Array, Number, String, Map, Set, isFinite, RegExp,

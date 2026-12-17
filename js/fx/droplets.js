@@ -163,7 +163,7 @@ const Droplets = (function () {
     const after = (opts && opts.after) || [];
     let cv = null;
     if (typeof document !== "undefined" && document.getElementById) {
-      cv = id === "fx-visor" ? document.getElementById("fx-visor") : document.getElementById("fx-droplets");
+      cv = document.getElementById(id);
     }
     if (!cv && typeof document !== "undefined" && document.createElement && document.getElementById) {
       const anchor = (after[0] === "fx-droplets" && document.getElementById("fx-droplets")) || document.getElementById("game");

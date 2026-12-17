@@ -34,8 +34,10 @@ const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
 
 const PINS = {
-  "monza|inst": { verts: "8e74840be1c4a6a8", inst: "b8d3d4fe9035f9e0", models: "79ebff65b5af97f6", lamps: "d8da1f66a7daf57b" },
-  "monza|copy": { verts: "be360597e1396ee9", inst: "d1a8464274c6afe4", models: "1fe5e77bbd1481a5", lamps: "d8da1f66a7daf57b" },
+  // #12290 (PR #12813): one pit-side panel at s 0.03 moves 36 -> 35.9 m off the road to clear a 19 mm z-fight
+  // with a build-props slab; verts and models only (inst, lamps unchanged).
+  "monza|inst": { verts: "56a92ba43c563f18", inst: "b8d3d4fe9035f9e0", models: "006b48cb7aad0aeb", lamps: "d8da1f66a7daf57b" },
+  "monza|copy": { verts: "0e5fd7c9fce046e6", inst: "d1a8464274c6afe4", models: "f1fc6c1d93142f45", lamps: "d8da1f66a7daf57b" },
   "cota|inst": { verts: "8695a84321dc79c0", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "a6c8fe3bb3b48631", inst: "1fc467cddca1f93d", models: "72dca6e4591d20c5", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.

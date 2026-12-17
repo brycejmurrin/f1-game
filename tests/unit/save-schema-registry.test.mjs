@@ -299,6 +299,20 @@ test("setupPresets.<team> resolves (garage named sheets; review F1)", () => {
   assert.doesNotThrow(() => R.noteWrite("setupPresets.haas", "json"));
 });
 
+test("classCup1/<class>/<driverId> resolves to the class cup in the progress section; F1 and odd ids do not (#12696)", () => {
+  const R = loadRegistry();
+  for (const k of ["classCup1/F2/verstappen", "classCup1/F3/norris", "classCup1/GT/hamilton"]) {
+    const e = R.resolve(k);
+    assert.ok(e, k + " must resolve");
+    assert.equal(e.owner, "car-studio/series.mjs");
+    assert.equal(e.section, "progress");
+    assert.equal(e.validate({ tracks: ["monza"], table: [{ id: "verstappen", points: 25, rank: 1 }] }), true);
+  }
+  for (const k of ["classCup1/F1/verstappen", "classCup1/GT/", "classCup1/GT/a.b", "classCup2/GT/norris"]) assert.equal(R.resolve(k), null, k);
+  R.strict = true;
+  assert.doesNotThrow(() => R.noteWrite("classCup1/F2/leclerc", "json"));
+});
+
 test("careerSetup.<flavour>.<slot>.<team> resolves to SetupTune; a malformed slot does not (#5036)", () => {
   const R = loadRegistry();
   for (const k of ["careerSetup.driver.0.mercedes", "careerSetup.myteam.2.custom"]) {

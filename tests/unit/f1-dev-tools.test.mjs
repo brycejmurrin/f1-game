@@ -571,3 +571,8 @@ test('audit: failed M8 shots produce a failing verdict and close the static serv
     assert.equal(process.exitCode,1);assert.equal(closed,1);
   }
 });
+
+test('#12861 m2: the Codex host guidance falls back to the local CLI on a hosted 429 or timeout', () => {
+  const host = fs.readFileSync(path.join(root, 'plugins/f1-dev-tools/variants/codex/skills/f1-dev-tools/references/host.md'), 'utf8');
+  assert.match(host, /On HTTP 429 or a timeout, use `bash tools\/mcp\/apex-tools-mcp\.sh call …` for the rest of the task; no hosted retries\./);
+});

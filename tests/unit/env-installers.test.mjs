@@ -141,6 +141,48 @@ exit 0`);
   assert.equal(shell.stdout.trim(), "v22.23.5", shell.stderr);
 });
 
+test("#12861: codex-setup.sh exports F1_GAME_CHECKOUT, runs MCP readiness unless skipped, and keeps the newest 3 logs", (t) => {
+  const dir = fixtureDir(t, "codex-setup-log-");
+  const script = copyScript(dir, "tools/env/codex-setup.sh");
+  stub(path.join(dir, "tools/env"), "mirror-skills.sh", "exit 0");
+  const calls = path.join(dir, "mcp-calls");
+  stub(path.join(dir, "tools/env"), "ensure-mcp-ready.sh", `echo "ready:$*" >> "${calls}"\necho MCP-READY-STUB`);
+  const bin = path.join(dir, "stub-bin");
+  stub(bin, "node", "echo v22.23.5");
+  stub(bin, "npm", `if [[ "$*" == "config get cache" ]]; then echo "${path.join(dir, "npm-cache")}"; fi\nexit 0`);
+  assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
+  const env = cleanEnv({ PATH: `${bin}:${process.env.PATH}`, ...sandboxEnv(dir, "tini") });
+  const setupDir = path.join(dir, ".git/codex-setup");
+  const logs = () => fs.readdirSync(setupDir).filter((f) => /^setup-.*\.log$/.test(f));
+  let last;
+  for (let i = 1; i <= 4; i++) {
+    last = spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env });
+    assert.equal(last.status, 0, `run ${i}\nstdout:\n${last.stdout}\nstderr:\n${last.stderr}`);
+    assert.ok(logs().length <= 3, `run ${i}: at most 3 setup logs, got ${logs()}`);
+  }
+  assert.equal(logs().length, 3, "the newest 3 logs are kept");
+  const [logLine] = lines(last.stdout, "Codex setup: log ");
+  const logFile = logLine.slice("Codex setup: log ".length);
+  assert.equal(path.dirname(logFile), setupDir);
+  const logText = fs.readFileSync(logFile, "utf8");
+  assert.match(logText, /MCP-READY-STUB/, "the readiness output reaches the log");
+  assert.match(logText, /WARN Codex setup: could not fetch/, "stderr reaches the log too");
+  assert.deepEqual(lines(last.stderr, "WARN Codex setup: could not"), ["WARN Codex setup: could not fetch claude/f1-game-project-26h3ng from origin; skipped the behind check."], "stderr stays stderr");
+  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["ready:", "ready:", "ready:", "ready:"], "readiness runs non-strict, once per setup");
+
+  const skipped = spawnSync("bash", [script], { encoding: "utf8", timeout: 60000, env: { ...env, CODEX_SETUP_SKIP_MCP: "1" } });
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.deepEqual(lines(skipped.stdout, "Codex setup: MCP readiness skipped"), ["Codex setup: MCP readiness skipped (CODEX_SETUP_SKIP_MCP=1)."]);
+  assert.equal(fs.readFileSync(calls, "utf8").trim().split("\n").length, 4, "the flag skips the readiness call");
+
+  const envFile = path.join(setupDir, "node22-env.sh");
+  assert.match(fs.readFileSync(envFile, "utf8"), new RegExp(`^export F1_GAME_CHECKOUT='${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'$`, "m"));
+  const fromRoot = spawnSync("sh", ["-c", `. "${envFile}"; printf %s "$F1_GAME_CHECKOUT"`], { cwd: "/", encoding: "utf8", env });
+  assert.equal(fromRoot.stdout, dir, "a shell at / gets the checkout from the env file");
+  const shell = spawnSync("bash", ["-c", '. "$HOME/.profile"; printf %s "$F1_GAME_CHECKOUT"'], { cwd: "/", encoding: "utf8", env });
+  assert.equal(shell.stdout, dir, "a login shell's rc carries it");
+});
+
 test("Codex --run selects the local Node 22 across fresh shells and passes arguments and status through", (t) => {
   const dir = fixtureDir(t, "codex-run-");
   const script = copyScript(dir, "tools/env/codex-setup.sh");
