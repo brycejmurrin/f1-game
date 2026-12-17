@@ -583,7 +583,7 @@ const HudArrange = (() => {
         showInPick.id = "hud-arrange-show-in";
         showInPick.setAttribute("aria-label", "Show the selected element in these game modes");
         showInPick.setAttribute("data-arrows", "own");
-        showInPick.style.cssText = selectCss + "width:104px;";
+        showInPick.style.cssText = selectCss + "width:150px;";
         for (const [key, label] of HudElements.SHOW_IN) appendOption(showInPick, key, label);
         showInPick.onchange = () => {
           flush(); remember();
