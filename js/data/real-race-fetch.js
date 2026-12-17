@@ -27,7 +27,7 @@ const DataRealRaceFetch = (function () {
   const TRACE_PAD_S = 90;   // seconds of positions before lights out (the grid) and after the last lap
 
   const arr = (v) => (Array.isArray(v) ? v : []);
-  // Sessions whose last fetchRaw could not read the meeting list: their script carries a
+  // Sessions whose last fetchRaw could not find their meeting's name: their script carries a
   // fallback "<country> Grand Prix" name, so remember() skips them and the next open retries (#13110 m1).
   const nameless = new Set();
 
@@ -48,9 +48,10 @@ const DataRealRaceFetch = (function () {
       // The weekend's NAME lives on the meeting, not the session (F1API.meetings is the picker's cached list).
       if (session.meeting_key == null || !session.year) { nameless.delete(String(sessionKey)); return raw; }
       return F1API.meetings(session.year).then((ms) => {
-        nameless.delete(String(sessionKey));
+        // A list without this meeting (a stale cached year) or without its name is a miss too.
         const m = arr(ms).find((x) => x.meetingKey === session.meeting_key);
-        if (m && m.name) session.meeting_name = m.name;
+        if (m && m.name) { session.meeting_name = m.name; nameless.delete(String(sessionKey)); }
+        else nameless.add(String(sessionKey));
         return raw;
       }, () => { nameless.add(String(sessionKey)); return raw; });
     });

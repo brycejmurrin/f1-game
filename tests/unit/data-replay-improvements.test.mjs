@@ -67,3 +67,21 @@ test('a provisional rebuild revalidates /pit?, /overtakes? and /team_radio? (#13
   for (const p of ['/sessions?', '/drivers?', '/stints?', '/weather?']) assert.ok(!forgot.includes('9' + p), p + ' stays on the 7-day cache');
   forgot.length = 0; await D.fetchRaw(9, false); assert.deepEqual(forgot, [], 'no revalidate, nothing forgotten');
 });
+// #13110 m1, the success route: meetings() resolves, but the list lacks this meeting (a stale cached year).
+test('a meetings() list without the meeting is never remembered; the next build carries the real name (#13110 m1)', async () => {
+  const raw = rawStatus(null); raw.session = { ...raw.session, meeting_key: 7, year: 2026, country_name: 'Italy' };
+  const body = { sessions: [raw.session], drivers: raw.drivers, laps: raw.laps, session_result: raw.result };
+  let list = [{ meetingKey: 6, name: 'Miami Grand Prix' }, { meetingKey: 7 }];
+  const { D, disk, ctx } = dataHarness((url) => Promise.resolve(copy(body[url.match(/\/v1\/(\w+)\?/)[1]] || [])));
+  ctx.F1API.OPENF1 = 'https://api.openf1.org/v1';
+  ctx.F1API.meetings = () => Promise.resolve(copy(list));
+  const first = D.build(await D.fetchRaw(1, false), null, []);
+  assert.equal(first.name, 'Italy Grand Prix', 'the fallback name');
+  D.remember(first);
+  assert.equal(disk.has(D.CACHE_KEY + 1), false, 'a nameless meeting is not remembered');
+  list = [{ meetingKey: 7, name: 'Emilia Romagna Grand Prix' }];
+  const second = D.build(await D.fetchRaw(1, false), null, []);
+  assert.equal(second.name, 'Emilia Romagna Grand Prix', 'the real meeting name');
+  D.remember(second);
+  assert.equal(D.cached(1).name, 'Emilia Romagna Grand Prix', 'the named script is cached');
+});
