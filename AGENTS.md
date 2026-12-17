@@ -7,7 +7,7 @@ WebGPU, falling back to WebGL2. `CLAUDE.md` imports this file. Cursor and Codex 
 
 ## The loop — every change, in order
 ```sh
-node tools/serve.mjs                      # :3456 (not npx serve)
+node tools/serve.mjs                      # :3456, detached; not npx serve or python http.server
 node tools/ci/pick-tests.mjs                # 1. which groups this change needs (they run on the PR)
 #                                             2. make ALL edits, then verify ONCE (rule 2)
 node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await # 3. the local floor (rule 3): ONE background call, prints the verdict; a circuit: tools/track/verify-track.cjs <id>
