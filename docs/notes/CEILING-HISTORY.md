@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-16 — PR #<n> (cursor/restore-points-tx-timeout-dd7f): restore-points capture TX timeout (R10 #12869)
+## 2026-12-16 — PR #12931 (cursor/restore-points-tx-timeout-dd7f): restore-points capture TX timeout (R10 #12869)
 
 `(tree) eagerCodeBytes` 4104713 → **4104897** (+184). Deliberate raise past the absorb: `restore-points.js` adds an 8 s transaction timeout so a stalled IndexedDB commit cannot leave career import pending forever.
 Fragment: `ratchets.d/cursor--restore-points-tx-timeout-dd7f.json`.
