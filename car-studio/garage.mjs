@@ -79,7 +79,7 @@ export function install(bay, speed, setup, raceModel) {
   bar.row.title = 'Drive this car until you change it or reload.';
   const field = SettingRow.tiles('rs-model','CAR MODEL',choices,{write:choose});
   const row = field.row;
-  const show = id => { bar.paint(id); field.paint(id); };
+  const show = id => { bar.paint(id); field.paint(setup.fixed() ? '' : id); };
   const help = document.createElement('p');
   help.id = 'rs-model-help';
   help.className = 'adv-help';
@@ -87,13 +87,25 @@ export function install(bay, speed, setup, raceModel) {
   const description = 'F1 · 8 speeds · Hybrid boost and active aero.';
   const note=document.createElement('span');
   note.textContent=description;
-  help.append(note);
+  // A standard-class daily locks the car: the row stays (its slot never collapses under LAPS, #13203), F1 only.
+  const lock=document.createElement('span');
+  lock.textContent='Daily challenge: standard F1 car only.';   // no longer than the F1 note: one help line either way
+  lock.hidden=true;
+  help.append(note,lock);
   field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
-  document.getElementById('rs-laps').before(row);
+  // index.html reserves #rs-model with this markup, so the swap moves nothing (#13203).
+  document.getElementById('rs-model').replaceWith(row);
   const settings = document.getElementById('race-settings');
   const series=createSeries(row,setup,raceModel);
-  const syncLock = () => { row.hidden = setup.fixed(); series.sync(); };
+  const syncLock = () => {
+    const fixed=setup.fixed();
+    for (const b of field.radios) b.disabled=b._ctOff || (fixed && !!b.dataset.value);
+    show(picker.value);
+    note.hidden=fixed;
+    lock.hidden=!fixed;
+    series.sync();
+  };
   new MutationObserver(syncLock).observe(settings,{attributeFilter:['hidden']});
   syncLock();
   bay.querySelector('#cs-titlebar').append(picker,bar.row);

@@ -190,3 +190,24 @@ test("index.html's first-paint copy gives a clean landscape phone the same token
     assert.deepEqual(de.dataset, plain(html.dataset), `same attributes on ${device}`);
   }
 });
+
+// #13203: car-studio/garage.mjs lands after Race Settings shows. The shell reserves its CAR MODEL row, in the
+// markup SettingRow.tiles builds, right above LAPS, so the swap moves nothing on an 852×393 phone.
+test("index.html reserves #rs-model above LAPS with the tile row garage.mjs swaps in", () => {
+  const html = read("index.html"), garage = read("car-studio/garage.mjs");
+  const slot = html.match(/<div id="rs-model" data-tiles>([\s\S]*?)<\/div>\s*<div id="rs-laps"/);
+  assert.ok(slot, "#rs-model sits directly before #rs-laps, statically");
+  for (const tag of ['<span class="tune-label" id="rs-model-label">CAR MODEL</span>',
+    '<div id="rs-model-group" role="radiogroup" aria-labelledby="rs-model-label" aria-describedby="rs-model-help">']) assert.ok(slot[1].includes(tag), tag);
+  const tiles = [...slot[1].matchAll(/<button type="button" role="radio" aria-checked="(true|false)" data-value="([^"]*)" tabindex="-1" disabled><b>([^<]+)<\/b><small>([^<]+)<\/small><\/button>/g)]
+    .map(([, on, v, name, sub]) => [v, name, sub, on]);
+  const choices = JSON.parse(garage.match(/const choices = (\[\[.*?\]\]);/)[1].replace(/'/g, '"'));
+  assert.deepEqual(tiles.map(t => t.slice(0, 3)), choices, "the same four tiles, names and sub lines as garage.mjs");
+  assert.deepEqual(tiles.map(t => t[3]), ["true", "false", "false", "false"], "F1 checked until the import");
+  const note = garage.match(/const description = '([^']+)'/)[1];
+  assert.ok(slot[1].includes(`<p id="rs-model-help" class="adv-help" aria-live="polite"><span>${note}</span></p>`), "the same help line");
+  // The import swaps the slot in place and never hides it (a standard-class daily locks the tiles instead, F2).
+  assert.ok(garage.includes("document.getElementById('rs-model').replaceWith(row)"), "swapped in place");
+  assert.ok(!/\brow\.hidden\s*=/.test(garage), "the CAR MODEL row is never hidden: LAPS would jump");
+  assert.ok(!garage.includes("getElementById('rs-laps').before"), "no insert above LAPS at import time");
+});
