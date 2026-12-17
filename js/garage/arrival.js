@@ -624,6 +624,15 @@ const GarageArrival = (function () {
     }
     o.fov = PREVIOUS_SHOT.fov + (o.fov - PREVIOUS_SHOT.fov) * w;
   }
+  // #13090: shots 2 and 3 on RIGHT (CUT) dolly along GarageEntranceMotion.camera() to the setup eye;
+  // a move, reduce motion, a rig or no camera data keeps the fixed eye.
+  const ENTRANCE_EYE = [0, 0, 0], ENTRANCE_FIT = [0, 0, 0];
+  function entranceEye(config, cams, u) {
+    if (cams[1] !== "right" || cams[2] !== "right" || (config.move && config.move !== "still")) return null;
+    const M = GarageEntranceMotion;
+    if (!M.camera || !M.endpoint || !M.cameraAvailable() || !M.endpoint(ENTRANCE_FIT)) return null;
+    return M.camera(u, CAMS.right, ENTRANCE_FIT, ENTRANCE_EYE) ? ENTRANCE_EYE : null;
+  }
   function poseIn(seconds, config, calm, dir, o) {
     const pair = o ? posePair(o) : null;
     if (!o) o = {}; else if (o !== PREVIOUS_SHOT) clearKeys(o, CONSUMER_KEYS);
@@ -651,9 +660,10 @@ const GarageArrival = (function () {
     const aim = cam === "left" || cam === "right"
       ? set3(AIM, Math.max(-3.5, Math.min(3.5, p.x * 0.7)), 0.8, t < T.door ? 6.2 : Math.min(9, p.z * 0.48 + 0.8)) : aimAt(cam, p, t < T.door, AIM);
     const rs = rig ? rigOn(rig, dir, t, end, T.door, p, config, side) : null;
+    const eye = rs ? rs.eye : authored && n === 2 && !calm && entranceEye(config, cams, (t - s2) / Math.max(1e-6, T.base - s2)) || CAMS[cam];
     if (o === PREVIOUS_SHOT) {
       o.fov = config.fov;
-      return shot(o, rs ? rs.eye : CAMS[cam], rs ? rs.aim : aim, t, calm, config.height || 0, look, pair);
+      return shot(o, eye, rs ? rs.aim : aim, t, calm, config.height || 0, look, pair);
     }
     o.active = t < end; o.serviceTime = t - T.park; o.seconds = t; o.direction = "in"; o.sequence = dir; o.result = r ? config.result : null;
     o.engine = !(r && r.pushed); o.side = side; o.calm = calm; o.camera = rig || cam; o.shot = n + 1; lookOf(o, config, dir);
@@ -666,8 +676,8 @@ const GarageArrival = (function () {
     } else clearKeys(o, AUTHORED_KEYS);
     // Interior versions of garage-angles' bay/rear three-quarter framings.
     // A cut after the shutter opens keeps both eyes behind the threshold.
-    shot(o, rs ? rs.eye : CAMS[cam], rs ? rs.aim : aim, t, calm, config.height || 0, look, pair);
-    if (!calm && !rs && n) blendShot(o, dir, config, t, n === 1 ? T.door : s2, Math.min(1, s2 - T.door));
+    shot(o, eye, rs ? rs.aim : aim, t, calm, config.height || 0, look, pair);
+    if (!calm && !rs && n && eye !== ENTRANCE_EYE) blendShot(o, dir, config, t, n === 1 ? T.door : s2, Math.min(1, s2 - T.door));
     look.config = null;
     return o;
   }
