@@ -241,8 +241,17 @@ test("wire helpers with no caller outside the module are not exported (#7312 row
   assert.equal(NetWire.plain, undefined);
   assert.equal(NetWire.LAP_KEYS, undefined);
   assert.equal(NetWire.roleOk, undefined);
-  assert.equal(typeof NetWire.lapRecord, "function", "the LAP row's decoder stays, a test reads it");
+  assert.equal(NetWire.QUALI_MIN_S, undefined);
+  assert.equal(NetWire.validQualiLive, undefined);
+  assert.equal(NetWire.lapRecord, undefined);
   assert.equal(NetPlay.EVENT_WINDOW_MS, undefined, "quali-wire reads NetWire's window, not NetPlay's re-export");
+});
+
+test("NetWire.ROWS.lap.decode is the LAP normaliser tests should call (#12890 N6)", () => {
+  const decode = NetWire.ROWS.lap.decode;
+  const lap = decode({ lap: 2, time: 91.2, code: "D1", nested: { x: 1 } });
+  assert.deepEqual(lap, decode({ lap: 2, time: 91.2, code: "D1" }));
+  assert.equal(Object.isFrozen(lap), true);
 });
 
 test("the one rate primitive replaced both gates: neither module exports its own any more", () => {

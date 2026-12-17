@@ -315,6 +315,18 @@ test("host ingress buckets match the handler gates: QUALI+QLIVE share one, each 
   assert.equal(host.stats().wireDrops.rate, 1);
 });
 
+test("host LAP ingress is rate-gated once at the session, not again in NetPlay (#12890 N5)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(8) });
+  const host = NetSession.create({ transport: tb, role: "host" });
+  let laps = 0;
+  host.onEvent("lap", () => laps++);
+  for (let i = 0; i < 5; i++) ta.send("event", JSON.stringify({ t: "lap", d: { lap: i, time: 80 + i } }));
+  host.pump(10);
+  const limit = NetWire.RATES.lap.host;
+  assert.equal(laps, limit, "only the lap bucket limit is decoded");
+  assert.equal(host.stats().wireDrops.rate, 5 - limit, "extras count as wireDrops.rate at ingress");
+});
+
 test("events survive a lossy link because they ride the reliable channel", () => {
   // Lap times and race settings cannot be dropped. 60% loss on the state
   // channel must not touch them.

@@ -2031,7 +2031,7 @@ test("bindSession hands its race handler NetWire's decoded LAP, even from a non-
   const { net, s } = started("host");
   s.deliver("lap", { lap: 2, time: 91.2, code: "D1", nested: { x: 1 } });
   const lap = net.peerLaps()[0];
-  assert.deepEqual(lap, NetWire.lapRecord({ lap: 2, time: 91.2, code: "D1" }));
+  assert.deepEqual(lap, NetWire.ROWS.lap.decode({ lap: 2, time: 91.2, code: "D1" }));
   assert.equal(Object.isFrozen(lap), true, "the stored record is the LAP row's frozen value, not a copy of the raw payload");
   s.deliver("lap", "junk");
   s.deliver("lap", [1, 2]);

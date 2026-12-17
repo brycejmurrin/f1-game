@@ -571,6 +571,18 @@ test("an aged multi-entry packet round-trips every car and its own stamp", () =>
   assert.equal(NetSnapshot.decodeSnapshot(bytes.slice(0, bytes.length - 1)), null);
 });
 
+test("plain and aged decoded cars expose properties in the same key order (#12890 N7)", () => {
+  const car = { s: 120.5, x: -1.25, head: 0.5, speed: 70, gear: 6, lap: 2, braking: true };
+  const plain = NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(1000, [{ id: 1, car }])).cars[0];
+  const agedPkt = NetSnapshot.encodeAged([
+    { id: 1, car, at: 990 },
+    { id: 2, car: { ...car, s: 200 }, at: 1000 },
+  ]);
+  const aged = NetSnapshot.decodeSnapshot(agedPkt).cars[0];
+  assert.deepEqual(Object.keys(plain), Object.keys(aged));
+  assert.equal(aged.age, 10);
+});
+
 // ---------------------------------------------------------------------------
 // adopt(): the decoded entry is stored, not copied (netplay onState)
 // ---------------------------------------------------------------------------

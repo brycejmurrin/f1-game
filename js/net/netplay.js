@@ -294,7 +294,7 @@ const NetPlay = (function () {
     function setOnStop(fn) { onStop = typeof fn === "function" ? fn : null; }
     let lastSlotFallback = null;
     // Lap/sector times rivals reported. A DEBUG CHANNEL, not gameplay: the only
-    // reader is __apex.netPeerLaps(). Entries are NetWire.lapRecord() copies (the LAP row) of what reportLap's
+    // reader is __apex.netPeerLaps(). Entries are the LAP row's decoded copies of what reportLap's
     // caller passed — today `{lap, time, best, code, fin?}` from js/game.js, so `code` and
     // not `driverId` is what tells two reporters apart. Give this a driverId
     // before anything gameplay-facing starts reading it.
@@ -540,8 +540,11 @@ const NetPlay = (function () {
       // a few phase changes in a pit stop.
       // MODEL can reset lastStrategy, i.e. a full AI strategy rebroadcast to every guest (#6623).
       // ONE bucket per row with a host rate (lap, strategy, model), from NetWire's table.
+      // Real NetSession links already rate-gate at ingress (session.js admit);
+      // only byte-only / fakeSession doubles hit the per-bind buckets below.
       const hostBuckets = new Map();
       const underHostRate = (name) => {
+        if (s.wireDecoded === true) return true;
         const key = NetWire.row(name).rate;
         if (!key || !NetWire.RATES[key].host || key === "quali") return true;   // quali: bindQuali's shared bucket
         if (!hostBuckets.has(key)) hostBuckets.set(key, NetWire.gate(key, "host"));
@@ -790,7 +793,7 @@ const NetPlay = (function () {
       }
       // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
       // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
-      // so the owner reports its total (`pen`, lapRecord-bounded). Kept here; endRace adopts it
+      // so the owner reports its total (`pen`, LAP-row-bounded). Kept here; endRace adopts it
       // (ownerPenalty) before classify, and netOrder republishes it. A penalty only grows.
       if (role === "host" && fr && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
         fr.car._nPen = d.pen; fr.car._nPenWhy = d.pw || null;
