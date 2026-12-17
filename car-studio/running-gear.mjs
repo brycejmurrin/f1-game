@@ -48,6 +48,19 @@ const bandColours = new Map([
   ['white', [1,1,1]]
 ]);
 
+// Keep the native tyre scuff, groove depth and front flat spot. Dust settles
+// most heavily on the inner barrel, leaving the lettering and tyre band clean.
+function brakeDust({pos,col},rim,front) {
+  for (let i=0;i<pos.length;i+=3) {
+    const r=Math.hypot(pos[i+1],pos[i+2])/rim;
+    if (r>1) continue;
+    const dust=(front ? .47 : .32)*(1-.65*r*r);
+    col[i]+=(.105-col[i])*dust;
+    col[i+1]+=(.084-col[i+1])*dust;
+    col[i+2]+=(.073-col[i+2])*dust;
+  }
+}
+
 export function runningGear(api,id,spec,parked,parts) {
   const gt=id==='GT', junior=id==='F3';
   const kit=api.wheelKit;
@@ -59,20 +72,42 @@ export function runningGear(api,id,spec,parked,parts) {
   // A single compound band like the F1 defaults. Split lettering, guards
   // and sidewall rings belong to the selected tyre or livery.
   const tyre={bandWidth:.065,...fitted.tyres};
-  const style={spokes:gt?6:junior?8:5,spokeSplit:!junior,gunNut:true,tape:true,...fitted.wheels};
+  const style={spokeSplit:!junior,gunNut:true,tape:true,...fitted.wheels};
+  // A zero spoke count delegates the open face to the tyre or class.
+  if (!style.spokes && !tyre.spokes && !style.cover && !tyre.cover) style.spokes=gt?6:junior?8:5;
   const rimColour=rimColours.get(api.profile?.rim) || tint.rim || style.rim || brakes.rim || rim;
   const bandColour=bandColours.get(api.profile?.band) || tyre.band || band;
   const axles=[];
   for (const front of [true,false]) {
     const [z,track,y,width]=front?spec.front:spec.rear;
-    const {rotating,fixed}=kit.buildWheelLayers(width,bandColour,
-      tint.cal||brakes.cal||[.78,.19,.07],rimColour,false,
-      tyre,{...brakes,rotorScale:(junior ? .92 : 1)*(brakes.rotorScale||1)},
-      style,tint.ink,tint.surf,1);
-    for (const layer of [rotating,fixed]) fit(layer,y,spec.rim*.0127,kit.AXLES.wheelY,tyre.sipes);
+    const bead=spec.rim*.0127;
+    const hardware=gt ? brakes : {
+      rotor:junior?1:2, discFace:junior?1:2, caliper:junior?1:2,
+      caliperPos:front ? 4.6 : 1.7, ...brakes,
+      rotorScale:(junior ? .97 : 1.27)*(front?1:.91)*(brakes.rotorScale||1)
+    };
+    function build(wear) {
+      const layers=kit.buildWheelLayers(width,bandColour,
+        tint.cal||brakes.cal||[.78,.19,.07],rimColour,false,
+        tyre,hardware,style,tint.ink,tint.surf,api.rival ? 0 : 1,wear);
+      fit(layers.rotating,y,bead,kit.AXLES.wheelY,tyre.sipes);
+      if (wear&1) brakeDust(layers.rotating,bead,front);
+      return layers;
+    }
+    const {rotating,fixed}=build(0);
+    fit(fixed,y,bead,kit.AXLES.wheelY,tyre.sipes);
+    // At most four front and two rear variants, shared across both sides.
+    // Use the same quality gate and thresholds as CarWheels' player path.
+    const variants=[rotating];
+    function tread(c) {
+      if (api.rival || (typeof GfxQuality!=='undefined' && !GfxQuality.feature('tyreWearVisual'))) return rotating;
+      const worn=((front?c.tyreWearF:c.tyreWearR) ?? c.tyreWear)>=.5;
+      const wear=Number(worn)+(front && c.flatSpot>=.18 ? 2 : 0);
+      return variants[wear] ??= build(wear).rotating;
+    }
     for (const x of [-track,track]) {
-      for (const layer of [rotating,fixed]) attach(parked,layer,x,y,z);
-      axles.push({front,x,y,z,rotating,fixed});
+      if (parked) for (const layer of [rotating,fixed]) attach(parked,layer,x,y,z);
+      axles.push({front,x,y,z,rotating,fixed,tread});
     }
   }
   return axles;
