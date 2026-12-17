@@ -98,7 +98,7 @@ To the session `node tools/ci/brief.mjs send orchestrator` resolves; nothing on 
 | ownerless with a blocker, red or conflict; shipped with no sentinel (§HOW 4) | `SHEPHERD-BLOCK #<n> <sha7>: <one line>` |
 | a label it may not add | `NEEDS config-ok\|ratchet-raise #<n> <sha7>` |
 | a classifier or hook denial | the denial, verbatim (never re-word and retry) |
-| STOP AT (`start+160k`, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD rotate` and the path of `scratch/reviewer/state.json` (no PR list: the successor reads the board) |
+| STOP AT (`start+120k`; a batch shepherd ends after one cycle and never rotates, [rotation.md](../../dispatcher/references/rotation.md)) | `SHEPHERD done` and the path of `scratch/reviewer/state.json` |
 
 ## HOW
 
@@ -120,9 +120,9 @@ messages while they run, and act on each result when its completion notification
 
 `node tools/ci/child-health.mjs --triggers <list_triggers>` prints `SHEPHERD-IDLE <id>` for a live
 `apex:task-pr-shepherd*` session that is disconnected or quiet over 60 min with no pending `send_later` or routine:
-send it `SHEPHERD cycle` (wakes it); no turn within 10 min → relaunch from §Launch. `SHEPHERD-NONE` (an open draft and
-no live shepherd): launch the SESSION from §Launch, never agent `shepherd-pass` in its place. Record its id as a
-`shepherd: session_…` line in your ```orchestrator block. Until 2026-12-26 the tools also read the old tag
+send it `SHEPHERD cycle` (wakes it); no turn within 10 min → relaunch from §Launch (a batch shepherd only: there is no
+standing seat, D-087). `SHEPHERD-NONE` (an open draft and no live shepherd) is the event-driven pass: run agent
+`shepherd-pass` on that draft (§Event-driven pass), never a session launch. A `shepherd: session_…` line in your orchestrator block names only a live batch shepherd. Until 2026-12-26 the tools also read the old tag
 `apex:task-pr-review-ship` and a `reviewer:` line (the 2026-12-12 rename's one rotation of back-compat).
 
 ## Launch
@@ -134,7 +134,7 @@ notifications). Render it, never hand-paste it: save the spec below as `scratch/
 <k>`, [SKILL.md](../SKILL.md) §Session names) to create_session. brief.mjs gives the `pr-shepherd` role (a one-off
 `pr-reviewer` review brief is a different, count-first role) its own line (`SHEPHERD_LINE`: load skill `fleet`, then
 this page), neither the survey line nor `SHIP:`, and no count-first step (its subagents count). The model is
-inherited on purpose: it judges ship vs blocker on other sessions' PRs; its subagents run sonnet. Rotation: at STOP AT
+inherited on purpose: it judges ship vs blocker on other sessions' PRs; its subagents run sonnet. Rotation (retired by D-087; a batch shepherd ends after one cycle, so this applies to none): at STOP AT
 send `SHEPHERD rotate`; the orchestrator launches the next slug (`pr-shepherd-<k>`) with the saved state and no
 candidate or adopt list (its first §HOW 1 cycle reads the board, #12309), and the predecessor's chain is cancelled (it deletes its own `send_later`, then stops).
 
@@ -148,7 +148,7 @@ candidate or adopt list (its first §HOW 1 cycle reads the board, #12309), and t
   "state": "reviewed heads: scratch/reviewer/state.json (none yet)",
   "stopAndTell": "a classifier or hook denial, a head that moved under you, STOP AT",
   "forbidden": ["every repo source path", "the config-ok, ratchet-raise, hold and priority labels", "cancelling, re-running or dispatching an Actions run", "subscribe_pr_activity", "flipping or labelling a PR whose owner reads working"],
-  "report": ["a SHEPHERD cycle line when something happened", "SHEPHERD-BLOCK", "NEEDS", "UNOWNED after each ship", "a denial", "you reach STOP AT (SHEPHERD rotate)"],
+  "report": ["a SHEPHERD cycle line when something happened", "SHEPHERD-BLOCK", "NEEDS", "UNOWNED after each ship", "a denial", "you reach STOP AT (SHEPHERD done)"],
   "subagents": "pr-reviewer and finding-verifier, read-only, up to 4 in parallel per cycle",
   "stopAt": "start+120k",
   "tip": { "state": "green" }

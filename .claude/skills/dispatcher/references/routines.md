@@ -79,8 +79,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
    `→` says (`SENTINEL-NONE` is a session launch, never the `-pass` agent; `SHEPHERD-NONE` is the `shepherd-pass` run, D-087) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
-   launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
-   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and tell Bryce. Read each live worker; archive a
+   launch the successor now for a sentinel (its page §Rotation); a batch shepherd never rotates (it ends after one cycle). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board (no message to Bryce, rotation.md). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
