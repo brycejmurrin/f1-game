@@ -1209,13 +1209,13 @@ test("setPreset applies all five fields past a throwing listener, in ONE listene
 // (an F1 save loads unchanged), each class reads and writes "<F1 key>.<class>", a reload (a fresh VM on the same store) keeps every class's choice,
 // and the rows that do not dress a class car hide for it. No browser (~0.1 s).
 
-function loadClassOpts(store, cls, camTune = { classCar() {} }) {
+function loadClassOpts(store, cls, camTune = { classCar() {} }, search = "") {
   const box = { cls };
   const ctx = vm.createContext({
     Math, JSON, Object, Array, Number, console, CamTune: camTune,
     GameStore: { store: { raw: (k) => (store.has(k) ? store.get(k) : null), rawSet: (k, v) => { store.set(k, v); return true; } } },
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
-    location: { search: "" },
+    location: { search },
   });
   vm.runInContext(read("js/camera/cockpit-opts.js") + "\n;this.CockpitOpts = CockpitOpts;", ctx, { filename: absSrc("js/camera/cockpit-opts.js") });
   // The lazy half lands later (the class picker's door), so its DOM arrives after CockpitOpts has booted headless.
@@ -1332,4 +1332,33 @@ test("CamTune's CAR scope keys a class car as <team>.<class> and F1 as the bare 
   assert.equal(T.context().track, "monza");
   box.cls = "F2";
   assert.equal(T.context().car, "mclaren.F2");
+});
+
+test("?turnchase= overrides a class car's TURN CHASING as it does F1's, and never writes a key", () => {
+  const store = new Map([["apex26.cockpitTurnChaseLead.GT", "0.6"]]);
+  const { opts } = loadClassOpts(store, "GT", undefined, "?turnchase=off");
+  assert.equal(opts.carClass(), "GT");
+  assert.equal(opts.turnChaseLead(), 0);
+  assert.equal(store.get("apex26.cockpitTurnChaseLead.GT"), "0.6");
+});
+
+test("css/settings.css hides exactly the rows a class car does not have, inside its layer", () => {
+  const css = read("css/settings.css");
+  const at = css.indexOf("/* CLASS CARS (#12898");
+  const end = css.indexOf("} /* @layer components */", at);
+  assert.equal(at > 0 && end > at, true, "the class rules sit inside @layer components");
+  const rules = css.slice(at, end);
+  const ids = (re) => new Set([...rules.matchAll(re)].flatMap((m) => m[1].split(/,\s*/)));
+  const any = ids(/body\[data-car-class\] :is\(([^)]*)\)/g);
+  const gt = ids(/body\[data-car-class="GT"\] :is\(([^)]*)\)/g);
+  const missing = (set, want) => want.filter((id) => !set.has(id));
+  // The F1-only option rows are the ones cockpit-class.js says do not apply to a class car.
+  const { cc } = loadClassOpts(new Map(), "F2");
+  const f1Only = ["wheel", "body", "seat", "halo", "preset"];
+  assert.deepEqual(f1Only.filter((n) => cc.applies(n, "F2")), []);
+  assert.deepEqual(missing(any, ["#pm-ckpreset", "#pm-ckwheel", "#pm-ckbody", "#pm-ckseat", "#pm-halo", "#ckpreview", "#pm-last-lap-energy", "#pm-energy-forecast"]), []);
+  assert.deepEqual([cc.applies("interior", "GT"), cc.applies("interior", "F3")], [false, true]);
+  assert.deepEqual(missing(gt, ["#pm-ckint", "#pm-ckint + p", "#pm-aero", "#pm-aero + p"]), []);
+  const dom = read("index.html") + read("js/camera/cockpit-opts.js") + read("js/camera/cockpit-preview.js");
+  assert.deepEqual([...any, ...gt].filter((s) => !s.includes("+") && dom.indexOf('"' + s.slice(1) + '"') < 0), [], "every hidden id is real DOM");
 });

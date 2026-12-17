@@ -780,13 +780,13 @@ function apply(mode, eye, tgt, fov) {
   return fo ? clamp(fov + fo, Math.min(fov, FOV_MIN), Math.max(fov, FOV_MAX)) : fov;
 }
 
-return { CAM_TUNE_DEFS, COMFORT_DEFS, PRESETS, FOV_MIN, FOV_MAX, SHARE_MAGIC,
+return { CAM_TUNE_DEFS, COMFORT_DEFS, PRESETS, FOV_MIN, FOV_MAX, GLOBAL_MODE, SHARE_MAGIC,
          MAX_SHARE_CHARS, MAX_DECODED_BYTES,
          KEY, KEY_GLOBAL, KEY_COMFORT,
-         apply, aim, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, cornerLead, cornerHang,
+         apply, aim, values, get, editorValue, clearField, getModeOnly, getGlobal, getScoped, stored, storedScoped, cornerLead, cornerHang,
          exportEdits, exportPack,
          set, setGlobal, setScoped, reset, resetGlobal, resetScoped, resetAll,
-         count, countGlobal, countScoped, tunedModes, load, loadGlobal, loadTrack, loadCar, persist,
+         count, countGlobal, countScoped, tunedModes, load, loadGlobal, loadComfort, loadTrack, loadCar, persist,
          setContext, bindContext, classCar: (fn) => { _classCar = fn; }, context, comfortGet, comfortSet, comfortGetScoped, comfortSetScoped, fovBias, speedFov, bob, rollLean,
          shakeOffset, buzzAmp, rollTarget,
          copyFrom, applyToAllModes, applyPreset,

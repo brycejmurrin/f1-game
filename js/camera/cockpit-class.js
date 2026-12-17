@@ -37,7 +37,11 @@ function lead(n) {
   const c = cls();
   if (!c) return undefined;
   if (n !== undefined) leads[c] = n;
-  return leads[c] ??= CockpitOpts.parseLead(GameStore.store.raw(CockpitOpts.KEY_LEAD + "." + c), null) ?? DEFAULTS[c].lead ?? CockpitOpts.LEAD_DEFAULT;
+  return leads[c] ??= CockpitOpts.parseLead(null, urlLead()) ?? CockpitOpts.parseLead(GameStore.store.raw(CockpitOpts.KEY_LEAD + "." + c), null) ?? DEFAULTS[c].lead ?? CockpitOpts.LEAD_DEFAULT;
+}
+// ?turnchase= overrides every car's TURN CHASING for the session, as it does F1's (CockpitOpts.readLead).
+function urlLead() {
+  try { const q = /[?&]turnchase=([^&]*)/i.exec(location.search); return q ? decodeURIComponent(q[1]) : null; } catch (_) { return null; }
 }
 function carKey(team) { const c = cls(); return c ? carKeys[c + team] ??= team + "." + c : team; }
 

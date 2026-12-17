@@ -1102,7 +1102,7 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     const base = new URL("car-studio/", document.baseURI);
     // The per-class cockpit scope (#12898, js/camera/cockpit-class.js) lands beside the class picker; a miss keeps F1's.
     Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
-      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], []).catch(() => 0)])
+      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], [], { strict: true }).catch(() => 0)])
       .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.install(modelBay, G.dashKph, {
         previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
         setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
