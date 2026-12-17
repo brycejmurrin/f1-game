@@ -86,16 +86,27 @@ test("braking slows faster than coasting, both slower than throttle", async () =
 test("driving onto the grass bleeds speed", async () => {
   await startRace();
   const a = g.apex;
+  // Start BELOW vTop at 40 m/s with a tarmac control: from 80 m/s `v1 < v0`
+  // held on tarmac too, so the old test passed with no grass drag at all
+  // (#13155 m2). October VM: tarmac 40 → 42.9, grass 40 → 27.6.
+  const run = (x) => {
+    a.jump(0.0, 40, x);
+    a.setInput({ steer: 0, throttle: true });
+    const v0 = a.probe().speed;
+    for (let i = 0; i < 60; i++) a.step(1 / 60, 1);
+    const v1 = a.probe().speed;
+    const offroad = a.world({ detail: "full" }).physics.offroad;
+    a.clearInput();
+    return { v0, v1, offroad };
+  };
   // x = −14: the grass. +14 at Monza s = 0 is the PIT LANE (Tracks.inPitLane), tarmac with no grass drag.
-  a.jump(0.0, 80, -14);
-  a.setInput({ steer: 0, throttle: true });
-  const v0 = a.probe().speed;
-  for (let i = 0; i < 60; i++) a.step(1 / 60, 1);
-  const v1 = a.probe().speed;
-  const offroad = a.world({ detail: "full" }).physics.offroad;
-  a.clearInput();
-  assert.equal(offroad, true);   // really on the grass, not the pit lane
-  lt(v1, v0);     // grass drag dominates throttle
+  const grass = run(-14);
+  const tarmac = run(0);
+  assert.equal(grass.offroad, true);    // really on the grass, not the pit lane
+  assert.equal(tarmac.offroad, false);  // the control is on the road
+  gt(tarmac.v1, tarmac.v0);             // below vTop, throttle gains speed on tarmac
+  lt(grass.v1, grass.v0);               // grass drag dominates throttle
+  lt(grass.v1, tarmac.v1 - 8, `grass ${grass.v1.toFixed(1)} must end well below tarmac ${tarmac.v1.toFixed(1)}`);
 });
 
 test("steering is speed-sensitive: a tighter line at low speed than high", async () => {
