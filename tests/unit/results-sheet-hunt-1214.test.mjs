@@ -133,3 +133,30 @@ test("a guest's YOUR RACE ★ follows the host's classification, not the local r
   verdict[0] = { d: "a", t: 0, p: 0, lap: 3, r: "gearbox" };
   assert.equal(best(card(netPlay)), "BEST 1:20.000 ★", "host retired 'a': the player's lap is the fastest classified one");
 });
+
+test("DSQ and DNF rows read ResultsStory's out label, unchanged (#13248)", () => {
+  const mk = (id, extra = {}) => ({ driverId: id, code: id.toUpperCase().repeat(3), name: id, team, best: 80,
+    finished: true, lap: 5, finishT: 400, penalty: 0, gridPos: 1, ...extra });
+  const cars = [mk("w"), mk("r", { retired: true, dnf: "engine", finished: false, lap: 2, finishT: 0 }),
+    mk("p", { isPlayer: true, dsq: "one dry compound" })];
+  const h = boot({ cars });
+  h.G.player = cars[2];
+  h.api.buildResults(cars.slice());
+  const pts = [];
+  const walk = (el) => { if (el.classList && el.classList.contains("res-pts")) pts.push(el.textContent); for (const c of el.children || []) walk(c); };
+  walk(h.els.resultsTable);
+  const outs = (cells) => cells.filter((t) => !/pts$/.test(t)).sort();
+  assert.deepEqual(outs(pts), ["DNF", "DSQ"], "the retired car reads DNF, the disqualified one DSQ: " + JSON.stringify(pts));
+  const card = h.els.resultsTable.children.find((e) => e.classList.contains("res-personal"));
+  assert.equal(card.children[0].textContent, "YOUR RACE · DSQ");
+  assert.equal(vm.runInContext("ResultsStory.outLabel('engine')", h.ctx), "DNF", "the one rule lives in ResultsStory");
+  // A guest reads the host's reason (dnfOf's e.r): a host DSQ reads DSQ in the points cell too.
+  const verdict = [{ d: "w", t: 400, p: 0, lap: 5, r: 0 }, { d: "r", t: 0, p: 0, lap: 2, r: "DSQ — one dry compound" }, { d: "p", t: 401, p: 0, lap: 5, r: 0 }];
+  cars[2].dsq = null; cars[1].retired = false; cars[1].finished = true;
+  const g = boot({ cars, netPlay: { active: () => true, ownsClassification: () => false, peerResult: () => verdict } });
+  g.G.player = cars[2];
+  g.api.buildResults(cars.slice());
+  const gpts = []; const gwalk = (el) => { if (el.classList && el.classList.contains("res-pts")) gpts.push(el.textContent); for (const c of el.children || []) gwalk(c); };
+  gwalk(g.els.resultsTable);
+  assert.deepEqual(outs(gpts), ["DSQ"], "the host's DSQ reason reads DSQ: " + JSON.stringify(gpts));
+});
