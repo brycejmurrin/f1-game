@@ -15,7 +15,7 @@
 //    rebuilt at once on the same base, crediting the test groups the red run already passed that the culprit did not
 //    route (D-045's first-attempt-green rule), so only the culprit-touched and failed groups re-run.
 //
-// Constants come from the Step 0 window (docs/notes/MERGE-TRAIN-2026-11-18.md §Dynamic sizing; `train-replay.mjs stats`).
+// Constants come from the Step 0 window (docs/notes/TRAIN-SIZE-2026-12-17.md; `train-replay.mjs stats`).
 import { bisectAccept, bisectMode, TRAIN_MAX } from "./merge-train.mjs";
 
 /** Path classes, riskiest first: a car's class is the riskiest class any of its files falls in. */
@@ -37,11 +37,13 @@ export function carClass(files) {
   return PATH_CLASSES.find((k) => got.has(k)) || "other";
 }
 
-/** The Step 0 prior (7 days to 2026-12-17; the table is in the notes): per-car-head red rate by class, the median
- *  diff size in lines, and how steeply size scales risk (risk ∝ (lines / median) ^ sizeExp, clamped ×0.5..×2). */
+/** The Step 0 prior (420 trains, 2026-12-10 19:00Z → 2026-12-17 19:31Z; docs/notes/TRAIN-SIZE-2026-12-17.md):
+ *  per-car-head red rate by class (js 42/823, tools 21/348, tests 6/66, prose 1/28; "other" saw 0/6, too few heads
+ *  to call it safe, so it takes the pooled 70/1271 ≈ 0.056), the median diff size in lines (84, the js median: js
+ *  is 65% of heads), and how steeply size scales risk (risk ∝ (lines / median) ^ sizeExp, clamped ×0.5..×2). */
 export const DEFAULT_STATS = Object.freeze({
-  rate: Object.freeze({ js: 0.13, tools: 0.1, tests: 0.08, other: 0.06, prose: 0.02 }),
-  medianLines: 120,
+  rate: Object.freeze({ js: 0.051, tools: 0.06, tests: 0.091, other: 0.056, prose: 0.036 }),
+  medianLines: 84,
   sizeExp: 0.25,
 });
 /** Risk bounds: no car is free, none is certain. */
@@ -72,8 +74,9 @@ export function fitStats(cars, { prior = DEFAULT_STATS, k = 10 } = {}) {
 
 /** The default hazard budget per train. N cars of hazard h land N·e^(−Nh) per CI cycle when a red costs the whole
  *  cycle, best at Nh = 1 (P(green) ≈ 0.37: TRAIN_MAX 8 at the 2026-12-11 rate 0.105 sat there). Eject and continue
- *  makes a red with one culprit cost only the re-run share of a cycle, which moves the optimum up; the replay over
- *  the Step 0 window picked this value (notes §Dynamic sizing). */
+ *  makes a red with one culprit cost only the re-run share of a cycle, which moves the optimum up. The Step 0 replay
+ *  ran at 1.0 (≈ 19 median js cars at 0.051, so PACK_MAX binds first on a deep queue): eject + 3 trains in flight
+ *  cut time-to-land p90 309 → 165 min (docs/notes/TRAIN-SIZE-2026-12-17.md). */
 export const DEFAULT_BUDGET = 1.0;
 /** Hard floor and ceiling on cars per train, whatever the budget says. */
 export const PACK_MIN = 2, PACK_MAX = 20;
@@ -95,9 +98,10 @@ export function packTrain(cands, { budget = DEFAULT_BUDGET, min = PACK_MIN, max 
   return { cars, rest: list.slice(cars.length), hazard: +sum.toFixed(4), pGreen: +Math.exp(-sum).toFixed(4) };
 }
 
-/** Stack depth bounds: 1 is today's single stacked screen; 3 is the most the runner budget was measured to carry. */
+/** Stack depth bounds (trains stacked ON the open one): 1 is today's single stacked screen; the default 2 under a
+ *  3-run budget is the replay's "stack 3" row (train-replay simulate counts every train in flight). */
 export const STACK_DEPTH = 2, STACK_DEPTH_MAX = 3;
-/** Train CI runs in flight at once (open + stacked) the runners carry without queueing the other PRs' CI (Step 0). */
+/** Train CI runs in flight at once (open + stacked) the runners carry without queueing the other PRs' CI. */
 export const RUNNER_BUDGET = 3;
 
 /** Plan the speculative trains stacked on an open train. `open`: { pr, cars:[{pr}], verdict } with verdict "running"

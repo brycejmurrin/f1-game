@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
-import { execFile } from "node:child_process";
+import { ghExecAsync } from "../lib/gh-cli.mjs";
 import { REPO } from "./github-api.mjs";
 import { trainManifest, trainResult, TRAIN_PREFIX, TRAIN_MAX } from "./merge-train.mjs";
 import { PATH_CLASSES, carClass, carRisk, fitStats, packTrain, DEFAULT_BUDGET } from "./train-size.mjs";
@@ -40,11 +40,11 @@ export function trainRow(p) {
 }
 
 /** One REST GET through `gh api`, async, so the per-car reads run side by side (one sync read is ~1.3 s here). */
-export function ghGet(pathQs) {
-  return new Promise((resolve) => execFile("gh", ["api", `repos/${REPO}/${pathQs}`], { maxBuffer: 64 << 20 }, (err, out, errOut) => {
-    if (err) return resolve({ error: String(errOut || err.message).trim().split("\n")[0] });
-    try { resolve({ json: JSON.parse(out) }); } catch { resolve({ error: "bad JSON" }); }
-  }));
+export async function ghGet(pathQs) {
+  let out;
+  try { ({ stdout: out } = await ghExecAsync(["api", `repos/${REPO}/${pathQs}`], { maxBuffer: 64 << 20 })); }
+  catch (err) { return { error: String(err?.stderr || err?.message || err).trim().split("\n")[0] }; }
+  try { return { json: JSON.parse(out) }; } catch { return { error: "bad JSON" }; }
 }
 /** Run `fn` over `items`, `width` at a time, in order of results. */
 export async function pool(items, width, fn) {
