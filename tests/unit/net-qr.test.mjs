@@ -213,6 +213,7 @@ for (const oldResult of ["resolve", "reject"]) {
       navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
       setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
       clearInterval(id) { intervals.delete(id); },
+      setTimeout() { return 0; }, clearTimeout() {},   // detect() timeouts never fire here
     });
     vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
     const sc = context.Scan.create();
@@ -265,6 +266,7 @@ test("a BarcodeDetector whose detect() always rejects falls back to jsQR after t
     jsQR: () => { jsqrCalls++; return { data: "APEX1.s.FALLBACK" }; },
     setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
     clearInterval(id) { intervals.delete(id); },
+    setTimeout() { return 0; }, clearTimeout() {},   // detect() timeouts never fire here
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
   const sc = context.Scan.create();
@@ -307,6 +309,7 @@ test("a failed jsQR load mid-fallback keeps the detector, decodes nothing meanwh
     },
     setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
     clearInterval(id) { intervals.delete(id); },
+    setTimeout() { return 0; }, clearTimeout() {},   // detect() timeouts never fire here
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
   const sc = context.Scan.create();
@@ -328,5 +331,54 @@ test("a failed jsQR load mid-fallback keeps the detector, decodes nothing meanwh
     assert.equal(detects, 35, "the restored detector keeps scanning");
     assert.equal(scripts.length, 1, "no re-inject every threshold");
     assert.equal(warns.length, 1, "no re-log");
+  } finally { sc.stop(); }
+});
+
+// #12889: a detect() that never settles must not hold the in-flight gate
+// forever: each one times out as a failure, and the run of them falls back.
+test("a BarcodeDetector whose detect() never settles times out and falls back to jsQR", async () => {
+  const intervals = new Map(), timeouts = new Map(), got = [];
+  let timerId = 0, detects = 0, jsqrCalls = 0;
+  const context = vm.createContext({
+    Log: { info() {}, warn() {} },
+    window: { BarcodeDetector: class {
+      static async getSupportedFormats() { return ["qr_code"]; }
+      detect() { detects++; return new Promise(() => {}); }
+    } },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } },
+    document: {
+      head: { appendChild() {} },
+      createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }) }) }),
+    },
+    jsQR: () => { jsqrCalls++; return { data: "APEX1.s.UNSTUCK" }; },
+    setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
+    clearInterval(id) { intervals.delete(id); },
+    setTimeout(fn, ms) { timeouts.set(++timerId, { fn, ms }); return timerId; },
+    clearTimeout(id) { timeouts.delete(id); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/net/scan.js"), "utf8") + ";globalThis.Scan=NetScan", context, { filename: absSrc("js/net/scan.js") });
+  const sc = context.Scan.create();
+  const video = { videoWidth: 4, videoHeight: 4, srcObject: null, setAttribute() {}, play: async () => {} };
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = async () => { for (const fn of [...intervals.values()]) fn(); await flush(); };
+  const expire = async () => { const due = [...timeouts.entries()]; timeouts.clear(); for (const [, t] of due) t.fn(); await flush(); };
+  try {
+    assert.equal((await sc.start(video, (t) => got.push(t))).ok, true);
+    await tick();
+    assert.equal(detects, 1);
+    for (let i = 0; i < 5; i++) await tick();
+    assert.equal(detects, 1, "the hung detect() still gates new calls until it times out");
+    assert.equal(timeouts.size, 1, "one timeout per in-flight detect()");
+    assert.ok([...timeouts.values()][0].ms <= 2000, "the timeout is ~2 s");
+    for (let i = 0; i < 9; i++) { await expire(); await tick(); }
+    assert.equal(sc.decoder(), "barcode", "below the threshold the detector is kept");
+    await expire();                                     // the 10th timeout
+    assert.equal(sc.decoder(), "jsqr", "ten timeouts drop the hung detector");
+    assert.equal(detects, 10, "one detect() per timeout, never stacked");
+    await tick();
+    assert.equal(jsqrCalls, 1);
+    assert.deepEqual(got, ["APEX1.s.UNSTUCK"], "the jsQR fallback decodes the frame");
+    assert.equal(sc.active(), false);
+    assert.equal(timeouts.size, 0, "no timeout outlives the scan");
   } finally { sc.stop(); }
 });

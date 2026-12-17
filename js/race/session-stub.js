@@ -8,7 +8,7 @@
 var Reliability = {
   _stub: true,
   TIER_RISK: [0.04, 0.055, 0.075, 0.10, 0.12],
-  REASONS: ["engine", "gearbox", "accident"],
+  REASONS: ["engine", "engine", "gearbox", "gearbox", "accident"],
   isLevel: (v) => v === "off" || v === "low" || v === "real",
   arm: (cars) => cars,
   plan: () => [],

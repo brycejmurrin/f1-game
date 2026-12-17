@@ -218,6 +218,10 @@ function refreshStoredContext() {
   const team = store.get("team", 2);
   _storedContext.car = Number.isInteger(team) && list && list[team] ? list[team].id : null;
 }
+// A class car (F2/F3/GT, #12898) keeps its own CAR overrides: js/camera/cockpit-class.js maps the team id to
+// "<team>.<class>" through classCar; F1 keeps the bare team id.
+/** @type {((team: string) => string) | null} */
+let _classCar = null;
 const _ctxOut = { track: null, car: null };   // shared: scopeKey reads it a dozen times a chase frame; the public context() copies
 function contextShared() {
   const live = (_readContext ? _readContext() : _context) || {};
@@ -228,7 +232,7 @@ function contextShared() {
     if (!_readContext || !track) track = _storedContext.track || track;
     if (!_readContext || !car) car = _storedContext.car || car;
   }
-  _ctxOut.track = track; _ctxOut.car = car;
+  _ctxOut.track = track; _ctxOut.car = car && _classCar ? _classCar(car) : car;
   return _ctxOut;
 }
 function context() { return { ...contextShared() }; }
@@ -281,8 +285,10 @@ function values(mode) {
 function get(mode, id) {
   const d = DEF_BY_ID[id];
   if (!d) return 0;
-  const layers = [scopedMode("track", mode), scopedMode("car", mode), _store[mode], _global];
-  for (const layer of layers) if (layer && typeof layer[id] === "number") return layer[id];
+  for (let i = 0; i < 4; i++) {   // track > car > mode > global (#12886)
+    const l = i < 2 ? scopedMode(i ? "car" : "track", mode) : i < 3 ? _store[mode] : _global;
+    if (l && typeof l[id] === "number") return l[id];
+  }
   return d.def;
 }
 function getModeOnly(mode, id) {
@@ -783,7 +789,7 @@ return { CAM_TUNE_DEFS, COMFORT_DEFS, PRESETS, FOV_MIN, FOV_MAX, GLOBAL_MODE, SH
          exportEdits, exportPack,
          set, setGlobal, setScoped, reset, resetGlobal, resetScoped, resetAll,
          count, countGlobal, countScoped, tunedModes, load, loadGlobal, loadComfort, loadTrack, loadCar, persist,
-         setContext, bindContext, context, comfortGet, comfortSet, comfortGetScoped, comfortSetScoped, fovBias, speedFov, bob, rollLean,
+         setContext, bindContext, classCar: (fn) => { _classCar = fn; }, context, comfortGet, comfortSet, comfortGetScoped, comfortSetScoped, fovBias, speedFov, bob, rollLean,
          shakeOffset, buzzAmp, rollTarget,
          copyFrom, applyToAllModes, applyPreset,
          importModes, importGlobal, importComfort, importTracks, importCars, importPack, importText,

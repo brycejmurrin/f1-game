@@ -52,7 +52,7 @@ function paceFromSliderV2(v) { return v <= 5 ? 0.5 + (v - 1) * 0.125 : 1.0 + (v 
 // 2.94 % — five hundredths of a percentage point, against a slider whose steps
 // are 6 %.
 const PACE_V2_TO_V3 = (() => {
-  const m = {};
+  const m = Object.create(null); // no inherited keys: "constructor" is no v2 pace (#12883)
   for (let o = 1; o <= 10; o++) {
     let best = PACE_MIN, bd = Infinity;
     for (let n = PACE_MIN; n <= PACE_MAX; n++) {

@@ -21,8 +21,8 @@ test("updateCar incident early-out refreshes rpm like net-owned rivals", () => {
   const idx = gameSrc.indexOf("if (incidentSim.owns(c))");
   assert.ok(idx > 0, "incident takeover early-out present");
   const line = gameSrc.slice(idx, idx + 160);
-  assert.match(line, /c\.rpm = rpmFor\(c\.gear \|\| 1, Math\.max\(0, c\.speed \|\| 0\)\)/,
-    "incident path must set rpm before return (same contract as netPlay.owns)");
+  assert.match(line, /c\.rpm = drive \? drive\.rpm\(c, vTop\(\), IDLE_RPM, MAX_RPM\) : rpmFor\(c\.gear \|\| 1, Math\.max\(0, c\.speed \|\| 0\)\)/,
+    "incident path must refresh class RPM with the regular F1 fallback before returning");
 });
 
 test("incident-owned car: rpm tracks speed each tick, not a stale crossing note", async () => {

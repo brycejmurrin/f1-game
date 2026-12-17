@@ -69,7 +69,7 @@ async function hostLobby(game) {
   const built = { promise: null };
   context.NetSession = { create: () => {
     const h = new Map();
-    const s = { onEvent(t, fn) { h.set(t, fn); return s; }, onState() { return s; }, onClose() { return s; },
+    const s = { onEvent(t, fn) { h.set(t, fn); return s; }, onSnapshot() { return s; }, onClose() { return s; },
       sendEvent() { return true; }, deliver(t, d) { const fn = h.get(t); if (fn) fn(d); }, pump() {}, close() {}, clearHandlers() {} };
     sessions.push(s); return s;
   } };

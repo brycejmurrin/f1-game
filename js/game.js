@@ -1219,7 +1219,11 @@ function careerFitted(teamId) {
 // Career fits stay with the owned car. Free-play models have independent
 // builds in the existing parts namespace, including garage export and reset.
 // classOn() (below) keeps Time Trial, championships, daily and netplay on the F1 set.
-const garageBuild = { model: "" };
+const garageBuild = { model: "", grid: null, prepare() {
+  this.grid?.release();
+  this.grid = player?.tyreBaseMods?.drive && !duelOn() && !drills?.active() ?
+    raceModel()?.series?.start(cars, player, isChampionship(), isTimeTrial()) : null;
+} };
 function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
 }
@@ -2615,7 +2619,7 @@ async function startRaceBody() {
   // duelMode is NOT cleared: it is a race SETTING like difficulty or tyre wear,
   // chosen on the settings sheet and meant to stick until the player changes it.
   const aeroDrill = drills?.active(); practiceMode = !!aeroDrill;
-  releaseFieldScratch(); makeCars(); rlap("makeCars");
+  releaseFieldScratch(); makeCars(); garageBuild.prepare(); rlap("makeCars");
   coach.reset(); PerfGov.resetFrameStats();
   if (aeroDrill) {
     cars = drills.field(cars, player);
@@ -2952,7 +2956,7 @@ const endSheets = {
     qualiSheet.open(quali.rows(), qualifyingStartPosition(), qualiNet.provisional());
     qualiNet.refreshQualiGate();
   },
-  tt() { buildTTResults(); ttGarageDoor(false); Screens.go("results"); },
+  tt() { buildTTResults(); garageBuild.grid?.report(); ttGarageDoor(false); Screens.go("results"); },
 };
 
 function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "count") return;   // one settlement per session; quitting (#7891): settled silently, no jingle, sheet or wrap-up
@@ -3058,6 +3062,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: scored() is stale after a season save conflict
+  if (!quitting && !isPractice()) garageBuild.grid?.finish(order, track.def);
   if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
   if (!quitting) announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
@@ -3498,7 +3503,7 @@ const onboard = Onboard.create(G),
 // Results / TT-leaderboard / standings DOM builders (js/ui/results-sheet.js).
 const { buildResults, buildTTResults, buildStandings, buildChampion, quali: qualiSheet } = GameResults.create(G);
 // In-race HUD + minimap (js/ui/hud.js).
-const hud = GameHud.create(G);
+const hud = GameHud.create(G, garageBuild);
 const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
@@ -3528,7 +3533,7 @@ _pitCrewDrawn = pitCrewDrawn;   // __apex.pit() reads G.pitCrewDrawn to prove th
 // (js/garage/setup-camera.js). Constructed HERE rather than with the other
 // panels further down: CustomTeam.create() takes spMeshBust as a value, so
 // the module has to exist by then.
-const setupCam = SetupCamera.create(G, { resolveLivery, partsVisualKey, drawAeroFlaps, setModelPaint, openPaint,
+const setupCam = SetupCamera.create(G, { factoryLivery, resolveLivery, partsVisualKey, drawAeroFlaps, setModelPaint, openPaint,
   prepareExterior: async (id) => {
     const idx = Tracks.LIST.findIndex((t) => t.id === id); if (idx < 0) return null;
     const ok = await Promise.all([ensureGarageExterior(), ensureScenery(idx), ensureLightPresets()]);
@@ -3590,7 +3595,10 @@ const seasonUi = SeasonUI.create(G);
 // seasonRound: the bare championship round in a season/career, else the per-session race counter.
 // NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
 // in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
-const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
+const quali = Quali.create(G, {
+  classDrive: c => garageBuild.grid?.get(c),
+  classKey: () => !netPlay.active() && !daily.isActive() && raceModel()?.series?.key() || "",
+  seasonRound: () => (isChampionship() && season ? season.round : raceIndex), aeroZoneAllowed: (zone) => aeroZ.allowed(zone) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -4787,7 +4795,7 @@ function update(dt) {
     _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1;
     _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
-    _engArg.powertrain = player.tyreBaseMods?.drive;
+    _engArg.powertrain = player.tyreBaseMods?.drive; _engArg.spool = player.turboSpool || 0;
     _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
     GameAudio.setEngine(revFrac, player.deploying ? 1 : 0, player.offroad,
       clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
@@ -4897,7 +4905,7 @@ const aiLod = (() => { try { return new URLSearchParams(location.search).get("la
 const _ttRec = { native: false, initialState: undefined, boost: undefined, overtake: undefined, aeroToggle: undefined, shiftUp: undefined, shiftDown: undefined, steer: undefined, throttle: undefined, brake: undefined, throttleLevel: undefined, brakeLevel: undefined, aero: undefined };
 const _poseMemos = new WeakMap(), poseMemo = (c) => _poseMemos.get(c) || _poseMemos.set(c, {}).get(c);   // CarWheels.poseArc's anchor per puppet
 function updateCar(c, dt, ranked) {
-  const S = _ucS, drive = c.local && c.tyreBaseMods?.drive || null; S.classDrive = drive;
+  const S = _ucS, drive = (c.local ? c.tyreBaseMods?.drive : garageBuild.grid?.get(c)) || null; S.classDrive = drive;
   // This scratch snapshot never supplies controls to physics. Native Input is
   // read once at its existing sites; only the TT recorder receives this copy.
   if (c.isPlayer && isTimeTrial() && !c.retired && !c.finished) {   // one reused record: InputGhost.record copies the primitives, keeps only initialState (fresh below)
@@ -4922,7 +4930,7 @@ function updateCar(c, dt, ranked) {
   // the bespoke integration + wall clamp + collision writeback are SKIPPED —
   // postStep drives px/pz/head/(s,x) from the dynamic body instead. Bounded and
   // fallback-guarded; outside the window this early-out is never taken.
-  if (incidentSim.owns(c)) { c.rpm = rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); if (drive) c.rpm = drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM); c._prevS = c.s; return; }
+  if (incidentSim.owns(c)) { c.rpm = drive ? drive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear || 1, Math.max(0, c.speed || 0)); c._prevS = c.s; return; }
   // Same contract for a networked rival: its owner is integrating it on their
   // machine and we replicate the result, so running the driving model here
   // would only fight the pose NetPlay writes. See js/net/netplay.js.
@@ -4982,14 +4990,14 @@ function updateCar(c, dt, ranked) {
   const aq = TyreModel.aquaInto(c, speedStd, raceWeather, surfaceWet, meanWet);
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
   const gmC = aq.grip, gm0 = TyreModel.weatherGrip(0, meanWet);
-  const perfMul = trMul * tyres.fuelAccelMul(c);
+  const perfMul = trMul * tyres.fuelAccelMul(c) * (c.human ? 1 : drive?.accel ?? 1);
   // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
   const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
 
 
   // --- speed targets ---
   // The AI-only stages are AiPace's (js/physics/ai-pace.js: base, pre, stint, post); the shared ones stay here.
-  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL));   // #5330 scripted trim
+  let vmax = VMAX * driveTune.PACE * (c.human ? mods.speed : (drive?.speed ?? 1) * AiPace.base(c.tierV, c.skill, dd.ai, TIER_V[c.tier], BAND_CEIL));   // #5330 scripted trim
   // WIND (js/race/wind.js) off the car's OWN heading (an AI's: tangent less its aiHead): head/tail wind moves top speed.
   vmax *= Wind.carInto(_windStep.st || (_windStep.st = Wind.sync(simSeed(), raceWeather, track.def && track.def.id, raceT)), c.human ? (c.head || 0) : Math.atan2(smp.t[0], smp.t[2]) - (c.aiHead || 0), speedStd).vmaxMul;
   // Standing water, then the catch-up band (AiBand; scripted pace by default): AiPace.pre.
@@ -5276,10 +5284,10 @@ function updateCar(c, dt, ranked) {
   let gearMult = 1, accelCeil = vmax + 14 * pace.k;
   S.revLimited = false;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
+  if (drive && c.gear > 6) c.gear = 6;
+  if (c.human || drive) c.shiftT = Math.max(0, c.shiftT - dt);
   if (c.human) {
     const gears = drive ? 6 : GEARS;
-    if (drive && c.gear > gears) c.gear = gears;
-    c.shiftT = Math.max(0, c.shiftT - dt);
     const up = c.local ? Input.consumeShiftUp() : !!inp.shiftUp,
           down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
@@ -5303,8 +5311,6 @@ function updateCar(c, dt, ranked) {
       if (c.speed < 0) gearMult = Math.max(gearMult, 0.7);
     }
   }
-
-  if (drive) gearMult *= drive.pull(c, vT);
 
   // Classify the visible surface BEFORE applying longitudinal forces. Kerbs
   // and the separate pit ribbon remain road, even outside the main half-width.
@@ -5392,7 +5398,8 @@ function updateCar(c, dt, ranked) {
 // updateCar's parts, in the order it calls them: its statements moved VERBATIM (same float ops, same order),
 // each a TurboFan unit of its own instead of one 43 KB function that deopted and recompiled whole (PERF-HUNT-2 S1).
 function updateCarBrakePlan(c, dt, ranked, S) {
-  const hw = S.hw; const dd = S.dd; const vT = S.vT; const trMul = S.trMul; const gmC = S.gmC; const gm0 = S.gm0; const inp = S.inp; let vmax = S.vmax; const pitV = S.pitV; const roomL = S.roomL; const roomR = S.roomR; const blocker = S.blocker; const blockerGap = S.blockerGap; const unstuckActive = S.unstuckActive; const letPass = S.letPass; let aiFreeSpeed = S.aiFreeSpeed; let squeezed = S.squeezed; const roadL = S.roadL; const roadR = S.roadR; let queued = S.queued; const alongO = S.alongO; const alongDx = S.alongDx; const alongDprog = S.alongDprog; const towCar = S.towCar; const towGap = S.towGap; const aiT = S.aiT;
+  const { hw, dd, vT, trMul, gmC, gm0, inp, pitV, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, roadL, roadR, alongO, alongDx, alongDprog, towCar, towGap, aiT } = S;
+  let { vmax, aiFreeSpeed, squeezed, queued } = S;
   let braking = false;
   // Pedal travel 0..1 (analog on a pad trigger, 1 on any digital source). The
   // brake force and the longitudinal-accel estimate that feeds the friction
@@ -5490,8 +5497,8 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       if (!directLook) AiDrive.pushLook(d, lkV, lkB, lkM);
       if (lkI < AI_LOOK_CAP) { lk.v[lkI] = lkV; lk.a[lkI] = ak; lk.b[lkI] = lkB; lk.m[lkI] = lkM; lk.n = lkI + 1; }
     }
-    _aiBr.traits = aiT; _aiBr.samples = directLook ? AiDrive.lookWindow(lk.v, lk.m, lkI, ss0 - c.s, dsN, lk.b) : AiDrive.endLook(); _aiBr.latMax = LAT_MAX; _aiBr.diffCorner = AiDrive.diffCorner(dd.corner, c.skill, c._bandNow || 0, AiDrive.paceTrim(TIER_V[c.tier] * c.skill)) * (c._trYT ? AiDrive.trailYieldCorner(c._trYT) : 1);   // the level's corner ceiling (AiDrive.diffCorner): the band lifts authority up to it, never past
-    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * trMul * (gmC / gm0); _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the tread's braking credit (docs/PHYSICS.md §Braking): the planner must stop as the executor below does, or it corners on wets and brakes on slicks
+    _aiBr.traits = aiT; _aiBr.samples = directLook ? AiDrive.lookWindow(lk.v, lk.m, lkI, ss0 - c.s, dsN, lk.b) : AiDrive.endLook(); _aiBr.latMax = LAT_MAX * (S.classDrive?.cornering ?? 1); _aiBr.diffCorner = AiDrive.diffCorner(dd.corner, c.skill, c._bandNow || 0, AiDrive.paceTrim(TIER_V[c.tier] * c.skill)) * (c._trYT ? AiDrive.trailYieldCorner(c._trYT) : 1);   // the level's corner ceiling (AiDrive.diffCorner): the band lifts authority up to it, never past
+    _aiBr.aeroLoad = c.aeroLoad; _aiBr.brake = BRAKE * (S.classDrive?.braking ?? 1) * trMul * (gmC / gm0); _aiBr.pace = driveTune.PACE; _aiBr.vmax = VMAX;   // the tread's braking credit (docs/PHYSICS.md §Braking): the planner must stop as the executor below does, or it corners on wets and brakes on slicks
     _aiBr.grip = gmC * S.tyreGrip * dirtyAirMul(c.wake || 0, c.speed);   // the wake costs the AI its corner too: the planner solves Z-mode corners, where whole-grip IS wakeAeroGrip (#12433)
     _aiBr.speed = c.speed; _aiBr.blocker = !!blocker; _aiBr.blockerGap = blockerGap;
     _aiBr.blockerSpeed = blocker ? blocker._snapSpeed : 0;
@@ -5584,20 +5591,22 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   S.vmax = vmax; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, S) {
-  const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl } = S; const trMul = S.trMul; const gmC = S.gmC; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil; let deploy = S.deploy;
+  const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl, trMul, gmC, inp, vmax, pitV, cautionV, otFree, braking, brakeLvl, accelCeil } = S;
+  let { deploy } = S;
   // A NaN speed is sticky through the max/min below and would poison PlayerForces for good (#11218 H2).
   if (!Number.isFinite(c.speed)) c.speed = 0; c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
   const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
   const brakeLoad = S.classDrive ? S.classDrive.brakeLoad(c.speed, vTop(), aeroDfMult(c)) : 1;
-  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0) * brakeLoad;
+  const roadBrake = BRAKE * trMul * (c.human ? mods.braking : S.classDrive?.braking ?? 1) * (gmC / gm0) * brakeLoad;
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
   // pedal force grows continuously with demand, even with weak or worn brakes.
   const grassDrag = Math.min((1 - surfaceMu) * 24, roadBrake * .75);
-  const surfaceBrake = c.offroad
+  let surfaceBrake = c.offroad
     ? Math.min(roadBrake * surfaceMu, Math.max(0, roadBrake * .95 - grassDrag)) : roadBrake;
+  if (S.classDrive?.abs) surfaceBrake *= S.classDrive.abs(c, S.vT, dt, braking);
   // `braking` skips the coast drag, so a LIVE pedal never slows less than lifting (the old max(0.15, level) step's job); scripted input is exact.
   // ONE value: the speed integration and the weight-transfer estimate (axEstTarget) both read it.
   const brakeDecel = c.human && !inp ? Math.max(surfaceBrake * brakeLvl, COAST_DRAG * (S.classDrive?.coast ?? 1)) : surfaceBrake * brakeLvl;
@@ -5610,6 +5619,8 @@ function updateCarLongitudinal(c, dt, S) {
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
   const onThrottle = !c.human || !!S.drive.throttle || (!inp && autoThrottle() && !wallPinned);
+  if (S.classDrive) S.gearMult *= S.classDrive.pull(c, S.vT, dt, onThrottle && !braking ? throttleLvl : 0);
+  const gearMult = S.gearMult;
   if (!onThrottle || braking) {
     deploy = 0;   // a lift or brake suspends both requests without charging them
     if (otFree) OvertakeMode.consume(c, dt, false, otTimeFor(c));
@@ -5703,18 +5714,15 @@ function updateCarLongitudinal(c, dt, S) {
   if (state === "race" && c.speed > vmax * 1.06 && slopeSin >= -0.03) {
     c.speed = Math.max(vmax * 1.06, c.speed - COAST_DRAG * 0.35 * dt);
   }
-  // EVERY car, not just the human one: gated on `c.human`, an AI car's rpm never
-  // leaves IDLE_RPM — dark rev lights, a gear digit stuck on 1, and every rival
-  // engine droning at idle tape speed. rpmFor/naturalGear are pure functions of speed and nothing in
-  // the AI physics reads c.gear, so this is a readout fix, not a handling one.
-  // The SHIFT CUE stays human-only: it is your gearbox you hear, not theirs.
+  // AI needs revs for the wheel and rival audio. Class rivals also use
+  // the six-speed power curve and upshift cut. Only local shifts play cues.
   const gearSpeed = Math.max(0, c.speed);   // gearbox readout ignores reverse crawl
-  if (c.human && !gearsManual()) {
-    const ng = S.classDrive ? S.classDrive.gear(gearSpeed, vTop()) : naturalGear(gearSpeed);
+  if (!c.human || !gearsManual()) {
+    const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
-    if (ng !== c.gear && state === "race" && soundOn && c.local) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
+    if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
     c.gear = ng;
-  } else if (!c.human) c.gear = naturalGear(gearSpeed);
+  }
   c.rpm = S.classDrive ? S.classDrive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear, gearSpeed);
 
   // Passive resistance never raises speed to the crawl floor or prevents a stop.
@@ -5792,7 +5800,8 @@ function updateCarLongitudinal(c, dt, S) {
   S.deploy = deploy; S.surfaceMu = surfaceMu; S.brakeDecel = brakeDecel; S.onThrottle = onThrottle;
 }
 function updateCarLateral(c, dt, S) {
-  const hw = S.hw; const k = S.k; const dd = S.dd; const vT = S.vT; const inp = S.inp; const vmax = S.vmax; const roomL = S.roomL; const roomR = S.roomR; const blocker = S.blocker; const blockerGap = S.blockerGap; const unstuckActive = S.unstuckActive; const letPass = S.letPass; const aiFreeSpeed = S.aiFreeSpeed; const squeezed = S.squeezed; const roadL = S.roadL; const roadR = S.roadR; const alongO = S.alongO; const alongDx = S.alongDx; const alongDprog = S.alongDprog; const chaser = S.chaser; const chaserGap = S.chaserGap; const nearbyN = S.nearbyN; let sep = S.sep; const aiT = S.aiT; const braking = S.braking;
+  const { hw, k, dd, vT, inp, vmax, roomL, roomR, blocker, blockerGap, unstuckActive, letPass, aiFreeSpeed, squeezed, roadL, roadR, alongO, alongDx, alongDprog, chaser, chaserGap, nearbyN, aiT, braking } = S;
+  let { sep } = S;
   // --- lateral ---
   let steer, gripScale;
   S.pvB = c.human ? 0 : paceVmax(c);
@@ -6096,7 +6105,7 @@ function updateCarLateral(c, dt, S) {
       // full-lock authority, so every existing multiplier on the step below
       // (grip taper, kerb, contact give, off-track fade) still applies.
       // These inputs stay fixed through the heading and lateral-authority calculations.
-      const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), undefined, dirtyAirMul(c.wake || 0, c.speed));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat; the wake comes off the wings as the player's, #12433)
+      const ls = AiDrive.lateralScales(c.speed, c.aeroLoad, (S.classDrive?.cornering ?? 1) * S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), undefined, dirtyAirMul(c.wake || 0, c.speed));   // yaw and lateral from one q/prefix (X-mode costs the AI its wings only in .lat; the wake comes off the wings as the player's, #12433)
       const yawMax = Math.min(AI_YAW_MAX, AI_YAW_LAT * LAT_MAX * ls.yaw / vAbs);   // no wings in the yaw budget (AiDrive.yawScale)
       const headWant = AiDrive.hazardHead(AiDrive.edgeHead(clamp(Math.atan(tanT) + Math.atan(AI_XTRACK_GAIN * err / Math.max(vAbs, 1)), -AI_HEAD_MAX, AI_HEAD_MAX), c.x, hw, desiredX, vAbs, yawMax), c.x, hz, hzClear, desiredX, vAbs, yawMax, c._hzSide);   // stop before the edge (AiDrive.edgeHead) and before a hazard's gap (hazardHead)
       const head0 = c.aiHeadV != null && vStd(Math.abs(vAbs - c.aiHeadV)) > AI_HEAD_JUMP ? 0 : c.aiHead || 0;
@@ -6111,13 +6120,14 @@ function updateCarLateral(c, dt, S) {
   // longer slides you around. Full authority by ~65 km/h.
   // At high speed, grip tapers off slightly to model understeer.
   const latFac = clamp(vStd(Math.abs(c.speed)) / 18, 0, 1);
-  if (gripScale === undefined) gripScale = c.human ? 1 : AiDrive.lateralScale(c.speed, c.aeroLoad, S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), dirtyAirMul(c.wake || 0, c.speed));
+  if (gripScale === undefined) gripScale = c.human ? 1 : AiDrive.lateralScale(c.speed, c.aeroLoad, (S.classDrive?.cornering ?? 1) * S.gmC * S.tyreGrip, driveTune.PACE, VMAX, aeroDfMult(c), dirtyAirMul(c.wake || 0, c.speed));
   // Riding a kerb loses a little grip — kerbGripSm already damped with the speed cut.
   const kerbGrip = c.kerbGripSm ?? 1;
   S.steer = steer; S.gripScale = gripScale; S.latFac = latFac; S.kerbGrip = kerbGrip;
 }
 function updateCarBicycle(c, dt, S) {
-  const hw = S.hw; const slopeSin = S.slopeSin; const k = S.k; const mods = S.mods; const vT = S.vT; const gmC = S.gmC; const perfMul = S.perfMul; const vmax = S.vmax; const unstuckActive = S.unstuckActive; const alongO = S.alongO; const alongDx = S.alongDx; const aiT = S.aiT; const deploy = S.deploy; const braking = S.braking; const throttleLvl = S.throttleLvl; const gearMult = S.gearMult; const surfaceMu = S.surfaceMu; const brakeDecel = S.brakeDecel; const onThrottle = S.onThrottle; let steer = S.steer; const gripScale = S.gripScale; const latFac = S.latFac; const kerbGrip = S.kerbGrip; const bankMu = S.bankMu;
+  const { hw, slopeSin, k, mods, vT, gmC, perfMul, vmax, unstuckActive, alongO, alongDx, aiT, deploy, braking, throttleLvl, gearMult, surfaceMu, brakeDecel, onThrottle, gripScale, latFac, kerbGrip, bankMu } = S;
+  let { steer } = S;
   if (c.human) {
     if (c.px == null) {   // init world pos from current Frenet state (first frame)
       const w0 = worldFromTrack(c.s, c.x, smp);   // exact inverse of trackFrom
@@ -6215,8 +6225,8 @@ function updateCarBicycle(c, dt, S) {
       : braking ? (c.speed > 0 ? -brakeDecel : (c.speed > REVERSE_MAX ? -REVERSE_ACCEL * surfaceMu : 0))
       : (onThrottle ? Math.min((ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu, S.axThr)
           : -COAST_DRAG * (S.classDrive?.coast ?? 1) * (1 - xCoastCut(c) * (c.aeroX || 0)));
-    c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
-    const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG, -0.16, 0.18);
+    c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, S.classDrive?.springRate ?? 10, dt);
+    const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG * (S.classDrive?.transfer ?? 1), -0.16, 0.18);
     const loadF = FRONT_WEIGHT + wt, loadR = (1 - FRONT_WEIGHT) - wt;
     // --- road-surface grip modifiers ---
     // bankMu computed above, shared with AI.
@@ -6320,7 +6330,7 @@ function updateCarBicycle(c, dt, S) {
   S.steer = steer;
 }
 function updateCarAdvance(c, dt, ranked, S) {
-  const vT = S.vT; const inp = S.inp; const roomL = S.roomL; const roomR = S.roomR; const unstuckActive = S.unstuckActive; const queued = S.queued; const aiT = S.aiT; const braking = S.braking;
+  const { vT, inp, roomL, roomR, unstuckActive, queued, aiT, braking } = S;
   let oldS = c._prevS ?? c.s;
   // AI arc = ground distance ÷ the Frenet stretch h, as trackFrom charges the player (AI-only
   // column). At speed·dt the AI got ~7 % free arc on the outside of a bend and nothing inside.
@@ -6714,7 +6724,11 @@ function checkRetirements(dt) {
 }
 
 // Results, ghosts and matching-class records share one settlement path.
-function onTTLap(lapTime) { return records.finish(lapTime, lapRec.ttLaps, quali.referencePole("medal")); }
+function onTTLap(lapTime) {
+  const ok = records.finish(lapTime, lapRec.ttLaps, quali.referencePole("medal"));
+  if (ok) garageBuild.grid?.lap(lapTime);
+  return ok;
+}
 
 // CEREMONY COOLDOWN: the flag is down and RaceCeremony's cooldown beat lets the human drive the finished car
 // (kinematic in s/x like coast; classification, finishT and lap untouched). Throttle/brake slew the speed, steer moves x.
@@ -6917,8 +6931,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewP
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera/probe terrain chunking — same envCull gate as the road ribbon.
-    // Shadow path already lazy-builds terrainChunked; reuse that handle.
+    // Camera-pass terrain chunking — same tier gate as the road ribbon. The env
+    // probe skips chunked terrain (!envProbe below). Shadow path reuses the handle.
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
       if (track.meshes.terrainChunked === undefined) {
@@ -6953,10 +6967,10 @@ function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewP
     // same expression but is only assigned under _floodActive, so it is unset by
     // day). Without the tier/latch terms this built a second GPU copy of the road
     // wherever per-chunk lamps are held off, while chunked.js bound the global 32.
-    // Prefer per-chunk road when lamp knobs ask for it, OR whenever the
-    // env-probe radial cull is live (frustum + 150 m reach — counted ~84%
-    // index drop); the cull-only path keeps chunking through tier 2 so
-    // SSR/shadow sheds do not re-fuse the road.
+    // Prefer per-chunk road when lamp knobs ask for it, OR at tier < 3 for the
+    // camera/mirror/shadow cull (frustum + 150 m reach — counted ~84% index
+    // drop), so SSR/shadow sheds do not re-fuse the road. The env probe draws
+    // no chunked road (!envProbe below; tests/unit/env-probe-world-draw).
     //
     // THE LAMP CLAUSE USES autoShed(), AND IT MUST. With tier() it was DEAD
     // CODE — `(A && tier()<1) || (tier()<3)` is identically `tier()<3` — so
@@ -7149,7 +7163,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // Cleared every frame, set only by the flood branch: `frame` outlives a
   // night->day time-of-day flip (rebuilt only in loadTrack), and a stale
   // allLights kept chunked geometry binding per-chunk night lamps in daylight.
-  frame.allLights = null; frame.lampBake = null; frame.perChunkLights = 0; frame.roadChunkLamps = 0; frame.tailStart = 0; frame.tailCount = 0; frame.brakeSpillCount = 0;
+  frame.allLights = null; frame.lampBake = null; frame.glowLights = null; frame.perChunkLights = 0; frame.roadChunkLamps = 0; frame.tailStart = 0; frame.tailCount = 0; frame.brakeSpillCount = 0;
   frame.brakeSpillEnabled = _floodActive && !_studioRig && player && !gfx.isMobile && !gfx.mobileTier &&
     GfxQuality.feature("brakeLightSpill") && PerfGov.autoTier() === 0
     ? clamp((0.8 - Math.max(frame.sunColor[0], frame.sunColor[1], frame.sunColor[2])) / 0.65, 0, 1) : 0;
@@ -7179,7 +7193,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const _ltr = 1 + Math.max(0, -_lt) * 0.18 - Math.max(0, _lt) * 0.12;
     const _ltg = 1 - Math.abs(_lt) * 0.02;
     const _ltb = 1 - Math.max(0, -_lt) * 0.30 + Math.max(0, _lt) * 0.20;
-    frame.glowLights = null;   // appendCarTailLights sets it; stale otherwise (TAIL-LIGHT EMIT 0)
+    // glowLights: cleared in the per-frame reset above; appendCarTailLights sets it.
     frame.lampBake = null;     // BAKED LAMP POOLS: set below whenever the flood set is lit (night or day floods)
     if (_floodActive) {
       const _sy = frame.sunDir ? frame.sunDir[1] : -1;
@@ -8152,9 +8166,9 @@ function render(dt) {
       }
       continue;
     }
-    const model = c.isPlayer && raceModel();
+    const model = c.isPlayer ? raceModel() : garageBuild.grid?.model(c);
     if (model) {
-      model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, resolveLivery(c.team));
+      model.draw(gfx, c, tmpMat, _groundMat, fxDt, paint, false, c.isPlayer ? resolveLivery(c.team) : factoryLivery(c.team));
       if (model.decals) queueCarDecals(c.team, model.transform(tmpMat), carDecalNum(c.team, c), false, true, model.decals);
       if (c.pitState === "box") drawPitCrew(c, _groundMat, _wheelOpts);
       continue;
@@ -9096,7 +9110,7 @@ async function openQualiBody(fresh, netDone, stale, paced) {
   quali.clear();
   qualiNet.arm(netDone);   // armed from the ARG: a caller's write lands before this line
   loadTrack(trackIdx);
-  makeCars();
+  makeCars(); garageBuild.prepare();
   if (fresh) quali.simulate(0); else quali.begin();
   $("quali").classList.remove("q-done");
   $("q-back").textContent = "BACK"; delete $("q-back").dataset.armed; $("quali").toggleAttribute("data-net", !!netDone);   // friend quali: BACK stays on the foot after the session, as MENU

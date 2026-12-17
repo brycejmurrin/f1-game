@@ -4,6 +4,10 @@
 
 `(tree) eagerCodeBytes` 4104713 → **4104897** (+184). Deliberate raise past the absorb: `restore-points.js` adds an 8 s transaction timeout so a stalled IndexedDB commit cannot leave career import pending forever.
 Fragment: `ratchets.d/cursor--restore-points-tx-timeout-dd7f.json`.
+## 2026-12-16 — PR #12942 (cursor/career-ordinal-starts-12869-c599): #12869 R8/R9 career-guide and save-migrate tests
+
+`(tree) assertPinsAll` 11370 → **11371** (+1). Deliberate raise past the absorb: `#12869 R8` ordinal helper test and `#12869 R9` legacy starts estimate assertions in `career-guide.test.mjs` and `save-migrate.test.mjs`.
+Fragment: `ratchets.d/cursor--career-ordinal-starts-12869-c599.json`.
 
 ## 2026-12-14 — PR #12128 (cursor/photo-library-bg-lazy-0b2f): #12105 lazy library background fetch
 

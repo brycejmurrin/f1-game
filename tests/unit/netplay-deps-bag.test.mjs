@@ -38,7 +38,7 @@ function strictBag(n) {
 }
 
 const session = () => ({
-  onState() { return this; }, onClose() { return this; }, onEvent() { return this; }, clearHandlers() { return this; },
+  onSnapshot() { return this; }, onClose() { return this; }, onEvent() { return this; }, clearHandlers() { return this; },
   sendEvent: () => true, sendState: () => true, pump: () => true, alive: () => true, close() {},
   peerToLocal: (t) => t, setTimeoutMs: (ms) => ms, stats: () => ({}),
 });

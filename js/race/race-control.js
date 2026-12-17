@@ -372,7 +372,7 @@ const RaceControl = (function () {
       wetness: () => typeof G.trackWetness === "function" ? G.trackWetness() : undefined,
       // W34, lazy: StoppedCars, RetiredCard.
       stopped: (step) => (typeof StoppedCars !== "undefined" ? stopSrc || (stopSrc = StoppedCars.create()) : null)?.picture(G.cars, G.track, step) ?? null,
-      stoppedReset: () => { if (stopSrc) stopSrc.reset(); },
+      stoppedReset: () => stopSrc?.reset(),
       playerWait: () => { if (typeof RetiredCard !== "undefined") RetiredCard.tickG(G); },
     }));
   }
@@ -464,7 +464,7 @@ const RaceControl = (function () {
     function reset() {
       st = blankState();
       neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
-      if (port.stoppedReset) port.stoppedReset();
+      port.stoppedReset?.();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
     // too, so a snapshot can be loaded twice. SimState's "raceControl" part
@@ -475,6 +475,8 @@ const RaceControl = (function () {
     function load(s) {
       if (!s || typeof s !== "object" || !s.caution) return false;
       st = Object.assign(blankState(), copyState(s));
+      // StoppedCars timers live outside st (#12891).
+      port.stoppedReset?.();
       return true;
     }
 
@@ -902,7 +904,7 @@ const RaceControl = (function () {
     // capHoldLevel 4 masked every lower level too, and — the countdown never
     // ticking update() — all 45 s of it landed on the green running after the
     // restart, where a lap-1 pile-up got no yellow, VSC or SC.
-    function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; if (port.stoppedReset) port.stoppedReset(); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557)
+    function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; port.stoppedReset?.(); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557)
     // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
     function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
 
