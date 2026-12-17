@@ -2622,7 +2622,8 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
    on a landscape phone it grew past #cs-inner's hidden overflow and cut the picker off (ui-scale.spec). Cap the row
    at its header so the picker wraps under the title, and let it shrink where a nowrap tier keeps it on one line. */
 #carsetup #cs-titlebar { max-width: 100%; }
-#carsetup #cs-titlebar > #cs-model { flex-shrink: 1; min-width: 0; max-width: 100%; }
+/* Four 44 px tiles at least: below that the row wraps under the title instead of shrinking the targets (#12919). */
+#carsetup #cs-titlebar > #cs-model-tiles { flex: 1 1 14rem; width: auto; min-width: min(100%, calc(4 * 44px + 1.8 * var(--gap))); max-width: 22rem; }
 /* The picker lands by dynamic import a few frames after the garage opens. The row it joins is at least its touch
    height (components.css select floor) from the first paint, so #cs-category never jumps 31 px (phone-shipped-defaults). */
 @media (pointer: coarse) { #carsetup #cs-titlebar { min-height: var(--tap-paint); } }

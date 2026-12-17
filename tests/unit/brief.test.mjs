@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
@@ -590,6 +590,36 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
   assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
   assert.deepEqual(out, ["disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new",
     "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
+});
+
+// #12833 T4: the PR shepherd's / sentinel's hourly backstop is bound to that fleet session, which the newest block names;
+// orchestrators kept it by hand ("KEEP") because the reaper called it a stale predecessor's routine.
+test("reaper: a trigger bound to the newest block's sentinel: or shepherd: session is kept, never a disable line", () => {
+  const fleetBlock = block("session_new", "2026-11-27T01:00:00Z").replace("at: ", "sentinel: session_sent\nshepherd: session_shep\nat: ");
+  const { blocks } = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), fleetBlock]);
+  const triggers = [
+    { id: "trig_shep", name: "shepherd backstop", enabled: true, cron_expression: "12 * * * *", persistent_session_id: "session_shep" },
+    { id: "trig_sent", name: "sentinel backstop", enabled: true, cron_expression: "41 * * * *", persistent_session_id: "session_sent" },
+    { id: "trig_old", name: "LIGHT", enabled: true, cron_expression: "4 * * * *", persistent_session_id: "session_old" },
+  ];
+  const sessions = [{ id: "session_shep", status_bucket: "working" }, { id: "session_sent", status_bucket: "working" }, { id: "session_old", status_bucket: "completed" }];
+  const split = fleetKept(reapActs({ blocks, triggers, sessions }), blocks);
+  assert.deepEqual(split.acts.map((a) => a.trigger), ["trig_old"]);
+  assert.deepEqual(split.kept.map((a) => [a.trigger, a.fleet]), [["trig_shep", "shepherd"], ["trig_sent", "sentinel"]]);
+  // An ARCHIVED fleet session's trigger is dead: still an act.
+  const archived = fleetKept(reapActs({ blocks, triggers, sessions: [{ id: "session_shep", status: "archived" }] }), blocks);
+  assert.ok(archived.acts.some((a) => a.trigger === "trig_shep"));
+  // A fleet session the newest block no longer names (a rotated one) is reaped as before.
+  const plain = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), block("session_new", "2026-11-27T01:00:00Z")]).blocks;
+  assert.deepEqual(fleetKept(reapActs({ blocks: plain, triggers, sessions }), plain).kept, []);
+  const out = [];
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: block("session_old", "2026-11-26T01:00:00Z") }, { body: fleetBlock }]), s: JSON.stringify({ data: sessions }) };
+  assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.deepEqual(out.filter((l) => /^(disable|keep) /.test(l)), [
+    "keep trig_shep — bound to the newest block's shepherd: session_shep",
+    "keep trig_sent — bound to the newest block's sentinel: session_sent",
+    "disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new"]);
+  assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
 });
 
 // #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
