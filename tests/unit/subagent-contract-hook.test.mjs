@@ -20,7 +20,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 
-const HOOK = path.join(ROOT, ".claude/hooks/subagent-contract.py");
+// APEX_CONTRACT_HOOK: run this suite against a patched copy of the hook (a guard file only the attended
+// orchestrator applies; the copy sits in a tree whose .claude/agents links to the real cards). Unset in CI.
+const HOOK = process.env.APEX_CONTRACT_HOOK || path.join(ROOT, ".claude/hooks/subagent-contract.py");
 
 function run(input) {
   const r = spawnSync("python3", [HOOK], {
@@ -292,7 +294,8 @@ test("#8056 P3: session-reader and finding-verifier may lead with PARTIAL <reaso
   blocks(stop("finding-verifier", "PARTIAL budget"), /PARTIAL report still lists its rows, or the line `CLAIM none`/, "PARTIAL with no row");
   blocks(stop("finding-verifier", "PARTIAL budget\nCLAIM 1 | WRONG | x"), /does not match the shape/, "PARTIAL rows are still shape-checked");
   blocks(stop("code-hunter", "PARTIAL budget\nFINDING none"), /missing the required line/, "only the two readers take PARTIAL");
-  blocks(stop("finding-verifier", "intro PARTIAL budget\nCLAIM none"), /missing the required line/, "PARTIAL must LEAD the report");
+  // (a bare `CLAIM none` is a whole report since fix-retro-contract, so a decided row shows the PARTIAL rule)
+  blocks(stop("finding-verifier", `intro PARTIAL budget\n${claim(1)}`), /missing the required line/, "PARTIAL must LEAD the report");
   const card = fs.readFileSync(path.join(ROOT, ".claude/agents/finding-verifier.md"), "utf8").split("\n")
     .map((l) => l.trim().replace(/^`+|`+$/g, "").trim()).find((l) => l.startsWith("CLAIM "));
   const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -478,6 +481,98 @@ test("#12318: every literal FINDING line in pr-reviewer and shepherd-pass matche
   const r = spawnSync("python3", ["-c", FINDING_CARD_ROWS_PY, HOOK, ROOT, ...cards], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const { checked, bad } = JSON.parse(r.stdout);
-  assert.equal(checked, 12, `expected 12 FINDING sample lines across the three cards, found ${checked}`);
+  assert.equal(checked, 13, `expected 13 FINDING sample lines across the three cards (shepherd-pass's filled example adds one), found ${checked}`);
   assert.deepEqual(bad, [], "these FINDING lines fail the pr-reviewer row regex:\n" + bad.join("\n"));
+});
+
+// fix-retro-contract (#13081 A-R1/A-R2, #13080 B-R4/B-R5, #13082 C-R2/C-R7/C-R8): the 48h retros counted 51 of 84
+// denials as report-contract refusals, pr-reviewer in 19 of 19 sessions. Every contracted card now ENDS with one
+// `## Filled example` block, a whole report the hook accepts, so the last thing a reporter reads is a shape that passes.
+const HOOK_TABLE_PY = String.raw`
+import ast, json, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf8").read())
+C = next(ast.literal_eval(n.value) for n in tree.body
+         if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
+print(json.dumps({k: {"file": v["file"]} for k, v in C.items()}))
+`;
+const hookTable = () => {
+  const r = spawnSync("python3", ["-c", HOOK_TABLE_PY, HOOK], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const FILLED = "## Filled example — the shape the contract hook accepts";
+const cardText = (file) => fs.readFileSync(path.join(ROOT, ".claude/agents", file), "utf8");
+
+test("fix-retro-contract: every contracted card ends with a filled example the hook accepts, whole", () => {
+  const table = hookTable();
+  assert.ok(Object.keys(table).length >= 12, "the extractor lost the hook's table");
+  for (const [agent, { file }] of Object.entries(table)) {
+    const card = cardText(file);
+    const heads = card.split("\n").filter((l) => /^## /.test(l));
+    assert.equal(heads.at(-1), FILLED, `${file}: the last section is the filled example`);
+    const after = card.split(FILLED)[1];
+    const block = after.split("```")[1];
+    assert.ok(block, `${file}: the filled example has a fenced report`);
+    assert.equal(after.split("```").slice(2).join("").trim(), "", `${file}: nothing follows the filled report`);
+    passes(stop(agent, block.trim()), `${file}: the card's own filled example`);
+    passes(run({ hook_event_name: "PreToolUse", tool_name: "SubagentHandback", agent_type: agent, cwd: ROOT,
+      tool_input: { message: block.trim() } }), `${file}: the same report as a hand-back`);
+  }
+});
+
+test("C-R7: every card with Bash shows the marker, and every fenced interpreter command starts with it", () => {
+  const dir = path.join(ROOT, ".claude/agents"), bad = [];
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md")) {
+    const text = fs.readFileSync(path.join(dir, f), "utf8");
+    const tools = (text.match(/^tools: (.*)$/m) || [, ""])[1];
+    if (/\bBash\b/.test(tools) && !/^export APEX_SUBAGENT=1$/m.test(text)) bad.push(`${f}: Bash card with no marker line`);
+    const ls = text.split("\n");
+    ls.forEach((l, i) => {
+      if (!/^\s*(```|~~~)\S*\s*$/.test(l)) return;
+      const opens = ls.slice(0, i).filter((x) => /^\s*(```|~~~)/.test(x)).length % 2 === 0;
+      const next = (ls[i + 1] || "").trim();
+      if (opens && /^(node|npm|npx|python3|bash) /.test(next)) bad.push(`${f}:${i + 2} ${next}`);
+    });
+  }
+  assert.deepEqual(bad, [], "a fenced command block whose first line is an interpreter must open with `export APEX_SUBAGENT=1`");
+});
+
+test("fix-retro-contract: reasonable shapes the retros saw refused now pass", () => {
+  const rv = "REVIEW #13090 @ 41e1c4f · files 2 · routed: unit; specs 0\n";
+  // A-R1: a prose claim (why folded in), en dash, or ` - `, as long as the row closes with test:
+  for (const row of [
+    "FINDING 1 | nit | js/ui/dom.js:149 — fmtLap wrapper stays because a caller in hud.js still uses it, so a signature change edits two files test: none",
+    "FINDING 1 | blocker-candidate | js/ui/hud.js:42 – the id moved while index.html still names it – test: tests/specs/hud-layout.spec.js",
+    "FINDING 1 | nit | css/hud.css:7 - dead rule - test: none",
+  ]) passes(stop("pr-reviewer", rv + row + "\nfindings: 1 (blocker-candidate 0)" + TU), row);
+  passes(stop("pr-reviewer", rv + "FINDING none" + TU), "FINDING none needs no findings tally");
+  passes(stop("shepherd-pass", GOOD["shepherd-pass"].replace(/^FINDING 1 .*$/m, "FINDING 1 | nit | css/hud.css:7 — dead rule, nothing matches — test: none")), "shepherd prose row");
+  // A-R2: a clean `CLAIM none` report
+  passes(stop("finding-verifier", "CLAIM none — the parent handed over no checkable cite"), "CLAIM none alone");
+  passes(stop("finding-verifier", "CLAIM none\nrefuted: 0/0 stale: 0/0\ntools used: lsp 0 · grep 0 · read 0"), "CLAIM none with tallies");
+  // C-R2: the tally line in markdown or with other separators
+  for (const tu of ["**tools used:** lsp 3 · grep 1 · read 2", "Tools used: lsp 3, grep 1, read 2",
+    "tools used: lsp=3 | grep=1 | read=2", "- tools used: lsp: 3 / grep: 1 / read: 2", "> tools used: lsp 3 · grep 1 · read 2"]) {
+    passes(stop("code-hunter", "FINDING none\ncovered: a\nnot covered: b\nmeasured: none\n" + tu), tu);
+    passes(stop("finding-verifier", `${claim(1)}\nrefuted: 0/1 stale: 0/1\n${tu}`), "finding-verifier: " + tu);
+  }
+});
+
+test("fix-retro-contract: the relaxed hook still refuses what the contract exists for", () => {
+  const rv = "REVIEW #13090 @ 41e1c4f · files 2 · routed: unit; specs 0\n", tail = "\nfindings: 1 (blocker-candidate 0)" + TU;
+  blocks(stop("pr-reviewer", rv + "FINDING 1 | nit | js/ui/dom.js:149 — fmtLap wrapper left in the touched file" + tail), /does not match/, "no test: cell");
+  blocks(stop("pr-reviewer", rv + "FINDING 1 | nit | the fmtLap wrapper — test: none" + tail), /does not match/, "no path:line cite");
+  blocks(stop("pr-reviewer", rv + "FINDING 1 | major | js/ui/dom.js:149 — x — test: none" + tail), /does not match/, "a third severity");
+  blocks(stop("pr-reviewer", rv + "FINDING none"), /tools used/, "FINDING none still reports its tools");
+  blocks(stop("pr-reviewer", rv + "FINDING 1 | nit | css/hud.css:7 — x — test: none" + TU), /findings:/, "a numbered row still needs the tally");
+  blocks(stop("finding-verifier", `${claim(1)}\nCLAIM none${TU}`), /refuted:/, "a decided row next to `none` keeps the tally");
+  blocks(stop("finding-verifier", `${claim(1)}\nrefuted: 0/1 stale: 0/1`), /tools used/, "a decided claim needs its tools line");
+  blocks(stop("code-hunter", "FINDING none\ncovered: a\nnot covered: b\nmeasured: none"), /tools used/, "code-hunter none still counts its tools");
+  for (const tu of ["tools used: lsp a lot", "tools used: grep 3 · read 2", "tools: lsp 3 · grep 1 · read 2"]) {
+    blocks(stop("finding-verifier", `${claim(1)}\nrefuted: 0/1 stale: 0/1\n${tu}`), /tools used/, tu);
+  }
+  // lsp 0 beside a js/ cite is refused in every spelling the tally now accepts
+  for (const tu of ["Tools used: lsp 0, grep 2, read 3", "**tools used:** lsp=0 | grep=2 | read=3"]) {
+    blocks(stop("finding-verifier", `CLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 "q"\nrefuted: 0/1 stale: 0/1\n${tu}`), /lsp 0, but a row cites/, tu);
+  }
 });

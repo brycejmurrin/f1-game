@@ -142,3 +142,21 @@ CLAIM 1 | AGENTS.md:12 | <B unit> | holds | <probe + rc>
 collisions: <none | A:line vs B:line — fact>
 cycles: <none | A → B → A>
 ```
+
+## Filled example — the shape the contract hook accepts
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
+
+```
+VERDICT FIX — one stale pointer | report: scratch/review/agents.md
+CLAIM 1 | AGENTS.md:12 | .claude/skills/check-changes/SKILL.md | stale | grep -n "triage.md" rc=1
+collisions: none
+cycles: none
+```

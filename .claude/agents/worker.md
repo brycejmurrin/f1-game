@@ -86,7 +86,20 @@ not run: <group or check, and why>
 next: <one line for the parent>
 ```
 
-A filled report (the `branch:` sha is digits and a-f, 7 or more; `none` only when BLOCKED before any commit):
+The filled report is the card's last block (§Filled example).
+
+Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
+
+## Filled example — the shape the contract hook accepts
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
+A complete report, filled (the `branch:` sha is digits and a-f, 7 or more; `none` only when BLOCKED before any commit):
 
 ```
 WORKER B1: DONE
@@ -96,5 +109,3 @@ verified: node --test tests/unit/brief.test.mjs -> pass 3/3
 not run: smoke (browser)
 next: merge the branch
 ```
-
-Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
