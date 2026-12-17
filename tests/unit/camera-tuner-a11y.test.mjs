@@ -18,7 +18,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 
-function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]])) {
+function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]]), extra = {}) {
   const dom = makeDom();
   // Model the serialized disk boundary; CamTune loads its own normalized copy.
   const writes = [];
@@ -32,7 +32,7 @@ function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]])) {
   const sb = { Math, JSON, Object, Array, String, Number, console, document: dom.document, window: null,
     GameStore: { store }, Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }] },
     M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) }, setTimeout: () => 0,
-    ApexClipboard: { write: () => ({ then: () => {} }) } };
+    ApexClipboard: { write: () => ({ then: () => {} }) }, ...extra };
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx);
@@ -215,4 +215,54 @@ test("camera tuner slider ticks do not scroll the mode tab into view", () => {
   assert.equal(scrolls, 0, "no scrollIntoView per input tick");
   h.panel.refreshCamTunePanel();
   assert.equal(scrolls, 1, "a redraw still brings the active tab into view");
+});
+
+// #12885 m1: each flash kept no timer handle, so a click 1 s after another had its label reset 0.8 s early.
+test("COPY VALUES and IMPORT hold their flash the full 1.8 s after a second click", () => {
+  let now = 0, nextId = 1;
+  const timers = new Map();
+  const clock = {
+    setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    ApexClipboard: { write: () => ({ then: (fn) => fn(true) }) },
+  };
+  const advance = (ms) => {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]); now = due[1].at; due[1].fn();
+    }
+    now = end;
+  };
+  const h = bootPanel(undefined, clock);
+  h.dom.byId("pm-camtune").onclick();
+  h.CamTune.set("chase", h.CamTune.defs()[0].id, Number(h.dom.byId("ct-in-" + h.CamTune.defs()[0].id).max));
+  const copy = h.dom.byId("ct-copy");
+  copy.onclick();
+  assert.equal(copy.textContent, "COPIED ✓");
+  advance(1000);
+  copy.onclick();
+  advance(1700);
+  assert.equal(copy.textContent, "COPIED ✓", "the first click's timer does not cut the second flash short");
+  advance(100);
+  assert.equal(copy.textContent, "COPY VALUES", "restored 1.8 s after the second click");
+
+  const imp = h.dom.byId("ct-import"), ta = h.dom.byId("ct-json");
+  imp.onclick();                       // opens the box for a paste
+  ta.value = "not json";
+  imp.onclick();
+  assert.equal(imp.textContent, "BAD PASTE");
+  advance(1000);
+  ta.value = "still not json";
+  imp.onclick();
+  advance(1700);
+  assert.equal(imp.textContent, "BAD PASTE");
+  advance(100);
+  assert.equal(imp.textContent, "IMPORT");
+
+  copy.onclick();                      // a flash still running when the panel closes is dropped with it
+  h.dom.byId("ct-close").onclick();
+  assert.equal(copy.textContent, "COPY VALUES", "close restores the label");
+  assert.equal(timers.size, 0, "and leaves no label timer behind");
 });
