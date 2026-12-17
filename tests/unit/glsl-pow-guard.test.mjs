@@ -36,3 +36,14 @@ test("TLX tsl-lit keeps the same guard the GLX pin mirrors", () => {
   const tlx = src("js/render/three/tsl-lit.js");
   assert.ok((tlx.match(/pow\(max\(pvNH, 1e-4\)/g) || []).length >= 4, "TLX's guard moved: re-pin both sides");
 });
+
+test("GLX and WGX truematte pvLit pow floors its base like TLX (#12826)", () => {
+  for (const p of ["js/render/glx/shaders/glsl-lit.js", "js/render/webgpu/wgsl-chunks.js"]) {
+    const s = src(p);
+    assert.deepEqual(s.match(/pow\(min\(/g), null, `${p}: an unguarded pow(min(..)) remains (base can reach 0)`);
+    assert.deepEqual(s.match(/pow\(pvLit\b/g), null, `${p}: an unguarded pow(pvLit, n) remains`);
+    assert.ok(s.includes("pow(clamp(pvLit, 1e-4, 0.85), 0.55)"), `${p}: expected the floored truematte pow site`);
+  }
+  const tlx = src("js/render/three/tsl-lit.js");
+  assert.ok(tlx.includes("pow(max(min(pvLit, 0.85), 1e-4), 0.55)"), "TLX's truematte guard moved: re-pin both sides");
+});
