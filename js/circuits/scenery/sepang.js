@@ -297,8 +297,10 @@
         const a = anchor(K(0.058), -1, 34 + depth / 2);
         const b = [a.r, a.u, a.t];
         stage._mat = MAT.CONCRETE;
-        // Single back shell, sunk 0.4 m so the base is grounded.
-        addBox(stage, vadd(vadd(a.c, a.r, -1.5), a.u, h * 0.45 - 0.2),
+        // Single back shell, sunk so the base is grounded. Base at -0.24 (was
+        // -0.2): riser 1's base sits at -0.18, and 2 cm apart the two undersides
+        // fought from 174 m at near 0.09 (#12815); -0.24 clears risers 0/1 by 5/6 cm.
+        addBox(stage, vadd(vadd(a.c, a.r, -1.5), a.u, h * 0.45 - 0.24),
           [depth * 0.6, h * 0.9, len], SHELL, b);
         for (let t = 0; t < 4; t++) {
           const lat = depth * 0.36 - t * 1.55;

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sizeListing, estTokens, listServer, preflightServers, formatPreflightLine, usageText } from "../../tools/mcp/mcp-listing-cost.mjs";
+import { sizeListing, estTokens, listServer, preflightServers, formatPreflightLine, usageText, expandCursorMcpPath } from "../../tools/mcp/mcp-listing-cost.mjs";
 import { SERVER_PREFACES, GATEWAY_INSTRUCTIONS, UNLISTED_TOOLS } from "../../tools/mcp/output-level-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -85,6 +85,33 @@ test("a server that exits at once rejects with the exit reason, never EPIPE", as
       return true;
     },
   );
+});
+
+test("preflight expands ${workspaceFolder}/ in args like Cursor before spawn (#12979)", async () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const dir = fs.mkdtempSync(path.join(root, "scratch/mcp-listing-cursor-vars-"));
+  const cfg = path.join(dir, "mcp.json");
+  const gateway = path.join(root, "tools/mcp/output-level-mcp.mjs");
+  try {
+    fs.writeFileSync(cfg, JSON.stringify({
+      mcpServers: {
+        cur: {
+          command: process.execPath,
+          args: ["${workspaceFolder}/tools/mcp/output-level-mcp.mjs", "--server", "cur", "--", process.execPath, "-e", FIXTURE],
+        },
+      },
+    }));
+    assert.equal(
+      expandCursorMcpPath("${workspaceFolder}/tools/mcp/output-level-mcp.mjs", root),
+      gateway,
+    );
+    const rows = await preflightServers({ configPath: cfg, timeoutMs: 15_000 });
+    const cur = rows.find((r) => r.server === "cur");
+    assert.equal(cur?.ok, true, cur?.reason);
+    assert.ok(cur.tools >= 2, `listed ${cur.tools} tools through the gateway`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("preflight records that server's FAIL line and still probes the next", async () => {

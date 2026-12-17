@@ -261,8 +261,11 @@ const SceneryCity = (function () {
       // The plinth's bottom sits PL_SINK under the base: at y = 0 it shared the
       // wall mass's underside plane (down-facing, 0 mm — the bulk of the
       // flat-coplanar spots on fuji/interlagos/cota/shanghai/mosport). Its top
-      // (the visible ledge) stays at plH.
-      const PL_SINK = 0.05;
+      // (the visible ledge) stays at plH. 0.08, not 0.05: a stepped stand's tread
+      // is grounded to drop + 0.05 (stands.js), so at 0.05 a plinth beside one
+      // shared its underside plane (brands_hatch Paddock Hill bar, 18.7 mm,
+      // fought from 170 m at near 0.09, #12815). 0.08 clears both by MIN_SEP.
+      const PL_SINK = 0.08;
       const plinthOk = addBox(out, vadd(p.c, p.u, (plH - PL_SINK) / 2), [w + 2 * plOut, plH + PL_SINK, d + 2 * pdOut], plinth, b) !== false;
       // What stands is solid ground: stop the car and claim the footprint. A
       // rejected section returns early, but the plinth (and a lower storey)

@@ -23,6 +23,68 @@ function bake(group, surfaces, exterior=false) {
   return data;
 }
 
+// The wheel's instrument meshes: shift lights, gear and speed glyphs, unit-labelled last digits.
+function gauges(dash, surfaces) {
+  const glyphs = dash.digits.map(g=>bake(g,surfaces));
+  // The units digit is always lit. Combine it with the label so a live
+  // unit change needs neither a wheel rebuild nor an extra draw call.
+  function labelledDigits(label) {
+    const type=bake(label,surfaces);
+    return glyphs.slice(0,10).map(g=>{
+      const copy={pos:[],nrm:[],idx:[],mat:[],col:[]};
+      attach(copy,g);
+      attach(copy,type);
+      return copy;
+    });
+  }
+  return {lights:dash.lights.map(g=>bake(g,surfaces)), glyphs, gears:dash.gears.map(g=>bake(g,surfaces)),
+    metric:labelledDigits(dash.units.KPH), imperial:labelledDigits(dash.units.MPH),
+    offsets:dash.slots.map(({x,y,z,size}) => new Matrix4().makeScale(size,size,size).setPosition(-x,y,z).elements)};
+}
+// s: rpm 0..1, v the shown speed 0..999, gear (10 neutral, 11 reverse), mph.
+const digitHub = new Float32Array(16);
+function drawGauges(gfx, upload, g, mul, hub, display, s) {
+  const count=Math.min(15,Math.round(15*s.rpm));
+  if (count>0) gfx.draw(upload(gfx,g.lights[count-1]),hub,display);
+  const v=s.v, last=s.mph ? g.imperial : g.metric;
+  for (let i=0; i<4; i++) {
+    if ((i===1 && v<100) || (i===2 && v<10)) continue;
+    const n = i===0 ? s.gear : Math.floor(v/10**(3-i))%10;
+    mul(digitHub,hub,g.offsets[i]);
+    const bank=i===0 ? g.gears : i===3 ? last : g.glyphs;
+    gfx.draw(upload(gfx,bank[n] || g.gears[10]),digitHub,display);
+  }
+}
+
+// THE F1 COCKPIT'S F2 / F3 WHEEL (#12955, CockpitRig.classWheel): the class wheel alone, baked about its hub
+// with no column tilt, and its live instruments. The caller supplies the hub matrix and the readouts.
+export function cockpitWheel(id, {surfaces, profile}) {
+  const {root,dash} = build(id,{race:true,column:[0,0,0],profile});
+  const steering = root.children.find(o=>o.userData.steering);
+  steering.rotation.set(0,0,0);
+  const data = bake(steering,surfaces), g = gauges(dash,surfaces);
+  const meshes = new Map();
+  let backend = null;
+  function release() {
+    for (const mesh of meshes.values()) backend.freeMesh(mesh);
+    meshes.clear();
+    backend = null;
+  }
+  function upload(gfx,d) {
+    if (backend !== gfx) { if (backend) release(); backend = gfx; }
+    let mesh = meshes.get(d);
+    if (!mesh) {
+      mesh = gfx.createMesh(d);
+      if (mesh) meshes.set(d,mesh);
+    }
+    return mesh;
+  }
+  return {id, data, release, draw(gfx, hub, paint, display, mul, s) {
+    gfx.draw(upload(gfx,data),hub,paint);
+    drawGauges(gfx,upload,g,mul,hub,display,s);
+  }};
+}
+
 export function raceModel(id, api, parts) {
   const {surfaces,helmets,wheels,roll,mul,speed,rival=false} = api;
   const spec = cars[id];
@@ -70,12 +132,10 @@ export function raceModel(id, api, parts) {
   const playerPhase={front:0,rear:0};
   const local = new Matrix4(), column = new Matrix4();
   const world = new Float32Array(16), hub = new Float32Array(16);
-  const digits = new Float32Array(16);
   const wheelPaint = {doubleSided:true};
   const glassPaint = {alpha:.3,doubleSided:true};
   const display = {emissive:1, doubleSided:true};
-  const offsets = dash?.slots.map(({x,y,z,size}) =>
-    new Matrix4().makeScale(size,size,size).setPosition(-x,y,z).elements);
+  const readout = {rpm:0, v:0, gear:10, mph:false};
 
   // Bake about the steering column origin.
   function moving(group) {
@@ -89,22 +149,7 @@ export function raceModel(id, api, parts) {
   const controls = rival ? null : moving(steering);
   if (!rival) steering.add(hands);
   const outsideWheel = rival ? null : bake(steering,surfaces);
-  const lights = dash?.lights.map(g=>bake(g,surfaces));
-  const glyphs = dash?.digits.map(g=>bake(g,surfaces));
-  const gears = dash?.gears.map(g=>bake(g,surfaces));
-  // The units digit is always lit. Combine it with the label so a live
-  // unit change needs neither a wheel rebuild nor an extra draw call.
-  function labelledDigits(label) {
-    const type=bake(label,surfaces);
-    return glyphs.slice(0,10).map(g=>{
-      const copy={pos:[],nrm:[],idx:[],mat:[],col:[]};
-      attach(copy,g);
-      attach(copy,type);
-      return copy;
-    });
-  }
-  const metric=dash && labelledDigits(dash.units.KPH);
-  const imperial=dash && labelledDigits(dash.units.MPH);
+  const instruments = dash && gauges(dash,surfaces);
   let wheelCar, angleInput;
   function drawGlass(gfx,base) {
     if (glazing) gfx.draw(upload(gfx,glazing),base,glassPaint);
@@ -199,18 +244,11 @@ export function raceModel(id, api, parts) {
     gfx.draw(upload(gfx,inside ? controls.data : outsideWheel),hub,paint);
     if (!inside) return;
     const {IDLE_RPM, MAX_RPM}=api.engine;
-    const rpm=((c.rpm || IDLE_RPM)-IDLE_RPM)/(MAX_RPM-IDLE_RPM);
-    const count=Math.min(15,Math.round(15*rpm));
-    if (count>0) gfx.draw(upload(gfx,lights[count-1]),hub,display);
-    const v = Math.max(0,Math.min(999,Math.round(speed(c.speed))));
-    const last=api.speedUnit?.()==='MPH' ? imperial : metric;
-    for (let i=0; i<4; i++) {
-      if ((i===1 && v<100) || (i===2 && v<10)) continue;
-      const n = i===0 ? (c.speed < -.1 ? 11 : c.gear || 10) : Math.floor(v/10**(3-i))%10;
-      mul(digits,hub,offsets[i]);
-      const bank=i===0 ? gears : i===3 ? last : glyphs;
-      gfx.draw(upload(gfx,bank[n] || gears[10]),digits,display);
-    }
+    readout.rpm=((c.rpm || IDLE_RPM)-IDLE_RPM)/(MAX_RPM-IDLE_RPM);
+    readout.v=Math.max(0,Math.min(999,Math.round(speed(c.speed))));
+    readout.gear=c.speed < -.1 ? 11 : c.gear || 10;
+    readout.mph=api.speedUnit?.()==='MPH';
+    drawGauges(gfx,upload,instruments,mul,hub,display,readout);
   }
   // Rear-view panel sits 1 mm ahead of the GT mirror backing, facing the seat.
   const mirror=fit ? null : [[[-.139,1.07,.154],[.139,1.07,.154],[.139,1.132,.154],[-.139,1.132,.154]]];
