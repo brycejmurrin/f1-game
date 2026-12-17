@@ -431,6 +431,43 @@ test("#10290 C4 a logo file the FileReader cannot read is announced, not dropped
   assert.deepEqual(logos, [], "nothing is applied to the car");
 });
 
+/* ── #13012: the emblem upload is capped before the read, and an abort ends it ── */
+
+function logoUpload(file, Reader) {
+  const said = [], logos = [];
+  const { ct, $ } = customTeamDialog(null, {
+    sandbox: { FileReader: Reader, LiveryTex: { setTeamLogo: (...a) => logos.push(a) } },
+    announce: (m) => said.push(m) });
+  ct.openCustomize();
+  logos.length = 0;
+  $("cz-logofile").dispatchEvent({ type: "change", target: { files: [file], value: "x" } });
+  return { said, logos };
+}
+
+test("#13012 m1 an emblem file over the size cap is refused and announced, never read", () => {
+  let reads = 0;
+  class CountingReader { readAsDataURL() { reads++; } }
+  const { said, logos } = logoUpload({ name: "photo.jpg", type: "image/jpeg", size: 40 * 1024 * 1024 }, CountingReader);
+  assert.equal(reads, 0, "readAsDataURL never runs on an oversized file");
+  assert.deepEqual(said, ["LOGO TOO LARGE"]);
+  assert.deepEqual(logos, []);
+});
+
+test("#13012 m1 a non-image file is refused before the read", () => {
+  let reads = 0;
+  class CountingReader { readAsDataURL() { reads++; } }
+  const { said } = logoUpload({ name: "a.pdf", type: "application/pdf", size: 1000 }, CountingReader);
+  assert.equal(reads, 0);
+  assert.deepEqual(said, ["LOGO NOT AN IMAGE"]);
+});
+
+test("#13012 m2 an aborted read ends with done(null): announced, nothing applied", () => {
+  class AbortingReader { readAsDataURL() { this.onabort(); } }
+  const { said, logos } = logoUpload({ name: "x.png", type: "image/png", size: 1000 }, AbortingReader);
+  assert.deepEqual(said, ["LOGO NOT LOADED"]);
+  assert.deepEqual(logos, []);
+});
+
 /* ── #13010: the MY TEAM dialog's SAVE stores what the player saw, and only that ──
  *   m1  a foreign tab's `customTeam` write while the dialog is open was
  *       overwritten by SAVE from the dialog's stale fields.
@@ -514,6 +551,42 @@ function uploadEmblem(h) {
   };
   $("cz-logofile").dispatchEvent({ type: "change", target: { files: [{}], value: "" } });
 }
+
+test("#13012 m1 a normal emblem file still yields a PNG data URL at most 384 px on its long side", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.ct.openCustomize();
+  h.sb.FileReader = class { readAsDataURL() { this.result = "data:x"; this.onload(); } };
+  h.sb.Image = class { set src(_) { this.width = 1600; this.height = 900; this.onload(); } };
+  let canvas = null;
+  const make = h.dom.document.createElement.bind(h.dom.document);
+  h.dom.document.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === "canvas") { canvas = el; Object.assign(el, { getContext: () => ({ drawImage() {} }), toDataURL: (t) => `data:${t};base64,EMB` }); }
+    return el;
+  };
+  h.$("cz-logofile").dispatchEvent({ type: "change", target: { files: [{ name: "a.png", type: "image/png", size: 2e6 }], value: "" } });
+  assert.equal(h.sb.LiveryTex.logos.custom, "data:image/png;base64,EMB");
+  assert.equal(Math.max(canvas.width, canvas.height), 384);
+  assert.equal(canvas.height, 216, "the aspect ratio is kept");
+  assert.deepEqual(h.said, []);
+});
+
+test("#13012 m3 init() twice wires the dialog once: one change event previews once", () => {
+  const h = ctDialog(TEAM("Ours", {}));
+  h.ct.init();                                          // ctDialog already ran init() once
+  h.ct.openCustomize();
+  // Each 3D preview reads markSlots exactly once (czLivFromDialog).
+  let previews = 0;
+  const orig = h.sb.LiveryTex.markSlots;
+  h.sb.LiveryTex.markSlots = (id) => { previews++; return orig(id); };
+  h.$("cz-color").value = "#00ff00";
+  h.$("cz-color").dispatchEvent({ type: "change", target: h.$("cz-color") });
+  assert.equal(previews, 1, "the preview ran once, not once per init()");
+  assert.ok(near(h.lastDraft().liv.c1, [0, 1, 0]), "and it previewed the new colour");
+  // The store listener is not doubled either: one foreign write, one notice.
+  h.store.foreignWrite("customTeam", TEAM("Theirs", {}));
+  assert.deepEqual(h.said, ["TEAM CHANGED IN ANOTHER TAB"]);
+});
 
 test("#13010 m1: a foreign-tab customTeam write with the dialog open is not overwritten by SAVE", () => {
   const h = ctDialog(TEAM("Ours", {}));
