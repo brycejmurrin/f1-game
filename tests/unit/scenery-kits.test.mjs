@@ -2006,3 +2006,23 @@ test("meshBox caches a baked mesh's box without writing onto the shared mesh (#1
   assert.equal(meshBox(mesh), box, "the second call is the cached box");
   assert.deepEqual(Object.keys(mesh), keys);
 });
+
+test("a theme/kit setup throw still builds the circuit and warns once naming def.id (#13016)", () => {
+  // SceneryThemes is a frozen const, so load the engine without themes.js and
+  // install a throwing stand-in before the build reads it.
+  const trackBuild = createRequire(import.meta.url)("../../tools/lib/track-build-vm.cjs");
+  const MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
+  const manifest = { ...MANIFEST, TRACK_VM: MANIFEST.TRACK_VM.filter((f) => f !== P.SCENERY_THEMES) };
+  assert.ok(manifest.TRACK_VM.length === MANIFEST.TRACK_VM.length - 1, "themes.js is on the track VM list");
+  const env = trackBuild.buildContext({ manifest, instrument: false });
+  env.sandbox.SceneryThemes = { resolve() { throw new Error("boom"); } };
+  const Log = vm.runInContext("Log", env.sandbox);
+  const def = env.Tracks.LIST.find((d) => d.id === "qatar");
+  const since = (Log.records().at(-1) || { id: 0 }).id;
+  const t = env.Tracks.build(def);
+  assert.ok(t && t.meshes && t.meshes.props, "the build completes without themed kits");
+  const warns = Log.records({ ns: "scenery", level: "warn", since })
+    .filter((r) => /theme\/kit setup threw/.test(r.msg));
+  assert.equal(warns.length, 1, "exactly one theme/kit warn");
+  assert.match(warns[0].msg, /^qatar: theme\/kit setup threw \(boom\)/);
+});

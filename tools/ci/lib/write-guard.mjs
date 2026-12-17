@@ -15,7 +15,7 @@ export const OWNER_ONLY_LABELS = new Set(["config-ok", "hold"]);
 /** Bryce's brakes; no session removes one (#10800). Mirrors github_rules.py BRAKE_LABELS (unit-tested parity). */
 export const BRAKE_LABELS = new Set(["deploy:red", "dispatch:merge-pause"]);
 /** Added only by Bryce or the orchestrator, never through these worker CLIs. Mirrors github_rules.py ORCH_ONLY_LABELS. */
-export const ORCH_ONLY_LABELS = new Set(["dispatch:merge-pause"]);
+export const ORCH_ONLY_LABELS = new Set(["dispatch:merge-pause", "dispatch:ci-pause"]);
 /** The guard's `decision:` test (bash-guard.py rest_write: re.match(r"\s*decision\s*:", b, re.I)). */
 export const DECISION_RE = /^\s*decision\s*:/i;
 /** The standard footer every agent comment ends with (system prompt; skill steward). */

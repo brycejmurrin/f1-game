@@ -546,3 +546,49 @@ test("a null rejection skips the circuit and the missed pass retries it", async 
   const parsed = JSON.parse(jsonFiles(unzip(await out.blob.arrayBuffer()))[0].data.toString("utf8"));
   assert.ok(Object.keys(parsed.circuits).length > 0);
 });
+
+// #13141: the ~10 min gather had no stop but closing the hub. Cancel ends it at the
+// next checkpoint with the hub still open, and no OpenF1 request follows.
+test("Cancel stops the gather with the hub open and makes no further request", async () => {
+  let requests = 0;
+  const base = openF1Fetch();
+  const h = boot(async (url) => { requests++; return base(url); });
+  const wrap = await h.context.DataExport.create({
+    el: (tag, cls, text) => new El(tag, cls, text), clear() {}, isOpen: () => true,
+  }).loadExport();
+  const [gather, download, cancel] = find(wrap, "dh-export-row").children;
+  const status = find(wrap, "dh-export-status");
+  assert.equal(cancel.textContent, "Cancel");
+  assert.equal(cancel.disabled, true, "Cancel is dead before a gather");
+  gather.click();
+  assert.equal(cancel.disabled, false, "Cancel is live while gathering");
+  await h.pump(() => requests >= 3);
+  cancel.click();
+  const atCancel = requests;
+  await h.pump(() => gather.textContent === "Gather");
+  assert.equal(requests, atCancel, "no OpenF1 request after Cancel");
+  assert.equal(download.disabled, true, "a cancelled gather unlocks no Download");
+  assert.equal(cancel.disabled, true);
+  const lines = status.textContent.split("\n");
+  assert.equal(lines[lines.length - 1], "Cancelled — press Gather to start again.", status.textContent);
+  assert.equal(lines.some((l) => l.includes("interrupted by another Data Hub tab")), false, "a user stop is not retried");
+});
+
+// #13141 review: Cancel during the 90 s rate-limit wait ends the gather within a
+// second, not after the whole wait.
+test("Cancel during the 90 s rate-limit wait stops within a second", async () => {
+  const base = openF1Fetch();
+  const h = boot(async (url) => (String(url).includes("/laps") ? jsonResponse({ detail: "slow down" }, 429) : base(url)));
+  const wrap = await h.context.DataExport.create({
+    el: (tag, cls, text) => new El(tag, cls, text), clear() {}, isOpen: () => true,
+  }).loadExport();
+  const [gather, , cancel] = find(wrap, "dh-export-row").children;
+  const status = find(wrap, "dh-export-status");
+  gather.click();
+  await h.pump(() => status.textContent.includes("waiting 90 s"));
+  const at = h.context.Date.now();
+  cancel.click();
+  await h.pump(() => gather.textContent === "Gather");
+  assert.ok(h.context.Date.now() - at <= 1000, `stopped ${h.context.Date.now() - at} ms after Cancel`);
+  assert.ok(status.textContent.endsWith("Cancelled — press Gather to start again."), status.textContent);
+});

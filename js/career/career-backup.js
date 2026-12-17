@@ -269,7 +269,7 @@ const CareerBackup = (function () {
       const checked = cleanExtra(k, envelope[k]);
       if (!checked.ok) { delete envelope[k]; dropped.push({ key: k, reason: checked.reason }); log("warn", "Career backup: " + k + " left out (" + checked.reason + ")"); }
     }
-    if (new Blob([serialize(envelope)]).size > MAX_BYTES) return { ok: false, reason: "too-large" };
+    // SaveFile.write already measures the download at SAVE_INDENT against ENVELOPE_CAP (#12927 R3).
     // The ONE writer and sink (#8404): this backup is SaveFile.write's input, the download is its apex26-save
     // envelope (LOAD FILE reads it; old career-backup-v1 files stay loadable). `envelope` stays the collector's file.
     if (!(await saveFileReady())) return { ok: false, reason: "saves-bundle" };
@@ -899,7 +899,7 @@ const CareerBackup = (function () {
     // cleaned local input AND the union before any slot/selection/extra writes;
     // raw local prototype keys must not disappear inside Object.assign first.
     let mergedDaily = null, localDailyBad = null, joinedStreak = 0;
-    if (s && typeof s.write === "function" && envelope.daily != null
+    if (mode !== DRY && s && typeof s.write === "function" && envelope.daily != null
         && o.includeExtras !== false && o.includeProgressExtras !== false) {
       const rawLocal = s.get("daily.v1", null);
       let local = cleanExtra("daily", isObj(rawLocal) ? rawLocal : {});

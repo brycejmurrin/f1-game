@@ -26,9 +26,9 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR shepherd:** no standing seat (D-086). A batch shepherd runs `STOP AT: start+120k` and ends after one cycle,
+- **PR shepherd:** no standing seat (D-087). A batch shepherd runs `STOP AT: start+120k` and ends after one cycle,
   never rotates (skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md) §Event-driven pass).
-- **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-086; skill `fleet`
+- **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-087; skill `fleet`
   [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
@@ -59,7 +59,7 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    successor writes its LAUNCHER's depth plus one: the anchor's with an `anchor:` line, else its predecessor's;
    `node tools/ci/brief.mjs lineage --next` prints it, D-081). With no anchor, at 6 or more in your own block
    (`brief.mjs orchestrator` prints the `needs:` line), do NOT `create_session`: keep working (compacting in place)
-   and re-root the anchor first (D-086, #13183 C6: three hand-started roots in 48 h). On `ANCHOR-GONE`, promote the
+   and re-root the anchor first (D-087, #13183 C6: three hand-started roots in 48 h). On `ANCHOR-GONE`, promote the
    backup to `anchor:`, have it launch a fresh idle backup (`SPAWN ANCHOR`, same steps as `SPAWN ORCH` with the
    anchor prompt), and tell Bryce AFTER with one PushNotification; never ask. Only when the anchor AND its backup are
    gone at depth 6+ does a fresh root need Bryce: one PushNotification plus the Needs line with a fenced paste-in
@@ -71,7 +71,7 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    environment (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links
    the comment. Then step 5.
 
-5. **No message to Bryce** (D-086, #13183 C5/C6): a rotation is routine progress; the status page and the Board
+5. **No message to Bryce** (D-087, #13183 C5/C6): a rotation is routine progress; the status page and the Board
    show the new seat. Once the successor is launched act on no further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
 
@@ -83,14 +83,14 @@ reaper or `orch-launch archive` archives it or its backup (`reapActs` and `archi
 never lists them as workers. Every successor carries the `anchor:` line forward unchanged.
 
 No chat prompt. The successor's FIRST act is its rotation record: its ```orchestrator block APPENDED to the
-predecessor's hand-off comment by one PATCH, so a rotation is ONE Board comment (D-086, #13183 C3: 28 rotations
+predecessor's hand-off comment by one PATCH, so a rotation is ONE Board comment (D-087, #13183 C3: 28 rotations
 wrote 62 + 28 comments in 48 h); fold any addendum into that same PATCH, the role and never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
 lands, worker messages still resolve to the predecessor. It writes `triggers: none` there and runs
 `node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It carries the predecessor block's `asks:`
 open-asks ledger forward and re-asks each open item ONCE this seat (one ask per item, links and paste-ready text;
 [`orchestrator-brief.md`](orchestrator-brief.md) §Durable state, Open-asks ledger). It transfers the predecessor's
 standing routines and records the new trigger IDs; a same-account Claude rotation posts no `KIND: HANDOFF` on #8679
-(the Board is the record, D-086); a hand-over to another host still does.
+(the Board is the record, D-087); a hand-over to another host still does.
 Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
 ```orchestrator

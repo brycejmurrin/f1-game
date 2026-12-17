@@ -94,7 +94,7 @@ top-down and stops at the first row the counts refuse; the status page prints th
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
-**No launch approval** (D-086, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+**No launch approval** (D-087, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
 `admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
 inherited, or more than 5 sessions in one wave.
 

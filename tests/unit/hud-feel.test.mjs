@@ -1877,17 +1877,37 @@ test("a hidden ENERGY readout is not painted per tick, and paints the current va
   sb.HudElements = { isOn: (id) => !off.has(id) };
   const n = dom.byId("hud-energy-n");
   player.energy = 0.5; tick();
-  const shownText = n.textContent, shownWidth = els.energy.style.width;
-  assert.equal(shownWidth, "50%");
+  const fill = () => els.energy.style.getPropertyValue("--fill");
+  const shownText = n.textContent, shownFill = fill();
+  assert.equal(shownFill, "0.50");
   off.add("energy");
   player.energy = 0.3; tick();
   player.energy = 0.2; tick();
   assert.equal(n.textContent, shownText, "hidden: the MJ text is not rebuilt");
-  assert.equal(els.energy.style.width, shownWidth, "hidden: the bar is not written");
+  assert.equal(fill(), shownFill, "hidden: the bar is not written");
   off.delete("energy");
   tick();
-  assert.equal(els.energy.style.width, "20%", "shown again: the next tick paints the current pack");
+  assert.equal(fill(), "0.20", "shown again: the next tick paints the current pack");
+  assert.equal(els.energy.style.width || "", "", "the bar's width is never written (#13065)");
   assert.notEqual(n.textContent, shownText);
+});
+
+// #13065: ENERGY and TYRE lengths are a --fill custom property scaled by transform, not a
+// per-step `width` write (a layout), the same way #hud-rpm-fill is clipped at --rpm.
+test("ENERGY and TYRE fills write --fill (css/hud.css scaleX), never style.width (#13065)", () => {
+  const { G, els, dom, player, tick } = boot();
+  for (const key of ["tyre", "tyreCode", "tyreFill", "pitCue", "pitCueText", "pitCueArrow", "workBtn", "plan"])
+    els[key] = dom.byId("probe-" + key);
+  let spent = 0.25;
+  G.tyres = { on: () => true, spent: () => spent, lapsLeft: () => 6 };
+  player.energy = 0.7; tick();
+  assert.equal(els.energy.style.getPropertyValue("--fill"), "0.70");
+  assert.equal(els.tyreFill.style.getPropertyValue("--fill"), "0.75", "tyre bar reads life remaining");
+  spent = 1.4; player.energy = 1.2; tick();
+  assert.equal(els.tyreFill.style.getPropertyValue("--fill"), "0.00", "past its life: clamped empty");
+  assert.equal(els.energy.style.getPropertyValue("--fill"), "1.00", "clamped full");
+  assert.equal(els.energy.style.width || "", "", "no energy width write");
+  assert.equal(els.tyreFill.style.width || "", "", "no tyre width write");
 });
 
 // #13111 m1: the blue-flag memory cleared only at resetRace, so the same lapper

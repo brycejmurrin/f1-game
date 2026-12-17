@@ -178,17 +178,17 @@ const catOf = (id) => Parts.CATALOG.find((c) => c.id === id);
 test("every legend names an era, and every era is in the table", () => {
   for (const l of Legends.LIST) {
     assert.ok(l.era, `${l.id}: no era`);
-    assert.ok(Legends.PERIOD[l.era], `${l.id}: era "${l.era}" is not in PERIOD`);
+    assert.ok(Legends._test.PERIOD[l.era], `${l.id}: era "${l.era}" is not in PERIOD`);
     assert.ok(Legends.parts(l.id), `${l.id}: parts() returned nothing`);
   }
   const used = new Set(Legends.LIST.map((l) => l.era));
-  for (const era of Object.keys(Legends.PERIOD)) {
+  for (const era of Object.keys(Legends._test.PERIOD)) {
     assert.ok(used.has(era), `PERIOD.${era} is dead — no legend uses it`);
   }
 });
 
 test("every era covers every category with an option that exists", () => {
-  for (const [era, setup] of Object.entries(Legends.PERIOD)) {
+  for (const [era, setup] of Object.entries(Legends._test.PERIOD)) {
     for (const cat of Parts.CATALOG) {
       const want = setup[cat.id];
       assert.ok(want, `${era}: no ${cat.id} — it would fall back to the 2026 default`);
@@ -202,7 +202,7 @@ test("every era covers every category with an option that exists", () => {
 });
 
 test("every era fits the garage budget — parts.custom IS the player's sheet", () => {
-  for (const [era, setup] of Object.entries(Legends.PERIOD)) {
+  for (const [era, setup] of Object.entries(Legends._test.PERIOD)) {
     const cost = Parts.getCost(setup, CUSTOM);
     assert.ok(cost <= Parts.BUDGET,
       `${era}: ${cost} cr over the ${Parts.BUDGET} budget — the garage would refuse every new fit`);
@@ -210,19 +210,19 @@ test("every era fits the garage budget — parts.custom IS the player's sheet", 
 });
 
 test("the eras are actually different cars, and the wingless ones stay wingless", () => {
-  const order = Object.keys(Legends.PERIOD);
-  const lvl = (e) => Parts.resolveSetup(Legends.PERIOD[e], CUSTOM).visual.aero.lvl;
+  const order = Object.keys(Legends._test.PERIOD);
+  const lvl = (e) => Parts.resolveSetup(Legends._test.PERIOD[e], CUSTOM).visual.aero.lvl;
   // NOT monotonic, and deliberately so: the 1994 rule cut and the 1998 narrow
   // track really did take wing off the cars (active92 3.25 > narrow98 3). The
   // claim that holds is the one that dates a car — wings arrived in 1968.
   for (const e of order) {
-    const pre = Legends.ERA_YEAR[e] < 1968;
+    const pre = Legends._test.ERA_YEAR[e] < 1968;
     assert.equal(lvl(e) === 0, pre,
-      `${e} (${Legends.ERA_YEAR[e]}) has ${lvl(e)} wing — wings arrived in 1968`);
+      `${e} (${Legends._test.ERA_YEAR[e]}) has ${lvl(e)} wing — wings arrived in 1968`);
   }
-  assert.deepEqual(Object.keys(Legends.ERA_YEAR).sort(), order.slice().sort(),
+  assert.deepEqual(Object.keys(Legends._test.ERA_YEAR).sort(), order.slice().sort(),
     "ERA_YEAR and PERIOD name different eras");
-  const years = order.map((e) => Legends.ERA_YEAR[e]);
+  const years = order.map((e) => Legends._test.ERA_YEAR[e]);
   assert.deepEqual(years, years.slice().sort((a, b) => a - b), "the table is out of chronological order");
   // Not one shared setup with a paint change. An id-level check only catches an
   // exact duplicate, so measure what a player actually sees: the resolved
@@ -231,7 +231,7 @@ test("the eras are actually different cars, and the wingless ones stay wingless"
   // fields, so 8 is a floor that leaves room to retune without going vacuous.
   const MIN_VISUAL_DIFF = 8;
   const visualOf = (era) => {
-    const v = Parts.resolveSetup(Legends.PERIOD[era], CUSTOM).visual;
+    const v = Parts.resolveSetup(Legends._test.PERIOD[era], CUSTOM).visual;
     const flat = {};
     for (const cat of Object.keys(v)) {
       for (const k of Object.keys(v[cat])) if (k !== "id") flat[`${cat}.${k}`] = JSON.stringify(v[cat][k]);
@@ -256,7 +256,7 @@ test("no legend gets a halo — every one of them raced before 2018", () => {
     assert.ok(!v.cockpit.halo, `${l.id} (${l.era}): a halo on a pre-2018 car`);
     // The CAR's year, not the driver's last season: Vettel raced to 2022, but
     // his car here is the 2013 RB9. ERA_YEAR exists for exactly this gap.
-    const year = Legends.ERA_YEAR[l.era];
+    const year = Legends._test.ERA_YEAR[l.era];
     assert.ok(year < 2018, `${l.id}: ${l.era} is ${year} — the halo claim needs revisiting`);
     assert.ok(year >= +l.years.split("\u2013")[0] && year <= +l.years.split("\u2013")[1],
       `${l.id}: ${l.era} is ${year}, outside his ${l.years} career`);
