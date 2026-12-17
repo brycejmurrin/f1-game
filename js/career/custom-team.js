@@ -185,11 +185,19 @@ const CustomTeam = (function () {
       fr.readAsDataURL(file);
     }
 
-    function czSyncMarkRows() {
+    // The mark rows LiveryTex can paint for MY TEAM right now (key → label), or
+    // null when it cannot say. SAVE and the preview drop the rest (#13010 m2).
+    function czShownMarks() {
       const slots = (typeof LiveryTex !== "undefined" && LiveryTex.markSlots)
         ? LiveryTex.markSlots("custom") : null;
-      if (!slots) return;
-      const shown = new Map(slots.map((s) => [s.key, s.label]));
+      return slots ? new Map(slots.map((s) => [s.key, s.label])) : null;
+    }
+
+    function czOpen() { const d = getEls().customize; return !!d && !d.hidden; }
+
+    function czSyncMarkRows() {
+      const shown = czShownMarks();
+      if (!shown) return;
       for (const [domId, key] of CZ_LIV_FIELDS) {
         if (key !== "logo" && key !== "logo2" && key !== "logo3") continue;
         const input = $(domId), row = input && input.closest(".cz-row");
@@ -205,6 +213,10 @@ const CustomTeam = (function () {
         out.classList.remove("cz-off");
         if (none) none.classList.remove("active");
       }
+      // Re-preview so the draft matches SAVE: a copied outline is shown before
+      // it can be stored (#13010 m3). A closed dialog sets no draft —
+      // openCustomize re-reads every field.
+      if (czOpen()) czPreview(true);
     }
 
     function refreshCustomLogoUi(dataUrl) {
@@ -237,7 +249,11 @@ const CustomTeam = (function () {
       const liv = Object.assign({}, DEFAULT_CUSTOM.livery || {}, (prev && prev.livery) || {});
       for (const [, key] of CZ_LIV_FIELDS) delete liv[key];
       delete liv.finish;
+      // A mark row LiveryTex hides (an emblem has no `logo2`) keeps its input,
+      // so a stale colour would be saved and return on CLEAR (#13010 m2).
+      const shown = czShownMarks();
       CZ_LIV_FIELDS.forEach(([domId, key]) => {
+        if (shown && /^logo/.test(key) && !shown.has(key)) return;
         if (!$(domId).classList.contains("cz-off")) liv[key] = hexToRgb($(domId).value);
       });
       if (czFinish && czFinish !== "gloss") liv.finish = czFinish;
@@ -398,6 +414,12 @@ const CustomTeam = (function () {
         if (change.clear || change.key === "customTeam") {
           syncCustomTeam();
           try { spMeshBust(); } catch (_) { /* garage scene may not be up yet */ }
+          // An open dialog would SAVE its stale fields over the other tab's
+          // team: reload them from the store and say so (#13010 m1).
+          if (czOpen()) {
+            openCustomize();
+            if (announce) announce("TEAM CHANGED IN ANOTHER TAB", 3, "info");
+          }
         }
         if (change.clear || change.key === "customLogo") {
           ++logoGeneration;
