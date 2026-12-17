@@ -604,12 +604,19 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     const headAt = hc?.json?.commit?.committer?.date || hc?.json?.commit?.author?.date;
     // The base-run probe runs are read only when a red train's close comment rode this head (trainProbeRed).
     let probes = [];
-    if (closedRedAtHead({ comments: c.json, sha, headAt }).length) {
+    const rode = closedRedAtHead({ comments: c.json, sha, headAt });
+    if (rode.length) {
       const pb = probeRuns();
       if (pb.error) return log(`gh-body: reading base-run probe runs failed: ${pb.error}; nothing written`), 3;
       probes = pb.json;
     }
     red = redLandingReason({ pr: r.json, checkRuns: runs.json, statuses: sts.json, comments: c.json, headAt, probeRuns: probes });
+    // #12780 / #12827 T1: a lapsed or released landing lease has no live owner to protect, so the closed train's own red
+    // verdict at this head counts as a red car even when the bot posted no left-out comment and no probe pinned it. A
+    // LIVE landing lease (chk.error) keeps the stricter test above.
+    if (!red && !chk.error && rode.length) {
+      red = `red train car: ${rode[0].line.replace(/ — .*$/, "")} with this car at ${sha.slice(0, 7)}, and its ${chk.state} lease left it ownerless (no left-out comment; the train's own red verdict counts)`;
+    }
     if (!red) return log(`${greenRefusal}; the car is green (no failed check, refused gate, conflict or train left-out comment at this head). Nothing written.`), 1;
     log(`gh-body: #${n} ${chk.state} lease re-owned on a red car: ${red}`);
   } else if (chk.error) return log(`gh-body ${chk.error}`), 1;
@@ -671,13 +678,13 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const saved = get("pulls", n);
   const line = receiptLine(sha, id);
   if (refreshed.error || !Array.isArray(refreshed.json) || !stillActionable(saved)) {
-    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted.`), 3;
+    return log(`gh-body: #${n} lease or ownership history unverified. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758); re-run --adopt.`), 3;
   }
   if (hasReceipt(refreshed.json, line) && sameOwner(leaseOwnerKey(ownerEvents(refreshed.json, n).at(-1)?.session), owner)) {
     return log(owned), 0;
   }
   if (adoptionState(prepared, refreshed.json, n) !== expected) {
-    return log(`gh-body: #${n} ownership history changed. No adopt comment posted.`), 3;
+    return log(`gh-body: #${n} ownership history changed. No adopt comment posted. Do not ship: ship-pr --apply refuses a marker with no receipt (#12758); re-run --adopt.`), 3;
   }
   const reason = red ? `re-owned a landing lease on a red car (steward §After land): ${red}` : foreignGreen ? FOREIGN_GREEN_REASON : null;
   const p = post(n, withFooter(reason ? `${line}\nreason: ${reason}` : line, host));
