@@ -855,6 +855,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ci-resolve-before.sh** | Resolves the selected-specs CI base (`EVENT`/`PUSH_BEFORE`/`PR_BASE`); a Pages call with no base selects all. |
 | **ci/ci-select-specs-step.sh** | The CI "select specs for this change" step body: base via `ci-resolve-before.sh`, then `select-specs.mjs --since`. |
 | **ci/ci-verdict.mjs** | Aggregate GitHub Actions `needs` results into one required-check verdict. |
+| **ci/claim.mjs** | Claims an issue before any edit: refuses an older claim or another open PR closing it, then comment + label. |
 | **ci/codex-launch.mjs** | Codex orchestrator launch (D-083): claim the issue, admit-capped `codex cloud exec`, task URL into the claim. |
 | **ci/config-carry.mjs** | Land PRs whose sync voided config-ok: carry (tip merges only, own config change unmoved) or re-read. |
 | **ci/coverage-merge.mjs** | Merges raw V8 coverage (APEX_JS_COVERAGE browser runs + NODE_V8_COVERAGE) into one lcov/html report. |

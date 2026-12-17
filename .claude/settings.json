@@ -14,6 +14,7 @@
       "Bash(git push -u origin codex/*)",
       "Bash(node tools/ci/gh-body.mjs:*)",
       "Bash(node tools/ci/gh-post.mjs:*)",
+      "Bash(node tools/ci/claim.mjs:*)",
       "Bash(node tools/ci/orch-cycle.mjs:*)",
       "Bash(node tools/ci/brief.mjs:*)",
       "Bash(node tools/ci/orch-restore.mjs:*)",

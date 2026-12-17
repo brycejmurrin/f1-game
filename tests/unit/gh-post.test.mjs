@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { main, eachPlan, resolveBodyPath, createLabelsRefusal } from "../../tools/ci/gh-post.mjs";
+import { main, eachPlan, resolveBodyPath, createLabelsRefusal, routeRefusal } from "../../tools/ci/gh-post.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
 const rig = ({ fail = () => false, files = {}, dir = [] } = {}) => {
@@ -100,4 +100,19 @@ test("--each refuses before posting any: a decision: or empty file, an empty dir
   assert.equal(dry.run(["--each", "d", "--dry-run"]), 0);
   assert.deepEqual(dry.out.map((l) => l.replace(/ \(\d+ chars\)$/, "")), ["gh-post --dry-run: would post 4.md on #4", "gh-post --dry-run: would post 5.md on #5"]);
   assert.equal(dec.calls.length + empty.calls.length + none.calls.length + dry.calls.length, 0);
+});
+
+test("a hand-written claims or adopts comment is refused toward its one route (retro B2 row 9); --each too", () => {
+  const r = rig({ files: { "a.md": "adopts PR #12 — cloud:session_X\n", "c.md": "claims #34 — cloud:session_X", "n.md": "Plan: claims later" } });
+  assert.equal(r.run(["--pr", "12", "--body-file", "a.md"]), 1);
+  assert.equal(r.out.at(-1), "gh-post refused: an adopts comment has one route, which checks the lease first: node tools/ci/gh-body.mjs --adopt --pr 12 --lease 4h");
+  assert.equal(r.run(["--issue", "34", "--body-file", "c.md"]), 1);
+  assert.equal(r.out.at(-1), "gh-post refused: a claims comment has one route, which checks for a live claim or open PR and adds the label: node tools/ci/claim.mjs 34");
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.run(["--issue", "34", "--body-file", "n.md"]), 0, "mentioning claims mid-line is an ordinary comment");
+  assert.equal(routeRefusal("note\n\nadopts PR #9 — cursor:bc-1"), "refused: an adopts comment has one route, which checks the lease first: node tools/ci/gh-body.mjs --adopt --pr 9 --lease 4h");
+  assert.equal(routeRefusal("released #9"), null);
+  const e = rig({ files: { "5.md": "ok", "6.md": "claims #6 — cloud:session_Y" }, dir: ["5.md", "6.md"] });
+  assert.equal(e.run(["--each", "d"]), 1);
+  assert.deepEqual(e.calls, []);
 });
