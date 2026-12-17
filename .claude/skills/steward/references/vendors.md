@@ -137,6 +137,7 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
+- **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.
