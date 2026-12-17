@@ -181,6 +181,7 @@ function createHarness({ fetchImpl, putImpl, deleteImpl, matchImpl, storageMatch
   }
 
   return {
+    context,   // the worker's globals: a top-level sw.js function is callable as context.<name>
     stores,
     deleted,
     get skipped() {
@@ -2445,7 +2446,7 @@ test("install rejects mismatched or missing shell generation before opening a ca
   for (const meta of ['<meta name="apex-build" content="320">', '']) {
     const ordinary = installFetch();
     let offline = false;
-    const h = createHarness({ immediateTimeout: true, fetchImpl: (request) => offline ? Promise.reject(new Error("offline")) : requestKey(request).endsWith('/index.html')
+    const h = createHarness({ fetchImpl: (request) => offline ? Promise.reject(new Error("offline")) : requestKey(request).endsWith('/index.html')
       ? Promise.resolve(new Response(meta + '<script src="js/game.js?v=320"></script>')) : ordinary(request) });
     h.stores.set("apex26-320", new Map([
       [`${ORIGIN}/index.html`, new Response("healthy old shell")],
@@ -2972,7 +2973,7 @@ test("a failed install drops its partial cache only when an older settled genera
   await assert.rejects(resettle.lifecycleEvent("install").done());
   assert.deepEqual(resettle.deleted, [], "a generation that already settled is never deleted by a failed re-install");
 
-  const update = createHarness({ immediateTimeoutMs: 15000, navigator: { onLine: true }, fetchImpl: installFetch({ failEssential: true }) });
+  const update = createHarness({ navigator: { onLine: true }, fetchImpl: installFetch({ failEssential: true }) });
   update.stores.set("apex26-320", settledGen("shell 320"));
   await assert.rejects(update.lifecycleEvent("install").done());
   assert.deepEqual(update.deleted, ["apex26-321"]);
@@ -3670,4 +3671,78 @@ test("a rejected voice cache lookup for an ETag does not discard a fresh downloa
   assert.equal(await (await ev.responsePromise).text(), "fresh index");
   await Promise.all(ev.lifetimes);
   assert.equal(await h.stores.get("apex26-voice")?.get(key)?.text(), "fresh index");
+});
+
+// #13063 R3: THE TWO SHELL READS ARE IDLE-BOUNDED. version.json (currentCacheName) and
+// index.html (precacheAssetLists) had no deadline, so a request or body that never
+// arrives held the install open for good. The essential idle window is scaled to 30 ms.
+function stallingShellFetch(file, mode, seen) {
+  const ordinary = installFetch();
+  return (request, init) => {
+    if (!requestKey(request).endsWith("/" + file)) return ordinary(request, init);
+    seen.signal = init && init.signal;
+    if (mode === "request") return new Promise(() => {});
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); } });   // never closes
+    return Promise.resolve(new Response(body, { status: 200 }));
+  };
+}
+for (const file of ["index.html", "version.json"]) for (const mode of ["request", "body"]) {
+  test(`a stalled ${file} ${mode} rejects the install within the idle bound (#13063 R3)`, { timeout: 5000 }, async () => {
+    const seen = {}, posted = [];
+    const h = createHarness({ fetchImpl: stallingShellFetch(file, mode, seen), globals: scaledEssentialTimer, posted });
+    essentialFired.n = 0;
+    const t0 = Date.now();
+    await assert.rejects(h.lifecycleEvent("install").done(), (e) => /read stalled|aborted/i.test(String(e && (e.message || e.name))));
+    assert.ok(Date.now() - t0 < 2000, "rejected within the scaled bound, not a host timeout");
+    assert.ok(essentialFired.n >= 1, "the idle bound fired the rejection");
+    assert.equal(seen.signal && seen.signal.aborted, true, "the stalled read is aborted, not left open");
+    assert.equal(h.skipped, 0, "a failed install never skips waiting");
+  });
+}
+
+// #13063 R2: only a 404 / 410 means the deploy removed a carried runtime file. A 503 or
+// 429 to the conditional request is a flaky network: the old copy carries forward.
+test("a transient error to a carry revalidation keeps the entry; a 404 or 410 still drops it (#13063 R2)", async () => {
+  const statuses = { flaky503: 503, flaky429: 429, removed404: 404, removed410: 410 };
+  const base = installFetch();
+  const fetchImpl = async (request, init) => {
+    const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+    const m = /^\/assets\/sfx\/(\w+)\.mp3$/.exec(url.pathname);
+    if (m) {
+      assert.equal((init.headers || {})["If-None-Match"], `"${m[1]}"`, "a conditional request");
+      return new Response("err", { status: statuses[m[1]] });
+    }
+    return base(request, init);
+  };
+  const h = createHarness({ fetchImpl });
+  h.stores.set("apex26-320", new Map([
+    [`${ORIGIN}/__apex_install_settled__`, new Response("settled")],
+    ...Object.keys(statuses).map((k) => [`${ORIGIN}/assets/sfx/${k}.mp3`, new Response("old-" + k, { status: 200, headers: { ETag: `"${k}"` } })]),
+  ]));
+  await h.lifecycleEvent("install").done();
+  const now = h.stores.get("apex26-321");
+  const text = async (k) => (now.has(`${ORIGIN}/assets/sfx/${k}.mp3`) ? now.get(`${ORIGIN}/assets/sfx/${k}.mp3`).clone().text() : undefined);
+  assert.equal(await text("flaky503"), "old-flaky503", "a 503 keeps the carried entry in the new generation");
+  assert.equal(await text("flaky429"), "old-flaky429", "a 429 keeps the carried entry in the new generation");
+  assert.equal(await text("removed404"), undefined, "a 404 drops it");
+  assert.equal(await text("removed410"), undefined, "a 410 drops it");
+});
+
+// #13063 R1: after the first rejection no worker takes a new item; the install has failed
+// and its target generation may already be an orphan being deleted.
+test("pooled stops taking new items after the first rejection (#13063 R1)", async () => {
+  const h = createHarness();
+  const calls = [];
+  let atReject = -1;
+  const items = Array.from({ length: 20 }, (_, i) => i);
+  const run = h.context.pooled(items, 4, async (i) => {
+    calls.push(i);
+    await new Promise((r) => setTimeout(r, 1));
+    if (i === 2) { atReject = calls.length; throw new Error("item 2 failed"); }
+  });
+  await assert.rejects(run, /item 2 failed/);
+  for (let k = 0; k < 10; k++) await new Promise((r) => setTimeout(r, 2));   // let any straggler worker run on
+  assert.ok(atReject > 0, "item 2 ran and rejected");
+  assert.equal(calls.length, atReject, `no new item after the rejection: ${JSON.stringify(calls)}`);
+  assert.ok(calls.length < items.length);
 });

@@ -424,12 +424,8 @@ let _cacheNamePromise = null;
 let _cacheNameKnown = null;
 function currentCacheName() {
   if (_cacheNamePromise) return _cacheNamePromise;
-  _cacheNamePromise = fetch("version.json", { cache: "no-store" })
-    .then((r) => {
-      if (!r || !r.ok) throw new Error("Unable to read the deployed build");
-      return r.json();
-    })
-    .then((v) => {
+  _cacheNamePromise = readShellFile("version.json", (r) => r.json(), "Unable to read the deployed build")
+    .then(({ body: v }) => {
       if (isKillFlag(v)) throw Object.assign(new Error("Service worker retired by version.json swKill"), { swKill: true });
       const build = Number(v && v.build);
       if (!Number.isSafeInteger(build) || build <= 0) throw new Error("Invalid deployed build");
@@ -1309,9 +1305,7 @@ async function precacheAssetLists() {
     "locales/manifest.json",
     // /@gen-shell:sw-optional
   ]);
-  const shell = await fetch("index.html", { cache: "no-store" });
-  if (!shell || !shell.ok) throw new Error("Unable to fetch the application shell");
-  const html = await shell.text();
+  const { res: shell, body: html } = await readShellFile("index.html", (r) => r.text(), "Unable to fetch the application shell");
   // ONE shell download seeds both shell keys: "./" and "index.html" are the
   // same document, and the install used to fetch it three times (this parse
   // plus one per key). A fresh Response per key, built from these bytes, also
@@ -1535,7 +1529,11 @@ async function carryEntry(cache, req, old) {
     // the headers, so an unchanged body is never read.
     const same = res.status === 304 || (res.ok && (etag ? res.headers.get("ETag") === etag : res.headers.get("Last-Modified") === modified));
     if (same) { idle.clear(); await cache.put(req, old); return; }
-    if (!res.ok || url.search) return;                             // removed, or a keyed file that changed: drop
+    // Only a 404 / 410 says the deploy removed the file. A 5xx or 429 is the
+    // network or the host failing for now: keep the old copy, as a no-answer does.
+    if (res.status === 404 || res.status === 410) return;          // removed: drop
+    if (!res.ok) { idle.clear(); await cache.put(req, old); return; }
+    if (url.search) return;                                        // a keyed file that changed: drop
     // Changed: the new body, idle-bounded per chunk; a stall keeps the old copy.
     let fresh = null;
     try { fresh = await readIdle(res, idle); } catch (_) { fresh = null; }
@@ -1630,6 +1628,29 @@ function idleDeadline(ms = OPTIONAL_ASSET_MS) {
   arm();
   return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear };
 }
+// THE TWO SHELL READS ARE IDLE-BOUNDED (#13063 R3): version.json (currentCacheName)
+// and index.html (precacheAssetLists) are no-store reads that install and
+// repairGeneration wait on. A stalled request or body used to hold the install
+// open for good; now each waits at most ESSENTIAL_ASSET_IDLE_MS for the headers,
+// then one more window for the body, and a stall aborts and rejects like a
+// network error. Returns { res, body } with body = parse(res) of an ok answer.
+async function readShellFile(url, parse, failMsg) {
+  const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
+  const stalled = () => new Error(url + " read stalled for " + ESSENTIAL_ASSET_IDLE_MS + " ms");
+  try {
+    const init = { cache: "no-store" };
+    if (idle.signal) init.signal = idle.signal;
+    // The abort this timer fires is the stall itself, not a second error.
+    const sent = fetch(url, init).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    const res = await Promise.race([sent, idle.expired]);
+    if (res === null) throw stalled();   // idle.expired, or the fetch its abort ended
+    if (!res || !res.ok) throw new Error(failMsg);
+    idle.arm();
+    const read = await Promise.race([Promise.resolve().then(() => parse(res)).then((body) => ({ body })), idle.expired]);
+    if (!read) throw stalled();
+    return { res, body: read.body };
+  } finally { idle.clear(); }
+}
 // Reads an ok response's body chunk by chunk, re-arming `idle` on each one, and
 // returns an in-memory copy (null on a stall). Buffered, the later digest and
 // cache.put never touch the network, so no deadline can abort them mid-write.
@@ -1692,14 +1713,17 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
 // concurrent requests against the same connection the page was still loading
 // through; a small pool gets the same total throughput without starving first
 // paint. Rejections still propagate, so an essential miss fails the install
-// exactly as before.
+// exactly as before. The first rejection also stops every worker from taking a
+// new item: the install has failed, and its target generation may already be
+// an orphan that dropFailedGeneration is deleting (#13063 R1).
 async function pooled(items, limit, fn) {
-  let next = 0;
+  let next = 0, failed = false;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     for (;;) {
+      if (failed) return;
       const i = next++;
       if (i >= items.length) return;
-      await fn(items[i]);
+      try { await fn(items[i]); } catch (e) { failed = true; throw e; }
     }
   });
   await Promise.all(workers);
