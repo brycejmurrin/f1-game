@@ -566,6 +566,10 @@ test("#12983: run-group --help / -h print usage and files without spawning a tes
       );
     }
   }
+  assert.equal(
+    spawnSync(process.execPath, ["tools/ci/run-group.mjs", "test:nope", "--help"], { cwd: ROOT, encoding: "utf8", timeout: 30_000 }).status,
+    2,
+  );
 });
 
 test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {

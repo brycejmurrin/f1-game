@@ -66,6 +66,19 @@ export function formatRunGroupHelp(argv, doc = loadGroups()) {
   return lines.join("\n");
 }
 
+/** Exit code for help mode: 2 when a `test:<group>` name is given but is not a node group. */
+export function runGroupHelpExit(argv, doc = loadGroups()) {
+  const rest = argv.filter((a) => a !== "--help" && a !== "-h");
+  const script = rest[0] && /^test(:[\w-]+)?$/.test(rest[0]) ? rest[0] : null;
+  if (!script) return 0;
+  try {
+    groupDef(script, doc, "node");
+    return 0;
+  } catch {
+    return 2;
+  }
+}
+
 /** `ran`: the files Structural guards ran (guardsRanFiles().files). Omitted, it
  *  is the whole floor — the full-mode answer, kept for pure callers. */
 export function filesFor(script, { skipTf = false, doc = loadGroups(), ran = null, only = null } = {}) {
@@ -135,8 +148,9 @@ export function parseRunGroupArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (wantsRunGroupHelp(argv)) {
-    console.log(formatRunGroupHelp(argv));
-    process.exit(0);
+    const doc = loadGroups();
+    console.log(formatRunGroupHelp(argv, doc));
+    process.exit(runGroupHelpExit(argv, doc));
   }
   let code;
   try {
