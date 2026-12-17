@@ -2350,3 +2350,11 @@ test('accumulateTravel: the shared helper matches GarageDepartureWheels with tha
   a.travel.primed = false;
   assert.equal(shared(a, poses[5]), 0, 'a seek re-primes at zero');
 });
+
+test('#13062: #cs-arrival bottom inset uses --safe-b; carsetup.css has no raw env()', () => {
+  const css = readFileSync(new URL('../../css/carsetup.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /env\(/, 'layout-audit and --sab overrides must go through token readers, not bare env()');
+  const block = css.match(/#cs-arrival\s*\{[^}]+\}/);
+  assert.ok(block, '#cs-arrival rule present');
+  assert.match(block[0], /max\(var\(--pad\),\s*var\(--safe-b\)\)/, 'pit-arrival bar clears the home-indicator like other bottom bars');
+});
