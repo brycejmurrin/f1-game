@@ -23,7 +23,7 @@ ORCH_ADD_LABELS = {"priority", "ratchet-raise"}
 # own fixer PR it is the claim merge-gate passes only with its proof, the head containing the red commit (D-039,
 # steward labels.md); Bryce's unproven escape is provenance's corroborated click, which an agent comment voids.
 BRAKE_LABELS = {"deploy:red", "dispatch:merge-pause"}
-ORCH_ONLY_LABELS = {"dispatch:merge-pause"}
+ORCH_ONLY_LABELS = {"dispatch:merge-pause", "dispatch:ci-pause"}
 DECISION_BODY = re.compile(r"\s*decision\s*:", re.I)
 
 

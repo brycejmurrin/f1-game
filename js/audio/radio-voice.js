@@ -405,7 +405,7 @@ var RadioVoice = (function () {
     const text = speakable(o.msg);
     if (!text) { out.reason = "empty"; return out; }
     // THE CUE COMES FIRST, SO IT COMES OUT OF THE BUDGET. The radio frame opens
-    // with a courtesy figure (js/audio/engine.js radioSting) and the words
+    // with a courtesy figure (js/audio/radio-fx.js radioSting) and the words
     // belong AFTER it, the way a broadcast plays it — not over the top of it,
     // which is what happened while the two started together. `lead` is that
     // figure's real length, handed in by the caller rather than duplicated
@@ -551,7 +551,10 @@ var RadioVoice = (function () {
       if (!(volume > 0)) return false;
       const ctx = audioCtx();
       if (!ctx || !band || !(durS > 0)) return false;
-      if (ctx.state && ctx.state !== "running" && ctx.state !== "suspended") return false;
+      // Running only: a suspended context keeps currentTime still, so a burst
+      // scheduled on it fires late, as a stray squelch on resume (radio-fx.js
+      // radioVoice refuses the same way).
+      if (ctx.state && ctx.state !== "running") return false;
       if (!squelchVoices) squelchVoices = RadioSquelch.create({ dest: squelchDest, lowTier: lowTierDevice });
       return squelchVoices.burst(ctx, band, durS, volume);
     }
@@ -833,7 +836,7 @@ var RadioVoice = (function () {
       const tok = { pack: true };
       const spokeAt = clock();
       const ok = pack.speak(id, p.text, {
-        // `fx`: the channel's sound (js/audio/engine.js VOICE_CH) — the
+        // `fx`: the channel's sound (js/audio/radio-fx.js VOICE_CH) — the
         // commentator is a broadcast, not a team radio.
         leadS: p.leadMs / 1000, budgetS: p.budgetMs / 1000, channel: "radio", fx: p.speaker, volume: p.volume,
         onEnd: () => {

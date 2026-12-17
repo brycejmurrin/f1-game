@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// auto-sync.mjs — CI syncs a `land` PR on a real needs-sync verdict (#13303, D-086).
+// auto-sync.mjs — CI syncs a `land` PR on a real needs-sync verdict (#13303, D-087).
 // @doc auto-sync.yml's logic: plan (needs-sync sweep + scope), sync (sync-pr, no push), act (validate, push, label).
 // @skill steward
 //

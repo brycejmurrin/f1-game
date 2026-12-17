@@ -39,7 +39,9 @@ function makeDisk(seed = {}) {
   return disk;
 }
 
-function load(diskSeed) {
+// deletable: load GarageDefaults / GameStore as plain global properties (not script-scope consts) so a case can drop them.
+const wrapIf = (deletable, src, name) => deletable ? `(function () {${src}\n;globalThis.${name} = ${name};})();` : src + `\n;globalThis.${name} = ${name};`;
+function load(diskSeed, { deletable = false } = {}) {
   const localStorage = makeDisk(diskSeed);
   const ctx = { console, localStorage, document: { querySelector: () => null },
     Object, Array, String, Number, JSON, Math, Date, Map, Set, Error };
@@ -49,10 +51,8 @@ function load(diskSeed) {
   seedSaveMigrate(ctx);
   vm.runInContext(fs.readFileSync(SETTINGS_DEFAULTS_SRC, "utf8")
     + "\n;globalThis.SettingsDefaults = SettingsDefaults;", ctx);
-  vm.runInContext(fs.readFileSync(DEFAULTS_SRC, "utf8")
-    + "\n;globalThis.GarageDefaults = GarageDefaults;", ctx);
-  vm.runInContext(fs.readFileSync(STORE_SRC, "utf8")
-    + "\n;globalThis.GameStore = GameStore;", ctx);
+  vm.runInContext(wrapIf(deletable, fs.readFileSync(DEFAULTS_SRC, "utf8"), "GarageDefaults"), ctx);
+  vm.runInContext(wrapIf(deletable, fs.readFileSync(STORE_SRC, "utf8"), "GameStore"), ctx);
   // Garage imports share the real team/catalog/custom-paint normalization.
   ctx.Log = { info() {}, warn() {}, error() {} };
   ensureM4(ctx);
@@ -192,6 +192,31 @@ test("resetGarage restores the garage when an extra-key deletion is refused (#11
   assert.equal(result.restored, true);
   assert.equal(result.reason, "storage refused — 1 not saved");
   for (const [k, v] of Object.entries(seed)) assert.equal(localStorage.getItem(k), v, k + " is put back");
+});
+
+// #13100 m2: resetGarage read the bare GarageDefaults global after awaiting mirror.ready.
+test("#13100 m2: GarageDefaults deleted during mirror.ready gives {ok:false}, not a throw, and clears nothing", async () => {
+  const seed = { "apex26.customTeam": JSON.stringify({ name: "Keep" }), "apex26.difficulty": JSON.stringify("easy") };
+  const ctx = load(seed, { deletable: true });
+  const store = ctx.GameStore.store;
+  const mirror = store.mirror;
+  let release;
+  store.mirror = { ...(mirror || {}), inventoryKnown: true, ready: new Promise((r) => { release = r; }) };
+  const pending = ctx.SettingsExport.resetGarage();
+  vm.runInContext("delete globalThis.GarageDefaults", ctx);
+  release();
+  const r = await pending;   // a throw here would reject
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "no shipped garage defaults");
+  assert.equal(ctx.localStorage.getItem("apex26.customTeam"), seed["apex26.customTeam"], "a missing shipped file clears nothing");
+});
+
+test("#13100 m2: GameStore absent gives {ok:false}, not a throw", async () => {
+  const ctx = load(undefined, { deletable: true });
+  vm.runInContext("delete globalThis.GameStore", ctx);
+  const r = await ctx.SettingsExport.resetGarage();
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "garage storage is unavailable");
 });
 
 test("RESET GARAGE restores the SHIPPED garage, not the player's edits (bug-hunt 1.1)", async () => {

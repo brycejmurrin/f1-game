@@ -51,6 +51,12 @@ jobs:
       # RESERVE (#9633): the sweep is catch-up work (~1 call per open PR head). Below 150 calls left in the shared
       # GITHUB_TOKEN budget it waits for the next hour, so Pages deploys and Land's gate writes keep the rest.
       # `rate_limit` itself is free.
+      # #13184 D5: the hourly `rate_limit` annotation of the Actions token (core/search/graphql, LOW under a tenth) for
+      # the next retro; read it with the check-run annotations of this workflow's schedule runs.
+      - name: Log the token's rate limit
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: node tools/ci/rate-limit.mjs --annotate
       - name: Recover missed notices
         if: github.event_name == 'schedule'
         run: |

@@ -154,6 +154,7 @@ var GameAudioRadioFx = (function () {
         // Chain on the source so radioStingStop can tear the gain down too —
         // keep[] only held the oscillator, and disconnect(osc) left g on the bus.
         osc._apexChain = [osc, g];
+        osc._apexGain = g; osc._apexAt = t;   // radioStingStop fades it once started
         if (keep) keep.push(osc);
         t += secs;
       }
@@ -175,8 +176,8 @@ var GameAudioRadioFx = (function () {
     }
 
     /** One band-limited noise transient — the key click and the squelch tail.
-     *  Both ends of the band, unlike the plain noise() one-shots above: a click
-     *  with its bottom left in reads as a thud off the car, not a mic. */
+     *  Both ends of the band, unlike the plain noise() one-shots in signal.js:
+     *  a click with its bottom left in reads as a thud off the car, not a mic. */
     function radioBurst(peak, decay, hi, at) {
       if (!(peak > 0)) return null;
       const src = host.context().createBufferSource();
@@ -188,6 +189,7 @@ var GameAudioRadioFx = (function () {
       src.stop(at + decay + 0.1);
       src.onended = branch.disconnect;
       src._apexChain = branch.nodes;
+      src._apexGain = branch.gain; src._apexAt = at;   // radioStingStop fades it once started
       return src;
     }
 
@@ -212,16 +214,34 @@ var GameAudioRadioFx = (function () {
         b.src.stop(t + 0.08);
       } catch (e) { /* already stopped, or a ctx torn down under us */ }
       // The figure and the squelch tail are scheduled ahead: stopping only the
-      // bed left the squelch to fire seconds later, over the pause menu.
-      for (const x of b.extra || []) { try { x.stop(t); } catch (e) { /* already ended */ } }
+      // bed left the squelch to fire seconds later, over the pause menu. Each
+      // that is already sounding gets the bed's 50 ms fade on its own gain and
+      // stops after it: a note cut at t mid-figure clicks. One not yet started
+      // stops at t, so it never starts: cancelling its envelope instead would
+      // leave the gain at its default 1 and start it loud inside the fade.
+      for (const x of b.extra || []) {
+        const g = x && x._apexGain;
+        try {
+          if (!(x._apexAt < t)) { x.stop(t); continue; }
+          if (g) {
+            g.gain.cancelScheduledValues(t);
+            g.gain.setValueAtTime(g.gain.value, t);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+          }
+          x.stop(t + 0.08);
+        } catch (e) { /* already ended */ }
+      }
       // Disconnect the bed without trusting onended: a closed or suspended
       // context may never fire it, and a Gain still wired into the SFX bus keeps
       // rendering (same contract as voice-chain M8 / the preempt live.size pin).
       // A running context plays the 50 ms fade first, so the timer cuts after it
       // (#7252 m4); any other state cuts now, where the fade would never be heard.
-      const cut = () => { for (const n of b.nodes || []) { try { if (n && n.disconnect) n.disconnect(); } catch (e) { /* closed or already gone */ } } };
+      // The extras ride the same timer, so their fades are heard too.
+      const cut = () => {
+        for (const n of b.nodes || []) { try { if (n && n.disconnect) n.disconnect(); } catch (e) { /* closed or already gone */ } }
+        for (const x of b.extra || []) dropChain(x);
+      };
       if ((host.context() || 0).state === "running") setTimeout(cut, 120); else cut();
-      for (const x of b.extra || []) dropChain(x);
     }
 
     /** One transmission: key-up, a hiss bed held for `seconds`, then squelch.

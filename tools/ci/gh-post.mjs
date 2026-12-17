@@ -6,7 +6,7 @@
 // @skill steward
 //
 //   node tools/ci/gh-post.mjs --pr <n> --body-file <file> [--dry-run]
-//   printf '%s\n' 'claims #123 — cloud:session_…' | node tools/ci/gh-post.mjs --issue 123
+//   printf '%s\n' 'Plan note …' | node tools/ci/gh-post.mjs --issue 123
 //   node tools/ci/gh-post.mjs --new-issue --title "<t>" --body-file <file> [--label a]... [--dry-run]
 //   node tools/ci/gh-post.mjs --each <dir> [--dry-run]
 //   node tools/ci/gh-post.mjs --edit-body --issue <n> --body-file <abs path> [--dry-run]
@@ -21,7 +21,9 @@
 // not post. A new issue labelled `ready` must pass `brief.mjs spec`'s refusal check (specFromIssue: a `Files (OWNED):`
 // line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). --edit-body
 // replaces issue n's body in ONE PATCH (#11896 S2: 25 hunters hit bash-guard on a `D=… && cat > $D/x.md … -F body=@`
-// chain; Write the body to an absolute path, then this one call). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
+// chain; Write the body to an absolute path, then this one call). A lease comment has ONE route each (retro B2 row 9,
+// #13152): a hand-written `claims #n — …` is refused toward claim.mjs and `adopts PR #n — …` toward gh-body.mjs --adopt,
+// which run the checks a hand comment skips (routeRefusal). Exit: 0 posted (or --dry-run printed), 1 refused / usage, 3 API error.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +31,7 @@ import { api as githubApi } from "./github-api.mjs";
 import { FOOTER_HOSTS, OWNER_ONLY_LABELS, bodyRefusal, footerFor, parseArgs, withFooter } from "./lib/write-guard.mjs";
 import { ORCH_ADD_LABELS } from "./issue-labels.mjs";
 import { specFromIssue } from "./lib/brief-from-issue.mjs";
+import { ADOPT_RE } from "./lib/gh-rows.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const USAGE = `usage: node tools/ci/gh-post.mjs (--issue <n> | --pr <n>) [--body-file <file>] [--dry-run]
@@ -56,6 +59,15 @@ export function resolveBodyPath(p, { root = ROOT, exists = fs.existsSync } = {})
 export function createLabelsRefusal(names) {
   const bad = [...new Set(names.map((x) => String(x).trim().toLowerCase()))].filter((x) => OWNER_ONLY_LABELS.has(x) || ORCH_ADD_LABELS.has(x)).sort();
   return bad.length ? `refused: creating an issue that carries ${bad.join(", ")} reads as Bryce's own click; create it without, then ask (needs-decision plus one comment).` : null;
+}
+
+/** Why a lease comment must take its own tool, else null: claims → claim.mjs, adopts → gh-body --adopt. Pure. */
+export function routeRefusal(body) {
+  const adopt = ADOPT_RE.exec(String(body || ""));
+  if (adopt) return `refused: an adopts comment has one route, which checks the lease first: node tools/ci/gh-body.mjs --adopt --pr ${adopt[1]} --lease 4h`;
+  const claim = /^claims #(\d+) — /m.exec(String(body || ""));
+  if (claim) return `refused: a claims comment has one route, which checks for a live claim or open PR and adds the label: node tools/ci/claim.mjs ${claim[1]}`;
+  return null;
 }
 
 /** Why a `ready` issue body would be refused at launch (`brief.mjs spec`'s check, specFromIssue), else null. Pure. */
@@ -125,7 +137,7 @@ function each(a, { api, readFile, readDir, log }) {
   for (const f of files) {
     let raw;
     try { raw = readFile(path.join(dir, f.file)); } catch (e) { log(`gh-post: cannot read ${f.file}: ${e.message}`); return 1; }
-    const why = !String(raw || "").trim() ? "refused: empty body" : bodyRefusal(raw);
+    const why = !String(raw || "").trim() ? "refused: empty body" : bodyRefusal(raw) || routeRefusal(raw);
     if (why) { log(`gh-post ${f.file} ${why} (nothing posted)`); return 1; }
     bodies.push({ ...f, body: withFooter(raw, a.host) });
   }
@@ -171,7 +183,7 @@ export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${
   try { raw = a.values["--body-file"] !== undefined ? readFile(a.values["--body-file"]) : stdin(); }
   catch (e) { log(`gh-post: cannot read ${a.values["--body-file"]}: ${e.message}`); return 1; }
   if (!String(raw || "").trim()) { log("gh-post refused: empty body (pass --body-file or pipe it on stdin)"); return 1; }
-  const why = bodyRefusal(raw);
+  const why = bodyRefusal(raw) || routeRefusal(raw);
   if (why) { log(`gh-post ${why}`); return 1; }
   const body = withFooter(raw, a.host);
   if (a.flags.has("--dry-run")) { log(`gh-post --dry-run: would post on #${n}:\n${body}`); return 0; }

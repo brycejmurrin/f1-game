@@ -303,3 +303,16 @@ test("PIN: the squelch graph trace — pool, band, envelope and source timing fo
   assert.equal(lite.pool, 1, "a phone gets the one-voice pool");
   assert.equal(fnv(lite.trace.join("\n")), "d58c5bb2", lite.trace.join("\n"));
 });
+
+test("#13105 m1: a suspended context starts no squelch source (its clock is still; bursts would fire on resume)", () => {
+  const { v, actx, trace, advance } = load({ seed: 7 });
+  actx.state = "suspended";
+  assert.equal(v.say("BOX BOX BOX", 3, "info"), true);
+  advance(10000);
+  assert.deepEqual(trace.filter((l) => /\.start@/.test(l)), [], "no source started on a suspended context");
+  actx.state = "running";
+  assert.equal(v.say("TYRES AT 50%, PUSH NOW", 3, "info"), true);
+  advance(20000);
+  assert.ok(trace.some((l) => /\.start@/.test(l)), "control: a running context does start the squelch");
+  v.stop();
+});

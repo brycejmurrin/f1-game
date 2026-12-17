@@ -1884,3 +1884,68 @@ test("Telemetry Detective aligns each frozen lane once across repeated readAt an
   spied.readAt([lanes[0], loose], 30);
   assert.equal(builds, 4, "an unfrozen lane is re-aligned on every call, so edits in place never read stale");
 });
+
+test("the primary lane's stints load when tray[0] has no car data (#13139 m1)", async () => {
+  const dom = makeDom();
+  const timers = [];
+  const makeElement = dom.document.createElement;
+  dom.document.createElement = (tag) => {
+    const node = makeElement(tag);
+    if (tag === "canvas") { node.getContext = () => new Proxy({}, { get: (t, k) => t[k] || (() => {}) }); node._rect = { left: 0, top: 0, width: 330, height: 100 }; }
+    if (tag === "dialog") { node.showModal = () => { node.open = true; }; node.close = () => { node.open = false; }; }
+    return node;
+  };
+  dom.document.createTextNode = (text) => { const node = makeElement("text"); node.nodeType = 3; node.textContent = text; return node; };
+  const el = (tag, cls, text) => {
+    const node = dom.document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  };
+  // tray[0] is the driver with no lap telemetry; the view promotes tray[1] to primary.
+  const drivers = [{ num: 2, name: "Missing Driver", code: "MIS", color: "00ff00" }, { num: 1, name: "Primary Driver", code: "PRI", color: "ff0000" }];
+  const trace = driver(80);
+  const stintCalls = [];
+  const context = vm.createContext({
+    document: dom.document,
+    window: { innerHeight: 800, innerWidth: 600, devicePixelRatio: 1 },
+    setTimeout(fn) { timers.push(fn); return timers.length; }, clearTimeout() {},
+    requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
+    ResizeObserver: class { observe() {} disconnect() {} },
+    F1API: {
+      placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),
+      sessionDrivers: async () => drivers,
+      fastestLap: async () => ({ dateStart: new Date(1e12).toISOString(), lapDuration: 80, lapNumber: 3, s1: 25, s2: 25, s3: 30 }),
+      carData: async (_s, num) => num === 2 ? [] : trace.car,
+      locationData: async (_s, num) => num === 2 ? [] : trace.loc,
+      stints: async (_s, num) => { stintCalls.push(num); return [{ num, stint: 1, compound: "SOFT", lapStart: 1, lapEnd: 20 }]; },
+      pits: async () => []
+    }
+  });
+  seedDom(context);
+  for (const file of [
+    "js/core/mat4.js", "js/ui/track-maps.js", "js/data/tab-utils.js", "js/data/telemetry-model.js", "js/data/telemetry-render.js",
+    "js/data/telemetry-player.js", "js/data/telemetry-context.js", "js/data/telemetry-replay.js", "js/data/telemetry-view.js", "js/data/telemetry.js"
+  ]) vm.runInContext(readFileSync(file, "utf8"), context, { filename: absSrc(file) });
+  const api = vm.runInContext("DataTelemetry", context).create({
+    el, clear: (node) => node.replaceChildren(), emptyMsg: (text) => el("div", "dh-empty", text),
+    spinner: () => el("div", "dh-spinner"), sel: { sessionKey: 7, meta: { sessionKey: 7, meetingKey: 1, name: "Race", type: "Race" } },
+    ensureSession: async () => {}, buildPicker: () => el("div"), invalidateOther() {},
+    findTeam: () => null, cssColor: (color) => JSON.stringify(color), textColorOn: () => "white", COMPOUND: {}, NO_TELEM_MSG: "No data"
+  });
+  const body = await api.loadTelemetry();
+  dom.byId("datahub").appendChild(body);
+  body.querySelectorAll(".dh-dchip").forEach((chip) => chip.click());
+  body.querySelector(".dh-livebtn").click();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  while (timers.length) timers.shift()();
+
+  const popup = dom.document.querySelector(".dh-tpopup");
+  assert.ok(popup && popup.open);
+  assert.deepEqual(stintCalls, [2, 1], "tray[0] fetches its extras, then the promoted primary (tray[1]) fetches its own");
+  const heads = popup.querySelectorAll(".dh-section").filter((h) => h.textContent === "TYRE STINTS");
+  assert.equal(heads.length, 1, "the primary's stint panel is drawn");
+  const rows = heads[0].parentNode.querySelectorAll(".dh-name").map((n) => n.textContent);
+  assert.deepEqual(rows, ["Laps 1–20"], "the primary's stints are non-empty");
+  api.closeTelemPopup();
+});

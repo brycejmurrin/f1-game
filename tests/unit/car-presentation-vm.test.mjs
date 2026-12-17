@@ -157,6 +157,32 @@ test("factory invalidation frees both shared rival LODs and rebuilds the far bod
   assert.equal(nextFar.far, 2, "far geometry was decimated from the new body");
 });
 
+// #13099 m1: both wipe paths empty the four bounded caches through BoundedCache.clear, which drops each order
+// array's LRU stamp map (a hand-rolled `order.length = 0` left the freed keys stamped). The VM shares the host
+// WeakMap, so its prototype shows which order arrays got a stamp map and which lost it.
+test("factory invalidation and a GLB swap drop every bounded cache's LRU stamps", async () => {
+  const { set, delete: del } = WeakMap.prototype, stamped = new Set();
+  WeakMap.prototype.set = function (k, val) { if (Array.isArray(k) && val instanceof Map) stamped.add(k); return set.call(this, k, val); };
+  WeakMap.prototype.delete = function (k) { stamped.delete(k); return del.call(this, k); };
+  try {
+    const v = carDrawVm();
+    v.field(() => 1000);
+    v.ctx.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) });
+    v.ctx.GLTF = { toMesh: () => ({}) };
+    const fill = () => {
+      const team = v.teams[1], [a] = v.G.cars.filter((c) => c.team === team);
+      v.carDraw.teamMesh(team, a); v.carDraw.teamBodyMesh(team, a);
+      v.carDraw.playerBodyMesh(v.G.player.team, v.G.player); v.carDraw.cockpitBodyMesh(v.G.player.team, v.G.player);
+    };
+    for (const wipe of [() => v.carDraw.invalidateFactoryMeshCaches(), () => v.carDraw.loadCarModel("car.glb")]) {
+      stamped.clear(); fill();
+      assert.ok(stamped.size >= 4, `the four caches stamped their keys (${stamped.size})`);
+      await wipe();
+      assert.equal(stamped.size, 0, "no order array keeps a stamp map");
+    }
+  } finally { WeakMap.prototype.set = set; WeakMap.prototype.delete = del; }
+});
+
 test("factory invalidation cancels a queued far rival decimation", async () => {
   const v = carDrawVm();
   let decimates = 0;
