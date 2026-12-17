@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -353,4 +353,43 @@ test("#12856 --exit-zero: routines get the same verdict with exit 0; the default
   assert.equal(cliResult(v, ["--json", "--exit-zero"]).code, 0);
   assert.deepEqual(JSON.parse(cliResult(v, ["--json", "--exit-zero"]).text).stalls, [stall]);
   assert.deepEqual(cliResult({ stalls: [], requests: 1 }, []), { text: "= land-stall none", code: 0 });
+});
+
+// #12860 (#12741 R14): a 10-minute Codex sweep went silent 46 h with no alarm. Each Codex orchestrator cycle edits one
+// heartbeat comment on bus #8679; CODEX-SILENT fires when the newest one says `active` and is older than 30 min.
+test("CODEX-SILENT (#12860): a 31-min-old active heartbeat emits the line; a 10-min-old one, `stopped` or none does not", () => {
+  const hb = (id, min, state = "active", owner = "codex:task_a") => ({ id, body: `codex-heartbeat: ${ago(min)} ${owner} ${state}\nsweep 280`, updated_at: ago(min), html_url: `u${id}` });
+  const silent = stalls({ open: [], codex: codexHeartbeat([hb(1, 31)]), now: NOW });
+  assert.equal(silent.length, 1);
+  assert.equal(silent[0].kind, "codex");
+  assert.equal(printLine(silent[0]), "CODEX-SILENT 31m: Codex orchestrator codex:task_a heartbeat on bus #8679 last 2026-12-01T00:19:00.000Z (u1) → orchestrator: the Codex sweep stopped; put its restart on Bryce's Needs list");
+  assert.equal(footer(silent), "= land-stall 1 stall(s) (0 land unmoved, 0 clean-unarmed, 0 stale-gate, trains ok, 0 queued, codex silent)");
+  assert.deepEqual(stalls({ open: [], codex: codexHeartbeat([hb(1, 10)]), now: NOW }), [], "a 10-min-old heartbeat is fresh");
+  assert.deepEqual(stalls({ open: [], codex: codexHeartbeat([hb(1, 90, "stopped")]), now: NOW }), [], "a stopped orchestrator is not ACTIVE");
+  assert.deepEqual(stalls({ open: [], codex: codexHeartbeat([]), now: NOW }), [], "no heartbeat, no Codex orchestrator");
+  assert.equal(codexHeartbeat([hb(1, 120), hb(2, 5, "stopped", "codex:task_b")]).state, "stopped", "the newest heartbeat decides");
+  assert.equal(codexHeartbeat([{ id: 3, body: "ACK\ncodex-heartbeat: x codex:t active", updated_at: ago(40) }]), null, "first line only");
+  assert.equal(codexSilent(codexHeartbeat([hb(1, CODEX_SILENT_MIN)]), NOW), null, "exactly 30 min is not yet silent");
+  assert.equal(busPath(Date.parse("2026-12-14T20:26:30Z")), "issues/8679/comments?since=2026-12-11T20:00:00Z");
+  assert.equal(BUS_HOURS, 72);
+});
+
+test("land-stall measure: reads the bus heartbeat; an unreadable bus loses only CODEX-SILENT", () => {
+  const make = (bus) => (path) => {
+    if (path === RECENT_PULLS || path.startsWith("pulls?")) return { json: [] };
+    if (path.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+    if (path.includes("/runs")) return { json: { workflow_runs: [] } };
+    if (path.startsWith("issues/8679/comments")) return bus(path);
+    return { json: [] };
+  };
+  const body = `codex-heartbeat: ${ago(31)} codex:task_a active`;
+  const ok = measure({ request: make(() => ({ json: [{ id: 1, body, updated_at: ago(31) }] })), now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(ok.ok, true, ok.error);
+  assert.deepEqual(ok.stalls.map((x) => x.line.split(":")[0]), ["CODEX-SILENT 31m"]);
+  const err = console.error; console.error = () => {};
+  try {
+    const down = measure({ request: make(() => ({ error: "HTTP 502" })), now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+    assert.equal(down.ok, true);
+    assert.deepEqual(down.stalls, []);
+  } finally { console.error = err; }
 });

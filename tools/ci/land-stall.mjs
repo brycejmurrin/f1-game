@@ -50,6 +50,11 @@
  *                                       launch ONE `DEPLOY-RED <run id>` fixer, deduped with `brief.mjs dup
  *                                       --deploy-red <run id>` and exempt from admit 0 (#12051 fix 1: train #12026's
  *                                       base red had no owner while admit read 0).
+ *   CODEX-SILENT <age>: …               the newest Codex orchestrator heartbeat on bus #8679 (a comment whose first line
+ *                                       is `codex-heartbeat: <ISO UTC> codex:<task id> active|stopped`, edited each
+ *                                       cycle; format in dispatcher other-hosts.md §Bus) says `active` and is older
+ *                                       than CODEX_SILENT_MIN. No line when it says `stopped` or none was edited in
+ *                                       BUS_HOURS (#12860: a 10-min Codex sweep went silent 46 h unnoticed).
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
  *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
@@ -223,6 +228,44 @@ export function tipRedAct(red, open = []) {
 
 const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
 
+/** The orchestrator bus (other-hosts.md §Orchestrator bus) and the Codex heartbeat read from it (#12860). */
+export const BUS = 8679;
+/** Minutes an `active` Codex heartbeat may age before CODEX-SILENT: three missed 10-minute cycles. */
+export const CODEX_SILENT_MIN = 30;
+/** How far back bus comments are read, by updated_at (an edit bumps it): a heartbeat silent longer has been flagged
+ *  every LIGHT cycle since it passed CODEX_SILENT_MIN. */
+export const BUS_HOURS = 72;
+/** Most bus pages of 100 read per run. */
+export const BUS_PAGES = 5;
+/** The bus comments path for `now`, `since` floored to the hour like boardPath. Pure. */
+export const busPath = (now = Date.now()) => {
+  const h = Math.floor((now - BUS_HOURS * 3600_000) / 3600_000) * 3600_000;
+  return `issues/${BUS}/comments?since=${new Date(h).toISOString().replace(/\.\d{3}Z$/, "Z")}`;
+};
+const HEARTBEAT = /^codex-heartbeat:\s+(\S+)\s+(codex:\S+)\s+(active|stopped)\s*$/i;
+
+/** The newest Codex heartbeat in bus comments: { at, owner, state, url } or null. A comment counts only when its
+ *  first line is the heartbeat; `at` is the line's time (else the comment's updated_at). Pure. */
+export function codexHeartbeat(comments) {
+  const rows = [];
+  for (const c of comments || []) {
+    const m = HEARTBEAT.exec(String(c?.body || "").split(/\r?\n/, 1)[0].trim());
+    if (!m) continue;
+    const at = Number.isFinite(Date.parse(m[1])) ? new Date(Date.parse(m[1])).toISOString() : c?.updated_at || null;
+    if (at) rows.push({ at, owner: m[2], state: m[3].toLowerCase(), url: c?.html_url || null });
+  }
+  return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] || null;
+}
+
+/** CODEX-SILENT's stall for a heartbeat, or null when it is stopped, fresh or absent. Pure. */
+export function codexSilent(hb, now = Date.now()) {
+  if (!hb || hb.state !== "active") return null;
+  const m = minsSince(hb.at, now);
+  if (!(m > CODEX_SILENT_MIN)) return null;
+  return { kind: "codex", line: `CODEX-SILENT ${ageWord(m)}: Codex orchestrator ${hb.owner} heartbeat on bus #${BUS} last ${hb.at}${hb.url ? ` (${hb.url})` : ""}`,
+    act: "orchestrator: the Codex sweep stopped; put its restart on Bryce's Needs list" };
+}
+
 /**
  * The stalls from collected facts. Pure.
  * @param {{ open: object[], statuses?: Record<number, object[]>, mergeable?: Record<number, string>, deployTip?: string|null, recentTrains?: object[], landJobs?: Array<{ runId: number, job: object }>, now?: number }} f
@@ -231,7 +274,7 @@ const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
  *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
  * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
  */
-export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, tipRed = [], now = Date.now() }) {
+export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], configVoid = {}, tipRed = [], codex = null, now = Date.now() }) {
   const out = [];
   // #12051 fix 1: every confirmed red on the deploy tip gets an owner, first, whatever admit reads.
   for (const r of tipRed) {
@@ -312,6 +355,8 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     const m = minsSince(job.created_at, now);
     if (m > QUEUE_MIN) out.push({ kind: "queue", line: `LAND-QUEUE run ${runId} "${job.name}" queued ${ageWord(m)}: land.yml control job waiting for a runner` });
   }
+  const silent = codexSilent(codex, now);
+  if (silent) out.push(silent);
   return out;
 }
 
@@ -331,7 +376,7 @@ export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
   const ex = n("excluded");
-  return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued)`;
+  return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued${n("codex") ? ", codex silent" : ""})`;
 }
 
 /** The CLI's printed text and exit code for a measured verdict. Pure. `--exit-zero` keeps the verdict, exits 0. */
@@ -391,11 +436,15 @@ export function measure(opts = {}) {
   const bc = listAll(board, snap.get, (j) => j, BOARD_PAGES);
   if (bc.error) console.error(`land-stall: Board #${BOARD} comments unread (${bc.error}): TIP-RED not checked`);
   const tipRed = bc.error ? [] : tipReds(bc.rows, { pulls: recent.json || [] });
+  // Likewise a bus read failure only loses CODEX-SILENT.
+  const bus = listAll(busPath(now), snap.get, (j) => j, BUS_PAGES);
+  if (bus.error) console.error(`land-stall: bus #${BUS} comments unread (${bus.error}): CODEX-SILENT not checked`);
+  const codex = bus.error ? null : codexHeartbeat(bus.rows);
   // config-carry's core, only for land PRs whose gate refuses config (GET only).
   const configVoid = {};
   for (const p of landing) if (gateVoidsConfig(statuses[p.number])) { const d = judge(p, snap.get); if (d) configVoid[p.number] = d; }
   snap.save();
-  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, tipRed, now }), requests: snap.stats() };
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, configVoid, tipRed, codex, now }), requests: snap.stats() };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -415,6 +464,7 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
   TIP-RED           an open tip-red: bulletin on Board #${BOARD}; ends \`→ fix in flight: #<n>\` or
                     \`→ launch ONE DEPLOY-RED <run> fixer …; exempt from admit 0\` (#12051)
+  CODEX-SILENT      the newest Codex heartbeat on bus #${BUS} says active and is older than ${CODEX_SILENT_MIN} min (#12860)
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token. --exit-zero: exit 0 on a stall too (routines).`);
   const bad = argv.find((a) => a !== "--json" && a !== "--exit-zero");
   if (bad) { console.error(`land-stall: unknown arg: ${bad}`); process.exit(2); }

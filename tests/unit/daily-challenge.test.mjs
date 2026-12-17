@@ -44,6 +44,7 @@ test("STANDARD Daily and ordinary factory bodies share the factory recipe across
       Car3D: { ...Car3D, build: (c1, c2, o) => ({ ids: { ...Car3D.appearanceParts(o.parts, o.livery)._ids },
         kind: o.cockpit ? "cockpit" : o.silhouette ? "shadow" : "body" }) },
       CockpitOpts: { haloSize: () => 2, body: () => "full" }, Input: { setSteerSpeedRef() {} },
+      els: { hud: { dataset: {} } },   // recomputePlayerMods tags the HUD powertrain
       Tracks: { SEASON: [{ id: "fixture" }], LIST: [{ id: "fixture" }] },
       getTeamParts: () => saved, getLiveryId: () => "default",
       SetupTune: { mods() {}, BB_REF: 0.5, brakeBias() {}, balance() {}, aero() {} },

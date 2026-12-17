@@ -9,10 +9,14 @@ let surfaceControls = null;
 function clearSurfaceControls() { if (surfaceControls) surfaceControls.dispose(); surfaceControls = null; }
 // Stable helpers from the game.js closure.
 const { $, els, cssCol, store,
-        getTeamParts, saveTeamParts, getLiveryId, getLiveries, invalidateDecalTextures } = G;
+        getTeamParts, saveTeamParts, invalidateDecalTextures } = G;
 // The sheet is the only consumer of these, so they arrive as deps, not G members (#9199):
 // CustomLiveries (js/car/custom-liveries.js) and the menu hooks game.js defers to Menus / CustomTeam.
-const { saveLiveryId, getCustomLiveries } = customLiv;
+const originalPaint = customLiv;
+const getLiveryId = id => (customLiv.getLiveryId || G.getLiveryId)(id);
+const getLiveries = team => (customLiv.getLiveries || G.getLiveries)(team);
+const saveLiveryId = (id, liv) => customLiv.saveLiveryId(id, liv);
+const getCustomLiveries = id => customLiv.getCustomLiveries(id);
 const { teamSwatch, setTeamPicker, openCustomize } = menus;
 // The one hex <-> 0..1 RGB pair (core/store.js; bad hex reads black, #9199).
 const { hexToRgb, rgbToHex } = GameStore;
@@ -630,7 +634,7 @@ function buildTeamOptions(optsEl, team) {
           if (kind === "setup" && typeof SetupTune !== "undefined") {
             payload = { team: team.id, tune: SetupTune.get(team.id) };
           } else if (kind === "livery") {
-            const idLiv = G.getLiveryId ? G.getLiveryId(team.id) : "default";
+            const idLiv = getLiveryId(team.id);
             const customs = getCustomLiveries(team.id) || [];
             const liv = customs.find((l) => l && l.id === idLiv) || null;
             payload = { team: team.id, id: idLiv, livery: liv || undefined };
@@ -1913,7 +1917,17 @@ window.addEventListener("keydown", (e) => {
 }
 // lookRowSpecs: Photo Studio's garage visit offers the same rows (js/ui/photo-studio.js deps.garage.looks).
 // livDraft: [editor open, unsaved edits, draft team] for the garage-followups test.
-return { buildSetup, openSetup, lookRowSpecs, livDraft: () => [csLivCreating, !!csLivDirty?.(), csLivTeamId] };
+// The same editor, draft and save flow serve every car. Never move a draft
+// between catalogues or resurrect a parked pane from the previous model.
+function setModelPaint(paint, id = "") {
+  if (csLivCreating) return false;
+  menus.modelChanged(id);
+  customLiv = paint || originalPaint;
+  csPanes.clear(); csBuilt = null; resetLivSearch();
+  if (!$("carsetup").hidden) buildSetup();
+  return true;
+}
+return { buildSetup, openSetup, lookRowSpecs, setModelPaint, openPaint: () => activateCsCat("livery", true), livDraft: () => [csLivCreating, !!csLivDirty?.(), csLivTeamId] };
 }
 
 return { create };

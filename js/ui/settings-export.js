@@ -506,6 +506,7 @@ const GARAGE_EXCLUDED = "career and season saves, lap records, ghosts, settings,
 // prefix AND the rest is a plausible id ("parts.mercedes", "livery.custom.x").
 const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 function isGarageKey(k) {
+  if (k.startsWith("carDesign.")) return /^carDesign\.(F2|F3|GT)\.[A-Za-z0-9_-]{1,64}$/.test(k);
   if (GARAGE_SINGLES.indexOf(k) >= 0) return true;
   for (const p of GARAGE_PREFIXES) {
     if (k.indexOf(p) === 0) return ID_RE.test(k.slice(p.length));
@@ -626,8 +627,8 @@ function garageValue(k, v) {
     }
     return out;
   }
-  if (k.indexOf("setup.") === 0) {
-    // SetupTune clamps each field on read; here only the size is bounded.
+  if (k.indexOf("setup.") === 0 || k.startsWith("carDesign.")) {
+    // SetupTune and the model profile editor validate each field on read.
     return v && typeof v === "object" && !Array.isArray(v) && JSON.stringify(v).length <= 4096 ? v : undefined;
   }
   // THE FOUR SINGLES USED TO KEEP WHATEVER SHAPE THEY ARRIVED IN. The liveries
