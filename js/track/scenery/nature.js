@@ -972,17 +972,28 @@ const SceneryNature = (function () {
         if (!ctx.barrierClear(p.c[0], p.c[2], HEDGE_W / 2)) blocked.add(k);
       });
       ctx.indexSolid(s0, s1, side, gap - HEDGE_W / 2, HEDGE_W);
+      let last = null, drawn = 0;
       ctx.along(s0, s1, 4, (k, spacing) => {
         if (blocked.has(k)) return;
         const p = anchor(k, side, gap);
+        // A gap wider than the bend's radius folds the run: on the inside of the
+        // bend consecutive anchors collapse onto one spot, and each segment
+        // stacks a near-copy of the last, tops 0-2 mm apart (silverstone 0.10
+        // and 0.689 at gap 150/160 fought from 13 m at near 0.09, #12815). Skip
+        // a segment that advances less than half a spacing past the last one drawn.
+        if (last && (p.c[0] - last[0]) * p.t[0] + (p.c[2] - last[2]) * p.t[2] < spacing * 0.5) return;
         // 5 m, not 1.2: a field hedge that the lap brings within a few metres of
         // ANOTHER stretch of road sits over that road's terrain dip, grounded on
         // its own node's height — magny_cours 0.405 hung 2.7 m in the air.
         if (SceneryGuards.refuseOnRoad(ctx, "hedge", p.c[0], p.c[2], 5, () => `hedge SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
+        last = p.c;
         const base = col || [0.18, 0.36, 0.16], hb = [p.r, p.u, p.t];
-        const hj = h * (0.9 + hash(k * 5.1 + side) * 0.2);
+        // Height on a 2*MIN_SEP lattice, odd segments one MIN_SEP up: neighbours
+        // overlap on a bend, and two random heights put their tops 0-2 cm apart
+        // (zandvoort, 2.7 mm, #12815); this keeps them >= MIN_SEP apart.
+        const q = 2 * TrackGeom.MIN_SEP, hj = Math.round(h * (0.9 + hash(k * 5.1 + side) * 0.2) / q) * q + (drawn++ & 1) * TrackGeom.MIN_SEP;
         addBox(out, vadd(p.c, p.u, (hj - 0.4) / 2), [HEDGE_W, hj + 0.4, spacing], base, hb);   // base sunk 0.4
         const lump = 0.25 + hash(k * 7.7 + side) * 0.5, lx = (hash(k * 3.3 + side) - 0.5) * HEDGE_W * 0.4;
         addBox(out, vadd(vadd(vadd(p.c, p.u, hj + lump * 0.5 - 0.2), p.r, lx), p.t, (hash(k * 9.1) - 0.5) * spacing * 0.3),

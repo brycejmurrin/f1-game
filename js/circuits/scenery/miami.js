@@ -875,10 +875,12 @@
       // Paved sidewalk behind the walls of the two stadium-lot straights
       // (#7912 m3): pavement, not lawn, between the barrier and the stands.
       // A decal over the terrain only: the off-track surface physics are the
-      // road mesh's and stay as they were.
+      // road mesh's and stay as they were. h 0.25: a kerb-height top, so the
+      // 0.24 m lattice never lands it within MIN_SEP of the generic city
+      // tower skirt top (ground + 0.20; fought from 170 m at near 0.09, #12815).
       for (const [s0, s1] of [[0.13, 0.19], [0.94, 0.99]]) {
         for (const side of [-1, 1]) {
-          along(s0, s1, 24, (k) => drape(k, side, 3.7, [5.2, 0.08, 24], [0.62, 0.61, 0.58], { res: 0.21 }));
+          along(s0, s1, 24, (k) => drape(k, side, 3.7, [5.2, 0.08, 24], [0.62, 0.61, 0.58], { res: 0.21, h: 0.25 }));
         }
       }
 

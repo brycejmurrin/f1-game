@@ -666,21 +666,24 @@ const SceneryPits = (function () {
         if (!neighbor) {
           const cr = atF(f, sd * (h + garage + B.depth / 2), B.h + 0.05 + 0.175 + lift, k);
           rawBox(out, cr, [B.depth + 0.5, 0.35, segAt(kap, sd * (h + garage + B.depth / 2))], ROOF, bs);
-          // 2 cm under the roof line, like the end caps below: at B.h + 0.4 the
+          // One MIN_SEP under the roof line, like the end caps below: at B.h + 0.4 the
           // shell's top shared the canopy roof's top plane and fought from any
-          // camera above the pit row (40 circuits, up-facing, 0 mm).
-          const cb = atF(f, sd * (h + garage + B.depth + 0.2) + bump, (B.h + 0.38) / 2 + lift, k);
-          rawBox(out, cb, [0.3, B.h + 0.38, segAt(kap, sd * (h + garage + B.depth + 0.2))], SHELL, bs);
+          // camera above the pit row (40 circuits, up-facing, 0 mm); at the old
+          // 2 cm it still fought from 174 m at the cockpit near plane 0.09 (#12815).
+          const shellH = B.h + 0.4 - TrackGeom.MIN_SEP;
+          const cb = atF(f, sd * (h + garage + B.depth + 0.2) + bump, shellH / 2 + lift, k);
+          rawBox(out, cb, [0.3, shellH, segAt(kap, sd * (h + garage + B.depth + 0.2))], SHELL, bs);
         }
         const ch = atF(f, sd * (h + garage + B.depth / 2 + 0.6), B.h + 0.4 + 1.7 + lift, k);
         rawBox(neighbor || out, ch, [B.depth - 1.0, 3.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], GLASS, bs);
         const ct = atF(f, sd * (h + garage + B.depth / 2 + 0.6), B.h + 0.4 + 3.4 + 0.2 + lift, k);
         rawBox(neighbor || out, ct, [B.depth - 0.4, 0.4, segAt(kap, sd * (h + garage + B.depth / 2 + 0.6))], ROOF, bs);
         if (!neighbor && (i === 0 || i === count - 1)) {
-          const ce = atF(f, sd * (h + garage + B.depth / 2), (B.h + 0.38) / 2, k);   // 2 cm under the roof line
+          const capH = B.h + 0.4 - TrackGeom.MIN_SEP;   // one MIN_SEP under the roof line (#12815)
+          const ce = atF(f, sd * (h + garage + B.depth / 2), capH / 2, k);
           const along = (i === 0 ? -1 : 1) * (seg / 2 + 0.15);
           rawBox(out, [ce[0] + bs[2][0] * along, ce[1] + bs[2][1] * along, ce[2] + bs[2][2] * along],
-                 [B.depth + 0.5, B.h + 0.38, 0.3], SHELL, bs);
+                 [B.depth + 0.5, capH, 0.3], SHELL, bs);
         }
         yield;
       }
