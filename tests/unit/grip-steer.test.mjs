@@ -132,11 +132,38 @@ test("forPlayer is identity at OFF and pools without changing the apply result",
   const c = { vLat: 1, yawRateCur: 0.2, speed: 30, gripSteerCapSm: 0 };
   const opts = { muF: 18, csFront: 130, af: 1.3, ar: 1.5, braking: false, shaped: 0.5, dt: 1 / 60 };
   assert.equal(GS.forPlayer(0.3, c, opts), 0.3);
-  GS.setLevel(8);
-  const a = GS.forPlayer(0.3, c, opts);
-  const b = GS.forPlayer(0.3, c, opts);
-  assert.ok(Number.isFinite(a) && Number.isFinite(b));
-  assert.ok(Math.abs(a) <= 0.3 + 1e-9);
+  // Pooled (forPlayer through the one scratch) vs unpooled (apply() on a fresh
+  // state bag, the car's capSm carried by hand), two cars interleaved so the
+  // shared scratch is reused between them, at more than one level. The old
+  // test only checked finiteness and never compared the two (#13155 m4).
+  try {
+    for (const lvl of [4, 8, 10]) {
+      GS.setLevel(lvl);
+      const kk = GS.assistK(lvl);
+      const cars = [
+        { vLat: 1, yawRateCur: 0.2, speed: 30, gripSteerCapSm: 0 },
+        { vLat: -2.5, yawRateCur: -0.6, speed: 52, gripSteerCapSm: 0 },
+      ];
+      const optsOf = [opts, { muF: 24, csFront: 130, af: 1.3, ar: 1.5, braking: true, shaped: -0.7, dt: 1 / 60 }];
+      const cap = [0, 0];
+      const dOf = [0.3, -0.25];
+      for (let i = 0; i < 6; i++) {
+        // Both pooled calls first, so each one inherits the scratch the OTHER
+        // car (or the last reference call) left behind — a pool that leaks
+        // state between calls shows here, not hidden behind a fresh refill.
+        const got = [0, 1].map((j) => GS.forPlayer(dOf[j], cars[j], optsOf[j]));
+        for (const j of [0, 1]) {
+          const car = cars[j], o = optsOf[j];
+          const ref = GS.apply(dOf[j], { vLat: car.vLat, yawRate: car.yawRateCur, speed: car.speed, muF: o.muF, csFront: o.csFront,
+            af: o.af, ar: o.ar, braking: o.braking, shaped: o.shaped, capSm: cap[j], dt: o.dt }, kk);
+          const want = ref.delta; cap[j] = ref.capSm;   // read now: apply() returns the shared scratch
+          assert.equal(got[j], want, `level ${lvl} car ${j} tick ${i}: pooled ${got[j]} vs unpooled ${want}`);
+          assert.equal(car.gripSteerCapSm, cap[j], `level ${lvl} car ${j} tick ${i}: smoothed cap`);
+          assert.ok(Math.abs(got[j]) <= Math.abs(dOf[j]) + 1e-9);
+        }
+      }
+    }
+  } finally { GS.setLevel(1); }
 });
 
 test("PlayerForces hands GripSteer the SHAPED lock |stick|^STEER_EXPO, not the raw stick (audit4 P1, DECISIONS #5)", () => {
