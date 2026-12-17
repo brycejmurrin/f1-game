@@ -12,7 +12,8 @@
  * orchestrator saves the pages and this joins them with each open PR's Hand-off `owner:` line. Read-only: it
  * never writes a label, a comment or a session; it prints the act for the orchestrator to take.
  *
- *   list_sessions {mine:true, limit:100}                 → save the result text as e.g. artifacts/tmp/kids.txt
+ *   list_sessions {mine:true, limit:25}                  → save the result text as e.g. artifacts/tmp/kids.txt
+ *     (#13177 T6: a small page; page on with after_id only when an owner: session is missing from it)
  *   gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>' → artifacts/tmp/blocks.json (every page; --blocks)
  *   list_events {session_id, kinds:["result"], limit:100} → per suspect child, save as artifacts/tmp/<id>.txt
  *   node tools/ci/child-health.mjs --sessions artifacts/tmp/kids.txt [--results <id>=<file> ...]
