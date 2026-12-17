@@ -32,8 +32,10 @@ var CrowdAudio = (function () {
     return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;
   }
 
+  // Built once: update() aims every frame, and GameAudioSignal.aim only reads its opts.
+  const AIM_OPTS = Object.freeze({ key: "_apexCrowdTgt", abs: 1e-4 });
   function aim(param, target, t, tau) {
-    GameAudioSignal.aim(param, target, t, tau, { key: "_apexCrowdTgt", abs: 1e-4 });
+    GameAudioSignal.aim(param, target, t, tau, AIM_OPTS);
   }
 
 

@@ -105,7 +105,7 @@ door: `built` (the circuit id built), `dark`, `readyFor` (the circuit, tod and w
 `want` (the session asked for) and `driveOut`; `readyFor` ≠ the asked tod / weather is the wrong world.
 
 Every other title door: `{"cmd":"nav","args":{"to":"season"}}` taps that door and waits for its screen (`season`:
-the SEASON door opens its circuit picker, then CUSTOMISE SEASON opens SEASON SETUP over it; `learn`, `datahub` (DATA HUB and WATCH), `studio` (PHOTO STUDIO), `help`, `garage`, `settings`). With `to:"settings"`,
+the SEASON door opens its circuit picker, then CUSTOMISE SEASON opens SEASON SETUP over it; `learn`, `data` (DATA HUB), `watch` (WATCH; both land on the `datahub` screen), `studio` (PHOTO STUDIO), `help`, `garage`, `settings`). With `to:"settings"`,
 `tab` opens one settings page: `controls driving display appearance a11y audio graphics visual progress credits
 advanced` (ADVANCED goes through CONTROLS). SAVES & DATA is a denied door and has no tab. `to` takes no flow, track,
 weather, tod, entry or go. The route table is `ROUTES` / `TABS` in `js/agent/apex-bridge.js`. `screen` now names these

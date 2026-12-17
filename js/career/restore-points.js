@@ -2,7 +2,7 @@
    This is local storage, not an off-device backup; clearing site data removes it. */
 const CareerRestorePoints = (function () {
   "use strict";
-  const LIMIT = 3, PROGRESS_BYTES = 128 * 1024, IDENTITY_BYTES = 800000, OPEN_MS = 4000;
+  const LIMIT = 3, PROGRESS_BYTES = 128 * 1024, IDENTITY_BYTES = 800000, OPEN_MS = 4000, TX_MS = 8000;
   const SNAPSHOT_BYTES = PROGRESS_BYTES + IDENTITY_BYTES;
   const SLOT_RE = /^(driver|myteam)\.[0-2]$/;
   // A SLOT'S SETUP SHEETS ride with its point (#7937 m3): careerSetup.<f>.<i>.<team> under the career
@@ -159,7 +159,13 @@ const CareerRestorePoints = (function () {
       // An import or restore that replaces sheets must be reversible even when one exceeds the snapshot budget.
       if (!json || (options.requireSheets && setups === undefined)) return finish(refused("invalid-or-too-large"));
       return finish(await withDb((db, resolve) => {
-        let result = null;
+        let result = null, settled = false;
+        const done = (value) => {
+          if (settled) return;
+          settled = true; clearTimeout(timer);
+          resolve(value);
+        };
+        let timer = setTimeout(() => done(refused("history-write-failed")), TX_MS);
         const tx = db.transaction("slots", "readwrite"), os = tx.objectStore("slots"), req = os.get(key);
         req.onsuccess = () => {
           const items = validItems(req.result?.items, LIMIT - 1);
@@ -168,8 +174,8 @@ const CareerRestorePoints = (function () {
           items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
           os.put({ k: key, items }); result = { ok: true, durable: true, id };
         };
-        tx.oncomplete = () => resolve(result || refused("history-write-failed"));
-        tx.onerror = tx.onabort = (ev) => resolve(ended(tx, ev) ? LOST : refused("history-write-failed"));
+        tx.oncomplete = () => done(result || refused("history-write-failed"));
+        tx.onerror = tx.onabort = (ev) => done(ended(tx, ev) ? LOST : refused("history-write-failed"));
       }, refused("history-unavailable"), refused("history-write-failed")));
     }
     // Structural only: a point this build cannot read (a newer v after a downgrade) stays

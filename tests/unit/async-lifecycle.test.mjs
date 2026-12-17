@@ -356,7 +356,7 @@ test("an IndexedDB open that succeeds after timeout closes its orphan handle", a
   request.onsuccess();
 
   assert.equal(db.closes, 1);
-  assert.equal(context.MusicLib.available(), false);
+  assert.equal(context.MusicLib._test.available(), false);
 });
 
 function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = false } = {}) {
@@ -430,22 +430,22 @@ test("music imports serialize across calls until their transactions commit", asy
   const first = f.lib.add([file]), second = f.lib.add([file]);
   await new Promise(setImmediate);
   assert.equal(f.pending.length, 1, "only the first cross-call write may start before commit");
-  assert.equal(f.lib.count(), 0, "pending writes are not reported as persisted tracks");
+  assert.equal(f.lib._test.count(), 0, "pending writes are not reported as persisted tracks");
   f.pending.shift()();
   const results = await Promise.all([first, second]);
   assert.equal(results[0].added, 1); assert.equal(results[1].added, 0); assert.equal(results[1].skipped, 1);
-  assert.equal(f.rows.length, 1); assert.equal(f.lib.count(), 1); assert.equal(f.playlist.size, 1); assert.equal(f.urls(), 1);
+  assert.equal(f.rows.length, 1); assert.equal(f.lib._test.count(), 1); assert.equal(f.playlist.size, 1); assert.equal(f.urls(), 1);
 });
 
 test("music library retries a failed initial read and restores saved tracks", async () => {
   const f = musicLibraryFixture({ failReads: 1 });
   f.rows.push({ id: 7, name: "Saved music", size: 123, added: 1, blob: {} });
   await f.lib.init();
-  assert.equal(f.lib.available(), false, "read failure must not masquerade as an empty working library");
-  assert.equal(f.lib.count(), 0);
+  assert.equal(f.lib._test.available(), false, "read failure must not masquerade as an empty working library");
+  assert.equal(f.lib._test.count(), 0);
   const restored = await f.lib.list();
   assert.equal(f.reads(), 2); assert.equal(restored.length, 1); assert.equal(restored[0].name, "Saved music");
-  assert.equal(f.lib.available(), true); assert.equal(f.playlist.size, 1);
+  assert.equal(f.lib._test.available(), true); assert.equal(f.playlist.size, 1);
 });
 
 test("a successful empty music library stays available and does not reread on every panel entry", async () => {
@@ -453,7 +453,7 @@ test("a successful empty music library stays available and does not reread on ev
   await f.lib.init();
   assert.equal((await f.lib.list()).length, 0);
   await f.lib.init();
-  assert.equal(f.lib.available(), true); assert.equal(f.reads(), 1); assert.equal(f.connections.length, 1);
+  assert.equal(f.lib._test.available(), true); assert.equal(f.reads(), 1); assert.equal(f.connections.length, 1);
 });
 
 test("a quota-aborted music import releases its duplicate reservation for a queued retry", async () => {
@@ -463,7 +463,7 @@ test("a quota-aborted music import releases its duplicate reservation for a queu
   assert.equal(failed.added, 0); assert.equal(failed.skipped, 1);
   assert.equal(failed.errors[0], "Retry.mp3: no room left in this browser's storage");
   assert.equal(recovered.added, 1); assert.equal(recovered.skipped, 0);
-  assert.equal(f.rows.length, 1); assert.equal(f.lib.count(), 1); assert.equal(f.urls(), 1); assert.equal(f.playlist.size, 1);
+  assert.equal(f.rows.length, 1); assert.equal(f.lib._test.count(), 1); assert.equal(f.urls(), 1); assert.equal(f.playlist.size, 1);
 });
 
 // #4997 — iOS WebKit drops the connection behind a suspended Home Screen app,
@@ -479,13 +479,13 @@ test("music library reopens after iOS drops the connection: close event, silent 
     const f = musicLibraryFixture(); await f.lib.init();
     assert.equal((await f.lib.add([{ name: "Before.mp3", type: "audio/mpeg", size: 100 }])).added, 1);
     drop(f);
-    assert.equal(f.lib.available(), true, label + ": the saved library is still there");
-    assert.equal(f.lib.count(), 1, label + ": loaded tracks stay listed");
+    assert.equal(f.lib._test.available(), true, label + ": the saved library is still there");
+    assert.equal(f.lib._test.count(), 1, label + ": loaded tracks stay listed");
     const result = await f.lib.add([{ name: "After.mp3", type: "audio/mpeg", size: 200 }]);
     assert.equal(result.added, 1, label + ": " + result.errors.join(" "));
     assert.equal(f.connections.length, 2, label + ": one fresh connection, the dead one is never reused");
     assert.equal(f.rows.length, 2, label + ": exactly one copy is written"); assert.equal(f.playlist.size, 2, label);
-    assert.equal(f.lib.available(), true, label);
+    assert.equal(f.lib._test.available(), true, label);
   }
 });
 
@@ -496,21 +496,21 @@ test("music library says why an upload failed while storage cannot be reopened, 
   const failed = await f.lib.add([{ name: "Lost.mp3", type: "audio/mpeg", size: 200 }]);
   assert.equal(failed.added, 0); assert.equal(failed.skipped, 1);
   assert.equal(failed.errors[0], "Lost.mp3 could not be saved: storage was disconnected. Close and reopen the app, then try again");
-  assert.equal(f.lib.available(), false); assert.equal(f.lib.count(), 1, "the loaded track stays in the list");
+  assert.equal(f.lib._test.available(), false); assert.equal(f.lib._test.count(), 1, "the loaded track stays in the list");
   f.down(false);
   const recovered = await f.lib.add([{ name: "Lost.mp3", type: "audio/mpeg", size: 200 }]);
   assert.equal(recovered.added, 1, recovered.errors.join(" "));
-  assert.equal(f.lib.available(), true); assert.equal(f.rows.length, 2); assert.equal(f.lib.count(), 2);
+  assert.equal(f.lib._test.available(), true); assert.equal(f.rows.length, 2); assert.equal(f.lib._test.count(), 2);
 });
 
 test("music library invalidates a version-changed connection and reopens for the next import", async () => {
   const f = musicLibraryFixture(); await f.lib.init();
   f.connections[0].onversionchange();
   assert.equal(f.connections[0].closed, true);
-  assert.equal(f.lib.available(), false, "a closed handle is unavailable until reopen succeeds");
+  assert.equal(f.lib._test.available(), false, "a closed handle is unavailable until reopen succeeds");
   const result = await f.lib.add([{ name: "Recovered.mp3", type: "audio/mpeg", size: 123 }]);
   assert.equal(f.connections.length, 2); assert.equal(result.added, 1); assert.equal(result.errors.length, 0);
-  assert.equal(f.lib.available(), true); assert.equal(f.rows.length, 1); assert.equal(f.playlist.size, 1);
+  assert.equal(f.lib._test.available(), true); assert.equal(f.rows.length, 1); assert.equal(f.playlist.size, 1);
 });
 
 test("a timed-out API fetch releases the shared queue", async () => {
@@ -661,10 +661,12 @@ test("LIVE session time copy agrees with the status badge", () => {
   const live = liveMergeHelpers();
   const meta = { dateStart: "2026-09-18T10:00:00Z" };
   const fmt = (value) => `[${value}]`;
-  assert.equal(live._sessionTimeLabel(meta, "UPCOMING", fmt), "Starts [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel(meta, "LIVE", fmt), "Started [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel(meta, "COMPLETED", fmt), "Started [2026-09-18T10:00:00Z]");
-  assert.equal(live._sessionTimeLabel({}, "COMPLETED", fmt), "");
+  // `now` is pinned to the fixture's year: off it, the label rightly appends ", 2026" (#13198).
+  const sameDay = Date.parse("2026-09-18T12:00:00Z");
+  assert.equal(live._sessionTimeLabel(meta, "UPCOMING", fmt, sameDay), "Starts [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel(meta, "LIVE", fmt, sameDay), "Started [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel(meta, "COMPLETED", fmt, sameDay), "Started [2026-09-18T10:00:00Z]");
+  assert.equal(live._sessionTimeLabel({}, "COMPLETED", fmt, sameDay), "");
   // Hunt #5694 I2: a session from another year names its year.
   const now = Date.parse("2026-11-18T12:00:00Z");
   assert.equal(live._sessionTimeLabel({ dateStart: "2023-11-26T13:00:00Z" }, "COMPLETED", fmt, now), "Started [2023-11-26T13:00:00Z], 2023");

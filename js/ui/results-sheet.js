@@ -307,8 +307,9 @@ function awardBadges(order, duel) {
   });
 }
 
-// The points column for a car that scored nothing: DSQ or DNF.
-const outLabel = (why) => (String(why).indexOf("DSQ") === 0 ? "DSQ" : "DNF");
+// The points column for a car that scored nothing: DSQ or DNF, by ResultsStory's one rule (#13248).
+// ResultsStory is in the eager shell, so every door has it; null (a VM harness) reads the generic DNF.
+const outOf = (why) => { const story = dep.ResultsStory; return story ? story.outLabel(why) : "DNF"; };
 
 // New LICENCE BADGES as a card on the sheet that hides the banner toast.
 function badgeCard(ids) {
@@ -481,7 +482,7 @@ function buildResults(order, race) {
   if (playerPlace >= 0 && !watched) {
     const self = order[playerPlace], verdict = sourceOf(self), elapsed = correctedFinish(verdict);
     const card = document.createElement("div"); card.className = "res-personal";
-    const heading = document.createElement("strong"); heading.textContent = tr("results.yourRace", null, "YOUR RACE") + " · " + (dnfOf(self) ? outLabel(dnfOf(self)) : self.classified === false ? "NC" : "P" + (playerPlace + 1));
+    const heading = document.createElement("strong"); heading.textContent = tr("results.yourRace", null, "YOUR RACE") + " · " + (dnfOf(self) ? outOf(dnfOf(self)) : self.classified === false ? "NC" : "P" + (playerPlace + 1));
     const detail = document.createElement("span");
     // The card the player reads without scrolling to their row: where they
     // started (gridPos, game.js's grid build) and the places gained, their best
@@ -550,7 +551,7 @@ function buildResults(order, race) {
     // NOT CLASSIFIED: still running below 90 % of the winner's laps (RaceControl.classify).
     const paid = c.classified !== false && ((!dnf && !nc) || (c.classified && !c.dsq));
     pt.textContent = G.practice && !watched ? tr("results.unscored", null, "Unscored")
-      : paid ? tr("results.points", { points: trN((table[i] || 0) + fl) }, "{points} pts") + (fl ? " +FL" : "") : nc ? tr("results.points", { points: trN(0) }, "{points} pts") : outLabel(dnf);
+      : paid ? tr("results.points", { points: trN((table[i] || 0) + fl) }, "{points} pts") + (fl ? " +FL" : "") : nc ? tr("results.points", { points: trN(0) }, "{points} pts") : outOf(dnf);
     if (timing && !dnf && c !== timing.winner && typeof carData.lap === "number" &&
         isFinite(carData.lap) && carData.lap === timing.winnerLap) {
       const official = correctedFinish(carData);

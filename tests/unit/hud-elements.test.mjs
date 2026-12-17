@@ -285,3 +285,63 @@ test("actual HUD checklist refreshes contextual reasons and keeps requirement na
   assert.equal(H.compactRelative(), true);
   assert.equal(stored.hudElements.relDetail, undefined);
 });
+
+test("Show in hides a piece outside its sessions without touching its on/off preference", () => {
+  const ctx = load();
+  const H = ctx.HudElements;
+  const hidden = () => (ctx.__body.dataset.hudHide || "").split(" ");
+  assert.deepEqual([...H.SHOW_IN.map((m) => m[0])], ["all", "race", "no-tt", "tt"]);
+  assert.equal(H.showIn("tower"), "all");
+  assert.equal(H.showIn("mirror"), null, "MIRROR owns a render pass: not offered");
+  assert.equal(H.showIn("flag"), null, "event-driven pieces are not offered");
+  assert.equal(H.setShowIn("tower", "race"), true);
+  assert.deepEqual({ ...ctx.__written.hudElements.modes }, { tower: "race" });
+  // No session yet (title, menus): nothing is filtered.
+  assert.ok(!hidden().includes("pos"));
+  H.setSession("tt");
+  for (const t of ["pos", "lap", "time", "best", "delta", "lastout"]) assert.ok(hidden().includes(t), t + " hidden in TT");
+  assert.equal(H.isOn("pos"), true, "the preference stays ON");
+  assert.equal(H.effective("pos").status, "hidden");
+  assert.equal(H.effective("pos").text, "Hidden in this session by Show in (RACE ONLY)");
+  H.setSession("race");
+  assert.ok(!hidden().includes("pos"));
+  // Map and gaps report through sessionShows (GameHud's hud-hide-* classes), never a data-hud-hide token.
+  H.setShowIn("gaps", "no-tt");
+  H.setSession("tt");
+  assert.equal(H.sessionShows("gaps"), false);
+  assert.ok(!hidden().includes("gaps"));
+  assert.equal(H.sessionShows("gaps", "quali"), true);
+  // Back to ALL drops the stored entry; an unknown key or piece is refused.
+  H.setShowIn("tower", "all"); H.setShowIn("gaps", "all");
+  assert.equal(ctx.__written.hudElements.modes, undefined);
+  assert.equal(H.setShowIn("tower", "sometimes"), false);
+  assert.equal(H.setShowIn("mirror", "race"), false);
+});
+
+test("leaving the track (setSession null) shows a RACE ONLY piece again in the menus", () => {
+  const ctx = load();
+  const H = ctx.HudElements;
+  const hidden = () => (ctx.__body.dataset.hudHide || "").split(" ").filter(Boolean);
+  H.setShowIn("tower", "race");
+  H.setSession("tt");
+  assert.equal(hidden().includes("pos"), true, "hidden through the time trial");
+  H.setSession(null);   // game.js setState("menu")
+  assert.deepEqual(["pos", "lap", "time", "best", "delta", "lastout"].filter((t) => hidden().includes(t)), [], "the tower is not filtered off track");
+  assert.equal(H.sessionShows("tower"), true);
+  assert.equal(H.effective("pos").text === "Hidden in this session by Show in (RACE ONLY)", false);
+});
+
+test("Show in survives an on/off edit and a reload, and ignores junk in the store", () => {
+  const ctx = load({ hudElements: { modes: { ot: "no-tt", map: "tt", mirror: "race", tower: "bogus" } } });
+  const H = ctx.HudElements;
+  assert.equal(H.showIn("ot"), "no-tt");
+  assert.equal(H.showIn("map"), "tt");
+  assert.equal(H.showIn("tower"), "all");
+  H.set("speed", false);
+  assert.equal(ctx.__written.hudElements.modes.ot, "no-tt", "persist() carries the modes");
+  H.setSession("tt");
+  assert.equal(ctx.__body.dataset.hudHide, "speed rel strat inputs ot");
+  assert.equal(H.sessionShows("map"), true);
+  H.setSession("race");
+  assert.equal(H.sessionShows("map"), false);
+});

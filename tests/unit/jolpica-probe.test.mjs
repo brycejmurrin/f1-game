@@ -3,11 +3,13 @@
    it reads, the live-page expression it prints, and the flags. No network: main runs on a stubbed fetch. */
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
 import { standingsUrl, standingsList, summarize, formatSummary, pageExpr, parseArgs, main, JOLPICA,
-  OPENF1, OPENF1_COUNTS, openf1Url, inLiveWindow, summarizeOpenf1, formatOpenf1 } from "../../tools/net/jolpica-probe.mjs";
+  OPENF1, OPENF1_COUNTS, openf1Url, inLiveWindow, summarizeOpenf1, formatOpenf1,
+  SHAPE_FIXTURE, SHAPE_BODIES, keyDiff, summarizeShape, formatShape } from "../../tools/net/jolpica-probe.mjs";
 
 const body = (season, rows) => ({ MRData: { xmlns: "", series: "f1", limit: "100", offset: "0", total: String(rows.length),
   StandingsTable: { season, round: "21", StandingsLists: season == null ? [] : [{ season, round: "21", DriverStandings: rows }] } } });
@@ -137,4 +139,45 @@ test("--openf1 main on a stubbed fetch: URLs, the 404 empty body, refusals, exit
   assert.equal(locked.urls.length, 1, "a refused /sessions stops there");
   const broken = openf1Stub({ drivers: res(500, null) });
   assert.equal(await main(["--openf1"], { fetchImpl: broken.fetchImpl, log: () => {}, error: () => {}, now: () => AFTER }), 3);
+});
+
+/* --shape (#13167): the weekly drift check. A canned live body is the committed recording itself, one key renamed the
+   way OpenF1 renamed pit_duration → lane_duration; the diff must name both sides of the rename. */
+const BAKU = JSON.parse(fs.readFileSync(path.join(ROOT, SHAPE_FIXTURE), "utf8"));
+const liveFrom = (fx) => Object.fromEntries(SHAPE_BODIES.map(({ body }) => [body, Array.isArray(fx[body]) ? fx[body] : [fx[body]]]));
+const rename = (rows, from, to) => rows.map(({ [from]: v, ...r }) => ({ ...r, [to]: v }));
+
+test("--shape keyDiff: a renamed key is reported missing and added; empty and refused bodies are not drift", () => {
+  const live = liveFrom(BAKU);
+  assert.equal(summarizeShape(BAKU, live).verdict, "ok", "the recording against itself");
+  live.raceControl = rename(live.raceControl, "flag", "flag_type");
+  const s = summarizeShape(BAKU, live);
+  assert.equal(s.verdict, "drift");
+  assert.deepEqual([s.bodies.raceControl.missing, s.bodies.raceControl.added], [["flag"], ["flag_type"]]);
+  assert.equal(s.bodies.raceControl.drift, true, "a missing key drifts even on a trimmed body");
+  assert.deepEqual(formatShape(s).split("\n"), [
+    "openf1 shape vs tests/fixtures/openf1-baku-2026-race.json (session 11377): verdict=drift",
+    "  raceControl (/race_control): missing=[flag] added=[flag_type]"]);
+  assert.deepEqual(keyDiff([{ a: 1 }], [{ a: 1, b: 2 }]), { missing: [], added: ["b"], empty: false, drift: false },
+    "a trimmed body ignores keys OpenF1 has that the recording dropped");
+  assert.equal(keyDiff([{ a: 1 }], [{ a: 1, b: 2 }], { raw: true }).drift, true, "a raw body drifts on a new key");
+  assert.equal(keyDiff([{ a: 1 }], []).drift, false, "no live rows: empty, not drift");
+  assert.equal(summarizeShape(BAKU, { ...liveFrom(BAKU), laps: { status: 403 } }).verdict, "lockout");
+  assert.ok(SHAPE_BODIES.find((b) => b.body === "pits").raw && BAKU.pits.every((p) => "lane_duration" in p),
+    "the pits body is the raw recording");
+});
+
+test("--shape main on a stubbed fetch: the recorded session's URLs, exit 1 on drift", async () => {
+  assert.throws(() => parseArgs(["--shape"]), /--shape goes with --openf1/);
+  const byEndpoint = Object.fromEntries(SHAPE_BODIES.map(({ body, endpoint }) => [endpoint, liveFrom(BAKU)[body]]));
+  byEndpoint.pit = rename(byEndpoint.pit, "lane_duration", "lane_time");
+  const urls = [];
+  const fetchImpl = async (u) => { urls.push(u); const ep = new URL(u).pathname.split("/").pop(); return res(200, byEndpoint[ep]); };
+  const out = [];
+  assert.equal(await main(["--openf1", "--shape", "--json"], { fetchImpl, log: (s) => out.push(s), error: () => {}, fixture: BAKU }), 1);
+  const s = JSON.parse(out[0]);
+  assert.equal(s.verdict, "drift");
+  assert.deepEqual(s.bodies.pits.missing, ["lane_duration"]);
+  assert.equal(urls.length, SHAPE_BODIES.length);
+  assert.ok(urls.every((u) => u.includes("session_key=11377")), "the recorded session, not latest");
 });

@@ -43,8 +43,8 @@ generated readers and executable changes follow the code gates below.
 
 5. **A retired rule leaves no constant behind.** When AGENTS.md retires a rule,
    grep `tools/` and `.claude/hooks/` for its constant in the same PR (the
-   ready-PR cap retired 2026-10-16 still ran as 3 in `ready-full-cap.mjs`, and
-   sessions obeyed it).
+   ready-PR cap retired 2026-10-16 still ran as 3 in `ready-full-cap.mjs`, deleted
+   since in #3013, and sessions obeyed it).
 
 ## Reading failures
 

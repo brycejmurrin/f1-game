@@ -2803,3 +2803,91 @@ test("#12600 S2: a second 401 on /me after the refresh still reads token-rejecte
   assert.equal(me, 2, "one request, one retry");
   assert.equal(result.reason, "token-rejected");
 });
+
+test("a pause refused after a newer skip still rolls back the toggle (#13103 m1)", async () => {
+  let refuse;
+  const pause = new Promise(resolve => { refuse = resolve; });
+  const skips = [];
+  const { SpotifyMusic, element } = load(async (url, opts) => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.endsWith("/player")) return jsonResponse({ is_playing: true, item: { name: "Lap" } });
+    if (url.includes("/pause")) return pause;
+    if (url.includes("/next")) { skips.push(opts.method); return new Response(null, { status: 204 }); }
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player" });
+  await SpotifyMusic._test.connect();
+  await settle();
+  assert.equal(element("sp-toggle")["aria-label"], "Pause");
+  element("as-sp-pause").click();
+  await settle();
+  assert.equal(SpotifyMusic.status().paused, true, "the pause is shown optimistically");
+  element("sp-fwd").click();
+  await settle();
+  assert.deepEqual(skips, ["POST"], "the newer POST /next went out while the pause was pending");
+  refuse(new Response(null, { status: 403 }));
+  await settle();
+  assert.equal(SpotifyMusic.status().paused, false, "the refused pause's rollback ran");
+  assert.equal(element("sp-toggle")["aria-label"], "Pause");
+});
+
+test("a volume change made during a 429 hold is sent once the hold ends (#13103 m2)", async () => {
+  let skew = 0;
+  class Clock extends Date { static now() { return Date.now() + skew; } }
+  const writes = [];
+  const { SpotifyMusic, flush } = load(async url => {
+    if (url.includes("/volume")) {
+      writes.push(url);
+      return new Response(null, writes.length === 1 ? { status: 429, headers: { "Retry-After": "60" } } : { status: 204 });
+    }
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [
+      { id: "phone", is_active: true, supports_volume: true, volume_percent: 20 },
+    ] });
+    return new Response(null, { status: 204 });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], globals: { Date: Clock } });
+  await SpotifyMusic._test.connect();
+  await settle();
+  SpotifyMusic._test.setDeviceVolume(30);
+  flush();
+  await settle();
+  assert.equal(writes.length, 1, "the first PUT goes out and its 429 starts a 60 s hold");
+  writes.length = 0;
+  SpotifyMusic._test.setDeviceVolume(40);
+  flush();
+  await settle();
+  assert.deepEqual(writes, [], "nothing is sent inside the hold");
+  skew = 61000;
+  flush();
+  await settle();
+  assert.equal(writes.length, 1, "exactly one PUT after the hold, got " + writes.length);
+  assert.equal(new URL(writes[0]).searchParams.get("volume_percent"), "40", "the PUT carries the value set during the hold");
+});
+
+test("emit skips the player rebuild while the panel is hidden and renders once on show (#13103 m3)", async () => {
+  const intervals = [];
+  let playing = true;
+  const { SpotifyMusic, element, window } = load(async url => {
+    if (url.endsWith("/devices")) return jsonResponse({ devices: [{ id: "phone", is_active: true }] });
+    if (url.endsWith("/player")) {
+      playing = !playing;
+      return jsonResponse({ is_playing: playing, progress_ms: 0, item: { name: "Lap", duration_ms: 90000 } });
+    }
+    return jsonResponse({ items: [] });
+  }, { disk: [[TOKEN_KEY, liveToken("live")]], dom: "player", intervals });
+  const panel = element("spotifypanel");
+  panel.hidden = true;
+  await SpotifyMusic._test.connect();
+  await settle();
+  let builds = 0;
+  const lookup = window.document.getElementById;
+  // sp-play-list is read once per renderPlayer, right after fillSelect(playlistOpts()).
+  window.document.getElementById = (id) => { if (id === "sp-play-list") builds++; return lookup(id); };
+  const emits = [];
+  SpotifyMusic.onChange(s => emits.push(s.paused));
+  for (let i = 0; i < 3; i++) { await intervals[0](); await settle(); }
+  assert.ok(emits.length >= 3, "three polls emitted, got " + emits.length);
+  assert.equal(builds, 0, "a hidden panel rebuilt the playlist select " + builds + " times");
+  assert.equal(element("as-sp-open").disabled, false, "the settings OPEN PLAYER door still enables while the player is hidden");
+  SpotifyMusic.openPanel();
+  assert.equal(panel.hidden, false);
+  assert.equal(builds, 1, "showing the panel renders exactly once");
+});

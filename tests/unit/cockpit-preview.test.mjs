@@ -165,3 +165,15 @@ test("finish changes repaint the existing preview with independent resolved body
     assert.equal(frameBoot({ top: true, path: "/index.html" }).booted, false, "the game shell never boots the frame");
   });
 }
+
+// #12955: an F2/F3 wheel sends its trim/grip/dash profile, so the frame draws the race's class wheel (CockpitRig).
+test("an F2 / F3 wheel pick sends its dressing profile and repaints on a change", () => {
+  const s=setup(); s.api.open(); s.host.querySelector("iframe").onload();
+  s.ctx.opts.setWheel("f2");
+  assert.equal(s.delivered.at(-1).wheel,"f2");
+  assert.equal(s.delivered.at(-1).wheelProfile.key,"standard|standard|standard");
+  const n=s.delivered.length;
+  s.ctx.opts.setWheel("f3");
+  assert.ok(s.delivered.length>n);
+  assert.equal(s.delivered.at(-1).wheel,"f3");
+});

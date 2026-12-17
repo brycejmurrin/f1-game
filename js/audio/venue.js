@@ -25,6 +25,7 @@ var GameAudioVenue = (function () {
   function create(host) {
     let venue = VENUES.modern, venueName = "modern";
     const _irCache = new Map();     // keyed by venue name; ctx-bound, cleared on rebuild
+    let aimedRet = null, aimedRetWet = NaN, aimedSend = null, aimedSendV = NaN;   // last aim per node
 
     /* setVenue(def) — the circuit's acoustics, from the track definition it
      * already carries. Called beside setVoice at race start; safe any time.
@@ -78,14 +79,24 @@ var GameAudioVenue = (function () {
       // `input` at frame rate, so one drag reconfigured the render thread ~60x/s.
       const ir = buildIR(ctx, venue);
       if (convolver.buffer !== ir) convolver.buffer = ir;
+      // AIM ONLY ON A REAL CHANGE too (#13133): each setTargetAtTime queues an
+      // automation event, and a tone-slider drag re-aimed both gains ~60x/s with
+      // the same value. Keyed by node identity, so a rebuilt graph re-aims; this
+      // module is the only writer of either gain.
       const wet = host.wet(venue.level);
-      revReturn.gain.setTargetAtTime(wet, host.now(), 0.2);
+      if (aimedRet !== revReturn || aimedRetWet !== wet) {
+        revReturn.gain.setTargetAtTime(wet, host.now(), 0.2);
+        aimedRet = revReturn; aimedRetWet = wet;
+      }
       // Mute the send when SPACE is off — returning at 0 still fed the convolver.
-      const revSend = host.revSend();
-      if (revSend) revSend.gain.setTargetAtTime(wet > 0 ? 1 : 0, host.now(), 0.05);
+      const revSend = host.revSend(), send = wet > 0 ? 1 : 0;
+      if (revSend && (aimedSend !== revSend || aimedSendV !== send)) {
+        revSend.gain.setTargetAtTime(send, host.now(), 0.05);
+        aimedSend = revSend; aimedSendV = send;
+      }
     }
 
-    function clearCache() { _irCache.clear(); }
+    function clearCache() { _irCache.clear(); aimedRet = aimedSend = null; }
 
     function info() {
       const revReturn = host.revReturn();

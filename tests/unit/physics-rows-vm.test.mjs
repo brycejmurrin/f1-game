@@ -568,16 +568,34 @@ test("past the peak the tyre lets go: a full-lock slide settles under the limit 
   assert.ok(rearUtil > 1, `rearUtil is x / peak and must read past 1 here (${rearUtil.toFixed(3)})`);
 });
 
-test("load sensitivity: both axles carry the LOAD_SENS factor, static balance is exactly 1, full braking costs ~1.3 %", () => {
-  // Axle µ formulas live in PlayerForces (carve-headroom A).
-  const src = readFileSync(join(ROOT, "js", "physics", "player-forces.js"), "utf8");
-  assert.ok(src.includes("loadF * (1 - LOAD_SENS * (loadF / FRONT_WEIGHT - 1))"), "front axle lost its load-sensitivity factor");
-  assert.ok(src.includes("loadR * (1 - LOAD_SENS * (loadR / (1 - FRONT_WEIGHT) - 1))"), "rear axle lost its load-sensitivity factor");
+test("load sensitivity: the loaded axle gains less grip than its load share, on the real PlayerForces", () => {
+  // Runs the game VM's own PlayerForces.step at two weight-transfer states and
+  // reads the axle µ it writes (c.gripFront / c.gripRear). The old row grepped
+  // the formula and re-derived it in the test, so PlayerForces never ran
+  // (#13155 m3). Neutral LOAD_SENS makes µ per unit load flat: this fails.
+  const PF = vm.runInContext("PlayerForces", g.ctx), TM = vm.runInContext("TyreModel", g.ctx);
   const PC = g.ctx.PhysicsConsts, fw = PC.FRONT_WEIGHT, k = PC.LOAD_SENS;
-  const grip = (wt) => { const lf = fw + wt, lr = 1 - fw - wt; return lf * (1 - k * (lf / fw - 1)) + lr * (1 - k * (lr / (1 - fw) - 1)); };
-  assert.equal(grip(0), 1, "at rest the factor is 1 on both axles");
-  const braking = grip(0.18);   // the WT_LONG clamp's braking end (game.js: clamp(..., -0.16, 0.18))
-  assert.ok(braking < 0.995 && braking > 0.975, `full braking should cost ~1.3 % of lateral grip, got ${(100 * (1 - braking)).toFixed(2)} %`);
+  const api = PF.create(g.G);
+  const tyres = TM.create({ get raceTyreWear() { return "off"; }, store: { get: () => "off", set: () => {} } });
+  const tune = { PLAYER_GRIP: 1.15, FRONT_GRIP: 0.94, DRIFT: 0, YAW_INERTIA: 0.58, YAW_DAMP: 1.0, STEER_EXPO: 2.4 };
+  const L = 3.2, ar = fw * L, af = L - ar;
+  const perLoad = (wt) => {
+    const lf = fw + wt, lr = 1 - fw - wt;
+    const c = { human: true, isPlayer: false, speed: 40, axEstSm: 0, aeroX: 0, wake: 0, vLat: 0, yawRateCur: 0, head: 0,
+      brakeStab: 1, rearUtil: 0, brakeBias: null, rollBalance: 0.5, lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0 };
+    api.step(c, { dt: 1 / 60, driverDelta: 0.05, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1,
+      deploy: 0, braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, loadF: lf, loadR: lr, vertLoad: 0,
+      af, ar, sp: 1, steer: 0.2, weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres, tune });
+    return { f: c.gripFront / lf, r: c.gripRear / lr, sum: c.gripFront + c.gripRear };
+  };
+  assert.ok(k > 0, `LOAD_SENS must be live (${k})`);
+  const rest = perLoad(0), brake = perLoad(0.18), accel = perLoad(-0.16);   // the WT_LONG clamp's ends (game.js)
+  const fRatio = brake.f / rest.f, rRatio = accel.r / rest.r;
+  assert.ok(fRatio < 0.99 && fRatio > 0.9, `front µ per unit load must fall as braking loads it (${fRatio.toFixed(4)})`);
+  assert.ok(rRatio < 0.99 && rRatio > 0.9, `rear µ per unit load must fall as traction loads it (${rRatio.toFixed(4)})`);
+  assert.ok(brake.r / rest.r > 1, "the unloaded rear gains µ per unit load");
+  const lost = 1 - brake.sum / rest.sum;
+  assert.ok(lost > 0.005 && lost < 0.05, `full braking costs a few % of total axle µ, got ${(100 * lost).toFixed(2)} %`);
 });
 
 // ---------------------------------------------------------------------------

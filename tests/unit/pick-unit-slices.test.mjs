@@ -39,8 +39,19 @@ test("a scenery-only circuit file skips the physics-heavy slices", () => {
   // #5241 G3: monaco scenery used to pin "no page" too, but the browser plan routes logging.spec.js (it loads
   // monaco) and drops it as VM-covered, so without page-a it ran nowhere. Only page-a, and node-plan filters it
   // to that one spec (APEX_VM_PAGE_ONLY).
+  // #13156: the VM characterization twin races monaco too, so monaco's vm-b selection follows that copy's circuits
+  // (characterizationCircuits("vm")), read from the router, never a hardcoded set; the browser copy does not race it.
+  assert.ok(!characterizationCircuits().has("dijon"), "premise: no characterization copy races dijon");
   const monaco = new Set(pick(["js/circuits/scenery/monaco.js"]).slices.keys());
-  assert.ok(monaco.has("page-a") && !monaco.has("page-b") && !monaco.has("vm-b1") && !monaco.has("vm-b2"), [...monaco].join(","));
+  assert.ok(monaco.has("page-a") && !monaco.has("page-b"), [...monaco].join(","));
+  const vmRacesMonaco = characterizationCircuits("vm").has("monaco");
+  for (const s of testFileOwners().get("tests/unit/physics-characterization-vm.test.mjs")) {
+    assert.equal(monaco.has(s), vmRacesMonaco, `monaco ${s} follows the VM twin's circuits: ${[...monaco]}`);
+  }
+  for (const s of ["vm-b1", "vm-b2"]) {
+    if (!testFileOwners().get("tests/unit/physics-characterization-vm.test.mjs").has(s)) assert.ok(!monaco.has(s), `monaco ${s}: ${[...monaco]}`);
+  }
+  assert.equal(monaco.has("driving-model"), characterizationCircuits("spec").has("monaco"), [...monaco].join(","));
   const c = costs(r.slices);
   assert.ok(c.saved_sec > 0);
 });
@@ -76,9 +87,22 @@ test("the raced circuit, the track engine and car parts run BOTH physics charact
     assert.ok(sel.has("driving-model"), `${f}: driving-model (browser copy) — ${[...sel]}`);
     for (const s of vmSlices) assert.ok(sel.has(s), `${f}: ${s} (VM copy) — ${[...sel]}`);
   }
+  // Each copy follows the circuits IT races (#13156): a circuit only the VM twin races owes the VM slices and not the
+  // browser driving-model job; the sets are read from the router, so a new raced circuit is covered here unedited.
+  const vmRaced = characterizationCircuits("vm"), specRaced = characterizationCircuits("spec");
+  for (const id of new Set([...vmRaced, ...specRaced])) {
+    for (const f of [`js/circuits/${id}.js`, `js/circuits/scenery/${id}.js`]) {
+      const sel = new Set(pick([f]).slices.keys());
+      assert.equal(sel.has("driving-model"), specRaced.has(id), `${f}: driving-model iff the browser spec races ${id} — ${[...sel]}`);
+      for (const s of vmSlices) assert.equal(sel.has(s), vmRaced.has(id), `${f}: ${s} iff the VM twin races ${id} — ${[...sel]}`);
+    }
+  }
+  assert.ok([...vmRaced].some((id) => !specRaced.has(id)), `the VM twin races a circuit the browser spec does not: ${[...vmRaced]}`);
   // A circuit the characterization does not race keeps its narrow selection.
-  const other = new Set(pick(["js/circuits/scenery/monaco.js"]).slices.keys());
+  assert.ok(!characterizationCircuits().has("dijon"), "premise: dijon is raced by neither copy");
+  const other = new Set(pick(["js/circuits/scenery/dijon.js"]).slices.keys());
   assert.ok(!other.has("driving-model"), [...other].join(","));
+  for (const s of vmSlices) assert.ok(!other.has(s), `dijon ${s}: ${[...other]}`);
 });
 
 test("an unknown path fail-safes to every slice", () => {

@@ -785,6 +785,8 @@ const PhonePadPage = (function () {
       };
       const end = e => {
         if (!contact || e.pointerId !== contact.id) return;
+        // WebKit's one capture slot: a second finger's steal is not this thumb lifting (#13015).
+        if (e.type === "lostpointercapture" && strip.isConnected && strip.getClientRects().length) return;
         if (e.type === "pointerup") move(e);
         clear();
       };
@@ -857,6 +859,8 @@ const PhonePadPage = (function () {
       });
       const end = e => {
         if (e.pointerId !== utilityPointer) return;
+        // Same capture-steal guard as the pedals: the panel stays up while the trigger is on screen (#13015).
+        if (e.type === "lostpointercapture" && trigger.isConnected && trigger.getClientRects().length) return;
         utilityPointer = null;
         if (e.type !== "pointerup") { hideUtilities(); return; }
         const key = hit(e);
@@ -1828,8 +1832,12 @@ const PhonePadPage = (function () {
       const end = (e) => {
         if (!arranging()) return;
         if (!pts.has(e.pointerId)) return;
+        // WebKit keeps one capture slot. A second finger's steal is not a lift (#13015):
+        // other fingers re-anchor, and the last finger waits for pointerup or pointercancel.
+        if (e.type === "lostpointercapture" && pts.size < 2 && dom.stage.isConnected && dom.stage.getClientRects().length) return;
         stop(e); pts.delete(e.pointerId);
-        if (!pts.size || e.type !== "pointerup") stopDrag(e.type === "pointerup");
+        const fingerLeft = pts.size && (e.type === "pointerup" || e.type === "lostpointercapture");
+        if (!fingerLeft) stopDrag(e.type === "pointerup");
         else if (drag) {
           paintDrag();
           const [point] = pts.values();

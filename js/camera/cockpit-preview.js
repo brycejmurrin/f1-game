@@ -12,7 +12,8 @@ const CockpitPreview = (function () {
       units: typeof AppearanceOpts !== "undefined" ? AppearanceOpts.units() : "kmh" };
     const finish = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.view(car.livery) : null;
     return Object.assign({}, car, { cockpitLivery: finish ? finish.livery : car.livery, cockpitHalo: finish && finish.halo, wheelFinish: finish ? finish.wheel : "carbon", angle, body: CockpitOpts.body(), interior: CockpitOpts.interior(),
-      wheel: CockpitOpts.wheel(), seat: CockpitOpts.seat(), halo: CockpitOpts.haloSize(),
+      wheel: CockpitOpts.wheel(), wheelProfile: CockpitOpts.wheelProfile ? CockpitOpts.wheelProfile() : null,
+      seat: CockpitOpts.seat(), halo: CockpitOpts.haloSize(),
       layout: CockpitOpts.layout() });
   }
   function mount(host) {
@@ -100,7 +101,7 @@ const CockpitPreview = (function () {
     const rig = M4.ident(), worldRig = new Float32Array(16), digit = M4.ident(), worldDigit = new Float32Array(16);
     const wheel = M4.ident(), worldWheel = new Float32Array(16);
     const paint = { doubleSided: true, roughness: .55, specular: .3 }, fx = { doubleSided: true, emissive: 1, specular: 0 };
-    let state = null, body = null, tyres = [], bodyKey = null, disposed = false;
+    let state = null, body = null, tyres = [], bodyKey = null, disposed = false, classRetry = 0, classTimer = 0;
     window.AppearanceOpts = { units: () => state && state.units || "kmh", speed: (v) => Math.round(state && state.units === "mph" ? v * .621371 : v) };
     function draw() {
       if (!state || disposed) return;
@@ -136,9 +137,18 @@ const CockpitPreview = (function () {
       if (s.interior === "classic") GLX.draw(CarMesh.getCockpitGlass(s.interior),base,{doubleSided:true,alpha:.25});
       rig[0]=rig[5]=rig[10]=lay.wheelS; rig[13]=lay.wheelY; rig[14]=lay.wheelZ; M4.mulTo(worldRig,base,rig);
       CarMesh.wheelFinish(s.wheelFinish || "carbon");
-      GLX.draw(s.wheel === "none" ? CarMesh.getCockpitDash() : CarMesh.getCockpitWheel(s.livery,s.wheel),worldRig,s.wheel === "none" ? paint : CarMesh.cockpitWheelOpts(paint));
       const c = {gear:1,speed:0,energy:1,rpm:PhysicsConsts.IDLE_RPM};
-      if (s.wheel === "retro") CarMesh.drawRetroTelemetry(worldRig,c,0,0);
+      // F2 / F3 (#12955): the race's class wheel and gloves; the F1 wheel stands in, redrawn (bounded) until it loads.
+      const classWanted = s.wheel === "f2" || s.wheel === "f3";
+      const cls = classWanted ? CockpitRig.classWheel(s.wheel,s.wheelProfile) : null;
+      if (classWanted && !cls && classRetry < 40 && !classTimer) { classRetry++; classTimer = setTimeout(() => { classTimer = 0; draw(); },150); }
+      if (cls) {
+        GLX.draw(CockpitRig.getCockpitHands(),worldRig,paint);
+        CockpitRig.drawClassWheel(cls,worldRig,paint,fx,c,0,s.units === "mph");
+      }
+      else GLX.draw(s.wheel === "none" ? CarMesh.getCockpitDash() : CarMesh.getCockpitWheel(s.livery,s.wheel),worldRig,s.wheel === "none" ? paint : CarMesh.cockpitWheelOpts(paint));
+      if (cls) { /* it draws its own gear, speed and shift lights */ }
+      else if (s.wheel === "retro") CarMesh.drawRetroTelemetry(worldRig,c,0,0);
       else if (s.wheel !== "round" && s.wheel !== "none") {
         GLX.draw(CarMesh.getGearDigit(1),worldRig,fx); GLX.draw(CarMesh.getLedStrip(0,s.wheel),worldRig,fx); CarMesh.drawWheelExtras(worldRig,c,0);
         digit[12]=-.034;digit[13]=.022;digit[14]=-.0335;M4.mulTo(worldDigit,worldRig,digit); GLX.draw(CarMesh.getSpeedDigit(0),worldDigit,fx);
@@ -150,9 +160,9 @@ const CockpitPreview = (function () {
       GLX.present({exposure:1});
     }
     window.CockpitPreviewFrame = {
-      set(s) { state=s; draw(); }, info() { return state; },
+      set(s) { state=s; classRetry=0; draw(); }, info() { return state; },
       dispose() {
-        disposed = true; window.removeEventListener("resize",draw);
+        disposed = true; window.removeEventListener("resize",draw); clearTimeout(classTimer); classTimer = 0;
         window.CockpitPreviewFrame.onClose = null;
         if (body) GLX.freeMesh(body); body = null;
         for (const mesh of tyres) GLX.freeMesh(mesh); tyres=[];

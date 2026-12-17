@@ -10,7 +10,8 @@ that overrides them for framing.
 `CamModes.CAM_MODES` in `js/camera/mode-switch.js` (read the list there).
 
 Set by id (case-insensitive; a label like "TV SIDE" returns `false`) or index: `__apex.camera("cockpit")` / `__apex.camera(3)`.
-Index is append-only (`apex26.camMode`). After switching, `__apex.snapCam()` jumps the rig
+The index is NOT stable: removing Visor shifted every later mode down one. The saved `apex26.camMode`
+slot still skips 13 (`toSaved` / `fromSaved`, `VISOR_SLOT`), so a hook index ≠ the stored slot from 13 on; set by id. After switching, `__apex.snapCam()` jumps the rig
 without damping (every mode). `camera()` clears any `view()` / debug override.
 Each mode's cut ease is its `cut` in `CAM_MODES` (`0` = onboard modes lock instantly).
 
@@ -19,8 +20,13 @@ Each mode's cut ease is its `cut` in `CAM_MODES` (`0` = onboard modes lock insta
 - **chase/far/cockpit/hood/tcam** — aim at the *curved* centreline ahead (INTO the corner).
 - **rival** — frames the nearest battle rival (Broadcast.battles); solo fallback is a three-quarter chase.
 - **pitwall** — pit-lane / pit-exit wall cam; optional auto-cut via `__apex.pitCamAuto()`.
+- **overhead** — 34 m above, 9 m back; the aim leads further up the road as speed rises.
+- **low** — 0.55 m off the road 8 m behind, aimed up the road (also a TV director cut).
+- **reverse** — 5.5 m AHEAD of the car looking back at it; **rear** — onboard rear-facing cam
+  behind the cockpit. Both mirror the camera roll (`cameraBankScale`, `viewSign` in `js/game.js`).
 - **drone** — smoothed tether with corner look-ahead (ExtraRigs); calmer heli alternative.
-- **trackside** — fixed corner cams that auto-switch as the car passes; **tv** — live TV director (`js/camera/director.js`); **helmet** — cockpit from inside the lid; **visor** — cockpit without the wheel.
+- **trackside** — fixed corner cams that auto-switch as the car passes; **tv** — live TV director (`js/camera/director.js`); **helmet** — cockpit from inside the lid (a save from the retired Visor slot loads as helmet, `mode-switch.js`
+`VISOR_SLOT`; for a cockpit without the wheel set the cockpit option WHEEL to `none`, `cockpit-opts.js`).
 
 ## Measuring lag (fixes belong to f1-animation-cameras)
 

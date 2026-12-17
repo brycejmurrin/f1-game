@@ -71,7 +71,7 @@ const GarageExterior = (function () {
   }
   function contactHeight(surface, x, z) {
     const door = surface && surface.bounds ? surface.bounds[2] : 6.4;
-    let y = surface && typeof GarageExteriorGeometry.sampleHeight === "function" ? GarageExteriorGeometry.sampleHeight(surface, x, z) : null;
+    let y = surface ? GarageExteriorGeometry.sampleHeight(surface, x, z) : null;
     if (!Number.isFinite(y)) y = z < door ? 0 : .03;
     // Match the short sill ramp without a one-frame chassis/camera step.
     if (z >= door && z < door + .3) { const t = (z - door) / .3; y *= t * t * (3 - 2 * t); }

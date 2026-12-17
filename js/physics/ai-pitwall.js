@@ -95,7 +95,7 @@ var AiPitWall = (function () {
     if (sameTread && newNext != null && oldNext != null && Math.abs(newNext - oldNext) < minMove) return false;
     if (sameTread && newNext == null && oldNext == null) return false;
     plan.seq = plan.seq.slice(0, done).concat(cls ? [cls] : plan.seq.slice(done, done + 1)).concat(rel.seq.slice(1));
-    const made = log.length === done + 1 ? log.slice(1).map((e) => e.lap0) : plan.lapsAt.slice(0, done);
+    const made = log.length === done + 1 ? log.slice(1).map(boxLap) : plan.lapsAt.slice(0, done);
     plan.lapsAt = made.concat(rel.lapsAt.map((k) => lap - 1 + k));
     const at = [0].concat(plan.lapsAt, [world.laps]);
     plan.stints = at.slice(1).map((v, i) => Math.max(0, v - at[i]));
@@ -105,6 +105,13 @@ var AiPitWall = (function () {
     return true;
   }
 
+  /* THE LAP A STOP WAS MADE ON (#13060 B4). lapsAt holds the raw box lap (c.lap), but a stint log's lap0 is
+     lap + tyreLapAdj: a pre-line box on lap 8 logs its set from lap 9. alignPlan runs after every pit-stop fit and
+     stamps the raw lap on that log entry; an entry it never saw (RealRace.refit's rebuilt history, already raw; a
+     restored log) reads its lap0. Keyed by the entry object, so the log keeps its shape on the wire. */
+  const boxedAt = new WeakMap();
+  function boxLap(e) { return boxedAt.has(e) ? boxedAt.get(e) : e.lap0; }
+
   /**
    * An OFF-PLAN stop joins the plan (#9139 H2). The box latch counts every stop and every reader indexes
    * `lapsAt[pitStops]` (PitStrategy planInfo/windowOf, think, replan), so a wet stop on L3 against BOX L8 was
@@ -113,6 +120,8 @@ var AiPitWall = (function () {
    * and a weather stop on or after its slot are the planned stop. Called after the fit; returns true when it wrote.
    */
   function alignPlan(c, laps) {
+    const log = c && c.tyreLog, fitted = Array.isArray(log) ? log[log.length - 1] : null;
+    if (fitted && typeof fitted === "object") boxedAt.set(fitted, (c && c.lap) || 0);
     const plan = c && c.pitPlan, t = c && c.tyre, i = ((c && c.pitStops) | 0) - 1;
     if (!plan || !t || i < 0 || !Array.isArray(plan.lapsAt) || !Array.isArray(plan.seq)) return false;
     const slot = plan.lapsAt[i], planned = TyreModel.AI_CLASS[plan.seq[i + 1]], lap = c.lap || 0;
@@ -239,7 +248,7 @@ var AiPitWall = (function () {
     return AiStrategy.pitNow(q) || "";
   }
 
-  return Object.freeze({ rivalsOf, wetLapsToStop, replan, think, alignPlan,
+  return Object.freeze({ replan, think, alignPlan,
     // test-only pin, not API
     _t: Object.freeze({ pitCtx: _pitCtx }) });
 })();

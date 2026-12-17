@@ -100,8 +100,7 @@ const HudStrategy = (function () {
   const bctx = { hasBehind: false, behindInPit: false, stopLeft: false, gapS: 0, lossS: 0, behindWear: 0, myWear: 0, lapsToStop: null, behindWindow: "", behindLap: 0 };
 
   function build() {
-    root = doc && doc.getElementById("hud-strat");
-    if (!root) return false;
+    if (!(root = root || doc.getElementById("hud-strat"))) return false;
     nodes = {};
     const row = (k, head) => {
       const el = doc.createElement("div");
@@ -125,12 +124,13 @@ const HudStrategy = (function () {
   /** js/ui/hud.js, once per HUD tick. Reads G; never writes a car. */
   function tick(G, player, readouts) {
     if (!doc || !player) return;
-    if (!root && !build()) return;
     const tyres = G.tyres, pit = G.pits;
     const race = G.state === "race" && !G.timeTrial && !G.practice && G.session !== "quali";   // PRACTICE is the G.practice flag on a race session, never G.session
-    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if (!root.hidden) root.hidden = true; return; }
+    // Gate first: an off panel builds no rows (#13112).
+    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if ((root = root || doc.getElementById("hud-strat")) && !root.hidden) root.hidden = true; return; }
     const b = doc.body;
     if (b && (b.classList.contains("hud-prof-minimal") || b.classList.contains("hud-bcam") || b.classList.contains("bc-on"))) return;
+    if (!nodes && !build()) return;
     if (root.hidden) root.hidden = false;
     // A caller may share reads from this same synchronous HUD tick.
     const shared = readouts && readouts.player === player ? readouts : { player };

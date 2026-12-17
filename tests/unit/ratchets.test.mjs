@@ -621,7 +621,8 @@ test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts t
   const dirty = (paths) => cp.execFileSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" }).trim();
   const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"]   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
     : metric === "gWrites" ? ["js/", "tools/check/g-owners.json"]   // gWrites: js/ writes and the owner map (#9281 m2)
-    : metric === "sourceSliceTests" || metric === "implicitAsserts" ? ["tests/"] : ["css/"]);   // the per-file test counters read tests/ (friction r2 row 1)
+    : metric === "sourceSliceTests" || metric === "implicitAsserts" ? ["tests/"]   // the per-file test counters read tests/ (friction r2 row 1)
+    : metric === "shellNodes" ? ["index.html"] : ["css/"]);   // shellNodes counts index.html alone (a staged shell node made pre-commit red, #13203)
   let compared = 0;
   for (const [metric, fn] of Object.entries(AT_REF)) {
     if (dirty(reads(metric))) continue;

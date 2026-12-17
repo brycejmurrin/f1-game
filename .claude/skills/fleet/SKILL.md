@@ -12,7 +12,7 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | Role | Page | Launch tag |
 |---|---|---|
 | PR sentinel: watches shipped, ownerless and non-Claude-leased PRs, routes `RED` / `SENTINEL` lines | [`references/sentinel.md`](references/sentinel.md) | `apex:task-pr-sentinel[-k]` |
-| PR shepherd: event-driven, no standing seat (D-085): the orchestrator's `shepherd-pass` per green draft, or one batch session for 5+ | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
+| PR shepherd: event-driven, no standing seat (D-086): the orchestrator's `shepherd-pass` per green draft, or one batch session for 5+ | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
 | sync worker: the wave's one standing `SYNC <n>` session | [`references/sync.md`](references/sync.md) | `apex:sync-worker` |
 | planner: a read-only plan on a hunt staging issue | [`references/planner.md`](references/planner.md) | `apex:task-plan-…` |
 | hunter: a read-only bug or dead-code hunt on one slice | [`references/hunter.md`](references/hunter.md) | `apex:task-hunt-…` |
@@ -21,7 +21,7 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | worker (`ISSUE`, `CONTINUE PR`, `DEPLOY-RED`) | skill `steward` §Lane | `apex:issue-<n>` |
 
 Agent `sentinel-pass` never stands in for the sentinel session; agent `shepherd-pass` IS the shepherd's usual form
-(D-085): skill `dispatcher` §Session or subagent.
+(D-086): skill `dispatcher` §Session or subagent.
 
 ## Session names
 

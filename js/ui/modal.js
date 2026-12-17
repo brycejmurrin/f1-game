@@ -25,12 +25,49 @@ window.TopModal = (function () {
     return covered;
   }
 
+  // A repeat showModal(), a disconnected node, or a showing popover throws.
+  // Log it: the old empty catch dropped the failure and the sheet stayed put.
+  function logShowThrow(el, err) {
+    const why = (err && (err.name || err.message)) || err;
+    try { Log.warn("ui", `TopModal showModal #${el.id || "?"} threw ${why}`); } catch (_) { /* Log absent */ }
+  }
+
+  // :modal throws on engines that lack the selector (and when matches is
+  // missing). That is "leave the open sheet as it is", the same as before.
+  function openButNotModal(el) {
+    try { return el.matches(":modal") === false; }
+    catch (_) { return false; /* :modal unsupported */ }
+  }
+
+  // showModal() throws InvalidStateError while a dialog is open but not modal,
+  // so close() first. The close event is a queued task: showModal() has
+  // reopened the sheet before that listener runs, and it returns on el.open.
+  // Keep the control the player was on, and the sheet's scroll, across the swap
+  // — showModal() moves focus to [autofocus] and can zero the scroller.
+  function repairNonModal(el) {
+    const focus = document.activeElement;
+    let body = null, scroll = 0;
+    try {
+      body = el.querySelector(".sheet-body");
+      if (body) scroll = body.scrollTop || 0;
+    } catch (_) { /* no sheet body */ }
+    try { el.close(); } catch (_) { /* already closed */ }
+    try { el.showModal(); } catch (err) { logShowThrow(el, err); }
+    try {
+      if (focus && focus !== document.body && typeof focus.focus === "function"
+          && (!el.contains || el.contains(focus))) focus.focus();
+    } catch (_) { /* focus refused */ }
+    if (body) body.scrollTop = scroll;
+  }
+
   function sync(el) {
     const wantOpen = !el.hidden;
     if (wantOpen && !el.open) {
       shieldLayer(el);
-      try { el.showModal(); } catch (_) { /* already in the top layer */ }
+      try { el.showModal(); } catch (err) { logShowThrow(el, err); }
       try { Log.info("ui", `TopModal open #${el.id || "?"}`); } catch (_) { /* Log absent */ }
+    } else if (wantOpen && el.open && openButNotModal(el)) {
+      repairNonModal(el);
     } else if (!wantOpen && el.open) {
       // LIFT ISOLATION FIRST: close() hands focus straight back to the opener —
       // usually a title-screen control under #overlay — and an opener that is

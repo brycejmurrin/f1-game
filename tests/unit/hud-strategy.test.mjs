@@ -278,3 +278,29 @@ test("a null plan is no stop left: UNDERCUT and COVER stay dark (#6611 RW4)", ()
   assert.equal(row("uc").hidden, false);
   assert.equal(row("cov").hidden, false);
 });
+
+// #13112 m3: the gate runs before build(), so a panel that is off (setting, time trial, practice) makes no rows.
+test("tick with isOn() false builds no root: no rows, no createElement, the host stays hidden", () => {
+  const { root, doc } = fakeDom();
+  let made = 0;
+  const create = doc.createElement;
+  doc.createElement = (t) => { made++; return create(t); };
+  let on = false;
+  const S = load({ document: doc, HudElements: { isOn: () => on } });
+  const p = { rank: 1, prog: 100, speed: 50, tyre: { code: "M" } };
+  const G = { state: "race", session: "race", cars: [p], ranked: [p],
+    tyres: { on: () => true, spent: () => 0.2, lapsLeft: () => 10 }, pits: { lossS: () => 21 } };
+  root.hidden = false;
+  for (let i = 0; i < 5; i++) S.tick(G, p);
+  assert.equal(made, 0, "no element created while the panel is off");
+  assert.equal(root.children.length, 0, "no rows built");
+  assert.equal(root.hidden, true, "the off gate still hides the shell host");
+  S.tick({ ...G, timeTrial: true }, p);
+  assert.equal(root.children.length, 0, "time trial builds nothing either");
+  on = true;
+  S.tick(G, p);
+  assert.equal(root.children.length, 5, "control: switched on, the rows are built once");
+  assert.equal(root.hidden, false);
+  S.tick(G, p);
+  assert.equal(root.children.length, 5, "and not rebuilt");
+});

@@ -40,12 +40,12 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 ## Session or subagent
 
-The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd half replaced by D-085). The standing PR
+The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd half replaced by D-086). The standing PR
 sentinel is ALWAYS a session: the orchestrator launches it as its OWN session (`brief.mjs render`, then the launch;
 the orchestrator is the parent), one per account, recorded as the `sentinel:` line in its ```orchestrator block,
 capped by spend and age (skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). Agent
 `sentinel-pass` is a one-shot reconcile inside the orchestrator's own turn and never stands in for a missing or idle
-sentinel: `SENTINEL-NONE` means launch the session. **The PR shepherd is event-driven (D-085), no standing seat:**
+sentinel: `SENTINEL-NONE` means launch the session. **The PR shepherd is event-driven (D-086), no standing seat:**
 when a draft goes green (a coverage `UNCOVERED` green draft, a worker's line, a `REVIEW #n` need) the orchestrator
 runs agent `shepherd-pass` on it in the background and acts on its SHIP / NO-SHIP verdict itself, or launches one
 short shepherd for a batch of 5+ green drafts that ends after its ships (skill `fleet`

@@ -134,11 +134,13 @@ const GarageExteriorGeometry = (function () {
     checkBudget(budget);
   }
 
+  // A cell's numeric key (|cz| < 32768 keeps it unique): a frame's height queries build no string (#13028 m3).
+  const cellKey = (cx, cz) => cx * 65536 + cz;
   // CPU-only contact index. Keep source faces once, plus bounded 2 m cell refs.
   // Pit paint shares FLAT with the ribbon. Preserve raised pavement; the query
   // resolves its coincident 15 mm paint overlay without selecting lower roads.
   function* surfaceSteps(road) {
-    const cell = 2, triangles = [], cells = Object.create(null), contact = [-55, 55, GaragePrims.Z_DOOR, 110];
+    const cell = 2, triangles = [], cells = new Map(), contact = [-55, 55, GaragePrims.Z_DOOR, 110];
     let refs = 0, cellCount = 0, maxFaces = 0, work = 0;
     for (let i = 0; i + 2 < road.idx.length; i += 3) {
       if (i % 3072 === 0) yield;
@@ -163,9 +165,10 @@ const GarageExteriorGeometry = (function () {
       const x0 = Math.floor(Math.min(...footprint.map(v => v[0])) / cell), x1 = Math.floor(Math.max(...footprint.map(v => v[0])) / cell);
       const z0 = Math.floor(Math.min(...footprint.map(v => v[2])) / cell), z1 = Math.floor(Math.max(...footprint.map(v => v[2])) / cell);
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
-        const key = x + "," + z;
-        if (!cells[key]) { cells[key] = []; cellCount++; }
-        const bucket = cells[key]; bucket.push(face); refs++;
+        const key = cellKey(x, z);
+        let bucket = cells.get(key);
+        if (!bucket) { cells.set(key, bucket = []); cellCount++; }
+        bucket.push(face); refs++;
         maxFaces = Math.max(maxFaces, bucket.length);
         if (cellCount > 4096 || refs > 400000 || bucket.length > 256) throw new Error("Circuit exterior surface budget exceeded");
         if (++work % 2048 === 0) yield;
@@ -185,26 +188,30 @@ const GarageExteriorGeometry = (function () {
     if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) return NaN;
     return u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1];
   }
+  // Each face's height, computed once per query (a bucket holds at most 256 faces).
+  let faceY = new Float64Array(256);
   // Query only one bounded cell without temporary arrays; null means off the owned road.
   function sampleHeight(surface, x, z) {
     if (!surface || !Number.isFinite(x) || !Number.isFinite(z)) return null;
     const bounds = surface.bounds;
     if (z < bounds[2]) return Math.abs(x) <= GaragePrims.HALF_W && z >= GaragePrims.Z_BACK ? 0 : null;
     if (x < bounds[0] || x > bounds[1] || z > bounds[3]) return null;
-    const faces = surface.cells[Math.floor(x / surface.cell) + "," + Math.floor(z / surface.cell)];
+    const faces = surface.cells.get(cellKey(Math.floor(x / surface.cell), Math.floor(z / surface.cell)));
     if (!faces) return null;
-    const p = surface.triangles;
+    const p = surface.triangles, n = faces.length;
+    if (n > faceY.length) faceY = new Float64Array(n);
+    const ys = faceY;
     let height = -Infinity;
-    for (let i = 0; i < faces.length; i++) {
-      const y = faceHeight(p, faces[i], x, z);
+    for (let i = 0; i < n; i++) {
+      const y = ys[i] = faceHeight(p, faces[i], x, z);
       if (y === y) height = Math.max(height, y);
     }
     if (!Number.isFinite(height)) return null;
     // Paint is 15 mm above the ribbon along its near-vertical up vector.
     // Look only in that narrow layer: a lower road 3 cm down must not win.
     let baseHeight = -Infinity;
-    for (let i = 0; i < faces.length; i++) {
-      const y = faceHeight(p, faces[i], x, z);
+    for (let i = 0; i < n; i++) {
+      const y = ys[i];
       if (height - y >= .013 && height - y <= .017) baseHeight = Math.max(baseHeight, y);
     }
     return Number.isFinite(baseHeight) ? baseHeight : height;
@@ -317,5 +324,5 @@ const GarageExteriorGeometry = (function () {
       }
     }
   }
-  return Object.freeze({ buildSteps, sampleHeight });
+  return Object.freeze({ buildSteps, sampleHeight, cellKey });
 })();

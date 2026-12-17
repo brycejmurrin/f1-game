@@ -891,6 +891,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/conflict-hunks.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: pure diff3 conflict-hunk parse and cures for sync-pr; returns cured text, HAND reasons and report lines; nothing is printed."
+    },
     "tools/ci/lib/github-fetch.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

@@ -1,0 +1,274 @@
+// conflict-hunks.mjs — the mechanical conflict cures sync-pr applies to hand-written files (retro #13082 C-R10).
+// @doc Pure diff3 conflict-hunk cures for sync-pr: generated blocks, additions-only unions, DECISIONS.md renumbering.
+//
+// WHY. deploy.mjs's mergeDeployTip cures conflicts only in files a generator owns outright (GENERATED_PATHS,
+// tests/groups.json, the shell). Every other conflicted file made sync-pr stop and hand back, and the 48 h retros
+// counted 55 hand-written `python3 - <<EOF` heredocs slicing `<<<<<<< HEAD … =======` blocks in ~45 sessions
+// (#13082 follow-up #3), on 10 of 19 conflicted syncs (#13080). Almost all were one of four mechanical shapes:
+//
+//   generated-file   a doc a generator writes whole (tools/gen/targets.mjs): take the tip's side, `npm run gen`.
+//   generated-block  a hunk inside a `@gen-x:name` / `GENERATED: name` span of an authored file: take the tip's
+//                    side; the caller runs `npm run gen`, which rewrites the block from the merged sources.
+//   union            both sides only ADDED lines at the same spot (an appended test list, a docs bullet, a
+//                    changelog line, an import): keep the tip's additions, then the branch's. Needs the diff3 base
+//                    section to prove nothing was edited or removed; a trailing comma is fixed for list items; two
+//                    additions with the same key (`"key":`, a table row's first cell) are a real clash.
+//   decision         docs/DECISIONS.md rows: the tip's `D-NNN` stands (it landed), the branch's new rows renumber
+//                    past the tip's highest id; the caller rewrites the branch's own citations (rewriteCitations).
+//
+// Anything else — a hunk where a side edited or removed lines, product code (js/, css/, index.html, sw.js) outside a
+// generated block, no base section — stays unresolved and is reported by line with its reason: that is a hand merge.
+//
+// ORIENTATION: in a sync merge HEAD is the PR branch, so "ours" is the branch and "theirs" is the deploy tip.
+// Everything here is pure (text in, text out); tests/unit/conflict-cure.test.mjs pins each shape.
+
+export const PRODUCT_CODE = /^(?:js|css)\/|^index\.html$|^sw\.js$/;
+export const DECISIONS = "docs/DECISIONS.md";
+
+const OPEN = /^<{7}(?: |$)/;
+const BASE = /^\|{7}(?: |$)/;
+const MID = /^={7}$/;
+const CLOSE = /^>{7}(?: |$)/;
+
+/** Split text with conflict markers into text runs and hunks {line, ours, base|null, theirs} (line is 1-based, the
+ *  `<<<<<<<` line). → { parts } or { error }. */
+export function parseConflicts(text) {
+  const lines = String(text).split("\n");
+  const parts = [];
+  let run = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!OPEN.test(lines[i])) { run.push(lines[i]); continue; }
+    if (run.length) parts.push({ text: run }), run = [];
+    const h = { line: i + 1, ours: [], base: null, theirs: [] };
+    let side = "ours";
+    for (i++; i < lines.length && !(side === "theirs" && CLOSE.test(lines[i])); i++) {
+      const l = lines[i];
+      if (side === "ours" && BASE.test(l)) { h.base = []; side = "base"; }
+      else if (side !== "theirs" && MID.test(l)) side = "theirs";
+      else if (OPEN.test(l)) return { error: `nested conflict marker at line ${i + 1}` };
+      else h[side].push(l);
+    }
+    if (i >= lines.length) return { error: `unterminated conflict at line ${h.line}` };
+    parts.push(h);
+  }
+  if (run.length) parts.push({ text: run });
+  return { parts };
+}
+
+const isHunk = (p) => !p.text;
+const join = (parts) => parts.flatMap((p) => p.text).join("\n");
+
+// Generated-block markers: `@gen-shell:css` … `/@gen-shell:css` (or `@gen-shell:/css`), `GENERATED: x` … `/GENERATED`.
+const GEN_CLOSE = /\/@gen-[\w-]+:[\w-]+|@gen-[\w-]+:\/[\w-]+|\/GENERATED\b/;
+const GEN_OPEN = /@gen-[\w-]+:[\w-]+|\bGENERATED: [\w-]+/;
+const genMarker = (l) => (GEN_CLOSE.test(l) ? "close" : GEN_OPEN.test(l) ? "open" : null);
+
+const norm = (l) => l.replace(/,\s*$/, "").trimEnd();
+const hasComma = (l) => /,\s*$/.test(l);
+const OBJ_KEY = /^\s*"?([\w$@./-]+)"?\s*:/;
+const ROW_KEY = /^\s*\|\s*([^|]*?)\s*\|/;
+const keyOf = (l, md) => { const m = (md ? ROW_KEY : OBJ_KEY).exec(l); return m ? m[1] : null; };
+
+/** Where each base line sits in `side`, if `side` keeps every base line in order (additions only, a trailing comma
+ *  aside). → { ins: lines added before base[i] (ins[base.length] = after the last), kept: side's copy of base[i] }
+ *  or null when the side edited or removed a base line. Greedy: an added line equal to the next base line is read
+ *  as that base line, which yields the same text. */
+function additions(base, side) {
+  const ins = Array.from({ length: base.length + 1 }, () => []);
+  const kept = [];
+  let j = 0;
+  for (const l of side) {
+    if (j < base.length && norm(l) === norm(base[j])) kept[j++] = l;
+    else ins[j].push(l);
+  }
+  return j === base.length ? { ins, kept } : null;
+}
+
+/** The union of an additions-only hunk: per gap, the tip's added lines, then the branch's not already there.
+ *  `tail` = the next text line closes a list (`]`/`}`), so the last item takes no comma in JSON.
+ *  → { lines } or { why }. */
+export function unionHunk(h, { json = false, tail = false, md = false, list = json } = {}) {
+  if (h.base === null) return { why: "no diff3 base section (merge with -c merge.conflictStyle=diff3)" };
+  const o = additions(h.base, h.ours);
+  const t = additions(h.base, h.theirs);
+  if (!o || !t) return { why: `${!o ? "the branch" : "the tip"} edited or removed lines here, not only added` };
+  const out = [];
+  for (let g = 0; g <= h.base.length; g++) {
+    const tAdd = t.ins[g];
+    const seen = new Set(tAdd.map(norm));
+    const oAdd = o.ins[g].filter((l) => !seen.has(norm(l)));
+    const tKeys = new Map(tAdd.map((l) => [keyOf(l, md), l]).filter(([k]) => k));
+    for (const l of oAdd) {
+      const k = keyOf(l, md);
+      if (k && tKeys.has(k)) return { why: `both sides added "${k}" with different text` };
+    }
+    out.push(...tAdd, ...oAdd);
+    if (g < h.base.length) out.push(o.kept[g] !== h.base[g] ? o.kept[g] : t.kept[g]);
+  }
+  const all = [...h.ours, ...h.theirs, ...h.base];
+  if (list && all.some(hasComma)) {
+    const last = (a) => (a.length ? hasComma(a[a.length - 1]) : false);
+    const lastComma = json ? !tail : last(h.ours) || last(h.theirs);
+    const skip = (l) => !l.trim() || /[,{[(]\s*$/.test(l) || /^\s*(?:\/\/|#)/.test(l);
+    for (let i = 0; i < out.length; i++) {
+      const wantComma = i < out.length - 1 ? true : lastComma;
+      if (wantComma && !hasComma(out[i]) && !skip(out[i])) out[i] = out[i].trimEnd() + ",";
+      else if (!wantComma && hasComma(out[i])) out[i] = out[i].replace(/,(\s*)$/, "$1");
+    }
+  }
+  return { lines: out };
+}
+
+const DROW = /^\|\s*D-(\d+)\s*\|/;
+const pad = (n, w) => String(n).padStart(w, "0");
+
+/** DECISIONS.md: renumber the branch's new rows past every id the tip's side of the file holds. Mutates nothing;
+ *  → { parts, renumbered: [{from, to}] }. Only rows the branch ADDED in a hunk move; their own text is rewritten too. */
+export function renumberDecisions(parts) {
+  const tipIds = new Set();
+  for (const p of parts) for (const l of isHunk(p) ? p.theirs : p.text) { const m = DROW.exec(l); if (m) tipIds.add(Number(m[1])); }
+  const baseOrTip = (h) => new Set([...(h.base || []), ...h.theirs].map(norm));
+  let next = Math.max(0, ...tipIds) + 1;
+  const renumbered = [];
+  for (const h of parts.filter(isHunk)) {
+    const old = baseOrTip(h);
+    for (const l of h.ours) {
+      const m = DROW.exec(l);
+      if (!m || old.has(norm(l))) continue;
+      const want = next++;
+      if (Number(m[1]) !== want) renumbered.push({ from: `D-${m[1]}`, to: `D-${pad(want, m[1].length)}` });
+    }
+  }
+  if (!renumbered.length) return { parts, renumbered };
+  const map = new Map(renumbered.map((r) => [r.from, r.to]));
+  const re = new RegExp(`\\b(${[...map.keys()].join("|")})\\b`, "g");
+  const out = parts.map((p) => (isHunk(p) ? { ...p, ours: p.ours.map((l) => (p.theirs.includes(l) ? l : l.replace(re, (x) => map.get(x)))) } : p));
+  return { parts: out, renumbered };
+}
+
+/** Rewrite the branch's citations of a renumbered decision: only lines the branch itself added (`added`, from
+ *  `git diff -U0 <merge-base> HEAD`), so a tip line citing the tip's row of the same number is left alone. Pure. */
+export function rewriteCitations(text, added, renumbered) {
+  if (!renumbered.length) return { text, changed: 0 };
+  const map = new Map(renumbered.map((r) => [r.from, r.to]));
+  const re = new RegExp(`\\b(${[...map.keys()].join("|")})\\b`, "g");
+  const mine = new Set(added);
+  let changed = 0;
+  const out = text.split("\n").map((l) => {
+    if (!mine.has(l) || !re.test(l)) return l;
+    re.lastIndex = 0;
+    changed++;
+    return l.replace(re, (x) => map.get(x));
+  });
+  return { text: out.join("\n"), changed };
+}
+
+/** Cure one conflicted file's text. `wholeGenerated`: a generator writes the whole file (take the tip; regen).
+ *  → { text, cures: [{line, shape}], hand: [{line, why}], regen, renumbered }. `text` keeps the markers of every hunk
+ *  in `hand`, so a partial cure still leaves an honest file for the hand merge. */
+export function cureConflictText(path, text, { wholeGenerated = false } = {}) {
+  const parsed = parseConflicts(text);
+  if (parsed.error) return { text, cures: [], hand: [{ line: 0, why: parsed.error }], regen: false, renumbered: [] };
+  let { parts } = parsed;
+  let renumbered = [];
+  if (path === DECISIONS) ({ parts, renumbered } = renumberDecisions(parts));
+  const opts = listOpts(path);
+  const cures = [];
+  const hand = [];
+  let regen = false;
+  let inGen = false;
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!isHunk(p)) {
+      for (const l of p.text) { const m = genMarker(l); if (m) inGen = m === "open"; }
+      out.push(p);
+      continue;
+    }
+    const sides = [...p.ours, ...p.theirs, ...(p.base || [])];
+    let r;
+    if (wholeGenerated) r = { lines: p.theirs, shape: "generated-file" };
+    else if (inGen && !sides.some(genMarker)) r = { lines: p.theirs, shape: "generated-block" };
+    else if (PRODUCT_CODE.test(path)) r = { why: "product code (js/, css/, index.html, sw.js): a hand merge" };
+    else {
+      const nextText = parts[i + 1] && !isHunk(parts[i + 1]) ? parts[i + 1].text.find((l) => l.trim()) : undefined;
+      r = { ...unionHunk(p, { ...opts, tail: /^\s*[\]}]/.test(nextText || "") }), shape: path === DECISIONS ? "decision" : "union" };
+    }
+    if (r.lines) {
+      out.push({ text: r.lines });
+      cures.push({ line: p.line, shape: r.shape });
+      if (r.shape.startsWith("generated")) regen = true;
+    } else {
+      out.push(p);
+      hand.push({ line: p.line, why: r.why });
+    }
+  }
+  let merged = out.flatMap((p) => (isHunk(p) ? hunkLines(p) : p.text)).join("\n");
+  if (!hand.length && opts.json && !regen) {
+    try { JSON.parse(merged); } catch (e) {
+      return { text, cures: [], hand: [{ line: 0, why: `the union is not valid JSON (${e.message})` }], regen: false, renumbered: [] };
+    }
+  }
+  if (hand.length) renumbered = [];   // nothing is written for a file left to the hand merge's choice
+  if (hand.length) merged = text;
+  return { text: merged, cures, hand, regen, renumbered };
+}
+
+function hunkLines(h) {
+  return ["<<<<<<< ours", ...h.ours, ...(h.base ? ["||||||| base", ...h.base] : []), "=======", ...h.theirs, ">>>>>>> theirs"];
+}
+
+/** Per-path union options: JSON (strict commas, validated), list-style code (a trailing comma per item), Markdown
+ *  (a table row's first cell is its key; prose commas are never touched). */
+export function listOpts(path) {
+  return { json: /\.json$/.test(path), list: /\.(?:json|[cm]?js|ts)$/.test(path), md: /\.md$/.test(path) };
+}
+
+/** `--resolve <mode>` on a merge in progress (the retro's `take-ours|take-theirs|union`): every hunk in `text` takes
+ *  the branch's side (ours), the tip's (theirs), or both (union: the additions-only union when it holds, else the
+ *  tip's lines then the branch's lines not already there). → { text, hunks } or { error }. */
+export const RESOLVE_MODES = ["ours", "theirs", "union"];
+export function resolveText(text, mode, path = "") {
+  if (!RESOLVE_MODES.includes(mode)) return { error: `--resolve takes ${RESOLVE_MODES.join("|")}` };
+  const parsed = parseConflicts(text);
+  if (parsed.error) return { error: parsed.error };
+  const hunks = parsed.parts.filter(isHunk).length;
+  const out = parsed.parts.map((p, i) => {
+    if (!isHunk(p)) return p;
+    if (mode !== "union") return { text: mode === "ours" ? p.ours : p.theirs };
+    const nx = parsed.parts[i + 1];
+    const u = unionHunk(p, { ...listOpts(path), tail: /^\s*[\]}]/.test((nx && !isHunk(nx) && nx.text.find((l) => l.trim())) || "") });
+    if (u.lines) return { text: u.lines };
+    const seen = new Set(p.theirs.map(norm));
+    return { text: [...p.theirs, ...p.ours.filter((l) => !seen.has(norm(l)))] };
+  });
+  return { text: join(out), hunks };
+}
+
+/** Sort a merge's conflicted paths into what the deploy cure owns, what this module cures, and the hand merge.
+ *  `files`: [{ path, text|null (null: not a plain content conflict — modify/delete, binary) }]; `deployCureable(p)`
+ *  and `wholeGenerated(p)` are the caller's predicates. → { deploy, cured: [{path, text, cures, regen, renumbered}],
+ *  hand: [{path, why}] }. Pure. */
+export function planConflictCures(files, { deployCureable = () => false, wholeGenerated = () => false } = {}) {
+  const deploy = [];
+  const cured = [];
+  const hand = [];
+  for (const f of files) {
+    if (deployCureable(f.path)) { deploy.push(f.path); continue; }
+    if (f.text == null) { hand.push({ path: f.path, why: "not a content conflict (modify/delete, rename or binary)" }); continue; }
+    const r = cureConflictText(f.path, f.text, { wholeGenerated: wholeGenerated(f.path) });
+    if (r.hand.length) hand.push({ path: f.path, why: r.hand.map((x) => (x.line ? `line ${x.line}: ${x.why}` : x.why)).join("; ") });
+    else cured.push({ path: f.path, text: r.text, cures: r.cures, regen: r.regen, renumbered: r.renumbered });
+  }
+  return { deploy, cured, hand };
+}
+
+/** The lines sync-pr prints for a cure plan. Pure. */
+export function cureReport(plan) {
+  const shapes = (c) => [...new Set(c.cures.map((x) => x.shape))].join("+");
+  return [
+    ...plan.cured.map((c) => `cured ${c.path} (${c.cures.length} hunk${c.cures.length === 1 ? "" : "s"}: ${shapes(c)}${c.renumbered.length ? `; renumbered ${c.renumbered.map((r) => `${r.from}→${r.to}`).join(", ")}` : ""})`),
+    ...plan.deploy.map((p) => `deploy cure ${p} (generated: regenerated by mergeDeployTip)`),
+    ...plan.hand.map((h) => `HAND ${h.path} — ${h.why}`),
+  ];
+}

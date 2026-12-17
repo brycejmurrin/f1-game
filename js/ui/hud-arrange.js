@@ -21,7 +21,7 @@ const HudArrange = (() => {
   const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
   const REFERENCE_ACTIONS = [
     ["left", "Align left"], ["right", "Align right"], ["top", "Align top"], ["bottom", "Align bottom"],
-    ["above", "Place above"], ["below", "Place below"],
+    ["above", "Place above"], ["below", "Place below"], ["left-of", "Place left of"], ["right-of", "Place right of"],
     ["center-x", "Center horizontally"], ["center-y", "Center vertically"], ["width", "Match width"], ["height", "Match height"],
   ];
 
@@ -49,6 +49,8 @@ const HudArrange = (() => {
       case "bottom": return dragTo(orig, 0, to.bottom - from.bottom, W, H);
       case "above": return dragTo(orig, 0, to.top - from.bottom - FIT_GAP, W, H);
       case "below": return dragTo(orig, 0, to.bottom - from.top + FIT_GAP, W, H);
+      case "left-of": return dragTo(orig, to.left - from.right - FIT_GAP, 0, W, H);
+      case "right-of": return dragTo(orig, to.right - from.left + FIT_GAP, 0, W, H);
       case "center-x": return dragTo(orig, (to.left + to.right - from.left - from.right) / 2, 0, W, H);
       case "center-y": return dragTo(orig, 0, (to.top + to.bottom - from.top - from.bottom) / 2, W, H);
       case "width": return { s: pinchTo(orig.s, from.width, to.width) };
@@ -160,7 +162,7 @@ const HudArrange = (() => {
     let shown = null;      // dialogs WE hid: { settings, pause }
     let preview = null;    // title-screen HUD shell visibility, never saved as a preference
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
-    let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, notch, switchButton;
+    let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, showInPick = null, notch, switchButton;
     let focusGeneration = 0;
     let expanded = false, coarse = false, metricPicker, metric = "s", valueField, stepPick, typeSize, typing = false;
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
@@ -180,6 +182,8 @@ const HudArrange = (() => {
       const state = HudLayout.visibility(id);
       return state && visibilityDraft[id] ? { ...state, value: visibilityDraft[id] } : state;
     }
+    // Show in rides the visibility draft under "mode:<id>" so undo, DONE and CANCEL treat it the same way.
+    const showInOf = id => visibilityDraft["mode:" + id] || (hasEls() && HudElements.showIn?.(id)) || null;
     const layoutSnapshot = (side = undefined) => HudLayout.arrangeSnapshot(context.set, context.profile, side);
     const locked = id => !!locks[editSide]?.includes(id);
     const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft}, panels: panelDraft,
@@ -574,6 +578,21 @@ const HudArrange = (() => {
         dropIfUnchanged(); ghosts(); after();
       } });
       appearance.appendChild(visibilityRow);
+      if (hasEls() && HudElements.SHOW_IN) {
+        showInPick = document.createElement("select");
+        showInPick.id = "hud-arrange-show-in";
+        showInPick.setAttribute("aria-label", "Show the selected element in these game modes");
+        showInPick.setAttribute("data-arrows", "own");
+        showInPick.style.cssText = selectCss + "width:150px;";
+        for (const [key, label] of HudElements.SHOW_IN) appendOption(showInPick, key, label);
+        showInPick.onchange = () => {
+          flush(); remember();
+          if (showInPick.value === HudElements.showIn(selected)) delete visibilityDraft["mode:" + selected];
+          else visibilityDraft["mode:" + selected] = showInPick.value;
+          dropIfUnchanged(); after();
+        };
+        appearance.appendChild(showInPick);
+      }
       if (HudLayout.colors?.panels) {
         panelPicker = document.createElement("select");
         panelPicker.id = "hud-arrange-panel-layout";
@@ -819,6 +838,11 @@ const HudArrange = (() => {
         SettingRow.paint(visibilityRow, vis ? vis.value : "", vis ? vis.choices : []);
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
+      }
+      if (showInPick) {
+        const mode = selected && showInOf(selected);
+        showInPick.hidden = !mode || lookId() !== selected;
+        if (mode) { showInPick.value = mode; showInPick.setAttribute("aria-label", "Show " + labelOf(selected) + " in these game modes"); }
       }
       move.textContent = expanded ? "Close tools" : "Tools";
       move.setAttribute("aria-label", expanded ? "Close tools" : "Open layout tools. Arrow keys move the selected HUD element");
@@ -1620,7 +1644,9 @@ const HudArrange = (() => {
       HudLayout.colors?.finish(accept);
       HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
         accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
-      if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
+      if (accept) for (const [id, value] of Object.entries(visibilityDraft)) {
+        if (id.startsWith("mode:")) HudElements.setShowIn(id.slice(5), value); else HudLayout.setVisibility(id, value);
+      }
       if (accept && Object.keys(panelDraft).length) HudLayout.colors?.panels?.save(panelDraft);
       setPanelDraft({});
       history.length = 0; visibilityDraft = {};
