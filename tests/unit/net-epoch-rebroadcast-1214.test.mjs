@@ -32,7 +32,7 @@ function fakeSession() {
   return {
     sent: [],
     clearHandlers() { events.clear(); close = null; return this; },
-    onState() { return this; },
+    onSnapshot() { return this; },
     onClose(fn) { close = fn; return this; },
     onEvent(type, fn) { if (!events.has(type)) events.set(type, []); events.get(type).push(fn); return this; },
     sendEvent(type, data) { this.sent.push({ type, data }); return true; },
