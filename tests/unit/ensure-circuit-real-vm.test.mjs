@@ -14,11 +14,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const manifest = require("../../tools/manifest.cjs");
 const { trackSandbox, consoleStub, makeRunFile } = require("../../tools/lib/vm-sandbox.cjs");
-const ROOT = new URL("../..", import.meta.url).pathname;
 const CIRCUIT_META = "js/track/circuit-meta.js";
 
 /** The real registry on meta-only TrackDefs, plus the real ScriptLoader + LazyBundles. */
