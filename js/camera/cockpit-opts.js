@@ -18,7 +18,7 @@ const LEAD_MAX = 1;
 //             (mode-switch.js keeps body.cockpit-cam off for it).
 //   SEAT      where the driver sits: eye offsets from STANDARD, car-local metres
 //             (fwd, up). The wheel mount moves with the seat, so the rim keeps its
-//             distance from the eye (the cockpit near plane is 0.30 m).
+//             distance from the eye (the cockpit near plane is 0.09 m, #12203).
 //   INTERIOR  the trim car-mesh.js builds inside the tub (getCockpitCabin).
 //   HALO      OFF / SLIM / STANDARD / THICK / FAIRED: the hoop's tube (car3d.js, halo size).
 const CHOICES = {
