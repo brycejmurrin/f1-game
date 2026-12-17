@@ -372,11 +372,11 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       "Bash(node tools/ci/sync-pr.mjs * --push)",
       "Bash(node tools/ci/sync-pr.mjs * --push *)",
       ...["claude", "cursor", "codex"].map((l) => `Bash(git push -u origin ${l}/*)`),
-      ...["gh-body", "gh-post", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
+      ...["gh-body", "gh-post", "claim", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
         .map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
     "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, a label add " +
     "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), " +
-    "the orchestrator's body, comment and cycle tools (#12086), and the coordination reads and sends (#12338, option B: " +
+    "the orchestrator's body, comment and cycle tools (#12086), the worker's one-call claim (#13188, Bryce 2026-12-17 A-R7), and the coordination reads and sends (#12338, option B: " +
     "no blanket comment PATCH)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
   // The own-branch push allows (#12292) stay narrow: deny beats allow, so these deny rules must stay beside them.
