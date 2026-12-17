@@ -72,6 +72,13 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 
 ## Filled example — the shape the contract hook accepts
 
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
 ```

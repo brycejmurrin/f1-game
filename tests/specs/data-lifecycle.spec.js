@@ -29,35 +29,52 @@ async function dataReady(page) {
   await page.waitForFunction(() => typeof F1API !== "undefined" && typeof DataHub !== "undefined");
 }
 
-test("superseded schedule responses retire native countdown observers", async ({ page }) => {
-  await dataReady(page);
+// Counts the schedule countdown's MutationObservers and F1API.schedule calls; every schedule call shares one pending
+// response, released by window.__scheduleObserverProbe.resolve(). Date.now is skewed by __scheduleObserverProbe.skew so
+// a case can step the clock past DataHub's in-flight reuse window (INFLIGHT_REUSE_MS, #13102).
+async function installScheduleProbe(page) {
   await page.evaluate(() => {
     const NativeObserver = window.MutationObserver;
+    const realNow = Date.now.bind(Date);
     const active = new Set();
-    window.__scheduleObserverProbe = { active, made: 0, calls: 0 };
+    let resolve;
+    const pending = new Promise(r => { resolve = r; });
+    const probe = window.__scheduleObserverProbe = { active, made: 0, calls: 0, skew: 0, resolve: () => {
+      const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+      resolve([{ round: 1, name: "Future GP", circuit: "Test Circuit", locality: "Test", country: "Test", date, time: "12:00:00Z" }]);
+    } };
+    Date.now = () => realNow() + probe.skew;
     window.MutationObserver = class extends NativeObserver {
       observe(target, options) {
         // The countdown watches `hidden` and child lists inside #datahub (subtree), plus `hidden` on each of the
         // hub's ancestors (no subtree): the subtree watch on the hub is its one fingerprint, counted once per instance.
         if (target && target.id === "datahub" && options.subtree &&
             options.attributeFilter && options.attributeFilter.includes("hidden")) {
-          if (!active.has(this)) window.__scheduleObserverProbe.made++;
+          if (!active.has(this)) probe.made++;
           active.add(this);
         }
         return super.observe(target, options);
       }
       disconnect() { active.delete(this); return super.disconnect(); }
     };
-    let resolve;
-    const pending = new Promise(r => { resolve = r; });
-    F1API.schedule = () => { window.__scheduleObserverProbe.calls++; return pending; };
+    F1API.schedule = () => { probe.calls++; return pending; };
     F1API.driverStandings = () => Promise.resolve([]);
     F1API.constructorStandings = () => Promise.resolve([]);
     DataHub.init(document.getElementById("datahub"));
-    for (let i = 0; i < 40; i++) DataHub.open("schedule");
+  });
+}
+
+test("superseded schedule responses retire native countdown observers", async ({ page }) => {
+  await dataReady(page);
+  await installScheduleProbe(page);
+  await page.evaluate(() => {
+    // Each open lands past the in-flight reuse window (90 s), so it supersedes the previous load: 40 real loads.
+    for (let i = 0; i < 40; i++) {
+      window.__scheduleObserverProbe.skew += 91 * 1000;
+      DataHub.open("schedule");
+    }
     DataHub.open("standings");
-    const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
-    resolve([{ round: 1, name: "Future GP", circuit: "Test Circuit", locality: "Test", country: "Test", date, time: "12:00:00Z" }]);
+    window.__scheduleObserverProbe.resolve();
   });
   await page.waitForFunction(() => window.__scheduleObserverProbe.made === 40, null, { polling: 100 });
   expect(await page.evaluate(() => window.__scheduleObserverProbe.active.size)).toBe(1);
@@ -66,6 +83,22 @@ test("superseded schedule responses retire native countdown observers", async ({
   await expect(page.locator("#dh-panel [data-nextgp=tile]")).toBeVisible();
   expect(await page.evaluate(() => ({ calls: window.__scheduleObserverProbe.calls,
     active: window.__scheduleObserverProbe.active.size }))).toEqual({ calls: 40, active: 1 });
+});
+
+test("reopening schedule within the reuse window reuses its in-flight load (#13102)", async ({ page }) => {
+  await dataReady(page);
+  await installScheduleProbe(page);
+  await page.evaluate(() => {
+    for (let i = 0; i < 40; i++) DataHub.open("schedule");
+    DataHub.open("standings");
+    window.__scheduleObserverProbe.resolve();
+  });
+  await page.waitForFunction(() => window.__scheduleObserverProbe.made === 1, null, { polling: 100 });
+  expect(await page.locator("#dh-panel [data-nextgp=tile]").count()).toBe(0);
+  await page.evaluate(() => DataHub.open("schedule"));
+  await expect(page.locator("#dh-panel [data-nextgp=tile]")).toBeVisible();
+  expect(await page.evaluate(() => ({ calls: window.__scheduleObserverProbe.calls, made: window.__scheduleObserverProbe.made,
+    active: window.__scheduleObserverProbe.active.size }))).toEqual({ calls: 1, made: 1, active: 1 });
 });
 
 async function openLive(page) {

@@ -51,7 +51,8 @@ FILE_WRITE = re.compile(r"writeFileSync|appendFileSync|createWriteStream|copyFil
 
 def why(msg):
     sys.stderr.write("BLOCKED: " + msg + " — this agent is a read-only reporter (.claude/agents/README.md §Enforcement): "
-                     "it writes nothing outside its report. Put the change in the report for the parent instead.\n")
+                     "it writes nothing outside its report. Put the change in the report for the parent instead. This "
+                     "refusal is final for this command: do not resend it, verbatim or re-worded to the same effect.\n")
     sys.exit(2)
 
 

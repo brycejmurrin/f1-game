@@ -27,10 +27,15 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
-  6. a poll: a simple `sleep N` with N ≥ 20, a bare `gh run watch` or `gh run view --watch`, and any
-     for/while/until whose body runs sleep, ci-watch.mjs, `gh api`, `gh run` or wait-for.mjs. A one-shot `gh api`
-     GET stays. CI waits with subscribe_github_ci; a local floor is one shot of
-     `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9`.
+  6. a poll: a simple `sleep N` with N ≥ 20, a bare `gh run watch` or `gh run view --watch`, any loop whose body
+     runs sleep or a watching ci-watch.mjs / wait-for.mjs, and a repeat loop (while/until, not `while read`) that
+     runs `gh api`, `gh run`, curl or wget. A `for` over a word list and a `while read` loop are finite reads. A
+     one-shot `gh api` GET stays. CI waits with subscribe_pr_activity (Cursor: subscribe_github_ci); a long sleep
+     chained to a read of a log or a task's .output gets the own-task message (the task wakes you).
+  7. `git push` runs alone: no pipe, redirect or chained command but `cd` (AGENTS.md loop step 6; settings.json
+     denies `git push -u origin <branch> <anything>`), with tools/ci/push.mjs as the piped-output route.
+
+Every refusal ends with FINAL: a refusal is final for that command (retro 2026-12-17 A-R8).
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
@@ -63,8 +68,15 @@ GUARD_ROOTS = [".claude/hooks/", ".claude/settings.json", ".githooks/", "tools/h
                ".codex/hooks"]
 
 
-def refuse(msg):
-    sys.stderr.write("BLOCKED: " + msg + "\n")
+# Retro 2026-12-17 A-R8/B-R3/C-R4: refused calls were re-sent verbatim, or re-worded to the same effect. Every refusal
+# says so. A hook sees only its own refusals, never a classifier's, so it keeps no denial state of its own.
+FINAL = (" This refusal is final for this command: do not resend it, verbatim or re-worded to the same effect. Take the "
+         "route named above, or report the refusal (skill steward references/denials.md).")
+
+
+def refuse(msg, final=True):
+    msg = msg.rstrip()
+    sys.stderr.write("BLOCKED: " + msg + (("" if msg.endswith((".", ")")) else ".") + FINAL if final else "") + "\n")
     sys.exit(2)
 
 
@@ -1106,18 +1118,28 @@ def rule_marker(cmd, cmds):
     if cmd.startswith("APEX_SUBAGENT=1 ") and runs and all("APEX_SUBAGENT=1" in (c.assigns or []) for c in runs):
         return
     refuse("a subagent's node / npm / shell / script command starts with `export APEX_SUBAGENT=1` alone on its first "
-           "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). Resend "
-           "it exactly as:\n" + MARKER + cmd)
+           "line (your agent card; AGENTS.md rule 10: the marker makes every in-repo browser launcher refuse). The "
+           "command as sent is refused for good. Resend it exactly as:\n" + MARKER + cmd, final=False)
 
 
 # Rule 6. CI waits with subscribe_github_ci. A local floor is one shot of wait-for.mjs (steward host-watch.md).
 # #11897 m2 (H3): 6 of 10 workers polled their own backgrounded commit or floor, so the message names that wait too.
-POLL_MSG = ("poll loop — subscribe_github_ci for CI, say so, end the turn (steward host-watch.md step 3). "
-            "A local floor is ONE background call that waits by itself: node tools/ci/tooling-fast.mjs --changed "
-            "--jobs=3 --quiet --await with run_in_background, then end the turn until its task notification. "
-            "Another log is one shot: node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log "
-            "'^= (tooling-fast|bg)' --timeout 9. "
+POLL_MSG = ("poll loop — subscribe_pr_activity for CI (Cursor: subscribe_github_ci), say so, end the turn (steward "
+            "host-watch.md step 3). A local floor is ONE background call that waits by itself: node "
+            "tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await with run_in_background, then end the turn "
+            "until its task notification. Another log is one shot: node tools/ci/wait-for.mjs --log-matches "
+            "artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9. "
             "A background task re-invokes you when it exits; read its output once")
+# Retro 2026-12-17 A-R3/C-R3: `sleep N; cat <task .output>` / `sleep N; tail artifacts/logs/…` was refused ~22 times
+# with the generic text, then re-sent. This one names the wait route for your OWN task.
+OWN_TASK_MSG = ("sleep, then a read of a log or a task's .output — never sleep on your own task (skill check-changes, "
+                "Waiting on a long run): a background task re-invokes you when it exits, so end the turn and read its output once "
+                "then. The floor is ONE background call that prints its own verdict: node tools/ci/tooling-fast.mjs "
+                "--changed --jobs=3 --quiet --await. Any other log: node tools/ci/wait-for.mjs --background --timeout 45 "
+                "--log-matches <log> '^= ' as the background task. A local-floor wait has a median of 6 min (retro "
+                "window C follow-up §1); a sleep shortens none of it")
+_READERS = {"cat", "tail", "head", "less", "more", "grep", "rg", "wc", "ls", "stat", "test", "["}
+_OWN_OUTPUT = re.compile(r"(^|/)artifacts/logs/|/tasks/[^/\s]+\.output$|\.output$|\.log$")
 _POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
 
 
@@ -1131,10 +1153,22 @@ def _poll_sleep_n(argv):
     return float(m.group(1))
 
 
+def _reads_own_output(cmds):
+    """True when the call reads a log or a background task's .output (cat/tail/… of artifacts/logs/, *.log, *.output)."""
+    for c in cmds:
+        if not c.argv or os.path.basename(c.argv[0]) not in _READERS:
+            continue
+        if any(_OWN_OUTPUT.search(a) for a in c.argv[1:] if not a.startswith("-")):
+            return True
+    return False
+
+
 def _poll_body_tool(argv, polling=True):
     """A command a loop body must not run: sleep (any duration), ci-watch, wait-for, a watching `gh`, and `gh api` /
-    `gh run` when the loop polls (`polling`: a while/until loop). A `for`/`select` over a word list is a finite read:
-    `for n in 1 2; do gh api repos/a/b; done` passes (#9190 F10a); its `sleep` still makes it a poll."""
+    `gh run` / curl / wget when the loop repeats (`polling`: a while/until loop, not `while read`). A `for`/`select`
+    over a word list and a `while read` loop are finite reads: `for n in 1 2; do gh api repos/a/b; done` passes
+    (#9190 F10a), so does `… | while read n; do gh api repos/a/b/pulls/$n; done` (retro 2026-12-17 A-R4); a `sleep`
+    in either still makes it a poll."""
     if not argv:
         return False
     b = os.path.basename(argv[0])
@@ -1150,6 +1184,8 @@ def _poll_body_tool(argv, polling=True):
         if any(a == "--watch" or a.startswith("--watch=") for a in argv[1:]) or "watch" in rest[1:2]:
             return True
         return polling and bool(rest) and rest[0] in ("api", "run")
+    if b in ("curl", "wget"):
+        return polling
     return False
 
 
@@ -1170,6 +1206,7 @@ def _scan_poll(text, depth=0):
         return None
     loop = await_do = 0
     opened, kinds = [], []   # loop keywords awaiting `do`; the kinds of the loops we are inside
+    cond_first = False       # the next command is the first of a while/until condition (`while read` is finite)
     at_start = True
     i = 0
     n = len(toks)
@@ -1188,6 +1225,7 @@ def _scan_poll(text, depth=0):
             if text_w in _LOOP_OPEN:
                 await_do += 1
                 opened.append(text_w)
+                cond_first = text_w in ("while", "until")
                 i += 1
                 continue
             if text_w == "do" and await_do:
@@ -1211,6 +1249,10 @@ def _scan_poll(text, depth=0):
         except ParseError:
             argv = words
         at_start = False
+        if cond_first:
+            cond_first = False
+            if opened and opened[-1] == "while" and argv and os.path.basename(argv[0]) == "read":
+                opened[-1] = "read"   # `while read …; do` walks its input once: a finite read, like `for`
         # A while/until condition (await_do > 0, between the keyword and `do`) polls too: `until gh api x; do …`.
         polling = any(k in ("while", "until") for k in kinds) or any(k in ("while", "until") for k in opened)
         if (loop or (await_do and polling)) and _poll_body_tool(argv, polling):
@@ -1261,7 +1303,7 @@ def rule_poll(cmds, raw):
             refuse(POLL_MSG)
         secs = _poll_sleep_n(c.argv)
         if secs is not None and secs >= 20:
-            refuse(POLL_MSG)
+            refuse(OWN_TASK_MSG if _reads_own_output(cmds) else POLL_MSG)
     hit = _scan_poll(raw)
     if hit:
         refuse(hit)
@@ -1271,6 +1313,30 @@ def rule_poll(cmds, raw):
                 hit = _scan_poll(body)
                 if hit:
                     refuse(hit)
+
+
+# Rule 7. Retro 2026-12-17 A-R6/B-R2: `git push -u origin <b> 2>&1 | tail -N` met the settings.json deny rule every
+# time, with no route in the refusal. The hook refuses it first and names one.
+PUSH_ALONE = ("git push runs alone: one call, no pipe, no redirect, no chained command but cd (AGENTS.md loop step 6; "
+              "settings.json denies `git push -u origin <branch> <anything>`, so a piped or chained push never runs). "
+              "Send `git push -u origin <branch>` by itself, or `node tools/ci/push.mjs` (pushes the current branch, "
+              "retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict line)")
+
+
+def rule_push_alone(cmds):
+    pushes = []
+    for c in cmds:
+        if c.prog != "git":
+            continue
+        sub_args = git_split(c.argv)
+        if sub_args and sub_args[0] == "push" and not has_help(sub_args[1]):
+            pushes.append(c)
+    if not pushes:
+        return
+    # a substitution in the push's own arguments (`git push -u origin $(git branch --show-current)`) is not a chain
+    others = [c for c in cmds if c not in pushes and not c.nested and c.prog not in ("cd", "pushd")]
+    if others or len(pushes) > 1 or any(c.redirs for c in pushes):
+        refuse(PUSH_ALONE)
 
 
 def main():
@@ -1305,6 +1371,7 @@ def main():
     rule_gh(cmds)
     rule_gh_write(cmds)
     rule_poll(cmds, cmd)
+    rule_push_alone(cmds)
     if sub:
         rule_marker(cmd, cmds)
     sys.exit(0)
