@@ -373,3 +373,161 @@ test("#13079 LearnReplay mount → dispose → remount keeps one live page liste
   second.dispose();
   assert.deepEqual([count("visibilitychange"), count("pagehide")], [0, 0], "second dispose");
 });
+
+// #13087: learn/ scrub repaint — the telemetry lanes paint once per layout, not per scrub
+// step (R6), and the sandbox SVG is rewritten only when its markup changes (R4).
+// A 2D context that counts every call by name.
+function recordingContext() {
+  const calls = {};
+  return new Proxy({ calls }, {
+    get(target, key) {
+      if (key in target) return target[key];
+      return (...args) => { calls[key] = (calls[key] ?? 0) + 1; void args; };
+    },
+    set(target, key, value) { target[key] = value; return true; },
+  });
+}
+
+function bootTelemetry() {
+  const dom = makeDom();
+  const doc = dom.document;
+  const chart = dom.byId("chart");
+  const main = recordingContext();
+  chart.getContext = () => main;
+  chart._rect = { width: 600, height: 300 };
+  Object.defineProperty(chart, "clientHeight", { get: () => chart._rect.height });
+  const layers = [];
+  const create = doc.createElement.bind(doc);
+  doc.createElement = tag => {
+    const node = create(tag);
+    if (tag === "canvas") {
+      const ctx = recordingContext();
+      layers.push(ctx);
+      node.getContext = () => ctx;
+    }
+    return node;
+  };
+  for (const answer of ["a", "b", "tie"]) {
+    const button = doc.createElement("button");
+    button.setAttribute("data-answer", answer);
+    dom.body.appendChild(button);
+  }
+  for (const value of ["time", "distance"]) {
+    const input = doc.createElement("input");
+    input.setAttribute("name", "axis");
+    input.value = value;
+    dom.body.appendChild(input);
+  }
+  for (const lane of ["a", "b"]) {
+    const ghost = doc.createElement("div");
+    ghost.setAttribute("data-ghost", lane);
+    dom.body.appendChild(ghost);
+  }
+  const observers = [];
+  const context = vm.createContext({
+    document: doc,
+    LearnAppearance: { mount(fn) { fn(false); }, drill() {} },
+    ResizeObserver: class { constructor(fn) { observers.push(fn); } observe() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "#000" }),
+    devicePixelRatio: 2,
+    addEventListener() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+  });
+  context.window = context;
+  for (const path of ["js/core/mat4.js", "js/data/telemetry-model.js", "learn/telemetry/model.js",
+    "learn/replay.js", "learn/telemetry/lab.js"]) {
+    const url = new URL("../../" + path, import.meta.url);
+    vm.runInContext(readFileSync(url, "utf8"), context, { filename: fileURLToPath(url) });
+  }
+  const resize = () => observers.forEach(fn => fn([]));
+  return { dom, chart, main, layers, resize };
+}
+
+test("R6 telemetry: a scrub step composites the cached lanes and repaints none of them", () => {
+  const { dom, chart, main, layers, resize } = bootTelemetry();
+  resize();
+  assert.equal(layers.length, 1, "one offscreen lane layer");
+  const layer = layers[0];
+  const lanePaths = () => ({ ...layer.calls });
+  const painted = lanePaths();
+  assert.ok(painted.lineTo > 20 && painted.arc > 10, "the resize painted the lanes: " + JSON.stringify(painted));
+  assert.equal(chart.width, 1200, "the backing store follows the device pixel ratio");
+  const composites = main.calls.drawImage;
+  const scrub = dom.byId("scrub");
+  for (const value of ["0.1", "0.2", "0.3", "0.4"]) {
+    scrub.value = value;
+    dom.dispatch(scrub, { type: "input" });
+  }
+  assert.deepEqual(lanePaths(), painted, "the lane paths do not repeat across scrub steps");
+  assert.equal(main.calls.drawImage, composites + 4, "each scrub step composites the layer once");
+  chart._rect = { width: 700, height: 320 };
+  resize();
+  assert.equal(chart.width, 1400, "the resize path resizes the backing store");
+  assert.ok(layer.calls.lineTo >= painted.lineTo * 2, "a resize repaints the lanes");
+});
+
+function bootPaintSandbox() {
+  const dom = makeDom();
+  const doc = dom.document;
+  const writes = [];
+  doc.createElementNS = (ns, tag) => {
+    const node = doc.createElement(tag);
+    if (tag === "svg") {
+      let markup = "";
+      Object.defineProperty(node, "innerHTML", {
+        get: () => markup,
+        set: value => { markup = value; writes.push(value); node.children.length = 0; },
+      });
+    }
+    return node;
+  };
+  doc.createTextNode = text => ({ nodeType: 3, textContent: String(text), nodeValue: String(text),
+    children: [], parentNode: null, appendChild() {} });
+  doc.hidden = false;
+  const media = () => ({ matches: false, addEventListener() {} });
+  const ctx = {
+    document: doc, matchMedia: media, window: { addEventListener() {}, matchMedia: media },
+    localStorage: { getItem: () => null, setItem() {} },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    LearnAppearance: { mount() {}, drill() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  };
+  ctx.exports = ctx;
+  for (const [file, name] of [["replay.js", "LearnReplay"], ["sandbox.js", "LearnSandbox"]]) {
+    const url = new URL("../../learn/" + file, import.meta.url);
+    vm.runInNewContext(`${readFileSync(url, "utf8")}\nexports.${name} = ${name};`, ctx, { filename: fileURLToPath(url) });
+  }
+  return { dom, ctx, writes };
+}
+
+test("R4 sandbox: a control the shape ignores writes the SVG once; a shape control still writes", () => {
+  const { dom, ctx, writes } = bootPaintSandbox();
+  ctx.LearnSandbox.mount({
+    title: "paint probe", intro: "x", challenge: "x", inGame: "", sources: [],
+    controls: [
+      { id: "width", label: "Width", min: 1, max: 10, step: 1, value: 2 },
+      { id: "tint", label: "Tint", min: 0, max: 10, step: 1, value: 0 },
+    ],
+    evaluate(state) {
+      return { svg: `<rect width="${state.width}"/>`, metrics: [["tint", String(state.tint)]],
+        explanation: "tint " + state.tint, success: true, feedback: "" };
+    },
+  });
+  assert.equal(writes.length, 1, "mount writes the diagram once");
+  const tint = dom.document.getElementById("input-tint");
+  for (const value of [3, 5, 7]) {
+    tint.value = String(value);
+    tint.valueAsNumber = value;
+    dom.dispatch(tint, { type: "input" });
+  }
+  assert.equal(writes.length, 1, "three tint ticks left the unchanged SVG alone");
+  const readout = dom.document.querySelectorAll("dd").map(node => node.textContent);
+  assert.deepEqual(readout, ["7"], "the readouts still follow every input");
+  const width = dom.document.getElementById("input-width");
+  width.value = "6";
+  width.valueAsNumber = 6;
+  dom.dispatch(width, { type: "input" });
+  assert.equal(writes.length, 2, "a control that changes the shape still writes");
+  assert.equal(writes[1], '<rect width="6"/>');
+});
