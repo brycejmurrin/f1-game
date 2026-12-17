@@ -57,7 +57,8 @@ test("the studio is one column with the preview on top; two columns only from 52
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preview-side\"]", "position", WIDE), "sticky");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preset-list\"]", "grid-template-columns", WIDE), "repeat(4, minmax(0, 1fr))",
     "a laptop sheet: four across, so ENDURANCE fits its tile (#7726)");
-  assert.equal(decl(rules, "#appearance-studio [data-as=\"preset-list\"] button", "min-height", WIDE), "var(--tap-paint)");
+  assert.equal(decl(rules, "#appearance-studio [data-as=\"preset-list\"] button", "min-height", WIDE),
+    "max(var(--tap-paint), calc(var(--tap) * 1.55))");
   const src = css.replace(/\/\*[\s\S]*?\*\//g, "");   // comments name the old switches on purpose
   assert.doesNotMatch(src, /@media \(max-width: 9[06]0px\)|min-width: 641px|data-shape="wide"/,
     "no media-query or aspect switch may give a phone the tablet split again");

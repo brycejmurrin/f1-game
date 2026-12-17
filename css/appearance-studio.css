@@ -263,7 +263,10 @@
   #appearance-studio [data-as="preview-side"] { order: 0; position: sticky; top: 0; padding: var(--pad); }
   #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 auto; }
   #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #appearance-studio [data-as="preset-list"] button { min-height: var(--tap-paint); min-width: var(--tap-paint); }
+  #appearance-studio [data-as="preset-list"] button {
+    min-height: max(var(--tap-paint), calc(var(--tap) * 1.55));
+    min-width: var(--tap-paint);
+  }
 }
 /* UI Fit r6: Settings APPEARANCE studio — phone / high-scale reflow.
    Survey rank 7: #pm-panel-appearance 300×3604 @ 390×844 and 222×5059 @

@@ -605,7 +605,6 @@
 @media (max-width: 480px) {
   @container sheet (max-width: 559.98px) {
     #rs-body, #rs-body > details { grid-template-columns: minmax(0, 1fr); }
-    #rs-body .set-row > div > select { flex: 0 1 9.5rem; width: 9.5rem; max-width: 100%; }
   }
 }
 /* SCREEN LOOKS — RACE SETTINGS (js/ui/screen-looks.js; core knobs in
@@ -675,6 +674,12 @@
   padding-inline: calc(var(--gap) * 0.25);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Portrait narrow sheet: must follow the rule above (same specificity; later wins). */
+@media (max-width: 480px) {
+  @container sheet (max-width: 559.98px) {
+    #rs-body .set-row > div > select { flex: 0 1 9.5rem; width: 9.5rem; max-width: 100%; }
+  }
 }
 /* Short landscape: presets + About lines eat the body. Drop captions and
    tighten the grid so FIELD is not trapped in a postage-stamp scroller. */
