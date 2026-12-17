@@ -9,7 +9,9 @@
  *   ghSpawn(args, opts)      spawnSync("gh", args, …)        → the spawnSync result ({status, stdout, stderr, error})
  *   ghExec(args, opts)       execFileSync("gh", args, …)     → stdout; throws execFileSync's error on a non-zero exit
  *   ghExecAsync(args, opts)  promisify(execFile)("gh", …)    → {stdout, stderr}; rejects like execFile
- *   ghApiText(args, opts)    ghSpawn(["api", ...args], …)    → stdout when gh exited 0, else null
+ *   ghApiText(args, opts)    ghSpawn(["api", ...args], …)    → stdout when gh exited 0, else null; a 401 also prints
+ *                            AUTH_EXPIRED_HINT once per process on stderr (#12854)
+ *   ghAuthExpired(r)         true when a gh spawn result failed on a 401 (HTTP 401 / Bad credentials)
  *
  * NOT here (PROTECTED, isProtectedConfigPath in tools/ci/merge-gate.mjs): tools/ci/merge-train.mjs and
  * tools/ci/github-token.mjs keep their raw spawns; tools/ci/github-api.mjs is a curl client, not a gh one.
@@ -17,6 +19,7 @@
  */
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
+import { AUTH_EXPIRED_HINT } from "../ci/github-api.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -32,7 +35,19 @@ export function ghExecAsync(args, opts = {}, run = execFileAsync) {
   return run("gh", args, { encoding: "utf8", ...opts });
 }
 
-export function ghApiText(args, opts = {}, run = spawnSync) {
+/** True when a `gh` spawn result failed on a 401: the token died mid-session (hunt #12743 row 2). Pure. */
+export function ghAuthExpired(r) {
+  return Boolean(r && r.status !== 0 && /\bHTTP 401\b|Bad credentials|gh auth login/i.test(String(r.stderr || "")));
+}
+
+let authWarned = false;
+/** Test seam: forget that the 401 line was printed. */
+export function resetAuthWarning() { authWarned = false; }
+
+export function ghApiText(args, opts = {}, run = spawnSync, warn = (s) => process.stderr.write(`${s}\n`)) {
   const r = ghSpawn(["api", ...args], opts, run);
-  return r.status === 0 ? r.stdout : null;
+  if (r.status === 0) return r.stdout;
+  // One line per process, not one per call: a dead token otherwise cascades an error per read.
+  if (ghAuthExpired(r) && !authWarned) { authWarned = true; warn(`= gh ${AUTH_EXPIRED_HINT} (HTTP 401)`); }
+  return null;
 }
