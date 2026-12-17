@@ -2209,4 +2209,11 @@ body[data-ga-bars]::after { bottom: 0; }
 @media (prefers-color-scheme: light) {
   :root[data-ui-theme="system"] #carsetup { --cs-up: var(--platinum); --cs-up-dim: var(--platinum); --cs-gold: var(--gold); --cs-go: #006b45; --cs-faint: var(--dim); --cs-faint-2: var(--dim); --cs-aero: var(--platinum); --cs-aero-dim: var(--platinum); }
 }
+/* The class tiles (car-studio/garage.mjs) land by dynamic import a few frames after the garage opens and wrap under
+   the title on a phone, so #cs-category jumped 25 px (#12970). Hold their slot, with the row's sizing from
+   css/hud.css and one tile's height (css/settings-controls.css), until they take it. */
+#carsetup #cs-titlebar:not(:has(> #cs-model-tiles))::after {
+  content: ""; flex: 1 1 14rem; min-width: min(100%, calc(4 * 44px + 1.8 * var(--gap))); max-width: 22rem;
+  min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
+}
 } /* @layer components */
