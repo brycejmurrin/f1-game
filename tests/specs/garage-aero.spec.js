@@ -197,7 +197,8 @@ test.describe("garage active aero", () => {
         batches.push(...await page.evaluate((src) => {
           const ok = new Function("return " + src)();
           return window.__flapCap.batches.filter(ok).map((x) => ({ b: x.b,
-            flaps: x.flaps.map((e, i) => ({ id: e.id, wing: e.wing, le: e.le.slice(), y: e.y, z: e.z, W: x.draws[i].m })) }));
+            flaps: x.flaps.map((e, i) => ({ id: e.id, wing: e.wing, le: e.le.slice(), y: e.y, z: e.z,
+              zA: e.zAngle, xA: e.xAngle, W: x.draws[i].m })) }));
         }, full.toString()));
       }
     } finally {
@@ -229,13 +230,25 @@ test.describe("garage active aero", () => {
       // frame (point = u·dy + f·dz): its radius, swept through the full turn.
       const dy = e.le[1] - e.y, dz = e.le[0] - e.z;
       const arm = len([0, 1, 2].map((k) => W0[4 + k] * dy + W0[8 + k] * dz));
-      return { id: e.id, wing: e.wing, mm: Math.round(2 * arm * Math.sin(turn / 2) * 1000) };
+      // The model's own travel for the same point: the design-pose LE rotated
+      // about the pivot from zAngle to xAngle (the pre-#13158 formula).
+      const want = Math.round(2 * Math.hypot(dy, dz) * Math.abs(Math.sin((e.xA - e.zA) / 2)) * 1000);
+      return { id: e.id, wing: e.wing, mm: Math.round(2 * arm * Math.sin(turn / 2) * 1000), want };
     });
     expect(moved.length).toBeGreaterThan(0);
     // Every moveable element must actually move, and the rear wing — the one a
     // player is looking at when they press the button — by a lot.
     for (const m of moved) expect(m.mm, `${m.id} leading edge travel`).toBeGreaterThan(5);
-    const rear = moved.filter((m) => m.wing === "rear");
+    // The draw applies the WHOLE angle: each element's drawn travel is the
+    // model's own zAngle→xAngle travel for that element, to the millimetre.
+    for (const m of moved) expect(Math.abs(m.mm - m.want), `${m.id} drawn ${m.mm} mm vs model ${m.want} mm`).toBeLessThanOrEqual(2);
+    // The 80 mm floor was set on Car3D.aeroFlaps(2, null): rearMid 135, rear 95.
+    // That style has no DRS plane. Every factory team's style does (st.drs), and
+    // rearDrs (chord ~0.17 m, its LE near the shared stack pivot) sweeps 65 mm
+    // (70 at aero 0-1) through the same -30.1° — train #13336 run 50146242516.
+    // So the floor stays on the main flap elements it was set on; rearDrs is held
+    // to its model travel above and to > 5 mm.
+    const rear = moved.filter((m) => m.wing === "rear" && m.id !== "rearDrs");
     expect(rear.length).toBeGreaterThan(0);
     for (const m of rear) expect(m.mm, `${m.id} leading edge travel`).toBeGreaterThan(80);
   });
