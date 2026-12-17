@@ -1124,12 +1124,13 @@ test("fetchTraces never caches a set with a failed request (a hub closed mid-loa
 // IDBDatabase that nothing closed. One memoised connection (closed on
 // versionchange, reopened after), and only the newest TRACE_MAX races kept.
 function traceIdb(seed = []) {
-  const rows = new Map(seed), stats = { opens: 0, closes: 0, puts: [] }, dbs = [];
+  const rows = new Map(seed), stats = { opens: 0, closes: 0, puts: [], modes: [] }, dbs = [];
   const later = (fn) => setTimeout(fn, 0);
   const req = (fn) => { const r = {}; later(() => { r.result = fn(); if (r.onsuccess) r.onsuccess(); }); return r; };
   const idb = { stats, rows, dbs, open() {
     stats.opens++;
-    const db = { objectStoreNames: { contains: () => true }, close() { stats.closes++; db.closed = true; }, transaction() {
+    const db = { objectStoreNames: { contains: () => true }, close() { stats.closes++; db.closed = true; }, transaction(_store, mode) {
+      stats.modes.push(mode || "readonly");
       let pending = 0;
       const t = {};
       const done = () => { if (--pending === 0) later(() => t.oncomplete && t.oncomplete()); };
@@ -1164,6 +1165,36 @@ test("race traces share one IndexedDB connection and keep only the newest TRACE_
   assert.equal(idb.stats.closes, 1);
   assert.ok(await D.traceGet(500 + N - 1));
   assert.equal(idb.stats.opens, 2);
+});
+
+// #13110 m3: a miss opened a readwrite transaction (an exclusive lock) only to read nothing.
+test("a trace miss opens a readonly transaction only; a hit adds one readwrite LRU bump", async () => {
+  const { ctx } = load();
+  const idb = traceIdb();
+  ctx.indexedDB = idb;
+  const D = vm.runInContext("DataRealRace", ctx);
+  assert.equal(await D.traceGet(700), null, "a miss");
+  assert.deepEqual(idb.stats.modes, ["readonly"], "a miss opens readonly only");
+  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 700, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 701, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  idb.stats.modes.length = 0;
+  assert.ok(await D.traceGet(700), "a hit");
+  assert.deepEqual(idb.stats.modes, ["readonly", "readwrite"], "a hit reads readonly, then bumps the LRU");
+  assert.deepEqual([...idb.rows.get("__lru")], ["700", "701"], "the hit moved to the front");
+});
+
+test("a trace hit still reads back when the LRU bump transaction fails", async () => {
+  const { ctx } = load();
+  const idb = traceIdb();
+  ctx.indexedDB = idb;
+  const D = vm.runInContext("DataRealRace", ctx);
+  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 710, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  const db = idb.dbs[0], open = db.transaction;
+  db.transaction = function (store, mode) {
+    if (mode === "readwrite") throw new Error("the connection closed");
+    return open.call(this, store, mode);
+  };
+  assert.ok(await D.traceGet(710), "the bump is advisory: the hit is still served");
 });
 
 test("leaving the tab mid-download drops the queued position requests; a pick here re-renders the sibling tabs", async () => {

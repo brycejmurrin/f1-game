@@ -1366,8 +1366,9 @@ test("a provisional rebuild refetches the stewards' bodies; the rest stay cached
   const rebuilt = host(await tab.scriptFor(11377));
   assert.equal(rebuilt.provenance, "fetched");
   const sent = (p) => network.indexOf(url(p)) >= 0;
-  assert.deepEqual(["session_result", "race_control"].map(sent), [true, true], "the classification and race control went out uncached");
-  assert.deepEqual(["sessions", "drivers", "stints", "pit", "overtakes", "weather", "team_radio"].filter(sent), [], "the rest stays on the 7-day cache (rate limits)");
+  assert.deepEqual(["session_result", "race_control", "pit", "overtakes", "team_radio"].map(sent), [true, true, true, true, true],
+    "the classification, race control and the late-filled feeds went out uncached (#13110 m2)");
+  assert.deepEqual(["sessions", "drivers", "stints", "weather"].filter(sent), [], "the rest stays on the 7-day cache (rate limits)");
   const d = rebuilt.drivers.find((x) => x.num === winner);
   assert.equal(d.dsq, true, "the post-race DSQ reached the rebuilt script");
   assert.equal(rebuilt.complete, true, "the reclassified race is still complete");
