@@ -9,6 +9,9 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { CliArgError, makeFlags } from "../../lib/cli-args.mjs";
+import { BRYCE_WINDOWS } from "../../lib/bryce-phone.mjs";
+
+const DEFAULT_VIEWPORT = `${BRYCE_WINDOWS.standalone.width}x${BRYCE_WINDOWS.standalone.height}`;
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -78,7 +81,7 @@ export function knobValues(n) {
 export const USAGE = `look-diff — does every customization knob value change the picture?
 
   node tools/ui/look-diff.mjs [--screens=select,career,...] [--knobs=density,corners,...]
-      [--viewport=844x390] [--touch] [--out=artifacts/look-diff] [--threshold=0.5] [--list] [--help]
+      [--viewport=${DEFAULT_VIEWPORT}] [--touch] [--out=artifacts/look-diff] [--threshold=0.5] [--list] [--help]
 
   For each screen (ScreenLooks ids + title): open it through the app's own route
   (tools/ui/menu-screens.mjs), hide #game, screenshot the default, then every knob x value
@@ -95,9 +98,9 @@ const KNOWN = ["--screens", "--knobs", "--viewport", "--touch", "--out", "--thre
 /** argv -> options. Throws CliArgError on a bad value (the CLI turns it into exit 2). */
 export function parseArgs(argv, catalog = null) {
   const f = makeFlags(argv, KNOWN);
-  const vp = f.flag("--viewport", "844x390");
+  const vp = f.flag("--viewport", DEFAULT_VIEWPORT);
   const m = /^(\d{2,5})x(\d{2,5})$/.exec(vp);
-  if (!m) throw new CliArgError(`--viewport must be WxH (e.g. 844x390), got ${vp}`);
+  if (!m) throw new CliArgError(`--viewport must be WxH (e.g. ${DEFAULT_VIEWPORT}), got ${vp}`);
   const threshold = Number(f.flag("--threshold", "0.5"));
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) throw new CliArgError("--threshold is a percent in 0..100");
   const out = f.flag("--out", "artifacts/look-diff");
