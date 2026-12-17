@@ -4,7 +4,7 @@ const AgentRaster = (function () {
 
   function create(ctx) {
     Log.info("game", "AgentRaster.create");
-    const { G, fail, resolveCamera, corners, nextCorner, carWorld, scr,
+    const { G, fail, resolveCamera, cornerRows, nextCorner, carWorld, scr,
             clamp, r1, r2, API_VERSION, CONVENTIONS, wrapS, numOr } = ctx;
     // numOr is agentview's one rule (blank or non-numeric → default): a cellAspect "x" once reached new Array(NaN).
 
@@ -86,7 +86,6 @@ const AgentRaster = (function () {
       const depth = new Float64Array(N).fill(Infinity);
       const kind = new Array(N).fill(null);
       const idOf = new Array(N).fill(null);
-      const seenKinds = {};
 
       // NDC -> cell. NDC y is +up, rows run top-down.
       const cellX = (ndc) => Math.floor((ndc + 1) / 2 * cols);
@@ -226,7 +225,6 @@ const AgentRaster = (function () {
           if (!rect) continue;
           const painted = paint(rect, p.kind, null);
           if (painted) {
-            seenKinds[p.kind] = (seenKinds[p.kind] || 0) + 1;
             if (painted >= 2) {
               objects.push({ kind: p.kind, distM: r1(dist), cells: painted,
                              sizeM: [p.w, p.h, p.d] });
@@ -255,7 +253,6 @@ const AgentRaster = (function () {
         const k = c.isPlayer ? "player" : "car";
         const painted = paint(rect, k, c.id != null ? c.id : G.cars.indexOf(c));
         if (painted) {
-          seenKinds[k] = (seenKinds[k] || 0) + 1;
           objects.push({ kind: k, id: c.id, code: c.code || null,
                          distM: r1(dist), cells: painted });
         }
@@ -662,7 +659,7 @@ const AgentRaster = (function () {
 
       // Corners visible on the map, numbered — the topological skeleton.
       const cornersOnMap = [];
-      for (const co of corners()) {
+      for (const co of cornerRows()) {
         Tracks.sample(G.track, co.s, scr);
         if (Math.hypot(scr.p[0] - ox, scr.p[2] - oz) > radius * 1.4) continue;
         cornersOnMap.push(entry(scr.p[0], scr.p[2],
