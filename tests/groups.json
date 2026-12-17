@@ -347,6 +347,8 @@
     "// a grandstand livery the engine has no entry for, and every lookup has a",
     "// fallback, so the circuit renders as something else in silence. ~0.2 s.",
     "tests/unit/circuit-vocab.test.mjs",
+    "// retro #13082 C script #1: tools/ci/claim.mjs claims an issue in one call (checks, comment, label); injected API, <0.1 s.",
+    "tests/unit/claim.test.mjs",
     "// ...and the fourth: the component inventory only ever guarded DEFINED-",
     "// but-unapplied. This is the mirror — a class the markup wears that no rule",
     "// matches, which reads as styled and is not. Pure source scan, ~0.3 s.",

@@ -203,6 +203,45 @@ export const claimState = (comments, n, { merged, mergedTags, member = null, own
   const blocks = (x) => !hop(x) && (!x.scoped || (k !== null && x.members.includes(k)));
   return { blocking: live.find(blocks) || null, scoped: live.filter((x) => x.scoped), released, live, hops: live.filter(hop) };
 };
+/** Read issue `n`'s claims before any write (steward §Lane 1): { issue, first } (first = the blocking claim, null or
+ *  this owner's), or { code } after logging a refusal (1) or an API error (3). Shared by the open and --claim-only paths. */
+export function readClaim(call, n, { member = null, owner = "", log, tag = "open-pr" }) {
+  // Read the claim BEFORE any write: an older claim by another owner means stand down, with nothing opened.
+  const issue = call(`issues/${n}`);
+  if (issue.error) { log(`${tag}: reading issue #${n} failed: ${issue.error}`); return { code: 3 }; }
+  let comments;
+  try { comments = getAll(call, `issues/${n}/comments`); } catch (e) { log(`${tag}: reading #${n}'s comments failed: ${e.message}`); return { code: 3 }; }
+  // A claim naming `PR #<m>` stops blocking once every such PR merged (#8471): read those PRs, keep claimState pure.
+  const merged = new Set();
+  for (const m of new Set(comments.filter((c) => claimRe(n).test(c.body || "")).flatMap((c) => claimPrs(c.body)))) {
+    const r = call(`pulls/${m}`);
+    if (r.error) { log(`${tag}: reading PR #${m} failed: ${r.error}`); return { code: 3 }; }
+    if (r.json?.merged_at) merged.add(m);
+  }
+  // A claim naming a lettered `PR <X>` stops blocking once the issue's `(#<n> <X>)` PR merged (#8655): read the
+  // issue's cross-referenced PRs (this repo's only) only when some claim names one.
+  const mergedTags = new Set();
+  if (comments.some((c) => claimRe(n).test(c.body || "") && claimTags(c.body, n).length)) {
+    let tl;
+    try { tl = getAll(call, `issues/${n}/timeline`); } catch (e) { log(`${tag}: reading #${n}'s timeline failed: ${e.message}`); return { code: 3 }; }
+    for (const ev of tl) {
+      const src = ev?.event === "cross-referenced" ? ev.source?.issue : null;
+      const own = String(src?.html_url || "").startsWith(`https://github.com/${REPO}/pull/`);
+      const tag = own && src.pull_request?.merged_at ? titleTag(src.title, n) : null;
+      if (tag) mergedTags.add(tag);
+    }
+  }
+  const state = claimState(comments, n, { merged, mergedTags, member, owner });
+  for (const x of state.hops) log(`${tag}: claim by ${x.owner} ${x.url} is a launcher hop for ${x.launching} (adopted by ${owner}, not blocking)`);
+  const first = state.blocking;
+  for (const x of state.released) log(`${tag}: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR ${x.merged.map((p) => (typeof p === "number" ? `#${p}` : p)).join(", ")}` : "released"} (not blocking)`);
+  for (const x of state.scoped) if (x !== first) log(`${tag}: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);
+  if (first && !sameOwner(first.owner, owner)) {
+    log(`${tag} refused: #${n}${first.scoped ? ` m${member}` : ""} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
+    return { code: 1 };
+  }
+  return { issue, first };
+}
 const currentBranch = () => gitTry(["branch", "--show-current"], { cwd: process.cwd() });
 const currentHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -249,40 +288,9 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   let issue = null, first = null;
   if (noIssue) log("open-pr: no issue: the draft PR and its lane label only; no claim (#9589 m2)");
   else {
-    // Read the claim BEFORE any write: an older claim by another owner means stand down, with nothing opened.
-    issue = call(`issues/${n}`);
-    if (issue.error) { log(`open-pr: reading issue #${n} failed: ${issue.error}`); return 3; }
-    let comments;
-    try { comments = getAll(call, `issues/${n}/comments`); } catch (e) { log(`open-pr: reading #${n}'s comments failed: ${e.message}`); return 3; }
-    // A claim naming `PR #<m>` stops blocking once every such PR merged (#8471): read those PRs, keep claimState pure.
-    const merged = new Set();
-    for (const m of new Set(comments.filter((c) => claimRe(n).test(c.body || "")).flatMap((c) => claimPrs(c.body)))) {
-      const r = call(`pulls/${m}`);
-      if (r.error) { log(`open-pr: reading PR #${m} failed: ${r.error}`); return 3; }
-      if (r.json?.merged_at) merged.add(m);
-    }
-    // A claim naming a lettered `PR <X>` stops blocking once the issue's `(#<n> <X>)` PR merged (#8655): read the
-    // issue's cross-referenced PRs (this repo's only) only when some claim names one.
-    const mergedTags = new Set();
-    if (comments.some((c) => claimRe(n).test(c.body || "") && claimTags(c.body, n).length)) {
-      let tl;
-      try { tl = getAll(call, `issues/${n}/timeline`); } catch (e) { log(`open-pr: reading #${n}'s timeline failed: ${e.message}`); return 3; }
-      for (const ev of tl) {
-        const src = ev?.event === "cross-referenced" ? ev.source?.issue : null;
-        const own = String(src?.html_url || "").startsWith(`https://github.com/${REPO}/pull/`);
-        const tag = own && src.pull_request?.merged_at ? titleTag(src.title, n) : null;
-        if (tag) mergedTags.add(tag);
-      }
-    }
-    const state = claimState(comments, n, { merged, mergedTags, member, owner });
-    for (const x of state.hops) log(`open-pr: claim by ${x.owner} ${x.url} is a launcher hop for ${x.launching} (adopted by ${owner}, not blocking)`);
-    first = state.blocking;
-    for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR ${x.merged.map((p) => (typeof p === "number" ? `#${p}` : p)).join(", ")}` : "released"} (not blocking)`);
-    for (const x of state.scoped) if (x !== first) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);
-    if (first && !sameOwner(first.owner, owner)) {
-      log(`open-pr refused: #${n}${first.scoped ? ` m${member}` : ""} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
-      return 1;
-    }
+    const r = readClaim(call, n, { member, owner, log });
+    if (r.code !== undefined) return r.code;
+    ({ issue, first } = r);
   }
 
   const found = call(branchPrPath(branch, { owner: REPO.split("/")[0], perPage: 10, order: "state", encodeHead: "pair" }));
