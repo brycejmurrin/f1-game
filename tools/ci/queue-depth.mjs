@@ -75,7 +75,8 @@ import fs from "node:fs";
 import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";   // githubToken + curl -K - (token on stdin) + 64 MB maxBuffer
+import { api, urlFor } from "./github-api.mjs";   // githubToken + curl -K - (token on stdin) + 64 MB maxBuffer
+import { batchGet, POOL as SNAPSHOT_POOL } from "../lib/pr-snapshot.mjs";
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
@@ -99,6 +100,8 @@ export const MAX_RUNS = 30;
 const MAX_COUNTED = 60;
 /** Pages of 100 runs read per status. */
 const MAX_PAGES = 3;
+/** Concurrent job GETs in one curl --parallel round (pr-snapshot POOL). */
+export const REQUEST_CONCURRENCY = SNAPSHOT_POOL;
 /** Run statuses listed, waiting-for-a-runner first: that is where queued jobs live (#2181).
  *  2026-10-26 (system audit §7): `requested` and `waiting` runs hold no runner (a waiting
  *  run waits on an environment gate, a requested one for seconds), so they are not listed.
@@ -195,6 +198,96 @@ export function evaluate(c, meta = {}) {
   };
 }
 
+/** @param {{ json?: { jobs?: object[], total_count?: number }, error?: string }} j */
+function ingestJobsPage(j, run, page, jobs, incompleteRef) {
+  if (j.error) return { error: `run #${run.id} jobs: ${j.error}` };
+  if (!Array.isArray(j.json?.jobs)) return { error: `run #${run.id} jobs returned no job array` };
+  const total = j.json.total_count;
+  if (!Number.isInteger(total) || total < j.json.jobs.length) return { error: `run #${run.id} jobs returned invalid total_count` };
+  jobs.push(...j.json.jobs);
+  if ((j.json.jobs.length < 100 || page === MAX_PAGES) && (page - 1) * 100 + j.json.jobs.length < total) incompleteRef.v = true;
+  return { done: j.json.jobs.length < 100 || page * 100 >= total };
+}
+
+function jobsPath(runId, page) {
+  return `actions/runs/${runId}/jobs?per_page=100${page === 1 ? "" : `&page=${page}`}`;
+}
+
+function requestJobsMany(pathQsList, request, batch) {
+  if (!batch) return pathQsList.map((p) => request(p));
+  const out = [];
+  for (let off = 0; off < pathQsList.length; off += REQUEST_CONCURRENCY) {
+    const chunk = pathQsList.slice(off, off + REQUEST_CONCURRENCY);
+    if (chunk.length === 1) { out.push(request(chunk[0])); continue; }
+    const urls = chunk.map(urlFor);
+    const got = batch(urls);
+    if (!got) { out.push(...chunk.map((p) => request(p))); continue; }
+    for (let i = 0; i < chunk.length; i++) {
+      const hit = got.get(urls[i]);
+      out.push(hit || { error: "missing batch reply" });
+    }
+  }
+  return out;
+}
+
+/**
+ * Read each run's job pages (serial `request`, or injectable `batch` of full URLs for tests / curl --parallel).
+ * Stops early once a count-locked hold is proven (starvation-only holds keep reading).
+ */
+function fetchExaminedRunJobs(examined, { request, batch, jobs, incompleteRef }) {
+  if (!batch) {
+    for (const run of examined) {
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const r = ingestJobsPage(request(jobsPath(run.id, page)), run, page, jobs, incompleteRef);
+        if (r.error) return r;
+        if (r.done) break;
+      }
+    }
+    return { examined: examined.length };
+  }
+  const pageState = examined.map((run) => ({ run, page: 1, done: false }));
+  while (pageState.some((st) => !st.done)) {
+    const wave = pageState.filter((st) => !st.done && st.page <= MAX_PAGES);
+    const paths = wave.map((st) => jobsPath(st.run.id, st.page));
+    const replies = requestJobsMany(paths, request, batch);
+    for (let i = 0; i < wave.length; i++) {
+      const st = wave[i];
+      const r = ingestJobsPage(replies[i], st.run, st.page, jobs, incompleteRef);
+      if (r.error) return r;
+      if (r.done) st.done = true;
+      else st.page += 1;
+    }
+  }
+  return { examined: examined.length };
+}
+
+/** Sample or batch-fetch per_page=1 job totals for queued runs past the examination cap. */
+function countQueuedRunJobs(queuedSlice, { request, batch, jobs, estimatedRef }) {
+  const ingestOne = (j, run) => {
+    if (j.error) return { error: `run #${run.id} jobs: ${j.error}` };
+    const n = j.json?.total_count;
+    if (!Array.isArray(j.json?.jobs) || !Number.isInteger(n) || n < j.json.jobs.length || (n > 0 && !j.json.jobs.length))
+      return { error: `run #${run.id} jobs returned invalid sample` };
+    if (n > 0) estimatedRef.v = true;
+    const labels = j.json?.jobs?.[0]?.labels || [];
+    const created_at = j.json?.jobs?.[0]?.created_at || run.created_at;
+    for (let i = 0; i < n; i++) jobs.push({ status: "queued", labels, created_at });
+    return { ok: true };
+  };
+  let counted = 0;
+  for (let off = 0; off < queuedSlice.length; off += REQUEST_CONCURRENCY) {
+    const slice = queuedSlice.slice(off, off + REQUEST_CONCURRENCY);
+    const paths = slice.map((run) => `actions/runs/${run.id}/jobs?per_page=1`);
+    const replies = requestJobsMany(paths, request, batch);
+    for (let i = 0; i < slice.length; i++) {
+      const r = ingestOne(replies[i], slice[i]);
+      if (r.error) return { error: r.error, counted };
+      counted += 1;
+    }
+  }
+  return { counted };
+}
+
 /** The one verdict line (`= queue ok|hold (...)`). */
 export function reportLine(v) {
   const counted = v.runsCounted ? `, ${v.runsCounted} queued runs counted by job total` : "";
@@ -211,14 +304,19 @@ export function reportLine(v) {
  * Live runs (queued/in_progress/pending; paged, deduped)
  * → `maxRuns` sampled round-robin by status, up to `maxCounted` further QUEUED runs
  * counted by jobs total_count → verdict. Injectable `request` for tests.
- * @param {{ request?: typeof api, maxRuns?: number, maxCounted?: number, now?: () => number }} [opts]
+ * @param {{ request?: typeof api, batch?: (urls: string[]) => Map<string, { json?: any, cached?: boolean }>|null, maxRuns?: number, maxCounted?: number, now?: () => number }} [opts]
  */
 export function measure(opts = {}) {
   const request = opts.request || api;
+  const batch = opts.batch !== undefined ? opts.batch
+    : opts.request ? null
+    : (urls) => batchGet(urls, { pool: REQUEST_CONCURRENCY });
   const maxRuns = opts.maxRuns ?? MAX_RUNS;
   const maxCounted = opts.maxCounted ?? MAX_COUNTED;
+  const nowMs = (opts.now || Date.now)();
   const runs = new Map();
-  let incomplete = false, estimated = false;
+  const incompleteRef = { v: false };
+  const estimatedRef = { v: false };
   for (const status of RUN_STATUSES) {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const r = request(`actions/runs?status=${status}&per_page=100&page=${page}`);
@@ -228,10 +326,10 @@ export function measure(opts = {}) {
       const total = r.json.total_count;
       if (!Number.isInteger(total) || total < list.length) return { error: `runs (${status}) returned invalid total_count` };
       for (const run of list) {
-        if (!run || !Number.isInteger(run.id)) { incomplete = true; continue; }
+        if (!run || !Number.isInteger(run.id)) { incompleteRef.v = true; continue; }
         if (!runs.has(run.id)) runs.set(run.id, { ...run, status });
       }
-      if ((list.length < 100 || page === MAX_PAGES) && (page - 1) * 100 + list.length < total) incomplete = true;
+      if ((list.length < 100 || page === MAX_PAGES) && (page - 1) * 100 + list.length < total) incompleteRef.v = true;
       if (list.length < 100 || page * 100 >= total) break;
     }
   }
@@ -242,37 +340,16 @@ export function measure(opts = {}) {
   }
   const examined = ordered.slice(0, maxRuns);
   const jobs = [];
-  for (const run of examined) {
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const j = request(`actions/runs/${run.id}/jobs?per_page=100${page === 1 ? "" : `&page=${page}`}`);
-      if (j.error) return { error: `run #${run.id} jobs: ${j.error}` };
-      if (!Array.isArray(j.json?.jobs)) return { error: `run #${run.id} jobs returned no job array` };
-      const total = j.json.total_count;
-      if (!Number.isInteger(total) || total < j.json.jobs.length) return { error: `run #${run.id} jobs returned invalid total_count` };
-      jobs.push(...j.json.jobs);
-      if ((j.json.jobs.length < 100 || page === MAX_PAGES) && (page - 1) * 100 + j.json.jobs.length < total) incomplete = true;
-      if (j.json.jobs.length < 100 || page * 100 >= total) break;
-    }
-  }
-  // Past the cap: a QUEUED run's jobs are all waiting, so its jobs total is the
-  // count (an upper bound if one started since); the sampled job names the OS.
-  let counted = 0;
-  for (const run of ordered.slice(maxRuns).filter((r) => QUEUED_RUN.has(r.status)).slice(0, maxCounted)) {
-    const j = request(`actions/runs/${run.id}/jobs?per_page=1`);
-    if (j.error) return { error: `run #${run.id} jobs: ${j.error}` };
-    const n = j.json?.total_count;
-    if (!Array.isArray(j.json?.jobs) || !Number.isInteger(n) || n < j.json.jobs.length || (n > 0 && !j.json.jobs.length))
-      return { error: `run #${run.id} jobs returned invalid sample` };
-    // One sampled OS cannot prove a mixed run has spare Linux capacity.
-    if (n > 0) estimated = true;
-    const labels = j.json?.jobs?.[0]?.labels || [];
-    const created_at = j.json?.jobs?.[0]?.created_at || run.created_at;
-    for (let i = 0; i < n; i++) jobs.push({ status: "queued", labels, created_at });
-    counted++;
-  }
+  const examinedRes = fetchExaminedRunJobs(examined, { request, batch, jobs, incompleteRef });
+  if (examinedRes.error) return { error: examinedRes.error };
+  const runsExamined = examinedRes.examined ?? examined.length;
+  const countedRes = countQueuedRunJobs(ordered.slice(maxRuns).filter((r) => QUEUED_RUN.has(r.status)).slice(0, maxCounted),
+    { request, batch, jobs, estimatedRef });
+  if (countedRes.error) return { error: countedRes.error };
+  const counted = countedRes.counted;
   const trainRuns = [...runs.values()].filter((r) => TRAIN_BRANCH.test(r.head_branch || "")).length;
-  const v = evaluate(countJobs(jobs), { runsExamined: examined.length, runsCounted: counted, runsLive: runs.size, trainRuns, incomplete, estimated, now: (opts.now || Date.now)() });
-  return { at: new Date((opts.now || Date.now)()).toISOString(), ...v, line: reportLine(v) };
+  const v = evaluate(countJobs(jobs), { runsExamined, runsCounted: counted, runsLive: runs.size, trainRuns, incomplete: incompleteRef.v, estimated: estimatedRef.v, now: nowMs });
+  return { at: new Date(nowMs).toISOString(), ...v, line: reportLine(v) };
 }
 
 // Optional browser groups and new workers leave room for land and Pages jobs.
@@ -419,13 +496,13 @@ export async function waitForOk({ minutes, intervalS = WAIT_INTERVAL_S, hysteres
   }
 }
 
-function parseArgs(argv) {
-  const out = { json: false, write: null, push: null, wait: null, interval: WAIT_INTERVAL_S };
+export function parseArgs(argv) {
+  const out = { json: false, write: null, push: null, wait: null, interval: WAIT_INTERVAL_S, intervalSet: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") out.json = true;
     else if (a === "--wait") { const n = Number(argv[++i]); if (!(n > 0)) return { error: "--wait needs a number of minutes > 0" }; out.wait = n; }
-    else if (a === "--interval") { const n = Number(argv[++i]); if (!(n >= 10)) return { error: "--interval needs seconds ≥ 10" }; out.interval = n; }
+    else if (a === "--interval") { out.intervalSet = true; const n = Number(argv[++i]); if (!(n >= 10)) return { error: "--interval needs seconds ≥ 10" }; out.interval = n; }
     else if (a === "--push") { if (argv[i + 1] === undefined) return { error: "--push needs the push command" }; out.push = argv[++i]; }
     else if (a === "--write") out.write = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : DEFAULT_OUT;
     else return { error: `unknown arg: ${a}` };
@@ -452,6 +529,10 @@ Exit 0 = ok or hold (never blocks), 2 = bad args, 3 = API/token.`);
   }
   const args = parseArgs(argv);
   if (args.error) { console.error(`queue-depth: ${args.error}`); process.exit(2); }
+  if (args.intervalSet && args.wait == null) {
+    console.error("queue-depth: --interval is only valid with --wait");
+    process.exit(2);
+  }
   if (args.push !== null) {
     const cur = gitTry(["branch", "--show-current"], { cwd: ROOT });
     const p = pushVerdict(args.push, cur);
