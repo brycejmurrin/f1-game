@@ -3219,6 +3219,19 @@
         <button id="rs-preset-endurance" type="button" class="preset-btn" data-rs-preset="endurance">ENDURANCE<small>25 laps, changing weather at dusk</small></button>
       </div>
       <button id="rs-pocket" type="button" class="preset-btn" aria-pressed="false" hidden>POCKET WEEKEND<small>1-lap quali, sprint, short GP</small></button>
+      <!-- CAR MODEL is reserved here, not added by the car-studio import, so LAPS never jumps when it lands (#13203).
+           car-studio/garage.mjs swaps in the live tile row (same markup, SettingRow.tiles); a failed import leaves
+           this F1 row, disabled. tests/unit/phone-shipped-defaults.test.mjs pins the match. -->
+      <div id="rs-model" data-tiles>
+        <span class="tune-label" id="rs-model-label">CAR MODEL</span>
+        <div id="rs-model-group" role="radiogroup" aria-labelledby="rs-model-label" aria-describedby="rs-model-help">
+          <button type="button" role="radio" aria-checked="true" data-value="" tabindex="-1" disabled><b>F1</b><small>8 speeds · hybrid</small></button>
+          <button type="button" role="radio" aria-checked="false" data-value="F2" tabindex="-1" disabled><b>F2</b><small>Turbo · late brakes</small></button>
+          <button type="button" role="radio" aria-checked="false" data-value="F3" tabindex="-1" disabled><b>F3</b><small>Light · high revs</small></button>
+          <button type="button" role="radio" aria-checked="false" data-value="GT" tabindex="-1" disabled><b>GT</b><small>Heavy · brake early</small></button>
+        </div>
+        <p id="rs-model-help" class="adv-help" aria-live="polite"><span>F1 · 8 speeds · Hybrid boost and active aero.</span></p>
+      </div>
       <div id="rs-laps" class="set-row" role="group" aria-labelledby="rs-laps-label">
         <span class="tune-label" id="rs-laps-label">LAPS</span>
         <div>

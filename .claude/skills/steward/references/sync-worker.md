@@ -43,5 +43,9 @@ CI on your push is red and `needs-sync` does not read `stale-red` (name the fail
 - No subscription and no `send_later`: `unsubscribe_pr_activity` each PR after its push's draft run starts; CI on a
   `land` PR is the PR sentinel's, and the next `SYNC #<n>` message is what wakes you.
 - No reading ahead: no board sweep, no PR you were not sent. An idle turn ends at once.
+- Lifetime: you end when your queue drains. Once the last PR you were sent ends at `UNOWNED` or `HANDBACK` and no
+  `SYNC #<n>` is waiting, report `RETIRING <session id>` and end; never idle past 1 h waiting for one. The
+  orchestrator launches a fresh sync worker for the next need (retro #13080 R7: one sync worker lived 20 h, 81 turns,
+  four cache rebuilds after idle gaps, and ended with unpushed work).
 - `STOP AT` reached: finish the PR in hand, report `RETIRING <session id>`, and end; the orchestrator launches the next
   wave's sync worker on its next sync need.

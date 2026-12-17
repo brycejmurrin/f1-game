@@ -305,6 +305,11 @@ test("pre-push refuses a push over another author's fresh commits; own, old, fir
     assert.equal(r.status, 1, "a foreign fresh commit refuses the push: " + r.stderr);
     assert.match(r.stderr, /another author/);
     assert.match(r.stderr, /theirs/);
+    assert.equal(/stand down and report/.test(r.stderr), true, r.stderr);
+    assert.equal(/APEX_FOREIGN_PUSH_OK/.test(r.stderr), false, r.stderr);
+    const hookSrc = fs.readFileSync(path.join(ROOT, ".githooks/pre-push"), "utf8");
+    assert.equal(/APEX_FOREIGN_PUSH_OK=1/.test(hookSrc), false, "the hook does not advertise the override");
+    assert.equal(/\$\{APEX_FOREIGN_PUSH_OK:-}/.test(hookSrc), true, "the human-only override still gates the check");
     assert.equal(push({ APEX_FOREIGN_PUSH_OK: "1" }).status, 0, "the owner's acknowledgement pushes once");
     // (each "pushed" marker below follows an own commit: a no-op ref update writes no reflog entry)
     // outside the window it is history, not news: a foreign commit dated three days ago
