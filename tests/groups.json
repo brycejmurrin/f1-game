@@ -3326,6 +3326,7 @@
         "tests/unit/net-ice-fetch-checks.test.mjs",
         "tests/unit/net-lobby-friend-quali.test.mjs",
         "tests/unit/net-lobby-lifecycle.test.mjs",
+        "tests/unit/net-lobby-rendezvous.test.mjs",
         "tests/unit/net-nostr-sockets.test.mjs",
         "tests/unit/net-peer-handlers.test.mjs",
         "tests/unit/net-qr.test.mjs",
