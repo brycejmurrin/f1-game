@@ -178,3 +178,14 @@ test("a personal circuit photo wins over srcset and reverts without flashing ano
   assert.equal(p.img.src, "assets/stills/monza.webp");
   assert.equal(p.attr("srcset"), p.stillSrcset("monza", null));
 });
+
+test("the card shows a circuit photo up to PhotoLibrary.trackPhoto's 84000-char write cap (#12913)", () => {
+  const photo = (n) => "data:image/jpeg;base64," + "a".repeat(n - 23);
+  let image = photo(84000);
+  const p = picker(null, { getItem: k => k === "apex26.trackPhoto.austria" ? image : null });
+  p.showStill({ id: "austria" });
+  assert.equal(p.img.src, image, "the largest still trackPhoto writes is shown");
+  image = photo(84001);
+  p.showStill({ id: "spa" }); p.showStill({ id: "austria" });
+  assert.equal(p.img.src, "assets/stills/austria.webp");
+});

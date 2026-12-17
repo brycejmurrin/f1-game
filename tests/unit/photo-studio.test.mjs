@@ -2535,7 +2535,7 @@ test("a full device keeps the old circuit photo and reports the failure", async 
   b.api.open();
   await b.api.capture();
   b.dom.byId("ps-track-photo").click();
-  assert.equal(b.dom.byId("ps-message").textContent, "Circuit image could not be updated. Restore another circuit image to free space.");
+  assert.equal(b.dom.byId("ps-message").textContent, "Circuit image could not be updated: device storage is full. Clearing a menu background frees the most space.");
   assert.equal(b.storage.get("apex26.trackPhoto.monza"), "previous");
   assert.deepEqual(queued, [], "a refused cosmetic write never enters the save retry queue");
 });
@@ -2601,6 +2601,56 @@ test("circuit stills leave space for the next career save including unrelated or
   assert.equal(data.has("apex26.trackPhoto.monza"), false);
   assert.equal(data.get("apex26.trackPhoto.spa"), photo);
   assert.equal(data.get("other-app").length, 500000);
+});
+
+// #12913: a 3x iPhone still (2556×1179) encodes over the 84000-char cap at the first steps.
+// The fake JPEG grows with pixel count and quality, like a detailed race frame.
+function trackLibrary(entries = [], throwAbove = Infinity) {
+  const data = new Map(entries), steps = [];
+  const document = { createElement: () => {
+    const el = { width: 0, height: 0, getContext: () => ({ drawImage: () => {} }) };
+    el.toDataURL = (_type, q) => { if (el.width > throwAbove) throw new Error("canvas memory"); steps.push([el.width, el.height, q]); return "data:image/jpeg;base64," + "a".repeat(Math.round(el.width * el.height * q * 0.3)); };
+    return el;
+  } };
+  const localStorage = { get length() { return data.size; }, key: i => [...data.keys()][i], getItem: k => data.get(k),
+    setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+  const ctx = vm.createContext({ document, localStorage, PhotoStudio: { TRACK_PHOTO: "apex26.trackPhoto." } });
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  return { L: ctx.PhotoLibrary, data, steps };
+}
+const iphone = { tagName: "CANVAS", width: 2556, height: 1179 };
+
+test("a 2556×1179 capture downscales, then stores as a circuit image on a fresh profile (#12913)", () => {
+  const { L, data, steps } = trackLibrary();
+  assert.equal(L.trackPhoto({ id: "austria" }, iphone), true);
+  const photo = data.get("apex26.trackPhoto.austria");
+  // The Circuit Select card (select-screen.js showStill) shows only a JPEG data URL up to 84000 chars.
+  assert.equal(photo.slice(0, 23), "data:image/jpeg;base64,");
+  assert.ok(photo.length <= 84000, `stored ${photo.length} chars`);
+  assert.ok(steps.length > 1, "the first step was too large, so it stepped down");
+  assert.equal(steps[0][0], 1280);
+  assert.ok(steps.at(-1)[0] < 1280);
+  assert.equal(L.trackPhoto({ id: "austria" }), true);
+});
+
+test("circuit image failures name the real cause (#12913)", () => {
+  // Other circuit stills fill the 1M collection: restoring one is the cure.
+  const circuits = trackLibrary([["apex26.trackPhoto.spa", "x".repeat(999990)]]);
+  assert.equal(circuits.L.trackPhoto({ id: "austria" }, iphone), "circuits");
+  assert.equal(circuits.data.has("apex26.trackPhoto.austria"), false);
+  // Menu backgrounds and saves fill the origin budget with no other circuit still: not "restore another circuit".
+  const storage = trackLibrary([["apex26.photoBackground", "b".repeat(1400000)], ["apex26.photoBackground.portrait", "p".repeat(600000)]]);
+  assert.equal(storage.L.trackPhoto({ id: "austria" }, iphone), "storage");
+  // A replacement reuses its own slot, so a single full-size still never blocks itself.
+  const own = trackLibrary([["apex26.trackPhoto.austria", "x".repeat(84000)]]);
+  assert.equal(own.L.trackPhoto({ id: "austria" }, iphone), true);
+});
+
+test("a canvas-memory throw at a large step still tries the smaller steps (#12913)", () => {
+  // The fake encoder throws above 1000 px, as an iOS canvas-memory limit would.
+  const { L, data } = trackLibrary([], 1000);
+  assert.equal(L.trackPhoto({ id: "austria" }, iphone), true);
+  assert.ok(data.get("apex26.trackPhoto.austria").length <= 84000);
 });
 
 test("PhotoLibrary averages RGB on the final sample and keeps that frame's alpha", () => {
