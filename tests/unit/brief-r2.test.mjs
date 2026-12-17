@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned,
-  carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE } from "../../tools/ci/brief.mjs";
+  carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE, handoverList, HANDOVER_FILE, GUARD_LINE } from "../../tools/ci/brief.mjs";
+import { parseSentinelBlock } from "../../tools/ci/pr-line.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 9001, role: "worker", task: "fix the thing", scope: "one PR", owned: ["tools/ci/brief.mjs"],
@@ -132,4 +133,47 @@ test("withDomainSkills appends to a PR worker's skills only; render warns when t
   assert.equal(domainSkillWarning(r.spec), null);
   assert.deepEqual(withDomainSkills({ ...s, kind: "TASK", slug: "x" }).added, [], "a TASK edits by its own brief");
   assert.deepEqual(withDomainSkills({ ...s, readOnly: true }).added, []);
+});
+
+// brief.mjs handover (#13081 A-R9, #13080 B-R6): a rotating sentinel's subscription list is the newest #1780
+// ```sentinel block minus the poll-only PRs, written as watch.txt lines.
+const FENCE = "```";
+const block = (watch) => `${FENCE}sentinel\nsession: session_S\nat: 2026-12-17T09:00Z\nwatch: ${watch}\n${FENCE}`;
+
+test("handoverList drops poll-only PRs and keeps numeric order and sha8", () => {
+  const s = parseSentinelBlock(block("#12000@aaaaaaaa #11958@bbbbbbbb #12001@cccccccc"));
+  const h = handoverList(s, ["#11958"]);
+  assert.deepEqual(h.entries, [[12000, "aaaaaaaa"], [12001, "cccccccc"]]);
+  assert.deepEqual(h.skipped, [11958]);
+  assert.equal(h.text, "#12000 aaaaaaaa\n#12001 cccccccc\n");
+});
+
+test("handoverList of an empty block is an empty file", () => {
+  const h = handoverList(parseSentinelBlock(block("none")));
+  assert.deepEqual(h.entries, []);
+  assert.equal(h.text, "");
+});
+
+test("main handover writes the list to the default file and names the skipped PRs", () => {
+  const writes = {}, out = [];
+  const api = (p) => (p === "issues/1780"
+    ? { json: { comments: 2 } }
+    : { json: [{ user: { login: "brycejmurrin" }, body: block("#12000@aaaaaaaa #11958@bbbbbbbb") }, { user: { login: "brycejmurrin" }, body: "no block" }] });
+  const code = main(["handover", "--poll-only", "11958"], { api, log: (x) => out.push(x), write: (f, t) => { writes[f] = t; } });
+  assert.equal(code, 0);
+  assert.equal(writes[HANDOVER_FILE], "#12000 aaaaaaaa\n");
+  assert.equal(out[0], "= brief handover 1 PR(s) → scratch/sentinel/handover.txt (the session_S block at 2026-12-17T09:00Z); poll-only, never subscribed: #11958");
+});
+
+test("main handover: no block is cannot-judge (exit 3), a bad --poll-only is usage (exit 2)", () => {
+  const out = [];
+  const none = (p) => (p === "issues/1780" ? { json: { comments: 1 } } : { json: [{ user: { login: "brycejmurrin" }, body: "x" }] });
+  assert.equal(main(["handover"], { api: none, log: (x) => out.push(x), write: () => assert.fail("no write") }), 3);
+  assert.equal(main(["handover", "--poll-only", "abc"], { api: none, log: () => {}, write: () => assert.fail("no write") }), 2);
+});
+
+test("C-R6 (D-084): an editing worker brief carries the GUARD PATHS route; a read-only TASK does not", () => {
+  assert.ok(lines(renderBrief(SPEC)).includes(GUARD_LINE));
+  const survey = renderBrief({ ...SPEC, kind: "TASK", number: undefined, slug: "hunt-x", owned: [], readOnly: true, role: "hunter" });
+  assert.ok(!lines(survey).includes(GUARD_LINE));
 });

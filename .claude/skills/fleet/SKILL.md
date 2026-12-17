@@ -51,6 +51,8 @@ to the orchestrator, which decides it or relays it.
 Edit only the brief's OWNED paths; FORBIDDEN binds even inside OWNED. OWNED holds the unit test the Done-when names
 (the rule's home: orchestrator-brief §Before launching). A change that needs a path outside OWNED is a report line
 (`blocked` or a scope note), never a silent edit. A read-only role's OWNED is `none`: no commit, no branch, no stash.
+A guard file (a hook, settings, `.githooks/`, `tools/hooks/`) is never edited by a fleet session: it goes to the
+orchestrator as the brief's `GUARD PATHS:` patch (D-084; orchestrator-brief §Before launching).
 
 ## Report lines
 

@@ -36,6 +36,15 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 - `transcripts`: pages come only through `list_events` (the MCP tool), so save them first. Delegate the page reads
   to agent `session-reader` with `ask: audit`. Pass it each session's `get_session` `created_at`, `updated_at` and
   cost. A `MISATTRIBUTED` session (exit 3) is reported as unread, never as data.
+- **`list_events` misattribution** (#13081 A-R11, platform side): on an archived session `list_events` can return
+  another session's events (14 of 71 sessions, 20%, in one 48 h retro; the pages carried a live orchestrator's id
+  past the session's end), and `before_id` paging can fail with `Invalid before_id`. `retro-stats transcripts` keeps
+  the clean prefix (the pages up to the first one that fails attribution) and prints `= read k/N pages … PARTIAL`, so read the session from those
+  and report the rest as unread; read archived sessions soon after they end, and never page past an `Invalid
+  before_id`. Report the rate as the retro's read share; the done-when is ≥ 95% of sessions read.
+- **Waits by cause:** `session-transcript.mjs --tally waits` splits main-thread gaps of 3 min or more by what ended
+  them (pr-wake, floor, needs-decision, sleep, timer, message, background, tool, user); quote its line, never a
+  hand classifier.
 
 ## Report
 
