@@ -5,6 +5,9 @@ description: "Use when you own a PR at any stage: launched on an issue or `CONTI
 
 # Steward — one PR, from launch to landed
 
+## Contents
+Lane · Forms (copy-ready claim, adopt, lease, hand-off, ask) · Open · Push · Red · Land · After land · CI · Gotchas · References
+
 You are one session with one task and one PR. Keep all state on GitHub: issues are tasks, labels are state, the PR
 is the work and the report, comments are the only record. Nobody reads your chat, and the next owner starts from
 GitHub alone. AGENTS.md (rules 3, 4, 8, 9, 12, 13 and §Coordination) binds beside this skill; this skill adds only
@@ -33,9 +36,10 @@ The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`r
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
 
-1. **Claim first, before any edit** (#12321): no open PR on the issue from any host (`pr-board.mjs --json`) and not
-   fixed on the tip (§Lane 4), then comment `claims #<n> — <host>:<session id>` and add `claimed`; `open-pr.mjs`'s
-   claim refusal is the backstop. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
+1. **Claim first, before any edit** (#12321): not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>`
+   (§Forms), never a hand comment + label pair. It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3)
+   and another branch's open PR closing the issue, with nothing written; else it posts `claims #<n> — <owner>` and adds
+   `claimed`. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
    issue per call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, several
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
@@ -57,6 +61,25 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
 7. **End at `land`** (§Land): stop watching the PR first, then `ship-pr --apply --unsubscribed --handoff`
    (§Land 2, 4). Cancel any check-in you armed and end the turn. A red or conflict after that belongs to a fresh
    `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour re-reads its whole context.
+
+## Forms
+
+Copy these; never read `gh-body.mjs --help` for them (retro #13082: 60 reads in ~50 sessions). Each is one call,
+pre-approved in `.claude/settings.json`; never hand-roll its comment with `gh api` (the classifier denies that).
+
+```sh
+node tools/ci/claim.mjs <n>                                       # claim an issue: checks, claims comment, claimed label
+node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h             # adopt a PR: lease, then the adopts comment
+node tools/ci/gh-body.mjs --pr <n> --lease 4h --head              # renew your lease, head: = HEAD
+node tools/ci/gh-body.mjs --pr <n> --set "next: <step>"           # a Hand-off line (repeatable, one PATCH)
+node tools/ci/gh-body.mjs --pr <n> --tick "<prefix>" --evidence "<sha8>: <verdict>"   # tick a Plan item
+node tools/ci/gh-body.mjs --release --pr <n> --why "<what is left>"   # hand back at a park (then add needs-owner)
+gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=needs-decision"   # ask: the label, then
+node tools/ci/gh-post.mjs --pr <n> --body-file <abs path>         #   one comment: options, your pick, the decision: line
+```
+
+Off Claude, `claim.mjs` and `--adopt` take `--owner <host>:<id>` and `--footer <host>`. The landing hand-off is
+`ship-pr --handoff` (§Land 4).
 
 ## Open
 
