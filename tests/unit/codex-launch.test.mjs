@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import path from "node:path";
 import { main, launchRefusal, taskIdOf, taskUrlOf, admitFromBoard, branchFor, parseJson, claimBody, receiptBody, releaseBody, defaultBrief, calls as CALLS, shellLine } from "../../tools/ci/codex-launch.mjs";
 
@@ -39,7 +40,7 @@ function rig({ issue = {}, comments = [], prs = [], codexExit = "" } = {}) {
   const fixture = path.join(dir, "fx.json"), log = path.join(dir, "calls.log");
   fs.writeFileSync(fixture, JSON.stringify({ issue: { number: 5, title: "Fix the thing", state: "open", labels: [{ name: "ready" }], ...issue }, comments, prs }));
   fs.writeFileSync(log, "");
-  const env = { ...process.env, GH_BIN: gh, CODEX_BIN: codex, STUB_LOG: log, STUB_FIXTURE: fixture, STUB_CODEX_OUT: URL, STUB_CODEX_EXIT: codexExit };
+  const env = cleanEnv({ GH_BIN: gh, CODEX_BIN: codex, STUB_LOG: log, STUB_FIXTURE: fixture, STUB_CODEX_OUT: URL, STUB_CODEX_EXIT: codexExit });
   const lines = [];
   return {
     env,
