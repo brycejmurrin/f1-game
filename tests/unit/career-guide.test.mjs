@@ -263,6 +263,18 @@ test("#12869 R8: with twelve real teams the guide and both MY TEAM blurbs say th
 });
 
 // #12869 R9: a legacy tally without starts is labelled an estimate, not a fact.
+test("#12869 R9: live starts stay exact when no closed seasons recorded starts", () => {
+  const career = Object.assign(hubCareer(), {
+    tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
+    results: [{ p: 5 }, { p: 8 }],
+    history: [],
+  });
+  const h = loadCareerUi({ career, state: hubState() });
+  h.Career.setCareer(career);
+  h.ui.openHistory();
+  assert.equal(rowValue(h.$("ch-body"), "Race starts"), "2");
+});
+
 test("#12869 R9: legacy tally without starts shows an estimated race-start count", () => {
   const career = Object.assign(hubCareer(), {
     tally: { seasons: 3, wins: 2, podiums: 5, titles: 0, cTitles: 0, pts: 90 },
