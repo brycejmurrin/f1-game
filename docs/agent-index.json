@@ -2760,6 +2760,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/camera/cockpit-class.js",
+      "global": "CockpitClass",
+      "roster": "LAZY_CAM_EDITOR"
+    },
+    {
       "path": "js/camera/cockpit-finishes.js",
       "global": "CockpitFinishes",
       "roster": "tag"
