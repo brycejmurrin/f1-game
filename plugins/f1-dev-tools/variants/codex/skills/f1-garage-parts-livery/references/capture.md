@@ -2,7 +2,7 @@
 
 Check [host readiness](../../f1-dev-tools/references/host.md), revision and browser occupancy. For a hosted plan call `apex_garage_plan` with `{"team":"mclaren","frames":["spineTop","spineSide"],"maxShots":2,"budgetSeconds":180,"outputLevel":"compact"}`. Verify planOnly, withinBudget and both station names. A plan contains no screenshots.
 
-For local work read `.claude/skills/garage-parts-livery/references/shot-cli.md`. Preview one of the following commands from the checkout. Choose a fresh output directory, inspect teams, cameras and budget, then remove `--plan` for a single parent-owned run.
+For local work read `.claude/skills/garage-parts-livery/references/shot-cli.md`. Preview a command below (fresh output directory; check teams, cameras, budget), then drop `--plan` for one parent-owned run.
 
 ## Inspect paint from two angles
 
@@ -20,4 +20,4 @@ node tools/shot/garage-angles.mjs --team=mclaren,ferrari --station=spineSide --b
 
 ## Inspect results
 
-Require exit zero and one image per planned combination. Match each angles JSON entry’s observedTeam, renderer.backend, camera and pixel dimensions to the plan. Check readiness.shown reaches the required generation. Inspect for blank frames, cropping and obscured letters. Compare the same station across builds in the [same environment](https://playwright.dev/docs/test-snapshots). Check another angle of the same surface before blaming the texture. The oracle estimates geometry occlusion and cannot establish legibility. Report revision, command, observations, warnings and evidence paths.
+Require exit zero and one image per planned combination. Match each angles JSON entry’s observedTeam, renderer.backend, camera and pixel dimensions to the plan. Check readiness.shown reaches the required generation. Inspect for blank frames, cropping and obscured letters. Compare the same station across builds in the [same environment](https://playwright.dev/docs/test-snapshots). Check another angle of the surface before blaming the texture. The oracle estimates occlusion, not legibility. Report revision, command, observations, warnings and evidence paths. Before merging a visual change, show the owner one gallery whose shots visibly differ.
