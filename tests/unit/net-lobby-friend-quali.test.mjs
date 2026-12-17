@@ -510,6 +510,18 @@ test("friend quali: after the bounded wait TO THE GRID opens (NO LAP FROM THEM)"
   assert.equal(q.driven(70).has("bravo:1"), false);
 });
 
+test("friend quali: the rival's live row ages on the injected clock, not performance.now (#12892)", () => {
+  const { q, btn, tick } = timedQualiNet([{ team: "bravo", driver: 1 }]);
+  q.arm(() => {});
+  q.markDone();
+  q.onPeerQualiLive({ driverId: "bravo:1", t: 65.4, frac: 0.8 });
+  assert.match(btn.textContent, /65\.4…$/, "a fresh live lap shows its running time");
+  tick(2900);
+  assert.match(btn.textContent, /65\.4…$/, "still inside the 3 s window on the fake clock");
+  tick(600);
+  assert.equal(btn.textContent, "WAITING FOR THEIR LAP…", "3.5 s of fake clock drops the stale live row");
+});
+
 test("friend quali: a late real lap after the cap still replaces the empty seat", () => {
   const { q, btn, tick } = timedQualiNet([{ team: "bravo", driver: 1 }]);
   q.arm(() => {});

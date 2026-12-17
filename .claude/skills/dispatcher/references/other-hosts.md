@@ -1,6 +1,6 @@
 # Orchestrating independent sessions from Codex or Cursor
 
-Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Launch Codex work on `codex/<slug>`.
+Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane (`tools/env/codex-setup.sh` fetches it and fast-forwards a clean checkout with no commits of its own). If HEAD is still behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Before a claim, check the board (`pr-board.mjs --brief`, `ready-sweep.mjs --claims`): one live owner per PR. Launch Codex work on `codex/<slug>`.
 
 Read when the orchestrator is a Codex thread or a Cursor agent, for example because the Claude tokens ran out. Those
 hosts coordinate independent sessions through GitHub. The issue comment carries the brief, the PR Plan and Hand-off
@@ -122,8 +122,10 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
 - Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
   `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
 - Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,
-  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child. For read-only work,
-  give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
+  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child; it has no
+  `node_modules` until its first commit, so borrow the main checkout's first:
+  `[ -e node_modules ] || ln -s "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/node_modules" node_modules`.
+  For read-only work, give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
   Floors run in series on Codex; the semaphore queues the rest (`tooling-fast.mjs` takes one of max(1, cores/2)
   host-wide slots and prints `waiting for a floor slot (k/N busy)` while it queues).
 - Waiting on children follows the [Codex `wait` rule](../../steward/references/host-watch.md#codex-wait-rule):

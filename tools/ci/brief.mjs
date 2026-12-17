@@ -70,6 +70,7 @@
 // session (blockTriggers: a rotated predecessor's routines) and prints them as `candidate`, never `disable` (a block
 // id carries no enabled state); without --sessions it reads scratch/orch/sessions.json when present. A saved
 // `list_triggers {enabled:true}` page is the full test and the only source of `disable` lines.
+// A trigger bound to the newest block's `sentinel:`/`shepherd:` session prints `keep`, never `disable` (#12833 fleetKept).
 // `orchestrator` (#8019 A1) prints the newest ```orchestrator block's session on the Board issue (#1780), then its
 // lineage line: workers message THAT session, never an id copied into their brief (every rotation re-pointed 14-17
 // workers by hand). A brief therefore names no orchestrator session: `render` prints none and `lint` refuses a
@@ -140,7 +141,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -981,6 +982,21 @@ function scopeFor(account, env) {
   return blockScope({ account, env });
 }
 
+/** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the newest block names the
+ *  bound session on its `sentinel:` or `shepherd:` line. Such a session outlives the orchestrator that launched it
+ *  (#12654), so its hourly backstop is never "not the newest orchestrator's"; a trigger bound to an ARCHIVED fleet
+ *  session is dead and stays an act. Pure. @returns {{ acts: object[], kept: object[] }} */
+export function fleetKept(acts, blocks) {
+  const fleet = fleetIds(newestBlock(blocks));
+  const out = { acts: [], kept: [] };
+  for (const a of acts || []) {
+    const role = fleet.get(a.session);
+    if (role && !/^bound to archived session/.test(a.why)) out.kept.push({ ...a, fleet: role });
+    else out.acts.push(a);
+  }
+  return out;
+}
+
 /** The orchestrator's saved sessions (status-board's input), the default --sessions of a bare `reap`. */
 export const REAP_SESSIONS = "scratch/orch/sessions.json";
 /** How far back a bare `reap` reads the block chain for a predecessor's routine triggers. */
@@ -1159,7 +1175,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
     else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
-    const acts = reapActs({ blocks, triggers, sessions });
+    const { acts, kept } = fleetKept(reapActs({ blocks, triggers, sessions }), blocks);
+    // #12833 T4: the sentinel's / shepherd's backstop routine is bound to that fleet session, not the orchestrator.
+    kept.forEach((a) => log(`keep ${a.trigger} — bound to the newest block's ${a.fleet}: ${a.session}`));
     // 2026-12-08: a bare reap re-printed 8 `disable` lines for triggers disabled at 10:25Z and 16:59Z (block ids carry no state).
     acts.forEach((a) => log(derived ? a.line.replace(/^disable /, "candidate ") : a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));

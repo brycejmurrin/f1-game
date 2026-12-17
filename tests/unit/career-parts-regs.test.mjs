@@ -170,7 +170,7 @@ test("#12404 Career.research refuses an era-banned option and keeps the money", 
   Career.engage(true);
   const era = regs.ERAS.find((e) => e.cats.length);
   const banned = regs.bannedIds(era.id);
-  const target = Parts.CATALOG.flatMap((c) => c.options).find((o) => banned.has(o.id) && !o.teams && !o.team && !o.suppliers && !o.supplier);
+  const target = Parts.CATALOG.flatMap((c) => c.options.map((o) => [c, o])).find(([c, o]) => banned.has(regs.banKey(c.id, o.id)) && !o.teams && !o.team && !o.suppliers && !o.supplier)?.[1];
   assert.ok(target, "the era bans a plain catalogue option");
   Parts.setLegality(regs.legalityFor(era.id), era.id);
   assert.equal(Parts.isOptionAvailable(target, null), false, "the option is illegal under " + era.id);

@@ -10,6 +10,9 @@ const NetScan = (function () {
   // decode and no message. After this many CONSECUTIVE rejections (~1.2 s of
   // ticks) the scan drops it and carries on with jsQR (#12493).
   const DETECT_FAILS_BEFORE_FALLBACK = 10;
+  // A detect() that never settles would hold the in-flight gate forever (no
+  // rejection, so no fallback): past this it counts as one failure (#12889).
+  const DETECT_TIMEOUT_MS = 2000;
 
   let loading = null;               // the in-flight script load, shared by callers
 
@@ -87,6 +90,7 @@ const NetScan = (function () {
     let detecting = false;            // one detect() in flight at a time
     let detectFails = 0;              // consecutive detect() rejections this scan
     let fallbackTried = false;        // at most one jsQR swap per scan
+    let detectTimer = null;           // the in-flight detect()'s timeout
 
     // Build the jsQR canvas once; false when the page cannot give a 2D context.
     function ensureCanvas() {
@@ -128,6 +132,7 @@ const NetScan = (function () {
       generation++;
       stopped = true;
       detecting = false;   // an in-flight BarcodeDetector.detect() must not leave the gate stuck
+      if (detectTimer != null) { clearTimeout(detectTimer); detectTimer = null; }
       clearInterval(timer);
       timer = null;
       if (stream) {
@@ -157,10 +162,21 @@ const NetScan = (function () {
         if (detecting) return;                  // never stack detect() calls
         detecting = true;
         const gen = generation, activeDetector = detector, activeVideo = video;
-        Promise.resolve().then(() => {
+        // Race the call against a timer: a hung detect() loses and its late
+        // result is dropped by the race itself, never delivered.
+        let hungTimer = null;
+        const hung = new Promise((_, reject) => {
+          hungTimer = detectTimer = setTimeout(() => reject(new Error("detect timeout")), DETECT_TIMEOUT_MS);
+        });
+        const settle = () => {
+          clearTimeout(hungTimer);
+          if (detectTimer === hungTimer) detectTimer = null;
+        };
+        Promise.race([Promise.resolve().then(() => {
           if (stopped || gen !== generation) return null;
           return activeDetector.detect(activeVideo);
-        }).then((codes) => {
+        }), hung]).then((codes) => {
+          settle();
           // A stopped scan may settle after its replacement has started a new
           // detect(). Only that replacement may release its in-flight guard.
           if (stopped || gen !== generation) return;
@@ -169,7 +185,8 @@ const NetScan = (function () {
           const hit = Array.isArray(codes) && codes.find((c) => c && c.rawValue);
           if (hit) found(gen, hit.rawValue);
         }, () => {
-          // One throw is not a scan failure; a run of them is a dead detector.
+          // One throw (or timeout) is not a scan failure; a run of them is a dead detector.
+          settle();
           if (gen !== generation) return;
           detecting = false;
           if (stopped || detector !== activeDetector) return;

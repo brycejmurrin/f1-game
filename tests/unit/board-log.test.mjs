@@ -2,7 +2,7 @@
 // writes nothing. No network: `api` is a stub client holding the #1780 comments.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, parseArgs, launchRow, appendToBlock, liveBlock } from "../../tools/ci/board-log.mjs";
+import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow } from "../../tools/ci/board-log.mjs";
 import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -117,4 +117,34 @@ test("parallel orchestrators: the live block is this account's newest, never ano
   assert.equal(liveBlock(comments).block.session, "session_theirs", "no scope: the newest of all");
   assert.equal(liveBlock(comments, { key: other, json: j }).block.session, "session_mine");
   assert.equal(liveBlock(comments, { key: j.default, json: j }).block.session, "session_theirs");
+});
+
+// #12833 T5: the readback checks the row, not the byte-exact body it PATCHed.
+test("readbackHasRow: the row on the live block's models: line, whatever GitHub did to the rest of the body", () => {
+  const args = { launch: "10556", model: "inherited", session: "session_01NEW", why: "CI tooling" };
+  const written = appendToBlock(block("session_01B", "2026-12-10T18:00:00Z", "models: #1 sonnet — old (session_01X)"), args).text;
+  assert.equal(readbackHasRow(written, args), true);
+  assert.equal(readbackHasRow(written.replace(/\n/g, "\r\n") + "  \n", args), true, "CRLF and trailing whitespace");
+  const raced = written.replace(/(models: .*)/, "$1; #12000 sonnet — later (session_01Z)");
+  assert.equal(readbackHasRow(raced, args), true, "another row landed after ours");
+  assert.equal(readbackHasRow(block("session_01B", "2026-12-10T18:00:00Z", "models: #1 sonnet — old (session_01X)"), args), false);
+  assert.equal(readbackHasRow(written, { ...args, session: "session_01OTHER" }), false);
+  assert.equal(readbackHasRow("", args), false);
+  assert.equal(readbackHasRow(undefined, args), false);
+});
+
+test("a PATCH whose readback body GitHub normalised still reports appended (#12833 T5)", () => {
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z", "models: #10552 inherited — CI tooling (session_01Y)")]);
+  const api = (p, o = {}) => {
+    const r = s.api(p, o);
+    // GitHub strips the trailing newline/space of a body and another orchestrator row lands right after our PATCH.
+    if (!o.method && /^issues\/comments\//.test(p) && s.patches().length) {
+      return { json: { ...r.json, body: r.json.body.replace(/(models: .*)/, "$1; #9 sonnet — race (session_01R)").trimEnd() + "\r\n" } };
+    }
+    return r;
+  };
+  const out = [];
+  const code = main(ARGS, { api, log: (l) => out.push(l) });
+  assert.equal(code, 0, out.join("\n"));
+  assert.equal(out.at(-1), "= board-log appended — #10556 inherited — CI tooling (session_01NEW) (comment 100)");
 });

@@ -171,14 +171,22 @@ const LobbyRoster = (function () {
   }
 
   // HELLO is stored and relayed to guests: keep only localProfile() fields (+ from/rank).
-  // DRIVER_MAX: LEGENDS lists twelve drivers (js/data/legends.js), so a seat index runs 0..11.
+  // DRIVER_MAX is the wire cap (LEGENDS, the longest roster, seats 0..11). A REAL team bounds
+  // the index by its roster: a seat past it counted as a phantom in heldSeat/peerSeats and
+  // named "—" (#12887). MY TEAM and LEGENDS are the sender's own (local-only) roster, and an
+  // unknown team is not ours to judge: those keep only the cap.
   const TEAM_MAX = 40, DRIVER_MAX = 15, PART_MAX = 64;
+  const seatsOf = (team) => {
+    const t = TEAM_OF({ team });
+    return t && !t.custom && !t.legends && Array.isArray(t.drivers) ? t.drivers.length : DRIVER_MAX + 1;
+  };
   function cleanHello(p) {
     if (!p || typeof p !== "object") return null;
     // Type and length caps (#9204 N3): a peer-written profile is stored and
     // relayed, and a non-integer driver missed its seat (netplay `c.seat ===`).
     const team = typeof p.team === "string" && p.team.length <= TEAM_MAX ? p.team : null;
-    const driver = Number.isInteger(p.driver) && p.driver >= 0 && p.driver <= DRIVER_MAX ? p.driver : null;
+    const driver = Number.isInteger(p.driver) && p.driver >= 0 && p.driver <= DRIVER_MAX
+      && (team === null || p.driver < seatsOf(team)) ? p.driver : null;
     const out = { team, driver, parts: null };
     const liv = cleanLivery(p.liv);
     if (liv) out.liv = liv;

@@ -187,3 +187,38 @@ test("every write after a cached read is seen by the next merge", () => {
   C.bindContext(null);
   C.resetAll(); assert.equal(agree("resetAll").height, 0);
 });
+
+/* CamTune.get() layers array (#12886). get() built a 4-element [track, car, mode, global] array and for-of'd it on every
+ * call; the per-frame rigs reach it through cornerLead / cornerHang once the player tunes those keys. It now walks the
+ * four layers directly. Probe: Array.prototype[Symbol.iterator] inside the VM counts every for-of over an array. */
+function countArrayIters(ctx) {
+  return vm.runInContext(`(function () {
+    const it = Array.prototype[Symbol.iterator]; let n = 0;
+    Array.prototype[Symbol.iterator] = function () { n++; return it.call(this); };
+    return { count: () => n, restore: () => { Array.prototype[Symbol.iterator] = it; } };
+  })()`, ctx);
+}
+
+test("cornerHang with a tuned value reads its layers without building an array (#12886)", () => {
+  const { C, ctx } = load(new Map([["team", 0]]));
+  C.set("chase", "cornerHang", 0.4);
+  assert.ok(Math.abs(C.cornerHang("chase") - 0.4) < 1e-9, "the tuned value resolves");
+  const probe = countArrayIters(ctx);
+  let sum = 0;
+  try {
+    for (let i = 0; i < 1e5; i++) sum += C.cornerHang("chase");
+  } finally { probe.restore(); }
+  assert.equal(probe.count(), 0, `1e5 cornerHang reads iterated ${probe.count()} arrays (a layers array per call before)`);
+  assert.ok(Math.abs(sum / 1e5 - 0.4) < 1e-9);
+});
+
+test("get() keeps track > car > mode > global precedence (#12886)", () => {
+  const disk = new Map([["team", 0]]);
+  const { C, store } = load(disk);
+  assert.equal(C.get("chase", "dist"), 2, "car (mclaren) beats global");
+  store.set("trackId", "monza");
+  assert.equal(C.get("chase", "dist"), 3, "track beats car");
+  assert.equal(C.get("hood", "dist"), 1, "global when no mode/scope layer sets it");
+  C.set("hood", "dist", 5);
+  assert.equal(C.get("hood", "dist"), 5, "mode beats global");
+});

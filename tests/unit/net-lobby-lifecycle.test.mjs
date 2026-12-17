@@ -824,6 +824,43 @@ async function connectedGuest({ teams = TWO_TEAMS, teamIdx = 0, receiveSettings 
   return { h, s: made[0], hellos: () => made[0].sent.filter((m) => m.t === "hello") };
 }
 
+// #12887: els() built a fresh map with one getElementById per node (35) on
+// every call, and renderRoom() runs on every HELLO, READY, SETTINGS and verify
+// tick. The nodes are static shell DOM: looked up once per lobby open.
+test("renderRoom looks each lobby node up once per open, then none (#12887)", async () => {
+  // The id table, before (#12887: `els = () => ({ … $("id") … })`) or after (`EL_IDS = { … }`).
+  const m = SOURCE.match(/const (?:EL_IDS = \{|els = \(\) => \(\{)([\s\S]*?)\n {4}\}/);
+  assert.ok(m, "lobby.js still has its node id table");
+  const table = m[1];
+  const keys = [...table.matchAll(/"([^"]+)"/g)].map((m) => m[1]), ids = [...new Set(keys)];
+  assert.ok(ids.length >= 30, `the lobby node table parsed (${ids.length} ids)`);
+  // say() reads #vs-status and focus code #vsfriend directly, outside els(): not counted.
+  const cached = ids.filter((id) => id !== "vs-status" && id !== "vsfriend");
+  const made = [];
+  const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
+    netSession: fakeNetSession(made), transportStatus: "open" });
+  for (const id of ids) if (!h.elements.has(id)) h.elements.set(id, { id, hidden: true, value: "", textContent: "",
+    focus() {}, setAttribute() {}, removeAttribute() {}, appendChild(n) { return n; }, removeChild(n) { return n; },
+    classList: { toggle() {}, add() {}, remove() {} }, get firstChild() { return null; } });
+  const doc = h.context.document, get = doc.getElementById, seen = new Map();
+  doc.getElementById = (id) => { seen.set(id, (seen.get(id) || 0) + 1); return get(id); };
+  const lookups = (list) => list.reduce((n, id) => n + (seen.get(id) || 0), 0);
+  try {
+    await h.lobby.join();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(made.length, 1, "the guest's session was bound");
+    made[0].deliver("settings", initialGuestSettings());
+    made[0].deliver("hello", { team: "beta", driver: 0, rank: 1 });
+    assert.equal(h.lobby.roomState().open, true, "the room is on screen");
+    const max = keys.filter((id) => cached.includes(id)).length, first = lookups(cached);
+    assert.ok(first > 0 && first <= max, `open + connect + every render: each node looked up once (${first} ≤ ${max})`);
+    seen.clear();
+    for (let i = 0; i < 5; i++) h.lobby.roomChanged("car");
+    assert.equal(lookups(ids), 0, "later renders query no lobby node: " + JSON.stringify([...seen]));
+  } finally { h.lobby.cancel(); doc.getElementById = get; }
+});
+
 // try/finally: a failed assertion must still cancel(), or the lobby's 25 ms
 // pump interval keeps the process alive and a red run reads as a hang.
 test("a guest keeps its seat against a LATER guest relayed onto it", async () => {
