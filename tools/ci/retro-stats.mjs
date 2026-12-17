@@ -15,11 +15,13 @@
 //   node tools/ci/retro-stats.mjs boarding --since <iso> [--save <f>]   # `land` label → the first train PR whose manifest carries the car
 //   node tools/ci/retro-stats.mjs boarding --from <f>   # the same from a --save file (offline, the unit test's shape)
 //   node tools/ci/retro-stats.mjs transcripts <page.txt>... [--created <iso> --updated <iso> [--cost <usd>]]   # ONE session's saved
-//                                                       # list_events pages: summary + tools, bash, denials, skills, agents tallies
+//                                                       # list_events pages (newest first): summary + tools, bash, denials, skills, agents,
+//                                                       # waits-by-cause tallies; with --created, a page that is another session's ends the
+//                                                       # read there (the clean prefix) and `= read k/N pages` reports the share
 //   add --json to any subcommand for the rows instead of the text.
 //
 // conflicts without --ref compares origin/<deploy> with `git ls-remote` first: a lag refuses (exit 1) naming the fetch.
-// Exit: 0 printed, 1 unreadable input, a failed fetch or a stale origin/<deploy>, 2 usage, 3 a transcript page is another session's (MISATTRIBUTED).
+// Exit: 0 printed, 1 unreadable input, a failed fetch or a stale origin/<deploy>, 2 usage, 3 not even the first transcript page is the session's (MISATTRIBUTED).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -27,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { api, DEPLOY } from "./github-api.mjs";
 import { trainManifest, TRAIN_PREFIX } from "./merge-train.mjs";
-import { extractPage, parseJson, normalize, summarize, summaryLine, reconcileAttribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents }
+import { extractPage, parseJson, normalize, summarize, summaryLine, reconcileAttribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents, waitRows, renderWaits }
   from "./session-transcript.mjs";
 
 // ---- shared ---------------------------------------------------------------------------------------------
@@ -177,16 +179,42 @@ export function fetchBoarding(since, get = api) {
 
 // ---- transcripts ----------------------------------------------------------------------------------------
 
-/** One session's saved pages → the summary line and the five tallies, or {misattributed}. Pure but for nothing. */
+/** #13081 A-R11: list_events on an archived session can hand back another session's events past some page (14 of 71
+ *  sessions, 20%, plus "Invalid before_id"). The pages, in the order saved (newest first, as list_events pages back),
+ *  are kept up to the first one whose addition fails attribution: the clean prefix. Returns { events, read, total,
+ *  readEvents, totalEvents, why } (`why`: the first bad page's reasons; read 0 = nothing attributable). Pure. */
+export function cleanPrefix(pages, session) {
+  const totalEvents = pages.reduce((s, p) => s + p.length, 0);
+  let kept = [], read = 0, why = null;
+  for (const page of pages) {
+    const r = reconcileAttribution([...kept, ...page], session);
+    if (!r.ok) { why = r.why; break; }
+    kept = r.events;
+    read++;
+  }
+  const readEvents = pages.slice(0, read).reduce((s, p) => s + p.length, 0);
+  return { events: kept, read, total: pages.length, readEvents, totalEvents, why };
+}
+/** The read-share line: `= read k/N pages · e/t events (p%)`, plus the first bad page's reason when short. Pure. */
+export function readShareLine({ read, total, readEvents, totalEvents, why }) {
+  const share = totalEvents ? Math.round((readEvents / totalEvents) * 100) : 100;
+  return `= read ${read}/${total} pages · ${readEvents}/${totalEvents} events (${share}%)${why ? ` — PARTIAL: page ${read + 1} is not this session's (${why.join("; ")}); the clean prefix is reported` : ""}`;
+}
+
+/** One session's saved pages → the summary line, the tallies and the waits line, or {misattributed} when not even the
+ *  first page is this session's. With `meta`, a later bad page keeps the clean prefix (cleanPrefix) and the read-share
+ *  line ends the output. Pure. */
 export function transcriptStats(texts, meta = null) {
-  let events = texts.flatMap((t) => extractPage(t).events);
+  const pages = texts.map((t) => extractPage(t).events);
+  let events = pages.flat(), share = null;
   if (meta) {
-    const r = reconcileAttribution(events, { created_at: meta.created, updated_at: meta.updated, ...(meta.cost != null ? { usage: { cost_usd: meta.cost } } : {}) });
-    if (!r.ok) return { misattributed: r.why };
-    events = r.events;
+    const p = cleanPrefix(pages, { created_at: meta.created, updated_at: meta.updated, ...(meta.cost != null ? { usage: { cost_usd: meta.cost } } : {}) });
+    if (!p.read) return { misattributed: p.why };
+    events = p.events;
+    share = readShareLine(p);
   }
   const rows = normalize(events);
-  return { lines: [summaryLine(summarize(rows)), tallyTools(rows), tallyBash(rows), tallyDenials(rows), tallySkills(rows), tallyAgents(rows)] };
+  return { lines: [summaryLine(summarize(rows)), tallyTools(rows), tallyBash(rows), tallyDenials(rows), tallySkills(rows), tallyAgents(rows), renderWaits(waitRows(events)), ...(share ? [share] : [])] };
 }
 
 // ---- CLI ------------------------------------------------------------------------------------------------

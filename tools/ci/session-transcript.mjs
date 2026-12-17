@@ -29,6 +29,7 @@
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally skills,cache-breaks   # Skill calls by name; turns whose cache read fell > 50 %
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally agents   # per thread (main / subagent type): lsp · grep · read · browser shares
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally tools,bash,denials   # calls per tool; Bash calls per command head; every denied call
+//   node tools/ci/session-transcript.mjs <page.txt>... --tally waits   # main-thread gaps ≥ 3 min by cause: pr-wake, floor, needs-decision, sleep, timer, message, background, tool, user
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally bash-shapes [--top 30] [--json]   # Bash calls by whole-command SHAPE (ids, shas, heredocs folded): calls, sessions, failed/refused/retried, median s; pages of MANY sessions in one call
 //   node tools/ci/session-transcript.mjs <page.txt>... --created <iso> --updated <iso> [--cost <usd>]   # the get_session fields inline: refuse another session's page, no saved file needed
 //
@@ -593,6 +594,93 @@ export function renderCacheBreaks(ctx) {
     `= cache-breaks ${br.length} of ${ctx.length} turns (fall > ${CACHE_BREAK_FALL * 100}%)`].join("\n");
 }
 
+// --tally waits (#13081 lens 1, "blocked / waiting"): every main-thread gap of WAIT_MIN_S or more between two
+// consecutive events, by cause, so a retro measures where a session sat without a hand classifier (the 48h retro's
+// matched none of the normalized wake rows). Read from the RAW events: a wake turn's text is what names its cause.
+// A gap inside one tool call (the call, then its result) is `sleep` (sleep N, wait-for.mjs), `floor` (tooling-fast,
+// verify-change, verify-track, the commit hook's test:guards) or `tool`. A gap between turns is `needs-decision` when
+// the turn before it set that label, else by the wake: `pr-wake` (a GitHub event: CI, review, label), `floor` or
+// `background` (a task notification), `timer` (send_later, a scheduled task, a safety net), `message` (another
+// session), `user` (typed) or `other`. Pure.
+export const WAIT_MIN_S = 180;
+export const WAIT_CAUSES = Object.freeze(["pr-wake", "floor", "needs-decision", "sleep", "timer", "message", "background", "tool", "user", "other"]);
+const WAIT_FLOOR_RE = /tooling-fast|verify-change|verify-track|test:guards|\bgit commit\b|\bfloor\b/;
+const WAIT_SLEEP_RE = /(?:^|[;&|(\s])sleep\s+\d|wait-for\.mjs/;
+const WAIT_PR_RE = /<event source="github"|reason="external-event"|subscription\.created|\bcheck_run\b|\bcheck_suite\b|pull_request_review|\bworkflow_run\b/;
+const WAIT_TASK_RE = /<task-notification|<task-id>/;
+const WAIT_TIMER_RE = /send_later|scheduled (?:task|trigger|message)|<scheduled|safety net|SHEPHERD cycle|ScheduleWakeup|<<autonomous-loop/i;
+const WAIT_MESSAGE_RE = /<agent-message|<peer-message|sent by (?:another|this|a peer) (?:Claude )?session|from session_[A-Za-z0-9]|send_message/i;
+const WAIT_DECISION_RE = /needs-decision/;
+
+/** Main-thread events in time order: { ms, at, kind, text, uses: [{ id, name, cmd }], results: Set<id> }. Pure. */
+function mainTimeline(rawEvents) {
+  const seen = new Set(), out = [];
+  for (const ev of rawEvents) {
+    const k = kindOf(ev), b = bodyOf(ev, k);
+    if (b.parent_tool_use_id || b.isSidechain) continue;
+    const ms = Date.parse(ev.created_at || b.timestamp || "");
+    if (!Number.isFinite(ms)) continue;
+    const key = b.uuid || ev[k]?.uuid || `${ev.created_at}|${k}|${JSON.stringify(b).length}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (k === "assistant") {
+      const c = b.message?.content || [];
+      const uses = c.filter((x) => x?.type === "tool_use").map((x) => ({ id: x.id, name: x.name, cmd: x.name === "Bash" ? String(x.input?.command || "") : JSON.stringify(x.input || {}) }));
+      out.push({ ms, at: ev.created_at, kind: "assistant", text: textOf(c), uses, results: new Set() });
+    } else if (k === "user") {
+      const c = b.message?.content;
+      const results = new Set(Array.isArray(c) ? c.filter((x) => x?.type === "tool_result").map((x) => x.tool_use_id) : []);
+      const text = oneLine(textOf(c));
+      out.push({ ms, at: ev.created_at, kind: results.size ? "result" : b.isSynthetic || INJECTED.test(text) ? "injected" : "user", text, uses: [], results });
+    } else if (k === "system" && b.subtype === "task_notification") {
+      out.push({ ms, at: ev.created_at, kind: "task", text: oneLine(`<task-notification> ${b.status || ""} ${b.summary || ""} ${b.description || ""}`), uses: [], results: new Set() });
+    }
+  }
+  return out.sort((a, b) => a.ms - b.ms);
+}
+
+/** The cause of one gap between main-thread events `a` → `b`; `turnCmds` are the commands since the last wake. Pure. */
+export function waitCause(a, b, turnCmds = []) {
+  const inCall = a.kind === "assistant" && a.uses.find((u) => b.results.has(u.id));
+  if (inCall) {
+    if (WAIT_SLEEP_RE.test(inCall.cmd)) return "sleep";
+    if (WAIT_FLOOR_RE.test(inCall.cmd)) return "floor";
+    return "tool";
+  }
+  if (turnCmds.some((c) => WAIT_DECISION_RE.test(c))) return "needs-decision";
+  const t = b.text || "";
+  if (WAIT_PR_RE.test(t)) return "pr-wake";
+  if (b.kind === "task" || WAIT_TASK_RE.test(t)) return WAIT_FLOOR_RE.test(t) ? "floor" : "background";
+  if (WAIT_TIMER_RE.test(t)) return "timer";
+  if (WAIT_MESSAGE_RE.test(t)) return "message";
+  if (b.kind === "user") return "user";
+  return "other";
+}
+
+/** Every main-thread gap ≥ `min` seconds: { at, secs, cause, wake }, in time order. Pure. */
+export function waitRows(rawEvents, { min = WAIT_MIN_S } = {}) {
+  const tl = mainTimeline(rawEvents), out = [];
+  let turnCmds = [];
+  for (let i = 1; i < tl.length; i++) {
+    const a = tl[i - 1], b = tl[i];
+    turnCmds.push(...a.uses.map((u) => u.cmd));
+    const secs = Math.round((b.ms - a.ms) / 1000);
+    if (secs >= min) out.push({ at: a.at, secs, cause: waitCause(a, b, turnCmds), wake: b.text.slice(0, 80) });
+    if (b.kind === "user" || b.kind === "injected" || b.kind === "task") turnCmds = [];
+  }
+  return out;
+}
+
+/** The waits tally: the 10 longest gaps, then `= waits N gaps ≥ 3m · total · <cause> n (min) …`. Pure. */
+export function renderWaits(rows, min = WAIT_MIN_S) {
+  const by = {};
+  for (const r of rows) (by[r.cause] ||= { n: 0, secs: 0 }), by[r.cause].n++, by[r.cause].secs += r.secs;
+  const m = (s) => `${Math.round(s / 60)}m`;
+  const causes = WAIT_CAUSES.filter((c) => by[c]).map((c) => `${c} ${by[c].n} (${m(by[c].secs)})`).join(" · ");
+  const top = [...rows].sort((a, b) => b.secs - a.secs).slice(0, 10).map((r) => `${hhmmss(r.at)} +${m(r.secs)} ${r.cause}${r.wake ? `: ${r.wake}` : ""}`);
+  return [...top, `= waits ${rows.length} gaps ≥ ${m(min)} · total ${m(rows.reduce((s, r) => s + r.secs, 0))}${causes ? ` · ${causes}` : ""}`].join("\n");
+}
+
 // Misattribution (X3): is this page the requested session's? `session` is the saved get_session object. Pure.
 // Only conversation events (user, assistant, result) are held to the session window: an archive control event,
 // `env_manager_log` and `system` rows arrive after `updated_at`. A cumulative-cost overage alone is a `warn` when the
@@ -689,7 +777,7 @@ export function eventsFromJsonl(text) {
   });
 }
 
-export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "bash-shapes", "denials"];
+export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "bash-shapes", "denials", "waits"];
 const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally", "--created", "--updated", "--cost", "--top"];
 const BOOL_FLAGS = ["--hooks", "--json", "--summary", "--raw", "--ctx", "--digest", "--help"];
 
@@ -770,6 +858,7 @@ function main() {
     if (opts.tally.includes("bash")) console.log(tallyBash(normalize(events)));
     if (opts.tally.includes("bash-shapes")) { const r = normalize(events); console.log(opts.json ? JSON.stringify(bashShapes(r).slice(0, opts.top || 30)) : tallyBashShapes(r, opts.top || 30, opts.width)); }
     if (opts.tally.includes("denials")) console.log(tallyDenials(normalize(events), opts.width));
+    if (opts.tally.includes("waits")) { const w = waitRows(events); console.log(opts.json ? JSON.stringify(w) : renderWaits(w)); }
     return;
   }
   if (opts.ctx) { const c = contextRows(events); console.log(opts.json ? JSON.stringify(c) : renderCtx(c, opts.cap)); return; }
