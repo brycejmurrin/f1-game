@@ -137,6 +137,20 @@ test("time slicing changes only the ticks per call: step(job, 0) one tick at a t
   assert.equal(JSON.stringify(sliced.result), JSON.stringify(whole.result), "slicing changed the branch");
 });
 
+test("run() is ONE unbounded slice: Infinity is not mapped to the 8 ms default (#12892)", () => {
+  const F = forkAt40();
+  const job = DF.branch(F, [], { seconds: 3 }, opts(null));
+  // A clock that moves 10 ms per read: an 8 ms slice ends after every tick, so a sliced run() adds a deadline read
+  // per tick on top of the loop check (and the game tick's own read): ~3 reads per tick sliced, ~2 unbounded.
+  const perf = vm.runInContext("performance", g.ctx), real = perf.now;
+  let reads = 0, t = 0;
+  perf.now = () => { reads++; return (t += 10); };
+  try { DF.run(job); } finally { perf.now = real; }
+  assert.equal(job.state, "done", job.error);
+  assert.ok(job.ticks > 100, "the branch ran its ticks (" + job.ticks + ")");
+  assert.ok(reads < job.ticks * 2.5, "one slice: " + reads + " clock reads for " + job.ticks + " ticks");
+});
+
 test("a culled field differs from the full field by less than noise()", () => {
   const F = forkAt40();
   const until = { laps: 1 };
