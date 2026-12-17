@@ -115,8 +115,8 @@ revRange, curve, pitch })` (ranges: `__apex.audio().range`) covers a wide spread
 Trigger path (all `GameAudio.shift(up)`; none in physics):
 Search `GameAudio.shift` in `js/game.js`: manual-gear branches and the auto
 `naturalGear(speed)` comparison against `c.gear`. Each needs
-`soundOn && c.local` (+ `state === "race"` on the auto path), so a VS FRIEND
-rival's shift is deliberately mute. In `engine.js` `shift()` returns at once
+`soundOn && c.local` (+ `c.human` and `state === "race"` on the auto path, `js/game.js:5723`; the manual branch
+sits inside `if (c.human)`), so AI field cars and a VS FRIEND rival shift silently by design. In `engine.js` `shift()` returns at once
 unless `oneShotOk()`: `sfxOk()` (ctx exists, master AND sfx bus on) AND a
 `"running"` context (one-shots are not queued on a suspended clock); there is
 no layer switch for it. The remaining gate is the SHIFT trim (`#as-t-shift`; `0` =
@@ -126,7 +126,7 @@ Read it: `GameAudio.probe.shiftState()` → `{ fired, peak }` (not in `__apex.au
 call it via `apex_eval` without `vm:true`, or DevTools). `fired` not rising on an upshift: first read
 `GameAudio.debug().contextState` — not `"running"` = a suspended context, go to
 §Diagnosing step 3; running = the trigger never reached `shift()` (check
-`soundOn`, `c.local`, gear mode);
+`soundOn`, `c.local`, `c.human`, gear mode);
 `fired` rising with `peak: 0` = SHIFT trim at 0; both fine = bus/mute, see
 above. No browser needed for the unit check:
 `node --test --test-name-pattern="SHIFT trim" tests/unit/audio-tune.test.mjs`
