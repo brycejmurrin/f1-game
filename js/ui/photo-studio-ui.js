@@ -1066,7 +1066,9 @@ function create(G, deps) {
   function trackStill(canvas) {
     const track = capturedOptions?.track;
     if (!st.open || !track || !last || st.busy || st.closing) return;
-    if (!PhotoLibrary.trackPhoto(track, canvas)) return say("Circuit image could not be updated. Restore another circuit image to free space.");
+    const stored = PhotoLibrary.trackPhoto(track, canvas);
+    if (stored !== true) return say(!canvas ? "Default circuit image could not be restored." : stored === "circuits" ? "Circuit image could not be updated. Restore another circuit image to free space."
+      : stored === "encode" ? "Circuit image could not be encoded. Capture again and retry." : "Circuit image could not be updated: device storage is full. Clearing a menu background frees the most space.");
     paintBackgroundActions();
     if (!canvas) E["ps-track-photo"].focus();
     say(track.name + (canvas ? " photo set for Circuit Select on this device." : " default circuit image restored."));
