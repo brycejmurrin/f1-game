@@ -948,7 +948,7 @@ test('syncDeps queries each dep row controls once, not per input (#7756)', () =>
   const i = sheet.indexOf('const syncDeps = () => {'), src = sheet.slice(i, sheet.indexOf('\n  };', i) + 5);
   let queries = 0; const btn = { disabled: false };
   const row = { querySelectorAll: () => { queries++; return [btn]; }, setAttribute() {}, removeAttribute() {} };
-  const c = vm.createContext({ deps: [{ row, when: () => false, why: 'x' }], attrIf() {}, propIf: (el, k, v) => { el[k] = v; } });
+  const c = vm.createContext({ deps: [{ row, when: () => false, why: 'x' }], attrIf() {}, propIf: (el, k, v) => { el[k] = v; }, markAdvice() {} });
   vm.runInContext(src + '\nfor (let n = 0; n < 20; n++) syncDeps();', c, { filename: absSrc('js/garage/setup-sheet.js') });
   assert.equal(queries, 1); assert.equal(btn.disabled, true);
 });
