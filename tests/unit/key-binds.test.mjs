@@ -168,9 +168,8 @@ test("the pause card's RECOVER CAR raises the same edge R raises (hunt3 7-F3)", 
   // replay-buf.js builds REPLAY, so the shell's node count holds).
   const shell = read("index.html");
   assert.match(shell, /<nav id="pm-quick-doors"[\s\S]*?<details id="pm-checkpoint">/, "the tray and its REWIND tile exist");
-  const game = read("js/game.js");
-  assert.match(game, /\$\("pm-quick-doors"\)\.insertBefore\(Object\.assign\(document\.createElement\("button"\), \{ id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: \(\) => \{ setPaused\(false\); Input\.requestRecover\(\); \} \}\), \$\("pm-checkpoint"\)\)/,
-    "RECOVER CAR resumes, then raises the edge game.js's consumeRecover gate reads");
+  // The tile's handler (resume, then raise the edge) is driven in the game VM:
+  // race-flow-fixes-vm.test.mjs "the pause card's RECOVER CAR tile …" (#13162 m1).
 });
 
 test("Space on a WATCH disclosure keeps native activation through the driving key handler", () => {

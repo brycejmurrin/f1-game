@@ -270,6 +270,24 @@
       "line": "expect(storedDefault).toBe(0);",
       "removed": true,
       "reason": "#13158 m5: GameStore.store.get(\"raceLine\", 0) answers with the caller's own 0 once forgetStored drops the key, so the assertion read back the test's default and proved nothing; the live assist read from the sim stays asserted (PR #13243)."
+    },
+    {
+      "file": "tests/unit/key-binds.test.mjs",
+      "line": "assert.match(game, /\\$\\(\"pm-quick-doors\"\\)\\.insertBefore\\(Object\\.assign\\(document\\.createElement\\(\"button\"\\), \\{ id: \"pm-recover\", type: \"button\", textContent: \"RECOVER CAR\", onclick: \\(\\) => \\{ setPaused\\(false\\); Input\\.requestRecover\\(\\); \\} \\}\\), \\$\\(\"pm-checkpoint\"\\)\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m1): game.js source-text assert replaced by the VM test \"the pause card's RECOVER CAR tile resumes the race and raises the recover edge (hunt3 7-F3)\" in tests/unit/race-flow-fixes-vm.test.mjs, which clicks #pm-recover and asserts the resume and the recover edge"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /const rs = \\$\\(\"race-settings\"\\);\\s*if \\(rs\\) \\{\\s*rs\\.hidden = true;/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
+      "removed": true,
+      "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
     }
   ]
 }
