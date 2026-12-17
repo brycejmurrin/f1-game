@@ -76,8 +76,8 @@ let csLivDraft = null;     // { name, c1, c2, stripe } while editing a new paint
 let csLivEditId = null;    // id of the custom livery being edited in-place (null = creating new)
 let csLivTeamId = null;    // the team the draft belongs to: a team change discards it
 
-const PSEUDO_CATS = ["team", "tune", "livery"];
-const SECONDARY_CATS = new Set(["floor", "cockpit", "wheels", "tune", "livery"]);
+const PSEUDO_CATS = ["team", "tune", "model", "livery"];
+const SECONDARY_CATS = new Set(["floor", "cockpit", "wheels", "tune", "model", "livery"]);
 
 // ONE DRAFT SHAPE, THREE DOORS INTO THE EDITOR. New, edit-in-place and
 // "customize a copy" share one field list, because hand-spelled copies drift
@@ -294,6 +294,7 @@ const CAT_VIEW = {
   exhaust: "rear",
   floor: "side",         // fences, plank, edge lip
   cockpit: "front",      // halo, screen, mirrors
+  model: "hero",         // F2/F3/GT PARTS: wings, bodywork and rims at once
 };
 function framePreset(name) {
   // click() rather than a direct camera call: a display:none stack (narrow
@@ -316,7 +317,7 @@ function framePreset(name) {
 // SETUP is never parked (its sliders change the part panes' tune mods in place), nor
 // the paint editor (it owns surface controls and a live preview).
 const csPanes = new Map();   // cat id -> { key, grid, nodes }
-let csPaneKeep = false, csBuilt = null, csViewGen = 0;
+let csPaneKeep = false, csBuilt = null, csViewGen = 0, modelPane = null;
 // A resize (rotation, DPR, zoom) re-fits the livery swatches. Counted, not read:
 // innerWidth after the park forced a layout (47 ms over 6 clicks at 852x393).
 if (typeof addEventListener === "function") addEventListener("resize", () => csViewGen++);
@@ -333,7 +334,7 @@ function swapCsPane(from, id) {
   const el = $("cs-options"), nodes = [...el.childNodes || el.children];
   el.replaceChildren();
   if (from === "tune") csPanes.clear();
-  else if (csBuilt && csBuilt.cat === from && !(from === "livery" && csLivCreating)) {
+  else if (csBuilt && csBuilt.cat === from && from !== "model" && !(from === "livery" && csLivCreating)) {
     // A one-shot status line ("Could not fit…") belongs to the click that wrote it.
     csPanes.set(from, { key: csBuilt.key, grid: el.classList.contains("cs-liv-grid"),
       nodes: nodes.filter((n) => n.role !== "status") });
@@ -402,6 +403,7 @@ function activateCsCat(id, focus) {
     if (chooser) chooser.value = id;
     // a pending tune's refresh closure must not outlive its pane (#6864)
     if (from === "tune") tuneExperiments.flush();
+    if (from === "model") modelPane?.leave();
     // Browse section previews this category, then restores the original tab.
     // A preview must not persist a tab choice or move the player's camera.
     const preview = $("screen-arranger")?.open;
@@ -738,7 +740,8 @@ function buildSetup() {
   }
 
   if (!csActiveCat) csActiveCat = store.get("garageTab", "team");
-  if (!PSEUDO_CATS.includes(csActiveCat) && !Parts.CATALOG.some((c) => c.id === csActiveCat)) csActiveCat = "team";
+  if ((!PSEUDO_CATS.includes(csActiveCat) && !Parts.CATALOG.some((c) => c.id === csActiveCat))
+    || (csActiveCat === "model" && !modelPane)) csActiveCat = "team";
   const activeCat = Parts.CATALOG.find((c) => c.id === csActiveCat);
 
   // Resolve the currently-fitted option for a category (respecting supplier lock).
@@ -785,6 +788,7 @@ function buildSetup() {
   }
   appendTab("tune", pseudoTab("tune", "SETUP", SetupTune.isDefault(team.id) ? "WORKS" : "TUNED",
                               !SetupTune.isDefault(team.id)));
+  if (modelPane) appendTab("model", pseudoTab("model", modelPane.label, modelPane.sub(), modelPane.custom(), modelPane.sub() + " parts"));
   {
     const custom = getLiveryId(team.id) !== "default";
     appendTab("livery", pseudoTab("livery", "LIVERY", custom ? "CUSTOM" : "DEFAULT", custom));
@@ -812,6 +816,7 @@ function buildSetup() {
   if (csActiveCat === "team")   { buildTeamOptions(optsEl, team);   renderStatBars($("cs-stats-inner"), team); return; }
   if (csActiveCat === "livery") { buildLiveryOptions(optsEl, team); renderStatBars($("cs-stats-inner"), team); return; }
   if (csActiveCat === "tune")   { buildTuneOptions(optsEl, team);   renderStatBars($("cs-stats-inner"), team); return; }
+  if (csActiveCat === "model")  { modelPane.build(optsEl);          renderStatBars($("cs-stats-inner"), team); return; }
   const curOpt = resolveOpt(activeCat);
   const curCost = curOpt ? (curOpt.cost || 0) : 0;
   const showComparison = GarageExperience.partSummary(optsEl, team, parts, activeCat, curOpt,
@@ -1919,9 +1924,12 @@ window.addEventListener("keydown", (e) => {
 // livDraft: [editor open, unsaved edits, draft team] for the garage-followups test.
 // The same editor, draft and save flow serve every car. Never move a draft
 // between catalogues or resurrect a parked pane from the previous model.
-function setModelPaint(paint, id = "") {
+// `pane` is car-studio's PARTS tab ({label, sub, custom, build, leave}; #12952), beside LIVERY.
+function setModelPaint(paint, id = "", pane = null) {
   if (csLivCreating) return false;
   menus.modelChanged(id);
+  if (modelPane !== pane) modelPane?.leave();
+  modelPane = id ? pane : null;
   customLiv = paint || originalPaint;
   csPanes.clear(); csBuilt = null; resetLivSearch();
   if (!$("carsetup").hidden) buildSetup();
