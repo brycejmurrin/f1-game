@@ -349,8 +349,7 @@ function buildCamTunePanel() {
       if (!raw) { ta.focus(); return; }
       const r = CamTune.importText(raw);
       if (!r.ok) {
-        imp.textContent = "BAD PASTE";
-        setTimeout(() => { imp.textContent = "IMPORT"; }, 1800);
+        flashLabel(imp, "BAD PASTE", "IMPORT");
         return;
       }
       CamTune.persist();
@@ -358,8 +357,7 @@ function buildCamTunePanel() {
       CamTune.persist("car");
       applyLive();
       refreshCamTunePanel();
-      imp.textContent = "IMPORTED ✓";
-      setTimeout(() => { imp.textContent = "IMPORT"; }, 1800);
+      flashLabel(imp, "IMPORTED ✓", "IMPORT");
     };
   }
   const ta = $("ct-json");
@@ -377,7 +375,7 @@ function updateCtProfileLabel(tick) {
   } else if (_scope === "track" || _scope === "car") {
     const ctx = CamTune.context(), key = ctx[_scope] || "unavailable";
     const n = CamTune.countScoped(_scope, curMode()) + CamTune.countScoped(_scope);   // framing + comfort
-    host.textContent = (_scope === "track" ? "TRACK " : "CAR ") + String(key).toUpperCase()
+    host.textContent = (_scope === "track" ? "TRACK " : "CAR ") + String(key).toUpperCase().replace(".", " · ")
       + (n ? "  (" + n + (n === 1 ? " override)" : " overrides)") : "  (no overrides)");
   } else {
     const n = CamTune.count(curMode());
@@ -455,11 +453,21 @@ function openCamTuner() {
 }
 // HERE → ALL's arm and its "COPIED n ✓" flash timer (buildTools); create() scope so close can drop them.
 let allArm = null, flashT = 0;
+// COPY VALUES and IMPORT flash a status, then restore the label 1.8 s later. One timer per
+// button, cleared before each set, so a second click's flash is not cut short by the first.
+const _labelT = new Map();
+function flashLabel(btn, text, rest) {
+  clearTimeout(_labelT.get(btn));
+  btn.textContent = text;
+  _labelT.set(btn, setTimeout(() => { _labelT.delete(btn); btn.textContent = rest; }, 1800));
+}
 function closeCamTuner(showPauseMenu) {
   Log.info("game", "CamTunerPanel.close");
   resetArm?.disarm();   // a stale arm must not outlive the panel (one click would wipe on reopen)
   allArm?.disarm();     // likewise HERE → ALL: one click on reopen would overwrite every mode
   if (flashT) { clearTimeout(flashT); flashT = 0; const b = $("ct-copy-all-btn"); if (b) b.textContent = "HERE → ALL"; }
+  for (const [b, t] of _labelT) { clearTimeout(t); b.textContent = b.id === "ct-import" ? "IMPORT" : "COPY VALUES"; }
+  _labelT.clear();
   $("camtune").hidden = true;
   document.body.classList.remove("lt-open");
   if (showPauseMenu && G.paused) {
@@ -510,8 +518,7 @@ $("ct-copy").onclick = () => {
   const hasTracks = pack.tracks && Object.keys(pack.tracks).length;
   const hasCars = pack.cars && Object.keys(pack.cars).length;
   if (!hasModes && !hasGlobal && !hasComfort && !hasTracks && !hasCars) {
-    btn.textContent = "NOTHING TUNED";
-    setTimeout(() => { btn.textContent = "COPY VALUES"; }, 1800);
+    flashLabel(btn, "NOTHING TUNED", "COPY VALUES");
     return;
   }
   // Dual export: readable CameraEdits snippet (modes) + pack JSON + share code.
@@ -548,10 +555,7 @@ $("ct-copy").onclick = () => {
   ta.readOnly = true;   // keeps iOS from raising the keyboard; setSelectionRange still selects a readonly field
   ta.value = json; ta.hidden = false;
   ta.focus(); ta.setSelectionRange(0, json.length);
-  const flash = (good) => {
-    btn.textContent = good ? "COPIED ✓" : "SELECT & COPY ↑";
-    setTimeout(() => { btn.textContent = "COPY VALUES"; }, 1800);
-  };
+  const flash = (good) => flashLabel(btn, good ? "COPIED ✓" : "SELECT & COPY ↑", "COPY VALUES");
   ApexClipboard.write(json, { preferSync: true }).then(flash);
 };
 _refresh = () => { if (isOpen()) refreshCamTunePanel(); };

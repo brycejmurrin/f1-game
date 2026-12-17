@@ -146,7 +146,7 @@ test("a Home photo uses manual distance and aim while the background retains aut
       setupPreviewOrbit: [0, .45, .245], setupPreviewTgt: [0, .45, .245], setupPreviewPan: [.5, 0, -.4],
       arriving: null, photoSample: null, setupPreviewLens: null, _spHull: [], getSetupPreviewMesh() {}, SP_FIT_DIST_MAX: 11, SP_FIT_HALF_W: 3.10, SP_DIST_MIN: 4.6, SP_DIST_MAX: 15,
       clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), _spAim: [], _spProj: [], _spView: [], _spVP: [], _spInvProj: [],
-      _spEye: [0, 0, 0], _spUp: [0, 1, 0],
+      _spEye: [0, 0, 0], _spUp: [0, 1, 0], studio: photo, homeRig: (fov, maxDist) => ({ fov, maxDist }),   // the frame's earlier lines (#13028)
       M4: { perspectiveTo() {}, lookAtTo() {}, mulTo() {}, invertTo() {} },
       GarageExperience: { fitHome() { fitCalls++; return { dist: 11, shiftX: .5, shiftY: 0 }; } },
       GarageScene: { recentre(_p, _v, _vp, _frac, enabled) { recentre = enabled; } } };

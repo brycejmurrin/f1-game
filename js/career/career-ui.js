@@ -486,7 +486,7 @@ function create(G) {
     const my = flavour === "myteam";
     pane.appendChild(head(my ? "MY TEAM" : "DRIVER CAREER"));
     pane.appendChild(el("div", "cr-note", my
-      ? "Own the twelfth team and drive one of its two cars. You hire your "
+      ? `Own the ${CareerGuide.customTeamOrdinal()} team and drive one of its two cars. You hire your `
         + "team-mate, pay their wages, and build the car both of you race."
       : "Sign for a team that will have you, hit what they ask of you, and earn a "
         + "better seat. You are paid; the car is somebody else's."));
@@ -1277,11 +1277,16 @@ function create(G) {
     // migrateCareer / start() always give a loaded career its tally.
     const tally = (c && c.tally) || { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
     const end = endOf();
+    const tallyStarts = Number.isFinite(tally.starts) && tally.starts >= 0 ? tally.starts : null;
+    // Closed seasons before tally.starts existed: only an estimate from today's calendar (#12869 R9).
+    const closedStarts = tallyStarts ?? tally.seasons * Career.roundsTotal();
+    const startsEstimated = tallyStarts == null && tally.seasons > 0;
     const t = {
       // The year in progress counts: you are living a season, not waiting for one.
       // A finished career has none, unless it retired with races run (#10581).
       seasons: tally.seasons + (end && !live.length ? 0 : 1),
-      starts: (tally.starts ?? tally.seasons * Career.roundsTotal()) + live.length,
+      starts: closedStarts + live.length,
+      startsEstimated,
       wins: tally.wins + live.filter((r) => r.p === 1).length,
       podiums: tally.podiums + live.filter((r) => r.p > 0 && r.p <= 3).length,
       points: tally.pts + ((c && c.season.pts[me]) || 0),
@@ -1319,14 +1324,15 @@ function create(G) {
           : `CAREER COMPLETE · ${Career.CAREER_SEASONS} SEASONS · ${end.year}`),
         el("p", "cr-note", (t.titles ? `${t.titles}× world champion. ` : "")
           + `${t.wins} ${t.wins === 1 ? "win" : "wins"} and ${t.podiums} ${t.podiums === 1 ? "podium" : "podiums"}`
-          + ` from ${t.starts} ${t.starts === 1 ? "start" : "starts"}. This slot is now read-only.`));
+          + ` from ${t.startsEstimated ? "about " : ""}${t.starts} ${t.starts === 1 ? "start" : "starts"}`
+          + (t.startsEstimated ? " (estimate)" : "") + ". This slot is now read-only."));
       body.appendChild(sum);
     }
     body.appendChild(head("CAREER TOTALS", "ch-totals"));
     const card = el("div", "cr-card");
     card.append(
       row("Seasons", end ? String(t.seasons) : t.seasons + " · " + c.year + " in progress"),
-      row("Race starts", String(t.starts)),
+      row("Race starts", (t.startsEstimated ? "about " : "") + t.starts),
       row("Wins", String(t.wins)),
       row("Podiums", String(t.podiums)),
       row("Points", t.points + " pts"),

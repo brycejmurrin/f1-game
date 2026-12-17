@@ -3,6 +3,14 @@
 A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
 Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
 
+## Contents
+
+- Claude cloud
+- Dependency merge wakes
+- When the host has no subscription
+- A refused subscription
+- Codex and Cursor
+
 ## Claude cloud
 
 The SKILL.md verbs, as Claude Code tools:
@@ -38,7 +46,9 @@ Local floor, no task-end wake: ONE foreground `node tools/ci/wait-for.mjs --log-
    that same head, and record its owned process handle; never overwrite a
    different PR's evidence or claim an unattached subscription was armed.
 2. Read its events while doing independent work (AGENTS.md rule 4).
-3. At a PR checkpoint run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` at most once. Never use a shell polling loop.
+3. At a PR checkpoint run `node tools/ci/ci-watch.mjs --pr <N> --expected-head <full-sha> --once` at most once. Never use a shell polling loop:
+   `gh pr view --json statusCheckRollup`, `gh run view` or `gh api …/actions/runs` (or `…/jobs`) read again and again
+   on one head is that loop, by hand or in a script. The route is the one `ci-watch.mjs --once` checkpoint above.
 4. Record the missing subscription / reminder capability as unverified in the PR body; never claim an automation was armed.
 5. Check the active tool catalog with `node tools/check/doctor.mjs --catalog <file>`; a missing connector cannot be
    fixed by inventing tool results.
@@ -56,8 +66,17 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
 
 - **Codex** has no PR subscription. Its thread scheduled task (it returns to the same chat; a local one needs the
   desktop app running) is the timed check-in of §A refused subscription: one of at most 50 minutes, re-armed only
-  after a state change (AGENTS.md rule 13), deleted at `land`. Without one, use step 1 or 3 above, and name the
-  missing wake in the Hand-off block.
+  after a state change (AGENTS.md rule 13), deleted at `land`. Never step 1 above: a Codex turn end kills its
+  background processes (watches died after 145–2,619 s; 46 foreground 30-min watches timed out, #12741 R5), so a
+  background watch does not survive the turn. Use the scheduled task plus step 3 at each wake; without a scheduled
+  task, step 3 at your next checkpoint, and name the missing wake in the Hand-off block. Waiting: the
+  [Codex `wait` rule](#codex-wait-rule).
+- **Codex CI** (#12741 R3): one `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint
+  per wake, nothing else. Never read `actions/*` (runs, jobs) through the GitHub connector or `gh api`: one batch
+  made 1,305 connector fetches and 193 run-jobs calls. The banned loop forms are in step 3 above.
+- **A 401** (#12854): the tools print one `token expired: use the connector or hand off` line and stop. Take ONE
+  connector read per checkpoint (a job log, or a `job-log` blob-redirect 403: `fetch_workflow_job_logs <job>`), never
+  a poll loop (one 401 thread made 2,251 polls); no connector: hand off. Waits: the [`wait` rule](#codex-wait-rule).
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
 
@@ -67,13 +86,23 @@ The one home of this rule; other Codex guidance links here (#12798 C1, C2, C4: 1
 145 h, a median 50 s each, and only 4.8% returned because a child finished).
 
 1. **`wait` only with a child running**, and with a long timeout (the child's expected run, not 60 s). With no
-   child running, do other work or end the turn; never `wait` as a poll or a sleep.
+   child running, do other work or end the turn; never `wait` as a poll or a sleep. Between waits do independent
+   work, and post one commentary line before a long `wait` (912 empty `COLLAB wait` calls in one orchestrator).
 2. **A leaf child never waits for a slot.** A child with no children of its own that finishes, or has to wait for a
    validation slot, a CI run or a sibling, returns and hands back (Codex orchestration checkpoints §3 in
    [`other-hosts.md`](../../dispatcher/references/other-hosts.md)), freeing its seat; the parent re-dispatches.
 3. **No poll while your own waiter runs.** While your floor (`tooling-fast --await`), gate or watcher (`ci-watch`,
    `wait-for`) still runs, send no status read, `tail`, `wait-for` or `ci-watch --once` of the same thing: its exit
    prints the verdict. Do independent work until it exits.
+
+### Codex thread rotation
+
+The one home of this rule (#12903): D-082's orchestrator rotation for Codex (`CODEX_ROTATE_AT` reuses `ROTATE_AT`
+in `tools/ci/orch-restore.mjs`; a unit test pins this page to it). Long threads repeated finished steps, lost owner
+lines and kept stale heads. Codex has no compaction hook, so the thread counts: each resume from a compacted context
+bumps a `compactions: <n>` line in its PR's Hand-off block (`gh-body.mjs`); a fresh thread starts at 0. At its 6th
+compaction in one thread, it writes its Hand-off into the PR body (skill `steward`), leaves `next: CONTINUE PR <n>`
+there so Bryce or the orchestrator opens a fresh thread, and ends.
 
 ### CI notices relayed to Codex
 

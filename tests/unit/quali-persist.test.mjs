@@ -8,6 +8,7 @@
  * Run: node --test tests/unit/quali-persist.test.mjs
  */
 import { test } from "node:test";
+import { handling } from "../../car-studio/handling.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -90,8 +91,61 @@ function loadQuali(opts = {}) {
   vm.createContext(ctx);
   seedLog(ctx);
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/quali-model.js") });
-  return { q: ctx.Quali.create(G, { seasonRound: () => 0 }), G, saved, ctx };
+  return { q: ctx.Quali.create(G, { seasonRound: () => 0, classDrive: c => G.classDrive?.(c), classKey: () => G.classKey?.() }), G, saved, ctx };
 }
+
+test("qualifying simulates each class and measures the medal pole against the player’s class", () => {
+  const { G, q, ctx } = loadQuali();
+  ctx.Teams.TIER_V = [1];
+  G.player = G.cars[0];
+  const f1 = q.preview();
+  const pole = q.referencePole("medal");
+  const drives = new Map();
+  G.classDrive = c => drives.get(c);
+  drives.set(G.player, handling.GT);
+  drives.set(G.cars[1], handling.F2);
+  const rows = q.preview();
+  assert.equal(rows[0].driverId, "p2");
+  assert.ok(rows[1].t > rows[0].t && rows[0].t > f1[0].t);
+  const gtPole = q.referencePole("medal");
+  drives.set(G.player, handling.F3);
+  const f3Pole = q.referencePole("medal");
+  drives.set(G.player, handling.F2);
+  assert.ok(gtPole > f3Pole && f3Pole > q.referencePole("medal") && q.referencePole("medal") > pole);
+  drives.clear();
+  assert.deepEqual(q.preview(), f1);
+  assert.equal(q.referencePole("medal"), pole);
+});
+
+test("the fixed-wing GT ignores X-mode in simulated qualifying", () => {
+  const { G, q } = loadQuali();
+  const lap = () => q.carLap(G.cars[0], G.track, 1);
+  G.aeroZones = [{ start: 0, end: G.track.total }];
+  for (const drive of [handling.GT, handling.F2]) {
+    G.classDrive = () => drive;
+    G.xVmaxGain = () => 0;
+    const base = lap();
+    G.xVmaxGain = () => .1;
+    if (drive.fixedWing) assert.equal(lap(), base);
+    else assert.ok(lap() < base);
+  }
+});
+
+test("a driven grid stays with its class and field across reopen and reload", () => {
+  const season = { round: 0 };
+  const { G, q } = loadQuali({ season });
+  G.classKey = () => "F3/same";
+  q.simulate(78);
+  G.classKey = () => "F3/mixed";
+  assert.equal(q.rows(), null);
+  assert.equal(q.results(), null);
+  const next = loadQuali({ season });
+  assert.equal(next.q.results(), null, "F1 cannot inherit a class grid");
+  next.G.classKey = () => "GT/same";
+  assert.equal(next.q.results(), null);
+  next.G.classKey = () => "F3/same";
+  assert.equal(next.q.results().find(r => r.isPlayer).t, 78);
+});
 
 test("clear() keeps a driven persist; clear(true) forgets it", () => {
   const order = [
@@ -255,12 +309,11 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
     "entry recovery must close the sheet and return to the menu");
   assert.match(open, /\.catch\(\(e\) => Log\.debug\("game", "openQuali rejected/,
     "menu callers fire and forget, so the wrapper must observe rejection");
-  assert.match(commit, /if \(fresh\) quali\.simulate\(0\); else quali\.begin\(\)/);
+  // fresh → simulate(0), else begin() restoring the persist: driven in the game VM below ("reopening QUALIFYING …", #13162 m3).
   assert.match(QUALI_NET, /openQuali\(true, done \|\| null\)/);   // fresh sim, and the gate handed in
   // quitToMenu's clear is memory-only for every championship; the one persist it
   // may drop is a ONE-OFF GP weekend's own order (forgetGp), which no CONTINUE
   // ever re-grids from — a championship's flag stays false by construction.
-  assert.match(GAME, /quali\.clear\(forgetGp\);   \/\/ memory only/);
   assert.match(GAME, /const forgetGp = !isChampionship\(\) && !!season && season\.qualiMode === "gp";/,
     "quitToMenu may forget only a one-off GP's order, never a season's or career's");
   // NOT a blanket whole-file ban. The bug this suite exists for is a
@@ -271,10 +324,8 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   // blanket ban failed that fix. It is half of what took pages.yml runs
   // 1888/1889 red on 2026-09-02 and stopped the live site updating. Ban it
   // where the bug lived; require the guard where it is legitimate.
-  assert.doesNotMatch(commit, /quali\.clear\(true\)/,
-    "openQuali must not wipe the persist — that is the bug this suite exists for");
-  assert.doesNotMatch(symbolSource("function quitToMenu()"), /quali\.clear\(true\)/,
-    "quit-to-menu keeps the persist so CONTINUE still has the driven grid");
+  // The sheet's reopen and quit-to-menu keeping the persist are proven by behaviour in the game VM test
+  // "reopening QUALIFYING after quit-to-menu and a reload shows the driven grid" (#13162 m3).
   // This used to be the whole guard, and it asserted NOTHING: `clear(true)`
   // has no call site anywhere in js/ (measured 2026-09-22 — `clear(forget)`
   // still takes the parameter, but every caller passes none). The behaviour
@@ -583,6 +634,57 @@ test("award-time clear: game.js drops the memory when the round scores", async (
     assert.equal(G.track.def.id, "monza", "still on the circuit the classification is stamped for");
     G.openRaceSettings("results");
     assert.equal($("rs-go").textContent, qLabel, "a scored round dropped the in-memory classification: GO qualifies again");
+  } finally { g.close(); }
+});
+
+// #13162 m3: the reopen wiring, driven. game.js keeps its Quali instance and its
+// openQuali off G, so both are captured as their factories hand them out (the
+// game VM's onEval runs before game.js reads the globals). The sheet paints
+// quali.rows(), which does no restore of its own: whatever it shows after the
+// reopen is what openQualiBody restored. A driven lap persists; quit-to-menu
+// drops only the memory; the season is reloaded from its JSON; the reopen must
+// show the driven grid, not a fresh all-AI provisional.
+test("reopening QUALIFYING after quit-to-menu and a reload shows the driven grid", async () => {
+  const { createGame, settle } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  let model = null, rsDeps = null;
+  const grab = (ctx, name, take) => {
+    const mod = ctx[name];
+    ctx[name] = Object.freeze(Object.assign({}, mod, { create() { const r = mod.create.apply(this, arguments); take(r, arguments); return r; } }));
+  };
+  const g = await createGame({ track: "monza", carMeshes: false, onEval(f, ctx) {
+    if (f === "js/race/quali-model.js") grab(ctx, "Quali", (r) => { model = r; });
+    if (f === "js/race/race-settings.js") grab(ctx, "RaceSettings", (r, args) => { rsDeps = args[1]; });
+  } });
+  try {
+    assert.ok(model && rsDeps && typeof rsDeps.openQuali === "function", "game.js's Quali instance and openQuali captured");
+    const G = g.G, $ = (id) => g.sandbox.document.getElementById(id);
+    g.apex.headless(true);
+    const S = vm.runInContext("SeasonCal", g.ctx);
+    const toSeason = () => { G.daily.stop(); G.timeTrial = false; G.practice = false; G.flow = "season"; G.session = "race"; };
+    toSeason();
+    G.season = S.applyConfig(Object.assign(S.fresh(), { quali: true, trackIds: ["monza", "spa"] })).season;
+    G.trackIdx = S.trackIndex(0); G.raceLaps = 3;
+    G.openRaceSettings("select");
+    $("rs-go").onclick();   // → openQuali(): the provisional sheet
+    await settle(() => G.session === "quali" && !$("quali").hidden, 4000);
+    assert.equal(G.season.qualiOrder, undefined, "an all-AI provisional is not persisted");
+    const poleT = Math.min(...model.rows().filter((r) => r.t > 0).map((r) => r.t));
+    const lap = +(poleT - 1.234).toFixed(3);
+    model.simulate(lap);   // the player's driven lap (a number: the VM's Map is another realm's)
+    const driven = JSON.parse(JSON.stringify(G.season.qualiOrder));   // this realm's copy: deepEqual checks prototypes
+    assert.ok(driven && driven[0].human && driven[0].t === lap, "the driven pole lap persisted");
+    G.quitToMenu(); g.flushTimers();
+    assert.equal(model.rows(), null, "quit-to-menu drops the in-memory classification");
+    G.season = JSON.parse(JSON.stringify(G.season));   // the reload: only what was persisted survives
+    assert.deepEqual(JSON.parse(JSON.stringify(G.season.qualiOrder)), driven, "quit-to-menu kept the persist");
+    toSeason();
+    rsDeps.openQuali();   // the reopen (not fresh): RACE SETTINGS' and the championship's call
+    await settle(() => G.session === "quali" && !$("quali").hidden, 4000);
+    const rows = model.rows();
+    assert.ok(rows, "the sheet has rows");
+    assert.deepEqual(Array.from(rows, (r) => r.driverId), driven.map((r) => r.id), "the sheet shows the saved order");
+    assert.equal(rows[0].isPlayer && rows[0].human, true, "the player's driven lap is pole");
+    assert.equal(rows[0].t, lap);
   } finally { g.close(); }
 });
 

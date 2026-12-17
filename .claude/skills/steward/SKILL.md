@@ -40,11 +40,11 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
-3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you:
-   `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h` (`--owner <host>:<id>` off Claude). It writes your lease,
-   then the `adopts` comment, and refuses a live owner, a green `land` car (the sentinel's: report, write nothing),
-   `hold` or a park label; a plain `--lease --owner` checks none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block
-   and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
+3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you. You boot on the deploy
+   tip; STATE names the branch to fetch (lease.md §Start): `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
+   (`--owner <host>:<id>` off Claude). It writes your lease, then the `adopts` comment, and refuses a live owner, a
+   green `land` car (the sentinel's: report, write nothing), `hold` or a park label; a plain `--lease --owner` checks
+   none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
    --lease 4h --head` (a `landing` lease adds its `--owner`, §Land 4). Adoption, **Park**: [`references/lease.md`](references/lease.md).
 4. **Already fixed** on the tip: comment the evidence (sha, repro) and close the issue as completed.
 5. **Cap.** At `STOP AT`, finish the unit, push, and refresh the Plan and Hand-off. A green draft with only ship left
@@ -99,10 +99,10 @@ Commands and the why: [`references/push.md`](references/push.md).
    `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
    `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
    for a red's failing tests and log tail), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
-   refs, ~4 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`). The default call adds a ~110 s local
-   merge (gen + ratchets) that finds `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md
-   rule 4). `running (0 failed)` is not green, and
-   `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, and treat a job at its `timeout-minutes` cap with
+   refs, <1 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`; exit 3 "cannot resolve origin/…" = not
+   fetched or the branch is gone (`--fetch` can still exit 3): `--prs <n>` (falls back to `refs/pull/<n>/head`). The default call adds a ~110 s local merge (gen + ratchets) that finds
+   `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md rule 4). `running (0 failed)` is
+   not green, and `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, and treat a job at its `timeout-minutes` cap with
    zero failures as a real red. Verdicts: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose red it is.
 3. **A red you did not cause is someone else's first.** Check `node tools/ci/pr-board.mjs --json` (open PRs: heads,
@@ -194,6 +194,6 @@ dispatch with `update_baseline` on the PR's own branch, then `node tools/ci/bles
 - [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md) — a cancelled run; a sync and its conflicts.
 - [`references/sync-worker.md`](references/sync-worker.md) — launched as `SYNC <n>`.
 - [`references/land.md`](references/land.md) — the `gate` after `land`, review, batches, `config-ok`.
-- [`references/vendors.md`](references/vendors.md) — Cursor, Codex, Grok, `LAND_TOKEN`.
+- [`references/vendors.md`](references/vendors.md) — Cursor, Codex, Grok, `LAND_TOKEN`; a Codex child's brief: [`references/codex-child.md`](references/codex-child.md).
 - [`../check-changes/references/sync-pr.md`](../check-changes/references/sync-pr.md) — a conflict `sync-pr` hands back.
 - [`../check-changes/references/triage.md`](../check-changes/references/triage.md) — after a `sync-pr` cure, before `npm run gen`.

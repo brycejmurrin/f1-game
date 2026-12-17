@@ -82,26 +82,37 @@ const NetLobby = (function () {
     let urlInvite = null;          // the code last opened from the URL
     let deferredInvite = null;     // a link that arrived while in a room: CLOSE opens it
 
-    const els = () => ({
-      screen: $("vsfriend"),
-      pick: $("vs-pick"), hosting: $("vs-hosting"), joining: $("vs-joining"),
-      room: $("vs-room"), roomStep: $("vs-room"),
-      code: $("vs-code"),
-      codeHead: $("vs-code-head"), codeHint: $("vs-code-hint"),
-      codeShow: $("vs-code-show"), codeValue: $("vs-code-value"),
-      codeInputWrap: $("vs-code-input"), codeIn: $("vs-code-in"),
-      raceSummary: $("vs-race-summary"), raceNote: $("vs-race-note"),
-      editRace: $("vs-edit-race"), editCar: $("vs-edit-car"),
-      roster: $("vs-roster"), playerCount: $("vs-player-count"),
-      ready: $("vs-ready"), start: $("vs-start"), inviteMore: $("vs-invite-more"),
-      invite: $("vs-invite"), inviteIn: $("vs-invite-in"),
-      answer: $("vs-answer"), answerIn: $("vs-answer-in"),
-      answerHint: $("vs-answer-hint"), answerActions: $("vs-answer-actions"),
-      answerWait: $("vs-answer-wait"), answerRaw: $("vs-answer-raw"),
-      answerQrWrap: $("vs-answer-qr-wrap"), answerQr: $("vs-answer-qr"),
-      scan: $("vs-scan"), scanVideo: $("vs-scan-video"),
-      status: $("vs-status"),
-    });
+    // The lobby's static shell nodes (index.html), keyed by role. els() caches
+    // them per lobby open (open() and close() drop the cache): renderRoom and
+    // its 20+ callers ran ~35 getElementById per call (#12887). A missing node
+    // stays a lookup, so a late-built one is still found.
+    const EL_IDS = {
+      screen: "vsfriend",
+      pick: "vs-pick", hosting: "vs-hosting", joining: "vs-joining",
+      room: "vs-room", roomStep: "vs-room",
+      code: "vs-code",
+      codeHead: "vs-code-head", codeHint: "vs-code-hint",
+      codeShow: "vs-code-show", codeValue: "vs-code-value",
+      codeInputWrap: "vs-code-input", codeIn: "vs-code-in",
+      raceSummary: "vs-race-summary", raceNote: "vs-race-note",
+      editRace: "vs-edit-race", editCar: "vs-edit-car",
+      roster: "vs-roster", playerCount: "vs-player-count",
+      ready: "vs-ready", start: "vs-start", inviteMore: "vs-invite-more",
+      invite: "vs-invite", inviteIn: "vs-invite-in",
+      answer: "vs-answer", answerIn: "vs-answer-in",
+      answerHint: "vs-answer-hint", answerActions: "vs-answer-actions",
+      answerWait: "vs-answer-wait", answerRaw: "vs-answer-raw",
+      answerQrWrap: "vs-answer-qr-wrap", answerQr: "vs-answer-qr",
+      scan: "vs-scan", scanVideo: "vs-scan-video",
+      status: "vs-status",
+    };
+    let elCache = null;
+    const dropEls = () => { elCache = null; };
+    const els = () => {
+      const c = elCache || (elCache = {});
+      for (const k in EL_IDS) if (!c[k]) c[k] = $(EL_IDS[k]);
+      return c;
+    };
 
     // #vs-status is a polite live region. `busy` marks a TICKING message (the
     // connect counter): aria-busy holds the announcement until the state
@@ -111,8 +122,7 @@ const NetLobby = (function () {
     function say(msg, isError, busy) {
       sayGen++;
       statusText = msg || "";
-      // Direct lookup: els() rebuilds a 35-element map per call, and say()
-      // fires from 4 Hz polls and 1 Hz relay ticks during every connect.
+      // Direct lookup: say() fires from 4 Hz polls and 1 Hz relay ticks, before open() too.
       const e = document.getElementById("vs-status");
       if (!e) return;
       if (typeof e.setAttribute === "function") {
@@ -2095,7 +2105,7 @@ const NetLobby = (function () {
         Log.info("net", "lobby open skipped — #" + (block.id || "?") + " is up");
         return false;
       }
-      invalidateOperations();
+      invalidateOperations(); dropEls();
       holdWake();
       Log.info("net", "lobby open");
       try { if (NetTransport.prefetchIce) NetTransport.prefetchIce(); } catch (e) { /* the relay race degrades to STUN-only */ }
@@ -2156,6 +2166,7 @@ const NetLobby = (function () {
       if (!friendQualifying) dropWake();
       const e = els();
       if (e.screen) e.screen.hidden = true;
+      dropEls();
     }
 
     // Abandoning the lobby must tear the half-built connection down, or a

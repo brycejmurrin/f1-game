@@ -29,6 +29,7 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 
 
@@ -1321,7 +1322,8 @@ test("#2890 --changed CLI prints WIDENED first and the long-run hint when estima
   assert.match(src, /\(est\.criticalPathMs \|\| 0\) >= LONG_RUN_MS\) console\.log\(LONG_RUN_HINT\)/);
   assert.ok(LONG_RUN_MS >= 120_000);
   // AGENTS.md rules 3-4: the floor's own flags, one background task, no nohup/& (#5712).
-  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet --bg /);
+  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet --await /);
+  assert.doesNotMatch(LONG_RUN_HINT, /then --last/, "#12857 m1: the hint names the one-call --await, not --bg then --last");
   assert.doesNotMatch(LONG_RUN_HINT, /nohup|&\s*\(/);
 });
 
@@ -1665,4 +1667,148 @@ test("a second --await while a run is live attaches to it and never starts anoth
   const f = await awaitFloor(["--await"], fg.deps);
   assert.deepEqual(fg.calls.start, []);
   assert.equal(f.code, 2);
+});
+
+// ── #12857 m1: a repeat --last on the same live run names only the --await one-call form, not the waiter ────────
+test("a repeat --last on a live run prints the --await line, not the waiter; the first --last is unchanged", async () => {
+  const { lastReport, lastRepeat, AWAIT_COMMAND, LAST_REPEAT_MS } = await import("../../tools/ci/tooling-fast.mjs");
+  const prevCursor = process.env.CURSOR_AGENT, prevCodex = process.env.CODEX_THREAD_ID;
+  delete process.env.CURSOR_AGENT; delete process.env.CODEX_THREAD_ID;
+  try {
+    const log = "[tooling-fast] --bg start at=2026-12-17T01:00:00.000Z progress=x argv=--changed\n[tooling-fast] START 1/2 a";
+    const rel = "artifacts/logs/floor-x.log";
+    let stored = null, t = 1_000_000;
+    const seams = () => ({ marker: "m.json", now: t, read: () => stored, write: (_p, v) => { stored = v; } });
+    const waiter = "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '";
+    // First --last: exactly the old report (the waiter to arm).
+    const first = lastRepeat(log, rel, 77, seams());
+    assert.equal(first, false);
+    const r1 = lastReport(log, rel, 77, null, { repeat: first });
+    assert.equal(r1.code, 3);
+    assert.equal(r1.lines.at(-1), `[tooling-fast] --last: no verdict yet (still running, pid 77); arm: ${waiter}`);
+    assert.deepEqual(r1, lastReport(log, rel, 77), "the first --last is byte-identical to the pre-#12857 report");
+    // Second --last on the same live run a minute later: only the --await line.
+    t += 60_000;
+    const again = lastRepeat(log, rel, 77, seams());
+    assert.equal(again, true);
+    const r2 = lastReport(log, rel, 77, null, { repeat: again });
+    assert.equal(r2.code, 3);
+    assert.match(r2.lines.at(-1), new RegExp(`polled again: block on it in ONE call \\(attaches to the live run\\): ${AWAIT_COMMAND.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    assert.equal(AWAIT_COMMAND, "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await");
+    assert.equal(r2.lines.some((l) => l.includes("wait-for.mjs")), false, "no waiter on a repeat");
+    // Not a repeat: past the window, a new run (new --bg start line), no live pid, or a verdict.
+    t += LAST_REPEAT_MS;
+    assert.equal(lastRepeat(log, rel, 77, seams()), false, "outside the window");
+    t += 1000;
+    assert.equal(lastRepeat(log.replace("01:00:00", "01:30:00"), rel, 77, seams()), false, "a new run");
+    t += 1000;
+    assert.equal(lastRepeat(log.replace("01:00:00", "01:30:00"), rel, null, seams()), false, "no live run");
+    assert.equal(lastRepeat(`${log.replace("01:00:00", "01:30:00")}\n= tooling-fast passed (2 files, 0 failed)`, rel, 77, seams()), false, "verdict");
+  } finally {
+    if (prevCursor === undefined) delete process.env.CURSOR_AGENT; else process.env.CURSOR_AGENT = prevCursor;
+    if (prevCodex === undefined) delete process.env.CODEX_THREAD_ID; else process.env.CODEX_THREAD_ID = prevCodex;
+  }
+});
+
+// #12858 row 1: a floor ended by a signal says so, so nobody re-runs it as a red test.
+test("a floor killed by SIGTERM prints the environment verdict line, and --last reads it as no green", async () => {
+  const { killedLine } = await import("../../tools/ci/tooling-fast.mjs");
+  assert.equal(killedLine("SIGTERM"), "= tooling-fast killed by signal 15: environment, not a test");
+  assert.equal(killedLine(9), "= tooling-fast killed by signal 9: environment, not a test");
+  const dir = tmp();
+  try {
+    const pidFile = path.join(dir, "pid");
+    const hung = path.join(dir, "hung.test.mjs");
+    fs.writeFileSync(hung, `import test from "node:test"; import fs from "node:fs";
+test("runs until the floor is killed", () => new Promise(() => { fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000); }));
+`);
+    const driver = path.join(dir, "floor.mjs");
+    const mod = new URL("../../tools/ci/tooling-fast.mjs", import.meta.url).href;
+    fs.writeFileSync(driver, `import { runToolingFast } from ${JSON.stringify(mod)};
+await runToolingFast([${JSON.stringify(hung)}], { jobs: 1, order: "list", logPath: ${JSON.stringify(path.join(dir, "suite.log"))}, isolatedFiles: [], fileTimeoutMs: 60000 });
+`);
+    const { spawn } = await import("node:child_process");
+    const env = cleanEnv();
+    delete env.NODE_TEST_CONTEXT;
+    const child = spawn(process.execPath, [driver], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    const t0 = Date.now();
+    while (!fs.existsSync(pidFile) && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fs.existsSync(pidFile), "the fixture file started");
+    child.kill("SIGTERM");
+    const code = await new Promise((r) => child.on("close", (c) => r(c)));
+    assert.equal(code, 143);
+    assert.match(out, /^= tooling-fast killed by signal 15: environment, not a test$/m);
+    assert.match(fs.readFileSync(path.join(dir, "suite.log"), "utf8"), /killed by signal 15: environment, not a test/);
+    const r = lastReport(`${out}= bg exit 143\n`);
+    assert.equal(r.code, 1, "a killed floor is never green");
+    assert.ok(r.lines.some((l) => /killed by signal 15/.test(l)), "--last keeps the verdict line");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a test process killed by a signal the floor did not send fails with the environment line", async () => {
+  const dir = tmp();
+  try {
+    const f = path.join(dir, "oom.test.mjs");
+    // The OOM killer's shape: SIGKILL to the file's whole process group, from outside the floor.
+    fs.writeFileSync(f, `import test from "node:test"; import fs from "node:fs";
+test("killed from outside", () => {
+  const pgid = Number(fs.readFileSync("/proc/self/stat", "utf8").split(") ")[1].split(" ")[2]);
+  process.kill(-pgid, "SIGKILL");
+  return new Promise(() => {});
+});
+`);
+    const logPath = path.join(dir, "suite.log");
+    const r = await runToolingFast([f], { jobs: 1, order: "list", logPath, isolatedFiles: [], fileTimeoutMs: 30000 });
+    assert.equal(r.ok, false);
+    assert.equal(r.killedBy, "SIGKILL");
+    assert.match(fs.readFileSync(logPath, "utf8"), /died by SIGKILL, a signal this floor did not send: environment, not a test/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #12858 row 2: a host-wide floor semaphore under the git common dir.
+test("floor slots: max(1, cores/2), an override, a queue that runs once the slot frees, and a dead PID's lock reclaimed", async () => {
+  const { floorSlotCount, tryFloorSlot, acquireFloorSlot, releaseFloorSlot } = await import("../../tools/ci/tooling-fast.mjs");
+  assert.equal(floorSlotCount(1, {}), 1);
+  assert.equal(floorSlotCount(4, {}), 2);
+  assert.equal(floorSlotCount(7, {}), 3);
+  assert.equal(floorSlotCount(4, { APEX_FLOOR_SLOTS: "1" }), 1);
+  assert.equal(floorSlotCount(4, { APEX_FLOOR_SLOTS: "0" }), 2, "a non-positive override is ignored");
+  const dir = tmp();
+  const { spawn } = await import("node:child_process");
+  const holder = () => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  const a = holder();
+  const b = holder();
+  try {
+    // Floor A holds the only slot; floor B queues, says so once, and runs when A releases.
+    const first = tryFloorSlot({ dir, slots: 1, pid: a.pid });
+    assert.equal(first.slot, 0);
+    assert.equal(fs.readFileSync(first.file, "utf8"), String(a.pid));
+    const said = [];
+    let polls = 0;
+    const second = await acquireFloorSlot({ dir, slots: 1, pid: b.pid, pollMs: 1, out: (l) => said.push(l),
+      sleep: async () => { if (++polls === 3) releaseFloorSlot(first.file, a.pid); } });
+    assert.equal(second.slot, 0);
+    assert.equal(polls, 3, "B waited while A held the slot");
+    assert.deepEqual(said, ["[tooling-fast] waiting for a floor slot (1/1 busy)"], "one line per busy-count change");
+    releaseFloorSlot(second.file, a.pid);
+    assert.equal(fs.readFileSync(second.file, "utf8"), String(b.pid), "release leaves another pid's lock alone");
+    // B dies holding the slot: the next floor reclaims it without waiting.
+    b.kill("SIGKILL");
+    await new Promise((r) => b.on("exit", r));
+    await new Promise((r) => setTimeout(r, 50));
+    const third = await acquireFloorSlot({ dir, slots: 1, pid: process.pid, sleep: async () => assert.fail("a dead PID's slot is free") });
+    assert.equal(third.slot, 0);
+    assert.equal(fs.readFileSync(third.file, "utf8"), String(process.pid));
+    assert.deepEqual(fs.readdirSync(dir), ["slot-0.lock"], "no temp or reclaim files left behind");
+    // Two slots: a second floor takes the free one at once.
+    const other = tryFloorSlot({ dir, slots: 2, pid: a.pid });
+    assert.equal(other.slot, 1);
+    assert.deepEqual(tryFloorSlot({ dir, slots: 2, pid: 999999999, alive: () => true }), { busy: 2 });
+  } finally {
+    a.kill("SIGKILL");
+    b.kill("SIGKILL");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

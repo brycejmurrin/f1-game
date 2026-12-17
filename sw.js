@@ -58,6 +58,10 @@ const OPTIONAL_ASSET_MS = 4000;
 // a longer window because the install fails on it, and a stall rejects exactly
 // as a network error does.
 const ESSENTIAL_ASSET_IDLE_MS = 15000;
+// The two shell reads (version.json, index.html) re-arm that idle window per
+// body chunk; this caps the whole read so a trickle can never hold install open
+// for good (#13222). ~390 KB in 3 min is ~2 KB/s: only a dead link exceeds it.
+const SHELL_READ_CEILING_MS = 180000;
 // A dev host serves the committed shell, whose asset tags all read `?v=dev`
 // (see the fetch handler). Playwright pages run on 127.0.0.1, so the suite
 // exercises this branch; the deployed site never does.
@@ -80,6 +84,7 @@ const offlineRetries = new Map();
 const STAMPED_LAZY = [
   "js/audio/",
   "js/camera/cam-avoid.js",
+  "js/camera/cockpit-class.js",
   "js/camera/extra-rigs.js",
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
@@ -423,12 +428,8 @@ let _cacheNamePromise = null;
 let _cacheNameKnown = null;
 function currentCacheName() {
   if (_cacheNamePromise) return _cacheNamePromise;
-  _cacheNamePromise = fetch("version.json", { cache: "no-store" })
-    .then((r) => {
-      if (!r || !r.ok) throw new Error("Unable to read the deployed build");
-      return r.json();
-    })
-    .then((v) => {
+  _cacheNamePromise = readShellFile("version.json", (r) => r.json(), "Unable to read the deployed build")
+    .then(({ body: v }) => {
       if (isKillFlag(v)) throw Object.assign(new Error("Service worker retired by version.json swKill"), { swKill: true });
       const build = Number(v && v.build);
       if (!Number.isSafeInteger(build) || build <= 0) throw new Error("Invalid deployed build");
@@ -1163,6 +1164,7 @@ async function precacheAssetLists() {
     "js/lighting/tuner-panel.js",
     "js/camera/tuner-panel.js",
     "js/camera/flyby-editor.js",
+    "js/camera/cockpit-class.js",
     // LAZY_CAREER_UI — CAREER screen behind the title CAREER door
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
@@ -1260,6 +1262,8 @@ async function precacheAssetLists() {
     "learn/replay.css",
     "learn/sandbox.js",
     "learn/sandbox.css",
+    "learn/lab-shell.css",
+    "learn/lab-shell.js",
     "learn/chassis/index.html",
     "learn/chassis/lab.js",
     "learn/suspension/index.html",
@@ -1305,9 +1309,7 @@ async function precacheAssetLists() {
     "locales/manifest.json",
     // /@gen-shell:sw-optional
   ]);
-  const shell = await fetch("index.html", { cache: "no-store" });
-  if (!shell || !shell.ok) throw new Error("Unable to fetch the application shell");
-  const html = await shell.text();
+  const { res: shell, body: html } = await readShellFile("index.html", (r) => r.text(), "Unable to fetch the application shell");
   // ONE shell download seeds both shell keys: "./" and "index.html" are the
   // same document, and the install used to fetch it three times (this parse
   // plus one per key). A fresh Response per key, built from these bytes, also
@@ -1531,7 +1533,11 @@ async function carryEntry(cache, req, old) {
     // the headers, so an unchanged body is never read.
     const same = res.status === 304 || (res.ok && (etag ? res.headers.get("ETag") === etag : res.headers.get("Last-Modified") === modified));
     if (same) { idle.clear(); await cache.put(req, old); return; }
-    if (!res.ok || url.search) return;                             // removed, or a keyed file that changed: drop
+    // Only a 404 / 410 says the deploy removed the file. A 5xx or 429 is the
+    // network or the host failing for now: keep the old copy, as a no-answer does.
+    if (res.status === 404 || res.status === 410) return;          // removed: drop
+    if (!res.ok) { idle.clear(); await cache.put(req, old); return; }
+    if (url.search) return;                                        // a keyed file that changed: drop
     // Changed: the new body, idle-bounded per chunk; a stall keeps the old copy.
     let fresh = null;
     try { fresh = await readIdle(res, idle); } catch (_) { fresh = null; }
@@ -1552,6 +1558,9 @@ async function carryRuntime(cache, name) {
   // table does not name keeps the revalidated carry below.
   const assets = new Map();
   for (const k of sources) {
+    // A sweep can delete k after the keys() read above; open() would recreate it empty
+    // and leave it until the next sweep (#13064 R7). has() never creates a cache.
+    if (!await caches.has(k)) continue;
     const src = await caches.open(k);
     for (const req of await src.keys()) {
       const url = new URL(req.url);
@@ -1624,7 +1633,39 @@ function idleDeadline(ms = OPTIONAL_ASSET_MS) {
     timer = setTimeout(() => { timer = null; if (ctrl) ctrl.abort(); fire(null); }, ms);
   };
   arm();
-  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear };
+  const expire = () => { clear(); if (ctrl) ctrl.abort(); fire(null); };
+  return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear, expire };
+}
+// THE TWO SHELL READS ARE IDLE-BOUNDED (#13063 R3): version.json (currentCacheName)
+// and index.html (precacheAssetLists) are no-store reads that install and
+// repairGeneration wait on. A stalled request or body used to hold the install
+// open for good; now each waits at most ESSENTIAL_ASSET_IDLE_MS for the headers,
+// then the body is read chunk by chunk with that idle window re-armed per chunk
+// (#13222: a TOTAL body window failed a slow but moving ~390 KB index.html on
+// weak cellular, and a first install then had no offline shell). A stall, or
+// the whole read passing SHELL_READ_CEILING_MS, aborts and rejects like a
+// network error. Returns { res, body } with body = parse(res) of an ok answer.
+async function readShellFile(url, parse, failMsg) {
+  const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
+  let overCeiling = false;
+  const ceiling = setTimeout(() => { overCeiling = true; idle.expire(); }, SHELL_READ_CEILING_MS);
+  const stalled = () => new Error(overCeiling
+    ? url + " read exceeded " + SHELL_READ_CEILING_MS + " ms"
+    : url + " read stalled for " + ESSENTIAL_ASSET_IDLE_MS + " ms");
+  try {
+    const init = { cache: "no-store" };
+    if (idle.signal) init.signal = idle.signal;
+    // The abort this timer fires is the stall itself, not a second error.
+    const sent = fetch(url, init).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    const res = await Promise.race([sent, idle.expired]);
+    if (res === null) throw stalled();   // idle.expired, or the fetch its abort ended
+    if (!res || !res.ok) throw new Error(failMsg);
+    // An engine with no body stream reads under one idle window (readIdle). An
+    // abort can reject the pending read() instead of letting expired win: still a stall.
+    const buffered = await readIdle(res, idle).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    if (!buffered) throw stalled();
+    return { res: buffered, body: await parse(buffered) };
+  } finally { idle.clear(); clearTimeout(ceiling); }
 }
 // Reads an ok response's body chunk by chunk, re-arming `idle` on each one, and
 // returns an in-memory copy (null on a stall). Buffered, the later digest and
@@ -1688,14 +1729,17 @@ async function cacheOptionalAsset(cache, url, verifyGeneration = false) {
 // concurrent requests against the same connection the page was still loading
 // through; a small pool gets the same total throughput without starving first
 // paint. Rejections still propagate, so an essential miss fails the install
-// exactly as before.
+// exactly as before. The first rejection also stops every worker from taking a
+// new item: the install has failed, and its target generation may already be
+// an orphan that dropFailedGeneration is deleting (#13063 R1).
 async function pooled(items, limit, fn) {
-  let next = 0;
+  let next = 0, failed = false;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     for (;;) {
+      if (failed) return;
       const i = next++;
       if (i >= items.length) return;
-      await fn(items[i]);
+      try { await fn(items[i]); } catch (e) { failed = true; throw e; }
     }
   });
   await Promise.all(workers);
@@ -1841,6 +1885,9 @@ self.addEventListener("install", (event) => {
 // re-runs it anyway; hashed entries already present are reused, not refetched.
 const REPAIR_RETRY_MS = 10 * 60 * 1000;
 let _repair = null, _repairOk = "", _repairFailedAt = -Infinity;
+// A force asked for while a normal attempt is in flight runs once that attempt ends,
+// instead of joining it and losing the flag (#13064 R6).
+let _repairForced = false, _repairForceNext = false;
 function ownBuild() {
   try { return Number(new URL(self.location.href).searchParams.get("v")); } catch (_) { return NaN; }
 }
@@ -1856,12 +1903,25 @@ async function repairGeneration(force) {
   _repairOk = name;
   return true;
 }
+function repairOnce(force) {
+  return repairGeneration(force)
+    .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; });
+}
 function maybeRepair(force) {
-  if (!_repair) {
-    _repair = repairGeneration(force === true)
-      .catch((e) => { _repairFailedAt = Date.now(); swLog("warn", "offline repair failed: " + errMsg(e)); return false; })
-      .finally(() => { _repair = null; });
+  const forced = force === true;
+  if (_repair) {
+    if (forced && !_repairForced) _repairForceNext = true;
+    return _repair;
   }
+  _repairForced = forced;
+  _repair = repairOnce(forced)
+    .then(async (done) => {
+      if (!_repairForceNext) return done;
+      _repairForceNext = false;
+      _repairForced = true;
+      return (await repairOnce(true)) || done;
+    })
+    .finally(() => { _repair = null; _repairForced = false; _repairForceNext = false; });
   return _repair;
 }
 
@@ -2051,7 +2111,9 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       // a slow CacheStorage write may hold a successful download hostage.
       const copy = res.clone();
       cacheWrite = (async () => {
-        if (fixedCache) {
+        // A forced reload (voice-pack.js after a digest failure) must replace a bad
+        // copy that shares the network's ETag (#13064 R10).
+        if (fixedCache && req.cache !== "reload") {
           const tag = copy.headers.get("etag");
           const had = tag && await matchFixed(req, fixedCache);
           if (had && had.headers.get("etag") === tag) return;

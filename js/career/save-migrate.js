@@ -168,6 +168,7 @@ const SaveMigrate = (function () {
     const out = {};
     for (const k of TALLY_KEYS) out[k] = nonNeg(t[k]);
     // Races started in closed seasons, counted under each year's own calendar; absent on an older save.
+    // Not derived here: history rows carry no per-season round count, so career-ui labels an estimate (#12869 R9).
     if (Number.isFinite(t.starts) && t.starts >= 0) out.starts = t.starts;
     return out;
   }

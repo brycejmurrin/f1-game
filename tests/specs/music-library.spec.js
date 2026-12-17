@@ -200,7 +200,7 @@ test("an uploaded track survives a page reload (IndexedDB, not memory)", async (
   await openAudioPanel(page);
   await expect(page.locator("#as-tracks .music-row")).toHaveCount(1);
   await expect(page.locator("#as-tracks .music-row .music-name")).toHaveText("Persisted Track");
-  expect(await page.evaluate(() => MusicLib.count())).toBe(1);
+  expect(await page.evaluate(() => MusicLib._test.count())).toBe(1);
 
   expect(pageErrors).toEqual([]);
 });
@@ -263,7 +263,7 @@ test("the row's remove button drops the track everywhere, permanently", async ({
   await openAudioPanel(page);
   await expect(page.locator("#as-tracks .music-row")).toHaveCount(0);
   expect(await userTracks(page)).toEqual([]);
-  expect(await page.evaluate(() => MusicLib.count())).toBe(0);
+  expect(await page.evaluate(() => MusicLib._test.count())).toBe(0);
 
   expect(pageErrors).toEqual([]);
 });

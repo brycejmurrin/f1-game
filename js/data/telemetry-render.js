@@ -168,7 +168,7 @@ const DataTelemetryRender = (function () {
       // Lane 0 is the primary: locate it once per frame and hand that fix to its dot.
       const lane0 = view.laps.length ? locAt(view, view.laps[0], T) : null;
       const onboard = view.onboard && view.laneVisible?.[0] !== false;
-      const here = onboard && view.mapT && (view.laps[0] === view.primary ? lane0 : locAt(view, view.primary, T));
+      const here = onboard && view.mapT && lane0;
       const ahead = here && locAt(view, view.primary, Math.min(view.tMax, T + 0.6));
       // A GPS gap leaves no pose for a frame or two while the view stays onboard: hold the last measured one
       // rather than flash the full map and drop the zoomed bitmap (#12553 V2). Held only up to POSE_HOLD s of

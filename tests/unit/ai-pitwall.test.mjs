@@ -150,3 +150,47 @@ test("scripted stops and a spent rival call skip the field scan without losing c
   assert.equal(W.think(c, w), "plan");
   assert.equal(reads, 1, "only the eligible cover needed a field scan");
 });
+
+// #13060 B4: a pre-line box on lap 8 logs its set from lap 9 (lap0 = lap + tyreLapAdj), but lapsAt is the raw box
+// lap. alignPlan (after every pit-stop fit) stamps the box lap; replan rebuilds the made stops from it.
+function stopAt(c, lap, code, lap0) {
+  const log = c.tyreLog || (c.tyreLog = [{ code: "M", lap0: 0, lap1: null }]);
+  log[log.length - 1].lap1 = lap0;
+  log.push({ code, lap0, lap1: null });
+  c.lap = lap; c.pitStops++; c.tyre = { tread: 0, code, life: 1 };
+  W.alignPlan(c, 30);
+}
+function wearing() {
+  const w = world({ laps: 30 });
+  w.tyres.spent = () => 0.6; w.tyres.lapsOn = () => 3; w.tyres.planLaps = () => 10;
+  return w;
+}
+
+test("replan keeps a pre-line stop on its box lap, as alignPlan writes it", () => {
+  const aligned = car({ lap: 8, pitStops: 1, tyreLapAdj: 1, tyre: { tread: 2, code: "W" },
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [12], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  assert.equal(W.alignPlan(aligned, 30), true, "an off-plan wet stop joins the plan");
+  assert.equal(aligned.pitPlan.lapsAt[0], 8, "alignPlan writes the raw box lap");
+
+  const c = car({ pitStops: 0, pitPlan: { stops: 2, seq: ["medium", "hard", "hard"], lapsAt: [8, 14], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  stopAt(c, 8, "H", 9);    // before the line: logged from lap 9
+  stopAt(c, 14, "H", 14);  // after the line: logged from lap 14
+  c.lap = 18;
+  assert.equal(W.replan(c, wearing()), true, "the set cannot reach the flag: the plan moves");
+  assert.deepEqual([...c.pitPlan.lapsAt.slice(0, 2)], [8, 14], `the made stops stay on their box laps: ${JSON.stringify(c.pitPlan.lapsAt)}`);
+  assert.deepEqual([...c.pitPlan.stints.slice(0, 2)], [8, 6]);
+});
+
+// RealRace.refit rebuilds a jump-in's history with raw laps and never calls alignPlan: those entries read as logged.
+test("replan reads an unstamped (refit or restored) log entry as logged", () => {
+  const c = car({ lap: 12, pitStops: 1, tyreLapAdj: 1, tyre: { tread: 0, code: "H", life: 1 },
+    tyreLog: [{ code: "M", lap0: 0, lap1: 8 }, { code: "H", lap0: 8, lap1: null }],
+    pitPlan: { stops: 1, seq: ["medium", "hard"], lapsAt: [8], pitLossLaps: 0.2, loadK: 1, scripted: false } });
+  assert.equal(W.replan(c, wearing()), true);
+  assert.equal(c.pitPlan.lapsAt[0], 8, `a refit's raw lap is not shifted by the live tyreLapAdj: ${JSON.stringify(c.pitPlan.lapsAt)}`);
+});
+
+// #13060 B1: think() is the only door to rivalsOf and wetLapsToStop.
+test("the export is replan, think and alignPlan", () => {
+  assert.deepEqual(Object.keys(W).filter((k) => k !== "_t"), ["replan", "think", "alignPlan"]);
+});

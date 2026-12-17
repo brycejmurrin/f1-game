@@ -112,6 +112,11 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 
 Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Work on `codex/<slug>` and claim the issue before editing (§Every non-Claude host).
 
+**Codex start** (#12906), before the first edit, read the bus in this order:
+1. the Board [#1780](https://github.com/brycejmurrin/f1-game/issues/1780) first: its newest `tip-red:` bulletin, and whether `dispatch:merge-pause` stands ([`labels.md`](labels.md));
+2. your issue's newest comment that starts `<!-- apex:brief -->` (the orchestrator posts it with `brief.mjs render --comment`): your brief;
+3. `node tools/ci/pr-board.mjs --brief`, then `node tools/ci/ready-sweep.mjs --claims`.
+
 For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script. It persists Node 22 (`.nvmrc`) for later `bash -lc` shells (as root also system-wide: `/usr/local/bin/node` and `/etc/profile.d`, the old node kept as `node.pre-apex`) and prints `node -v` in a new login shell; anything but v22 there fails the mesh-hash snapshots on unchanged code.
 
 Write the Hand-off block at the first push, add `lane:codex`, and use
@@ -121,10 +126,28 @@ use the [scoped takeover procedure](../../dispatcher/references/other-hosts.md).
 refuses a live non-Codex lease (the tool's check); whether to adopt at all is the one liveness test of
 [`lease.md`](lease.md) §When to adopt, for a Codex owner too (the notice to it is a courtesy, not a wait). AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
-the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
+the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor (its **Codex CI** line: one
+`ci-watch.mjs --once` checkpoint per wake, never `actions/*` through the connector).
+- **Floor in one call.** Run the floor as AGENTS.md loop step 3 says (its `--await` form): it starts the run (or
+  attaches to the live one), blocks and prints the verdict. Never poll `--last` in a loop; a repeat `--last` on a live
+  run prints only the `--await` line (#12857). Several worktree floors: ONE `wait-for.mjs --any` with a
+  `--log-matches` per log, which names the log that matched. While either runs: [`host-watch.md`](host-watch.md)
+  §Codex `wait` rule 3.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
-  [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
+  [repository role cards](../../../agents/README.md) for scoped briefs. Every child brief carries the
+  [Codex child contract](codex-child.md) (file list, own worktree, `BLOCKED <reason>`, wait only while running).
   State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
+- **Thread rotation.** A thread counts its own compactions and rotates at a fixed count:
+  [`host-watch.md`](host-watch.md) §Codex thread rotation.
+- **End-of-turn report.** Every Codex lane ends each turn with these five lines, in this order:
+  ```
+  PR: #<n>
+  head: <full 40-character sha>
+  CI: <verdict line of node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once>
+  next: <one step>
+  owner: <who does it: this thread, Bryce, the orchestrator or CONTINUE PR <n>>
+  ```
+  With no PR yet, `PR: none` and `CI: none`; never a CI state from memory.
 - **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
   (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in
@@ -132,6 +155,15 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
   1. `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review` (connector: `ManagePullRequest` `draft:false`);
   2. add the `land` label (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=land"`; connector: `EditPullRequestLabels` add `land`).
   Skip both only when `ship-pr` did not exit 0 or the PR is already ready (then only the label). `.agents/skills` links here, so the Codex mirror carries the same text.
+- **Approval review.** Codex's automatic approval review refuses `land`, bus comments, `create_issue` and adopt
+  comments unless that PR at that exact head SHA has its own approval; a blanket grant typed in the thread does not
+  count (on 2026-11-24, 4 threads typed Bryce's grant 8+ times with no effect, #12852). Batch every ready PR into ONE
+  approval ask (`#a@sha7, #b@sha7`). A refusal is final: never retry, re-word or work around it; record it in `next:`.
+- **Push 401.** A `git push` that fails 401: refresh the git auth and push again, else hand off the branch (the Hand-off
+  `next:` line). Never publish through the connector's Git Data API (`create_blob`, `create_tree`, `create_commit`,
+  `update_ref`): it skips `.githooks/pre-push` and every guard (#12852). It is a last resort only, and then the
+  published tree hash must equal the local `git rev-parse HEAD^{tree}`.
+- **Output.** Durable output goes in `artifacts/` or `scratch/` in the checkout, never `/mnt/data` or `/tmp`.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.
@@ -144,12 +176,14 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 ## Grok launcher (DAD)
 
 DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
-a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` right after launch) and `land` once
+a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` before the launch, never after it: §Every non-Claude host, D-085) and `land` once
 `ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
 pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
 `owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
 reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
-issue and for OWNED-path overlap and prefers replying to the live owner over a second launch.
+issue and for OWNED-path overlap and prefers replying to the live owner over a second launch. DAD asks Bryce only on GitHub (`needs-decision` + one comment), never in its own chat, even when he opens one; the
+Claude orchestrator relays it (D-076, D-085). It never runs `gh pr ready` itself: the ready flip is the PR owner's
+`ship-pr` route.
 
 ## Every non-Claude host
 

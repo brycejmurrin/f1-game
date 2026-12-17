@@ -392,8 +392,17 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const childEnv = { ...process.env, ...augmentNodeCompileCache(process.env, ROOT) };
   delete childEnv.NODE_TEST_CONTEXT;
   delete childEnv.APEX_TOOLING_PROGRESS_ID;
+  // A kill is the box, not a test (#12858 row 1): agents re-ran killed floors as if a file were red. The floor's own
+  // SIGINT/SIGTERM, and a child killed by a signal the floor did not send, end on killedLine, never a bare exit.
+  let reaping = false;
+  let foreignSignal = null;
   const reap = (sig) => {
+    reaping = true;
     for (const c of live) { try { process.kill(-c.pid, "SIGKILL"); } catch (_) { /* already gone */ } }
+    const line = killedLine(sig);
+    lines.push(`[tooling-fast] ${line}`);
+    try { fs.writeFileSync(logPath, lines.join("\n") + "\n"); } catch (_) { /* the console line below is the verdict */ }
+    console.log(line);
     process.exit(sig === "SIGINT" ? 130 : 143);
   };
   const onSig = { SIGINT: () => reap("SIGINT"), SIGTERM: () => reap("SIGTERM") };
@@ -437,6 +446,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     child.on("close", (status, signal) => {
     clearTimeout(timer);
     const r = { status, stdout: out, stderr: err };
+    if (signal && !timedOut && !reaping && !foreignSignal) foreignSignal = signal;
     const dur = Date.now() - t0;
     const cleanExit = r.status === 0 && !timedOut;
     const empty = cleanExit ? emptyRunReason((r.stdout || "") + (r.stderr || ""), rel) : null;
@@ -557,6 +567,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     if (opts.workflowAnnotations === true) for (const command of workflowFailureAnnotations(results)) console.log(command);
   }
   emit(`= run ${ok ? "passed" : "failed"} (${passed} passed, ${failed} failed)`);
+  if (foreignSignal) emit(`a test process died by ${foreignSignal}, a signal this floor did not send: environment, not a test`);
   for (const [s, fn] of Object.entries(onSig)) process.off(s, fn);
 
   fs.writeFileSync(logPath, lines.join("\n") + "\n");
@@ -600,7 +611,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     merge(TIMINGS_FILE, "Per-file tooling-fast durations (ms) for longest-first scheduling (tools/ci/tooling-fast.mjs). " +
       "Rewritten by `node tools/ci/tooling-fast.mjs --jobs=3 --record`; order hints only — a missing or stale entry never fails anything.");
   }
-  return { ok, passed, failed, results, logPath, notStarted };
+  return { ok, passed, failed, results, logPath, notStarted, ...(foreignSignal ? { killedBy: foreignSignal } : {}) };
 }
 
 export const DEFAULT_JOBS = 1;
@@ -723,7 +734,7 @@ export function staleBaseLine(base) {
 /** Wall-time estimate above which --changed prints the background-with-log hint. */
 export const LONG_RUN_MS = 120_000;
 export const LONG_RUN_HINT =
-  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg (prints the waiter to arm; then --last) (tool cap is 600 s)";
+  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await (starts or attaches, blocks, prints the verdict) (tool cap is 600 s)";
 
 /* GUARDS SEED (friction retro 2026-12-08 r2 row 7: "guards: cache miss" right after a green floor). The pre-commit
  * hook's cache (tools/ci/guards-verdict.mjs) holds the `git write-tree` of a tree that passed test:guards; a
@@ -812,6 +823,14 @@ export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop
 /** The last line of every CLI run (efficiency review finding 4): a verdict a `| tail` cannot hide behind exit 0. */
 export function closingLine(ok, nFiles, nFailed) {
   return `= tooling-fast ${ok ? "passed" : "failed"} (${nFiles} files, ${nFailed} failed)`;
+}
+
+/** The verdict of a floor ended by a signal (#12858 row 1): the floor's own SIGINT/SIGTERM, or a test process killed
+ *  by a signal the floor did not send (OOM killer, a stage timeout, a host reaper). Not a test result: re-run the
+ *  floor on a quieter box, never "fix" a file for it. `sig` is a name or a number. */
+export function killedLine(sig) {
+  const n = typeof sig === "number" ? sig : os.constants.signals[sig] ?? sig;
+  return `= tooling-fast killed by signal ${n}: environment, not a test`;
 }
 
 /** Parse argv for the CLI entry. Unknown flags throw; `--help`/`-h` set help. */
@@ -926,12 +945,12 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 
 /** --last: the verdict-bearing lines of a floor log. → { code, lines }: 0 passed, 1 failed (or the run died),
  *  2 no log, 3 no verdict yet. Pure over the log text (null = no log). */
-export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null) {
+export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null, { repeat = false } = {}) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
   const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|routed |coupled: |guards-seed: |FAIL |guards-first: \d+ red|merge in progress|  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
-  const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
+  const closing = all.find((l) => /^= tooling-fast (passed|failed|killed by signal)/.test(l));
   // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
   const died = all.find((l) => /^= bg exit \d+/.test(l));
   const lines = [`[tooling-fast] --last ${log}`, ...keep];
@@ -942,12 +961,38 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
       `${progress.completed}/${progress.total} completed, ${progress.failed} failed, ${progress.activeCount} active${progress.active.length ? ` (${progress.active.map((file) => JSON.stringify(file)).join(", ")})` : ""}`;
     lines.push(`[tooling-fast] progress: ${summary} as of ${new Date(progress.updatedAt).toISOString()}`);
   }
-  return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
+  const still = `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""});`;
+  // A repeat --last on the same live run is a hand poll (#12857 m1: 1,022 calls in one Codex batch): name only the
+  // one call that blocks on it, never the waiter again.
+  if (repeat) return { code: 3, lines: [...lines, `${still} polled again: block on it in ONE call (attaches to the live run): ${AWAIT_COMMAND}`] };
+  return { code: 3, lines: [...lines, `${still} arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
+}
+
+/** The one-call floor wait a repeat --last names (#12857 m1). */
+export const AWAIT_COMMAND = "node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await";
+/** A second --last on the same live run within this window counts as a repeat. */
+export const LAST_REPEAT_MS = 5 * 60_000;
+
+/** The live run a floor log holds: its `--bg start` line (unique per start: time + progress id), else null. Pure. */
+export const floorRunKey = (text) => /^\[tooling-fast\] --bg start .*$/m.exec(String(text || ""))?.[0] ?? null;
+
+/** Is this --last a repeat on the same live run? Reads, then rewrites, the marker `{ log, run, at }`. A run with a
+ *  verdict, or no live pid, is never a repeat (and clears nothing: the next live run has a new key). → boolean.
+ *  `read`/`write`/`now` are seams for the unit test. */
+export function lastRepeat(text, log, livePid, { marker = path.join(ROOT, "artifacts/run/tooling-fast-last.json"), now = Date.now(),
+  read = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } },
+  write = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)); } catch { /* best effort */ } } } = {}) {
+  const run = floorRunKey(text);
+  if (!livePid || !run || hasVerdict(text)) return false;
+  const prev = read(marker);
+  const repeat = Boolean(prev && prev.log === log && prev.run === run && Number.isFinite(prev.at) && now - prev.at < LAST_REPEAT_MS);
+  write(marker, { log, run, at: now });
+  return repeat;
 }
 
 /** A floor log that names a --bg start and no verdict, written to in the last `freshMs`: a run being started. */
 export const AWAIT_FRESH_MS = 30_000;
-const hasVerdict = (text) => /^= (tooling-fast (passed|failed)|bg exit \d+)/m.test(text || "");
+const hasVerdict = (text) => /^= (tooling-fast (passed|failed|killed by signal)|bg exit \d+)/m.test(text || "");
 
 /** --await (#10554): start the floor (or attach to the live one: never a second), block until its verdict, then
  *  print the --last report. → { code, lines, attached }: lastReport's code; 124 at the timeout; 2 when the live run
@@ -976,6 +1021,82 @@ export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => l
       const r = lastReport(text, rel, livePid());
       return { code: 124, attached, lines: [...r.lines, `[tooling-fast] --await: no verdict in ${Math.round(timeoutMs / 60_000)} min; run --await again to keep waiting`] };
     }
+    await sleep(pollMs);
+  }
+}
+
+/* FLOOR SLOTS (#12858 row 2). --jobs caps one run; nothing capped the box: six worktree floors on a 4-CPU container
+ * stretched floors to 30-100 min and turned timing tests red. A local CLI floor takes one of
+ * max(1, floor(cores / 2)) host-wide slots, a lock file per slot under the git common dir (shared by every worktree of
+ * the clone) holding its PID. A slot whose PID is dead is reclaimed; a floor with no slot prints one waiting line per
+ * change in the busy count and polls. A run inside a slot (a test that runs a nested floor) inherits FLOOR_SLOT_ENV and
+ * takes none, or a 1-slot box would deadlock on itself. CI and --shard runs take none. */
+export const FLOOR_SLOT_ENV = "APEX_FLOOR_SLOT";
+export const FLOOR_SLOT_POLL_MS = 2000;
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+
+/** max(1, floor(cores / 2)); APEX_FLOOR_SLOTS=N overrides (a positive integer). Pure. */
+export function floorSlotCount(cores = os.availableParallelism(), env = process.env) {
+  const o = Number(env.APEX_FLOOR_SLOTS);
+  if (Number.isInteger(o) && o > 0) return o;
+  return Math.max(1, Math.floor((Number(cores) || 1) / 2));
+}
+
+/** <git common dir>/apex-floor-slots: one directory for every worktree of this clone. */
+export function floorSlotDir(root = ROOT) {
+  const common = gitTry(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root });
+  return path.join(common || path.join(root, ".git"), "apex-floor-slots");
+}
+
+const readHolder = (file) => { try { return Number(fs.readFileSync(file, "utf8").trim()); } catch { return NaN; } };
+
+/** One pass over the slots: → { slot, file } when one was taken (or this pid already holds one), else { busy }.
+ *  A lock appears whole (written aside, then hard-linked into place) so a reader never sees a half-written PID. */
+export function tryFloorSlot({ dir, slots, pid = process.pid, alive = pidAlive }) {
+  fs.mkdirSync(dir, { recursive: true });
+  let busy = 0;
+  for (let i = 0; i < slots; i++) {
+    const file = path.join(dir, `slot-${i}.lock`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const temp = `${file}.${pid}.${randomUUID()}.tmp`;
+      fs.writeFileSync(temp, String(pid));
+      try { fs.linkSync(temp, file); return { slot: i, file }; }
+      catch (e) { if (e.code !== "EEXIST") throw e; }
+      finally { fs.rmSync(temp, { force: true }); }
+      const holder = readHolder(file);
+      if (holder === pid) return { slot: i, file };
+      if (Number.isInteger(holder) && holder > 0 && alive(holder)) { busy++; break; }
+      // A dead (or unreadable) holder: move the lock aside, so only one reclaimer wins, then try the slot again.
+      const aside = `${file}.${pid}.reclaim`;
+      try { fs.renameSync(file, aside); } catch { continue; }
+      const moved = readHolder(aside);
+      if (moved !== holder && !(Number.isNaN(moved) && Number.isNaN(holder))) {
+        // A live floor took the slot between the read and the rename: put its lock back and count it busy.
+        try { fs.linkSync(aside, file); } catch { /* another floor took the slot meanwhile */ }
+        fs.rmSync(aside, { force: true });
+        busy++;
+        break;
+      }
+      fs.rmSync(aside, { force: true });
+    }
+  }
+  return { busy };
+}
+
+/** Drop this pid's lock; a lock another pid holds is left alone. */
+export function releaseFloorSlot(file, pid = process.pid) {
+  if (readHolder(file) === pid) fs.rmSync(file, { force: true });
+}
+
+/** Wait for a slot: → { slot, file, waitedMs }. Prints `waiting for a floor slot (k/N busy)` when the count changes. */
+export async function acquireFloorSlot({ dir = floorSlotDir(), slots = floorSlotCount(), pid = process.pid, alive = pidAlive,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = FLOOR_SLOT_POLL_MS, out = () => {}, now = Date.now } = {}) {
+  const t0 = now();
+  let said = -1;
+  for (;;) {
+    const r = tryFloorSlot({ dir, slots, pid, alive });
+    if (r.file) return { ...r, waitedMs: now() - t0 };
+    if (r.busy !== said) { out(`[tooling-fast] waiting for a floor slot (${r.busy}/${slots} busy)`); said = r.busy; }
     await sleep(pollMs);
   }
 }
@@ -1044,7 +1165,8 @@ if (isMain) {
     let text = null;
     try { text = fs.readFileSync(log, "utf8"); } catch { /* no log: exit 2 with the hint */ }
     const pid = liveFloorPid();
-    const r = lastReport(text, path.relative(ROOT, log), pid, readFloorProgress(text, pid));
+    const rel = path.relative(ROOT, log);
+    const r = lastReport(text, rel, pid, readFloorProgress(text, pid), { repeat: lastRepeat(text, rel, pid) });
     for (const l of r.lines) console.log(l);
     process.exit(r.code);
   }
@@ -1189,12 +1311,19 @@ if (isMain) {
     const line = builtLine(ensureBuilt());
     if (line) console.log(`[tooling-fast] ${line}`);
   }
+  if (local && !process.env[FLOOR_SLOT_ENV]) {
+    const slots = floorSlotCount();
+    const held = await acquireFloorSlot({ slots, out: (l) => console.log(l) });
+    process.env[FLOOR_SLOT_ENV] = String(held.slot);
+    process.on("exit", () => { try { releaseFloorSlot(held.file); } catch { /* best effort: a dead PID's slot is reclaimed */ } });
+    console.log(`[tooling-fast] floor slot ${held.slot + 1}/${slots}${held.waitedMs >= 1000 ? ` after ${fmtDur(held.waitedMs)} queued` : ""}`);
+  }
   if (!parsed.jobsExplicit) {
     const pick = await probeAutoJobs();
     parsed.jobs = pick.jobs;
     console.log(`[tooling-fast] jobs=${pick.jobs} (auto: ${pick.why}; pass --jobs=N to choose)`);
   }
-  const { ok, failed: nFailed } = await runToolingFast(files, {
+  const { ok, failed: nFailed, killedBy } = await runToolingFast(files, {
     verification: true,
     progress,
     workflowAnnotations: true,
@@ -1212,6 +1341,6 @@ if (isMain) {
     testTimeoutMs: parsed.testTimeoutMs,
     fileTimeoutMs: parsed.fileTimeoutMs,
   });
-  console.log(closingLine(ok, files.length, nFailed));
+  console.log(killedBy ? killedLine(killedBy) : closingLine(ok, files.length, nFailed));
   process.exit(ok ? 0 : 1);
 }

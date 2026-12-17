@@ -10,6 +10,7 @@ import { assertContainedPath } from "../lib/output-paths.mjs";
 import { digest, matrixOutputDir } from "./lib/design-matrix-run.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
+import { publishHint } from "./shot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const esc = escapeHtml;
@@ -61,5 +62,6 @@ async function main() {
     for (const [name, contents] of [["gallery.json", JSON.stringify(data, null, 2)], ["index.html", galleryHtml(data)], ["gallery.js", galleryScript]]) writeFileSync(join(out, name), contents, { flag: "wx" });
   }
   console.log(JSON.stringify({ plan: !!o.plan, out, total: data.items.length, ...data.export }));
+  if (!o.plan) console.error(publishHint(out));
 }
 if (isMain(import.meta.url)) main().catch(error => { console.error(`capture-gallery: ${error.message}`); process.exitCode = 1; });

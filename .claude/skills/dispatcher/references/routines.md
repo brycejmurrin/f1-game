@@ -33,7 +33,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 
 1. Define the session's scope. In a fresh container run `node tools/ci/orch-restore.mjs --sessions
    <each saved list_sessions {mine:true} page>` **(bg)**. Board #1780 records fleet state and message routing.
-2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`. Before
+2. Drain notifications through §Launch, archive and notifications, never a bare `ReadNotifications`: ONE drain per wake, acted on
+   from its `NOTIF` lines and `<k> remaining` count (#13177 T3: 17 bare drains were 87.9k characters in one orchestrator). Before
    dispatch or shared writes, re-read the affected issue claim, PR lease, queue reservation or exact run/head. If it
    overlaps another live assignment, coordinate that item and keep independent work moving.
 3. **Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)):** refresh
@@ -104,7 +105,10 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 
 1. Steps 1–6 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
-   status page (#7837 F3); it is the stall authority. `STALE-GATE #n` (gate parked behind a train, none open for
+   status page (#7837 F3); it is the stall authority. Run by hand inside a routine, pass `--exit-zero`: a stall is
+   a finding, not a failed command (orch-cycle keeps the default exit 1, which it reads; #12856). The same stall
+   line (kind and `#n`) on 3 consecutive cycles is escalated ONCE on the bus (#8679, `KIND: REPORT`) and then only
+   carried on the status page, never re-reported each tick (one stall was reported ≥ 10 times in 3 h). `STALE-GATE #n` (gate parked behind a train, none open for
    45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
    A land PR's gate state is the orch-cycle `gates` block (`pr-board --json`: one `GATE #n <state age @tip>` line
    per `land` PR with its STALE / REFUSED / ARM-RACE flags), never a per-PR `merge-gate --pr` (60–163 s each; three
@@ -197,7 +201,8 @@ D-081. Pass that one list to the subagent; never call `archive_session` yourself
 2. **The subagent's brief** names the files or ids and nothing else to do: for each `issue-<n>.json`, create_session
    with its args unchanged; for each session id, archive_session (only an id the routine already cleared: §LIGHT
    step 3, orchestrator-brief §While workers run); ReadNotifications until it reports 0 remaining; `list_sessions
-   {mine:true}` pages. It saves every raw result with Write, one file each, under `artifacts/tmp/orch/launch/`
+   {mine:true, limit:25}` pages (a further page only when the caller asks for one: pr-board's `OWNER-UNKNOWN`; `{children:true}`
+   for the orchestrator's own launches; (#13177 T6: one `limit:100` page is ~45k characters)). It saves every raw result with Write, one file each, under `artifacts/tmp/orch/launch/`
    (`issue-<n>.result.txt`, `archive-<id>.txt`, `notif-<k>.txt`, `sessions-<k>.json`), runs
    `node tools/ci/orch-launch.mjs digest <those files>` and returns that output verbatim plus the saved page paths,
    nothing else. A notification it digests is delivered: the `NOTIF <source> <ref> <kind> — <text>` line is the

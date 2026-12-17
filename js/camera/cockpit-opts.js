@@ -13,7 +13,8 @@ const LEAD_MAX = 1;
 // COCKPIT CHOICES: wheel, seat, interior and halo options, all inside the same
 // F1 car; each stored raw under its own apex26.* key and read once (URL overrides
 // for shots: ?ckwheel= ?ckseat= ?ckint= ?halo=).
-//   WHEEL     the steering wheel (car-mesh.js getCockpitWheel). A wheel with no
+//   WHEEL     the steering wheel (car-mesh.js getCockpitWheel; F2 / F3: the car-studio class wheel,
+//             CockpitRig.classWheel, #12955). A wheel with no
 //             screen cannot carry gear and speed, so the HUD shows them instead
 //             (mode-switch.js keeps body.cockpit-cam off for it).
 //   SEAT      where the driver sits: eye offsets from STANDARD, car-local metres
@@ -46,8 +47,16 @@ const CHOICES = {
               labels: { normal: "NORMAL", off: "OFF", light: "LIGHT", heavy: "HEAVY" } },
   visorRunoff: { key: "apex26.helmetVisorRunoff", url: "visorrunoff", values: ["normal", "slow", "fast"],
               labels: { normal: "NATURAL", slow: "SLOW", fast: "FAST" } },
-  wheel:    { key: "apex26.cockpitWheel", url: "ckwheel", values: ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"],
-              labels: { f1: "F1 2026", gt: "GT RIM", butterfly: "BUTTERFLY", yoke: "OPEN YOKE", endurance: "ENDURANCE", retro: "2000s", round: "CLASSIC", none: "NONE" } },
+  wheel:    { key: "apex26.cockpitWheel", url: "ckwheel", values: ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"],
+              labels: { f1: "F1 2026", gt: "GT RIM", butterfly: "BUTTERFLY", yoke: "OPEN YOKE", endurance: "ENDURANCE", retro: "2000s", round: "CLASSIC", f2: "F2", f3: "F3", none: "NONE" } },
+  // F2 / F3 WHEEL DRESSING (#12955): the car-studio class wheel's own trim, grip shape and dash looks
+  // (car-studio/profiles.mjs choices); they dress only the F2 and F3 wheels.
+  wheelTrim: { key: "apex26.cockpitWheelTrim", url: "cktrim", values: ["standard", "ice", "ember", "lime"],
+              labels: { standard: "STANDARD", ice: "ICE", ember: "EMBER", lime: "LIME" } },
+  wheelGrip: { key: "apex26.cockpitWheelGrip", url: "ckgrip", values: ["standard", "sport", "endurance"],
+              labels: { standard: "STANDARD", sport: "SPORT", endurance: "ENDURANCE" } },
+  wheelDash: { key: "apex26.cockpitWheelDash", url: "ckdash", values: ["standard", "contrast", "minimal"],
+              labels: { standard: "STANDARD", contrast: "CONTRAST", minimal: "MINIMAL" } },
   body:     { key: "apex26.cockpitBody", url: "ckbody", values: ["standard", "sculpted", "wide", "tapered", "stepped"],
               labels: { standard: "STANDARD", sculpted: "SCULPTED", wide: "WIDE", tapered: "TAPERED", stepped: "STEPPED" } },
   seat:     { key: "apex26.cockpitSeat", url: "ckseat", def: "fwd", values: ["std", "low", "high", "fwd"],
@@ -57,16 +66,20 @@ const CHOICES = {
 };
 const SHAKE_SCALE = { normal: 1, medium: 0.7, soft: 0.4, off: 0 };
 const WHEELS = CHOICES.wheel.values;
-const SCREEN_WHEELS = { f1: true, gt: true, butterfly: true, yoke: true, endurance: true, retro: true };
+const SCREEN_WHEELS = { f1: true, gt: true, butterfly: true, yoke: true, endurance: true, retro: true, f2: true, f3: true };
+const CLASS_WHEELS = { f2: "F2", f3: "F3" };
 // STANDARD's eye is vantage.js COCKPIT_EYE_FWD / COCKPIT_EYE_UP; a seat moves it.
 const EYE_F = -0.20, EYE_U = 0.82;
 const SEATS = { std: [0, 0], low: [0, -0.06], high: [0, 0.08], fwd: [0.12, -0.02] };
 // The wheel mount at STANDARD: hub (y, z) and scale, car-local, per wheel.
-const MOUNTS = { f1: [0.70, 0.26, 0.80], gt: [0.70, 0.26, 0.80], butterfly: [0.70, 0.26, 0.80], yoke: [0.70, 0.26, 0.80], endurance: [0.70, 0.26, 0.80], retro: [0.70, 0.26, 0.80], round: [0.73, 0.28, 0.92], none: [0.70, 0.26, 0.80] };
+const MOUNTS = { f1: [0.70, 0.26, 0.80], gt: [0.70, 0.26, 0.80], butterfly: [0.70, 0.26, 0.80], yoke: [0.70, 0.26, 0.80], endurance: [0.70, 0.26, 0.80], retro: [0.70, 0.26, 0.80], round: [0.73, 0.28, 0.92], f2: [0.70, 0.26, 0.80], f3: [0.70, 0.26, 0.80], none: [0.70, 0.26, 0.80] };
 // Halo, stored "0" / "slim" / "1" / "thick" ("1" and "0" are the old ON/OFF switch).
 const HALO_VALUES = ["0", "slim", "1", "thick", "fairing"];
 const HALO_LABELS = { "0": "OFF", slim: "SLIM", "1": "STANDARD", thick: "THICK", fairing: "FAIRED" };
 
+// PER-CLASS COCKPIT (#12898): js/camera/cockpit-class.js (lazy) scopes a class car's keys ("<F1 key>.<class>") and
+// defaults through K. Until it lands, and for F1, every key is the F1 one, so an F1 save loads unchanged.
+let K = null;
 let haloVal = null;
 let lead = readLead();
 const picked = {};
@@ -198,16 +211,17 @@ function setHalo(v, quiet) {
 }
 
 function choice(name) {
-  if (picked[name] === undefined) {
+  const s = K?.scope(name) || "", id = name + s;
+  if (picked[id] === undefined) {
     const C = CHOICES[name];
-    let v = GameStore.store.raw(C.key);
+    let v = GameStore.store.raw(C.key + s);
     try {
       const q = new RegExp("[?&]" + C.url + "=([a-z0-9]+)", "i").exec(location.search);
       if (q) v = q[1].toLowerCase();
     } catch (_) { /* no location in a headless VM: the stored value stands */ }
-    picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
+    picked[id] = C.values.includes(v) ? v : K?.def(name) || C.def || C.values[0];
   }
-  return picked[name];
+  return picked[id];
 }
 
 // One throwing consumer must not starve the rest, nor leave a preset half applied.
@@ -219,12 +233,12 @@ function notify(name, v) {
 
 // `quiet` stores the value without a listener round (setPreset notifies once).
 function setChoice(name, v, quiet) {
-  const C = CHOICES[name];
-  picked[name] = C.values.includes(v) ? v : (C.def || C.values[0]);
-  GameStore.store.rawSet(C.key, picked[name]);
+  const C = CHOICES[name], s = K ? K.scope(name) : "", id = name + s;
+  picked[id] = C.values.includes(v) ? v : K?.def(name) || C.def || C.values[0];
+  GameStore.store.rawSet(C.key + s, picked[id]);
   if (name.startsWith("visor")) paintVisor();
-  if (!quiet) notify(name, picked[name]);
-  return picked[name];
+  if (!quiet) notify(name, picked[id]);
+  return picked[id];
 }
 
 function wheel() { return choice("wheel"); }
@@ -297,6 +311,15 @@ function paintVisor() {
   document.body.setAttribute("data-helmet-visor-runoff", visorRunoff());
 }
 
+// The car-studio class ("F2" / "F3") a wheel is, else "".
+function wheelClass(style) { return CLASS_WHEELS[style || wheel()] || ""; }
+// The car-studio steering profile (car-studio/steering.mjs) for an F2/F3 wheel; frozen per choice triple.
+const _profiles = {};
+function wheelProfile() {
+  const t = choice("wheelTrim"), g = choice("wheelGrip"), d = choice("wheelDash"), k = t + "|" + g + "|" + d;
+  return _profiles[k] || (_profiles[k] = Object.freeze({ key: k, trim: t, wheel: g, dash: d }));
+}
+
 // Does this wheel (default: the chosen one) carry the gear/speed LCD?
 function wheelHasScreen(style) { return !!SCREEN_WHEELS[style || wheel()]; }
 
@@ -317,13 +340,14 @@ function layout(w, s) {
 function onWheel(fn) { listeners.push(fn); }
 
 function turnChaseLead() {
-  return lead;
+  return K?.lead() ?? lead;
 }
 
 function setTurnChaseLead(v) {
-  lead = clampLead(v);
-  GameStore.store.rawSet(KEY_LEAD, String(Math.round(lead * 100) / 100));
-  return lead;
+  const s = K?.scope("lead") || "", n = clampLead(v);
+  if (s) K.lead(n); else lead = n;
+  GameStore.store.rawSet(KEY_LEAD + s, String(Math.round(n * 100) / 100));
+  return n;
 }
 
 function turnChase() { return turnChaseLead() > 0; }
@@ -497,7 +521,15 @@ function initUI() {
     "How quickly visor water slides away. Airflow moves drops at speed; stopped drops sag downward. REDUCED MOTION keeps drops still.", visorRunoff, setVisorRunoff);
   section = content;
   row("pm-ckwheel", "WHEEL", C.wheel.values, C.wheel.labels,
-    "The steering wheel. CLASSIC and NONE have no screen, so the HUD shows gear and speed.", wheel, setWheel);
+    "The steering wheel. F2 and F3 are those series' wheels. CLASSIC and NONE have no screen, so the HUD shows gear and speed.", wheel, setWheel);
+  section = subgroup(content, () => !!wheelClass());
+  row("pm-cktrim", "WHEEL TRIM", C.wheelTrim.values, C.wheelTrim.labels,
+    "F2 and F3 wheels: the grip tape, stripes and anodised hardware colour.", () => choice("wheelTrim"), v => setChoice("wheelTrim", v));
+  row("pm-ckgrip", "WHEEL GRIPS", C.wheelGrip.values, C.wheelGrip.labels,
+    "F2 and F3 wheels: the hand-grip shape. ENDURANCE adds thumb rollers.", () => choice("wheelGrip"), v => setChoice("wheelGrip", v));
+  row("pm-ckdash", "WHEEL DASH", C.wheelDash.values, C.wheelDash.labels,
+    "F2 and F3 wheels: the screen layout. CONTRAST is white on black; MINIMAL drops the legends for larger digits.", () => choice("wheelDash"), v => setChoice("wheelDash", v));
+  section = content;
   row("pm-ckbody", "BODY", C.body.values, C.body.labels,
     "Cockpit body shape: standard, sculpted, wide, tapered or stepped shoulders.", body, setBody);
   row("pm-ckseat", "SEAT", C.seat.values, C.seat.labels,
@@ -529,7 +561,8 @@ return {
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
-  wheelHasScreen, onWheel, layout, turnChase, turnChaseLead, setTurnChaseLead, parseLead,
+  carClass: () => K?.cls() || "", useClass: (k) => (K = k, notify),
+  wheelHasScreen, wheelClass, wheelProfile, onWheel, layout, turnChase, turnChaseLead, setTurnChaseLead, parseLead,
 };
 })();
 Object.freeze(CockpitOpts);

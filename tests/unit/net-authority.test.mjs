@@ -171,7 +171,7 @@ function fakeSession() {
   return {
     sent, closed: 0,
     clearHandlers() { handlers.clear(); closeHandlers.length = 0; return this; },
-    onState() { return this; },
+    onSnapshot() { return this; },
     onClose(fn) { closeHandlers.push(fn); return this; },
     onEvent(type, fn) {
       if (!handlers.has(type)) handlers.set(type, []);
@@ -1679,7 +1679,10 @@ test("the published snapshot carries the pose time the game loop hands in", () =
 function stateSession() {
   const s = fakeSession();
   s.states = [];
-  s.onState = function (fn) { this._state = fn; return this; };
+  s.onSnapshot = function (fn) { this._snap = fn; return this; };
+  // Tests still hand this double encoded bytes. Decode here, the way the
+  // removed NetPlay byte fallback used to, then deliver a snapshot.
+  s._state = function (bytes, at) { this._snap(NetSnapshot.decodeSnapshot(bytes), at); };
   s.sendState = function (bytes) { this.states.push(NetSnapshot.decodeSnapshot(bytes)); return true; };
   s.feed = function (tick, id, car, at) { this._state(NetSnapshot.encodeSnapshot(tick, [{ id, car }]), at); };
   return s;
@@ -2031,7 +2034,7 @@ test("bindSession hands its race handler NetWire's decoded LAP, even from a non-
   const { net, s } = started("host");
   s.deliver("lap", { lap: 2, time: 91.2, code: "D1", nested: { x: 1 } });
   const lap = net.peerLaps()[0];
-  assert.deepEqual(lap, NetWire.lapRecord({ lap: 2, time: 91.2, code: "D1" }));
+  assert.deepEqual(lap, NetWire.ROWS.lap.decode({ lap: 2, time: 91.2, code: "D1" }));
   assert.equal(Object.isFrozen(lap), true, "the stored record is the LAP row's frozen value, not a copy of the raw payload");
   s.deliver("lap", "junk");
   s.deliver("lap", [1, 2]);

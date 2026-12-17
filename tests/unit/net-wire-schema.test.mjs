@@ -241,7 +241,9 @@ test("wire helpers with no caller outside the module are not exported (#7312 row
   assert.equal(NetWire.plain, undefined);
   assert.equal(NetWire.LAP_KEYS, undefined);
   assert.equal(NetWire.roleOk, undefined);
-  assert.equal(typeof NetWire.lapRecord, "function", "the LAP row's decoder stays, a test reads it");
+  // #12890 N6: the LAP and QLIVE decoders are read through their ROWS entry only.
+  for (const name of ["lapRecord", "validQualiLive", "QUALI_MIN_S"]) assert.equal(NetWire[name], undefined, name);
+  assert.equal(typeof NetWire.ROWS.lap.decode, "function", "the LAP row's decoder stays on its row");
   assert.equal(NetPlay.EVENT_WINDOW_MS, undefined, "quali-wire reads NetWire's window, not NetPlay's re-export");
 });
 

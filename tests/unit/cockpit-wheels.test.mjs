@@ -17,6 +17,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { loadJs } from "../../tools/lib/game-vm.cjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { runFiles } from "../helpers/camera-rig.mjs";
+import { cockpitWheel } from "../../car-studio/race.mjs";
 
 function loadOpts(disk, search = "", withCams = false) {
   const store = new Map(Object.entries(disk || {}));
@@ -157,7 +159,7 @@ const hasVertex = (d, x, y, z, eps = 1e-6) => {
 
 test("each choice defaults to what shipped, persists, falls back, and takes a URL override", () => {
   const { opts, store } = loadOpts({});
-  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"]);
+  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"]);
   assert.deepEqual([...opts.CHOICES.seat.values], ["std", "low", "high", "fwd"]);
   assert.deepEqual([...opts.CHOICES.interior.values], ["carbon", "team", "suede", "ribbed", "classic"]);
   assert.deepEqual([opts.wheel(), opts.seat(), opts.interior(), opts.haloSize()], ["f1", "fwd", "carbon", 2], "an untouched install is the cockpit that shipped");
@@ -215,7 +217,7 @@ test("the first-person camera eye uses the chosen seat", () => {
 
 test("all modern wheels carry the readouts, and a change reaches listeners", () => {
   const { opts } = loadOpts({});
-  assert.deepEqual([...opts.CHOICES.wheel.values].map((w) => opts.wheelHasScreen(w)), [true, true, true, true, true, true, false, false]);
+  assert.deepEqual([...opts.CHOICES.wheel.values].map((w) => opts.wheelHasScreen(w)), [true, true, true, true, true, true, false, true, true, false]);
   const seen = [];
   opts.onWheel((name, v) => seen.push(name + ":" + v));
   opts.setWheel("round"); opts.setSeat("low");
@@ -405,7 +407,7 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
     "body.cockpit-cam (which hides the HUD gear/speed) needs a wheel with a screen — in COCKPIT only: HELMET is the visor HUD (js/camera/cam-groups.js)");
   assert.match(ms, /CockpitOpts\.onWheel\(refreshCamBtn\);/, "a mid-race change re-evaluates it");
   const exp = read("js/ui/settings-export.js");
-  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
+  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"'], ["cockpitWheelTrim", "standard", '"standard", "ice", "ember", "lime"'], ["cockpitWheelGrip", "standard", '"standard", "sport", "endurance"'], ["cockpitWheelDash", "standard", '"standard", "contrast", "minimal"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
     ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic"']])
     assert.ok(exp.includes(`k: "${k}", lane: "raw", group: "camera", def: "${def}"`) && exp.includes(`oneOf: [${one}]`), `${k} is exported and imported`);
   assert.ok(exp.includes('oneOf: ["0", "slim", "1", "thick", "fairing"]'), "cockpitHalo accepts the sizes and faired style");
@@ -1203,3 +1205,310 @@ test("setPreset applies all five fields past a throwing listener, in ONE listene
   assert.deepEqual(rounds, [["seat", "low"]], "a single setter still notifies its own field");
 });
 }
+
+// #12898: F2, F3 and GT keep their own cockpit and camera settings. Runs the real js/camera/cockpit-opts.js, its
+// lazy js/camera/cockpit-class.js and js/camera/offsets.js in node vms over one shared store: the F1 keys never move
+// (an F1 save loads unchanged), each class reads and writes "<F1 key>.<class>", a reload (a fresh VM on the same store) keeps every class's choice,
+// and the rows that do not dress a class car hide for it. No browser (~0.1 s).
+
+function loadClassOpts(store, cls, camTune = { classCar() {} }, search = "") {
+  const box = { cls };
+  const ctx = vm.createContext({
+    Math, JSON, Object, Array, Number, console, CamTune: camTune,
+    GameStore: { store: { raw: (k) => (store.has(k) ? store.get(k) : null), rawSet: (k, v) => { store.set(k, v); return true; } } },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    location: { search },
+  });
+  vm.runInContext(read("js/camera/cockpit-opts.js") + "\n;this.CockpitOpts = CockpitOpts;", ctx, { filename: absSrc("js/camera/cockpit-opts.js") });
+  // The lazy half lands later (the class picker's door), so its DOM arrives after CockpitOpts has booted headless.
+  const attrs = {};
+  ctx.document = { getElementById: (id) => (id === "cs-model" ? { value: box.cls } : null), addEventListener() {},
+    body: { setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; } } };
+  ctx.queueMicrotask = queueMicrotask;
+  vm.runInContext(read("js/camera/cockpit-class.js") + "\n;this.CockpitClass = CockpitClass;", ctx, { filename: absSrc("js/camera/cockpit-class.js") });
+  ctx.CockpitClass.bind({ player: null, state: "menu", els: {} }, { F2: {}, F3: {}, GT: {} });
+  return { opts: ctx.CockpitOpts, cc: ctx.CockpitClass, box, attrs };
+}
+
+test("before the lazy class scope lands every key is the F1 one (an F1 save is never re-keyed)", () => {
+  const store = new Map([["apex26.cockpitInterior", "suede"]]);
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, console, location: { search: "" },
+    GameStore: { store: { raw: (k) => (store.has(k) ? store.get(k) : null), rawSet: (k, v) => { store.set(k, v); return true; } } },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false } });
+  vm.runInContext(read("js/camera/cockpit-opts.js") + "\n;this.CockpitOpts = CockpitOpts;", ctx, { filename: absSrc("js/camera/cockpit-opts.js") });
+  assert.equal(ctx.CockpitOpts.carClass(), "");
+  assert.equal(ctx.CockpitOpts.interior(), "suede");
+  ctx.CockpitOpts.setHelmetEye("high");
+  ctx.CockpitOpts.setTurnChaseLead(0.25);
+  assert.deepEqual([...store.keys()].sort(), ["apex26.cockpitInterior", "apex26.cockpitTurnChaseLead", "apex26.helmetEye"]);
+});
+
+test("an F1 save loads unchanged and the F1 keys are the only ones an F1 session writes", () => {
+  const store = new Map([["apex26.cockpitInterior", "suede"], ["apex26.helmetEye", "tucked"], ["apex26.cockpitTurnChaseLead", "0.7"]]);
+  const { opts } = loadClassOpts(store, "");
+  assert.equal(opts.carClass(), "");
+  assert.equal(opts.interior(), "suede");
+  assert.equal(opts.helmetEye(), "tucked");
+  assert.equal(opts.turnChaseLead(), 0.7);
+  opts.setInterior("ribbed");
+  opts.setTurnChaseLead(0.2);
+  assert.deepEqual([...store.keys()].sort(), ["apex26.cockpitInterior", "apex26.cockpitTurnChaseLead", "apex26.helmetEye"]);
+});
+
+test("each class keeps its own interior, helmet eye and turn chasing across a reload", () => {
+  const store = new Map([["apex26.cockpitInterior", "suede"]]);
+  const a = loadClassOpts(store, "F3");
+  assert.equal(a.opts.interior(), "team", "F3's own default, not the F1 pick");
+  assert.equal(a.opts.turnChaseLead(), 0.45);
+  a.opts.setInterior("classic");
+  a.opts.setTurnChaseLead(0.6);
+  a.box.cls = "GT";
+  assert.equal(a.opts.helmetEye(), "upright", "GT's default eye");
+  a.opts.setHelmetEye("high");
+  a.box.cls = "F2";
+  assert.equal(a.opts.interior(), "carbon");
+  assert.equal(store.get("apex26.cockpitInterior.F3"), "classic");
+  assert.equal(store.get("apex26.cockpitTurnChaseLead.F3"), "0.6");
+  assert.equal(store.get("apex26.helmetEye.GT"), "high");
+  assert.equal(store.get("apex26.cockpitInterior"), "suede", "F1's value untouched by class edits");
+
+  const b = loadClassOpts(store, "F3");   // reload
+  assert.equal(b.opts.interior(), "classic");
+  assert.equal(b.opts.turnChaseLead(), 0.6);
+  b.box.cls = "GT";
+  assert.equal(b.opts.helmetEye(), "high");
+  b.box.cls = "";
+  assert.equal(b.opts.interior(), "suede");
+  assert.equal(b.opts.turnChaseLead(), 0.4);
+});
+
+test("F1-only cockpit rows do not apply to a class car; GT has no interior row", () => {
+  const { cc: opts } = loadClassOpts(new Map(), "");
+  for (const name of ["wheel", "body", "seat", "halo", "preset", "interior", "helmetEye"]) assert.equal(opts.applies(name, ""), true, name);
+  for (const cls of ["F2", "F3", "GT"]) {
+    for (const name of ["wheel", "body", "seat", "halo", "preset"]) assert.equal(opts.applies(name, cls), false, cls + " " + name);
+    assert.equal(opts.applies("helmetEye", cls), true);
+  }
+  assert.equal(opts.applies("interior", "F3"), true);
+  assert.equal(opts.applies("interior", "GT"), false);
+});
+
+test("a class change notifies listeners once and stamps body[data-car-class]; an unknown class reads as F1", () => {
+  const { opts, cc, box, attrs } = loadClassOpts(new Map(), "");
+  const seen = [];
+  opts.onWheel((name, v) => { if (name === "class") seen.push(v); });
+  box.cls = "GT"; cc.changed(); cc.changed();
+  assert.equal(attrs["data-car-class"], "GT");
+  box.cls = "LMP"; cc.changed();
+  assert.deepEqual(seen, ["GT", ""]);
+  assert.equal(attrs["data-car-class"], undefined);
+});
+
+test("in a race the class is the car on track: a class drive names it, none (Time Trial, netplay) is F1", () => {
+  const { opts, cc, box } = loadClassOpts(new Map(), "GT");
+  const handling = { F2: { k: 2 }, F3: { k: 3 }, GT: { k: 9 } };
+  const G = { player: { tyreBaseMods: { drive: handling.F3 } }, state: "race", els: {} };
+  cc.bind(G, handling);
+  assert.equal(opts.carClass(), "F3", "the drive on track beats the menu pick");
+  G.player.tyreBaseMods.drive = null;
+  assert.equal(opts.carClass(), "");
+  G.state = "menu";
+  assert.equal(opts.carClass(), "GT", "back in the menus the picker's value counts");
+  box.cls = "";
+  assert.equal(opts.carClass(), "");
+});
+
+test("CamTune's CAR scope keys a class car as <team>.<class> and F1 as the bare team", () => {
+  const disk = new Map();
+  const store = { rev: 0, get: (k, d) => (disk.has(k) ? disk.get(k) : d), set: (k, v) => { disk.set(k, v); store.rev++; }, raw: () => null, rawSet() {} };
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, console, GameStore: { store },
+    M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, Log: { info() {}, warn() {}, debug() {}, error() {} } });
+  vm.runInContext(read("js/camera/offsets.js") + "\n;this.CamTune = CamTune;", ctx, { filename: absSrc("js/camera/offsets.js") });
+  const T = ctx.CamTune;
+  T.bindContext(() => ({ track: "monza", car: "mclaren" }));
+  assert.equal(T.context().car, "mclaren", "no class scope bound: the bare team");
+  const { box } = loadClassOpts(new Map(), "", T);
+  assert.equal(T.context().car, "mclaren");
+  box.cls = "GT";
+  assert.equal(T.context().car, "mclaren.GT");
+  assert.equal(T.context().track, "monza");
+  box.cls = "F2";
+  assert.equal(T.context().car, "mclaren.F2");
+});
+
+test("?turnchase= overrides a class car's TURN CHASING as it does F1's, and never writes a key", () => {
+  const store = new Map([["apex26.cockpitTurnChaseLead.GT", "0.6"]]);
+  const { opts } = loadClassOpts(store, "GT", undefined, "?turnchase=off");
+  assert.equal(opts.carClass(), "GT");
+  assert.equal(opts.turnChaseLead(), 0);
+  assert.equal(store.get("apex26.cockpitTurnChaseLead.GT"), "0.6");
+});
+
+test("css/settings.css hides exactly the rows a class car does not have, inside its layer", () => {
+  const css = read("css/settings.css");
+  const at = css.indexOf("/* CLASS CARS (#12898");
+  const end = css.indexOf("} /* @layer components */", at);
+  assert.equal(at > 0 && end > at, true, "the class rules sit inside @layer components");
+  const rules = css.slice(at, end);
+  const ids = (re) => new Set([...rules.matchAll(re)].flatMap((m) => m[1].split(/,\s*/)));
+  const any = ids(/body\[data-car-class\] :is\(([^)]*)\)/g);
+  const gt = ids(/body\[data-car-class="GT"\] :is\(([^)]*)\)/g);
+  const missing = (set, want) => want.filter((id) => !set.has(id));
+  // The F1-only option rows are the ones cockpit-class.js says do not apply to a class car.
+  const { cc } = loadClassOpts(new Map(), "F2");
+  const f1Only = ["wheel", "body", "seat", "halo", "preset"];
+  assert.deepEqual(f1Only.filter((n) => cc.applies(n, "F2")), []);
+  assert.deepEqual(missing(any, ["#pm-ckpreset", "#pm-ckwheel", "#pm-ckbody", "#pm-ckseat", "#pm-halo", "#ckpreview", "#pm-last-lap-energy", "#pm-energy-forecast"]), []);
+  assert.deepEqual([cc.applies("interior", "GT"), cc.applies("interior", "F3")], [false, true]);
+  assert.deepEqual(missing(gt, ["#pm-ckint", "#pm-ckint + p", "#pm-aero", "#pm-aero + p"]), []);
+  const dom = read("index.html") + read("js/camera/cockpit-opts.js") + read("js/camera/cockpit-preview.js");
+  assert.deepEqual([...any, ...gt].filter((s) => !s.includes("+") && dom.indexOf('"' + s.slice(1) + '"') < 0), [], "every hidden id is real DOM");
+});
+
+// ── F2 / F3 WHEELS IN THE F1 COCKPIT (#12955; Bryce 2026-12-17: "make sure the f2 f3 cockpit and wheel options
+// are available in f1 cockpit camera mode"). WHEEL gains F2 and F3, which draw the car-studio class wheel
+// (car-studio/race.mjs cockpitWheel) through CockpitRig.classWheel, dressed by WHEEL TRIM / GRIPS / DASH.
+function ckOpts(disk = {}, search = "") {
+  const store = new Map(Object.entries(disk));
+  const ctx = vm.createContext({
+    GameStore: { store: { raw: (k) => (store.has(k) ? store.get(k) : null), rawSet: (k, v) => { store.set(k, v); return true; } } },
+    Log: { info() {}, warn() {}, debug() {}, error() {} }, location: { search },
+  });
+  vm.runInContext(read("js/camera/cockpit-opts.js") + "\n;this.CockpitOpts = CockpitOpts;", ctx, { filename: absSrc("js/camera/cockpit-opts.js") });
+  return { opts: ctx.CockpitOpts, store };
+}
+
+const ckCtx = { Log: { info() {}, warn() {}, error() {} }, GaragePrims: { block() {} } };
+ckCtx.window = ckCtx;
+vm.createContext(ckCtx);
+runFiles(ckCtx, ["js/core/mat4.js", "js/physics/consts.js", "js/car/car-materials.js", "js/car/cockpit-rig.js"]);
+const { rig: ckRig, surfaces: ckSurf } = vm.runInContext("({ rig: CockpitRig, surfaces: CarMaterials.SURFACES })", ckCtx);
+
+function ckGfx() {
+  const made = [], freed = [], draws = [];
+  return { made, freed, draws, createMesh(d) { const m = { d }; made.push(m); return m; }, freeMesh(m) { freed.push(m); },
+    draw(m, mat, opt) { draws.push({ m, mat: Array.from(mat), opt }); } };
+}
+
+test("WHEEL gains F2 and F3; the defaults, old saves and screenless wheels are unchanged", () => {
+  const { opts, store } = ckOpts();
+  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"]);
+  assert.deepEqual([opts.CHOICES.wheel.labels.f2, opts.CHOICES.wheel.labels.f3], ["F2", "F3"]);
+  assert.deepEqual([opts.wheel(), opts.wheelClass(), opts.wheelProfile().key], ["f1", "", "standard|standard|standard"], "an untouched install");
+  for (const w of ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"]) assert.equal(ckOpts({ "apex26.cockpitWheel": w }).opts.wheel(), w, w + " still loads");
+  assert.deepEqual(["f2", "f3", "round", "none"].map((w) => opts.wheelHasScreen(w)), [true, true, false, false], "the class wheels carry gear and speed");
+  assert.deepEqual(["f2", "f3", "f1"].map((w) => opts.wheelClass(w)), ["F2", "F3", ""]);
+  opts.setWheel("f3");
+  assert.equal(store.get("apex26.cockpitWheel"), "f3");
+  assert.equal(ckOpts(Object.fromEntries(store)).opts.wheelClass(), "F3", "a stored F3 survives a reload");
+});
+
+test("WHEEL TRIM, GRIPS and DASH persist under apex26.cockpitWheel*, validate, and take ?ck URL overrides", () => {
+  const { opts, store } = ckOpts();
+  const p0 = opts.wheelProfile();
+  assert.equal(opts.wheelProfile(), p0, "cached: the per-frame read allocates nothing");
+  assert.ok(Object.isFrozen(p0));
+  assert.equal(opts.setChoice, undefined);
+  const C = opts.CHOICES;
+  assert.deepEqual([[...C.wheelTrim.values], [...C.wheelGrip.values], [...C.wheelDash.values]],
+    [["standard", "ice", "ember", "lime"], ["standard", "sport", "endurance"], ["standard", "contrast", "minimal"]], "car-studio/profiles.mjs choices");
+  const disk = { "apex26.cockpitWheelTrim": "ember", "apex26.cockpitWheelGrip": "sport", "apex26.cockpitWheelDash": "minimal" };
+  const saved = ckOpts(disk).opts.wheelProfile();
+  assert.deepEqual([saved.trim, saved.wheel, saved.dash], ["ember", "sport", "minimal"]);
+  const bad = ckOpts({ "apex26.cockpitWheelTrim": "banana", "apex26.cockpitWheelDash": "neon" }).opts.wheelProfile();
+  assert.deepEqual([bad.trim, bad.dash], ["standard", "standard"], "an unknown value falls back");
+  const url = ckOpts(disk, "?ckwheel=f2&cktrim=ice&ckgrip=endurance&ckdash=contrast").opts;
+  assert.deepEqual([url.wheel(), url.wheelProfile().key], ["f2", "ice|endurance|contrast"], "shot URLs");
+  assert.equal(store.size, 0, "reading writes nothing");
+});
+
+test("every F2/F3 wheel the car studio builds fits the F1 mount at every seat, with distinct looks", () => {
+  const S = ckRig.CLASS_SCALE, { opts } = ckOpts(), seen = new Map();
+  for (const id of ["F2", "F3"]) for (const trim of ["standard", "ice", "ember", "lime"]) for (const grip of ["standard", "sport", "endurance"]) for (const dash of ["standard", "contrast", "minimal"]) {
+    const w = cockpitWheel(id, { surfaces: ckSurf, profile: { trim, wheel: grip, dash } });
+    const { pos, nrm, idx, mat } = w.data;
+    assert.ok(pos.length > 300 && pos.every(Number.isFinite) && nrm.every(Number.isFinite), `${id}/${trim}/${grip}: finite geometry`);
+    assert.ok(idx.every((i) => i < pos.length / 3) && mat.length === pos.length / 3, `${id}: valid indices and per-vertex surfaces`);
+    let mnX = 0, mxX = 0, mnY = 0, mxY = 0, mnZ = 0;
+    for (let i = 0; i < pos.length; i += 3) {
+      mnX = Math.min(mnX, pos[i]); mxX = Math.max(mxX, pos[i]); mnY = Math.min(mnY, pos[i + 1]); mxY = Math.max(mxY, pos[i + 1]); mnZ = Math.min(mnZ, pos[i + 2]);
+    }
+    // The rig-unit bounds the F1 wheels keep (cockpit-wheels.test.mjs): hands, near plane, below the eye.
+    assert.ok(mxX * S <= 0.224 && mnX * S >= -0.224 && mnZ * S >= -0.072, `${id}/${grip}: inside the F1 wheel footprint`);
+    for (const seat of opts.CHOICES.seat.values) {
+      const L = opts.layout(id.toLowerCase(), seat);
+      assert.ok(mxY * S * L.wheelS + L.wheelY < L.eyeU && mnY * S * L.wheelS + L.wheelY > L.eyeU - 0.35, `${id}/${seat}: the rim sits in view below the eye`);
+    }
+    let ck = 0;
+    for (let i = 0; i < w.data.col.length; i++) ck = (ck * 31 + Math.round(w.data.col[i] * 1e4)) % 1e9;
+    for (let i = 0; i < pos.length; i++) ck = (ck * 31 + Math.round(pos[i] * 1e5)) % 1e9;
+    seen.set(`${id}/${trim}/${grip}/${dash}`, `${pos.length}:${ck}`);
+  }
+  assert.notEqual(seen.get("F2/standard/standard/standard"), seen.get("F2/ice/standard/standard"), "trim recolours");
+  assert.notEqual(seen.get("F2/standard/standard/standard"), seen.get("F2/standard/sport/standard"), "grip reshapes");
+  assert.notEqual(seen.get("F2/standard/standard/standard"), seen.get("F2/standard/standard/minimal"), "dash relays out");
+});
+
+test("the class wheel draws its body, shift lights and four digits at the hub, and frees its meshes", () => {
+  const w = cockpitWheel("F3", { surfaces: ckSurf, profile: { trim: "lime", wheel: "standard", dash: "contrast" } });
+  const gfx = ckGfx(), hub = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.1, 0.7, 0.26, 1]);
+  const mul = (o, a, b) => { for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+  const paint = { tag: "paint" }, display = { tag: "fx" };
+  w.draw(gfx, hub, paint, display, mul, { rpm: 0.5, v: 187, gear: 4, mph: false });
+  assert.equal(gfx.draws[0].opt, paint);
+  assert.deepEqual(gfx.draws[0].mat, Array.from(hub));
+  assert.equal(gfx.draws.length, 1 + 1 + 4, "wheel, the lit LED bank, gear + three speed digits");
+  gfx.draws.length = 0;
+  w.draw(gfx, hub, paint, display, mul, { rpm: 0, v: 7, gear: 10, mph: true });
+  assert.equal(gfx.draws.length, 1 + 2, "no lights, neutral and one digit");
+  const n = gfx.made.length;
+  w.draw(gfx, hub, paint, display, mul, { rpm: 0, v: 7, gear: 10, mph: true });
+  assert.equal(gfx.made.length, n, "uploads are cached");
+  w.release();
+  assert.equal(gfx.freed.length, n);
+});
+
+test("CockpitRig.classWheel loads lazily, keys on class + profile, and draws at CLASS_SCALE", () => {
+  const gfx = ckGfx();
+  ckRig.init(gfx);
+  assert.equal(ckRig.classWheel("f1", {}), null, "an F1 wheel never touches the class module");
+  const built = [], released = [];
+  ckRig.useClassModule({ cockpitWheel(id, o) { const w = { id, o, release: () => released.push(w), draw: (...a) => (w.args = a) }; built.push(w); return w; } });
+  const p = { key: "ice|sport|minimal", trim: "ice", wheel: "sport", dash: "minimal" };
+  const a = ckRig.classWheel("f2", p);
+  assert.deepEqual([a.id, a.o.profile, a.o.surfaces], ["F2", p, ckSurf]);
+  assert.equal(ckRig.classWheel("f2", p), a, "one build per key");
+  const b = ckRig.classWheel("f3", p);
+  assert.deepEqual([b.id, released], ["F3", [a]], "a new class frees the old wheel");
+  const mat = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 0.7, 0.26, 1]);
+  ckRig.drawClassWheel(b, mat, { p: 1 }, { fx: 1 }, { rpm: 1e6, gear: 5, speed: 40 }, 144, true);
+  const [g, hub, , , , s] = b.args;
+  assert.equal(g, gfx);
+  assert.deepEqual([hub[0], hub[5], hub[10], hub[12], hub[13]].map((x) => +x.toFixed(4)), [ckRig.CLASS_SCALE, ckRig.CLASS_SCALE, ckRig.CLASS_SCALE, 0.5, 0.7]);
+  assert.deepEqual([s.v, s.gear, s.mph, s.rpm > 1], [144, 5, true, true]);
+  const hands = ckRig.getCockpitHands();
+  assert.ok(hands.d.pos.length > 0, "the rig's gloves build alone");
+  ckRig.init({ createMesh: (d) => ({ d }) });
+  assert.deepEqual([released.includes(b), gfx.freed.includes(hands)], [true, true], "a re-init frees the class wheel and the gloves on the old backend");
+  assert.doesNotThrow(() => { ckRig.classWheel("f2", p); ckRig.init({ createMesh: (d) => ({ d }) }); }, "a backend with no freeMesh never throws");
+  ckRig.useClassModule(null);
+});
+
+test("a failed class-wheel import draws the F1 wheel until the next init, which retries once", () => {
+  ckRig.init(ckGfx());
+  ckRig.useClassModule({});                                         // what classWheel's import failure stores
+  assert.equal(ckRig.classWheel("f2", { key: "k" }), null, "no class wheel: the caller keeps the F1 wheel");
+  assert.equal(ckRig.classWheel("f3", { key: "k" }), null, "and no import retry every frame");
+  ckRig.useClassModule({ cockpitWheel: (id) => ({ id, release() {} }) });
+  ckRig.init(ckGfx());                                              // a loaded module survives a re-init
+  assert.equal(ckRig.classWheel("f2", { key: "k" }).id, "F2");
+  ckRig.useClassModule({});
+  ckRig.init(ckGfx());                                              // a failed one is cleared for one more try
+  const warned = [], warn = ckCtx.Log.warn;
+  ckCtx.Log.warn = (...a) => warned.push(a[1]);
+  try {
+    assert.equal(ckRig.classWheel("f2", { key: "k" }), null, "the retry fails here too (no document in this VM)");
+    assert.equal(ckRig.classWheel("f2", { key: "k" }), null);
+    assert.deepEqual(warned, ["F2/F3 cockpit wheel unavailable"], "one retry per init, logged once");
+  } finally { ckCtx.Log.warn = warn; ckRig.useClassModule(null); }
+});

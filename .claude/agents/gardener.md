@@ -38,10 +38,15 @@ Every number about a JS symbol (callers, consumer files, copies, free names) com
 row cites it. Bryce, 2026-11-25 ~02:33Z: "it can use grep but should use the lsp". The call shapes are skill
 `code-nav`; the grep boundary is `.claude/rules/js-nav.md` (its one home).
 
-1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job).
+0. The lsp tool arrives deferred: load it first with ToolSearch `select:mcp__apex-lsp__lsp`.
+1. `lsp {op: "outline", file}`: the job map of the slice's largest file (which ranges do which job). A single-factory
+   file (one `create(G)`) gives no job map (its jobs live inside the factory): Read it at offsets instead. A big
+   file's outline prints `[omitted N lines …]`: reread the full rows with `output_read` on its `artifact.path`.
 2. `lsp` op `references` / `callers` with `files: true`: fan-in per file. A `G.<member>` with one consumer module is
    state parked on `G`. A module that destructures `const {…} = G` hides consumers: re-check a "1 consumer" by Grep.
-3. `lsp {op: "symbols", query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`).
+3. `lsp {op: "symbols", query}`: same-named copies across files (`fmtLap`, `wrapS`, a local `store()`). It takes only
+   `query`, `limit` and `offset` (no `path`): the search is repo-wide, so keep the rows whose path starts with your slice.
+   Query an exact name (`fmtLap`), not a stem (`fmt` returns ~100 rows).
 4. `lsp {op: "definition", body: true}` on each suspected twin: a true copy, or one rule spelled two ways (say which).
 5. `lsp` op `hover` on a seam a move would cross (implicit `any`); `lsp_diagnostics` only on a file you were asked about.
 

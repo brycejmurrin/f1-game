@@ -492,6 +492,24 @@ test("staged-boot honors the SwiftShader opt-out for renderer env as well as set
 });
 
 
+// Binds a Unix socket at argv[1] by its basename from inside its directory, so the bind never meets the 108-byte
+// AF_UNIX sun_path limit however deep the cwd is (merge-gate's retest worktree on a runner is ~111 bytes, #13192).
+const MESA_BIND = `python3 -c 'import os,socket,sys; d,b=os.path.split(sys.argv[1]); os.chdir(d); socket.socket(socket.AF_UNIX).bind(b)'`;
+
+test("the Mesa fixture binds its socket under a cwd deeper than the AF_UNIX limit (#13192)", (t) => {
+  fs.mkdirSync(path.resolve("scratch"), { recursive: true });
+  const base = fs.mkdtempSync(path.resolve("scratch/mesa-deep-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  // A runner-depth worktree path (artifacts/merge-gate/wt-<pr>-<pid>-<hex6>) under any checkout, then the fixture's dir.
+  const deep = path.join(base, "x".repeat(40), "artifacts/merge-gate/wt-13143-1234567-abcdef", "scratch/mesa-action-XXXXXX");
+  fs.mkdirSync(deep, { recursive: true });
+  const sock = path.join(deep, "display");
+  assert.ok(Buffer.byteLength(sock) > 107, `the guard path must exceed sun_path (${Buffer.byteLength(sock)} bytes)`);
+  const r = spawnSync("bash", ["-c", `${MESA_BIND} "$1"`, "bash", sock], { encoding: "utf8", env: cleanEnv() });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.statSync(sock).isSocket(), true);
+});
+
 function runMesaFixture(t, prelude = "Xvfb() { return 0; }; seq() { echo 1; }; sleep() { :; };", timeout = 2000) {
   const root = fs.mkdtempSync(path.resolve("scratch/mesa-action-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -525,7 +543,7 @@ test("Mesa setup fails before exporting a missing Xvfb display, after one restar
 
 test("Mesa setup restarts a server that made no socket once, then exports DISPLAY (#8594)", (t) => {
   // The first start never binds its socket (run 47284714054's slow server); the restart binds it.
-  const bind = `python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' $ROOT/display`;
+  const bind = `${MESA_BIND} $ROOT/display`;
   const prelude = `Xvfb() { echo start >> $ROOT/starts; [ "$(wc -l < $ROOT/starts)" -ge 2 ] && ${bind}; return 0; }; sleep() { command sleep 0.01; };`;
   fs.mkdirSync(path.resolve("scratch"), { recursive: true });
   const {r, root} = runMesaFixture(t, prelude, 15000);

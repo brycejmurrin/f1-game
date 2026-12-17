@@ -317,7 +317,7 @@ function previewCfg(sequence) {
 const previewLen = (p) => GarageArrival.duration(p.cfg, p.dir);
 function previewPose(p) {
   const t = Math.min(p.t, previewLen(p));
-  const pose = GarageArrival.poseFor(p.dir)(t, p.cfg, reducedMotion());
+  const pose = p.pose = GarageArrival.poseFor(p.dir)(t, p.cfg, reducedMotion(), p.pose || {});
   // PREVIEW OUT must apply the same CUT sampler as Start Race, including distance
   // for the split wheel layers — otherwise the body rolls and the spokes stay put.
   if (p.sequence === "out") {
@@ -425,7 +425,7 @@ function previewEdit(on) {
 function refreshPreview() {
   if (!preview) return;
   preview.cfg = GarageArrival.carryPlayback(preview.cfg, previewCfg(preview.sequence));
-  preview.phases = null;
+  preview.phases = preview.pose = null;
   preview.t = Math.min(preview.t, previewLen(preview));
   previewSync();
 }
@@ -434,7 +434,7 @@ function startArrivalPreview(dir, btn) {
   const d = dir === "pitExit" || dir === "out" ? "out" : dir === "home" ? "home" : "in";
   // From EDIT, PREVIEW IN / OUT switch the running preview's direction.
   if (preview && preview.editing) {
-    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, phases: null, t: 0, btn: btn || preview.btn });
+    Object.assign(preview, { dir: d, sequence: dir, cfg: previewCfg(dir), motion: null, travel: null, phases: null, pose: null, t: 0, btn: btn || preview.btn });
     previewEdit(false); previewPause(false);
     return true;
   }
@@ -1100,9 +1100,11 @@ if (modelBay?.ownerDocument?.baseURI && typeof MutationObserver !== "undefined")
     if (menus.every(el => el.hidden)) return;
     bayWatch.disconnect();
     const base = new URL("car-studio/", document.baseURI);
-    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href)])
-      .then(([m, race]) => { pickCar = m.install(modelBay, G.dashKph, {
-        previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
+    // The per-class cockpit scope (#12898, js/camera/cockpit-class.js) lands beside the class picker; a miss keeps F1's.
+    Promise.all([import(new URL("garage.mjs", base).href), import(new URL("race.mjs", base).href),
+      import(new URL("handling.mjs", base).href), ScriptLoader.create().load(["js/camera/cockpit-class.js"], [], { strict: true }).catch(() => 0)])
+      .then(([m, race, hand, ok]) => { if (ok) CockpitClass.bind(G, hand.handling); pickCar = m.install(modelBay, G.dashKph, {
+        game: G, factoryLivery: deps.factoryLivery, previewKey, garageSeat, getTeamParts, team: () => Teams.LIST[G.teamIdx],
         setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
         fixed: () => G.daily?.current()?.class === "standard",
       }, race.raceModel); })
@@ -1141,6 +1143,14 @@ function sequenceLook(p) {
 function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
+// THE HOME FRAMING RIG: one, refilled per frame; fitHome's memo keys on values (#13028).
+const _homeRig = {};
+function homeRig(fov, maxDist) {
+  const r = _homeRig;
+  r.az = setupPreviewAz; r.el = setupPreviewEl; r.center = setupPreviewTgt; r.aspect = gfx.aspect;
+  r.fov = fov; r.minDist = SP_DIST_MIN; r.maxDist = maxDist;
+  return r;
+}
 function renderSetupPreview(dt, holdDriveOut = false) {
   dt = finiteDt(dt);
   exteriorDrawn = false; refusal = "";
@@ -1172,7 +1182,8 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // so its rect stayed set and present() composited it over the car.
   if (typeof MirrorPass !== "undefined" && MirrorPass.instance()) MirrorPass.instance().standDown();
   // Photo studio stays at the race resolution; every other bay frame sheds.
-  if (home.active && $("photo-studio") && !$("photo-studio").hidden) endGarageRes();
+  const studio = $("photo-studio");
+  if (home.active && studio && !studio.hidden) endGarageRes();
   else pinGarageRes();
   gfx.resize();
   // An arrival waits on its first pose for the circuit outside (#5660); `typeof`: the tick harness runs this dispatch alone.
@@ -1235,7 +1246,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // shifting the wrong one is what left the car invisible behind a full-width
   // sheet in portrait.
   const canvasEl = $("game"), panelEl = home.active ? home.panel : $("cs-inner");
-  const photoOpen = home.active && $("photo-studio") && !$("photo-studio").hidden;
+  const photoOpen = home.active && studio && !studio.hidden;
   const autoFrame = !photoOpen && (setupPreviewSpin || home.active);
   let homePane = null;
   if (home.active) getSetupPreviewMesh();   // the first held home frame needs its silhouette now, before framing
@@ -1297,8 +1308,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const spFitD = Math.min(SP_FIT_DIST_MAX,
     SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * gfx.aspect * (1 - Math.abs(panelFrac)), 0.05));
   const homeFov = homePane && gfx.aspect < 1 ? 72 : (home.lens && home.lens.fov) || 36;
-  const homeFit = !photoOpen && homePane && GarageExperience.fitHome(_spHull, { az: setupPreviewAz, el: setupPreviewEl,
-    center: setupPreviewTgt, aspect: gfx.aspect, fov: homeFov, minDist: SP_DIST_MIN, maxDist: home.lens.maxDist || SP_FIT_DIST_MAX }, homePane);
+  const homeFit = !photoOpen && homePane && GarageExperience.fitHome(_spHull, homeRig(homeFov, home.lens.maxDist || SP_FIT_DIST_MAX), homePane);
   const spDist = homeFit ? homeFit.dist : autoFrame
     ? clamp(Math.max(setupPreviewDist, spFitD), SP_DIST_MIN, SP_DIST_MAX) : setupPreviewDist;
   // Publish what the camera USES: garageCam() reported setupPreviewDist, which
@@ -1404,7 +1414,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   context.departureWheels = !concept && departureWheels ? drawDepartureReflection : null;
   GarageScene.draw(team, liv, eye, getTeamParts, G.driverIdx, context, carMesh, arriving, arrivalCar);
   if (model && driveOut) model.departure(gfx, arrivalCar, spMat, team, garageSeat(), liv, _spWheelDistance, _spWheelSteer);
-  else gfx.draw(carMesh, arrivalCar, spMat);
+  else { gfx.draw(carMesh, arrivalCar, spMat); if (concept) model.drawGlass(gfx, arrivalCar); }
   if (!concept) drawDepartureReflection(arrivalCar, spMat);
   // Rolling in or out at NIGHT or in the WET, the rain light is on, as it is on
   // the grid (js/game.js drawRearLights); parked in the bay it stays dark. The

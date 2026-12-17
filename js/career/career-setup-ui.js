@@ -55,7 +55,7 @@ const CareerSetupUI = (function () {
     const flavours = el("div", "cr-flavours");
     for (const [id, label, blurb] of [
       ["driver", "DRIVER", "Sign for a team, hit your targets, earn a better seat."],
-      ["myteam", "MY TEAM", "Own the twelfth team. Run the money, run the drivers."],
+      ["myteam", "MY TEAM", `Own the ${CareerGuide.customTeamOrdinal()} team. Run the money, run the drivers.`],
     ]) {
       const b = el("button", `cr-flavour${draft.flavour === id ? " active" : ""}`);
       Dom.paintPressed(b, draft.flavour === id);

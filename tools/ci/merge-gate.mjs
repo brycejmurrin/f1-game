@@ -101,7 +101,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { ciEvidenceKey, draftRunEvidence, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
@@ -255,9 +255,11 @@ export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = n
 }
 
 /** Which kind of `config-ok` labeled event is this: "owner" (his own click, byOwner), "agent" (owner login through the
- *  Claude app, byAgent) or null (anything else: another app, another login, no app field). Pure. */
+ *  Claude app, byAgent), "codex" (a live Codex orchestrator's, D-083 (3): byCodex and `ctx.bus`, #8679's comments,
+ *  passes codexOrchestratorLive; routine paths only, like "agent") or null (anything else). Pure. */
 export const configLabelKind = (e, owner = OWNER, ctx = undefined) => (e?.event !== "labeled" ? null
-  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent" : null);
+  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent"
+  : ctx?.bus && codexOrchestratorLive(e, ctx.bus, owner).ok ? "codex" : null);
 
 /** How close (ms) an app-attributed `labeled` must follow an unattributed `unlabeled` of the same label for
  *  the pair to be an agent's remove-and-re-add (#8670, option a). GitHub records no app on DELETE, so that
@@ -306,14 +308,18 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
   if (!names.includes(CONFIG_LABEL)) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the diff edits ${shown}${protNote}`);
   const kind = configLabelKind(last, owner, ctx && { events, ...ctx });
   if (!kind) {
+    const codex = byCodex(last, owner) ? `; a Codex orchestrator's counts on routine paths only while live (D-083): ${codexOrchestratorLive(last, ctx?.bus, owner).evidence}` : "";
+    if (codex && !prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was last added by ${describeActor(last)}${codex} (the diff edits ${shown})`);
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
-  if (kind === "agent") {
+  if (kind !== "owner") {
     if (prot.length) return row(false, `needs ${CONFIG_LABEL} from ${owner} himself: an agent's label (${describeActor(last)}) covers routine config paths only, and the diff edits protected path(s) ${list(prot)}`);
     const veto = ownerVeto(events, CONFIG_LABEL, owner);
     if (veto) return row(false, `needs ${CONFIG_LABEL} from ${owner}: he removed it himself at ${veto.created_at || "?"}, so an agent's re-add does not count until his own (the diff edits ${shown})`);
   }
-  const by = kind === "owner" ? `${CONFIG_LABEL} by owner (${owner}` : `${CONFIG_LABEL} by agent (${AGENT_APP_SLUG} app), routine paths only (${describeActor(last)}`;
+  const by = kind === "owner" ? `${CONFIG_LABEL} by owner (${owner}`
+    : kind === "codex" ? `${CONFIG_LABEL} by a live Codex orchestrator (D-083), routine paths only (${codexOrchestratorLive(last, ctx.bus, owner).evidence}`
+    : `${CONFIG_LABEL} by agent (${AGENT_APP_SLUG} app), routine paths only (${describeActor(last)}`;
   if (push?.state === "after") return row(false, `needs a fresh ${CONFIG_LABEL}: ${push.evidence} after the label at ${last.created_at || "?"} (${by}; remove and re-add it)`);
   if (push?.state === "unknown") return { ...row(false, `${by}) found, head push not resolved yet: ${push.evidence}`), pending: true };
   return row(true, `${by}) at ${last.created_at || "?"} covers ${shown}${push?.evidence ? ` (${push.evidence})` : ""}`);
@@ -1464,7 +1470,24 @@ export function ciCredit({ pr, pull, head, base, request, root = ROOT }) {
   return creditPriorCi({ cwd: root, head, base, ciOf });
 }
 
-export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge = localMergeGenCheck, trusted = false, queueCandidate = false, owner = OWNER, trainCheck = trainGate, tipCheck = runTipGate, credit = ciCredit, openPulls, forTrainCar = false, progress, localCache = null } = {}) {
+/** --quick (#12295, retro R14): the trusted rows from GitHub reads only. No git anywhere: no tip-gate worktree (the
+ *  base row WAITs as `unverified` when Pages is not on the tip), no fetch for D-045 credit, no train fold proof (a
+ *  train's car rows WAIT), the ratchet ceilings read through Contents (root null), and any non-GET request refused. */
+export const QUICK_NO_GIT = "--quick reads GitHub only";
+export function quickDeps({ request }) {
+  return {
+    request: (p, o) => (o?.method && String(o.method).toUpperCase() !== "GET" ? { error: `${QUICK_NO_GIT}: refused ${o.method} ${p}` } : request(p, o)),
+    root: null,
+    localMerge: () => { throw new Error(`${QUICK_NO_GIT}: no local merge`); },
+    tipCheck: () => ({ error: `${QUICK_NO_GIT} (no tip-gate worktree)` }),
+    credit: () => ({ none: `${QUICK_NO_GIT} (no git fetch for D-045 credit)` }),
+    trainCheck: () => ({ ok: false, pending: true, evidence: `not evaluated: ${QUICK_NO_GIT} (no train fold proof or car rows)` }),
+  };
+}
+
+export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge = localMergeGenCheck, trusted = false, queueCandidate = false, owner = OWNER, trainCheck = trainGate, tipCheck = runTipGate, credit = ciCredit, openPulls, forTrainCar = false, progress, localCache = null, quick = false } = {}) {
+  // --quick (#12295): the trusted rows, every git- or worktree-touching dependency swapped for a GitHub-only stand-in.
+  if (quick) ({ request, root, localMerge, tipCheck, credit, trainCheck } = quickDeps({ request }), trusted = true, queueCandidate = false, forTrainCar = false, localCache = null);
   const say = progress || (() => {});
   const order = trusted ? TRUSTED_ROWS : ROWS;
   const one = request(`pulls/${pr}`);
@@ -1499,6 +1522,12 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const cm = listAll(`issues/${pr}/comments`, request, (j) => j, 10);
   const iss = request(`issues/${pr}`);
   const prov = { events: ev.rows, comments: cm.error ? null : cm.rows, issue: iss.error ? null : iss.json };
+  // D-083 (3): a Codex connector's `config-ok` counts on routine paths while its orchestrator is live on the bus.
+  // Read #8679 only then; unreadable (null) is no grant.
+  if (byCodex(newestLabelEvent(ev.rows, CONFIG_LABEL), owner)) {
+    const bus = listAll(`issues/${BUS_ISSUE}/comments`, request, (j) => j, 30);
+    prov.bus = bus.error ? null : bus.rows;
+  }
   rows.hold = holdVerdict(pull.labels, ev.rows, owner, prov);
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
@@ -1565,8 +1594,8 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   if (isTrain) {
     t = trainCheck({ pr, pull, head, base, request, root, owner });
     if (t.error) return { error: t.error };
-    rows.config = row(t.ok, t.evidence);
-    rows.raise = row(t.ok, t.ok ? "read per car (each car's own raise row, config row above)" : "not evaluated: the train's car rows refused (config row)");
+    rows.config = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.evidence);
+    rows.raise = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.ok ? "read per car (each car's own raise row, config row above)" : "not evaluated: the train's car rows refused (config row)");
   }
   const files = isTrain ? { rows: [] } : listAll(`pulls/${pr}/files`, request);
   if (files.error) return { error: `files of PR #${pr}: ${files.error}` };
@@ -1591,7 +1620,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     if (generated.ok) changed = changed.filter((f) => f !== GENERATED_PKG);
   }
   const cfgLast = newestLabelEvent(ev.rows, CONFIG_LABEL);
-  const needsPush = !policy?.error && (policyChanged || configFiles(changed).length) && !!configLabelKind(cfgLast, owner);
+  const needsPush = !policy?.error && (policyChanged || configFiles(changed).length) && !!configLabelKind(cfgLast, owner, prov.bus ? { bus: prov.bus } : undefined);
   const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request: configRequest }).ok) : null;
   const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at,
     request: configRequest, base, pkgGeneratedAt, runnerPolicy: true, ...(credited ? { credited: credited.sha } : {}) }) : null;
@@ -1608,7 +1637,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     rows.raise = raise;
     rows.memory = memoryRow(filePaths(files.rows), pull.body, pull.labels);
   } else {
-    rows.memory = row(t.ok, t.ok ? "read per car (each car's own memory row, config row above)" : "not evaluated: the train's car rows refused (config row)");
+    rows.memory = t.pending ? { ...row(false, t.evidence), pending: true } : row(t.ok, t.ok ? "read per car (each car's own memory row, config row above)" : "not evaluated: the train's car rows refused (config row)");
   }
   if (generated) rows.config = { ...rows.config, evidence: `${rows.config.evidence}; ${generated.ok ? generated.evidence : `package.json counted as a config edit: ${generated.evidence}`}` };
   let tip = "", local = null;
@@ -1641,6 +1670,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   // Waiting: every row that is not ok is a pending one (`ci` running, `base` on a red tip), so the verdict is not known yet.
   const waiting = !ok && order.every((k) => ordered[k].ok || ordered[k].pending);
   const ciProof = rows.ci.ok ? (credited ? credited.proof : ci.proof) : "";
+  if (quick) return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof: "", trusted: false, quick: true, train: isTrain };
   return { ok, waiting, rows: ordered, pr, head, base, tip, ciProof, trusted: !!trusted, train: isTrain, ...(local ? { local } : {}) };
 }
 
@@ -1656,7 +1686,15 @@ export function rowLines(v) {
   return lines;
 }
 
-const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--json <path>] [--cache-out <path>] [--local-cache <path>]
+/** The --quick print: rowLines, then a summary that never reads `= merge-gate passed` (land.yml's title grep): it
+ *  names the local rows it skipped. Pure. */
+export function quickLines(v) {
+  const lines = rowLines(v);
+  lines[lines.length - 1] = lines.at(-1).replace(/^= merge-gate (\S+) — /, "= merge-gate quick $1 — ") + ` skipped=${LOCAL_ROWS.join(",")}`;
+  return lines;
+}
+
+const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--quick] [--json <path>] [--cache-out <path>] [--local-cache <path>]
   The landing gate: the CI check named \`gate\` (land.yml), also runnable locally with a GitHub token
   (GH_TOKEN / GITHUB_TOKEN or \`gh auth token\`). Rows, each printed as \`= gate <row>: ok|FAIL <reason>\`, then one
   final \`= merge-gate passed|refused …\` line (the check title):
@@ -1669,6 +1707,10 @@ const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--ch
     that merge result), retest (the unit tests both the tip merges since the CI run and the PR select, re-run on that merge result).
   --queue-candidate with --trusted: stop at an ineligible candidate (exit 5) before reading the remaining rows.
   --trusted: only the rows that run no PR code (open, hold, plan, ci, base, config, raise); land.yml's trusted-rows job.
+  --quick: a read-only preview in seconds (#12295): the trusted rows from GitHub GET reads only — no local merge, no
+    tip-gate worktree, no git fetch for CI credit, no train verify (base WAITs when Pages lags the tip; a train's car
+    rows WAIT) — then \`= merge-gate quick passed|waiting|refused … skipped=gen,ratchets,retest\`. Never writes a label,
+    comment or file; not a gate verdict. Refuses --trusted, --json, --cache-out, --local-cache, --queue-candidate.
   --cache-out <path>: a train only: write its passing gen and ratchets rows keyed on (pr, head, tip, merge tree).
   --local-cache <path>: a train only: reuse that record when every key matches (#9340 row E); else the full local check.
   A row still waiting (CI, a red deploy tip) prints WAIT. Exit 0 all rows ok, 2 a row failed, 3 waiting (every other
@@ -1688,6 +1730,11 @@ export function main(argv, { request = api, root = ROOT, log = console.log, loca
     return 1;
   }
   const trusted = argv.includes("--trusted");
+  const quick = argv.includes("--quick");
+  if (quick) {
+    const clash = ["--trusted", "--json", "--cache-out", "--local-cache", "--queue-candidate"].filter((f) => argv.includes(f));
+    if (clash.length) { log(`= merge-gate error — --quick is read-only GitHub reads: drop ${clash.join(", ")}`); return 1; }
+  }
   let quota;
   const trustedRequest = (pathQs) => {
     if (quota) return quota;
@@ -1698,11 +1745,19 @@ export function main(argv, { request = api, root = ROOT, log = console.log, loca
   // #6494: a full run is ~163 s; it used to print nothing until the end, so a timeout left no evidence of where it was.
   const t0 = now();
   const progress = (msg) => note(progressLine(now() - t0, msg));
-  progress(`PR #${pr}${trusted ? " --trusted" : ""}: reading GitHub`);
+  progress(`PR #${pr}${trusted ? " --trusted" : quick ? " --quick" : ""}: reading GitHub`);
   let localCache = null;
   const cacheIn = trusted ? null : opt("--local-cache");
   if (cacheIn) {
     try { localCache = JSON.parse(read(path.resolve(root, cacheIn))); } catch (e) { progress(`local cache ${cacheIn} unreadable (${e.code || e.message}): the full local check`); }
+  }
+  if (quick) {
+    const q = evaluate({ pr, sha: opt("--sha") || "", request: trustedRequest, owner, progress, quick: true });
+    if (quota) { log(`= merge-gate deferred — GitHub API rate limit: ${quota.error}`); return 4; }
+    if (q.error) { log(`= merge-gate error — ${q.error}`); return 1; }
+    for (const l of quickLines(q)) log(l);
+    progress("done (--quick: GitHub reads only)");
+    return q.ok ? 0 : q.waiting ? 3 : 2;
   }
   const v = evaluate({ pr, sha: opt("--sha") || "", request: trusted ? trustedRequest : request, root, localMerge, trusted, queueCandidate: argv.includes("--queue-candidate"), owner, credit, progress, localCache });
   if (quota) { log(`= merge-gate deferred — GitHub API rate limit: ${quota.error}`); return 4; }

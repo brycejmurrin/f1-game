@@ -183,3 +183,71 @@ test("#7368 A6: a 0×0 frame at the first read is not cached; the real long edge
   r.sb.innerWidth = 1000; r.sb.innerHeight = 500;      // laid out — no resize event fires
   assert.equal(r.Input.debugState().touchRangePx, BASE, "the real long edge, not the cached fallback");
 });
+
+/* #12884 (hunt #12866 R3, R4). R3: Input.init(null) threw at the unguarded canvas
+ * touch listeners after `wired` was set, so the gamepad listeners were never added
+ * and every later init returned early; a null canvas now skips only the canvas
+ * listeners. R4: reset() (blur, visibilitychange) cleared the setSpeedStd test pin,
+ * so a blur mid-spec dropped the pinned speed; only setSpeedStd(null) clears it. */
+function loadRewire() {
+  const listeners = {};
+  const on = (t, f) => { (listeners[t] ||= []).push(f); };
+  const el = () => ({
+    addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+    setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
+  });
+  const sb = {
+    Math, Object, Array, Number, isFinite, JSON, Map, Set, Date,
+    performance: { now: () => 0 }, DeviceOrientationEvent: function DeviceOrientationEvent() {},
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: on, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
+    setInterval: () => 0, clearInterval() {},
+    navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: {
+      addEventListener: on, removeEventListener() {},
+      getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false,
+      createElement: el,
+      body: { classList: { add() {}, remove() {}, toggle() {} }, appendChild(n) { return n; } },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(read("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
+  for (const f of ["js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return { Input: vm.runInContext("Input", ctx), listeners, el };
+}
+
+test("Input.init(null) then init(canvas) wires the window and gamepad listeners once", () => {
+  const { Input, listeners, el } = loadRewire();
+  assert.doesNotThrow(() => Input.init(null), "a null canvas skips only the canvas listeners");
+  // Before #12884 the throw came after the window touch nets and before the gamepad listeners.
+  const wiredTypes = ["keydown", "keyup", "blur", "visibilitychange", "pointerup", "pointercancel", "touchend", "gamepadconnected", "gamepaddisconnected"];
+  assert.deepEqual(wiredTypes.filter((t) => !(listeners[t] || []).length), [], "every window/document listener is wired after init(null)");
+
+  const canvasTypes = [];
+  Input.init(Object.assign(el(), { addEventListener(t) { canvasTypes.push(t); } }));
+  assert.equal(listeners.keydown.length, 1, "a second init adds no second keydown listener");
+  assert.equal(listeners.gamepadconnected.length, 1, "nor a second gamepadconnected listener");
+  assert.deepEqual(canvasTypes, [], "the re-init returns at `wired` (the canvas is not re-wired)");
+});
+
+test("init with a real canvas still wires the canvas touch listeners", () => {
+  const { Input, el } = loadRewire();
+  const canvasTypes = [];
+  Input.init(Object.assign(el(), { addEventListener(t) { canvasTypes.push(t); } }));
+  const want = ["pointermove", "touchstart", "touchmove", "touchend", "touchcancel"];
+  assert.deepEqual(want.filter((t) => canvasTypes.indexOf(t) < 0), [], "every canvas touch listener is wired");
+});
+
+test("reset() keeps the setSpeedStd pin; setSpeedStd(null) clears it", () => {
+  const { Input } = loadRewire();
+  Input.setSpeedStd(50);
+  Input.reset();
+  assert.equal(Input.debugState().speedStd, 50, "a blur/visibility reset must not drop the test pin");
+  Input.setSpeedStd(null);
+  assert.equal(Input.debugState().speedStd, 0, "an explicit setSpeedStd(null) unpins (no provider: 0)");
+});

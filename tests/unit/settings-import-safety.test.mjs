@@ -91,6 +91,16 @@ test("#9466: migrateValues logs only the migrations it applied to keys the file 
   assert.deepEqual(b.logs.filter((m) => /raceLine/.test(m)), []);
 });
 
+// #12883 (#12866 R1): a prototype name as the old pace must not read Object.prototype.
+test("#12883: migrateValues never reads an inherited member as an old pace", () => {
+  const b = boot();
+  for (const pace of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    const out = b.ST.migrateValues(2, { pace });
+    assert.equal(out.pace, pace, `pace ${pace}: off the v2 grid, so the file's value is left as it was, never a prototype member`);
+  }
+  assert.equal(b.logs.filter((m) => /RACE PACE regrid/.test(m)).length, 0, "no regrid line for a non-grid pace");
+});
+
 test("#5004: a file at or past STEER_SCHEMA is written as it is", () => {
   for (const steerSchema of [5, 99]) {
     const b = boot();

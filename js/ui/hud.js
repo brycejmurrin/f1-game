@@ -56,7 +56,7 @@ const vpH = () => { vpSync(); return _vp.h; };
 
 // GameHud.invalidateFit(): the live instance's re-fit trigger (null until create).
 let _invalidateFit = null, _syncPhoneFit = null, _secFlashRead = null;
-function create(G) {
+function create(G, build) {
 Log.info("ui", "GameHud.create");
 
 const els = G.els;
@@ -122,6 +122,7 @@ const _doc = typeof document !== "undefined" ? document : null;
 const _rx = _doc ? { delta: _doc.getElementById("hud-delta"), deltaN: _doc.getElementById("hud-delta-n"),
   energyBox: _doc.getElementById("hud-energy"), energyN: _doc.getElementById("hud-energy-n"),
   bb: _doc.getElementById("hud-bb") } : {};
+const _posLabel = els.pos?.parentElement?.querySelector?.(".hud-label") || null;   // POS, or REC in a time trial
 // The S1-S3 rows and the DELTA chip (HudReadouts.sectors, #6500); null in a harness without hud-readouts.js.
 const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
@@ -150,10 +151,11 @@ function syncHudVisClasses(modeId) {
   const onboard = !!ONBOARD_IDS[modeId];
   const prof = G.hudPrefs?.hudProfile || "standard";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal");
+  const shows = (id) => dep.HudElements?.sessionShows?.(id) !== false;   // ARRANGE HUD › Show in (js/ui/hud-elements.js)
+  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal") || !shows("map");
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal");
+  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal") || !shows("gaps");
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
   const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
@@ -705,7 +707,7 @@ function speakHud(player, cars, timeTrial) {
       _blueSaid = blueCar; _blueLaps = lapsUp;
       sayFlag(null, "BLUE FLAG, LET " + (blueCar.code || "THE LEADER") + " THROUGH");
     }
-  }
+  } else { _blueSaid = null; _blueLaps = 0; }   // re-raised: speak again (#13111)
   return { cn, caution, blueCar, txt };
 }
 
@@ -866,6 +868,7 @@ function updateHud(force, dtMs) {
     }
     return;
   }
+  dep.HudElements?.setSession?.(sessionOf(timeTrial));   // before the MAP/GAPS classes read Show in (js/ui/hud-elements.js)
   syncHudCamClasses();
   const skinRev = G.store ? G.store.rev : 0;
   if (player.team && (player.team.id !== _teamSkin || skinRev !== _teamSkinRev)) {
@@ -900,7 +903,10 @@ function updateHud(force, dtMs) {
   // it ends), so it read "1/1"; in PRACTICE the rank is road order with
   // nothing at stake. Both say what the session is instead, like TT.
   const sess = sessionOf(timeTrial);
-  hText(els.pos, sess === "tt" ? "TT" : player.retired ? "DNF" : sess === "quali" ? "Q"
+  build?.grid?.hud();
+  // TT HAS NO POSITION: the plate reads REC, the stored record (Bryce 2026-12-17; was a bare "TT").
+  hText(_posLabel, sess === "tt" ? "REC" : "POS");
+  hText(els.pos, sess === "tt" ? (isFinite(G.ttRecord) ? G.fmtTime(G.ttRecord) : "\u2014") : player.retired ? "DNF" : sess === "quali" ? "Q"
     : sess === "practice" ? "PRAC" : (player.rank || player.gridPos || "-") + "/" + cars.length);
   // Countdown: the grid slot. Overtake flash ~0.6 s.
   const rank = sess !== "race" || player.retired ? 0 : (player.rank || 0);
@@ -1030,7 +1036,6 @@ function updateHud(force, dtMs) {
       }
     }
   } else hHidden(els.pitCue, true);
-  let ghostSign = null;
   if (timeTrial) {
     // The DROP rule (gapForm) runs here too. The attribute it maintains lives
     // on <html> and outlives the session, so a race on a narrow phone left the
@@ -1038,24 +1043,10 @@ function updateHud(force, dtMs) {
     // own never dropped it — although GHOST +0.123s is the LONGEST spelling the
     // slot ever holds. The format it returns is a race concern (no gaps here).
     gapForm();
-    // no field rivals — show the shared rival (or personal best) delta
-    const ghost = replayGhost();
-    if (GhostShare.hasGuest() || Ghost.hasGhost()) {
-      const ghostT = (player.lap | 0) >= 1 ? ghost.timeAt(player.s) : null;   // S4: not off the run-up clock
-      if (ghostT !== null) {
-        const delta = player.lapTime - ghostT;
-        ghostSign = delta <= 0 ? "fast" : "slow";
-        hText(els.gapA, (GhostShare.hasGuest() ? "RIVAL GHOST " : "GHOST ") + signedFixed(delta) + "s");
-        hStyle(els.gapA, "color", delta <= 0 ? "var(--faster)" : "var(--slower-ink)");
-      } else {
-        hText(els.gapA, player.lastLap ? "LAST " + G.fmtTime(player.lastLap) : "");
-        hStyle(els.gapA, "color", "");
-      }
-    } else {
-      hText(els.gapA, player.lastLap ? "LAST " + G.fmtTime(player.lastLap) : "");
-      hStyle(els.gapA, "color", "");
-    }
-    hText(els.gapB, isFinite(G.ttRecord) ? "REC " + G.fmtTime(G.ttRecord) : "REC —");
+    // ONE DELTA (Bryce 2026-12-17): the DELTA tile reads the ghost (or this session's best) and REC
+    // sits in the POS plate, so this plate keeps the lap just driven and names a rival's ghost.
+    hText(els.gapA, player.lastLap ? "LAST " + G.fmtTime(player.lastLap) : "");
+    hText(els.gapB, GhostShare.hasGuest() ? "vs RIVAL GHOST" : "");
   } else {
     // gaps — reuse the module-scope prog-sorted field from the update loop.
     // rank is that array's 1-based position, refreshed every step; the identity
@@ -1085,7 +1076,7 @@ function updateHud(force, dtMs) {
     };
     win(els.gapA, a); win(els.gapB, b);
   }
-  hData(els.gapA, "ghost", ghostSign);
+  hData(els.gapA, "ghost", null);
   gapsEmptySync();
   // THE LANE IS STALE UNTIL THE STRINGS LAND. fitHud (above) clips #announce
   // from the gaps box as it was at the start of this tick — empty, or the

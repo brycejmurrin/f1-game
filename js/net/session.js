@@ -70,7 +70,6 @@ const NetSession = (function () {
     const CH_EVENT = NetTransport.EVENT;
 
     const eventHandlers = new Map();   // type -> [fn]
-    const stateHandlers = [];          // fn(bytes, fromPeerTimeMs)
     const snapshotHandlers = [];       // fn(decodedSnapshot, arrivalMs), validated once here
     const closeHandlers = [];
     const stepHandlers = [];
@@ -207,7 +206,7 @@ const NetSession = (function () {
         if (synced() && heldState) {
           const held = heldState;
           heldState = null;
-          deliverState(held.data, held.now, held.snapshot);
+          deliverState(held.now, held.snapshot);
         }
         return true;
       }
@@ -218,19 +217,17 @@ const NetSession = (function () {
         // truncated or unknown-type frame used to overwrite heldState and then
         // flush into the game on the first PONG (one garbage pose, or the loss
         // of a good snapshot that arrived earlier in the same pre-sync window).
-        if (valid) heldState = { data: data, now: now, snapshot };
+        if (valid) heldState = { now: now, snapshot };
         return valid;
       }
-      deliverState(data, now, snapshot);
+      deliverState(now, snapshot);
       return valid;
     }
 
-    function deliverState(data, now, snapshot) {
-      for (const fn of stateHandlers) {
-        try { fn(data, now); } catch (e) { /* a consumer bug is not a disconnect */ }
-      }
-      if (snapshot) for (const fn of snapshotHandlers) {
-        try { fn(snapshot, now); } catch (e) { /* as above */ }
+    function deliverState(now, snapshot) {
+      if (!snapshot) return;
+      for (const fn of snapshotHandlers) {
+        try { fn(snapshot, now); } catch (e) { /* a consumer bug is not a disconnect */ }
       }
     }
 
@@ -242,8 +239,8 @@ const NetSession = (function () {
     const wireRole = typeof opts.role === "string" ? opts.role : null;
     const drops = Object.create(null);
     // HOST INGRESS RATE (#12492 N2): each row's RATES bucket, per session, before
-    // the decode. Keys match the handlers' own gates (lobby rosterEvent, netplay
-    // underHostRate, bindQuali): QUALI + QLIVE share "quali", each roster type
+    // the decode — the ONE host gate (#12890: netplay's buckets run only for a
+    // role-less session). QUALI + QLIVE share "quali", each roster type
     // its own. A guest's one link is the host relaying the room, which the
     // lobby coalesces per sender: a per-link cap here would drop the latest roster.
     const rateBuckets = new Map();
@@ -376,10 +373,12 @@ const NetSession = (function () {
         if (typeof dataJson === "string") return transport.send(CH_EVENT, '{"t":' + JSON.stringify(type) + ',"d":' + dataJson + "}");
         return transport.send(CH_EVENT, JSON.stringify({ t: type, d: data === undefined ? null : data }));
       },
-      onState(fn) { stateHandlers.push(fn); return this; },
       onSnapshot(fn) { snapshotHandlers.push(fn); return this; },
       // Handlers registered here receive NetWire-decoded values (NetWire.on reads this).
       wireDecoded: true,
+      // "host" means admit() already applies every row's host RATES bucket at
+      // ingress; NetPlay reads it to skip its role-less fallback gate (#12890).
+      wireRole,
       onEvent(type, fn) {
         if (!eventHandlers.has(type)) eventHandlers.set(type, []);
         eventHandlers.get(type).push(fn);
@@ -389,7 +388,6 @@ const NetSession = (function () {
       onClockStep(fn) { stepHandlers.push(fn); return this; },
       clearHandlers() {
         stepHandlers.length = 0;
-        stateHandlers.length = 0;
         snapshotHandlers.length = 0;
         closeHandlers.length = 0;
         eventHandlers.clear();

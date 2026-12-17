@@ -348,3 +348,24 @@ test("gfx-debug stop() clears the paint interval and removes the panel (#10618)"
   vm.runInContext("GfxDebug.stop()", ctx);
   assert.deepEqual(cleared, [id], "a second stop() is a no-op");
 });
+
+test("#13025 m3: back-to-back text() probes never print a false NO FRAME (only the timer paint moves the baseline)", () => {
+  const store = { getItem: () => null };
+  let t = 5000;
+  const sandbox = {
+    document: { getElementById: (id) => id === "game" ? { id: "game", getAttribute: () => "three", getContext: () => null } : null, querySelector: () => null },
+    location: { search: "" }, localStorage: store, sessionStorage: store,
+    performance: { now: () => (t += 3) },   // a few ms between probes: no frame completes in that gap
+    GLX: { gpuErrors: () => 0 },
+    LoopHealth: { state: () => ({ frames: 900, faults: 0, run: 0, cap: 8, totalCap: 240, stopped: false, lastFault: "", staleMs: 2 }) },
+  };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(SRC.replace(/^const GfxDebug\b/m, "var GfxDebug"), ctx, { filename: path.join(ROOT, "js/perf/gfx-debug-overlay.js") });
+  const a = vm.runInContext("GfxDebug.text()", ctx, { filename: "vm-page:gfx-debug-probe-1" });
+  const b = vm.runInContext("GfxDebug.text()", ctx, { filename: "vm-page:gfx-debug-probe-2" });
+  for (const text of [a, b]) {
+    const loop = text.split("\n").find((l) => l.startsWith("loop: "));
+    assert.equal(loop.split("  ")[0], "loop: +900 frames/0ms", "a probe is not a paint: no NO FRAME from a shrunk heartbeat window");
+  }
+});

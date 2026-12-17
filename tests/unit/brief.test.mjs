@@ -4,10 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -17,6 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -592,6 +593,36 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
     "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
 });
 
+// #12833 T4: the PR shepherd's / sentinel's hourly backstop is bound to that fleet session, which the newest block names;
+// orchestrators kept it by hand ("KEEP") because the reaper called it a stale predecessor's routine.
+test("reaper: a trigger bound to the newest block's sentinel: or shepherd: session is kept, never a disable line", () => {
+  const fleetBlock = block("session_new", "2026-11-27T01:00:00Z").replace("at: ", "sentinel: session_sent\nshepherd: session_shep\nat: ");
+  const { blocks } = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), fleetBlock]);
+  const triggers = [
+    { id: "trig_shep", name: "shepherd backstop", enabled: true, cron_expression: "12 * * * *", persistent_session_id: "session_shep" },
+    { id: "trig_sent", name: "sentinel backstop", enabled: true, cron_expression: "41 * * * *", persistent_session_id: "session_sent" },
+    { id: "trig_old", name: "LIGHT", enabled: true, cron_expression: "4 * * * *", persistent_session_id: "session_old" },
+  ];
+  const sessions = [{ id: "session_shep", status_bucket: "working" }, { id: "session_sent", status_bucket: "working" }, { id: "session_old", status_bucket: "completed" }];
+  const split = fleetKept(reapActs({ blocks, triggers, sessions }), blocks);
+  assert.deepEqual(split.acts.map((a) => a.trigger), ["trig_old"]);
+  assert.deepEqual(split.kept.map((a) => [a.trigger, a.fleet]), [["trig_shep", "shepherd"], ["trig_sent", "sentinel"]]);
+  // An ARCHIVED fleet session's trigger is dead: still an act.
+  const archived = fleetKept(reapActs({ blocks, triggers, sessions: [{ id: "session_shep", status: "archived" }] }), blocks);
+  assert.ok(archived.acts.some((a) => a.trigger === "trig_shep"));
+  // A fleet session the newest block no longer names (a rotated one) is reaped as before.
+  const plain = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), block("session_new", "2026-11-27T01:00:00Z")]).blocks;
+  assert.deepEqual(fleetKept(reapActs({ blocks: plain, triggers, sessions }), plain).kept, []);
+  const out = [];
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: block("session_old", "2026-11-26T01:00:00Z") }, { body: fleetBlock }]), s: JSON.stringify({ data: sessions }) };
+  assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.deepEqual(out.filter((l) => /^(disable|keep) /.test(l)), [
+    "keep trig_shep — bound to the newest block's shepherd: session_shep",
+    "keep trig_sent — bound to the newest block's sentinel: session_sent",
+    "disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new"]);
+  assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
+});
+
 // #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
 // triggers from the blocks' `triggers:` lines, the sessions from scratch/orch/sessions.json.
 test("reaper: a bare reap reads the board, derives triggers from older blocks and defaults the sessions file", () => {
@@ -974,16 +1005,37 @@ test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside
 // ── #9189 (from #9173 F4, F5, F8): the LAUNCH block carries the repository and the report tool; admit 0 is a gate ──
 const launchOf = (spec) => splitLaunch(renderBrief(spec)).launch;
 
-test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), source_revision when the spec names a branch; an empty sourceUrl is refused", () => {
+test("F4: every LAUNCH block carries source_url (ISSUE and CONTINUE alike), source_revision when a non-CONTINUE spec names a branch; an empty sourceUrl is refused", () => {
   for (const spec of [KIND_SPECS.ISSUE, KIND_SPECS["CONTINUE PR"]]) {
     assert.equal(lineOf(launchOf(spec), "  source_url:"), `  source_url: ${REPO_URL}`, spec.kind);
     assert.equal(lineOf(splitLaunch(renderBrief(spec)).brief, "  source_url:"), undefined, "metadata, not sent text");
   }
   assert.equal(REPO_URL, "https://github.com/brycejmurrin/f1-game");
-  assert.equal(lineOf(launchOf({ ...KIND_SPECS["CONTINUE PR"], branch: "claude/x-1" }), "  source_url:"), `  source_url: ${REPO_URL} · source_revision claude/x-1`);
+  assert.equal(lineOf(launchOf({ ...KIND_SPECS.ISSUE, branch: "claude/x-1" }), "  source_url:"), `  source_url: ${REPO_URL} · source_revision claude/x-1`);
   const URL_PROBLEM = `sourceUrl must be a GitHub repository URL (default ${REPO_URL}); a launch without one has no checkout (#9189 F4)`;
   for (const sourceUrl of ["", null]) assert.deepEqual(specProblems({ ...SPEC, sourceUrl }), [URL_PROBLEM], String(sourceUrl));
-  assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision)"]);
+  assert.deepEqual(specProblems({ ...SPEC, branch: "a b" }), ["branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)"]);
+});
+
+test("#12831 (#12724 fix A): a CONTINUE PR boots on the deploy tip (no source_revision); its STATE names the branch to fetch", () => {
+  const cont = { ...KIND_SPECS["CONTINUE PR"], branch: "codex/old-1", state: "labels bug" };
+  const args = launchArgs(cont, "t", renderBrief(cont), { roles: loadRoles() });
+  assert.equal("source_revision" in args, false, "create_session gets no source_revision");
+  assert.equal(sourceRevision(cont), null);
+  const fetchLine = "git fetch origin codex/old-1 && git switch codex/old-1";
+  const { brief, launch } = splitLaunch(renderBrief(cont));
+  assert.ok(lineOf(brief, "STATE:").startsWith("STATE: labels bug; you boot on the deploy tip: "), lineOf(brief, "STATE:"));
+  assert.ok(lineOf(brief, "STATE:").includes(`\`${fetchLine}\``), "the fetch command, verbatim");
+  assert.equal(lineOf(launch, "  source_url:"), `  source_url: ${REPO_URL} · deploy tip (no source_revision; STATE names the branch)`);
+  const bare = { ...KIND_SPECS["CONTINUE PR"], branch: "codex/old-1" };
+  delete bare.state;
+  assert.equal(lineOf(renderBrief(bare), "STATE:"), `STATE: ${continueFetch(bare)}`, "a STATE line even when the spec has none");
+  assert.equal(renderBrief(KIND_SPECS["CONTINUE PR"]).includes("git fetch origin"), false, "no branch: no fetch clause");
+  for (const kind of ["ISSUE", "DEPLOY-RED"]) {
+    const spec = { ...(KIND_SPECS[kind] || { ...SPEC, kind }), branch: "claude/x-1" };
+    assert.equal(launchArgs(spec, "t", renderBrief(spec), { roles: loadRoles() }).source_revision, "claude/x-1", `${kind} unchanged`);
+    assert.equal(continueFetch(spec), null, kind);
+  }
 });
 
 test("F8: routine launches carry send_message; a protected edit has only an attended handoff", () => {
@@ -1458,6 +1510,23 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
   }
 });
 
+// #12757: the PR sentinel compacts in place (D-068), so its STOP AT is absolute and above autocompact (a relative
+// start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
+test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
+  const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
+  const { brief } = splitLaunch(renderBrief(spec));
+  assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K, "above autocompact's high end (~257k of 300k)");
+  assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
+  const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
+  assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
+  for (const stopAt of ["start+120k", "start+200k", "204k"]) {
+    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /compacts in place/.test(p)), stopAt);
+  }
+  assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
+  assert.equal(sentinelStopProblem({ role: "pr-shepherd", stopAt: "start+160k" }), null, "the shepherd keeps its own cap");
+});
+
 test("#10211 B2: the shepherd role gets SHEPHERD_LINE, no SHIP: line, no count-first step; the sentinel stays a survey with SENTINEL_LINE", () => {
   const shepherd = launchSpec("shepherd"), sentinel = launchSpec("sentinel");
   assert.equal(isShepherd(shepherd), true);
@@ -1694,11 +1763,11 @@ test("renderBrief writes the spec's account into the MESSAGE line; send --accoun
   assert.equal(bad.out[0], `= brief cannot-judge — account "nobody" is not in tests/data/fleet-roles.json (${Object.keys(j.accounts).join(" | ")})`);
 });
 
-// #11894 m2 (S4, Bryce 2026-12-14 06:41Z): the orchestrator rotates after its 3rd compaction in place. The
+// #11894 m2 (S4, Bryce 2026-12-14 06:41Z): the orchestrator rotates after its ROTATE_AT-th compaction in place (3, then 6 by D-082). The
 // compact-resume hook runs `orch-restore --no-board` and surfaces only its LAST `= ` line, so ROTATE is that line.
-test("#11894 m2: orch-restore counts compactions per session and prints ROTATE on the 3rd, not before", async () => {
+test("#11894 m2: orch-restore counts compactions per session and prints ROTATE on the ROTATE_AT-th, not before", async () => {
   const { main: restore, countCompaction, rotateLine, ROTATE_AT } = await import("../../tools/ci/orch-restore.mjs");
-  assert.equal(ROTATE_AT, 3);
+  assert.equal(ROTATE_AT, 6);
   assert.deepEqual(countCompaction({}, "session_a"), { session: "session_a", count: 1 });
   assert.deepEqual(countCompaction({ compactions: { session: "session_old", count: 5 } }, "session_a").count, 1, "a successor restarts at 1");
   assert.equal(rotateLine({ session: "session_a", count: 2 }), null);
@@ -1709,12 +1778,24 @@ test("#11894 m2: orch-restore counts compactions per session and prints ROTATE o
     const hook = (env) => { const logs = []; const rc = restore(["--dir", path.join(dir, "orch"), "--no-board", "--offline", empty, empty, "--bus", empty],
       { log: (l) => logs.push(l), warn: () => {}, get: () => { throw new Error("offline"); }, env }); assert.equal(rc, 0); return logs; };
     const orch = { APEX_ROLE: "orchestrator", CLAUDE_CODE_REMOTE_SESSION_ID: "cse_orch1" };
-    for (let n = 1; n < 3; n++) assert.ok(!hook(orch).some((l) => /ROTATE/.test(l)), `no ROTATE at compaction ${n}`);
-    const third = hook(orch);
-    assert.equal(third.at(-1).split(" (")[0], "= orch-restore ROTATE — compaction 3 in place for session_orch1");
+    for (let n = 1; n < ROTATE_AT; n++) assert.ok(!hook(orch).some((l) => /ROTATE/.test(l)), `no ROTATE at compaction ${n}`);
+    const last = hook(orch);
+    assert.equal(last.at(-1).split(" (")[0], "= orch-restore ROTATE — compaction 6 in place for session_orch1");
     assert.ok(!hook({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_sent1" }).some((l) => /ROTATE/.test(l)), "a non-orchestrator (sentinel) never counts");
     assert.ok(!hook({ ...orch, CLAUDE_CODE_REMOTE_SESSION_ID: "cse_orch2" }).some((l) => /ROTATE/.test(l)), "a successor starts over");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #12903: a Codex thread rotates at the orchestrator's count (D-082 parity); host-watch.md §Codex thread rotation names it.
+test("#12903: CODEX_ROTATE_AT reuses ROTATE_AT and host-watch.md §Codex thread rotation names that count and its counter", async () => {
+  const { ROTATE_AT, CODEX_ROTATE_AT } = await import("../../tools/ci/orch-restore.mjs");
+  assert.equal(CODEX_ROTATE_AT, ROTATE_AT);
+  const doc = fs.readFileSync(path.join(ROOT, ".claude/skills/steward/references/host-watch.md"), "utf8");
+  const sec = doc.split("### Codex thread rotation")[1]?.split(/\n#{2,3} /)[0] ?? "";
+  assert.ok(sec, "host-watch.md has a ### Codex thread rotation section");
+  assert.equal(Number(/At its (\d+)(?:st|nd|rd|th)\s+compaction in one thread/.exec(sec)?.[1]), CODEX_ROTATE_AT);
+  assert.ok(sec.includes("`compactions: <n>`"), "the counter line is named");
+  assert.ok(sec.includes("`next: CONTINUE PR <n>`"), "the rotation leaves a CONTINUE line");
 });
 
 // D-081: an idle depth-1 anchor spawns every successor, so the lineage stays at depth 2.
@@ -1836,4 +1917,77 @@ test("lineage: block-named fleet sessions read FLEET, anchors are listed as ANCH
   const json = [];
   main(["lineage", "--blocks", "b", "--sessions", "s", "--json"], { log: (l) => json.push(l), read: (f) => files[f] });
   assert.deepEqual(JSON.parse(json[0]).anchors.map((a) => a.id), ["session_017Yzwxzh2pzVA1BoLQ6ydzw", "session_017YzwxyJtYm9pLPw6RsjhnG"]);
+});
+
+// #12906: `render --comment <issue>` posts a Codex lane's brief as ONE comment on its issue (Bryce pastes only
+// `ISSUE <n>`); --dry-run prints it. The post is injected (postComment / ghComment's gh + run): no test writes to GitHub.
+test("render --comment: one post of the send text under the marker; --dry-run prints the same body; refusals post nothing", () => {
+  const C = { ...SPEC, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const go = (argv, { spec = C, post } = {}) => {
+    const out = [], posts = [];
+    const rc = main(["render", "--spec", "s", "--no-hold", "--no-dup", "--no-tip", ...argv], { log: (l) => out.push(l), read: () => JSON.stringify(spec),
+      listOpen: () => ({ json: [] }), readHold: () => null, env: {}, now: () => Date.parse("2026-11-25T03:00:00Z"),
+      postComment: post || ((n, body) => { posts.push([n, body]); return { url: `https://h/${n}` }; }) });
+    return { rc, out, posts };
+  };
+  const sent = go(["--comment", "6400"]);
+  assert.equal(sent.rc, 0, sent.out.join("\n"));
+  assert.equal(sent.posts.length, 1);
+  const [n, body] = sent.posts[0], lines = body.split("\n");
+  assert.deepEqual([n, lines[0], lines[3], lines[4]], ["6400", BRIEF_COMMENT_MARK, "````text", BRIEF_HEADER]);
+  assert.equal(lines.some((l) => l.startsWith("LAUNCH:")), false, "the create_session block stays out of the comment");
+  assert.equal(sent.out.at(-1), "= brief comment — posted the brief on #6400 (https://h/6400); Bryce pastes only `ISSUE 6400` into Codex");
+  const dry = go(["--comment", "#6400", "--dry-run"]);
+  assert.deepEqual([dry.rc, dry.posts.length, ...dry.out.slice(-2)], [0, 0, body.trimEnd(), "= brief comment dry-run — would POST repos/brycejmurrin/f1-game/issues/6400/comments (nothing written)"]);
+  for (const argv of [["--comment", "abc"], ["--comment"], ["--comment", "6400", "--prompt-out", "x.txt"]]) assert.deepEqual([go(argv).rc, go(argv).posts.length], [2, 0], argv.join(" "));
+  const mm = go(["--comment", "6401"]);
+  assert.deepEqual([mm.rc, mm.posts.length, mm.out.at(-1)], [2, 0, "= brief comment-mismatch — the spec is ISSUE 6400; --comment names #6401"]);
+  const failed = go(["--comment", "6400"], { post: () => ({ error: "HTTP 403" }) });
+  assert.deepEqual([failed.rc, failed.out.at(-1)], [3, "= brief comment-failed — #6400: HTTP 403"]);
+  const bad = go(["--comment", "6400"], { spec: { ...C, stopAt: undefined } });
+  assert.deepEqual([bad.rc !== 0, bad.posts.length], [true, 0], "a spec render refuses posts nothing");
+});
+
+test("ghComment: one gh api REST POST, body on stdin; briefCommentBody fences a brief that holds ```", () => {
+  const calls = [];
+  const fake = (bin, args, opts) => { calls.push([bin, args, JSON.parse(opts.input)]); return { status: 0, stdout: JSON.stringify({ html_url: "https://h/1" }) }; };
+  assert.deepEqual(ghComment("12906", "hi", { gh: "/fake/gh", run: fake }), { url: "https://h/1" });
+  assert.deepEqual(calls, [["/fake/gh", ["api", "-X", "POST", "repos/brycejmurrin/f1-game/issues/12906/comments", "--input", "-"], { body: "hi" }]]);
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ status: 1, stderr: "HTTP 404\n" }) }), { error: "HTTP 404" });
+  assert.deepEqual(ghComment("1", "x", { run: () => ({ error: new Error("ENOENT") }) }), { error: "ENOENT" });
+  assert.equal(briefCommentBody("a\n```js\nx\n```\n", 7),
+    `${BRIEF_COMMENT_MARK}\nBRIEF for \`ISSUE 7\` (\`brief.mjs render --comment\`; the newest such comment binds):\n\n\`\`\`\`text\na\n\`\`\`js\nx\n\`\`\`\n\`\`\`\`\n`);
+});
+
+test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split; split renders as SPLIT: and is CONTINUE-only", () => {
+  const C = KIND_SPECS["CONTINUE PR"];
+  const prior = [
+    { id: "session_a", status_bucket: "completed", archived: true, tags: ["apex:pr-6349"], title: "x" },
+    { id: "session_b", status_bucket: "failed", tags: [], title: "CONTINUE PR #6349 relaunch" },
+    { id: "session_c", status_bucket: "working", tags: ["apex:pr-63490"], title: "CONTINUE PR 63490" },
+    { id: "session_d", status_bucket: "working", tags: ["apex:issue-6349"], title: "ISSUE 6349" },
+  ];
+  assert.equal(RELAUNCH_CAP, 2);
+  assert.equal(priorLaunches(6349, prior), 2, "tag or title, archived rows count; other PRs and the ISSUE launch do not");
+  assert.equal(priorLaunches(6349, [prior[0], prior[0]]), 1, "one session counts once");
+  assert.equal(relaunchRefusal(C, prior.slice(0, 1)), null, "one prior launch: the second goes");
+  assert.equal(relaunchRefusal(C, prior).startsWith("= brief relaunch-refused — PR #6349 already had 2 CONTINUE launch(es)"), true);
+  assert.equal(relaunchRefusal({ ...C, split: "only the tests/ half; js/ waits" }, prior), null);
+  assert.equal(relaunchRefusal(KIND_SPECS.ISSUE, prior), null, "only a CONTINUE PR is capped");
+  assert.deepEqual(specProblems({ ...C, split: "a\nb" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  assert.deepEqual(specProblems({ ...KIND_SPECS.ISSUE, split: "x" }), ["split must be one line of text, and only on a CONTINUE PR (how this launch splits a twice-relaunched PR)"]);
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "brief-relaunch-test-"));
+  try {
+    const sf = path.join(dir, "sessions.json");
+    fs.writeFileSync(sf, JSON.stringify({ data: prior }));
+    const run = (spec) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold", "--sessions", sf], { log: (l) => out.push(l), read: () => JSON.stringify(spec) }); return [rc, out.join("\n")]; };
+    let [rc, out] = run(C);
+    assert.equal(rc, 1, out);
+    assert.equal(out.split("\n").at(-1), relaunchRefusal(C, prior), "the reason is the last line");
+    assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+    [rc, out] = run({ ...C, split: "only the tests/ half" });
+    assert.equal(rc, 0, out);
+    assert.equal(lineOf(out, "SPLIT:"), "SPLIT: only the tests/ half (this PR's third or later launch: work only this part, then hand off)");
+    assert.equal(run(KIND_SPECS.ISSUE)[0], 0, "an ISSUE is not counted");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

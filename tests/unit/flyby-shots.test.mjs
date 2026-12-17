@@ -1583,7 +1583,9 @@ function pinDigest(v) {
 const LANDMARK_PIN = {
   // #12557 F2: pit-exit is judged against the road at the pit exit, not the
   // standing grid; its framing moves on all three (no other shot's plan does).
-  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"422e53eb3b347436","select":"9381a1e2d9b08f2b"},
+  // #12815: monza plans re-pinned: the hedge fold skip and MIN_SEP height lattice (nature.js) move the hedge
+  // boxes a flyby plan's occlusion samples read.
+  monza: {"lm":"4ed7c983a8c966e3","base":"d743f4e2febf4ce0","bounds":"114593039e686bb1","corners":"7939fa9882da8a4c","anchors":"1e192705d85e8a12","fallback":"126cd7a9f14757f8","plans":"621233bef1eaa745","select":"9381a1e2d9b08f2b"},
   monaco: {"lm":"c701561676065700","base":"b3740991fffe1ea8","bounds":"f8f8fe58725939aa","corners":"724e744544b67c67","anchors":"b3577f9272e8f0d8","fallback":"e2fa1b64b3bfa086","plans":"2f85e653a9a594b6","select":"9381a1e2d9b08f2b"},
   // #9719: Resited banks move two grandstand bases and one wide2 candidate's
   // visibility score. Landmark order and selected framing stay the same.

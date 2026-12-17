@@ -20,7 +20,8 @@ The connector's tools (`browser_open`, `browser_eval`, `browser_shot`, `browser_
 `tools/mcp/browser-http.mjs`) are Grok's, not in your tool list, and never added to it. If the user says it works,
 there is nothing to do: Grok calls `browser_open` (optional `orientation`, no URL argument: it serves THIS working
 tree). To check the address still answers without starting anything: `node tools/mcp/browser-http-up.mjs --status`
-(the recorded state and whether each end answers). The server exits after 30 minutes with no authenticated request
+(the recorded state and whether each end answers). A subagent cannot run it: `.claude/hooks/bash-guard.py` treats
+every `browser-http-up.mjs` call except `--stop` and `--help` as a launch, so `--status` is the parent's. The server exits after 30 minutes with no authenticated request
 (`--idle-min`), so a connector idle that long needs the start below.
 
 ## Start it, or it stopped answering

@@ -23,8 +23,9 @@ both, in this order, with a read-out after every iteration:
   `tlxMem()` (texture and geometry bytes by lifetime scope; docs/DEBUG-HOOKS.md §tlxMem): a scope that does not
   return to its post-warm level after a race cycle is the signal. TLX bookkeeping counts (material cache, mesh pool,
   churn): `GLX.__tlx.memState()` (js/render/three/tlx-debug.js), evaluated in the page. Bounded census:
-  `apex_job_start {kind: memory_census}` (or `gpu_memory_census`, `vm_lifecycle`), then read the result
-  `apex_job_status {wait}` returns. `tools/perf/diagnostics.mjs` has no saved-report query from the CLI.
+  `apex_job_start {kind: memory_census}` (or `gpu_memory_census`, `vm_lifecycle`); `apex_job_status {wait}` returns
+  `out.resultFile`, a path: read that file, or import `diagnosticQuery({kind, file})` from
+  `tools/perf/diagnostics.mjs` for a bounded summary (its CLI only starts a run).
 - Listener / instance counts: js-debugger `debugger_listeners` and `debugger_instances` (window, document,
   `#game-soft`) — a count that climbs by a constant per iteration is the signal.
 - Frame budget: `apex_profile` on a 20 s window in race.

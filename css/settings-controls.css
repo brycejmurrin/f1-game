@@ -38,6 +38,50 @@
    in a body that already carries overflow-y: auto by design. The trade was
    measured rather than argued; the numbers are here so it is not re-litigated. */
 .set-row > .tune-label { flex: 1 1 5rem; min-width: 0; margin: 0; }
+/* ---------- CHOICE TILES ----------  [ F1 ][ F2 ][ F3 ][ GT ]
+   The one picker where comparing the options IS the task: the car class
+   (js/ui/setting-row.js tiles(), #12919). Each tile is a title-menu door in
+   miniature (css/menus.css #menu-primary .bigbtn): a skewed dark plate, a 4px
+   leading edge, the name in italic display caps over a dim sub line. The
+   picked tile takes the red edge AND a 2px red frame and full-ink sub, so the
+   state is not carried by hue alone. One row of four at every phone shape:
+   the sub line goes first when a tile gets narrow (container query). Child
+   parts are element selectors: the cssClasses ratchet pays for one name. */
+[data-tiles] { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.3); width: 100%; min-width: 0; box-sizing: border-box; grid-column: 1 / -1; }
+[data-tiles] > .tune-label { margin: 0; }
+[data-tiles] > [role="radiogroup"] {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--gap) * 0.4);
+  /* tan(6deg)·h/2 each side: the skewed corners stay inside the row (#8659). */
+  padding-inline: calc(var(--gap) * 0.3);
+}
+[data-tiles] button[role="radio"] {
+  container-type: inline-size;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--gap) * 0.1);
+  min-width: 0; min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale))); margin: 0; box-sizing: border-box;
+  padding: calc(var(--gap) * 0.25) calc(var(--gap) * 0.3) calc(var(--gap) * 0.25) calc(var(--gap) * 0.4);
+  transform: var(--flat-none, skewX(-6deg)); border-radius: var(--flat-radius, var(--r-md));
+  background: linear-gradient(90deg, var(--plate-line) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--carbon) 88%, var(--text) 9%);
+  border: 1px solid var(--plate-line); box-shadow: none; color: var(--text);
+  font: inherit; line-height: 1.1; text-align: center; cursor: pointer; overflow: hidden;
+  transition: transform var(--dur-1, 120ms) var(--ease-out, ease-out), background var(--dur-1, 120ms);
+}
+[data-tiles] button[role="radio"] > b { font-size: var(--fs-5); font-weight: 800; font-style: var(--flat-font, italic); letter-spacing: var(--ls-2); }
+[data-tiles] button[role="radio"] > small {
+  max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--fs-micro); font-weight: 600; color: var(--dim);
+}
+@container (max-width: 5.5rem) { [data-tiles] button[role="radio"] > small { display: none; } }
+[data-tiles] button[aria-checked="true"] {
+  background: linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--red) 24%, var(--carbon));
+  border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red);
+}
+[data-tiles] button[aria-checked="true"] > small { color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  [data-tiles] button[role="radio"]:not(:disabled):hover { background: linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--carbon) 80%, var(--text) 16%); }
+  [data-tiles] button[aria-checked="true"]:hover { background: linear-gradient(90deg, var(--red) 0 4px, transparent 4px) border-box, color-mix(in oklab, var(--red) 30%, var(--carbon)); }
+}
+[data-tiles] button[role="radio"]:active { transform: skewX(-6deg) scale(0.97); }
+[data-tiles] button[role="radio"]:disabled { opacity: 0.45; cursor: default; }
 /* THE STRATEGY ROW's stint bar (RACE SETTINGS, js/race/race-settings.js
    paintPlan): one segment per stint in the compound's own colour, its width
    the stint's share of the distance, the stop laps and the lane's pit loss

@@ -7,7 +7,8 @@
 //   node tools/ui/bryce-phone.mjs --measure               # boot the working tree on it; read viewport, env() insets, stored sizes back
 //   node tools/ui/bryce-phone.mjs --measure --eval "document.querySelector('#title').getBoundingClientRect().width" --shot artifacts/phone/title.png
 //   --window standalone|portrait|safari|safari-short|w844   --dpr N (1 on this software-GL box for HUD fit work)   --ui-scale P (percent)
-//   --profile live|legacy (default live: his 2026-11-10 Home Screen export; legacy: the 2026-10-05 file)   --no-profile
+//   --profile live|legacy (default live: his newest dated Home Screen export; legacy: the 2026-10-05 file)   --no-profile
+//   --island right|left (landscape: which edge the Dynamic Island is on; default right, as he holds it)
 //
 // --measure starts a browser: parent session only, one browser at a time (AGENTS.md rule 5). Exit 0 the page reported
 // what the preset asked for, 1 it did not (each mismatch is printed), 2 usage.
@@ -19,12 +20,12 @@ import { brycePhone, openBrycePhone, readBackInPage, mismatches } from "../lib/b
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-export const USAGE = `usage: node tools/ui/bryce-phone.mjs [--window standalone|portrait|safari|safari-short|w844] [--dpr N] [--ui-scale P] [--profile live|legacy] [--no-profile] [--json]
+export const USAGE = `usage: node tools/ui/bryce-phone.mjs [--window standalone|portrait|safari|safari-short|w844] [--dpr N] [--ui-scale P] [--profile live|legacy] [--no-profile] [--island right|left] [--json]
        node tools/ui/bryce-phone.mjs --measure [--url /path] [--eval "<js expression>"] [--shot out.png] [--wait ms] [same preset flags]
-  The owner's iPhone as one emulation recipe (tools/lib/bryce-phone.mjs): 852x393, DPR 3, env() insets 59/0/59/20, his live settings export (the 2026-11-10 file: UI SIZE 70 %, BUTTON SIZE 143.25 %).
+  The owner's iPhone as one emulation recipe (tools/lib/bryce-phone.mjs): 852x393, DPR 3, touch, env() insets 59/0/59/20, Dynamic Island on the right (screen.orientation landscape-secondary/270), his newest live settings export.
   Use --window safari for the 852x368 tab or --window safari-short for the 852x283 tab with measured insets.
   --measure boots the working tree on it (one browser; parent session only) and prints what the page reports; exit 1 on a mismatch.`;
-export const KNOWN = ["--window", "--dpr", "--ui-scale", "--profile", "--no-profile", "--json", "--measure", "--url", "--eval", "--shot", "--wait"];
+export const KNOWN = ["--window", "--dpr", "--ui-scale", "--profile", "--no-profile", "--json", "--measure", "--url", "--eval", "--shot", "--wait", "--island"];
 
 /** argv → preset options. Pure. */
 export function presetOptions(flags) {
@@ -33,13 +34,14 @@ export function presetOptions(flags) {
   const dpr = num("--dpr"), ui = num("--ui-scale");
   if (dpr !== undefined) o.dpr = dpr;
   if (ui !== undefined) o.uiScale = ui;
+  if (flags.flag("--island")) o.island = flags.flag("--island");
   return o;
 }
 
 /** The human summary of a preset. Pure. */
 export function describe(p) {
   const i = p.insets;
-  return [`${p.name}: ${p.viewport.width}x${p.viewport.height} CSS px, DPR ${p.deviceScaleFactor}, env() insets L${i.left} T${i.top} R${i.right} B${i.bottom}`,
+  return [`${p.name}: ${p.viewport.width}x${p.viewport.height} CSS px, DPR ${p.deviceScaleFactor}, env() insets L${i.left} T${i.top} R${i.right} B${i.bottom}${p.island ? `, island ${p.island}` : ""}`,
     ...(p.nativeScreen ? [`  ${p.model} display: ${p.contextOptions.screen.width}x${p.contextOptions.screen.height} logical px, ${p.nativeScreen.width}x${p.nativeScreen.height} native px`] : []),
     `  verified: ${p.verified}`,
     p.profile ? `  profile: ${p.profile.file} (exported ${p.profile.exportedAt}), ${Object.keys(p.localStorage).length} keys, UI SIZE ${p.profile.uiScale === "export" ? "as exported" : p.profile.uiScale + " %"}` : "  profile: none (fresh boot)",

@@ -117,7 +117,8 @@ const Quali = (function () {
     // one-off GP and a standalone championship share ONE season object, so a
     // one-off GP's driven order at Monza passed the circuit check and gridded
     // season round 1 at Monza (bug hunt 2026-09-27).
-    let classMode = null;
+    let classMode = null, classGrid = "";
+    function gridKey() { return deps.classKey?.() || ""; }
     let _kCache = new Float64Array(0), _kCacheTrack = null;   // |curvature| per sample; _kCacheTrack is a def ID, never the track (see below)
     let _kCacheLk = null, _kCacheTotal = NaN;   // the rest of _kCache's key (#10721 R5)
     const _kAnon = new WeakMap();   // id-less tracks: keyed on the object, weakly, so it pins nothing (#4343)
@@ -196,13 +197,16 @@ const Quali = (function () {
       const n = track.n, total = track.total;
       const m = Math.max(8, Math.floor(n / STEP));
       const ds = total / m;
-      const latMax = G.LAT_MAX * grip;
+      // Use the same class ratings as the AI's planner, leaving geometry and
+      // weather shared. The planner uses mean stopping power over a brake zone.
+      const drive = shape?.drive;
+      const latMax = G.LAT_MAX * grip * (drive?.cornering ?? 1);
       // aTop(), not the bare ACCEL: the straight-line ceiling below is G.vTop(),
       // which IS pace-scaled, so a bare ACCEL had the modelled field reaching a
       // halved cap at undiminished pace-5 acceleration — simulated times that
       // drifted away from driven ones the moment the pace slider left 5.
-      const accel = (shape ? G.aTop() / paceNow() * shape.pace : G.aTop()) * grip;
-      const brake = G.BRAKE * grip;
+      const accel = (shape ? G.aTop() / paceNow() * shape.pace : G.aTop()) * grip * (drive?.accel ?? 1);
+      const brake = G.BRAKE * grip * (drive?.braking ?? 1);
       const vFree = shape ? shape.free : 0, cornerK = shape ? shape.corner : 1;
       // X-MODE'S TOP SPEED, where the driven car opens it: inside the circuit's activation zones
       // (game.js inAeroZone; vmax *= 1 + xVmaxGain·aeroX), never through the corners between them. At PACE 1
@@ -316,11 +320,13 @@ const Quali = (function () {
     // AiDrive.paceTrim (vmax, corners) as game.js drives the AI (#5330); a human reads its seat's; tier-less (referencePole's synthetic car), 1.
     function carLap(c, track, grip, raw) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
-      const free = G.vTop() * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
+      // The synthetic reference car inherits the player's class, even in a mixed grid.
+      const drive = deps.classDrive?.(c.tier == null && G.player ? G.player : c);
+      const free = G.vTop() * (drive?.speed ?? 1) * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
       // A human seat reads the neutral AI wing here, not its live setup (aeroLoad follows the player's slider and
       // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
-      const xGain = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
-      const t = lapTime(track, free, grip, { pace: paceNow(), free, xGain, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
+      const xGain = !drive?.fixedWing && typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
+      const t = lapTime(track, free, grip, { drive, pace: paceNow(), free, xGain, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
       return raw ? t : calibFor(track) * t;
     }
 
@@ -425,7 +431,12 @@ const Quali = (function () {
       } catch { /* persist is best-effort */ }
     }
 
-    function seatKey(driverId, team) { return driverId + "|" + (team && team.id || team || ""); }
+    // Preserve the legacy F1 stamp. Changing class or field invalidates both
+    // provisional laps in memory and any driven order restored from storage.
+    function seatKey(driverId, team) {
+      const grid = gridKey();
+      return driverId + "|" + (team && team.id || team || "") + (grid ? "|" + grid : "");
+    }
 
     function persistOrder() {
       const s = G.season;
@@ -466,7 +477,7 @@ const Quali = (function () {
       // three lines up. Drop it before the short-circuit below, so results(),
       // order() and begin() all inherit the check.
       const mode = modeId();
-      if (classification && ((classTrack && hereId() && classTrack !== hereId()) ||
+      if (classification && (classGrid !== gridKey() || (classTrack && hereId() && classTrack !== hereId()) ||
                              (classMode && classMode !== mode))) {
         classification = null; classTrack = null; classMode = null;
       }
@@ -494,6 +505,7 @@ const Quali = (function () {
       // swapped since) refuses it, as another circuit does. An unstamped
       // (older) order is accepted as before.
       const seat = G.season.qualiSeat;
+      if (!seat && gridKey()) return false;
       if (seat) {
         const me = G.cars && G.cars.find((c) => c.isPlayer);
         if (me && seatKey(me.driverId, me.team) !== seat) return false;
@@ -516,7 +528,7 @@ const Quali = (function () {
         };
       });
       classTrack = G.season.qualiTrack || here;
-      classMode = G.season.qualiMode || mode;
+      classMode = G.season.qualiMode || mode; classGrid = gridKey();
       const pole = classification[0] && classification[0].t > 0 ? classification[0].t : 0;
       for (const r of classification) r.gap = pole && r.t > 0 ? +(r.t - pole).toFixed(3) : 0;
       return true;
@@ -524,7 +536,7 @@ const Quali = (function () {
 
     function simulate(driven) {
       const rows = compute(driven);
-      if (rows) { classification = rows; classTrack = hereId(); classMode = modeId(); persistOrder(); }
+      if (rows) { classification = rows; classTrack = hereId(); classMode = modeId(); classGrid = gridKey(); persistOrder(); }
       Log.info("game", "Quali.simulate n=" + (rows ? rows.length : 0));
       return rows;
     }
@@ -592,7 +604,7 @@ const Quali = (function () {
     // in-memory classification as-is, and this keeps that contract. null when
     // nothing has been simulated or restored.
     function rows() {
-      return classification ? classification.map(({ car, ...row }) => row) : null;
+      return classification && classGrid === gridKey() ? classification.map(({ car, ...row }) => row) : null;
     }
 
     // forgetOrder / lapTime stay create()-local — begin() and the

@@ -52,6 +52,10 @@ Heap leak across races, console errors → [chrome.md](references/chrome.md)
 never `/tmp`; `list_console_messages`). `obs()`/`physState()` return `null` until the player
 exists: awaited `race()` + `go()`, then `jump()` (+ `snapCam()`) or `step()`. `null` = not
 initialised, not broken.
+Bryce's phone (iPhone 15, 852x393 @3, touch, Dynamic Island RIGHT, his live settings): `emulate`
+`852x393x3,mobile,touch,landscape` gives the size but puts the island LEFT (landscape-primary). For island-right with
+his settings use `node tools/ui/bryce-phone.mjs --measure --eval '<js>' --shot artifacts/phone/x.png` (`--island left`
+flips it), or attach to `node tools/mcp/debug-chrome.mjs start` (its phone-landscape device is island-right).
 Heap/CPU while a **js-debugger** session is attached to that page → its `debugger_profile` (one owner per page).
 A leak or hitch HUNT across many restarts (repeat loops, the leak bar, a `RUNTIME-HUNT-*` note) is skill
 `runtime-hunt`; its heap pass uses the chrome.md procedure above.
