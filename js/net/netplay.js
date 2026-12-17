@@ -294,7 +294,7 @@ const NetPlay = (function () {
     function setOnStop(fn) { onStop = typeof fn === "function" ? fn : null; }
     let lastSlotFallback = null;
     // Lap/sector times rivals reported. A DEBUG CHANNEL, not gameplay: the only
-    // reader is __apex.netPeerLaps(). Entries are NetWire.lapRecord() copies (the LAP row) of what reportLap's
+    // reader is __apex.netPeerLaps(). Entries are the LAP row's decoded copies (NetWire.ROWS.lap.decode) of what reportLap's
     // caller passed — today `{lap, time, best, code, fin?}` from js/game.js, so `code` and
     // not `driverId` is what tells two reporters apart. Give this a driverId
     // before anything gameplay-facing starts reading it.
@@ -531,8 +531,13 @@ const NetPlay = (function () {
     }
 
     function bindSession(id, s) {
-      const hostGate = NetWire.gate("quali", "host"), guestGate = NetWire.gate("quali", "guest");
-      const qualiGate = () => (role === "host" ? hostGate : guestGate).take();
+      // A host session made with `role` (NetSession wireRole "host") already
+      // applies every row's host RATES bucket at ingress, QUALI included. These
+      // buckets are only the fallback for a role-less session (test doubles,
+      // legacy byte sessions): a second gate on the same row never rejects (#12890).
+      const ingressGated = role === "host" && s.wireRole === "host";
+      const hostGate = ingressGated ? null : NetWire.gate("quali", "host"), guestGate = NetWire.gate("quali", "guest");
+      const qualiGate = () => role === "host" ? (ingressGated || hostGate.take()) : guestGate.take();
       // The host relays a guest's LAP and STRATEGY to every other guest, and a
       // receiver closes its link at EVENT_INBOX_CAP queued events (transport.js):
       // ungated, one guest's burst got the others disconnected. Per connection,
@@ -540,8 +545,9 @@ const NetPlay = (function () {
       // a few phase changes in a pit stop.
       // MODEL can reset lastStrategy, i.e. a full AI strategy rebroadcast to every guest (#6623).
       // ONE bucket per row with a host rate (lap, strategy, model), from NetWire's table.
-      const hostBuckets = new Map();
+      const hostBuckets = ingressGated ? null : new Map();
       const underHostRate = (name) => {
+        if (!hostBuckets) return true;   // session.js admit() gated it before decode
         const key = NetWire.row(name).rate;
         if (!key || !NetWire.RATES[key].host || key === "quali") return true;   // quali: bindQuali's shared bucket
         if (!hostBuckets.has(key)) hostBuckets.set(key, NetWire.gate(key, "host"));
@@ -549,10 +555,8 @@ const NetPlay = (function () {
       };
       s.clearHandlers();
       digestGates.set(id, NetWire.gate("digest", role === "host" ? "host" : "guest"));
-      // Real sessions already validate/decode once. Byte-only test/legacy
-      // sessions retain the old callback contract and decode at this boundary.
-      if (typeof s.onSnapshot === "function") s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
-      else s.onState((bytes, at) => onState(NetSnapshot.decodeSnapshot(bytes), s, id, at));
+      // The session already validated and decoded this frame once.
+      s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
       // A clock step re-times every packet: buffered poses carry the OLD offset.
       // A host keeps one session per guest, each with its own clock: only the
       // stepping guest's car is stale (#7711 row 2). A guest's one session
@@ -790,7 +794,7 @@ const NetPlay = (function () {
       }
       // A TIME PENALTY is the owner's ledger too (#10267): the host never charges a remote car
       // (updateCar returns before track limits; the SC and blue-flag watches tick the player only),
-      // so the owner reports its total (`pen`, lapRecord-bounded). Kept here; endRace adopts it
+      // so the owner reports its total (`pen`, bounded by the LAP row's decode). Kept here; endRace adopts it
       // (ownerPenalty) before classify, and netOrder republishes it. A penalty only grows.
       if (role === "host" && fr && Number.isFinite(d.pen) && !(d.pen <= (fr.car._nPen || 0))) {
         fr.car._nPen = d.pen; fr.car._nPenWhy = d.pw || null;

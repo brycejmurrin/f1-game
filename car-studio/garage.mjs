@@ -1,3 +1,5 @@
+import {createSeries} from './series.mjs';
+import {renderParts} from './parts-preview.mjs';
 import {profiles} from './profiles.mjs';
 import {createPanel} from './profile-panel.mjs';
 
@@ -11,7 +13,7 @@ export function geometry(root, surfaces, exterior=false) {
     // Only exterior views use the smoked panes in the opaque car pass.
     if (node.material.transparent && !(exterior && node.userData.gtGlass)) return;
     const geo = node.geometry.clone().applyMatrix4(node.matrixWorld);
-    const {position, normal} = geo.attributes;
+    const {position, normal, cabinShade} = geo.attributes;
     const surface = node.userData.gtGlass ? surfaces.glass : node.material.metalness > .5 ? surfaces.metal
       : node.material.roughness > .65 ? surfaces.rubber
       : node.material.roughness > .4 ? surfaces.carbon : surfaces.paint;
@@ -20,7 +22,9 @@ export function geometry(root, surfaces, exterior=false) {
     for (let i=0; i<position.count; i++) {
       data.pos.push(position.getX(i), position.getY(i), position.getZ(i));
       data.nrm.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-      data.col.push(color.r, color.g, color.b);
+      // Local occlusion is authored in the same sRGB space as the car palette.
+      const shade = cabinShade?.getX(i) ?? 1;
+      data.col.push(color.r*shade, color.g*shade, color.b*shade);
       data.mat.push(surface);
     }
     const indices = geo.index?.array;
@@ -64,15 +68,18 @@ export function fittedModel(make, setup, api, id) {
 
 export function install(bay, speed, setup, raceModel) {
   setup.profiles=profiles(GameStore.store);
+  // #cs-model stays the value model (select-screen.js reads .value); it is never shown.
+  // Both pickers are the one shared tile row (SettingRow.tiles, #12919).
   const picker = document.createElement('select');
   picker.id = 'cs-model';
-  picker.className = 'cs-view-btn';
-  picker.style.colorScheme = 'dark';
-  picker.setAttribute('aria-label','Player car for this session');
-  picker.title = 'Drive this car until you change it or reload.';
-  const choices = [['','F1'],['F2','F2'],['F3','F3'],['GT','GT']];
+  picker.hidden = true;
+  const choices = [['','F1','8 speeds · hybrid'],['F2','F2','Turbo · late brakes'],['F3','F3','Light · high revs'],['GT','GT','Heavy · brake early']];
   for (const [id,name] of choices) picker.add(new Option('CAR · ' + name,id));
-  const {row,sel} = SettingRow.build('rs-model','CAR MODEL',choices);
+  const bar = SettingRow.tiles('cs-model-tiles','Player car for this session',choices,{label:false,write:choose});
+  bar.row.title = 'Drive this car until you change it or reload.';
+  const field = SettingRow.tiles('rs-model','CAR MODEL',choices,{write:choose});
+  const row = field.row;
+  const show = id => { bar.paint(id); field.paint(id); };
   const help = document.createElement('p');
   help.id = 'rs-model-help';
   help.className = 'adv-help';
@@ -81,14 +88,15 @@ export function install(bay, speed, setup, raceModel) {
   const note=document.createElement('span');
   note.textContent=description;
   help.append(note);
-  sel.setAttribute('aria-describedby',help.id);
+  field.group.setAttribute('aria-describedby',help.id);
   row.append(help);
   document.getElementById('rs-laps').before(row);
   const settings = document.getElementById('race-settings');
-  const syncLock = () => { row.hidden = setup.fixed(); };
+  const series=createSeries(row,setup,raceModel);
+  const syncLock = () => { row.hidden = setup.fixed(); series.sync(); };
   new MutationObserver(syncLock).observe(settings,{attributeFilter:['hidden']});
   syncLock();
-  bay.querySelector('#cs-titlebar').append(picker);
+  bay.querySelector('#cs-titlebar').append(picker,bar.row);
   const aero = bay.querySelector('#cs-aero');
   const edit = document.createElement('button');
   edit.type='button';
@@ -108,11 +116,10 @@ export function install(bay, speed, setup, raceModel) {
   dialog.style.cssText='background:transparent;padding:0;border:0;pointer-events:auto;width:min(366px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 20px);color-scheme:dark';
   const style=document.createElement('style');
   style.textContent='#cs-design::backdrop{background:rgba(0,0,0,.32)} #cs-design[data-bay]::backdrop{background:rgba(0,0,0,.12)}';
+  const stats=bay.querySelector('#cs-stats-inner');
+  style.textContent+='#cs-stats-inner[data-summary]::before{content:attr(data-summary);grid-column:1/-1;font-weight:700;font-size:var(--label);color:#91e7fa}';
   dialog.append(style);
   document.body.append(dialog);
-  const status=document.createElement('p');
-  status.setAttribute('role','status');
-  status.style.cssText='font-size:13px;line-height:1.35;margin:0 0 8px;color:#c0c8d8';
   const saved='Auto-saved for this team and model. Visual changes only.';
   const paintDoor=edit.cloneNode(true);
   paintDoor.hidden=false;
@@ -124,22 +131,60 @@ export function install(bay, speed, setup, raceModel) {
   concept.target='_blank';
   concept.rel='noopener';
   concept.style.cssText='display:block;color:#c0c8d8;padding:12px 0;text-align:center';
+  let session, inside, makeSample, pending, sample, rendered, renderedInside;
+  function releaseSample() {
+    sample?.release();
+    sample=rendered=null;
+  }
+  function report(ok,text=saved) {
+    panel.status.textContent=ok ? text : 'Storage unavailable. Changes apply to this session.';
+    paintPanel();
+  }
   const panel=createPanel({
     onClose:()=>dialog.close(),
     onChange:patch=>{
-      const ok=setup.profiles.change(picker.value,setup.team().id,patch);
-      status.textContent=ok ? saved : 'Storage unavailable. Changes apply to this session.';
+      inside=!!patch && Object.keys(patch).every(k=>['trim','wheel','dash'].includes(k));
+      report(session.apply(patch));
+    },
+    onAction:(action,name)=>{
+      if (action==='save') return report(session.save(name),'Saved parts in slot '+name+'.');
+      if (action==='load') return report(session.load(name),'Loaded parts from slot '+name+'.');
+      if (action==='undo') return report(session.undo());
+      if (action==='compare') session.compare();
+      else inside=action==='cockpit';
       paintPanel();
     }
   });
   dialog.append(panel.element);
   const fields=panel.element.querySelector('.cp-fields');
-  fields.prepend(status,paintDoor);
+  panel.paintSlot.append(paintDoor);
   fields.append(concept);
   function paintPanel() {
     const team=setup.team(), base=setup.livery();
-    panel.paint(picker.value,setup.profiles.read(picker.value,team.id),{
+    panel.paint(session.id,setup.profiles.read(session.id,team.id),{
       name:team.name,color:base?.c1 ?? team.color,color2:base?.c2 ?? team.color2
+    },{...session.state(),inside,description:model.drive.description});
+    cancelAnimationFrame(pending);
+    const profile=session.preview();
+    if (rendered===profile && renderedInside===inside) return;
+    pending=requestAnimationFrame(()=>{
+      if (!dialog.open || !session) return;
+      try {
+        // The running car owns GPU buffers. Never swap its graphics backend
+        // for the small CPU preview, even while the game is paused.
+        if (profile!==rendered) {
+          releaseSample();
+          sample=makeSample(profile);
+        }
+        renderParts(panel.canvas,sample,inside);
+        rendered=profile;
+        renderedInside=inside;
+      } catch (error) {
+        releaseSample();
+        panel.canvas.getContext('2d')?.clearRect(0,0,panel.canvas.width,panel.canvas.height);
+        panel.status.textContent='Parts preview unavailable.';
+        Log.warn('game','Parts preview unavailable',error);
+      }
     });
   }
   function openDesign(event) {
@@ -148,7 +193,11 @@ export function install(bay, speed, setup, raceModel) {
     paintDoor.hidden=!garage;
     dialog.toggleAttribute('data-bay',garage);
     dialog.style.margin=garage ? 'auto 10px auto auto' : 'auto';
-    status.textContent=saved+(garage ? '' : ' Edit paint in Garage → Livery.');
+    session=setup.profiles.edit(picker.value,setup.team().id);
+    inside=false;
+    releaseSample();
+    panel.canvas.getContext('2d')?.clearRect(0,0,panel.canvas.width,panel.canvas.height);
+    panel.status.textContent=saved+(garage ? '' : ' Edit paint in Garage → Livery.');
     paintPanel();
     dialog.showModal();
     panel.element.querySelector('.cp-close').focus({preventScroll:true});
@@ -156,7 +205,13 @@ export function install(bay, speed, setup, raceModel) {
   }
   edit.onclick=quick.onclick=openDesign;
   dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
-  dialog.addEventListener('close',()=>{if (refresh) updateModel();});
+  dialog.addEventListener('close',()=>{
+    if (dialog.open) return;
+    cancelAnimationFrame(pending);
+    releaseSample();
+    session=null;
+    if (refresh) updateModel();
+  });
   // The game listens at window level for Back. Consume Escape here before
   // it can also dismiss the underlying garage or race setup.
   window.addEventListener('keydown',event=>{
@@ -165,12 +220,14 @@ export function install(bay, speed, setup, raceModel) {
     event.stopImmediatePropagation();
     dialog.close();
   },true);
-  let model = null, refresh = null;
+  let model = null, refresh = null, api = null;
   function reset() {
     model?.release();
-    model = refresh = null;
+    model = refresh = makeSample = null;
+    series.fit(null);
+    stats?.removeAttribute('data-summary');
     picker.value = '';
-    SettingRow.paint(row,'');
+    show('');
     edit.hidden = quick.hidden = true;
     if (dialog.open) dialog.close();
     aero.hidden = false;
@@ -188,10 +245,9 @@ export function install(bay, speed, setup, raceModel) {
     const paint=id ? CustomLiveries.create({store:GameStore.store,model:id}) : null;
     if (!setup.setModelPaint(paint,id)) {
       picker.value=model?.id || '';
+      show(picker.value);
+      note.textContent='Save or cancel this livery before changing car.';
       setup.openPaint();
-      picker.setCustomValidity('Save or cancel this livery before changing car.');
-      picker.reportValidity();
-      picker.setCustomValidity('');
       return;
     }
     reset();
@@ -199,19 +255,23 @@ export function install(bay, speed, setup, raceModel) {
     note.textContent=description;
     if (!id) return;
     picker.value = id;
-    SettingRow.paint(row,id);
+    show(id);
     try {
-      const api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
+      api = {parts:Parts, surfaces:CarMaterials.SURFACES, helmets:Helmets,
         engine:PhysicsConsts, wheelKit:Car3D, wheels:CarWheels, roll:CarMesh.cockpitWheelRoll, mul:M4.mulTo,
+        wheelLambda:CarMesh.WHEEL_ROLL_LAMBDA, speedUnit:HudReadouts.spdUnit,
         legendCode:()=>setup.garageSeat()?.code, speed:v=>HudReadouts.spdDigits(speed(v))};
       const livery=()=>{
         paint.livDraftOverride=setup.draft();
         return paint.resolveLivery(setup.team());
       };
       setup.livery=livery;
+      makeSample=profile=>fittedModel(raceModel,{...setup,profiles:{read:()=>profile}},api,id)();
       refresh = fittedModel(raceModel,setup,api,id);
-      model = refresh();
-      note.textContent=model.drive.description + " Solo driving · no hybrid boost.";
+      model = refresh(); series.fit(model,api);
+      note.textContent=model.drive.description + ' No hybrid boost. Garage ratings cover the team and setup only.';
+      const trait={F2:'Turbo V6',F3:'Light turn-in',GT:'Brake early'};
+      stats?.setAttribute('data-summary',id+' · '+trait[id]+' / Ratings for team & setup only');
       edit.hidden = quick.hidden = false;
       edit.title=quick.title='Edit '+id+' parts';
       concept.href='car-studio/studio.html?cockpit='+id;
@@ -222,11 +282,11 @@ export function install(bay, speed, setup, raceModel) {
     }
   }
   picker.onchange = () => choose(picker.value);
-  SettingRow.wire(row,{read:()=>picker.value,write:choose});
+  show(picker.value);
   // Camera, shadow and car passes share the last committed garage model.
   // Only a garage preview or race handoff reads the fitting state.
   function updateModel() {
-    try { model = refresh(); }
+    try { model = refresh(); series.fit(model,api); }
     catch (error) { unavailable(error); }
   }
   return update => {

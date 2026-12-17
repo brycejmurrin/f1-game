@@ -20,15 +20,6 @@ const ResultsCam = (function () {
     return true;
   }
 
-  /** Pure: finish-line side vantage extras for camVantage("side", …). */
-  function chequeredExtra(player) {
-    return {
-      carPos: player && player.px != null ? [player.px, player.pz] : null,
-      carHead: player && player.head,
-      noLook: true, frameSubject: true, snap: true,
-    };
-  }
-
   /** Orbit eye/target around a world point (winner), written into o.eye/o.target (3-arrays): no per-frame pose (#12575). */
   function orbitPose(cx, cy, cz, yaw, o) {
     const e = o.eye, t = o.target, r = ORBIT_RADIUS;
@@ -81,6 +72,8 @@ const ResultsCam = (function () {
     let replayApi = null;
     const anchor = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const bankScratch = { dy: 0, roll: 0 };
+    const _cx = { carPos: null, carHead: 0, noLook: true, frameSubject: true, snap: true, bankDy: 0 }, _cq = [0, 0], _ct = [0, 0, 0];
+    const _cp = { eye: null, target: null, fov: 58 };   // cheqPose pools (#12886)
     const allowed = () => enabled(G) && (!eligible || eligible()) &&
       !(G.netPlay && G.netPlay.active && G.netPlay.active());
     function highlightsPresentation(playing) {
@@ -135,15 +128,18 @@ const ResultsCam = (function () {
     function cheqPose(p = subject()) {
       if (!p || !G.camVantage) return null;
       const pose = G.camPoseOf ? G.camPoseOf(p) : null;
-      const extra = chequeredExtra(p);
-      if (pose && pose.carPos) { extra.carPos = pose.carPos; extra.carHead = pose.carHead; }
+      const extra = _cx, q = _cq, pp = pose && pose.carPos ? pose : null;
+      extra.carPos = pp ? pp.carPos : p.px != null ? (q[0] = p.px, q[1] = p.pz, q) : null;
+      extra.carHead = pp ? pp.carHead : p.head;
       const s = pose ? pose.s : (p.s || 0), x = pose ? pose.x : (p.x || 0);
       // Match the side rig's smooth bank lift, including replayed highlight poses.
       const bank = G.track && typeof Tracks !== "undefined" && Tracks.banking ? Tracks.banking(G.track, s, x, bankScratch, true) : null;
       extra.bankDy = bank ? bank.dy : 0;
       const v = G.camVantage("side", s, x, p.speed || 0, 0, extra);
       if (!v || !v.eye) return null;
-      return { eye: v.eye, target: v.tgt || v.target || [p.px, p.py || 1, p.pz], fov: v.fov || 58 };
+      const t = _ct, o = _cp;
+      o.eye = v.eye; o.target = v.tgt || v.target || (t[0] = p.px, t[1] = p.py || 1, t[2] = p.pz, t); o.fov = v.fov || 58;
+      return o;
     }
     function doOrbit(p = subject()) {
       if (!p) return null;
@@ -273,8 +269,8 @@ const ResultsCam = (function () {
     };
   }
 
-  // ORBIT_RADIUS / ORBIT_HEIGHT / HIGHLIGHT_* / FRAME_DT / enabled /
-  // chequeredExtra stay module-local — no external readers (tests pin
+  // ORBIT_RADIUS / ORBIT_HEIGHT / HIGHLIGHT_* / FRAME_DT / enabled
+  // stay module-local — no external readers (tests pin
   // create / orbitPose / highlightsReel / CHEQ_S / ORBIT_PERIOD_S).
   return {
     create, CHEQ_S, ORBIT_PERIOD_S, orbitPose, highlightsReel,

@@ -238,10 +238,14 @@ const PhonePadCodec = (function () {
     if (relay && !endpoint) throw new Error("Invalid private pairing relay URL");
     return root + "controller.html#pad=" + encodeURIComponent(code) + (endpoint ? "&relay=" + encodeURIComponent(endpoint) : "");
   }
+  // Code and relay come from one part: the fragment when there is one (#12883).
+  function frag(href) {
+    const h = (href != null ? String(href) : location.hash) || "";
+    return h.slice(Math.max(0, h.indexOf("#")));
+  }
   function codeFromUrl(href) {
     try {
-      const h = (href != null ? String(href) : location.hash) || "";
-      const m = h.match(/[#&]pad=([^&\s]+)/);
+      const m = frag(href).match(/[#&]pad=([^&\s]+)/);
       return m ? decodeURIComponent(m[1]) : null;
     } catch (e) { return null; }
   }
@@ -249,8 +253,7 @@ const PhonePadCodec = (function () {
     const code = codeFromUrl(href);
     if (!code) return null;
     try {
-      const text = href != null ? String(href) : location.hash;
-      const m = text.slice(Math.max(0, text.indexOf("#"))).match(/(?:^#|&)relay=([^&]*)/);
+      const m = frag(href).match(/(?:^#|&)relay=([^&]*)/);
       const relay = m ? relayUrl(decodeURIComponent(m[1])) : null;
       return { code, relay, invalid: !!m && !relay };
     } catch (_) { return { code, relay: null, invalid: true }; }

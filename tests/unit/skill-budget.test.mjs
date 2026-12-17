@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { skillMeta, budgetReport, render, nameOnlySkills, readSkills } from "../../tools/check/skill-budget.mjs";
-import { auditMarkdown, auditSkills, formatIssue } from "../../tools/check/skill-cmd-audit.mjs";
+import { auditMarkdown, auditSkills, formatIssue, runnableBasenames } from "../../tools/check/skill-cmd-audit.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -61,6 +61,18 @@ test("readSkills on a real tree: a name-only skill costs 0 and is tagged; AGENTS
       "= skill-budget ok: 3/10 words (headroom 7), 13/60 chars (headroom 47), 1 always-on skills",
       "= AGENTS.md 93/100 bytes (headroom 7); rule lines and the nested chain: node --test tests/unit/agent-config.test.mjs",
     ]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("skill-cmd-audit's script walk skips scratch/ and artifacts/ (other tests' fixtures vanish mid-walk)", () => {
+  const root = fs.mkdtempSync(path.join(ROOT, "scratch", "skill-cmd-walk-"));
+  try {
+    // Fixture paths as [dir, name] pairs, so docs-integrity does not read them as references to real files.
+    for (const [dir, name] of [["tools/track", "real.cjs"], ["scratch/fx/tools/track", "copy.cjs"], ["artifacts/fx/tools/shot", "out.mjs"]]) {
+      fs.mkdirSync(path.join(root, dir), { recursive: true });
+      fs.writeFileSync(path.join(root, dir, name), "");
+    }
+    assert.deepEqual([...runnableBasenames(root)], ["real.cjs"]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

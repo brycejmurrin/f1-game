@@ -15,7 +15,8 @@
  *
  * Nothing of the Claude frontmatter but `name` and `description` carries over: `tools`, `disallowedTools`,
  * `hooks`, `model` and `maxTurns` have no Codex twin, so the body is the whole contract there (as on Cursor),
- * and a preamble says so. The card list grows only when a Codex orchestrator asks for a card.
+ * and a preamble says so. The card list grows only when a Codex orchestrator asks for a card (the hunt and survey
+ * cards joined after the Codex archive review, #12798).
  *
  *   node tools/gen/gen-codex-agents.mjs            # write every card
  *   node tools/gen/gen-codex-agents.mjs --check    # exit 1 on any drift
@@ -33,6 +34,10 @@ export const GEN = "tools/gen/gen-codex-agents.mjs";
  *  network (gh api) nor a scratch write: Codex's read-only sandbox has no network by default. */
 export const CARDS = Object.freeze({
   "finding-verifier": { sandbox: "read-only" },
+  "code-hunter": { sandbox: "read-only" },
+  "prior-art-scout": { sandbox: "read-only" },
+  "gardener": { sandbox: "read-only" },
+  "physics-contract-auditor": { sandbox: "read-only" },
   "ci-red-triage": {},
   "pr-reviewer": {},
   "verify-agent": {},

@@ -723,6 +723,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `flyby-seq.js` | `FlybySeq` | LAZY_TRACK_BUILD | FLYBY SHOT SEQUENCER: the pre-race loading screen's camera. |
 | `tuner-panel.js` | `CamTunerEditor` | LAZY_CAM_EDITOR | the CAMERA TUNER pause-menu panel: a chip per player camera mode plus a slider per knob from CamTune.defs(), comfort knobs, a global baseline scope, presets,… |
 | `flyby-editor.js` | `FlybyEditor` | LAZY_CAM_EDITOR | FLYBY SHOT EDITOR DOM panel (LAZY_CAM_EDITOR). |
+| `cockpit-class.js` | `CockpitClass` | LAZY_CAM_EDITOR | PER-CLASS COCKPIT (#12898; LAZY_CAM_EDITOR, loaded beside the class picker by js/garage/setup-camera.js). |
 
 **`js/overlay/`**
 

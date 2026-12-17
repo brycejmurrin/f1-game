@@ -40,12 +40,12 @@ function stubG(n = 4, local = 0) {
 
 function fakeSession() {
   const events = new Map();
-  let state = null;
+  let snap = null;
   let close = null;
   return {
     sent: [], states: [],
-    clearHandlers() { events.clear(); state = null; close = null; return this; },
-    onState(fn) { state = fn; return this; },
+    clearHandlers() { events.clear(); snap = null; close = null; return this; },
+    onSnapshot(fn) { snap = fn; return this; },
     onClose(fn) { close = fn; return this; },
     onEvent(type, fn) {
       if (!events.has(type)) events.set(type, []);
@@ -63,7 +63,7 @@ function fakeSession() {
     close() { const fn = close; close = null; if (fn) fn("local"); },
     drop(why = "transport") { if (close) close(why); },
     feed(tick, wire, car, at = tick) {
-      if (state) state(NetSnapshot.encodeSnapshot(tick, [{ id: wire, car }]), at);
+      if (snap) snap(NetSnapshot.decodeSnapshot(NetSnapshot.encodeSnapshot(tick, [{ id: wire, car }])), at);
     },
     deliver(type, data) {
       for (const fn of events.get(type) || []) fn(data);

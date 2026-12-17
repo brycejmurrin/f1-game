@@ -149,7 +149,7 @@ const QualiNet = (function () {
       const live = [];
       for (const id of outstanding) {
         const l = qualiLive.get(id);
-        if (l && performance.now() - l.at < 3000) {
+        if (l && clock() - l.at < 3000) {
           const cars = getCars();
           const c = cars && cars.find((x) => x.driverId === id);
           live.push((c ? c.code : "") + " " + fmtTime(l.t));
@@ -167,7 +167,7 @@ const QualiNet = (function () {
 
     function onPeerQualiLive(d) {
       if (!d || d.driverId == null || isMine(d.driverId)) return;
-      qualiLive.set(d.driverId, { t: +d.t || 0, frac: +d.frac || 0, at: performance.now() });
+      qualiLive.set(d.driverId, { t: +d.t || 0, frac: +d.frac || 0, at: clock() });
       refreshQualiGate();
     }
 

@@ -80,6 +80,7 @@ const offlineRetries = new Map();
 const STAMPED_LAZY = [
   "js/audio/",
   "js/camera/cam-avoid.js",
+  "js/camera/cockpit-class.js",
   "js/camera/extra-rigs.js",
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
@@ -1163,6 +1164,7 @@ async function precacheAssetLists() {
     "js/lighting/tuner-panel.js",
     "js/camera/tuner-panel.js",
     "js/camera/flyby-editor.js",
+    "js/camera/cockpit-class.js",
     // LAZY_CAREER_UI — CAREER screen behind the title CAREER door
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
