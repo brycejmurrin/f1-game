@@ -504,3 +504,22 @@ for (const iso of ["2026-06-15T12:00:00Z", "2027-03-01T12:00:00Z"]) {
     assert.equal(warns.filter((w) => /season mismatch/.test(w)).length, 0, warns.join("\n"));
   });
 }
+
+// #13109 m2: meetings(year) used TTL_SCHEDULE (24 h) for every year, so the RESULTS picker
+// refetched the frozen past seasons daily. A finished year takes TTL_HISTORIC, as schedule().
+test("F1API.meetings caches a finished year for TTL_HISTORIC and the current year for TTL_SCHEDULE", async () => {
+  const ttls = [];
+  const noop = () => {};
+  const apiCtx = vm.createContext({
+    F1Transport: { create: () => ({
+      request: (url, ttl) => { ttls.push([/year=(\d+)/.exec(url)[1], ttl]); return Promise.resolve([{ meeting_key: 1, date_start: "2024-03-01T00:00:00Z" }]); },
+      cancelAll: noop, staleMark: noop, staleSince: noop, forget: noop
+    }) }
+  });
+  vm.runInContext(API_SRC + ";globalThis.F1API = F1API;", apiCtx, { filename: absSrc("js/data/api.js") });
+  const year = new Date().getFullYear();
+  await apiCtx.F1API.meetings(year - 2);
+  await apiCtx.F1API.meetings(year);
+  const H = 60 * 60 * 1000;
+  assert.deepEqual(ttls, [[String(year - 2), 7 * 24 * H], [String(year), 24 * H]]);
+});
