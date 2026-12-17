@@ -1665,7 +1665,7 @@ const CarDraw = (function () {
       const cls = typeof CockpitRig !== "undefined" && CockpitOpts.wheelClass && CockpitOpts.wheelClass(wheelStyle) ? CockpitRig.classWheel(wheelStyle, CockpitOpts.wheelProfile()) : null;
       if (cls) {
         V.gfx.draw(CockpitRig.getCockpitHands(), _rigB, opt);
-        CockpitRig.drawClassWheel(cls, _rigB, paint, _rigFx, c, kv, typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph");
+        CockpitRig.drawClassWheel(cls, _rigB, opt, _rigFx, c, kv, typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph");
         return;
       }
       if (typeof CockpitFinishes !== "undefined") CarMesh.wheelFinish(CockpitFinishes.get("wheel"));

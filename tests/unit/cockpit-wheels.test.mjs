@@ -407,7 +407,7 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
     "body.cockpit-cam (which hides the HUD gear/speed) needs a wheel with a screen — in COCKPIT only: HELMET is the visor HUD (js/camera/cam-groups.js)");
   assert.match(ms, /CockpitOpts\.onWheel\(refreshCamBtn\);/, "a mid-race change re-evaluates it");
   const exp = read("js/ui/settings-export.js");
-  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
+  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"'], ["cockpitWheelTrim", "standard", '"standard", "ice", "ember", "lime"'], ["cockpitWheelGrip", "standard", '"standard", "sport", "endurance"'], ["cockpitWheelDash", "standard", '"standard", "contrast", "minimal"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
     ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic"']])
     assert.ok(exp.includes(`k: "${k}", lane: "raw", group: "camera", def: "${def}"`) && exp.includes(`oneOf: [${one}]`), `${k} is exported and imported`);
   assert.ok(exp.includes('oneOf: ["0", "slim", "1", "thick", "fairing"]'), "cockpitHalo accepts the sizes and faired style");
@@ -1492,4 +1492,23 @@ test("CockpitRig.classWheel loads lazily, keys on class + profile, and draws at 
   assert.deepEqual([released.includes(b), gfx.freed.includes(hands)], [true, true], "a re-init frees the class wheel and the gloves on the old backend");
   assert.doesNotThrow(() => { ckRig.classWheel("f2", p); ckRig.init({ createMesh: (d) => ({ d }) }); }, "a backend with no freeMesh never throws");
   ckRig.useClassModule(null);
+});
+
+test("a failed class-wheel import draws the F1 wheel until the next init, which retries once", () => {
+  ckRig.init(ckGfx());
+  ckRig.useClassModule({});                                         // what classWheel's import failure stores
+  assert.equal(ckRig.classWheel("f2", { key: "k" }), null, "no class wheel: the caller keeps the F1 wheel");
+  assert.equal(ckRig.classWheel("f3", { key: "k" }), null, "and no import retry every frame");
+  ckRig.useClassModule({ cockpitWheel: (id) => ({ id, release() {} }) });
+  ckRig.init(ckGfx());                                              // a loaded module survives a re-init
+  assert.equal(ckRig.classWheel("f2", { key: "k" }).id, "F2");
+  ckRig.useClassModule({});
+  ckRig.init(ckGfx());                                              // a failed one is cleared for one more try
+  const warned = [], warn = ckCtx.Log.warn;
+  ckCtx.Log.warn = (...a) => warned.push(a[1]);
+  try {
+    assert.equal(ckRig.classWheel("f2", { key: "k" }), null, "the retry fails here too (no document in this VM)");
+    assert.equal(ckRig.classWheel("f2", { key: "k" }), null);
+    assert.deepEqual(warned, ["F2/F3 cockpit wheel unavailable"], "one retry per init, logged once");
+  } finally { ckCtx.Log.warn = warn; ckRig.useClassModule(null); }
 });

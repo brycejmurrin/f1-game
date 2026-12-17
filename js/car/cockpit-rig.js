@@ -10,6 +10,7 @@ let _gfx = null;
 // without a reload retries once) (#11841 B1). null = no failure held.
 let _wheelFail = null, _dashFail = null, _cabinFail = null;
 const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
+// The class wheel and gloves are freed on the OLD backend first, so _gfx moves after _dropClass.
 function init(gfx) { _dropClass(true); _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; if (_classMod && !_classMod.cockpitWheel) _classMod = null; }
 const _colKeys = new WeakMap();
 function colKey3(c) {
@@ -444,8 +445,9 @@ let _classMod = null, _classWheel = null, _classKey = "", _handsMesh = null;
 function _dropClass(hands) {
   try { if (_classWheel && _gfx && _gfx.freeMesh) _classWheel.release(); } catch (e) { Log.warn("game", "F2/F3 wheel release failed", e); }
   _classWheel = null; _classKey = "";
-  if (hands && _handsMesh && _gfx && _gfx.freeMesh) _gfx.freeMesh(_handsMesh);
-  if (hands) _handsMesh = null;
+  if (!hands) return;
+  try { if (_handsMesh && _gfx && _gfx.freeMesh) _gfx.freeMesh(_handsMesh); } catch (e) { Log.warn("game", "F2/F3 gloves release failed", e); }
+  _handsMesh = null;
 }
 function useClassModule(m) { _classMod = m; _dropClass(false); }
 function classWheel(style, profile) {
@@ -468,7 +470,7 @@ function classWheel(style, profile) {
 }
 // The rig's gloves alone, for a wheel that brings none.
 function getCockpitHands() {
-  if (!_handsMesh) { const out = { pos: [], nrm: [], col: [], idx: [] }; _wheelHands(out); _handsMesh = _gfx.createMesh(_rigMaterials(out)); }
+  if (!_handsMesh && _gfx) { const out = { pos: [], nrm: [], col: [], idx: [] }; _wheelHands(out); _handsMesh = _gfx.createMesh(_rigMaterials(out)); }
   return _handsMesh;
 }
 const _classHub = new Float32Array(16), _classRead = { rpm: 0, v: 0, gear: 10, mph: false };
