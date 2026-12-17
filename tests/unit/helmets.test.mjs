@@ -378,7 +378,8 @@ test("the lid carries a rear gurney, a top intake and a visor strip, all small a
   const bare = make(false), full = make(undefined);
   const aero = { pos: full.pos.slice(bare.pos.length), nrm: full.nrm.slice(bare.nrm.length), col: full.col.slice(bare.col.length) };
   const tris = (full.idx.length - bare.idx.length) / 3;
-  assert.ok(tris > 60 && tris <= 160, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
+  // 160 -> 300 with the 2026 parts (#12965: chin bar, HANS anchors, tear-offs, peak, endplates; 286 measured).
+  assert.ok(tris > 60 && tris <= 300, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
   // where each part is: off the centre plane at the back, on the centreline on top, across the front
   const verts = [];
   for (let i = 0; i < aero.pos.length; i += 3) verts.push(aero.pos.slice(i, i + 3));
@@ -435,4 +436,84 @@ test("helmet-sheet.mjs --help exits 0 without rasterising", () => {
   assert.match(r.stdout, /Usage:.*helmet-sheet/);
   // Help must not actually bake a sheet (no output path / write line).
   assert.doesNotMatch(r.stdout, /wrote |artifacts\/|scratch\//i);
+});
+
+// ---- the 2026 lid's parts (#12965), counted part by part: buildAero's spoiler, peak, chin bar, HANS, tear-offs ----
+const SP = { paint: 20, glass: 32, carbon: 21, rubber: 22, metal: 23 };
+const empty = () => ({ pos: [], nrm: [], col: [], mat: [], idx: [] });
+const make = (num, extra = {}) => Helmets.build(empty(), 0, 0, 0, Helmets.designFor(num, null), { ...SP, ...extra });
+// The aero run of a build as triangles: three corners, the colour and surface of the first.
+function aeroTris(num, extra = {}) {
+  const bare = make(num, { ...extra, aero: false }), full = make(num, extra);
+  const v0 = bare.pos.length / 3, out = [];
+  for (let v = v0; v < full.pos.length / 3; v += 3) {
+    const P = (k) => full.pos.slice((v + k) * 3, (v + k) * 3 + 3);
+    out.push({ p: [P(0), P(1), P(2)], c: full.col.slice(v * 3, v * 3 + 3), mat: full.mat[v] });
+  }
+  return out;
+}
+const cen = (t) => [0, 1, 2].map((k) => (t.p[0][k] + t.p[1][k] + t.p[2][k]) / 3);
+const Y = (t) => Helmets.SHAPE.Y.reduce((a, y, i) => (Math.abs(Helmets.SHAPE.T[i] - t) < Math.abs(Helmets.SHAPE.T[a] - t) ? i : a), 0);
+const yAt = (t) => Helmets.SHAPE.Y[Y(t)] * 1.107;
+const DARK = [0.05, 0.05, 0.06];
+const same = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
+
+test("every new part is on full builds, finite, and on the surface it names", () => {
+  const tr = aeroTris(44);
+  for (const t of tr) for (const p of t.p) for (const x of p) assert.ok(Number.isFinite(x), "a non-finite aero vertex");
+  const by = (m) => tr.filter((t) => t.mat === m);
+  // HANS anchors are the only metal: 2 posts x (4 sides + a top) x 2 triangles, low on each side, behind the ear
+  const met = by(SP.metal);
+  assert.equal(met.length, 20, `${met.length} metal triangles, not two 10-triangle anchor posts`);
+  for (const t of met) { const c = cen(t); assert.ok(Math.abs(c[0]) > 0.07 && c[2] < 0 && c[1] < yAt(0.7), `anchor triangle at ${c.map((x) => x.toFixed(3))}`); }
+  assert.ok(met.some((t) => cen(t)[0] > 0) && met.some((t) => cen(t)[0] < 0), "one anchor each side");
+  // carbon: the spoiler (back, high), the strip and peak (front, over the lens) and the vents (front, chin)
+  const cf = by(SP.carbon).map(cen);
+  assert.ok(cf.filter((c) => c[2] < -0.06 && c[1] > 0.02).length >= 30, "a carbon spoiler with endplates across the upper back");
+  assert.ok(cf.filter((c) => c[2] > 0.03 && c[1] > yAt(0.66)).length >= 90, "a carbon strip and peak along the brow");
+  const vents = tr.filter((t) => t.mat === SP.carbon && same(t.c, DARK) && cen(t)[2] > 0.1 && cen(t)[1] < yAt(0.70));
+  assert.equal(vents.length, 12, `${vents.length} vent triangles, not three intakes of two slats`);
+  // the chin bar: the design's own paint, across the front below the visor
+  const chin = tr.filter((t) => t.mat === SP.paint && cen(t)[2] > 0.06 && cen(t)[1] < yAt(0.68) && cen(t)[1] > yAt(0.82));
+  assert.ok(chin.length >= 48, `chin bar has ${chin.length} paint triangles`);
+  // tear-offs: three stepped films each side of the lens, on the glass surface
+  const film = by(SP.glass);
+  assert.equal(film.length, 36, `${film.length} film triangles, not 2 sides x 3 layers x 3 segments`);
+  assert.ok(film.every((t) => cen(t)[2] > 0.02), "the films sit on the front of the lid");
+  // the pull tab sticks out at the driver's LEFT only (negative x: azimuth 270)
+  const tab = tr.filter((t) => t.mat === SP.paint && same(t.c, [0.90, 0.90, 0.92]));
+  assert.equal(tab.length, 2, "one tear-off tab");
+  assert.ok(tab.every((t) => cen(t)[0] < -0.05), "the tab is on the driver's left");
+});
+
+test("the gasket and neck roll are rubber; without a rubber id they fall back to paint", () => {
+  const full = make(44, { aero: false });
+  const rub = full.mat.filter((m) => m === SP.rubber).length;
+  assert.ok(rub > 0 && rub % 3 === 0, `the shell has ${rub} rubber vertices`);
+  const bare = Helmets.build(empty(), 0, 0, 0, Helmets.designFor(44, null), { paint: 7, glass: 9, aero: false });
+  assert.deepEqual([...new Set(bare.mat)].sort(), [7, 9], "a build with no surface table stays paint and glass");
+});
+
+test("CarMaterials supplies the carbon, rubber and metal ids when S does not", () => {
+  const [H, CM] = new Function(read("js/car/helmets.js") + "\n" + read("js/car/car-materials.js") + "; return [Helmets, CarMaterials];")();
+  const out = H.build(empty(), 0, 0, 0, H.designFor(16, null), { paint: CM.SURFACES.paint, glass: CM.SURFACES.visor });
+  for (const k of ["carbon", "rubber", "metal"]) assert.ok(out.mat.includes(CM.SURFACES[k]), `no ${k} surface on the lid`);
+});
+
+test("the field and shadow lid costs what it did before the 2026 parts, all paint", () => {
+  // 52 = the gurney (6 quads + their undersides + 2 end caps) and the top intake (4 x 3 quads + the mouth).
+  for (const num of [1, 44, 99]) {
+    const tr = aeroTris(num, { simplePaint: true, maxSplit: 0 });
+    assert.equal(tr.length, 52, `#${num} field aero is ${tr.length} triangles`);
+    assert.ok(tr.every((t) => t.mat === SP.paint), "field aero stays on the paint surface");
+  }
+});
+
+test("every grid design paints its chin bar in its own colours, never blank", () => {
+  for (const num of Object.keys(Helmets.DESIGNS).map(Number)) {
+    const d = Helmets.DESIGNS[num], pal = [d.base, ...d.zones.map((q) => q.c)];
+    const chin = aeroTris(num).filter((t) => t.mat === SP.paint && cen(t)[2] > 0.06 && cen(t)[1] < yAt(0.68) && cen(t)[1] > yAt(0.82));
+    assert.ok(chin.length >= 48, `#${num}: chin bar missing`);
+    for (const t of chin) assert.ok(pal.some((c) => same(c.map((x) => Math.min(x, 1)), t.c)), `#${num}: chin colour ${t.c} is not the design's`);
+  }
 });
