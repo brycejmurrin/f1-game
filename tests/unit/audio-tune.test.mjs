@@ -3013,7 +3013,7 @@ test("?lab=noAudioIdle leaves the layer graph plugged in through a menu cycle", 
   for (const search of ["?lab=noAudioIdle", "?lab=noRivalEps,noAudioIdle", "?lab= noAudioIdle"]) {
     const r = await idleRig(search);
     assert.equal(r.CrowdAudio.inspect().attached, true, "precondition: the crowd bed is built");
-    assert.equal(r.ErsLayer.attached(), true, "precondition: the ERS layer is built");
+    assert.equal(r.ErsLayer.inspect().attached, true, "precondition: the ERS layer is built");
     assert.equal(r.pans().length, 4, "precondition: four pass-by voices");
     r.menu();
     assert.equal(r.pans().reduce((s, p) => s + p.unplugs, 0), 0, `${search}: no pass-by panner is unplugged`);
@@ -3038,7 +3038,7 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   assert.equal((on.unplugs() - u0on) - (off.unplugs() - u0off), 13, "the menu unplugs 13 layer outputs");
   for (const p of on.pans()) assert.equal(p.unplugs, 2, "every pass-by panner is unplugged (once at init, once in the menu)");
   assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 1, "the crowd bed is unplugged");
-  assert.equal(on.ErsLayer.attached(), true, "the ERS layer keeps its nodes: unplugged, not torn down");
+  assert.equal(on.ErsLayer.inspect().attached, true, "the ERS layer keeps its nodes: unplugged, not torn down");
   // Nothing new is created and the context is untouched (iOS unlock path).
   const nOn = on.all.length, nOff = off.all.length;
   const p0off = off.plugs(), p0on = on.plugs();
