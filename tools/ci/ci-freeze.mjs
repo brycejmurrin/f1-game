@@ -29,9 +29,14 @@
 // Env: GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GH_TOKEN; the decide job also PR_NUMBER, HEAD_REF, DRAFT, LABELS
 // (the event's, the fallback when the live PR read fails), CONCURRENCY_KEY, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
 import fs from "node:fs";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { exitIfHelp } from "../lib/cli-args.mjs";
+import { ghExec } from "../lib/gh-cli.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
+const USAGE = `node tools/ci/ci-freeze.mjs                       ci.yml's ci-freeze job: decide this run (writes $GITHUB_OUTPUT)
+node tools/ci/ci-freeze.mjs --resume [--dry-run]  ci-resume.yml: re-run the paused PR runs the freeze now lets run
+node tools/ci/ci-freeze.mjs --resume --dry-run --pr 123,456   read-only, for named PRs (local: gh auth)`;
 export const TIP_RED_LABEL = "deploy:red";
 export const SWITCH_LABEL = "dispatch:ci-pause";
 export const DISPATCH_TITLE = "Dispatch";
@@ -101,7 +106,7 @@ export function selectResume({ prs, runs, paused, tipRed, switchOn, cap = RESUME
 }
 
 const first = (e) => String(e?.stderr || e?.message || e).trim().split("\n")[0];
-const ghCli = (args) => execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+const ghCli = (args) => ghExec(["api", ...args], { maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
 
 /** The live brake state: an open non-PR issue labelled deploy:red; the open `Dispatch` issue labelled dispatch:ci-pause. */
 export function readState(repo, gh) {
@@ -128,7 +133,7 @@ export function runDecide({ env = process.env, gh = ghCli, log = console.log } =
     try {
       const { tipRed, switchOn } = readState(repo, gh);
       let tipSha = "";
-      if (tipRed) { try { tipSha = JSON.parse(gh([`repos/${repo}/commits/${encodeURIComponent(env.DEPLOY_BRANCH || "claude/f1-game-project-26h3ng")}`])).sha || ""; } catch { /* the reason names no sha */ } }
+      if (tipRed) { try { tipSha = JSON.parse(gh([`repos/${repo}/commits/${encodeURIComponent(env.DEPLOY_BRANCH || DEPLOY_BRANCH)}`])).sha || ""; } catch { /* the reason names no sha */ } }
       v = decide({ event, pr, tipRed, paused: switchOn, tipSha });
     } catch (e) {
       v = { verdict: "run", reason: `brake read failed (${first(e)}): fail open` };
@@ -179,5 +184,6 @@ export function runResume(argv, { env = process.env, gh = ghCli, log = console.l
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
   const argv = process.argv.slice(2);
+  exitIfHelp(argv, USAGE);
   process.exitCode = argv.includes("--resume") ? runResume(argv) : runDecide();
 }

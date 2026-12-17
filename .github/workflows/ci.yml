@@ -346,7 +346,11 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}
         with:
           persist-credentials: false
-          sparse-checkout: tools/ci/ci-freeze.mjs
+          sparse-checkout: |
+            tools/ci/ci-freeze.mjs
+            tools/lib/cli-args.mjs
+            tools/lib/gh-cli.mjs
+            tools/lib/repo.mjs
           sparse-checkout-cone-mode: false
       - name: Decide (run, paused-tip-red or paused-switch)
         id: decide

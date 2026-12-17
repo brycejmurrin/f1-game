@@ -59,7 +59,11 @@ jobs:
         with:
           ref: claude/f1-game-project-26h3ng
           persist-credentials: false
-          sparse-checkout: tools/ci/ci-freeze.mjs
+          sparse-checkout: |
+            tools/ci/ci-freeze.mjs
+            tools/lib/cli-args.mjs
+            tools/lib/gh-cli.mjs
+            tools/lib/repo.mjs
           sparse-checkout-cone-mode: false
       - name: Re-run the paused runs the freeze now lets run
         env:
