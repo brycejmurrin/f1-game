@@ -8,6 +8,11 @@
 //   reaches every step that reads sessions, #12827 T3)
 //   node tools/ci/orch-cycle.mjs --list
 //   node tools/ci/orch-cycle.mjs --host codex [--only a,b] [--timeout <s>] [--dir <d>]   (D-083, #12917)
+//   node tools/ci/orch-cycle.mjs --train [--timeout <s>] [--dir <d>]   (Bryce's /train, #13328)
+//
+// --train: only the tip, train, stall and status steps (status with `--since <dir>/train-since.json`, so a repeat ask
+// reads "unchanged since HH:MM"), then `### train card`: at most 6 lines, the first a URL (trainCard). Still read-only;
+// any act on a stall line is the routines' (skill dispatcher references/commands.md §/train).
 //
 // --host codex: one checkpoint of a Codex orchestrator, still ONE background job (Bryce types `tick` in the Codex
 // thread to run one). A Codex thread has no routines, create_session, send_message or send_later: GitHub is the whole
@@ -40,7 +45,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const HOSTS = Object.freeze(["claude", "codex"]);
 /** The Codex launch tool (D-083 (1)): one Codex Cloud task per claimed issue. */
 export const CODEX_LAUNCH = "node tools/ci/codex-launch.mjs";
-const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex] | --help\n" +
+const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex] [--train] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex] | --help\n" +
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
   "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
 const DEPLOY = DEPLOY_BRANCH;
@@ -61,6 +66,7 @@ export function cycleSteps(sessions = []) {
     { name: "carry", cmd: "node", args: ["tools/ci/config-carry.mjs"] },
     { name: "sync", cmd: "node", args: ["tools/ci/needs-sync.mjs", "--all-land"] },
     { name: "deploy", cmd: "node", args: ["tools/ci/deploy.mjs", "--train"] },
+    { name: "train", cmd: "node", args: ["tools/ci/train-status.mjs"] },
     { name: "status", cmd: "node", args: ["tools/ci/status-board.mjs"] },
   ];
 }
@@ -79,6 +85,33 @@ export function codexSteps() {
     { name: "sweep", cmd: "node", args: ["tools/ci/ready-sweep.mjs"] },
     { name: "needs", cmd: "node", args: ["tools/ci/orch-restore.mjs", "--needs-only"] },
   ];
+}
+
+/** Bryce's `/train` (#13328): the tip, the train, its stalls and the status card, nothing else. `dir` holds the
+ *  --since snapshot. Pure. */
+export function trainSteps(dir = DEFAULT_DIR) {
+  const byName = new Map(cycleSteps().map((s) => [s.name, s]));
+  return [byName.get("tip"), byName.get("train"), byName.get("stall"),
+    { name: "status", cmd: "node", args: ["tools/ci/status-board.mjs", "--since", path.join(dir, "train-since.json")] }];
+}
+
+const REPO_URL = "https://github.com/brycejmurrin/f1-game";
+/** The stall verbs /train surfaces, at most three lines. */
+const STALL = /\b(TIP-RED|LAND-STALL|TRAIN-IDLE|STALE-GATE)\b/;
+/** `### train card`: ≤ 6 lines, the first a URL (the train PR, else the deploy tip's checks): tip, train + CI, ≤ 3
+ *  stall lines, then the status card's NEXT line or "unchanged since". `results`: run() results. Pure. */
+export function trainCard(results) {
+  const text = (n) => String(results.find((r) => r.name === n)?.text || "");
+  const lines = (n) => text(n).split("\n").map((l) => l.trim()).filter(Boolean);
+  const tip = lines("tip"), train = lines("train"), status = lines("status");
+  const num = /^train #(\d+)/.exec(train.find((l) => /^train #\d+/.test(l)) || "")?.[1];
+  const url = num ? `${REPO_URL}/pull/${num}` : `${REPO_URL}/commits/${DEPLOY}`;
+  const tipLine = tip.length ? `tip RED: ${tip.slice(0, 2).join("; ")}${tip.length > 2 ? ` (+${tip.length - 2})` : ""}` : "tip green";
+  const head = train.find((l) => /^(train #|no train)/.test(l)) || "train: unread";
+  const ci = train.find((l) => /^CI on head:/.test(l));
+  const stalls = lines("stall").filter((l) => STALL.test(l)).slice(0, 3);
+  const next = status.find((l) => /^unchanged since /.test(l)) || status.find((l) => /^NEXT /.test(l)) || "status: unread";
+  return [url, tipLine, `${head}${ci ? ` · ${ci.replace(/^CI on head: /, "ci ")}` : ""}`, ...stalls, next].slice(0, 6);
 }
 
 /** The steps for a host. Pure. */
@@ -111,6 +144,7 @@ export function codexActions(results) {
 const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b/;
 export function actLines(name, text, max = 20) {
   if (name === "gates") return gateLines(text, { max });
+  if (name === "train") return String(text).split("\n").filter((l) => /^(train #|why:|cars \(|CI on head:|gate:|no train|= train)/.test(l));
   const lines = String(text).split("\n").filter((l) => l.trim());
   // The tip step prints only non-green checks: every line counts.
   const keep = name === "tip" ? lines : lines.filter((l) => l.startsWith("= ") || ACT.test(l));
@@ -194,7 +228,7 @@ export function sessionPages(argv, i) {
 
 export async function main(argv) {
   const sessions = [];
-  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false;
+  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false, train = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--sessions" || a.startsWith("--sessions=")) { const { pages, next } = sessionPages(argv, i); sessions.push(...pages); i = next; }
@@ -203,13 +237,15 @@ export async function main(argv) {
     else if (a === "--timeout") timeoutS = Number(argv[++i]);
     else if (a === "--host" || a.startsWith("--host=")) { host = a.includes("=") ? a.slice(7) : argv[++i]; if (!HOSTS.includes(host)) { console.error(USAGE); return 2; } }
     else if (a === "--list") list = true;
+    else if (a === "--train") train = true;
     else if (a === "--help" || a === "-h") { console.log(USAGE); return 0; }
     else { console.error(USAGE); return 2; }
   }
   if (list) { console.log(stepsFor(host).map((s) => `${s.name}: ${s.cmd} ${s.args.join(" ")}`).join("\n")); return 0; }
   if (!(timeoutS > 0) || sessions.some((f) => !f)) { console.error("orch-cycle: bad --timeout or --sessions"); return 2; }
   if (host === "codex" && sessions.length) { console.error("orch-cycle: --host codex reads no list_sessions pages (a Codex thread has none)"); return 2; }
-  const steps = stepsFor(host, sessions).filter((s) => !only || only.has(s.name));
+  if (train && (host !== "claude" || sessions.length || only)) { console.error("orch-cycle: --train takes no --host codex, --sessions or --only"); return 2; }
+  const steps = (train ? trainSteps(dir) : stepsFor(host, sessions)).filter((s) => !only || only.has(s.name));
   if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${stepsFor(host).map((s) => s.name).join(",")})`); return 2; }
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
@@ -217,6 +253,7 @@ export async function main(argv) {
   const results = await Promise.all(steps.map((s) => run(s, dir, timeoutS)));
   for (const r of results) console.log(summarize(r));
   if (host === "codex") console.log(codexActions(results).join("\n"));
+  if (train) console.log(["### train card", ...trainCard(results)].join("\n"));
   const bad = results.filter(failed);
   console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}`);
   return bad.length ? 3 : 0;
