@@ -210,14 +210,14 @@ const IncidentSim = (function () {
       if (idxs.length >= C1_MIN_CARS) { if (!_c1) { _rejected.disabledKind++; continue; } kind = "c1"; }
       else if (relV >= R2_CAR_V * paceK()) { if (!_r2) { _rejected.disabledKind++; continue; } kind = "r2"; }
       else { if (!_r3) { _rejected.disabledKind++; continue; } kind = "r3"; }
-      startIncident(kind, idxs, relV, dt);
+      startIncident(kind, idxs, relV);
     }
     for (const [i, sev] of wallCand) {
       if (!_r2) { _rejected.disabledKind++; continue; }
       if (_owned.has(i)) { _rejected.ownershipFilter++; continue; }
       if (!cars[i] || RaceControl.isOut(cars[i])) { _rejected.eligibilityFilter++; continue; }
       if (_incidents.length >= MAX_INCIDENTS) { _rejected.incidentCap++; continue; }
-      startIncident("r2", [i], sev, dt);
+      startIncident("r2", [i], sev);
     }
   }
 
@@ -234,7 +234,7 @@ const IncidentSim = (function () {
   }
 
   // Promote a set of cars to Rapier dynamic bodies for a bounded window.
-  function startIncident(kind, idxs, sev, dt) {
+  function startIncident(kind, idxs, sev) {
     const cars = G.cars, track = G.track;
     if (!cars || !track) return;
     let gen = 0; try { gen = DebrisWorld.worldGen(); } catch { return; }

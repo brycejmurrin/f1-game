@@ -106,6 +106,9 @@ function show(label) {
     el('section').append(b);
     b.onclick=()=>{
       paint.color.set(color);
+      root.traverse(o=>{
+        if (o.isMesh && o.material?.userData?.paintSkin) o.material.color.copy(paint.color);
+      });
       document.body.style.setProperty('--paint',b.style.background);
       for(const other of el('section').children) other.setAttribute('aria-pressed',String(other===b));
       refresh();
