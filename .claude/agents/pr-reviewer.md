@@ -143,6 +143,15 @@ tools used: lsp <n> · grep <m> · read <k>
 
 ## Filled example — the shape the contract hook accepts
 
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+
+**Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
+
+~~~sh
+export APEX_SUBAGENT=1
+node <script> <args>
+~~~
+
 A complete report, filled (cites and counts are illustrative; yours are the `path:line` you read and your own call counts):
 
 ```
