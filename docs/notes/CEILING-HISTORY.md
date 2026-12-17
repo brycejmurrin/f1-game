@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR (draft) (cursor/sheetshape-settled-13106): SheetShape settled() signal (#13106)
+
+`(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.
+Fragment: `ratchets.d/cursor--sheetshape-settled-13106.json`.
+
 ## 2026-12-17 — PR #13207 (cursor/cs-arrival-safe-b): #13062 source pin for #cs-arrival --safe-b contract
 
 `(tree) assertPins` 8786 → **8787** (+1). Deliberate raise past the absorb: `#13062` pins `#cs-arrival` bottom inset on `var(--safe-b)` and bans raw `env()` in `carsetup.css`.
