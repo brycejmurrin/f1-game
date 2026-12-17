@@ -58,10 +58,20 @@ jobs:
         run: |
           set -euo pipefail
           RUN="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          BODY="$(printf 'The weekly shape probe (`.github/workflows/api-shape-probe.yml`, run %s) found OpenF1 keys that differ from `tests/fixtures/openf1-baku-2026-race.json`:\n\n```\n%s\n```\n\n`missing` = a recorded key OpenF1 no longer sends (a rename or removal: check every reader in `js/data/`); `added` on a raw body = a new key. Fix the readers, then re-record the fixture (its `_provenance` note). Re-run: `node tools/net/jolpica-probe.mjs --openf1 --shape`.' "$RUN" "$(cat shape.txt)")"
+          {
+            echo "The weekly shape probe (.github/workflows/api-shape-probe.yml, run $RUN) found OpenF1 keys that differ from tests/fixtures/openf1-baku-2026-race.json:"
+            echo
+            echo '```'
+            cat shape.txt
+            echo '```'
+            echo
+            cat <<'NOTE'
+          missing = a recorded key OpenF1 no longer sends (a rename or removal: check every reader in js/data/); added on a raw body = a new key. Fix the readers, then re-record the fixture (its _provenance note). Re-run: node tools/net/jolpica-probe.mjs --openf1 --shape
+          NOTE
+          } > body.md
           n="$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=area:net&per_page=100" --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")"
           if [ -n "$n" ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$BODY" --jq .html_url
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$n/comments" -F body=@body.md --jq .html_url
           else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$BODY" -f "labels[]=area:net" --jq .html_url
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -F body=@body.md -f "labels[]=area:net" --jq .html_url
           fi
