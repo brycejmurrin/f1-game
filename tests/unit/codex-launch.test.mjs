@@ -20,6 +20,7 @@ const out = (j) => process.stdout.write(JSON.stringify(j) + "\\n");
 if (m === "GET" && /\\/issues\\/\\d+$/.test(p)) out(fx.issue);
 else if (m === "GET" && /\\/comments/.test(p)) for (const c of fx.comments) out(c);
 else if (m === "GET" && /\\/pulls/.test(p)) for (const x of fx.prs) out(x);
+else if (m === "POST" && /\\/comments$/.test(p) && fx.claimEmpty) process.stdout.write("");
 else if (m === "POST" && /\\/comments$/.test(p)) out({ id: 777, html_url: "https://github.com/x/issues/5#issuecomment-777" });
 else out({});
 `;
@@ -31,14 +32,14 @@ if (process.env.STUB_CODEX_EXIT) { process.stderr.write("error: environment not 
 process.stdout.write(process.env.STUB_CODEX_OUT + "\\n");
 `;
 
-function rig({ issue = {}, comments = [], prs = [], codexExit = "" } = {}) {
+function rig({ issue = {}, comments = [], prs = [], codexExit = "", claimEmpty = false } = {}) {
   const dir = mkTmpDir("codex-launch-");
   fs.writeFileSync(path.join(dir, "package.json"), "{\"type\": \"commonjs\"}\n"); // the repo is type:module; the extensionless stubs are CommonJS
   const gh = path.join(dir, "gh"), codex = path.join(dir, "codex");
   fs.writeFileSync(gh, GH_STUB, { mode: 0o755 });
   fs.writeFileSync(codex, CODEX_STUB, { mode: 0o755 });
   const fixture = path.join(dir, "fx.json"), log = path.join(dir, "calls.log");
-  fs.writeFileSync(fixture, JSON.stringify({ issue: { number: 5, title: "Fix the thing", state: "open", labels: [{ name: "ready" }], ...issue }, comments, prs }));
+  fs.writeFileSync(fixture, JSON.stringify({ issue: { number: 5, title: "Fix the thing", state: "open", labels: [{ name: "ready" }], ...issue }, comments, prs, claimEmpty }));
   fs.writeFileSync(log, "");
   const env = cleanEnv({ GH_BIN: gh, CODEX_BIN: codex, STUB_LOG: log, STUB_FIXTURE: fixture, STUB_CODEX_OUT: URL, STUB_CODEX_EXIT: codexExit });
   const lines = [];
@@ -94,6 +95,15 @@ test("a live claim refuses after the reads: no write, no codex call", () => {
 test("a released claim and a label-only `claimed` do not refuse", () => {
   const r = rig({ comments: [{ body: "claims #5 — cloud:session_01ABC" }, { body: "releases #5 — cloud:session_01ABC" }], issue: { labels: [{ name: "ready" }, { name: "claimed" }] } });
   try { assert.equal(r.run(["--issue", "5", "--env", "env_1", "--admit", "1"]), 0, r.out()); } finally { r.cleanup(); }
+});
+
+test("a claim POST with no comment id stops before codex runs, with a StepError line", () => {
+  const r = rig({ claimEmpty: true });
+  try {
+    assert.equal(r.run(["--issue", "5", "--env", "env_1", "--admit", "1"]), 3);
+    assert.equal(r.calls().filter((c) => c[0] === "codex").length, 0);
+    assert.equal(r.out().split("\n").pop(), "codex-launch: claim on #5 returned no comment id: check #5 for a stray claim");
+  } finally { r.cleanup(); }
 });
 
 test("a failed codex launch posts the release and removes `claimed`", () => {
