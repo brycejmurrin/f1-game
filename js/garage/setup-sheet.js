@@ -77,7 +77,7 @@ let csLivEditId = null;    // id of the custom livery being edited in-place (nul
 let csLivTeamId = null;    // the team the draft belongs to: a team change discards it
 
 const PSEUDO_CATS = ["team", "tune", "model", "livery"];
-const SECONDARY_CATS = new Set(["floor", "cockpit", "wheels", "tune", "model", "livery"]);
+const SECONDARY_CATS = new Set(["floor", "cockpit", "wheels", "tune", "livery"]);
 
 // ONE DRAFT SHAPE, THREE DOORS INTO THE EDITOR. New, edit-in-place and
 // "customize a copy" share one field list, because hand-spelled copies drift
@@ -788,7 +788,7 @@ function buildSetup() {
   }
   appendTab("tune", pseudoTab("tune", "SETUP", SetupTune.isDefault(team.id) ? "WORKS" : "TUNED",
                               !SetupTune.isDefault(team.id)));
-  if (modelPane) appendTab("model", pseudoTab("model", modelPane.label, modelPane.sub(), modelPane.custom(), modelPane.sub() + " parts"));
+  if (modelPane) secondaryTabs.appendChild(pseudoTab("model", modelPane.label, modelPane.sub(), modelPane.custom(), modelPane.sub() + " parts"));
   {
     const custom = getLiveryId(team.id) !== "default";
     appendTab("livery", pseudoTab("livery", "LIVERY", custom ? "CUSTOM" : "DEFAULT", custom));
