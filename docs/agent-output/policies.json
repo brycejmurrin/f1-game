@@ -1081,6 +1081,11 @@
       "presentation": "native",
       "preserve": "Read-only census; the closing = pool-share line; API failure exit 3"
     },
+    "tools/ci/push.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The one = push verdict line; exit 1 refusal, 2 rejected push, 3 network after 5 attempts"
+    },
     "tools/ci/queue-depth.mjs": {
       "action": "keep-native",
       "presentation": "native",
