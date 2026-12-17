@@ -66,10 +66,9 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
 - **Codex CI** (#12741 R3): one `node tools/ci/ci-watch.mjs --pr <n> --expected-head <full-sha> --once` checkpoint
   per wake, nothing else. Never read `actions/*` (runs, jobs) through the GitHub connector or `gh api`: one batch
   made 1,305 connector fetches and 193 run-jobs calls. The banned loop forms are in step 3 above.
-- **A 401** (#12854): the tools print one `token expired: use the connector or hand off` line and stop; the token
-  died, so a retry polls nothing. Take ONE connector read per checkpoint (a job log: `fetch_workflow_job_logs <job>`,
-  also the route for a `job-log` 403 on the blob-storage redirect), never a poll loop (one 401 thread made 2,251
-  connector polls); with no connector, hand off. Waiting stays the [Codex `wait` rule](#codex-wait-rule).
+- **A 401** (#12854): the tools print one `token expired: use the connector or hand off` line and stop. Take ONE
+  connector read per checkpoint (a job log, or a `job-log` blob-redirect 403: `fetch_workflow_job_logs <job>`), never
+  a poll loop (one 401 thread made 2,251 polls); no connector: hand off. Waits: the [`wait` rule](#codex-wait-rule).
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
 
