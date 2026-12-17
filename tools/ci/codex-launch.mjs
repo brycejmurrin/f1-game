@@ -200,7 +200,9 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     const why = launchRefusal({ admit, issue, comments: Array.isArray(comments) ? comments : [comments], prs: Array.isArray(prs) ? prs : [prs] });
     if (why) { log(why); return 1; }
     claim = gh(calls.post(n, claimBody(n)), `claim on #${n}`);
-    log(`claimed #${n}: ${claim?.html_url || "(no url)"}`);
+    // A POST that answers without a comment id leaves nothing to edit or release by id: stop before the exec.
+    if (!claim?.id) { claim = null; throw new StepError(`claim on #${n} returned no comment id: check #${n} for a stray claim`); }
+    log(`claimed #${n}: ${claim.html_url || "(no url)"}`);
     gh(calls.addLabel(n), `label claimed on #${n}`);
     const r = run(CODEX, calls.exec({ env: v["--env"], base, attempts, brief: brief ?? defaultBrief(issue) }), env);
     const url = r.status === 0 ? taskUrlOf(r.stdout) : "";
@@ -213,7 +215,7 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
       return 3;
     }
     gh(calls.edit(claim.id, receiptBody(n, url)), `receipt on the #${n} claim`);
-    log(`launched #${n}: ${url} (claim ${claim?.html_url || claim.id} now names codex:${taskIdOf(url)})`);
+    log(`launched #${n}: ${url} (claim ${claim.html_url || claim.id} now names codex:${taskIdOf(url)})`);
     return 0;
   } catch (e) {
     if (!(e instanceof StepError)) throw e;
