@@ -67,7 +67,8 @@ The one home of this rule; other Codex guidance links here (#12798 C1, C2, C4: 1
 145 h, a median 50 s each, and only 4.8% returned because a child finished).
 
 1. **`wait` only with a child running**, and with a long timeout (the child's expected run, not 60 s). With no
-   child running, do other work or end the turn; never `wait` as a poll or a sleep.
+   child running, do other work or end the turn; never `wait` as a poll or a sleep. Between waits do independent
+   work, and post one commentary line before a long `wait` (912 empty `COLLAB wait` calls in one orchestrator).
 2. **A leaf child never waits for a slot.** A child with no children of its own that finishes, or has to wait for a
    validation slot, a CI run or a sibling, returns and hands back (Codex orchestration checkpoints §3 in
    [`other-hosts.md`](../../dispatcher/references/other-hosts.md)), freeing its seat; the parent re-dispatches.

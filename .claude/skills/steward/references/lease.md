@@ -13,6 +13,8 @@ ownership rules skill `steward` §Lane 3 points at.
   `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` | `grok`), at most 4 h ahead, renewed at
   every push and Hand-off refresh. An expired lease alone does not prove the owner stopped: read the head and the
   newest comments first.
+- **Codex.** Before any write on "Fix #n", a Codex parent or its subagent reads the Hand-off `owner:` and the newest
+  claim; one Codex thread per PR.
 - **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
   release, then an adopt) or a gone owner. **Release** is one call by the owner,
   `node tools/ci/gh-body.mjs --release --pr <n> [--why "<text>"]`: it writes the line, then the comment, and refuses

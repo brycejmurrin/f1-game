@@ -123,6 +123,10 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
   give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
 - Waiting on children follows the [Codex `wait` rule](../../steward/references/host-watch.md#codex-wait-rule):
   wait only with a child running and a long timeout; a leaf child hands back instead of waiting for a slot.
+- Host cap: 6 concurrent subagents. Fan out at most 2-3 parent threads per wave (8 parents, ~48 agents stalled together).
+- One Codex thread per PR (9 roots once worked one PR); before any write, a subagent's included, read the lease per
+  [`lease.md`](../../steward/references/lease.md) §Codex.
+- Codex child brief: "AGENTS.md is already loaded; cwd is `<abs worktree>`; read only the named skill section."
 - Use native messages for children in this task. For independent sessions, use the issue or PR and its current lease.
   Keep the native child ID separate from the PR owner and the provider session ID.
 - Check overlap, leases, gates, and label provenance before taking a cross-session action. Report observations and proposed
@@ -134,7 +138,8 @@ Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and depl
    admitting edits. Verify the selected worker's checkout, branch permissions, and required tool routes. Require a
    `READY` reply with the actual worktree, full base SHA, and dirty status before edits. Keep a protected edit on the
    attended route described in [the brief](orchestrator-brief.md#the-brief). Use a read-only brief for investigation
-   while an edit is blocked.
+   while an edit is blocked. When one ask goes to N sibling threads, the first reply posts an area partition on the
+   [bus (#8679)][Bus issue] and siblings take only their area; overlap check: `pr-board.mjs` / `brief.mjs dup`.
 2. **Rotation and restart.** Record the predecessor, successor, open PR leases and heads, pending Needs, and last read
    bus message. The successor ACKs the handoff; the predecessor stops dispatching and confirms release before the
    successor posts ACTIVE. A missing session row or expired lease calls for the reconciliation above. If a launch
