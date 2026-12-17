@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-16 — PR #<n> (cursor/restore-points-tx-timeout-dd7f): restore-points capture TX timeout (R10 #12869)
+
+`(tree) eagerCodeBytes` 4104713 → **4104897** (+184). Deliberate raise past the absorb: `restore-points.js` adds an 8 s transaction timeout so a stalled IndexedDB commit cannot leave career import pending forever.
+Fragment: `ratchets.d/cursor--restore-points-tx-timeout-dd7f.json`.
+
 ## 2026-12-14 — PR #12128 (cursor/photo-library-bg-lazy-0b2f): #12105 lazy library background fetch
 
 `js/ui/photo-studio-ui.js lines` 1183 → **1187** (+4). Deliberate raise past the absorb: on-demand `library("background")` handler with try/catch fallback for session-only rows; `album()` stops spreading full background data URLs.
