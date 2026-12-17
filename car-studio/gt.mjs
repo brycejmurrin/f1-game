@@ -619,7 +619,8 @@ export function gt({ T, paint:primary, accent, carbon, rubber, metal, glass, box
     if (light) geo.setAttribute('cabinShade',new T.Float32BufferAttribute(light,1))
     geo.setIndex(faces)
     geo.computeVertexNormals()
-    const finish = material === primary ? primary : material.clone()
+    const finish = material.clone()
+    if (material === primary) finish.userData.paintSkin = true
     finish.side = T.DoubleSide
     const panel = mesh(geo,finish)
     if (material === border) panel.userData.gtGlass = true

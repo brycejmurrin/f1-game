@@ -102,6 +102,7 @@ const ContactGeometry = (function () {
   // at all; without it the resolver can only ever push along the normal. 0.5
   // is a first value with no measurement behind it yet, chosen as a plausible
   // carbon-on-carbon coefficient — the clamp shape is the part that matters.
+  // Exported as a test seam (only tests/unit/contact-geometry.test.mjs reads it).
   //
   // THE TANGENTIAL IMPULSE IS SOLVED FROM THE POST-NORMAL VELOCITIES, and that
   // ordering is what keeps the pair's kinetic energy monotonically falling
@@ -213,6 +214,6 @@ const ContactGeometry = (function () {
   }
 
   // `radius` is internal to overlap()/sweep(); nothing outside ever read it.
-  return Object.freeze({ overlap, sweep, impulse, wallLimits, pitWallX, pitWallAim, rubDecel, bumpRestitution, humanPuntCap, INERTIA, FRICTION });
+  return Object.freeze({ overlap, sweep, impulse, wallLimits, pitWallX, pitWallAim, rubDecel, bumpRestitution, humanPuntCap, INERTIA, HALF_LONG, HALF_WIDE, FRICTION });
 })();
 Object.freeze(ContactGeometry);

@@ -67,18 +67,16 @@ const DebrisDraw = (function () {
     // or asleep (both W.posed() and the world step bump poseGen). An awake body
     // used to repack over WASM and bump `version` on every render frame, which
     // re-uploaded the whole batch while anything was awake (#12615).
-    if (generation !== undefined && p.generation === generation && p.body === body && p.scale === scale) return p;
-    const asleep = generation !== undefined && body.isSleeping && body.isSleeping();
+    if (p.generation === generation && p.body === body && p.scale === scale) return p;
+    const asleep = body.isSleeping && body.isSleeping();
     const same = asleep && p.asleep && p.body === body && p.scale === scale;
     // poseGen bumps every world step: a sleeper repacks only if its own pose moved (#11838 P2).
-    if (!same || p.generation !== generation) {
-      const t = body.translation(), q = body.rotation(), k = p.pose;
-      if (!same || k[0] !== t.x || k[1] !== t.y || k[2] !== t.z || k[3] !== q.x || k[4] !== q.y || k[5] !== q.z || k[6] !== q.w) {
-        packPose(p.mat, 0, t, q, scale);
-        k[0] = t.x; k[1] = t.y; k[2] = t.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w;
-        p.version++;
-        p.body = body; p.scale = scale;
-      }
+    const t = body.translation(), q = body.rotation(), k = p.pose;
+    if (!same || k[0] !== t.x || k[1] !== t.y || k[2] !== t.z || k[3] !== q.x || k[4] !== q.y || k[5] !== q.z || k[6] !== q.w) {
+      packPose(p.mat, 0, t, q, scale);
+      k[0] = t.x; k[1] = t.y; k[2] = t.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w;
+      p.version++;
+      p.body = body; p.scale = scale;
     }
     p.generation = generation;
     p.asleep = !!asleep;
