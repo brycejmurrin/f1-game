@@ -29,6 +29,7 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 
 
@@ -1685,7 +1686,7 @@ test("runs until the floor is killed", () => new Promise(() => { fs.writeFileSyn
 await runToolingFast([${JSON.stringify(hung)}], { jobs: 1, order: "list", logPath: ${JSON.stringify(path.join(dir, "suite.log"))}, isolatedFiles: [], fileTimeoutMs: 60000 });
 `);
     const { spawn } = await import("node:child_process");
-    const env = { ...process.env };
+    const env = cleanEnv();
     delete env.NODE_TEST_CONTEXT;
     const child = spawn(process.execPath, [driver], { env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
