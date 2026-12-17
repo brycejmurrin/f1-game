@@ -1210,13 +1210,19 @@ const ApexBridge = (function () {
   }
   // The summary fits MAX_REPLY: the biggest step values are cut to a head first, so every step's ok / ms survives.
   function fitSteps(out, budget) {
+    // Each step is stringified once and the total kept by delta (was a whole-reply stringify per cut, O(steps²); #13022).
     const size = (v) => (v === undefined ? 0 : JSON.stringify(v).length);
-    while (JSON.stringify(out).length > budget) {
+    let total = JSON.stringify(out).length;
+    if (total <= budget) return out;   // the common reply: one stringify, as before
+    const vsize = out.map((s) => size(s.value)), esize = out.map((s) => JSON.stringify(s).length);
+    while (total > budget) {
       let big = -1, n = 0;
-      out.forEach((s, i) => { const k = size(s.value); if (k > n) { n = k; big = i; } });
+      vsize.forEach((k, i) => { if (k > n) { n = k; big = i; } });
       if (big < 0) break;
       const s = out[big];
       out[big] = Object.assign({}, s, { value: undefined, cut: n, head: JSON.stringify(s.value).slice(0, 200) });
+      const k = JSON.stringify(out[big]).length;
+      total += k - esize[big]; esize[big] = k; vsize[big] = 0;
     }
     return out;
   }
