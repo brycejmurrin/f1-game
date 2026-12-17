@@ -1655,6 +1655,19 @@ const CarDraw = (function () {
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
+      // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999. Digits by arithmetic (#5057).
+      const dash = G.dashKph(c.speed || 0);
+      const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
+        ? HudReadouts.spdDigits(dash)
+        : Math.max(0, Math.min(999, typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(dash) : Math.round(dash)));
+      const kv = Math.max(0, Math.min(999, Math.round(kmh) || 0));
+      // F2 / F3 (#12955): the car-studio class wheel with the rig's gloves; the F1 wheel stands in until it loads.
+      const cls = typeof CockpitRig !== "undefined" && CockpitOpts.wheelClass && CockpitOpts.wheelClass(wheelStyle) ? CockpitRig.classWheel(wheelStyle, CockpitOpts.wheelProfile()) : null;
+      if (cls) {
+        V.gfx.draw(CockpitRig.getCockpitHands(), _rigB, opt);
+        CockpitRig.drawClassWheel(cls, _rigB, paint, _rigFx, c, kv, typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph");
+        return;
+      }
       if (typeof CockpitFinishes !== "undefined") CarMesh.wheelFinish(CockpitFinishes.get("wheel"));
       V.gfx.draw(getCockpitWheel(deps.resolveLivery(c.team), wheelStyle), _rigB, CarMesh.cockpitWheelOpts(opt));   // style + livery keyed: team grips/marker/gloves; finish opts (B·H33)
       // No forearm sleeves (CarMesh.drawForearms): the tubes from the cuffs to
@@ -1676,16 +1689,8 @@ const CarDraw = (function () {
       // ~7 Hz (it went 9 <-> 0 — dark half the frames), steady blue under reduced motion.
       V.gfx.draw(getLedStrip(rpmF > 0.965 ? (motionReduced() || G.raceT * 14 % 1 < 0.5 ? 9 : 8) : Math.round(rpmF * 8), wheelStyle), _rigB, fx);
       drawWheelExtras(_rigB, c, G.raceT);   // ACTIVE AERO lamp + flap-travel bar (car-mesh.js)
-      // Clamp to 0: a negative c.speed (e.g. hard braking to a near-stop, or a
-      // reversing glitch) would otherwise stringify with a "-" character that
-      // getSpeedDigit can't parse (+"-" is NaN -> SEG7[NaN] -> crash every frame).
-      // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999.
-      const dash = G.dashKph(c.speed || 0);
-      const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
-        ? HudReadouts.spdDigits(dash)
-        : Math.max(0, Math.min(999, typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(dash) : Math.round(dash)));
-      // Digits by arithmetic, not String(kmh) (#5057): both sources give an integer 0..999.
-      const kv = Math.max(0, Math.min(999, Math.round(kmh) || 0)), nd = kv >= 100 ? 3 : kv >= 10 ? 2 : 1;
+      // Clamped to 0..999 above: a negative c.speed would give getSpeedDigit a "-" (NaN -> crash every frame).
+      const nd = kv >= 100 ? 3 : kv >= 10 ? 2 : 1;
       for (let i = 0, div = nd === 3 ? 100 : nd === 2 ? 10 : 1; i < nd; i++, div /= 10) {
         _digT[12] = -0.034 + (i - (nd - 1) / 2) * 0.0135; _digT[13] = 0.022; _digT[14] = -0.0335;
         M4.mulTo(_digM, _rigB, _digT);
