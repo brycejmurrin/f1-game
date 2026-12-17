@@ -282,24 +282,29 @@ function mergeByType(rows) {
 }
 
 // One line per session for a miner that only needs the shape: title (first typed prompt unless --title),
-// cumulative cost, time of the last real turn, quota state, failed-hook count, optional by_type.
+// cumulative cost (--cost wins), time of the last real turn, quota state, failed-hook count, optional by_type.
 export function summarize(rows, opts = {}) {
   const folded = foldQuota(rows);
   const st = quotaState(folded);
   const turns = folded.filter((r) => r.kind === "turn" && !r.err);
   const lastTurn = turns[turns.length - 1];
-  const cost = [...rows].reverse().map((r) => /\$([\d.]+) cumulative/.exec(r.text || "")).find(Boolean);
+  const m = [...rows].reverse().map((r) => /\$([\d.]+) cumulative/.exec(r.text || "")).find(Boolean);
+  const rowsCost = m ? Number(m[1]) : null;
+  // --cost (get_session's usage.cost_usd) wins over the rows' cumulative figure; a >5% gap keeps both visible (#13072).
+  const given = Number.isFinite(opts.cost) ? opts.cost : null;
+  const cost = given ?? rowsCost;
   const title = opts.title || folded.find((r) => r.kind === "user" && !r.sub)?.text || "(no typed prompt on these pages)";
-  const summary = { title: clip(title, 60), cost: cost ? Number(cost[1]) : null, lastRealTurn: lastTurn?.t || null,
+  const summary = { title: clip(title, 60), cost, lastRealTurn: lastTurn?.t || null,
     quota: st.parked ? "quota-parked" : "active", resets: st.reset, retries: st.retries,
     hookErrors: rows.filter((r) => r.kind === "hook" && r.err).length };
+  if (given != null && rowsCost != null && Math.abs(rowsCost - given) > Math.abs(given) * 0.05) summary.rowsCost = rowsCost;
   // by_type from result.subagent_stats — omit the key entirely when no turn carried it (#2893 item 10).
   const byType = mergeByType(rows.filter((r) => r.kind === "turn"));
   if (byType) summary.by_type = byType;
   return summary;
 }
 export const summaryLine = (s) => {
-  const base = `${s.title} | ${s.cost == null ? "$?" : `$${s.cost.toFixed(2)}`} | last real turn ${s.lastRealTurn || "none"} | ${s.quota}${s.resets ? ` until ${s.resets}` : ""}${s.retries ? ` (×${s.retries})` : ""} | ${s.hookErrors} hook errors`;
+  const base = `${s.title} | ${s.cost == null ? "$?" : `$${s.cost.toFixed(2)}${s.rowsCost != null ? ` (rows $${s.rowsCost.toFixed(2)})` : ""}`} | last real turn ${s.lastRealTurn || "none"} | ${s.quota}${s.resets ? ` until ${s.resets}` : ""}${s.retries ? ` (×${s.retries})` : ""} | ${s.hookErrors} hook errors`;
   if (!s.by_type) return base;
   const types = Object.entries(s.by_type).map(([k, v]) => `${k}×${v}`).join(",");
   return `${base} | by_type ${types}`;
