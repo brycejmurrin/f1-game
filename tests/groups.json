@@ -590,6 +590,8 @@
     "tests/unit/energy-plan.test.mjs",
     "tests/unit/engineer.test.mjs",
     "tests/unit/env-installers.test.mjs",
+    "// #12850 R2: the car env probe draws no chunked road or terrain at tier 0. VM, ~0.1 s.",
+    "tests/unit/env-probe-world-draw.test.mjs",
     "// #4994: index.html's error card EXECUTED on a small DOM beside the real LoopHealth:",
     "// a stopped loop offers RELOAD and BACK TO MENU (re-arm), a pinned card RELOAD. ~0.1 s.",
     "tests/unit/err-overlay-fatal.test.mjs",

@@ -6917,8 +6917,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewP
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera/probe terrain chunking — same envCull gate as the road ribbon.
-    // Shadow path already lazy-builds terrainChunked; reuse that handle.
+    // Camera-pass terrain chunking — same tier gate as the road ribbon. The env
+    // probe skips chunked terrain (!envProbe below). Shadow path reuses the handle.
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
       if (track.meshes.terrainChunked === undefined) {
@@ -6953,10 +6953,10 @@ function drawWorldMeshes(frame, night, wet, floodEmit, withGlow, envProbe, viewP
     // same expression but is only assigned under _floodActive, so it is unset by
     // day). Without the tier/latch terms this built a second GPU copy of the road
     // wherever per-chunk lamps are held off, while chunked.js bound the global 32.
-    // Prefer per-chunk road when lamp knobs ask for it, OR whenever the
-    // env-probe radial cull is live (frustum + 150 m reach — counted ~84%
-    // index drop); the cull-only path keeps chunking through tier 2 so
-    // SSR/shadow sheds do not re-fuse the road.
+    // Prefer per-chunk road when lamp knobs ask for it, OR at tier < 3 for the
+    // camera/mirror/shadow cull (frustum + 150 m reach — counted ~84% index
+    // drop), so SSR/shadow sheds do not re-fuse the road. The env probe draws
+    // no chunked road (!envProbe below; tests/unit/env-probe-world-draw).
     //
     // THE LAMP CLAUSE USES autoShed(), AND IT MUST. With tier() it was DEAD
     // CODE — `(A && tier()<1) || (tier()<3)` is identically `tier()<3` — so
@@ -7149,7 +7149,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
   // Cleared every frame, set only by the flood branch: `frame` outlives a
   // night->day time-of-day flip (rebuilt only in loadTrack), and a stale
   // allLights kept chunked geometry binding per-chunk night lamps in daylight.
-  frame.allLights = null; frame.lampBake = null; frame.perChunkLights = 0; frame.roadChunkLamps = 0; frame.tailStart = 0; frame.tailCount = 0; frame.brakeSpillCount = 0;
+  frame.allLights = null; frame.lampBake = null; frame.glowLights = null; frame.perChunkLights = 0; frame.roadChunkLamps = 0; frame.tailStart = 0; frame.tailCount = 0; frame.brakeSpillCount = 0;
   frame.brakeSpillEnabled = _floodActive && !_studioRig && player && !gfx.isMobile && !gfx.mobileTier &&
     GfxQuality.feature("brakeLightSpill") && PerfGov.autoTier() === 0
     ? clamp((0.8 - Math.max(frame.sunColor[0], frame.sunColor[1], frame.sunColor[2])) / 0.65, 0, 1) : 0;
@@ -7179,7 +7179,7 @@ function renderLightingPrep(dt, hasLivePlayerShadow, skyDt) {
     const _ltr = 1 + Math.max(0, -_lt) * 0.18 - Math.max(0, _lt) * 0.12;
     const _ltg = 1 - Math.abs(_lt) * 0.02;
     const _ltb = 1 - Math.max(0, -_lt) * 0.30 + Math.max(0, _lt) * 0.20;
-    frame.glowLights = null;   // appendCarTailLights sets it; stale otherwise (TAIL-LIGHT EMIT 0)
+    // glowLights: cleared in the per-frame reset above; appendCarTailLights sets it.
     frame.lampBake = null;     // BAKED LAMP POOLS: set below whenever the flood set is lit (night or day floods)
     if (_floodActive) {
       const _sy = frame.sunDir ? frame.sunDir[1] : -1;
