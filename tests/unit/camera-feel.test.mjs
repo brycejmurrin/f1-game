@@ -493,3 +493,12 @@ test("CamTune.aim pins the yaw/pitch maths to an independent spherical answer an
   CamFeel.applyAim(e2, t2, 0, 120);
   assert.ok(Math.abs(Math.atan2(t2[1], Math.hypot(t2[0], t2[2])) - 1.45) < 1e-9, "elevation clamps at 1.45 rad");
 });
+
+test("drive with no att uses a shared empty att and CamFeel no longer exports looksAftAlready (#12886)", () => {
+  const { CamFeel } = loadCamFeel();
+  CamFeel.resetFollow();
+  const fov = CamFeel.drive("chase", [0, 2, 0], [0, 1, 10], 57, { dt: 0.05 }, 1);
+  assert.ok(Number.isFinite(fov), "no-subject extras (ResultsCam chequered) still solve");
+  assert.ok(Number.isFinite(CamFeel.drive("chase", [0, 2, 0], [0, 1, 10], 57, { snap: true }, 1)), "a snap with no att reseeds");
+  assert.equal("looksAftAlready" in CamFeel, false, "dead export dropped; feel.js keeps the internal helper");
+});

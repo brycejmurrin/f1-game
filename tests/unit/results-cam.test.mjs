@@ -780,3 +780,30 @@ test("publish reuses one pooled dbgCam across live frames (#7678)", () => {
   assert.notDeepEqual(cam.eye, before, "the orbit moved the pooled eye");
   assert.ok(cam.eye.every(Number.isFinite) && cam.target.every(Number.isFinite));
 });
+
+// #12886: HIGHLIGHTS re-poses every rendered frame through cheqPose. It now reuses one extras bag, one carPos array
+// and one returned pose; the probe is camVantage's `extra` argument and the carPos array inside it, frame to frame.
+test("HIGHLIGHTS cheqPose reuses one extras bag and carPos array every frame (#12886)", () => {
+  const R = boot(), winner = { finPos: 1, s: 10, px: 10, pz: 3, head: 0.5 };
+  const extras = new Set(), carPos = new Set();
+  const G = { player: winner, cars: [winner], gfx: {},
+    camVantage: (_mode, s, _x, _sp, _dt, extra) => {
+      extras.add(extra); if (extra.carPos) carPos.add(extra.carPos);
+      return { eye: [s, 5, -10], tgt: [s, 0, 0], fov: 58 };
+    } };
+  const camera = R.create(G);
+  camera.attachReplay({ window: () => ({ t0: 0, t1: 20, frames: 600 }), tags: () => [{ kind: "contact", t: 10, car: 0 }],
+    beginScrub: () => true, apply: () => { winner.px += 1; }, endScrub: () => {} });
+  camera.onFlag();
+  assert.equal(camera.startHighlights(), true);
+  const cam = G.dbgCam;
+  for (let i = 0; i < 60; i++) camera.tick(1 / 60);
+  assert.equal(camera.status().phase, "highlights");
+  assert.equal(extras.size, 1, `one pooled extras bag, saw ${extras.size}`);
+  assert.equal(carPos.size, 1, `one pooled carPos array, saw ${carPos.size}`);
+  const [extra] = extras, [pos] = carPos;
+  assert.deepEqual([...pos], [winner.px, winner.pz], "the pooled carPos is refreshed each frame");
+  assert.equal(extra.carHead, 0.5);
+  assert.ok(extra.noLook && extra.frameSubject && extra.snap, "side-rig flags kept");
+  assert.equal(G.dbgCam, cam, "published dbgCam stays the pooled object");
+});
