@@ -105,8 +105,7 @@ test('#13068: a nudge to N+1 before the boot reg() for N still ends on sw.js?v=<
   let h = harness({ register: reg.fn });
   assert.equal(await h.api.check(true), true); await flush();
   await h.U.registerWorker(100, reg.fn); await flush();   // index.html reg(): UpdateCheck.registerWorker(loaded, swUrl)
-  assert.equal(reg.urls.at(-1), 'sw.js?v=105', 'the boot reg() must not point the registration back at the older build');
-  assert.ok(!reg.urls.includes('sw.js?v=100'));
+  assert.deepEqual([...reg.urls], ['sw.js?v=105', 'sw.js?v=105'], 'the boot reg() must not point the registration back at the older build');
   h.api.stop();
   // Ordinary order: boot reg() first, the nudge later.
   reg = fakeRegister();
@@ -127,8 +126,7 @@ test('#13068: a nudge to N+1 before the boot reg() for N still ends on sw.js?v=<
   h = harness({ controller: 90, register: reg.fn });
   await h.api.check(true); await flush();
   h.advance(11 * 60 * 1000); h.api.onVisible(); await flush();
-  assert.ok(!reg.urls.includes('sw.js?v=100'), reg.urls.join());
-  assert.equal(reg.urls.at(-1), 'sw.js?v=105');
+  assert.deepEqual([...reg.urls], ['sw.js?v=105', 'sw.js?v=105']);
   h.api.stop();
 });
 
