@@ -12,6 +12,7 @@
      TrackValidate.check when the lazy editor bundle is resident, is skipped and named with its reason
      in circuitNote; the rest go through CustomTracks.importCollection (existing designs win). With the
      editor not loaded, judgeStored flags a stale design once the stored designs are re-checked.
+   Input-tape ghosts (inputGhost.v1) stay device-local: EXCLUDED says why (#13123).
    Old settings files without `progress` still import. Career, the season save itself, photos and
    replays are not here. Needs GameStore at call time; SeasonCal, CustomTracks and TrackValidate
    are optional. */
@@ -101,6 +102,20 @@ function learnMedalsOf(raw) {
   }
   return out;
 }
+
+// The registry's EXACT `progress` rows (SaveSchemaRegistry, #13123) → the bag key collect() writes them under.
+// Every such row is in CARRIED or EXCLUDED; tests/unit/progress-backup.test.mjs pins it.
+const CARRIED = Object.freeze({
+  seasonCfg: "seasonCfg", circuitMastery: "circuitMastery", [TT_MEDALS_KEY]: "ttMedals",
+  [LEARN_MEDALS_KEY]: "learnMedals", onboarded: "onboarded", onboardRaces: "onboardRaces",
+  pitTaught: "pitTaught", customTracks: "circuits",
+});
+// Progress rows deliberately left out of the settings file, with the reason.
+const EXCLUDED = Object.freeze({
+  // Input tapes replay only on the exact physics/build that recorded them (InputGhost envelope), carry
+  // up to 256 KiB on top of the 512 KiB pose ghosts, and no in-game car drives one yet: device-local.
+  "inputGhost.v1": "build-bound input tapes; device-local",
+});
 
 function collect() {
   const s = store();
@@ -316,5 +331,5 @@ function screenCircuits(ct, raw) {
   return out;
 }
 
-return Object.freeze({ collect, apply, ghostOk });
+return Object.freeze({ collect, apply, ghostOk, CARRIED, EXCLUDED });
 })();

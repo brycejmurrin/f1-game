@@ -419,3 +419,28 @@ test("#11027 G419: a platinum learnMedals import is rejected; a real gold merges
   assert.equal("learnMedals" in device({ [key]: { "aero|classic": { best: 30, medal: "platinum", n: 2 } } }).P.collect(), false,
     "a stored platinum row does not travel either");
 });
+
+test("every registry progress row is carried by collect() or named in EXCLUDED (#13123)", () => {
+  const rctx = vm.createContext({ console, Math, JSON, Object, Array, Number, String, Map, Set, isFinite, RegExp,
+    Teams: { LIST: [] }, Log: { warn() {}, info() {} } });
+  seedSaveMigrate(rctx);
+  vm.runInContext(read("js/core/save-schema-registry.js"), rctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  const R = vm.runInContext("SaveSchemaRegistry", rctx);
+  const progress = R.exactKeys().filter((k) => R.resolve(k).section === "progress").sort();
+  assert.equal(R.resolve("inputGhost.v1").section, "progress");
+  assert.ok(progress.length >= 9, progress.join());
+
+  const seeded = device({ seasonCfg: SEASON, circuitMastery: MASTERY, "ttMedals.v1": { monza: { all: "gold" } },
+    "learnMedals.v1": { "monza|brake": { best: 1.2, medal: "gold", n: 1 } }, onboarded: 1, onboardRaces: 1, pitTaught: 1 },
+  { CustomTracks: { exportCollection: () => ({ items: [{ id: "t1" }] }) } });
+  const P = seeded.ctx.ProgressBackup;
+  const carried = { ...P.CARRIED }, excluded = { ...P.EXCLUDED };
+  const bagKeys = new Set(Object.keys(seeded.P.collect()));
+  for (const k of Object.keys(excluded)) {
+    assert.ok(!(k in carried), k + " is both carried and excluded");
+    assert.ok(typeof excluded[k] === "string" && excluded[k].length > 0, k + " needs a reason");
+  }
+  for (const k of Object.keys(carried)) assert.ok(bagKeys.has(carried[k]), k + " → " + carried[k] + " missing from collect()");
+  for (const k of progress) assert.ok(k in carried || k in excluded, k + ": registry progress row neither carried nor excluded");
+  assert.deepEqual(Object.keys(excluded), ["inputGhost.v1"]);
+});
