@@ -15,6 +15,7 @@ its own rule and wins over this table.
 | `ship-pr.mjs --apply` ("not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset)") | the lease owner, by hand | run `ship-pr --pr <n>` without `--apply`; on exit 0 make the two printed calls yourself; never retry `--apply` |
 | Draft → ready flip, or adding `land`, when denied (you do both yourself once `ship-pr` passes, §Land 2-3) | the orchestrator (one act on a green released PR, §After land) | `SHIP` message: PR, head sha, the `ship-pr` pass line |
 | A comment closing or superseding PRs you do not own | Bryce | `needs-decision` plus one comment listing them (§Lane 6) |
+| `git push` of your own branch (refused or denied) | nobody re-pushes it another way | keep the work before anything else (#13184 D1: two units were reset away): post `git format-patch @{u}..` (no upstream: `origin/<deploy>..`) in a `<details>` comment on your PR (no PR: in the `send_message`), then report the denial; never `git reset --hard` or `checkout -B` the branch |
 | Any act not listed | the orchestrator, or Bryce for a label or path he owns | facts only: the act, the denial text, the PR; never the same effect by another tool |
 
 Record the denial as a choice in your PR (a Plan item struck with why, or **Not run**) so the next owner does not

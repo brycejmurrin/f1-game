@@ -419,3 +419,88 @@ test("the Playwright schedule mock answers any season's calendar URL", async () 
   await hit("https://api.jolpi.ca/ergast/f1/2027.json?limit=100")[0].handler({ fulfill: (r) => { body = JSON.parse(r.body); } });
   assert.ok(body.MRData.RaceTable.Races.length > 20, "the fixture calendar, not an empty stub");
 });
+
+// #13153: the same time bomb in the standings routes. The mock answered
+// "season": "2026" for every standings URL; js/data/api.js asks for the clock
+// year and drops a table labelled with another season ("standings season
+// mismatch"), so from 2027-01-01 every spec calling setupApiMocks without a
+// pinned clock got the LAST SEASON fallback screen and still passed. The mock
+// echoes the season the URL asks for: drive its real route handlers, then the
+// real api.js under a 2027 clock through them.
+const MOCK_JOLPICA = "https://api.jolpi.ca/ergast/f1";
+
+async function standingsMockRoutes() {
+  const { setupApiMocks } = await import("../helpers/f1-api-mock.js");
+  const routes = [];
+  await setupApiMocks({ route: async (pattern, handler) => { routes.push({ pattern, handler }); } });
+  return routes;
+}
+
+// Drive the handler registered for `what` with `url`; the fulfilled body, parsed.
+async function fulfilStandings(routes, what, url) {
+  const r = routes.find((x) => typeof x.pattern === "string" && x.pattern.includes("/" + what + "**"));
+  assert.ok(r, "a route for " + what);
+  let body = null;
+  const request = { url: () => url };
+  await r.handler({ request: () => request, fulfill: (res) => { body = JSON.parse(res.body); } }, request);
+  return body;
+}
+
+const mockSeason = (body) => body.MRData.StandingsTable.StandingsLists[0].season;
+
+test("the Playwright standings mock answers the season the URL asks for", async () => {
+  const { standingsSeason } = await import("../helpers/f1-api-mock.js");
+  const routes = await standingsMockRoutes();
+  for (const what of ["driverstandings", "constructorstandings"]) {
+    for (const year of ["2026", "2027", "2031"]) {
+      const body = await fulfilStandings(routes, what, `${MOCK_JOLPICA}/${year}/${what}.json?limit=100`);
+      assert.equal(mockSeason(body), year, `${what} ${year}`);
+    }
+    const sl = (await fulfilStandings(routes, what, `${MOCK_JOLPICA}/2027/${what}.json`)).MRData.StandingsTable.StandingsLists[0];
+    assert.ok((sl.DriverStandings || sl.ConstructorStandings).length > 10, "the fixture table, not an empty stub");
+  }
+  // Each answer is a fresh copy: a 2027 call does not relabel the next 2026 one.
+  assert.equal(mockSeason(await fulfilStandings(routes, "driverstandings", `${MOCK_JOLPICA}/2026/driverstandings.json`)), "2026");
+  // `current` reads as the clock year, the way Jolpica answers it.
+  assert.equal(standingsSeason(`${MOCK_JOLPICA}/current/driverstandings.json`), String(new Date().getFullYear()));
+});
+
+// The real F1API under a clock at `iso`, its fetch answered by the mock's
+// handlers: the table it keeps is the one the Data Hub renders.
+async function standingsApiAt(iso) {
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const routes = await standingsMockRoutes();
+  const fixed = new Date(iso).getTime();
+  class Clock extends Date {
+    constructor(...a) { if (a.length) super(...a); else super(fixed); }
+    static now() { return fixed; }
+  }
+  const warns = [];
+  const c = vm.createContext({ Date: Clock, AbortController, setTimeout, clearTimeout,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null },
+    async fetch(url) {
+      const what = /\/(driverstandings|constructorstandings)\.json/.exec(url);
+      assert.ok(what, "only standings are asked for: " + url);
+      const body = await fulfilStandings(routes, what[1], url);
+      return { ok: true, status: 200, headers: { get: () => null },
+        json: async () => body, text: async () => JSON.stringify(body) };
+    },
+  });
+  seedLog(c);
+  const log = vm.runInContext("Log", c);
+  const warn = log.warn;
+  log.warn = (...a) => { warns.push(a.join(" ")); return warn.apply(log, a); };
+  const transport = readFileSync(new URL("../../js/data/api-transport.js", import.meta.url), "utf8");
+  vm.runInContext(transport, c, { filename: absSrc("js/data/api-transport.js") });
+  vm.runInContext(API_SRC, c, { filename: absSrc("js/data/api.js") });
+  return { api: vm.runInContext("F1API", c), warns };
+}
+
+for (const iso of ["2026-06-15T12:00:00Z", "2027-03-01T12:00:00Z"]) {
+  test(`api.js keeps the mocked clock-year standings at ${iso.slice(0, 10)}`, async () => {
+    const { api, warns } = await standingsApiAt(iso);
+    assert.equal((await api.driverStandings()).length, 22, "the current-year driver table is kept, not dropped as a season mismatch");
+    assert.equal((await api.constructorStandings()).length, 11, "the current-year constructor table is kept");
+    assert.equal(warns.filter((w) => /season mismatch/.test(w)).length, 0, warns.join("\n"));
+  });
+}
