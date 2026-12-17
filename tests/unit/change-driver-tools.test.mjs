@@ -14,7 +14,8 @@ import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
-import { parseRunGroupArgs, runGroup } from "../../tools/ci/run-group.mjs";
+import { formatRunGroupHelp, parseRunGroupArgs, runGroup, USAGE, wantsRunGroupHelp } from "../../tools/ci/run-group.mjs";
+import { loadGroups } from "../../tools/gen/gen-test-groups.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -535,6 +536,36 @@ test("#10270: run-group --files reds a process.exit(0)-mid-run file and a zero-t
     assert.deepEqual(parseRunGroupArgs(["test:sweeps", "--files="]).only, []);
     assert.deepEqual(parseRunGroupArgs(["test:sweeps"]), { script: "test:sweeps", skipTf: false, extraArgs: [] }, "no --files: no only key");
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test("#12983: run-group --help / -h print usage and files without spawning a test phase", () => {
+  assert.equal(wantsRunGroupHelp(["test:service-worker", "--help"]), true);
+  assert.equal(wantsRunGroupHelp(["--help"]), true);
+  assert.equal(wantsRunGroupHelp(["test:x", "--skip-tf"]), false);
+  const doc = loadGroups();
+  const swFiles = doc.groups["test:service-worker"].files;
+  const text = formatRunGroupHelp(["test:service-worker", "--help"], doc);
+  assert.deepEqual(text.split("\n"), [USAGE, "", "test:service-worker (node)", ...swFiles.map((f) => `  ${f}`)]);
+  const noGroupLines = formatRunGroupHelp(["--help"], doc).split("\n");
+  assert.equal(noGroupLines[0], USAGE);
+  assert.equal(noGroupLines[2], "node groups:");
+  assert.ok(noGroupLines.includes("  test:service-worker"));
+  for (const args of [
+    ["tools/ci/run-group.mjs", "--help"],
+    ["tools/ci/run-group.mjs", "test:service-worker", "--help"],
+    ["tools/ci/run-group.mjs", "test:service-worker", "-h"],
+  ]) {
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.status, 0, `${args.join(" ")} stderr=${r.stderr}`);
+    assert.equal(r.stderr, "", "help must not run tests");
+    assert.ok(r.stdout.startsWith(USAGE), "help prints run-group usage, not node’s");
+    if (args.includes("test:service-worker")) {
+      assert.deepEqual(
+        r.stdout.split("\n").slice(3).filter(Boolean).map((l) => l.replace(/^  /, "")),
+        swFiles,
+      );
+    }
+  }
 });
 
 test("#10270: no step in ci.yml's sweeps job runs a bare node --test", () => {

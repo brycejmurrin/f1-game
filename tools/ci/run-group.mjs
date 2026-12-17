@@ -37,6 +37,35 @@ const { augmentNodeCompileCache } = require("../lib/node-compile-cache.cjs");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+export const USAGE = "usage: node tools/ci/run-group.mjs test:<group> [--skip-tf] [--opt[=value] …]";
+
+/** True when argv asks for help (`--help` / `-h`). Help is handled before parseRunGroupArgs or any test phase. */
+export function wantsRunGroupHelp(argv) {
+  return argv.includes("--help") || argv.includes("-h");
+}
+
+/** Help text: with a `test:<group>` name, the group's kind and files; otherwise the usage line and every node group. */
+export function formatRunGroupHelp(argv, doc = loadGroups()) {
+  const rest = argv.filter((a) => a !== "--help" && a !== "-h");
+  const script = rest[0] && /^test(:[\w-]+)?$/.test(rest[0]) ? rest[0] : null;
+  const lines = [USAGE, ""];
+  if (script) {
+    try {
+      const entry = groupDef(script, doc, "node");
+      lines.push(`${script} (${entry.kind})`);
+      for (const f of entry.files) lines.push(`  ${f}`);
+    } catch (e) {
+      lines.push(String(e && e.message || e));
+    }
+  } else {
+    lines.push("node groups:");
+    for (const name of Object.keys(doc.groups).filter((k) => doc.groups[k].kind === "node").sort()) {
+      lines.push(`  ${name}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** `ran`: the files Structural guards ran (guardsRanFiles().files). Omitted, it
  *  is the whole floor — the full-mode answer, kept for pure callers. */
 export function filesFor(script, { skipTf = false, doc = loadGroups(), ran = null, only = null } = {}) {
@@ -95,7 +124,7 @@ export function runGroup(script, { skipTf = false, doc = loadGroups(), execute =
  * else is forwarded to every phase, where nodeGroupPhases refuses a path or a separate option value. */
 export function parseRunGroupArgs(argv) {
   const [script, ...rest] = argv;
-  if (!script || !/^test(:[\w-]+)?$/.test(script)) throw new Error("usage: node tools/ci/run-group.mjs test:<group> [--skip-tf] [--opt[=value] …]");
+  if (!script || !/^test(:[\w-]+)?$/.test(script)) throw new Error(USAGE);
   const filesArg = rest.filter((a) => a.startsWith("--files="));
   if (filesArg.length > 1) throw new Error("run-group: --files given more than once");
   const only = filesArg.length ? filesArg[0].slice("--files=".length).split(",").map((f) => f.trim()).filter(Boolean) : null;
@@ -104,9 +133,14 @@ export function parseRunGroupArgs(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  if (wantsRunGroupHelp(argv)) {
+    console.log(formatRunGroupHelp(argv));
+    process.exit(0);
+  }
   let code;
   try {
-    const { script, skipTf, only, extraArgs } = parseRunGroupArgs(process.argv.slice(2));
+    const { script, skipTf, only, extraArgs } = parseRunGroupArgs(argv);
     filesFor(script, { only });   // an unknown / empty / non-node group or a --files name outside it fails here, before the guards lookup
     const g = skipTf ? liveGuardsRan() : null;
     // EVERY node group gets the per-file verdict (W25 row 13, 2026-11), not only an isolated group or a --skip-tf
