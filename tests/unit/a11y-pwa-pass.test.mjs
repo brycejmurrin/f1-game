@@ -532,8 +532,11 @@ test("a sound load with no newer build is never explained as an update", () => {
 
 test("UpdateCheck is wired: #update-chip in the shell, the visibility hook, the loader guard", () => {
   assert.match(read("index.html"), /<button id="update-chip" type="button" hidden>/);
-  // platform-session.js's create/listen, chip click and controllerchange are driven, not matched (#13164 m3):
-  // tests/unit/pause-hud-layout.test.mjs "m3: …".
+  const ps = read("js/ui/platform-session.js");
+  assert.match(ps, /UpdateCheck\.create\(\{/);
+  assert.match(ps, /UpdateCheck\.listen\(updates, window, document\)/);   // visibilitychange, pageshow, focus (#6633)
+  assert.match(ps, /controllerchange/);
+  // The chip click and controllerchange are also DRIVEN (#13164 m3): tests/unit/pause-hud-layout.test.mjs "m3: …".
   assert.match(read("js/core/script-loader.js"), /UpdateCheck\.blocksLazyLoad\(\)/);
 });
 
