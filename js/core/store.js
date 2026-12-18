@@ -34,8 +34,7 @@ const GameStore = (function () {
   // build in place) rewrite the default for every later read and for RESET.
   const cloneDef = (v) => (v !== null && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v);
   function diskGet(key) {
-    try { return localStorage.getItem(key); }
-    catch (_) { return null; }
+    return localStorage.getItem(key);
   }
 
   const store = {
@@ -114,7 +113,8 @@ const GameStore = (function () {
     // Whether the JSON key exists on disk (not session cache). Steering seeds use
     // this when a shipped default made get() negative-cache a miss.
     hasOnDisk(k) {
-      return diskGet(fullKey(k)) !== null;
+      try { return diskGet(fullKey(k)) !== null; }
+      catch (_) { return false; }
     },
     // THE CACHE IS WRITTEN EVEN WHEN THE DISK WRITE FAILS, AND THAT IS DELIBERATE —
     // but it must not be silent. Safari on iOS sets the localStorage quota to ZERO
