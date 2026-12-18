@@ -8,6 +8,16 @@
 //   reaches every step that reads sessions, #12827 T3)
 //   node tools/ci/orch-cycle.mjs --list
 //   node tools/ci/orch-cycle.mjs --host codex [--only a,b] [--timeout <s>] [--dir <d>]   (D-083, #12917)
+//   node tools/ci/orch-cycle.mjs --routine full|light --sessions <page>… [--triggers <list_triggers page>] [--blocks <#1780 comments>]
+//   node tools/ci/orch-cycle.mjs --save-sessions <list_sessions page>…   (merge + dedupe → artifacts/tmp/orch/launch/)
+//
+// --routine (retro R10 B5): the FULL / LIGHT routine's own steps (reap, child-health, ready-sweep, queue-depth,
+// status-board; LIGHT drops reap and ready-sweep), still ONE background job, then a numbered `### act list`
+// (routineActs). FULL needs --triggers (the saved list_triggers {enabled:true} page): without it reap prints no act.
+// --save-sessions (R10 B11): every list_sessions page merged and deduped by id into one file, then one counts line,
+// so a cycle reads one saved page instead of each page's full JSON in context.
+// Each step's stdout goes to `<step>.log` and its stderr to `<step>.err.log` (R10 B8: a degraded-read note on stderr
+// holding a `{` broke the gates JSON read); act lines read both, the gates JSON only stdout.
 //
 // --host codex: one checkpoint of a Codex orchestrator, still ONE background job (Bryce types `tick` in the Codex
 // thread to run one). A Codex thread has no routines, create_session, send_message or send_later: GitHub is the whole
@@ -31,6 +41,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { mergeLabel } from "./lib/merge-status.mjs";
+import { fleetRole } from "./lib/roles.mjs";
 
 export const DEFAULT_DIR = "artifacts/logs/orch-cycle";
 export const DEFAULT_TIMEOUT_S = 900;
@@ -40,7 +51,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const HOSTS = Object.freeze(["claude", "codex"]);
 /** The Codex launch tool (D-083 (1)): one Codex Cloud task per claimed issue. */
 export const CODEX_LAUNCH = "node tools/ci/codex-launch.mjs";
-const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex] | --help\n" +
+export const ROUTINES = Object.freeze(["full", "light"]);
+export const SESSIONS_DIR = "artifacts/tmp/orch/launch";
+const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex | --routine full|light [--triggers <page>] [--blocks <file>]] [--sessions <page>…] [--only a,b] [--timeout <s>] [--dir <d>] | --list [--host codex | --routine full|light] | --save-sessions <page>… | --help\n" +
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
   "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
 const DEPLOY = DEPLOY_BRANCH;
@@ -84,6 +97,74 @@ export function codexSteps() {
 /** The steps for a host. Pure. */
 export const stepsFor = (host, sessions = []) => (host === "codex" ? codexSteps() : cycleSteps(sessions));
 
+/** The FULL / LIGHT routine's own steps (R10 B5; routines.md FULL 0, 2, 4, 6): reap (FULL), child-health,
+ *  ready-sweep (FULL), queue-depth, status-board. `sessions` reach child-health (and reap: its first page), `triggers`
+ *  reap and child-health, `blocks` both. Pure. */
+export function routineSteps(kind, { sessions = [], triggers = "", blocks = "" } = {}) {
+  const s = sessions.flatMap((f) => ["--sessions", f]);
+  const b = blocks ? ["--blocks", blocks] : [], t = triggers ? ["--triggers", triggers] : [];
+  const steps = [
+    { name: "reap", cmd: "node", args: ["tools/ci/brief.mjs", "reap", ...t, ...b, ...(sessions[0] ? ["--sessions", sessions[0]] : [])], full: true },
+    { name: "health", cmd: "node", args: ["tools/ci/child-health.mjs", ...s, ...b, ...t] },
+    { name: "sweep", cmd: "node", args: ["tools/ci/ready-sweep.mjs"], full: true },
+    { name: "queue", cmd: "node", args: ["tools/ci/queue-depth.mjs"] },
+    { name: "status", cmd: "node", args: ["tools/ci/status-board.mjs"] },
+  ];
+  return steps.filter((x) => kind === "full" || !x.full).map(({ full, ...x }) => x);
+}
+
+/** child-health's act rows (child-health.mjs header). */
+const HEALTH_ACT = /^(DEAD|WAITING|PARK|RELAUNCH|NUDGE|RECONCILE|LAND-RED|UNOWNED-UNWATCHED|UNOWNED-DEAD|SENTINEL-[A-Z]+|SHEPHERD-[A-Z]+|ANCHOR-GONE)\b/;
+
+/** The `### act list` of a --routine run: one numbered act per thing to do, in routines.md order. `results` are
+ *  run() results; a step that is absent or failed says so instead of acting on a partial read. Pure. */
+export function routineActs(results, kind = "full") {
+  const by = (n) => results.find((r) => r.name === n);
+  const lines = (n, re) => outText(by(n)).split("\n").map((l) => l.trim()).filter((l) => re.test(l));
+  const acts = [];
+  const gone = (n) => { const r = by(n); return !r ? "not run" : failed(r) ? `FAILED (exit ${r.timedOut ? "TIMEOUT" : r.code}; read ${r.log})` : ""; };
+  if (kind === "full") {
+    if (gone("reap")) acts.push(`reap ${gone("reap")}`);
+    else {
+      for (const l of lines("reap", /^disable trig_/)) acts.push(`update_trigger enabled:false ${l.split(/\s/)[1]} (log it) — ${l}`);
+      const armed = lines("reap", /^= routines \d+\/\d+ armed/)[0];
+      if (armed && !/^= routines (\d+)\/\1 /.test(armed)) acts.push(`${armed.slice(2)}: re-create the missing routine(s) (routines.md), then record their ids in the block`);
+      if (lines("reap", /^candidate trig_/).length) acts.push("reap printed only candidates: save list_triggers {enabled:true} and pass --triggers");
+    }
+  }
+  if (gone("health")) acts.push(`child-health ${gone("health")}`);
+  else for (const l of lines("health", HEALTH_ACT)) acts.push(l);
+  if (kind === "full") {
+    if (gone("sweep")) acts.push(`ready-sweep ${gone("sweep")}`);
+    else if (lines("sweep", /^= ready-sweep: hold\b/).length) acts.push("launch nothing: ready-sweep reads a queue hold");
+    else { const n = lines("sweep", /^LAUNCHABLE #\d+/).length; if (n) acts.push(`${n} launchable issue(s): launch per orchestrator-brief §Launch precedence, each logged with board-log.mjs --launch`); }
+  }
+  const q = lines("queue", /^= queue (hold|unknown)\b/)[0];
+  if (gone("queue")) acts.push(`queue-depth ${gone("queue")}`);
+  else if (q) acts.push(`${q.slice(2)} — informational: nothing holds a push on it`);
+  acts.push(gone("status") ? `status-board ${gone("status")}` : "publish scratch/orch/status/board.html to the status page URL (orchestrator-brief §Status page)");
+  return [`### act list (--routine ${kind})`, ...acts.map((a, i) => `${i + 1}. ${a}`)];
+}
+
+/** Merge saved list_sessions pages (`{data:[…]}`, `{sessions:[…]}` or an array), deduped by id (the first copy wins: pages
+ *  are newest first). Returns { rows, dup }. Pure. */
+export function mergeSessionPages(pages) {
+  const seen = new Map();
+  let dup = 0;
+  for (const p of pages) {
+    const rows = Array.isArray(p) ? p : p?.data || p?.sessions || [];
+    for (const r of rows) { if (!r?.id) continue; if (seen.has(r.id)) dup++; else seen.set(r.id, r); }
+  }
+  return { rows: [...seen.values()], dup };
+}
+
+/** The counts line for merged sessions: total, each status_bucket, and the fleet roles. Pure. */
+export function sessionCounts(rows, { dup = 0, pages = 1 } = {}) {
+  const tally = (f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (k) m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", "); };
+  const buckets = tally((r) => r.status_bucket || r.status || "unknown"), roles = tally((r) => fleetRole(r));
+  return `= sessions ${rows.length} from ${pages} page(s), ${dup} duplicate(s) dropped: ${buckets || "none"}${roles ? `; fleet ${roles}` : ""}`;
+}
+
 /** The `### codex checkpoint` block: what a Codex orchestrator does with this checkpoint's results, GitHub only
  *  (other-hosts.md §Codex as orchestrator). `results` are run() results (name, text). Pure. */
 export function codexActions(results) {
@@ -109,8 +190,9 @@ export function codexActions(results) {
 
 /** Lines a routine acts on (the verbs routines.md names), plus `= ` tallies. Pure. */
 const ACT = /\b(RED|LAND-STALL|TRAIN-IDLE|LAND-QUEUE|STALE-GATE|CONFIG-VOID|NEEDS-ORCH|OWNER-GONE|OWNER-UNKNOWN|UNOWNED-DEAD|RETRIGGER|REFUSED|ARM-RACE|FOREIGN-LAPSED|tip-crossed|conflict|carry (routine|protected)|re-read|admit \d+|failure|in_progress|pending|BUS-PENDING|LAUNCHABLE|NEEDS)\b/;
-export function actLines(name, text, max = 20) {
+export function actLines(name, text, max = 20, err = "") {
   if (name === "gates") return gateLines(text, { max });
+  if (err) text = `${text}\n${err}`;
   const lines = String(text).split("\n").filter((l) => l.trim());
   // The tip step prints only non-green checks: every line counts.
   const keep = name === "tip" ? lines : lines.filter((l) => l.startsWith("= ") || ACT.test(l));
@@ -122,9 +204,8 @@ export function actLines(name, text, max = 20) {
  *  The pr-board row carries the same mergeStatus/mergeFlags its --brief `merge=` column prints. Unparsable output → one `= gates unreadable: …` line, which `failed` counts as a failure. Pure. */
 export function gateLines(text, { max = 20, now = Date.now() } = {}) {
   let rows;
-  // The log holds stderr too (a degraded-read note): read only the JSON object.
-  const t = String(text), start = t.search(/^\{/m);
-  try { rows = JSON.parse(t.slice(start < 0 ? 0 : start, t.lastIndexOf("}") + 1)).rows; } catch (e) { return [`= gates unreadable: ${String(e?.message || e).slice(0, 80)}`]; }
+  // stdout only (R10 B8): run() keeps stderr in its own log, so the text is the JSON document and nothing else.
+  try { rows = JSON.parse(String(text)).rows; } catch (e) { return [`= gates unreadable: ${String(e?.message || e).slice(0, 80)}`]; }
   if (!Array.isArray(rows)) return ["= gates unreadable: no rows[]"];
   const land = rows.filter((r) => r?.land);
   const lines = land.map((r) => {
@@ -136,30 +217,35 @@ export function gateLines(text, { max = 20, now = Date.now() } = {}) {
   return [...kept, `= gates ${land.length} land PR(s) (${flagged} flagged)`];
 }
 
-/** One step's summary block. Pure. */
-export function summarize({ name, code, secs, timedOut, text, log }) {
+/** A result's stdout and stderr, for the act-line and verdict reads (gates reads `text`, stdout, alone). Pure. */
+const outText = (r) => (r ? `${r.text || ""}${r.err ? `\n${r.err}` : ""}` : "");
+
+/** One step's summary block; a failed step adds its stderr tail. Pure. */
+export function summarize(r) {
+  const { name, code, secs, timedOut, text, err = "", log, errLog } = r;
   const head = `### ${name} exit=${timedOut ? "TIMEOUT" : code} ${secs}s → ${log}`;
-  const body = actLines(name, text);
-  return [head, ...(body.length ? body : name === "tip" ? ["(tip green)"] : [])].join("\n");
+  const body = actLines(name, text, 20, err);
+  const tail = failed(r) && err.trim() ? [`stderr (${errLog || "err log"}):`, ...err.trim().split("\n").slice(-3).map((l) => `  ${l}`)] : [];
+  return [head, ...(body.length ? body : name === "tip" ? ["(tip green)"] : []), ...tail].join("\n");
 }
 
 /** Did a step fail? Exit 1 is "lines to act on" only when the step printed its `= ` verdict line; the gh tip read
  *  has no verdict line, so any non-zero exit fails it. Pure. */
-export function failed({ name, code, timedOut, text }) {
+export function failed({ name, code, timedOut, text, err = "" }) {
   if (timedOut || code > 1) return true;
   if (name === "gates") return code !== 0 || /^= gates unreadable/.test(gateLines(text).at(-1));
   if (code !== 1) return false;
-  return name === "tip" || !/^= /m.test(String(text));
+  return name === "tip" || !/^= /m.test(`${text}\n${err}`);
 }
 
-/** Run one step, its stdout and stderr to `<dir>/<name>.log`; resolves exactly once (a failed spawn fires both
- *  `error` and `close`). */
+/** Run one step, its stdout to `<dir>/<name>.log` and its stderr to `<dir>/<name>.err.log` (R10 B8); resolves
+ *  exactly once (a failed spawn fires both `error` and `close`) with { text: stdout, err: stderr }. */
 export function run(step, dir, timeoutS, { graceS = KILL_GRACE_S } = {}) {
   return new Promise((resolve) => {
-    const log = path.join(dir, `${step.name}.log`);
-    const out = fs.openSync(log, "w");
+    const log = path.join(dir, `${step.name}.log`), errLog = path.join(dir, `${step.name}.err.log`);
+    const out = fs.openSync(log, "w"), errFd = fs.openSync(errLog, "w");
     const t0 = Date.now();
-    const child = spawn(step.cmd, step.args, { cwd: ROOT, stdio: ["ignore", out, out] });
+    const child = spawn(step.cmd, step.args, { cwd: ROOT, stdio: ["ignore", out, errFd] });
     let timedOut = false, settled = false, killer = null;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -170,9 +256,10 @@ export function run(step, dir, timeoutS, { graceS = KILL_GRACE_S } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer); clearTimeout(killer);
-      if (note) fs.writeSync(out, note);
-      fs.closeSync(out);
-      resolve({ name: step.name, code, timedOut, secs: Math.round((Date.now() - t0) / 1000), log, text: fs.readFileSync(log, "utf8") });
+      if (note) fs.writeSync(errFd, note);
+      fs.closeSync(out); fs.closeSync(errFd);
+      resolve({ name: step.name, code, timedOut, secs: Math.round((Date.now() - t0) / 1000), log, errLog,
+        text: fs.readFileSync(log, "utf8"), err: fs.readFileSync(errLog, "utf8") });
     };
     child.on("error", (e) => done(127, `orch-cycle: ${e.message}\n`));
     child.on("close", (code) => done(code ?? 1));
@@ -192,9 +279,23 @@ export function sessionPages(argv, i) {
   return { pages: vals.length ? vals : [""], next: j - 1 };
 }
 
+/** --save-sessions: merge + dedupe the pages into SESSIONS_DIR/sessions-<ts>.json and print the counts line. */
+export function saveSessions(files, { now = new Date(), outDir = path.resolve(ROOT, SESSIONS_DIR), log = console.log } = {}) {
+  if (files.some((f) => !f)) { console.error("orch-cycle: bad --save-sessions"); return 2; }
+  let pages;
+  try { pages = files.map((f) => JSON.parse(fs.readFileSync(f, "utf8"))); } catch (e) { console.error(`orch-cycle: --save-sessions: ${e.message}`); return 2; }
+  const { rows, dup } = mergeSessionPages(pages);
+  fs.mkdirSync(outDir, { recursive: true });
+  const out = path.join(outDir, `sessions-${now.toISOString().replace(/[:.]/g, "-")}.json`);
+  fs.writeFileSync(out, `${JSON.stringify({ data: rows }, null, 1)}\n`);
+  log(`saved ${path.relative(ROOT, out)} (pass it as --sessions)`);
+  log(sessionCounts(rows, { dup, pages: files.length }));
+  return 0;
+}
+
 export async function main(argv) {
-  const sessions = [];
-  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false;
+  const sessions = [], save = [];
+  let only = null, dir = DEFAULT_DIR, timeoutS = DEFAULT_TIMEOUT_S, host = "claude", list = false, routine = "", triggers = "", blocks = "";
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--sessions" || a.startsWith("--sessions=")) { const { pages, next } = sessionPages(argv, i); sessions.push(...pages); i = next; }
@@ -202,21 +303,31 @@ export async function main(argv) {
     else if (a === "--dir") dir = argv[++i];
     else if (a === "--timeout") timeoutS = Number(argv[++i]);
     else if (a === "--host" || a.startsWith("--host=")) { host = a.includes("=") ? a.slice(7) : argv[++i]; if (!HOSTS.includes(host)) { console.error(USAGE); return 2; } }
+    else if (a === "--routine" || a.startsWith("--routine=")) { routine = a.includes("=") ? a.slice(10) : argv[++i]; if (!ROUTINES.includes(routine)) { console.error(USAGE); return 2; } }
+    else if (a === "--triggers") triggers = argv[++i] || "";
+    else if (a === "--blocks") blocks = argv[++i] || "";
+    else if (a === "--save-sessions") { const { pages, next } = sessionPages(argv, i); save.push(...pages); i = next; }
     else if (a === "--list") list = true;
     else if (a === "--help" || a === "-h") { console.log(USAGE); return 0; }
     else { console.error(USAGE); return 2; }
   }
-  if (list) { console.log(stepsFor(host).map((s) => `${s.name}: ${s.cmd} ${s.args.join(" ")}`).join("\n")); return 0; }
+  if (save.length) return saveSessions(save);
+  const all = (ss) => (routine ? routineSteps(routine, { sessions: ss, triggers, blocks }) : stepsFor(host, ss));
+  if (list) { console.log(all(sessions).map((s) => `${s.name}: ${s.cmd} ${s.args.join(" ")}`).join("\n")); return 0; }
   if (!(timeoutS > 0) || sessions.some((f) => !f)) { console.error("orch-cycle: bad --timeout or --sessions"); return 2; }
   if (host === "codex" && sessions.length) { console.error("orch-cycle: --host codex reads no list_sessions pages (a Codex thread has none)"); return 2; }
-  const steps = stepsFor(host, sessions).filter((s) => !only || only.has(s.name));
-  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${stepsFor(host).map((s) => s.name).join(",")})`); return 2; }
+  if (routine && host === "codex") { console.error("orch-cycle: --routine is a Claude orchestrator's (a Codex thread has no routines, D-083)"); return 2; }
+  if (routine && !sessions.length) { console.error("orch-cycle: --routine needs --sessions <each saved list_sessions {mine:true} page> (child-health reads them)"); return 2; }
+  if (routine === "full" && !triggers) { console.error("orch-cycle: --routine full needs --triggers <saved list_triggers {enabled:true} page> (without it reap prints no act)"); return 2; }
+  const steps = all(sessions).filter((s) => !only || only.has(s.name));
+  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${all(sessions).map((s) => s.name).join(",")})`); return 2; }
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   const results = await Promise.all(steps.map((s) => run(s, dir, timeoutS)));
   for (const r of results) console.log(summarize(r));
   if (host === "codex") console.log(codexActions(results).join("\n"));
+  if (routine) console.log(routineActs(results, routine).join("\n"));
   const bad = results.filter(failed);
   console.log(`= orch-cycle ${results.length} step(s) in ${Math.round((Date.now() - t0) / 1000)}s; ${bad.length ? `failed: ${bad.map((r) => r.name).join(",")}` : "all ran"}`);
   return bad.length ? 3 : 0;

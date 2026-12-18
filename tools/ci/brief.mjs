@@ -9,6 +9,7 @@
 //   node tools/ci/brief.mjs spec --planner --issue <n> [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
+//   node tools/ci/brief.mjs lint --block <block.txt>      (an ```orchestrator block before you post it: parse problems, no anchor:, a partial triggers: list)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
 //   node tools/ci/brief.mjs sync <pr> [--head <sha> --verdict <v> --branch <b>]   (the `SYNC #<n>` message for the standing sync worker, #8584 B1; re-reads needs-sync on the live head, #9552)
 //   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
@@ -149,7 +150,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -157,7 +158,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -1209,6 +1210,15 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
+/** `lint --block` (retro R10 B6): every problem in the ```orchestrator block(s) of `text`: none found, a parse problem
+ *  (parseOrchestratorBlocks), no `anchor:` or a partial `triggers:` list (lib/roles.mjs blockLint). Pure. */
+export function lintBlockText(text, roles = null) {
+  const fences = orchestratorFences(text);
+  if (!fences.length) return ["no ```orchestrator block in the file"];
+  const { blocks, problems } = parseOrchestratorBlocks(text, roles);
+  return [...problems, ...blocks.flatMap((b, i) => blockLint(b, fences[i]).map((x) => `block ${i}: ${x}`))];
+}
+
 export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body) } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
@@ -1219,6 +1229,15 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const m = lintRoutine(text);
     m.forEach((x) => log(`untracked: ${x}`));
     log(m.length ? `= brief lint-refused — ${m.length} untracked scratch path(s)` : "= brief lint-ok (routine)");
+    return m.length ? 1 : 0;
+  }
+  if (cmd === "lint" && rest[0] === "--block") {
+    if (!rest[1]) { log(USAGE); return 2; }
+    let text;
+    try { text = read(rest[1]); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    const m = lintBlockText(text);
+    m.forEach((x) => log(`block: ${x}`));
+    log(m.length ? `= brief lint-refused — ${m.length} block problem(s)` : "= brief lint-ok (block)");
     return m.length ? 1 : 0;
   }
   if (cmd === "lint") {
@@ -1309,6 +1328,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     // 2026-12-08: a bare reap re-printed 8 `disable` lines for triggers disabled at 10:25Z and 16:59Z (block ids carry no state).
     acts.forEach((a) => log(derived ? a.line.replace(/^disable /, "candidate ") : a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));
+    // R10 B7: one routine count; the enabled page says how many of the newest block's ids are still armed.
+    const armed = derived ? null : routinesArmed(newestBlock(blocks), triggers);
+    if (armed) log(armed.line);
     log(derived ? `= brief reap — 0 trigger(s) to disable, ${acts.length} candidate(s) (may already be disabled): save list_triggers {enabled:true} and pass --triggers`
       : `= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
     return 0;

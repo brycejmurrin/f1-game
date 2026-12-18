@@ -142,6 +142,36 @@ export function sessionFleetRole(row, { fleet = new Map(), recorded = new Set() 
 
 const FENCE_RE =/^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
 const KEYS = Object.freeze(["session", "account", "env-role", "triggers", "at"]);
+
+/** The standing routine triggers one Claude orchestrator holds (routines.md: FULL, LIGHT and the two REQUESTS scans;
+ *  retro R10 B7: one number, the docs agree). A block's `triggers:` lists all of them, or `none` before they exist. */
+export const ROUTINE_TRIGGERS = 4;
+
+/** `= routines k/4 armed`: how many of the newest block's trigger ids are on the saved list_triggers {enabled:true}
+ *  page (`triggers`: [{ id, enabled }]). null without a block or a page. Pure. */
+export function routinesArmed(block, triggers) {
+  if (!block || !Array.isArray(triggers)) return null;
+  const on = new Set(triggers.filter((t) => t?.enabled !== false).map((t) => t.id));
+  const k = (block.triggers || []).filter((id) => on.has(id)).length;
+  return { k, of: ROUTINE_TRIGGERS, line: `= routines ${k}/${ROUTINE_TRIGGERS} armed (the newest block's ids on the enabled list_triggers page)` };
+}
+
+/** The block lint (retro R10 B6): what `brief.mjs lint --block` refuses in one block beyond the parse problems: a
+ *  Claude block with no `anchor:` (D-081: every successor carries it forward), and a partial `triggers:` list (all
+ *  ROUTINE_TRIGGERS ids, or `none` before they exist). A Codex block (D-083) is exempt from both. `raw` is the
+ *  fence's text. Pure. */
+/** Each ```orchestrator fence's inner text in `text`, in order (the `raw` blockLint takes). Pure. */
+export const orchestratorFences = (text) => [...String(text || "").replace(/\r\n?/g, "\n").matchAll(FENCE_RE)].map((m) => m[1]);
+
+export function blockLint(block, raw = "") {
+  if (block?.host === "codex") return [];
+  const out = [];
+  if (!block?.anchor) out.push("no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)");
+  const none = /^\s*triggers\s*:\s*none\b/im.test(raw);
+  const n = (block?.triggers || []).length;
+  if (!none && n !== ROUTINE_TRIGGERS) out.push(`\`triggers:\` lists ${n} id(s), not ${ROUTINE_TRIGGERS} (FULL, LIGHT, two REQUESTS; write \`triggers: none\` before they exist)`);
+  return out;
+}
 /** The platform's lineage cap: a session at depth 8 cannot create_session, create_trigger or send_later (#8019
  *  drop 5, measured 2026-12-01 16:22Z). At FRESH_ROOT_AT the hand-off asks Bryce for a fresh root instead. */
 export const LINEAGE_CAP = 8;
