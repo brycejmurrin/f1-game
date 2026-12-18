@@ -1,5 +1,17 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
+
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).
+`(tree) eagerCodeBytes` 4119967 → **4120147** (+180). Deliberate raise past the absorb: Object.freeze paths in `dev-flags.js`, `mat4.js`, and shipped check in `i18n.js` (#13511).
+Fragment: `ratchets.d/cursor--freeze-devflags-v3-i18n-ba00.json`.
+## 2026-12-18 — PR #13563 (cursor/xr-13505-hunt-447e): #13505 m1/m2 unit regressions
+
+`(tree) assertPins` 8895 → **8896** (+1). Deliberate raise past the absorb: stale XR attach regression in `xr-frame-loop-cancel.test.mjs`.
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: VR pref save-failure regression in `xr-opts.test.mjs`.
+`(tree) eagerCodeBytes` 4119967 → **4120214** (+247). Deliberate raise past the absorb: session-scoped XR detach in `tlx-xr.js` / wiring for #13505 m1.
+Fragment: `ratchets.d/cursor--xr-13505-hunt-447e.json`.
+
 ## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
 
 `css/data.css lines` 1686 → **1719** (+33). Deliberate raise past the absorb: nested `#13412` portrait rules that compact the session picker, hide pit-duel chrome, sticky-pin replay actions, and tighten drive/watch cards on the race tab only.

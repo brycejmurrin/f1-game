@@ -79,6 +79,24 @@ test("open-pr reads the PRs a claim names and opens past one that merged", () =>
   assert.deepEqual(calls.filter(([m]) => m === "POST").map(([, p]) => p), ["pulls", "issues/99/labels", "issues/42/comments"]);
 });
 
+// #13442 m3: no --lane infers the lane from the branch prefix; claude/ (and anything else) stays lane:claude.
+test("open-pr with no --lane labels lane:cursor on cursor/, lane:codex on codex/, lane:claude on claude/", () => {
+  for (const [branch, lane] of [["cursor/x", "lane:cursor"], ["codex/x", "lane:codex"], ["claude/x", "lane:claude"]]) {
+    const posts = [];
+    const call = (p, o = {}) => {
+      if (o.method === "POST") posts.push([p, o.body]);
+      if (/^issues\/\d+$/.test(p)) return { json: { labels: [] } };
+      if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+      return { json: [] };
+    };
+    const out = [];
+    const rc = openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => branch, readFile: () => "Closes #42", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" }, log: (l) => out.push(l) });
+    assert.equal(rc, 0, `${branch}: ${out.join("\n")}`);
+    const labelled = posts.filter(([p]) => p === "issues/99/labels").flatMap(([, b]) => b.labels);
+    assert.deepEqual(labelled, [lane], `${branch} → ${lane}`);
+  }
+});
+
 // #8584: a release reason after the dash is not an owner (`releases #8343 — claim hygiene` refused #8591).
 test("open-pr releaseRe: only a <host>:<id> after the dash names an owner; any other text is a reason (bare release)", () => {
   assert.equal(releaseRe(8343).exec("releases #8343 — claim hygiene")[1], undefined);
