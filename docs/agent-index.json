@@ -3132,11 +3132,6 @@
       "roster": "LAZY_CAREER"
     },
     {
-      "path": "js/career/regulation-briefing.js",
-      "global": "RegulationBriefing",
-      "roster": "LAZY_CAREER"
-    },
-    {
       "path": "js/career/regulations.js",
       "global": "Regulations",
       "roster": "LAZY_CAREER"

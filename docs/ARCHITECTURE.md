@@ -237,7 +237,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `career-setup-ui.js` | `CareerSetupUI` | LAZY_CAREER_UI | the NEW CAREER setup panes (LAZY_CAREER_UI, #7879 m3): CAREER TYPE, the team or hire grid, the driver form, THE SEAT, YOUR PROMISE, CALENDAR and BEFORE YOU… |
 | `career-ui.js` | `CareerScreen` | LAZY_CAREER_UI | the CAREER screen (#career), LAZY_CAREER_UI. |
 | `regulations.js` | `Regulations` | LAZY_CAREER | career regulation eras. |
-| `regulation-briefing.js` | `RegulationBriefing` | LAZY_CAREER | the REGULATION CHANGE briefing and the PRE-SEASON TEST comparison (#13578). |
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
 | `career-objectives.js` | `CareerObjectives` | LAZY_CAREER | CareerObjectives: the round brief (#9277 m2, out of career.js). |
