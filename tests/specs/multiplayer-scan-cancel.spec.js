@@ -32,6 +32,7 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 async function startScanning(page) {
+  await recordCameraTracks(page);
   await bootApex(page);
   await page.evaluate(() => window.__apex.lobbyFake(true));
   await page.click("#mb-vs");
@@ -48,11 +49,28 @@ async function startScanning(page) {
   }, null, { polling: 100, timeout: 20000 });
 }
 
-const liveTracks = (page) => page.evaluate(() => {
-  const v = document.getElementById("vs-scan-video");
-  const s = v && v.srcObject;
-  return s ? s.getTracks().filter((t) => t.readyState === "live").length : 0;
+// The camera's OWN tracks, kept from the moment getUserMedia hands them out.
+// Reading them back through the video element proves nothing: js/net/scan.js
+// stop() nulls `video.srcObject` right after stopTracks(), so a count taken
+// through srcObject reads 0 whether or not the tracks were stopped — a scanner
+// that forgot stopTracks() but still cleared the element went green (#13166 m1).
+// A stopped track reads readyState "ended" synchronously, so no wait is needed.
+const recordCameraTracks = (page) => page.addInitScript(() => {
+  const md = navigator.mediaDevices;
+  if (!md || typeof md.getUserMedia !== "function") return;
+  const real = md.getUserMedia.bind(md), kept = [];
+  Object.defineProperty(window, "__scanTracks", { value: kept });
+  md.getUserMedia = (c) => real(c).then((s) => { kept.push(...s.getTracks()); return s; });
 });
+
+async function expectCameraStopped(page) {
+  const t = await page.evaluate(() => {
+    const kept = Reflect.get(window, "__scanTracks") || [];
+    return { total: kept.length, live: kept.filter((k) => k.readyState !== "ended").length };
+  });
+  expect(t.total, "getUserMedia handed out camera tracks").toBeGreaterThan(0);
+  expect(t.live, "every camera track stopped").toBe(0);
+}
 
 test.describe("leaving a scan", () => {
     // DECLARE THE BUDGET. Each test here launches its OWN Chromium — the fake
@@ -78,7 +96,7 @@ test.describe("leaving a scan", () => {
     await startScanning(page);
     await page.click("#vs-scan-cancel");
     await expect(page.locator("#vs-scan")).toBeHidden();
-    expect(await liveTracks(page)).toBe(0);
+    await expectCameraStopped(page);
     // Nothing was decoded, which is what makes the above a real teardown.
     await expect(page.locator("#vs-invite-in")).toHaveValue("");
   });
@@ -89,7 +107,7 @@ test.describe("leaving a scan", () => {
     await startScanning(page);
     await page.click("#vs-close");
     await expect(page.locator("#vsfriend")).toBeHidden();
-    expect(await liveTracks(page)).toBe(0);
+    await expectCameraStopped(page);
   });
 
   test("a camera does not survive the tab being backgrounded", async ({ page }) => {
@@ -100,6 +118,6 @@ test.describe("leaving a scan", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(page.locator("#vs-scan")).toBeHidden();
-    expect(await liveTracks(page)).toBe(0);
+    await expectCameraStopped(page);
   });
 });

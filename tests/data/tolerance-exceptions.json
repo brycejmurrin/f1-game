@@ -342,6 +342,12 @@
       "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
       "removed": true,
       "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/specs/multiplayer-scan-cancel.spec.js",
+      "line": "expect(await liveTracks(page)).toBe(0);",
+      "removed": true,
+      "reason": "#13346 (#13166 m1): the srcObject-based liveTracks count was vacuous (js/net/scan.js stop() nulls video.srcObject, so it read 0 whether or not tracks were stopped); replaced by expectCameraStopped(page), which reads the camera's own tracks recorded from getUserMedia and asserts total > 0 and live === 0"
     }
   ]
 }
