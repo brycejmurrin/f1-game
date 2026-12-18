@@ -756,11 +756,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
 /** #7432 U3: in role tests, the task's SHAPE moved tool choice more than card wording did: a hunt or review brief
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
-export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** #8584 B3: apex-lsp resolves js/ only (`symbol not found … covers js/ only: grep those`), so a scope outside js/
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
  *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
 export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
