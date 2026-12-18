@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/unknown-backend-fallback-7874): 13531 repair unknown gfx backend to default three (#13531)
+
+`(tree) assertPins` 8916 → **8918** (+2). Deliberate raise past the absorb: boot/picker unit coverage for invalid `apex26.gfxBackend` repair and warn-once.
+`(tree) assertPinsAll` 11562 → **11564** (+2). Deliberate raise past the absorb: same behavioural tests.
+`(tree) eagerCodeBytes` 4137326 → **4138030** (+704). Deliberate raise past the absorb: shared `repairUnknownBackendPref` in `renderer-boot.js` and picker wiring.
+`(tree) typeofGuards` 2322 → **2323** (+1). Deliberate raise past the absorb: `typeof RendererBoot.repairUnknownBackendPref` guard in `renderer-picker.js`.
+Fragment: `ratchets.d/cursor--unknown-backend-fallback-7874.json`.
+
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.

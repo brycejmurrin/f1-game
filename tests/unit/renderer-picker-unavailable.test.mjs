@@ -8,6 +8,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
@@ -72,6 +73,7 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
   const timers = [];
   if (race) { ctx.setTimeout = (fn, ms) => { timers.push(ms); return timers.length; }; ctx.clearTimeout = () => {}; }
   seedLog(ctx);
+  seedStore(ctx);
   seedClipboard(ctx);
   const copied = [];
   ctx.ApexClipboard = { write: async (text) => { copied.push(text); return copyOk; } };
@@ -79,7 +81,10 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
   vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   const G = vm.runInContext("RendererPicker", ctx);
-  return { G, byId, hud, overlay, dataDialog, helpDialog, document, win, location, copied, timers };
+  return {
+    G, byId, hud, overlay, dataDialog, helpDialog, document, win, location, copied, timers, ctx,
+    warnRecords: () => ctx.Log.records({ level: "warn", limit: 20 }),
+  };
 }
 
 function dataHubButton(panel) {
@@ -235,8 +240,18 @@ test("RETRY and USE WEBGL2 scrub the recovery latches, keep or set the pick, and
   }
 });
 
+test("readBackend repairs bogus stored values to three and logs a warn", () => {
+  const ls = { "apex26.gfxBackend": "bogus" };
+  const h = bootPicker({ ls });
+  assert.equal(h.G.readBackend(), "three");
+  assert.equal(h.G.readBackend(), "three", "second read stays three without extra repair");
+  const warns = h.warnRecords();
+  assert.equal(warns.length, 1);
+  assert.match(warns[0].msg, /Invalid apex26\.gfxBackend bogus/);
+});
+
 test("COPY DIAGNOSTICS copies the renderer JSON and reports the outcome", async () => {
-  for (const [stored, requested] of [[null, "three"], ["webgpu", "webgpu"], ["bogus", "webgl2"]]) {
+  for (const [stored, requested] of [[null, "three"], ["webgpu", "webgpu"], ["bogus", "three"]]) {
     const ls = new Map(stored == null ? [] : [["apex26.gfxBackend", stored]]);
     const h = bootPicker({ ls });
     h.G.showUnavailable({ panel: h.byId.nogl });
