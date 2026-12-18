@@ -89,13 +89,13 @@ test("sweep and fit masks keep their pinned bytes on a box, a sliver and a 17 mm
 test("a factory McLaren keeps the pinned visibility masks and self-Hausdorff", () => {
   // Re-pinned for #11492: the fit VM now loads CarShade (the shared CAR_FILES), so this is the rounded car the game
   // draws (22180 tris), not the flat one it measured before (18068). #12965 decision A's 2026 helmet parts add 170
-  // tris (22350) and move both masks; re-measured by this test's own assertions.
+  // tris (22350) and move both masks. #12966 drops the 8 endplate-fin triangles (22342).
   const car = buildCar(loadCar(ROOT), "mclaren");
   const A = analyse(car);
   const sweep = visibleTris(car, A.T);
-  assert.equal(A.T.n, 22350);
-  assert.equal(sha(A.vis), "695da5995b54fab45d8091b559d00eafd8ee401215b0a34aa7a07adbe0879cd3");
-  assert.equal(sha(sweep), "57146680b022f0f8a37f5440547e5bf7f24a288e927e629281dcadf35d9e6ad9");
+  assert.equal(A.T.n, 22342);
+  assert.equal(sha(A.vis), "f239f890412c95c392ac4687739e3cf0f9b575f0c2c2f26ba2ffc70f366522f7");
+  assert.equal(sha(sweep), "94bfb463705ba56769e5620884b1deb7f34264964cf2dca08f1fbb69723e4001");
   const cmp = compare(car, car);
   assert.equal(cmp.dHaus, 1.4449317221683238e-12);
   assert.equal(cmp.dHausVis, 1.4449317221683238e-12);
