@@ -11,6 +11,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 function boot(extra = {}) {
   const sb = { Math, JSON, Object, Array, String, Number, console, ...extra };
@@ -68,4 +69,71 @@ test("Dom.focusUsable defers visibility to UiLayers.shown when it is loaded", ()
 test("modal.js keeps no local focusQuiet copy", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/ui/modal.js"), "utf8");
   assert.equal(src.split("const focusQuiet").length - 1, 0);
+});
+
+// #13101 m2: tabWrap measured EVERY control (getComputedStyle + getBoundingClientRect via
+// UiLayers.shown) on each Tab in a wired layer. It now walks inward from the edge only, so a
+// mid-list focus costs O(1) measures, and the wrap at the edge still lands where it did.
+function bootTab(n, field = false) {
+  const counts = { shown: 0 };
+  const listeners = [];
+  const buttons = Array.from({ length: n }, (_, i) => ({
+    id: "b" + i, tagName: i === 0 && field ? "TEXTAREA" : "BUTTON", tabIndex: 0, disabled: false, hidden: false,
+    getAttribute: () => null, focus() { sb.document.activeElement = this; },
+  }));
+  const layer = {
+    id: "lay", tagName: "DIV", hidden: false, querySelectorAll: () => buttons, contains: (x) => buttons.includes(x),
+    addEventListener: (t, fn) => { if (t === "keydown") listeners.push(fn); },
+  };
+  function MutationObserver() {}
+  MutationObserver.prototype.observe = function () {};
+  const sb = {
+    Math, JSON, Object, Array, String, Number, console, MutationObserver, queueMicrotask,
+    Log: { info() {}, warn() {} },
+    document: {
+      activeElement: null, body: { hasAttribute: () => false }, documentElement: {},
+      getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
+    },
+  };
+  sb.window = sb;
+  sb.UiLayers = { top: () => layer, shown: () => { counts.shown++; return true; }, trackDialog() {}, LAYER_IDS: [] };
+  const ctx = loadDom(vm.createContext(sb));
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/modal.js"), "utf8"), ctx, { filename: absSrc("js/ui/modal.js") });
+  vm.runInContext("TopModal", ctx).wireLayer(layer);
+  const tab = (shiftKey) => {
+    const e = { key: "Tab", shiftKey, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    for (const fn of listeners) fn(e);
+    return e;
+  };
+  return { sb, buttons, counts, tab };
+}
+
+test("#13101 m2: Tab on a mid-list control of a 100-button layer measures O(1) controls", () => {
+  const t = bootTab(100);
+  t.sb.document.activeElement = t.buttons[50];
+  t.counts.shown = 0;
+  assert.equal(t.tab(false).defaultPrevented, false, "a mid-list Tab is left to the browser");
+  assert.ok(t.counts.shown <= 2, `forward Tab measured ${t.counts.shown} controls`);
+  t.counts.shown = 0;
+  assert.equal(t.tab(true).defaultPrevented, false);
+  assert.ok(t.counts.shown <= 2, `Shift+Tab measured ${t.counts.shown} controls`);
+});
+
+test("#13101 m2: the edge still wraps — last → first, first → last", () => {
+  const t = bootTab(100);
+  t.sb.document.activeElement = t.buttons[99];
+  assert.equal(t.tab(false).defaultPrevented, true);
+  assert.equal(t.sb.document.activeElement, t.buttons[0]);
+  assert.equal(t.tab(true).defaultPrevented, true);
+  assert.equal(t.sb.document.activeElement, t.buttons[99]);
+});
+
+test("#13101 m2: a forward wrap skips a leading text field (#8334 row 9); Shift+Tab still reaches it", () => {
+  const t = bootTab(5, true);
+  t.sb.document.activeElement = t.buttons[4];
+  assert.equal(t.tab(false).defaultPrevented, true);
+  assert.equal(t.sb.document.activeElement, t.buttons[1]);
+  t.sb.document.activeElement = t.buttons[0];
+  assert.equal(t.tab(true).defaultPrevented, true);
+  assert.equal(t.sb.document.activeElement, t.buttons[4]);
 });

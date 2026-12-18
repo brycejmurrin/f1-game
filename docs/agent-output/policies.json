@@ -776,6 +776,11 @@
       "presentation": "native",
       "preserve": "Missing coverage failure and actual inputs; generated HTML is artifact"
     },
+    "tools/ci/ctx-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Measured first-turn total; per-part rows are estimates at the session's chars/token"
+    },
     "tools/ci/cursor-agents.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -975,6 +980,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Every row's verdict and evidence; the gated head and tip; passed/refused/unknown exit distinct; the receipt path"
+    },
+    "tools/ci/merge-priority.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "A library with no output: tierOf, laneOf and boardOrder are pure"
     },
     "tools/ci/merge-train.mjs": {
       "action": "keep-native",

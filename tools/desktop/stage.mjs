@@ -46,6 +46,7 @@ import { makeFlags, argReader } from "../lib/cli-args.mjs";
 
 const require = createRequire(import.meta.url);
 const { appVersionFrom, readApexVersion } = require("../../desktop/lib/version.cjs");
+const { recordCleanStage } = require("../../desktop/lib/site.cjs");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -291,6 +292,7 @@ async function main() {
     ? { dest: outAbs, minified: null, bundled: null, shell: null }
     : await stageSiteMinified(outAbs, { minify: !has("--no-minify"), bundle: !has("--no-bundle") });
   const build = stamp ? stampStaged(dest, stamp) : null;
+  if (stamp) recordCleanStage(dest, stamp.sha);
   const ver = JSON.parse(fs.readFileSync(path.join(dest, "version.json"), "utf8"));
   console.log(JSON.stringify({
     ok: true,

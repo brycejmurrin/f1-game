@@ -1,4 +1,5 @@
 "use strict";
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -26,11 +27,30 @@ function isCurrentStage(dir, head) {
   return !!head && stagedSha(dir) === head;
 }
 
-// Record beside the cache so the receipt never ships. The index identity binds
-// it to this staging run: replacing or restamping the tree changes the index.
+/** SHA-256 over sorted relative paths with size and mtimeNs — any staged file change invalidates reuse. */
+function stageTreeDigest(dir) {
+  const hash = crypto.createHash("sha256");
+  const walk = (base) => {
+    const names = fs.readdirSync(base).sort();
+    for (const name of names) {
+      const full = path.join(base, name);
+      const st = fs.statSync(full, { bigint: true });
+      if (st.isDirectory()) walk(full);
+      else if (st.isFile()) {
+        const rel = path.relative(dir, full).split(path.sep).join("/");
+        hash.update(`${rel}\0`);
+        hash.update(fs.readFileSync(full));
+        hash.update("\n");
+      }
+    }
+  };
+  walk(dir);
+  return hash.digest("hex");
+}
+
+// Record beside the cache so the receipt never ships. Digest binds the whole tree.
 function stageReceipt(dir, head) {
-  const { dev, ino, ctimeNs } = fs.statSync(path.join(dir, "index.html"), { bigint: true });
-  return `${head} ${dev} ${ino} ${ctimeNs}\n`;
+  return `${head} ${stageTreeDigest(dir)}\n`;
 }
 
 function recordCleanStage(dir, head) {
@@ -65,7 +85,7 @@ function resolveSiteDir(desktopRoot, opts = {}) {
   const artifacts = path.join(desktopRoot, "..", "artifacts", "site");
   const head = opts.head !== undefined ? opts.head : repoHead(path.join(desktopRoot, ".."));
   if (fs.existsSync(path.join(distSite, "version.json"))) {
-    if (!isCurrentStage(distSite, head)) throw new Error("desktop prebuild: stale dist-site — run: npm run stage");
+    if (!isReusableStage(distSite, head)) throw new Error("desktop prebuild: stale dist-site — run: npm run stage");
     return distSite;
   }
   if (fs.existsSync(path.join(artifacts, "version.json"))) {

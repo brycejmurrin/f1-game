@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { plan, worktreeFor } from "../../tools/track/merge-surveyor.mjs";
+import { plan, worktreeFor, cleanupWorktree, mainWorktreePath } from "../../tools/track/merge-surveyor.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const TOOL = path.join(ROOT, "tools/track/merge-surveyor.mjs");
 const run = (...args) => spawnSync(process.execPath, [TOOL, ...args], { cwd: ROOT, encoding: "utf8" });
@@ -28,6 +28,14 @@ test("worktreeFor reads the porcelain listing", () => {
   assert.equal(worktreeFor("worktree-agent-1", porcelain), "/home/u/f1-game/.claude/worktrees/agent-1");
   assert.equal(worktreeFor("cursor/main-1", porcelain), "/home/u/f1-game");
   assert.equal(worktreeFor("nope", porcelain), null);
+  assert.equal(mainWorktreePath(porcelain), "/home/u/f1-game");
+});
+
+test("cleanupWorktree: skip removal when the branch is on the main worktree", () => {
+  const porcelain = "worktree /home/u/f1-game\nHEAD 1111\nbranch refs/heads/agent-x/monza\n\nworktree /home/u/f1-game/.claude/worktrees/agent-1\nHEAD 2222\nbranch refs/heads/worktree-agent-1\n\n";
+  assert.equal(cleanupWorktree("agent-x/monza", porcelain), null);
+  assert.equal(plan("monza", "a", "agent-x/monza", cleanupWorktree("agent-x/monza", porcelain)).length, 3);
+  assert.equal(cleanupWorktree("worktree-agent-1", porcelain), "/home/u/f1-game/.claude/worktrees/agent-1");
 });
 
 test("--dry-run prints the plan and runs nothing; usage on a bad call", () => {

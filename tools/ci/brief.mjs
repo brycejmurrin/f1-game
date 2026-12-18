@@ -28,7 +28,7 @@
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
-//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+100k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
@@ -223,12 +223,14 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** #12757: the PR sentinel compacts in place (D-068; skill dispatcher rotation.md §Threshold) and rotates only on a
- *  lineage need, so its STOP AT is absolute and above autocompact's high end on the 300k window (~257k): context-cap.py
- *  never clamps an absolute cap, and a compaction drops the context first. A `start+<N>k` cap fired 3 min into a launch
- *  (start+120k clamped to 204k, used up by the first reconcile; orchestrator w-i R9 lifted it to 270k by hand). */
-export const SENTINEL_STOP_AT = "270k";
-export const SENTINEL_STOP_MIN_K = 258;
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
+ *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+ *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
+ *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
+ *  The floor leaves a first reconcile room above the ~100k first turn. */
+export const SENTINEL_STOP_AT = "140k";
+export const SENTINEL_STOP_MIN_K = 130;
+export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
 export function sentinelScopeProblem(s) {
@@ -242,8 +244,37 @@ export function sentinelStopProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
   if (!m) return null;
-  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
-  return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
+  return `a PR sentinel rotates at an absolute cap (R10 C2, #13426): stopAt must be absolute, ${SENTINEL_STOP_MIN_K}k–${SENTINEL_STOP_MAX_K}k, under autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+}
+/** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
+export const CONTEXT_FILE = fileURLToPath(new URL("../../tests/data/fleet-roles.json", import.meta.url));
+export function contextCaps(file = CONTEXT_FILE) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")).context || null; } catch { return null; }
+}
+/** The cap role of a spec (or a brief's ROLE/address words): sentinel, shepherd, sync, planner, groomer, retro or worker. Pure. */
+export function capRole(s) {
+  if (isShepherd(s)) return "shepherd";
+  if (isSentinel(s)) return "sentinel";
+  if (s.kind === "SYNC" || /^sync\b/i.test(String(s.role || ""))) return "sync";
+  const r = /\b(planner|groomer|retro)\b/i.exec(String(s.role || ""));
+  return r ? r[1].toLowerCase() : "worker";
+}
+/** A STOP AT value resolved to k with `firstK` as the start; null when it does not parse. Pure. */
+export function stopAtK(stopAt, firstK) {
+  const m = /^(start\+)?(\d+)k$/.exec(String(stopAt || "").trim());
+  return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
+}
+/** The STOP AT a role may carry: the spec's own when it resolves at or under autocompactK − marginK, else the role's
+ *  cap (a sentinel keeps its own absolute cap: sentinelStopProblem judges it, R10 C2). Pure given `ctx`. */
+export function fitStopAt(s, ctx = contextCaps()) {
+  const role = capRole(s);
+  const cap = ctx?.caps?.[role];
+  if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
+  const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
+  const k = stopAtK(s.stopAt, firstK);
+  if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
+  return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
@@ -767,7 +798,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
-    `STOP AT: ${s.stopAt}`,
+    `STOP AT: ${fitStopAt(s).stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
@@ -866,6 +897,16 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
+}
+
+/** #13310: the advisory for a hand-written brief whose STOP AT resolves past its role's cap (null when it fits). Advisory,
+ *  not a lint refusal: context-cap.py clamps a start+<N>k cap below autocompact anyway; render writes the fitted cap. Pure. */
+export function stopAtAdvice(text, ctx = contextCaps()) {
+  const t = String(text || ""), stop = STOP_AT_RE.exec(t);
+  if (!stop) return null;
+  const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
+  const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx);
+  return fit.fitted ? `STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;
 }
 
 /** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */
@@ -1183,6 +1224,8 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     try { text = read(rest[0]); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     const m = lintBrief(text, { now: now() });
     m.forEach((x) => log(`missing: ${x}`));
+    const adv = stopAtAdvice(text);
+    if (adv) log(`advisory: ${adv}`);
     log(m.length ? `= brief lint-refused — ${m.length} missing line(s)` : "= brief lint-ok");
     return m.length ? 1 : 0;
   }

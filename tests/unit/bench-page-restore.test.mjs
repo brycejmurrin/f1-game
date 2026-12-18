@@ -17,6 +17,9 @@ const SCRIPT = (() => {
   return m[1];
 })();
 
+// Same words bench.html offers and apex.race() documents for harness weather (#13077).
+const BENCH_RACE_WX = new Set(["dry", "wet", "rain"]);
+
 // Timers: short delays run on the next macrotask; measureIn's long bail timer never fires.
 const fastTimers = () => ({
   setTimeout: (f, d) => (d > 10000 ? 0 : setImmediate(f)),
@@ -41,7 +44,7 @@ function makeWin({ frameMs = 16, apex } = {}) {
   };
 }
 
-function loadPage(win) {
+function loadPage(win, { wx = "dry" } = {}) {
   const els = {};
   const el = (id) => (els[id] ||= {
     id, value: "", textContent: "", innerHTML: "", disabled: false, style: {},
@@ -50,7 +53,7 @@ function loadPage(win) {
   });
   Object.assign(el("track"), { value: "bahrain" });
   Object.assign(el("tod"), { value: "night" });
-  Object.assign(el("wx"), { value: "dry" });
+  Object.assign(el("wx"), { value: wx });
   Object.assign(el("secs"), { value: "3" });
   const ctx = vm.createContext(Object.assign({
     document: { getElementById: el },
@@ -71,9 +74,11 @@ function makeApex({ throwOnVerifyFor } = {}) {
                   godrayBase: 1, godrayLowBoost: 1, lampVolBase: 1, lampVolHaze: 1 };
   const initial = { ...store };
   let scale = 1, reads = 0, phaseWrites = 0;
+  let lastRaceWx = null;
   const apex = {
     info: () => ({ track: "bahrain" }),
-    race() {}, go() {}, jump() {}, aim() {}, snapCam() {}, setInput() {}, clearInput() {},
+    race(_track, _tod, wx) { lastRaceWx = wx; },
+    go() {}, jump() {}, aim() {}, snapCam() {}, setInput() {}, clearInput() {},
     probe: () => null, scan: () => [],
     perf: () => ({ tier: 0, scale, tierFloor: 0, userTier: 0, autoTier: 0, autoShed: 0, crashStrikes: 0, floorMs: 0 }),
     renderScale(s) { scale = s; },
@@ -89,8 +94,33 @@ function makeApex({ throwOnVerifyFor } = {}) {
       return { ...store };
     },
   };
-  return { apex, store, initial, scale: () => scale, reads: () => reads };
+  return { apex, store, initial, scale: () => scale, reads: () => reads, lastRaceWx: () => lastRaceWx };
 }
+
+test("#13077: #wx option values are the apex.race weather words the game uses", () => {
+  const block = HTML.match(/<select id="wx">[\s\S]*?<\/select>/);
+  assert.ok(block, "bench.html has #wx");
+  const values = [...block[0].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(values.length, "at least one weather option");
+  for (const v of values) assert.ok(BENCH_RACE_WX.has(v), `unexpected wx option ${v}`);
+  for (const v of BENCH_RACE_WX) assert.ok(values.includes(v), `missing wx option ${v}`);
+});
+
+test("#13077: exported env.wx matches the weather passed to apex.race", async () => {
+  const A = makeApex();
+  const win = makeWin({ apex: A.apex });
+  const page = loadPage(win, { wx: "rain" });
+  await page.run();
+  win.halt();
+  assert.equal(A.lastRaceWx(), "rain");
+  assert.equal(page.last().env.wx, "rain");
+});
+
+test("#13077: a saved clear weather restores to dry", () => {
+  const win = makeWin();
+  const page = loadPage(win, { wx: "clear" });
+  assert.equal(page.els.wx.value, "dry");
+});
 
 test("G051: a phase whose post-write verification throws still restores the tuner it mutated", async () => {
   const A = makeApex({ throwOnVerifyFor: "bloomMul" });

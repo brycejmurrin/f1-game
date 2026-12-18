@@ -15,6 +15,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      on its own line (the agent cards say so), else it is refused with the exact resend (never rewritten, #9348).
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
+     Unpushed work stays: no `git reset --hard <rev>` and no `git checkout -B` / `git switch -C` of the current branch
+     while it is ahead of its upstream (#13184 D1: a refused push, then a reset, dropped two units of work).
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
      forms through `gh api`, for every session; one exception: the orchestrator cancels a run with
      `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` (Bryce 2026-12-01). Never force-cancel.
@@ -389,12 +391,61 @@ def rule_commit(cmds):
         if sub == "push" and not has_help(args) and push_hits_deploy(args):
             refuse("git push to the deploy branch (%s): it lands by PR through the gate ruleset (AGENTS.md §Git branch & deploy). "
                    "Push your own branch with 'git push -u origin <branch>' and add 'land'." % DEPLOY_BRANCH)
+        ahead = discards_branch(sub, args, git_dir_arg(c.argv)) if sub in ("reset", "checkout", "switch") else 0
+        if ahead:
+            refuse("git %s would drop %d commit(s) this branch has not pushed (#13184 D1). Push them first ('git push -u origin "
+                   "<branch>'); a refused push is a denial to report, and the work is kept as a patch: post "
+                   "'git format-patch @{u}..' on the PR before anything else (skill steward references/denials.md)." % (sub, ahead))
         if sub == "push" and not has_help(args):
             why = push_unsafe(args)
             if why:
                 refuse("git push %s: never (AGENTS.md rule 12 and §Git branch & deploy: never force-push or --no-verify; .githooks/pre-push is the "
                        "push gate). Push your own branch plainly with 'git push -u origin <branch>'; a conflict is cured by "
                        "'node tools/ci/sync-pr.mjs <branch>', a merge commit, never a rewrite." % why)
+
+
+def git_dir_arg(argv):
+    """The directory a `git -C <dir>` runs in (relative to CWD), else CWD."""
+    d, i = CWD or os.getcwd(), 1
+    while i < len(argv) - 1 and argv[i].startswith("-"):   # git's global options only, never the subcommand's
+        if argv[i] == "-C":
+            d = os.path.join(d, argv[i + 1])
+        i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env") else 1
+    return d
+
+
+def git_out(cwd, *args):
+    try:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def discards_branch(sub, args, cwd):
+    """'git reset --hard <rev>' / 'git checkout -B <current>' / 'git switch -C <current>' while the current branch has
+    commits its upstream lacks: the count, else 0. No upstream, no branch or an unreadable repo reads 0 (the seatbelt
+    judges only what it can see)."""
+    if has_help(args):
+        return 0
+    if sub == "reset":
+        if "--hard" not in args:
+            return 0
+        revs = [a for a in args if not a.startswith("-") and a != "--"]
+        if not revs or revs[0] in ("HEAD", "@"):
+            return 0                                  # resets the tree to HEAD: no commit is lost
+    elif sub in ("checkout", "switch"):
+        flag = "-B" if sub == "checkout" else "-C"
+        long_flag = "--force-create" if sub == "switch" else None
+        names = [args[i + 1] for i, a in enumerate(args[:-1]) if a == flag or (long_flag and a == long_flag)]
+        names += [a.split("=", 1)[1] for a in args if long_flag and a.startswith(long_flag + "=")]
+        names += [a[2:] for a in args if a.startswith(flag) and len(a) > 2]
+        if not names or names[0] != git_out(cwd, "symbolic-ref", "--short", "-q", "HEAD"):
+            return 0                                  # another branch: the current one keeps its commits
+    else:
+        return 0
+    n = git_out(cwd, "rev-list", "--count", "@{u}..HEAD")
+    return int(n) if n and n.isdigit() else 0
 
 
 def push_unsafe(args):

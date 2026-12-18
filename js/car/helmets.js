@@ -372,7 +372,9 @@ const Helmets = (function () {
     const d = (key != null && generated(keyNum(String(key)), String(key))) ||
               (num != null && DESIGNS[num]) || generated(num == null ? 0 : num);
     if (!teamC || !d.alt || !near(d.base, teamC)) return d;
-    return { name: d.name, base: d.alt, alt: d.alt, visor: d.visor, zones: d.zones, generated: d.generated, shifted: true };
+    // The driver's own base becomes the accent: `alt` is the shell now, and a
+    // styled mark in the shell's colour paints nothing (#13097).
+    return { name: d.name, base: d.alt, alt: d.base, visor: d.visor, zones: d.zones, generated: d.generated, shifted: true };
   }
 
   /* THE PLAYER'S OWN LID. livery.helmetStyle repaints the helmet from two livery
