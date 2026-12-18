@@ -56,10 +56,22 @@
   .cs-liv-editor .tune-row[aria-disabled="true"] > :not([data-liv-why]) { opacity: 0.38; }
   .cs-liv-editor [data-liv-why] { display: block; flex-basis: 100%; font-size: var(--fs-2); line-height: 1.35; color: var(--dim); }
   /* The compact tier hides every .cs-opt-desc (carsetup.css), which on a phone also hid the two
-     lines that ANSWER an action: the UNDO / REDO / COMPARE status and the team-mark legibility
-     warning (audit D13). Section notes stay hidden for room; live feedback does not. */
+     lines that ANSWER an action: the UNDO / REDO / COMPARE status, the team-mark legibility
+     warning (audit D13), and the COLOUR PALETTE section note (#13405). Live feedback and
+     section copy stay visible; generic option hints stay hidden. */
   #cs-inner[data-density="compact"] .cs-liv-editor .cs-opt-desc[role="status"],
-  #cs-inner[data-density="compact"] .cs-liv-editor .cs-opt-desc[aria-live]:not([hidden]) { display: block; }
+  #cs-inner[data-density="compact"] .cs-liv-editor .cs-opt-desc[aria-live]:not([hidden]) {
+    display: block;
+  }
+  #cs-inner[data-density="compact"] .cs-liv-editor .cs-opt-desc[data-liv-section] { display: block; }
+  /* Section notes and palette chips stay in normal column flow (#13405). */
+  .cs-liv-editor [role="tabpanel"] > * { flex: 0 0 auto; }
+  .cs-liv-editor [role="tabpanel"] > .cs-liv-ed-row[data-liv-section="COLOUR PALETTE"] {
+    flex-direction: column; align-items: stretch; gap: calc(var(--gap) * 0.35);
+  }
+  .cs-liv-editor [role="tabpanel"] > .cs-liv-ed-row[data-liv-section="COLOUR PALETTE"] > :last-child {
+    flex: 0 0 auto; width: 100%;
+  }
   /* Car-area tabs (livery-design-editor.js, option B). The chip strip stays in view and scrolls
      sideways when the areas do not fit; CANCEL / SAVE stay pinned at the foot of the pane, in the
      flow, so the last row of an area scrolls clear of them. The swatch shrinks to a strip: on a

@@ -28,8 +28,9 @@ window.ScrollFade = (function () {
   // Hidden-scrollbar tab strips that clipped tabs with no cue (#11111): career
   // hub nav, Track Designer mode bar, livery car-area tabs. watch() tags them
   // [data-sf-strip] (css/components.css: wider sideways fade, no vertical axis).
+  // #13409: + the HTP/guide/history jump strips; a strip also reveals its current tab.
   const STRIPS = ['[data-career-part="nav"]', '#trackdesigner [data-role="mode-bar"] > .td-chips',
-    '.cs-liv-editor [role="tablist"]'];
+    '.cs-liv-editor [role="tablist"]', "#htp-contents", "#cg-contents", "#ch-contents"];
   const SEL = [
     ".pane", ".panel-scroll", ".scroll-y",
     ".dh-content",
@@ -43,7 +44,7 @@ window.ScrollFade = (function () {
     // scrolls when the door column outgrows a short / high-scale window.
     "#overlay", "#menu-buttons",
     // The circuit picker's flag strip and its toolbar: sideways scrollers.
-    "#sel-tracks", "#sel-track-filter", "#htp-contents", "#cg-contents", "#ch-contents",
+    "#sel-tracks", "#sel-track-filter",
     ".dh-tabs", ".dh-pick-years", "#pm-settings-index", ".lt-tabs", ".cs-tab-row",
     // Compact stacked garage flattens .cs-tab-row (display: contents); the
     // sideways scroller is #cs-tabs itself. Without this id the strip had no
@@ -77,6 +78,7 @@ window.ScrollFade = (function () {
   const styleCache = new WeakMap(); // el -> {gen, yOk, xOk, pr}, see measure()
   let styleGen = 0;
   const last = new WeakMap();  // last thumb written per element — see write()
+  const revealed = new WeakMap(); // strip -> current tab already revealed
 
   // READ ONLY. Never touch the DOM from here: measure() runs over every region
   // in one batch so the reads share a single layout, and write() applies the
@@ -122,6 +124,7 @@ window.ScrollFade = (function () {
     const scrollable = max > EDGE;
     const xScrollable = maxX > EDGE;
     return {
+      reveal: xScrollable ? reveal(el, trackW, maxX) : null,
       el, max, scrollable, top: el.scrollTop,
       // proportional height, floored so a very long list still has a visible grip
       thumb: scrollable ? Math.max(MIN_THUMB, Math.round(track * track / scrollH)) : 0,
@@ -134,9 +137,24 @@ window.ScrollFade = (function () {
     };
   }
 
+  // READ ONLY: the scrollLeft that centres a strip's aria-current tab when it is
+  // off-view or under a fade, once per tab node (a player's pan is not fought).
+  function reveal(el, trackW, maxX) {
+    if (!el.hasAttribute || !el.hasAttribute("data-sf-strip")) return null;
+    const cur = el.querySelector('[aria-current]:not([aria-current="false"])');
+    const er = el.getBoundingClientRect();
+    if (!cur || !er.width || revealed.get(el) === cur) return null;
+    revealed.set(el, cur);
+    const cr = cur.getBoundingClientRect(), pad = er.width * 0.12;
+    if (cr.left >= er.left + pad && cr.right <= er.right - pad) return null;
+    const to = el.scrollLeft + (cr.left + cr.width / 2 - er.left - er.width / 2) * trackW / er.width;
+    return Math.max(0, Math.min(maxX, Math.round(to)));
+  }
+
   // WRITE ONLY, from values measure() already read.
   function write(m) {
     const el = m.el;
+    if (m.reveal != null && m.reveal !== m.left) { el.scrollLeft = m.reveal; m.left = m.reveal; }
     el.classList.toggle("sf-t", m.scrollable && m.top > EDGE);
     el.classList.toggle("sf-b", m.scrollable && m.top < m.max - EDGE);
     el.classList.toggle("sf-l", m.xScrollable && m.left > EDGE);
@@ -286,7 +304,7 @@ window.ScrollFade = (function () {
     }
     if (dropped && contentMo) {
       contentMo.disconnect();
-      for (const el of watched) contentMo.observe(el, { childList: true, subtree: true });
+      for (const el of watched) observe(el);
     }
   }
   // The 120/400 ms repaints, one pair per settled root (null = the whole
@@ -324,7 +342,13 @@ window.ScrollFade = (function () {
     // Observe the scroller only — child RO storms on garage/select rebuilds;
     // contentMo already sees childList on the pane.
     if (ro) ro.observe(el);
-    if (contentMo) contentMo.observe(el, { childList: true, subtree: true });
+    if (contentMo) observe(el);
+  }
+  // A strip also hears aria-current (a tab change re-runs reveal()); panes do not.
+  function observe(el) {
+    contentMo.observe(el, el.hasAttribute && el.hasAttribute("data-sf-strip")
+      ? { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] }
+      : { childList: true, subtree: true });
   }
 
   function init() {

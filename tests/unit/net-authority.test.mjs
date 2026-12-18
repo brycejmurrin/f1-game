@@ -180,8 +180,10 @@ function fakeSession() {
     },
     // Like NetSession.sendEvent: a pre-serialised dataJson is what goes on the wire, so record that; `arg` keeps
     // the object the caller passed (#11875 m2 pins it is not a per-receiver copy).
-    sendEvent(t, d, json) { sent.push({ t, d: typeof json === "string" ? JSON.parse(json) : d, arg: d }); return true; },
-    sendState() { return true; },
+    // `refuse` models backpressure: NetSession.sendEvent/sendState return false when the channel is full (#13165 m5).
+    refuse: false,
+    sendEvent(t, d, json) { sent.push({ t, d: typeof json === "string" ? JSON.parse(json) : d, arg: d }); return !this.refuse; },
+    sendState() { return !this.refuse; },
     pump() { return true; },
     alive: () => true,
     lagMs: () => 0,
@@ -352,6 +354,24 @@ test("the per-peer events a host DOES own are still accepted from a guest", () =
   // wireId. sendersOwnDriver matches code OR driverId so a guest still scores.
   s.deliver("lap", { lap: 2, time: 91.2, code: "D1" });
   assert.equal(net.peerLaps().length, 1, "a guest still reports its own laps to the host");
+});
+
+test("reportLap and reportResult return false when the session refuses the send (#13165 m5)", () => {
+  // game.js reads these returns to know a lap or the classification reached nobody; a reporter that
+  // ignored the send result would claim delivery under backpressure. Host (per-session LAP with the
+  // epoch) and guest (broadcast) take different paths, so both are driven.
+  for (const role of ["host", "guest"]) {
+    const { net, s } = started(role);
+    const lap = { lap: 2, time: 91.2, best: 91.2, code: "D1" };
+    const rows = [{ d: "drv0", t: 90.1, lap: 3, classified: true, r: 0 }];
+    assert.equal(net.reportLap(lap), true, `${role}: an accepted LAP reports true`);
+    assert.equal(net.reportResult(rows), true, `${role}: an accepted RESULT reports true`);
+    s.refuse = true;
+    const before = s.sent.length;
+    assert.equal(net.reportLap(lap), false, `${role}: a refused LAP reports false`);
+    assert.equal(net.reportResult(rows), false, `${role}: a refused RESULT reports false`);
+    assert.equal(s.sent.length, before + 2, `${role}: both sends were attempted, then refused`);
+  }
 });
 
 // ---- QUALI / QLIVE: the driverId is bound to the sender ---------------------

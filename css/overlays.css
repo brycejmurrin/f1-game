@@ -1356,6 +1356,15 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
   }
   /* The race line shares the doors' row and never grows it: strong + detail,
      the objective and pit lines stay in the tray's own cards. */
+  /* The portrait bar hides here to save height; one compact PAUSED label in the
+     status cell matches the heading without repeating it in the race line (#13411). */
+  & #pm-race-context::before {
+    content: "PAUSED";
+    flex: 0 0 auto;
+    font-weight: 700; font-style: italic; letter-spacing: var(--ls-3); text-transform: uppercase;
+    font-size: max(calc(var(--fs-micro) * 0.92), var(--fs-floor));
+    color: var(--text);
+  }
   & #pm-race-context {
     grid-area: ctx; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center;
     gap: 0 var(--gap); padding-block: calc(var(--gap) / 3);

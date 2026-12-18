@@ -5,7 +5,7 @@ Choose the narrowest match. Check the gateway revision against the intended chec
 | Project task | Starting tool |
 |---|---|
 | [Launch the game locally](../../f1-run-game/SKILL.md) | Checkout driver or local server |
-| [Find JS definitions and callers](../../f1-code-nav/SKILL.md) | `lsp_definition`, `lsp_callers` |
+| [Find JS definitions and callers](../../f1-code-nav/SKILL.md) | `lsp {op}` definition, callers |
 | [Inspect JavaScript execution](../../f1-js-debugger/SKILL.md) | `debugger_node_test` |
 | [Survey an existing circuit](../../f1-survey-track/SKILL.md) | `apex_agent` |
 | [Inspect garage parts and liveries](../../f1-garage-parts-livery/SKILL.md) | `apex_garage_plan` |
