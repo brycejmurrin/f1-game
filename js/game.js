@@ -1228,6 +1228,8 @@ function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
 }
 function getTeamParts(teamId) {
+  const pre = setupTrialSession?.partsFor(teamId);   // a career PRE-SEASON TEST's new-era build, only while it runs (#13578)
+  if (pre) return pre;
   const c = careerFitted(teamId);
   if (c) return { ...c.fitted };   // a COPY: the garage edits it, and a conflicted save must not mutate the live build (#5044)
   return { ...Parts.getFactorySetup(Teams.LIST.find((t) => t.id === teamId)), ...store.get("parts." + partsOwner(teamId), {}) };   // unset = the works part
