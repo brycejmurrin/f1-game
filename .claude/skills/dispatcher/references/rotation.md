@@ -24,7 +24,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
-- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-091, #13441;
+- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-092, #13441;
   amends D-087): `STOP AT: compaction 2 (fallback start+100k)`, from `context.compactStop`, and $10 soft cost.
   Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
   `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
@@ -37,9 +37,9 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR shepherd:** no standing seat (D-089). A batch shepherd runs `STOP AT: start+100k` (the D-087 cap; its
-  `fleet-roles.json` `context` cap) and ends after one cycle, never rotates (skill `fleet`
-  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Event-driven pass).
+- **PR shepherd:** the standing gone-owner BACKUP (Bryce 2026-12-18 ~01:57Z, superseding D-089 R1): `STOP AT:
+  start+100k` on the inherited model; at it, rotate as skill `fleet`
+  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
 - **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-089; skill `fleet`
   [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
@@ -60,8 +60,7 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
    `brief.mjs orchestrator` prints, which is the successor's once its block lands. The STANDING sessions do: the
    block's `sentinel:` and `shepherd:` lines carry the live PR sentinel and PR shepherd forward, and once the
-   successor's block lands it sends `ORCH <its session id>` to the sentinel (`brief.mjs send sentinel`; a batch
-   shepherd, if one is live, too). After the
+   successor's block lands it sends `ORCH <its session id>` to both (`brief.mjs send sentinel|shepherd`). After the
    2026-12-14 06:04Z rotation both sent to the archived predecessor and #11863 / #11868 went unwatched (#11894).
    **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
    with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.

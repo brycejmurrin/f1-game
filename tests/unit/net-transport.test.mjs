@@ -227,6 +227,32 @@ test("RTC inbox pressure drops state snapshots, never reliable events", () => {
   }
 });
 
+test("iceRelayOnly in the store builds a relay-only PeerConnection; without it no policy is set (#13165 m4)", () => {
+  // The TURN test switch (localStorage apex26.iceRelayOnly = "true", ice.js relayOnly) only works if the
+  // PeerConnection is CONSTRUCTED with iceTransportPolicy "relay": set later, the browser ignores it.
+  const built = [];
+  class FakePC {
+    constructor(cfg) { built.push(cfg); this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new"; }
+    close() {}
+  }
+  global.RTCPeerConnection = FakePC;
+  try {
+    for (const [stored, policy] of [["true", "relay"], [null, undefined], ["false", undefined]]) {
+      global.localStorage = { getItem: (k) => (k === "apex26.iceRelayOnly" ? stored : null) };
+      const fresh = load("js/net/transport.js", "NetTransport");
+      built.length = 0;
+      const ep = fresh.rtc({ role: "guest" });
+      assert.ok(ep && built.length >= 1, "the endpoint built a PeerConnection");
+      assert.equal(built[0].iceTransportPolicy, policy, `iceRelayOnly=${stored} → iceTransportPolicy ${policy}`);
+      assert.ok(Array.isArray(built[0].iceServers), "iceServers ride the same construction");
+      ep.close();
+    }
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
 test("a guest adopts only the expected data-channel labels, once each (NP-7)", () => {
   class FakePC {
     constructor() { this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new"; }
