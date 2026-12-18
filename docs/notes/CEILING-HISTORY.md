@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #TBD (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
+## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
 
 `(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).
 `(tree) eagerCodeBytes` 4119967 → **4120147** (+180). Deliberate raise past the absorb: Object.freeze paths in `dev-flags.js`, `mat4.js`, and shipped check in `i18n.js` (#13511).
