@@ -51,8 +51,8 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `node tools/ci/brief.mjs lineage --sessions <file>` (every live session under ANY orchestrator in the block chain;
    `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
    `brief.mjs orchestrator` prints, which is the successor's once its block lands. The STANDING sessions do: the
-   block's `sentinel:` and `shepherd:` lines carry the live PR sentinel and PR shepherd forward, and once the
-   successor's block lands it sends `ORCH <its session id>` to both (`brief.mjs send sentinel|shepherd`). After the
+   block's `sentinel:` line carries the live PR sentinel forward, and once the
+   successor's block lands it sends `ORCH <its session id>` to it (`brief.mjs send sentinel`). After the
    2026-12-14 06:04Z rotation both sent to the archived predecessor and #11863 / #11868 went unwatched (#11894).
    **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
    with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.

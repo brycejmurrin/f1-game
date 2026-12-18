@@ -26,7 +26,7 @@ The host-neutral verbs of skills `dispatcher` and `fleet`, as Claude Code tools 
 
 - **Launch a session** = `create_session` (`brief.mjs render`, then the call; the orchestrator is the parent).
   **Read sessions** = `list_sessions` / `get_session` (agent `session-reader` digests them).
-- **Message a session** (a report line, a steer, `WATCH`, `REVIEW`, `SYNC`, `SHEPHERD cycle`) = `send_message` to the
+- **Message a session** (a report line, a steer, `WATCH`, `SYNC`) = `send_message` to the
   id `brief.mjs send <role>` prints.
 - **Ask or notify Bryce** = `AskUserQuestion` / `PushNotification`, the orchestrator only (D-076); a worker or fleet
   session calls neither.

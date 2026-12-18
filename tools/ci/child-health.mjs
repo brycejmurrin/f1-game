@@ -76,13 +76,15 @@
  * saved row, before the --blocks lineage filter (a sentinel need not be a child of the current orchestrator). A
  * recorded id the pages do not list is a reconciliation candidate. Verify it with get_session before routing WATCH.
  *
- * SENTINEL-IDLE / SHEPHERD-IDLE / SENTINEL-NONE / SHEPHERD-NONE (#10211: #10198 went red at 07:22Z with nobody watching; the sentinel
+ * SENTINEL-IDLE / SHEPHERD-IDLE / SENTINEL-NONE (#10211: #10198 went red at 07:22Z with nobody watching; the sentinel
  * had sat idle and disconnected since 07:05Z): roleLiveness over EVERY saved row (fleetRole's tag prefix, plus the
  * recorded sentinel ids). A sentinel or shepherd that is not archived or failed is IDLE when it is disconnected, or
  * when its last event (`updated_at`) is older than IDLE_MIN and no enabled trigger bound to it is pending (its
  * `send_later` safety net or routine; --triggers <saved list_triggers {enabled:true}>; without it the pending test
  * is unknown and the line says so). SENTINEL-NONE: no such sentinel at all (and no unlisted recorded id) while an
- * open ready `land` PR exists. Acts: skill fleet references/sentinel.md / shepherd.md §Launch.
+ * open ready `land` PR exists. Acts: skill fleet references/sentinel.md §Launch. The standing PR shepherd is retired
+ * (R10 C1, #13426): no SHEPHERD-NONE row; a leftover shepherd session that reads IDLE is archived, never relaunched,
+ * and review happens at ship time (ship-pr's review-line refusal; agent `shepherd-pass` on an ownerless green draft).
  *
  * SENTINEL-CTX / SHEPHERD-CTX (#12654: sentinel 23 sat at 180k of 300k, 8 h old and busy, so never IDLE): roleContext
  * reads each live fleet row's `context_usage` and flags it at or past CTX_AT, its STOP AT over the first turn.
@@ -420,36 +422,32 @@ const pendingFor = (id, triggers, now) => (triggers || []).some((t) => t && t.en
 
 /** #10211 A4/B3: the liveness of the standing roles. `rows`: every saved list_sessions row (not lineage-filtered);
  *  `triggers`: list_triggers rows or null (unknown); `recorded`: the recorded sentinel ids. Returns
- *  [{ kind: "SENTINEL-IDLE"|"SHEPHERD-IDLE"|"SENTINEL-NONE"|"SHEPHERD-NONE", id, why, next }]: SENTINEL-NONE while a land PR
- *  is open and no sentinel lives, SHEPHERD-NONE while a draft (the shepherd's candidates) is open and no shepherd lives
- *  (#10478). Pure. */
+ *  [{ kind: "SENTINEL-IDLE"|"SHEPHERD-IDLE"|"SENTINEL-NONE", id, why, next }]: SENTINEL-NONE while a land PR is open and
+ *  no sentinel lives. No shepherd is expected (R10 C1 retired it; #10478's SHEPHERD-NONE is gone): a live leftover one
+ *  that reads IDLE is archived, not woken. Pure. */
 export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), now = Date.now() } = {}) {
   const rec = new Set([...recorded].map(sessionKey));
   const out = [];
-  let sentinels = 0, shepherds = 0;
+  let sentinels = 0;
   for (const row of rows || []) {
     const role = rec.has(sessionKey(row?.id || "")) ? "Sentinel" : fleetRole(row);
     if (!role) continue;
     const death = sessionDeath(row);
     if (death === "archived" || death === "failed") continue;
     if (role === "Sentinel") sentinels++;
-    else shepherds++;
     const quiet = Math.floor((now - (Date.parse(row.updated_at || "") || now)) / 60000);
     let why = null;
     if (death === "disconnected") why = "disconnected";
     else if (quiet > IDLE_MIN && !pendingFor(row.id, triggers, now)) why = `quiet ${quiet} min, ${triggers ? "no pending send_later or routine" : "pending send_later unknown (pass --triggers)"}`;
     if (!why) continue;
-    const ref = fleetRef(role === "Sentinel" ? "sentinel" : "shepherd");
-    const wake = role === "Sentinel" ? "`WATCH #n` for each open land PR" : "`SHEPHERD cycle`";
-    out.push({ kind: `${role.toUpperCase()}-IDLE`, id: row.id, why, next: `send_message ${row.id} ${wake} (wakes it); no turn within 10 min → relaunch from ${ref} §Launch` });
+    out.push({ kind: `${role.toUpperCase()}-IDLE`, id: row.id, why, next: role === "Sentinel"
+      ? `send_message ${row.id} \`WATCH #n\` for each open land PR (wakes it); no turn within 10 min → relaunch from ${fleetRef("sentinel")} §Launch`
+      : `archive ${row.id}: the standing PR shepherd is retired (R10 C1); an ownerless green draft gets agent \`shepherd-pass\`` });
   }
   const land = (prs || []).filter((p) => !p.draft && p.state !== "closed" && labelNames(p).includes("land")).map((p) => `#${p.number}`);
   const unlisted = unlistedSentinel(rows, recorded);
   if (!sentinels && land.length) out.push({ kind: "SENTINEL-NONE", id: unlisted, why: `${land.length} open land PR${land.length === 1 ? "" : "s"}`,
     next: unlisted ? `verify recorded sentinel ${unlisted} with get_session; gone → launch one` : `launch a PR sentinel (${fleetRef("sentinel")} §Launch), SCOPE ${land.join(", ")}` });
-  const drafts = (prs || []).filter((p) => p.draft && p.state !== "closed").length;
-  if (!shepherds && drafts) out.push({ kind: "SHEPHERD-NONE", id: null, why: `${drafts} open draft${drafts === 1 ? "" : "s"}`,
-    next: `launch a PR shepherd (${fleetRef("shepherd")} §Launch)` });
   return out;
 }
 
@@ -578,8 +576,8 @@ or CI is red (--board, else a live pr-board read), plus UNOWNED-UNWATCHED: a rea
 watcher (--watching: the sentinel's list; else any live sentinel: tagged, or state.json's \`sentinel\` id, or the block's sentinel: line), plus UNOWNED-DEAD: any ready PR whose owner session is
 failed, disconnected or archived and unwatched. A dead child of unknown cause takes its hook's DEAD/CAP comment line
 (--reports, else one page of its PRs' comments). SENTINEL-IDLE / SHEPHERD-IDLE: a live sentinel or shepherd that is
-disconnected, or quiet over ${IDLE_MIN} min with no pending trigger (--triggers); SENTINEL-NONE: no sentinel while land PRs are open;
-SHEPHERD-NONE: no shepherd while drafts are open. SENTINEL-CTX / SHEPHERD-CTX: a live one whose context_usage is at or
+disconnected, or quiet over ${IDLE_MIN} min with no pending trigger (--triggers; a shepherd is retired, R10 C1: archive it);
+SENTINEL-NONE: no sentinel while land PRs are open (no shepherd is expected). SENTINEL-CTX / SHEPHERD-CTX: a live one whose context_usage is at or
 past its rotation mark (${CTX_AT.Sentinel / 1000}k / ${CTX_AT.Shepherd / 1000}k). ANCHOR-GONE (--blocks): the newest block's anchor or backup is archived,
 failed, disconnected or absent from the saved pages.
 Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED, UNOWNED-DEAD, SENTINEL-*, SHEPHERD-*, or ANCHOR-GONE, 2 bad args, 3 no token / API error.`;

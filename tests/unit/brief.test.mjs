@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SHEPHERD_RETIRED, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
@@ -1489,7 +1489,10 @@ test("watch <pr> reads one pull; an unreadable PR is exit 3", () => {
 // #10211 A6/B1/B2: the sentinel and reviewer launch specs live as JSON under ## Launch on their role page, skill fleet
 // references/sentinel.md and references/shepherd.md (design B, 2026-12-12); both render and lint clean. The reviewer gets its own protocol line (it ships, so it is no survey; it owns no PR, so no SHIP: line) and
 // keeps the inherited model; the sentinel launches on sonnet.
+// R10 C1 (#13426): the shepherd page lost its ## Launch spec at retirement; its last spec stays here as a fixture.
+const SHEPHERD_SPEC = Object.freeze({"kind": "TASK", "slug": "pr-shepherd", "role": "pr-shepherd", "readOnly": true, "owned": [], "model": "inherited", "ask": "Setup a message reviewer session that every 10 minutes it scans prs or gets them from you and it uses its subagents to review land and ship drafts", "askAt": "2026-12-10T07:10:00Z", "task": "Every 10 minutes while a draft is green (hourly otherwise, HOW 6) review the green open drafts (and each `REVIEW #n` the orchestrator sends) with read-only subagents and ship the good ones by lease transfer.", "scope": "open DRAFT PRs with a green draft run on their head; never a PROTECTED_CONFIG_PATH diff (review, message the orchestrator), never a `train` or `hold` PR", "state": "reviewed heads: scratch/reviewer/state.json (none yet)", "stopAndTell": "a classifier or hook denial, a head that moved under you, STOP AT", "forbidden": ["every repo source path", "the config-ok, ratchet-raise, hold and priority labels", "cancelling, re-running or dispatching an Actions run", "subscribe_pr_activity", "flipping or labelling a PR whose owner reads working"], "report": ["a SHEPHERD cycle line when something happened", "SHEPHERD-BLOCK", "NEEDS", "UNOWNED after each ship", "a denial", "you reach STOP AT (SHEPHERD rotate)"], "subagents": "pr-reviewer and finding-verifier, read-only, up to 4 in parallel per cycle", "stopAt": "start+160k", "tip": {"state": "green"}});
 const launchSpec = (page) => {
+  if (page === "shepherd") return { ...SHEPHERD_SPEC };
   const file = `fleet/references/${page}.md`;
   const text = fs.readFileSync(path.join(ROOT, ".claude/skills", file), "utf8");
   const m = /^## Launch\n[\s\S]*?```json\n([\s\S]*?)\n```/m.exec(text);
@@ -1499,7 +1502,7 @@ const launchSpec = (page) => {
 
 test("#10211: the fleet sentinel and shepherd §Launch specs render and lint clean", () => {
   const now = Date.parse("2026-12-10T09:00:00Z");
-  for (const [file, tag, model] of [["sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"], ["shepherd", "apex:task-pr-shepherd", "inherited (omit create_session model)"]]) {
+  for (const [file, tag, model] of [["sentinel", "apex:task-pr-sentinel", "sonnet (create_session model)"]]) {
     const spec = launchSpec(file);
     assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], file);
     const { brief, launch } = splitLaunch(renderBrief(spec));
@@ -2022,4 +2025,21 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
   assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+});
+
+// R10 C1/C4/C5 (#13426): the shepherd is retired, a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.
+test("R10: a pr-shepherd spec is refused; a groomer needs a #<n> drift scope; a retro STOP AT fits to start+100k", () => {
+  const now = Date.parse("2026-12-18T02:00:00Z");
+  assert.ok(specProblems(launchSpec("shepherd"), loadRoles(), { now }).includes(SHEPHERD_RETIRED));
+  const groom = { ...launchSpec("sentinel"), slug: "groom-r10", role: "groomer", env: "groomer", scope: "every ready issue" };
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "every ready issue" }).startsWith("a groomer's scope is the ready-sweep drift list"), true);
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "the ready queue" }) != null, true, "no #<n> named");
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "ready-sweep drift: #12001, #12002" }), null);
+  assert.equal(groomerScopeProblem({ role: "hunter", scope: "js/ai" }), null, "not a groomer");
+  assert.ok(specProblems(groom, loadRoles(), { now }).some((p) => /drift list/.test(p)));
+  const ctx = { autocompactK: 224, marginK: 20, firstTurnK: { retro: 100 }, caps: { retro: "start+100k" } };
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+104k" }, ctx).stopAt, "start+100k", "under the window but past the retro cap");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+170k" }, ctx).stopAt, "start+100k");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+80k" }, ctx).stopAt, "start+80k");
+  assert.equal(fitStopAt({ role: "hunter", stopAt: "start+104k" }, { ...ctx, firstTurnK: { worker: 100 }, caps: { worker: "start+100k" } }).stopAt, "start+104k", "a worker keeps the window rule");
 });
