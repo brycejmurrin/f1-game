@@ -480,8 +480,8 @@ test("lsp-hint.py (PostToolUse) names the apex-lsp call after a symbol search, a
   assert.ok(settings.PostToolUse.some(g => g.matcher === "Grep|Bash" && g.hooks.some(x => x.command.includes("lsp-hint.py"))), "registered PostToolUse Grep|Bash");
   assert.ok(!settings.PreToolUse.some(g => g.hooks.some(x => x.command.includes("lsp-hint.py"))), "never a PreToolUse guard: those block on failure");
   assert.equal(h.permissionDecision, undefined, "advisory: never decides the permission");
-  assert.match(h.additionalContext, /lsp_references \{symbol: "Tracks\.curvature"\}/);
-  assert.match(run({ tool_name: "Grep", tool_input: { pattern: "function\\s+forTeam" } }).additionalContext, /lsp_definition \{symbol: "forTeam"\}/);
+  assert.match(h.additionalContext, /lsp \{op: "references", symbol: "Tracks\.curvature"\}/);
+  assert.match(run({ tool_name: "Grep", tool_input: { pattern: "function\\s+forTeam" } }).additionalContext, /lsp \{op: "definition", symbol: "forTeam"\}/);
   assert.match(run({ tool_name: "Bash", tool_input: { command: "grep -rn \"Liveries\\.forTeam\" js | head" } }).additionalContext, /Liveries\.forTeam/);
   for (const quiet of [{ tool_name: "Grep", tool_input: { pattern: "TODO: fix" } }, { tool_name: "Grep", tool_input: { pattern: "wrapS" } },
     { tool_name: "Grep", tool_input: { pattern: "GameHud", path: "css" } }, { tool_name: "Bash", tool_input: { command: "git status" } }])
@@ -558,7 +558,7 @@ test("lsp-hint.py: builtins and lowercase heads stay quiet; option values are no
 
 // #6469 (Bryce's decision: A+B, 2026-11-25): code-hunter searched mostly with compound Bash (128 of 159 calls), and
 // only the first grep of a command was read. Every segment counts now; inside a subagent the hint names the exact call.
-test("lsp-hint.py: every segment of a compound command is read; a subagent gets the exact lsp_references call", () => {
+test("lsp-hint.py: every segment of a compound command is read; a subagent gets the exact lsp {op} call", () => {
   const hook = path.join(ROOT, ".claude/hooks/lsp-hint.py");
   const ctx = (command, extra = {}) => {
     const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, ...extra }), encoding: "utf8", env: { ...cleanEnv(), APEX_LSP_HINT: "" } });
@@ -567,14 +567,14 @@ test("lsp-hint.py: every segment of a compound command is read; a subagent gets 
   const sub = { agent_id: "a1", agent_type: "code-hunter" };
   // The named symbols, and (in a subagent) the exact MCP calls the line spells out.
   const named = (t) => t && t.slice(t.indexOf("`") + 1, t.indexOf("`", t.indexOf("`") + 1));
-  const calls = (t) => [...(t || "").matchAll(/mcp__apex-lsp__(lsp_\w+) \{symbol: "([^"]+)"\}/g)].map((m) => m[1] + " " + m[2]);
+  const calls = (t) => [...(t || "").matchAll(/mcp__apex-lsp__lsp \{op: "(\w+)", symbol: "([^"]+)"\}/g)].map((m) => m[1] + " " + m[2]);
   assert.deepEqual([
     named(ctx('grep -rn "TODO" docs; grep -rn GameHud js')),
     named(ctx("grep -n TURN x.txt && grep -rn GameHud js/ui | head")),
     named(ctx('ls js && grep -rn "foo bar" tools; rg -n Tracks.curvature js')),
   ], ["GameHud", "GameHud", "Tracks.curvature"], "a symbol grep after a text grep, after a grep outside js/, in the third segment");
   const both = ctx('cd /w && grep -rn GameHud js | head && grep -rn "function forTeam" js', sub);
-  assert.deepEqual(calls(both), ["lsp_references GameHud", "lsp_definition forTeam"], "subagent: one exact call per symbol");
+  assert.deepEqual(calls(both), ["references GameHud", "definition forTeam"], "subagent: one exact call per symbol");
   assert.equal(both.includes("`tools used:`"), true, "names the report line the call counts toward");
   assert.deepEqual(calls(ctx("grep -rn GameHud js")), [], "the main session keeps the short hint");
   for (const quiet of ["ps aux | grep Chrome; git log | grep Merge", 'grep -rn "the race" js/ui && grep -n TURN /root/x.txt', "cd js && ls | head"])
