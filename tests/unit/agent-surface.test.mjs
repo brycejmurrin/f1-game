@@ -47,6 +47,27 @@ test("wrap map names match tools/mcp/apex-tools-mcp.json", () => {
   assert.deepEqual(mapped, listed, "AGENT-SURFACE wrap table drifted from apex-tools-mcp.json");
 });
 
+// #13552 K11: every `apex_*` name the doc spells must be a registered tool. A
+// trailing `_` (from `apex_job_*`) is a family: some tool must start with it.
+function unregisteredApexNames(text, tools) {
+  const names = new Set(text.match(/\bapex_[a-z0-9_]+/g) || []);
+  return [...names].filter((n) => n.endsWith("_")
+    ? !tools.some((t) => t.startsWith(n))
+    : !tools.includes(n)).sort();
+}
+
+test("unregisteredApexNames flags a retired name and accepts a family glob", () => {
+  const tools = ["apex_job_start", "apex_status"];
+  assert.deepEqual(unregisteredApexNames("`apex_status`, `apex_job_*`, `apex_locations`", tools),
+    ["apex_locations"]);
+});
+
+test("docs/AGENT-SURFACE.md names no apex_* tool missing from apex-tools-mcp.json", () => {
+  const { tools } = JSON.parse(fs.readFileSync(CATALOG, "utf8"));
+  assert.deepEqual(unregisteredApexNames(fs.readFileSync(DOC, "utf8"), tools), [],
+    "retired apex_* names: delete them or name the CLI instead");
+});
+
 test("every wrap row has a real CLI (or built-in) and a real skill", () => {
   const doc = fs.readFileSync(DOC, "utf8");
   const wrap = parseTable(doc, "<!-- WRAP-MAP -->");
