@@ -1,0 +1,1 @@
+New: Adaptive assists can start first-time touch and tilt players on medium driving help, then step the help down after three clean laps or back up after two incidents, with a toast and a manual override in Driving Aids (#13580).

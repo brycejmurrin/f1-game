@@ -128,7 +128,7 @@ test("tick: off hides the box; on, it fills rows and never writes a car", () => 
   const rows = root.children;
   assert.equal(rows.length, R.ROWS);
   assert.equal(rows[1].children[1].textContent, "AHD");
-  assert.equal(rows[1].children[2].textContent, "-1.00", "60 m at 60 m/s");
+  assert.equal(rows[1].children[3].textContent, "-1.00", "60 m at 60 m/s");
   assert.equal(rows[1].children[0].textContent, "P1");
   assert.equal(rows[2].attrs["data-self"], "");
   assert.match(rows[1].attrs["aria-label"], /AHD, 1\.00 seconds ahead/);
@@ -138,19 +138,19 @@ test("tick: off hides the box; on, it fills rows and never writes a car", () => 
   p.speed = 60 / 12.6;
   G.vTop = () => 1;
   for (let i = 0; i < 60; i++) R.tick(G, p);
-  assert.equal(rows[1].children[2].textContent, "-12.6");
+  assert.equal(rows[1].children[3].textContent, "-12.6");
   G.hudPrefs = { ...G.hudPrefs, hudProfile: "broadcast" };
   R.tick(G, p);
-  assert.equal(rows[1].children[2].textContent, "-12.60");
+  assert.equal(rows[1].children[3].textContent, "-12.60");
   assert.match(rows[1].attrs["aria-label"], /12\.60 seconds ahead/);
   G.hudPrefs = { ...G.hudPrefs, hudProfile: "standard" };
   R.tick(G, p);
-  assert.equal(rows[1].children[2].textContent, "-12.6");
+  assert.equal(rows[1].children[3].textContent, "-12.6");
   // 9.949 and 9.951 both round to 995 hundredths; precision only drops at 9.995.
   for (const [sec, expected] of [[9.949, "-9.95"], [9.951, "-9.95"], [9.996, "-10.0"]]) {
     p.speed = 60 / sec;
     for (let i = 0; i < 60; i++) R.tick(G, p);
-    assert.equal(rows[1].children[2].textContent, expected);
+    assert.equal(rows[1].children[3].textContent, expected);
   }
   on = false;
   R.tick(G, p);
@@ -169,7 +169,7 @@ test("tick: off hides the box; on, it fills rows and never writes a car", () => 
   R.tick(G, p);
   R.fitRows();
   assert.deepEqual(visibleCodes(), ["AHD", "YOU", "BHD"], "refitting honors the detail preference");
-  assert.equal(rows[3].children[4].textContent, "+1L", "the closest lapping car keeps its road-order cue");
+  assert.equal(rows[3].children[5].textContent, "+1L", "the closest lapping car keeps its road-order cue");
   nearest = false;
   R.tick(G, p);
   assert.deepEqual(visibleCodes(), ["FAR", "AHD", "YOU", "BHD", "OUT"], "full detail restores the same row nodes");
