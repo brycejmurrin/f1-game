@@ -1450,6 +1450,9 @@ export const SOURCE_AFFECTED = [
   // to the flag runs GLX, so a three.js-WebGPU reload after the finish shipped
   // unseen. Any renderer, loop or vendored-library edit runs the unpinned spec.
   [/^(js\/render\/|js\/game\.js$|vendor\/)/, "tests/specs/shipped-defaults.spec.js"],
+  // TLX ON WEBGPU (#13546, Retro H1): the path Bryce plays (D-013) had no pre-merge boot; render-boot pins
+  // tlxForceGL under llvmpipe. The SwiftShader WebGPU boot runs on any three.js-backend or backend-picker edit.
+  [/^js\/render\/(three\/|gfx\.js$)/, "tests/specs/render-boot-webgpu.spec.js"],
   // ROUTED TO SPECS THAT DO NOT EXERCISE THEM (#5241 G4). js/fx/ goes to group `ui`, whose specs run the GLX pin and
   // assert no fx layer; the one spec that asserts one (M6: the skid batch after a driven slide, on the three.js path
   // players get) is tlx-probes in `gfx`. #5181 changed js/fx/skidmarks.js and ran 60 specs, not that one.
