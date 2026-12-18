@@ -1,6 +1,6 @@
 # Agent transcript review — the fleet day of 2026-12-03
 
-Kind: measurement · Re-measure-by: 2026-12-31
+Kind: measurement · Re-measure-by: 2027-01-15
 
 Bryce asked (2026-12-03T23:19Z): "Use one session that uses opus subagents to pull and deeply analyze Claude
 transcripts for the last 48 hours look at tool calls commands run prompts used where they got stuck or how we can
@@ -8,6 +8,21 @@ improve". He then widened it three times in this session: "Do more passes to loo
 as scripts, add more tools, skills fix prompts or encourage task lists", "Brainstorm and consider other lenses or gaps
 we should review additionally", and "Launch all". This note is the answer. Nothing outside this note was changed; no
 issue was filed (D-059: the orchestrator batches the ranked list). Tip at start: `d6ccdb20`.
+
+## Re-measure (2026-12-18)
+
+The 12-03 numbers below are NOT re-measured and stay as dated: they came from about 370 raw `list_events` pages (97 MB)
+and 22 read-only Opus slices, which are not on disk in this container (`scratch/transcript-review/` was never
+committed), and a re-read of that corpus is a new multi-agent review, not a note refresh. Do not read any number below
+as current. What this container can re-measure from GitHub is the fleet's own queue and merge numbers (right column):
+
+| Finding | 12-03 value | 12-18 value | Status |
+|---|---|---|---|
+| 2 admission control: merges vs queue | ~5.4 merges/h, queue 18–28 | trains merged 464 cars in 65.5 h = 7.1 cars/h; 48 open `land` PRs; `land-stall.mjs` 23 stalls; see `MERGE-TRAIN-THROUGHPUT-2026-12-03.md` §Re-measure | re-measured; queue still deeper than the drain |
+| 1, 3–10 and the cost, wake, brief, tool-mix and denial tables | as below | not re-measured | needs a transcript re-read |
+| Retro tallies | n/a | the R10 retros (#13426, plan: issuecomment-7826364336) report 0 denials in all five lanes, shepherd 0 ships for $16.84, sentinel $32 on cache reads, orchestrator seat ~$17/h compacting every 8–20 min, 35 of 73 `@skill` tags wrong | cited from #13426, not measured here |
+
+Re-measure-by moved to 2027-01-15 so the next measure is a full transcript pass.
 
 ## The answer in ten lines
 

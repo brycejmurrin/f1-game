@@ -1,6 +1,6 @@
 # Quarantine hygiene 2026-12-03: the expiry clock, the timings feed and eight re-run-hidden reds
 
-Kind: measurement · Re-measure-by: 2026-12-31 (re-scan `run_attempt>1` successes on ci.yml; the garage row expires 12-12)
+Kind: measurement · Re-measure-by: 2027-01-15 (re-scan `run_attempt>1` successes on ci.yml; the garage row expires 12-12)
 
 Worker task `quarantine-hygiene` for the CI and process review (`docs/notes/CI-PROCESS-REVIEW-2026-12-03.md`, PR
 #8353): row 2 and three next-in-line rows. Tree: deploy tip `85f2ecbf`.
@@ -46,3 +46,16 @@ No test was skipped and no tolerance changed.
 mtime 1796287862417 → 1796288278661). The assertion now runs `--help` under Node's permission model with every write
 denied (`--permission --allow-fs-read=*`): a write attempt throws `ERR_ACCESS_DENIED` in that process alone. A real
 scan run under the same flags exits 1 with `ERR_ACCESS_DENIED`, so the check still bites.
+
+## Re-measure (2026-12-18)
+
+- **Expiry clock (§1):** `tests/data/flaky-quarantine.json` now holds 1 row, `perf-boost-press-pipelines-gl.spec.js`
+  (since 2026-12-07, expires 2026-12-21). The garage row that expired 2026-12-12 is gone, so the deadline was enforced as
+  designed. Re-measured.
+- **`run_attempt>1` successes (the header's scan):** the newest 100 `ci.yml` runs (created since 2026-12-17; 662 exist) hold
+  0 runs with `run_attempt>1`, so 0 re-run-hidden reds in that sample. The older window and the 12-03 count of eight
+  were not re-scanned: the list API pages 100 runs at a time and this container did not walk the 12-11 to 12-17 range.
+  Partly re-measured.
+- **Spec-timings feed (§2), the eight reds (§3), the CLI race (§4):** not re-measured; they are fixes with no counter,
+  and the old values stand as dated.
+
