@@ -289,7 +289,7 @@ function loadBackendScripts(files, edges, opts) {
     return !settled;
   };
   // #13643: each await of a lazy load writes one Log line, so a load that never settles names its stage.
-  const step = (src, w) => { if (typeof Log !== "undefined") Log.info("game", "lazy load " + src + " awaits " + w); };
+  const step = (src, w) => { if (typeof Log !== "undefined" && Log.info) Log.info("game", "lazy load " + src + " awaits " + w); };
   const injectFile = async (src) => {
     step(src, "the worker check");
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.prepareLazyLoad && !(await UpdateCheck.prepareLazyLoad(generationScope))) return false;

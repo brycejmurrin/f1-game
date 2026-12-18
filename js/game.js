@@ -1987,7 +1987,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
   // already await ensureScenery; these gates cover a direct stepped load and
   // race the in-flight memos so a meta stub / missing TrackBuildProps never
   // reaches Tracks.buildPaced. aw: one Log line per await (#13643), so a stall names it.
-  const aw = (w) => Log.info("track", "stepped build " + idx + " awaits " + w);
+  const aw = (w) => typeof Log !== "undefined" && Log.info && Log.info("track", "stepped build " + idx + " awaits " + w);
   aw("ensureCircuit+ensureTrackBuild"); await Promise.all([ensureCircuit(idx), ensureTrackBuild()]);
   if (!live()) return false;
   const def = Tracks.LIST[idx], sessionDark = sessionDarkFor(def), wantSlots = fieldSize();
@@ -2556,12 +2556,12 @@ async function startRaceBody() {
   if (stale()) return false;
   rlap("scenery");
   // #13643: one Log line per await, so awaitTrackBuild's STALLED message names the one that never settled.
-  const aw = (w) => Log.info("race", "race start awaits " + w);
+  const aw = (w) => typeof Log !== "undefined" && Log.info && Log.info("race", "race start awaits " + w);
   aw("ensureRaceSession"); let sessionOk = await ensureRaceSession(); aw("ensureResultsSheet"); const a = LoadingScreen.failed; while (!sessionOk && !stale() && await a() === "retry") sessionOk = await ensureRaceSession(); if (sessionOk) { let rs; do rs = await lazyBundles.ensureResultsSheet(); while (!rs && !stale() && await a() === "retry"); sessionOk = rs } if (stale()) return false;   // #2625 RETRY re-runs the load, BACK falls through; the results sheet uses the same card
   if (!sessionOk) { loadingScreen.stop(); quitToMenu(); announce("RACE MODULES FAILED TO LOAD — RETRY", 3, "info"); return false; }   // the stubs have no retirements or pit stops, and TT data would be lost silently
   aw("ensureAudio"); await ensureAudio(); if (stale()) return false; aw("ensureCareerBody");   // LAZY_AUDIO before startEngine; a failed results sheet already quit above
   if (Career.inCareer() && (!(await ensureCareerBody()) || stale()) && (stale() || (loadingScreen.stop(), quitToMenu(), announce("CAREER MODULES FAILED TO LOAD — RETRY", 3, "info"), 1))) return false;   // LAZY_CAREER: era legality, AI setups and winter development; a silent skip would race the wrong rules
-  if (!window.LightPresets) { aw("ensureLightPresets"); await ensureLightPresets(); if (stale()) return false; }   // LAZY_RACE presets before the first applyRaceSettings: a late landing re-lit the race mid-session (false = default lighting; logged)
+  aw("ensureLightPresets"); if (!window.LightPresets) { await ensureLightPresets(); if (stale()) return false; }   // LAZY_RACE presets before the first applyRaceSettings: a late landing re-lit the race mid-session (false = default lighting; logged)
   radioVoice.prepare();   // the recorded voices download over the loading screen, not under the first line
   // Completed seasons are readable, never raceable (also guarded by award()).
   const careerSaveConflict = isCareer() && Career.conflicted();

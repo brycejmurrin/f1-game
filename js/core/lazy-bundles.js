@@ -60,7 +60,7 @@ async function loadRaceSessionSerial(opts) {
     const src = pending.splice(i, 1)[0];
     if (!first) await audioYieldToMain("task");
     first = false;
-    Log.info("race", "race-session loads " + src);   // #13643: a wedged load names its file
+    if (typeof Log !== "undefined" && Log.info) Log.info("race", "race-session loads " + src);   // #13643: a wedged load names its file
     if (!(await loadBackendScripts([src], rs.edges, opts))) return false;
   }
   return true;
