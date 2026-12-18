@@ -176,6 +176,27 @@ test("CONTINUE skip clears celebration particles", () => {
   assert.equal(env.PodiumBeat.visible(), false);
 });
 
+test("ceremony skip from podium clears celebration particles", () => {
+  const env = boot();
+  const results = { hidden: true, dataset: {} };
+  const order = threeCars();
+  const G = {
+    session: "race", practice: false, player: order[0],
+    cars: order, els: { results }, netPlay: { active: () => false },
+    gfx: { isMobile: false }, cssCol: () => "#f00",
+    raceTimeOfDay: "day", track: { def: { night: false } },
+  };
+  const api = env.RaceCeremony.create(G, {
+    resultsCam: () => ({ reset() {}, live: () => false, onFlag() { return false; }, startPodium() { return true; } }),
+  });
+  api.start(order, {});
+  api.seek("podium");
+  assert.equal(api.status().phase, "podium");
+  assert.ok(env.Particles.count() > 0);
+  assert.equal(api.skip(), true);
+  assert.equal(env.Particles.count(), 0);
+});
+
 test("reduced motion skips celebration particles", () => {
   const env = boot({ TitleFx: { mode: () => "reduce" } });
   const { api } = startPodium(env, { raceTimeOfDay: "night" });
