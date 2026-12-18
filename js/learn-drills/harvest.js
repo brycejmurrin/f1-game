@@ -172,6 +172,7 @@ const HarvestDrill = (function () {
       id: "harvest", lesson: "brake-blend", title: "Monza Harvest Stop",
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "harvest", sample, score,
+      reps: { n: 8, pick: "best" },   // eight stops at the marker (one is ~6 s), scored by the best
       medals: MEDALS,
     });
   }
