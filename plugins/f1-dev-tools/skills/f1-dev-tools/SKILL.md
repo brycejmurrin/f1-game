@@ -26,8 +26,8 @@ separate `call debugger_*` clients. Do not launch another browser. Read the fres
 pause token after each step, resume before dependent browser actions, and detach
 when finished. This route inspects JavaScript; it is not GPU profiling.
 
-To find where a symbol is defined or used, ask the `apex-lsp` MCP (`lsp_definition`,
-`lsp_references`, `lsp_callers`, `lsp_outline` with `Name` or `Head.member`) before
+To find where a symbol is defined or used, ask the `apex-lsp` MCP (`lsp {op}` with
+`definition`, `references`, `callers` or `outline` and `Name` or `Head.member`) before
 grepping. The shell fallback for symbol lookup is
 `tools/mcp/lsp-mcp.sh def|refs|callers|outline <name>`.
 After an edit, pass a JavaScript file to `lsp_diagnostics` or

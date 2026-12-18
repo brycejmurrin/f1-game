@@ -181,7 +181,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   const go = (body, env, { getPr, draft = true } = {}) => {
     out.length = 0;
     const fixture = shipFixture({ draft, body });
-    return ship(["--pr", "7", "--apply", "--unsubscribed"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
+    return ship(["--pr", "7", "--apply", "--unsubscribed"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }), getFiles: () => ({ json: [] }),
       getPr: getPr || fixture.getPr, getReceipt: fixture.getReceipt, getComments: () => ({ json: [] }),
       flip: (n) => { acts.push(["flip", n]); fixture.update({ draft: false }); return { json: null }; }, label: (n) => (acts.push(["land", n]), { json: [] }), env });
   };
@@ -225,7 +225,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   assert.deepEqual(applyOwnerRefusal(7, OWNED, "cloud:session_01ME"), []);
   assert.deepEqual(applyOwnerRefusal(7, OWNED.replace("cloud:session_01ME", "claude-cloud:cse_01ME"), "cloud:session_01ME"), []);
   acts.length = 0;
-  assert.equal(ship(["--pr", "7"], { run: () => 0, log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }),
+  assert.equal(ship(["--pr", "7"], { run: () => 0, log: () => {}, closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }),
     getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: {} }), 0, "plain ship-pr (no --apply) needs no owner");
   assert.deepEqual(acts, []);
 });
@@ -235,7 +235,7 @@ test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the 
   const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply", "--unsubscribed"]) => {
     const fixture = shipFixture(pr);
     out.length = 0;
-    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt, getComments: () => ({ json: [] }),
+    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt, getComments: () => ({ json: [] }),
       flip: (n) => { acts.push(["flip", n]); fixture.update({ draft: false }); return { json: null }; }, label: (n) => (acts.push(["land", n]), { json: [] }), env: ME });
   };
   assert.equal(go(1), 1);
@@ -268,7 +268,7 @@ test("ship-pr --apply refuses without --unsubscribed before anything runs; a ref
     const fixture = shipFixture();
     out.length = 0;
     return ship(argv, { run: () => (acts.push("gate"), code), log: (l) => out.push(l),
-      closing: () => (acts.push("closing"), { ok: true, lines: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt,
+      closing: () => (acts.push("closing"), { ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: fixture.getPr, getReceipt: fixture.getReceipt,
       getComments: () => ({ json: [] }), flip: () => { acts.push("flip"); fixture.update({ draft: false }); return {}; }, label: () => (acts.push("land"), {}), env: ME });
   };
   assert.equal(go(["--pr", "7", "--apply"]), 1);
@@ -304,7 +304,7 @@ test("ship-pr prints each host's own ready route; --apply is offered on Claude o
     assert.equal(lines[3].split(" (it refuses here)")[0], "--apply is Claude-cloud only");
   }
   const out = [];
-  const plain = (env) => { out.length = 0; ship(["--pr", "7"], { run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }), getComments: () => ({ json: [] }), env }); return out; };
+  const plain = (env) => { out.length = 0; ship(["--pr", "7"], { run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }), getComments: () => ({ json: [] }), env }); return out; };
   assert.deepEqual(plain({ CURSOR_AGENT: "1" }), cursor, "a passing ship on Cursor prints Cursor's route");
   assert.deepEqual(plain(ME), claude);
   const ownedCursor = OWNED.replace("cloud:session_01ME", "cursor:bc-01234567-89ab-cdef-0123-456789abcdef");
@@ -318,7 +318,7 @@ test("ship-pr: ready-gate not-draft on an already-ready PR prints add land only 
   const deps = (prJson, code) => ({
     run: () => code,
     log: (l) => out.push(l),
-    closing: () => ({ ok: true, lines: [] }),
+    closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }),
     getPr: () => ({ json: prJson }),
     getComments: () => ({ json: [] }),
     env: { CURSOR_AGENT: "1" },
@@ -356,7 +356,7 @@ test("ship-pr rechecks adoption, the head, Plan and owner before each write", ()
     const writes = [];
     const fixture = shipFixture(variant.initial);
     const result = ship(["--pr", "7", "--apply", "--unsubscribed"], {
-      closing: () => ({ ok: true }), log: () => {}, env: ME, getPr: fixture.getPr,
+      closing: () => ({ ok: true }), getFiles: () => ({ json: [] }), log: () => {}, env: ME, getPr: fixture.getPr,
       getComments: () => (writes.length ? variant.finalComments : variant.initialComments) ?? { json: [] },
       getReceipt: (n) => ({ ...fixture.getReceipt(n), ...variant.receipt }),
       run: () => { writes.push("gate"); fixture.update(variant.afterGate); return 0; },
@@ -744,7 +744,7 @@ function handoffFixture(initial = {}, { afterLand, afterPatch, patchError } = {}
   const receipt = { kind: "ready", head: H_HEAD, planHash: planHash(pr.body), ok: true };
   const patches = [], acts = [], out = [], comments = [];
   const deps = {
-    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: comments }),
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getComments: () => ({ json: comments }),
     getPr: () => ({ json: pr }), getReceipt: (n) => ({ ...receipt, pr: n, at: new Date().toISOString() }),
     flip: () => { acts.push("flip"); pr = { ...pr, draft: false }; return { json: null }; },
     label: () => {

@@ -13,7 +13,7 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | Role | Page | Launch tag |
 |---|---|---|
 | PR sentinel: watches shipped, ownerless and non-Claude-leased PRs, routes `RED` / `SENTINEL` lines | [`references/sentinel.md`](references/sentinel.md) | `apex:task-pr-sentinel[-k]` |
-| PR shepherd: event-driven, no standing seat (D-089): the orchestrator's `shepherd-pass` per green draft, or one batch session for 5+ | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
+| PR shepherd: the standing BACKUP that reviews and ships green drafts whose owner is gone (workers ship their own) | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
 | sync worker: the wave's one standing `SYNC <n>` session | [`references/sync.md`](references/sync.md) | `apex:sync-worker` |
 | planner: a read-only plan on a hunt staging issue | [`references/planner.md`](references/planner.md) | `apex:task-plan-…` |
 | hunter: a read-only bug or dead-code hunt on one slice | [`references/hunter.md`](references/hunter.md) | `apex:task-hunt-…` |
@@ -21,8 +21,8 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | retro: measures a window with `retro-stats.mjs`, one retro issue and report | [`references/retro.md`](references/retro.md) | `apex:task-retro-…` |
 | worker (`ISSUE`, `CONTINUE PR`, `DEPLOY-RED`) | skill `steward` §Lane | `apex:issue-<n>` |
 
-Agent `sentinel-pass` never stands in for the sentinel session; agent `shepherd-pass` IS the shepherd's usual form
-(D-089): skill `dispatcher` §Session or subagent.
+One-shot helpers inside the orchestrator's turn (agents `sentinel-pass`, `shepherd-pass`) never stand in for a
+session: skill `dispatcher` §Session or subagent.
 
 ## Session names
 
