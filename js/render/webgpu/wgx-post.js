@@ -19,6 +19,22 @@ const WGXPost = (function () {
       // without error scopes (the unit-test mock) keeps the sync-only path.
       const dev = core.device;
       const scoped = typeof dev.pushErrorScope === "function" && typeof dev.popErrorScope === "function";
+      // Not a boot gate: compile through createRenderPipelineAsync where the
+      // device has it (off the main thread) and commit the whole chain on
+      // resolve, pComposite LAST — until then the safe tonemap blit runs.
+      const asyncP = typeof dev.createRenderPipelineAsync === "function";
+      const mk = (desc) => asyncP ? dev.createRenderPipelineAsync(desc) : dev.createRenderPipeline(desc);
+      const fsPipe = (code, fmt, blend) => {
+        const mod = dev.createShaderModule({ code });
+        return mk({
+          layout: "auto",
+          vertex: { module: mod, entryPoint: "vs_main" },
+          fragment: { module: mod, entryPoint: "fs_main", targets: [blend ? { format: fmt, blend } : { format: fmt }] },
+          primitive: { topology: "triangle-list" },
+        });
+      };
+      const pipes = {};   // core name -> pipeline (sync) or its promise (async)
+      let built = true;
       if (scoped) dev.pushErrorScope("validation");
       try {
         core.pointSampler = core.device.createSampler({ addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
@@ -30,8 +46,8 @@ const WGXPost = (function () {
         // (2026-08-17, both lineages independently): "Attachment state of
         // [RenderPipeline] is not compatible", one invalid submit per frame,
         // black screen. Godray/blur already used core.POST_HDR_FORMAT.
-        core.pBloomDown = core.fsPipe(core.Post.BLOOM_DOWN, core.POST_HDR_FORMAT, null);
-        core.pBloomUp   = core.fsPipe(core.Post.BLOOM_UP,   core.POST_HDR_FORMAT, core.ADD_BLEND);   // additive accumulate
+        pipes.pBloomDown = fsPipe(core.Post.BLOOM_DOWN, core.POST_HDR_FORMAT, null);
+        pipes.pBloomUp   = fsPipe(core.Post.BLOOM_UP,   core.POST_HDR_FORMAT, core.ADD_BLEND);   // additive accumulate
         // SSAO samples a DEPTH texture — "auto" layout infers a *filtering*
         // sampler slot, which WebGPU rejects for depth. Build an explicit layout
         // with a non-filtering sampler (core.pointSampler is nearest = non-filtering).
@@ -42,7 +58,7 @@ const WGXPost = (function () {
             { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
           ] });
           const ssaoMod = core.device.createShaderModule({ code: core.Post.SSAO });
-          core.pSSAO = core.device.createRenderPipeline({
+          pipes.pSSAO = mk({
             layout: core.device.createPipelineLayout({ bindGroupLayouts: [ssaoG0] }),
             vertex: { module: ssaoMod, entryPoint: "vs_main" },
             fragment: { module: ssaoMod, entryPoint: "fs_main", targets: [{ format: core.SSAO_FORMAT }] },
@@ -62,7 +78,7 @@ const WGXPost = (function () {
             { binding: 4, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
           ] });
           const ssrMod = core.device.createShaderModule({ code: core.Post.SSR });
-          core.pSSR = core.device.createRenderPipeline({
+          pipes.pSSR = mk({
             layout: core.device.createPipelineLayout({ bindGroupLayouts: [ssrG0] }),
             vertex: { module: ssrMod, entryPoint: "vs_main" },
             fragment: { module: ssrMod, entryPoint: "fs_main", targets: [{ format: core.SCENE_FORMAT }] },
@@ -80,7 +96,7 @@ const WGXPost = (function () {
             { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
           ] });
           const grMod = core.device.createShaderModule({ code: core.Post.GODRAY });
-          core.pGodray = core.device.createRenderPipeline({
+          pipes.pGodray = mk({
             layout: core.device.createPipelineLayout({ bindGroupLayouts: [grG0] }),
             vertex: { module: grMod, entryPoint: "vs_main" },
             fragment: { module: grMod, entryPoint: "fs_main", targets: [{ format: core.POST_HDR_FORMAT }] },
@@ -107,24 +123,24 @@ const WGXPost = (function () {
           // SSAO (r8) and god-ray (hdr) are two pipelines over one module.
           // Compiling BLUR twice parsed the same WGSL for both targets.
           const blurMod = core.device.createShaderModule({ code: core.Post.BLUR });
-          const blurPipe = (fmt) => core.device.createRenderPipeline({
+          const blurPipe = (fmt) => mk({
             layout: blurPL,
             vertex: { module: blurMod, entryPoint: "vs_main" },
             fragment: { module: blurMod, entryPoint: "fs_main", targets: [{ format: fmt }] },
             primitive: { topology: "triangle-list" },
           });
-          core.pBlur = blurPipe(core.SSAO_FORMAT);
-          core.pBlurHDR = blurPipe(core.POST_HDR_FORMAT);
+          pipes.pBlur = blurPipe(core.SSAO_FORMAT);
+          pipes.pBlurHDR = blurPipe(core.POST_HDR_FORMAT);
           core._blurBGL = blurBGL;
           core._blurStride = BLUR_STRIDE;
           core._blurSlots = BLUR_SLOTS;
         }
-        core.pComposite = core.fsPipe(core.Post.COMPOSITE, core.LDR_FORMAT,    null);
-        core.pFXAA      = core.fsPipe(core.Post.FXAA,       core.presentFormat, null);
+        pipes.pComposite = fsPipe(core.Post.COMPOSITE, core.LDR_FORMAT,    null);
+        pipes.pFXAA      = fsPipe(core.Post.FXAA,       core.presentFormat, null);
         // Hardware swapchain is often bgra8unorm; aaTex is always rgba8 LDR.
         // FXAA writing the SGSR intermediate needs a matching LDR pipeline.
-        core.pFXAALdr   = (core.presentFormat !== core.LDR_FORMAT)
-          ? core.fsPipe(core.Post.FXAA, core.LDR_FORMAT, null) : core.pFXAA;
+        pipes.pFXAALdr  = (core.presentFormat !== core.LDR_FORMAT)
+          ? fsPipe(core.Post.FXAA, core.LDR_FORMAT, null) : pipes.pFXAA;
         makeBuffer("ssaoUBO", core.Post.SSAO_UNIFORM_BYTES);
         makeBuffer("blurUBO", BLUR_STRIDE * BLUR_SLOTS);
         makeBuffer("godrayUBO", core.Post.GODRAY_UNIFORM_BYTES);
@@ -133,6 +149,7 @@ const WGXPost = (function () {
         if (!core.WGX_LITE) makeBuffer("ssrUBO", core.Post.SSR_UNIFORM_BYTES);
         Object.assign(core, buffers);
       } catch (e) {
+        built = false;
         for (const buffer of Object.values(buffers)) { try { buffer.destroy(); } catch (_) { /* continue rollback */ } }
         core.pComposite = null;   // ensureTargets stays inert
         if (!postFailureLogged) {
@@ -140,17 +157,44 @@ const WGXPost = (function () {
           Log.warn("gfx", "WGX post construction failed: " + ((e && e.message) || e));
         }
       }
-      if (scoped) {
-        dev.popErrorScope().then((err) => {
-          if (!err || core.device !== dev) return;
-          for (const buffer of Object.values(buffers)) { try { buffer.destroy(); } catch (_) { /* rollback */ } }
-          core.pComposite = null;   // fail closed: ensureTargets stays inert
-          if (!postFailureLogged) {
-            postFailureLogged = true;
-            Log.warn("gfx", "WGX post validation failed: " + (err.message || err));
-          }
-        }, () => { /* device lost: nothing to close */ });
+      const fail = (why) => {
+        for (const buffer of Object.values(buffers)) { try { buffer.destroy(); } catch (_) { /* rollback */ } }
+        core.pComposite = null;   // fail closed: ensureTargets stays inert
+        if (!postFailureLogged) {
+          postFailureLogged = true;
+          Log.warn("gfx", "WGX post validation failed: " + why);
+        }
+      };
+      // pComposite last: it is the one flag ensureTargets / present read.
+      const commit = (r) => {
+        const names = Object.keys(r).filter((k) => k !== "pComposite");
+        for (const k of names) core[k] = r[k];
+        core.pComposite = r.pComposite;
+      };
+      const pop = scoped ? dev.popErrorScope() : null;
+      if (!built) { if (pop) pop.catch(() => { /* already failed */ }); return; }
+      if (!asyncP) {
+        commit(pipes);
+        if (pop) {
+          pop.then((err) => {
+            if (err && core.device === dev) fail(err.message || err);
+          }, () => { /* device lost: nothing to close */ });
+        }
+        return;
       }
+      const names = Object.keys(pipes);
+      Promise.all([pop ? pop.catch(() => null) : null, Promise.all(names.map((k) => pipes[k]))]).then(([err, list]) => {
+        if (core.device !== dev || core.lost) { fail("device replaced while it compiled"); return; }
+        if (err) { fail(err.message || err); return; }
+        const r = {};
+        names.forEach((k, j) => { r[k] = list[j]; });
+        commit(r);
+        if (core.onPostReady) core.onPostReady();
+      }, (e) => {
+        if (core.device !== dev) return;
+        if (core.onPipeRejected) core.onPipeRejected("post", e);
+        fail((e && e.message) || e);
+      });
     }
     function _retireSpatial(buffer) {
       if (!buffer) return;

@@ -38,7 +38,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { api, githubBody } from "./github-api.mjs";
-import { FOOTER_HOSTS, bodyRefusal, footerFor, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { FOOTER_HOSTS, bodyRefusal, footerFor, ownerKey, ownerWriteRefusal, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 import { spawnSync } from "node:child_process";
 import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS, standDown } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
@@ -77,6 +77,9 @@ CLOSE (an issue or PR; the comment first, then one PATCH of state + state_reason
   node tools/ci/gh-body.mjs --close 7 [--reason completed|not_planned] [--comment-file <abs path>] [--dry-run]
 RELEASE (your own lease, at a park with code left; refuses another owner's or a land PR's):
   node tools/ci/gh-body.mjs --release --pr 7 [--owner <host:id>] [--why <text>] [--dry-run]   owner: released, then the releases PR comment
+  node tools/ci/gh-body.mjs --release --pr 7 --owner-archived <session_id>   the lease owner releases over a newer
+    adopt whose session never wrote its lease and get_session reads archived (#13628); then --adopt at the new head
+  An owner is written as cloud:session_<id>: a bare Claude id gains session_, a truncated one (claude:01…) is refused
   --adopt and --release take --footer <claude|cursor|codex|grok>: the host named in the comment footer (default claude, #10801)`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
@@ -229,6 +232,9 @@ export function applyOp(body, op, value, extra = {}) {
     const field = m[1].toLowerCase() === "owner"
       ? m[2].replace(/^(?:(?:landing|released)[ \t]+)?(\S+)/i, (value, owner) => value.slice(0, -owner.length) + ownerKey(owner))
       : m[2];
+    const ownerTok = m[1].toLowerCase() === "owner" ? /^(?:(?:landing|released)[ \t]+)?(\S+)/i.exec(field)?.[1] : null;
+    const badOwner = ownerTok ? ownerWriteRefusal(ownerTok) : null;
+    if (badOwner) return { error: `set: ${badOwner}` };
     const line = `${m[1]}: ${field}`;
     if (hits.length === 1) return done(hits[0], line);
     const close = tags.findIndex((t) => t.handoffClose);
@@ -282,9 +288,12 @@ export function applyOp(body, op, value, extra = {}) {
       .map((l) => l.replace(/\r$/, "").replace(/^owner:[ \t]*/i, "").replace(/\s+until\s+\S+(\s.*)?$/, "").trim());
     if (cur.length > 1) return { error: `lease: ${cur.length} \`owner:\` lines in the handoff block` };
     const held = cur[0] && !/^(-|none\b|released\b|<)/i.test(cur[0]) ? cur[0] : "";
-    const owner = String(extra.owner || "").trim() || held;
+    // #13628: normalize on write (a bare Claude id gains session_), then refuse a Claude owner that still names none.
+    const owner = ownerKey(String(extra.owner || "").trim() || held);
     if (!owner) return { error: "lease: the Hand-off block has no owner to keep; add --owner <host:id>" };
     if (/\suntil\s/.test(` ${owner} `) || !/\S:\S/.test(owner)) return { error: `lease: expected an owner like cloud:session_…, got ${JSON.stringify(owner)}` };
+    const bad = ownerWriteRefusal(owner);
+    if (bad) return { error: `lease: ${bad}` };
     return applyOp(body, "set", `owner: ${owner} until ${new Date(extra.now + mins * 60000).toISOString().slice(0, 16)}Z`);
   }
   if (op === "prepend") {
@@ -534,6 +543,9 @@ const ADOPT_LABEL_NEXT = {
 const redReasonOf = (marker) => { try { return marker?.[4] ? decodeURIComponent(marker[4]) : null; } catch { return null; } };
 
 const RELEASE_OWNER_RE = /^releases PR #(\d+) — (\S+)/;
+/** An `--owner-archived` id after ownerKey: a Claude cloud session under any host spelling, or none (#13628: a bare
+ *  `01…` id normalizes into this shape first). */
+const ARCHIVED_ID = /^(?:(?:cloud|claude|claude-code|claude-cloud):)?session_\w+$/i;
 
 /** The owner named on the newest `releases PR #<n> — <owner>` comment, else null. */
 function newestReleaseOwner(comments, number) {
@@ -626,6 +638,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
   const n = v["--pr"], dur = seq.findLast((s) => s.name === "--lease")?.value || "4h";
   const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
   if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --adopt needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
+  if (ownerWriteRefusal(owner)) return log(`gh-body: --adopt ${ownerWriteRefusal(owner)}. Nothing written.`), 1;
   const r = get("pulls", n);
   if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
   const cur = githubBody(r.json);
@@ -645,7 +658,7 @@ export function adoptMain(v, seq, { get, patch, comments, post, log, now, self, 
     headAt = hc.json?.commit?.committer?.date || null;
   }
   const archived = v["--owner-archived"] ?? null;
-  if (archived !== null && (!/^(?:cloud:|claude:)?(?:cse|session)_\w+$/i.test(archived) || !sameOwner(leaseOwnerKey(archived), leaseOwnerKey(held)))) {
+  if (archived !== null && (!ARCHIVED_ID.test(ownerKey(archived)) ||!sameOwner(leaseOwnerKey(archived), leaseOwnerKey(held)))) {
     return log(`gh-body: --owner-archived ${archived} is not the lease's owner (${held}); it voids only that cloud session's lease. Nothing written.`), 1;
   }
   let chk = adoptCheck({ body: cur, labels, comments: c.json, number: n, self: owner, headAt, ownerArchived: archived }, now());
@@ -828,6 +841,9 @@ export function releaseMain(v, seq, { get, patch, comments, post, log, self, hos
   const n = v["--pr"], why = String(seq.findLast((s) => s.name === "--why")?.value || "").trim().replace(/\s+/g, " ");
   const owner = ownerKey(seq.findLast((s) => s.name === "--owner")?.value || self() || "");
   if (!/^[a-z][a-z-]*:\S+$/i.test(owner)) return log(`gh-body: --release needs an owner like cloud:session_…; pass --owner <host:id> (got ${JSON.stringify(owner)})`), 1;
+  if (ownerWriteRefusal(owner)) return log(`gh-body: --release ${ownerWriteRefusal(owner)}. Nothing written.`), 1;
+  const archived = v["--owner-archived"] ?? null;
+  if (archived !== null && !ARCHIVED_ID.test(ownerKey(archived))) return log(`gh-body: --owner-archived ${archived} is not a Claude cloud session id. Nothing written.`), 1;
   const r = get("pulls", n);
   if (r.error) return log(`gh-body: reading #${n} failed: ${r.error}`), 3;
   const cur = githubBody(r.json);
@@ -841,14 +857,30 @@ export function releaseMain(v, seq, { get, patch, comments, post, log, self, hos
   if (word === "landing") return log(`gh-body: refused: PR #${n} lease is landing (owner: ${held}); nothing written`), 1;
   if (!unowned && !sameOwner(key, owner)) return log(`gh-body: refused: PR #${n} is held by ${held}, not ${owner}; only its owner releases. Nothing written.`), 1;
   const last = ownerEvents(c.json, n).at(-1);
-  if (last?.kind === "adopt" && !sameOwner(leaseOwnerKey(last.session), owner)) {
-    return log(`gh-body: refused: ${last.session} adopted PR #${n} after this lease; only it releases. Nothing written.`), 1;
+  // #13628 (#13625 deadlock): an adopt whose session never wrote its lease, and which the caller's get_session read
+  // archived, is void: the lease owner (checked above) may release over it. Only the named adopter's adopt is voided,
+  // and only with a lease this caller holds: nothing here takes a lease from anyone.
+  let voided = null;
+  if (archived !== null) {
+    if (unowned) return log(`gh-body: refused: --owner-archived voids a stale adopt only for the lease's own owner, and PR #${n} has none. Nothing written.`), 1;
+    if (last?.kind !== "adopt" || !sameOwner(leaseOwnerKey(last.session), leaseOwnerKey(archived))) {
+      return log(`gh-body: refused: --owner-archived ${archived} is not the newest adopter of PR #${n} (${last?.kind === "adopt" ? last.session : `newest owner act: ${last?.kind || "none"}`}). Nothing written.`), 1;
+    }
+    if (sameOwner(leaseOwnerKey(last.session), owner)) return log(`gh-body: refused: --owner-archived names this session (${owner}). Nothing written.`), 1;
+    voided = last.session;
+    log(`gh-body: #${n} adopt by ${last.session} void: archived (get_session, read by the lease owner ${owner}) and it never wrote its lease`);
+  }
+  if (last?.kind === "adopt" && !voided && !sameOwner(leaseOwnerKey(last.session), owner)) {
+    const hint = /^cloud:/i.test(leaseOwnerKey(last.session))
+      ? ` If get_session reads it archived: node tools/ci/gh-body.mjs --release --pr ${n} --owner-archived ${leaseOwnerKey(last.session).slice(6)}` : "";
+    return log(`gh-body: refused: ${last.session} adopted PR #${n} after this lease; only it releases. Nothing written.${hint}`), 1;
   }
   const res = applyOp(cur, "set", `owner: released ${owner}`);
   if (res.error) return log(`gh-body refused (#${n}, nothing written): ${res.error}`), 1;
   const body = res.body, comment = last?.kind !== "release";
   if (body !== cur) log(`- ${res.change.was}\n+ ${res.change.now}`);
-  const line = `releases PR #${n} — ${owner}${why ? ` — ${why}` : ""}`;
+  const note = [why, voided && `adopt by ${leaseOwnerKey(voided)} void (archived, never leased)`].filter(Boolean).join("; ");
+  const line = `releases PR #${n} — ${owner}${note ? ` — ${note}` : ""}`;
   if (comment) log(`+ comment: ${line}`);
   if (dryRun) return log(`gh-body --dry-run: #${n} not written`), 0;
   if (body !== cur) {
@@ -1006,7 +1038,7 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
     return adoptMain(v, a.seq, { get, patch, comments, post, log, now, self, host, checks, statuses, commit, probeRuns, foreignGreen: a.flags.has("--foreign-green"), readyGate, pause });
   }
   if (a.flags.has("--foreign-green")) { log("gh-body: --foreign-green goes with --adopt"); return 1; }
-  if ("--owner-archived" in a.values) { log("gh-body: --owner-archived goes with --adopt"); return 1; }
+  if ("--owner-archived" in a.values && !a.flags.has("--release")) { log("gh-body: --owner-archived goes with --adopt or --release"); return 1; }
   if (a.flags.has("--stand-down")) return standDownMain(v, a.seq, { get, log });
   if (a.flags.has("--release")) return releaseMain(v, a.seq, { get, patch, comments, post, log, self, host, dryRun: a.flags.has("--dry-run"), pause });
   const plan = planOps(a.seq);

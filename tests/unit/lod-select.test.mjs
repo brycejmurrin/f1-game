@@ -316,6 +316,18 @@ test("LodKinds: trees band lod0 / procedural / lod1 / cull, the crowd figure / c
   assert.deepEqual(Array.from(crowd.match(rec("crowd-fig|0|1", new Float32Array(16)))), [0, 0]);
 });
 
+test("castsShadow: a coarse twin, a shadow:false kind (crowd) and a TLX crowd batch never cast; anything else does (#13714)", () => {
+  const { LodSelect } = loadPure();
+  assert.equal(LodSelect.KINDS.crowd.shadow, false);
+  assert.notEqual(LodSelect.KINDS.tree.shadow, false);
+  assert.equal(LodSelect.castsShadow(null), false);
+  assert.equal(LodSelect.castsShadow({}), true, "an unbanded batch casts");
+  assert.equal(LodSelect.castsShadow({ lod: { kind: "tree", band: 0 } }), true, "the fine tree twin casts");
+  assert.equal(LodSelect.castsShadow({ lod: { kind: "tree", band: 2 } }), false, "the coarse tree twin does not");
+  assert.equal(LodSelect.castsShadow({ lod: { kind: "crowd", band: 0 } }), false, "crowd figures do not");
+  assert.equal(LodSelect.castsShadow({ crowd: true }), false, "nor a TLX crowd batch with no lod (crowd3d under minDetail)");
+});
+
 test("attach: nothing below a kind's minDetail or for an undeclared batch; twins share one band record", () => {
   const { Frustum, LodSelect } = loadPure();
   const m = instances(), mk = () => ({ cells: Frustum.bucketInstances(m, N, BOX.pos, 72, 4) });
@@ -702,40 +714,45 @@ for (const perPass of [true, false]) {
 function twinPair(backend) {
   if (backend === "GLX") {
     const h = bootGlx(), mk = () => h.GLX.createInstancedBatch(BOX, mirRow(), null, { cellSize: 8, radius: 4 });
-    return { LS: h.sandbox.LodSelect, cull: h.GLX.cullInstances, planesOf: h.GLX.makeFrustumPlanes, fine: mk(), coarse: mk(), plain: mk() };
+    return { LS: h.sandbox.LodSelect, cull: h.GLX.cullInstances, planesOf: h.GLX.makeFrustumPlanes, fine: mk(), coarse: mk(), plain: mk(), crowd: mk() };
   }
   const { ctx, batch } = tlxRig({}, { m: mirRow(), cellSize: 8 });
   const mk = () => { const m = mirRow(); return { instances: MIR_N, visible: MIR_N, imesh: {}, srcMatrices: m, srcColors: null,
     packMatrices: new Float32Array(m.length), packColors: null, cells: ctx.Frustum.bucketInstances(m, MIR_N, BOX.pos, 8, 4) }; };
-  return { LS: ctx.LodSelect, cull: ctx.cull, planesOf: ctx.Frustum.makeFrustumPlanes, fine: batch, coarse: mk(), plain: mk() };
+  return { LS: ctx.LodSelect, cull: ctx.cull, planesOf: ctx.Frustum.makeFrustumPlanes, fine: batch, coarse: mk(), plain: mk(), crowd: mk() };
 }
 for (const backend of ["GLX", "TLX"]) {
-  test(`${backend} shadow pass: a fine/coarse tree twin pair casts only the fine batch (#10469)`, () => {
+  test(`${backend} shadow pass: a fine/coarse tree twin pair casts only the fine batch (#10469); a crowd batch casts nothing (#13714)`, () => {
     const r = twinPair(backend);
     const spec = (model, x) => ({ lod: { model, count: MIR_N, level: 1, ...x } });
     assert.equal(r.LS.attachOpts(r.fine, spec("mesh:pine_lod0", { twin: true })), "tree");
     assert.equal(r.LS.attachOpts(r.coarse, spec("mesh:pine_lod1", { coarse: true })), "tree");
+    assert.equal(r.LS.attachOpts(r.crowd, { lod: { model: "crowd-fig|0|1|1|0", count: MIR_N, level: 2 } }), "crowd");
     const planes = r.planesOf(MAIN_A.viewProj);
     const fineN = r.cull(r.fine, planes, { upload: false }), coarseN = r.cull(r.coarse, planes, { upload: false });
     assert.ok(fineN > 0 && coarseN === fineN, `the shadow cull itself keeps both twins' cells: ${fineN}/${coarseN}`);
 
     const sp = fs.readFileSync(path.join(ROOT, "js/render/shared/shadow-pass.js"), "utf8");
     const casts = [];
-    const ctx = vm.createContext({
+    const ctx = vm.createContext({ LodSelect: r.LS,
       _shPlanes: [0, 0, 0, 0, 0, 0].map(() => new Float32Array(4)), CULL_NO_UPLOAD: { upload: false }, CULL_NO_UPLOAD_REACH: { upload: false, reach: [0, 0, 0, 0] },
-      G: { track: { meshes: { propBatches: [r.fine, r.coarse, r.plain] } }, gfx: {
+      G: { track: { meshes: { propBatches: [r.fine, r.coarse, r.plain, r.crowd] } }, gfx: {
         shadowCullVP: MAIN_A.viewProj, makeFrustumPlanes: r.planesOf, cullInstances: r.cull,
         castShadowInstanced: (b, n) => casts.push({ b, n }) } } });
     vm.runInContext(fnSource(sp, "function _castPropBatchesShadow(reach) {") + "\nthis.cast = _castPropBatchesShadow;", ctx,
       { filename: absSrc("js/render/shared/shadow-pass.js") });
     ctx.cast(false);
     assert.deepEqual(casts.map((c) => c.b === r.fine ? "fine" : c.b === r.plain ? "plain" : "coarse"), ["fine", "plain"],
-      "the coarse twin casts nothing; an unbanded batch still casts");
+      "the coarse twin and the crowd figures cast nothing; an unbanded batch still casts");
     assert.equal(casts[0].n, fineN);
     casts.length = 0;
     ctx.G.gfx.cullInstances = null;   // the unculled fallback skips the coarse twin too
     ctx.cast(false);
     assert.deepEqual(casts.map((c) => c.b), [r.fine, r.plain]);
+    casts.length = 0;
+    ctx.LodSelect = undefined;   // no LodSelect: only the coarse-twin skip
+    ctx.cast(false);
+    assert.deepEqual(casts.map((c) => c.b), [r.fine, r.plain, r.crowd]);
   });
 }
 
