@@ -497,7 +497,7 @@ function refreshChips() {
 
 function chipKey(i, e) {
   const list = ensure();
-  const next = Dom.rovingStep(e.key, i, list.length);
+  const next = Dom.rovingStep(e, i, list.length);
   if (next == null) return;
   e.preventDefault(); e.stopPropagation();
   sel = next; setU(midOf(next)); refreshChips(); refreshRows(); preview();
