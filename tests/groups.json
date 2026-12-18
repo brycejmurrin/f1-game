@@ -3315,6 +3315,7 @@
     "test:net-unit": {
       "files": [
         "tests/unit/fuzz-untrusted-inputs.test.mjs",
+        "tests/unit/handshake-build-guard.test.mjs",
         "tests/unit/handshake-hardening.test.mjs",
         "tests/unit/hunt-systems-qr-dark-module.test.mjs",
         "tests/unit/lobby-answer-flight.test.mjs",
@@ -3351,6 +3352,7 @@
         "tests/unit/netplay-lap-clock.test.mjs",
         "tests/unit/netplay-rebase-finish-10869.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
+        "tests/unit/phone-pairing-real-host.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
         "tests/unit/track-codec.test.mjs"
       ],
