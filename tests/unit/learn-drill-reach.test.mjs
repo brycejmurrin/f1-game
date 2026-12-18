@@ -65,10 +65,11 @@ test("a migrated lab's drill launches through LearnAppearance.drill and prints r
 });
 
 /** The LEARN door's briefing card (DrillCard.brief) holds the countdown until START: press it. Always true. */
-const startBrief = (g) => { vm.runInContext('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()', g.ctx); return true; };
+const startBrief = (g) => (g.ev('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()'), true);
 async function boot() {
   const g = await createGame({ carMeshes: false });
   const ev = (src) => vm.runInContext(src, g.ctx, { filename: "learn-drill-reach:ev" });
+  g.ev = ev;   // startBrief presses START through the one evaluator
   return { g, ev };
 }
 

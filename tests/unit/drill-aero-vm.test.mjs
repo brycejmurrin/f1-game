@@ -20,10 +20,11 @@ const PLAYER = { raceGrid: "random", dirtyAir: "modern", wind: "off" };
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm objects compare by value
 
 /** The LEARN door's briefing card (DrillCard.brief) holds the countdown until START: press it. Always true. */
-const startBrief = (g) => { vm.runInContext('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()', g.ctx); return true; };
+const startBrief = (g) => (g.ev('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()'), true);
 async function boot() {
   const g = await createGame({ carMeshes: false });
   const ev = (src) => vm.runInContext(src, g.ctx, { filename: "drill-aero-vm:ev" });
+  g.ev = ev;   // startBrief presses START through the one evaluator
   return { g, ev };
 }
 

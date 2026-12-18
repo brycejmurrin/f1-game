@@ -1479,6 +1479,8 @@ const ESC_TABLE = [
     listen: /window\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(e\.key === "Escape" && G\.setupPreviewOn && setupCamPanelOpen\(\)/ },
   { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry). Not a layer, registered at show AFTER the door, so it acts only while no layer owns Escape; ahead of input.js's bubble Escape-to-pause",
     listen: /document\.addEventListener\("keydown", onKey, true\);/ },
+  { file: "learn-drills/drill-card.js", phase: "window", consumes: true, why: "the drill briefing card (DrillCard.brief) is BACK: before START it quits the drill, from HOW TO it goes back to the lesson. Not a layer; stands down while the pause menu is open, and stops the race's own Space/Enter/Escape while up",
+    listen: /\baddEventListener\("keydown", onKey, true\);\s*start\.focus\(\)/ },
   // Slice 3 (#7924 m8): js/input, js/camera, js/core, js/game.js. None takes Escape instead of a door today.
   { file: "input/input.js", phase: "bubble", consumes: false, why: "Escape pauses only in a race with no layer open and no text field (preventDefault only); the door ran first (capture) whenever one is",
     listen: /window\.addEventListener\("keydown", function \(e\) \{ onKey\(e, true\); \}\);/ },
