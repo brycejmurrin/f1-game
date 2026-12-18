@@ -16,6 +16,7 @@ const TorqueDrill = (function () {
   const START_VS = 18;       // m/s standard pace at the start (a slow corner exit)
   const STORE = 0.5;         // c.energy at the start: 2 Apex MJ, about 2.5 s of BOOST at the default deploy
   const LIFT_S = 0.3;        // throttle under 90 % this long is a lift
+  const REPS = 5;            // exits per run: one exit is ~6 s, five make a drill (#13600)
   const NO_BOOST_S = 5.92;   // the VM's unboosted exit time, s (tests/data/learn-drill-refs.json "torque" base)
   const MEDALS = Object.freeze({ bronze: 0.96, silver: 1.68, gold: 2.16, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
 
@@ -102,10 +103,11 @@ const TorqueDrill = (function () {
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "torque", sample,
       score: (G, last, acc) => score(G, last, acc, NO_BOOST_S),
+      reps: { n: REPS },   // the best exit of the set settles (registry.js reps)
       medals: MEDALS,
     });
   }
   define();
 
-  return Object.freeze({ define, sample, score, begin, MEDALS, STORE, START_VS, START_M, NO_BOOST_S });
+  return Object.freeze({ define, sample, score, begin, MEDALS, STORE, START_VS, START_M, NO_BOOST_S, REPS });
 })();
