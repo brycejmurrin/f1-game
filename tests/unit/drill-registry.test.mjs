@@ -107,7 +107,7 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   assert.equal(typeof drills.guide().draw, "function");
   // #13601: aero runs reps {n: 10, pick: "best"}, so state() carries the rep counter from the first rep.
   const st = drills.state();
-  assert.deepEqual({ ...st, rep: { ...st.rep } }, { id: "aero", variant: "classic", staging: false, attempt: 0, live: false, result: null, rep: { i: 1, n: 10, best: null } });
+  assert.deepEqual({ ...st, rep: { ...st.rep } }, { id: "aero", variant: "classic", staging: false, attempt: 0, live: false, brief: null, result: null, rep: { i: 1, n: 10, best: null } });
 
   log.length = 0;
   assert.equal(drills.end("quit"), true);
