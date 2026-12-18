@@ -591,6 +591,7 @@ function start(opts) {
     offers: [],
     dev: {}, tdev: {}, seats: {},
     moves: [],            // what the winter market did, for the season summary
+    talks: null,          // live silly-season choice: {year, choice, teamId}
     paidSponsors: [],
     obj: null,
     objPick: null,      // {round, i}: which of the round's three briefs was taken
@@ -1607,10 +1608,17 @@ function hirePending() {
 const market = CareerMarket.create({
   data: () => career, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
   seasonDriverId, salaryFor, goalFor, ambition, teamOf,
+  driverStandings, roundsTotal, seasonDone, era, eraSeasonsLeft, sponsorAt, tierFinish,
 });
-const { rolloverMarket, marketValue, makeOffers } = market;
+const { rolloverMarket, marketValue, makeOffers, paddock, chooseTalks: chooseTalksMarket,
+  settleTalks, lockTalksOffer, settleTalksAccept, sillyOpen, drawRumours } = market;
 const offerBar = (tier) => CareerMarket.offerBar(tier);
 function offers() { return career ? career.offers : []; }
+function chooseTalks(choice, teamId) {
+  if (!career || blocked() || stale()) return false;
+  let ok = false;
+  return commit(() => { ok = chooseTalksMarket(choice, teamId); }) && ok;
+}
 
 function weakerSeat(team) {
   if (!team.drivers || team.drivers.length < 2) return 0;
@@ -1682,6 +1690,7 @@ function acceptOffer(i, reviewed) {
   }
   career.deal = SaveMigrate.cloneJson(preview.deal);
   career.offers = [];
+  settleTalksAccept(team.id);
   if (!keep(before)) return null;
   Log.info("game", `Career.acceptOffer team=${team.id} years=${o.years}`);
   return career.deal;
@@ -1861,6 +1870,7 @@ function rolloverApply() {
   } else {
     career.goalResult = null;
   }
+  settleTalks();
   const mv = Math.max(0, marketValue(dStand) - mvPenalty);
   if (career.flavour !== "myteam" && career.deal && career.deal.left > 0) career.deal.left--;
   rolloverHire(dStand);
@@ -1871,6 +1881,7 @@ function rolloverApply() {
   // The year turns first: an offer is for the season it starts, and its goal and dice read career.year (#11564 S4.4-1).
   career.year++;
   career.offers = career.deal && career.deal.left > 0 ? [] : makeOffers(mv);
+  lockTalksOffer();
 
   // A NEW YEAR CAN BE A NEW RULESET. Pushed here rather than left to the next
   // engage(): rollover() runs while the career is still the thing being played,
@@ -2119,6 +2130,7 @@ return {
   objective, objectiveFor, objectiveLabel, objectiveMet, prizeFor, settleRound, scoreRound, budgetCap,
   OBJ_CHOICES, objectiveChoices, objectivePick, chooseObjective, objectiveLocked, markWeekendStarted,
   driverStandings, teamStandings, rollover, offers, offerPreview, acceptOffer, marketValue, offerBar,
+  paddock, chooseTalks, sillyOpen, drawRumours,
   round, roundsTotal, seasonDone, trackIndex, calendar, tallyOf,
 };
 })();
