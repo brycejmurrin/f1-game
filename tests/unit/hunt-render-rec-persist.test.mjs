@@ -18,8 +18,8 @@ import { ROOT } from "../helpers/root.mjs";
 const SRC = readFileSync(join(ROOT, "js/perf/phone-recorder.js"), "utf8");
 const MAX_SAVE_CHARS = +/MAX_SAVE_CHARS = (\d+)/.exec(SRC)[1];
 
-function recorder(pad) {
-  const sandbox = { Math, JSON, Object, Array, String, Number, Date, Promise, Map, isFinite, setTimeout };
+function recorder(pad, json = JSON) {
+  const sandbox = { Math, JSON: json, Object, Array, String, Number, Date, Promise, Map, isFinite, setTimeout };
   sandbox.globalThis = sandbox;
   sandbox.__spans = { r2: (n) => Math.round(n * 100) / 100, pct: () => null, median: () => 0, safe: (fn, d) => { try { const v = fn(); return v === undefined ? d : v; } catch (_) { return d; } } };
   vm.runInNewContext("const PerfSpans = __spans;", sandbox);
@@ -62,4 +62,22 @@ test("under the budget the mirror is the whole recording, untouched", () => {
   r.start(); e.t += 120000; r.sample("timer");
   assert.equal(e.saved[e.saved.length - 1], r.serialize());
   assert.equal(JSON.parse(e.saved[e.saved.length - 1]).mirroredSamples, undefined);
+});
+
+// #13723: over the budget each sample re-stringified the whole recording, then every halving down to the
+// one that fit (log2 n passes). The recorder now starts at the halving depth the last persist needed.
+test("an over-budget sample persists with one serialisation, not the whole halving ladder (#13723)", () => {
+  let calls = 0;
+  const json = { parse: JSON.parse, stringify: (...a) => { calls++; return JSON.stringify(...a); } };
+  const { r, e } = recorder(20000, json);
+  r.start();
+  const n = Math.ceil(MAX_SAVE_CHARS / 20000) * 4;
+  for (let i = 0; i < n; i++) { e.t += 120000; r.sample("timer"); }
+  calls = 0;
+  e.t += 120000; r.sample("timer");
+  assert.equal(calls, 1, "one JSON.stringify for a steady over-budget sample");
+  const last = JSON.parse(e.saved[e.saved.length - 1]);
+  assert.ok(e.saved[e.saved.length - 1].length <= MAX_SAVE_CHARS);
+  assert.equal(last.samples[last.samples.length - 1].n, r.record().samples.length - 1, "still the newest sample");
+  assert.equal(last.mirroredSamples, last.samples.length);
 });
