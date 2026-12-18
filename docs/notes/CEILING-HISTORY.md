@@ -1,5 +1,21 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/visual-shift-cues-7fbb): feat(ui): visual shift edge cues #13571
+
+`css/overlays.css lines` 2056 → **2084** (+28). Deliberate raise past the absorb: `#visual-shift-cues` edge overlay styles and keyframes for upshift, shift-point, kerb, lock-up and wall flashes.
+`js/game.js codeLines` 5610 → **5615** (+5). Deliberate raise past the absorb: manual and auto upshift hooks call `VisualShiftCues.upshift()`.
+`js/game.js lines` 9737 → **9742** (+5). Deliberate raise past the absorb: same upshift integration lines.
+`js/ui/hud.js codeLines` 841 → **843** (+2). Deliberate raise past the absorb: shift-point and tick hooks on the tach redline latch.
+`js/ui/hud.js lines` 1266 → **1268** (+2). Deliberate raise past the absorb: same HUD hooks.
+`(tree) cssClasses` 673 → **682** (+9). Deliberate raise past the absorb: v1 edge cue classes and settings shell row.
+`(tree) eagerCodeBytes` 4120059 → **4126133** (+6074). Deliberate raise past the absorb: new `js/ui/visual-shift-cues.js` boot module and input/hud/game wiring.
+`(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: `visual-shift-cues.js` in the eager shell.
+`(tree) rawColor` 229 → **238** (+9). Deliberate raise past the absorb: edge cue accent/amber/kerb tints in overlays CSS.
+`(tree) rawColorDistinct` 164 → **169** (+5). Deliberate raise past the absorb: same cue palette.
+`(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS row for VISUAL SHIFT CUES in `index.html`.
+`(tree) typeofGuards` 2304 → **2314** (+10). Deliberate raise past the absorb: guarded `VisualShiftCues` / `GameStore` reads in game, hud and input.
+Fragment: `ratchets.d/cursor--visual-shift-cues-7fbb.json`.
+
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).

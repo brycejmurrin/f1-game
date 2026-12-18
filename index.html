@@ -1675,6 +1675,17 @@
       </div>
       <p class="adv-help">L2/R2 motors on pads that support them (Chrome/Edge 126+, Opera, Samsung Internet on Windows and macOS, and over Bluetooth on Linux/ChromeOS). Lock-up buzzes the brake trigger; wheelspin the throttle. OFF falls back to the grip rumble. Adaptive trigger resistance is not available through the browser Gamepad API. Safari and Firefox have no pad rumble.</p>
     </div>
+    <div class="adv-item" id="pm-visualshift-item">
+      <div id="pm-visualshift" class="set-row" role="group" aria-labelledby="pm-visualshift-label">
+        <span class="tune-label" id="pm-visualshift-label">VISUAL SHIFT CUES</span>
+        <div>
+          <button id="pm-visualshift-prev" type="button" data-step="-1" aria-label="Previous visual shift cues">&lsaquo;</button>
+          <select id="pm-visualshift-sel" aria-labelledby="pm-visualshift-label"></select>
+          <button id="pm-visualshift-next" type="button" data-step="1" aria-label="Next visual shift cues">&rsaquo;</button>
+        </div>
+      </div>
+      <p class="adv-help">Brief screen-edge flashes for upshifts, the shift point, kerbs, lock-ups and wall contact when the device cannot rumble. ON by default on iPhone and iPad; optional on desktop. REDUCE MOTION shows a steady tick instead of pulses.</p>
+    </div>
     </div>
     </details>
           <div id="pm-gears" class="set-row" role="group" aria-labelledby="pm-gears-label">
@@ -4183,6 +4194,7 @@
 <script defer crossorigin="anonymous" src="js/input/bindings.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/pad-menu.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/haptics.js?v=dev"></script>
+<script defer crossorigin="anonymous" src="js/ui/visual-shift-cues.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/pedal-travel.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/hold-buttons.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/controller-profiles.js?v=dev"></script>

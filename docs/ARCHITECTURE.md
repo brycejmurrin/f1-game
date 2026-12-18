@@ -249,6 +249,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). |
 | `title-fx.js` | `TitleFx` | tag | TitleFx: title-screen motion, wash and the background drawing. |
 | `track-maps.js` | `TrackMaps` | tag | TrackMaps: offline 2D circuit outlines for the track picker. |
+| `visual-shift-cues.js` | `VisualShiftCues` | tag | VisualShiftCues — screen-edge pulses when device haptics are absent (iPhone) or opted in. |
 | `flags.js` | `Flags` | tag | national flags as inline SVG, for the circuit picker's flag strip and the hero caption beside a circuit's name. |
 | `select-screen.js` | `Menus` | tag | the select-screen UI for js/game.js: the circuit picker as a flag strip over a hero (the in-game still of the chosen circuit with its lap outline drawn on top… |
 | `loading-card.js` | `LoadingCard` | tag | LOADING CARD MODEL. |
