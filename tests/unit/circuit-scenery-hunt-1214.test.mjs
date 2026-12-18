@@ -154,3 +154,33 @@ test("A3: Silverstone has one lamp post within 3 m of node k(0.03), side 1", () 
   const near = rec.posts.filter((c) => dist2(c, ref) <= 3);
   assert.equal(near.length, 1, `lamp posts within 3 m of k(0.03) side 1: ${near.length}`);
 });
+
+// Audit js-circuits-02: the start-light beam and its five lights were centred on the LEFT post, so the
+// 50 m girder ran ~25 m into the left field and the lights hung over the verge. Everything the cluster
+// draws (posts, beam, lights) is symmetric about the road centre and no wider than the posts.
+test("A4: Silverstone's start-light cluster is centred over the road, not on its left post", () => {
+  const { rec } = buildSpied("silverstone", (api, r) => {
+    r.verts = []; r.from = -1;
+    return {
+      overheadSpan(o, ...rest) {
+        const v = api.overheadSpan(o, ...rest);
+        if (o && o.id === "silverstone-start-gantry") { r.from = api.out.pos.length; r.frac = o.frac; }
+        return v;
+      },
+      groundPatch(k, side, dist, size, col, o, ...rest) {
+        const P = api.out.pos._data || api.out.pos;   // the props buffer grows in place: { length, _data }
+        if (r.from >= 0 && !r.verts.length)
+          for (let i = r.from; i < api.out.pos.length; i += 3) r.verts.push([P[i], P[i + 1], P[i + 2]]);
+        return api.groundPatch(k, side, dist, size, col, o, ...rest);
+      },
+    };
+  });
+  assert.ok(rec.verts.length > 100, `cluster vertices captured (got ${rec.verts.length})`);
+  const n = rec.api.n, kb = Math.round(rec.frac * n) % n;
+  const L = rec.api.anchor(kb, -1, 0), R = rec.api.anchor(kb, 1, 0);
+  const mid = [(L.c[0] + R.c[0]) / 2, 0, (L.c[2] + R.c[2]) / 2], hw = dist2(L.c, R.c) / 2;
+  const lat = rec.verts.map((p) => (p[0] - mid[0]) * R.r[0] + (p[2] - mid[2]) * R.r[2]);
+  const mean = lat.reduce((a, b) => a + b, 0) / lat.length, far = Math.max(...lat.map(Math.abs));
+  assert.ok(Math.abs(mean) < 1, `cluster centre is ${mean.toFixed(1)} m off the road centre`);
+  assert.ok(far < hw + 4, `cluster reaches ${far.toFixed(1)} m from the centre (posts at ${(hw + 2.4).toFixed(1)} m)`);
+});

@@ -43,7 +43,7 @@ Dead flat, and notorious for it (STATS F1: drained swamp, no notable height diff
 | 0.075 | R | near | Turn 1 **sand trap** + red tyre wall |
 | 0.066–0.085 | L | mid | Concrete terrace outside Turn 1 (gap cleared past former city pack) |
 | ~~0.14–0.24~~ | — | — | Grass crowd banks removed this wave (shared planes with city pack / self; flatCoplanar) — T1/T9 terraces remain |
-| 0.36–0.50 | L | near | **Lagoon frontage**: sandy restinga, waterField cells (`jacarepagua-lagoa`) + shore hardscape (`jacarepagua-lagoon-shore`, required). Jetty stub is generic — exact pier layout UNCERTAIN |
+| 0.36–0.50 | R | near | **Lagoon frontage** (outer side of the back straight, the trace's northern edge; LEFT is the 77 m strip to the pit straight): sandy restinga, waterField cells (`jacarepagua-lagoa`) + shore hardscape (`jacarepagua-lagoon-shore`, required). Jetty stub is generic — exact pier layout UNCERTAIN |
 | 0.43 | L | near | Shore reeds (`jacarepagua-shore-reeds`) + fishing/sail skiffs on the basin |
 | 0.40–0.60 | L | mid | Coconut palms on the shore; infield trees only in the 0.50–0.635 RIGHT pocket (JAC-M3: 0.11–0.34 / 0.65–0.85 stay furniture-only) |
 | 0.622 | R | near | Sand trap + blue tyre wall; aluminium terrace opposite |

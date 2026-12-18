@@ -11,7 +11,7 @@
               tyreWall, tree, palm, bush, hedge,
               addCyl, forestEdge, cityFront,
               modelGroup, groundPatch, broadcastCompound, cameraTower,
-              sponsorHoarding, broadleafFall, lapBounds, py, terrainYAt } = api;
+              sponsorHoarding, broadleafFall, lapBounds, py, terrainYAt, foundation, groundAt } = api;
       // Subtropical broadleaf canopy greens + flowering jacaranda.
       const BROAD = [[0.20, 0.42, 0.18], [0.24, 0.47, 0.20], [0.18, 0.38, 0.17]];
       const JACARANDA = [0.56, 0.44, 0.74];
@@ -749,10 +749,13 @@
 
       // ── São Paulo skyline — wave-4 hero (research: haze-grey high-rises on
       // the far horizon behind the favela hills, NOT trackside). One atomic
-      // cluster so clip-audit sees a single model; dist 240 m keeps feet on
-      // the far-scenery floor without floating over the lake void.
+      // cluster so clip-audit sees a single model. At 240 m it stood INSIDE
+      // the lap, on the 0.70 strand (39 m), and the guard skipped it; 430 m
+      // carries it across the 0.73-0.74 strand to the bowl's north rim
+      // (world +z = north, the OSM import) toward central São Paulo, every
+      // tower ≥ 41 m off that road. The bowl ring's `sky` point matches.
       {
-        const a = anchor(K(0.60), 1, 240);
+        const a = anchor(K(0.60), 1, 430);
         if (!onTrack(a.c[0], a.c[2], 40)) {
           const b = [a.r, a.u, a.t];
           const HAZE = [
@@ -770,6 +773,13 @@
             for (let i = 0; i < towers.length; i++) {
               const [tOff, h, w] = towers[i];
               const base = vadd(a.c, a.t, tOff);
+              // The rim falls away along the row: where a tower's whole footprint
+              // is below its anchor, fill its foot down (inset 0.2 m, no flush
+              // face). A tower still touching grade gets none: it would bury.
+              const fp = [w - 0.4, w * 0.72 - 0.4], top = base[1] + 0.2;
+              if (groundAt(base[0], base[2], { size: fp, basis: b, pick: "hi", fallback: top }) < top) {
+                foundation(stage, { center: base, size: fp, top, basis: b, col: HAZE[i] });
+              }
               addBox(stage, vadd(base, a.u, h / 2), [w, h, w * 0.72], HAZE[i], b);
               // Lit window band mid-height so the silhouette reads as city, not rock.
               stage._mat = MAT.GLASS;
@@ -970,7 +980,7 @@
           return false;
         };
         const lake = anchor(K(0.42), -1, 520).c;
-        const sky = anchor(K(0.60), 1, 240).c;
+        const sky = anchor(K(0.60), 1, 430).c;
         const TOWER = [
           [0.80, 0.78, 0.72], [0.72, 0.72, 0.70], [0.86, 0.82, 0.74], [0.66, 0.68, 0.70],
           [0.78, 0.70, 0.62], [0.90, 0.88, 0.82], [0.60, 0.62, 0.64],

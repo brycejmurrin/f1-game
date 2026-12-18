@@ -1705,6 +1705,24 @@ test("START FROM… memoises a small outline per circuit, not its whole centreli
   assert.ok(th.maxPts > 32 && th.maxPts <= 256, "an outline of at most 256 points: " + th.maxPts);
 });
 
+/** The real title boot: every shipped circuit a picker stub until G.ensureCircuit(idx) hydrates it. */
+function metaOnlyLIST(b) {
+  const full = new Map(), calls = [];
+  b.Tracks.LIST.forEach((d, i) => { if (!d.custom) { full.set(i, d); b.Tracks.LIST[i] = { id: d.id, name: d.name, lengthKm: d.lengthKm, _metaOnly: true }; } });
+  b.G.ensureCircuit = (i) => { calls.push(i); return new Promise((resolve) => setTimeout(() => { Object.assign(b.Tracks.LIST[i], full.get(i)); delete b.Tracks.LIST[i]._metaOnly; resolve(); }, 0)); };
+  return { full, calls };
+}
+test("START FROM… cards hydrate a metadata-only circuit before drawing its outline and corner count", async () => {
+  const b = bootScreen(); openGreen(b); const { full } = metaOnlyLIST(b);
+  chipsIn(panes(b)[0], "START FROM…")[0].click();
+  const shipped = full.size;
+  for (let i = 0; i < shipped * 8 && b.D.state().thumbs.cached < shipped; i++) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(b.D.state().thumbs.cached, shipped, "every card drew from a hydrated circuit");
+  const metas = walk(b.root).filter((e) => e.classList.contains("td-card-meta") && / corners$/.test(e.textContent));
+  for (const [, d] of full) assert.ok(metas.some((m) => m.textContent.endsWith(" · " + d.turns.length + " corners")), d.id + " shows its " + d.turns.length + " corners");
+  b.D.close();
+});
+
 // ── Authoring: SPIRAL m, SPAN WIDTH m, the SELECTED TURN's BANK ° ──
 const rowOf = (root, label) => walk(root).find((e) => e.classList.contains("td-row") && e.children[0] && e.children[0].textContent === label);
 const stepBy = (row, n) => { const b = row.children[n > 0 ? 3 : 1]; for (let i = 0; i < Math.abs(n); i++) b.click(); };
@@ -3332,6 +3350,18 @@ test("Spa corner memory cards highlight three apexes and reveal labels without a
   assert.match(followupText(panel),/T1/); chipsIn(panel,"HIDE LABEL")[0].click();
   assert.match(followupText(panel),/Recall this turn/); chipsIn(panel,"REVEAL LABEL")[0].click(); assert.match(followupText(panel),/T1/);
   assert.deepEqual(plain(b.D.state().design),d); assert.equal(b.D.state().undo,u); assert.equal(b.D.state().sel,sel); b.D.close();
+});
+
+test("Spa corner memory hydrates a metadata-only Spa before building its cards", async () => {
+  const b = bootScreen(); openGreen(b); const { calls } = metaOnlyLIST(b);
+  chipsIn(b.root, "SPA CORNER MEMORY")[0].click(); const panel = walk(b.root).find(e => e.dataset.role === "corner-memory");
+  for (let i = 0; i < 20 && !walk(panel).some(e => e.tagName === "CANVAS"); i++) await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls, [b.Tracks.LIST.findIndex((d) => d.id === "spa")], "only Spa loads");
+  assert.equal(walk(panel).filter(e => e.tagName === "CANVAS").length, 3);
+  // A throw on the last card would leave three canvases AND the failure hint: the hint must still be the intro.
+  const hints = walk(panel).filter((e) => e.classList.contains("td-hint")).map((e) => e.textContent);
+  assert.equal(hints.filter((t) => t.startsWith("Read-only Spa pilot")).length, 1, "the intro hint, not the failure hint: " + hints.join(" | "));
+  b.D.close();
 });
 
 

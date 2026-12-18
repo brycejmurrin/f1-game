@@ -227,7 +227,7 @@ test("the player's LEGENDS slot builds its helmet from the picked legend and key
   const lg = r.teams.find((x) => x.id === "legends");
   const opts = [];
   const real = r.ctx.Car3D.build;
-  r.ctx.Car3D.build = (c1, c2, o) => { opts.push({ team: o.teamId, kind: o.silhouette ? "sh" : o.noWheels ? "body" : "whole", num: o.num, helmetKey: o.helmetKey }); return real(c1, c2, o); };
+  r.ctx.Car3D.build = (c1, c2, o) => { opts.push({ team: o.teamId, kind: o.silhouette ? "sh" : o.noWheels ? "body" : "whole", num: o.num, helmetKey: o.helmetKey, cockpit: !!o.cockpit }); return real(c1, c2, o); };
   const codes = lg.drivers.map((d) => d.code);
   const sameNum = lg.drivers.map((d, i) => i).filter((i) => lg.drivers[i].num === 1).slice(0, 2);
   assert.equal(sameNum.length, 2, "precondition: two legends share num 1");
@@ -235,12 +235,13 @@ test("the player's LEGENDS slot builds its helmet from the picked legend and key
   for (const di of sameNum) {
     r.G.driverIdx = di;
     const car = { team: lg, num: lg.drivers[di].num, isPlayer: true };
-    meshes.push([r.carDraw.playerBodyMesh(lg, car), r.carDraw.teamMesh(lg, car, false), r.carDraw.teamBodyMesh(lg, car)]);
+    meshes.push([r.carDraw.playerBodyMesh(lg, car), r.carDraw.teamMesh(lg, car, false), r.carDraw.teamBodyMesh(lg, car), r.carDraw.cockpitBodyMesh(lg, car)]);
   }
   assert.notEqual(meshes[0][0], meshes[1][0], "playerBodyMesh: a second legend with num 1 is not the first one's mesh");
   assert.notEqual(meshes[0][1], meshes[1][1], "teamMesh");
   assert.notEqual(meshes[0][2], meshes[1][2], "teamBodyMesh");
-  const keys = opts.filter((o) => o.kind !== "sh").map((o) => o.helmetKey);
+  assert.notEqual(meshes[0][3], meshes[1][3], "cockpitBodyMesh: the cockpit/helmet cam paints the picked legend's body");
+  const keys = opts.filter((o) => o.kind !== "sh" && !o.cockpit).map((o) => o.helmetKey);
   assert.equal(JSON.stringify([...new Set(keys)].sort()), JSON.stringify(sameNum.map((i) => codes[i]).sort()), "each build names its legend's code");
   // Any other team: no helmetKey, and the same mesh on a repeat draw.
   const ferrari = r.teams.find((x) => x.id === "ferrari") || r.teams[0];

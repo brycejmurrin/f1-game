@@ -11,7 +11,7 @@
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         floodMast, cameraTower, sponsorHoarding, palm, terrace, scaffoldStand,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
-        waterField, waterBand, groundAt,
+        waterField, waterBand, groundAt, seat,
         addBox, addCyl, addCone, addPrism, addFrustum } = api;
 
       const PALM = [0.18, 0.44, 0.20], PALM_D = [0.14, 0.36, 0.17];
@@ -101,18 +101,23 @@
       //    terrain-following waterField cells (per-cell onTrack reject) plus
       //    draped near-shore boxes next to jacarepagua-lagoon-shore. Keep the
       //    lagoa id on the field so it still emits as required water.
-      waterField(K(0.470), -1, 86, 162, 130, 12, LAGOON,
+      //    The whole group stands RIGHT of the back straight, the lap's
+      //    northern (lagoon) edge (bacinger br-1977: the 0.40–0.55 run is the
+      //    trace's northernmost). LEFT is the 77 m strip to the pit straight:
+      //    the water, skiffs and shore all landed on or past it.
+      const LAGOON_SIDE = 1;
+      waterField(K(0.470), LAGOON_SIDE, 86, 162, 130, 12, LAGOON,
         { id: "jacarepagua-lagoa", required: true });
-      waterBand(0.400, 0.545, -1, 78, 150, 12, LAGOON);
+      waterBand(0.400, 0.545, LAGOON_SIDE, 78, 150, 12, LAGOON);
       // Sandy restinga shoreline between the track and the water.
-      groundPatch(K(0.470), -1, 55, [60, 0.18, 300], SAND,
+      groundPatch(K(0.470), LAGOON_SIDE, 55, [60, 0.18, 300], SAND,
         { id: "jacarepagua-shoreline", samples: 10 });
       {
         const C = 10;
         for (let i = 0; i < 6; i++) {
           const s = 0.422 + i * 0.018;
           const gap = 96 + (i % 3) * 8;
-          const a = anchor(K(s), -1, gap);
+          const a = anchor(K(s), LAGOON_SIDE, gap);
           const mx = a.c[0], mz = a.c[2];
           if (onTrack(mx, mz, 16)) continue;
           const b = [a.r, a.u, a.t];
@@ -127,32 +132,33 @@
         // Lagoon shore hardscape: low concrete edge + jetty stub + shade
         // canopy, reading as the marshland waterfront without inventing a
         // modern marina (site is historic / demolished — 1980s photos only).
-        const a = anchor(K(0.470), -1, 78);
+        // On LAGOON_SIDE (+1), a.r points AWAY from the road: water at +r.
+        const a = anchor(K(0.470), LAGOON_SIDE, 78);
         const b = [a.r, a.u, a.t];
         const EDGE = [0.72, 0.70, 0.64];
         modelGroup("jacarepagua-lagoon-shore", {
           center: vadd(a.c, a.u, 2.4), size: [36, 8, 90], basis: b,
         }, (stage) => {
           // Shallow near-shore water slab (sits under the reflective sheet).
-          addBox(stage, vadd(vadd(a.c, a.r, -14), a.u, 0.12),
+          addBox(stage, vadd(vadd(a.c, a.r, 14), a.u, 0.12),
             [28, 0.22, 84], LAGOON, b);
           // Restinga sand apron + concrete edge beam facing the track.
-          addBox(stage, vadd(vadd(a.c, a.r, 6), a.u, 0.18),
+          addBox(stage, vadd(vadd(a.c, a.r, -6), a.u, 0.18),
             [14, 0.28, 80], SAND, b);
-          addBox(stage, vadd(vadd(a.c, a.r, 0.5), a.u, 0.55),
+          addBox(stage, vadd(vadd(a.c, a.r, -0.5), a.u, 0.55),
             [1.2, 0.9, 78], EDGE, b);
           // Short timber jetty stub (generic; exact pier layout UNCERTAIN).
           for (let p = 0; p < 5; p++) {
-            const foot = vadd(vadd(a.c, a.t, (p - 2) * 4.2), a.r, -4);
+            const foot = vadd(vadd(a.c, a.t, (p - 2) * 4.2), a.r, 4);
             addCyl(stage, foot, 0.18, 1.6, [0.42, 0.34, 0.24], 6, b);
           }
-          addBox(stage, vadd(vadd(a.c, a.r, -8), a.u, 1.55),
+          addBox(stage, vadd(vadd(a.c, a.r, 8), a.u, 1.55),
             [10, 0.28, 18], [0.48, 0.40, 0.28], b);
           // Low brise-soleil shade roof for marshland marshals / media.
-          addBox(stage, vadd(vadd(a.c, a.r, 8), a.u, 3.6),
+          addBox(stage, vadd(vadd(a.c, a.r, -8), a.u, 3.6),
             [10, 0.35, 22], [0.86, 0.84, 0.78], b);
           for (let c = 0; c < 4; c++) {
-            const col = vadd(vadd(a.c, a.t, (c - 1.5) * 6), a.r, 8);
+            const col = vadd(vadd(a.c, a.t, (c - 1.5) * 6), a.r, -8);
             addCyl(stage, col, 0.22, 3.4, EDGE, 6, b);
           }
         }, { required: true });
@@ -160,7 +166,7 @@
       // Albert-Park-style reed clumps on the sandy shore (one required hero).
       {
         const plantReeds = (s, dist, seed) => {
-          const a = anchor(K(s), -1, dist), b = [a.r, a.u, a.t];
+          const a = anchor(K(s), LAGOON_SIDE, dist), b = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 6)) return;
           modelGroup("jacarepagua-shore-reeds", {
             center: vadd(a.c, a.u, 2.2), size: [15, 4.5, 15], basis: b,
@@ -182,8 +188,9 @@
         plantReeds(0.430, 70, 31);
         // Extra clumps as raw prims (not extra modelGroups) so they don't
         // need landmark ids; same Albert-Park reed recipe.
-        for (const [s, dist, seed] of [[0.470, 74, 47], [0.515, 68, 61]]) {
-          const a = anchor(K(s), -1, dist), b = [a.r, a.u, a.t];
+        // 0.458, not 0.470: clear of jacarepagua-lagoon-shore's 90 m footprint.
+        for (const [s, dist, seed] of [[0.458, 74, 47], [0.515, 68, 61]]) {
+          const a = anchor(K(s), LAGOON_SIDE, dist), b = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 6)) continue;
           addBox(out, vadd(a.c, a.u, 0.18), [6.4, 0.32, 6.4], [0.24, 0.44, 0.22], b);
           for (let j = 0; j < 6; j++) {
@@ -211,7 +218,7 @@
             0.10 * sc, 1.4 * sc, [0.40, 0.34, 0.26], 5, b);
         };
         const placeSkiff = (s, dist, seed) => {
-          const a = anchor(K(s), -1, dist), b = [a.r, a.u, a.t];
+          const a = anchor(K(s), LAGOON_SIDE, dist), b = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 10)) return null;
           const gy = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
           const keel = gy + 0.08;
@@ -241,13 +248,12 @@
       }
       every(16, (k) => {
         const s = k / n;
-        if (s < 0.36 || s > 0.60) return;
+        if (s < 0.36 || s > 0.60 || Math.abs(k - K(0.470)) < 4) return;   // not through the 0.470 flood mast (42 m)
         const h = hash(k * 17);
-        // Rows at 28-40 / 44-48 m, not 46-76 / 74-100: on this side the lap folds
-        // back 60-90 m out (the 0.00-0.06 and 0.92-0.93 legs), so rows that far
-        // out stand on the back straight (32 dropped every build).
-        palm(k, -1, 28 + h * 12, 13 + h * 5, h < 0.5 ? PALM : PALM_D);
-        if (h > 0.55) palm(k, -1, 40 + h * 8, 12 + h * 5, PALM_D);
+        // Rows at 48-54 / 59-62 m: past the 0.50-0.635 pocket's trees and palms
+        // (22-42 m, same side); the shore's footprint (60 m on) is only at 0.470.
+        palm(k, LAGOON_SIDE, 48 + h * 6, 13 + h * 5, h < 0.5 ? PALM : PALM_D);
+        if (h > 0.55) palm(k, LAGOON_SIDE, 56 + h * 6, 12 + h * 5, PALM_D);
       });
       // Infield pocket (RIGHT of 0.50–0.64). JAC-M3 still forbids tall planting
       // on the 0.11–0.34 and 0.65–0.85 exposed legs — those stay furniture.
@@ -317,9 +323,17 @@
       // marshals / boards). Palms stay on the lagoon rank; infield trees are
       // the 0.50–0.635 RIGHT pocket above.
 
+      // The timing box stands ON the pit grandstand's roof slab, so the two
+      // groups share both anchors and the slab's top (metres above GS_A.c).
+      // 26 m, not 13: the generic complex's lane + work lane own up to
+      // hw + 14.3 m here (no garage row this far upstream), so the open pit
+      // boxes now stand right behind the work lane they front.
+      const GS_A = anchor(K(0.975), 1, 26), TB_A = anchor(K(0.986), 1, 33);
+      const GS_ROOF_TOP = 17.25;
       {
-        const a = anchor(K(0.975), 1, 13);
+        const a = GS_A;
         const b = [a.r, a.u, a.t];
+        const CONC = [0.74, 0.72, 0.68], POST = [0.80, 0.79, 0.75];
         modelGroup("jacarepagua-pit-grandstand", {
           center: vadd(a.c, a.u, 8), size: [22, 20, 150], basis: b,
         }, (stage) => {
@@ -330,34 +344,63 @@
             addBox(stage, vadd(p, a.u, 2.6), [10, 5.2, 0.4], [0.88, 0.86, 0.80], b);
           }
           // The deck slab dividing pits from seating.
-          addBox(stage, vadd(a.c, a.u, 5.6), [20, 0.8, 148], [0.74, 0.72, 0.68], b);
-          // Stepped seating above, canted back over the pits.
+          addBox(stage, vadd(a.c, a.u, 5.6), [20, 0.8, 148], CONC, b);
+          // Stepped seating above, canted back over the pits: a SOLID concrete
+          // terrace. Each step's riser stands in the deck slab (5.8) instead of
+          // five loose 1.6 m boxes, four of them in mid-air (ground-audit, up
+          // to 12.7 m). The back step is past the deck's edge (r 10), so it is
+          // the stand's back wall and goes down into the ground under it.
+          const back = vadd(a.c, a.r, 1 + 4 * 2.6);
+          const backLo = groundAt(back[0], back[2],
+            { size: [2.5, 146], basis: b, pick: "lo", fallback: a.c[1] }) - a.c[1] - 0.4;
           for (let t = 0; t < 5; t++) {
-            addBox(stage, vadd(vadd(a.c, a.r, 1 + t * 2.6), a.u, 6.6 + t * 1.7),
-              [2.5, 1.6, 146], t % 2 ? [0.78, 0.76, 0.71] : [0.72, 0.70, 0.66], b);
+            const lo = t < 4 ? 5.8 : backLo, hi = 7.4 + t * 1.7;
+            addBox(stage, vadd(vadd(a.c, a.r, 1 + t * 2.6), a.u, (lo + hi) / 2),
+              [2.5, hi - lo, 146], t % 2 ? [0.78, 0.76, 0.71] : [0.72, 0.70, 0.66], b);
             stage._mat = MAT.FABRIC;
             addBox(stage, vadd(vadd(a.c, a.r, 1 + t * 2.6), a.u, 7.7 + t * 1.7),
               [2.1, 0.9, 142],
               [[0.94, 0.86, 0.20], [0.10, 0.42, 0.24], [0.90, 0.90, 0.88]][t % 3], b);
             stage._mat = 0;
           }
-          addBox(stage, vadd(vadd(a.c, a.r, 8), a.u, 17), [18, 0.5, 148], [0.86, 0.85, 0.80], b);
+          addBox(stage, vadd(vadd(a.c, a.r, 8), a.u, GS_ROOF_TOP - 0.25), [18, 0.5, 148], [0.86, 0.85, 0.80], b);
+          // Back columns. Each foot goes down to the ground under ITS OWN x/z:
+          // the verge falls away from the road, and a.c (one reading, 15 m
+          // nearer it) left all nine 0.17 m in the air. A rafter off each
+          // column, its top in the slab, carries the 16 m cantilever.
           for (let i = 0; i < 9; i++) {
             const p = vadd(vadd(a.c, a.r, 15), a.t, (i - 4) * 17);
-            addCyl(stage, p, 0.30, 17, [0.80, 0.79, 0.75], 6, b);
+            const drop = Math.max(0, p[1] - groundAt(p[0], p[2], { fallback: p[1] })) + 0.3;
+            addCyl(stage, vadd(p, a.u, -drop), 0.30, 17 + drop, POST, 6, b);
+            addBox(stage, vadd(vadd(p, a.r, -7), a.u, 16.45), [17.6, 0.7, 0.4], POST, b);
+          }
+          // Three cross walls under the timing box (its two end faces and its
+          // middle), from the deck up into the slab: the box's load goes down
+          // through them and the terrace, not through 0.5 m of cantilever.
+          const tb = [TB_A.r, TB_A.u, TB_A.t];
+          for (const off of [-6.5, 0, 6.5]) {
+            const p = vadd(TB_A.c, TB_A.t, off);
+            addBox(stage, [p[0], a.c[1] + 11.375, p[2]], [9.5, 10.95, 0.4], CONC, tb);
           }
         }, { required: true });
       }
-      // Squat square timing box on the roofline rather than a separate tower.
+      // Squat square timing box on the roofline rather than a separate tower:
+      // ON the pit grandstand's roof slab (its anchor + 7 m, near its line
+      // end). At 0.998 it hung over the generic garage row, no roof under it.
       {
-        const a = anchor(K(0.998), 1, 20);
+        const a = TB_A;
         const b = [a.r, a.u, a.t];
+        // The box's underside, seated on the slab's top face. Its own anchor
+        // reads the ground 7 m further out, 0.35 m lower: a.c + 16.8 put the
+        // base 0.75 m into the slab and 0.25 m out of its underside.
+        const foot = [a.c[0], GS_A.c[1] + GS_ROOF_TOP, a.c[2]];
         modelGroup("jacarepagua-timing-box", {
           center: vadd(a.c, a.u, 20), size: [12, 8, 16], basis: b,
         }, (stage) => {
-          addBox(stage, vadd(a.c, a.u, 19), [9, 4.4, 13], [0.86, 0.85, 0.80], b);
-          addBox(stage, vadd(a.c, a.u, 19.4), [9.4, 2.0, 13.4], [0.30, 0.42, 0.52], b);
-          addBox(stage, vadd(a.c, a.u, 21.6), [10, 0.5, 14], [0.70, 0.69, 0.66], b);
+          seat.box(stage, foot, [9, 4.4, 13], [0.86, 0.85, 0.80], b);
+          addBox(stage, vadd(foot, a.u, 2.6), [9.4, 2.0, 13.4], [0.30, 0.42, 0.52], b);
+          // The cap sits on the box (it hung 0.15 m over it, ground-audit's limit).
+          seat.box(stage, vadd(foot, a.u, 4.4), [10, 0.5, 14], [0.70, 0.69, 0.66], b);
         }, { required: true });
       }
       // Period timber bleacher opposite the pits (left of the pit straight).

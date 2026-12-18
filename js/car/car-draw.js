@@ -1340,7 +1340,7 @@ const CarDraw = (function () {
     // The last key's inputs, so the per-frame call (default camera) builds no
     // string and no closure on a hit — the hoisted factory reads _cb*.
     let _cbFinish = -1;
-    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
+    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbLid, _cbKey = "", _cbShKey = "", _cbParts = null;
     function buildPendingCockpitBody() {
       const team = _cbTeam, source = deps.resolveLivery(team);
       const view = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.view(source) : null, liv = view ? view.livery : source;
@@ -1377,11 +1377,12 @@ const CarDraw = (function () {
       const bk = Car3D.bodyStyleKey ? Car3D.bodyStyleKey(team.id, rawBs) : rawBs, bs = bk && bk !== team.id ? bk : "";
       const body = CockpitOpts.body();
       const finish = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.stamp() : 0;
-      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || pillar !== _cbPillar || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish) {
-        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (pillar === "centre" ? "" : ":P" + pillar) + (bs ? ":S" + bs : "") + ":" + num + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
+      const lid = legendLid(team);   // same-era legends share num 1 and parts: the lid keeps their paint apart
+      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || pillar !== _cbPillar || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish || lid !== _cbLid) {
+        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (pillar === "centre" ? "" : ":P" + pillar) + (bs ? ":S" + bs : "") + ":" + lidKey(team, num) + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
         _cbKey += ":F" + finish; _cbFinish = finish;
         _cbShKey = _cbKey + ":FP";   // the first-person caster: same cache (and wipes), its own key
-        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbPillar = pillar; _cbBody = body; _cbBs = bs; _cbNum = num;
+        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbPillar = pillar; _cbBody = body; _cbBs = bs; _cbNum = num; _cbLid = lid;
       }
       _cbTeam = team;
       _cbParts = playerPartsFor(team, visualKey);

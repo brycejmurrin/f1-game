@@ -348,7 +348,11 @@
             stage._mat = 0;
           }, { required: true });
         }
-        const a = anchor(K(0.995), 1, 14);
+        // Race control rises behind the pit garages, paddock side. At 14 m it
+        // stood inside the engine's garage row (its keep-out reaches 30.1 m
+        // past the edge here) and was superseded; 37 m puts its lane-facing
+        // glass (5.9 m in from the anchor) just behind the garages' back wall.
+        const a = anchor(K(0.995), 1, 37);
         const b = [a.r, a.u, a.t];
         modelGroup("hockenheim-race-control", {
           center: vadd(a.c, a.u, 18), size: [10, 42, 12], basis: b,
@@ -358,7 +362,7 @@
           stage._mat = MAT.GLASS;
           addBox(stage, vadd(vadd(a.c, a.r, -2.4), a.u, 26.5), [5.6, 5.0, 9.5],
             [0.16, 0.22, 0.30], b);
-          addBox(stage, vadd(vadd(a.c, a.r, -2.6), a.u, 26.5), [5.2, 4.0, 8.6],
+          addBox(stage, vadd(vadd(a.c, a.r, -2.5), a.u, 26.5), [5.2, 4.0, 8.6],
             [0.92, 0.86, 0.60], b);
           stage._mat = MAT.METAL;
           addBox(stage, vadd(vadd(a.c, a.r, -2.4), a.u, 29.6), [7.0, 0.5, 11], ROOF, b);

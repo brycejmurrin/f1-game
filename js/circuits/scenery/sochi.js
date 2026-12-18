@@ -523,7 +523,9 @@
       // Circuit "passes the skating and curling centres" before the paddock funnel.
       // https://en.wikipedia.org/wiki/Ice_Cube_Curling_Center
       {
-        const a = anchor(K(0.875), 1, 95);
+        // 92 m, not 95: the hall's far side faces the pit straight, and at 95 m it
+        // reached 1.4 m into the engine's pit complex (superseded); 92 m clears it by 1.6 m.
+        const a = anchor(K(0.875), 1, 92);
         const b = [a.r, a.u, a.t];
         modelGroup("sochi-ice-cube", {
           center: vadd(a.c, a.u, 12), size: [52, 28, 52], basis: b,

@@ -93,8 +93,11 @@
       // Wave-4 hero: Main Grandstand red/white fascia — COTA's start/finish identity
       // (research: permanent Main Grandstand under Big Red's shadow).
       {
+        // Guard = the group's half-depth (size[0] 14 / 2). It asked 16 m of a
+        // point anchored 10 m off the edge, so it failed on every build and the
+        // fascia never shipped; the fascia belongs on the grandstandEx front.
         const a = anchor(K(0.00), 1, 10);
-        if (!onTrack(a.c[0], a.c[2], 16)) {
+        if (!onTrack(a.c[0], a.c[2], 7)) {
           const b = [a.r, a.u, a.t];
           modelGroup("cota-main-grandstand", {
             center: vadd(a.c, a.u, 10), size: [14, 22, 140], basis: b,

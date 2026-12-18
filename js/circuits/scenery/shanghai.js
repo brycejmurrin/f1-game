@@ -546,8 +546,11 @@
         }
       };
       // Outside T1–T3 (racing ~0.075), SE secondary stand — lotus / overlapping
-      // circles roof. Raw 0.082 was racing ~0.17 (past T3).
-      circlesStand("shanghai-circles-stand", sl(0.075), 1, 125, 5, true);
+      // circles roof. Raw 0.082 was racing ~0.17 (past T3). Racing 0.075 / 125 m
+      // put it in the pocket between the pit exit and the T3 return, where the
+      // engine's pit complex superseded it; 0.083 / 175 m stands it outside the
+      // T1 entry, ~18 m off the edge like the T1 stands at sl(0.032)/sl(0.052).
+      circlesStand("shanghai-circles-stand", sl(0.083), 1, 175, 5, true);
       // Infield lotus terraces retired — their overlapping cones were the two
       // worst clip pairs (8.2 m / 5.9 m); the required SE circles stand carries
       // the sourced secondary-stand roof identity alone.

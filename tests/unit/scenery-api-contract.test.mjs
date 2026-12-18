@@ -123,11 +123,35 @@ test("reversed/source-coordinate defs get the same surface (wrapped)", () => {
 const landmarkSource = (id) =>
   fs.readFileSync(path.resolve(`js/circuits/scenery/${id}.js`), "utf8");
 
+// Whether each registered id SHIPS (emitted, required) is checked on the built scenery, not grepped here:
+// footprint-rejected-baseline.test.mjs "registered hero landmarks are emitted as required model groups".
+/** The argument text of the call whose `(` is at `open`: balanced parens, skipping strings, templates and comments. */
+const callArgs = (body, open) => {
+  let depth = 0;
+  for (let i = open; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "/" && body[i + 1] === "/") { i = body.indexOf("\n", i); if (i < 0) break; continue; }
+    if (ch === "/" && body[i + 1] === "*") { i = body.indexOf("*/", i + 2) + 1; continue; }
+    if (ch === '"' || ch === "'" || ch === "`") { for (i++; i < body.length && body[i] !== ch; i++) if (body[i] === "\\") i++; continue; }
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth === 0) return body.slice(open + 1, i);
+  }
+  return null;
+};
+// EVERY modelGroup("id", …) call (an if/else may hold one per branch) must END with `{ required: true }` as its own
+// last argument. A fixed character window after the first call once read the NEXT call's flag (verify-tests: the
+// left Yas tower lost its flag and stayed green because the right tower's sat inside the window).
 const requiredLandmark = (body, id) => {
-  const start = body.indexOf(`modelGroup("${id}"`);
-  assert.notEqual(start, -1, `${id} model group is missing`);
-  assert.match(body.slice(start, start + 2200), /\{\s*required:\s*true\s*\}\s*\)/,
-    `${id} must be structurally required`);
+  const needle = `modelGroup("${id}"`;
+  let n = 0;
+  for (let at = body.indexOf(needle); at !== -1; at = body.indexOf(needle, at + 1)) {
+    if (body.slice(body.lastIndexOf("\n", at) + 1, at).includes("//")) continue;   // a comment naming the call
+    n++;
+    const args = callArgs(body, at + "modelGroup".length);
+    assert.ok(args != null, `${id}: unbalanced modelGroup call`);
+    assert.match(args, /,\s*\{\s*required:\s*true\s*,?\s*\}\s*$/, `${id} must be structurally required (call ${n})`);
+  }
+  assert.ok(n > 0, `${id} model group is missing`);
 };
 
 test("BATCH-01 Must landmarks are explicit required scenery assemblies", () => {

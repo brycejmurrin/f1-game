@@ -52,14 +52,15 @@
     // Soft banks: terrain fade (1−t) at the 10 m foundation shoulder left
     // centreline `gap` at 0.22–0.40 under 3–4° (foundation assert ≤ 0.18).
     // 1.5° keeps a readable cross-slope without knife-edge verge steps; hills
-    // stay on `elevations`. Measured 2026-09-29 headless probe.
+    // stay on `elevations`. Measured 2026-09-29 headless probe. Fracs are the
+    // scenery frame (racing = frac + 0.5095); labels per corner-frames.cjs.
     bankZones: [
-      { frac: 0.1905, angleDeg: 1.5, widthM: 60 },    // Villeneuve/Tosa link
-      { frac: 0.3440, angleDeg: 1.5, widthM: 90 },    // Piratella
-      { frac: 0.3703, angleDeg: 1.5, widthM: 90 },    // Acque Minerali
-      { frac: 0.7874, angleDeg: 1.5, widthM: 70 },    // Rivazza 1
-      { frac: 0.8456, angleDeg: 1.5, widthM: 110 },   // Rivazza 2
-      { frac: 0.9737, angleDeg: 1.5, widthM: 120 },   // final sweep to the line
+      { frac: 0.1905, angleDeg: 1.5, widthM: 60 },    // T15 Variante Alta exit (racing 0.700)
+      { frac: 0.3440, angleDeg: 1.5, widthM: 90 },    // T17 Rivazza 1 (racing 0.854)
+      { frac: 0.3703, angleDeg: 1.5, widthM: 90 },    // T18 Rivazza 2 (racing 0.880)
+      { frac: 0.7874, angleDeg: 1.5, widthM: 70 },    // T6 Villeneuve chicane (racing 0.297)
+      { frac: 0.8456, angleDeg: 1.5, widthM: 110 },   // T7 Tosa (racing 0.355)
+      { frac: 0.9737, angleDeg: 1.5, widthM: 120 },   // T9 Piratella (racing 0.484)
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
