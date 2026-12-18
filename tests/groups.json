@@ -894,6 +894,8 @@
     "tests/unit/guards-record.test.mjs",
     "tests/unit/handoff-check.test.mjs",
     "tests/unit/harness-display.test.mjs",
+    "// #13509 m1: Hash32 golden vectors (FNV-1a, mix, unit) over the real js/core/hash32.js. ~0.1 s.",
+    "tests/unit/hash32.test.mjs",
     "tests/unit/hazard-resolver.test.mjs",
     "// APEX HD delivery (#7919 C0): the one gate to assets/hd/ and the sw.js exclusions.",
     "tests/unit/hd-delivery.test.mjs",
