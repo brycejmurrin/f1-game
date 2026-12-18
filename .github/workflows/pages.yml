@@ -239,6 +239,8 @@ jobs:
       contents: read
       actions: read
       checks: read     # ci.yml's reuse steps read a draft run's guards record
+      issues: read         # ci.yml's ci-freeze job asks for it (#13305); its steps skip on this call
+      pull-requests: read  # the same: granted only so the startup permission check passes
     uses: ./.github/workflows/ci.yml
     with:
       # The verified publication on this tip's first-parent chain. Selected

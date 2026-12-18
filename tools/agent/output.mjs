@@ -324,12 +324,33 @@ export function readOutputCollection({ root = process.cwd(), artifact, pointer =
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size > 8388608) throw new Error('collection retrieval requires a JSON artifact at most 8 MiB; use byte pages for larger results');
-    let value = JSON.parse(fs.readFileSync(fd, 'utf8'));
+    const envelope = JSON.parse(fs.readFileSync(fd, 'utf8'));
+    const follow = (root, ptr) => {
+      let cur = root;
+      for (const raw of ptr === '' ? [] : ptr.slice(1).split('/')) {
+        if (typeof cur === 'string') cur = embeddedJson(cur);
+        const step = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+        if (!cur || typeof cur !== 'object' || !Object.hasOwn(cur, step)) return null;
+        cur = cur[step];
+      }
+      if (typeof cur === 'string') cur = embeddedJson(cur);
+      return cur;
+    };
+    let value = envelope;
     for (const raw of pointer === '' ? [] : pointer.slice(1).split('/')) {
       // MCP text blocks often carry native JSON instead of structuredContent.
       if (typeof value === 'string') value = embeddedJson(value);
       const key = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-      if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) throw new Error('collection pointer does not exist');
+      if (!value || typeof value !== 'object' || !Object.hasOwn(value, key)) {
+        if (pointer && !pointer.startsWith('/structuredContent')) {
+          const alt = `/structuredContent${pointer}`;
+          const atAlt = follow(envelope, alt);
+          if (Array.isArray(atAlt)) {
+            throw new Error(`collection pointer does not exist; pointer root is the stored envelope (/structuredContent/...) — did you mean ${alt}?`);
+          }
+        }
+        throw new Error('collection pointer does not exist');
+      }
       value = value[key];
     }
     if (typeof value === 'string') value = embeddedJson(value);

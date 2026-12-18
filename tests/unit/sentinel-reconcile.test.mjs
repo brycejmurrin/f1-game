@@ -164,3 +164,11 @@ test("--board: the forward and the subscribe print, reading files only", async (
   assert.deepEqual(out, ["SENTINEL #7 cccccccc: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)",
     "SUBSCRIBE #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
 });
+
+test("#13120 m1: a value flag's value is never a PR token; --drafts without --board names the misuse", async () => {
+  const d = await run(["10198", "--drafts", "scratch/sentinel/drafts.txt"]);
+  assert.equal(d.code, 2);
+  assert.match(d.out[0], /^--drafts needs --board\n/);
+  assert.doesNotMatch(d.out[0], /a PR number is digits/);
+  assert.deepEqual(d.calls, [], "a usage error reads nothing");
+});

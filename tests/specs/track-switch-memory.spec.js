@@ -32,7 +32,8 @@
 // TLX on purpose: the shared fixtures pin GLX (cheaper under SwiftShader), but
 // the leak lived in TLX and TLX is what players run.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
-import { censusInitScript, censusAfterGc, pickTrack, settle, sustainedGrowthMB, waitFrames, waitUntilDrawn } from "../../tools/lib/mem-census.mjs";
+import { censusInitScript, censusAfterGc, pickTrack, sustainedGrowthMB, waitUntilDrawn } from "../../tools/lib/mem-census.mjs";
+import { menuQuiet, MEMORY_CENSUS_MENU_QUIET_MS } from "../helpers/perf-session.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 // Three CLI runs of the fixed tree (tools/gfx/mem-census.mjs, picker path, TLX,
@@ -58,8 +59,12 @@ test.use({ viewport: { width: 960, height: 540 } });
 // render-object count — that can read the previous scene; run 37330132243).
 const MIN_RENDER_OBJECTS = 40;
 const VISITS = 5;
-const SETTLE_MS = 6000;
 const CIRCUITS = ["monza", "monaco"];
+
+async function awaitMenuQuiet(page) {
+  const quiet = await menuQuiet(page, MEMORY_CENSUS_MENU_QUIET_MS, 120_000);
+  expect(quiet.quiet, quiet.reason ?? "menu quiet before census").toBe(true);
+}
 
 test("loading circuits one after another keeps one world in memory and does not grow", async ({ page }) => {
   // Ten picker builds on software GL (six took 92-123 s, past the 120 s
@@ -96,8 +101,7 @@ test("loading circuits one after another keeps one world in memory and does not 
         });
         throw error;
       }
-      await waitFrames(page, 15);
-      await settle(page, SETTLE_MS);
+      await awaitMenuQuiet(page);
       const c = await censusAfterGc(page, cdp);
       const nbc = await page.evaluate(() => { const n = window.renderer && window.renderer._nodes; let zero = 0; if (n) for (const st of n.nodeBuilderCache.values()) if (st.usedTimes <= 0) zero++; return n ? { size: n.nodeBuilderCache.size, zero } : null; });
       readings.push({ visit, id, ...c, renderObjects: c.three?.renderObjects, nodeBuilderCache: nbc });
