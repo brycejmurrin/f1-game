@@ -85,6 +85,6 @@ sha: 03d0825dd1a5991ad1fd68fdcbcf71356a69ed49
 branch: cursor/runtime-hunt-perf-80c5
 gpu-census: not requested — no new leak row. Phone "slower each map" stays on #7464.
 apex-cmd: {"cmd":"frames","args":{"seconds":20}}
-tracking-issue: (filed with this note; source:hunt area:perf)
+tracking-issue: #13496 (tracking, source:hunt, area:perf)
 passes-skipped: chrome-devtools heap compare (MCP discovery error); 3 fresh-page cold starts; restart-in-race loop
 ```
