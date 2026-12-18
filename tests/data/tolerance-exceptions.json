@@ -342,6 +342,36 @@
       "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
       "removed": true,
       "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/specs/multiplayer-scan-cancel.spec.js",
+      "line": "expect(await liveTracks(page)).toBe(0);",
+      "removed": true,
+      "reason": "#13346 (#13166 m1): the srcObject-based liveTracks count was vacuous (js/net/scan.js stop() nulls video.srcObject, so it read 0 whether or not tracks were stopped); replaced by expectCameraStopped(page), which reads the camera's own tracks recorded from getUserMedia and asserts total > 0 and live === 0"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.match(fn, /let answerInFlight = false/);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.ok(lock > 0 && arm > lock && seen > arm && wait > seen, \"lock, then record, then await\");",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.ok(fn.indexOf(\"answerInFlight = false;\", wait) > wait);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.match(fn, /answersSeen\\.delete\\(answer\\)/);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
     }
   ]
 }

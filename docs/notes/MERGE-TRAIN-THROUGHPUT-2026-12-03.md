@@ -1,6 +1,6 @@
 # Merge-train throughput, 2026-12-03
 
-Kind: measurement · Re-measure-by: 2026-12-17
+Kind: measurement · Re-measure-by: 2027-01-15
 
 Decision: Bryce, orchestrator chat 2026-12-03 08:45Z, asked "how do we fix trains to merge all" and picked "Launch now" for this fix. These files are the gate's import closure (PROTECTED), so his own `config-ok` tap on the final head is still required.
 
@@ -45,6 +45,21 @@ A red closes `stale` with cause `quarantine` when every failed spec is in `tests
 
 On a red close, each car PR gets one comment. It names the first failed job, its first failing unit test (or the first failed spec), and the run link (`firstFailure`). A gate red names the gate's line instead. A `stale` close, including every non-car cause, posts no culprit comment.
 
-## Re-measure
+## Re-measure (2026-12-18)
+
+Measured 2026-12-18 ~01:30Z from the closed-PR REST list (`gh api repos/…/pulls?state=closed`, newest 600, which reaches back only to 2026-12-15T07:38Z), so the window is 65.5 h, not the week asked for. Train = head ref `train/…`; cars = the PR numbers in the ref.
+
+| Measure | 2026-12-03 | 2026-12-18 | Status |
+|---|---|---|---|
+| Trains opened | 22 merged + 4 red (a day) | 165 in 65.5 h: 111 merged, 54 closed unmerged (33 %) | re-measured |
+| Cars per train (median) | 3 | 4 (merged trains also 4) | re-measured |
+| Cars merged by trains per hour | ~5.4 PRs/h (all merges) | 464 cars in 65.5 h = 7.1/h | re-measured; not the same denominator (the 12-03 figure counts every merge) |
+| Train open → merge | 30 min median | 19 min p50, 26 min p90 | re-measured |
+| Non-train PRs merged in the window | n/a | 414 | re-measured |
+| Land stalls at 01:30Z 12-18 | 22 `land` PRs unmerged, 17–353 min | `land-stall.mjs`: 23 stalls, all "merge gate waiting 1–2 h", 0 stale-gate, 0 queued; ~48 open `land` PRs | re-measured |
+| `retest-broad` stale closes, screen refusals for breadth (`retest bound ~` lines) | not counted then | **not re-measured**: needs the screen logs of ~165 runs, which this container's REST budget cannot page; the closed-unmerged share above is the upper bound on all stale and red closes together | not re-measured |
+| First failed job → close wall time | unknown | **not re-measured**: needs per-train job timings | not re-measured |
+
+Reading: trains are larger and faster than on 12-03, but a third close unmerged, and the `land` queue is still deeper than the pipeline drains. The cause split of those 54 (red, stale, quarantine) is open. Next re-measure: 2027-01-15, with the screen-log counts.
 
 After a week of trains: cars per train, how often the screen refuses for retest breadth (`retest bound ~` lines in the screen logs), stale closes on `retest-broad`, and wall time from a train's first failed job to its close.

@@ -633,7 +633,7 @@ const CATALOG = [
   {
     name: "apex_eval",
     week: 2,
-    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: playwright-probe.",
+    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: agent-view (vm:true); playwright-probe (browser).",
     inputSchema: {
       type: "object",
       properties: {

@@ -1,7 +1,7 @@
 // pr-line.mjs — one line per PR in any state (bash-mining 2026-12-08 row 1). Pure over stubbed REST reads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prNumbers, prRow, line, main, watchEntries, sentinelBlock, parseSentinelBlock, newestSentinel, watchState, fetchSentinel } from "../../tools/ci/pr-line.mjs";
+import { prNumbers, positionals, prRow, line, main, watchEntries, sentinelBlock, parseSentinelBlock, newestSentinel, watchState, fetchSentinel } from "../../tools/ci/pr-line.mjs";
 
 const SHA = "659de914".padEnd(40, "0");
 const pull = (o = {}) => ({ number: 9444, state: "open", draft: false, merged_at: null, mergeable_state: "blocked", title: "docs: note",
@@ -78,6 +78,8 @@ test("newestSentinel takes the last block by a Board login; fetchSentinel reads 
   const old = "```sentinel\nwatch: #1@aaaaaaaa\n```";
   assert.deepEqual([...newestSentinel([{ body: old, user: { login: "brycejmurrin" } }, { body: BLOCK, user: { login: "brycejmurrin" } }, { body: "chat" }]).watch.keys()], [9428, 9444]);
   assert.equal(newestSentinel([{ body: BLOCK, user: { login: "someone-else" } }]), null);
+  assert.equal(newestSentinel([{ body: BLOCK, user: null }]), null, "a null user is skipped (#13120 m2)");
+  assert.equal(newestSentinel([{ body: BLOCK }]), null, "a missing user is skipped");
   assert.equal(fetchSentinel(stub(board([BLOCK]))).sentinel.watch.get(9444), "659de914");
   assert.equal(fetchSentinel(stub(board(["chat", old]))).sentinel.watch.get(1), "aaaaaaaa");
   assert.equal(fetchSentinel(stub(board(["chat"]))).error, "no ```sentinel block in the newest 200 comments of #1780");
@@ -109,4 +111,13 @@ test("--sentinel-block prints the block for the watch file, a missing file as no
   assert.equal(a.out[0], "```sentinel\nsession: session_01Sent\nat: 2026-12-11T07:00Z\nwatch: #9444@659de914\n```");
   assert.equal(run(["--sentinel-block", "w.txt", "--session", "session_01Sent"], {}, opts(null)).out[0].split("\n")[3], "watch: none");
   assert.equal(run(["--sentinel-block", "w.txt"], {}, opts("")).code, 2);
+});
+
+test("a value flag's value is never a PR token: --session without --sentinel-block names the misuse (#13120 m1)", () => {
+  assert.deepEqual(positionals(["9444", "--session", "session_abc", "--json", "9428"], ["--session"]), ["9444", "9428"]);
+  const a = run(["9444", "--session", "session_abc"], {});
+  assert.equal(a.code, 2);
+  assert.match(a.out[0], /^--session needs --sentinel-block\n/);
+  assert.doesNotMatch(a.out[0], /a PR number is digits/);
+  assert.match(run(["9444", "--publish"], {}).out[0], /^--publish needs --sentinel-block/);
 });

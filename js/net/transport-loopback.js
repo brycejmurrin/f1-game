@@ -157,12 +157,40 @@ const NetLoopback = (function () {
         if (queue.length) { peer._closing = true; return; }
         peer.status = STATUS.CLOSED; peer._emit("close", "peer");
       };
-      self.stats = () => ({ dropped, delivered, queued: queue.length, wire: self._wire || 0 });
+      self.stats = () => {
+        const st = { dropped, delivered, queued: queue.length, wire: self._wire || 0 };
+        if (staged) { st.ice = ice; st.connection = ice === "connected" ? "connected" : ice === "failed" ? "failed" : "connecting"; }
+        return st;
+      };
     }
     wire(a, b); wire(b, a);
 
-    a.status = b.status = STATUS.OPEN;
-    a._emit("open"); b._emit("open");
+    // CONNECT TIMING, opt-in (#13170 m3). By default both ends open before
+    // create() returns, so a lobby on loopback never sees "Connecting…" or an
+    // ICE failure. `connectDelayMs` holds both ends CONNECTING that long;
+    // `failConnect` ends that wait the way a failed ICE does (stats report
+    // ice/connection "failed", both ends close with reason "failed"). A close()
+    // during the wait wins. `hold` (#13170 m4) waits for the caller instead:
+    // both ends stay CONNECTING until `a.release()` / `b.release()` — the
+    // moment a test's signalling has really carried offer and answer across.
+    // None set: the instant open below, unchanged.
+    const staged = opts.connectDelayMs > 0 || !!opts.failConnect || !!opts.hold;
+    let ice = staged ? "checking" : "connected";
+    function settle() {
+      if (a.status !== STATUS.CONNECTING || b.status !== STATUS.CONNECTING) return;
+      if (opts.failConnect) {
+        ice = "failed";
+        a.status = b.status = STATUS.CLOSED;
+        a._emit("close", "failed"); b._emit("close", "failed");
+        return;
+      }
+      ice = "connected";
+      a.status = b.status = STATUS.OPEN;
+      a._emit("open"); b._emit("open");
+    }
+    if (opts.hold) a.release = b.release = settle;
+    else if (staged) setTimeout(settle, opts.connectDelayMs > 0 ? opts.connectDelayMs : 0);
+    else settle();
     Log.info("net", "loopback create");
     return [a, b];
   }

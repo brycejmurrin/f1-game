@@ -669,7 +669,8 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
  *  landings (a worker's first-parent chain holds only its commits and its sync merges); newer = the newest of them.
  *  And `shallowCut`: on a shallow clone, a parentless commit inside base..HEAD is the clone's cut, so the merge-base
  *  may not be the fork point. {ageSec, newer, shallowCut?}; {} when git cannot tell.
- *  No fetch: the floor stays offline; it refuses with the fetch named (staleBaseRefusal). */
+ *  No fetch here: changedSelection runs the one fetch a stale base names (fetchDeployBase), then refuses only if the
+ *  base is still stale (retro #13401 C1). */
 export function baseStaleness(base, { cwd = ROOT, run = execFileSync } = {}) {
   const git = (...a) => String(run("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) ?? "").trim();
   try {
@@ -715,6 +716,24 @@ export function staleBaseRefusal(base, { widened } = {}) {
   return `[tooling-fast] --changed refused (exit 4): stale deploy base ${at} — HEAD already holds a newer tip ` +
     `${String(base.newer).slice(0, 12)}, so the diff carries every commit landed since. Fetch it, then re-run: ${fetch}\n` +
     "  Nothing selected, nothing verified. Or name the files explicitly.";
+}
+
+/** The one fetch that cures a stale deploy base (the command staleBaseRefusal names), as git argv. An origin/<b>
+ *  ref takes an explicit refspec, so a clone whose remote.origin.fetch is narrowed still moves the ref. Pure. */
+export function deployBaseFetchArgs(base) {
+  const branch = base.ref.startsWith("origin/") ? base.ref.slice(7) : base.ref;
+  return base.ref.startsWith("origin/")
+    ? ["fetch", "-q", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]
+    : ["fetch", "-q", "origin", `${branch}:${branch}`];
+}
+
+/** Run that fetch (a read of the remote; retro #13401 C1: 4 of 38 sessions re-ran an 18-24m floor by hand after the
+ *  refusal). true on exit 0; a failure (offline, a checked-out local branch) returns false and the caller refuses.
+ *  `APEX_FLOOR_NO_FETCH=1` keeps the floor offline. */
+export function fetchDeployBase(base, { cwd = ROOT, run = spawnSync, env = process.env } = {}) {
+  if (env.APEX_FLOOR_NO_FETCH === "1") return false;
+  const r = run("git", deployBaseFetchArgs(base), { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: 120_000 });
+  return r?.status === 0;
 }
 
 /** "3d", "5h", "12m": a base's age for the plan line. Pure. */
@@ -810,15 +829,30 @@ export const EMPTY_DIFF_MESSAGE = `[tooling-fast] --changed: EMPTY diff against 
 /** Flags the CLI accepts. Anything else (incl. `--help` typo forms) must ERROR —
  *  never silently start the suite: `--help` used to launch all 300+ files. */
 const TOOLING_FAST_FLAGS = Object.freeze([
-  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--with-vm", "--bg", "--await", "--last", "--help", "-h",
+  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--with-vm", "--mutation", "--bg", "--await", "--last", "--help", "-h",
 ]);
 
-export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--with-vm] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
+export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--with-vm] [--mutation] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
        node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # detached; logs to artifacts/logs/floor-<branch>.log, prints the pid and ONE wait-for line to arm
        node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --await   # ONE background call: starts (or attaches to the live run), blocks, prints the verdict; exit = --last's
        node tools/ci/tooling-fast.mjs --last          # re-print the last --bg run's verdict and FAIL blocks (exit 0 pass, 1 fail, 2 no log, 3 still running)
+       node tools/ci/tooling-fast.mjs --changed --mutation --jobs=3 --quiet --await   # a planted break or mutation: no size ratchets, no guards-first stop, no receipt (docs/TESTING.md §Mutation audits)
        node tools/ci/tooling-fast.mjs --print-scope   # CI guards: mode=full|changed for this event and diff
        node tools/ci/tooling-fast.mjs --help`;
+
+/* --mutation (retro #13401 D2): 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the
+ * behaviour tests ran ("guards tier stopped on a file-size ratchet (+6 bytes) … 209 files skipped"). A mutation is a
+ * throwaway tree, so its run drops the test:guards ratchet files (a planted line moves bytes, never behaviour), runs no
+ * guards-first phase and no guards top-up, and writes no source receipt or guards seed: its verdict is the audit's,
+ * never a floor. */
+export const MUTATION_SKIP_RE = /(^|\/)[^/]*ratchet[^/]*\.test\.mjs$/;
+
+/** Split a selection for a --mutation run: `{ files, skipped }`, skipped = the guards-roster ratchet files. Pure. */
+export function mutationSelection(files, guardRoster) {
+  const roster = new Set(guardRoster);
+  const skip = (f) => roster.has(f) && MUTATION_SKIP_RE.test(f);
+  return { files: files.filter((f) => !skip(f)), skipped: files.filter(skip) };
+}
 
 /** The last line of every CLI run (efficiency review finding 4): a verdict a `| tail` cannot hide behind exit 0. */
 export function closingLine(ok, nFiles, nFailed) {
@@ -859,6 +893,7 @@ export function parseToolingFastArgv(argv) {
     quiet: argv.includes("--quiet"),
     noSyncShortcut: argv.includes("--no-sync-shortcut"),
     withVm: argv.includes("--with-vm"),
+    mutation: argv.includes("--mutation"),
     stop: argv.includes("--stop"),
     bg: argv.includes("--bg"),
     await: argv.includes("--await"),
@@ -1102,17 +1137,28 @@ export async function acquireFloorSlot({ dir = floorSlotDir(), slots = floorSlot
 }
 
 /** The `--changed` selection for this checkout: a sync merge's scope, else the diff against the deploy base.
- *  Throws NO_DEPLOY_BASE like changedVsDeploy, and locally STALE_DEPLOY_BASE (staleBaseRefusal, #11996).
- *  `vsDeploy` and `env` are seams for tests. */
-export function changedSelection(parsed, { vsDeploy = changedVsDeploy, env = process.env } = {}) {
+ *  Throws NO_DEPLOY_BASE like changedVsDeploy, and locally STALE_DEPLOY_BASE (staleBaseRefusal, #11996) when the
+ *  base is still stale after the one fetch it names (fetchDeployBase, #13401 C1). `vsDeploy`, `fetchBase`, `out`
+ *  and `env` are seams for tests. */
+export function changedSelection(parsed, { vsDeploy = changedVsDeploy, fetchBase = fetchDeployBase, out = (l) => console.error(l),
+  env = process.env } = {}) {
   // CI keeps the strict all-or-nothing shortcut; a local run (sync-pr.mjs's verify) scopes an impure sync to the merge.
   const scoped = parsed.noSyncShortcut || env.GITHUB_ACTIONS ? null : syncMergeScope();
   const synced = parsed.noSyncShortcut || scoped ? null : syncMergePaths();
-  const diff = !scoped && !synced ? vsDeploy() : null;
-  // #11996: a local floor never diffs against a base HEAD has already passed, or one a shallow cut hides: it refuses
-  // with the fetch named. CI checks out a fresh base; its run keeps the WARNING line only.
+  let diff = !scoped && !synced ? vsDeploy() : null;
+  // #11996: a local floor never diffs against a base HEAD has already passed, or one a shallow cut hides. #13401 C1:
+  // it runs the one fetch the refusal names, re-diffs, and refuses only if the base is still stale. CI checks out a
+  // fresh base; its run keeps the WARNING line only.
   const local = diff && !env.GITHUB_ACTIONS;
-  if (local && diff.base.newer) throw staleBaseError(diff.base);
+  if (local && diff.base.newer) {
+    const stale = diff.base;
+    const fetched = fetchBase(stale);
+    if (fetched) diff = vsDeploy();
+    out(`[tooling-fast] stale deploy base ${stale.ref}@${String(stale.sha).slice(0, 12)}: ` + (fetched
+      ? `fetched (git ${deployBaseFetchArgs(stale).join(" ")}), now @${String(diff.base.sha).slice(0, 12)}; re-diffed (${diff.paths.length} path(s))`
+      : "the fetch failed (offline, or APEX_FLOOR_NO_FETCH=1)"));
+    if (diff.base.newer) throw staleBaseError(diff.base);
+  }
   const meta = scoped ? selectSyncMerge(scoped.paths, { impure: scoped.impure })
     : synced ? selectSyncMerge(synced)
     : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
@@ -1283,8 +1329,14 @@ if (isMain) {
   }
   const local = !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS;
   const guardRoster = loadGroups().groups?.["test:guards"]?.files || [];
+  if (parsed.mutation) {
+    const m = mutationSelection(files0, guardRoster);
+    files0 = m.files;
+    console.log(`[tooling-fast] --mutation: ${m.skipped.length} size-ratchet file(s) skipped${m.skipped.length ? ` (${m.skipped.map((f) => path.basename(f)).join(", ")})` : ""}; ` +
+      "no guards-first stop, no guards seed, no source receipt: an audit verdict, never a floor");
+  }
   // Guards seed (row 7): a local --changed floor runs the whole guards roster, so its green seeds the commit's cache.
-  const topUp = changedMeta && local ? guardsTopUp(files0, guardRoster, changedMeta) : [];
+  const topUp = changedMeta && local && !parsed.mutation ? guardsTopUp(files0, guardRoster, changedMeta) : [];
   if (topUp.length) {
     files0 = [...files0, ...topUp];
     console.log(`[tooling-fast] guards-seed: +${topUp.length} test:guards file(s) so a green run seeds the pre-commit cache`);
@@ -1324,15 +1376,15 @@ if (isMain) {
     console.log(`[tooling-fast] jobs=${pick.jobs} (auto: ${pick.why}; pass --jobs=N to choose)`);
   }
   const { ok, failed: nFailed, killedBy } = await runToolingFast(files, {
-    verification: true,
+    verification: !parsed.mutation,
     progress,
     workflowAnnotations: true,
     preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
       ? LOCAL_PREFLIGHT_FILES : undefined,
     // A local whole-floor run (widened --changed, or no selection at all) runs the guards tier first and stops on its red;
     // so does a local --changed run that topped the roster up (guards seed, above).
-    guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local ? guardRoster : undefined,
-    guardsSeed: Boolean(changedMeta) && local,
+    guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local && !parsed.mutation ? guardRoster : undefined,
+    guardsSeed: Boolean(changedMeta) && local && !parsed.mutation,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,
