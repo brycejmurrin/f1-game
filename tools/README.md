@@ -374,6 +374,7 @@ Agent-facing generated pages: the coverage table, the hook index and the static 
 | **docs/gen-coverage-table.mjs** | Builds the per-file coverage page (artifacts/, never committed) from each suite's header or groups.json note. | check-changes |
 | **docs/hunt-note.mjs** | Runtime-hunt note skeleton: header, Method, impact-ranked findings table and Hand-off block. | runtime-hunt |
 | **docs/knowledge-gc.mjs** | docs/notes retention: lists uncited notes; `--apply` archives them and repoints links; `--index`; `--move`. | slim-bloat |
+| **docs/remeasure-alert.mjs** | Note-expiry alert: notes due for re-measure within REMEASURE_WARN_DAYS or overdue → one Board comment per 24 h. | slim-bloat |
 
 ### `tools/shot/`
 

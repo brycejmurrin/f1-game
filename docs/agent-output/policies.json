@@ -1411,6 +1411,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/docs/remeasure-alert.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each due note row and the `= remeasure-alert` post/skip line with its reason verbatim; a failed GitHub read or write exits 1"
+    },
     "tools/env/apex-lightsail-preflight.py": {
       "action": "keep-native",
       "presentation": "native",
