@@ -251,7 +251,7 @@ test("#11571: lsp 0 is refused when a finding-verifier or code-hunter row cites 
   for (const [agent, body] of [["finding-verifier", fvJs], ["code-hunter", chJs]]) {
     const r = stop(agent, body + LSP0);
     // the refusal names the cite, the lsp calls to re-check with, and the offending row
-    blocks(r, /lsp 0, but a row cites js\/\S+:\d+.*lsp_definition \/ lsp_references.*First offending line: '(CLAIM|FINDING) 1 /,
+    blocks(r, /lsp 0, but a row cites js\/\S+:\d+.*Make this call now: lsp \{op: "references".*First offending line: '(CLAIM|FINDING) 1 /,
       agent + ": js/ cite + lsp 0");
     passes(stop(agent, body + "\ntools used: lsp 1 · grep 2 · read 3"), agent + ": js/ cite with an lsp call");
     blocks(stop(agent, "- " + body.split("\n").join("\n- ") + "\n- tools used: lsp 0 · grep 2 · read 3"), /lsp 0/, agent + ": bulleted");
@@ -267,15 +267,75 @@ test("#11571: lsp 0 is refused when a finding-verifier or code-hunter row cites 
   passes(stop("finding-verifier", "CLAIM 1 | UNREAD | evidence: js/ui/dom.js:149 lsp denied\nrefuted: 0/1 stale: 0/1" + LSP0), "a per-row UNREAD");
   passes(stop("finding-verifier", "UNREAD lsp denied\nCLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 \"q\"" + LSP0), "a report leading with UNREAD");
   blocks(stop("finding-verifier", "PARTIAL turn budget\n" + fvJs + LSP0), /lsp 0/, "a PARTIAL report is still checked");
-  // other lsp cards are untouched: a pr-reviewer js/ row with lsp 0 still passes (out of #11571's scope)
-  passes(stop("pr-reviewer", GOOD["pr-reviewer"].replace(TU, LSP0)), "pr-reviewer is not an lsp_js card");
+  // #13401 R3: pr-reviewer joined the lsp_js cards, so its js/ row at lsp 0 is refused too (a css/ row stays exempt)
+  blocks(stop("pr-reviewer", GOOD["pr-reviewer"].replace(TU, LSP0)), /lsp 0, but a row cites js\/ui\/hud\.js:42/, "pr-reviewer is an lsp_js card");
+  passes(stop("shepherd-pass", GOOD["shepherd-pass"].replace(TU, LSP0)), "shepherd-pass: a css/ row at lsp 0 is exempt");
   // the cards' filled examples are accepted as they stand; at lsp 0 the same example is refused, so it cites js/
-  for (const [agent, file] of [["finding-verifier", "finding-verifier.md"], ["code-hunter", "code-hunter.md"]]) {
+  for (const [agent, file] of [["finding-verifier", "finding-verifier.md"], ["code-hunter", "code-hunter.md"], ["pr-reviewer", "pr-reviewer.md"]]) {
     const card = fs.readFileSync(path.join(ROOT, ".claude/agents", file), "utf8");
     const filled = card.split("## Filled example")[1].split("```")[1].trim();
     passes(stop(agent, filled), agent + ": the card's filled example");
     blocks(stop(agent, filled.replace(/tools used: lsp \d+/, "tools used: lsp 0")), /lsp 0/, agent + ": the same example at lsp 0");
   }
+});
+
+// #13401 R3 (retro D: 52 contract denials in 29 of 60 sessions, 9 quoting `lsp 0` beside a js/ row; retro B: 20 in
+// 13 of 48, from pr-reviewer REVIEW, finding-verifier and shepherd·2). The refusal names the EXACT apex-lsp call for
+// the cited path, so the one retry the hand-back allows passes; every card that may cite js/ is an lsp_js card.
+const LSP_CARDS_PY = String.raw`
+import ast, json, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf8").read())
+C = next(ast.literal_eval(n.value) for n in tree.body
+         if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
+print(json.dumps(sorted(k for k, c in C.items() if c.get("lsp_js"))))
+`;
+test("#13401 R3: an lsp 0 refusal names the exact lsp call for the cited path, and that one retry passes", () => {
+  const LSP0 = "\ntools used: lsp 0 · grep 2 · read 3", LSP1 = "\ntools used: lsp 1 · grep 2 · read 3";
+  const exact = (f, ln) => new RegExp(String.raw`lsp \{op: "references", file: "${f.replace(/[./]/g, "\\$&")}", line: ${ln}\}`);
+  // finding-verifier: one cite → one references call, MCP and Bash fallback, with the ToolSearch load named
+  const fv = "CLAIM 1 | CONFIRMED | evidence: js/ui/dom.js:149 \"function fmtLap(\"\nrefuted: 0/1 stale: 0/1";
+  const r1 = stop("finding-verifier", fv + LSP0);
+  // the exact references call, then the deferred tool's load, then the Bash fallback on the same cite
+  blocks(r1, /lsp \{op: "references", file: "js\/ui\/dom\.js", line: 149\}.*select:mcp__apex-lsp__lsp.*node tools\/mcp\/lsp-mcp\.mjs refs js\/ui\/dom\.js:149/,
+    "finding-verifier: the exact call, its load and its Bash fallback");
+  passes(stop("finding-verifier", fv + LSP1), "finding-verifier: the retry after that call passes");
+  // code-hunter: two cites (one repeated) → ONE batch call over the distinct cites, in row order
+  const ch = "FINDING 1 | bug | sev med | js/race/broadcast.js:12 | x → y | fix z | t | CODE-TRACED\n"
+    + "FINDING 2 | perf | sev low | js/ui/dom.js:149 | a → b (also js/race/broadcast.js:12) | fix | t | PLAUSIBLE\n"
+    + "covered: a\nnot covered: b\nmeasured: none";
+  const r2 = stop("code-hunter", ch + LSP0);
+  blocks(r2, /lsp \{op: "batch", queries: \[\{id: "1", op: "references", args: \{file: "js\/race\/broadcast\.js", line: 12\}\}, \{id: "2", op: "references", args: \{file: "js\/ui\/dom\.js", line: 149\}\}\]\}/,
+    "code-hunter: one batch for both distinct cites");
+  assert.equal((r2.json.reason.match(/id: "/g) || []).length, 2, "a repeated cite is queried once");
+  passes(stop("code-hunter", ch + LSP1), "code-hunter: the retry passes");
+  // more than 6 cites: the batch stops at 6 (op batch's limit)
+  const many = Array.from({ length: 8 }, (_, i) => `CLAIM ${i + 1} | CONFIRMED | evidence: js/ui/dom.js:${100 + i} "q"`).join("\n");
+  const r3 = stop("finding-verifier", many + "\nrefuted: 0/8 stale: 0/8" + LSP0);
+  blocks(r3, /op: "batch"/, "eight cites");
+  assert.equal((r3.json.reason.match(/id: "/g) || []).length, 6, "batch capped at 6 queries");
+  // pr-reviewer: the REVIEW shape retro B saw refused (a blocker-candidate js/ row) at lsp 0
+  const pr = "REVIEW #13187 @ 6fd959d · files 2 · routed: unit; specs 1\n"
+    + "FINDING 1 | blocker-candidate | js/ui/hud.js:120 — setGap now returns early on a null gap — the lap board still calls it with null on lap 1 — test: tests/specs/hud-layout.spec.js\n"
+    + "findings: 1 (blocker-candidate 1)\ncovered: Hud.setGap lsp references = 4";
+  blocks(stop("pr-reviewer", pr + LSP0), exact("js/ui/hud.js", 120), "pr-reviewer: the exact call");
+  passes(stop("pr-reviewer", pr + LSP1), "pr-reviewer: the retry passes");
+  passes(stop("pr-reviewer", "REVIEW #13187 @ 6fd959d · files 1 · routed: unit; specs 0\nFINDING none" + LSP0), "pr-reviewer: FINDING none at lsp 0");
+  // shepherd-pass: the shepherd·2 shape (a js/ nit on a SHIP verdict) at lsp 0
+  const sh = GOOD["shepherd-pass"].replace(/^FINDING 1 .*$/m, "FINDING 1 | nit | js/race/pit-lane.js:88 — the lane speed is read twice per tick — harmless, one read would do — test: none");
+  blocks(stop("shepherd-pass", sh.replace(TU, LSP0)), exact("js/race/pit-lane.js", 88), "shepherd-pass: the exact call");
+  passes(stop("shepherd-pass", sh), "shepherd-pass: with lsp counted");
+  // the hand-back route carries the same exact call in its one deny
+  const cwd = fs.mkdtempSync(path.join(ROOT, "artifacts", "contract-r3-"));
+  try {
+    const hb = run({ session_id: "s", cwd, hook_event_name: "PreToolUse", tool_name: "SubagentHandback",
+      agent_id: "r3-1", agent_type: "finding-verifier", tool_input: { message: fv + LSP0 } });
+    assert.equal(hb.json?.hookSpecificOutput?.permissionDecision, "deny", "hand-back denied once");
+    assert.match(hb.json.hookSpecificOutput.permissionDecisionReason, exact("js/ui/dom.js", 149), "hand-back names the call");
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+  // a card with no lsp call cannot emit a js/ cite: every lsp-tool reporter card that cites file:line rows is lsp_js
+  const r = spawnSync("python3", ["-c", LSP_CARDS_PY, HOOK], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), ["code-hunter", "finding-verifier", "pr-reviewer", "shepherd-pass"], "the lsp_js cards");
 });
 
 test("session-reader: SESSION rows (≤40), then pages: and not read:", () => {
