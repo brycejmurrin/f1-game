@@ -756,7 +756,7 @@ function helpersNaming(rel, root = ROOT) {
 }
 
 /** The tools/ scripts whose code names `rel` as a quoted literal (`path.join(ROOT, "tests/data/<name>.json")`). */
-export function toolsNaming(rel, root = ROOT) {
+function toolsNaming(rel, root = ROOT) {
   const out = [];
   const lits = [`"${rel}"`, `'${rel}'`, `\`${rel}\``];
   const walk = (dir) => {
