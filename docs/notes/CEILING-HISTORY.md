@@ -15,6 +15,11 @@
 `(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS rival-energy row (`#pm-rivalenergy-sel`, four new shell nodes in `index.html`, #13574); +2 of the +6 books the deploy-tip merge reconcile on the merged shell count after #13567 Open Graph `og:` / `twitter:` meta nodes landed on the tip (no extra markup in this PR beyond the rival-energy row).
 `(tree) typeofGuards` 2304 → **2312** (+8). Deliberate raise past the absorb: HudRelEnergy API guards in hud-relative and race-radio.
 Fragment: `ratchets.d/cursor--energy-chess-hud-f583.json`.
+## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
+
+`(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own
+`-26` drop (`ratchets.d/claude--fleet-intake-on-request-13312.json`) no longer holds and is removed; the PR touches no `js/`.
+
 ## 2026-12-18 — PR (cursor/visual-shift-cues-7fbb): feat(ui): visual shift edge cues #13571
 
 `css/overlays.css lines` 2056 → **2084** (+28). Deliberate raise past the absorb: `#visual-shift-cues` edge overlay styles and keyframes for upshift, shift-point, kerb, lock-up and wall flashes.

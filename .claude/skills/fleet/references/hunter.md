@@ -5,8 +5,9 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
 
 - **Role:** find verified bugs, dead code or perf faults in one slice the brief names; read-only, no PR, no commit.
   Every staging checklist row must carry `sev:high`, `sev:med` or `sev:low` on the same line as its `file:line` cite
-  (#13309 A3). Launched while fewer than 20 batches are open, on a slice no recent hunt covered (skill `dispatcher`
-  [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence row 4).
+  (#13309 A3). Launched on request only (D-#13312): Bryce asks, or the orchestrator cites a signal, on a slice no recent hunt covered
+  (skill `dispatcher` [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence
+  row 4).
 - **Inputs:** the slice, the `FIRST STEP:` count `brief.mjs render` adds, and the brief's `SUBAGENTS:` line:
   `prior-art-scout`, one `code-hunter` per slice, then `finding-verifier` (`.claude/agents/README.md` §Roles). A
   runtime hunt that drives the game is skill `runtime-hunt`.
