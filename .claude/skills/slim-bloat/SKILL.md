@@ -1,6 +1,6 @@
 ---
 name: slim-bloat
-description: "Use when files or docs are too big: ratchet blocks a commit, dead code, unused CSS, stale comments, extract carve. Not for: duplication → gardener (one carve at a time); fat SKILL → agent-config. Never ratchets.mjs --auto-raise."
+description: "Use when files or docs are too big: ratchet blocks a commit, dead code, unused CSS, stale comments, extract carve. Not for: read a ratchet failure line first → ratchet-triage; duplication → gardener. Never ratchets.mjs --auto-raise."
 ---
 
 # Cut bloat — shrink, split, dedupe, prove dead

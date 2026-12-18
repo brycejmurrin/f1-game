@@ -23,10 +23,10 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, REPO } from "./github-api.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { getAll, proseLines } from "./lib/gh-rows.mjs";
 
-const USAGE = "usage: node tools/ci/closing-refs.mjs --pr <n> | --open\n  Lists closing keywords in a PR body that target an OPEN pull request (they would close it on merge).";
+const USAGE = "usage: node tools/ci/closing-refs.mjs <n> | --pr <n> | --open\n  Lists closing keywords in a PR body that target an OPEN pull request (they would close it on merge).";
 
 // A keyword not glued to a preceding letter/digit/underscore, then a colon and/or whitespace, then the target.
 const KEYWORD = String.raw`(?<![A-Za-z0-9_])(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)`;
@@ -120,6 +120,10 @@ export function checkPr(pr, { getPr = (n) => api(`pulls/${n}`), lookup = ghLooku
 
 export function main(argv, { log = console.log, getPr, lookup, listOpen = listOpenPulls } = {}) {
   exitIfHelp(argv, USAGE);
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag is refused.
+  const parsed = prArg(argv, { bools: ["--open"] });
+  if (parsed.error) { log(`${parsed.error}\n${USAGE}`); return 1; }
+  if (parsed.pr && argv.includes("--open")) { log(`--pr and --open: give one\n${USAGE}`); return 1; }
   if (argv.includes("--open")) {
     const l = listOpen();
     if (l.error) { log(`= closing-refs error: ${l.error}`); return 3; }
@@ -135,7 +139,7 @@ export function main(argv, { log = console.log, getPr, lookup, listOpen = listOp
     log(`= closing-refs ${hits ? "found" : "clean"}: ${hits} ref(s) across ${(l.json || []).length} open PR(s)`);
     return hits ? 1 : 0;
   }
-  const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
+  const pr = parsed.pr;
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const c = checkPr(Number(pr), { ...(getPr && { getPr }), ...(lookup && { lookup }) });
   if (c.error) { log(`= closing-refs error: ${c.error}`); return 3; }

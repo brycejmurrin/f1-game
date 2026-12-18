@@ -290,5 +290,5 @@ so it reaches Bryce within ~30 min; his answer comes back as his own `decision:`
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
 launch spec and HOW (incl. the HOW 4b reconcile): skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged.
+by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged: the seat is the one executor of shepherd-pass judgements, message-woken with no hourly backstop, and you never run agent `shepherd-pass` inline.
 Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).

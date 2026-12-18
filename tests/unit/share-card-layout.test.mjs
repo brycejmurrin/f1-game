@@ -42,6 +42,19 @@ test("every card spec has bounded ops, an unofficial footer and no forbidden mar
   }
 });
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+test("fitted ellipsis trim keeps emoji code points whole (#13507 m2)", () => {
+  const layout = load();
+  const emoji = "\u{1F3CE}\uFE0F";
+  const label = "A".repeat(60) + emoji;
+  const measure = (text, size) => String(text).length * size;
+  const ops = layout.layout({ ...MODEL, trackName: label }, "landscape", measure);
+  const track = ops.find((op) => op.id === "track");
+  assert.ok(track);
+  assert.doesNotMatch(track.text, LONE_SURROGATE);
+});
+
 test("fake metrics force long text down to the minimum size without overflow", () => {
   const layout = load();
   const ops = layout.layout(MODEL, "landscape", (text, size) => String(text).length * size);
@@ -128,7 +141,7 @@ test("ghost chart card keeps traces inside the panel, clear of the QR, on every 
       assert.ok(op.y >= panel.y && op.y + op.height <= panel.y + panel.height, `${name} ${op.id} in the panel`);
       assert.ok(op.x + op.width <= qr.x, `${name} ${op.id} clear of the QR`);
     }
-    assert.equal(ops.find((op) => op.id === "trace-delta").color, layout.PALETTE.faster, "finished ahead reads green");
+    assert.equal(ops.find((op) => op.id === "trace-delta").color, layout._test.PALETTE.faster, "finished ahead reads green");
     for (const op of ops) if (op.op === "text") assert.ok(measure(op.text, op.size) <= op.maxWidth + 0.001, `${name} ${op.id} fit`);
     assert.ok(ops.every((op) => op.x >= 0 && (op.width == null || op.x + op.width <= spec.width)), name);
   }

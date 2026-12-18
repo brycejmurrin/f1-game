@@ -16,9 +16,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { prArg } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/handoff-check.mjs [--pr <n>] [--json]\nexit: 0 ok, 1 a check failed, 2 usage";
+const USAGE = "usage: node tools/ci/handoff-check.mjs [<n> | --pr <n>] [--json]\nexit: 0 ok, 1 a check failed, 2 usage";
 const FENCE_RE = /^```handoff[ \t]*$/gm;
 
 /** Count of ```handoff fences in a body, skipping HTML comments (the PR template's examples). Pure. */
@@ -49,11 +50,12 @@ const git = (...a) => (spawnSync("git", a, { cwd: ROOT, encoding: "utf8" }).stdo
 
 export function main(argv, { request = api, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const pi = argv.indexOf("--pr"), prArg = pi >= 0 ? argv[pi + 1] : null;
-  if ((pi >= 0 && !/^\d+$/.test(prArg || "")) || argv.some((a, i) => a.startsWith("--") ? !["--pr", "--json"].includes(a) : i !== pi + 1)) { log(USAGE); return 2; }
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, anything else is refused.
+  const parsed = prArg(argv, { bools: ["--json"] });
+  if (parsed.error) { log(`${parsed.error}\n${USAGE}`); return 2; }
   const branch = git("rev-parse", "--abbrev-ref", "HEAD"), local = git("rev-parse", "HEAD");
   const remote = git("ls-remote", "origin", `refs/heads/${branch}`).split(/\s+/)[0] || null;
-  let pr = prArg, body = "";
+  let pr = parsed.pr, body = "";
   if (!pr) {
     const l = request(`pulls?state=open&head=${encodeURIComponent(`brycejmurrin:${branch}`)}&per_page=5`);
     pr = Array.isArray(l.json) && l.json[0] ? String(l.json[0].number) : null;

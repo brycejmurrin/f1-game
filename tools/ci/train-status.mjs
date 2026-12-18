@@ -19,10 +19,10 @@
 import { pathToFileURL } from "node:url";
 import { api, request as rawRequest } from "./github-api.mjs";
 import { trainManifest, trainResult, TRAIN_PREFIX } from "./merge-train.mjs";
-import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
+import { makeFlags, prArg } from "../lib/cli-args.mjs";
 
 const KNOWN_FLAGS = ["--last", "--pr", "--json", "--help"];
-const USAGE = "usage: node tools/ci/train-status.mjs [--last | --pr <n>] [--json]\n" +
+const USAGE = "usage: node tools/ci/train-status.mjs [--last | <n> | --pr <n>] [--json]\n" +
   "  (none)     the open train/ PR, else the newest closed one\n" +
   "  --last     the newest closed train (merged or closed unmerged), even while one is open\n" +
   "  --pr <n>   that train PR\n" +
@@ -149,11 +149,12 @@ export function render(d) {
 }
 
 export function main(argv, { log = console.log, request = api, logs } = {}) {
-  let F;
-  try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
-  if (F.has("--help")) { log(USAGE); return 0; }
-  const n = F.flag("--pr");
-  if (F.has("--pr") && !/^\d+$/.test(String(n))) { log(`--pr needs a PR number\n${USAGE}`); return 2; }
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, anything else is refused.
+  const parsed = prArg(argv, { bools: ["--last", "--json"] });
+  if (parsed.error) { log(`${parsed.error}\n${USAGE}`); return 2; }
+  const F = makeFlags(parsed.argv, KNOWN_FLAGS);
+  if (F.has("--help") || parsed.argv.includes("-h")) { log(USAGE); return 0; }
+  const n = parsed.pr;
   if (n && F.has("--last")) { log(`--pr and --last are exclusive\n${USAGE}`); return 2; }
   const r = status({ request, ...(logs ? { logs } : {}), n, last: F.has("--last") });
   if (r.error) { log(`= train cannot-judge — ${r.error}`); return 3; }

@@ -38,6 +38,21 @@ test("selector and verifier reject typo and missing-value flags before diff sele
   assert.deepEqual(JSON.parse(plan.stdout).unclaimed, ["playwright.config.js"]);
 });
 
+// #13442 m1: --changed is the default's explicit spelling (tooling-fast's flag), not an unknown option.
+test("pick-tests --changed exits 0 with the same groups as no flag; an unknown flag still exits 2", () => {
+  assert.doesNotThrow(() => validateSelectionArgs(["--changed"]));
+  for (const paths of [["AGENTS.md", "tools/ci/pick-tests.mjs"], []]) {
+    const plain = cli("tools/ci/pick-tests.mjs", ["--json", ...paths]);
+    const changed = cli("tools/ci/pick-tests.mjs", ["--changed", "--json", ...paths]);
+    assert.equal(changed.status, plain.status, changed.stderr);
+    if (paths.length) assert.equal(changed.status, 0, changed.stderr);
+    assert.deepEqual(JSON.parse(changed.stdout || "null"), JSON.parse(plain.stdout || "null"), `paths: ${paths.join(" ") || "(none)"}`);
+  }
+  const typo = cli("tools/ci/pick-tests.mjs", ["--chnaged"]);
+  assert.equal(typo.status, 2, typo.stderr);
+  assert.match(typo.stderr, /Unknown option: --chnaged/);
+});
+
 test("revision-only selectors reject filenames and preserve real refs, ranges and path modes", (t) => {
   const dir = fixture(t);
   const git = initRepo(dir);
