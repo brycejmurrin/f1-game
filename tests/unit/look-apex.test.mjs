@@ -9,6 +9,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 function load() {
   const ctx = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/look-apex.js"), "utf8") + "\nthis.exported = LookApex;",
     ctx, { filename: absSrc("js/camera/look-apex.js") });

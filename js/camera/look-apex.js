@@ -31,7 +31,7 @@ const LookApex = (function () {
   const OMEGA = 5;             // rad/s critically damped spring: ~0.4 s to settle
 
   function num(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
-  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  const clamp = M4.clamp;   // js/core/mat4.js (eager)
 
   /** Look-ahead time in seconds for a speed (m/s): 1.2 s slow, 0.6 s at V_FAST. */
   function aheadT(spd) {
