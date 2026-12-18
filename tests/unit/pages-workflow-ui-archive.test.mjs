@@ -1,7 +1,7 @@
 /* pages-workflow-ui-archive.test.mjs — pages.yml's `notify-ui-archive` job (#13732 row 1).
  *
  * brycejmurrin/f1-game-ui-archive runs detection only on repository_dispatch f1-game-pages-deployed. This pins
- * the sender: keyed on the deploy job's success (where verify-live keys), never red, no GITHUB_TOKEN scope, the
+ * the sender: keyed on deploy and verify-live both succeeding (#13747 ruling: once the CDN serves the build), never red, no GITHUB_TOKEN scope, the
  * secret only in env, and the step's shell (run here with a stub `gh` on PATH) skips on an empty secret, warns on
  * a failed POST and sends the published sha in client_payload — always exiting 0.
  *
@@ -20,10 +20,10 @@ const pages = parseYAML(pagesWorkflow);
 const job = pages.jobs["notify-ui-archive"];
 const step = job?.steps?.[0];
 
-test("notify-ui-archive keys on the deploy job's success and can never fail the run", () => {
+test("notify-ui-archive keys on deploy AND verify-live succeeding and can never fail the run", () => {
   assert.ok(job, "pages.yml has a notify-ui-archive job");
-  assert.deepEqual(job.needs, ["verdict", "deploy"]);
-  assert.equal(job.if, "${{ !cancelled() && needs.deploy.result == 'success' }}");
+  assert.deepEqual(job.needs, ["verdict", "deploy", "verify-live"]);
+  assert.equal(job.if, "${{ !cancelled() && needs.deploy.result == 'success' && needs.verify-live.result == 'success' }}");
   assert.equal(job["continue-on-error"], true);
   assert.equal(step["continue-on-error"], true);
   assert.deepEqual(job.permissions, {}, "a PAT secret does the dispatch; the job needs no GITHUB_TOKEN scope");

@@ -610,18 +610,19 @@ jobs:
 
   # TELL THE UI ARCHIVE A BUILD WENT OUT (#13732 row 1, 2026-12-18). brycejmurrin/f1-game-ui-archive runs its
   # detect-ui-changes workflow only on `repository_dispatch` type f1-game-pages-deployed (it dropped its cron),
-  # and nothing sent one. Keyed where verify-live keys: a deploy job that succeeded, so a refusal, a failed publish
-  # or a verify-only run sends nothing. A cross-repo dispatch needs more than GITHUB_TOKEN: the repo secret
+  # and nothing sent one. Keyed on verify-live SUCCEEDING after a deploy that succeeded (#13747 ruling, option 2):
+  # the archive may shoot the live site, so it hears only once the CDN serves the build. A refusal, a failed
+  # publish, a verify-only run, or a verify-live that failed or was skipped sends nothing. A cross-repo dispatch needs more than GITHUB_TOKEN: the repo secret
   # UI_ARCHIVE_DISPATCH_TOKEN (fine-grained PAT, Contents read/write on the archive; Bryce, 2026-12-18). This job
-  # is NEVER RED and never blocks the deploy: it runs after it, an empty secret is a ::notice skip, a failed POST
+  # is NEVER RED and never blocks the deploy: it runs after it and verify-live, an empty secret is a ::notice skip, a failed POST
   # is a ::warning, and continue-on-error backs both. No checkout, no GITHUB_TOKEN scope (`permissions: {}`): the
   # job runs no repository code. client_payload: `sha` is the published commit; `previous_sha` is the verdict's
   # `since`, the last byte-verified publication at or before the commit live when this run started (empty when
   # none was found); `build` and `run_id` name the deploy.
   notify-ui-archive:
     name: Tell the UI archive a build went out
-    needs: [verdict, deploy]
-    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    needs: [verdict, deploy, verify-live]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.verify-live.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
