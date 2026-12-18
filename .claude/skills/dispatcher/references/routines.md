@@ -66,8 +66,8 @@ step's stderr is its own `<step>.err.log`.
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
    line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
-   `WATCH #n` to the sentinel; a green draft → agent `shepherd-pass` on it (D-089, skill fleet [shepherd.md](../../fleet/references/shepherd.md) §Event-driven pass); a red or conflicting draft with no live
-   owner → one `CONTINUE PR`; `no live sentinel` → launch that session first; `no live shepherd` needs no launch (D-089). `uncovered 0` needs nothing.
+   `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd (skill fleet [shepherd.md](../../fleet/references/shepherd.md)); a red or conflicting draft with no live
+   owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`
 
@@ -84,9 +84,9 @@ step's stderr is its own `<step>.err.log`.
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (`SENTINEL-NONE` is a session launch, never the `-pass` agent; `SHEPHERD-NONE` is the `shepherd-pass` run, D-089) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
-   launch the successor now for a sentinel (its page §Rotation); a batch shepherd never rotates (it ends after one cycle). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
+   launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
    failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board (no message to Bryce, rotation.md). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.

@@ -254,6 +254,54 @@ test("an encrypted offer retry changes ciphertext but keeps ownership", async ()
   } finally { await r.close(); }
 });
 
+// The owner every offer POST carried, in order (the stand-in records the body before any 409).
+const postedOwners = (r) => r.requests.filter((q) => q.body && /\/offer$/.test(q.path)).map((q) => q.body.owner);
+// PBKDF2 at 1 round for tests that mint many codes: ownership is the subject, not the stretch.
+async function cheapPbkdf2(run) {
+  const orig = crypto.subtle.deriveBits.bind(crypto.subtle);
+  Object.defineProperty(crypto.subtle, "deriveBits", {
+    configurable: true,
+    value: (alg, ...rest) => orig(alg && alg.name === "PBKDF2" ? { ...alg, iterations: 1 } : alg, ...rest),
+  });
+  try { return await run(); } finally { delete crypto.subtle.deriveBits; }
+}
+
+test("hunt-net-1218 R3: offer ownership follows the payload, not the attempt", async () => {
+  const r = await relay();
+  try {
+    const code = NetRendezvous.makeCode();
+    await NetRendezvous.put(code, "offer", "OFFER-A");
+    await NetRendezvous.put(code, "offer", "OFFER-B");   // a different offer is a different host (409 here)
+    await NetRendezvous.put(code, "offer", "OFFER-A");
+    const [a1, b, a2] = postedOwners(r);
+    assert.ok(a1 && b && a2, "every offer POST carries an owner");
+    assert.notEqual(b, a1, "a new payload under the same code mints a new owner");
+    assert.notEqual(a2, b, "switching back is a new payload again");
+    assert.notEqual(a2, a1, "only the LAST payload is remembered, not every one ever posted");
+    // The key is the normalised code: lower case and separators are the same room and the same host.
+    const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4).toLowerCase()} `;
+    await NetRendezvous.put(typed, "offer", "OFFER-A");   // the stand-in still holds a1's offer: 409, owner recorded
+    assert.equal(postedOwners(r)[3], a2, "a re-typed code shares the owner");
+  } finally { await r.close(); }
+});
+
+test("hunt-net-1218 R3: the owner table keeps 128 codes and forgets the oldest", () => cheapPbkdf2(async () => {
+  const r = await relay();
+  try {
+    const first = NetRendezvous.makeCode();
+    await NetRendezvous.put(first, "offer", "FIRST");
+    const kept = NetRendezvous.makeCode();
+    await NetRendezvous.put(kept, "offer", "KEPT");
+    for (let i = 0; i < 127; i++) await NetRendezvous.put(NetRendezvous.makeCode(), "offer", "FILL");
+    // 129 codes since `first`: it is evicted, `kept` (the 128th newest) is not.
+    await NetRendezvous.put(kept, "offer", "KEPT");
+    await NetRendezvous.put(first, "offer", "FIRST");
+    const owners = postedOwners(r);
+    assert.equal(owners[owners.length - 2], owners[1], "a code still in the table keeps its owner");
+    assert.notEqual(owners[owners.length - 1], owners[0], "the evicted code mints a fresh owner");
+  } finally { await r.close(); }
+}));
+
 test("a plaintext (or v1) mailbox record from the relay is refused, never used as an SDP", async () => {
   // The legacy branch let the Worker operator hand back any string as the
   // payload. Gone: a record that is not a v2 envelope reads as corrupt and the
@@ -644,6 +692,50 @@ test("waitFor() still gives up on a relay that is refusing every poll", async ()
   } finally { await r.close(); }
 });
 
+// hunt-net-1218 R4: a scripted GET sequence; each step is one poll's outcome.
+async function scriptedWait(steps) {
+  const nativeFetch = globalThis.fetch, nativeSetTimeout = globalThis.setTimeout;
+  const previousUrl = NetRendezvous.baseUrl();
+  NetRendezvous.setUrl("http://127.0.0.1:9");
+  const code = NetRendezvous.makeCode();
+  const sealed = await NetRendezvous.sealPrivate(code, "answer", "APEX1.s.ANSWER");
+  const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { "x-apex-rendezvous": "3" } });
+  const outcomes = {
+    relay: () => Promise.resolve(reply(500, { error: "boom" })),
+    timeout: () => Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+    offline: () => Promise.reject(new TypeError("fetch failed")),
+    not_found: () => Promise.resolve(reply(404, { error: "not_found" })),
+    payload: () => Promise.resolve(reply(200, { payload: sealed })),
+  };
+  let polls = 0;
+  globalThis.fetch = () => outcomes[steps[Math.min(polls++, steps.length - 1)]]();
+  // The 1.2 s poll sleep (POLL_MS) runs in 1 ms; the wait's own deadline (10 min here) is untouched.
+  globalThis.setTimeout = (fn, ms, ...a) => nativeSetTimeout(fn, ms >= 500 && ms <= 2000 ? 1 : ms, ...a);
+  try {
+    const got = await NetRendezvous.waitFor(code, "answer", null, null, 600000);
+    return { got, polls };
+  } finally {
+    globalThis.fetch = nativeFetch; globalThis.setTimeout = nativeSetTimeout;
+    NetRendezvous.setUrl(previousUrl);
+  }
+}
+
+test("hunt-net-1218 R4: a not_found between relay/timeout/offline errors resets the streak", async () => {
+  // Six transient errors in all — past WAIT_TRANSIENT_MAX (5) — but never more than three in a row.
+  const { got, polls } = await scriptedWait(
+    ["relay", "timeout", "offline", "not_found", "relay", "timeout", "offline", "payload"]);
+  assert.equal(got.ok, true, "the wait kept going: " + JSON.stringify(got));
+  assert.equal(got.payload, "APEX1.s.ANSWER");
+  assert.equal(polls, 8);
+});
+
+test("hunt-net-1218 R4: five relay/timeout/offline errors in a row abort the wait", async () => {
+  const { got, polls } = await scriptedWait(["relay", "timeout", "offline", "relay", "offline", "payload"]);
+  assert.equal(got.ok, false);
+  assert.equal(got.error, "offline", "the fifth consecutive transient error is what comes back");
+  assert.equal(polls, 5, "no poll after the streak cap");
+});
+
 // ── the public Nostr topic is derived from the STRETCHED key ─────────────────
 test("the Nostr topic costs a PBKDF2 per guessed code, and the verification code is the MITM check", async () => {
   // The `x` tag is plaintext on public relays. A topic that is a cheap hash of
@@ -838,8 +930,6 @@ test("waitFor expired copy is actionable (no false 'couple of minutes' claim)", 
 
 test("a private-relay HOST keeps polling past the guest's 12 s; guests keep 12 s (bug-hunt 8.4)", async () => {
   assert.ok(NetRendezvous.HOST_POLL_TIMEOUT_MS >= 60000, "a host is waiting for a friend who must be sent the code");
-  assert.match(fs.readFileSync(path.join(ROOT, "js/net/rendezvous.js"), "utf8"),
-    /waitFor\(code, want, token, onTick, HOST_POLL_TIMEOUT_MS\)/, "swap's host branch passes the host window");
   const r = await relay();
   const realNow = Date.now;
   let skew = 0;
@@ -858,6 +948,30 @@ test("a private-relay HOST keeps polling past the guest's 12 s; guests keep 12 s
     }, NetRendezvous.HOST_POLL_TIMEOUT_MS);
     assert.ok(ticks >= 2, "the host was still polling after the guest's window");
     assert.equal(host.error, "expired");
+  } finally {
+    Date.now = realNow;
+    await r.close();
+  }
+});
+
+test("hunt-net-1218 R5: swap's host branch waits HOST_POLL_TIMEOUT_MS, not the guest window", async () => {
+  // Behaviour, not source text: the host posts its offer, then polls for an answer. Jump the clock past
+  // the guest's window on the first tick; a host on the 12 s window would expire right there.
+  const r = await relay();
+  const realNow = Date.now;
+  let skew = 0, ticks = 0;
+  try {
+    Date.now = () => realNow() + skew;
+    const out = await NetRendezvous.swap({
+      code: NetRendezvous.makeCode(), mine: "MY-OFFER", slot: "offer", want: "answer", token: { cancelled: false },
+      onTick: () => {
+        ticks++;
+        skew = ticks === 1 ? NetRendezvous.POLL_TIMEOUT_MS + 1 : NetRendezvous.HOST_POLL_TIMEOUT_MS + 1;
+      },
+    });
+    assert.ok(ticks >= 2, `the host stopped after ${ticks} tick(s): it was given the guest's window`);
+    assert.equal(out.ok, false);
+    assert.equal(out.error, "expired", "past HOST_POLL_TIMEOUT_MS the host does expire");
   } finally {
     Date.now = realNow;
     await r.close();

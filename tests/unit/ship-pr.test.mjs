@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -19,7 +19,7 @@ function fixture(body = BODY) {
   let pr = { state: "open", draft: true, labels: [], body, head: { sha: HEAD } };
   const out = [];
   const deps = {
-    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getComments: () => ({ json: [] }),
     getPr: () => ({ json: pr }), getReceipt: (n) => ({ kind: "ready", head: HEAD, planHash: planHash(body), ok: true, pr: n, at: new Date().toISOString() }),
     flip: () => { pr = { ...pr, draft: false }; return { json: null }; },
     label: () => { pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
@@ -196,6 +196,35 @@ test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner ge
   assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
 });
 
+// R10 C1 (#13426): review is a ship-time rule; a code diff ships only with a same-head blockers=0 review line.
+test("reviewRefusal: code files need a same-head blockers=0 line; docs-only, covered or a pending --review blockers=0 pass", () => {
+  const hand = (line) => `${BODY.replace("next: land", `next: land\n${line}`)}`;
+  const code = [{ filename: "js/core/log.js" }, { filename: "docs/DECISIONS.md" }];
+  assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: "docs/DECISIONS.md" }, { filename: "tools/ci/ship-pr.mjs" }]), null, "no code path, no review needed");
+  assert.equal(reviewRefusal(7, hand("review: REVIEW abcdef1 blockers=0 nits=0 agents=1"), HEAD, code), null, "same head, 0 blockers");
+  const none = reviewRefusal(7, BODY, HEAD, code);
+  assert.equal(none.code, 1);
+  assert.match(none.lines[0], /touches 1 code file\(s\) \(js\/core\/log\.js\) and the PR has no `review:` Hand-off line/);
+  assert.match(none.lines[1], /--review "blockers=0/);
+  assert.match(reviewRefusal(7, hand("review: REVIEW 1234567 blockers=0 nits=0 agents=1"), HEAD, code).lines[0], /a review of 1234567, not the head abcdef1/);
+  assert.match(reviewRefusal(7, hand("review: REVIEW abcdef1 blockers=2 nits=0 agents=1"), HEAD, code).lines[0], /blockers=2/);
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=0 nits=2 agents=1" }), null, "--review rides the --handoff PATCH");
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=1 nits=0 agents=1" }).code, 1);
+  assert.equal(reviewRefusal(7, BODY, HEAD, null).code, 3, "an unreadable file list cannot judge");
+  for (const f of ["css/hud.css", "index.html", "sw.js"]) assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: f }]).code, 1, f);
+});
+
+test("main: an unreviewed code diff exits 1 before ready-gate, and --apply flips nothing", () => {
+  const f = fixture();
+  let ran = 0;
+  const deps = { ...f.deps, run: () => (ran++, 0), getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], deps), 1);
+  assert.equal(ran, 0);
+  assert.ok(f.out.some((l) => /nothing flipped/.test(l)), f.out.join("\n"));
+  const g = fixture();
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=0 agents=1"], { ...g.deps, getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) }), 0, g.out.join("\n"));
+});
+
 test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {
   const lines = nextCallsLandOnly(7, undefined, "claude");
   assert.doesNotMatch(lines.join("\n"), /refuses here/);
@@ -235,7 +264,7 @@ test("A2: --apply ticks the CI-state item in one verified PATCH before ready-gat
   const pr = () => ({ json: { number: 7, draft: true, state: "open", body, head: { sha: head }, labels: [] } });
   const out = [], gateBodies = [];
   ship(["--pr", "7", "--apply", "--unsubscribed"], {
-    log: (l) => out.push(l), closing: () => ({ ok: true }), getPr: pr, getComments: () => ({ json: [] }),
+    log: (l) => out.push(l), closing: () => ({ ok: true }), getPr: pr, getComments: () => ({ json: [] }), getFiles: () => ({ json: [] }),
     getRuns: () => ({ json: { workflow_runs: [{ id: 77, head_sha: head, event: "pull_request", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", run_attempt: 1 }] } }),
     patch: (_n, b) => { body = b; return { json: {} }; }, run: () => { gateBodies.push(body); return 1; }, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "session_me" },
   });
@@ -260,7 +289,7 @@ test("--dry-run drops --apply: read-only, the gate and the printed calls", async
   const { main: ship } = await import("../../tools/ci/ship-pr.mjs");
   const out = []; let patched = 0;
   const rc = ship(["--pr", "7", "--apply", "--unsubscribed", "--dry-run"], { log: (l) => out.push(l), closing: () => ({ ok: true }),
-    getPr: () => ({ json: { number: 7, draft: true, body: "", head: { sha: "a".repeat(40) }, labels: [] } }), getComments: () => ({ json: [] }),
+    getPr: () => ({ json: { number: 7, draft: true, body: "", head: { sha: "a".repeat(40) }, labels: [] } }), getComments: () => ({ json: [] }), getFiles: () => ({ json: [] }),
     patch: () => { patched++; return {}; }, flip: () => { throw new Error("no flip"); }, run: () => 0 });
   assert.equal(rc, 0);
   assert.equal(patched, 0);
