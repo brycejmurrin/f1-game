@@ -2,17 +2,26 @@
 
 Bryce's decisions plus orchestrator picks under D-067, each row marked which (a
 Bryce row quotes him; a pick row says "orchestrator pick under D-067"): one row
-per decision that changed scope, a budget, a permission or a rule. A rule, hook, test or doc that rests on one cites `(D-NNN)` instead of
+per decision that changed scope, a budget, a permission or a rule. A rule, hook, test or doc that rests on one cites its id instead of
 quoting him; the quote lives here once (docs/plans/2026-11-03-agent-surface-reset.md
 §4.9). A later decision that replaces an earlier one gets its own row and the
 old row's `superseded by` names it; rows are never deleted or renumbered.
-`tests/unit/knowledge-retention.test.mjs` checks that every `D-NNN` cited
-anywhere exists here, that ids are unique and sequential, and that each row's
+
+**Ids.** D-001…D-087 are the numbered block and stay as they are. Every new row
+takes `D-#<issue>`: the issue its PR closes or refs, or the PR's own number
+when it has no issue (issues and PRs share one counter, so the id cannot
+collide). A second decision on one issue is `D-#<issue>b`, then `c`. Append the
+row at the end; parallel PRs then union on a sync instead of fighting over the
+next number (R10 E1, #13426: one D-087 dirtied 7 `land` PRs and a train).
+`sync-pr` moves a branch's pre-rule numbered row that clashes to `D-#<issue>`
+and rewrites the branch's own citations.
+`tests/unit/knowledge-retention.test.mjs` checks that every id cited anywhere
+exists here, that ids are unique, that no numbered id passes D-087, and that each row's
 `related files` exist. A related file is where the decision lands or is enforced;
 it need not quote the id (the column was `cited by` until 2026-11-09, when 23 of
 30 rows listed files that never mention their id).
 
-Columns: `D-NNN | date (PT unless marked Z) | "verbatim words" | scope | via | related files | superseded by`.
+Columns: `id | date (PT unless marked Z) | "verbatim words" | scope | via | related files | superseded by`.
 `via` is how the words reached the repo: `session` (Bryce typed it in that
 session), `relay` (a dispatcher quoted him with when and where; retired by
 D-001 §4.3 in favour of provenance), `AskUserQuestion`. "(recorded: …)" marks
