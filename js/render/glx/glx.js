@@ -1207,7 +1207,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // malformed pack must degrade to the shipping look, never break the render.
   function createTextureArray(size, images, layers) {
     if (ctxGone() || !size || !images) return null;
-    const n = layers || MAT_TEX_LAYERS;
+    const n = layers || Assets.MAT_SLOTS;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
     // texStorage3D allocates the whole mip chain immutably up front (layers arrive one at a time; an unfilled one is zero).

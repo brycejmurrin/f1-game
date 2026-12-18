@@ -22,24 +22,24 @@ const Assets = (function () {
     (_, m) => (m === 0 || m === 3 || m === 15) ? -1 : m - 1 - (m > 3 ? 1 : 0) - (m > 15 ? 1 : 0)));
   const MAT_SLOTS = MAT_LAYERS - 3;
   // A sparse by-MAT-id layer list → the by-slot list the backends upload.
-  // A byte strip whose views sit at page i of one packPix moves its pages down
-  // in place (slot < mid, ascending, so no source is overwritten before its
-  // read) and keeps TLX's zero-copy DataArrayTexture path.
-  function _toSlots(imgs, size) {
+  // `own` (load()'s fresh strip): a packPix byte strip moves its pages down in
+  // place (slot < mid, ascending: no source is overwritten before its read),
+  // keeping TLX's zero-copy path. adopt()'s caller arrays are never moved.
+  function _toSlots(imgs, size, own) {
     if (!imgs) return imgs;
     const out = new Array(MAT_SLOTS);
     const pp = imgs.packPix, page = size * size * 4;
-    const inPlace = !!(pp && ArrayBuffer.isView(pp) && imgs.every((v, i) =>
-      !v || (v.buffer === pp.buffer && v.byteOffset === pp.byteOffset + i * page)));
+    own = own && pp && ArrayBuffer.isView(pp) && imgs.every((v, i) =>
+      !v || (v.buffer === pp.buffer && v.byteOffset === pp.byteOffset + i * page));
     for (let m = 0; m < MAT_LAYERS; m++) {
       const v = imgs[m], s = MAT_SLOT[m];
       if (!v || s < 0) continue;
-      if (inPlace) {
-        if (s !== m) pp.copyWithin(s * page, m * page, m * page + page);
-        out[s] = pp.subarray(s * page, s * page + page);
+      if (own) {
+        pp.copyWithin(s * page, m * page, (m + 1) * page);
+        out[s] = pp.subarray(s * page, (s + 1) * page);
       } else out[s] = v;
     }
-    if (inPlace) out.packPix = pp;
+    if (own) out.packPix = pp;
     return out;
   }
 
@@ -658,7 +658,7 @@ const Assets = (function () {
         variant.normal ? _fetchStrip(variant.normal, variant.normalMd5, generation).catch(() => null) : null,
       ]);
       if (generation !== _loadGeneration || !albedoBlob) return false;
-      albedo = _toSlots(await _decodeStrip(albedoBlob, size, present, () => generation === _loadGeneration), size);
+      albedo = _toSlots(await _decodeStrip(albedoBlob, size, present, () => generation === _loadGeneration), size, true);
       if (generation !== _loadGeneration) {
         _discardLoad(albedo, normal, albedoTex, normalTex);
         return false;
@@ -668,7 +668,7 @@ const Assets = (function () {
       // still leaves albedo live.
       if (normalBlob) {
         normalP = _decodeStrip(normalBlob, size, present, () => generation === _loadGeneration)
-          .then((v) => _toSlots(v, size), (error) => { if (error === DECODE_CANCELED) throw error; return null; });
+          .then((v) => _toSlots(v, size, true), (error) => { if (error === DECODE_CANCELED) throw error; return null; });
       }
       albedoTex = _gfx.createTextureArray(size, albedo, MAT_SLOTS);
       if (!albedoTex) throw new Error("albedo-upload");
@@ -1088,7 +1088,7 @@ const Assets = (function () {
   }
 
   return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync, _classifyLayers,
-           model, modelSync, seedModels, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, MAT_SLOT, MAT_SLOTS, matScale, mipCount };
+           model, modelSync, seedModels, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, MAT_SLOT, MAT_SLOTS, matScale, mipCount, _toSlots };
 })();
 
 // No-build global export.

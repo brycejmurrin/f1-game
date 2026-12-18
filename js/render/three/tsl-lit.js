@@ -954,7 +954,7 @@
      * noise above uses — so a baked scan lands exactly where the noise it
      * augments lands, with no UV channel anywhere in the pipeline.
      *
-     * The nodes bind DUMMY 1×1×17 arrays at factory time and tlx.js swaps
+     * The nodes bind DUMMY 1×1×MAT_SLOTS arrays at factory time and tlx.js swaps
      * `.value` when a pack finishes loading. That is the same shared-node trick
      * ENV_CUBE uses above, and it is required here for the same reason: the
      * material variants are compiled once at init, the pack arrives
