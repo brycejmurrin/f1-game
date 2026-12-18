@@ -53,6 +53,12 @@ async () => {
 mcp__chrome-devtools__take_screenshot   filePath: scratch/<name>.png
 ```
 
+The attached isolated launch paints that shot: it does not pass the SwiftShader
+WebGPU pins, so the boot stays on GLX (`requestAdapter()` null, "No available
+adapters") and the circuit is on the composited canvas. `await __apex.awaitPresent()`
+still fills `#game-soft` when you need the overlay's pixels. `APEX_CDT_WEBGPU=1`
+is the adapter probe, not the screenshot (traps-chrome.md).
+
 In HeadlessChrome every backend paints `#game-soft`, not `#game` (opacity 0). Await
 `await __apex.awaitPresent()` (the `__apex` front door — no need to know `GLX`
 is a bare global; same thing as `GLX.awaitSoftPresent()`, right whichever

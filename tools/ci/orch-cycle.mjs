@@ -42,6 +42,8 @@ import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { mergeLabel } from "./lib/merge-status.mjs";
 import { fleetRole } from "./lib/roles.mjs";
+import { api } from "./github-api.mjs";
+import { readPages } from "./pr-review-read.mjs";
 
 export const DEFAULT_DIR = "artifacts/logs/orch-cycle";
 export const DEFAULT_TIMEOUT_S = 900;
@@ -57,14 +59,42 @@ const USAGE = "usage: node tools/ci/orch-cycle.mjs [--host claude|codex | --rout
   "  runs the orchestrator cycle reads in parallel (run it with Bash run_in_background); one log per step under --dir,\n" +
   "  then one summary block per step with only the lines a routine acts on. Exit 0 ran, 2 usage, 3 a step failed.";
 const DEPLOY = DEPLOY_BRANCH;
-const TIP_JQ = '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\\(.name) \\(.status) \\(.conclusion)"';
+/** Deploy-tip check-runs: page with per_page=100 until short or total_count (#13085 m1: one page hid failures past 100). */
+export const TIP_CHECK_MAX_PAGES = 50;
+
+/** A check-run line the tip step acts on (same filter as the old --jq). Pure. */
+export function tipRunActs(r) {
+  const c = r?.conclusion;
+  return c !== "success" && c !== "skipped" && c !== "neutral";
+}
+
+/** Page every check-run on the deploy ref; `request` matches pr-review-read (tests inject a stub). Pure aside from I/O. */
+export function readDeployTipCheckRuns(request, { ref = DEPLOY, maxPages = TIP_CHECK_MAX_PAGES } = {}) {
+  const path = `commits/${encodeURIComponent(ref)}/check-runs`;
+  const { items, total, error } = readPages(request, path, { pick: (j) => j?.check_runs, total: (j) => j?.total_count, max: maxPages });
+  const read = items.length;
+  const truncated = Boolean(error) || (total !== undefined && read < total);
+  const act = items.filter(tipRunActs).map((r) => `${r.name} ${r.status} ${r.conclusion ?? "null"}`);
+  if (truncated) {
+    act.push(error ? `= tip unknown: ${error}` : `= tip unknown: read ${read} of ${total} check run(s); more remain`);
+  }
+  return { act, truncated, error };
+}
+
+/** Print deploy-tip check lines to stdout; exit 1 when anything acts or the list was truncated. Injectable for tests. */
+export function tipReadMain({ request = api, log = console.log } = {}) {
+  const { act, truncated } = readDeployTipCheckRuns(request);
+  for (const line of act) log(line);
+  const hasBad = act.some((l) => !l.startsWith("= "));
+  return hasBad || truncated ? 1 : 0;
+}
 
 /** The steps, in routines.md order. `sessions` are saved list_sessions pages; every pr-board read gets all of them
  *  (prboard: OWNER-GONE and coverage; gates: ownerlessDraft). Pure. */
 export function cycleSteps(sessions = []) {
   const s = sessions.flatMap((f) => ["--sessions", f]);
   return [
-    { name: "tip", cmd: "gh", args: ["api", `repos/brycejmurrin/f1-game/commits/${DEPLOY}/check-runs?per_page=100`, "--jq", TIP_JQ] },
+    { name: "tip", cmd: "node", args: ["tools/ci/orch-cycle.mjs", "--tip-read"] },
     { name: "bus", cmd: "node", args: ["tools/ci/orch-restore.mjs", "--bus-only"] },
     { name: "prboard", cmd: "node", args: ["tools/ci/pr-board.mjs", "--brief", ...s] },
     { name: "stall", cmd: "node", args: ["tools/ci/land-stall.mjs"] },
@@ -299,9 +329,21 @@ export async function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--sessions" || a.startsWith("--sessions=")) { const { pages, next } = sessionPages(argv, i); sessions.push(...pages); i = next; }
-    else if (a === "--only") only = new Set(String(argv[++i]).split(","));
-    else if (a === "--dir") dir = argv[++i];
-    else if (a === "--timeout") timeoutS = Number(argv[++i]);
+    else if (a === "--only") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) { console.error("orch-cycle: --only requires a comma-separated step list\n" + USAGE); return 2; }
+      only = new Set(String(v).split(",").map((s) => s.trim()).filter(Boolean));
+    }
+    else if (a === "--dir") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) { console.error("orch-cycle: --dir requires a value\n" + USAGE); return 2; }
+      dir = v;
+    }
+    else if (a === "--timeout") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) { console.error("orch-cycle: --timeout requires a value\n" + USAGE); return 2; }
+      timeoutS = Number(v);
+    }
     else if (a === "--host" || a.startsWith("--host=")) { host = a.includes("=") ? a.slice(7) : argv[++i]; if (!HOSTS.includes(host)) { console.error(USAGE); return 2; } }
     else if (a === "--routine" || a.startsWith("--routine=")) { routine = a.includes("=") ? a.slice(10) : argv[++i]; if (!ROUTINES.includes(routine)) { console.error(USAGE); return 2; } }
     else if (a === "--triggers") triggers = argv[++i] || "";
@@ -319,8 +361,14 @@ export async function main(argv) {
   if (routine && host === "codex") { console.error("orch-cycle: --routine is a Claude orchestrator's (a Codex thread has no routines, D-083)"); return 2; }
   if (routine && !sessions.length) { console.error("orch-cycle: --routine needs --sessions <each saved list_sessions {mine:true} page> (child-health reads them)"); return 2; }
   if (routine === "full" && !triggers) { console.error("orch-cycle: --routine full needs --triggers <saved list_triggers {enabled:true} page> (without it reap prints no act)"); return 2; }
-  const steps = all(sessions).filter((s) => !only || only.has(s.name));
-  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${all(sessions).map((s) => s.name).join(",")})`); return 2; }
+  const allSteps = all(sessions);
+  if (only) {
+    const valid = new Set(allSteps.map((s) => s.name));
+    const unknown = [...only].filter((n) => !valid.has(n));
+    if (unknown.length) { console.error(`orch-cycle: unknown step name(s) in --only: ${unknown.join(",")}\n${USAGE}`); return 2; }
+  }
+  const steps = allSteps.filter((s) => !only || only.has(s.name));
+  if (!steps.length) { console.error(`orch-cycle: no step matches --only (steps: ${allSteps.map((s) => s.name).join(",")})`); return 2; }
   dir = path.resolve(ROOT, dir);
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
@@ -333,4 +381,7 @@ export async function main(argv) {
   return bad.length ? 3 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  process.exitCode = argv[0] === "--tip-read" ? tipReadMain() : await main(argv);
+}

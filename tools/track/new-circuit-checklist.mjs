@@ -13,7 +13,7 @@
 // tests/data/f1-circuit-reference.geojson, index.html's "Drive N real circuits", the country's flag in js/ui/flags.js,
 // the `hashes` row of tests/data/def-factory-golden.json, the def-file count literal in tests/unit/tyre-model.test.mjs,
 // and the audit baselines (an absent row = a cap of 0: info, not a TODO). `--capture-golden` replaces the
-// placeholder-run-paste loop (workflow step 2 item 7). Exit 0 all ok, 1 a TODO row, 2 usage.
+// placeholder-run-paste loop (new-track workflow step 2). Exit 0 all ok, 1 a TODO row, 2 usage.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

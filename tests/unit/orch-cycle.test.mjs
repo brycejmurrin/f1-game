@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain } from "../../tools/ci/orch-cycle.mjs";
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
@@ -70,6 +70,43 @@ test("main: --list and usage need no network", async () => {
     assert.equal(await main(["--only", "nope"]), 2);
     assert.equal(await main(["--timeout", "0"]), 2);
   } finally { console.log = log; console.error = err; }
+});
+
+test("main: unknown --only names and a missing --dir value exit 2 with a named error (#13085 m2)", async () => {
+  const err = console.error;
+  const seen = [];
+  console.error = (m) => seen.push(String(m));
+  try {
+    assert.equal(await main(["--only", "tip,typo"]), 2);
+    assert.match(seen.at(-1), /unknown step name\(s\) in --only: typo/);
+    seen.length = 0;
+    assert.equal(await main(["--dir"]), 2);
+    assert.match(seen.at(-1), /--dir requires a value/);
+  } finally { console.error = err; }
+});
+
+test("readDeployTipCheckRuns pages past 100 and prints a failure on page 3 red (#13085 m1)", () => {
+  const good = (i) => ({ name: `ok${i}`, status: "completed", conclusion: "success" });
+  const runs = [...Array(200)].map((_, i) => good(i)).concat([{ name: "land-gate", status: "completed", conclusion: "failure" }]);
+  const ref = "claude/f1-game-project-26h3ng";
+  const seen = [];
+  const request = (p) => {
+    seen.push(p);
+    const page = Number(p.match(/page=(\d+)$/)?.[1] || 1);
+    return { json: { total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) } };
+  };
+  const { act, truncated } = readDeployTipCheckRuns(request, { ref, maxPages: 10 });
+  assert.equal(truncated, false);
+  assert.deepEqual(act, ["land-gate completed failure"]);
+  assert.equal(seen.length, 3, "three pages for 201 runs");
+  const out = [];
+  assert.equal(tipReadMain({ request, log: (l) => out.push(l) }), 1);
+  assert.deepEqual(out, ["land-gate completed failure"]);
+});
+
+test("cycleSteps: the tip step pages check-runs via --tip-read", () => {
+  const tip = cycleSteps().find((s) => s.name === "tip");
+  assert.deepEqual(tip.args, ["tools/ci/orch-cycle.mjs", "--tip-read"]);
 });
 
 // #12081 shepherd blockers: a failed spawn resolves once (error and close both fire); exit 1 with no verdict line fails.
