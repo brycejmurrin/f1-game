@@ -222,6 +222,9 @@ let raceReliability = store.get("reliability", "off");
 // where it belongs now: tests/helpers/fixtures.js sets this key "off" for every
 // spec, so the baselines measure the DRIVING MODEL, not the current default.
 let raceTyreWear = store.get("tyreWear", "real");
+// Rival energy intel on the RELATIVE HUD (#13574): off | coarse (default) | exact.
+let rivalEnergyIntel = store.get("rivalEnergyIntel", "coarse");
+if (["off", "coarse", "exact"].indexOf(rivalEnergyIntel) < 0) rivalEnergyIntel = "coarse";
 // DIRTY AIR — wake downforce loss on the car behind. CLASSIC is the linear
 // fade + 0.35 loss that every characterization / AI-field measurement was
 // taken on; CFD is the exponential SAE-shaped model (PhysicsConsts.DirtyAir).
@@ -270,6 +273,7 @@ function paintHudDetailsSummary() {
   SettingRow.paint($("pm-hudmetrics"), hudMetricsLayout);
   SettingRow.paint($("pm-hudmap"), hudMapVis);
   SettingRow.paint($("pm-hudgaps"), hudGapsVis);
+  if ($("pm-rivalenergy")) SettingRow.paint($("pm-rivalenergy"), rivalEnergyIntel);
   // HUD > MIRROR is owned by js/render/shared/mirror-pass.js; the fold reads it back from the store.
   const hudMirror = MirrorPass.MODES.indexOf(store.get("hudMirror", "auto")) < 0 ? "auto" : store.get("hudMirror", "auto");
   SettingRow.paint($("pm-hudmirror"), hudMirror);
@@ -3289,6 +3293,11 @@ const G = {
   // Mutable state + helpers consumed by js/ui/select-screen.js.
   get driverIdx() { return driverIdx; }, set driverIdx(v) { setDriverIdxAt(v); },
   get difficulty() { return difficulty; }, set difficulty(v) { difficulty = v; },
+  get rivalEnergyIntel() { return rivalEnergyIntel; },
+  set rivalEnergyIntel(v) {
+    const m = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");
+    rivalEnergyIntel = m; store.set("rivalEnergyIntel", m);
+  },
   get aiPace() { return AiBand.mode(); },
   set aiPace(v) { store.set("aiPace", AiBand.setMode(v)); },
   store, tickUi, scheduleFlybyTrack,
@@ -9598,6 +9607,12 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
   SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
 }
+SettingRow.wire("pm-rivalenergy", { values: SettingRow.labels(["off", "coarse", "exact"]), read: () => rivalEnergyIntel, write: (v) => {
+  rivalEnergyIntel = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");
+  store.set("rivalEnergyIntel", rivalEnergyIntel);
+  paintHudDetailsSummary();
+  updateHud(true);
+} });
 SettingRow.wire("pm-hudmirror", { values: SettingRow.labels(MirrorPass.MODES), read: () => mirrorPass.mode(), write: (v) => {
   if (MirrorPass.MODES.indexOf(v) < 0) return;
   mirrorPass.setMode(v);

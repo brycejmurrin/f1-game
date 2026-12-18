@@ -34,6 +34,21 @@ Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
 `(tree) assertPinsAll` 11543 → **11546** (+3). Same merge bookkeeping on `tests/unit/adaptive-assists.test.mjs`.
 `(tree) eagerCodeBytes` 4126705 → **4126731** (+26). Deliberate raise past the absorb: `js/camera/vantage.js` typeof-guards and LookApex hook from deploy tip #13618.
 Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
+
+`css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
+`css/hud.css lines` 2669 → **2690** (+21). Deliberate raise past the absorb: same HUD stylesheet growth.
+`js/game.js codeLines` 5610 → **5624** (+14). Deliberate raise past the absorb: `rivalEnergyIntel` setting wire and SETTINGS row (#13574).
+`js/game.js gMembers` 254 → **255** (+1). Deliberate raise past the absorb: `G.rivalEnergyIntel` getter/setter.
+`js/game.js lines` 9737 → **9752** (+15). Deliberate raise past the absorb: same game.js HUD setting surface.
+`js/game.js topLets` 114 → **115** (+1). Deliberate raise past the absorb: `rivalEnergyIntel` module state.
+`(tree) assertPins` 8889 → **8893** (+4). Deliberate raise past the absorb: `hud-rel-energy.test.mjs` coverage (#13574).
+`(tree) assertPinsAll` 11524 → **11528** (+4). Deliberate raise past the absorb: same unit suite.
+`(tree) eagerCodeBytes` 4120059 → **4124524** (+4465). Deliberate raise past the absorb: eager `js/ui/hud-rel-energy.js` module (#13574).
+`(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: shell script tag for hud-rel-energy.
+`(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS rival-energy row (`#pm-rivalenergy-sel`, four new shell nodes in `index.html`, #13574); +2 of the +6 books the deploy-tip merge reconcile on the merged shell count after #13567 Open Graph `og:` / `twitter:` meta nodes landed on the tip (no extra markup in this PR beyond the rival-energy row).
+`(tree) typeofGuards` 2304 → **2312** (+8). Deliberate raise past the absorb: HudRelEnergy API guards in hud-relative and race-radio.
+Fragment: `ratchets.d/cursor--energy-chess-hud-f583.json`.
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
