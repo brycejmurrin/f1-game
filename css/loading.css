@@ -155,6 +155,17 @@
 /* PREP: cold compilation before the garage leave (LoadingScreen prep phase). Scrim
    stays (unlike garage); the race/session card stays hidden until garage-out ends. */
 #loading[data-phase="prep"] #ld-card { visibility: hidden; }
+/* OPAQUE OVER THE MENU (#13406). CARD, BUILD, BUSY and PREP are wait plates over a
+   curtained canvas (the curtain in js/ui/loading-screen.js), so the vignette's transparent centre showed
+   only the title menu, dimmed but readable — at boot, and round the race card.
+   A solid base colour under the vignette (and under the hand-off wipe, which sets
+   only the shorthand above: hence a longhand placed after it). Pointer events
+   are untouched: busy still lets CLOSE GARAGE take the tap. */
+#loading:is([data-phase="card"], [data-phase="build"], [data-phase="busy"], [data-phase="prep"]) { background-color: var(--bg); }
+/* THE FLYBY and THE HAND-OFF keep their see-through centre (the world is the
+   picture), so the DOM screens that sit over the canvas go instead. Dialogs are
+   in the top layer and are closed before the run; this is the in-flow menus. */
+body:has(#loading:is([data-phase="run"], [data-phase="handoff"]):not([hidden])) :is(#overlay, #select, #career, #carsetup, #photo-studio) { visibility: hidden; }
 /* LETTERBOX — 2.35:1 bars over the flyby, which is what makes the same shots
    read as a title sequence rather than a paused game. One bar per pseudo so
    each moves on `transform` alone (compositor-only; the flyby is already
