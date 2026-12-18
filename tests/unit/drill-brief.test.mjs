@@ -1,0 +1,177 @@
+/* drill-brief.test.mjs — LEARN's pre-start briefing (DrillCard.brief, registry.js briefError/armBrief/brief()).
+ * Bryce, 2026-12-18: the in-car drills "don't explain what to do before you begin". Every registered drill carries a
+ * valid `brief`; a tier object's numbers are the numbers the card prints; a LEARN door launch holds at START.
+ *
+ * Run: node --test tests/unit/drill-brief.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
+
+const { LAZY_LEARN } = createRequire(import.meta.url)(path.join(ROOT, "tools/manifest.cjs"));
+const read = f => readFileSync(path.join(ROOT, f), "utf8");
+const DESCRIPTORS = LAZY_LEARN.filter(f => f.startsWith("js/learn-drills/") && /lesson: "/.test(read(f)));
+
+/** Every LAZY_LEARN drill module, registry first, then ensureDefined (Aero and the pit duels define there). */
+function loadAll() {
+  const ctx = vm.createContext({ console, Log: { warn() {}, info() {}, debug() {}, error() {} } });
+  ctx.globalThis = ctx;
+  for (const f of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", ...DESCRIPTORS.filter(f => !/registry|drill-card/.test(f))]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  const reg = vm.runInContext("DrillRegistry", ctx);
+  reg.ensureDefined();
+  return reg;
+}
+
+// Tiers that count stages or rounds, not a measured value: their copy names the stage, not the number.
+const STAGED = new Set(["lines", "stint", "pit-duel", "pit-duel-high", "pit-duel-low"]);
+
+test("every registered LEARN drill has a brief that fits the card", () => {
+  const reg = loadAll();
+  const ids = reg.ids();
+  assert.ok(ids.length >= 17, "drills: " + ids.join(", "));
+  for (const id of ids) {
+    const d = reg.get(id);
+    assert.ok(d.brief, id + " has a brief");
+    assert.equal(reg.briefError(d.brief, d), "", id);
+    for (const v of Object.keys(d.brief.variants || {})) assert.ok(d.variants.some(x => x.id === v), id + " variant " + v);
+  }
+});
+
+test("a tier object's numbers appear in its tier lines, and a clean rule is said", () => {
+  const reg = loadAll();
+  for (const id of reg.ids()) {
+    const d = reg.get(id), m = d.medals, t = d.brief.tiers;
+    if (!m || typeof m !== "object" || STAGED.has(id)) continue;
+    const missing = ["bronze", "silver", "gold"].filter(k => t[k].indexOf(String(m[k])) < 0).concat(m.goldClean && !/clean/i.test(t.gold) ? ["gold clean"] : [],
+      m.allClean && !/clean/i.test(d.brief.scoring) && !["bronze", "silver"].every(k => /clean/i.test(t[k])) ? ["all clean"] : []);
+    assert.deepEqual(missing, [], id + " tier lines miss their thresholds");
+  }
+});
+
+test("briefError: the shape define() refuses", () => {
+  const reg = loadAll();
+  const ok = { title: "T", goal: "G", steps: ["a"], scoring: "S", tiers: { bronze: "b", silver: "s", gold: "g" } };
+  const d = { variants: [{ id: "low" }] };
+  assert.equal(reg.briefError(undefined, d), "");
+  assert.equal(reg.briefError(ok, d), "");
+  assert.equal(reg.briefError({ ...ok, title: "x".repeat(61) }, d), "title");
+  assert.equal(reg.briefError({ ...ok, steps: [] }, d), "steps");
+  assert.equal(reg.briefError({ ...ok, steps: Array(6).fill("a") }, d), "steps");
+  assert.equal(reg.briefError({ ...ok, steps: ["x".repeat(111)] }, d), "steps");
+  assert.equal(reg.briefError({ ...ok, tiers: { bronze: "b", silver: "s" } }, d), "tiers");
+  assert.equal(reg.briefError({ ...ok, controls: { touch: "t" } }, d), "controls");
+  assert.equal(reg.briefError({ ...ok, variants: { high: "h" } }, d), "variants");
+  assert.equal(reg.briefError({ ...ok, variants: { low: "l" } }, d), "");
+  assert.throws(() => reg.define({ id: "bad-brief", begin: () => true, brief: { ...ok, goal: "" },
+    setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" } }), /bad brief \(goal\)/);
+});
+
+/** registry.js + drill-card.js over mini-dom, one briefed test drill, and a G stub that records freezes and quits. */
+function loadHost() {
+  const dom = makeDom();
+  dom.byId("pausemenu").hidden = true;
+  const ctx = { document: dom.document, addEventListener() {}, removeEventListener() {}, Log: { info() {}, warn() {} },
+    Tracks: { LIST: [{ id: "monza" }] }, Wind: { level: () => "calm", setLevel() {} }, UiExperience: { leavePracticePick() {} },
+    MenuQuitTail: { keepFlow() {} }, structuredClone };
+  vm.createContext(ctx);
+  ensureGameModes(ctx);
+  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js"]) vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
+  const reg = vm.runInContext("DrillRegistry", ctx);
+  reg.define({ id: "brief-probe", lesson: "aero", title: "Probe", begin: () => true,
+    variants: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+    brief: { title: "Probe", goal: "Do it.", steps: ["One."], scoring: "Points.", tiers: { bronze: "1", silver: "2", gold: "3" }, variants: { b: "Run B." } },
+    setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" } });
+  const log = [];
+  let goal = "none";
+  const G = { state: "menu", netPlay: { active: () => false }, flow: "gp", session: "race", trackIdx: 0, raceWeather: "dry",
+    raceChangeable: false, raceGrid: "tier", duel: false, raceDirtyAir: "classic", frozen: false, paused: false,
+    startRace: () => log.push("startRace"), quitToMenu: () => { log.push("quit"); host.end("quit"); },
+    coach: { practiceGoal: () => goal, setPracticeGoal: (v) => { goal = v; return true; } },
+    agentCtl: { freeze: (v) => { G.frozen = !!v; log.push("freeze " + !!v); return G.frozen; } } };
+  const host = reg.create(G, { retry: () => true, setDirtyAir() {}, reopenLesson: () => log.push("reopen") });
+  return { reg, host, dom, G, log, card: vm.runInContext("DrillCard", ctx) };
+}
+const flush = () => new Promise(r => setImmediate(r));
+
+test("an unarmed launch (__apex, VM specs) has no briefing: brief() resolves true at once", async () => {
+  const { host, card } = loadHost();
+  assert.equal(host.launch("brief-probe"), true);
+  assert.equal(await host.active().brief(), true);
+  assert.equal(card.brief.open(), false, "no card was built");
+  assert.equal(host.state().brief, null);
+});
+
+test("a LEARN door launch: brief() stays pending until START, one shared promise, then never again", async () => {
+  const { reg, host, dom } = loadHost();
+  reg.armBrief(true);
+  assert.equal(host.launch("brief-probe"), true);
+  reg.armBrief(false);
+  const a = host.active();
+  let settled = null;
+  const p = a.brief();
+  p.then(v => { settled = v; });
+  assert.equal(a.brief(), p, "a pause RESTART re-enters the same promise");
+  await flush();
+  assert.equal(settled, null, "pending while the card is up");
+  assert.equal(host.state().brief, "start");
+  const card = dom.document.getElementById("drill-brief");
+  assert.equal(card.isConnected, true);
+  assert.equal(card.getAttribute("data-mode"), "start");
+  assert.equal(dom.document.activeElement, dom.document.getElementById("drill-brief-start"), "START is focused");
+  dom.document.getElementById("drill-brief-start").click();
+  await flush();
+  assert.equal(settled, true);
+  assert.equal(card.isConnected, false);
+  assert.equal(host.state().brief, null);
+  assert.equal(await a.brief(), true, "read once: a RESTART starts at once");
+});
+
+test("BACK resolves false; end() while the card is up resolves the start false", async () => {
+  const { reg, host, dom } = loadHost();
+  reg.armBrief(true); host.launch("brief-probe"); reg.armBrief(false);
+  const back = host.active().brief();
+  dom.document.getElementById("drill-brief-back").click();
+  assert.equal(await back, false);
+  host.end("quit");
+  reg.armBrief(true); host.launch("brief-probe"); reg.armBrief(false);
+  const pending = host.active().brief();
+  host.end("quit");
+  assert.equal(await pending, false);
+  assert.equal(dom.document.getElementById("drill-brief").isConnected, false);
+});
+
+test("HOW TO chip after begin(): reopens the brief frozen; RESUME thaws; end() removes the chip", async () => {
+  const { reg, host, dom, G, log } = loadHost();
+  reg.armBrief(true); host.launch("brief-probe"); reg.armBrief(false);
+  const a = host.active();
+  const go = a.brief();
+  dom.document.getElementById("drill-brief-start").click();
+  assert.equal(await go, true);
+  assert.equal(host.begin(), true);
+  const chip = dom.document.getElementById("drill-brief-chip");
+  assert.equal(chip.isConnected, true);
+  chip.click();
+  assert.equal(G.frozen, true);
+  assert.equal(host.state().brief, "howto");
+  assert.equal(dom.document.getElementById("drill-brief-start").textContent, "RESUME");
+  dom.document.getElementById("drill-brief-start").click();
+  assert.equal(G.frozen, false);
+  assert.deepEqual(log.filter(x => x.startsWith("freeze")), ["freeze true", "freeze false"]);
+  // A race the host did not freeze (a sim drill holds its own) is never thawed by the card.
+  G.frozen = true;
+  chip.click();
+  dom.document.getElementById("drill-brief-back").click();
+  assert.equal(G.frozen, true, "not ours to thaw");
+  assert.ok(log.includes("quit"));
+  assert.equal(chip.isConnected, false, "end() removed the chip");
+  assert.equal(host.active(), null);
+});

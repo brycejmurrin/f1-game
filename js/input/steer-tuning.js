@@ -224,6 +224,7 @@ if ((typeof DrivingCues !== "undefined") && DrivingCues.create) DrivingCues.crea
 
 let hapRepaintWired = false;   // device capability repaint is wired once
 let trigHapWired = false;      // TRIGGER HAPTICS row paint + gamepadconnected
+let visualShiftWired = false;
 const SLIDER_MIN = 1, SLIDER_MAX = 10;
 const LINE_MIN = -5, LINE_MAX = 5;               // index.html #pm-line min/max
 
@@ -802,6 +803,7 @@ function applySteerTuning() {
     }
   }
   paintTriggerHapRow();
+  paintVisualShiftRow();
   paintPadDeadzone();
   paintRow("pm-padsat", padSat, pctLabel(padSat));
   paintRow("pm-padgasdz", gasDz, pctLabel(gasDz));
@@ -941,6 +943,26 @@ function paintTriggerHapRow() {
         const want = v === "on";
         store.set("triggerHaptics", want);
         if (Input.setTriggerHaptics) Input.setTriggerHaptics(want);
+        if (G.soundOn) GameAudio.uiSelect();
+      },
+    });
+  }
+}
+
+function paintVisualShiftRow() {
+  if (typeof VisualShiftCues === "undefined" || typeof SettingRow === "undefined") return;
+  const row = $("pm-visualshift");
+  if (!row) return;
+  const on = VisualShiftCues.enabled();
+  SettingRow.paint(row, on ? "on" : "off", SettingRow.labels(["off", "on"]));
+  if (!visualShiftWired) {
+    visualShiftWired = true;
+    SettingRow.wire("pm-visualshift", {
+      values: SettingRow.labels(["off", "on"]),
+      read: () => (VisualShiftCues.enabled() ? "on" : "off"),
+      write: (v) => {
+        VisualShiftCues.setEnabled(v === "on");
+        if (typeof VisualShiftCues.tick === "function") VisualShiftCues.tick();
         if (G.soundOn) GameAudio.uiSelect();
       },
     });

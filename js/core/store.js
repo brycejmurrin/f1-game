@@ -9,13 +9,10 @@ const GameStore = (function () {
   // non-finite top-level numbers the same way a SyntaxError is refused.
   function parseStored(raw, label) {
     const nonFinite = (val) => {
-      if (typeof val === "number" && !Number.isFinite(val)) {
-        throw new Error("non-finite number" + (label ? " in " + label : ""));
-      }
+      if (typeof val === "number" && !Number.isFinite(val)) throw new Error("non-finite number" + (label ? " in " + label : ""));
       return val;
     };
-    const v = JSON.parse(raw, (_key, val) => nonFinite(val));
-    return nonFinite(v);
+    return nonFinite(JSON.parse(raw, (_key, val) => nonFinite(val)));
   }
 
   // full key -> { name, k, lane, v } of its last failed write: the error name
@@ -57,10 +54,8 @@ const GameStore = (function () {
     // wins; only a miss reads the shipped garage. Opt-in per key, and
     // guarded on typeof so store.js still loads alone in a unit test.
     _def(k, d) {
-      if (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(k))
-        return cloneDef(SettingsDefaults.get(k));
-      if (typeof GarageDefaults !== "undefined" && GarageDefaults.has(k))
-        return cloneDef(GarageDefaults.get(k));
+      if (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(k)) return cloneDef(SettingsDefaults.get(k));
+      if (typeof GarageDefaults !== "undefined" && GarageDefaults.has(k)) return cloneDef(GarageDefaults.get(k));
       return d;
     },
     // A lap from another tab may already be on disk while its storage event waits.
@@ -74,7 +69,7 @@ const GameStore = (function () {
       } catch (_) { /* retain the last readable laps */ }
     },
     get(k, d) {
-      const key = "apex26." + k;
+      const key = fullKey(k);
       let v = this._cache.get(key);
       if (v === undefined && !this._cache.has(key)) {
         let raw;
@@ -92,9 +87,7 @@ const GameStore = (function () {
           this._cache.set(key, undefined);
           return this._def(k, d);
         }
-        try {
-          v = raw === null ? undefined : parseStored(raw, k);
-        } catch (e) {
+        try { v = raw === null ? undefined : parseStored(raw, k); } catch (e) {
           // A CORRUPT VALUE IS ONE KEY, NOT BROKEN STORAGE. Flagging `broken`
           // here raised the SESSION ONLY banner on every boot while every write
           // still succeeded, and the bad bytes stayed on disk to do it again.
@@ -157,8 +150,8 @@ const GameStore = (function () {
       // A top-level NaN/±Infinity stringifies as null: the session would read NaN and the next boot null.
       // Refuse it before anything is noted or cached, as parseStored refuses it on read (#12404 S2).
       if (typeof v === "number" && !Number.isFinite(v)) return { ok: false, durable: false, reason: "non-finite" };
-      schemaNoteWrite(k, "json");
-      const key = "apex26." + k;
+      schemaNoteWrite(k, "json", v);
+      const key = fullKey(k);
       const requireDurable = options && options.requireDurable === true;
       // STRINGIFY ONCE, BEFORE ANYTHING IS TOUCHED. It ran twice (inside the try
       // and again for the mirror), so a BigInt or cyclic value threw out of
@@ -171,18 +164,14 @@ const GameStore = (function () {
       // way on every retry, so the banner could never clear.
       let json;
       try { json = v === undefined ? undefined : JSON.stringify(v); }
-      catch (e) {
-        noteBroken(e, "write " + k);
-        return { ok: false, durable: false, reason: this.broken || errName(e) };
-      }
+      catch (e) { noteBroken(e, "write " + k); return { ok: false, durable: false, reason: this.broken || errName(e) }; }
       // JSON.stringify returns undefined for a top-level function or Symbol.
       // That is different from an explicit undefined, whose public contract is
       // to remove the key. Refuse the unsupported value before touching either
       // disk or cache; treating it as a delete silently discarded the old save.
       if (v !== undefined && json === undefined) {
         const e = new TypeError("value is not JSON-serializable");
-        noteBroken(e, "write " + k);
-        return { ok: false, durable: false, reason: this.broken || e.name };
+        noteBroken(e, "write " + k); return { ok: false, durable: false, reason: this.broken || e.name };
       }
       let durable = true;
       let beforeDisk;
@@ -222,8 +211,8 @@ const GameStore = (function () {
     // or null. A corrupt read or a blocked read sets `broken` but is not this:
     // the save banner asks "will what I just saved survive a reload?".
     writeFailed() {
-      for (const f of _writeFails.values()) return f.name;
-      return null;
+      const f = _writeFails.values().next().value;
+      return f ? f.name : null;
     },
     // Write every failed key again (SAVE RETRY): a quota outage can refuse the
     // garage, settings and leaderboard keys as well as the career save, and a
@@ -270,10 +259,8 @@ const GameStore = (function () {
       // meaningful — so a shipped default is substituted only for a key
       // js/data/settings-defaults.js actually names. Everything else still
       // answers null exactly as before.
-      const short = shortKey(k);
-      const key = fullKey(k);
-      const def = () => (!options?.storedOnly && typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short))
-        ? SettingsDefaults.get(short) : null;
+      const short = shortKey(k), key = fullKey(k);
+      const def = () => (!options?.storedOnly && typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(short)) ? SettingsDefaults.get(short) : null;
       if (_rawOverrides.has(key)) { const v = _rawOverrides.get(key); return v === null ? def() : v; }
       if (_rawReadFail.has(key)) return def();
       try { const v = localStorage.getItem(key); return v === null ? def() : v; }
@@ -331,7 +318,7 @@ const GameStore = (function () {
       if (this._held) { this._held.push(change); return; }
       for (const fn of this._listeners) {
         try { fn(change); }
-        catch (e) { Log.warn("game", "persistence observer failed: " + ((e && e.message) || e)); }
+        catch (e) { Log.warn("game", "persistence observer failed: " + (e && e.message || e)); }
       }
     },
     // THE CACHE MAKES A SECOND TAB DANGEROUS, and that is what this fixes. `_cache`
@@ -389,7 +376,7 @@ const GameStore = (function () {
     window.addEventListener("storage", (e) => { store.onForeignWrite(e); });
   }
 
-  function shortKey(k) { return k.indexOf("apex26.") === 0 ? k.slice("apex26.".length) : k; }
+  function shortKey(k) { return k.indexOf("apex26.") === 0 ? k.slice(7) : k; }
   function fullKey(k) { return "apex26." + shortKey(k); }
   // One document owns every career mutation for its lifetime. A synchronous
   // read/compare/write cannot coordinate tabs: a busy document can keep seeing
@@ -401,16 +388,15 @@ const GameStore = (function () {
   // The LEGACY_* prefix rules answer only for a key no registry row knows: another build's key
   // (a foreign write, an older mirror row) or a VM load without the registry. Equal on every
   // registry key: tests/unit/save-sections-6602.test.mjs.
-  function keyFamily(k) {
-    return typeof SaveSchemaRegistry !== "undefined" && SaveSchemaRegistry.family ? SaveSchemaRegistry.family(k) : null;
-  }
+  function schemaRegistry() { return typeof SaveSchemaRegistry === "undefined" ? null : SaveSchemaRegistry; }
+  function keyFamily(k) { const R = schemaRegistry(); return R && R.family ? R.family(k) : null; }
   const LEGACY_LOCK = /^apex26\.career/;
-  const careerKey = (k) => { const f = keyFamily(fullKey(k)); return f ? f.writerLock : LEGACY_LOCK.test(fullKey(k)); };
+  const careerKey = (k) => { const key = fullKey(k), f = keyFamily(key); return f ? f.writerLock : LEGACY_LOCK.test(key); };
   const careerWriter = { state: typeof navigator === "undefined" ? "owned" : "pending", ready: null, standalone: false, retries: 0 };
   const WRITER_RETRIES = 5;
   /** @type {Set<() => void>} */ const _writerListeners = new Set();
   // #10468 M2: the career screen re-enables its controls when the lock is regained.
-  const writerChanged = () => { for (const fn of [..._writerListeners]) { try { fn(); } catch (e) { Log.warn("game", "career writer listener failed: " + ((e && e.message) || e)); } } };
+  const writerChanged = () => { for (const fn of [..._writerListeners]) { try { fn(); } catch (e) { Log.warn("game", "career writer listener failed: " + (e && e.message || e)); } } };
   function careerWriteStatus(k) {
     const ok = (k != null && !careerKey(k)) || careerWriter.state === "owned";
     return { ok, durable: false, reason: ok ? null : "writer-" + careerWriter.state };
@@ -424,8 +410,9 @@ const GameStore = (function () {
     const keys = new Set(["careerSlot", "career", ...["driver", "myteam"].flatMap(f => [0, 1, 2].map(i => `career.${f}.${i}`))]);
     for (const key of store._cache.keys()) if (careerKey(key)) keys.add(shortKey(key));
     for (const key of keys) {
-      store._cache.delete(fullKey(key));
-      store._keyRev.set(fullKey(key), (store._keyRev.get(fullKey(key)) || 0) + 1);
+      const fk = fullKey(key);
+      store._cache.delete(fk);
+      store._keyRev.set(fk, (store._keyRev.get(fk) || 0) + 1);
     }
     store.rev++;
     store._notify({ key: null, keys: [...keys], foreign: true, restoredBatch: true, writer: true });
@@ -437,8 +424,7 @@ const GameStore = (function () {
     try {   // the Home Screen app (#10317 M1). Chromium installs with display_override
       // fullscreen first (manifest.json), so that mode is the same app.
       const mq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia.bind(window) : null;
-      careerWriter.standalone = !!(navigator.standalone ||
-        (mq && (mq("(display-mode: standalone)").matches || mq("(display-mode: fullscreen)").matches)));
+      careerWriter.standalone = !!(navigator.standalone || mq && (mq("(display-mode: standalone)").matches || mq("(display-mode: fullscreen)").matches));
     } catch (_) { /* no media queries: a browser tab */ }
     return new Promise((resolve) => {
       let done = false;
@@ -450,7 +436,7 @@ const GameStore = (function () {
         writerAdopt(state); resolve(state === "owned");
       };
       try {
-        if (!navigator.locks || typeof navigator.locks.request !== "function") { finish("unavailable"); return; }
+        if (!navigator.locks || typeof navigator.locks.request !== "function") return finish("unavailable");
         const locks = navigator.locks, name = "apex26-career-writer";
         // Return a pending promise to retain ownership until the document
         // dies. pagehide must not release it while a mirror commit is live.
@@ -470,8 +456,8 @@ const GameStore = (function () {
             asking = true;
             locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => {
               asking = false;
-              if (careerWriter.state !== "busy") { stop(false); return undefined; }
-              if (!lock) { if (--careerWriter.retries <= 0) stop(true); return undefined; }
+              if (careerWriter.state !== "busy") { stop(false); return; }
+              if (!lock) { if (--careerWriter.retries <= 0) stop(true); return; }
               stop(false);
               // The boot restore skipped every career row while busy: reset and run it
               // before writerAdopt notifies — the UI must not re-enable until restore starts.
@@ -489,7 +475,7 @@ const GameStore = (function () {
         // Queue ONCE, bounded, still "pending": a live second tab holds the
         // lock past the deadline and this document ends busy as before.
         const queue = () => {
-          if (typeof AbortController !== "function" || typeof setTimeout !== "function") { finish("busy"); return; }
+          if (typeof AbortController !== "function" || typeof setTimeout !== "function") return finish("busy");
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), WRITER_WAIT_MS);
           locks.request(name, { mode: "exclusive", signal: ac.signal }, () => { clearTimeout(timer); return hold(); })
             .catch((e) => { clearTimeout(timer); finish(e && e.name === "AbortError" ? "busy" : "unavailable"); });
@@ -504,23 +490,21 @@ const GameStore = (function () {
   store.careerWriter = careerWriter;
   store.careerWriteStatus = () => careerWriteStatus();
   store.onCareerWriter = (fn) => { _writerListeners.add(fn); return () => _writerListeners.delete(fn); };
-  function schemaNoteWrite(k, lane) {
-    if (typeof SaveSchemaRegistry === "undefined" || !SaveSchemaRegistry.noteWrite) return;
-    SaveSchemaRegistry.noteWrite(shortKey(k), lane);
+  function schemaNoteWrite(k, lane, v) {
+    const R = schemaRegistry(); if (!R) return;
+    if (R.noteWrite) R.noteWrite(shortKey(k), lane);
+    if (lane !== "json" || v === undefined || !R.validateKey || (R.resolve && !R.resolve(k))) return;
+    let ok = false; try { ok = R.validateKey(k, v); } catch (_) { /* a throwing validator is a failed check */ }
+    if (!ok) Log.warn("game", "invalid save value apex26." + shortKey(k));
   }
-  // A FULL QUOTA MUST NOT COST A SAVE: the data hub's response cache
-  // (apex26.api.*, js/data/api.js) and its real-race scripts (apex26.realrace.*,
-  // js/data/real-race-fetch.js) are disposable and could fill the whole 5 MiB
-  // origin quota, after which every career/settings/ghost write failed.
-  // On a failed write, drop those caches and try once more.
-  const DISPOSABLE_PREFIXES = ["apex26.api.", "apex26.realrace."];
   function setRoomy(key, str) {
     try { localStorage.setItem(key, str); return; } catch (e) {
       let freed = 0;
+      const R = schemaRegistry();
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
-          const k = localStorage.key(i);
-          if (k && DISPOSABLE_PREFIXES.some((p) => k.indexOf(p) === 0)) { localStorage.removeItem(k); freed++; }
+          const k = localStorage.key(i), f = k && keyFamily(k);
+          if (k && (f ? f.section === "cache" : !(R && R.family) && /^apex26\.(?:api|realrace)\./.test(k))) { localStorage.removeItem(k); freed++; }
         }
       } catch (err) { Log.warn("game", "quota recovery could not scan storage:", err && err.message); }
       if (!freed) throw e;
@@ -715,9 +699,9 @@ const GameStore = (function () {
     // The .catch: an executor throw (objectStore/getAll on an ended
     // transaction) rejected `work` past the re-queue and lost the batch (#7889).
     const work = mirrorOpen().then((db) => new Promise((res) => {
-      if (!db) { res(false); return; }
+      if (!db) return res(false);
       let t;
-      try { t = db.transaction(MIRROR_STORE, "readwrite"); } catch (e) { mirrorTransactionFailed(db, e); res(false); return; }
+      try { t = db.transaction(MIRROR_STORE, "readwrite"); } catch (e) { mirrorTransactionFailed(db, e); return res(false); }
       const os = t.objectStore(MIRROR_STORE), committed = new Map();
       let authoredTotals = null;
       // `scan` is the full-store authored total. Null means this burst has no
@@ -826,10 +810,10 @@ const GameStore = (function () {
     catch (_) { /* storage global denied: boot without mirror restore */ }
     if (!canRestore) { mirror.inventoryKnown = absentMirror; _restoreDone = mirror.settled = true; return Promise.resolve(0); }
     return mirrorOpen().then((db) => new Promise((res) => {
-      if (!db) { res(null); return; }
+        if (!db) return res(null);
       let r;
       try { r = db.transaction(MIRROR_STORE, "readonly").objectStore(MIRROR_STORE).getAll(); }
-      catch (e) { mirrorTransactionFailed(db, e); res(null); return; }
+      catch (e) { mirrorTransactionFailed(db, e); return res(null); }
       r.onsuccess = () => res(r.result || []);
       r.onerror = () => { mirrorTransactionFailed(db, r.error); res(null); };
     })).then((rows) => {
@@ -922,7 +906,7 @@ const GameStore = (function () {
       }
       return restored.length;
     }).catch((e) => {
-      Log.warn("game", "durable mirror restore failed: " + ((e && e.message) || e));
+      Log.warn("game", "durable mirror restore failed: " + (e && e.message || e));
       return 0;
     }).then((n) => { _restoreDone = mirror.settled = true; return n; });
   }
@@ -934,9 +918,8 @@ const GameStore = (function () {
   // Read-only boot snapshot (#8218). Career exports read it on the tap itself:
   // awaiting mirror.ready and then saving would drop Safari's download activation.
   store.recoveryStatus = () => {
-    const pending = mirror.settled !== true;
-    const known = mirror.inventoryKnown === true;
-    return { pending, known, reason: known && !pending ? null : (pending ? "recovery-pending" : "inventory-unknown") };
+    const pending = mirror.settled !== true, known = mirror.inventoryKnown === true;
+    return { pending, known, reason: known && !pending ? null : pending ? "recovery-pending" : "inventory-unknown" };
   };
   store.mirrorPolicy = Object.freeze({ authoredRowBytes: AUTHORED_ROW_BYTES, authoredTotalBytes: AUTHORED_TOTAL_BYTES, authoredKeys: AUTHORED_KEYS,
     includes: (key) => mirrorKey(fullKey(key)), authored: (key) => authoredKey(fullKey(key)), writerLocked: (key) => careerKey(key) });
@@ -974,15 +957,14 @@ const GameStore = (function () {
   function dropCorrupt(key, k, raw, e) {
     let removed = true;
     try { if (careerWriteStatus(key).ok) localStorage.removeItem(key); else removed = false; } catch (err) { removed = false; noteBroken(err, "remove " + k); }
-    Log.warn("game", `${key} was unreadable (${errName(e)}: ${(e && e.message) || e}; ${String(raw).length} chars)` +
+    Log.warn("game", key + " was unreadable (" + errName(e) + ": " + (e && e.message || e) + "; " + String(raw).length + " chars)" +
       (removed ? " — removed, using the default" : " — using the default"));
   }
 
   function noteBroken(e, what) {
-    const name = errName(e);
-    const first = !store.broken;
+    const name = errName(e), first = !store.broken;
     if (first) store.broken = name;
-    const msg = `localStorage ${what} failed (${name}) — settings and saves will NOT survive a reload` +
+    const msg = "localStorage " + what + " failed (" + name + ") — settings and saves will NOT survive a reload" +
       (name === "QuotaExceededError" ? "; iOS Safari sets the quota to 0 in Private Browsing" : "");
     if (first) Log.warn("game", msg); else Log.info("game", msg);
   }
@@ -1000,16 +982,15 @@ const GameStore = (function () {
   // carried its ~520-char context: 77 % of a full board was that string
   // repeated. v2 is {v:2, classes:[ctx…], laps:[{t,teamId,code,name,ts,c}]}
   // with `c` indexing classes (absent = the unversioned legacy class). Both
-  // shapes read; the next write stores v2. Callers only ever see v1 rows.
+  // shapes read, and so does a later {v, laps} board. The next write stores v2.
   function ttParseBoard(b) {
     let laps = [];
     if (Array.isArray(b)) laps = b;
-    else if (b && b.v === 2 && Array.isArray(b.laps)) {
+    else if (b && Array.isArray(b.laps)) {
       const cls = Array.isArray(b.classes) ? b.classes : [];
       laps = b.laps.map(e => {
         if (!e || typeof e !== "object") return null;
-        const o = {};
-        for (const k of Object.keys(e)) if (k !== "c") o[k] = e[k];
+        const o = { ...e }; delete o.c;
         if (Number.isInteger(e.c) && cls[e.c]) o.context = cls[e.c];
         return o;
       });
@@ -1019,9 +1000,7 @@ const GameStore = (function () {
   function ttPackBoard(laps) {
     const classes = [], at = new Map();
     return { v: 2, classes, laps: laps.map(e => {
-      const o = {};
-      // `c` is the packer's own key: a stray one on a v1 row would index the wrong class.
-      for (const k of Object.keys(e)) if (k !== "context" && k !== "c") o[k] = e[k];
+      const o = { ...e }; delete o.context; delete o.c;
       if (e.context) {
         if (!at.has(e.context)) { at.set(e.context, classes.length); classes.push(e.context); }
         o.c = at.get(e.context);
@@ -1029,9 +1008,7 @@ const GameStore = (function () {
       return o;
     }) };
   }
-  function ttWrite(trackId, laps) {
-    return store.write("ttlb." + trackId, ttPackBoard(laps));
-  }
+  function ttWrite(trackId, laps) { return store.write("ttlb." + trackId, ttPackBoard(laps)); }
   const ttCtx = (e) => e.context || null;
   function ttBoard(trackId, context, refresh = false) {
     const key = "ttlb." + trackId;
@@ -1040,8 +1017,7 @@ const GameStore = (function () {
   }
   function ttBoardAddResult(trackId, entry) {
     const t = entry && typeof entry === "object" ? entry.t : NaN;
-    if (!(typeof t === "number" && Number.isFinite(t) && t > 0.0))
-      return { ok: false, durable: false, reason: "invalid-lap", laps: ttBoard(trackId) };
+    if (!(typeof t === "number" && Number.isFinite(t) && t > 0)) return { ok: false, durable: false, reason: "invalid-lap", laps: ttBoard(trackId) };
     const b = ttBoard(trackId);
     b.push(entry);
     b.sort((a, z) => a.t - z.t);
@@ -1051,17 +1027,13 @@ const GameStore = (function () {
     for (const e of kept) { const k = ttCtx(e); last.set(k, Math.max(last.has(k) ? last.get(k) : -Infinity, +e.ts || 0)); }
     if (last.size > TT_CLASS_MAX) {
       const keep = new Set([ttCtx(kept[0]), ttCtx(entry)]);
-      for (const k of [...last.keys()].filter(k => !keep.has(k)).sort((a, z) => last.get(z) - last.get(a)).slice(0, TT_CLASS_MAX - keep.size)) keep.add(k);
+      [...last.keys()].filter(k => !keep.has(k)).sort((a, z) => last.get(z) - last.get(a)).slice(0, TT_CLASS_MAX - keep.size).forEach(k => keep.add(k));
       kept = kept.filter(e => keep.has(ttCtx(e)));
     }
     return { ...ttWrite(trackId, kept), laps: kept };
   }
-  function ttBoardAdd(trackId, entry) {
-    return ttBoardAddResult(trackId, entry).laps;
-  }
-  function ttBoardSaveResult(trackId) {
-    return ttWrite(trackId, ttBoard(trackId));
-  }
+  function ttBoardAdd(trackId, entry) { return ttBoardAddResult(trackId, entry).laps; }
+  function ttBoardSaveResult(trackId) { return ttWrite(trackId, ttBoard(trackId)); }
 
   // "#rrggbb"/"#rgb" → 0..1 channels; anything else is black (#9199, #11568).
   function hexToRgb(h) {
@@ -1069,21 +1041,17 @@ const GameStore = (function () {
     return [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
   }
   function rgbToHex(c) {
-    const a = c || [], cl = (v) => Math.max(0, Math.min(1, +v || 0));
-    const f = (v) => ("0" + Math.round(cl(v) * 255).toString(16)).slice(-2);
+    const a = c || [], f = (v) => ("0" + Math.round(Math.max(0, Math.min(1, +v || 0)) * 255).toString(16)).slice(-2);
     return "#" + f(a[0]) + f(a[1]) + f(a[2]);
   }
 
   function seasonDriverId(teamId, driverIndex) { return teamId + ":" + driverIndex; }
 
-  function migrateSeasonPoints(season) {
-    return SaveMigrate.migrateSeasonPoints(season);
-  }
+  function migrateSeasonPoints(season) { return SaveMigrate.migrateSeasonPoints(season); }
 
   function pitKey(G, id) {
     const t = G.track, d = t && t.def;
-    return "pitPlan." + ((typeof id === "string" && id.trim() && id)
-      || (d && d.id) || (t && t.id) || "track");
+    return "pitPlan." + ((typeof id === "string" && id.trim() && id) || (d && d.id) || (t && t.id) || "track");
   }
 
   return {
@@ -1093,7 +1061,6 @@ const GameStore = (function () {
     pitPlan: {
       get(G, id) {
         const v = G.store && G.store.get ? G.store.get(pitKey(G, id), "auto") : null;
-        // A corrupt pin is AUTO, not stop 0 (#11568).
         const n = /\d/.test(v) ? +v : NaN;
         return Number.isFinite(n) ? Math.max(0, Math.min(2, n | 0)) : null;
       },

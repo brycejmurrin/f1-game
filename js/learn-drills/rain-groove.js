@@ -108,6 +108,17 @@ const RainDrill = (function () {
 
   const DESC = Object.freeze({
     id: "rain", lesson: "rain", title: "Wet Weather Lines",
+    brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+      title: "Wet Weather Lines",
+      goal: "Find the drying groove on a damp track and stay on it on slick tyres.",
+      steps: [
+        "Monza sector 3 on slicks, 0.18 wet.",
+        "The racing groove dries first: drive on it.",
+        "Stay on the groove for as much of the run as you can.",
+      ],
+      scoring: "Percent of the run on the groove.",
+      tiers: { bronze: "65 % on the groove", silver: "74 % on the groove", gold: "84 % on the groove, clean" },
+    },
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "off", wind: "off" },
     begin, guide, goal: "groove", sample, score, medals: MEDALS,
   });

@@ -2215,7 +2215,11 @@ const Input = (function () {
     remoteHaptics: () => remoteHaptics, now: nowMs,
   });
   const { setHaptics, setTriggerHaptics, hapticsSupported,
-    triggerRumbleSupported, primeHaptics, vibrate, rumble } = haptics;
+    triggerRumbleSupported, primeHaptics, vibrate, rumble: rumbleHap } = haptics;
+  function rumble(intensity, ms, channel) {
+    rumbleHap(intensity, ms, channel);
+    if (typeof VisualShiftCues !== "undefined" && VisualShiftCues.onRumble) VisualShiftCues.onRumble(intensity, ms, channel);
+  }
 
   /* ONE CURVE FOR EVERY DEVICE WAS THE DEFECT, and it is worth being exact
      about what was wrong, because the curve itself was not.

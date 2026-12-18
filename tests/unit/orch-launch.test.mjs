@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows, gatherGithub, githubDone, handbackIds, pathsFromOwnedLine, expandBraces } from "../../tools/ci/orch-launch.mjs";
+import { main, parseLaunch, sessionLine, notifLines, notifBlocks, kindOf, clip, archiveIds, sessionRows, gatherGithub, githubDone, handbackIds, pathsFromOwnedLine, expandBraces, widenOwned } from "../../tools/ci/orch-launch.mjs";
 import { ownedLine, specFromIssue } from "../../tools/ci/lib/brief-from-issue.mjs";
 import { sentinelBlock } from "../../tools/ci/pr-line.mjs";
 
@@ -345,4 +345,41 @@ test("archive: an unreadable Board is UNREAD (exit 3) and names --blocks / --kee
   assert.equal(h.out[0], "UNREAD board #1780 — HTTP 502; anchors not excluded: pass --blocks or --keep");
   assert.equal(h.out[1], "ARCHIVE session_doneBBBBBB");
   assert.equal(main(["archive", "--sessions", "s.json", "--keep", "bob"], harness().d), 2, "--keep takes a session id");
+});
+
+// #13319: prep widens a brief's OWNED by the registration files a NEW tool or test needs (owned-registration.mjs).
+const TS_TOOL = `tools/ci/${"train-size"}.mjs`, TS_TEST = unit("train-size");
+const REG_PROMPT = `ROLE: worker\nOWNED: ${TS_TOOL}, ${TS_TEST}, package.json (gen-test-groups output only)\nFORBIDDEN: x\n`;
+const fakeReg = (owned) => {
+  const fresh = owned.filter((p) => /train-size/.test(p));
+  const add = [{ path: "tests/groups.json", kind: "hand", rule: "test", for: fresh[1] }, { path: "tools/README.md", kind: "generated", rule: "tool", for: fresh[0] }];
+  return { add, protected: [{ path: "tools/ci/merge-gate.mjs", rule: "x", for: fresh[0] }], fresh };
+};
+
+test("prep appends +REG paths to the brief's OWNED, lints REG-MISSING, and never adds a PROTECTED path", () => {
+  const args = { ...ARGS, prompt: REG_PROMPT };
+  const h = harness({ 13308: `CREATE_SESSION: ${JSON.stringify(args)}\n= brief launch #13308` });
+  h.d.registration = fakeReg;
+  assert.equal(main(["prep", "--issue", "13308", "--admit", "1", "--sessions", "s.json"], h.d), 0);
+  starts(h.out[0], "REG-MISSING #13308 OWNED names 2 new file(s) but lacks tests/groups.json, tools/README.md");
+  assert.equal(h.out[1], `+REG #13308 tests/groups.json (hand) for ${TS_TEST}`);
+  assert.equal(h.out[2], `+REG #13308 tools/README.md (generated) for ${TS_TOOL}`);
+  starts(h.out[3], `REG-PROTECTED #13308 tools/ci/merge-gate.mjs for ${TS_TOOL}: not added`);
+  starts(h.out[4], "PREP #13308 ");
+  const prompt = JSON.parse(h.written["artifacts/tmp/orch/launch/issue-13308.json"]).prompt;
+  // The whole prompt: only the OWNED line changed, and the PROTECTED path never joined it.
+  assert.equal(prompt, `ROLE: worker\nOWNED: ${TS_TOOL}, ${TS_TEST}, package.json (gen-test-groups output only), tests/groups.json, tools/README.md (generator output only: npm run gen)\nFORBIDDEN: x\n`);
+});
+
+test("widenOwned leaves a brief alone when nothing is new, OWNED is none, or there is no OWNED line", () => {
+  const none = () => ({ add: [], protected: [], fresh: [] });
+  assert.deepEqual(widenOwned(1, REG_PROMPT, none), { prompt: REG_PROMPT, lines: [] });
+  assert.deepEqual(widenOwned(1, "OWNED: none\n", fakeReg), { prompt: "OWNED: none\n", lines: [] });
+  assert.deepEqual(widenOwned(1, "no line", fakeReg), { prompt: "no line", lines: [] });
+});
+
+test("widenOwned keeps a carve's annotation after the added paths", () => {
+  const p = `OWNED: ${TS_TOOL}, ${TS_TEST} (a carve: its ratchet fragment)\n`;
+  const reg = (o) => ({ add: [{ path: "tests/groups.json", kind: "hand", rule: "test", for: o[1] }], protected: [], fresh: o });
+  assert.equal(widenOwned(1, p, reg).prompt, `OWNED: ${TS_TOOL}, ${TS_TEST}, tests/groups.json (a carve: its ratchet fragment)\n`);
 });
