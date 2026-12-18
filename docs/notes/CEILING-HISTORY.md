@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `garage-out-before-card.spec.js` shared-page boot dropped one redundant `bootApex` wait (#13679).
+
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
