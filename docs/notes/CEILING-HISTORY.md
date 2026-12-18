@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
+
+`js/track/tracks.js lines` 570 → **579** (+9). Deliberate raise past the absorb: `buildMemoKey` and `_buildMemoKey` wiring for cross-build CPU-table reuse (#13674).
+`(tree) eagerCodeBytes` 4137326 → **4137663** (+337). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
+Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
+
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
