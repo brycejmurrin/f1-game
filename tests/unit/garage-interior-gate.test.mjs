@@ -410,4 +410,10 @@ it("locked R&D rows wrap the RESEARCH pill and the livery editor reads var(--tap
     decl(gx, '.cs-liv-editor [role="tab"]', "min-height"),
     decl(gx, ".cs-liv-editor > .cs-liv-ed-btns > button", "min-height"),
   ], ["wrap", "1 1 16ch", "auto", "var(--tap)", "var(--tap)"]);
+  assert.equal(decl(gx, /cs-opt-desc\[data-liv-section\]/, "display"), "block",
+    "section notes (COLOUR PALETTE copy) stay visible on a compact phone sheet");
+  assert.equal(decl(gx, '.cs-liv-editor [role="tabpanel"] > *', "flex"), "0 0 auto",
+    "tab rows do not shrink over each other");
+  assert.equal(decl(cs, "#carsetup:has(.cs-liv-editor) #cs-inner", "background"), "var(--carbon)",
+    "paint editor panel is opaque over the garage wall");
 });
