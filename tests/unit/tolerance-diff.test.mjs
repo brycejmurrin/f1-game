@@ -1,5 +1,6 @@
-/* tolerance-diff.test.mjs — tools/check/tolerance-diff.mjs (#1685): a PR that loosens a test tolerance next to
- * production changes fails, unless tests/data/tolerance-exceptions.json names it. Fixture diffs, pure node, < 0.3 s. */
+/* tolerance-diff.test.mjs — tools/check/tolerance-diff.mjs (#1685, #13426): a PR that loosens a test tolerance or
+ * drops an assertion fails, with or without production changes, unless tests/data/tolerance-exceptions.json names it.
+ * Fixture diffs, pure node, < 0.3 s. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,12 +47,53 @@ test("each bound direction: upper raised, lower dropped, a named tolerance grown
   assert.deepEqual(rule("expect(f(x => 5)).toBe(1);", "expect(f(x => 2)).toBe(1);"), []);
 });
 
-test("a test-only PR passes unless --always; production files are js/ css/ index.html sw.js", () => {
+// #13426: a test-only car passed its own CI, then turned the merge train red once folded beside a js/ car.
+test("a test-only diff fails like a folded one; production is still reported", () => {
   const d = diff("tests/unit/ratchets.test.mjs", "expect(x).toBeCloseTo(1, 4);", "expect(x).toBeCloseTo(1, 2);", { prod: false });
-  assert.equal(check(d).fail, false);
-  assert.equal(check(d, { always: true }).fail, true);
-  assert.equal(check(d).findings.length, 1, "still reported");
+  assert.deepEqual([check(d).fail, check(d).findings.length, check(d).production.length], [true, 1, 0]);
+  const tight = diff("tests/unit/ratchets.test.mjs", "expect(x).toBeCloseTo(1, 2);", "expect(x).toBeCloseTo(1, 4);", { prod: false });
+  assert.equal(check(tight).fail, false, "a test-only tightening stays green");
 });
+
+// Replays of two named train-red cars' own test-only hunks, verbatim (#13426): each passed its PR CI, then failed
+// the folded train beside a js/ car. #13365 swapped four source regexes for one mini-dom drive (net -3); #13346
+// moved three `liveTracks` reads into a two-assertion helper (net -1).
+const carDiff = (file, hunks) => [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`,
+  ...hunks.flatMap(([at, rem, add]) => [`@@ ${at} @@`, ...rem.map((l) => `-${l}`), ...add.map((l) => `+${l}`)])].join("\n");
+// `A` keeps the removed source-pin lines out of this file's own pin count (they are fixture text, not asserts).
+const A = "assert";
+const SCAN_RM = ["    expect(await liveTracks(page)).toBe(0);"], SCAN_ADD = ["    await expectCameraStopped(page);"];
+const CARS = [
+  ["#13365 (UI regex guards -> mini-dom drives)", carDiff("tests/unit/steer-presets.test.mjs", [["-491,4 +491,7", [
+    String.raw`  ${A}.match(SRC, /\["custom", "CUSTOM", true\]/);`,
+    String.raw`  ${A}.match(SRC, /return "custom"/);`,
+    String.raw`  ${A}.match(SRC, /n === "custom" \|\| LINE_LEVELS\[n\] == null/);`,
+    String.raw`  ${A}.doesNotMatch(SRC, /rl === 0 \? "off" : rl >= 5 \? "full" : "corner"/);`,
+  ], [
+    "  const { $, move, apply } = bootTuning({}, { steerSchema: 5, raceLine: 0 });",
+    "  apply();",
+    "  for (const notch of [-1, -3, -5]) {",
+    '    move("pm-line", notch);',
+    "    apply();",
+    '    assert.equal($("pm-linemode").painted, "custom", `PUSH notch ${notch} paints CUSTOM on the LINE STEERING row`);',
+    "  }",
+  ]]]), 3],
+  ["#13346 (camera tracks really stopped)", carDiff("tests/specs/multiplayer-scan-cancel.spec.js", [
+    ["-56,0 +66,9", [], ["async function expectCameraStopped(page) {", "  const t = await page.evaluate(() => scanTracks());",
+      '  expect(t.total, "getUserMedia handed out camera tracks").toBeGreaterThan(0);', '  expect(t.live, "every camera track stopped").toBe(0);', "}"]],
+    ["-81 +99", SCAN_RM, SCAN_ADD], ["-92 +110", SCAN_RM, SCAN_ADD], ["-103 +121", SCAN_RM, SCAN_ADD],
+  ]), 1],
+];
+for (const [name, d, n] of CARS) {
+  test(`train-red car replay fails on its own CI: ${name}`, () => {
+    const r = check(d, { readSource: () => "" });
+    assert.deepEqual(r.production, [], "the car changed tests only");
+    assert.equal(r.findings.filter((f) => f.removed).length, n, JSON.stringify(r.findings));
+    assert.equal(r.fail, true, "the car's own CI must apply the rule the fold applies");
+    const rows = r.findings.map((f) => ({ file: f.file, line: f.line, removed: true, reason: "replaced by a drive" }));
+    assert.equal(check(d, { exceptions: rows, readSource: () => "" }).fail, false, "a removed:true row per assertion clears it");
+  });
+}
 
 test("an excepted row passes; a stale (rotten) or reasonless row FAILS; an idle row is only listed", () => {
   const d = diff("tests/specs/physics-fixes.spec.js", "expect(x).toBeCloseTo(1.5, 3);", "expect(x).toBeCloseTo(1.5, 1);");
