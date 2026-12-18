@@ -119,9 +119,9 @@ test("RELATIVE reads the shared clock: -0.58 / +0.80 for lapped rows under braki
   ctx.HudRelative.tick(G, you);
   const rows = root.children;
   assert.equal(rows[1].children[1].textContent, "LDR");
-  assert.equal(rows[1].children[2].textContent, "-0.58", "a lap up, 29 m ahead: 0.58 s on the clock (distance ÷ speed: -1.24)");
+  assert.equal(rows[1].children[3].textContent, "-0.58", "a lap up, 29 m ahead: 0.58 s on the clock (distance ÷ speed: -1.24)");
   assert.equal(rows[3].children[1].textContent, "BCK");
-  assert.equal(rows[3].children[2].textContent, "+0.80", "a lap down, 40 m behind: 0.80 s (distance ÷ speed: +1.71)");
+  assert.equal(rows[3].children[3].textContent, "+0.80", "a lap down, 40 m behind: 0.80 s (distance ÷ speed: +1.71)");
 });
 
 test("STRATEGY reads the shared clock: undercut and cover show at a 6 s gap inside a 10 s loss, not the 12.8 s distance ÷ braking speed", () => {
