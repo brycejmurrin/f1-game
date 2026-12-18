@@ -540,6 +540,48 @@
       "line": "assert.doesNotMatch(SRC, /rl === 0 \\? \"off\" : rl >= 5 \\? \"full\" : \"corner\"/);",
       "removed": true,
       "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
+    },
+    {
+      "file": "tests/unit/net-authority.test.mjs",
+      "line": "assert.match(body, /c\\.local \\|\\| \\(!c\\.human && netPlay\\.ownsRaceControl\\(\\)\\)/, \"the host owns its AI's word\");",
+      "removed": true,
+      "reason": "#13494 R14: retireCar host-AI gate is executed in the same file (\"the host's actual AI retirement reaches a guest…\" runs the real retireCar sender in a vm)"
+    },
+    {
+      "file": "tests/unit/net-authority.test.mjs",
+      "line": "assert.match(body, /driverId: c\\.driverId/, \"the guest finds the AI by driverId\");",
+      "removed": true,
+      "reason": "#13494 R14: driverId on host AI retirements is exercised by the behavioural retireCar/vm test in the same file, not a source regex on the function body"
+    },
+    {
+      "file": "tests/unit/net-rendezvous.test.mjs",
+      "line": "assert.equal(NetRendezvous.setUrl(\"http://127.0.0.1:3456/private/\"), true);",
+      "removed": true,
+      "reason": "#13494 R12: setUrl moved to NetRendezvous._test; the same validRelayUrl case still asserts via NetRendezvous._test.setUrl in that test"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /const ARM_WAIT_MS = 45000;/);",
+      "removed": true,
+      "reason": "#13494 R14: ARM_WAIT_MS and the WAITING FOR RIVAL announce are driven in net-peer-handlers.test.mjs (\"ARMED: the backstop names the moment…\")"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /const HOLD_MAX_MS = ARM_WAIT_MS \\+ 10000;/, \"the guest's own backstop still outlasts the host's wait\");",
+      "removed": true,
+      "reason": "#13494 R14: redundant netplay.js source scan; guest hold/backstop timing is covered by executed net-start-arming / net-peer-handlers behaviour"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /deps\\.announce\\(\"WAITING FOR RIVAL — \"/);",
+      "removed": true,
+      "reason": "#13494 R14: WAITING FOR RIVAL copy is asserted in net-peer-handlers.test.mjs on rec.announce after net.tick, not via readFileSync on netplay.js"
+    },
+    {
+      "file": "tests/unit/net-transport-seams.test.mjs",
+      "line": "assert.doesNotMatch(code(read(\"js/net/transport-rtc.js\")), /\\bNetTransport\\b|\\bNetIce\\b/,",
+      "removed": true,
+      "reason": "#13494 R14: replaced by NetRtc.create with injected deps while globalThis.NetTransport/NetIce are poisoned (same file)"
     }
   ]
 }

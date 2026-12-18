@@ -219,6 +219,20 @@ test("m1: a comment posted mid-read on a page boundary is read, not skipped or f
   assert.equal(run2.patches().length, 1);
 });
 
+test("finds the live block on a Board with 25+ pages; no 20-page cap (#13461)", () => {
+  const n = 2501;
+  const s = paged([...filler(2500), block("session_01NOW", "2026-12-17T18:00:00Z")]);
+  assert.equal(s.comments.length, n);
+  assert.equal(Math.ceil(n / 100), 26, "fixture is 26 pages");
+  const r = fetchBoard({ api: s.api });
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(liveBlock(r.comments).block.session, "session_01NOW");
+  const out = [];
+  assert.equal(main(ARGS, { api: s.api, log: (l) => out.push(l) }), 0, out.join("\n"));
+  assert.match(modelsLine(s.comments[2500].body), /#10556 inherited — CI tooling \(session_01NEW\)$/);
+  assert.ok(s.pageReads().length <= 3, `tail read, not all pages: ${s.pageReads()}`);
+});
+
 test("m2: a Board past 2000 comments still finds the newest block, reading only its tail (#13084)", () => {
   const s = paged([block("session_01OLD", "2026-12-01T00:00:00Z"), ...filler(2098), block("session_01NOW", "2026-12-17T18:00:00Z"), "trailing chatter"]);
   assert.equal(s.comments.length, 2101);
