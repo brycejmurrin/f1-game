@@ -19,6 +19,10 @@ this role on 2026-12-16 (#12728); the page moved here from skill `dispatcher`.
 - **STOP AT:** post the report with what is measured so far, and mark the rows you did not measure. Then send the
   `LEDGER_END` lines and stop.
 
+**Lead and split by default.** The retro report opens with the lead: the one top row (cause, number, fix), then
+the other rows. A window with more than one subject (cost, conflicts, boarding, waits) is split into one section
+per subject, each with its own `= …` line, so a reader acts on the lead without the rest.
+
 The numbers come from `tools/ci/retro-stats.mjs`. Never re-derive them by hand (#8584 R2).
 
 ## Measure

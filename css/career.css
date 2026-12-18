@@ -32,6 +32,17 @@
 @media (prefers-reduced-transparency: reduce) {
   #career { background: var(--scrim-heavy); }
 }
+/* #13407: ROUND RESULTS opens over the in-career hub (not the title menu). The
+   dim dialog scrim is not enough alone — hub headings and tiles still ghost
+   through the results card on touch landscape and portrait. Same fade as the
+   other hub overlays in css/dialogs.css (#career-offers, #quali, …): opacity,
+   not hidden, so layout queries and tests still see #career while results is
+   up. An opaque sheet matches #standings (dialogs.css). */
+body:has(> #results:is(:not([hidden]), [open])) #career {
+  opacity: 0;
+  pointer-events: none;
+}
+#results > .sheet { background: var(--surf-1); }
 #cr-inner { --sheet-w: 1020px; --fit-at: 300px; --compact-at: 480px; }
 #cr-inner:not([data-shape="tall"]) { --fit-at: 220px; }
 
@@ -65,7 +76,9 @@
 #cr-sub {
   font-size: var(--label); letter-spacing: var(--ls-5); font-weight: 700;
   color: var(--dim); text-transform: uppercase;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Wrap, never ellipsize: phone portrait cut "TEAM PRINCIPAL · <TEAM>" to
+     "TEAM PRINCIPA…" (#13410). Only the one-row broadcast line below clips. */
+  white-space: normal; overflow-wrap: break-word; overflow: visible; text-overflow: clip;
 }
 /* Your team: white ink after a skewed stripe in the team's colour. The colour
    was the text's own (Haas red read as an alert; design pass 2b). */

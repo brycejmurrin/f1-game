@@ -954,3 +954,21 @@ test("#11897 m1: the pre-push stamp notice says ready-gate reads draft CI, not t
   assert.doesNotMatch(line, /tooling-fast\.mjs --jobs/, "the notice names no floor command to run");
   assert.match(read(".claude/skills/steward/SKILL.md"), /Run no second, full floor first: ready-gate decides on the draft run/);
 });
+
+// #13401 R3 (a): the finding-verifier and code-hunter cards make an apex-lsp outline their FIRST tool call, before
+// any Read, Grep or Bash, so `tools used: lsp ≥ 1` holds before any js/ cite; pr-reviewer outlines each changed js/
+// file before it reads one. Every card that may cite js/ says the hook names the exact retry call.
+test("#13401 R3: lsp-citing cards open with an apex-lsp outline and name the hook's exact retry", () => {
+  const FIRST = /\*\*First tool call: an apex-lsp outline[^]*select:mcp__apex-lsp__lsp[^]*lsp \{op: "outline", file: "[^]*op: "batch"[^]*before any Read, Grep[^]*node tools\/mcp\/lsp-mcp\.mjs outline js\//;
+  const RETRY = /names the exact\s+call to make \(`lsp \{op: "references", file: "js\/ui\/dom\.js", line: 149\}`\)/;
+  const PR_FIRST = /FIRST call after it is `lsp` op `outline` on each changed `js\/` file[^]*before any Read or Grep of a `js\/` file/;
+  const rows = [];
+  for (const name of ["finding-verifier", "code-hunter"]) {
+    const job = read(`.claude/agents/${name}.md`).split(/^## The job/m)[1] || "";
+    rows.push([`${name}: the first-call rule leads §The job, before step 1`, job.split(/^1\. /m)[0], FIRST]);
+  }
+  rows.push(["pr-reviewer: outline first", read(".claude/agents/pr-reviewer.md"), PR_FIRST]);
+  for (const name of ["finding-verifier", "code-hunter", "pr-reviewer"])
+    rows.push([`${name}: the lsp-before-cite rule names the hook's exact retry call`, read(`.claude/agents/${name}.md`), RETRY]);
+  for (const [why, text, re] of rows) assert.match(text, re, why);
+});
