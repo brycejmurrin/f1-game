@@ -83,12 +83,9 @@
   --cs-sheet-w: min(100%, clamp(410px, calc((var(--safe-w) - 420px) / var(--ui-scale)), 420px));
 }
 #carsetup:has(.cs-liv-editor) #cs-inner {
-  background: color-mix(in oklab, var(--panel) 78%, transparent);
-}
-@media (prefers-reduced-transparency: reduce) {
-  #carsetup:has(.cs-liv-editor) #cs-inner {
-    background: var(--panel);
-  }
+  /* Opaque like the default #cs-inner chrome: the 78% panel mix let NOR /
+     driver wordmarks from the garage wall read through the paint editor (#13405). */
+  background: var(--carbon);
 }
 /* AND THE HEIGHT AXIS, which this mode block reclaimed for the car but never
    for the editor itself. MEASURED with the garage open on LIVERY and the paint
