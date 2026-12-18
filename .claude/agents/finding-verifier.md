@@ -33,6 +33,12 @@ the rest on a `not checked:` line. Optional: a tip SHA the claims were made at.
 
 ## The job — one claim at a time, in input order
 
+**First tool call: an apex-lsp outline of the cited slice.** When any input row cites a `js/` path, load the tool
+(ToolSearch `select:mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<that js/ file>"}`
+(several js/ files: ONE `lsp {op: "batch", queries: [{id: "a", op: "outline", args: {file: "js/ui/dom.js"}}, …]}`,
+up to 6), before any Read, Grep or Bash. Bash fallback: `node tools/mcp/lsp-mcp.mjs outline js/ui/dom.js`. It
+counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. No `js/` path in the input: skip it.
+
 1. Read the cited file at the CURRENT tree (Read with an offset around the
    line, or `git show HEAD:<file>`). Never trust the claim's quote, line number
    or paraphrase: the line may have moved, been fixed, or never said that.
@@ -109,7 +115,7 @@ tools used: lsp <n> · grep <m> · read <k>
 
 ## Filled example — the shape the contract hook accepts
 
-**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>`.
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>` and names the exact call to make (`lsp {op: "references", file: "js/ui/dom.js", line: 149}`); make it, then re-emit the report with your real lsp count.
 
 **Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
 

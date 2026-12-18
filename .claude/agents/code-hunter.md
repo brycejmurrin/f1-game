@@ -55,6 +55,12 @@ tool, and the parent saves it.
 
 ## The job
 
+**First tool call: an apex-lsp outline of the slice.** When the slice holds `js/` files, load the tool (ToolSearch
+`select:mcp__apex-lsp__lsp`) and make your FIRST call `lsp {op: "outline", file: "<the slice's largest js/ file>"}`
+(several files: ONE `lsp {op: "batch", queries: [{id: "a", op: "outline", args: {file: "js/race/x.js"}}, …]}`, up
+to 6), before any Read, Grep, Glob or Bash. Bash fallback: `node tools/mcp/lsp-mcp.mjs outline js/race/x.js`. It
+counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. A slice with no `js/` file: skip it.
+
 1. Read the slice's largest or most-called files first; `git log --oneline -15
    -- <slice>` shows what moved recently. That IS one simple command — run it
    exactly so, one path per call (`git log --oneline -15 -- js/net/`), never
@@ -147,7 +153,7 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 Last three lines, always: `covered:`, `not covered:` and `tools used:` close every report, `FINDING none` included
 (`measured:` sits just above them); the contract hook refuses a report missing any of them.
 
-**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>`.
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>` and names the exact call to make (`lsp {op: "references", file: "js/ui/dom.js", line: 149}`); make it, then re-emit the report with your real lsp count.
 
 **Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
 
