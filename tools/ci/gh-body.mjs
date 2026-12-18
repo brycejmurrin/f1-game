@@ -43,6 +43,7 @@ import { spawnSync } from "node:child_process";
 import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS, standDown } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
+import { formatUnknownArgument } from "./lib/arg-hint.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -61,6 +62,7 @@ usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--ev
 READS (one GET per issue, nothing written):
   node tools/ci/gh-body.mjs --issues 7,8,9 [--fields title,labels,state]   one tab-separated row per issue
   node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
+  node tools/ci/gh-body.mjs --pr 7 --print                                 print the current body (default print; --issue too)
   --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
 ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
   node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment
@@ -988,8 +990,14 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
     return closeMain(c.values, { request, readFile, log, host, dryRun: c.flags.has("--dry-run") });
   }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", "--owner-archived", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release", "--foreign-green", "--stand-down"], multi: [...OPS, ...mods, "--adopt", "--release", "--foreign-green", "--stand-down"] });
-  if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
+  const values = ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", "--owner-archived", ...OPS.filter((f) => f !== "--head"), ...mods];
+  const bools = ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release", "--foreign-green", "--stand-down", "--print"];
+  const a = parseArgs(argv, { values, bools, multi: [...OPS, ...mods, "--adopt", "--release", "--foreign-green", "--stand-down"] });
+  if (a.error) {
+    const unk = /^unknown argument (\S+)/.exec(a.error);
+    log(`${unk ? formatUnknownArgument(unk[1], { known: [...values, ...bools], usage: "usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--print] …" }) : a.error}\n${USAGE}`);
+    return 1;
+  }
   const v = a.values;
   const host = String(v["--footer"] ?? "claude").trim().toLowerCase();
   if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
@@ -1007,6 +1015,16 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   if (["--issues", "--fields", "--section"].some((f) => f in v)) return readMain(v, ops, { get, log });
   const n = v["--pr"] ?? v["--issue"];
   if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
+  if (a.flags.has("--print")) {
+    if (ops.length) { log("gh-body: --print is read-only; drop the edit ops"); return 1; }
+    const kind = "--pr" in v ? "pulls" : "issues";
+    const r = get(kind, n);
+    if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
+    const cur = githubBody(r.json);
+    if (cur === undefined) { log(`gh-body: missing or malformed body on #${n}; nothing written`); return 3; }
+    log(cur);
+    return 0;
+  }
   if (!ops.length) { log(`gh-body: no edit named\n${USAGE}`); return 1; }
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
