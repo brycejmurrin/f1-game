@@ -332,6 +332,21 @@ test("apex_pick_tests argv never contains --bg; includes --json", () => {
   assert.ok(!body.argv.includes("--bg"), body.argv);
 });
 
+test("apex_pick_tests and apex_select_specs refuse files outside the tree (#13046 m2)", () => {
+  for (const name of ["apex_pick_tests", "apex_select_specs"]) {
+    for (const files of [["../x"], ["js/../../x"], ["/etc/passwd"], ["a,b"]]) {
+      const r = callCli(name, { files, dryRun: true });
+      assert.equal(r.status, 1, `${name} ${JSON.stringify(files)}: ${r.stdout}${r.stderr}`);
+      const body = JSON.parse(r.stdout);
+      assert.equal(body.error, "bad_args", `${name} ${JSON.stringify(files)}`);
+      assert.equal(body.message, `${name}: files are repo-relative paths without commas`);
+    }
+  }
+  const ok = callCli("apex_pick_tests", { files: ["js/ui/hud.js"], dryRun: true });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(JSON.parse(ok.stdout).argv.includes("js/ui/hud.js"));
+});
+
 test("target=deploy on a tree tool is refused at the schema (the tree schemas no longer advertise target)", () => {
   const r = callCli("apex_pick_tests", { target: "deploy" });
   assert.equal(r.status, 1, r.stderr); // structured refuse → CLI exit 1

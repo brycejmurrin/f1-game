@@ -58,9 +58,11 @@ test("docs-only pushes do not start CI (Actions minutes, 2026-09-02)", () => {
     const job = ciWorkflow.slice(ciWorkflow.indexOf(`\n  ${name}:\n`));
     const head = job.slice(0, job.indexOf("\n    steps:"));
     const jobIf = /\n    if: (.*)/.exec(head)?.[1];
-    if (name === "guards-b") assert.equal(jobIf, "${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}",
-      "guards-b skips only a draft, whose tooling A runs its shard");
-    else assert.ok(jobIf === undefined || jobIf === "${{ !cancelled() }}", `${name} runs on every PR push, a draft included`);
+    // #13305: every head is gated on ci-freeze's verdict, so a paused run skips it; nothing else opts it out.
+    const RUN = "needs.ci-freeze.outputs.verdict == 'run'";
+    if (name === "guards-b") assert.equal(jobIf, `\${{ ${RUN} && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}`,
+      "guards-b skips only a draft (or a paused run), whose tooling A runs its shard");
+    else assert.ok(jobIf === `\${{ ${RUN} }}` || jobIf === `\${{ !cancelled() && ${RUN} }}`, `${name} runs on every PR push unless paused, a draft included`);
     assert.ok(!/run-ci/.test(head), `${name} has no run-ci opt-in`);
     assert.ok(!head.includes(fastTier), `${name} is part of the fast tier and must not opt out of ship/draft heavy skip`);
   }
@@ -341,7 +343,7 @@ test("selected-verdict: one fixed-name check that always judges the change-aware
   const job = ciWorkflow.slice(ciWorkflow.indexOf("\n  selected-verdict:\n"), ciWorkflow.indexOf("\n  baseline-trial:\n"));
   assert.ok(job.length > 0, "the selected-verdict job is gone");
   assert.match(job, /^    name: Selected specs \(verdict\)$/m, "the required-check name; branch protection names it");
-  assert.match(job, /^    needs: \[select, selected, guards\]$/m);
+  assert.match(job, /^    needs: \[ci-freeze, select, selected, guards\]$/m, "#13305: it also needs ci-freeze, so it skips on a paused run");
   // Every event that runs `select` — push, pull_request, schedule, workflow_dispatch,
   // the Pages call — gets the verdict (no merge_group since 2026-10-14; no smoke_only either).
   assert.match(job, /^    if: \$\{\{ .*!cancelled\(\) && \(github\.event_name == 'push' \|\| github\.event_name == 'pull_request' \|\| github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch' \|\| inputs\.concurrency_key != ''\).*\}\}$/m,
