@@ -85,6 +85,11 @@ test("standings body uses local leftover height, not a viewport svh cap", () => 
     "#standings-body must yield leftover sheet-grid height (min-height:0, no svh cap)");
 });
 
+test("MY TEAM sheet paint is opaque over the garage scene", async () => {
+  const { cssRules, decl } = await import("../helpers/css-rules.mjs");
+  assert.equal(decl(cssRules(readCssSource("css/dialogs.css")), "#customize .sheet", "background"), "var(--surf-1)");
+});
+
 test("the garage stands down under its own dialogs: customize/teampicker fade #carsetup", () => {
   // The fade family in css/components.css (the "fade the menu under a dim
   // dialog" block) covered select, career and pmsettings hosts but missed the

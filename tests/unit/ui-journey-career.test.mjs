@@ -109,6 +109,15 @@ test("career hub objective picks floor at --tap-paint", () => {
     "objective brief buttons must hit the painted tap floor on touch");
 });
 
+test("#13407: season round results fade the in-career hub and use an opaque sheet", () => {
+  const css = read("css/career.css");
+  assert.match(css,
+    /body:has\(> #results:is\(:not\(\[hidden\]\), \[open\]\)\) #career\s*\{\s*opacity:\s*0;\s*pointer-events:\s*none;/,
+    "#career must not ghost through #results while the results dialog is open");
+  assert.match(css, /#results > \.sheet\s*\{\s*background:\s*var\(--surf-1\)/,
+    "results card over the hub needs an opaque plate like standings");
+});
+
 /* U01 / U03 — title-origin Esc and NEW CAREER field gate (PR #1030). */
 test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () => {
   const js = read("js/career/career-ui.js");

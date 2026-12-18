@@ -130,6 +130,8 @@ test("the phone pause card (#5153 gap 10) is keyed on the body's own density + s
   assert.doesNotMatch(overlays, /#pm-quick-doors[^{]*\{[^}]*container-type/, "no container unit decides the tray's type");
   // The race line never grows the doors' row.
   assert.match(overlays, new RegExp(PHONE + String.raw` #pm-race-context \{[^}]*max-height: var\(--pm-door\)`));
+  // #13411: landscape hides .sheet-head; the status cell carries a compact PAUSED label.
+  assert.match(overlays, new RegExp(PHONE + String.raw` #pm-race-context::before \{[^}]*content: "PAUSED"`));
   // Layouts rearrange doors inside the card: WIDE puts the doors along the bottom, SIDE RIGHT mirrors.
   assert.match(overlays, new RegExp(String.raw`:root\[data-pause-layout="wide"\]:has\(> ` + PHONE + String.raw`\) #pausemenu \.sheet-body \{[^}]*"resume restart settings quit"`));
   assert.match(overlays, new RegExp(String.raw`:root\[data-pause-side="right"\]:has\(> ` + PHONE + String.raw`\) #pausemenu \.sheet-body \{[^}]*"tools tools resume"`));
