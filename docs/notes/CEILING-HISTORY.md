@@ -4621,7 +4621,7 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
 
-## 2026-12-18 — PR #&lt;n&gt; (cursor/lazy-bundles-swallow-errors-7207): #13510 lazy-bundles swallowed-error logs and apply/BridgeLink catch
+## 2026-12-18 — PR #13542 (cursor/lazy-bundles-swallow-errors-7207): #13510 lazy-bundles swallowed-error logs and apply/BridgeLink catch
 
 `(tree) assertPins` 8884 → **8885** (+1). Deliberate raise past the absorb: two VM behaviour tests in `tests/unit/lazy-bundles-load-memos.test.mjs` for `applyLightTuneIfReady` throws and BridgeLink door `.catch` (#13510 m1/m2).
 `(tree) assertPinsAll` 11517 → **11518** (+1). The same tests' warn/text/unhandled-rejection assertions.
