@@ -107,7 +107,9 @@
 // sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
-// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
+// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
+// `= brief claimed`) an issue another owner claimed: a live `claims` comment, or a `claimed` label with no claim
+// comment (retro R9 C5, #13401); `launch`/`render` run the same check. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
 // (`children:true` misses a rotated predecessor's workers, #8019).
 //
 // `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
@@ -146,7 +148,8 @@ import { api as ghApi } from "./github-api.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
-import { closingIssues } from "./lib/gh-rows.mjs";
+import { closingIssues, getAll } from "./lib/gh-rows.mjs";
+import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
@@ -171,6 +174,9 @@ export const messageTarget = (account) => {
   const a = String(account || "").trim();
   return /^[\w.-]+$/.test(a) ? `the session \`node tools/ci/brief.mjs send orchestrator --account ${a} "<msg>"\` prints` : MESSAGE_TARGET;
 };
+/** Retro R9 D1 (#13401): two children lost their reports to `@parent` after the orchestrator that launched them was
+ *  archived ("parent send_message failed x2: session inactive"). Every report line names the send route and says so. */
+export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
@@ -667,7 +673,16 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => !isShepherd(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
+/** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
+ *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
+export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
+export const ownsJs = (s) => (s.owned || []).some((p) => /^js\//.test(String(p)));
+export const countFirst = (s) => {
+  if (isShepherd(s) || isSentinel(s)) return false;
+  const role = String(s.role || "");
+  if (NO_SYMBOL_ROLE_RE.test(role)) return ownsJs(s);
+  return /hunt|review|audit|verif/i.test(role) || (s.readOnly === true && ownsJs(s));
+};
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -770,7 +785,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `STOP AT: ${s.stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
@@ -804,7 +819,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
+    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -960,7 +975,20 @@ export function fetchMerged(number, { api = ghApi } = {}) {
     pulls.push(...(r.json || []));
     if ((r.json || []).length < 100) break;
   }
-  return { createdAt: issue.json?.created_at || "", pulls };
+  return { createdAt: issue.json?.created_at || "", labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
+}
+/** The batch member a rendered ISSUE spec is for (`m2 of batch #n …`, specFromIssue), else null. Pure. */
+export const specMember = (s) => /^(m\d+) of batch #\d+/.exec(String(s?.task || ""))?.[1] ?? null;
+/** Retro R9 C5 (#13401): two launches landed on issues another host had claimed first. null when issue `number` may be
+ *  launched, else the refusal line: a live `claims` comment that blocks (open-pr claimState: releases, scoped member
+ *  claims, claims voided by a merged PR and `(launching claude)` hops do not), or a `claimed` label with no claim
+ *  comment at all (ask its owner first). `merged`: numbers of merged PRs. Pure. */
+export function claimRefusal({ number, labels = [], comments = [], merged = new Set(), member = null }) {
+  const n = Number(number);
+  const st = claimState(comments, n, { merged, mergedTags: new Set(), member, owner: "claude:brief-launch" });
+  if (st.blocking) return `= brief claimed — ISSUE ${n}${member ? ` ${member}` : ""}: claimed by ${st.blocking.owner} ${st.blocking.url}; do not launch (message that owner, or wait for its release comment)`;
+  if (labels.includes("claimed") && !st.live.length && !st.released.length) return `= brief claimed — ISSUE ${n}: the \`claimed\` label stands with no claims comment; do not launch (find its owner, or clear the label with evidence first)`;
+  return null;
 }
 
 /** A saved list_sessions result: an array, or { data | sessions: [...] }. */
@@ -1096,7 +1124,7 @@ export function blockTriggers(blocks, { hours = REAP_BLOCK_HOURS } = {}) {
   return [...out.values()];
 }
 
-function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false }) {
+function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false, member = null }) {
   let sessions = [];
   if (sessionsFile) {
     try { sessions = readSessions(sessionsFile); } catch (e) { log(`= brief cannot-judge — ${sessionsFile}: ${e.message}`); return 3; }
@@ -1109,6 +1137,10 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   if (kind === "ISSUE") {
     const m = fetchMerged(number, { api });
     if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    let comments;
+    try { comments = getAll(api, `issues/${number}/comments`); } catch (e) { log(`= brief cannot-judge — claims on #${number}: ${e.message}`); return 3; }
+    const claimed = claimRefusal({ number, labels: m.labels, comments, member, merged: new Set(m.pulls.filter((p) => p?.merged_at).map((p) => p.number)) });
+    if (claimed) { log(claimed); return 1; }
     merged = mergedRefs({ number, pulls: m.pulls, createdAt: m.createdAt });
     merged.forEach((x) => log(x));
     if (merged.length && !allowMerged) { log(`= brief duplicate — ${address(kind, number)}: ${merged.length} merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)`); return 1; }
@@ -1584,7 +1616,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
-      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
+      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged"), member: specMember(spec) });
       if (code) return code;
     }
     if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {

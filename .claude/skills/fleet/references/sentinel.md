@@ -43,6 +43,7 @@ green check, a queued or running run, a subscription confirmation, or a `land.ym
 | red or cancelled run on a head (after HOW 2b) | `RED #<n> <sha8> <job>[,<job>…] <file:line> <cause> base=<red\|green\|?> flake=<y\|n>` (`base=` maps ci-red-triage's `already-red-on-base` → red, `new-on-this-push` → green, `unknown` → ?; `flake=y` only for a test named in `tests/data/flaky-quarantine.json` or green on another attempt of the same head) |
 | merged or closed | `SENTINEL #<n> merged\|closed — <PR URL>` (+ `merged_at`, any `after-merge:` task) |
 | a PR carrying `needs-orchestrator` (HOW 4b `FORWARD`), once per PR | `SENTINEL #<n> <sha8>: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)` |
+| a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m — <ask comment url>` (retro R9 A3/B4, #13401: asks sat 54–720 min) |
 | a draft whose owner session is dead (HOW 4b), once per head | `SENTINEL #<n> <sha8>: ownerless draft (owner <archived\|failed\|disconnected>) ci=<verdict>` |
 | conflict, review comment or question, a gate pending > 45 min with no Land run | `SENTINEL #<n> <sha8>: <what> — <run id or comment url>` |
 | a reconcile hands a PR back to a live owner | `SENTINEL #<n> handed to <owner>` |
@@ -100,6 +101,9 @@ One numbered route, in order; never a hand `for … gh api pulls/<n>` loop (11 o
    - no act (a null `ownerless`: a draft, a foreign host's draft or non-`land` PR, or an unverified (unlisted)
      owner): leave existing subscriptions and ownership as they are.
    - a subscribe that says another agent holds the PR: leave it and say so once.
+   - every reconcile: `gh api 'repos/brycejmurrin/f1-game/issues?labels=needs-decision&state=open&per_page=100'`; for
+     each, the newest `labeled` event's `created_at` (`issues/<n>/events`); over 30 min, send its `RED … needs-decision`
+     §Report lines row once per label (append `#<n> nd <labeled_at>` to `scratch/sentinel/drafts.txt`).
 5. Then HOW 4c (publish) if watch.txt changed.
 
 ## Watch-list feeds and the coverage check

@@ -59,7 +59,8 @@ orchestrator as the brief's `GUARD PATHS:` patch, relayed to Bryce (D-084; orche
 Resolve the target with `node tools/ci/brief.mjs send orchestrator "<line>"`, then send the line to the id it prints
 with your host's session message (a shell cannot send it; the tool per host: skill `dispatcher`
 [other-hosts.md](../dispatcher/references/other-hosts.md) §Claude). It resolves at send time, so never reuse a session id from a brief
-or from earlier (the orchestrator rotates). `brief.mjs send sentinel|shepherd`
+or from earlier (the orchestrator rotates), and never `@parent`: the orchestrator that launched you may be archived
+(retro R9 D1, #13401: `parent send_message failed x2: session inactive`). `brief.mjs send sentinel|shepherd`
 resolves the live role from the newest orchestrator block on the Board (#1780). One line per actionable event, the
 shapes your role page lists; silence for a green check, a queued run or a confirmation. A denial is sent verbatim,
 never re-worded and retried.

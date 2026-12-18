@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
@@ -17,7 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
-import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK, countFirst, claimRefusal, specMember } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -36,7 +36,8 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 test("render: hunters, reviewers, auditors, verifiers and read-only briefs get the caller-count first step", () => {
   const first = (over) => renderBrief({ ...SPEC, ...over }).split("\n").filter((l) => l.startsWith("FIRST STEP:"));
   const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
-    ["planner", { readOnly: true, owned: [] }, 1]];
+    ["planner", { readOnly: true, owned: [] }, 0], ["planner", { readOnly: true, owned: ["js/core/log.js"] }, 1],
+    ["retro", { readOnly: true, owned: [] }, 0], ["groomer", { readOnly: true, owned: [] }, 0], ["triage", { readOnly: true, owned: [] }, 0]];
   assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
   const JS = { owned: ["js/core/log.js"] };
   assert.deepEqual(first({ role: "code-hunter", ...JS }), [COUNT_FIRST], "a js/ scope counts with apex-lsp");
@@ -258,8 +259,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
-  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
@@ -287,6 +288,7 @@ test("render: the sent brief pastes each named subagent card's first report row 
 const mergedApi = (pulls, created_at = "2026-12-01T00:00:00Z", calls = []) => (p) => {
   calls.push(p);
   if (/^issues\/\d+$/.test(p)) return { json: { created_at } };
+  if (/^issues\/\d+\/comments\?/.test(p)) return { json: [] };
   if (p.startsWith("pulls?state=closed")) return { json: p.endsWith("page=1") ? pulls : [] };
   return { error: `unexpected ${p}` };
 };
@@ -433,7 +435,7 @@ test("dup: MERGED pull requests that reference the issue are rows and a duplicat
   let [rc, out] = run(["dup", "--issue", "6400"]);
   assert.equal(rc, 1, "the tool's duplicate status");
   assert.deepEqual(out.slice(1), [...rows, "= brief duplicate — ISSUE 6400: 3 merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)"]);
-  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"], "GET only; a short page ends the walk");
+  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", "issues/6400/comments?per_page=100&page=1"], "GET only; a short page ends the walk");
   [rc, out] = run(["dup", "--issue", "6400", "--allow-merged"]);
   assert.equal(rc, 0);
   assert.deepEqual(out.slice(1), [...rows, "= brief clear — no open PR or live session on ISSUE 6400 (3 merged PR(s) allowed: --allow-merged)"]);
@@ -651,7 +653,7 @@ const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${s
 test("lint refuses a literal orchestrator session on the address or MESSAGE ME line; elsewhere it is data", () => {
   const b = splitLaunch(renderBrief(SPEC)).brief;
   assert.deepEqual(lintBrief(b), []);
-  const literal = b.replace(`(send_message to ${MESSAGE_TARGET})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
+  const literal = b.replace(`(send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
   assert.notEqual(literal, b, "the MESSAGE line names MESSAGE_TARGET");
   assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${MESSAGE_TARGET}"; the orchestrator rotates (#8019)`]);
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
@@ -1665,7 +1667,7 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
   assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+120k");
-  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")})`, "--account names the launching account (#11418 m2)");
+  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
   assert.equal(run(noAsk, ["--grant", "x", "--grant-at", "2026-12-01 09:00Z"])[1].split("\n").find((l) => l.startsWith("ASK")), `ASK (Bryce's grant, 2026-12-01 09:00Z): "x"`, "a given time prints as given");
@@ -1743,7 +1745,7 @@ test("specFromIssue: OWNED leaves out the tests a Not owned line names (#11418 m
 
 // ── #11418 m2: the brief names the launching account; send/orchestrator route by --account ──
 test("renderBrief writes the spec's account into the MESSAGE line; send --account routes that account's newest block (#11418 m2)", () => {
-  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints)`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints; ${NO_PARENT})`);
   assert.equal(messageTarget(""), MESSAGE_TARGET, "no account: the bare route");
   assert.equal(messageTarget("x y`"), MESSAGE_TARGET, "a key that is not a plain token is never written into a command");
   const j = JSON.parse(read("tests/data/fleet-roles.json"));
@@ -1990,4 +1992,81 @@ test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split
     assert.equal(lineOf(out, "SPLIT:"), "SPLIT: only the tests/ half (this PR's third or later launch: work only this part, then hand off)");
     assert.equal(run(KIND_SPECS.ISSUE)[0], 0, "an ISSUE is not counted");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── retro R9 (#13401) ───
+// brief.mjs and the fleet role pages, retro R9 (#13401): R8 the FIRST STEP count only where a read-only role owns js/,
+// D1 every report line names the send-time route and never @parent, C5 `dup --issue` / launch refuse a claimed issue,
+// R2 no waits on the hunter, planner and groomer pages, A3/B4 the sentinel's needs-decision RED row, A1 the guard-patch
+// car. No network: the API is a stand-in; each check is an exact equality or an inclusion.
+const R9_SPEC = {
+  kind: "ISSUE", number: 9001, role: "worker", task: "fix the thing", scope: "one PR", owned: ["tools/ci/brief.mjs"],
+  stopAt: "start+150k", tip: { state: "green", sha: "c1e4f959aaaa" }, env: "worker", model: "inherited",
+};
+const R9_TASK = (role, owned = []) => ({ ...R9_SPEC, kind: "TASK", number: undefined, slug: `${role}-x`, role, owned, readOnly: true });
+const r9Lines = (t) => splitLaunch(t).brief.split("\n");
+const r9Page = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+
+test("R8: a retro, groomer or planner brief carries no FIRST STEP unless it owns a js/ path; hunters keep it", () => {
+  for (const role of ["retro", "groomer", "planner", "triage"]) {
+    assert.ok(!r9Lines(renderBrief(R9_TASK(role))).some((l) => l.startsWith("FIRST STEP:")), `${role}: no symbols, no count`);
+    assert.equal(countFirst(R9_TASK(role, ["js/core/log.js"])), true, `${role} owning js/ counts`);
+  }
+  assert.equal(countFirst(R9_TASK("hunter")), true, "a hunter always counts");
+  assert.equal(countFirst({ ...R9_SPEC, role: "pr-reviewer" }), true);
+  assert.equal(countFirst(R9_SPEC), false, "a worker does not");
+});
+
+test("D1: every rendered report line names `brief.mjs send orchestrator` and says never @parent", () => {
+  const specs = [R9_SPEC, { ...R9_SPEC, kind: "CONTINUE PR", number: 6349 }, R9_TASK("retro"), R9_TASK("hunter"), { ...R9_SPEC, account: "w-i" }];
+  for (const s of specs) {
+    const msg = r9Lines(renderBrief(s)).find((l) => l.startsWith("MESSAGE ME ONLY WHEN:"));
+    assert.equal(msg.endsWith(`prints; ${NO_PARENT})`) && msg.split("send orchestrator").length, 2, msg);
+  }
+  const sync = syncMessage({ number: 9336, head: "abcdef1234", verdict: "conflict" }).text;
+  assert.equal(sync.split("\n")[1].endsWith(`(send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`), true, sync);
+});
+
+const R9C = (body, at = "2026-12-17T10:00:00Z") => ({ body, html_url: `https://x/${at}`, created_at: at });
+test("C5: claimRefusal blocks a live claim or a bare claimed label; releases, merged PRs, other members and hops pass", () => {
+  const head = (r) => r && r.split(";")[0];
+  assert.equal(head(claimRefusal({ number: 13106, comments: [R9C("claims #13106 — cursor:bc-b2f1")] })), "= brief claimed — ISSUE 13106: claimed by cursor:bc-b2f1 https://x/2026-12-17T10:00:00Z");
+  assert.equal(head(claimRefusal({ number: 13033, labels: ["claimed"] })), "= brief claimed — ISSUE 13033: the `claimed` label stands with no claims comment");
+  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a"), R9C("releases #7 — cursor:a", "2026-12-17T11:00:00Z")] }), null, "released");
+  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a (PR #8)")], merged: new Set([8]) }), null, "voided by a merged PR");
+  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a\n\nScope: m1 only")], member: "m2" }), null, "a sibling member");
+  assert.equal(head(claimRefusal({ number: 7, comments: [R9C("claims #7 — cursor:a\n\nScope: m2 only")], member: "m2" })), "= brief claimed — ISSUE 7 m2: claimed by cursor:a https://x/2026-12-17T10:00:00Z");
+  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — orch:x (launching claude)")] }), null, "a launcher hop for a Claude launch");
+  assert.equal(specMember({ task: "m2 of batch #7 (t): x" }), "m2");
+  assert.equal(specMember(R9_SPEC), null);
+});
+
+test("C5: `dup --issue` and render read the claims and refuse with nothing launched", () => {
+  const r9Api = (labels, comments) => (p) => {
+    if (/^issues\/\d+$/.test(p)) return { json: { created_at: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })) } };
+    if (/^issues\/\d+\/comments\?/.test(p)) return { json: comments };
+    if (p.startsWith("pulls?state=closed")) return { json: [] };
+    return { error: `unexpected ${p}` };
+  };
+  const run = (argv, a) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api: a, read: () => JSON.stringify(R9_SPEC), readHold: () => null }); return [rc, out]; };
+  let [rc, out] = run(["dup", "--issue", "9001"], r9Api(["claimed"], [R9C("claims #9001 — cursor:bc-b2f")]));
+  assert.equal(rc, 1);
+  assert.equal(out.at(-1).split(" https://")[0], "= brief claimed — ISSUE 9001: claimed by cursor:bc-b2f");
+  [rc, out] = run(["render", "--spec", "s.json"], r9Api(["claimed"], []));
+  assert.equal(rc, 1);
+  assert.ok(!out.some((l) => l.startsWith("STOP AT:")), "a refused launch prints no brief");
+  assert.equal(run(["dup", "--issue", "9001"], r9Api([], []))[0], 0, "unclaimed: clear");
+  assert.equal(run(["dup", "--issue", "9001"], (p) => (/comments/.test(p) ? { error: "HTTP 502" } : r9Api([], [])(p)))[0], 3, "unread claims: cannot-judge");
+});
+
+test("R2, A3/B4, A1, D1: the role pages carry the no-wait, needs-decision RED, guard-patch car and never-@parent lines", () => {
+  const F = ".claude/skills/fleet/", D = ".claude/skills/dispatcher/references/";
+  const want = [
+    ...["hunter", "planner", "groomer"].map((r) => [`${F}references/${r}.md`, "**No waits in this role**"]),
+    ...["SKILL.md", "references/hunter.md", "references/planner.md", "references/groomer.md", "references/retro.md"].map((p) => [`${F}${p}`, "never `@parent`"]),
+    [`${F}references/sentinel.md`, "| a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m"],
+    [`${F}references/sentinel.md`, "issues?labels=needs-decision&state=open"],
+    [`${D}orchestrator-brief.md`, "**Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own car"],
+  ];
+  assert.deepEqual(want.filter(([p, line]) => r9Page(p).replace(/\s+/g, " ").indexOf(line) < 0), []);
 });

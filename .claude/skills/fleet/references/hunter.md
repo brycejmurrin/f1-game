@@ -17,7 +17,9 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   with ONE call per write: `node tools/ci/gh-post.mjs --issue <n> --body-file <abs>` for a comment, `--edit-body
   --issue <n> --body-file <abs>` to replace the staging body, `--new-issue` to file it. Never chain `D=scratch/… &&
   cat > $D/x.md … gh api -F body=@…`: bash-guard refuses it (25 refusals, one per hunter, #11896 S2).
-- **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator, the detail in the
-  ledger comment.
+- **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator (`brief.mjs send
+  orchestrator`, never `@parent`: SKILL.md §Report lines), the detail in the ledger comment.
+- **No waits in this role** (retro R9 R2, #13401: 23 poll denials in 22 of 60 sessions): never `sleep`, `until`
+  or a poll loop; run long reads in the background and end the turn, and the completion notification wakes you.
 - **STOP AT:** post the ledger comment with what is verified so far (unverified rows marked so), then send the
   `LEDGER_END` lines and stop.
