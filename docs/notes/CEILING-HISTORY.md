@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (draft) (cursor/season-results-hub-ghost-7ffa): #13407 pin #results hub fade + opaque sheet in career.css
+
+`(tree) assertPins` 8879 → **8881** (+2). Deliberate raise past the absorb: two `assert.match` pins on `career.css` fade-under-results and opaque `#results > .sheet` for #13407.
+`(tree) assertPinsAll` 11512 → **11514** (+2). Deliberate raise past the absorb: same #13407 career hub ghosting CSS contract in `ui-journey-career.test.mjs`.
+Fragment: `ratchets.d/cursor--season-results-hub-ghost-7ffa.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
