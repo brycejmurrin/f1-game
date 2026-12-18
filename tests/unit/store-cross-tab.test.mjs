@@ -28,6 +28,7 @@ import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/core/store.js"), "utf8");
 
@@ -1175,4 +1176,80 @@ test("hidden and pagehide serialize a held batch and retain the newer value afte
   assert.equal(h.store.mirror.pending, 0);
   assert.equal(h.store.mirror.flushed, 1);
   assert.equal(h.idb.writeTransactions, 2);
+});
+
+test("a newer time-trial board keeps its laps when the next lap is added (#13508 m1)", () => {
+  const { GameStore, disk } = load();
+  const L1 = { t: 81.2, teamId: "mclaren", code: "NOR", name: "Lando Norris", ts: 1 };
+  disk.set("apex26.ttlb.monza", JSON.stringify({ v: 3, laps: [L1] }));
+  const add = GameStore.ttBoardAddResult("monza", { t: 82, teamId: "mclaren", code: "NOR", name: "Lando Norris", ts: 2 });
+  assert.equal(add.ok, true);
+  const board = GameStore.ttBoard("monza");
+  assert.ok(board.some((e) => e.t === 81.2), "L1 from the v3 board survives");
+  assert.ok(board.some((e) => e.t === 82), "the new lap landed");
+});
+
+test("quota recovery frees a third cache-section row and DISPOSABLE_PREFIXES is gone (#13508 m2)", () => {
+  const disk = new Map();
+  const localStorage = makeStorage(disk);
+  const QUOTA = 4000;
+  const used = () => { let n = 0; for (const [k, v] of disk) n += k.length + v.length; return n; };
+  const put = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    v = String(v);
+    const prev = disk.has(k) ? k.length + disk.get(k).length : 0;
+    if (used() - prev + k.length + v.length > QUOTA) {
+      const e = new Error("quota"); e.name = "QuotaExceededError"; throw e;
+    }
+    put(k, v);
+  };
+  let REG = readFileSync(join(ROOT, "js/core/save-schema-registry.js"), "utf8");
+  const needle = '{ re: /^realrace\\./, section: "cache"';
+  const spliced = REG.replace(needle, '{ re: /^quotaProbe\\./, section: "cache", owner: "test", lane: "json", v: 1, validate: validators.disposable },\n    ' + needle);
+  if (spliced === REG) throw new Error("registry still has the realrace cache row to splice beside");
+  REG = spliced;
+  const sandbox = {
+    Math, JSON, Object, Array, String, Number, Map, isNaN, isFinite, console,
+    localStorage,
+    Log: { warn() {}, info() {} },
+    Teams: { LIST: [] },
+  };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = () => {};
+  const ctx = vm.createContext(sandbox);
+  seedSaveMigrate(ctx);
+  vm.runInContext(REG, ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/core/store.js") });
+  const family = vm.runInContext("SaveSchemaRegistry.family('quotaProbe.x')", ctx);
+  assert.equal(family && family.section, "cache", "the injected cache row is a cache-section key");
+  disk.set("apex26.quotaProbe.x", "z".repeat(3600));
+  disk.set("apex26.career", JSON.stringify({ money: 1 }));
+  const store = vm.runInContext("GameStore.store", ctx);
+  const r = store.write("career", { money: 2, blob: "y".repeat(800) });
+  assert.equal(r.durable, true, "the career save lands after the cache row is freed");
+  assert.equal([...disk.keys()].filter((k) => k.startsWith("apex26.quotaProbe.")).length, 0, "setRoomy freed the third cache row");
+  assert.equal(disk.has("apex26.career"), true);
+});
+
+test("an invalid ttlb write warns once and still lands (#13508 m3)", () => {
+  const disk = new Map();
+  const warns = [];
+  const sandbox = {
+    Math, JSON, Object, Array, String, Number, Map, isNaN, isFinite, console,
+    localStorage: makeStorage(disk),
+    Log: { warn(_ch, msg) { warns.push(String(msg)); }, info() {} },
+    Teams: { LIST: [] },
+  };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = () => {};
+  const ctx = vm.createContext(sandbox);
+  seedSaveMigrate(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/save-schema-registry.js"), "utf8"), ctx, { filename: absSrc("js/core/save-schema-registry.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/core/store.js") });
+  const store = vm.runInContext("GameStore.store", ctx);
+  const r = store.write("ttlb.monza", { foo: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.durable, true);
+  assert.equal(disk.get("apex26.ttlb.monza"), JSON.stringify({ foo: 1 }), "log-only: the invalid value still lands");
+  assert.deepEqual(warns.filter((m) => m.includes("invalid save value")), ["invalid save value apex26.ttlb.monza"]);
 });
