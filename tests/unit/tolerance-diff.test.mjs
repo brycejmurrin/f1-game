@@ -312,3 +312,12 @@ test("the CLI: --diff-file exits 1 on a finding, 0 once excepted via --advisory,
     assert.equal(d.names.size, 0, "deleting a test helper alone kills no subject");
   });
 }
+
+test("tools/ is read only for dead subjects: a removed assertion-looking line in a kept tools file is no finding", () => {
+  const TOOLF = ["tools", "check", "kept-tool.mjs"].join("/");
+  const d = [`diff --git a/${TOOLF} b/${TOOLF}`, `--- a/${TOOLF}`, `+++ b/${TOOLF}`, "@@ -3 +3 @@",
+    "-  assert.ok(x < 3);", "-  expect(y).toBeCloseTo(1, 3);", "+  expect(y).toBeCloseTo(1, 1);", ...PROD_HUNK].join("\n");
+  const r = check(d, { readSource: () => "" });
+  assert.deepEqual(r.findings, []);
+  assert.deepEqual(r.deletedWithSubject, []);
+});
