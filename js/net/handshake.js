@@ -424,11 +424,10 @@ const NetHandshake = (function () {
     awaitOpen,
     MAGIC,
     encodeCode, decodeCode, peekCode,
-    localBuild, checkBuild,
     createInvite, acceptInvite, acceptAnswer,
     inviteUrl, inviteFromUrl, consumeInviteUrl,
     // Internals only the unit suite reads; no js/ caller outside this file (#10297 m3).
-    _test: Object.freeze({ metaBuild, waitForIce, offerId, withoutInviteUrl }),
+    _test: Object.freeze({ metaBuild, waitForIce, offerId, withoutInviteUrl, localBuild, checkBuild }),
   };
 })();
 Object.freeze(NetHandshake);

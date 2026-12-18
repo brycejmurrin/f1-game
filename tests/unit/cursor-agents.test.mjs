@@ -1168,6 +1168,36 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   }
 });
 
+test("Cursor composer-2.5 overrides mirror .claude/agents bodies with Cloud frontmatter (#13524)", () => {
+  const names = ["pr-reviewer", "code-hunter", "finding-verifier", "ci-red-triage", "Explore"];
+  const split = (text) => {
+    const m = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+    assert.ok(m, "expected YAML frontmatter");
+    return { fm: m[1], body: m[2] };
+  };
+  for (const name of names) {
+    const claude = split(fs.readFileSync(path.join(ROOT, ".claude/agents", `${name}.md`), "utf8"));
+    const cursor = split(fs.readFileSync(path.join(ROOT, ".cursor/agents", `${name}.md`), "utf8"));
+    assert.match(cursor.fm, /^name: /m);
+    assert.match(cursor.fm, /^model: composer-2\.5$/m);
+    assert.match(cursor.fm, /^readonly: true$/m);
+    assert.match(cursor.fm, /^is_background: false$/m);
+    const desc = (fm) => fm.match(/^description:\s*(.+)$/m)[1];
+    assert.equal(desc(cursor.fm), desc(claude.fm));
+    let wantBody = claude.body;
+    if (name === "Explore") {
+      assert.match(cursor.body, /CHILD_TOOLS:/);
+      wantBody = `${wantBody.trimEnd()}\n\nEnd your reply with CHILD_TOOLS: lsp=<n> grep=<n> read=<n>.\n`;
+    }
+    assert.equal(cursor.body, wantBody);
+  }
+});
+
+test("path-index.mdc alwaysApply attaches path rules on Cursor Cloud (#13524)", () => {
+  const fm = fs.readFileSync(path.join(ROOT, ".cursor/rules/path-index.mdc"), "utf8").split("---\n")[1];
+  assert.match(fm, /alwaysApply:\s*true/);
+});
+
 test("Cursor gate cards in .cursor/agents set readonly and parent replay for CreateAgent", () => {
   const dir = path.join(ROOT, ".cursor/agents");
   const names = ["pre-push-checker.md", "test-triage.md"];

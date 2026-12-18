@@ -66,7 +66,7 @@ step's stderr is its own `<step>.err.log`.
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
    line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
-   `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd (skill fleet [shepherd.md](../../fleet/references/shepherd.md)); a red or conflicting draft with no live
+   `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd, the one shepherd-pass executor (skill fleet [shepherd.md](../../fleet/references/shepherd.md); never run shepherd-pass inline); a red or conflicting draft with no live
    owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`

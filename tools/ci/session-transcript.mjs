@@ -796,6 +796,80 @@ export function eventsFromJsonl(text) {
   });
 }
 
+// ---- land digest (#13317, plan #13309 D1) ------------------------------------------------------------------
+// At land, ship-pr --handoff writes ONE numbers-only `digest:` line from the shipping session's OWN local transcript:
+// `~/.claude/projects/<slug of the checkout path>/<CLAUDE_CODE_SESSION_ID>.jsonl` plus `<id>/subagents/*.jsonl`.
+// It holds counts and names only (skill names, subagent types, refusal classes): no prompt, reply, command or path,
+// so a retro can retire a skill or card on evidence without re-reading transcripts. ship-pr redacts it again with
+// transcript-digest.mjs's rule before the write; a missing transcript is `digest: none (no transcript)`.
+
+/** Claude Code's project directory name for a checkout path: every non-alphanumeric character becomes `-`. Pure. */
+export const projectSlug = (dir) => String(dir).replace(/[^A-Za-z0-9]/g, "-");
+
+/** The session's transcript files: { main, subs } (absolute paths), or null when the main `.jsonl` is missing or the
+ *  id is not a plain session id. `home` and `fsx` are injectable for tests. */
+export function landTranscriptFiles(sessionId, { root, home, fsx = fs } = {}) {
+  if (!/^[\w-]{8,64}$/.test(String(sessionId || ""))) return null;
+  const dir = path.join(home, ".claude", "projects", projectSlug(root));
+  const main = path.join(dir, `${sessionId}.jsonl`);
+  if (!fsx.existsSync(main)) return null;
+  const subDir = path.join(dir, sessionId, "subagents");
+  const subs = fsx.existsSync(subDir) ? fsx.readdirSync(subDir).filter((f) => f.endsWith(".jsonl")).sort().map((f) => path.join(subDir, f)) : [];
+  return { main, subs };
+}
+
+// A local `.jsonl` carries no permission_decision meta, so a refusal is read off the result text too.
+const LOCAL_DENIAL = /^(?:Permission to use .{0,80} has been denied|The user doesn't want to proceed|.{0,40}denied by (?:the )?(?:auto mode )?classifier)/i;
+const NAME_OK = /^[\w:.-]{1,48}$/;
+const safeName = (s) => (NAME_OK.test(String(s)) ? String(s) : "other");
+/** A refusal class of one call row, or null: `hook`, `denied` or `<decision>-<source>` (e.g. `deny-classifier`). Pure. */
+export function refusalClass(r) {
+  if (r.kind !== "call" || !r.result) return null;
+  if (r.result.denied) return safeName(String(r.result.by || "denied").replace(/\//g, "-"));
+  if (r.result.err && /hook error|BLOCKED/.test(r.result.out)) return "hook";
+  if (r.result.err && LOCAL_DENIAL.test(r.result.out)) return "denied";
+  return null;
+}
+
+/** The land tally of one session: the main thread's rows and each subagent file's rows → counts only. Pure. */
+export function landTally(mainRows, subRowLists = []) {
+  const bump = (by, k) => { by[k] = (by[k] || 0) + 1; };
+  const sorted = (by) => Object.entries(by).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const skills = {}, agents = {}, refusals = {};
+  const all = [mainRows, ...subRowLists];
+  let subCalls = 0;
+  all.forEach((rows, i) => {
+    for (const r of rows) {
+      if (r.kind !== "call" || !r.tool || r.tool === "SubagentHandback") continue;
+      if (i > 0) subCalls++;
+      if (r.tool === "Skill") bump(skills, safeName(r.skill || "?"));
+      if (r.tool === "Agent" || r.tool === "Task") bump(agents, safeName(/^([^:]+):/.exec(r.text || "")?.[1] || "general-purpose"));
+      const c = refusalClass(r);
+      if (c) bump(refusals, c);
+    }
+  });
+  const mainCalls = mainRows.filter((r) => r.kind === "call" && r.tool && r.tool !== "SubagentHandback").length;
+  return { skills: sorted(skills), agents: sorted(agents), refusals: sorted(refusals), mainCalls, subCalls, subFiles: subRowLists.length };
+}
+
+/** The one `digest:` Hand-off line from a landTally: numbers and names only. Pure. */
+export function landDigestLine(t) {
+  const list = (pairs) => (pairs.length ? ` (${pairs.map(([k, n]) => `${k}×${n}`).join(" ")})` : "");
+  const sum = (pairs) => pairs.reduce((n, [, c]) => n + c, 0);
+  return `digest: calls ${t.mainCalls} main + ${t.subCalls} sub · skills ${sum(t.skills)}${list(t.skills)} · agents ${sum(t.agents)}${list(t.agents)} · refusals ${sum(t.refusals)}${list(t.refusals)}`;
+}
+
+/** The session's `digest:` line read off disk, or `digest: none (no transcript)`. Never throws. */
+export function landDigest(sessionId, { root, home, fsx = fs } = {}) {
+  let files;
+  try { files = landTranscriptFiles(sessionId, { root, home, fsx }); } catch { files = null; }
+  if (!files) return "digest: none (no transcript)";
+  try {
+    const rows = (f) => normalize(eventsFromJsonl(fsx.readFileSync(f, "utf8")));
+    return landDigestLine(landTally(rows(files.main), files.subs.map(rows)));
+  } catch { return "digest: none (unreadable transcript)"; }
+}
+
 export const TALLY = ["skills", "cache-breaks", "agents", "tools", "bash", "bash-shapes", "denials", "waits"];
 const VALUE_FLAGS = ["--only", "--grep", "--width", "--cap", "--title", "--session", "--session-json", "--tally", "--created", "--updated", "--cost", "--top"];
 const BOOL_FLAGS = ["--hooks", "--json", "--summary", "--raw", "--ctx", "--digest", "--help"];

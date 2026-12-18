@@ -219,51 +219,177 @@
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"engine:hybrid_max\": 10058",
-      "to": 10058,
-      "reason": "#12965 helmet parts: the engine:hybrid_max option census moves 9888 -> 10058 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:standard\": 9710,",
+      "to": 9710,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:standard option census is a measured triangle count whose key contains the budget word floor, so the drop 9718 -> 9710 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"engine:plenum_max\": 10238",
-      "to": 10238,
-      "reason": "#12965 helmet parts: the engine:plenum_max option census moves 10068 -> 10238 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:stripped\": 9590,",
+      "to": 9590,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:stripped option census is a measured triangle count whose key contains the budget word floor, so the drop 9598 -> 9590 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"aero:outwash_max\": 10042",
+      "line": "\"floor:sealed_edge\": 9766,",
+      "to": 9766,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sealed_edge option census is a measured triangle count whose key contains the budget word floor, so the drop 9774 -> 9766 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:ti_skids\": 9902,",
+      "to": 9902,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:ti_skids option census is a measured triangle count whose key contains the budget word floor, so the drop 9910 -> 9902 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:fence_array\": 9874,",
+      "to": 9874,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:fence_array option census is a measured triangle count whose key contains the budget word floor, so the drop 9882 -> 9874 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:edge_wing\": 9886,",
+      "to": 9886,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:edge_wing option census is a measured triangle count whose key contains the budget word floor, so the drop 9894 -> 9886 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:step_plank\": 9874,",
+      "to": 9874,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:step_plank option census is a measured triangle count whose key contains the budget word floor, so the drop 9882 -> 9874 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:gurney_edge\": 9922,",
+      "to": 9922,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:gurney_edge option census is a measured triangle count whose key contains the budget word floor, so the drop 9930 -> 9922 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:scroll_floor\": 10066,",
+      "to": 10066,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:scroll_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 10074 -> 10066 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:venturi\": 10042,",
       "to": 10042,
-      "reason": "#12965 helmet parts: the aero:outwash_max option census moves 9872 -> 10042 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:venturi option census is a measured triangle count whose key contains the budget word floor, so the drop 10050 -> 10042 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"ers:mgu_k_max\": 9814",
-      "to": 9814,
-      "reason": "#12965 helmet parts: the ers:mgu_k_max option census moves 9644 -> 9814 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:sig_mercedes_floor\": 9898,",
+      "to": 9898,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_mercedes_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9906 -> 9898 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"ers:thermal_max\": 9838",
-      "to": 9838,
-      "reason": "#12965 helmet parts: the ers:thermal_max option census moves 9668 -> 9838 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:sig_ferrari_floor\": 10042,",
+      "to": 10042,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_ferrari_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 10050 -> 10042 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"ers:harvest_max\": 10150",
-      "to": 10150,
-      "reason": "#12965 helmet parts: the ers:harvest_max option census moves 9980 -> 10150 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:sig_mclaren_floor\": 9922,",
+      "to": 9922,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_mclaren_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9930 -> 9922 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/data/car-wing-foil-tris.json",
-      "line": "\"wheels:deflector_max\": 11158",
-      "to": 11158,
-      "reason": "#12965 helmet parts: the wheels:deflector_max option census moves 10988 -> 11158 (+170, the same delta as every option: the 2026 lid parts ride on every car), re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update), decision A (PR #12968 comment 7797536728). Not a loosened cap: the value is the measured count."
+      "line": "\"floor:sig_redbull_floor\": 10018,",
+      "to": 10018,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_redbull_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 10026 -> 10018 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_alpine_floor\": 9898,",
+      "to": 9898,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_alpine_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9906 -> 9898 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_racingbulls_floor\": 9758,",
+      "to": 9758,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_racingbulls_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9766 -> 9758 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_haas_floor\": 9842,",
+      "to": 9842,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_haas_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9850 -> 9842 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_williams_floor\": 9874,",
+      "to": 9874,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_williams_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9882 -> 9874 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_audi_floor\": 9958,",
+      "to": 9958,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_audi_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9966 -> 9958 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_astonmartin_floor\": 9886,",
+      "to": 9886,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_astonmartin_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9894 -> 9886 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:sig_cadillac_floor\": 9958,",
+      "to": 9958,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:sig_cadillac_floor option census is a measured triangle count whose key contains the budget word floor, so the drop 9966 -> 9958 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_tallfence\": 10054,",
+      "to": 10054,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_tallfence option census is a measured triangle count whose key contains the budget word floor, so the drop 10062 -> 10054 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_flat\": 9650,",
+      "to": 9650,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_flat option census is a measured triangle count whose key contains the budget word floor, so the drop 9658 -> 9650 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_tray\": 9734,",
+      "to": 9734,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_tray option census is a measured triangle count whose key contains the budget word floor, so the drop 9742 -> 9734 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_opentray\": 9742,",
+      "to": 9742,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_opentray option census is a measured triangle count whose key contains the budget word floor, so the drop 9750 -> 9742 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_fencefan\": 9946,",
+      "to": 9946,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_fencefan option census is a measured triangle count whose key contains the budget word floor, so the drop 9954 -> 9946 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_swepttray\": 9922,",
+      "to": 9922,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_swepttray option census is a measured triangle count whose key contains the budget word floor, so the drop 9930 -> 9922 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
+    },
+    {
+      "file": "tests/data/car-wing-foil-tris.json",
+      "line": "\"floor:style_floor_ddiff\": 10006,",
+      "to": 10006,
+      "reason": "#12966: helmet endplate fins removed (−8 triangles on every car). The floor:style_floor_ddiff option census is a measured triangle count whose key contains the budget word floor, so the drop 10014 -> 10006 is flagged as a lowered floor. Re-measured by the tool (node tests/unit/car-wing-foil.test.mjs --update). Not a loosened cap: the value is the measured count."
     },
     {
       "file": "tests/unit/helmets.test.mjs",
-      "line": "assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);",
-      "to": 286,
-      "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
+      "line": "assert.ok(cf.filter((c) => c[2] < -0.06 && c[1] > 0.02).length >= 26, \"a carbon spoiler across the upper back\");",
+      "to": 26,
+      "reason": "#12966: the 4 mm helmet endplate fins covered 4 px on the 852×393 lid frame and were removed (8 triangles). The carbon spoiler census on the full lid is 26 (was >= 30 with the fins). The bound is that measured count, not a loosened quality bar."
     },
     {
       "file": "tests/specs/steering.spec.js",
@@ -420,6 +546,54 @@
       "line": "assert.ok(env.some((e) => e.includes(\"ship-pr.mjs\") && e.includes(\"merge train\")), \"autoMode names ship-pr as a train request\");",
       "removed": true,
       "reason": "Not a loosening: the project autoMode block it read was removed by Bryce's GUARD-PATCH 7826806543 (#13433; the classifier never reads autoMode from project settings, HARNESS-SETTINGS §2b), so there is nothing left to pin. The replacement assertion pins the block's absence; ship-pr's pre-approval stays pinned by the permissions.allow assertion in the same test."
+    },
+    {
+      "file": "tests/unit/net-stub-surface.test.mjs",
+      "line": "assert.match(real, new RegExp(`function ${fn}\\\\(\\\\)\\\\s*\\\\{\\\\s*return !active \\\\|\\\\| role === \"host\"; \\\\}`),",
+      "removed": true,
+      "reason": "#13493 R11: netplay.js ownsRaceControl/ownsClassification regex replaced by real NetPlay VM tests in net-authority.test.mjs (solo, host, active guest, after stop)"
+    },
+    {
+      "file": "tests/unit/net-authority.test.mjs",
+      "line": "assert.match(body, /c\\.local \\|\\| \\(!c\\.human && netPlay\\.ownsRaceControl\\(\\)\\)/, \"the host owns its AI's word\");",
+      "removed": true,
+      "reason": "#13494 R14: retireCar host-AI gate is executed in the same file (\"the host's actual AI retirement reaches a guest…\" runs the real retireCar sender in a vm)"
+    },
+    {
+      "file": "tests/unit/net-authority.test.mjs",
+      "line": "assert.match(body, /driverId: c\\.driverId/, \"the guest finds the AI by driverId\");",
+      "removed": true,
+      "reason": "#13494 R14: driverId on host AI retirements is exercised by the behavioural retireCar/vm test in the same file, not a source regex on the function body"
+    },
+    {
+      "file": "tests/unit/net-rendezvous.test.mjs",
+      "line": "assert.equal(NetRendezvous.setUrl(\"http://127.0.0.1:3456/private/\"), true);",
+      "removed": true,
+      "reason": "#13494 R12: setUrl moved to NetRendezvous._test; the same validRelayUrl case still asserts via NetRendezvous._test.setUrl in that test"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /const ARM_WAIT_MS = 45000;/);",
+      "removed": true,
+      "reason": "#13494 R14: ARM_WAIT_MS and the WAITING FOR RIVAL announce are driven in net-peer-handlers.test.mjs (\"ARMED: the backstop names the moment…\")"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /const HOLD_MAX_MS = ARM_WAIT_MS \\+ 10000;/, \"the guest's own backstop still outlasts the host's wait\");",
+      "removed": true,
+      "reason": "#13494 R14: redundant netplay.js source scan; guest hold/backstop timing is covered by executed net-start-arming / net-peer-handlers behaviour"
+    },
+    {
+      "file": "tests/unit/net-start-arming.test.mjs",
+      "line": "assert.match(src, /deps\\.announce\\(\"WAITING FOR RIVAL — \"/);",
+      "removed": true,
+      "reason": "#13494 R14: WAITING FOR RIVAL copy is asserted in net-peer-handlers.test.mjs on rec.announce after net.tick, not via readFileSync on netplay.js"
+    },
+    {
+      "file": "tests/unit/net-transport-seams.test.mjs",
+      "line": "assert.doesNotMatch(code(read(\"js/net/transport-rtc.js\")), /\\bNetTransport\\b|\\bNetIce\\b/,",
+      "removed": true,
+      "reason": "#13494 R14: replaced by NetRtc.create with injected deps while globalThis.NetTransport/NetIce are poisoned (same file)"
     }
   ]
 }

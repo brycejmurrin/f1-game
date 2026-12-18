@@ -18,7 +18,7 @@
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
-//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
+//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
 //
@@ -67,8 +67,9 @@
 // `SKILLS: load skill …` (a skill named on PROFILE: was loaded 0 of 29 times; `render` warns when `profile` names one).
 // `askAt` is printed as given and never invented: only the literal "now" is stamped, with the UTC clock at render time.
 // Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
-// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
-// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
+// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), a "merged" report moment on an
+// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked), and telling a worker to load a skill listed
+// `user-invocable-only` or `off` in `.claude/settings.json` skillOverrides (#13538).
 // The rendered text is final (#10552: 15 renders were each patched with `sed -i` after the fact, past `lint`): render
 // and launch lint their own output and refuse one that fails, and the lines the orchestrator patched are flags
 // (withRenderFlags): `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>): "<words>"` (spec
@@ -157,7 +158,7 @@ import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -185,6 +186,12 @@ export const messageTarget = (account) => {
 export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
+/** Retro I4 (#13549): a TASK whose protocol is skill `fleet` (sentinel, shepherd, hunter, planner, groomer, retro) names
+ *  the load on LINE 1 too, after BRIEF_HEADER: a hunter given it only on line 2 loaded neither fleet nor steward. */
+export const FLEET_FIRST = "First act: load skill `fleet` (Skill tool), then the role page line 2 names.";
+const loadsFleet = (s) => s.kind === "TASK" && (isShepherd(s) || isSentinel(s) || (isSurvey(s) && surveyLine(s) !== SURVEY_LINE));
+/** Line 1 of an unattended brief: BRIEF_HEADER, plus FLEET_FIRST on a fleet TASK. Pure. */
+export const briefHeader = (s) => (loadsFleet(s) ? `${BRIEF_HEADER} ${FLEET_FIRST}` : BRIEF_HEADER);
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
  *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
@@ -341,6 +348,40 @@ export function depWaits(s, read) {
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
+/** skillOverrides values that forbid telling a worker to load a skill (#13538, Retro I11). */
+export const WORKER_SKILL_LOAD_BLOCKED = Object.freeze(new Set(["user-invocable-only", "off"]));
+/** `.claude/settings.json` skillOverrides (empty when unreadable). Pure. */
+export function loadSkillOverrides(root = REPO_ROOT) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, ".claude/settings.json"), "utf8")).skillOverrides || {};
+  } catch { return {}; }
+}
+/** One lint/spec refusal when a brief names a skill the worker cannot load. Pure. */
+export const workerSkillLoadRefusal = (name, setting) =>
+  `skill \`${name}\` is skillOverrides "${setting}" in .claude/settings.json: a worker brief must not tell the worker to load it (load skill / SKILLS: / Skill lines)`;
+/** Skill names a brief instructs the worker to load (`load skill`, SKILLS:, or `Skill \`…\``). Reference-only
+ *  mentions (`skill \`steward\` references/…`) are excluded. Pure. */
+export function briefLoadSkills(text) {
+  const out = [];
+  const add = (raw) => {
+    const n = String(raw || "").trim();
+    if (SKILL_NAME_RE.test(n) && !out.includes(n)) out.push(n);
+  };
+  const t = String(text || "");
+  for (const m of t.matchAll(/\b(?:Load|load)\s+skill\s+(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  for (const line of t.split("\n")) {
+    if (/^SKILLS:/i.test(line)) for (const m of line.matchAll(/\bskill\s+`([^`]+)`/gi)) add(m[1]);
+  }
+  for (const m of t.matchAll(/\bSkill\s+(?!tool\b)(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  return out;
+}
+/** Refusals for skills named in a brief that skillOverrides blocks for workers. Pure. */
+export function workerSkillLoadProblems(text, overrides = loadSkillOverrides()) {
+  return briefLoadSkills(text).flatMap((name) => {
+    const setting = overrides[name];
+    return WORKER_SKILL_LOAD_BLOCKED.has(setting) ? [workerSkillLoadRefusal(name, setting)] : [];
+  });
+}
 /** An ASK time this far past the clock is a wrong stamp, not skew. */
 export const ASK_SKEW_MS = 60_000;
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK", "SYNC"]);
@@ -746,6 +787,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
+  const skillOverrides = loadSkillOverrides();
+  for (const k of s.skills || []) {
+    const setting = skillOverrides[k];
+    if (WORKER_SKILL_LOAD_BLOCKED.has(setting)) p.push(workerSkillLoadRefusal(k, setting));
+  }
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (s.grant != null) {
     if (typeof s.grant !== "object" || !String(s.grant.words || "").trim() || !String(s.grant.at || "").trim()) p.push(`grant must quote Bryce's standing grant: { "words": "<his words>", "at": "<time>" } (render --grant "<words>" --grant-at <time>)`);
@@ -867,7 +913,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const stop = att ? attendedStop(s.stopAndTell) : s.stopAndTell;
   const lines = [
-    att ? ATTENDED_HEADER : BRIEF_HEADER,
+    att ? ATTENDED_HEADER : briefHeader(s),
     `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? surveyLine(s) : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
@@ -992,6 +1038,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (LAND_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
+  missing.push(...workerSkillLoadProblems(t));
   return missing;
 }
 
@@ -1204,13 +1251,23 @@ const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.w
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
+/** `send`'s `account:` line, after the message (the `= brief send` line stays as pinned), naming the account it
+ *  routed by (#13549 I7); a default pick hints the brief's --account. Pure. */
+export const accountNote = (scope) => (!scope?.key ? "" : `account: ${scope.key} (${scope.why || "default"}${scope.why === "default" ? ": no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another" : ""})`);
 /** The block scope for `send` / `orchestrator` / `lineage`: `--account <key>` (the launching orchestrator's, from the
  *  brief's MESSAGE line) beats the caller's own env (#11418 m2). An unknown key is an error, never a silent default. */
 function scopeFor(account, env) {
-  if (!account) return blockScope({ env });
+  if (!account) {
+    // #13549 I7: no --account: the session's env picks it (APEX_ACCOUNT, APEX_ORCH_ENV, else the file's default), and
+    // `send` says which, so a worker routed by the default account can see it and pass the brief's --account.
+    const scope = blockScope({ env });
+    let why = "";
+    try { why = scope.json ? pickAccount(scope.json, { env })?.why || "" : ""; } catch (e) { return { error: e.message }; }
+    return { ...scope, why };
+  }
   try { if (!accountKeys().includes(account)) return { error: `account "${account}" is not in tests/data/fleet-roles.json (${accountKeys().join(" | ")})` }; }
   catch (e) { return { error: `fleet roles: ${e.message}` }; }
-  return blockScope({ account, env });
+  return { ...blockScope({ account, env }), why: "--account" };
 }
 
 /** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the bound session is a fleet
@@ -1482,6 +1539,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(res.session);
     log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
+    if (accountNote(scope)) log(accountNote(scope));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
     log(`NEXT: send_message {session_id: "${res.session}"}`);
