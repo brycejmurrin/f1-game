@@ -926,6 +926,11 @@
       "presentation": "native",
       "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
     },
+    "tools/ci/lib/host-token.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: leadingHostToken / carriesHostToken over a comment body; no CLI output"
+    },
     "tools/ci/lib/land-ci-evidence.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -1221,6 +1226,11 @@
       "presentation": "native",
       "preserve": "Shard bounds; expected duration is estimate; all chosen files retained"
     },
+    "tools/ci/auto-sync.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
+    },
     "tools/ci/sync-pr.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -1425,6 +1435,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/docs/remeasure-alert.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each due note row and the `= remeasure-alert` post/skip line with its reason verbatim; a failed GitHub read or write exits 1"
     },
     "tools/env/apex-lightsail-preflight.py": {
       "action": "keep-native",

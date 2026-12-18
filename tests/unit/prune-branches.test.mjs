@@ -13,7 +13,7 @@ import fs from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { selectPrunable, parseRefs, parseHeads, archiveRefs, migrateTagRefs, landedRefs, archiveFallback, DEPLOY } from "../../tools/ci/prune-branches.mjs";
+import { selectPrunable, applyPreset, PRESETS, parseRefs, parseHeads, archiveRefs, migrateTagRefs, landedRefs, archiveFallback, DEPLOY } from "../../tools/ci/prune-branches.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -183,4 +183,43 @@ test("apply checks each audited tip and accepts merge evidence only for the requ
   for (const name of ["advanced", "integration-pr", "unknown-base", "open-pr"])
     assert.equal(git("--git-dir", remote, "rev-parse", "refs/heads/" + name), feature, name);
   assert.equal(git("ls-remote", remote, "refs/heads/unchanged", "refs/heads/deploy-pr"), "");
+});
+
+// R10 E10 (#13426): the weekly cursor/* sweep. --preset cursor narrows to cursor/*, opts the lossy verdicts in
+// (archived first by archiveRefs) and waits 7 days; an explicit flag wins over the preset.
+test("--preset cursor: only cursor/*, pr-closed/unmerged/superseded opted in, min-age 7d, archive first", () => {
+  const argv = applyPreset(["--preset", "cursor", "--prs", "p.json"]);
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  assert.equal(at("--only"), "^cursor/");
+  assert.equal(at("--also"), "pr-closed,unmerged,superseded");
+  assert.equal(at("--min-age-days"), "7");
+  assert.equal(argv.filter((a) => a === "--preset").length, 0, "the preset flag is consumed");
+  const own = applyPreset(["--preset", "cursor", "--min-age-days", "14"]);
+  assert.equal(own.filter((a) => a === "--min-age-days").length, 1);
+  assert.equal(own[own.indexOf("--min-age-days") + 1], "14", "an explicit flag beats the preset");
+  assert.equal(applyPreset(["--preset", "nope"]), null);
+  assert.deepEqual(applyPreset(["--apply"]), ["--apply"]);
+  assert.deepEqual(Object.keys(PRESETS), ["cursor"]);
+
+  const p = PRESETS.cursor;
+  const verdicts = new Map([["cursor/closed-a", "pr-closed"], ["cursor/stale-b", "unmerged"], ["cursor/dup-c", "superseded"],
+    ["cursor/young", "unmerged"], ["claude/closed", "pr-closed"], ["cursor/post", "post-merge"]]);
+  const branches = [b("cursor/closed-a", 10), b("cursor/stale-b", 30), b("cursor/dup-c", 8), b("cursor/young", 3),
+    b("cursor/open", 30), b("claude/closed", 30), b("cursor/post", 30), b("m-old", 30)];
+  const { prune, kept, reasons } = selectPrunable(branches, {
+    only: new RegExp(p["--only"]), minAgeDays: Number(p["--min-age-days"]), now: NOW, isMerged,
+    openHeads: new Set(["cursor/open"]), verdicts, allow: new Set(["absorbed", ...p["--also"].split(",")]),
+  });
+  assert.deepEqual(prune, ["cursor/closed-a", "cursor/dup-c", "cursor/stale-b"]);
+  assert.deepEqual(Object.fromEntries(kept.map((k) => [k.name, k.why])), {
+    "cursor/young": "recent", "cursor/open": "open PR", "claude/closed": "--only", "cursor/post": "post-merge", "m-old": "--only",
+  });
+  // none of the three is lossless, so every one is archived before its delete
+  assert.deepEqual(archiveRefs(prune, reasons, (n) => "sha-" + n), prune.map((n) => `sha-${n}:refs/archive/${n}`));
+});
+
+test("the workflow's keep lookahead spells --only ^cursor/ (the weekly dispatch's inputs)", () => {
+  const keep = /^(?!cursor\/)/;
+  const names = ["claude/x", "codex/y", "main", "cursorx/z", "cursor/abc-123"];
+  assert.deepEqual(names.map((n) => keep.test(n)), [true, true, true, true, false]);
 });
