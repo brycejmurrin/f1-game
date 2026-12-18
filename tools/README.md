@@ -202,6 +202,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
 | **ci/orch-cycle.mjs** | Cycle reads in parallel: one log per step, one filtered summary when all are done. | dispatcher |
 | **ci/orch-launch.mjs** | Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each. | dispatcher |
+| **ci/owned-registration.mjs** | New tool/test in OWNED → the registration files the guards demand (hand or generated); `--json`. | dispatcher |
 | **ci/pages-rearm.mjs** | Re-arm the Pages train when its queue dropped the deploy tip's own run (#5530). | — |
 | **ci/path-overlap.mjs** | Advisory delegation overlap against open-PR diffs and supplied sibling briefs; GET-only, never a reservation. | steward |
 | **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | check-changes |
