@@ -29,6 +29,7 @@ import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js
 import { readFileSync } from "node:fs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
+import { refitAndWaitStamp } from "../helpers/hud-fit-stamp.mjs";
 
 // Explicit phone cells use a coherent mobile identity; DPR 1 intentionally limits raster cost.
 // 50 is SCALE_MIN; 100 is what ships; 115 stays because three defects confirmed
@@ -39,19 +40,21 @@ import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
 // floor made phones read as "zoomed in".
 const SCALES = [50, 100, 115, 130, 150, 200];
 
+// Stable = a fit has RUN since the caller's change (a new --hud-fit-stamp), then one rendered frame leaves every
+// control where it was. Two equal rAF snapshots alone said "stable" before the 100 ms fit tick had come (#13107).
 async function waitHudControlsStable(page) {
+  await refitAndWaitStamp(page);
   await page.evaluate(async () => {
     const ids = ["btn-brake", "btn-throttle", "btn-boost", "btn-ot", "btn-aero", "pausebtn", "btn-cam", "minimap"];
     const snapshot = () => JSON.stringify(ids.map(id => {
       const r = document.getElementById(id).getBoundingClientRect();
       return [r.x, r.y, r.width, r.height];
     }));
-    let previous = snapshot(), stable = 0;
+    let previous = snapshot();
     for (let frame = 0; frame < 60; frame++) {
       await new Promise(resolve => requestAnimationFrame(resolve));
       const current = snapshot();
-      stable = current === previous ? stable + 1 : 0;
-      if (stable >= 2) return;
+      if (current === previous) return;
       previous = current;
     }
     throw new Error("HUD controls did not settle across rendered frames");
@@ -312,20 +315,17 @@ test.describe("UI scale", () => {
         expect(Math.abs(after[i][2] - before[i][2]), after[i][0] + " height at HUD " + scale).toBeLessThan(.5);
       }
     }
-    const positions = await page.evaluate(async () => {
-      const snap = () => ["btn-brake", "btn-throttle", "btn-boost", "btn-ot", "btn-aero"].map(id => {
-        const r = document.getElementById(id).getBoundingClientRect();
-        return [r.x, r.y, r.width, r.height];
-      });
-      await new Promise(resolve => setTimeout(resolve, 180));
-      const samples = [snap()];
-      for (let i = 0; i < 3; i++) {
-        HudLayout.fit(); GameHud.invalidateFit();
-        await new Promise(resolve => setTimeout(resolve, 180));
-        samples.push(snap());
-      }
-      return samples;
-    });
+    const snapControls = () => page.evaluate(() => ["btn-brake", "btn-throttle", "btn-boost", "btn-ot", "btn-aero"].map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height];
+    }));
+    await refitAndWaitStamp(page);   // a fit has RUN after the scale loop's invalidate
+    const positions = [await snapControls()];
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => HudLayout.fit());
+      await refitAndWaitStamp(page);   // repeated placement: each pass is a fit that has RUN
+      positions.push(await snapControls());
+    }
     for (const sample of positions.slice(1)) for (let i = 0; i < sample.length; i++) {
       for (let axis = 0; axis < 4; axis++) expect(Math.abs(sample[i][axis] - positions[0][i][axis]),
         "repeated placement keeps button positions and dimensions stable").toBeLessThan(.5);
@@ -2032,15 +2032,15 @@ const widths = (page, sels) => page.evaluate((sels) => sels.map((s) => {
   return el ? +el.getBoundingClientRect().width.toFixed(1) : 0;
 }), sels);
 // The audit's method: the slider's own `input` then `change` (a release; UI SIZE applies on it, #5256), then two
-// forced fits a settle period apart (the fit ticks at 10 Hz).
+// forced fits, each awaited on --hud-fit-stamp (#13107).
 async function driveSize(page, id, v) {
-  await page.evaluate(async ({ id, v }) => {
+  await page.evaluate(({ id, v }) => {
     const el = /** @type {HTMLInputElement} */ (document.getElementById(id));
     el.value = String(v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    for (let i = 0; i < 2; i++) { GameHud.invalidateFit(); await new Promise((r) => setTimeout(r, 450)); }
   }, { id, v });
+  for (let i = 0; i < 2; i++) await refitAndWaitStamp(page);   // two forced fits that have RUN, not two 450 ms sleeps
 }
 for (const [cellId, cell] of Object.entries(CONTROL_REG.cells)) {
   test.describe(`Size controls do what they say — cell ${cellId} ${cell.width}x${cell.height}, owner profile`, () => {
