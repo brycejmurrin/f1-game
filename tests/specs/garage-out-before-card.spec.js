@@ -6,7 +6,7 @@
 // that poisons the worker-scoped shared page for the next file on the shard
 // (parts-ers track-build STALLED on CI). One boot per file (#13679): afterEach
 // returns to menu, so the cases below share a serial page within this file only.
-import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex, installMocks } from "../helpers/fixtures.js";
 import { toMenu } from "../helpers/shared-page.js";
 
 async function clickId(page, id) {
@@ -203,7 +203,13 @@ test.describe("garage-out before race/session card", () => {
   let page;
 
   test.beforeAll(async ({ browser, baseURL }) => {
-    context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 720 } });
+    context = await browser.newContext({
+      baseURL,
+      viewport: { width: 1280, height: 720 },
+      bypassCSP: true,
+      reducedMotion: "reduce",
+    });
+    await installMocks(context);
     page = await context.newPage();
     await page.addInitScript(() => { window.__apexFullIntro = true; });
     await bootApex(page);
@@ -306,8 +312,8 @@ test.describe("garage-out before race/session card", () => {
     test.setTimeout(BOOT_MS + 480_000);
     // Round 1 starts from RACE SETTINGS (already covered); the route under test is the results screen's NEXT ROUND.
     await page.evaluate(() => {
-      localStorage.setItem("apex26.seasonCfg", JSON.stringify({ quali: false }));
       localStorage.setItem("apex26.reliability", JSON.stringify("off"));
+      SeasonCal.setConfig({ quali: false });
     });
     await setMotion(page, true);
     await clickId(page, "mb-season");

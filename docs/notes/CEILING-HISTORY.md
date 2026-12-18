@@ -2,7 +2,7 @@
 
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
-`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `garage-out-before-card.spec.js` shared-page boot dropped one redundant `bootApex` wait (#13679).
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
 
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
