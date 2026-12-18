@@ -351,7 +351,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const guardFiles = new Set(runtime ? loadGroups().groups?.["test:guards"]?.files : []);
   const fullPasses = [];
   // The guards seed (below) reads its own roster: the hook's cache write needs no guard runtime, so neither does the seed.
-  const seedRoster = new Set(opts.guardsSeed ? loadGroups().groups?.["test:guards"]?.files || [] : []);
+  const seedRoster = new Set(opts.guardsSeed ? (opts.guardsSeedRoster || loadGroups().groups?.["test:guards"]?.files || []) : []);
   const seedPasses = [];
   const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source, runtime }) : null;
   if (evidence) emit(verificationMarker(evidence).replace(/^\[tooling-fast\] /, ""));
@@ -1396,6 +1396,7 @@ if (isMain) {
     // so does a local --changed run that topped the roster up (guards seed, above).
     guardsFirst: (changedMeta ? changedMeta.widened || topUp.length : !parsed.files) && local && !parsed.mutation ? guardRoster : undefined,
     guardsSeed: Boolean(changedMeta) && local && !parsed.mutation,
+    guardsSeedRoster: changedMeta && local && !parsed.mutation ? seedRoster : undefined,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,

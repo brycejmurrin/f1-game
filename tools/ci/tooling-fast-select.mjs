@@ -904,7 +904,7 @@ export const TOOLING_FAST_ALWAYS_TESTS = Object.freeze([
   "tests/unit/merge-hygiene.test.mjs",
 ]);
 
-const RATCHETS_ALWAYS_RE = /^(?:js|css)\/|^tools\/|^tests\/data\/ratchets(?:\.d\/|\.json$)|^index\.html$|^sw\.js$/;
+const RATCHETS_ALWAYS_RE = /^(?:js|css)\/|^tools\/|^tests\/(?:unit\/|data\/ratchets(?:\.d\/|\.json$))|^index\.html$|^sw\.js$/;
 const DOCS_ALWAYS_RE = /^(?:docs\/|tools\/gen\/)/;
 const README_ALWAYS = new Set(["README.md", "AGENTS.md", "CLAUDE.md"]);
 const GEN_INDEX_ALWAYS = new Set(Object.keys(GENERATED_FILES));
@@ -948,6 +948,8 @@ export function filterAlwaysFiles(files, changed, opts = {}) {
   const keep = new Set(selectAlwaysForChanged(changed, TOOLING_FAST_ALWAYS_TESTS, opts));
   const norm = changed.map((f) => String(f).replace(/\\/g, "/"));
   for (const t of generatorSourceTests(norm)) keep.add(t);
+  const index = opts.pinIndex || pinIndex();
+  for (const p of norm) for (const t of index.get(p) || []) if (gated.has(t)) keep.add(t);
   return files.filter((f) => !gated.has(f) || keep.has(f));
 }
 

@@ -363,6 +363,17 @@ test("guardsSeedRoster gates always tests but keeps the rest of test:guards", ()
   assert.deepEqual(wide.sort(), roster.slice().sort());
 });
 
+test("selectToolingFastChanged keeps docs tests that pin an edited js file", () => {
+  const knobs = "js/lighting/knobs.js";
+  const sel = selectToolingFastChanged([knobs]);
+  assert.ok(sel.files.includes("tests/unit/generated-docs.test.mjs"), JSON.stringify(sel.files.slice(0, 20)));
+  assert.ok(sel.files.includes("tests/unit/docs-integrity.test.mjs"));
+});
+
+test("selectAlwaysForChanged: tests/unit edits keep ratchets", () => {
+  assert.ok(selectAlwaysForChanged([U + "tooling-fast-widen.test.mjs"], ALWAYS).includes("tests/unit/ratchets.test.mjs"));
+});
+
 test("filterAlwaysFiles strips gated always tests the diff does not need", () => {
   const js = "js/core/log.js";
   const files = [U + "a.test.mjs", "tests/unit/ratchets.test.mjs", "tests/unit/docs-integrity.test.mjs"];
