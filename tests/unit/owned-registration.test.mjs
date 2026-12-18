@@ -77,6 +77,14 @@ test("the CLI prints one +REG line per path and a tally", () => {
   assert.equal(main([], { log: () => {} }), 2);
 });
 
+test("the CLI parses argv strictly: an unknown flag is usage (2), --help is 0", (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {});
+  assert.equal(main([ci("new"), "--jsn"], { log: () => {}, tracked: () => false }), 2);
+  assert.equal(main(["--help"], { log: () => {} }), 0);
+  assert.equal(main([ci("new"), "--json"], { log: () => {}, tracked: () => false }), 0);
+});
+
 // Dogfood (#13319 Done-when): this PR's own new files need exactly what it registers.
 test("dogfood: this module and its test need the rows this PR adds", () => {
   const r = registrationPaths(["tools/ci/owned-registration.mjs", "tests/unit/owned-registration.test.mjs"], { tracked: notNew(["tools/ci/owned-registration.mjs", "tests/unit/owned-registration.test.mjs"]) });

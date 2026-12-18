@@ -27,6 +27,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isGenerated, isBuilt } from "../lib/generated-paths.mjs";
 import { isProtectedConfigPath } from "./merge-gate.mjs";
+import { strictFlags } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -96,12 +97,18 @@ export function ownedSuffix(add) {
   return add.map((r) => (r.kind === "generated" ? `${r.path} (generator output only: npm run gen)` : r.path)).join(", ");
 }
 
+const USAGE = "usage: node tools/ci/owned-registration.mjs <path>… [--json]\n  prints the registration paths a NEW tool or test file in OWNED needs (+REG lines), PROTECTED ones as REG-PROTECTED\nexit: 0 ok, 2 usage";
+
 export function main(argv, { log = console.log, tracked } = {}) {
-  const json = argv.includes("--json");
+  // Strict: an unknown --flag exits 2 with the usage (the cli-strict guard: new tools/ci CLIs parse strictly); --help/-h exit 0.
+  let code = null;
+  const flags = strictFlags(argv, ["--json"], USAGE, { exit: (c) => { code = c; } });
+  if (!flags) return code;
+  const json = flags.has("--json");
   const paths = argv.filter((a) => a !== "--json");
   if (!paths.length || paths.some((a) => a.startsWith("-"))) {
-    log("usage: node tools/ci/owned-registration.mjs <path>… [--json]\n  prints the registration paths a NEW tool or test file in OWNED needs (+REG lines), PROTECTED ones as REG-PROTECTED\nexit: 0 ok, 2 usage");
-    return argv.includes("--help") ? 0 : 2;
+    log(USAGE);
+    return 2;
   }
   const r = registrationPaths(paths, tracked ? { tracked } : undefined);
   if (json) { log(JSON.stringify(r, null, 2)); return 0; }
