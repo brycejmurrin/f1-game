@@ -400,7 +400,7 @@ test("the lid carries a rear gurney, a top intake and a visor strip, all small a
   const tris = (full.idx.length - bare.idx.length) / 3;
   // 160 -> 278 with the 2026 parts (#12965: chin bar, HANS anchors, tear-offs, peak).
   // The 4 mm endplate fins were measured at 4 px on the 852×393 lid frame and removed (#12966).
-  assert.ok(tris > 60 && tris <= 286, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
+  assert.ok(tris > 60 && tris <= 278, `aero costs ${tris} triangles — tests/unit/car-wing-foil.test.mjs carries the body ceiling`);
   // where each part is: off the centre plane at the back, on the centreline on top, across the front
   const verts = [];
   for (let i = 0; i < aero.pos.length; i += 3) verts.push(aero.pos.slice(i, i + 3));
@@ -490,7 +490,7 @@ test("every new part is on full builds, finite, and on the surface it names", ()
   assert.ok(met.some((t) => cen(t)[0] > 0) && met.some((t) => cen(t)[0] < 0), "one anchor each side");
   // carbon: the spoiler (back, high), the strip and peak (front, over the lens) and the vents (front, chin)
   const cf = by(SP.carbon).map(cen);
-  assert.ok(cf.filter((c) => c[2] < -0.06 && c[1] > 0.02).length >= 24, "a carbon spoiler across the upper back");
+  assert.ok(cf.filter((c) => c[2] < -0.06 && c[1] > 0.02).length >= 26, "a carbon spoiler across the upper back");
   assert.ok(cf.filter((c) => c[2] > 0.03 && c[1] > yAt(0.66)).length >= 90, "a carbon strip and peak along the brow");
   const vents = tr.filter((t) => t.mat === SP.carbon && same(t.c, DARK) && cen(t)[2] > 0.1 && cen(t)[1] < yAt(0.70));
   assert.equal(vents.length, 12, `${vents.length} vent triangles, not three intakes of two slats`);

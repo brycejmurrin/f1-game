@@ -1292,7 +1292,7 @@ const Car3D = (function () {
         : [[0.67,0.012,0.022],[1.02,0.010,0.016]];
       const stemStart=out.pos.length/3, span=stem.length-1, spread=opts.halo===7?1.35:1;
       for (const sgn of [-1,1]) for (let i=0;i<span;i++) {
-        const ring = (v, t) => { const b = sgn*(0.052*(1-t)+0.010*t)*spread; return [[-v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62+v[2]*hk],[-v[1]*hk+b,v[0],0.62+v[2]*hk]]; };
+        const ring = (v, t) => { const b = sgn*(0.100*(1-t)+0.048*t)*spread; return [[-v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62+v[2]*hk],[-v[1]*hk+b,v[0],0.62+v[2]*hk]]; };
         const a=ring(stem[i], i/span), b=ring(stem[i+1], (i+1)/span);
         for (let j=0;j<4;j++) addQuad(out,a[j],b[j],b[(j+1)%4],a[(j+1)%4],hc,hSurf);
       }
