@@ -47,6 +47,7 @@ green check, a queued or running run, a subscription confirmation, or a `land.ym
 | a draft whose owner session is dead (HOW 4b), once per head | `SENTINEL #<n> <sha8>: ownerless draft (owner <archived\|failed\|disconnected>) ci=<verdict>` |
 | conflict, review comment or question, a gate pending > 45 min with no Land run | `SENTINEL #<n> <sha8>: <what> — <run id or comment url>` |
 | a `train/` PR whose open run has had no job progress for 45 min (HOW 4b board row, once per head) | `TRAIN-STALL #<n> <sha8>: no progress 45 min — <run id>` (a wake line for the orchestrator: it alone cancels or re-runs, you only name the run) |
+| a `land` PR named by `node tools/ci/land-stall.mjs --exit-zero` (safety-net wake) as `CONFLICT-STALL` (dirty > 2 h), `RED-FOLD` (rode ≥ 2 red trains) or `LAND-AGE` (unboarded > 6 h), once per head | the line as printed (#13612; a wake cue for the orchestrator: it launches the `CONTINUE PR`, you only name it) |
 | a reconcile hands a PR back to a live owner | `SENTINEL #<n> handed to <owner>` |
 | subscribed after the first reconcile, or to an orchestrator's `WATCH` (HOW 4) | `SENTINEL-ON #a #b …` |
 | a subscribe missing or refused | `SENTINEL-BLOCKED <facts>` (the one reply to a `WATCH`) |
