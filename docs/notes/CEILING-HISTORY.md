@@ -15,9 +15,10 @@
 `(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS row for VISUAL SHIFT CUES in `index.html`.
 `(tree) typeofGuards` 2304 → **2314** (+10). Deliberate raise past the absorb: guarded `VisualShiftCues` / `GameStore` reads in game, hud and input.
 Fragment: `ratchets.d/cursor--visual-shift-cues-7fbb.json`.
+`(tree) shellNodes` 2354 → **2356** (+2). Sync fold onto deploy: eleven `og:`/`twitter:` meta tags count as +11 shell nodes; the merged `cursor--og-link-previews-f63f` fragment had +9.
 ## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
 
-`(tree) shellNodes` 2339 → **2348** (+9). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
+`(tree) shellNodes` 2339 → **2350** (+11). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
 Fragment: `ratchets.d/cursor--og-link-previews-f63f.json`.
 ## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
 
