@@ -194,3 +194,26 @@ test("settings.json env sets the compaction window the pilot measures (Bryce 202
   assert.equal(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "300000", "docs/notes/COMPACT-IN-PLACE-PILOT-2026-12-04.md");
   assert.equal(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "0", "the existing env key is kept");
 });
+
+// #13441 (D-#13441): a worker whose brief reads `STOP AT: compaction <N>` has its compactions counted under
+// scratch/compact-stop/ and gets the STOP line at the Nth. FAILS until the GUARD-PATCH on the #13441 PR lands (D-084);
+// the import is dynamic so the rest of this file stays green before then.
+test("#13441: compact-resume counts a worker's compactions and prints the STOP line at the brief's Nth", async () => {
+  const { compactStopOf, stopLine } = await import("../../.claude/hooks/compact-resume.mjs");
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: compaction 2 (fallback start+100k)"), 2);
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: start+100k"), null, "the start+<N>k form is context-cap's, not counted");
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: 270k\nSTOP AT: compaction 2"), null, "the first STOP AT is this session's");
+  assert.equal(stopLine(1, 2), null);
+  sees(stopLine(2, 2, { number: 42 }), /^STOP AT: compaction 2 of 2 \(D-#13441\): stop now.*gh-body\.mjs --pr 42 --set "next: <step>".*needs-owner to #42.*brief\.mjs send orchestrator/);
+  const f = fixture({ pulls: [{ number: 42, head: { sha: "abcdef1234567" }, title: "My PR", body: BODY }] });
+  const t = transcript(f.dir, "ISSUE 1\nROLE: worker\nSTOP AT: compaction 2 (fallback start+100k)\n");
+  const input = JSON.stringify({ source: "compact", transcript_path: t, session_id: "s-compact" });
+  const env = { ...f.env, CLAUDE_CODE_REMOTE_SESSION_ID: "" };
+  const one = hook("compact-resume.mjs", { env, input });
+  sees(one, /compaction 1 of 2: carry on/);
+  assert.equal(/STOP AT: compaction/.test(one), false, "no STOP at the first");
+  sees(hook("compact-resume.mjs", { env, input }), /STOP AT: compaction 2 of 2 \(D-#13441\): stop now/);
+  assert.equal(fs.readFileSync(path.join(f.dir, "scratch", "compact-stop", "s-compact"), "utf8").trim(), "2");
+  const plain = transcript(f.dir, "ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n");
+  assert.equal(/compaction \d+ of/.test(hook("compact-resume.mjs", { env, input: JSON.stringify({ transcript_path: plain, session_id: "s-plain" }) })), false, "a start+<N>k brief is not counted");
+});

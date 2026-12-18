@@ -24,8 +24,13 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
-- **Worker** (and sync, planner, groomer, retro): `STOP AT: start+100k` and $10 soft cost. A role that needs another
-  budget says so in its own brief, inside the cap.
+- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-#13441, #13441;
+  amends D-087): `STOP AT: compaction 2 (fallback start+100k)`, from `context.compactStop`, and $10 soft cost.
+  Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
+  `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
+  STOP line: push, refresh `next:`, `needs-owner`, message the orchestrator. `context-cap.py` lets the form through.
+  Until both hooks read it (the GUARD-PATCH, D-084), `brief.mjs render` writes the `start+100k` fallback. A role that
+  needs another budget says so in its own brief, inside the cap.
 - **PR sentinel:** rotate at an absolute `STOP AT: 140k` (`SENTINEL_STOP_AT`, R10 C2 #13426: it no longer compacts in
   place at 270k, D-068's cost grew with context, not events; a relative cap is refused, #12757) on `model: sonnet`
   (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as

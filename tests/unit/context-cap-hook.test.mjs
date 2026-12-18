@@ -189,3 +189,20 @@ test("past the hard cap the advisory repeats every +50k, once per step (#8021 m1
     assert.equal(at(305), line(305), "hard + 100k repeats it again");
   } finally { rmDir(dir); }
 });
+
+// #13441 (D-#13441): `STOP AT: compaction <N>` is no context cap: the worker compacts in place and compact-resume.mjs
+// stops it at its Nth compaction, so the hook neither advises nor refuses a spawn at start+100k. FAILS until the
+// GUARD-PATCH on the #13441 PR lands (D-084).
+test("#13441: STOP AT: compaction <N> passes through (no cap), even past the start+<N>k fallback", () => {
+  const dir = mkTmpDir("ctxcap-");
+  const at = (k) => ({ type: "assistant", message: { usage: { input_tokens: 1000, cache_read_input_tokens: k * 1000 - 1000 } } });
+  const write = (rows) => { const p = path.join(dir, "t.jsonl"); fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join("\n") + "\n"); return p; };
+  try {
+    const t = write([{ type: "user", message: { content: "ISSUE 1\nROLE: worker\nSTOP AT: compaction 2 (fallback start+100k)\n" } }, at(100), at(260)]);
+    const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" };
+    assert.equal(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: t, session_id: "c1" }, env), "", "no advisory at 260k");
+    assert.equal(run(dir, { hook_event_name: "PreToolUse", tool_name: "Agent", transcript_path: t, session_id: "c1" }, env), "", "no spawn deny");
+    const old = write([{ type: "user", message: { content: "ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n" } }, at(100), at(260)]);
+    assert.match(run(dir, { hook_event_name: "UserPromptSubmit", transcript_path: old, session_id: "c2" }, env), /^context-cap: context 260k \/ cap 200k/, "the start+<N>k form still caps");
+  } finally { rmDir(dir); }
+});
