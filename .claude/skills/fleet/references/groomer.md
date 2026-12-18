@@ -18,7 +18,9 @@ this role on 2026-12-16 (#12728). The case for it is in `docs/notes/fleet-groome
   line. You have no PR and make no commit.
 - **Inputs:** `node tools/ci/ready-sweep.mjs --json` (background) gives the stale and drifted cites and the
   launchable units. `ready-sweep.mjs --issue <n>` gives one issue's cites as `finding-verifier` rows. `--claims`
-  gives stale claims. Re-check cites with agent `finding-verifier` (at most 15 cites per call). Read issues and PRs
+  gives stale claims. Flag any issue with more than 2 claims, or a PR adopted 3 or more times: report it to split
+  or narrow its brief (umbrella issues drew 44, 33, 28 and 25 claims; #12672 was adopted 6 times; #13290 R10).
+  Re-check cites with agent `finding-verifier` (at most 15 cites per call). Read issues and PRs
   with `gh api` REST, and add `is:issue` or `is:pr` to every `search/issues` query (#11896 P1).
 - **Write powers.** These are the most a groomer may do. A brief can narrow them, and only Bryce can widen them.
   - Add or remove `ready` or `batched` on an issue whose evidence you cite in the ledger, using the call shapes in

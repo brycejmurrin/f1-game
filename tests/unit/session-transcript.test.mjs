@@ -228,6 +228,30 @@ test("--summary / --json surface by_type from result.subagent_stats (#2893 item 
   assert.equal(Object.hasOwn(summarize(normalize(emptyType)), "by_type"), false, "empty by_type omitted");
 });
 
+// #13551 J6: subagent_stats is cumulative per session, so two result rows that both say {code-hunter: 3} are 3 spawns,
+// not 6 (hunt-net printed 15/15/5 where the truth was 3/3/1). A type that grows takes its latest (max) figure.
+test("--summary by_type takes each type's max over cumulative result rows, never the sum (J6)", () => {
+  const turn = (s, by_type) => wrap("result", s, { subtype: "success", is_error: false, num_turns: 2, duration_ms: 1000,
+    total_cost_usd: s / 10, subagent_stats: { spawned: 3, completed: 3, failed: 0, by_type } });
+  const cumulative = [hear(1, "Hunt"), turn(2, { "code-hunter": 3 }), hear(3, "again"), turn(4, { "code-hunter": 3 })];
+  const s = summarize(normalize(cumulative));
+  assert.deepEqual(s.by_type, { "code-hunter": 3 });
+  assert.equal(summaryLine(s).split(" | ").at(-1), "by_type code-hunter×3", "3, not 6");
+  const growing = [turn(2, { "code-hunter": 1 }), turn(4, { "code-hunter": 3, "finding-verifier": 1 }), turn(6, { "code-hunter": 3, "finding-verifier": 1 })];
+  assert.deepEqual(summarize(normalize(growing)).by_type, { "code-hunter": 3, "finding-verifier": 1 });
+});
+
+// #13551 K12: one parser for the page and the event shape; this file re-exports it, so both tools read one copy.
+test("the page parser is the shared lib's (tools/ci/lib/transcript-parse.mjs), not a copy", async () => {
+  const lib = await import("../../tools/ci/lib/transcript-parse.mjs");
+  assert.equal(extractPage, lib.extractPage);
+  assert.equal(parseJson, lib.parseJson);
+  assert.equal(escapeControlChars, lib.escapeControlChars);
+  assert.equal(lib.bodyOf(EVENTS[1], "user").message.content, "Check the CI watch");
+  assert.deepEqual(lib.maxByType([{ a: 3 }, null, { a: 3, b: 1 }, { a: "x" }]), { a: 3, b: 1 });
+  assert.equal(lib.maxByType([null, {}]), null);
+});
+
 test("--ctx: per-turn context = input + cache read + cache write, one row per message id, main thread only", () => {
   const a = (at, id, u, extra = {}) => ({ created_at: at, assistant: { message: { id, usage: u }, ...extra } });
   const evs = [
