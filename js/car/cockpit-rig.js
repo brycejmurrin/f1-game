@@ -11,8 +11,8 @@ let _gfx = null;
 // never held, it retries next call (#13098 m1: GLX nulls before ctxLost() flips).
 let _wheelFail = null, _dashFail = null, _cabinFail = null;
 const _lostNow = () => !!(_gfx && _gfx.ctxLost && _gfx.ctxLost());
-// The class wheel and gloves are freed on the OLD backend first, so _gfx moves after _dropClass.
-function init(gfx) { _dropClass(true); _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; _heldNull.clear(); if (_classMod && !_classMod.cockpitWheel) _classMod = null; }
+// The class wheel and gloves are freed on the OLD backend first, so _gfx moves after reset.
+function init(gfx) { if (_cls) _cls.reset(true); _gfx = gfx; _wheelFail = _dashFail = _cabinFail = null; _heldNull.clear(); }
 // The instrument getters' shared memo (#13098 m2): a mesh is cached in cache[key]; a null under a
 // lost context is held (car-mesh's m1 stamp: only a lost null, never a not-lost one), so the
 // per-frame caller skips the CPU build until ctxLost() flips; a not-lost null retries next call.
@@ -265,8 +265,8 @@ function _wheelPaddles(out, wide) {
 }
 // Curved backs, individual finger pads, an inboard thumb and tapered cuffs.
 // All styles use the same nine-and-three grip points and rotate with the wheel.
-function _wheelHands(out, acc, c1) {
-  const GLOVE=[0.14,0.155,0.175], SEAM=[0.34,0.36,0.38];
+function _wheelHands(out) {
+  const GLOVE=_W_GLOVE[0], SEAM=_W_GLOVE[1];
   for (const side of [-1,1]) {
     _rigEllipsoid(out,side*.184,-.011,-.013,.023,.046,.024,GLOVE,-side*.12);
     for(let i=0;i<4;i++) _rigEllipsoid(out,side*.169,.030-i*.021,.010,.014,.011,.020,GLOVE,-side*.25);
@@ -445,59 +445,26 @@ function getCockpitWheel(liv, style) {
       for (let i=0;i<4;i++) _rigBar(out,side*0.146,-0.022+i*0.013,side*0.161,-0.018+i*0.013,0.044,0.0015,0.001,[0.22,0.23,0.25]);
     }
   }
-  _wheelHands(out, acc, c1);
+  _wheelHands(out);
   cockpitWheelMesh = _gfx.createMesh(_rigHero(wheelFinishPass(_rigMaterials(out), _wheelFinish, acc, c1, liv)));
   _wheelFail = cockpitWheelMesh || !_lostNow() ? null : true;
   return cockpitWheelMesh;
 }
-// F2 / F3 WHEELS (#12955): car-studio/race.mjs cockpitWheel, imported on the first frame one is picked, never
-// before. null until it is built: the caller draws the F1 wheel meanwhile, and for good after a failed import.
-// Studio metres x CLASS_SCALE = rig units, so its grips sit in the rig's gloves (getCockpitHands).
-const CLASS_IDS = { f2: "F2", f3: "F3" }, CLASS_SCALE = 1.4;
-let _classMod = null, _classWheel = null, _classKey = "", _handsMesh = null;
-// Frees the class wheel (and, on a re-init, the gloves) on the backend that built them; a dead context or a
-// backend with no freeMesh frees nothing and never throws (review #12955).
-function _dropClass(hands) {
-  try { if (_classWheel && _gfx && _gfx.freeMesh) _classWheel.release(); } catch (e) { Log.warn("game", "F2/F3 wheel release failed", e); }
-  _classWheel = null; _classKey = "";
-  if (!hands) return;
-  try { if (_handsMesh && _gfx && _gfx.freeMesh) _gfx.freeMesh(_handsMesh); } catch (e) { Log.warn("game", "F2/F3 gloves release failed", e); }
-  _handsMesh = null;
+// F2 / F3 WHEELS (#12955, payback #12725): the state machine lives in js/camera/cockpit-class.js
+// (LAZY_CAM_EDITOR, off the boot wall). These stubs delegate once that script binds. Until then
+// classWheel is null and the caller keeps the F1 wheel. CLASS_SCALE stays here: the test and the
+// lazy draw share one number. Studio metres x CLASS_SCALE = rig units.
+const CLASS_SCALE = 1.4;
+let _cls = null;
+function bindClass(api) { _cls = api; api.boot(() => _gfx, _wheelHands, _rigMaterials); }
+function useClassModule(m) { if (_cls) _cls.use(m); }
+// 0: the class script is on its way. Until it binds, the F1 wheel stands in (the old race.mjs import).
+function classWheel(s, p) {
+  if (_cls === null) { _cls = 0; ScriptLoader.create().load(["js/camera/cockpit-class.js"], []).catch(() => 0); }
+  return _cls && _cls.wheel ? _cls.wheel(s, p) : null;
 }
-function useClassModule(m) { _classMod = m; _dropClass(false); }
-function classWheel(style, profile) {
-  const id = CLASS_IDS[style];
-  if (!id) return null;
-  if (_classMod === null) {
-    _classMod = false;
-    const fail = (e) => { _classMod = {}; Log.warn("game", "F2/F3 cockpit wheel unavailable", e); };
-    try { import(new URL("car-studio/race.mjs", document.baseURI).href).then((m) => { if (_classMod === false) _classMod = m; }, fail); }
-    catch (e) { fail(e); }
-  }
-  if (!_classMod || !_classMod.cockpitWheel) return null;
-  const key = id + "|" + (profile && profile.key);
-  if (key !== _classKey) {
-    _dropClass(false); _classKey = key;
-    try { _classWheel = _classMod.cockpitWheel(id, { surfaces: CarMaterials.SURFACES, profile }); }
-    catch (e) { Log.warn("game", "F2/F3 cockpit wheel build failed", e); }
-  }
-  return _classWheel;
-}
-// The rig's gloves alone, for a wheel that brings none.
-function getCockpitHands() {
-  if (!_handsMesh && _gfx) { const out = { pos: [], nrm: [], col: [], idx: [] }; _wheelHands(out); _handsMesh = _gfx.createMesh(_rigMaterials(out)); }
-  return _handsMesh;
-}
-const _classHub = new Float32Array(16), _classRead = { rpm: 0, v: 0, gear: 10, mph: false };
-// mat: the rolled wheel matrix (rig units); v: the dash speed already in the player's units, 0..999.
-function drawClassWheel(w, mat, paint, display, c, v, mph) {
-  for (let i = 0; i < 16; i++) _classHub[i] = i < 12 ? mat[i] * CLASS_SCALE : mat[i];
-  const R = _classRead;
-  R.rpm = ((c.rpm || PhysicsConsts.IDLE_RPM) - PhysicsConsts.IDLE_RPM) / (PhysicsConsts.MAX_RPM - PhysicsConsts.IDLE_RPM);
-  // Gear as the F1 wheel reads it (c.gear); no speed-literal reverse test (vstd-invariant).
-  R.v = v; R.gear = c.gear || 10; R.mph = !!mph;
-  w.draw(_gfx, _classHub, paint, display, M4.mulTo, R);
-}
+function getCockpitHands() { return _cls ? _cls.hands() : null; }
+function drawClassWheel(w, m, p, d, c, v, f) { if (_cls) _cls.draw(w, m, p, d, c, v, f); }
 // STEERING LOCK. The wheel used to roll a fixed 0.80 rad (±46 deg) at full
 // steer, behind a second λ6 damp stacked on the already-damped steerVis: a
 // hairpin turned the wheel a quarter of what a real one does, a beat late.
@@ -1004,7 +971,7 @@ function getOtLamp(active) {
     return _gfx.createMesh(out);
   });
 }
-  return { init, colKey3, classWheel, useClassModule, getCockpitHands, drawClassWheel, CLASS_SCALE, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
+  return { init, colKey3, bindClass, classWheel, useClassModule, getCockpitHands, drawClassWheel, CLASS_SCALE, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,
     LED_ROWS, COCKPIT_WHEELS, getGearDigit, getSpeedDigit, getErsBar, getOtLamp, getWheelStatus, getAeroBar, drawWheelExtras, primeWheelExtras, drawRetroTelemetry, primeRetroDigits };

@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — #12725 (cursor/cockpit-eager-bytes-12725): pay back #12672 F1 glove and class-wiring eager bytes
+
+`(tree) eagerCodeBytes` 4119731 → **4117966** (−1765). The F2/F3 cockpit-wheel state machine left `js/car/cockpit-rig.js` for `js/camera/cockpit-class.js` (LAZY_CAM_EDITOR, off the boot wall) and loads on the first class-wheel draw. The garage installer's argument object moved into `car-studio/garage.mjs` `installFrom`, and the first-person class body draw moved into `car-studio/race.mjs` `occupy`. The F1 glove builder stays on the eager wheel and shares `_W_GLOVE`. The pre-#12672 ceiling 4098810 sits under later merged raises; this row lowers the tip by the payback, which clears the +1756 this issue owes.
+Fragment: `ratchets.d/cursor--cockpit-eager-bytes-12725.json`.
+
 ## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
 
 `(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).
