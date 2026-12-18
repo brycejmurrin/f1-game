@@ -8,6 +8,8 @@ description: "Use when running or launching a fleet session: PR sentinel (watche
 Bryce's "design B" (2026-12-12): one skill for the sessions the orchestrator launches, a short core here and one page
 per role. Load this skill, then read the role page your brief names; the brief carries only per-launch facts. The
 orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is skill `steward` (§Lane), never this one.
+A `TASK <slug>` session is this skill's (its brief's line 1 says so); one with no role page below takes the output
+its brief names, else steward [`references/labels.md`](../steward/references/labels.md) §Hunt and survey output.
 
 | Role | Page | Launch tag |
 |---|---|---|

@@ -957,7 +957,12 @@ function mountBridgeLinkDoor() {
   small.textContent = "Let a Claude session read this app through a GitHub issue";
   door.appendChild(small);
   door.addEventListener("click", () => {
-    openBridgeLink().then((ok) => { if (!ok) small.textContent = "Could not load. Check the connection, then tap again."; });
+    openBridgeLink()
+      .then((ok) => { if (!ok) small.textContent = "Could not load. Check the connection, then tap again."; })
+      .catch((e) => {
+        Log.warn("game", "BridgeLink.open threw: " + (e && e.message));
+        small.textContent = "Could not load. Check the connection, then tap again.";
+      });
   });
   hub.appendChild(door);
 }
@@ -1049,13 +1054,19 @@ let lightLoad = null, lightFailed = false;
 function ensureLightPresets() {
   if (window.LightPresets) return Promise.resolve(true);
   if (lightLoad) return lightLoad;
-  lightLoad = loadBackendScripts(RACE_FILES, [], { strict: true, transientRetry: false }).catch(() => false).then(() => {
-    lightLoad = null;
-    lightFailed = !window.LightPresets;
-    if (lightFailed) { Log.warn("game", "the lighting presets did not load — the next race start asks again"); return false; }
-    deps.applyLightTuneIfReady();
-    return true;
-  }).catch(() => false);
+  lightLoad = loadBackendScripts(RACE_FILES, [], { strict: true, transientRetry: false })
+    .catch((e) => {
+      Log.warn("game", "the lighting presets load rejected: " + (e && e.message));
+      return false;
+    })
+    .then(() => {
+      lightLoad = null;
+      lightFailed = !window.LightPresets;
+      if (lightFailed) { Log.warn("game", "the lighting presets did not load — the next race start asks again"); return false; }
+      try { deps.applyLightTuneIfReady(); }
+      catch (e) { Log.warn("game", "applyLightTuneIfReady threw: " + (e && e.message)); }
+      return true;
+    });
   return lightLoad;
 }
 // THE GARAGE'S BLENDER TABLES (GarageData): asked for at idle, on garage entry,
@@ -1070,7 +1081,10 @@ function ensureGarageData() {
   ensureSavesData();   // the GARAGE FILE row rides the same doors (setup-sheet reads garageRow synchronously)
   if (garageLoad) return garageLoad;
   if (!GARAGE_FILES.length || (garageReady() && !garageRetry)) return Promise.resolve(garageReady());
-  return (garageLoad = loadBackendScripts(GARAGE_FILES, [], { strict: true }).catch(() => false).then((ok) => {
+  return (garageLoad = loadBackendScripts(GARAGE_FILES, [], { strict: true }).catch((e) => {
+    Log.warn("game", "the garage tables load rejected: " + (e && e.message));
+    return false;
+  }).then((ok) => {
     garageRetry = !ok;
     garageLoad = null;
     if (!garageReady()) Log.warn("game", "retry garage tables");
@@ -1086,7 +1100,10 @@ function ensureSavesData() {
   const files = ApexRoster.LAZY_SAVES_DATA || [];
   if (savesReady() || !files.length) return Promise.resolve(savesReady());
   if (savesLoad) return savesLoad;
-  savesLoad = loadBackendScripts(files, ApexRoster.LAZY_SAVES_DATA_EDGES || [], { strict: true }).catch(() => false).then(() => {
+  savesLoad = loadBackendScripts(files, ApexRoster.LAZY_SAVES_DATA_EDGES || [], { strict: true }).catch((e) => {
+    Log.warn("game", "the saves-and-data load rejected: " + (e && e.message));
+    return false;
+  }).then(() => {
     savesLoad = null;
     if (!savesReady()) Log.warn("game", "the saves-and-data bundle did not load — the next ask retries");
     return savesReady();

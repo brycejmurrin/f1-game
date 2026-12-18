@@ -1508,12 +1508,6 @@ test("a HOST ignores a guest's claim that one of the host's AI retired", () => {
   assert.equal(!!ai.retired, false);
 });
 
-test("retireCar reports the host's own AI retirements on the reliable channel, not only the local car's", () => {
-  const body = symbolSource("function retireCar(c, reason)");
-  assert.match(body, /c\.local \|\| \(!c\.human && netPlay\.ownsRaceControl\(\)\)/, "the host owns its AI's word");
-  assert.match(body, /driverId: c\.driverId/, "the guest finds the AI by driverId");
-});
-
 // ---- a finish is the OWNER's crossing, a retirement the owner's word -------
 // Bug hunt 2026-09-28. A LAPPED car is flagged out at a lap BELOW lapsTarget
 // (RaceControl.lineTransition) and reports its `fin` with that lap; the

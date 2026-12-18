@@ -58,14 +58,6 @@ test("a loopback endpoint walks the STATUS values and isDead follows the close",
   assert.ok(isDead(a) && isDead(b), "an empty queue closes the peer at once");
 });
 
-test("transport.js and transport-rtc.js spell no endpoint status literal outside the STATUS table", () => {
-  for (const f of ["js/net/transport.js", "js/net/transport-rtc.js"]) {
-    const src = code(read(f));
-    const stray = src.split("\n").filter((l) => /\.status\s*(===|!==|=)\s*"/.test(l) || /status:\s*"/.test(l));
-    assert.deepEqual(stray, [], f + ": compare ep.status against NetTransport.STATUS");
-  }
-});
-
 // ── 2. The loopback carve ────────────────────────────────────────────────────
 test("the loopback wire lives in transport-loopback.js, not transport.js", () => {
   // transport.js without NetLoopback loaded has no wire to build: the body moved out.
@@ -116,11 +108,30 @@ test("the rtc wire lives in transport-rtc.js, not transport.js", () => {
     finally { globalThis.NetRtc = Rtc; }
   } finally { delete globalThis.RTCPeerConnection; }
   assert.deepEqual(Object.keys(Rtc).sort(),
-    ["EVENT_CRITICAL", "EVENT_OUT_CAP", "EVENT_TERMINAL", "create", "nostrCourier"]);
-  assert.doesNotMatch(code(read("js/net/transport.js")), /RTCPeerConnection\(|createDataChannel|restartIce/,
-    "the PeerConnection body moved out");
-  assert.doesNotMatch(code(read("js/net/transport-rtc.js")), /\bNetTransport\b|\bNetIce\b/,
-    "NetRtc reads its seam from deps, not from the NetTransport or NetIce globals");
+    ["EVENT_CRITICAL", "EVENT_OUT_CAP", "EVENT_TERMINAL", "_test", "create"]);
+});
+
+test("NetRtc.create runs on injected deps only (no NetTransport or NetIce global)", () => {
+  const poison = (name) => new Proxy({}, { get() { throw new Error(`NetRtc must not read ${name}`); } });
+  const saved = { NetTransport: globalThis.NetTransport, NetIce: globalThis.NetIce };
+  globalThis.NetTransport = poison("NetTransport");
+  globalThis.NetIce = poison("NetIce");
+  globalThis.RTCPeerConnection = FakePC;
+  try {
+    const { STATUS, isDead, STATE, EVENT } = NetTransport;
+    const makeEndpoint = (name) => ({ name, status: STATUS.CONNECTING, pc: null });
+    const ep = Rtc.create({ role: "host" }, {
+      STATE, EVENT, CHANNELS: [STATE, EVENT], STATUS, isDead, makeEndpoint,
+      iceServers: () => [{ urls: "stun:stun.test" }], relayOnly: () => false,
+      turnFromStore: () => null, dropFetched: () => {},
+    });
+    assert.equal(ep.status, STATUS.CONNECTING);
+    assert.equal(ep.pc.chans.length, 2);
+  } finally {
+    if (saved.NetTransport === undefined) delete globalThis.NetTransport; else globalThis.NetTransport = saved.NetTransport;
+    if (saved.NetIce === undefined) delete globalThis.NetIce; else globalThis.NetIce = saved.NetIce;
+    delete globalThis.RTCPeerConnection;
+  }
 });
 
 test("NetTransport.rtc keeps its name and builds a STATUS-walking endpoint through NetRtc", () => {

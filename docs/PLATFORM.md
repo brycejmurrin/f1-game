@@ -101,7 +101,7 @@ preview sheet (`js/share/share-card-chips.js`) that draws first and shares on a 
 a `NotAllowedError` there keeps the sheet open and asks for one more tap, and SAVE IMAGE is always
 offered. Every card stays at scale 1 (at most 1080×1350, about 1.5 Mpx: far under Safari's canvas area
 cap) and its canvas is zeroed after export; an export over 1.5 MB is re-encoded once as JPEG and
-otherwise refused with a message (`ShareCard.MAX_BYTES`). `canShare({ files })` is tested before
+otherwise refused with a message (1.5 MB budget). `canShare({ files })` is tested before
 every share, since PNG is only "usually" shareable; where it is false (desktop Firefox) SHARE is
 hidden and SAVE IMAGE downloads the file.
 

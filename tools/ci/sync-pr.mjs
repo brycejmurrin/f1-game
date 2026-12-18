@@ -12,6 +12,8 @@
 //   node tools/ci/sync-pr.mjs <branch> --resume --from=<stage>   # re-verify the kept sync-pr-<branch>
 //   node tools/ci/sync-pr.mjs <branch> --leave-conflict          # on real conflicts: hand back the merge in progress on <branch>
 //   node tools/ci/sync-pr.mjs --resolve=ours|theirs|union <path>…  # on a merge in progress: every hunk of <path> takes that side, then git add
+//   node tools/ci/sync-pr.mjs --show-hand [<path>…]                # on a merge in progress: both sides of each HAND hunk + the one cure command
+//   node tools/ci/sync-pr.mjs --take-tip <path>…                   # on a merge in progress: the tip's file where the branch only re-wrapped it
 //   node tools/ci/sync-pr.mjs <branch> --stop                    # stop that branch's running sync (whole process tree; no pkill -f)
 //   node tools/ci/sync-pr.mjs <branch> --override-train          # sync a car of an open train/ PR (orchestrator only; exit 7 without it)
 //   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores) (0 = refuse at once)
@@ -60,7 +62,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH, plan, preflight, mergeDeployTip, gateNodeSuites, touchedCircuits, changedPaths, cureableConflicts, commitMerge, installIfLockMoved, regenerateDerived } from "./deploy.mjs";
-import { planConflictCures, cureReport, rewriteCitations, resolveText, RESOLVE_MODES, DECISIONS } from "./lib/conflict-hunks.mjs";
+import { planConflictCures, cureReport, rewriteCitations, resolveText, parseConflicts, RESOLVE_MODES, DECISIONS } from "./lib/conflict-hunks.mjs";
 import { plan as nodePlan } from "./node-plan.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { localMergeGenCheck } from "./merge-gate.mjs";
@@ -221,7 +223,7 @@ export function runStages(stages, { from = null, run = runStage } = {}) {
   return { ok: true };
 }
 
-export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load", "--resolve", "--override-train"];
+export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load", "--resolve", "--override-train", "--show-hand", "--take-tip"];
 /** sync-pr's exit when <branch> is a car of an open train/ PR (#13464). */
 export const ABOARD_EXIT = 7;
 function usage() { console.log(USAGE); }
@@ -246,6 +248,10 @@ export const USAGE = [
     "            rows renumbered past the tip's, generated blocks/docs taken from the tip and regenerated; else HAND <path>",
     "  --resolve=ours|theirs|union <path>…  (no <branch>) on a merge in progress, every hunk of each path takes the",
     "            branch's side, the tip's, or both (tip's lines first), then git add — instead of a hand python heredoc",
+    "  --show-hand [<path>…]  (no <branch>) on a merge in progress, print each HAND hunk's branch and tip sides and the",
+    "            one cure command for the file (default: every unmerged path); writes nothing",
+    "  --take-tip <path>…  (no <branch>) on a merge in progress, take the tip's whole file where the branch's own change",
+    "            to it only re-wrapped lines (same words as the merge base), then git add; refuses a word change",
     "  --resume  re-verify the kept sync-pr-<branch> (no fetch, no merge); --from=<stage> starts at that stage",
     "  --override-train  sync although <branch> is a car of an open train/ PR (orchestrator only; exit 7 without it:",
     "            `ABOARD #<n> train #<t>: wait for it to merge or close` — a push mid-train drops the car and stales the train)",
@@ -570,6 +576,73 @@ export function resolvePaths(mode, paths, { readGit = git, cwd = ROOT, report = 
   return code;
 }
 
+/** THE HAND HUNK, SHOWN (retro K5, #13552). #13445 cured a re-wrapped HAND file with a hand python re.sub and a hand
+ *  merge commit. --show-hand prints both sides and the cure; --take-tip is that cure for a branch that only re-wrapped. */
+const words = (t) => String(t).split(/\s+/).filter(Boolean).join(" ");
+/** Did `ours` change only line breaks and spacing of `base`? Pure. */
+export const onlyRewrapped = (base, ours) => base != null && ours != null && base !== ours && words(base) === words(ours);
+
+/** The --show-hand lines for one conflicted file's work-tree `text`; `rewrap` = the branch only re-wrapped it
+ *  (onlyRewrapped of its stage-1 and stage-2 blobs). → { lines } or { error }. Pure. */
+export function handLines(f, text, { rewrap = false } = {}) {
+  const parsed = parseConflicts(text);
+  if (parsed.error) return { error: parsed.error };
+  const hunks = parsed.parts.filter((p) => !p.text);
+  if (!hunks.length) return { error: `no conflict markers left (resolved already?); to start this file over: git checkout --merge --conflict=diff3 -- ${f}` };
+  const lines = [];
+  hunks.forEach((h, k) => {
+    const bw = h.base && words(h.base.join("\n")) === words(h.ours.join("\n"));
+    lines.push(`HAND ${f} hunk ${k + 1}/${hunks.length} line ${h.line}${bw ? " (branch side: re-wrap only)" : ""}`);
+    lines.push("  branch (ours):", ...h.ours.map((l) => `  < ${l}`));
+    if (h.base) lines.push("  base:", ...h.base.map((l) => `  | ${l}`));
+    lines.push("  tip (theirs):", ...h.theirs.map((l) => `  > ${l}`));
+  });
+  lines.push(rewrap
+    ? `cure ${f}: node tools/ci/sync-pr.mjs --take-tip ${f}   (the branch only re-wrapped it)`
+    : `cure ${f}: edit the hunk(s) above, then git add -- ${f}   (the branch changed words; a whole side: --resolve=ours|theirs|union ${f})`);
+  return { lines };
+}
+
+const stageBlob = (readGit, n, f) => { const r = readGit(["show", `:${n}:${f}`], { trim: false }); return r.code === 0 ? r.out : null; };
+const needMerge = (readGit, report, what) => {
+  if (readGit(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code === 0) return true;
+  report(`${what} needs a merge in progress (sync-pr <branch> --leave-conflict hands one back)`); return false;
+};
+
+/** --show-hand [<path>…]: read-only. → exit code. */
+export function showHand(paths, { readGit = git, cwd = ROOT, report = log } = {}) {
+  if (!needMerge(readGit, report, "--show-hand")) return 3;
+  const list = paths.length ? paths : readGit(["diff", "--name-only", "--diff-filter=U"]).out.split("\n").filter(Boolean);
+  if (!list.length) { report("no unmerged path: git commit --no-edit (timeout 300000)"); return 0; }
+  let code = 0;
+  for (const f of list) {
+    const p = path.join(cwd, f);
+    if (!isPlainFile(p)) { report(`${f}: no such regular file in the work tree`); code = 1; continue; }
+    const r = handLines(f, fs.readFileSync(p, "utf8"), { rewrap: onlyRewrapped(stageBlob(readGit, 1, f), stageBlob(readGit, 2, f)) });
+    if (r.error) { report(`${f}: ${r.error}`); code = 1; continue; }
+    r.lines.forEach((l) => report(l));
+  }
+  return code;
+}
+
+/** --take-tip <path>…: the tip's (stage 3) file for each path whose branch side (stage 2) only re-wrapped the base
+ *  (stage 1), then git add; a word change is refused with --show-hand. → exit code. */
+export function takeTip(paths, { readGit = git, cwd = ROOT, report = log } = {}) {
+  if (!paths.length) { report("--take-tip needs at least one <path>"); return 2; }
+  if (!needMerge(readGit, report, "--take-tip")) return 3;
+  let code = 0;
+  for (const f of paths) {
+    const [base, ours, tip] = [1, 2, 3].map((n) => stageBlob(readGit, n, f));
+    if (tip == null || ours == null) { report(`${f}: not an unmerged content conflict (no stage 2/3); see git status`); code = 1; continue; }
+    if (!onlyRewrapped(base, ours)) { report(`${f}: the branch changed words, not only line breaks — refused; see node tools/ci/sync-pr.mjs --show-hand ${f}`); code = 1; continue; }
+    fs.writeFileSync(path.join(cwd, f), tip);
+    must(readGit(["add", "--", f]), `stage ${f}`);
+    report(`${f}: took the tip's file (the branch only re-wrapped it); staged`);
+  }
+  if (!code) report("then: git commit --no-edit (timeout 300000) once no path is unmerged (git diff --name-only --diff-filter=U)");
+  return code;
+}
+
 /** The ABOARD refusal for `branch` from ONE open-pulls read (sync-step readAboard) → { code, line } | null (sync on).
  *  An unreadable list refuses too (exit 3). `override` (--override-train, orchestrator only) skips the read. */
 export function trainCheck(branch, { override = false, request = null, report = log } = {}) {
@@ -584,6 +657,8 @@ export function trainCheck(branch, { override = false, request = null, report = 
 export async function main() {
   if (flag("--help") || flag("-h")) { usage(); return 0; }
   if (opt("--resolve") !== null) return resolvePaths(opt("--resolve"), argv.filter((a) => !a.startsWith("-")));
+  if (flag("--show-hand")) return showHand(argv.filter((a) => !a.startsWith("-")));
+  if (flag("--take-tip")) return takeTip(argv.filter((a) => !a.startsWith("-")));
   if (!branch) { usage(); return 1; }
   const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--override-train"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
   if (unknown || argv.filter((a) => !a.startsWith("-")).length !== 1) throw new Error(`Invalid arguments${unknown ? ": " + unknown : ""}`);
@@ -734,7 +809,7 @@ export async function main() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   strictFlags(argv, KNOWN_FLAGS, USAGE);
   // A PID 1 that never reaps (Codex: `tail`): the merge + verify stages run under tools/env/with-subreaper.py.
-  if (!["--help", "-h", "--plan", "--stop"].some((f) => argv.includes(f)) && opt("--resolve") === null) await ensureSubreaper("sync-pr");
+  if (!["--help", "-h", "--plan", "--stop", "--show-hand", "--take-tip"].some((f) => argv.includes(f)) && opt("--resolve") === null) await ensureSubreaper("sync-pr");
   try { const r = main(); if (r && typeof r.then === "function") r.then((c) => process.exit(c), (e) => { log("ERROR " + e.message); process.exit(1); }); else process.exit(r); }
   catch (e) { log("ERROR " + (e && e.message ? e.message : e)); process.exit(1); }
 }
