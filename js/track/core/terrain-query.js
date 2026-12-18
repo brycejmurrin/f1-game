@@ -23,8 +23,13 @@ const TrackTerrainQuery = (function () {
   });
   const attachGrid = (m, g) => {
     if (m.terrPos !== g.pos.length || m.terrIdx !== g.idx.length) return null;
-    const { terrPos, terrIdx, ...rest } = m;
-    return Object.assign({}, rest, { geo: g });
+    // Fresh typed copies on a hit (line.js copyOut): the worker posts _terrGrid
+    // with transferables — sharing the memo row's buffers would neuter the cache.
+    return {
+      mnx: m.mnx, mnz: m.mnz, mxx: m.mxx, mxz: m.mxz, nx: m.nx, nz: m.nz, cell: m.cell,
+      start: new Int32Array(m.start), list: new Uint32Array(m.list), lo: new Float64Array(m.lo),
+      geo: g,
+    };
   };
   // 8 m cells (~14 triangles each, 50 at 24 m) as a flat, transferable CSR
   // (start/list; build-worker.js posts it). lo[k]: a floor under every height
