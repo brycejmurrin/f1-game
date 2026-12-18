@@ -6,6 +6,11 @@
 `(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: one layout pin asserting the race-tab portrait block keeps sticky replay actions and hides pit-duel.
 `(tree) assertPinsAll` 11512 → **11513** (+1). Deliberate raise past the absorb: same `#13412` `data-hub-layout` pin.
 Fragment: `ratchets.d/cursor--data-hub-watch-drive-portrait-080c.json`.
+## 2026-12-18 — PR #<n> (cursor/cursor-agent-overrides-60d3): PR1 #13524 mirror contract + path-index tests in cursor-agents.test.mjs
+
+`(tree) assertPins` 8887 → **8893** (+6). Deliberate raise past the absorb: two tests in `cursor-agents.test.mjs` pin the five `.cursor/agents/` Composer 2.5 overrides against `.claude/agents/` and `path-index.mdc` `alwaysApply: true`.
+`(tree) assertPinsAll` 11522 → **11528** (+6). Deliberate raise past the absorb: the same `#13524` PR1 mirror contract suite.
+Fragment: `ratchets.d/cursor--cursor-agent-overrides-60d3.json`.
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
