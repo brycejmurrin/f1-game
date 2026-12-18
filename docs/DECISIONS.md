@@ -7,7 +7,7 @@ quoting him; the quote lives here once (docs/plans/2026-11-03-agent-surface-rese
 §4.9). A later decision that replaces an earlier one gets its own row and the
 old row's `superseded by` names it; rows are never deleted or renumbered.
 
-**Ids.** D-001…D-090 are the numbered block and stay as they are. Every new row
+**Ids.** D-001…D-092 are the numbered block and stay as they are. Every new row
 takes `D-#<issue>`: the issue its PR closes or refs, or the PR's own number
 when it has no issue (issues and PRs share one counter, so the id cannot
 collide). A second decision on one issue is `D-#<issue>b`, then `c`. Append the
@@ -16,7 +16,7 @@ next number (R10 E1, #13426: one D-087 dirtied 7 `land` PRs and a train).
 `sync-pr` moves a branch's pre-rule numbered row that clashes to `D-#<issue>`
 and rewrites the branch's own citations.
 `tests/unit/knowledge-retention.test.mjs` checks that every id cited anywhere
-exists here, that ids are unique, that no numbered id passes D-090, and that each row's
+exists here, that ids are unique, that no numbered id passes D-092, and that each row's
 `related files` exist. A related file is where the decision lands or is enforced;
 it need not quote the id (the column was `cited by` until 2026-11-09, when 23 of
 30 rows listed files that never mention their id).
