@@ -363,13 +363,24 @@ test.describe("__apex.physState()", () => {
 
   test("exposes combined-slip traction circle fields", async ({ page }) => {
     await loadParked(page);
-    const ps = await page.evaluate(() => window.__apex.physState());
+    // Coast at speed first, so axEstSm settles at the coast-drag decel and axFrac bills it: what countdown frames
+    // before park() did in tip sweep 50249801697 (axFrac 0.1 on a parked car). park() must clear it.
+    const before = await page.evaluate(() => {
+      window.__apex.clearInput();   // coast: no pedal
+      window.__apex.jump(0.1, 60, 0);
+      for (let i = 0; i < 30; i++) window.__apex.step(1 / 60);
+      return window.__apex.physState();
+    });
+    expect(before.axEstSm).toBeLessThan(-1);
+    const ps = await page.evaluate(() => { window.__apex.park(0.1); return window.__apex.physState(); });
     expect(typeof ps.axEstSm).toBe("number");
     expect(typeof ps.axFrac).toBe("number");
     expect(typeof ps.slipFactor).toBe("number");
     // at rest: no longitudinal load, so full lateral grip available
-    expect(ps.axFrac).toBeCloseTo(0, 1);
-    expect(ps.slipFactor).toBeCloseTo(1, 1);
+    expect(ps.speed).toBe(0);
+    expect(ps.axEstSm).toBe(0);
+    expect(ps.axFrac).toBe(0);
+    expect(ps.slipFactor).toBe(1);
   });
 
   test("slipFactor drops when braking hard", async ({ page }) => {

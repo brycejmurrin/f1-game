@@ -587,6 +587,35 @@ test("introBudgetLeft reaches 0 after the soft budget elapses", () => {
   assert.equal(P.snapshot().budgetLeftMs, 0);
 });
 
+test("intro budget uses the hardware ceiling when softwareRaster is false", () => {
+  let t = 10;
+  const P = load({ performance: { now: () => t }, PerfGov: { softwareRaster: () => false } });
+  P.begin("race");
+  assert.equal(P.introBudgetLeft(), 120000);
+  assert.equal(P.snapshot().budgetMs, 120000);
+  t = 50010;
+  assert.equal(P.introBudgetLeft(), 70000);
+});
+
+test("re-arming after a software race picks the hardware intro budget", () => {
+  let t = 0;
+  let soft = true;
+  const P = load({
+    performance: { now: () => t },
+    PerfGov: { softwareRaster: () => soft },
+  });
+  P.begin("softRace");
+  assert.equal(P.snapshot().budgetMs, 45000);
+  t = 50000;
+  assert.equal(P.introBudgetLeft(), 0);
+  soft = false;
+  P.begin("hardRace");
+  assert.equal(P.snapshot().budgetMs, 120000);
+  assert.equal(P.introBudgetLeft(), 120000);
+  t = 60000;
+  assert.equal(P.introBudgetLeft(), 110000);
+});
+
 test("successful completion waits for presentation even when no handoff exists", async () => {
   const h = profileSessionHarness(), a = h.start("success"); await a.entered;
   h.P.afterPresent(h.idle, { warming: () => false });

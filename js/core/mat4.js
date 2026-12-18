@@ -166,6 +166,6 @@ const V3 = (function () {
     out[2] = z / length;
     return out;
   }
-  return { norm, rolledUpTo };
+  return Object.freeze({ norm, rolledUpTo });
 })();
 Object.freeze(M4);
