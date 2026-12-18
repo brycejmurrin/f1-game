@@ -54,9 +54,11 @@ test("desktop entry points replace an older stage before deriving the app versio
   // Stand in for copying the entire game: publish a new, HEAD-stamped stage.
   fs.writeFileSync(path.join(desktop, "fixture-stage.cjs"), `
     const fs = require('node:fs');
-    const { repoHead } = require('./lib/site.cjs');
+    const { repoHead, recordCleanStage } = require('./lib/site.cjs');
+    const head = repoHead('..');
     fs.writeFileSync('dist-site/version.json', '{"build":4242}');
-    fs.writeFileSync('dist-site/index.html', '<meta name="apex-sha" content="' + repoHead('..') + '">');
+    fs.writeFileSync('dist-site/index.html', '<meta name="apex-sha" content="' + head + '">');
+    recordCleanStage('dist-site', head);
   `);
   const env = { ...cleanEnv() };
   delete env.APEX_SITE_DIR;

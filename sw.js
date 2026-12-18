@@ -597,13 +597,14 @@ async function matchPreferCurrent(req, accept, found) {
   }
   try {
     // A different worker may have created a new generation since the order was
-    // memoised. A rejected legacy entry can mask that new hit in an all-cache lookup.
-    if (!accept) return await caches.match(req);
+    // memoised: walk only the names the loop above did not try (#13091 R5; an
+    // all-cache caches.match re-searched every one of them), and a rejected legacy
+    // entry can mask that new hit in an all-cache lookup.
     for (const name of await caches.keys()) {
       if (ordered.includes(name)) continue;
       let hit;
       try { hit = await caches.match(req, { cacheName: name }); } catch (_) { continue; }
-      if (hit && await accept(hit)) return hit;
+      if (hit && (!accept || await accept(hit))) return hit;
     }
   } catch (_) { /* cache unavailable: let the caller use the network */ }
 }

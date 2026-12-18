@@ -20,6 +20,8 @@ test("the MCP-facing entry points answer without touching a browser or a network
     { cmd: process.execPath, args: [tool("mcp-cli.mjs"), "--help"], want: /probe/ },
     { cmd: process.execPath, args: [tool("mcp-cli.mjs"), "probe", "--dry-run"], want: /new_page/ },
     { cmd: "python3", args: [tool("probe-mcp.py"), "help"], want: /chrome_/ },
+    { cmd: "python3", args: [tool("probe-mcp.py"), "--help"], want: /chrome_/ },
+    { cmd: "python3", args: [tool("probe-mcp.py"), "-h"], want: /chrome_/ },
     { cmd: "bash", args: [tool("apex-tools-mcp.sh"), "help"], want: /apex_/ },
     { cmd: "bash", args: [tool("apex-tools-mcp.sh"), "help"], want: /smoke/ },
     { cmd: process.execPath, args: [tool("mcp-smoke.mjs"), "--help"], want: /Never wraps test-bg/ },

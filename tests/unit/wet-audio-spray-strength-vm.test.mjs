@@ -95,6 +95,39 @@ test("dry laps: engine flag stays false, no spray, and two dry runs are bit-iden
   assert.deepEqual(A, B, "dry probes are deterministic and untouched by the wet reads");
 });
 
+// #13172 m2: the engine note's PITCH and GEAR hand-off (game.js: revFrac from player.rpm, player.gear →
+// GameAudio.setEngine a[0], a[4]). Before this the file read only a[5].wet. Breaks this must catch: a
+// constant revFrac, or 0 passed as the gear.
+test("engine note: revFrac climbs with speed within a gear, drops at each upshift, and the gear is the car's", async () => {
+  road.mean = 0; road.wetAt = () => 0;
+  await setup(); clock = 0;
+  const rows = [];
+  g.sandbox.GameAudio.setEngine = (...a) => { const p = g.G.player; rows.push({ rev: a[0], gear: a[4], carGear: p.gear, v: p.speed }); };
+  g.apex.jump(0.02, 8, 0);
+  frames(400);
+  assert.ok(rows.length > 300, "setEngine fed every frame: " + rows.length);
+  const bad = rows.filter((r) => r.gear !== r.carGear);
+  assert.equal(bad.length, 0, "a[4] is player.gear: " + JSON.stringify(bad.slice(0, 3)));
+  let ups = 0, climbs = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i];
+    assert.ok(b.rev >= 0 && b.rev <= 1, "revFrac stays in 0..1: " + b.rev);
+    if (b.gear === a.gear + 1) {
+      ups++;
+      assert.ok(b.rev < a.rev - 0.15, `revFrac drops at the ${a.gear}->${b.gear} upshift: ${a.rev} -> ${b.rev}`);
+    } else if (b.gear === a.gear && b.v > a.v + 1e-6) {
+      climbs++;
+      assert.ok(b.rev >= a.rev - 1e-9, `revFrac climbs with speed in gear ${b.gear}: ${a.rev} -> ${b.rev}`);
+    }
+  }
+  assert.ok(ups >= 3, "the run crossed at least three upshifts: " + ups);
+  assert.ok(climbs > 200, "most frames accelerate within a gear: " + climbs);
+  const gears = new Set(rows.map((r) => r.gear));
+  assert.ok(gears.size >= 4 && !gears.has(0), "real gears reach the note: " + [...gears]);
+  const rev = rows.map((r) => r.rev);
+  assert.ok(Math.max(...rev) - Math.min(...rev) > 0.3, "the note's pitch moves");
+});
+
 // #7252 member 3: the grid-idle engine (count state) and the replay-scrub feed (paused branch) take the same
 // car-local rule as setEngine. Split wetness: a soaked lap mean (≥ 0.25) over a dry surface under the player.
 test("grid idle and replay scrub engine wet follow the surface under the car, not the lap mean", async () => {

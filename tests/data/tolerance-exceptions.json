@@ -266,6 +266,12 @@
       "reason": "#12965 helmet parts: the lid aero census moves 160 -> 286 (chin bar, HANS anchors, tear-offs, visor peak, endplates); the bound is the measured 286, re-measured by the tool (this test), decision A (PR #12968 comment 7797536728)."
     },
     {
+      "file": "tests/specs/steering.spec.js",
+      "line": "expect(storedDefault).toBe(0);",
+      "removed": true,
+      "reason": "#13158 m5: GameStore.store.get(\"raceLine\", 0) answers with the caller's own 0 once forgetStored drops the key, so the assertion read back the test's default and proved nothing; the live assist read from the sim stays asserted (PR #13243)."
+    },
+    {
       "file": "tests/unit/lazy-bundles-prefetch.test.mjs",
       "line": "assert.equal(await done, true);",
       "removed": true,
@@ -378,6 +384,30 @@
       "line": "assert.doesNotMatch(SRC, /rl === 0 \\? \"off\" : rl >= 5 \\? \"full\" : \"corner\"/);",
       "removed": true,
       "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.match(fn, /let answerInFlight = false/);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.ok(lock > 0 && arm > lock && seen > arm && wait > seen, \"lock, then record, then await\");",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.ok(fn.indexOf(\"answerInFlight = false;\", wait) > wait);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
+    },
+    {
+      "file": "tests/unit/lobby-answer-flight.test.mjs",
+      "line": "assert.match(fn, /answersSeen\\.delete\\(answer\\)/);",
+      "removed": true,
+      "reason": "#13170 m1: source scan of the answerInFlight lock replaced by the behaviour test \"#13170 m1: two different answers must not both enter acceptAnswer\" in tests/unit/net-lobby-lifecycle.test.mjs (real lobby; dropping the lock turns it red), with real host/joiner pairing over a fake relay in tests/unit/net-lobby-rendezvous.test.mjs (m4)"
     }
   ]
 }
