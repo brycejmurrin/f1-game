@@ -102,16 +102,73 @@ export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "bat
  *  `lane:*` on an issue is a host reservation, so the Claude orchestrator never launches it (#10803; labels.md). Pure. */
 export const laneReserved = (i) => labelsOf(i).map((l) => /^lane:([a-z]+)$/.exec(l)?.[1]).find((h) => h && h !== "claude") || null;
 
+/** Game-ship paths before fleet tooling in launch order (#13309 A3 / #13316). */
+export const GAME_PATH = /^(?:js|css)\/|^index\.html$|^sw\.js$/;
+const ROW_SEV_RE = /\bsev:(high|med|low)\b/;
+const SEV_RANK = { high: 3, med: 2, low: 1 };
+
+/** The `sev:high|med|low` on one issue body, else null. Pure. */
+export function rowSev(body) {
+  const m = ROW_SEV_RE.exec(String(body || "").replace(/<!--[\s\S]*?-->/g, ""));
+  return m ? m[1] : null;
+}
+
+/** Backticked repo paths named in a body (first token of each). Pure. */
+export function pathsInBody(body) {
+  const out = [];
+  for (const m of String(body || "").matchAll(/`([^`]+)`/g)) {
+    const p = m[1].replace(/^\.\//, "").split(/[\s,;(]+/)[0];
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/** Whether any named path is game code (js/, css/, index.html, sw.js). Pure. */
+export function touchesGame(body) {
+  return pathsInBody(body).some((p) => GAME_PATH.test(p));
+}
+
+/** The highest member `sev` rank on a batch, or this issue's own `sev`, else 0. Pure given `byNum`. */
+export function launchSevRank(issue, byNum) {
+  if (has(issue, "batch")) {
+    let max = 0;
+    for (const n of batchMembers(issue.body)) max = Math.max(max, SEV_RANK[rowSev(byNum.get(n)?.body)] || 0);
+    return max;
+  }
+  return SEV_RANK[rowSev(issue.body)] || 0;
+}
+
+/** Game before tooling: the batch issue plus every member body. Pure given `byNum`. */
+export function launchTouchesGame(issue, byNum) {
+  const bodies = [issue.body];
+  if (has(issue, "batch")) for (const n of batchMembers(issue.body)) bodies.push(byNum.get(n)?.body);
+  return bodies.some((b) => touchesGame(b));
+}
+
+const launchSortKey = (issue, byNum) => [
+  has(issue, "priority") ? 1 : 0,
+  launchSevRank(issue, byNum),
+  launchTouchesGame(issue, byNum) ? 1 : 0,
+  -(Date.parse(issue.created_at || "") || Number(issue.number) || 0),
+];
+
 /** The `ready` issues one worker launch each would take (the launch rule, skill `dispatcher`). `issues` and
- *  `prs` are the OPEN ones. Pure. */
+ *  `prs` are the OPEN ones. Sorted: `priority`, highest member `sev`, game paths before tooling, oldest first (#13316).
+ *  Pure. */
 export function launchableReady(issues, prs, repo = REPO) {
   const member = new Set();
   for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
   // `Refs #n` counts too: open-pr writes it for a batch member, whose PR closes nothing (#10649 1).
   const closed = new Set(prs.flatMap((p) => linkedIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
-  return issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
+  const byNum = new Map(issues.map((i) => [Number(i.number), i]));
+  const list = issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
     && !laneReserved(i) && !member.has(Number(i.number)) && !taken(i));
+  return list.sort((a, b) => {
+    const ka = launchSortKey(a, byNum), kb = launchSortKey(b, byNum);
+    for (let i = 0; i < ka.length; i++) { const d = kb[i] - ka[i]; if (d) return d; }
+    return Number(a.number) - Number(b.number);
+  });
 }
 
 function claudeSession(owner) {
