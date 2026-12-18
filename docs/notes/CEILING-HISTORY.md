@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
+
+`css/data.css lines` 1686 → **1719** (+33). Deliberate raise past the absorb: nested `#13412` portrait rules that compact the session picker, hide pit-duel chrome, sticky-pin replay actions, and tighten drive/watch cards on the race tab only.
+`(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: one layout pin asserting the race-tab portrait block keeps sticky replay actions and hides pit-duel.
+`(tree) assertPinsAll` 11512 → **11513** (+1). Deliberate raise past the absorb: same `#13412` `data-hub-layout` pin.
+Fragment: `ratchets.d/cursor--data-hub-watch-drive-portrait-080c.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
