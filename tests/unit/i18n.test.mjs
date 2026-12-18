@@ -293,6 +293,16 @@ test("an empty English default survives repeated non-en applies (#10716 C3)", ()
   assert.equal(el.textContent, "", "back to en renders the empty English default");
 });
 
+test("I18n.set does not persist a well-formed language the build does not ship", async () => {
+  const ctx = loadI18n();
+  const { I18n, GameStore } = ctx;
+  I18n._resetForTest();
+  GameStore.store.set("lang", "en");
+  await I18n.set("xx-YY");
+  assert.equal(GameStore.store.get("lang", null), "en");
+  assert.equal(I18n.lang(), "en");
+});
+
 test("I18n.set runs I18nDom.apply exactly once (#10716 C6)", async () => {
   let passes = 0;   // each I18nDom.apply() is one full-document querySelectorAll
   const ctx = loadI18n({
