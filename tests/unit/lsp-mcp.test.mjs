@@ -480,8 +480,8 @@ test("lsp-hint.py (PostToolUse) names the apex-lsp call after a symbol search, a
   assert.ok(settings.PostToolUse.some(g => g.matcher === "Grep|Bash" && g.hooks.some(x => x.command.includes("lsp-hint.py"))), "registered PostToolUse Grep|Bash");
   assert.ok(!settings.PreToolUse.some(g => g.hooks.some(x => x.command.includes("lsp-hint.py"))), "never a PreToolUse guard: those block on failure");
   assert.equal(h.permissionDecision, undefined, "advisory: never decides the permission");
-  assert.match(h.additionalContext, /lsp_references \{symbol: "Tracks\.curvature"\}/);
-  assert.match(run({ tool_name: "Grep", tool_input: { pattern: "function\\s+forTeam" } }).additionalContext, /lsp_definition \{symbol: "forTeam"\}/);
+  assert.match(h.additionalContext, /lsp \{op: "references", symbol: "Tracks\.curvature"\}/);
+  assert.match(run({ tool_name: "Grep", tool_input: { pattern: "function\\s+forTeam" } }).additionalContext, /lsp \{op: "definition", symbol: "forTeam"\}/);
   assert.match(run({ tool_name: "Bash", tool_input: { command: "grep -rn \"Liveries\\.forTeam\" js | head" } }).additionalContext, /Liveries\.forTeam/);
   for (const quiet of [{ tool_name: "Grep", tool_input: { pattern: "TODO: fix" } }, { tool_name: "Grep", tool_input: { pattern: "wrapS" } },
     { tool_name: "Grep", tool_input: { pattern: "GameHud", path: "css" } }, { tool_name: "Bash", tool_input: { command: "git status" } }])
@@ -558,7 +558,7 @@ test("lsp-hint.py: builtins and lowercase heads stay quiet; option values are no
 
 // #6469 (Bryce's decision: A+B, 2026-11-25): code-hunter searched mostly with compound Bash (128 of 159 calls), and
 // only the first grep of a command was read. Every segment counts now; inside a subagent the hint names the exact call.
-test("lsp-hint.py: every segment of a compound command is read; a subagent gets the exact lsp_references call", () => {
+test("lsp-hint.py: every segment of a compound command is read; a subagent gets the exact lsp {op} call", () => {
   const hook = path.join(ROOT, ".claude/hooks/lsp-hint.py");
   const ctx = (command, extra = {}) => {
     const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, ...extra }), encoding: "utf8", env: { ...cleanEnv(), APEX_LSP_HINT: "" } });
@@ -567,14 +567,14 @@ test("lsp-hint.py: every segment of a compound command is read; a subagent gets 
   const sub = { agent_id: "a1", agent_type: "code-hunter" };
   // The named symbols, and (in a subagent) the exact MCP calls the line spells out.
   const named = (t) => t && t.slice(t.indexOf("`") + 1, t.indexOf("`", t.indexOf("`") + 1));
-  const calls = (t) => [...(t || "").matchAll(/mcp__apex-lsp__(lsp_\w+) \{symbol: "([^"]+)"\}/g)].map((m) => m[1] + " " + m[2]);
+  const calls = (t) => [...(t || "").matchAll(/mcp__apex-lsp__lsp \{op: "(\w+)", symbol: "([^"]+)"\}/g)].map((m) => m[1] + " " + m[2]);
   assert.deepEqual([
     named(ctx('grep -rn "TODO" docs; grep -rn GameHud js')),
     named(ctx("grep -n TURN x.txt && grep -rn GameHud js/ui | head")),
     named(ctx('ls js && grep -rn "foo bar" tools; rg -n Tracks.curvature js')),
   ], ["GameHud", "GameHud", "Tracks.curvature"], "a symbol grep after a text grep, after a grep outside js/, in the third segment");
   const both = ctx('cd /w && grep -rn GameHud js | head && grep -rn "function forTeam" js', sub);
-  assert.deepEqual(calls(both), ["lsp_references GameHud", "lsp_definition forTeam"], "subagent: one exact call per symbol");
+  assert.deepEqual(calls(both), ["references GameHud", "definition forTeam"], "subagent: one exact call per symbol");
   assert.equal(both.includes("`tools used:`"), true, "names the report line the call counts toward");
   assert.deepEqual(calls(ctx("grep -rn GameHud js")), [], "the main session keeps the short hint");
   for (const quiet of ["ps aux | grep Chrome; git log | grep Merge", 'grep -rn "the race" js/ui && grep -n TURN /root/x.txt', "cd js && ls | head"])
@@ -711,12 +711,45 @@ test("scoped supplemental reference patterns skip out-of-scope file analysis", (
   assert.deepEqual(reads, ["fixtures/in.js"]);
 });
 
+test("outline paging counts member rows only — section headers do not eat limit", async () => {
+  const lsp = new Lsp();
+  lsp.prepare = async () => {};
+  lsp.repeatedIifeDecl = () => [];
+  const rows = [
+    "Symbol  :2  IIFE module: 1 exported, 0 internal",
+    ...Array.from({ length: 14 }, (_, i) => `  [export] fn${i + 1}  function  :${i + 1}`),
+  ];
+  lsp.outlineRows = async () => ({ file: "mod.js", rows });
+  const pageLines = async (offset, limit) => {
+    const result = await callTool(lsp, "lsp_outline", { file: "mod.js", offset, limit });
+    assert.equal(result.isError, false);
+    return result.content[0].text.split("\n");
+  };
+  const first = await pageLines(0, 8);
+  assert.equal(first[0], "mod.js");
+  assert.equal(first[1], rows[0]);
+  assert.equal(first.filter(l => l.startsWith("  [export]")).length, 8);
+  assert.equal(first.at(-1), "… 6 more rows (offset: 8)");
+  const second = await pageLines(8, 8);
+  assert.equal(second.filter(l => l.startsWith("  [export]")).length, 6);
+  assert.equal(second.at(-1)?.startsWith("…"), false);
+  const seen = new Set();
+  for (let offset = 0; offset < 14;) {
+    const lines = await pageLines(offset, 8);
+    for (const line of lines) if (line.startsWith("  [export]")) seen.add(line);
+    const footer = lines.at(-1);
+    const m = footer?.match(/^… (\d+) more rows \(offset: (\d+)\)$/);
+    offset = m ? Number(m[2]) : 14;
+  }
+  assert.equal(seen.size, 14);
+});
+
 test("repeated declarations page across raw sections without inner page footers", async () => {
   const lsp = new Lsp();
   lsp.prepare = async () => {};
   lsp.repeatedIifeDecl = () => [{ file: "stub.js" }, { file: "stub.js" }, { file: "active.js" }];
   lsp.outlineRows = async ({ file }) => ({
-    file, rows: file === "stub.js" ? Array.from({ length: 2001 }, (_, i) => `member ${i + 1}`) : ["active member"],
+    file, rows: file === "stub.js" ? Array.from({ length: 2001 }, (_, i) => `  member ${i + 1}`) : ["active.js", "  active member"],
   });
   const ask = async (offset, limit) => {
     const result = await callTool(lsp, "lsp_outline", { symbol: "Audio", offset, limit });
@@ -724,9 +757,9 @@ test("repeated declarations page across raw sections without inner page footers"
     return result.content[0].text.split("\n");
   };
   const heading = "multiple declarations of Audio; runtime load order may determine the implementation";
-  assert.deepEqual(await ask(2000, 2), [heading, "member 2000", "member 2001", "… 2 more rows (offset: 2002)"]);
-  assert.deepEqual(await ask(2002, 2), [heading, "active.js", "active member"]);
-  assert.deepEqual(await ask(2004, 2), [heading, "offset 2004 is past the last of 2004 rows"]);
+  assert.deepEqual(await ask(1999, 2), [heading, "  member 2000", "  member 2001", "… 1 more rows (offset: 2001)"]);
+  assert.deepEqual(await ask(2001, 2), [heading, "active.js", "  active member"]);
+  assert.deepEqual(await ask(2002, 2), [heading, "offset 2002 is past the last of 2002 rows"]);
 });
 
 test("scoped supplemental caller scans and fallback hints stay inside the requested path", async () => {

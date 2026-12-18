@@ -620,6 +620,11 @@ test("tools/list stays compact and apex_help returns the full text it shortens",
     for (const [k, v] of Object.entries({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true })) {
       assert.notEqual(t.annotations?.[k], v, `${t.name} drops default ${k}`);
     }
+    if (t.name === "apex_capture") {
+      const cam = t.inputSchema.properties.cam;
+      assert.ok(!cam.enum && /track_frame\|track_survey: park\|eye\|orbit\|cinematic\|trackside/.test(cam.description ?? ""),
+        "apex_capture.cam is per-mode, not a merged HUD enum (#13145)");
+    }
   }
   // apex_shot_survey is an unlisted route since #11184; its compact form is still what includeRoutes publishes.
   const short = out.find((m) => m.id === 4).result.tools.find((t) => t.name === "apex_shot_survey");

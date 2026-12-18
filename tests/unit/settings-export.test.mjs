@@ -2840,6 +2840,8 @@ test("#5992: SAVE ALL SETTINGS carries the progress section and LOAD merges it",
   const file = a.collect("all");
   assert.deepEqual(Object.keys(file.progress).sort(), ["circuitMastery", "pitTaught"]);
   assert.match(file.excluded, /progress section/);
+  assert.match(file.excluded, /time-trial medals/);
+  assert.match(file.excluded, /LEARN medals/);
   const b = withProgress({});
   const r = b.loadSettings(JSON.parse(JSON.stringify(file)));
   assert.equal(r.ok, true); assert.equal(r.rejectedProgress, 0);

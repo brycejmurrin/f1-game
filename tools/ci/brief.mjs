@@ -3,7 +3,7 @@
 //
 //   node tools/ci/brief.mjs watch <pr>   # the one `WATCH #<pr> <head7> …` line for the PR sentinel
 //   node tools/ci/brief.mjs render --spec <spec.json> --comment <issue> [--dry-run] [render's flags]   (#12906: post the brief as ONE comment on a lane:codex issue; --dry-run prints it)
-//   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report "<a> | <b>"] [--prompt-out <file>] [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] [--oversize <why>] [--no-wait]
 //   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
 //   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
 //   node tools/ci/brief.mjs spec --planner --issue <n> [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <list_sessions.json>] [--no-dup]
@@ -29,6 +29,10 @@
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+100k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
+//   rows: [ids] (else the `(X1)` tags in task; #13441 B2: render refuses firstTurnK + rows × context.rowK past the role's
+//   budget, the k its fitted STOP AT resolves to, printing the split into specs that fit; --oversize "<why>" overrides),
+//   dependsOn: [<pr>] (#13441 B3: render prints WAIT #<pr> and exits 2 while a named PR is open and unmerged, --no-wait
+//   overrides; `spec --issue` copies a body's `dependsOn: #<pr>` line; ready-sweep lists that unit as WAITING),
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
@@ -107,7 +111,9 @@
 // sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
-// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
+// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
+// `= brief claimed`) an issue another owner claimed: a live `claims` comment, or a `claimed` label with no claim
+// comment (retro R9 C5, #13401); `launch`/`render` run the same check. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
 // (`children:true` misses a rotated predecessor's workers, #8019).
 //
 // `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
@@ -146,7 +152,8 @@ import { api as ghApi } from "./github-api.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
-import { closingIssues } from "./lib/gh-rows.mjs";
+import { closingIssues, getAll } from "./lib/gh-rows.mjs";
+import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
@@ -155,9 +162,10 @@ import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
+import { dependsOnIn } from "./ready-sweep.mjs";
 import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -171,6 +179,9 @@ export const messageTarget = (account) => {
   const a = String(account || "").trim();
   return /^[\w.-]+$/.test(a) ? `the session \`node tools/ci/brief.mjs send orchestrator --account ${a} "<msg>"\` prints` : MESSAGE_TARGET;
 };
+/** Retro R9 D1 (#13401): two children lost their reports to `@parent` after the orchestrator that launched them was
+ *  archived ("parent send_message failed x2: session inactive"). Every report line names the send route and says so. */
+export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
@@ -275,6 +286,44 @@ export function fitStopAt(s, ctx = contextCaps()) {
   const k = stopAtK(s.stopAt, firstK);
   if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
+}
+/** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
+export const ROW_TAG_RE = /\(([A-Za-z]{1,2}\d{1,2}[a-z]?)\)/g;
+export function specRows(s) {
+  if (Array.isArray(s?.rows)) return s.rows.map(String);
+  return [...new Set([...String(s?.task || "").matchAll(ROW_TAG_RE)].map((m) => m[1]))];
+}
+/** The context a spec's rows cost against its role's budget (#13441 B2): firstTurnK + rows × rowK (fleet-roles.json
+ *  `context.rowK`) against the k its fitted STOP AT resolves to (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
+ *  null, not judged). `fits` is how many rows one spec of this role holds; `split` the rows chunked to fit. Pure. */
+export function sizeSpec(s, ctx = contextCaps()) {
+  const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
+  if (!rows.length || !(rowK > 0)) return null;
+  const firstK = ctx.firstTurnK?.[role] ?? 100, stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, firstK);
+  if (budgetK == null) return null;
+  const needK = firstK + rows.length * rowK, fits = Math.max(1, Math.floor((budgetK - firstK) / rowK));
+  const split = [];
+  for (let i = 0; i < rows.length; i += fits) split.push(rows.slice(i, i + fits));
+  return { role, rows, rowK, firstK, needK, budgetK, stopAt, fits, over: needK > budgetK, split };
+}
+/** The refusal line for an over-budget spec, else null. Pure. */
+export function oversizeRefusal(z) {
+  if (!z?.over) return null;
+  return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k first turn = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
+}
+/** #13441 B3: a spec's `dependsOn` PR numbers (numbers or "#n"). Pure. */
+export const specDeps = (s) => (Array.isArray(s?.dependsOn) ? s.dependsOn.map((x) => Number(String(x).replace(/^#/, ""))) : []);
+/** The WAIT lines for the named PRs still open (`read(n)` → the pulls/<n> JSON, or { error }); `error` when one is unreadable. */
+export function depWaits(s, read) {
+  const wait = [], notes = [];
+  for (const n of specDeps(s)) {
+    const r = read(n);
+    if (r?.error || !r?.json) return { error: `#${n}: ${r?.error || "unread"}`, wait, notes };
+    if (r.json.merged_at) continue;
+    if (r.json.state === "open") wait.push(`WAIT #${n} — open and unmerged: launch once it merges (or render --no-wait)`);
+    else notes.push(`dependsOn #${n} closed unmerged: what it carried will not land; re-plan the spec`);
+  }
+  return { wait, notes };
 }
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
@@ -544,7 +593,7 @@ export function predictSteps(owned = [], { attended = false, expand = {} } = {})
 }
 
 /** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
-export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report", "skills"]);
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report", "skills", "rows"]);
 /** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
  *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
 export function specShapeProblems(s) {
@@ -556,6 +605,7 @@ export function specShapeProblems(s) {
     else if (s[k].some((x) => typeof x !== "string")) p.push(`${k} must be a list of strings (an item is not a string)`);
   }
   if (s.tip != null && (typeof s.tip !== "object" || Array.isArray(s.tip))) p.push('tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }');
+  if (s.dependsOn != null && (!Array.isArray(s.dependsOn) || s.dependsOn.some((x) => !/^#?\d{1,7}$/.test(String(x))))) p.push('dependsOn must be a list of PR numbers: "dependsOn": [13437]');
   return p;
 }
 
@@ -698,7 +748,16 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => !isShepherd(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
+/** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
+ *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
+export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
+export const ownsJs = (s) => (s.owned || []).some((p) => /^js\//.test(String(p)));
+export const countFirst = (s) => {
+  if (isShepherd(s) || isSentinel(s)) return false;
+  const role = String(s.role || "");
+  if (NO_SYMBOL_ROLE_RE.test(role)) return ownsJs(s);
+  return /hunt|review|audit|verif/i.test(role) || (s.readOnly === true && ownsJs(s));
+};
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -781,6 +840,8 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     ...(s.grant ? [`ASK (Bryce's grant, ${s.grant.at}): "${s.grant.words}"`] : []),
     `TASK: ${s.task}${isHunter(s) && !String(s.task).includes(DUP_SEARCH_RULE) ? ` Owner check: ${DUP_SEARCH_RULE}.` : ""}`,
+    ...(Array.isArray(s.rows) && s.rows.length ? [`ROWS: ${s.rows.join(", ")} (push at each finished row)`] : []),
+    ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — sync onto each once it merges (sync-pr.mjs); never copy its change`] : []),
     ...(countFirst(s) ? [countFirstLine(s)] : []),
     ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
@@ -801,7 +862,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `STOP AT: ${fitStopAt(s).stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
@@ -835,7 +896,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
+    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -1001,7 +1062,20 @@ export function fetchMerged(number, { api = ghApi } = {}) {
     pulls.push(...(r.json || []));
     if ((r.json || []).length < 100) break;
   }
-  return { createdAt: issue.json?.created_at || "", pulls };
+  return { createdAt: issue.json?.created_at || "", labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
+}
+/** The batch member a rendered ISSUE spec is for (`m2 of batch #n …`, specFromIssue), else null. Pure. */
+export const specMember = (s) => /^(m\d+) of batch #\d+/.exec(String(s?.task || ""))?.[1] ?? null;
+/** Retro R9 C5 (#13401): two launches landed on issues another host had claimed first. null when issue `number` may be
+ *  launched, else the refusal line: a live `claims` comment that blocks (open-pr claimState: releases, scoped member
+ *  claims, claims voided by a merged PR and `(launching claude)` hops do not), or a `claimed` label with no claim
+ *  comment at all (ask its owner first). `merged`: numbers of merged PRs. Pure. */
+export function claimRefusal({ number, labels = [], comments = [], merged = new Set(), member = null }) {
+  const n = Number(number);
+  const st = claimState(comments, n, { merged, mergedTags: new Set(), member, owner: "claude:brief-launch" });
+  if (st.blocking) return `= brief claimed — ISSUE ${n}${member ? ` ${member}` : ""}: claimed by ${st.blocking.owner} ${st.blocking.url}; do not launch (message that owner, or wait for its release comment)`;
+  if (labels.includes("claimed") && !st.live.length && !st.released.length) return `= brief claimed — ISSUE ${n}: the \`claimed\` label stands with no claims comment; do not launch (find its owner, or clear the label with evidence first)`;
+  return null;
 }
 
 /** A saved list_sessions result: an array, or { data | sessions: [...] }. */
@@ -1137,7 +1211,7 @@ export function blockTriggers(blocks, { hours = REAP_BLOCK_HOURS } = {}) {
   return [...out.values()];
 }
 
-function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false }) {
+function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false, member = null }) {
   let sessions = [];
   if (sessionsFile) {
     try { sessions = readSessions(sessionsFile); } catch (e) { log(`= brief cannot-judge — ${sessionsFile}: ${e.message}`); return 3; }
@@ -1150,6 +1224,10 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   if (kind === "ISSUE") {
     const m = fetchMerged(number, { api });
     if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    let comments;
+    try { comments = getAll(api, `issues/${number}/comments`); } catch (e) { log(`= brief cannot-judge — claims on #${number}: ${e.message}`); return 3; }
+    const claimed = claimRefusal({ number, labels: m.labels, comments, member, merged: new Set(m.pulls.filter((p) => p?.merged_at).map((p) => p.number)) });
+    if (claimed) { log(claimed); return 1; }
     merged = mergedRefs({ number, pulls: m.pulls, createdAt: m.createdAt });
     merged.forEach((x) => log(x));
     if (merged.length && !allowMerged) { log(`= brief duplicate — ${address(kind, number)}: ${merged.length} merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)`); return 1; }
@@ -1421,6 +1499,8 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
         log(`note: #${n} is a hunt staging issue: brief.mjs ${cmd} --planner --issue ${n}`);
     }
     if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
+    const deps = dependsOnIn(issue.json?.body);
+    if (deps.length) { r.spec.dependsOn = deps; r.notes.push(`dependsOn ${deps.map((d) => `#${d}`).join(", ")} from the body: render WAITs while one is open`); }
     r.spec = proposeModel(r.spec, roleEnv(envRoleOf(r.spec)));
     const routed = withDomainSkills(r.spec);
     r.spec = routed.spec;
@@ -1560,7 +1640,7 @@ export function launchArgs(spec, title, rendered, { account = "", roles } = {}) 
  *  MESSAGE lines, which bypassed `lint`): `--grant <words> --grant-at <time|now>` (the ASK line for a launch under
  *  Bryce's standing grant), `--stop <text>` (STOP AND TELL ME), `--stop-at start+<N>k` (STOP AT) and
  *  `--report "<a> | <b>"` (the MESSAGE ME moments). Returns { spec } or { error } (a usage error). Pure. */
-export const RENDER_FLAGS = Object.freeze(["--grant", "--grant-at", "--stop", "--stop-at", "--report"]);
+export const RENDER_FLAGS = Object.freeze(["--grant", "--grant-at", "--stop", "--stop-at", "--report", "--oversize"]);
 export function withRenderFlags(spec, argv) {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return { spec };
   const v = {};
@@ -1575,6 +1655,7 @@ export function withRenderFlags(spec, argv) {
   if (v["--grant"]) out.grant = { words: v["--grant"], at: v["--grant-at"] };
   if (v["--stop"]) out.stopAndTell = v["--stop"];
   if (v["--stop-at"]) out.stopAt = v["--stop-at"];
+  if (v["--oversize"]) out.oversize = v["--oversize"];
   if (v["--report"]) out.report = v["--report"].split("|").map((x) => x.trim()).filter(Boolean);
   return { spec: out };
 }
@@ -1601,6 +1682,17 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const p = specProblems(spec, undefined, { now: now() });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     if (!namesModel(spec, roleEnv(envRoleOf(spec)))) { log(NO_MODEL); return 1; }
+    // #13441 B2: rows × rowK past the role's budget refuses with the split; --oversize "<why>" launches it whole.
+    const size = sizeSpec(spec), oversize = oversizeRefusal(size);
+    if (oversize && !spec.oversize) { log(oversize); return 1; }
+    if (oversize) log(`warning: oversize launch (${size.needK}k > ${size.budgetK}k) on --oversize: ${spec.oversize}`);
+    // #13441 B3: dependsOn — WAIT while a named PR is open and unmerged; --no-wait launches anyway.
+    if (specDeps(spec).length && !rest.includes("--no-wait")) {
+      const d = depWaits(spec, (n) => api(`pulls/${n}`));
+      if (d.error) { log(`= brief cannot-judge — dependsOn ${d.error} (--no-wait launches without the read)`); return 3; }
+      d.notes.forEach((x) => log(`warning: ${x}`));
+      if (d.wait.length) { d.wait.forEach((x) => log(x)); log(`= brief waiting — ${d.wait.length} dependsOn PR(s) still open; ready-sweep lists the unit as WAITING`); return 2; }
+    }
     const attended = rest.includes("--attended");
     if (attended) {
       emit(renderBrief(spec, undefined, { attended }));
@@ -1627,7 +1719,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
-      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
+      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged"), member: specMember(spec) });
       if (code) return code;
     }
     if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {

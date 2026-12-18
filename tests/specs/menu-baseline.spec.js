@@ -23,6 +23,7 @@
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { waitGarageSheet } from "../helpers/garage-sheet.js";
 import { freeBuildOff } from "../helpers/shared-page.js";
+import { waitSheetShapeSettled } from "../helpers/sheetshape-boot.mjs";
 
 const SHAPES = [
   ["phone-landscape", { width: 844, height: 390 }],
@@ -164,7 +165,7 @@ for (const [shapeName, viewport] of SHAPES) {
           await page.mouse.move(0, 0);
           await page.evaluate(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); });
         }
-        await page.waitForTimeout(600);   // let the sheet settle and measure
+        await waitSheetShapeSettled(page);
         if (screenName === "title") {
           // Capture the natural top of the destination scroller. RACE must
           // be visible; later groups can be reached by scrolling.

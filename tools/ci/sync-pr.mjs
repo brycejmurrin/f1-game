@@ -13,6 +13,7 @@
 //   node tools/ci/sync-pr.mjs <branch> --leave-conflict          # on real conflicts: hand back the merge in progress on <branch>
 //   node tools/ci/sync-pr.mjs --resolve=ours|theirs|union <path>…  # on a merge in progress: every hunk of <path> takes that side, then git add
 //   node tools/ci/sync-pr.mjs <branch> --stop                    # stop that branch's running sync (whole process tree; no pkill -f)
+//   node tools/ci/sync-pr.mjs <branch> --override-train          # sync a car of an open train/ PR (orchestrator only; exit 7 without it)
 //   --wait-load=<min>  wait up to N min (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores) (0 = refuse at once)
 //
 // STAGED, TIMED, DIFF-AWARE VERIFY (#2186, 2026-10-15). It ran tooling-fast at
@@ -72,6 +73,8 @@ import { register, release, stop as stopRun } from "../lib/run-pid.mjs";
 import { ensureSubreaper } from "../lib/reaper.mjs";
 import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
+import { readAboard, aboardLine } from "./sync-step.mjs";
+import { createSnapshot } from "../lib/pr-snapshot.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -218,7 +221,9 @@ export function runStages(stages, { from = null, run = runStage } = {}) {
   return { ok: true };
 }
 
-export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load", "--resolve"];
+export const KNOWN_FLAGS = ["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--verify", "--from", "--wait-load", "--resolve", "--override-train"];
+/** sync-pr's exit when <branch> is a car of an open train/ PR (#13464). */
+export const ABOARD_EXIT = 7;
 function usage() { console.log(USAGE); }
 export const USAGE = [
     "usage: node tools/ci/sync-pr.mjs <branch> [--plan] [--push] [--verify=none|fast|full] [--resume [--from=<stage>]]",
@@ -242,6 +247,8 @@ export const USAGE = [
     "  --resolve=ours|theirs|union <path>…  (no <branch>) on a merge in progress, every hunk of each path takes the",
     "            branch's side, the tip's, or both (tip's lines first), then git add — instead of a hand python heredoc",
     "  --resume  re-verify the kept sync-pr-<branch> (no fetch, no merge); --from=<stage> starts at that stage",
+    "  --override-train  sync although <branch> is a car of an open train/ PR (orchestrator only; exit 7 without it:",
+    "            `ABOARD #<n> train #<t>: wait for it to merge or close` — a push mid-train drops the car and stales the train)",
     "  --stop    stop a live sync of <branch> (its registered run); --wait-load=<min> waits up to <min> (default 9, max 590 s) for loadavg < max(2.8, 0.7 x cores), 0 refuses at once",
     "  An unknown --flag prints this usage and exits 2, before any fetch.",
   ].join("\n");
@@ -420,6 +427,12 @@ export function wholeGeneratedDocs(cwd = ROOT) {
   try { return new Set(r.status === 0 ? JSON.parse(r.stdout) : []); } catch { return new Set(); }
 }
 
+/** True only for a regular file: lstat never follows a symlink, so a link to a directory (mode 120000, e.g.
+ *  .agents/skills/<name>) is never read; existsSync + readFileSync threw EISDIR on one (#13469). */
+export function isPlainFile(p) {
+  try { return fs.lstatSync(p).isFile(); } catch { return false; }
+}
+
 /** The conflicted paths of the merge in progress, each with its diff3 text, or text null when it is not a plain
  *  content conflict (modify/delete, binary). */
 export function conflictedFiles(readGit, cwd) {
@@ -427,7 +440,7 @@ export function conflictedFiles(readGit, cwd) {
   return files.map((f) => {
     const stages = new Set(readGit(["ls-files", "-u", "--", f]).out.split("\n").filter(Boolean).map((l) => l.split(/\s+/)[2]));
     const p = path.join(cwd, f);
-    const text = stages.has("2") && stages.has("3") && fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
+    const text = stages.has("2") && stages.has("3") && isPlainFile(p) ? fs.readFileSync(p, "utf8") : null;
     return { path: f, text: text != null && !text.includes("\0") ? text : null };
   });
 }
@@ -451,7 +464,7 @@ export function rewriteBranchCitations(renumbered, { readGit = git, cwd = ROOT, 
   const out = [];
   for (const f of readGit(["diff", "--name-only", mb, branchRef]).out.split("\n").filter(Boolean)) {
     const p = path.join(cwd, f);
-    if (f === DECISIONS || !fs.existsSync(p)) continue;
+    if (f === DECISIONS || !isPlainFile(p)) continue; // a symlink carries no D-id citation (#13469)
     const added = readGit(["diff", "-U0", mb, branchRef, "--", f], { trim: false }).out.split("\n")
       .filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
     const r = rewriteCitations(fs.readFileSync(p, "utf8"), added, renumbered);
@@ -546,7 +559,7 @@ export function resolvePaths(mode, paths, { readGit = git, cwd = ROOT, report = 
   let code = 0;
   for (const f of paths) {
     const p = path.join(cwd, f);
-    const r = fs.existsSync(p) ? resolveText(fs.readFileSync(p, "utf8"), mode, f) : { error: "no such file in the work tree" };
+    const r = isPlainFile(p) ? resolveText(fs.readFileSync(p, "utf8"), mode, f) : { error: "no such regular file in the work tree (missing, a directory or a symlink)" };
     if (r.error) { report(`${f}: ${r.error}`); code = 1; continue; }
     if (!r.hunks) { report(`${f}: no conflict markers left (resolved already?); to start this file over: git checkout --merge --conflict=diff3 -- ${f}`); code = 1; continue; }
     fs.writeFileSync(p, r.text);
@@ -557,11 +570,22 @@ export function resolvePaths(mode, paths, { readGit = git, cwd = ROOT, report = 
   return code;
 }
 
+/** The ABOARD refusal for `branch` from ONE open-pulls read (sync-step readAboard) → { code, line } | null (sync on).
+ *  An unreadable list refuses too (exit 3). `override` (--override-train, orchestrator only) skips the read. */
+export function trainCheck(branch, { override = false, request = null, report = log } = {}) {
+  if (override) { report("WARNING: --override-train: the open-train check is skipped (orchestrator only)"); return null; }
+  const snap = request ? null : createSnapshot();
+  const a = readAboard(request || snap.get, { branch });
+  snap?.save();
+  if (a.error) return { code: 3, line: `REFUSED: ${a.error}; cannot tell whether ${branch} rides an open train — re-run (exit 3)` };
+  return a.aboard ? { code: ABOARD_EXIT, line: `REFUSED: ${aboardLine(a.aboard)} (exit ${ABOARD_EXIT}; orchestrator only: --override-train)` } : null;
+}
+
 export async function main() {
   if (flag("--help") || flag("-h")) { usage(); return 0; }
   if (opt("--resolve") !== null) return resolvePaths(opt("--resolve"), argv.filter((a) => !a.startsWith("-")));
   if (!branch) { usage(); return 1; }
-  const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
+  const unknown = argv.find((a) => a.startsWith("-") && !["--plan", "--push", "--resume", "--force-clean-behind", "--onto-red-tip", "--leave-conflict", "--stop", "--override-train"].includes(a) && !/^--(verify|from|wait-load)=/.test(a));
   if (unknown || argv.filter((a) => !a.startsWith("-")).length !== 1) throw new Error(`Invalid arguments${unknown ? ": " + unknown : ""}`);
   if (flag("--plan") && flag("--push")) throw new Error("--plan cannot be combined with --push");
   let verify = opt("--verify") ?? "fast";
@@ -575,6 +599,9 @@ export async function main() {
   if (flag("--stop")) {
     return stopRun(lockName).then((r) => { log(r.state === "stopped" ? `stopped pid ${r.pid} (${r.killed} processes)` : r.state === "stale" ? `the registered sync (pid ${r.pid}) is already gone` : `no registered sync for ${branch}`); return 0; });
   }
+  // #13464: never sync a car of an open train, on any host: its push drops the car and can stale the whole train.
+  const train = trainCheck(branch, { override: flag("--override-train") });
+  if (train) { log(train.line); return train.code; }
   const waitMin = loadWaitMinutes(opt("--wait-load"));
   const lock = register(lockName);
   if (!lock.ok) { log(`REFUSED: another sync of ${branch} is running here (pid ${lock.pid}); wait, or stop it with: node tools/ci/sync-pr.mjs ${branch} --stop`); return 3; }

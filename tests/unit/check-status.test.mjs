@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gateStatus, ciLine, newestRun, runVerdict, shape } from "../../tools/ci/check-status.mjs";
+import { gateStatus, ciLine, newestRun, runVerdict, shape, liveVerdict } from "../../tools/ci/check-status.mjs";
 
 test("gateStatus takes the newest gate context, with its age and the STALE flag", () => {
   const now = Date.parse("2026-12-02T00:20:00Z");
@@ -66,4 +66,28 @@ test("shape's gate line carries the age, and STALE only on an open PR", () => {
     "gate: pending 1h STALE (= merge-gate waiting)");
   assert.equal(shape({ pr: { ...open, state: "closed", merged_at: "2026-12-14T00:00:00Z" }, branch: "b", head: "a", push: "pushed",
     ci: null, gate: { ...gate, state: "success" }, run: null, live: null })[2], "gate: success 1h (= merge-gate waiting)");
+});
+
+test("shape uses pr.head.ref on the PR line and skips push hint when merged (#13040 m1, m2)", () => {
+  const merged = { number: 9, state: "closed", merged_at: "2026-12-17T00:00:00Z", head: { sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ref: "feat/from-pr" } };
+  const lines = shape({ pr: merged, branch: "cursor/wrong-local", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", push: "pushed",
+    ci: null, gate: null, run: null, live: null });
+  assert.equal(lines[0], "PR #9 merged · feat/from-pr");
+  assert.equal(lines.length, 4);
+  assert.ok(!lines.some((l) => l.includes("push or sync first")));
+  const open = { number: 8, draft: false, state: "open", head: { sha: "b".repeat(40), ref: "pr-branch" } };
+  assert.equal(shape({ pr: open, branch: "local-only", head: "a".repeat(40), push: "pushed", ci: null, gate: null, run: null, live: null })[0],
+    "PR #8 ready · pr-branch");
+});
+
+test("liveVerdict falls back to compare when shallow git ancestry is inconclusive (#13040 m3)", () => {
+  const sha = "a".repeat(40), live = "b".repeat(40);
+  const shallowStub = { isAncestor: () => 1, isShallow: true, compare: () => "ahead" };
+  assert.equal(liveVerdict(sha, live, shallowStub), `no (${live.slice(0, 7)})`);
+  assert.equal(liveVerdict(sha, live, { ...shallowStub, compare: () => "behind" }), `yes (${live.slice(0, 7)})`);
+  assert.equal(liveVerdict(sha, live, { isAncestor: () => 0, isShallow: true }), `yes (${live.slice(0, 7)})`);
+  assert.equal(liveVerdict(sha, live, { isAncestor: (a, b) => (a === live && b === sha ? 0 : 1), isShallow: true }),
+    `no (${live.slice(0, 7)})`);
+  assert.match(liveVerdict(sha, live, { isAncestor: () => 128, isShallow: true, compare: () => null }),
+    /^unknown \(bbbbbbb; shallow clone or missing commit: fetch and retry\)$/);
 });
