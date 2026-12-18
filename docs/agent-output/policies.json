@@ -1226,6 +1226,11 @@
       "presentation": "native",
       "preserve": "Shard bounds; expected duration is estimate; all chosen files retained"
     },
+    "tools/ci/auto-sync.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
+    },
     "tools/ci/sync-pr.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",

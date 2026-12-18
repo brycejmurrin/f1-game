@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
+
+`(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
+`(tree) assertPinsAll` 11405 → **11419** (+14). Deliberate raise past the absorb: the same `#13303` auto-sync contract suite.
+Fragment: `ratchets.d/claude--auto-sync-13303.json`.
+
 ## 2026-12-17 — PR #13369 (cursor/settings-export-excluded-13355): #13355 EXCLUDED progress clause names time-trial and LEARN medals
 
 `(tree) assertPins` 8818 → **8820** (+2). Deliberate raise past the absorb: two `assert.match` pins on `file.excluded` for time-trial and LEARN medals in `#5992` settings-export coverage.

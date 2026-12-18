@@ -145,7 +145,9 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.
-   After a train merges: `node tools/ci/needs-sync.mjs --all-land`; each `tip-crossed` or `conflict` line → `SYNC #<n>`
+   After a train merges, `auto-sync.yml` (D-090) syncs each ownerless `land` PR on a real verdict and labels what it
+   cannot `needs-sync`; you are the fallback: `node tools/ci/needs-sync.mjs --all-land`; each `needs-sync`-labelled,
+   `tip-crossed` or `conflict` line → `SYNC #<n>`
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
