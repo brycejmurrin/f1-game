@@ -1006,9 +1006,20 @@ export class Lsp {
   async outline({ file, symbol, all = false, offset = 0, limit = MAX_ROWS, concise = false }, prepare = () => this.prepare()) {
     await prepare();
     const paginate = (heading, rows) => {
-      if (offset > 0 && offset >= rows.length) return `${heading}\noffset ${offset} is past the last of ${rows.length} rows`;
-      const next = offset + limit;
-      return `${heading}\n${rows.slice(offset, next).join("\n")}${rows.length > next ? `\n… ${rows.length - next} more rows (offset: ${next})` : ""}`;
+      const member = r => /^  /.test(r);
+      const memberIdx = rows.map((r, i) => i).filter(i => member(rows[i]));
+      const pageableIdx = memberIdx.length ? memberIdx : rows.map((_, i) => i);
+      const pageable = memberIdx.length ? member : () => true;
+      const total = pageableIdx.length;
+      if (offset > 0 && offset >= total) return `${heading}\noffset ${offset} is past the last of ${total} rows`;
+      const pageIdx = pageableIdx.slice(offset, offset + limit);
+      if (!pageIdx.length) return `${heading}\noffset ${offset} is past the last of ${total} rows`;
+      let start = pageIdx[0];
+      while (start > 0 && !pageable(rows[start - 1])) start--;
+      const end = pageIdx[pageIdx.length - 1];
+      const body = rows.slice(start, end + 1);
+      const shown = pageIdx.length;
+      return `${heading}\n${body.join("\n")}${total > offset + shown ? `\n… ${total - offset - shown} more rows (offset: ${offset + shown})` : ""}`;
     };
     if (symbol && !file) {
       const declarations = this.repeatedIifeDecl(symbol, true);
@@ -1017,7 +1028,7 @@ export class Lsp {
         for (const declaredFile of new Set(declarations.map(d => d.file))) {
           const section = await this.outlineRows({ file: declaredFile, symbol, all, concise });
           rows.push(section.file);
-          for (const row of section.rows) rows.push(row);
+          for (const row of section.rows) if (row !== section.file) rows.push(row);
         }
         return paginate(`multiple declarations of ${symbol}; runtime load order may determine the implementation`, rows);
       }
@@ -2747,8 +2758,9 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
     // B8: a mistyped path (`js/phyics`) filtered every row away and answered "0 references", which reads as dead code.
     if (scope && !fs.existsSync(path.join(lsp.root, scope))) throw Error(`path matches nothing: no file or directory ${scope} in the workspace`);
     const offset = a.offset || 0, limit = a.limit || (batch ? BATCH_MAX_ROWS : MAX_ROWS);
+    const filesHint = a.files === undefined && (name === "lsp_references" || name === "lsp_callers");
     const more = (total, shown) => offset > 0 && offset >= total ? `\noffset ${offset} is past the last of ${total} rows`
-      : total > offset + shown ? `\n… ${total - offset - shown} more (offset: ${offset + shown}${a.files === undefined && name === "lsp_references" ? ", or files: true for per-file counts" : ""})` : "";
+      : total > offset + shown ? `\n… ${total - offset - shown} more (offset: ${offset + shown}${filesHint ? ", or files: true for per-file counts" : ""})` : "";
     let text;
     if (name === "lsp_symbols") {
       await prepare();
@@ -2902,9 +2914,11 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
           const entry = summary.get(g.f) || { uses: 0, functions: 0 };
           entry.uses += g.lines.length; entry.functions++; summary.set(g.f, entry);
         }
+        const fileEntries = [...summary].sort(([a], [b]) => a.localeCompare(b));
         const rendered = a.files
-          ? [...summary].sort(([a], [b]) => a.localeCompare(b)).map(([f, n]) => `${f} ${n.uses} use${n.uses === 1 ? "" : "s"} in ${n.functions} function${n.functions === 1 ? "" : "s"}`).join("\n")
-          : `${rows.slice(offset, offset + limit).join("\n")}${more(rows.length, Math.min(limit, rows.length - offset))}`;
+          ? (offset > 0 && offset >= fileEntries.length ? `offset ${offset} is past the last of ${fileEntries.length} rows`
+            : (page => page.map(([f, n]) => `${f} ${n.uses} use${n.uses === 1 ? "" : "s"} in ${n.functions} function${n.functions === 1 ? "" : "s"}`).join("\n") + more(fileEntries.length, page.length))(fileEntries.slice(offset, offset + limit)))
+          : `${rows.slice(offset, offset + limit).join("\n")}${more(rows.length, Math.min(limit, Math.max(0, rows.length - offset)))}`;
         const calls = [...groups.values()].reduce((n, g) => n + g.calls, 0);
         text = `${locs.length} use${locs.length === 1 ? "" : "s"}${calls !== locs.length ? ` (${calls} call${calls === 1 ? "" : "s"})` : ""} in ${groups.size} function${groups.size === 1 ? "" : "s"} across ${files} file${files === 1 ? "" : "s"} ${head.replace("%SELF%", `query at ${p ? pos(p) : "—"}`)}\n${rendered}`;
       } else {
@@ -2959,7 +2973,10 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
           if (!scopedFactory) notes.push(...lsp.zeroUseNote(a, p, scope));
           else if (!scopedFactory.uses.some(l => inScope(lsp.rel(l.uri), scope))) notes.push(lsp.factoryNote({ ...scopedFactory, uses: [] }));
         }
-        const summary = a.files ? `\n${r.byFile.map(([f, n]) => `${f} ${n}`).join("\n")}` : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
+        const summary = a.files
+          ? (offset > 0 && offset >= r.byFile.length ? `\noffset ${offset} is past the last of ${r.byFile.length} rows`
+            : (page => `\n${page.map(([f, n]) => `${f} ${n}`).join("\n")}${more(r.byFile.length, page.length)}`)(r.byFile.slice(offset, offset + limit)))
+          : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
         const self = isDef && r.total === 1 && p && r.rows[0].startsWith(`${pos(p)} `);
         if (!r.total && a.file && p && !scopedFactory && (!scope || !result?.length)) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
