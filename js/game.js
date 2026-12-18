@@ -104,6 +104,7 @@ const lazyBundles = LazyBundles.create({ photoState,
     jumpStartPenalty = JumpStartPenalty.create(G, {
       autoThrottle, inputOf, launchT0: () => launchT0, soundOn: () => soundOn, isQuali, isTimeTrial,
     });
+    if (typeof AdaptiveAssists !== "undefined") AdaptiveAssists.create(G);
   },
 });
 const { ensureGarageExterior, SCENERY_DIR, sceneryResident, ensureCircuit, ensureScenery, ensureTrackBuild, ensureDataHub, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, wantAgentSurface, loadAgentSurface, bootAgentSurface } = lazyBundles;
@@ -4702,6 +4703,7 @@ function update(dt) {
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
   if (aiLod) aiLod.step(cars, state === "race" && session === "race" && !isPractice() && !netPlay.active(), raceCtl.level, raceT, player, track ? track.total : 0);
   PerfSpans.begin("ai"); raceCtl.stepGrip(true); try { for (let i = 0; i < cars.length; i++) updateCar(cars[i], dt, ranked); } finally { raceCtl.stepGrip(false); } PerfSpans.end("ai");   // per-car step: AI + player
+  if (typeof AdaptiveAssists !== "undefined") AdaptiveAssists.tick();
   pits.stepEnd();
   if (!drills?.active() && jumpStartPenalty.reactWindowOpen()) { // this drill starts with both cars at speed
     for (let i = 0; i < cars.length; i++) jumpStartPenalty.tickReaction(cars[i]);
@@ -6455,6 +6457,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     } else if (c.isPlayer && isTimeTrial()) {
       restartTTRecorders();
     }
+    if (c.isPlayer && typeof AdaptiveAssists !== "undefined") AdaptiveAssists.onLap(c);
     c.incidentInvalidLap = false;   // the new lap starts clean
     // An out-lap that OPENS under the pit limiter stays ineligible for the whole
     // lap (#8162). pitState "out" never re-sets this flag, and Bahrain's line sits
