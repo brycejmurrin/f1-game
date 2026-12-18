@@ -19,6 +19,7 @@ const WakeDrill = (function () {
   const P_SPEED = 0.92, R_SPEED = 0.84;   // fractions of vTop() at the start
   const WIN_IN = 200, WIN_OUT = 250;   // the scored window around the apex, arc metres
   const LEASH_M = 30, SIDE_M = 2.4;   // m: the leash (TOW_RANGE 34 less a margin); past the rival (RaceInsights' SIDE_M)
+  const REPS = 3;            // follows per run: one Curva Grande is ~10 s, three make a drill (#13600)
   const WAKE_HOT = 0.5;      // "in the wake" for the time-in-wake metric
   // Grip retained, %. From 7 VM runs (tests/data/learn-drill-refs.json "wake", pinned by drill-wake-vm.test.mjs):
   // bronze = a centred follow, gold = 2 m (a car-width) to the side, silver = halfway; gold needs a clean run.
@@ -138,9 +139,10 @@ const WakeDrill = (function () {
       id: "wake", lesson: "chassis", title: "Monza Wake Footprint Drill",
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "corner", sample, score, medals: MEDALS,
+      reps: { n: REPS },   // the best follow of the set settles (registry.js reps)
     });
   }
   define();
 
-  return Object.freeze({ define, sample, score, MEDALS, LEAD_M, GAP_M, WIN_IN, WIN_OUT });
+  return Object.freeze({ define, sample, score, MEDALS, LEAD_M, GAP_M, WIN_IN, WIN_OUT, REPS });
 })();

@@ -20,6 +20,7 @@ const TaperDrill = (function () {
   const START_K = 0.42;      // of vTop(): vStd ~30 m/s, below the taper band
   const STORE = 0.25;        // c.energy at the start: 1.0 Apex MJ of ES_MJ 4
   const LIFT_S = 0.3;        // throttle under 90 % this long is a lift
+  const REPS = 5;            // straights per run: one 400 m straight is ~8 s, five make a drill (#13600)
   // Speed-bought tiers (km/h) from 10 VM runs (tests/data/learn-drill-refs.json "taper", the rule in its "rule" field).
   const MEDALS = Object.freeze({ bronze: 14.8, silver: 19.5, gold: 22.4, goldClean: true, allClean: true });   // an unclean run earns none, whatever its value (#11792)
   const MJ = v => (v * (PhysicsConsts.ES_MJ || 4)).toFixed(2);
@@ -158,10 +159,11 @@ const TaperDrill = (function () {
       id: "taper", lesson: "deployment", title: "Monza Taper Hunt",
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "taper", sample, score,
+      reps: { n: REPS },   // one run is REPS presses down the straight; the best settles (registry.js reps)
       medals: MEDALS,
     });
   }
   define();
 
-  return Object.freeze({ define, sample, score, begin, MEDALS, START_M });
+  return Object.freeze({ define, sample, score, begin, MEDALS, START_M, REPS });
 })();
