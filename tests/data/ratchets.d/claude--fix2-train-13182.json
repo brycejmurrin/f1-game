@@ -1,9 +1,4 @@
 {
-  "files": {
-    "css/carsetup.css": {
-      "lines": -3
-    }
-  },
   "tree": {
     "assertPins": 5,
     "assertPinsAll": 5
