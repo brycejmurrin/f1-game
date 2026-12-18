@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { blockScope, nextDepth } from "./lib/roles.mjs";
+import { strictFlags } from "../lib/cli-args.mjs";
 import { BOARD_ISSUE, issueComments, newestRotation } from "./orch-restore.mjs";
 
 /** The lines a successor carries forward unchanged (rotation.md; `launch:` is #13328's "no new launches unless Bryce
@@ -72,14 +73,13 @@ const USAGE = "usage: node tools/ci/orch-successor.mjs [--handoff <comment url>]
   "  prints the standard successor prompt from the newest ```orchestrator block on #" + BOARD_ISSUE + ". Exit 0, 2 usage, 3 read failed or no block.";
 
 export function main(argv, { log = console.log, warn = console.error, get, env = process.env, now = Date.now() } = {}) {
-  const opt = { handoff: "", offline: "", json: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--handoff" || a === "--offline") { opt[a.slice(2)] = argv[++i]; if (!opt[a.slice(2)]) { warn(USAGE); return 2; } }
-    else if (a === "--json") opt.json = true;
-    else if (a === "--help" || a === "-h") { log(USAGE); return 0; }
-    else { warn(`orch-successor: unknown arg ${a}\n${USAGE}`); return 2; }
-  }
+  let code = 0;
+  const f = strictFlags(argv, ["--handoff", "--offline", "--json"], USAGE, { exit: (c) => { code = c; } });
+  if (!f) return code;
+  const opt = { handoff: f.flag("--handoff", ""), offline: f.flag("--offline", ""), json: f.has("--json") };
+  for (const k of ["handoff", "offline"]) if (f.has(`--${k}`) && !opt[k]) { warn(USAGE); return 2; }
+  const stray = argv.find((a, i) => !a.startsWith("-") && !["--handoff", "--offline"].includes(argv[i - 1]));
+  if (stray) { warn(`orch-successor: unexpected argument ${stray}\n${USAGE}`); return 2; }
   let comments;
   try { comments = opt.offline ? JSON.parse(fs.readFileSync(opt.offline, "utf8")) : issueComments(BOARD_ISSUE, { ...(get ? { get } : {}), now }); }
   catch (e) { warn(`orch-successor: ${String(e.message).split("\n")[0]}`); return opt.offline ? 2 : 3; }
