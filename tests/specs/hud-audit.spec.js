@@ -26,9 +26,11 @@ async function startParked(page) {
 // Seed preferences before one boot. These are HUD DOM/canvas checks: headless
 // leaves HUD updates live but skips the unrelated 3D render and rig/mirror warm.
 async function loadWithMode(page, steerMode, manual = false) {
+  // JSON values: store.get parses each key, and a bare `tilt` is a corrupt key it
+  // drops for the default BUTTONS, so every mode used to run as BUTTONS.
   await page.addInitScript(({ sm, m }) => {
-    localStorage.setItem("apex26.steerMode", sm);
-    localStorage.setItem("apex26.manual", m ? "true" : "false");
+    localStorage.setItem("apex26.steerMode", JSON.stringify(sm));
+    localStorage.setItem("apex26.manual", JSON.stringify(!!m));
   }, { sm: steerMode, m: manual });
   await page.goto("/");
   await waitReady(page);
