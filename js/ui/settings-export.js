@@ -243,6 +243,7 @@ const SPEC = [
   { k: "motionBlur", lane: "json", group: "camera", def: 5, src: "js/camera/cam-comfort.js legacy MOTION BLUR notch before #5990 (never drew; inert since blurNotch, kept so old files round-trip)", oneOf: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
   { k: "speedLines", lane: "json", group: "camera", def: 5, src: "js/camera/cam-comfort.js SPEED LINES (1 = off)", oneOf: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
   { k: "cockpitHalo", lane: "raw", group: "camera", def: "fairing", src: "js/camera/cockpit-opts.js HALO_VALUES (\"1\" = standard, \"0\" = off)", oneOf: ["0", "slim", "1", "thick", "fairing", "blade", "titanium", "spine"] },
+  { k: "cockpitPillar", lane: "raw", group: "camera", def: "centre", src: "js/camera/cockpit-opts.js CHOICES.pillar (#13656)", oneOf: ["centre", "v"] },
   { k: "cockpitWheelFinish", lane: "raw", group: "camera", def: "carbon", src: "js/camera/cockpit-finishes.js", oneOf: ["carbon", "livery", "anodised", "suede", "stock"] },
   { k: "cockpitBodyFinish", lane: "raw", group: "camera", def: "livery", src: "js/camera/cockpit-finishes.js", oneOf: ["livery", "gloss", "matte", "satin", "carbon", "brushed", "chrome"] },
   { k: "cockpitHaloFinish", lane: "raw", group: "camera", def: "livery", src: "js/camera/cockpit-finishes.js", oneOf: ["livery", "gloss", "matte", "satin", "carbon", "brushed", "chrome"] },
