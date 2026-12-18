@@ -4704,3 +4704,6 @@ Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
 `(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: source pin that the landscape status cell exposes a PAUSED label while `.sheet-head` stays hidden.
 `(tree) assertPinsAll` 11512 → **11513** (+1). The same assertion in `tests/unit/pause-hud-layout.test.mjs`.
 Fragment: `ratchets.d/cursor--pause-landscape-heading-e211.json`.
+`(tree) assertPins` 8905 → **8909** (+4). Deliberate raise past the absorb: the lane-contract tests pin the brief ADOPT line, the bare ship-pr/send forms and the widened tooling-fast route (`tests/unit/brief-r2.test.mjs` +2, `tests/unit/lane-contract.test.mjs` +1, `tests/unit/tooling-fast-widen.test.mjs` +1; #13433).
+`(tree) assertPinsAll` 11545 → **11550** (+5). The same assertions counted with their non-pin siblings (#13433).
+Fragment: `ratchets.d/claude--r10-lane-contract.json`.
