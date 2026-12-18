@@ -403,6 +403,7 @@ const FULL = [
   "js/ui/hud-skin.js",   // HudSkin: runtime team accent (skinAccent) — for GameHud
   "js/ui/hud-readouts.js",   // gap laps, ERS MJ/state, BB, blue flag, race DELTA trace, spoken HUD — for GameHud
   "js/ui/hud-relative.js",   // opt-in RELATIVE box: road neighbours ±2, gaps, laps up/down — for GameHud
+  "js/ui/hud-rel-energy.js", // rival FULL/OK/LOW energy pip on RELATIVE rows (#13574)
   "js/ui/hud-strategy.js",   // opt-in STRATEGY panel: tyre laps, pit loss, next stop, undercut cue — for GameHud
   "js/camera/cam-groups.js", // CamGroups: ONBOARD / COCKPIT_LAYOUT camera tables (hud-layout + hud.js read at eval)
   "js/ui/hud-layout-pack.js", // HudLayoutPack: phone 150% dock packer (HudLayout destructures it at eval)
@@ -2441,6 +2442,7 @@ const FULL_TIERS = {
     "js/ui/hud-skin.js": "menu",
     "js/ui/hud-readouts.js": "menu",
     "js/ui/hud-relative.js": "menu",
+    "js/ui/hud-rel-energy.js": "menu",
     "js/ui/hud-strategy.js": "menu",
     "js/camera/cam-groups.js": "race",
     "js/ui/hud-layout-pack.js": "menu",
