@@ -3,7 +3,7 @@
 Read when your brief's address is `SYNC <n>` (role `sync`), or a `SYNC #<n>` message arrives. Home of the role skill
 `steward` §Lane points at. Why one standing session (#8584 B1, orchestrator pick issuecomment-7501252378): 60 cold `CONTINUE PR` launches in 12.75 h, most
 of them only to run `sync-pr` on a `land` PR and end; each paid session-start, AGENTS.md, this skill and the PR read
-again. CI syncs first: `auto-sync.yml` (D-090) syncs an ownerless `land` PR on a real `needs-sync` verdict, or labels
+again. CI syncs first: `auto-sync.yml` (`auto-sync.mjs`, D-090) syncs an ownerless `land` PR on a real `needs-sync` verdict, or labels
 it `needs-sync` with one comment naming the verdict and paths; those hand-backs are your queue. The orchestrator first sends `sync #<n>` to the PR's own owner while that session is live; you get the PRs
 whose owner has ended at `land`. One PR at a time keeps the reason for "one PR per worker" (#5847).
 
@@ -29,8 +29,8 @@ The launch brief's PR first, then each `SYNC #<n> — head <sha7> · needs-sync 
 
 ## Hand back
 
-You never fix code. A hand-written conflict outside `js/` that keeps both sides (appended tests, a renumbered
-decision row, a docs line) you resolve in the sync merge commit (`../../check-changes/references/sync-pr.md`; a
+You never fix code. A hand-written conflict outside `js/` that keeps both sides (appended tests, a
+decision row: `sync-pr` moves a clashing pre-rule `D-NNN` to `D-#<issue>`, a docs line) you resolve in the sync merge commit (`../../check-changes/references/sync-pr.md`; a
 `tests/groups.json`-only conflict `sync-pr` merges by key, #9590); Opus is only for a conflict in `js/` (#10551).
 On a `HAND <path>` row, `sync-pr --show-hand <path>` prints both sides and the one cure (`--take-tip` for a re-wrap).
 Send `HANDBACK #<n> <why>` (one line, `node tools/ci/brief.mjs send orchestrator …`; an inactive-session error:
