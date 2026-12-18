@@ -23,6 +23,28 @@ const XrHud = (function () {
   const _vigM = M4.ident();
 
   const clamp = M4.clamp;
+  // Default FWD-seat layout (CockpitOpts.layout): dash plate is wheel-local on the
+  // bulkhead lip, then scaled into car-local. Eye is car-local for the vignette.
+  const LAY_FALLBACK = Object.freeze({ eyeF: -0.08, eyeU: 0.80, wheelY: 0.68, wheelZ: 0.38, wheelS: 0.80 });
+
+  function cockpitLayout() {
+    try {
+      const lay = CockpitOpts.layout();
+      if (lay && Number.isFinite(lay.wheelY) && Number.isFinite(lay.eyeU)) return lay;
+    } catch (err) {
+      if (!(err instanceof ReferenceError)) throw err;
+    }
+    return LAY_FALLBACK;
+  }
+
+  function dashOffset(lay) {
+    const s = Number.isFinite(lay.wheelS) ? lay.wheelS : 0.80;
+    return { x: 0, y: lay.wheelY + 0.075 * s, z: lay.wheelZ + 0.30 * s };
+  }
+
+  function vigOffset(lay) {
+    return { x: 0, y: lay.eyeU, z: lay.eyeF + 0.16 };
+  }
 
   function smooth01(t) {
     return M4.smoothstep(t);
@@ -182,7 +204,7 @@ const XrHud = (function () {
     }
     if (!_hudMeshWheel) _hudMeshWheel = gfx.createTexMesh(quadMesh(0.056, 0.034, -0.036));
     if (!_hudMeshDash) _hudMeshDash = gfx.createTexMesh(quadMesh(0.11, 0.038, 0));
-    if (!_vigMesh) _vigMesh = gfx.createTexMesh(quadMesh(0.42, 0.30, 0));
+    if (!_vigMesh) _vigMesh = gfx.createTexMesh(quadMesh(0.55, 0.40, 0));
     return !!(_hudCtx && _hudMeshWheel && _hudMeshDash);
   }
 
@@ -252,8 +274,10 @@ const XrHud = (function () {
     if (_hudTex && wheelMat && _hudMeshWheel) {
       gfx.drawDecal(_hudMeshWheel, wheelMat, _hudTex, { glow: 0.35 });
     }
+    const lay = cockpitLayout();
     if (_hudTex && dashMat && _hudMeshDash && _dashM) {
-      placeOffset(_dashM, dashMat, 0, -0.02, 0.305);
+      const d = dashOffset(lay);
+      placeOffset(_dashM, dashMat, d.x, d.y, d.z);
       gfx.drawDecal(_hudMeshDash, _dashM, _hudTex, { glow: 0.25 });
     }
 
@@ -265,7 +289,8 @@ const XrHud = (function () {
       _vigKey = vigKey;
     }
     if (vigAmt > 0.01 && _vigTex && dashMat && _vigMesh && _vigM) {
-      placeOffset(_vigM, dashMat, 0, 0.02, 0.16);
+      const v = vigOffset(lay);
+      placeOffset(_vigM, dashMat, v.x, v.y, v.z);
       gfx.drawDecal(_vigMesh, _vigM, _vigTex, { glow: 0 });
     }
     return true;
@@ -280,7 +305,8 @@ const XrHud = (function () {
   return {
     mapHud, vignetteIntensity, presenting, vignetteOn, drawCockpit, reset,
     _test: Object.freeze({
-      paintHud, paintVignette, snapshotFromCar, VIG_MAX, DECEL_FULL, YAW_FULL,
+      paintHud, paintVignette, snapshotFromCar, cockpitLayout, dashOffset, vigOffset,
+      VIG_MAX, DECEL_FULL, YAW_FULL,
     }),
   };
 })();

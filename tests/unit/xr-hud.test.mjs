@@ -11,12 +11,27 @@ import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
-function bootHud(lsSeed) {
+function fakeCanvas() {
+  const ctx2d = {
+    fillStyle: "",
+    font: "",
+    textAlign: "",
+    textBaseline: "",
+    clearRect() {},
+    fillRect() {},
+    fillText() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+  };
+  return { width: 0, height: 0, getContext() { return ctx2d; } };
+}
+
+function bootHud(lsSeed, opts) {
   const ls = makeStorage(lsSeed || {});
+  const withCanvas = !!(opts && opts.canvas);
   const ctx = vm.createContext({
     console, Math, Float32Array,
     localStorage: ls,
-    document: undefined,
+    document: withCanvas ? { createElement: () => fakeCanvas() } : undefined,
   });
   seedLog(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
@@ -78,6 +93,30 @@ test("XR-only activation: drawCockpit is a no-op unless presenting", () => {
   assert.equal(ctx.XrHud.presenting(), true);
   // No canvas in this VM: GPU setup fails closed, still no throw, still XR-gated.
   assert.equal(ctx.XrHud.drawCockpit(gfx, { gear: 4, speed: 40 }, ctx.M4.ident(), ctx.M4.ident(), 0.016, { cars: [{}, {}] }), false);
+});
+
+test("XR presenting draws wheel and dash HUD on the cockpit, vignette at the eye", () => {
+  const { ctx } = bootHud({}, { canvas: true });
+  const mats = [];
+  const gfx = {
+    createTexMesh() { return { id: "m" }; },
+    createTexture() { return { id: "t" }; },
+    drawDecal(_mesh, mat) { mats.push({ y: mat[13], z: mat[14] }); },
+  };
+  ctx.XrBoot = { comfort: () => true };
+  ctx.XROpts._test.setComfortVignette(true);
+  const ident = ctx.M4.ident();
+  assert.equal(ctx.XrHud.drawCockpit(gfx, { gear: 4, speed: 40, yawRateCur: 1.2 }, ident, ident, 0.016, { cars: [{}, {}] }), true);
+  assert.ok(mats.length >= 2, "wheel + dash HUD");
+  const lay = ctx.XrHud._test.cockpitLayout();
+  const dash = ctx.XrHud._test.dashOffset(lay);
+  const vig = ctx.XrHud._test.vigOffset(lay);
+  assert.ok(dash.y > 0.6, "dash HUD sits on the bulkhead, not the tub floor");
+  assert.ok(vig.y > 0.7, "vignette sits at eye height");
+  const dashDraw = mats.find((m) => Math.abs(m.y - dash.y) < 1e-6 && Math.abs(m.z - dash.z) < 1e-6);
+  const vigDraw = mats.find((m) => Math.abs(m.y - vig.y) < 1e-6 && Math.abs(m.z - vig.z) < 1e-6);
+  assert.ok(dashDraw, "dash decal uses cockpit dash offset");
+  assert.ok(vigDraw, "vignette decal uses eye offset");
 });
 
 test("vignette intensity curve grows with deceleration and yaw, zero when off", () => {
