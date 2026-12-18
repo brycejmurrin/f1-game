@@ -12,6 +12,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { bootHudPhone } from "../helpers/hud-phone-fit-boot.mjs";
 
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8")
@@ -23,21 +24,26 @@ const box = (key, role, x, y, w, h, round = false) => ({
   round, cx: x + w / 2, cy: y + h / 2, rr: w / 2, contains: [],
 });
 
-test("fitHud publishes gaps-bottom and tyre-stack for the left/centre columns", () => {
-  assert.match(HUD_JS, /--hud-gaps-b/,
-    "fitHud publishes --hud-gaps-b so the flag clears the broadcast gaps strip");
-  assert.match(HUD_JS, /--hud-tyre-top/,
-    "fitHud publishes --hud-tyre-top when dock-top TYRES would cover the map");
-  assert.match(HUD_JS, /hud-tyre-stack|tyreStack|data-tyre-stack/,
-    "a body marker opts the tyre into the left-column stack (keeps dock anchor otherwise)");
-  assert.match(HUD_JS, /--hud-cluster-y/,
-    "fitHud publishes the bottom-cluster top so the radio card can height-cap above it");
-  assert.match(HUD_JS, /colBot/,
-    "tyre stack anchors from the map/gaps edge (colBot), not a leftBot that already includes TYRES");
-  assert.match(HUD_JS, /--hud-tyre-max-h/,
-    "fitHud caps stacked TYRES above the left dock when the map→pedal gap is short");
-  assert.match(HUD_JS, /announceLaneTick[\s\S]{0,200}?radioPaintedCollapse/,
-    "painted collapse re-runs after announceLaneTick so a lane re-pick cannot undo SPEED/GEAR clearance");
+test("fitHud at 852×393 stacks TYRES so the card clears the pedal column", () => {
+  const h = bootHudPhone({ W: 852, H: 393, scale: 1.5, broadcast: true });
+  const { R, W, H } = h;
+  const by = H - 21 - 236;
+  h.top._rect = R(W / 2 - 150, 8, 300, 54);
+  h.els.minimap._rect = R(57, 8, 110, 110);
+  h.gaps._rect = R(175, 8, 84, 32);
+  h.tyre._rect = R(57, 100, 180, 64);
+  h.dockL._rect = R(47, by, 152, 236);
+  h.dockR._rect = R(W - 47 - 134, by, 134, 236);
+  h.bar._rect = R(47, by, W - 94, 236);
+  for (let i = 0; i < 4; i++) h.refit();
+  assert.ok(h.dom.document.body.classList.contains("hud-tyre-stack"), "phone broadcast fit stacks TYRES under the left column");
+  const tyreTopCss = parseFloat(h.root.style.getPropertyValue("--hud-tyre-top"));
+  assert.ok(Number.isFinite(tyreTopCss) && tyreTopCss > 0, "fit publishes --hud-tyre-top for the stack");
+  const zBot = parseFloat(h.root.style.getPropertyValue("--hud-z-bot")) || 1.5;
+  const tyreH = parseFloat(h.root.style.getPropertyValue("--hud-tyre-max-h")) || 64;
+  const paintedBottom = (tyreTopCss + tyreH) * zBot;
+  assert.ok(paintedBottom <= h.dockL._rect.top - 2,
+    `stacked tyre (${paintedBottom.toFixed(1)}px) must end above the pedal column top (${h.dockL._rect.top})`);
 });
 
 // The REAL radioPaintedCollapse (js/ui/hud-radio-lane.js) over mini-dom rects:
