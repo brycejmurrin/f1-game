@@ -2117,6 +2117,14 @@ async function evictOldestOtherVoice(cache, keepId) {
 function matchFixed(req, cacheName) {
   return caches.match(req, { cacheName }).catch(() => undefined);
 }
+// Two responses carry the same bytes when their ETags match, or, with no ETag on
+// either, their Last-Modified dates do. No validator: assume changed.
+function sameValidator(a, b) {
+  const ea = a.headers.get("etag"), eb = b.headers.get("etag");
+  if (ea || eb) return !!ea && ea === eb;
+  const la = a.headers.get("last-modified"), lb = b.headers.get("last-modified");
+  return !!la && la === lb;
+}
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.
 function packNetworkFirst(event, req, fixedCache, staleFirst) {
@@ -2129,13 +2137,20 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       cacheWrite = (async () => {
         // A forced reload (voice-pack.js after a digest failure) must replace a bad
         // copy that shares the network's ETag (#13064 R10).
+        const unchanged = () => { if (copy.body) copy.body.cancel().catch(() => {}); };
         if (fixedCache && req.cache !== "reload") {
-          const tag = copy.headers.get("etag");
-          const had = tag && await matchFixed(req, fixedCache);
-          if (had && had.headers.get("etag") === tag) return;
+          const had = copy.headers.get("etag") && await matchFixed(req, fixedCache);
+          if (had && sameValidator(had, copy)) return unchanged();
         }
         const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
-        if (!cache) return;
+        if (!cache) return unchanged();
+        // Pack (#13722): the generation this put would land in already holds these
+        // bytes (same ETag / Last-Modified, a 304-backed 200): skip the full-body
+        // put. Only that generation counts; an older one's copy is swept with it.
+        if (!fixedCache && req.cache !== "reload") {
+          const had = await cache.match(req).catch(() => undefined);
+          if (had && sameValidator(had, copy)) return unchanged();
+        }
         // Voice only. Other caches still put once; a quota error there is still
         // swallowed by noteCacheWriteFail, and nothing is evicted. A voice put
         // that still exceeds the quota evicts one other persona and retries
