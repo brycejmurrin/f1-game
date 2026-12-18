@@ -25,7 +25,7 @@ Routes: failed CI → agent `ci-red-triage`; pre-push checks → skill `check-ch
 ## Lane — a launched session
 
 A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `SYNC <n>` (the wave's standing
-sync worker: [`references/sync-worker.md`](references/sync-worker.md)). A read-only TASK session is skill `fleet`'s,
+sync worker: skill `fleet` [`references/sync.md`](../fleet/references/sync.md)). A read-only TASK session is skill `fleet`'s,
 not this skill's.
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
