@@ -2055,29 +2055,31 @@ body[data-density="compact"] #ceremony-podium .sheet-foot { margin-top: calc(var
 }
 
 /* Visual shift / haptic edge cues (#13571): peripheral flashes, never intercept touch. */
-#visual-shift-cues {
-  position: fixed; inset: 0; z-index: 9; pointer-events: none;
+@layer overlays {
+  #visual-shift-cues {
+    position: fixed; inset: 0; z-index: 9; pointer-events: none;
+  }
+  #visual-shift-cues[hidden] { display: none; }
+  #visual-shift-cues .vsc-edge {
+    position: absolute; opacity: 0; transition: opacity 60ms linear;
+    box-shadow: none;
+  }
+  #visual-shift-cues .vsc-left { inset: 0 auto 0 0; width: max(3px, 0.35vw); }
+  #visual-shift-cues .vsc-right { inset: 0 0 0 auto; width: max(3px, 0.35vw); }
+  #visual-shift-cues .vsc-top { inset: 0 0 auto 0; height: max(4px, 0.45vw); }
+  #visual-shift-cues .vsc-bottom { inset: auto 0 0 0; height: max(5px, 0.5vw); }
+  #visual-shift-cues .vsc-edge.vsc-on { opacity: 1; }
+  #visual-shift-cues .vsc-edge[data-cue="upshift"] { background: color-mix(in oklab, #fff 88%, var(--accent, #e10600)); }
+  #visual-shift-cues .vsc-edge[data-cue="shift"] { background: color-mix(in oklab, var(--accent, #e10600) 55%, #fff); }
+  #visual-shift-cues .vsc-edge[data-cue="kerb"] { background: color-mix(in oklab, #8b7355 70%, #000); }
+  #visual-shift-cues .vsc-edge[data-cue="lockup"] { box-shadow: inset 0 0 0 max(1px, 0.12vw) color-mix(in oklab, #ffb020 75%, transparent); background: transparent; }
+  #visual-shift-cues .vsc-edge[data-cue="wall"] { background: color-mix(in oklab, #fff 35%, var(--accent, #e10600)); }
+  #visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="upshift"] { animation: vsc-upshift 80ms ease-out 1; }
+  #visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="shift"] { animation: vsc-shift 1.1s ease-in-out infinite; }
+  #visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="kerb"],
+  #visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="wall"] { animation: vsc-thump 90ms ease-out 1; }
+  #visual-shift-cues.vsc-reduced .vsc-edge.vsc-static { animation: none; opacity: 1; }
+  @keyframes vsc-upshift { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes vsc-thump { 0% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes vsc-shift { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
 }
-#visual-shift-cues[hidden] { display: none; }
-#visual-shift-cues .vsc-edge {
-  position: absolute; opacity: 0; transition: opacity 60ms linear;
-  box-shadow: none;
-}
-#visual-shift-cues .vsc-left { inset: 0 auto 0 0; width: max(3px, 0.35vw); }
-#visual-shift-cues .vsc-right { inset: 0 0 0 auto; width: max(3px, 0.35vw); }
-#visual-shift-cues .vsc-top { inset: 0 0 auto 0; height: max(4px, 0.45vw); }
-#visual-shift-cues .vsc-bottom { inset: auto 0 0 0; height: max(5px, 0.5vw); }
-#visual-shift-cues .vsc-edge.vsc-on { opacity: 1; }
-#visual-shift-cues .vsc-edge[data-cue="upshift"] { background: color-mix(in oklab, #fff 88%, var(--accent, #e10600)); }
-#visual-shift-cues .vsc-edge[data-cue="shift"] { background: color-mix(in oklab, var(--accent, #e10600) 55%, #fff); }
-#visual-shift-cues .vsc-edge[data-cue="kerb"] { background: color-mix(in oklab, #8b7355 70%, #000); }
-#visual-shift-cues .vsc-edge[data-cue="lockup"] { box-shadow: inset 0 0 0 max(1px, 0.12vw) color-mix(in oklab, #ffb020 75%, transparent); background: transparent; }
-#visual-shift-cues .vsc-edge[data-cue="wall"] { background: color-mix(in oklab, #fff 35%, var(--accent, #e10600)); }
-#visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="upshift"] { animation: vsc-upshift 80ms ease-out 1; }
-#visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="shift"] { animation: vsc-shift 1.1s ease-in-out infinite; }
-#visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="kerb"],
-#visual-shift-cues:not(.vsc-reduced) .vsc-edge.vsc-pulse[data-cue="wall"] { animation: vsc-thump 90ms ease-out 1; }
-#visual-shift-cues.vsc-reduced .vsc-edge.vsc-static { animation: none; opacity: 1; }
-@keyframes vsc-upshift { from { opacity: 1; } to { opacity: 0; } }
-@keyframes vsc-thump { 0% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes vsc-shift { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
