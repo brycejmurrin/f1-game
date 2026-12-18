@@ -40,6 +40,25 @@ const TrackSurface = (function () {
     return corners;
   }
 
+  // Curated-turn kerbs (#13751): findCorners(.006) skips gentle turns. Each def.turns apex (racing space) still bare
+  // after the corner pass (`laid`) gets the nearest 0.0015 peak within 60 m, spans capped at 40 m. Surface only.
+  function turnCorners(track, laid) {
+    const turns = track.def && track.def.turns, n = track.n, ds = track.total / n, out = [];
+    if (!turns) return out;
+    const m = (x) => Math.round(x / ds), cap = Math.max(2, m(40)), w = (k) => ((k % n) + n) % n;
+    const gap = (a, b) => Math.min(w(a - b), w(b - a));
+    const any = (k0, k1, side) => { for (let k = k0; k <= k1; k++) if (laid(w(k), side)) return true; return false; };
+    const low = findCorners(track, 0.0015);
+    for (const t of turns) {
+      const a = Math.round(TrackSpace.wrap01(t) * n) % n;
+      let c = null;
+      for (const p of low) if (gap(p.k, a) <= m(60) && (!c || gap(p.k, a) < gap(c.k, a))) c = p;
+      const ins = c && (c.sign > 0 ? -1 : 1);
+      if (c && !(any(c.k - m(20), c.k + m(20), ins) && any(c.k, c.k + m(80), -ins))) out.push({ k: c.k, sign: c.sign, lo: Math.min(c.lo, cap), hi: Math.max(2, Math.min(c.hi, cap)) });
+    }
+    return out;
+  }
+
   // Below this the road is straight enough that its curvature SIGN carries no
   // information — the baked LUT ripples through zero on gentle sections, so a
   // sign read off it there is noise, not a direction. rad/m.
@@ -578,6 +597,6 @@ const TrackSurface = (function () {
     return p;
   }
 
-  return { profile, findCorners, bankingProfile, bankAngle, banking };
+  return { profile, findCorners, turnCorners, bankingProfile, bankAngle, banking };
 })();
 Object.freeze(TrackSurface);

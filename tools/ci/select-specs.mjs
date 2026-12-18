@@ -1210,6 +1210,8 @@ export const CIRCUIT_FILTERED_TESTS = new Set([
   "tests/unit/lamp-fixture-anchor.test.mjs",
   "tests/unit/pit-signs.test.mjs",
   "tests/unit/props-over-road.test.mjs",
+  // #13751: every circuit's curated turns ride a kerb that matches the drawn one.
+  "tests/unit/kerb-coverage.test.mjs",
 ]);
 // Paths that cannot change what a browser spec or a per-circuit loop sees, so
 // they do not break a circuit scope: prose, and node unit files other than
