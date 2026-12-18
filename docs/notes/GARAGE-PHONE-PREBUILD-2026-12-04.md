@@ -1,6 +1,6 @@
 # Phone garage prebuild under a budget, plus intent prefetch (#7706 Phase 4)
 
-Kind: design · Re-measure-by: 2026-12-18
+Kind: design · Re-measure-by: 2027-01-15
 
 Issue #7909 member 2 (#7706 Phase 4). Built at tip `f511ba0d` from the headless/software figures in #7706. The
 phone-bridge readings (#7149) were waived by Bryce's standing instruction, "For phone and mac checks let's skip and
@@ -35,3 +35,10 @@ The A/B switch (`apex26.garagePrewarm = "off"`) also turns intent off.
 | headless with `isMobile`: cold title → GARAGE `firstFrame.tapMs` ≤ 10× the prebuilt figure | pending: rule 5 (no local browser), so the CI tiers and `tools/shot/garage-tap.mjs` must read it |
 | after a release, the title holds no more than PERF item 13's budget | by construction: one prebuild at a time, freed on `pagehide` and at race start. Not measured on a device |
 | a bridge re-measure on Bryce's iPhone shows no black window and reports `tapMs` | **pending** (#7149 request A, waived for now) |
+
+## Re-measure (2026-12-18)
+
+**Not re-measured.** All three Done-when rows stay pending as dated above: the headless `tapMs` row needs a browser
+run (AGENTS.md rule 5: none locally; the CI tiers or `tools/shot/garage-tap.mjs` must read it), and the iPhone row needs
+Bryce's device (#7149, waived). No number in this note changed.
+
