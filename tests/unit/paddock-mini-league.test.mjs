@@ -1,4 +1,5 @@
-/* paddock-mini-league.test.mjs — Paddock links, result codes, standings (#13585).
+/* paddock-mini-league.test.mjs — Paddock league flows: join, points, daily post (#13585).
+ * Link round-trip and the posted-today nudge live in paddock.test.mjs.
  * Run: node --test tests/unit/paddock-mini-league.test.mjs
  */
 import test from "node:test";
@@ -26,18 +27,6 @@ function harness() {
   return { Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
 }
 
-test("paddock invite link round-trip", () => {
-  const { Paddock } = harness();
-  const enc = Paddock.encodeLink("abc12", "Sunday Club");
-  assert.equal(enc.ok, true);
-  const dec = Paddock.decodeLink(enc.code);
-  assert.equal(dec.ok, true);
-  assert.equal(dec.leagueId, "abc12");
-  const hash = Paddock.decode("https://example.test/f1/#paddock=" + encodeURIComponent(enc.code));
-  assert.equal(hash.ok, true);
-  assert.equal(hash.kind, "link");
-});
-
 test("join, result code, points by finishing order", () => {
   const { Paddock, store } = harness();
   const created = Paddock.createLeague(store, "Test League", "Alice");
@@ -61,20 +50,6 @@ test("join, result code, points by finishing order", () => {
   assert.equal(Paddock.joinLeague(store, Paddock.decodeResult(Paddock.encodeResult({
     day, leagueId, memberId: aliceId, memberName: "Alice", time: 80, medal: "gold", ghostHash: "x",
   }).code), "Zed").ok, false);
-});
-
-test("posted-today nudge and invalid code", () => {
-  const { Paddock, store } = harness();
-  Paddock.createLeague(store, "Nudge League", "Al");
-  const league = Paddock.create(store).activeLeague();
-  const day = "2026-12-18";
-  Paddock.applyResult(store, Paddock.decodeResult(Paddock.encodeResult({
-    day, leagueId: league.id, memberId: league.selfId, memberName: "Al", time: 90, medal: "bronze", ghostHash: "zz",
-  }).code));
-  const nudge = Paddock.postedTodayNudge(league, day);
-  assert.equal(nudge.label, "1 of 1 posted today");
-  assert.equal(Paddock.decode("garbage").ok, false);
-  assert.equal(Paddock.importCode(store, "APXP1.r.20261399~x~y~0~g~0~A").ok, false);
 });
 
 test("buildDaily post applies result locally", () => {
