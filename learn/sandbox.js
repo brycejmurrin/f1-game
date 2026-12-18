@@ -185,6 +185,7 @@ const LearnSandbox = (() => {
 
     let result;
     let overlay;
+    let lastSvg;
     let replayProgress = 0;
     function render(clearFeedback = true) {
       for (const {row, when} of conditionalRows) row.hidden = !when(state);
@@ -201,12 +202,20 @@ const LearnSandbox = (() => {
         }
       }
       // Markup is authored by the lesson using its own enumerated or bounded controls.
-      diagram.innerHTML = result.svg;
-      if (result.replay) {
+      // Rewrite it only when it changed: a control the shape ignores keeps the SVG (#13087 R4).
+      if (result.svg !== lastSvg) {
+        diagram.innerHTML = result.svg;
+        lastSvg = result.svg;
+        overlay = null;
+      }
+      if (result.replay && !overlay) {
         overlay = document.createElementNS(diagram.namespaceURI, "g");
         overlay.setAttribute("aria-hidden", "true");
         diagram.appendChild(overlay);
-      } else overlay = null;
+      } else if (!result.replay && overlay) {
+        overlay.remove();
+        overlay = null;
+      }
       diagram.setAttribute("aria-label", lesson.title + ". " + result.explanation);
       diagramKey.textContent = result.key ?? lesson.key ?? "";
       diagramKey.hidden = !diagramKey.textContent;

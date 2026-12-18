@@ -525,8 +525,8 @@ test.describe.parallel("Career — a round", () => {
     await expect(page.locator("#cr-meters")).toContainText("2 / " + st.rounds);   // the save's calendar length
     // F1 (RUNTIME-HUNT-MODES-2026-11-25): on CI's software raster quitToMenu defers its tail, whose
     // setFlow("gp") landed after the hub opened: GO RACING then ran a one-off GP (START RACE, no money).
-    // Let that deferred tail (rAF → setTimeout) run, then the hub must still race the scored round.
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
+    // Wait for that deferred tail to finish (quitRenderHold drops at its endQuit), then the hub must still race the scored round.
+    await page.waitForFunction(() => typeof MenuTeardown === "undefined" || !MenuTeardown.quitRenderHold(), null, { polling: 50, timeout: 5000 });
     expect(await page.evaluate(() => window.__apex.info().flow)).toBe("career");
     await page.locator("#cr-go").click();
     await expect(page.locator("#rs-go")).toContainText("START QUALIFYING");

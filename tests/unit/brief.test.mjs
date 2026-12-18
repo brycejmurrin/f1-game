@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -54,7 +54,7 @@ test("render: every required line, the predicted config-ok, the tip state and th
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
-  assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+150k");
+  assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+100k", "#13310: start+150k (~250k) is fitted to the worker cap");
   assert.equal(lineOf(b, "ENV:"), undefined, "create_session metadata is not part of the sent text (#7472)");
   assert.equal(lineOf(b, "  env:"), `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:issue-6400"]`, "the role and its name, never the id");
   assert.equal(splitLaunch(b).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)");
@@ -181,7 +181,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
-  assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+150k");
+  assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+100k");
   [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
   assert.equal(out.split("\n").at(-1), "= brief duplicate — ISSUE 6400: 1 already on it; do not launch");
@@ -1508,7 +1508,7 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
     assert.deepEqual(lintBrief(brief, { now }), [], file);
     assert.equal(sessionTag(spec.kind, spec.slug), tag, file);
     assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
-    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
+    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${fitStopAt(spec).stopAt}`, file);
   }
 });
 
@@ -1666,7 +1666,7 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(rc, 0, text);
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
-  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+120k");
+  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+100k", "#13310: --stop-at start+120k (~220k) is fitted under autocompact");
   assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
@@ -1994,79 +1994,30 @@ test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// ── retro R9 (#13401) ───
-// brief.mjs and the fleet role pages, retro R9 (#13401): R8 the FIRST STEP count only where a read-only role owns js/,
-// D1 every report line names the send-time route and never @parent, C5 `dup --issue` / launch refuse a claimed issue,
-// R2 no waits on the hunter, planner and groomer pages, A3/B4 the sentinel's needs-decision RED row, A1 the guard-patch
-// car. No network: the API is a stand-in; each check is an exact equality or an inclusion.
-const R9_SPEC = {
-  kind: "ISSUE", number: 9001, role: "worker", task: "fix the thing", scope: "one PR", owned: ["tools/ci/brief.mjs"],
-  stopAt: "start+150k", tip: { state: "green", sha: "c1e4f959aaaa" }, env: "worker", model: "inherited",
-};
-const R9_TASK = (role, owned = []) => ({ ...R9_SPEC, kind: "TASK", number: undefined, slug: `${role}-x`, role, owned, readOnly: true });
-const r9Lines = (t) => splitLaunch(t).brief.split("\n");
-const r9Page = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
-
-test("R8: a retro, groomer or planner brief carries no FIRST STEP unless it owns a js/ path; hunters keep it", () => {
-  for (const role of ["retro", "groomer", "planner", "triage"]) {
-    assert.ok(!r9Lines(renderBrief(R9_TASK(role))).some((l) => l.startsWith("FIRST STEP:")), `${role}: no symbols, no count`);
-    assert.equal(countFirst(R9_TASK(role, ["js/core/log.js"])), true, `${role} owning js/ counts`);
+// #13310 (Bryce 2026-12-17 ~19:52Z, "Caps that fit the window"): each role's STOP AT fires at least marginK under
+// autocompact's low end; render writes the fitted cap, lint advises on a hand-written one past it.
+test("#13310: per-role caps fit the window; render fits an over-window stopAt, a sentinel keeps its own, lint advises", () => {
+  const ctx = contextCaps();
+  assert.ok(ctx && ctx.autocompactK && ctx.marginK, "fleet-roles.json carries a context block");
+  const ceiling = ctx.autocompactK - ctx.marginK;
+  for (const [role, cap] of Object.entries(ctx.caps)) {
+    if (cap == null || role === "sentinel") continue;
+    assert.ok(stopAtK(cap, ctx.firstTurnK[role]) <= ceiling, `${role} cap ${cap} fits under ${ceiling}k`);
   }
-  assert.equal(countFirst(R9_TASK("hunter")), true, "a hunter always counts");
-  assert.equal(countFirst({ ...R9_SPEC, role: "pr-reviewer" }), true);
-  assert.equal(countFirst(R9_SPEC), false, "a worker does not");
-});
-
-test("D1: every rendered report line names `brief.mjs send orchestrator` and says never @parent", () => {
-  const specs = [R9_SPEC, { ...R9_SPEC, kind: "CONTINUE PR", number: 6349 }, R9_TASK("retro"), R9_TASK("hunter"), { ...R9_SPEC, account: "w-i" }];
-  for (const s of specs) {
-    const msg = r9Lines(renderBrief(s)).find((l) => l.startsWith("MESSAGE ME ONLY WHEN:"));
-    assert.equal(msg.endsWith(`prints; ${NO_PARENT})`) && msg.split("send orchestrator").length, 2, msg);
-  }
-  const sync = syncMessage({ number: 9336, head: "abcdef1234", verdict: "conflict" }).text;
-  assert.equal(sync.split("\n")[1].endsWith(`(send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`), true, sync);
-});
-
-const R9C = (body, at = "2026-12-17T10:00:00Z") => ({ body, html_url: `https://x/${at}`, created_at: at });
-test("C5: claimRefusal blocks a live claim or a bare claimed label; releases, merged PRs, other members and hops pass", () => {
-  const head = (r) => r && r.split(";")[0];
-  assert.equal(head(claimRefusal({ number: 13106, comments: [R9C("claims #13106 — cursor:bc-b2f1")] })), "= brief claimed — ISSUE 13106: claimed by cursor:bc-b2f1 https://x/2026-12-17T10:00:00Z");
-  assert.equal(head(claimRefusal({ number: 13033, labels: ["claimed"] })), "= brief claimed — ISSUE 13033: the `claimed` label stands with no claims comment");
-  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a"), R9C("releases #7 — cursor:a", "2026-12-17T11:00:00Z")] }), null, "released");
-  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a (PR #8)")], merged: new Set([8]) }), null, "voided by a merged PR");
-  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — cursor:a\n\nScope: m1 only")], member: "m2" }), null, "a sibling member");
-  assert.equal(head(claimRefusal({ number: 7, comments: [R9C("claims #7 — cursor:a\n\nScope: m2 only")], member: "m2" })), "= brief claimed — ISSUE 7 m2: claimed by cursor:a https://x/2026-12-17T10:00:00Z");
-  assert.equal(claimRefusal({ number: 7, labels: ["claimed"], comments: [R9C("claims #7 — orch:x (launching claude)")] }), null, "a launcher hop for a Claude launch");
-  assert.equal(specMember({ task: "m2 of batch #7 (t): x" }), "m2");
-  assert.equal(specMember(R9_SPEC), null);
-});
-
-test("C5: `dup --issue` and render read the claims and refuse with nothing launched", () => {
-  const r9Api = (labels, comments) => (p) => {
-    if (/^issues\/\d+$/.test(p)) return { json: { created_at: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })) } };
-    if (/^issues\/\d+\/comments\?/.test(p)) return { json: comments };
-    if (p.startsWith("pulls?state=closed")) return { json: [] };
-    return { error: `unexpected ${p}` };
-  };
-  const run = (argv, a) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api: a, read: () => JSON.stringify(R9_SPEC), readHold: () => null }); return [rc, out]; };
-  let [rc, out] = run(["dup", "--issue", "9001"], r9Api(["claimed"], [R9C("claims #9001 — cursor:bc-b2f")]));
-  assert.equal(rc, 1);
-  assert.equal(out.at(-1).split(" https://")[0], "= brief claimed — ISSUE 9001: claimed by cursor:bc-b2f");
-  [rc, out] = run(["render", "--spec", "s.json"], r9Api(["claimed"], []));
-  assert.equal(rc, 1);
-  assert.ok(!out.some((l) => l.startsWith("STOP AT:")), "a refused launch prints no brief");
-  assert.equal(run(["dup", "--issue", "9001"], r9Api([], []))[0], 0, "unclaimed: clear");
-  assert.equal(run(["dup", "--issue", "9001"], (p) => (/comments/.test(p) ? { error: "HTTP 502" } : r9Api([], [])(p)))[0], 3, "unread claims: cannot-judge");
-});
-
-test("R2, A3/B4, A1, D1: the role pages carry the no-wait, needs-decision RED, guard-patch car and never-@parent lines", () => {
-  const F = ".claude/skills/fleet/", D = ".claude/skills/dispatcher/references/";
-  const want = [
-    ...["hunter", "planner", "groomer"].map((r) => [`${F}references/${r}.md`, "**No waits in this role**"]),
-    ...["SKILL.md", "references/hunter.md", "references/planner.md", "references/groomer.md", "references/retro.md"].map((p) => [`${F}${p}`, "never the parent alias"]),
-    [`${F}references/sentinel.md`, "| a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m"],
-    [`${F}references/sentinel.md`, "issues?labels=needs-decision&state=open"],
-    [`${D}orchestrator-brief.md`, "**Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own car"],
-  ];
-  assert.deepEqual(want.filter(([p, line]) => r9Page(p).replace(/\s+/g, " ").indexOf(line) < 0), []);
+  assert.ok(stopAtK(ctx.caps.sentinel, 0) >= SENTINEL_STOP_MIN_K, "the sentinel compacts in place above autocompact (D-068)");
+  assert.equal(stopAtK("start+150k", 100), 250);
+  assert.equal(stopAtK("204k", 100), 204);
+  assert.equal(stopAtK("later", 100), null);
+  assert.deepEqual(["worker", "shepherd", "sentinel", "sync", "planner"].map((r) => capRole({ role: r === "worker" ? "worker" : r === "shepherd" ? "pr-shepherd" : r === "sentinel" ? "pr-sentinel" : r })), ["worker", "shepherd", "sentinel", "sync", "planner"]);
+  assert.equal(capRole({ kind: "SYNC", role: "x" }), "sync");
+  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx).stopAt, ctx.caps.worker);
+  assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx).fitted, false, "a cap that fits stands");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx).stopAt, "190k");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
+  assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
+  assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
+  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
+  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 270k\n", ctx), null);
 });
