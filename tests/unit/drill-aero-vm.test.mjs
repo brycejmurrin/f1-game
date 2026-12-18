@@ -19,6 +19,8 @@ const PLAYER = { raceGrid: "random", dirtyAir: "modern", wind: "off" };
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm objects compare by value
 
+/** The LEARN door's briefing card (DrillCard.brief) holds the countdown until START: press it. Always true. */
+const startBrief = (g) => { vm.runInContext('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()', g.ctx); return true; };
 async function boot() {
   const g = await createGame({ carMeshes: false });
   const ev = (src) => vm.runInContext(src, g.ctx, { filename: "drill-aero-vm:ev" });
@@ -33,7 +35,7 @@ function settings(g, ev) {
 
 /** Frames until the drill's rolling start is up: state "race", the drill no longer staging. */
 async function toRace(g) {
-  const r = await g.stepUntil(() => g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
+  const r = await g.stepUntil(() => startBrief(g) && g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
   assert.ok(r.ok, "the drill race never started: " + JSON.stringify(g.apex.drillState()));
 }
 

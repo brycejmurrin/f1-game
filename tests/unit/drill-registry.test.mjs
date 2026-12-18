@@ -105,7 +105,7 @@ test("launch(aero) writes the drill's session in order, then end(quit) restores 
   assert.equal(drills.active(), drill, "active() is a stable reference (read every frame)");
   assert.equal(drills.guide(), drill.guide);
   assert.equal(typeof drills.guide().draw, "function");
-  assert.deepEqual({ ...drills.state() }, { id: "aero", variant: "classic", staging: false, attempt: 0, live: false, result: null });
+  assert.deepEqual({ ...drills.state() }, { id: "aero", variant: "classic", staging: false, attempt: 0, live: false, brief: null, result: null });
 
   log.length = 0;
   assert.equal(drills.end("quit"), true);

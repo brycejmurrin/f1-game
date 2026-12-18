@@ -170,6 +170,17 @@ const HarvestDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;   // LAZY_LEARN has no edges: js/ui/learn-door.js defines it again once the registry is up
     return DrillRegistry.define({
       id: "harvest", lesson: "brake-blend", title: "Monza Harvest Stop",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Harvest Stop",
+        goal: "Stop on the marker 330 m down the road while the brakes harvest energy.",
+        steps: [
+          "You start at 80 % speed with the store at 85 %.",
+          "Brake to stop on the marker 330 m ahead.",
+          "Stop firmly, and not past the overrun gate 100 m beyond it.",
+        ],
+        scoring: "Stop accuracy in %: 0 % at 50 m off the marker.",
+        tiers: { bronze: "45.8 % accuracy", silver: "72.8 % accuracy", gold: "89.1 % accuracy, clean" },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "harvest", sample, score,
       medals: MEDALS,

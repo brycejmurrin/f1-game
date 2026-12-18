@@ -99,6 +99,17 @@ const TorqueDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "torque", lesson: "brake-blend", title: "Monza Torque Fill Exit",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Torque Fill Exit",
+        goal: "Fill a slow corner's exit with 2 MJ of electric torque and beat the 5.92 s reference.",
+        steps: [
+          "Take the slow exit.",
+          "Press BOOST as the throttle goes down (Space on keys).",
+          "Stay flat, with no brake.",
+        ],
+        scoring: "Seconds saved against 5.92 s. Every medal needs a clean run.",
+        tiers: { bronze: "0.96 s saved, clean", silver: "1.68 s saved, clean", gold: "2.16 s saved, clean" },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "torque", sample,
       score: (G, last, acc) => score(G, last, acc, NO_BOOST_S),

@@ -2789,6 +2789,7 @@ async function startRaceBody() {
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
+  if (aeroDrill) { const go = await aeroDrill.brief(); if (stale() || player !== entryPlayer || (state !== "count" && state !== "race")) return false; if (!go) { quitToMenu(); return false; } }   // LEARN brief card: lights hold until START
   if (aeroDrill && !aeroDrill.begin()) {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }

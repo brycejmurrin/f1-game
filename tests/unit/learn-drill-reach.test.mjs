@@ -64,6 +64,8 @@ test("a migrated lab's drill launches through LearnAppearance.drill and prints r
     "another drill's result is not this one's");
 });
 
+/** The LEARN door's briefing card (DrillCard.brief) holds the countdown until START: press it. Always true. */
+const startBrief = (g) => { vm.runInContext('typeof DrillCard !== "undefined" && DrillCard.brief.open() && document.getElementById("drill-brief-start").click()', g.ctx); return true; };
 async function boot() {
   const g = await createGame({ carMeshes: false });
   const ev = (src) => vm.runInContext(src, g.ctx, { filename: "learn-drill-reach:ev" });
@@ -118,7 +120,7 @@ test("each drill's scenario message, from its own lesson, launches that drill th
       await g.settleAsync(() => g.G.state !== "menu" || g.apex.drillState().active);
       assert.equal(ev('document.getElementById("learn").hidden'), true, `${id}: LEARN closed for the drill`);
       assert.equal(g.apex.drillState().id, id, `${id}: the registry launched it from ${lesson}`);
-      const raced = await g.stepUntil(() => g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
+      const raced = await g.stepUntil(() => startBrief(g) && g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
       assert.ok(raced.ok, `${id}: the drill race started: ` + JSON.stringify(g.apex.drillState()));
       g.G.quitToMenu();
       assert.equal(g.apex.drillState().active, false, `${id}: quitting ended it`);
@@ -160,7 +162,7 @@ test("a time-trial drill's countdown frame does not arm FlyingStart, so the dril
       seen = { before: st, timeTrial: !!g.G.timeTrial, after: g.G.state, handover: g.G.flyingStart.active() };
       return begin.call(this);
     };
-    const raced = await g.stepUntil(() => g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
+    const raced = await g.stepUntil(() => startBrief(g) && g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
     assert.deepEqual(seen, { before: "count", timeTrial: true, after: "count", handover: false },
       "FlyingStart left the time-trial drill's countdown alone (no goRolling, no hand-over)");
     assert.ok(raced.ok, "the drill race started: " + JSON.stringify(g.apex.drillState()));
@@ -275,7 +277,7 @@ const notice = (ev) => plain(ev('(n => n ? { text: n.textContent, hidden: n.hidd
 
 /** Pump the VM until LEARN is back on `lesson` (reopen() polls for the title on setTimeout, which the VM fires by hand). */
 async function reopened(g, ev, lesson) {
-  const now = () => ev(`document.getElementById("learn").hidden === false && document.getElementById("learn-lab").getAttribute("src") === "learn/${lesson}/index.html"`);
+  const now = () => startBrief(g) && ev(`document.getElementById("learn").hidden === false && document.getElementById("learn-lab").getAttribute("src") === "learn/${lesson}/index.html"`);
   for (let i = 0; i < 40; i++) {
     if (now()) return true;
     await g.settleAsync(() => true);
@@ -316,7 +318,7 @@ test("Learn → Aero Lab → Try it in the car: Aero Drill races the Monza Aero 
     await g.settleAsync(() => g.G.state !== "menu" || g.apex.drillState().active);
     assert.equal(ev('document.getElementById("learn").hidden'), true, "LEARN closed for the drill");
     assert.equal(g.apex.drillState().id, "aero", "the registry launched the Aero Drill");
-    const raced = await g.stepUntil(() => g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
+    const raced = await g.stepUntil(() => startBrief(g) && g.G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
     assert.ok(raced.ok, "the drill race started: " + JSON.stringify(g.apex.drillState()));
     assert.equal(ev(`Tracks.LIST[${g.G.trackIdx}].id`), "monza", "at Monza");
     g.G.quitToMenu();
@@ -358,7 +360,7 @@ test("a drill whose begin() cannot place the cars reopens its lesson with a noti
       return ok;
     };
     tap(ev, "aero");
-    const quit = await g.stepUntil(() => g.G.state === "menu" && !g.apex.drillState().active, { maxSteps: 600 });
+    const quit = await g.stepUntil(() => startBrief(g) && g.G.state === "menu" && !g.apex.drillState().active, { maxSteps: 600 });
     reg.launch = launch;
     assert.ok(quit.ok, "the failed start went back to the title");
     assert.ok(await reopened(g, ev, "aero"), "the Aero Lab is back (it reopened nothing before #12914)");
