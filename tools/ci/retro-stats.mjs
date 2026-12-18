@@ -232,7 +232,7 @@ export function transcriptStats(texts, meta = null) {
  *  pages once (transcriptStats), `need` names the sessions still unread, `list` prints the digests a lens retro reads,
  *  `pack` folds the window into ONE retro-issue comment body (gzip+base64 in a ```retro-store block, under GitHub's
  *  65,536-char limit) and `pull` restores it in a fresh container. Layout: `<root>/<window>/<session>.json`. */
-export const STORE_ROOT = fileURLToPath(new URL("../../scratch/retro-store", import.meta.url));
+export const STORE_ROOT = path.join(fileURLToPath(new URL("../..", import.meta.url)), "scratch", "retro-store");
 export const STORE_ACTIONS = ["add", "list", "need", "pack", "pull"];
 export const PACK_MAX = 60_000; // GitHub's comment limit is 65,536; gh-post appends the footer
 const WINDOW_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$/;
