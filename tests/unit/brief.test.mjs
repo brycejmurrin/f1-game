@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
@@ -358,6 +358,41 @@ test("skills: a SKILLS line right after the address line; PROFILE stays the sett
   assert.equal(rc, 0, out.join("\n"));
   assert.equal(out[0], 'warning: profile names a skill (steward): PROFILE is the phone settings export; use `skills`: ["steward"]');
   assert.equal(lineOf(out.join("\n"), "PROFILE:"), "PROFILE: steward", "printed as given");
+});
+
+test("skillOverrides: lint and spec refuse telling a worker to load user-invocable-only or off skills (#13538)", () => {
+  const overrides = { "claude-api": "user-invocable-only", init: "off", steward: "on", dispatcher: "name-only" };
+  const refusalUi = workerSkillLoadRefusal("claude-api", "user-invocable-only");
+  assert.deepEqual({
+    parsed: briefLoadSkills("load skill claude-api\nSKILLS: load skill `tune-physics`, then skill `init`"),
+    noRefOnStanding: briefLoadSkills(STANDING_LINE),
+    blocked: workerSkillLoadProblems("SKILLS: load skill `claude-api`, before the first edit", overrides),
+    allowed: workerSkillLoadProblems("SKILLS: load skill `tune-physics`", overrides),
+    nameOnly: workerSkillLoadProblems("SKILLS: load skill `dispatcher`", overrides),
+    lintOk: lintBrief(renderBrief({ ...SPEC, skills: ["tune-physics"] })),
+    lintBad: lintBrief(renderBrief({ ...SPEC, skills: ["claude-api"] })),
+    specBad: specProblems({ ...SPEC, skills: ["claude-api"] }),
+    specOff: specProblems({ ...SPEC, skills: ["init"] }),
+  }, {
+    parsed: ["claude-api", "tune-physics", "init"],
+    noRefOnStanding: [],
+    blocked: [refusalUi],
+    allowed: [],
+    nameOnly: [],
+    lintOk: [],
+    lintBad: [refusalUi],
+    specBad: [refusalUi],
+    specOff: [workerSkillLoadRefusal("init", "off")],
+  });
+  const out = [];
+  assert.deepEqual([
+    main(["render", "--spec", "s", "--no-dup", "--no-hold"], {
+      log: (l) => out.push(l),
+      read: () => JSON.stringify({ ...SPEC, skills: ["claude-api"] }),
+      now: () => Date.now(),
+    }),
+    out.some((l) => l.includes("spec-refused")),
+  ], [1, true]);
 });
 
 test("askAt: more than 60 s past the injected clock is refused, in a spec and in a written brief; an unreadable time is not judged", () => {
