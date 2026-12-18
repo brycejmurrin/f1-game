@@ -1,5 +1,17 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
+
+`(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
+`(tree) assertPinsAll` 11460 → **11476** (+16). Deliberate raise past the absorb: the same three contract tests.
+`(tree) rawGameReads` unchanged: the `ship-pr` test's fake code file is `js/core/log.js`, not a raw `game.js` read.
+Fragments: `ratchets.d/claude--adopt-void-lease-13401.json`, `ratchets.d/claude--r10-fleet-trim.json`, `ratchets.d/claude--r10-fleet-trim-2.json`.
+## 2026-12-18 — PR #13485 (cursor/season-results-hub-ghost-7ffa): #13407 pin #results hub fade + opaque sheet in career.css
+
+`(tree) assertPins` 8879 → **8881** (+2). Deliberate raise past the absorb: two `assert.match` pins on `career.css` fade-under-results and opaque `#results > .sheet` for #13407.
+`(tree) assertPinsAll` 11512 → **11514** (+2). Deliberate raise past the absorb: same #13407 career hub ghosting CSS contract in `ui-journey-career.test.mjs`.
+Fragment: `ratchets.d/cursor--season-results-hub-ghost-7ffa.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
@@ -4627,3 +4639,9 @@ Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
 `(tree) assertPinsAll` 11517 → **11518** (+1). The same tests' warn/text/unhandled-rejection assertions.
 `(tree) eagerCodeBytes` 4119143 → **4119610** (+467). Error logging on lighting/garage/saves load rejects; `try/catch` around `applyLightTuneIfReady`; BridgeLink door `.catch` in `js/core/lazy-bundles.js`.
 Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
+## 2026-12-17 — PR #13512 (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
+
+`css/overlays.css lines` 2047 → **2056** (+9). Deliberate raise past the absorb: compact `#pm-race-context::before` PAUSED label and comment on the phone pause card (#13411).
+`(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: source pin that the landscape status cell exposes a PAUSED label while `.sheet-head` stays hidden.
+`(tree) assertPinsAll` 11512 → **11513** (+1). The same assertion in `tests/unit/pause-hud-layout.test.mjs`.
+Fragment: `ratchets.d/cursor--pause-landscape-heading-e211.json`.

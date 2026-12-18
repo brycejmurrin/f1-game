@@ -384,12 +384,31 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
    row is what converts "cut off" into "continues below". */
 .sf-t { --sfade-t: 36px; }
 .sf-b { --sfade-b: 36px; }
-.sf-l { --sfade-l: 36px; }
-.sf-r { --sfade-r: 36px; }
+/* --sf-edge: a sideways scroller whose unit is wider than 36px sets it, so a
+   sliced unit reads as a peek, not a cut label (#sel-tracks, #13410). */
+.sf-l { --sfade-l: var(--sf-edge, 36px); }
+.sf-r { --sfade-r: var(--sf-edge, 36px); }
 /* Tab strips (scroll-fade.js STRIPS): a chip is the unit, not a row. */
-[data-sf-strip] { overflow-y: hidden; }
-[data-sf-strip].sf-l { --sfade-l: 48px; }
-[data-sf-strip].sf-r { --sfade-r: 48px; }
+/* #13409: the fade scales with the chip (a flat 48px under 0.7 zoom read as a
+   clip); proximity snap lands chips clear of the left fade. */
+[data-sf-strip] {
+  --sfade-strip: max(48px, calc(var(--chip-h, 40px) * 1.25));
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline-start: var(--sfade-strip);
+}
+[data-sf-strip] > * { scroll-snap-align: start; }
+[data-sf-strip].sf-l { --sfade-l: var(--sfade-strip); }
+[data-sf-strip].sf-r { --sfade-r: var(--sfade-strip); }
+/* The cut chip DISSOLVES at the edge (a plain ramp only dimmed it). One sideways
+   layer: a wide-sheet rail scrolls y and never gets sf-l/sf-r. */
+[data-sf-strip]:is(.sf-l, .sf-r) {
+  --sf-strip-mask: linear-gradient(to right,
+    transparent 0, transparent calc(var(--sfade-l) * 0.3), var(--ink-black) var(--sfade-l),
+    var(--ink-black) calc(100% - var(--sfade-r)), transparent calc(100% - var(--sfade-r) * 0.3), transparent 100%);
+  mask-image: var(--sf-strip-mask);
+  -webkit-mask-image: var(--sf-strip-mask);
+}
 
 /* ---------- scroll POSITION INDICATOR ----------
    A scrollbar thumb down the right edge: the fade says "there is more", this
