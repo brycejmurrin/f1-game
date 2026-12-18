@@ -278,10 +278,12 @@ function _wheelHands(out) {
     _rigBar(out,side*.176,-.043,side*.184,-.080,-.025,.001,.001,SEAM);
   }
 }
-const COCKPIT_WHEELS = ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round"];
+const COCKPIT_WHEELS = ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "spar", "dish", "dshape"];
 function _wheelRimF1(out, CARB, RUB, GRIP, acc, style) {
+  const topY = style === "yoke" || style === "spar" ? 0.062 : style === "dshape" ? 0.046 : 0.103;
+  const sideX = style === "dish" ? 0.162 : 0.151;
   for (const s of [-1,1]) {
-    _rigGrip(out, [[s*0.151,style === "yoke" ? 0.062 : 0.103],[s*0.169,0.054],[s*0.179,0.020],[s*0.176,-0.031],[s*0.155,-0.099]], 0.022, 0.029, RUB);
+    _rigGrip(out, [[s*sideX,topY],[s*0.169,0.054],[s*0.179,0.020],[s*0.176,-0.031],[s*0.155,-0.099]], 0.022, 0.029, RUB);
     _rigBar(out, s*0.093, style === "yoke" ? 0.045 : 0.080, s*0.151, style === "yoke" ? 0.053 : 0.090, 0.010, 0.042, 0.039, CARB);
   }
   if (style === "gt") {
@@ -304,6 +306,14 @@ function _wheelRimF1(out, CARB, RUB, GRIP, acc, style) {
     _rigGrip(out,[[-0.151,0.103],[-0.130,0.127],[-0.080,0.135],[0,0.135],[0.080,0.135],[0.130,0.127],[0.151,0.103]],0.012,0.022,RUB);
     for (const side of [-1,1]) _rigBar(out,side*0.080,-0.085,side*0.118,-0.117,0.012,0.024,0.018,CARB,21);
     _rigRounded(out,0,0.135,-0.004,0.016,0.020,0.033,0.004,acc||GRIP);
+  }
+  if (style === "spar") {
+    _rigBar(out, -0.15, -0.07, 0.15, -0.07, 0.006, 0.022, 0.016, CARB);
+    _rigBar(out, 0, 0.02, 0, -0.07, 0.008, 0.016, 0.014, CARB);
+  } else if (style === "dish") {
+    _rigGrip(out, [[-0.15,-0.05],[-0.09,-0.10],[0,-0.112],[0.09,-0.10],[0.15,-0.05]], 0.014, 0.020, RUB);
+  } else if (style === "dshape") {
+    _rigGrip(out, [[-0.15,0.04],[-0.06,0.055],[0.06,0.055],[0.15,0.04]], 0.014, 0.020, RUB);
   }
   _wheelPaddles(out, true);
 }
@@ -427,7 +437,7 @@ function getCockpitWheel(liv, style) {
   if (cockpitWheelMesh) return cockpitWheelMesh;
   _cockpitWheelKey = wantKey;
   const out = { pos: [], nrm: [], col: [], idx: [] };
-  const CARB = [0.09, 0.095, 0.105], RUB = gt || [0.11, 0.115, 0.12];
+  const CARB = [0.09, 0.095, 0.105], SUEDE = [0.36, 0.22, 0.14], RUB = gt || SUEDE;
   const GRIP = c1 || RUB;
   if (st === "round") _wheelRimRound(out, GRIP, acc, gt);
   else if (st === "retro") _wheelRimRetro(out, CARB, RUB, GRIP, acc);
@@ -503,6 +513,11 @@ function getCockpitDash() {
   }
   for (const side of [-1,1]) for (let i=0;i<4;i++)
     _rigRounded(out,side*(0.22+i*0.026),-0.080,0.298,0.012,0.078,0.008,0.003,DARK);
+  // Column stalks and their switch housings, clear of the wheel hub.
+  for (const side of [-1,1]) {
+    _rigBeam(out, [side*0.036,-0.018,0.09], [side*0.108,-0.046,0.16], 0.008, MET);
+    _rigBox(out, side*0.112, -0.048, 0.168, 0.022, 0.014, 0.020, [0.33,0.34,0.37]);
+  }
   cockpitDashMesh = _gfx.createMesh(_rigHero(_rigMaterials(out)));
   _dashFail = cockpitDashMesh || !_lostNow() ? null : true;
   return cockpitDashMesh;
@@ -628,7 +643,7 @@ function _rigLiner(out, rings, col) {
 // the eye keeps the near plane from cutting an opening into the road below.
 function _cockpitLowerTub(out, kind, accent) {
   const carbon=[0.065,0.070,0.080], edge=[0.16,0.17,0.19], metal=[0.32,0.34,0.36];
-  const pad=kind === "classic" ? [0.14,0.085,0.05] : kind === "suede" ? [0.14,0.13,0.12] : [0.09,0.095,0.105];
+  const pad=kind === "classic" ? [0.14,0.085,0.05] : kind === "suede" || kind === "alcantara" ? [0.14,0.13,0.12] : kind === "quilted" ? [0.11,0.10,0.12] : [0.09,0.095,0.105];
   const start=out.pos.length/3;
   _rigBox(out,0,0.245,-0.725,0.66,0.040,3.65,carbon); // continuous opaque floor
   _rigBox(out,0,0.450,1.08,0.66,0.450,0.040,carbon); // closed footwell end
@@ -653,6 +668,12 @@ function _cockpitLowerTub(out, kind, accent) {
   }
   _rigRounded(out,0,0.56,-0.79,0.66,0.63,0.10,0.025,carbon,21); // sealed rear bulkhead
   _rigRounded(out,0,0.79,-0.72,0.48,0.20,0.09,0.04,pad,22); // rear headrest
+  const BOLSTER = [0.24, 0.16, 0.13];
+  for (const side of [-1, 1]) _rigBox(out, side * 0.22, 0.64, -0.60, 0.07, 0.12, 0.18, BOLSTER); // side head protection
+  const LIP = [0.48, 0.50, 0.53];
+  _rigBeam(out, [-0.28, 0.725, 0.40], [0.28, 0.725, 0.40], 0.012, LIP); // inner cockpit-opening edge
+  _rigBeam(out, [-0.28, 0.725, -0.62], [-0.28, 0.725, 0.40], 0.010, LIP);
+  _rigBeam(out, [0.28, 0.725, -0.62], [0.28, 0.725, 0.40], 0.010, LIP);
   _rigRounded(out,0,0.345,-0.025,0.44,0.085,0.37,0.018,pad,22); // seat base
   _rigBeam(out,[-0.20,0.382,0.10],[0.20,0.382,0.10],0.004,edge);
   _rigBox(out,0,0.320,0.76,0.34,0.050,0.16,carbon); // raised pedal heel rest
@@ -712,16 +733,17 @@ function getCockpitCabin(kind, liv) {
   const out = { pos: [], nrm: [], col: [], idx: [] };
   _cockpitLowerTub(out, kind, acc);
   if (kind === "classic") _classicCabin(out, col);
-  else _teamCabin(out, kind === "team" ? col.map(v=>v*.32+.045) : kind === "suede" ? [0.18,0.165,0.15] : [0.095,0.10,0.11], kind === "team" ? col : [0.18,0.19,0.20], kind);
+  else _teamCabin(out, kind === "team" ? col.map(v=>v*.32+.045) : kind === "suede" || kind === "alcantara" ? [0.18,0.165,0.15] : kind === "quilted" ? [0.12,0.11,0.13] : [0.095,0.10,0.11], kind === "team" ? col : [0.18,0.19,0.20], kind);
   for(const side of [-1,1]) {
     if(kind==='ribbed') for(let i=0;i<8;i++) {
       const z=-.12+i*.055, x=.282-Math.max(0,z)*.10, y=.708-Math.max(0,z)*.04;
       _rigRounded(out,side*x,y-.040,z,.028,.065,.037,.012,[.12,.13,.145],22);
     }
-    if(kind==='suede') {
+    if(kind==='suede' || kind==='alcantara') {
       for(let i=0;i<6;i++) _rigTube(out,[[side*.281,.706,-.14+i*.07],[side*.276,.677,-.14+i*.07]],.0008,[.31,.29,.26]);
       _rigRounded(out,side*.265,.575,.18,.019,.130,.24,.009,[.15,.135,.12],22);
     }
+    if(kind==='quilted' && side>0) for (const z of [-0.45,-0.28,-0.11]) _rigBox(out, 0.16, 0.52, z, 0.05, 0.06, 0.05, [0.16,0.14,0.18]);
     for(const z of [-.32,.06,.39]) _rigDisc(out,side*.282,.638,z,.0035,8,[.24,.26,.29]);
   }
 

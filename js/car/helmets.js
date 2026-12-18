@@ -681,7 +681,7 @@ const Helmets = (function () {
 
      THE 2026 LID (#12965) adds, on full builds only (player, garage, crew;
      never simplePaint, so the AI field and shadow casters cost what they did):
-     the gurney becomes a carbon SPOILER with endplate fins; the visor strip is
+     the gurney becomes a carbon SPOILER; the visor strip is
      carbon and carries a forward PEAK; a CHIN BAR with three louvred intakes;
      the two HANS tether ANCHORS; and the TEAR-OFF edges plus their pull tab.
      Surfaces are the car's own (carbon, rubber, metal, glass; surf() below),
@@ -744,14 +744,9 @@ const Helmets = (function () {
       quad(a.r, b.r, b.tip, a.tip, bladeC(a), _add(a.n, UP, 0.6), CF);      // the upper face
       quad(a.u, b.u, b.tip, a.tip, AERO_DARK, [-a.n[0], -1, -a.n[2]], CF); // its dark underside
     }
-    for (const g of [gs[0], gs[NG - 1]]) {
-      const side = [g.r[0], 0, 0];
-      tri(g.r, g.tip, g.u, bladeC(g), side, CF);
-      // ENDPLATE (full only): a carbon fin standing a few mm proud of the blade's tip at each end, both faces.
-      if (simplePaint) continue;
-      const ft = _add(g.tip, UP, 0.004), fr = _add(_add(g.r, g.n, 0.006), UP, 0.002);
-      quad(g.u, g.tip, ft, fr, C.carbon, side, CF); quad(g.u, g.tip, ft, fr, C.carbon, flip(side), CF);
-    }
+    // The blade's end caps close the gurney. The 4 mm endplate fins (#12968) covered
+    // 4 px on the 852×393 rear studio, so they are not built.
+    for (const g of [gs[0], gs[NG - 1]]) tri(g.r, g.tip, g.u, bladeC(g), [g.r[0], 0, 0], CF);
 
     // TOP INTAKE on the centreline: front (mouth) to back (faired into the crown).
     const IT = [0.22, 0.17, 0.12, 0.08, 0.05], IH = [0.015, 0.013, 0.009, 0.004, 0], IW = 0.026;
