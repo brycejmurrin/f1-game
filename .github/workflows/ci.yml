@@ -2242,6 +2242,28 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # A REAL RTCPeerConnection between two Chromium pages on 127.0.0.1 (#13163 m3): `npm run rtc:e2e`, routed by
+  # select's rtcfilter (pick-tests STEP_RULES) on ready PRs, dispatches and the train (a Pages call diffs against the
+  # live commit), so it is in the deploy gate. Not gated on browser_exempt: the job is minutes, and a draft-proof flip
+  # would otherwise leave a js/net PR's handshake to the train alone.
+  rtc-e2e:
+    name: Real WebRTC handshake (rtc:e2e)
+    needs: select
+    if: ${{ needs.select.outputs.rtc == 'true' }}
+    # ubuntu-24.04, not -latest: 26.04 lacks the --with-deps font packages (#10605). Re-measure-by: 2027-03-10.
+    runs-on: ubuntu-24.04
+    # Unmeasured on CI; the tool's own waits cap one pass near 5 min (two 90 s boots, a 60 s invite, 60 s of room polls).
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-apex
+      - name: Playwright Chromium (cached)
+        uses: ./.github/actions/playwright-chromium
+      - name: Real WebRTC handshake (rtc:e2e)
+        run: npm run rtc:e2e
+
   # THE TRAIN'S VM TWINS (audit4 D1 / ci-7d C2, 2026-10-26). A Pages call
   # only: node-suites skips the train (D2), and the selected legs skip every
   # VM-twinned spec, so without this job a merge interaction in a twinned
@@ -2482,6 +2504,7 @@ jobs:
       ships: ${{ steps.shipfilter.outputs.ships }}
       renderer: ${{ steps.renderer.outputs.renderer }}
       xr: ${{ steps.xrfilter.outputs.xr }}
+      rtc: ${{ steps.rtcfilter.outputs.rtc }}
       geometry: ${{ steps.geometry.outputs.geometry }}
       geometry_targeted: ${{ steps.geometry.outputs.targeted }}
       geometry_circuits: ${{ steps.geometry.outputs.circuits }}
@@ -3012,6 +3035,38 @@ jobs:
           else
             echo "xr=false" >> "$GITHUB_OUTPUT"
             echo "SKIPPING test:xr: nothing in this diff reaches WebXR"
+          fi
+
+      # THE REAL WEBRTC HANDSHAKE (#13163 m3). The net-unit suites run over the loopback transport (no SDP) and
+      # multiplayer-lobby.spec.js swaps in a fake transport, so until this nothing in CI completed an
+      # RTCPeerConnection: js/net/handshake.js carries a bug only a real connection reached. tools/ci/pick-tests.mjs
+      # STEP_RULES is the one router (its `steps` field names rtc-e2e; tests/unit/pick-tests.test.mjs pins both
+      # ends). Ready PRs, the train (a Pages call: the live commit is the base) and dispatches; a draft keeps the
+      # fast tier.
+      - name: Does this diff need a real WebRTC handshake?
+        id: rtcfilter
+        if: ${{ inputs.concurrency_key != '' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+        env:
+          BEFORE: ${{ inputs.concurrency_key != '' && inputs.before_sha || github.event.pull_request.base.sha }}
+          CALLED: ${{ inputs.concurrency_key != '' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -u
+          run_all() { echo "rtc=true" >> "$GITHUB_OUTPUT"; echo "RUNNING rtc:e2e: $1"; exit 0; }
+          if [ "$CALLED" != true ]; then
+            [ "$EVENT" = pull_request ] || run_all "event is '$EVENT' (dispatch forces it)"
+            # The test commit's first parent, not the event's base.sha (tools/ci/ci-pr-base.sh).
+            BEFORE="$(bash tools/ci/ci-pr-base.sh "${BEFORE:-}")"
+          fi
+          [ -n "${BEFORE:-}" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "base ${BEFORE:-none} unreachable"
+          PLAN="$(node tools/ci/pick-tests.mjs --json --since "$BEFORE")" || run_all "pick-tests failed"
+          RTC="$(printf '%s' "$PLAN" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); const s = (r.steps || []).find((x) => x.step === "rtc-e2e"); process.stdout.write(s ? `true ${s.because}` : "false")')" || run_all "pick-tests --json unreadable"
+          if [ "${RTC%% *}" = true ]; then
+            echo "rtc=true" >> "$GITHUB_OUTPUT"
+            echo "RUNNING rtc:e2e: ${RTC#true }"
+          else
+            echo "rtc=false" >> "$GITHUB_OUTPUT"
+            echo "SKIPPING rtc:e2e: nothing in this diff reaches js/net/, the rtc-e2e tools or the lobby spec"
           fi
 
       # WHOSE RED IS IT? A gate that goes red asks two different questions
@@ -3715,6 +3770,7 @@ jobs:
       - driving-model
       - renderer-macos
       - xr
+      - rtc-e2e
       - train-twins
       - node-slices
       - select

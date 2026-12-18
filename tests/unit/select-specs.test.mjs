@@ -2020,6 +2020,24 @@ test("CSS-only changes run the layout specs that measure the sheet they touch", 
   assert.ok(career.has(S("career-hub")) && career.has(S("css-player-smoke")), "css/career.css runs career-hub and the smoke");
 });
 
+test("title doors and HUD/touch CSS select the phone gates: menu-baseline and bryce-phone-paint (#13163 m1, m2)", () => {
+  const S = (n) => `tests/specs/${n}.spec.js`;
+  const routed = (f) => new Set(cssSpecs([f]));
+  const legs = (f) => new Set(shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f] })).flatMap((j) => j.specs.split(" ")));
+  // m1: css/menu-destinations.css restyles the title's doors on a coarse pointer; it selected the smoke and season
+  // only, so neither the blessed title PNGs nor the painted-px check on Bryce's windows saw it.
+  for (const spec of ["menu-baseline", "bryce-phone-paint"]) {
+    assert.equal(routed("css/menu-destinations.css").has(S(spec)), true, `css/menu-destinations.css runs ${spec}`);
+    assert.equal(legs("css/menu-destinations.css").has(S(spec)), true, `css/menu-destinations.css: ${spec} is on a CI leg`);
+  }
+  // m2: bryce-phone-paint is the only spec that judges PAINTED tap and text px on the race HUD at 852x393.
+  for (const name of ["hud", "touch-controls", "responsive"]) {
+    assert.equal(routed(`css/${name}.css`).has(S("bryce-phone-paint")), true, `css/${name}.css runs bryce-phone-paint`);
+    assert.equal(legs(`css/${name}.css`).has(S("bryce-phone-paint")), true, `css/${name}.css: bryce-phone-paint is on a CI leg`);
+  }
+  assert.equal(routed("css/settings.css").has(S("bryce-phone-paint")), false, "a sheet off those surfaces does not");
+});
+
 test("the CI select step leaves the tree it diffs untouched (a chmod there made every PR an infra diff)", () => {
   // The step used to `chmod +x` its helper, which is committed 100644: git then reported the helper as MODIFIED in
   // the diff select-specs reads, so reason was "infra" on every PR and "unmatched" (the fail-closed branch) could
