@@ -92,10 +92,53 @@ test("LoAF is feature-detected: unsupported env reports supported:false, no thro
   assert.equal(ps.loaf().entries.length, 0);
 });
 
-test("LoAF ring uses a fixed buffer, not Array.shift on overflow (perf hunt)", () => {
-  assert.equal(/loafBuf\[loafHead\][\s\S]*loafHead = \(loafHead \+ 1\) % LOAF_CAP/.test(src), true);
-  assert.equal(/lScr/.test(src), true, "LoAF top-scripts reuse a scratch, not .map().sort().slice() per entry");
-  assert.equal(/\.map\(\s*\([^)]*\)\s*=>[\s\S]*?\)\.sort\(/.test(src), false, "no per-LoAF .map().sort() chain");
+test("LoAF ring keeps top scripts per frame and wraps oldest entries at LOAF_CAP", () => {
+  const loafCallbacks = [];
+  class LoafObserver {
+    static get supportedEntryTypes() {
+      return ["long-animation-frame", "measure"];
+    }
+    constructor(cb) { this.cb = cb; }
+    observe() { loafCallbacks.push(this.cb); }
+    disconnect() {}
+  }
+  const Perf = vm.runInNewContext(src + ";PerfSpans", {
+    performance: { now: () => 0 },
+    PerformanceObserver: LoafObserver,
+  }, { filename: absSrc("js/perf/spans.js") });
+  const ps = Perf.create();
+  ps.on(true);
+  assert.equal(ps.loaf().supported, true);
+  assert.equal(loafCallbacks.length, 1);
+
+  const feed = (start, scriptDurations) => {
+    const scripts = scriptDurations.map((duration, i) => ({
+      sourceURL: "s" + i,
+      sourceFunctionName: "fn" + i,
+      duration,
+    }));
+    loafCallbacks[0]({
+      getEntries: () => [{
+        startTime: start,
+        duration: 55,
+        blockingDuration: 12,
+        scripts,
+      }],
+    });
+  };
+
+  feed(1, [1, 5, 2, 8, 3, 7, 4, 6]);
+  const one = ps.loaf().entries.at(-1);
+  assert.equal(one.scripts.length, 4);
+  const kept = one.scripts.map((s) => s.duration);
+  assert.equal(kept.join(","), "8,7,6,5");
+
+  ps.reset();
+  for (let i = 1; i <= 33; i++) feed(i * 1000, [1]);
+  const starts = ps.loaf().entries.map((e) => e.start);
+  assert.equal(starts.length, 32);
+  assert.equal(starts[0], 2000);
+  assert.equal(starts.at(-1), 33000);
 });
 
 test("__apex.perf() on the booted game: ai/collide spans fill from step()", async () => {
