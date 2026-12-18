@@ -20,6 +20,7 @@
   ["hud-phone-layout", "In-race cutout mode", "display", "pm-hl-island-sel", "phone edge layout notch cutout dynamic island safe area"],
   ["map", "Track map", "display", "pm-hudmap-sel", "minimap"],
   ["gaps", "Gap readouts", "display", "pm-hudgaps-sel", "timing intervals"],
+  ["energy chess", "Rival energy", "hud", "pm-rivalenergy-sel", "relative battery FULL OK LOW"],
   ["appearance-arrange-screen", "Arrange a screen", "appearance", "appearance-arrange-screen", "menu arrangement layout screen picker move resize buttons text size"],
   ["ui-size", "Interface size", "appearance", "pm-uiscale", "menus text bigger smaller zoom"],
   ["motion", "Reduce motion", "a11y", "pm-motion-sel", "shake flyby animation comfort"],

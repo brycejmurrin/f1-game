@@ -14,7 +14,7 @@
   "tree": {
     "assertPins": 4,
     "assertPinsAll": 4,
-    "eagerCodeBytes": 4465,
+    "eagerCodeBytes": 4499,
     "eagerScripts": 1,
     "shellNodes": 4,
     "typeofGuards": 8
