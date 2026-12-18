@@ -54,7 +54,7 @@ import { spawnSync } from "node:child_process";
 import { ghSpawn } from "../lib/gh-cli.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { MAX_AGE_MIN, readReceipt, receiptVerdict } from "../lib/gate-receipt.mjs";
 import { checkPr } from "./closing-refs.mjs";
 import { api, REPO } from "./github-api.mjs";
@@ -65,7 +65,7 @@ import { isClaudeOwner, sessionHost, sessionOwner } from "./lib/write-guard.mjs"
 import { applyOps, openItems } from "./gh-body.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
+const USAGE = "usage: node tools/ci/ship-pr.mjs (<n> | --pr <n>) [--host claude|cursor] [--review \"blockers=N nits=M agents=K\"] [--apply --unsubscribed [--handoff]] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the flip and `land` steps for this host, or with --apply makes them (flip ready, add `land`).\n  --host: override the printed route (default: sessionHost from the environment).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.\n  --handoff (with --apply): after \`land\`, ONE body PATCH ticks the land: item and writes owner: landing <me> until +4h and head:, then prints the UNOWNED line to send and any trig_ id to delete.\n  --review \"blockers=N nits=M agents=K\": write `review: REVIEW <sha7> …` into the Hand-off on the live head (alone: no gate, owner-only; with --apply --handoff: in its PATCH).";
 
 /** The lease key of an owner token; `claude-code-cloud:` is the Claude cloud host too (#9570 row 1, E8). Pure. */
 export const leaseOwnerKey = (owner) => leaseKey(String(owner ?? "").replace(/(^|\s)claude-code-cloud:/i, "$1cloud:"));
@@ -415,7 +415,11 @@ function apply(pr, p, { recheck, flip, label, log, handoffNext = false }) {
 export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join(ROOT, "tools/ci/ready-gate.mjs"), ...a], { stdio: "inherit" }).status ?? 3, log = console.log, closing = checkPr, getPr = fetchPr, getComments = fetchComments,
   getReceipt = (pr) => readReceipt(ROOT, "ready", pr), flip = ghFlip, label = addLand, patch = patchBody, getFiles = fetchFiles, now = Date.now, env = process.env } = {}) {
   exitIfHelp(argv, USAGE);
-  const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag is refused.
+  const parsed = prArg(argv, { values: ["--host", "--review", "--next", "--repo"], bools: ["--apply", "--handoff", "--unsubscribed"] });
+  if (parsed.error) { log(`ship refused: ${parsed.error}\n${USAGE}`); return 1; }
+  argv = parsed.argv;
+  const pr = parsed.pr;
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
   if (doHandoff && !doApply) { log(`ship refused #${pr}: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff`); return 1; }
