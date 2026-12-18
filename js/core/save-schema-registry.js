@@ -273,6 +273,8 @@ const SaveSchemaRegistry = (function () {
   const EXACT_SECTIONS = {
     garage: ["customTeam", "customLogo", "team", "driver"],
     career: ["career", "career.freeMoney", "careerSlot", "season", "badges", "daily.v1", "records"],
+    // inputGhost.v1 is the one progress row the settings file does NOT carry: ProgressBackup.EXCLUDED says why
+    // (#13123); every other row here is in ProgressBackup.CARRIED (tests/unit/progress-backup.test.mjs pins both).
     progress: ["inputGhost.v1", "circuitMastery", "learnMedals.v1", "ttMedals.v1", "onboarded", "onboardRaces", "pitTaught", "seasonCfg", "customTracks"],
   };
   const EXACT_FAM = {

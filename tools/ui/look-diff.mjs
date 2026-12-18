@@ -4,7 +4,7 @@
 // @skill css-play
 //
 //   node tools/ui/look-diff.mjs --list
-//   node tools/ui/look-diff.mjs --touch                                   # every screen, 844x390 iPhone landscape
+//   node tools/ui/look-diff.mjs --touch                                   # every screen, 852x393 iPhone landscape
 //   node tools/ui/look-diff.mjs --touch --screens=select,career --knobs=density,corners
 //
 // Why: Bryce on earlier design previews, "they all look the same" (memory

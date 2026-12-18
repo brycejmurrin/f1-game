@@ -114,7 +114,7 @@ const CareerBackupMerge = (function () {
         const mine = isObj(local.got) ? local.got : {};
         for (const id of Object.keys(mine)) {
           const t = mine[id];
-          if (!Number.isFinite(got[id]) || (Number.isFinite(t) && t < got[id])) got[id] = t;
+          if (Number.isFinite(t) && (!Number.isFinite(got[id]) || t < got[id])) got[id] = t;
         }
         out.got = got;
       }

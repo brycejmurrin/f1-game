@@ -201,6 +201,7 @@ function pickerHarness(soundOn = false) {
     document: { createElement: el },
     csLabel: (t) => Object.assign(el("label"), { textContent: t }),
     buildSetup: () => { rebuilds++; },
+    csRekey() {},   // #13027 m2: an in-place mood pick re-keys the parked pane
     $: () => ({ querySelector: (sel) => ({ focus: () => focused.push(sel) }) }),
     G: { soundOn }, GameAudio: { uiTick() { ticks++; } },
     GaragePrims: { LOOK_IDS: ["stock", "studio"], LOOKS: { stock: null, studio: { label: "Silver studio" } },

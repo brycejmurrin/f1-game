@@ -14,6 +14,7 @@
       "Bash(git push -u origin codex/*)",
       "Bash(node tools/ci/gh-body.mjs:*)",
       "Bash(node tools/ci/gh-post.mjs:*)",
+      "Bash(node tools/ci/claim.mjs:*)",
       "Bash(node tools/ci/orch-cycle.mjs:*)",
       "Bash(node tools/ci/brief.mjs:*)",
       "Bash(node tools/ci/orch-restore.mjs:*)",
@@ -189,7 +190,8 @@
   },
   "env": {
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0",
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000"
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "75"
   },
   "enabledMcpjsonServers": [
     "apex-tools",

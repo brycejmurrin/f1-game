@@ -383,63 +383,6 @@ const TrackMaps = (function () {
     return Math.max(0.5, Math.min(2.5, (maxx - minx) / ((maxy - miny) || 1)));
   }
 
-  // How a circuit-preview card should spend its space, as pure arithmetic over
-  // ONE card's measured geometry. It lives here, beside fitCanvas, rather than
-  // in the menu module for one reason: every bug this logic has had was a
-  // number bug, and numbers can be tested without a browser. The browser sweep
-  // is minutes per run under SwiftShader; this table is milliseconds.
-  //
-  // The knobs, and the failure each one is holding shut:
-  const CAPTION_MIN = 185;        // caption keeps its facts on one or two lines;
-                                  //   a flat width share clipped the third chip
-  const BESIDE_MIN_W = 340;       // below this a card cannot seat both columns
-  const BESIDE_ASPECT_MAX = 1.1;  // only a circuit TALLER than wide is helped by
-                                  //   turning sideways (Singapore got worse)
-  const BESIDE_DEAD_FRAC = 0.34;  // a third of the card empty beside the map is
-                                  //   what "stacking is wasting this" looks like
-  const FLOOR_MAX_H = 240;        // never trade the map away at a big UI SIZE;
-                                  //   let the column scroll instead (36x72 @175%)
-  const MIN_SLOT_W = 120;
-  const SLACK = 10;               // breathing room so the card cannot cause the
-                                  //   scroller it is measured against to appear
-  //
-  // Every length is LOCAL (pre-zoom) CSS px. Mixing in a getBoundingClientRect
-  // value inside `zoom: var(--ui-scale)` is what drove the budget negative at
-  // UI SIZE 175% — the caller owes offsetHeight/clientWidth, not visual px.
-  function planPreview(m) {
-    m = m || {};
-    const a = Math.max(0.05, +m.aspect || 1);
-    const cardInnerW = Math.max(80, +m.cardInnerW || 0);
-    const gap = Math.max(0, +m.gap || 0);
-    const padY = Math.max(0, +m.padY || 0);
-    const infoH = Math.max(0, +m.infoH || 0);
-    const labelH = Math.max(0, +m.labelH || 0);
-    const sectionH = +m.sectionH > 0 ? +m.sectionH : 0;
-    // With no measured column to spend, fall back to the width and let the
-    // aspect pick the height — the pre-layout first paint.
-    const ceilFor = (stacked) => {
-      if (!sectionH) return Math.max(72, Math.round(cardInnerW / a));
-      return sectionH - labelH - padY - (stacked ? infoH + gap : 0) - SLACK;
-    };
-    const stackedH = Math.min(Math.round(cardInnerW / a), ceilFor(true));
-    const stackedW = Math.min(cardInnerW, Math.round(stackedH * a));
-    const beside = a < BESIDE_ASPECT_MAX && cardInnerW >= BESIDE_MIN_W &&
-      (cardInnerW - stackedW) / cardInnerW > BESIDE_DEAD_FRAC;
-    const widthCap = Math.floor(beside ? cardInnerW - gap - CAPTION_MIN : cardInnerW);
-    const floorH = Math.min(FLOOR_MAX_H, Math.round(widthCap / a));
-    // The floor belongs to a SCROLLING column, where height past the ceiling
-    // just scrolls into reach. A pair-on section clips (overflow: hidden), so
-    // there the floor must not outgrow the measured ceiling: the stylesheet
-    // cap then clamps the BOX while the pinned bitmap keeps the floor's
-    // aspect, and object-fit paints the outline as a sliver in a band it
-    // disagrees with (measured 852x393 @200%: 162x240 pinned into a 63px
-    // band). noScroll callers get the ceiling, floored only at 40px.
-    const ceil = Math.floor(ceilFor(!beside));
-    const slotH = (m.noScroll && sectionH) ? Math.max(40, ceil) : Math.max(floorH, ceil);
-    const slotW = Math.max(MIN_SLOT_W, Math.min(widthCap, Math.round(slotH * a)));
-    return { shape: beside ? "beside" : "stacked", slotW: slotW, slotH: slotH };
-  }
-
   function fitCanvas(canvas, maxW, maxH, def, pinCss, rotate = false) {
     const baseAspect = aspect(def);
     const a = rotate ? 1 / baseAspect : baseAspect;
@@ -611,6 +554,9 @@ const TrackMaps = (function () {
     if (!data || data.pts.length < 3) return false;
     // Rotate source coordinates so markers and their text are painted upright.
     const pts = opts.rotate ? data.pts.map(([x, y]) => [-y, x]) : data.pts;
+    // Sector tokens cost a getComputedStyle: one read per draw, shared by the
+    // sector stroke and the legend's S2 swatch.
+    const SC = sectorColors();
 
     let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
     for (let i = 0; i < pts.length; i++) {
@@ -645,7 +591,7 @@ const TrackMaps = (function () {
       g.closePath();
       g.stroke();
       // Draw three coloured sectors on top (curated splits when available)
-      const m = pts.length, SC = sectorColors();
+      const m = pts.length;
       const splits = (data.sectors && data.sectors.length === 2)
         ? [0, data.sectors[0], data.sectors[1], 1]
         : [0, 1 / 3, 2 / 3, 1];
@@ -836,7 +782,7 @@ const TrackMaps = (function () {
           ["SLOW", classColor("SLOW")],
           ["MEDIUM", classColor("MEDIUM")],
           ["FAST", classColor("FAST")],
-          ["S2", sectorColors()[1]]
+          ["S2", SC[1]]
         ];
         const fontPx = Math.max(12, Math.round(Math.min(W, H) / 36));
         g.font = "600 " + fontPx + "px system-ui, sans-serif";
@@ -975,7 +921,7 @@ const TrackMaps = (function () {
   }
 
   return {
-    outline, aspect, fitCanvas, planPreview, corners, direction, drsZones, elevRange, elevProfile, drawElevProfile, drsZoneWraps, drsZoneLapMetre, drsZoneRow, themeColor, draw, detectCorners,
+    outline, aspect, fitCanvas, corners, direction, drsZones, elevRange, elevProfile, drawElevProfile, drsZoneWraps, drsZoneLapMetre, drsZoneRow, themeColor, draw, detectCorners,
     SECTOR_COLORS, SECTOR_TOKENS, sectorColors, aeroColor, cornerSpeed, cornerSpeedColors, cornerSpeedColor, attachZoom, drawStartFinish, drawCarMarker,
     classColor, classifyCorner, measureApex, assignCornerClasses,
     invalidate, cachedIds: () => Object.keys(cache),

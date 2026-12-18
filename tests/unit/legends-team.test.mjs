@@ -205,10 +205,10 @@ test("a legend's parts override the era, so a shared decade is not a shared car"
   // names only `suspension`, and everything else is still 1950s.
   const f = Legends.parts("fangio");
   assert.equal(f.suspension, "torsion_bar", "the W196's torsion bars win");
-  assert.equal(f.wheels, Legends.PERIOD.front50.wheels, "…and the rest is still the era");
+  assert.equal(f.wheels, Legends._test.PERIOD.front50.wheels, "…and the rest is still the era");
   assert.equal(f.aero, "minimal");
   // An era with no override is the era, untouched.
-  assert.deepEqual(Legends.parts("clark"), Legends.PERIOD.slim60);
+  assert.deepEqual(Legends.parts("clark"), Legends._test.PERIOD.slim60);
   assert.equal(Legends.parts("nobody"), null);
 });
 

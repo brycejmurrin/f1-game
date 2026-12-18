@@ -2692,9 +2692,9 @@ const LiveryTex = (function () {
     paintTeamMark(ctx, teamId, liv, R, [c1, c2], {});
   }
 
-  // drawLogoImage is exported for the GARAGE back-wall crest (js/garage/scene.js):
-  // aspect-fit + tint + halo is exactly the same job there, and reimplementing
-  // the fit maths in a second place is how the two drift apart.
+  // drawLogoImage is exported as a test seam (tests/unit/crest-marks.test.mjs,
+  // tests/unit/livery-swatch-cache.test.mjs): aspect-fit + tint + halo must stay
+  // stable because those tests paint emblem rows through this helper directly.
   // contrast/inkOn are exported for the GARAGE crest wall (js/garage/scene.js),
   // which has to make the same "is this mark legible on this field, and if not
   // what ink separates it" decision buildAtlas makes for the car.

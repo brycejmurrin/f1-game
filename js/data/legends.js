@@ -235,11 +235,12 @@ const Legends = (function () {
   }
 
   const byId = (id) => LIST.find((l) => l.id === id) || null;
-  const byCode = (code) => LIST.find((l) => l.code === code) || null;
+  /** A legend by id or, failing that, by three-letter code. */
+  const byIdOrCode = (k) => byId(k) || LIST.find((l) => l.code === k) || null;
 
   /** The five axes for a legend, in the shape DriverRatings.get returns. */
   function ratings(idOrCode) {
-    const l = byId(idOrCode) || byCode(idOrCode);
+    const l = byIdOrCode(idOrCode);
     return l ? ratingsFor(l.record) : null;
   }
 
@@ -279,7 +280,7 @@ const Legends = (function () {
   /** A team-shaped object for one legend, ready for the custom slot.
    *  `id` stays "custom" — that is the slot it occupies; `legend` marks which. */
   function team(idOrCode) {
-    const l = byId(idOrCode) || byCode(idOrCode);
+    const l = byIdOrCode(idOrCode);
     if (!l) return null;
     const r = ratingsFor(l.record);
     const st = statsFor(r);
@@ -356,7 +357,7 @@ const Legends = (function () {
    * 2026 chassis. This is the same PERIOD table the player's sheet is seeded from
    * — one source for the era, two ways in. */
   function raceTeam(idOrCode) {
-    const l = byId(idOrCode) || byCode(idOrCode);
+    const l = byIdOrCode(idOrCode);
     const t = team(l && l.id);
     if (!t) return null;
     t.id = `legend_${l.id}`;
@@ -370,7 +371,7 @@ const Legends = (function () {
 
   /** The roster index of a legend id, for seating the driver picker. -1 if unknown. */
   function seatOf(idOrCode) {
-    const l = byId(idOrCode) || byCode(idOrCode);
+    const l = byIdOrCode(idOrCode);
     return l ? LIST.indexOf(l) : -1;
   }
 
@@ -477,7 +478,7 @@ const Legends = (function () {
   /** The period parts setup for a legend, in the shape js/car/parts.js takes
    *  (`store.get("parts.<teamId>")`). Null for an unknown legend or era. */
   function parts(idOrCode) {
-    const l = byId(idOrCode) || byCode(idOrCode);
+    const l = byIdOrCode(idOrCode);
     const p = l && PERIOD[l.era];
     // THE ERA IS THE CAR'S DECADE; `parts` IS THE CAR. An era is shared — nine
     // of them carry twelve legends — so on its own it built ONE machine for
@@ -494,6 +495,7 @@ const Legends = (function () {
     return LIST.map((l) => Object.assign({ id: `legend_${l.id}`, legend: l.id }, l.livery));
   }
 
-  return { LIST, PERIOD, ERA_YEAR, seatOf, ratings, team, raceTeam, parts, liveries, byId, byCode };
+  return { LIST, seatOf, ratings, team, raceTeam, parts, liveries, byId,
+    _test: Object.freeze({ PERIOD, ERA_YEAR }) };
 })();
 Object.freeze(Legends);

@@ -78,11 +78,18 @@ const LearnReplay = (() => {
       stop();
       seek((Number(slider.value) - first) / steps);
     });
-    document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+    // Page-level listeners outlive the lesson DOM, so dispose() must remove them before a remount (#13079).
+    const onVisibility = () => { if (document.hidden) stop(); };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", stop);
     stop();
     return {
       seek, stop, controls,
+      dispose() {
+        stop();
+        document.removeEventListener("visibilitychange", onVisibility);
+        window.removeEventListener("pagehide", stop);
+      },
       manual(visible) { slider.hidden = position.hidden = !visible; },
       reduced(value) {
         reduced = value;

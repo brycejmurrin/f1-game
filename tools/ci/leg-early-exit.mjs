@@ -101,6 +101,23 @@ function watchIdentity(env, pr) {
   return { repo, pr: Number(pr), sha, headRef, action, at };
 }
 
+/** The train PR for `--watch <pr>`. A workflow_run webhook can carry an empty `pull_requests` (GitHub fills it late or
+ *  not at all), so train-red-watch.yml then passes `--watch ""`: resolve the one open deploy-base PR whose head is
+ *  HEAD_REF (a `train/` branch). Returns { pr } or { error } (one log line); never throws. Orchestrator 7802333410. */
+export function resolveWatchPr({ pr, env = process.env, gh = ghSpawn }) {
+  if (/^[1-9]\d*$/.test(String(pr ?? ""))) return { pr: String(pr) };
+  if (String(pr ?? "") !== "") return { error: `::warning::train-red-watch: --watch needs the train PR number (got "${pr}"); nothing watched` };
+  const { GITHUB_REPOSITORY: repo, HEAD_REF: ref } = env;
+  if (!repo || !String(ref || "").startsWith("train/")) {
+    return { error: `::warning::train-red-watch: no PR on the CI run and HEAD_REF "${ref || ""}" is not a train/ branch; nothing watched` };
+  }
+  const owner = repo.split("/")[0];
+  const pulls = getJson(gh, `repos/${repo}/pulls?state=open&base=${encodeURIComponent(DEPLOY_BRANCH)}&head=${encodeURIComponent(`${owner}:${ref}`)}&per_page=2`);
+  const open = Array.isArray(pulls) ? pulls.filter((p) => p?.head?.ref === ref && Number.isSafeInteger(p?.number)) : null;
+  if (open?.length === 1) return { pr: String(open[0].number) };
+  return { error: `::warning::train-red-watch: no PR on the CI run and ${open ? `${open.length} open PRs` : "an unreadable PR list"} for ${ref}; nothing watched` };
+}
+
 function getJson(gh, path) {
   const response = gh(["api", path]);
   if (response.status !== 0) return null;
@@ -329,9 +346,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   }
   const w = argv.indexOf("--watch");
   if (w >= 0) {
-    const pr = argv[w + 1] || "";
-    if (!/^\d+$/.test(pr)) { console.log("::warning::train-red-watch: --watch needs the train PR number"); process.exit(0); }
-    watchRun({ pr });
+    const got = resolveWatchPr({ pr: argv[w + 1] ?? "" });
+    if (got.error) { console.log(got.error); process.exit(0); }
+    watchRun({ pr: got.pr });
     process.exit(0);   // advisory: the watch never reds the run
   }
   const jobs = jobsOfAttempt(process.env);
