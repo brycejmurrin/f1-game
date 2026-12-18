@@ -2,7 +2,7 @@
  * host, as tests/helpers/learn-drill-vm.mjs drives the Aero drill (#6559 step 6, #6550 D1).
  *
  *   const run = await taperDrill();   // boot, launch, begin
- *   const r = run.drive(pressAt);     // flat out, BOOST pressed once pressAt s after the start (null: never)
+ *   const r = run.drive(pressAt);     // a whole run: every rep flat out, BOOST pressed pressAt s into each (null: never)
  *   run.retry();                      // RETRY: back to the begin() checkpoint
  *
  * Writer: `node tests/helpers/taper-drill-vm.mjs --write` re-runs the PRESS_AT calibration runs into
@@ -42,14 +42,18 @@ export async function taperDrill() {
   if (!G.practice && !G.coach.armPractice()) throw new Error("taper-drill-vm: practice refused");   // a Time Trial is practice already
   if (!host.begin()) throw new Error("taper-drill-vm: begin() could not place the car");
   g.apex.headless(true);
-  /** One run: full throttle, no steering, BOOST pressed once at pressAt s (null: never). The host's result, or null. */
+  /** One run, every rep of it (registry.js reps): full throttle, no steering, BOOST pressed once pressAt s into each
+   *  rep (null: never). maxS bounds each rep. The host's settled result, or null. */
   function drive(pressAt, maxS = 30) {
     const frame = pressAt == null ? -1 : Math.round(pressAt * 60);
-    for (let i = 0; i < 60 * maxS; i++) {
+    const repOf = () => host.state()?.rep?.i ?? 1, n = host.state()?.rep?.n ?? 1;
+    let rep = repOf(), i = 0;
+    for (let k = 0; k < 60 * maxS * n; k++, i++) {
       if (i === frame) g.apex.setBoost(true);
       g.apex.act({ throttle: true, brake: false, steer: 0 }, 1 / 60, 1);
       const r = host.tick();
       if (r) return r;
+      if (repOf() !== rep) { rep = repOf(); i = -1; }   // the next rep re-armed at the checkpoint: press again
     }
     return null;
   }

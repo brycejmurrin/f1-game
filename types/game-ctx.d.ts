@@ -402,7 +402,7 @@ interface TyreSession {
 }
 interface SetupTrialLaunch {
   admissionIssue: () => string | null;
-  restart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
+  restart: (options: { teamId: string; tune: Record<string, number>; mode: "launch"; isCurrent: () => boolean; parts?: Record<string, string>; onEnd?: (best: number | null) => void }) => Promise<{ ok: boolean; context?: Record<string, unknown>; reason?: string }>;
 }
 
 /** "manual" | "auto" — the ACTIVE AERO race setting. */

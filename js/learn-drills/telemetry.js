@@ -269,6 +269,19 @@ const TelemetryDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "telemetry", lesson: "telemetry", title: "Monza Telemetry Detective",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Telemetry Detective",
+        goal: "Find where you lose time against your own reference run, name the cause, then fix it.",
+        steps: [
+          "RUN 1 is your reference.",
+          "On a later run's card, scrub the trace (drag, or ← →).",
+          "Pick the cause: EARLY BRAKE, LOW MIN SPEED or LATE THROTTLE.",
+          "Press THIS CORNER (Enter).",
+          "RETRY for the FIX IT run.",
+        ],
+        scoring: "How close your corner pick is, the cause you name, then the time you win back.",
+        tiers: { bronze: "The corner picked within 60 m", silver: "Bronze + the right cause", gold: "Silver + a FIX IT run (RETRY) that wins back 60 % or more and is faster overall" },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "sector", sample, score, medals,
     });
