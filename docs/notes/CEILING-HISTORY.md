@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
+
+`(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own
+`-26` drop (`ratchets.d/claude--fleet-intake-on-request-13312.json`) no longer holds and is removed; the PR touches no `js/`.
+
 ## 2026-12-18 — PR (cursor/visual-shift-cues-7fbb): feat(ui): visual shift edge cues #13571
 
 `css/overlays.css lines` 2056 → **2084** (+28). Deliberate raise past the absorb: `#visual-shift-cues` edge overlay styles and keyframes for upshift, shift-point, kerb, lock-up and wall flashes.
