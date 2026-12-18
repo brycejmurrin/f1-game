@@ -2,6 +2,7 @@
 name: round
 description: "Use when the user types \"round\" or says use N subagents on X: parallel read-only reviewers over named slices, each finding verified, one ranked list, then the fix. Not for: driving one PR → steward."
 user-invocable: true
+disable-model-invocation: true
 ---
 
 # round — N read-only children, one verified ranked list

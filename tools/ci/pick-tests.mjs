@@ -773,7 +773,8 @@ function addedSinceBase(explicit) {
 }
 
 // Validate the selector before consulting git or starting any verification.
-export function validateSelectionArgs(argv, flags = ["--staged", "--bg", "--json", "--help", "-h"]) {
+// `--changed` is an explicit spelling of the default (deploy-base diff + working tree), matching tooling-fast's flag (#13442 m1).
+export function validateSelectionArgs(argv, flags = ["--staged", "--changed", "--bg", "--json", "--help", "-h"]) {
   const allowed = new Set(flags);
   let sawSince = false;
   for (let i = 0; i < argv.length; i++) {
@@ -900,6 +901,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // That smoke used to pass accidentally whenever the working tree had diffs.
   const USAGE = `Usage: node tools/ci/pick-tests.mjs [options] [paths…]
   (no args)     groups for files not yet on ${DEPLOY_BRANCH} (origin/, else local; neither: exit 4), plus the working tree and untracked files
+  --changed     the same as no args (accepted so the tooling-fast --changed spelling works here)
   --staged      only staged files
   --since <ref> files changed since <ref>
   --bg          print tools/ci/remote-group.mjs commands only (one per browser group; dispatching is Bryce's opt-in)
