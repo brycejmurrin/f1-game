@@ -19,6 +19,7 @@ import { collect, DEPLOY } from "./session-status.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, line as prLine } from "./pr-line.mjs";
 import { claimRe } from "./open-pr.mjs";
+import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { formatUnknownArgument, usageLine } from "./lib/arg-hint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -59,6 +60,12 @@ function git(args, { cwd = ROOT } = {}) {
 
 function parseArgv(argv) {
   const out = { issue: null, pr: null, json: false, help: false, error: null };
+  try { makeFlags(argv, KNOWN_FLAGS); } catch (e) {
+    if (!(e instanceof CliArgError)) throw e;
+    const unk = argv.find((a) => a.startsWith("-") && !KNOWN_FLAGS.includes(a.split("=")[0]));
+    out.error = unk ? formatUnknownArgument(unk, { known: KNOWN_FLAGS, usage: USAGE.split("\n")[0] }) : e.message;
+    return out;
+  }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") out.help = true;

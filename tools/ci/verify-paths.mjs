@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { eagerScriptsOf } from "../check/boot-wall.mjs";
+import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { editDistance, formatUnknownArgument, usageLine } from "./lib/arg-hint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -91,6 +92,12 @@ export function formatRow(row) {
 
 export function main(argv, { cwd = ROOT, log = console.log, err = console.error } = {}) {
   const flags = new Set(), paths = [];
+  try { makeFlags(argv, KNOWN_FLAGS); } catch (e) {
+    if (!(e instanceof CliArgError)) throw e;
+    const unk = argv.find((a) => a.startsWith("-") && !KNOWN_FLAGS.includes(a.split("=")[0]));
+    err(`${unk ? formatUnknownArgument(unk, { known: KNOWN_FLAGS, usage: USAGE.split("\n")[0], kind: "option" }) : e.message}\n${USAGE}`);
+    return 2;
+  }
   for (const a of argv) {
     if (a === "--help" || a === "-h") { log(USAGE); return 0; }
     if (a === "--scripts" || a === "--json") flags.add(a);

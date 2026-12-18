@@ -13,6 +13,7 @@ import {
   measure, relativize, verdict, explain, changedFiles, mergeBase, compareToBase,
   historyEntry, ceilingHistoryReasoned, HISTORY_REL, load,
 } from "../check/ratchets.mjs";
+import { CliArgError, makeFlags } from "../lib/cli-args.mjs";
 import { formatUnknownArgument, usageLine } from "./lib/arg-hint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -84,6 +85,12 @@ export async function main(argv, deps = {}) {
   const log = deps.log || console.log;
   const err = deps.err || console.error;
   let changed = false, json = false;
+  try { makeFlags(argv, KNOWN_FLAGS); } catch (e) {
+    if (!(e instanceof CliArgError)) throw e;
+    const unk = argv.find((a) => a.startsWith("-") && !KNOWN_FLAGS.includes(a.split("=")[0]));
+    err(`${unk ? formatUnknownArgument(unk, { known: KNOWN_FLAGS, usage: USAGE.split("\n")[0], kind: "option" }) : e.message}\n${USAGE}`);
+    return 2;
+  }
   for (const a of argv) {
     if (a === "--help" || a === "-h") { log(USAGE); return 0; }
     if (a === "--changed") changed = true;
