@@ -673,6 +673,14 @@ test("skill descriptions: a char budget, every arrow resolves", () => {
   assert.ok(chars <= BUDGET.skillDescriptionChars, `${skills.length} skill descriptions are ${chars} chars (budget ${BUDGET.skillDescriptionChars})`);
 });
 
+test("steward shows ship-pr and the push bare: a piped form falls outside the allow rule (retro #13401 A2)", () => {
+  const dir = ".claude/skills/steward";
+  const files = ["SKILL.md", ...fs.readdirSync(path.join(ROOT, dir, "references")).map((f) => `references/${f}`)];
+  const piped = /`[^`\n]*(?:ship-pr\.mjs|git push|push\.mjs)[^`\n]*(?:\|\s*(?:tail|head)|2>&1)[^`\n]*`/;
+  for (const f of files.filter((f) => f.endsWith(".md")))
+    assert.doesNotMatch(read(`${dir}/${f}`), piped, `${dir}/${f} shows a piped ship or push command`);
+});
+
 test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 2026-10-15)", () => {
   const perms = JSON.parse(read(".claude/settings.json")).permissions;
   for (const t of ["mcp__github__delete_file", "mcp__github__create_repository", "mcp__github__fork_repository"])
@@ -686,7 +694,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // auto-mode classifier is told that ship/adopt are the train's request route, not a merge.
   // Bryce 2026-12-17 (retro #13081 A-R7, #13082 C-R5): a worker's claim and adopt are one pre-approved call each
   // (claim.mjs; gh-body.mjs --adopt), so neither is hand-rolled with `gh api` and denied by the classifier.
-  for (const t of ["gh-body", "gh-post", "orch-cycle", "claim"])
+  // Retro #13401 A2 (2026-12-18): a plain push resent after a refusal was classifier-denied; push.mjs is the push
+  // route, so it is pre-approved like ship-pr. Lands with Bryce's settings.json patch (GUARD-PATCH, D-084).
+  for (const t of ["gh-body", "gh-post", "orch-cycle", "claim", "push"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
   const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
   assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");
