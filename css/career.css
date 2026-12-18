@@ -65,7 +65,9 @@
 #cr-sub {
   font-size: var(--label); letter-spacing: var(--ls-5); font-weight: 700;
   color: var(--dim); text-transform: uppercase;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Wrap, never ellipsize: phone portrait cut "TEAM PRINCIPAL · <TEAM>" to
+     "TEAM PRINCIPA…" (#13410). Only the one-row broadcast line below clips. */
+  white-space: normal; overflow-wrap: break-word; overflow: visible; text-overflow: clip;
 }
 /* Your team: white ink after a skewed stripe in the team's colour. The colour
    was the text's own (Haas red read as an alert; design pass 2b). */

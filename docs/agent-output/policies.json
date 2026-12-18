@@ -1296,6 +1296,16 @@
       "presentation": "native",
       "preserve": "Four '= ' lines (source runs, coverage, predicted shard walls old/new); token/API errors exit 1; never writes without --write"
     },
+    "tools/ci/train-replay.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the Step 0 table (trains, cars, per-class red rates, cycle and queue percentiles), every replay policy row with merges/h and time-to-land p50/p90/mean, --json bytes; usage errors exit 2"
+    },
+    "tools/ci/train-size.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "library: packTrain/stackPlan/stackRebuild/ejectRebuild results and their why strings"
+    },
     "tools/ci/train-status.mjs": {
       "action": "keep-native",
       "presentation": "native",
