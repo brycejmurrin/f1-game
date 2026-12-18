@@ -274,6 +274,12 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
+/* A round sliced by the strip edge read as a truncated label ("HUNGAROI" at
+   R11, #13410): the names never ellipsize, the strip pans. One tile of fade
+   (not .sf-r's 36px) turns the sliced tile into a "more this way" peek, the
+   #cs-tabs cure. It paints only on an edge ScrollFade marks, so a strip
+   that fits is never faded. */
+#sel-tracks { --sf-edge: calc(var(--chip-h) * 2); }
 #sel-tracks[data-mode="season"]::-webkit-scrollbar { height: 8px; }
 #sel-tracks[data-mode="season"]::-webkit-scrollbar-track { background: var(--scroll-track); }
 #sel-tracks[data-mode="season"]::-webkit-scrollbar-thumb {

@@ -1268,6 +1268,19 @@ test("compact Career keeps its mode context instead of ellipsizing it", () => {
   assert.equal(decl(career, '#cr-inner[data-density="compact"] #cr-sub', "text-overflow"), "clip");
 });
 
+test("career subtitle and season strip never read as truncated labels (#13410)", () => {
+  const career = css("css/career.css");
+  // Portrait (not compact) cut "TEAM PRINCIPAL · <TEAM>" to "TEAM PRINCIPA…".
+  assert.equal(decl(career, "#cr-sub", "white-space"), "normal");
+  assert.equal(decl(career, "#cr-sub", "text-overflow"), "clip");
+  // R11 HUNGARORING sliced by the strip edge: the edge fade spans a whole tile.
+  const select = css("css/select.css");
+  assert.equal(decl(select, "#sel-tracks", "--sf-edge"), "calc(var(--chip-h) * 2)");
+  const components = css("css/components.css");
+  assert.equal(decl(components, ".sf-l", "--sfade-l"), "var(--sf-edge, 36px)");
+  assert.equal(decl(components, ".sf-r", "--sfade-r"), "var(--sf-edge, 36px)");
+});
+
 test("variable control clusters use one content-driven balanced-row primitive", () => {
   const html = read("index.html");
   const components = css("css/components.css");

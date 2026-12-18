@@ -384,8 +384,10 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
    row is what converts "cut off" into "continues below". */
 .sf-t { --sfade-t: 36px; }
 .sf-b { --sfade-b: 36px; }
-.sf-l { --sfade-l: 36px; }
-.sf-r { --sfade-r: 36px; }
+/* --sf-edge: a sideways scroller whose unit is wider than 36px sets it, so a
+   sliced unit reads as a peek, not a cut label (#sel-tracks, #13410). */
+.sf-l { --sfade-l: var(--sf-edge, 36px); }
+.sf-r { --sfade-r: var(--sf-edge, 36px); }
 /* Tab strips (scroll-fade.js STRIPS): a chip is the unit, not a row. */
 /* #13409: the fade scales with the chip (a flat 48px under 0.7 zoom read as a
    clip); proximity snap lands chips clear of the left fade. */
