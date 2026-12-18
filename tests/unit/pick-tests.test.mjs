@@ -517,6 +517,9 @@ test("a js/net change selects the rtc-e2e CI step; ci.yml runs it from pick-test
   const wf = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
   const filter = wf.jobs.select.steps.find((st) => st.id === "rtcfilter");
   assert.ok(filter, "select has the rtcfilter step");
+  // Ready PRs, the train and dispatches only: a draft keeps the fast tier (the job's `if:` reads this output).
+  const gates = [/!github\.event\.pull_request\.draft/, /workflow_dispatch/, /inputs\.concurrency_key != ''/];
+  assert.deepEqual(gates.filter((g) => !g.test(filter.if)), [], `rtcfilter if: skips drafts, runs on dispatch and the train: ${filter.if}`);
   assert.match(filter.run, /node tools\/ci\/pick-tests\.mjs --json --since "\$BEFORE"/);
   const parser = filter.run.match(/node -e '([^']+)'/);
   assert.ok(parser, "rtcfilter parses pick-tests --json with an inline node script");
