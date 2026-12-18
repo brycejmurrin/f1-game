@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pct, dur, landingMerge, isSync, replay, conflictReplay, renderConflicts, queueWaits, renderQueue, boardingGaps, renderBoarding,
   fetchBoarding, transcriptStats, cleanPrefix, readShareLine, parseArgs, deployRefLag, staleRefMessage,
-  storeAdd, storeRecords, storeNeed, renderStoreList, packBody, parsePack, storePull, fetchComments, PACK_MAX } from "../../tools/ci/retro-stats.mjs";
+  storeAdd, storeRecords, storeNeed, renderStoreList, packBody, parsePack, storePull, fetchComments, PACK_MAX, cardNames, agentSpawns, agentRows, renderAgents } from "../../tools/ci/retro-stats.mjs";
 import { DEPLOY } from "../../tools/ci/github-api.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -303,4 +303,52 @@ test("store CLI: usage refusals, then add → need → pack → pull --from offl
   const dst = mkTmpDir("retro-cli2-");
   const pulled = nodeRun("tools/ci/retro-stats.mjs", ["store", "pull", "--window", W, "--from", path.join(root, "pack.md"), "--store", dst]);
   assert.equal(pulled.stdout.trim(), `= pull ${W} 1 pack(s): 1 added, 0 kept (local and as new)`);
+});
+
+// #13551 J7a: spawns per agent card over a window, every card in .claude/agents/ listed (0 included). by_type is
+// cumulative per session (J6), so a session counts its max inside the window less its max before it.
+test("agents: one row per card in .claude/agents/ with its windowed spawn count, 0-spawn cards included", () => {
+  const res = (iso, sid, by_type) => ({ created_at: iso, result: { uuid: iso + sid, internal_anthropic_catchall: { session_id: sid,
+    subtype: "success", num_turns: 2, duration_ms: 1000, total_cost_usd: 0.1, subagent_stats: { spawned: 1, completed: 1, failed: 0, by_type } } } });
+  const A = "aaaaaaaa-0000-0000-0000-000000000001", B = "bbbbbbbb-0000-0000-0000-000000000002";
+  const pages = [
+    [res("2026-12-10T10:00:00Z", A, { "code-hunter": 1 }), res("2026-12-12T10:00:00Z", A, { "code-hunter": 3 }), res("2026-12-12T11:00:00Z", A, { "code-hunter": 3 })],
+    [res("2026-12-13T10:00:00Z", B, { "code-hunter": 2, "general-purpose": 1 })],
+    [res("2026-12-13T12:00:00Z", B, { "code-hunter": 2, "general-purpose": 1, "finding-verifier": 4 })],   // B's older page
+    [{ created_at: "2026-12-13T12:00:00Z", user: { message: { content: "no results here" } } }],
+  ];
+  const a = agentSpawns(pages, { since: "2026-12-11T00:00:00Z" });
+  assert.deepEqual(a.by, { "code-hunter": 4, "general-purpose": 1, "finding-verifier": 4 }, "A: 3 less the 1 before the window; B: one session over two pages");
+  assert.equal(a.sessions, 3);
+  assert.equal(a.active, 2);
+  assert.deepEqual(agentSpawns(pages).by, { "code-hunter": 5, "general-purpose": 1, "finding-verifier": 4 }, "no window: each session's max");
+  const cards = cardNames();
+  const onDisk = fs.readdirSync(path.join(ROOT, ".claude/agents")).filter((f) => f.endsWith(".md") && f !== "README.md");
+  assert.equal(cards.length, onDisk.length);
+  assert.deepEqual(["code-hunter", "finding-verifier", "worker"].filter((c) => cards.indexOf(c) >= 0), ["code-hunter", "finding-verifier", "worker"]);
+  const rows = agentRows(a, cards);
+  assert.deepEqual(rows.filter((r) => r.card).map((r) => r.name).sort(), [...cards].sort(), "every card has a row");
+  assert.deepEqual(rows.slice(0, 2).map((r) => [r.name, r.spawns]), [["code-hunter", 4], ["finding-verifier", 4]]);
+  assert.equal(rows.find((r) => r.name === "worker").spawns, 0);
+  assert.deepEqual(rows.at(-1), { name: "general-purpose", spawns: 1, card: false });
+  const text = renderAgents(rows, a, "2026-12-11T00:00:00.000Z").split("\n");
+  assert.equal(text.length, cards.length + 2);
+  assert.equal(text.find((l) => l.startsWith("worker:")), "worker: 0");
+  assert.equal(text.at(-2), "general-purpose: 1 (not a card)");
+  assert.equal(text.at(-1), `= agents ${cards.length} cards · 9 spawns over 3 sessions (2 spawned any) since 2026-12-11T00:00:00.000Z · ${cards.length - 2} cards at 0`);
+});
+
+test("agents CLI: saved pages and a --cards dir print a row per card; no pages or a bad --since is usage", () => {
+  const dir = mkTmpDir("retro-agents-");
+  fs.mkdirSync(path.join(dir, "cards"));
+  fs.writeFileSync(path.join(dir, "cards", "alpha.md"), "---\nname: alpha\ndescription: x\n---\nbody\n");
+  fs.writeFileSync(path.join(dir, "cards", "beta.md"), "no frontmatter\n");
+  fs.writeFileSync(path.join(dir, "cards", "README.md"), "index\n");
+  const ev = { created_at: "2026-12-14T00:00:00Z", result: { internal_anthropic_catchall: { subagent_stats: { by_type: { alpha: 2 } } } } };
+  fs.writeFileSync(path.join(dir, "p.txt"), JSON.stringify({ ccr: { data: [ev, ev], has_more: false } }));
+  const run = nodeRun("tools/ci/retro-stats.mjs", ["agents", path.join(dir, "p.txt"), "--since", "2026-12-11", "--cards", path.join(dir, "cards")]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "alpha: 2\nbeta: 0\n= agents 2 cards · 2 spawns over 1 sessions (1 spawned any) since 2026-12-11T00:00:00.000Z · 1 cards at 0\n");
+  assert.equal(nodeRun("tools/ci/retro-stats.mjs", ["agents"]).status, 2);
+  assert.equal(nodeRun("tools/ci/retro-stats.mjs", ["agents", "x.txt", "--since", "yesterday"]).status, 2);
 });

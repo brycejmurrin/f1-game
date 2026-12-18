@@ -149,9 +149,9 @@ function needsBundle() {
 function feature(name, building = false, ignoreShed = false) {
   if (automaticEffects.has(name)) {
     if (phoneDetail()) return !1;
-    if (tierIsAutomatic === undefined) {
-      const preset = presetById(gstore()?.get("gfxPreset", "high")) || presetById("high");
-      tierIsAutomatic = preset.tier === 0;
+    if (tierIsAutomatic == null) {
+      const id = gstore()?.get("gfxPreset") || defaultId(phoneDetail());
+      tierIsAutomatic = (presetById(id) || current()).tier === 0;
     }
     return option(name, tierIsAutomatic);
   }

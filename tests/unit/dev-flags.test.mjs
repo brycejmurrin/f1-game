@@ -85,6 +85,12 @@ test("the URL hash is never a flag channel, for bool or string flags (#3299)", (
   assert.equal(boot({ hash: "#tlxMirMrt=0" }).get("mirMrt"), true);
 });
 
+test("DevFlags and REGISTRY are frozen at load", () => {
+  const D = boot();
+  assert.ok(Object.isFrozen(D));
+  assert.ok(Object.isFrozen(D.REGISTRY));
+});
+
 test("flags() lists every registry key", () => {
   const all = boot({ search: "?gfxdebug=1" }).flags();
   assert.equal(typeof all.gfxdebug, "boolean");

@@ -25,6 +25,9 @@
 //   node tools/ci/retro-stats.mjs store pack --window <w> [--out <file>]  # ONE comment body (```retro-store) to post on the retro issue
 //   node tools/ci/retro-stats.mjs store pull --window <w> (--issue <n> | --from <file>)   # restore the window from that comment
 //                                                       # store root: scratch/retro-store (--store <dir> for another)
+//   node tools/ci/retro-stats.mjs agents <page.txt>... [--since <iso>] [--cards <dir>]   # children's saved list_events
+//                                                       # pages: spawns per agent card in the window, one row per card in
+//                                                       # .claude/agents/ (0-spawn cards included), from subagent_stats.by_type
 //   add --json to any subcommand for the rows instead of the text.
 //
 // conflicts without --ref compares origin/<deploy> with `git ls-remote` first: a lag refuses (exit 1) naming the fetch.
@@ -37,7 +40,8 @@ import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { api, DEPLOY } from "./github-api.mjs";
 import { trainManifest, TRAIN_PREFIX } from "./merge-train.mjs";
-import { extractPage, parseJson, normalize, summarize, summaryLine, reconcileAttribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents, waitRows, renderWaits }
+import { extractPage, bodyOf, runtimeSessionId, byTypeOf, maxByType } from "./lib/transcript-parse.mjs";
+import { parseJson, normalize, summarize, summaryLine, reconcileAttribution, tallyTools, tallyBash, tallyDenials, tallySkills, tallyAgents, waitRows, renderWaits }
   from "./session-transcript.mjs";
 
 // ---- shared ---------------------------------------------------------------------------------------------
@@ -344,10 +348,64 @@ export function fetchComments(issue, get = api) {
   return out;
 }
 
+// ---- agents: spawns per agent card over a window (#13551 J7a) -------------------------------------------
+
+/** Agent card names in `dir` (`.claude/agents/*.md`, the frontmatter `name:`, else the file stem; README skipped). */
+export function cardNames(dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../.claude/agents")) {
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md").map((f) => {
+    const m = /^---\n[\s\S]*?^name:\s*(\S+)\s*$/m.exec(fs.readFileSync(path.join(dir, f), "utf8"));
+    return m ? m[1] : f.replace(/\.md$/, "");
+  }).sort();
+}
+
+/** Pages (each an events[] of one child session; several pages of one session merge by its runtime session id) →
+ *  spawns per subagent type inside [since, ∞). `subagent_stats.by_type` is cumulative per session, so a session's
+ *  count is its max inside the window less its max before it (#13551 J6), summed over the sessions. Pure. */
+export function agentSpawns(pages, { since = "" } = {}) {
+  const sessions = new Map();
+  const lo = since ? Date.parse(since) : null;
+  pages.forEach((events, i) => {
+    const key = events.map(runtimeSessionId).find(Boolean) || `page#${i}`;
+    const s = sessions.get(key) || { before: [], inside: [] };
+    for (const ev of events) {
+      if (!ev.result) continue;
+      const bt = byTypeOf(bodyOf(ev, "result"));
+      if (!bt) continue;
+      (lo != null && Date.parse(ev.created_at || "") < lo ? s.before : s.inside).push(bt);
+    }
+    sessions.set(key, s);
+  });
+  const by = {};
+  let active = 0;
+  for (const s of sessions.values()) {
+    const pre = maxByType(s.before) || {}, post = maxByType(s.inside) || {};
+    let any = false;
+    for (const [k, n] of Object.entries(post)) {
+      const d = Math.max(0, n - (pre[k] || 0));
+      if (d) { by[k] = (by[k] || 0) + d; any = true; }
+    }
+    if (any) active++;
+  }
+  return { by, sessions: sessions.size, active };
+}
+
+/** One row per card (0 included), then the spawned types that are no card (built-ins such as general-purpose). Pure. */
+export function agentRows({ by }, cards) {
+  const set = new Set(cards);
+  const rows = cards.map((name) => ({ name, spawns: by[name] || 0, card: true }));
+  for (const [name, spawns] of Object.entries(by)) if (!set.has(name)) rows.push({ name, spawns, card: false });
+  return rows.sort((a, b) => b.card - a.card || b.spawns - a.spawns || a.name.localeCompare(b.name));
+}
+export function renderAgents(rows, { sessions, active }, since = "") {
+  const cards = rows.filter((r) => r.card);
+  return [...rows.map((r) => `${r.name}: ${r.spawns}${r.card ? "" : " (not a card)"}`),
+    `= agents ${cards.length} cards · ${rows.reduce((n, r) => n + r.spawns, 0)} spawns over ${sessions} sessions (${active} spawned any)${since ? ` since ${since}` : ""} · ${cards.filter((r) => !r.spawns).length} cards at 0`].join("\n");
+}
+
 // ---- CLI ------------------------------------------------------------------------------------------------
 
 function gitRun(args, cwd) { return spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 }); }
-const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost", "--window", "--session", "--issue", "--out", "--store"];
+const VALUE = ["--since", "--ref", "--run", "--save", "--from", "--created", "--updated", "--cost", "--window", "--session", "--issue", "--out", "--store", "--cards"];
 const BOOL = ["--json", "--help", "--force"];
 const usageText = () => fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^\/\/ {3}(node |add )|^\/\/ {50,}#/.test(l)).map((l) => l.slice(3)).join("\n");
 
@@ -363,7 +421,7 @@ export function parseArgs(argv) {
     else o.files.push(a);
   }
   if (argv.includes("--help") || argv.includes("-h") || !argv.length) return { ...o, help: true };
-  if (!["conflicts", "queue", "boarding", "transcripts", "store"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | transcripts | store`);
+  if (!["conflicts", "queue", "boarding", "transcripts", "store", "agents"].includes(o.cmd)) throw new Error(`unknown subcommand ${o.cmd}: conflicts | queue | boarding | transcripts | store | agents`);
   if (o.cmd === "store") {
     o.action = o.files.shift();
     if (!STORE_ACTIONS.includes(o.action)) throw new Error(`store takes ${STORE_ACTIONS.join(" | ")} (got ${o.action ?? "nothing"})`);
@@ -374,6 +432,8 @@ export function parseArgs(argv) {
   }
   if (o.cmd === "queue" && !o.run && !o.files.length) throw new Error("queue takes saved jobs pages or --run <id>,<id>");
   if (o.cmd === "boarding" && !o.since && !o.from) throw new Error("boarding takes --since <iso> or --from <saved file>");
+  if (o.cmd === "agents" && !o.files.length) throw new Error("agents takes the children's saved list_events pages");
+  if (o.cmd === "agents" && o.since && !Number.isFinite(Date.parse(o.since))) throw new Error("--since takes an ISO time");
   if (o.cmd === "transcripts" && !o.files.length) throw new Error("transcripts takes one session's saved list_events pages");
   if ((o.created || o.updated) && !(o.created && o.updated)) throw new Error("--created and --updated go together (get_session's created_at and updated_at)");
   if (o.cost != null) { o.cost = Number(o.cost); if (!Number.isFinite(o.cost)) throw new Error("--cost takes a USD number"); }
@@ -441,6 +501,13 @@ function main() {
     if (o.save) fs.writeFileSync(path.resolve(o.save), JSON.stringify(data, null, 1));
     const g = boardingGaps(data);
     return out(g, renderBoarding(g, data.trains.length));
+  }
+  if (o.cmd === "agents") {
+    const pages = o.files.map((f) => extractPage(fs.readFileSync(path.resolve(f), "utf8")).events);
+    const since = o.since ? new Date(o.since).toISOString() : "";
+    const a = agentSpawns(pages, { since });
+    const rows = agentRows(a, o.cards ? cardNames(path.resolve(o.cards)) : cardNames());
+    return out(rows, renderAgents(rows, a, since));
   }
   const s = transcriptStats(o.files.map((f) => fs.readFileSync(path.resolve(f), "utf8")), o.created ? o : null);
   if (s.misattributed) { console.log(`= transcript MISATTRIBUTED: ${s.misattributed.join("; ")} — report this session UNREAD`); process.exit(3); }

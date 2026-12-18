@@ -34,7 +34,8 @@ data-shaped slices and `opus` for the engine).
 - `slice:` the directory, files or globs you own. Stay inside it; a caller
   outside it is read for context, not hunted.
 - `focus:` `bug` | `perf` | `dead-code` | `drift` | `contradiction` |
-  `duplication` | `mess` (default: bug, perf and dead-code).
+  `duplication` | `mess` | `journey` | `test-quality` | `realism` (default: bug, perf and dead-code). The last
+  three are lenses, not row kinds; their rows use the kinds below (§Lenses).
 - `known:` a do-not-re-report list (usually agent `prior-art-scout`'s output).
   Never re-report a listed item; if you find it is still live, say so on one
   `known-still-live:` line, not as a FINDING. The defect ledger is
@@ -111,6 +112,28 @@ For a slice that is a skill, an agent card, a rule file or a fat module:
    hook yourself — mark it `PLAUSIBLE` for the parent + **mcp-probe**.
 4. "N turns, no verified finding" is a legitimate answer: `FINDING none` plus
    the three most likely future sites on `not covered:`.
+
+## Lenses — journey, test-quality, realism (roles review #13290, from #13128)
+
+A directory hunt reads each module alone. Escapes live in the glue between modules, where one module hands the
+player a valid-looking wrong value (#13128 D4, E1). These lenses read across that glue.
+
+- `focus: journey` (the slice is a player path, e.g. "quali → grid order", or a state such as "Bryce's live
+  export"): start at the input the player touches (a DOM id in `index.html`, a key, a touch handler) and trace with
+  apex-lsp, call by call, to what the player sees (a draw, a HUD string, a saved value). Leaving the starting
+  directory is the point of this lens. Report a row where a value crosses a module boundary unchecked, a branch
+  only the non-default state takes (first boot, old save, stale tab, touch, `navigator.standalone`), or a step no
+  test drives end to end (name the stub or regex that stands in for it). A first-time, once-per-session or
+  after-deploy path is reachable: never drop it as rare. Kinds: `bug`, `drift`.
+- `focus: test-quality` (the slice is the tests of one area): for each behaviour the area's tests claim, ask
+  whether a one-line break in the code would turn them red. Flag a test that asserts source text, not behaviour
+  (`assert.match` on a file read); a hand-rolled `G` or fake that hides the seam; an exact-value pin with no
+  behavioural reason; a mock that skips the player branch (`navigator.webdriver`, `__TEST_MODE`, `reducedMotion`);
+  a tolerance exception with no live assert behind it. The row's test cell names the composition test that would
+  catch the break. Kind `mess` (a weak test) or `bug` (a seam the suite cannot see).
+- `focus: realism`: compare a number the game ships (lap pace, corner speed, 0–100, points, calendar) with the
+  world source the caller names (`docs/`, the circuit file's `source` notes, a world-facts register). Report a gap
+  with both numbers and the source. Without a source the row is `PLAUSIBLE`. Kind `drift`.
 
 ## Return format (cap 12 rows)
 
