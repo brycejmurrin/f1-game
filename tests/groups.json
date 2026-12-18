@@ -1461,6 +1461,8 @@
     "// flag windows. Pure rules in a VM, ~0.3 s together.",
     "// readonly-bash-write-flags: #8360 row 8c, readonly-bash refuses --install-cloud-cwd-shim and --out/--g-out outside scratch/ and artifacts/; < 2 s.",
     "tests/unit/readonly-bash-write-flags.test.mjs",
+    "// ready-gate-ratchet-raise: #13182 R3, ready-gate flags a ratchets.d value added or grown with no `ratchet-raise` label (printed and in --json, never a block or a label); < 1 s.",
+    "tests/unit/ready-gate-ratchet-raise.test.mjs",
     "tests/unit/ready-gate.test.mjs",
     "tests/unit/ready-sweep-dead-claim.test.mjs",
     "// ready-sweep: the stale-`ready` sweep (tools/ci/ready-sweep.mjs) over fixture issues and a fixture tree: cites, the four verdicts, the launchable count and cap row, finding-verifier rows, GET-only CLI; no network; < 0.2 s.",
