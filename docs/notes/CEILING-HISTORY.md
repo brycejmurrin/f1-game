@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/retro-13754-fix1): #13754 fix1 selectAlwaysForChanged unit tests
+
+`(tree) assertPins` 8916 → **8923** (+7). Deliberate raise past the absorb: unit tests for `selectAlwaysForChanged` path gates in tooling-fast-widen.test.mjs.
+`(tree) assertPinsAll` 11562 → **11569** (+7). Deliberate raise past the absorb: same test file.
+Fragment: `ratchets.d/cursor--retro-13754-fix1.json`.
+
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
