@@ -120,7 +120,7 @@ var CrowdAudio = (function () {
     cheers = null;
     cheerPool = 0;
     // Clock stamps from the old context: left, cheers are refused and a swell stays pinned on the new clock (#6886 row 4).
-    lastCheerT = -1e9; swellUntil = 0; swellAmt = 0;
+    lastCheerT = -1e9; lastOvertakeSwellT = -1e9; swellUntil = 0; swellAmt = 0;
     actx = bus = null;
     idled = false;
   }
@@ -303,10 +303,14 @@ var CrowdAudio = (function () {
     return PAN_MAX * Math.max(-1, Math.min(1, lat / Math.max(3, Math.abs(arc) + 3)));
   }
 
-  // Returns { boost, pan } for the nearest in-range grandstand; boost is 0 with pan 0 when none.
+  // Reused record — nearestGrandstand() fills and returns it (no per-frame object alloc).
+  const _nearestStand = { boost: 0, pan: 0 };
   function nearestGrandstand(basis) {
-    if (!(standN > 0) || !basis || !basis.valid) return { boost: 0, pan: 0 };
-    let best = 0, pan = 0, bestSx = 0, bestSz = 0, have = false;
+    const out = _nearestStand;
+    out.boost = 0;
+    out.pan = 0;
+    if (!(standN > 0) || !basis || !basis.valid) return out;
+    let best = 0, bestSx = 0, bestSz = 0, have = false;
     for (let i = 0; i < standN; i++) {
       const dx = standX[i] - basis.x, dz = standZ[i] - basis.z;
       const d = Math.sqrt(dx * dx + dz * dz);
@@ -319,14 +323,9 @@ var CrowdAudio = (function () {
         have = true;
       }
     }
-    if (have) pan = standPan(basis, bestSx, bestSz);
-    return { boost: best, pan: pan };
-  }
-
-  function grandstandBoost() {
-    const b = typeof GameCams !== "undefined" && GameCams && GameCams.getListenerBasis
-      ? GameCams.getListenerBasis() : null;
-    return nearestGrandstand(b).boost;
+    out.boost = best;
+    if (have) out.pan = standPan(basis, bestSx, bestSz);
+    return out;
   }
 
   // `once`: a once-per-race event (the chequered flag) that the spacing gap must
@@ -379,13 +378,17 @@ var CrowdAudio = (function () {
     const rt = G ? G.raceT : NaN;
     if (Number.isFinite(rt) && Number.isFinite(lastRaceT) && rt + 0.02 < lastRaceT) lastPos = 0;
     if (Number.isFinite(rt)) lastRaceT = rt;
-    const tEv = now();
-    if (lastPos > 0 && pos > 0 && pos < lastPos && tEv - lastOvertakeSwellT >= OVERTAKE_SWELL_COOLDOWN) {
-      let amt = pos <= 3 ? (0.055 + 0.015 * (4 - pos)) : (0.028 + 0.004 * Math.max(0, 12 - pos));
-      if (pos > 3) amt *= 0.45;
-      const dur = pos <= 3 ? 1.1 : 0.75;
-      swell(amt, dur);
-      lastOvertakeSwellT = tEv;
+    if (lastPos > 0 && pos > 0 && pos < lastPos) {
+      if (pos <= 3) {
+        swell(0.055 + 0.015 * (4 - pos), 1.1);
+      } else {
+        const tEv = now();
+        if (tEv - lastOvertakeSwellT >= OVERTAKE_SWELL_COOLDOWN) {
+          const amt = (0.028 + 0.004 * Math.max(0, 12 - pos)) * 0.45;
+          swell(amt, 0.75);
+          lastOvertakeSwellT = tEv;
+        }
+      }
     }
     if (player.finished && !sawFinish) {
       sawFinish = true;
@@ -498,13 +501,6 @@ var CrowdAudio = (function () {
     // test hooks (inspect().bedGain already exposes the GainNode)
     _resetEvents() { lastPos = 0; lastRaceT = NaN; sawFinish = false; swellUntil = 0; swellAmt = 0; lastCheerT = -1e9; lastOvertakeSwellT = -1e9; },
     _standPan(b, sx, sz) { return standPan(b, sx, sz); },
-    _overtakeSwellAmount(pos) {
-      const p = pos | 0;
-      if (!(p > 0)) return 0;
-      let amt = p <= 3 ? (0.055 + 0.015 * (4 - p)) : (0.028 + 0.004 * Math.max(0, 12 - p));
-      if (p > 3) amt *= 0.45;
-      return Math.min(SWELL_CAP, amt);
-    },
     _setPos(p) { lastPos = p | 0; },
     _cheerPool() { return cheers ? cheers.length : 0; },
   };

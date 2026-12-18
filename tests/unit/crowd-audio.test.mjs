@@ -210,29 +210,64 @@ test("the crowd bed routes through a StereoPanner aimed at the nearest grandstan
 
 test("a midfield overtake swell is smaller than a podium climb and respects cooldown", () => {
   const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
-  const midAmt = CrowdAudio._overtakeSwellAmount(7);
-  const podAmt = CrowdAudio._overtakeSwellAmount(2);
-  assert.ok(midAmt < podAmt, `midfield ${midAmt} < podium ${podAmt}`);
-  assert.ok(midAmt <= 0.11 + 1e-6, "midfield amount under SWELL_CAP");
+  CrowdAudio._setPos(5);
+  G.player.pos = 3;
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  const podSwell = CrowdAudio.inspect().swell;
+  assert.ok(podSwell > 0, "P5→P3 podium swell");
 
+  CrowdAudio.silence();
   CrowdAudio._setPos(9);
   G.player.pos = 8;
   ctx.currentTime += 0.05;
   CrowdAudio.update();
-  assert.ok(CrowdAudio.inspect().swell > 0, "P9→P8 starts a swell");
+  const midSwell = CrowdAudio.inspect().swell;
+  assert.ok(midSwell > 0 && midSwell < podSwell, `midfield ${midSwell} < podium ${podSwell}`);
+  assert.ok(midSwell <= 0.11 + 1e-6, "midfield under SWELL_CAP");
 
   CrowdAudio.silence();
   ctx.currentTime += 0.5;
   CrowdAudio._setPos(8);
   G.player.pos = 7;
   CrowdAudio.update();
-  assert.equal(CrowdAudio.inspect().swell, 0, "second pass inside cooldown is ignored");
+  assert.equal(CrowdAudio.inspect().swell, 0, "second midfield pass inside cooldown is ignored");
 
   ctx.currentTime += 3;
   CrowdAudio._setPos(8);
   G.player.pos = 7;
   CrowdAudio.update();
-  assert.ok(CrowdAudio.inspect().swell > 0, "after cooldown another pass swells");
+  assert.ok(CrowdAudio.inspect().swell > 0, "after cooldown another midfield pass swells");
+});
+
+test("podium overtakes are not gated by the midfield overtake cooldown", () => {
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
+  CrowdAudio._setPos(9);
+  G.player.pos = 8;
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "first midfield pass sets cooldown clock");
+  CrowdAudio.silence();
+  ctx.currentTime += 0.5;
+  CrowdAudio._setPos(4);
+  G.player.pos = 3;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "P4→P3 still swells inside midfield cooldown window");
+});
+
+test("detach forgets lastOvertakeSwellT on a fresh audio context", () => {
+  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, pos: 9, finished: false } });
+  ctx.currentTime = 500;
+  CrowdAudio._setPos(9);
+  G.player.pos = 8;
+  CrowdAudio.update();
+  CrowdAudio.detach();
+  ctx.currentTime = 0;
+  CrowdAudio.attach(ctx, bus);
+  CrowdAudio._setPos(8);
+  G.player.pos = 7;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "midfield swell not suppressed by the old overtake clock");
 });
 
 test("crowd level trims the bed and sounding cheers together across idle and wake", () => {
