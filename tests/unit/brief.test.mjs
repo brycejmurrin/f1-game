@@ -1788,12 +1788,12 @@ test("#13549 I7: send with no --account takes the env's account and names it; th
   const viaEnv = run(["send", "orchestrator", "x"], { APEX_ACCOUNT: other });
   assert.equal(viaEnv.code, 0, viaEnv.out.join("\n"));
   assert.equal(viaEnv.out[0], "session_other", "APEX_ACCOUNT routes that account's block");
-  assert.ok(viaEnv.out[1].includes(`account ${other} (APEX_ACCOUNT)`), viaEnv.out[1]);
+  assert.equal(viaEnv.out[3], `account: ${other} (APEX_ACCOUNT)`, "after the message; the `= brief send` line is unchanged");
   assert.equal(JSON.parse(run(["send", "orchestrator", "x", "--json"], { APEX_ACCOUNT: other }).out[0]).session_id, "session_other", "--json keeps its shape");
   const dflt = run(["send", "orchestrator", "x"], {});
   assert.equal(dflt.out[0], "session_dflt");
-  assert.ok(dflt.out[1].includes(`account ${j.default} (default: no --account`), dflt.out[1]);
-  assert.ok(run(["send", "orchestrator", "--account", other, "x"], {}).out[1].includes(`account ${other} (--account)`));
+  assert.equal(dflt.out[3], `account: ${j.default} (default: no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another)`);
+  assert.equal(run(["send", "orchestrator", "--account", other, "x"], {}).out[3], `account: ${other} (--account)`);
   assert.equal(accountNote({ key: null }), "", "a flat roles file: no note");
 });
 

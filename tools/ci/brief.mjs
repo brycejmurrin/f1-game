@@ -18,7 +18,7 @@
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
-//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and the `= brief send` line names it, #13549)
+//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
 //
@@ -185,14 +185,14 @@ export const messageTarget = (account) => {
 export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
-/** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
- *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 /** Retro I4 (#13549): a TASK whose protocol is skill `fleet` (sentinel, shepherd, hunter, planner, groomer, retro) names
  *  the load on LINE 1 too, after BRIEF_HEADER: a hunter given it only on line 2 loaded neither fleet nor steward. */
 export const FLEET_FIRST = "First act: load skill `fleet` (Skill tool), then the role page line 2 names.";
 const loadsFleet = (s) => s.kind === "TASK" && (isShepherd(s) || isSentinel(s) || (isSurvey(s) && surveyLine(s) !== SURVEY_LINE));
 /** Line 1 of an unattended brief: BRIEF_HEADER, plus FLEET_FIRST on a fleet TASK. Pure. */
 export const briefHeader = (s) => (loadsFleet(s) ? `${BRIEF_HEADER} ${FLEET_FIRST}` : BRIEF_HEADER);
+/** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
+ *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
 /** #13082 C-R6 (D-084): an unattended worker never edits a guard file (protect-files.py GUARD: a hook, settings,
  *  .githooks, tools/hooks, .mcp.json, a host's hooks); it hands the change on as a patch, which the orchestrator relays to Bryce. */
@@ -1188,8 +1188,9 @@ const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.w
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
-/** `send`'s note on the account it routed by (#13549 I7); a default pick hints the brief's --account. Pure. */
-export const accountNote = (scope) => (!scope?.key ? "" : `; account ${scope.key} (${scope.why || "default"}${scope.why === "default" ? ": no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another" : ""})`);
+/** `send`'s `account:` line, after the message (the `= brief send` line stays as pinned), naming the account it
+ *  routed by (#13549 I7); a default pick hints the brief's --account. Pure. */
+export const accountNote = (scope) => (!scope?.key ? "" : `account: ${scope.key} (${scope.why || "default"}${scope.why === "default" ? ": no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another" : ""})`);
 /** The block scope for `send` / `orchestrator` / `lineage`: `--account <key>` (the launching orchestrator's, from the
  *  brief's MESSAGE line) beats the caller's own env (#11418 m2). An unknown key is an error, never a silent default. */
 function scopeFor(account, env) {
@@ -1459,8 +1460,9 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why}${accountNote(scope)}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
+    if (accountNote(scope)) log(accountNote(scope));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
     log(`NEXT: send_message {session_id: "${res.session}"}`);
