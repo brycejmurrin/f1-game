@@ -543,7 +543,7 @@ test("--tally waits: a catchall queued_notification ends its gap (github_webhook
 
 // session-transcript.mjs land digest (#13317, plan #13309 D1): a session's own local transcript (main `.jsonl` plus
 const SID = "0123abcd-0000-4000-8000-00000000beef";
-const ROOT = "/home/user/f1-game";
+const CHECKOUT = "/home/user/f1-game";
 const ts = (s) => `2026-12-18T08:00:${String(s).padStart(2, "0")}.000Z`;
 const call = (s, id, name, input) => ({ type: "assistant", timestamp: ts(s), uuid: `a${id}`, message: { content: [{ type: "tool_use", id, name, input }] } });
 const result = (s, id, text, isErr = false) => ({ type: "user", timestamp: ts(s), uuid: `u${id}`, message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: isErr }] } });
@@ -551,7 +551,7 @@ const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
 function home(withSubs = true) {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), "land-digest-"));
-  const dir = path.join(h, ".claude", "projects", projectSlug(ROOT));
+  const dir = path.join(h, ".claude", "projects", projectSlug(CHECKOUT));
   fs.mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
   fs.writeFileSync(path.join(dir, `${SID}.jsonl`), jsonl([
     call(1, "t1", "Skill", { skill: "steward" }), result(2, "t1", "Launching skill: steward"),
@@ -571,22 +571,22 @@ function home(withSubs = true) {
 
 test("a fixture transcript gives the expected numbers-only digest: line", () => {
   const h = home();
-  const line = landDigest(SID, { root: ROOT, home: h });
+  const line = landDigest(SID, { root: CHECKOUT, home: h });
   assert.equal(line, "digest: calls 7 main + 2 sub · skills 3 (steward×2 check-changes×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
 });
 
 test("no subagents directory: the sub count is 0", () => {
   const h = home(false);
-  fs.rmSync(path.join(h, ".claude", "projects", projectSlug(ROOT), SID), { recursive: true });
-  assert.equal(landDigest(SID, { root: ROOT, home: h }), "digest: calls 7 main + 0 sub · skills 2 (check-changes×1 steward×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
+  fs.rmSync(path.join(h, ".claude", "projects", projectSlug(CHECKOUT), SID), { recursive: true });
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: calls 7 main + 0 sub · skills 2 (check-changes×1 steward×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
 });
 
 test("a missing transcript, a missing or malformed session id: digest: none (no transcript), never a throw", () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), "land-digest-none-"));
-  assert.equal(landDigest(SID, { root: ROOT, home: h }), "digest: none (no transcript)");
-  assert.equal(landDigest(undefined, { root: ROOT, home: h }), "digest: none (no transcript)");
-  assert.equal(landDigest("../../etc/passwd", { root: ROOT, home: h }), "digest: none (no transcript)");
-  assert.equal(landTranscriptFiles(SID, { root: ROOT, home: h }), null);
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest(undefined, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest("../../etc/passwd", { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landTranscriptFiles(SID, { root: CHECKOUT, home: h }), null);
 });
 
 test("projectSlug matches Claude Code's project directory naming", () => {
