@@ -23,6 +23,8 @@ const SPECTATE = await readFile(new URL("../../js/net/spectate.js", import.meta.
 const QUALI_WIRE = await readFile(new URL("../../js/net/quali-wire.js", import.meta.url), "utf8");
 const STRATEGY_WIRE = await readFile(new URL("../../js/net/strategy-wire.js", import.meta.url), "utf8");
 const CAR_FIELDS = await readFile(new URL("../../js/race/car-fields.js", import.meta.url), "utf8");   // hand-back goes through CarFields (#7930 m8b)
+const TRANSPORT = await readFile(new URL("../../js/net/transport.js", import.meta.url), "utf8");
+const LOOPBACK = await readFile(new URL("../../js/net/transport-loopback.js", import.meta.url), "utf8");
 
 function deferred() {
   let resolve, reject;
@@ -2098,13 +2100,13 @@ test("private room entry accepts a full shared token and public entry asks for e
 // ── code room: a failed joiner and the last guest leaving (2026-10-05) ──────
 // A host with a code room and a controllable transport per offer: each
 // transport's status and close handler are the test's to drive.
-function codeRoomHarness() {
+function codeRoomHarness({ acceptAnswer } = {}) {
   const made = [], rooms = [], ts = [], flags = [];
   const codes = { next: "ABC234" };
   const h = harness({
     scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
     netSession: fakeNetSession(made),
-    handshake: { acceptAnswer: async () => ({ ok: true, peer: null }) },
+    handshake: { acceptAnswer: acceptAnswer || (async () => ({ ok: true, peer: null })) },
     rendezvous: {
       usingPrivateRelay: () => false, makeCode: () => codes.next,
       hostRoom: async (o) => {
@@ -2154,6 +2156,84 @@ test("a joiner whose ICE fails while a guest is in the room reopens the SAME cod
     assert.equal(rooms[2].stopped, 0);
     assert.equal(h.lobby.status().guests, 1, "guest 1 is still in");
     assert.equal(h.elements.get("vs-room").hidden, false, "the host stays in the waiting room");
+  } finally { h.lobby.cancel(); }
+});
+
+// #13170 m1: two different answers must not both enter acceptAnswer. The
+// handshake awaits decode before it checks have-local-offer, so the lobby's
+// answerInFlight lock has to be taken synchronously. Two joiners race through
+// the REAL onJoiner while the first acceptAnswer is still pending; commenting
+// out `if (answerInFlight) return;` lets the second in and turns this red.
+test("a second joiner's answer while acceptAnswer is in flight never starts another negotiation", async () => {
+  const gate = deferred();
+  const accepted = [];
+  const { h, rooms, ts, until } = codeRoomHarness({
+    acceptAnswer: async (_t, answer) => { accepted.push(answer); await gate.promise; return { ok: true, peer: null }; },
+  });
+  try {
+    assert.equal((await h.lobby.codeHost()).ok, true);
+    const first = rooms[0].onJoiner("g1", "answer-1");
+    const second = rooms[0].onJoiner("g2", "answer-2");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(accepted, ["answer-1"], "only the first answer reached acceptAnswer");
+    gate.resolve();
+    await Promise.all([first, second]);
+    assert.deepEqual(accepted, ["answer-1"], "the refused joiner never negotiated afterwards either");
+    assert.equal(rooms[0].stopped, 1, "the room closed once, for the first joiner");
+    assert.equal(ts.length, 1, "no second transport was minted under the first joiner's ICE");
+    ts[0].status = "open";
+    await until(() => rooms.length === 2, "the first joiner connected and the room reopened");
+  } finally { h.lobby.cancel(); }
+});
+
+// #13170 m3: the REAL loopback wire (js/net/transport.js + transport-loopback.js)
+// under the lobby, with its opt-in connect timing. The default loopback opens
+// before create() returns, so no lobby test ever saw "Connecting…" or an ICE
+// failure come from the transport itself.
+function realNetTransport() {
+  // NetIce is the rtc() path's server list; loopback never reads it.
+  const ctx = vm.createContext({ console, setTimeout, clearTimeout, NetIce: { create: () => ({}) } });
+  seedLog(ctx);
+  vm.runInContext(TRANSPORT + ";globalThis.NetTransport = NetTransport;", ctx, { filename: absSrc("js/net/transport.js") });
+  vm.runInContext(LOOPBACK + ";globalThis.NetLoopback = NetLoopback;", ctx, { filename: absSrc("js/net/transport-loopback.js") });
+  return ctx.NetTransport;
+}
+function loopbackCodeRoom(optsFor) {
+  const NT = realNetTransport();
+  const room = codeRoomHarness();
+  let n = 0;
+  room.h.lobby.setTransportFactory(() => { const t = NT.loopback(Object.assign({ latencyMs: 0 }, optsFor(n++)))[0]; room.ts.push(t); return t; });
+  return room;
+}
+
+test("a joiner on a slow loopback shows Connecting… with the ICE state until the wire opens (#13170 m3)", async () => {
+  const { h, rooms, made, until } = loopbackCodeRoom((i) => (i === 0 ? { connectDelayMs: 900 } : {}));
+  try {
+    assert.equal((await h.lobby.codeHost()).ok, true);
+    await rooms[0].onJoiner("g", "answer-1");
+    await until(() => /^Connecting… \d+s \(checking\/connecting\)/.test(h.status.textContent), "the lobby reports the wire still connecting");
+    assert.equal(made.length, 0, "no session before the wire opens");
+    assert.equal(h.lobby.status().connected, false);
+    await until(() => made.length === 1, "the opened wire bound guest 1's session");
+    assert.equal(h.lobby.status().guests, 1);
+    assert.equal(h.elements.get("vs-room").hidden, false, "the host is in the room");
+  } finally { h.lobby.cancel(); }
+});
+
+test("a second joiner whose loopback ICE fails is told so and the host stays in the room (#13170 m3)", async () => {
+  const { h, rooms, made, until } = loopbackCodeRoom((i) => (i === 1 ? { failConnect: true, connectDelayMs: 800 } : {}));
+  // Transport 0 is guest 1's; transport 1 is the one onConnected's reopen mints for the next joiner.
+  try {
+    assert.equal((await h.lobby.codeHost()).ok, true);
+    await rooms[0].onJoiner("g", "answer-1");
+    await until(() => made.length === 1 && rooms.length === 2, "guest 1 connected and the room reopened");
+    await rooms[1].onJoiner("g2", "answer-2");
+    assert.equal(rooms[1].stopped, 1, "the room closed while guest 2 negotiates");
+    await until(() => /^Could not connect after \d+s \(failed\/failed\)/.test(h.status.textContent), "the ICE failure is said, with its state");
+    assert.equal(made.length, 1, "the failed joiner never got a session");
+    assert.equal(h.lobby.status().guests, 1, "guest 1 is still in");
+    assert.equal(h.elements.get("vs-room").hidden, false, "back on the room screen, not the pick");
+    await until(() => rooms.length === 3 && rooms[2].code === "ABC234", "the same code reopened for a retry");
   } finally { h.lobby.cancel(); }
 });
 
