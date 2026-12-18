@@ -211,6 +211,70 @@ test("cautions opt-in: CAUTIONS off raises no restart, unlap, weave or call", ()
   rc.reset();
 });
 
+test("guest follows the host restart cue and unlap from the CAUTION snapshot", () => {
+  const sent = [];
+  const hostCtx_ = makeCtx({
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => sent.push({ ...d, sectors: d.sectors && d.sectors.slice() }) },
+  });
+  const host = RC.create(hostCtx_);
+  flySc(host);
+  cueRestart(host);
+  const live = host.snapshot();
+  const snap = Object.assign({}, sent.at(-1) || {}, {
+    level: live.caution.level, sinceT: live.caution.sinceT,
+    endCued: live.caution.endCued, wxR: live.wxR,
+  });
+  assert.equal(snap.level, 3);
+  assert.equal(snap.endCued, true, "the restart cue is on the host state the wire carries");
+  assert.equal(typeof snap.wxR, "number");
+
+  const guestField = field();
+  const guestCtx = makeCtx({
+    field: guestField, cars: guestField.cars, ranked: guestField.ranked, player: guestField.leader,
+    netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} },
+  });
+  const guest = RC.create(guestCtx);
+  assert.equal(guest.apply(snap), true);
+  guest.update(1 / 60);
+  assert.equal(RC.scSkill.live().on, true, "a guest arms SC skill from the applied flag");
+  assert.equal(RC.scSkill.live().restart, true, "a guest opens the restart window from endCued");
+  assert.equal(RC.scQueueFrac(guestField.leader, guestField.cars, 5000, guestField.leader, 90), SK.RESTART_HI,
+    "the guest leader gets the same restart cap as the host");
+
+  const noCue = Object.assign({}, snap, { endCued: false, wxR: 0, sinceT: 0 });
+  const guest2Field = field();
+  const guest2 = RC.create(makeCtx({
+    field: guest2Field, cars: guest2Field.cars, ranked: guest2Field.ranked, player: guest2Field.leader,
+    netPlay: { active: () => true, ownsRaceControl: () => false, reportCaution() {} },
+  }));
+  guest2.apply(noCue);
+  guest2.update(1 / 60);
+  assert.equal(RC.scSkill.live().restart, false);
+  assert.equal(RC.scQueueFrac(guest2Field.leader, guest2Field.cars, 5000, guest2Field.leader, 90), SK.SC_PACE,
+    "without the host cue the guest leader stays at SC pace");
+
+  guest.apply(Object.assign({}, snap, { sinceT: 9, endCued: false, wxR: 0 }));
+  for (let i = 0; i < 2; i++) guest.update(1);
+  assert.equal(RC.scSkill.live().unlap, true, "a guest opens unlap from the aged host sinceT");
+  assert.equal(RC.holdCap(guestField.lapped, guestField.ranked, null), Infinity);
+  host.reset();
+  guest.reset();
+  guest2.reset();
+});
+
+test("ending the safety car clears weave heat on the cars that were stamped", () => {
+  const ctx = makeCtx();
+  const rc = RC.create(ctx);
+  flySc(rc);
+  ctx.field.leader.steerCommand = 0.8;
+  RC.scQueueFrac(ctx.field.leader, ctx.cars, 5000, ctx.field.leader, 90);
+  assert.ok(ctx.field.leader._scWeave > 0);
+  assert.equal(ctx.field.p2._scWeave, 0.65);
+  rc.reset();
+  assert.equal(ctx.field.leader._scWeave, 0);
+  assert.equal(ctx.field.p2._scWeave, 0);
+});
+
 test("determinism: two runs with the same seed match restartU, AI pace and unlap order", () => {
   function once(seed) {
     const leader = car({ human: false, lap: 4, prog: 1200 });

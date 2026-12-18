@@ -1102,6 +1102,8 @@ leader cap to the top of that band). An AI leader draws the punch-it point
 from the race seed. Tyres cool at SC pace through the existing
 `js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
 player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
+Networked races follow the host: the CAUTION snapshot carries `endCued` and
+`wxR`, and every peer arms the same restart, unlap and weave flags from it.
 
 **"SAFETY CAR IN THIS LAP" and "VSC ENDING" go out before the flag drops.**
 A VSC or Safety Car that race control is about to withdraw announces that

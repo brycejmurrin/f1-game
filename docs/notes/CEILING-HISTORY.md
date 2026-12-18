@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): guest SC restart/unlap sync: endCued and wxR on the CAUTION snapshot
+
+`(tree) eagerCodeBytes` 4134188 → **4134441** (+253). Deliberate raise past the absorb: guests arm restart, unlap and weave from the host CAUTION snapshot (`endCued`/`wxR`), and the cue publishes immediately.
+Fragment: `ratchets.d/cursor--sc-restart-skill-13593.json`.
+
 ## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
 
 `(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own

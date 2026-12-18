@@ -522,7 +522,7 @@ const RaceControl = (function () {
       const key = st.caution.level + "|" + st.caution.sector + "|" + st.caution.cause + "|" + st.caution.phase +
         "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "") +
         "|" + (st.stormSince == null ? "" : st.stormSince) + "|" + (st.stormAtStart ? 1 : 0) +
-        "|" + st.wxHeld + "|" + st.capHoldLevel;
+        "|" + st.wxHeld + "|" + st.capHoldLevel + "|" + (st.caution.endCued ? 1 : 0) + "|" + st.wxR;
       if (key === st.sent) return;
       st.sent = key;
       port.reportCaution({
@@ -533,6 +533,7 @@ const RaceControl = (function () {
         // peer that takes race control over does not seed them again in stormTick.
         stormSince: st.stormSince, stormAtStart: st.stormAtStart, stormLastT: st.stormLastT,
         wxHeld: st.wxHeld, capHoldT: st.capHoldT, capHoldLevel: st.capHoldLevel,
+        endCued: !!st.caution.endCued, wxR: st.wxR,
       });
     }
 
@@ -561,6 +562,7 @@ const RaceControl = (function () {
       if (st.caution.endCued) return;
       port.announce(lv === LEVEL.SC ? "SAFETY CAR IN THIS LAP" : "VSC ENDING", 3, "info");
       st.caution.endCued = true; st.caution.endNotBefore = notBefore;
+      publish();
     }
     function preemptEnd(desired) {
       const lv = st.caution.level;
@@ -651,6 +653,7 @@ const RaceControl = (function () {
         st.capHoldT = Math.max(0, st.capHoldT - dt);
         if (st.capHoldT === 0) st.capHoldLevel = 0;
       }
+      syncScSkill();   // every peer: guests still run scQueueFrac/holdCap
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
@@ -804,6 +807,9 @@ const RaceControl = (function () {
       }
       if ("capHoldT" in d) st.capHoldT = Math.max(0, Math.min(CAP_REARM_HOLD, Number.isFinite(+d.capHoldT) ? +d.capHoldT : 0));
       if ("capHoldLevel" in d) st.capHoldLevel = Math.max(0, Math.min(LEVEL.RED, d.capHoldLevel | 0));
+      if ("endCued" in d) st.caution.endCued = !!d.endCued;   // after flag()
+      if ("wxR" in d) st.wxR = Number.isFinite(+d.wxR) ? +d.wxR : 0;
+      syncScSkill();
       return true;
     }
 
@@ -899,7 +905,7 @@ const RaceControl = (function () {
     // Would letting the storm hold go bring the SC in? rehold()'s step-down
     // rule for the storm holder: an owned storm SC no script hold carries.
     const wxCarries = () => st.holdOwned && st.wxHeld >= SC && st.caution.level === SC && st.scriptHeld < SC;
-    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); publish(); }
     // Drop the storm hold. Uncued while another holder keeps the SC: owe the cue (-1).
     function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level === SC ? -1 : 0; }
 
@@ -1114,6 +1120,7 @@ const RaceControl = (function () {
     }
     if (!c || !(total > 0)) return SC_PACE;
     if (scLive.on && cars) {
+      scLive.cars = cars;
       for (let i = 0; i < cars.length; i++) {
         const o = cars[i];
         if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
