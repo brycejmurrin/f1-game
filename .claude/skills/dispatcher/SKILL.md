@@ -1,6 +1,6 @@
 ---
 name: dispatcher
-description: "Use when asked how workers get launched, why my issue wasn't picked up, or to plan a wave: orchestrator, create_session briefs, ready-sweep. Not for: owning one PR → steward."
+description: "Use when asked how workers get launched, why my issue wasn't picked up, to plan a wave, or for a retro (needless syncs, train waits, tool tallies): orchestrator, create_session briefs, ready-sweep. Not for: owning one PR → steward."
 ---
 
 # Dispatch — the orchestrator session launches workers

@@ -59,7 +59,7 @@ surface without hand-wiring:
 |---|---|---|
 | Rules | `AGENTS.md` | Yes (Cursor + Cloud + Codex). Claude Code via `CLAUDE.md` → `@AGENTS.md`. |
 | Claude stub | `CLAUDE.md` | A short stub (7 lines on 2026-10-26: a pointer plus the `@AGENTS.md` import); never duplicate rules. |
-| Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Do **not** copy into `.cursor/skills/`. |
+| Skills (canonical) | `.claude/skills/*/SKILL.md` | Yes for Claude Code + Cursor (compat). Exception: `.cursor/skills/steward/SKILL.md` is the Cursor fast path (#13524). |
 | Skills (Codex mirror) | `.agents/skills/<name>` → `../../.claude/skills/<name>` | Yes. Codex scans `.agents/skills` (symlinks OK — OpenAI docs). Keep lockstep; never fork bodies. |
 | Personas / subagents | `.claude/agents/*.md` | Claude and Cursor load these directly. Codex gets `.codex/agents/*.toml`, generated from the read-only cards listed in `CARDS` of `tools/gen/gen-codex-agents.mjs` (8: the verifiers, triage, review, and the hunt and survey cards); never hand-edit or fork a Codex persona. |
 | MCP catalog | `.mcp.json` + `.cursor/mcp.json` | Lockstep (unit-tested). Desktop Cursor loads them; Cloud often does not. |
@@ -86,8 +86,8 @@ does not discover, install or validate hosted tools.
 1. **One always-on file.** `AGENTS.md` stays short: commands, hard don'ts,
    skill trigger table. Claude Code reaches it via `CLAUDE.md` → `@AGENTS.md`.
 2. **One skill body.** Author under `.claude/skills/`; mirror to
-   `.agents/skills/` with symlinks for Codex. Cursor loads both — never fork
-   into `.cursor/skills/`.
+   `.agents/skills/` with symlinks for Codex. Cursor loads `.claude/skills/`; only
+   `.cursor/skills/steward/SKILL.md` is a documented override (≤80 lines, links in).
 3. **Progressive disclosure.** Skill `description` is the matcher; put deep
    recipes in `references/` so cold start stays cheap.
 4. **Enforcement ≠ prose.** Permissions / MCP allowlists live in

@@ -332,7 +332,9 @@ const BUILTIN_AGENTS = new Set(["general-purpose", "Explore", "Plan"]);
 const FORKED_SKILLS = ["challenge"];
 // A cost-bearing user-level skill that Claude may fire on its own is the trigger layer's main risk
 // (docs/notes/ORCHESTRATION-ROLES-2026-10-30.md): exactly these set disable-model-invocation: true.
-const USER_ONLY_SKILLS = ["challenge", "ship"];   // 2026-11-03: orchestrate deleted; /ship is a PR-state table into steward's sections
+const USER_ONLY_SKILLS = ["challenge", "handoff", "round", "ship"];
+// challenge/ship: user slash-table; handoff/round: explicit brief only (#13524 PR3). fleet/dispatcher must stay model-invokable (fleetLoadLine / launches).
+const LAUNCH_SKILL_NO_DISABLE = ["dispatcher", "fleet"];
 test("every skill with agent: names an existing subagent or a builtin, and forks", () => {
   const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
     .filter((n) => n.endsWith(".md") && n !== "README.md").map((n) => n.replace(/\.md$/, "")));
@@ -348,6 +350,15 @@ test("every skill with agent: names an existing subagent or a builtin, and forks
     if (/^disable-model-invocation:\s*true\s*$/m.test(fm)) userOnly.push(d);
   }
   assert.deepEqual([forked.sort(), userOnly.sort()], [[...FORKED_SKILLS].sort(), [...USER_ONLY_SKILLS].sort()], "the forked or user-only set changed — update the lists and their reasons here");
+});
+
+test("fleet and dispatcher stay model-invokable (launch briefs call the Skill tool)", () => {
+  const bad = [];
+  for (const name of LAUNCH_SKILL_NO_DISABLE) {
+    const text = fs.readFileSync(path.join(SKILLS, name, "SKILL.md"), "utf8");
+    if (/^disable-model-invocation:\s*true\s*$/m.test(splitFrontmatter(text).fm)) bad.push(name);
+  }
+  assert.deepEqual(bad, [], "fleetLoadLine and orchestrator launches need Skill-tool load");
 });
 
 // 2026-11-03: skill `paths:` is allowed again (code.claude.com/docs/en/skills documents it as additive
