@@ -25,8 +25,10 @@ const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> 
   and PATCHes that comment. The same launch and session already there: nothing is written.`;
 
 const PAGE = 100;
-const MAX_PAGES = 20;
-const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
+// Pages past the count's last page a forward read may take (comments posted mid-read); past it the read refuses.
+const GROWTH_PAGES = 5;
+// CRLF-tolerant: the spans index the RAW body, so a PATCH keeps its line endings (#13084 m3).
+const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm;
 const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 const MODEL_RE = /^[a-z][a-z0-9.-]*$/i;
 
@@ -87,27 +89,56 @@ export function appendToBlock(blockText, args) {
   return { text: lines.join("\n"), changed: true };
 }
 
-/** Every #1780 comment as { id, body }, ascending id; { error } on a short or unordered page. */
-export function fetchBoard({ api = githubApi } = {}) {
+/** The #1780 comments liveBlock needs as { id, body }, ascending id: the tail of the Board, read newest page first.
+ *  It pages forward from the last page the count names until a short page, so a comment posted mid-read is read, not
+ *  skipped or fatal (#13084 m1), then back one page at a time only until the pages read hold a live block for `scope`;
+ *  no page cap, so a Board past 2000 comments still reads (#13084 m2). A full read (back to page 1) must hold at least
+ *  the count; a tail read is { comments, partial: true }. { error } on a bad, unordered or short read. */
+export function fetchBoard({ api = githubApi, scope = null } = {}) {
   const issue = api(`issues/${BOARD}`);
   if (issue.error) return { error: `issues/${BOARD}: ${issue.error}` };
   const count = issue.json?.comments;
   if (!Number.isSafeInteger(count) || count < 0) return { error: "invalid Board comment count" };
-  const pages = Math.ceil(count / PAGE);
-  if (pages > MAX_PAGES) return { error: `Board comment history exceeds ${MAX_PAGES} pages` };
-  const comments = [];
-  for (let p = 1; p <= pages; p++) {
+  const last = Math.max(1, Math.ceil(count / PAGE));
+  const pages = new Map();
+  const read = (p) => {
     const r = api(`issues/${BOARD}/comments?per_page=${PAGE}&page=${p}`);
     if (r.error) return { error: `Board page ${p}: ${r.error}` };
     if (!Array.isArray(r.json)) return { error: `Board page ${p}: not a list` };
-    for (const c of r.json) {
-      if (!Number.isSafeInteger(c?.id) || typeof c.body !== "string" || (comments.length && c.id <= comments.at(-1).id))
-        return { error: `invalid or unordered Board comment on page ${p}` };
-      comments.push({ id: c.id, body: c.body });
+    if (r.json.some((c) => !Number.isSafeInteger(c?.id) || typeof c.body !== "string"))
+      return { error: `invalid Board comment on page ${p}` };
+    pages.set(p, r.json.map((c) => ({ id: c.id, body: c.body })));
+    return r.json;
+  };
+  const collect = () => {
+    const out = [];
+    for (const p of [...pages.keys()].sort((a, b) => a - b)) {
+      for (const c of pages.get(p)) {
+        if (out.length && c.id <= out.at(-1).id) return { error: `unordered Board comment on page ${p}` };
+        out.push(c);
+      }
     }
+    return { comments: out };
+  };
+  for (let p = last; ; p++) {
+    if (p > last + GROWTH_PAGES)
+      return { error: `Board grew past ${GROWTH_PAGES} pages during the read (count ${count}); run again` };
+    const r = read(p);
+    if (r.error) return r;
+    if (r.length < PAGE) break;
   }
-  if (comments.length !== count) return { error: `incomplete Board read (${comments.length} of ${count})` };
-  return { comments };
+  let first = last;
+  for (;;) {
+    const got = collect();
+    if (got.error) return got;
+    if (first === 1) {
+      if (got.comments.length < count) return { error: `incomplete Board read (${got.comments.length} of ${count})` };
+      return { comments: got.comments, partial: false };
+    }
+    if (!liveBlock(got.comments, scope).error) return { comments: got.comments, partial: true };
+    const r = read(--first);
+    if (r.error) return r;
+  }
 }
 
 /** The live block: the newest ```orchestrator block of `scope`'s account (lib/roles.mjs blockScope; null: any) across
@@ -116,9 +147,9 @@ export function fetchBoard({ api = githubApi } = {}) {
 export function liveBlock(comments, scope = null) {
   const found = [];
   for (const c of comments) {
-    const body = c.body.replace(/\r\n/g, "\n");
+    const body = c.body;
     for (const m of body.matchAll(FENCE_RE)) {
-      const { blocks } = parseOrchestratorBlocks([m[0]]);
+      const { blocks } = parseOrchestratorBlocks([m[0].replace(/\r\n/g, "\n")]);
       if (!blocks[0]) continue;
       const innerStart = m.index + m[0].indexOf("\n") + 1;
       found.push({ comment: { id: c.id, body }, start: innerStart, end: innerStart + m[1].length, inner: m[1], block: blocks[0] });
@@ -134,7 +165,10 @@ export function liveBlock(comments, scope = null) {
 export function plan(comments, args, scope = null) {
   const live = liveBlock(comments, scope);
   if (live.error) return live;
-  const { text, changed } = appendToBlock(live.inner, args);
+  // #13084 m3: edit the block LF-normalised, then restore its CRLF; the body outside the block is spliced untouched.
+  const crlf = live.inner.includes("\r\n");
+  const { text: lf, changed } = appendToBlock(crlf ? live.inner.replace(/\r\n/g, "\n") : live.inner, args);
+  const text = crlf ? lf.replace(/\r?\n/g, "\r\n") : lf;
   const body = live.comment.body.slice(0, live.start) + text + live.comment.body.slice(live.end);
   return { body, changed, commentId: live.comment.id, original: live.comment.body, session: live.block.session };
 }
@@ -143,7 +177,7 @@ export function plan(comments, args, scope = null) {
  *  readback once compared the whole body byte for byte with the body it PATCHed, so GitHub's own normalising
  *  (trailing whitespace, line ends) or another row landing in between reported a written row as missing. Pure. */
 export function readbackHasRow(body, args, scope = null) {
-  const live = liveBlock([{ id: 0, body: String(body ?? "") }], scope);
+  const live = liveBlock([{ id: 0, body: String(body ?? "").replace(/\r\n/g, "\n") }], scope);
   if (live.error) return false;
   const line = live.inner.split("\n").find((l) => /^\s*models\s*:/.test(l));
   if (!line) return false;
@@ -155,9 +189,9 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   const args = parseArgs(argv);
   if (args.help) { log(USAGE); return 0; }
   if (args.error) { log(`board-log: ${args.error}\n${USAGE}`); return 1; }
-  const board = fetchBoard({ api });
-  if (board.error) { log(`board-log: ${board.error}`); return 3; }
   const scope = blockScope({ env });
+  const board = fetchBoard({ api, scope });
+  if (board.error) { log(`board-log: ${board.error}`); return 3; }
   const p = plan(board.comments, args, scope);
   if (p.error) { log(`board-log: ${p.error}`); return 1; }
   const row = launchRow(args);
@@ -165,7 +199,7 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   if (args.dryRun) { log(`= board-log dry-run — would append to comment ${p.commentId}: ${row}`); return 0; }
   const cur = api(`issues/comments/${p.commentId}`);
   if (cur.error) { log(`board-log: re-reading comment ${p.commentId}: ${cur.error}`); return 3; }
-  if (String(cur.json?.body ?? "").replace(/\r\n/g, "\n") !== p.original) {
+  if (String(cur.json?.body ?? "") !== p.original) {
     log(`board-log: comment ${p.commentId} changed since the read; nothing written (run again)`);
     return 3;
   }

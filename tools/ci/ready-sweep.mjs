@@ -47,6 +47,7 @@ import { fileURLToPath } from "node:url";
 import { api as githubApi, REPO } from "./github-api.mjs";
 import { getAll, labelsOf, batchMembers, linkedIssues } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
 import { claimState, refsIssue } from "./open-pr.mjs";
 import { leaseOwnerKey } from "./lib/lease.mjs";
@@ -310,11 +311,18 @@ export function renderClaims(r) {
 
 // ---- I/O (GETs only) -------------------------------------------------------------------------------------------
 const slim = (x) => ({ number: x.number, title: x.title, body: x.body || "", labels: labelsOf(x), pull_request: x.pull_request || null });
+/** The search query for PRs landed on the deploy branch since `now - days`: a full UTC timestamp (a bare date widens
+ *  the window by up to 24 h) and the deploy base, with `train/*` PRs left out — a train re-lands cars already
+ *  counted (#13116 m1). Pure. */
+export function landedQuery({ now, days = 7, repo = REPO, base = DEPLOY_BRANCH }) {
+  const since = new Date(now - days * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return `repo:${repo} is:pr is:merged base:${base} -head:train/ merged:>=${since}`;
+}
+
 export function readSweepState({ api = githubApi, now = Date.now(), days = 7, repo = REPO } = {}) {
   const issues = getAll(api, "issues?state=open").filter((i) => !i.pull_request).map(slim);
   const prs = getAll(api, "pulls?state=open").map(slim);
-  const since = new Date(now - days * 864e5).toISOString().slice(0, 10);
-  const r = api(`https://api.github.com/search/issues?q=${encodeURIComponent(`repo:${repo} is:pr is:merged merged:>=${since}`)}&per_page=1`);
+  const r = api(`https://api.github.com/search/issues?q=${encodeURIComponent(landedQuery({ now, days, repo }))}&per_page=1`);
   if (r.error) throw new Error(`search merged PRs: ${r.error}`);
   return { issues, prs, landed: Number(r.json?.total_count) || 0, days };
 }
@@ -328,16 +336,34 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --sessions <f> repeat for every saved list_sessions {mine:true} page; owner recovery requires terminal evidence
                for every live claim and no open PR. Unread or truncated pages leave owner recovery unresolved.
-  --days <n>   the landing window for the cap row (default 7)
+  --days <n>   the landing window for the cap row (default 7): PRs merged into the deploy branch in the last
+               <n> x 24 h, train/* PRs left out
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
                LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
   Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
                "= ready-sweep: hold …" first and launches nothing (--json: hold: true); the sweep still prints. Unreadable: a note.
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
-  exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
+  --hours goes only with --claims; --claims takes none of --issue, --sessions, --days; --issue takes neither
+               --sessions nor --days (each would be ignored: exit 2 says which)
+  exit 0 = swept; 1 = usage; 2 = a flag the chosen mode would ignore; 3 = GitHub could not be read.`;
 
 const BOOL_FLAGS = new Set(["--json", "--claims"]);
 const VALUE_FLAGS = new Set(["--days", "--now", "--issue", "--hours", "--sessions"]);
+/** The reason `argv` names a flag its mode would silently ignore (#13116 m2), else null. Pure. */
+export function deadCombo(argv) {
+  const on = (f) => argv.includes(f);
+  if (on("--claims")) {
+    const dead = ["--issue", "--sessions", "--days"].find(on);
+    return dead ? `${dead} does nothing with --claims (it reads only claimed issues and open PRs)` : null;
+  }
+  if (on("--hours")) return "--hours needs --claims (it is the stale-claim age; the sweep ignores it)";
+  if (on("--issue")) {
+    const dead = ["--sessions", "--days"].find(on);
+    return dead ? `${dead} does nothing with --issue (it prints that issue's line-cites only)` : null;
+  }
+  return null;
+}
+
 /** The first argument that is not a known flag (or a known flag's value), else null. Pure. */
 export function unknownFlag(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -353,6 +379,8 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
   // An unknown or misspelt flag is a usage error, never a silent full sweep (#10649 2).
   const unknown = unknownFlag(argv);
   if (unknown) { log(`ready-sweep: unknown argument ${unknown}`); log(USAGE); return 1; }
+  const ignored = deadCombo(argv);
+  if (ignored) { log(`ready-sweep: ${ignored}`); return 2; }
   const val = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const days = val("--days") === undefined ? 7 : Number(val("--days"));
   const when = val("--now") ? Date.parse(val("--now")) : now();
