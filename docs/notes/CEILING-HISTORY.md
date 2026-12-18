@@ -5,6 +5,13 @@
 `(tree) eagerCodeBytes` 4134188 → **4134441** (+253). Deliberate raise past the absorb: guests arm restart, unlap and weave from the host CAUTION snapshot (`endCued`/`wxR`), and the cue publishes immediately.
 Fragment: `ratchets.d/cursor--sc-restart-skill-13593.json`.
 
+## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
+
+`(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
+`(tree) vmSrcLoads` 592 → **593** (+1). Deliberate raise past the absorb: one new `vm.runInContext` load of `stewards-report.js` in a results-sheet harness.
+`css/overlays.css lines` 2056 → **2059** (+3). Deliberate raise past the absorb: stewards list row styles on the results sheet (#13575).
+`(tree) cssClasses` 673 → **675** (+2). Deliberate raise past the absorb: `res-stewards-list` and `res-stewards-row`.
+Fragment: `ratchets.d/cursor--stewards-report-13575-c457.json`.
 ## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
 
 `(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own
@@ -4702,3 +4709,6 @@ Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
 `(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: source pin that the landscape status cell exposes a PAUSED label while `.sheet-head` stays hidden.
 `(tree) assertPinsAll` 11512 → **11513** (+1). The same assertion in `tests/unit/pause-hud-layout.test.mjs`.
 Fragment: `ratchets.d/cursor--pause-landscape-heading-e211.json`.
+`(tree) assertPins` 8905 → **8909** (+4). Deliberate raise past the absorb: the lane-contract tests pin the brief ADOPT line, the bare ship-pr/send forms and the widened tooling-fast route (`tests/unit/brief-r2.test.mjs` +2, `tests/unit/lane-contract.test.mjs` +1, `tests/unit/tooling-fast-widen.test.mjs` +1; #13433).
+`(tree) assertPinsAll` 11545 → **11550** (+5). The same assertions counted with their non-pin siblings (#13433).
+Fragment: `ratchets.d/claude--r10-lane-contract.json`.
