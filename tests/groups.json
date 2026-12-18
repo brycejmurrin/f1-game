@@ -1113,6 +1113,8 @@
     "// #6547 step 6: the GLX visible set over a recorded camera path (glx-mock), pinned to the pre-LodSelect tip. ~0.2 s.",
     "tests/unit/lod-select.test.mjs",
     "tests/unit/log-namespaces.test.mjs",
+    "// #13570 LOOK TO APEX gaze: yaw sign, caps, HEAD BOB scaling, REDUCE MOTION/XR zero, standstill, spring. VM, < 0.1 s.",
+    "tests/unit/look-apex.test.mjs",
     "// #11539 m3c: look-survey-n10 refuses --force --sheets-only and stitches with --strict. ~0.1 s, no browser.",
     "tests/unit/look-survey-n10.test.mjs",
     "// LoopHealth fault policy: RUN_CAP / TOTAL_CAP / quiet expiry / clean recovery.",
