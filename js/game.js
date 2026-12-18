@@ -2222,7 +2222,7 @@ for (const ev of ["pointerdown", "keydown"])
 // the main thread for seconds, so they wait for the player's hands to stop.
 // MenuSheetGate: yield while Settings is open so warmPrograms / garage prep
 // do not overlap the sheet (D·IP2). slice/idle live there — keeps game.js flat.
-const menuSlice = () => MenuSheetGate.slice();
+const menuSlice = (ms) => MenuSheetGate.slice(ms);   // no arg: the 32 ms menu yield; the intro passes 4 (#13701)
 async function menuIdle(current) {
   return MenuSheetGate.idle(current, MENU_IDLE_MS, () => _menuInputAt, menuSlice);
 }
@@ -3712,7 +3712,7 @@ async function awaitIntroWarm(current) {
     const at = introNow(), p = { f: null, at };
     while (current() && gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) {
       if (prepStall(p) >= PREP_STALL_MS || introNow() - at >= PREP_CEIL_MS) throw new Error("Shader preparation timed out");
-      await menuSlice();
+      await menuSlice(4);
     }
     return current();
   });
@@ -3830,7 +3830,7 @@ async function studioDone(live, n) {
     } else if (elapsed >= driveCap || sinceOpen >= Math.max(PREP_STALL_MS, _studio.prepMs || 0) + driveCap) {
       break;   // only after ≥ animation duration (or intro budget above)
     }
-    await menuSlice();
+    await menuSlice(4);
   }
   // Keep the last pose until this run cuts to the flyby in the same async turn.
   // Preparation is already settled: no shader work follows the outgoing animation.
@@ -3851,7 +3851,7 @@ async function introPlan(live, key, info, n) {
     spent += elapsed; slice += elapsed;
     if (done || spent >= 800) break;
     // Cheap/cache-hit shots share a slice; one expensive shot still yields alone.
-    if (slice >= 3) { await menuSlice(); slice = 0; }
+    if (slice >= 3) { await menuSlice(4); slice = 0; }
   }
   return live() ? fly : null;
 }
@@ -3885,9 +3885,11 @@ async function introPrepare(live, key, info, n, cold) {
         await RaceEntryProfile.spanAsync("lampBake", async () => {
           await Promise.resolve();
           const lampAt = introNow();
-          while (lamps && current() && !lamps(3)) {
+          // #13701: 3 ms / 8 ms only while a warm needs rAF frames; else 12 ms steps, 0 ms yields (≥ 70% duty past the ~4 ms timer clamp).
+          const warm = () => !!(gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued())));
+          while (lamps && current() && !lamps(warm() ? 3 : 12)) {
             if (introNow() - lampAt >= 30000) break;   // never hang the Start Race sequence on a stuck bake (hidden time excluded)
-            await new Promise((r) => setTimeout(r, 8));
+            await new Promise((r) => setTimeout(r, warm() ? 8 : 0));
           }
         });
       })()]);

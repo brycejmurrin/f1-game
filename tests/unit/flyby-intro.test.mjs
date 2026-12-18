@@ -349,13 +349,13 @@ function introOverlapHarness({ cold = true, planThrows = false, cancelDuringPlan
       if (lampFactory) return lampFactory();
       if (!lampSlices) return null;
       return budget => {
-        assert.equal(budget, 3, "lamp CPU work is sliced");
+        assert.equal(budget, pendingWarm ? 3 : 12, "lamp CPU work is sliced: 3 ms beside a warm, 12 ms without (#13701)");
         events.push("lamps:step"); lampSteps++;
         if (lampThrows) throw new Error("lamp slice failed");
         return lampSteps >= lampSlices;
       };
     } },
-    setTimeout(fn, ms) { assert.equal(ms, 8); lampWaits.push(fn); },
+    setTimeout(fn, ms) { assert.equal(ms, pendingWarm ? 8 : 0, "lamp yields: 8 ms beside a warm, 0 ms without (#13701)"); lampWaits.push(fn); },
     introPlan: async current => {
       events.push("plan:start"); planCurrent = current;
       if (cancelDuringPlan) wanted = false;
@@ -375,7 +375,7 @@ function introOverlapHarness({ cold = true, planThrows = false, cancelDuringPlan
   const drain = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   return { c, plan, warm, fly, events, done, drain,
     cancel() { wanted = false; }, result: () => result, error: () => error,
-    lampSteps: () => lampSteps, lampWaits, releaseExistingWarm() { pendingWarm = false; warm.resolve(); },
+    lampSteps: () => lampSteps, lampWaits, releaseExistingWarm() { pendingWarm = false; warm.resolve(); }, setWarm(v) { pendingWarm = v; },
     settled: () => settled, planLive: () => planCurrent(), warmLive: () => warmCurrent && warmCurrent() };
 }
 
@@ -470,6 +470,16 @@ test("night lamp preparation overlaps shaders but readiness waits for its final 
   assert.strictEqual(h.result().fly, h.fly);
   assert.equal(h.lampSteps(), 3);
   assert.equal(h.events.filter(e => e === "warm:request").length, 1, "lamp completion does not request another traversal");
+});
+
+test("the lamp leg runs at full duty with no warm and drops to 3 ms / 8 ms only while one is in flight (#13701)", async () => {
+  const h = introOverlapHarness({ cold: false, lampSlices: 3 });
+  await h.drain();   // step 1 ran at 12 ms (asserted in the harness) and queued a 0 ms yield
+  assert.equal(h.lampSteps(), 1);
+  h.setWarm(true); h.lampWaits.shift()(); await h.drain();   // a warm arrives: step 2 at 3 ms, then an 8 ms yield
+  assert.equal(h.lampSteps(), 2);
+  h.setWarm(false); h.plan.resolve(h.fly); h.warm.resolve(); h.lampWaits.shift()(); await h.done;
+  assert.equal(h.lampSteps(), 3); assert.strictEqual(h.result().fly, h.fly);
 });
 
 test("warm-ready garage preparation finishes partial lamps without another shader request", async () => {
