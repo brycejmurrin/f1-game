@@ -2,6 +2,7 @@
 name: handoff
 description: "Use when asked for a handoff or new-session prompt, context is long, a usage limit (429) nears, or a worker hits its cap. Not for: editing skills → agent-config; driving a PR → steward."
 user-invocable: true
+disable-model-invocation: true
 ---
 
 # /handoff — a paste-ready cold-start prompt

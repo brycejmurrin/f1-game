@@ -737,3 +737,42 @@ test("wetHi: the lit pass and the post pass agree, on a phone (off) and off one 
     assert.equal(lit, !isMobile, `isMobile ${isMobile}: wetHi is APEX, not a phone`);
   }
 });
+
+// #13501 m3: every set("apex") above passes noReload, so the extreme↔apex reload decision never ran for APEX.
+// The real GfxQuality with a RendererPicker.reloadSoon spy and a GRAPHICS button to read the note from.
+function reloading({ race = false } = {}) {
+  const data = { gfxPreset: "extreme" };
+  const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; return true; },
+    raw: () => null, rawSet() {} };
+  const btn = { textContent: "" };
+  const reloads = [];
+  const document = { body: { dataset: race ? { race: "1" } : {} }, getElementById: (id) => (id === "pm-gfx" ? btn : null),
+    addEventListener() {}, removeEventListener() {} };
+  const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, GLX: { apexTier: true }, setTimeout() {},
+    document, RendererPicker: { reloadSoon: () => reloads.push(1) } });
+  vm.runInContext(read("js/perf/quality-preset.js") + "\nthis.GfxQuality = GfxQuality;", ctx, { filename: absSrc("js/perf/quality-preset.js") });
+  const Q = ctx.GfxQuality;
+  Q.set("extreme", { noReload: true });
+  reloads.length = 0;
+  // The note set() appended: the text after the label's last " — ".
+  const note = () => btn.textContent.slice(btn.textContent.lastIndexOf(" — "));
+  return { Q, btn, reloads, data, note };
+}
+
+test("desktop extreme→apex and apex→extreme request a reload; in a race they say it applies after one", () => {
+  const h = reloading();
+  assert.equal(h.Q.set("apex"), true);
+  assert.equal(h.Q.current(), "apex");
+  assert.equal(h.reloads.length, 1, "extreme→apex reloads on a desktop");
+  assert.equal(h.note(), " — RELOADING…");
+  assert.equal(h.Q.set("extreme"), true);
+  assert.equal(h.reloads.length, 2, "apex→extreme reloads on a desktop");
+  assert.deepEqual({ ...h.data }, { gfxPreset: "extreme", gfxApex: false });
+  const r = reloading({ race: true });
+  r.Q.set("apex");
+  assert.equal(r.reloads.length, 0, "the race is not ended for a preset already live");
+  assert.equal(r.note(), " — FULLY APPLIES AFTER A RELOAD");
+  r.Q.set("extreme");
+  assert.equal(r.reloads.length, 0);
+  assert.equal(r.note(), " — FULLY APPLIES AFTER A RELOAD");
+});

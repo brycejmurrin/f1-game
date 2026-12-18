@@ -84,7 +84,8 @@ const TLXXr = (function () {
         try { Log.info("gfx", "TLX XRWebGLLayer attached"); } catch (_) { /* */ }
         return l;
       },
-      detach() {
+      detach(forSession) {
+        if (forSession != null && session !== forSession) return;
         generation++;
         if (swapped) {
           if (swapped.st) swapped.st.currentDrawbuffers = swapped.orig;

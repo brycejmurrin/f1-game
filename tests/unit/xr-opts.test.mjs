@@ -53,7 +53,8 @@ test("XROpts defaults: xr off, xrBackend webgl2", () => {
 test("XROpts runtime surface: readers and onCaps; setters, initUI and capsVr sit under _test (#11790 B3)", () => {
   const { ctx } = bootOpts({});
   assert.deepEqual(Object.keys(ctx.XROpts).sort(), ["_test", "onCaps", "xr", "xrBackend", "xrInput"]);
-  assert.deepEqual(Object.keys(ctx.XROpts._test).sort(), ["capsVr", "initUI", "setXr", "setXrBackend", "setXrInput"]);
+  assert.deepEqual(Object.keys(ctx.XROpts._test).sort(),
+    ["capsVr", "initUI", "onXrPrefWrite", "requestReload", "setXr", "setXrBackend", "setXrInput", "showHint"]);
   assert.ok(Object.isFrozen(ctx.XROpts) && Object.isFrozen(ctx.XROpts._test));
 });
 
@@ -187,6 +188,36 @@ test("ApexXR.plan records webgpu→webgl2 when XRGPUBinding missing", () => {
   assert.equal(p.xrMode, "armed");
   assert.equal(p.path, "webgl2");
   assert.deepEqual(JSON.parse(JSON.stringify(p.fallbacks)), [{ from: "webgpu", to: "webgl2", reason: "no XRGPUBinding" }]);
+});
+
+test("#13505 m2: failed VR pref save shows a hint and does not reload", () => {
+  const reloads = [];
+  const h = bootOpts({});
+  h.ctx.location.reload = () => { reloads.push(1); };
+  const hint = { textContent: "", hidden: true, className: "", id: "pm-xr-reload" };
+  let writeMode;
+  h.ctx.document = {
+    getElementById(id) {
+      if (id === "pm-panel-display") return { appendChild() {}, insertBefore() {} };
+      return null;
+    },
+    createElement(tag) {
+      if (tag === "p") return hint;
+      return { className: "", hidden: false, textContent: "", title: "", appendChild() {}, setAttribute() {} };
+    },
+    body: { dataset: {} },
+  };
+  let wireN = 0;
+  h.ctx.SettingRow = {
+    build: () => ({ row: { title: "", appendChild() {} } }),
+    wire: (_row, o) => { if (++wireN === 1) writeMode = o.write; },
+  };
+  h.ctx.GameStore.store.rawSet = () => false;
+  h.ctx.XROpts._test.initUI();
+  writeMode("on");
+  assert.equal(reloads.length, 0);
+  assert.equal(hint.hidden, false);
+  assert.match(hint.textContent, /Could not save VR setting/);
 });
 
 test("VR driving input applies live and releases only XR-owned samples", () => {

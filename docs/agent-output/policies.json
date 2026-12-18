@@ -3171,6 +3171,11 @@
       "presentation": "native",
       "preserve": "@c2"
     },
+    "tools/shot/helmet-lid-frame.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c2"
+    },
     "tools/shot/hud-live-sample.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",
