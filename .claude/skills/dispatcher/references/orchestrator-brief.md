@@ -47,6 +47,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   whose fix needs one sends `GUARD-PATCH #<pr> <comment id>` (the brief's `GUARD PATHS:` line): in the session Bryce
   attends, review the ```diff comment and relay it to Bryce (AskUserQuestion, its link first): he applies it or allows
   the push himself, then taps `config-ok`. Never apply or push it yourself (D-084).
+- **Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own
+  car, never folded into a wave's train (retro R9 A1, #13401: two guard fixes waited 11.4 h).
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
