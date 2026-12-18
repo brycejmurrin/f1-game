@@ -4240,6 +4240,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/input/adaptive-assists.js",
+      "global": "AdaptiveAssists",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/input/bindings.js",
       "global": "InputBindings",
       "roster": "tag"
