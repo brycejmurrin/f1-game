@@ -161,6 +161,7 @@
     "analogSpeedSteer": 1,
     "haptics": 6,
     "triggerHaptics": true,
+    "visualShiftCues": null,
     "padDeadzone": 5,
     "padGasDeadzone": 12,
     "padBrakeDeadzone": 12,

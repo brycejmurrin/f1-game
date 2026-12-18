@@ -298,6 +298,18 @@ const AeroDrill = (function () {
 
   const descriptor = () => ({
     id: "aero", lesson: "aero", title: "Monza Aero Drill",
+    brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+      title: "Monza Aero Drill",
+      goal: "Close the gap to your teammate on the tow alone: full throttle in the cyan wake, and count the metres you gain.",
+      steps: [
+        "You start 24 m behind your teammate.",
+        "Hold full throttle and keep the car inside the cyan wake.",
+        "The run ends at 8 m, on a pass, out of the wake past 34 m, or after 45 s.",
+      ],
+      scoring: "Metres of gap closed.",
+      tiers: { bronze: "7.1 m closed", silver: "9.2 m closed", gold: "15.7 m closed on a clean run" },
+      variants: { classic: "Classic air: the classic wake.", cfd: "CFD air: the same start in the CFD wake." },
+    },
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "real" },
     begin: beginAeroDrill,
     guide: createAeroGuide,

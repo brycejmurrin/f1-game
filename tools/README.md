@@ -201,6 +201,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
 | **ci/orch-cycle.mjs** | Cycle reads in parallel: one log per step, one filtered summary when all are done. | dispatcher |
 | **ci/orch-launch.mjs** | Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each. | dispatcher |
+| **ci/owned-registration.mjs** | New tool/test in OWNED → the registration files the guards demand (hand or generated); `--json`. | dispatcher |
 | **ci/pages-rearm.mjs** | Re-arm the Pages train when its queue dropped the deploy tip's own run (#5530). | — |
 | **ci/path-overlap.mjs** | Advisory delegation overlap against open-PR diffs and supplied sibling briefs; GET-only, never a reservation. | steward |
 | **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | check-changes |
@@ -875,13 +876,14 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/flake-tally.mjs** | Nightly flake tally — first-try fails and pass-on-retry by spec+title across recent scheduled CI runs. |
 | **ci/gfx-shard.mjs** | Runs one duration-balanced piece of a browser group's spec files (the renderer-macos Metal shards). |
 | **ci/gh-body.mjs** | Edits PR/issue body lines per op (Plan tick/now/append/drop/replace, Hand-off set/lease/head) in one PATCH. |
-| **ci/gh-post.mjs** | Posts an issue/PR comment, a new issue (--new-issue) or one comment per <n>.md file (--each), footer once. |
+| **ci/gh-post.mjs** | Posts an issue/PR comment, new issues (--new-issue, --batch rows) or one comment per <n>.md (--each), footer once. |
 | **ci/github-api.mjs** | The one GitHub REST client: token on curl stdin, 5xx/429 backoff, ETag/304 GETs, JSON bodies; repo constants. |
 | **ci/github-token.mjs** | Resolve a GitHub token for read-only Actions tools: env first, then `gh auth token`. |
 | **ci/inputs-hash.mjs** | Per-job inputs hash for the CI verdict cache (#1712); sha256 of a declared path set + node version. |
 | **ci/issue-labels.mjs** | Issue label audit (no type, two types, no area:*); --add/--remove --issues writes labels per steward labels.md. |
+| **ci/issue-read.mjs** | Prints an issue or PR's title, state, labels, body, newest claim/release line and its last 5 comments (bounded). |
 | **ci/junit-failed.mjs** | Spec files with a failed/errored testcase in `artifacts/test-results-*/junit.xml`, for `select-specs --failed-from`. |
-| **ci/land-stall.mjs** | Land stall watchdog: land PR unmoved > 60 min or parked with no train open, idle train, land.yml job queued > 10 min. |
+| **ci/land-stall.mjs** | Land stall watchdog: unmoved, parked, conflicted, red-folded or long-unboarded land PRs; idle train; queued jobs. |
 | **ci/leg-early-exit.mjs** | A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red. |
 | **ci/lib/deploy-tip.mjs** | Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not. |
 | **ci/lib/draft-node-slices.mjs** | Draft node plan: keeps a draft PR's needed vm-a*/vm-b* node-suites rows only (#8013 m2). |
@@ -892,6 +894,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/lib/roles.mjs** | Fleet roles → env ids (tests/data/fleet-roles.json), env-literal scan, rotation-block parser, routine reaper. |
 | **ci/lib/tip-gate.mjs** | Tip gate: the composition-budget unit tests on the bare deploy tip when no completed pages.yml run covers its sha. |
 | **ci/lib/tip-sweep-jobs.mjs** | Tip sweep job names and complete shard receipt checks shared by the planner and Board alarm. |
+| **ci/lib/transcript-parse.mjs** | Shared list_events page parser: extractPage, parseJson, kindOf, bodyOf (internal_anthropic_catchall), runtimeSessionId. |
 | **ci/lib/write-guard.mjs** | Guard parity for node GitHub writes: owner-only labels, `decision:` bodies, the footer, argv, owner. |
 | **ci/merge-gate.mjs** | Landing gate (`gate` check): open, hold (Bryce lifts), Plan, CI, config-ok, gen + ratchets + re-test on the merge. |
 | **ci/merge-train.mjs** | Merge train: folds green `land` PRs onto the deploy tip as a `train/*` PR; the gate checks each car's own rows. |

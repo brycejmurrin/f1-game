@@ -12,7 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 function load(conflicted) {
   const bag = { fitted: { aero: "a1", ers: "e1" } };
   let saves = 0;
-  const ctx = vm.createContext({ bag, careerFitted: () => bag, store: { get: () => ({}), set() {} },
+  const ctx = vm.createContext({ bag, careerFitted: () => bag, setupTrialSession: null, store: { get: () => ({}), set() {} },
     Career: { conflicted: () => conflicted, save: () => { saves++; } } });
   vm.runInContext(symbolSource("function getTeamParts(teamId)") + "\n" + symbolSource("function saveTeamParts(teamId, parts)")
     + "\nglobalThis.get = getTeamParts; globalThis.save = saveTeamParts;", ctx, { filename: absSrc(GAME_REL) });
@@ -37,11 +37,19 @@ test("#5044: an ordinary career fit still saves", () => {
   assert.equal(h.saves(), 1);
 });
 
+test("#13578: a running PRE-SEASON TEST's new-era build is what getTeamParts returns", () => {
+  const h = load(false);
+  h.ctx.setupTrialSession = { partsFor: (id) => (id === "custom" ? { aero: "legal", ers: "e1" } : null) };
+  assert.equal(h.ctx.get("custom").aero, "legal", "the trial's parts win while it runs");
+  h.ctx.setupTrialSession = { partsFor: () => null };
+  assert.equal(h.ctx.get("custom").aero, "a1", "no trial parts: the career build comes back");
+});
+
 test("free-play class fits survive model changes and leave the fixed daily and other teams alone", () => {
   const data = new Map();
   const ctx = vm.createContext({
     garageBuild: { model: "" }, teamIdx: 0, Teams: { LIST: [{ id: "ferrari" }, { id: "mercedes" }] },
-    careerFitted: () => null, classOn: () => true,
+    careerFitted: () => null, classOn: () => true, setupTrialSession: null,
     store: { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) },
     Parts: { getFactorySetup: () => ({ aero: "factory" }) }
   });

@@ -1228,6 +1228,8 @@ function partsOwner(teamId) {
   return (garageBuild.model && Teams.LIST[teamIdx]?.id === teamId && classOn() ? garageBuild.model + "_" : "") + teamId;
 }
 function getTeamParts(teamId) {
+  const pre = setupTrialSession?.partsFor(teamId);   // a career PRE-SEASON TEST's new-era build, only while it runs (#13578)
+  if (pre) return pre;
   const c = careerFitted(teamId);
   if (c) return { ...c.fitted };   // a COPY: the garage edits it, and a conflicted save must not mutate the live build (#5044)
   return { ...Parts.getFactorySetup(Teams.LIST.find((t) => t.id === teamId)), ...store.get("parts." + partsOwner(teamId), {}) };   // unset = the works part
@@ -2792,6 +2794,7 @@ async function startRaceBody() {
   if (player !== entryPlayer || (state !== "count" && state !== "race")) return false;
   clearRaceEntrySoften(); if (bumpRaceIndex) raceIndex++;   // committed: raceDrawRound froze this race's mistake-hash round in armReliability
 
+  if (aeroDrill) { const go = await aeroDrill.brief(); if (stale() || player !== entryPlayer || (state !== "count" && state !== "race")) return false; if (!go) { quitToMenu(); return false; } }   // LEARN brief card: lights hold until START
   if (aeroDrill && !aeroDrill.begin()) {
     quitToMenu(); announce("COULD NOT START THE AERO DRILL", 3, "info"); return false;
   }
@@ -5295,7 +5298,11 @@ function updateCar(c, dt, ranked) {
           down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
     if (gearsManual()) {
-      if (up && c.gear < gears && c.shiftT <= 0) { c.gear++; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(true); }
+      if (up && c.gear < gears && c.shiftT <= 0) {
+        c.gear++; c.shiftT = drive?.shift ?? 0.1;
+        if (soundOn && c.local) GameAudio.shift(true);
+        if (c.local && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
+      }
       if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
       const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
@@ -5724,6 +5731,7 @@ function updateCarLongitudinal(c, dt, S) {
     const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
     if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
+    if (c.local && c.human && ng > c.gear && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
     c.gear = ng;
   }
   c.rpm = S.classDrive ? S.classDrive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear, gearSpeed);
@@ -7617,7 +7625,7 @@ function render(dt) {
     camSlipSm = damp(camSlipSm, clamp(slipRaw, -1, 1), 10, dt);
     const viewSign = camId === "rear" || camId === "reverse" ? -1 : 1;
     const bodyLean = onboard && player ? (player.baRoll || 0) * 0.85 : 0;
-    const roll = CamTune.rollTarget(roadCamRoll, camSlipSm * viewSign, bodyLean, false);
+    const roll = CamTune.rollTarget(roadCamRoll, camSlipSm * viewSign, bodyLean, false) + (onboard ? GameCams.gazeRoll() : 0);   // + LOOK TO APEX head tilt (#13570)
     const lookingBack = typeof CamFeel !== "undefined" && CamFeel.lookingBackNow();
     feel.camRoll = damp(feel.camRoll, lookingBack ? -roll : roll, 7, dt);
   }

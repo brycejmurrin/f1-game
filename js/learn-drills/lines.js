@@ -216,6 +216,18 @@ const LinesDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "lines", lesson: "racing-line", title: "Monza Racing Lines Drill",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Racing Lines Drill",
+        goal: "Try all three apexes through the corner and learn which one gets you to the gate first.",
+        steps: [
+          "Tap EARLY, GEOMETRIC or LATE to pick the apex cone.",
+          "Hit the cone: it counts within 1.5 m.",
+          "Run all three; the gate is 650 m past the corner.",
+          "Then answer: which apex won to the gate?",
+        ],
+        scoring: "Apexes hit, your answer, then your gate time on the winning line.",
+        tiers: { bronze: "All three apexes hit", silver: "Bronze + the right answer: which apex won to the gate?", gold: "Silver + a later run on the winner, within 0.5 m, beating your best gate time" },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "apex", sample, score, medals: MEDALS,
     });

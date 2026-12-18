@@ -228,6 +228,7 @@ const FULL = [
   "js/input/bindings.js",
   "js/input/pad-menu.js",
   "js/input/haptics.js",
+  "js/ui/visual-shift-cues.js",
   "js/input/pedal-travel.js", // PedalTravel: stamp-then-ease numbers; hold-buttons.js and the phone wheel
   "js/input/hold-buttons.js",
   "js/input/controller-profiles.js",
@@ -707,6 +708,8 @@ const HARD_EDGES = [
   ["js/input/bindings.js", "js/input/input.js"],
   ["js/input/pad-menu.js", "js/input/input.js"],
   ["js/input/haptics.js", "js/input/input.js"],
+  ["js/ui/visual-shift-cues.js", "js/input/input.js"],
+  ["js/core/store.js", "js/ui/visual-shift-cues.js"],
   ["js/input/pedal-travel.js", "js/input/hold-buttons.js"],
   ["js/input/hold-buttons.js", "js/input/input.js"],
   // js/audio's intra-directory pairs moved to LAZY_AUDIO_EDGES when the
@@ -1270,6 +1273,7 @@ const LAZY_RACE_SESSION = [
   "js/camera/extra-rigs.js",    // ExtraRigs: RIVAL LOCK / PIT WALL / DRONE solvers; vantage.js typeof-guards it (chase fallback), binds M4 at eval
   "js/camera/trackside.js",    // TracksideCams: fixed corner cams; vantage.js typeof-guards it
   "js/camera/cam-avoid.js",    // CamAvoid: open-circuit wall/building step-in; vantage.js typeof-guards it
+  "js/camera/look-apex.js",    // LookApex: cockpit/helmet gaze (#13570)
   "js/camera/feel-fx.js",      // CamFx: chase surge + render-only impact hold/flash (#7095); vantage.js, game.js, wall-clamp.js typeof-guard it
   "js/ui/podium-beat.js",   // PodiumBeat: ceremony podium overlay (#4070 slice 4); ResultsStory is FULL
   "js/race/podium-beat.js", // RacePodium: podium beat + results handoff (#4070)
@@ -2278,6 +2282,7 @@ const FULL_TIERS = {
     "js/input/bindings.js": "boot",
     "js/input/pad-menu.js": "boot",
     "js/input/haptics.js": "boot",
+    "js/ui/visual-shift-cues.js": "boot",
     "js/input/pedal-travel.js": "boot",
     "js/input/hold-buttons.js": "boot",
     "js/input/controller-profiles.js": "boot",

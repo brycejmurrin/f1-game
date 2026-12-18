@@ -117,3 +117,21 @@ test("CLI: manifests → one <slice>.md each + index.json; --check exits 3 on a 
   assert.throws(() => parseArgs(["--nope"]));
   assert.deepEqual(parseArgs(["a.json", "--out=x"]), { files: ["a.json"], out: "x", json: false, check: false, help: false });
 });
+
+// #13551 K12: transcript-digest and session-transcript read one parser (tools/ci/lib/transcript-parse.mjs). The shared
+// fixture is the saved page session-transcript's and retro-stats' tests already read; both tools must agree on it.
+test("the shared fixture parses through the shared parser, and the digest agrees with session-transcript's rows", async () => {
+  const lib = await import("../../tools/ci/lib/transcript-parse.mjs");
+  const st = await import("../../tools/ci/session-transcript.mjs");
+  const shared = fs.readFileSync(new URL("../fixtures/session-transcript/waits-wake-page.json", import.meta.url), "utf8");
+  assert.equal(st.extractPage, lib.extractPage, "session-transcript re-exports the lib's parser, not a copy");
+  const evs = lib.extractPage(shared).events;
+  assert.equal(evs.length, 10);
+  const d = digestSession({ id: "session_01Wake", created_at: "2026-12-17T19:00:00Z", updated_at: "2026-12-17T19:30:00Z" }, [shared]);
+  const calls = st.normalize(evs).filter((r) => r.kind === "call");
+  assert.equal(d.unread, undefined);
+  assert.equal(d.calls, calls.length);
+  assert.deepEqual(d.tools, [["Bash", 1]]);
+  assert.deepEqual(d.bash, [["node tools/ci/tooling-fast.mjs", 1]]);
+  assert.equal(lib.bodyOf(evs[0], lib.kindOf(evs[0])).message?.role, "user", "bodyOf unwraps internal_anthropic_catchall");
+});
