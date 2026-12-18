@@ -32,6 +32,7 @@ node tools/ci/retro-stats.mjs conflicts --since <iso>             # each sync me
 node tools/ci/retro-stats.mjs boarding --since <iso> --save scratch/boarding.json   # land label → first train carrying it
 node tools/ci/retro-stats.mjs queue --run <id>,<id>               # Actions job queue waits (or saved jobs pages)
 node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --updated <iso> --cost <usd>   # one session's pages
+node tools/ci/retro-stats.mjs agents <page.txt>... --since <iso>   # children's pages: spawns per agent card, 0-spawn cards included
 ```
 
 - `conflicts`: a **clean** replay is a sync whose merge was not needed (the sync may still have refreshed a stale
