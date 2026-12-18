@@ -1272,6 +1272,7 @@
     "tests/unit/pack-png-bytes.test.mjs",
     "tests/unit/pack-tier-pick.test.mjs",
     "tests/unit/page-closure.test.mjs",
+    "tests/unit/pages-workflow-ui-archive.test.mjs",
     "// Painted-size judge (taps 44 px, text 12 px, safe box, page scroll) and the owner-phone acceptance ceilings file. Pure, <1 s.",
     "tests/unit/paint-floor.test.mjs",
     "tests/unit/panel-dock.test.mjs",
