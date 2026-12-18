@@ -159,9 +159,9 @@ const hasVertex = (d, x, y, z, eps = 1e-6) => {
 
 test("each choice defaults to what shipped, persists, falls back, and takes a URL override", () => {
   const { opts, store } = loadOpts({});
-  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"]);
+  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "spar", "dish", "dshape", "none"]);
   assert.deepEqual([...opts.CHOICES.seat.values], ["std", "low", "high", "fwd"]);
-  assert.deepEqual([...opts.CHOICES.interior.values], ["carbon", "team", "suede", "ribbed", "classic"]);
+  assert.deepEqual([...opts.CHOICES.interior.values], ["carbon", "team", "suede", "ribbed", "classic", "alcantara", "quilted"]);
   assert.deepEqual([opts.wheel(), opts.seat(), opts.interior(), opts.haloSize()], ["f1", "fwd", "carbon", 2], "an untouched install is the cockpit that shipped");
   opts.setWheel("retro"); opts.setSeat("high"); opts.setInterior("team");
   assert.deepEqual([store.get("apex26.cockpitWheel"), store.get("apex26.cockpitSeat"), store.get("apex26.cockpitInterior")], ["retro", "high", "team"], "written raw");
@@ -173,9 +173,9 @@ test("each choice defaults to what shipped, persists, falls back, and takes a UR
 });
 
 test("HALO has four sizes plus a faired style and still reads the old ON/OFF switch", () => {
-  assert.deepEqual([...loadOpts({}).opts.HALO_VALUES], ["0", "slim", "1", "thick", "fairing"]);
-  const sizes = ["0", "slim", "1", "thick", "fairing"].map((v) => loadOpts({ "apex26.cockpitHalo": v }).opts.haloSize());
-  assert.deepEqual(sizes, [0, 1, 2, 3, 4]);
+  assert.deepEqual([...loadOpts({}).opts.HALO_VALUES], ["0", "slim", "1", "thick", "fairing", "blade", "titanium", "spine"]);
+  const sizes = ["0", "slim", "1", "thick", "fairing", "blade", "titanium", "spine"].map((v) => loadOpts({ "apex26.cockpitHalo": v }).opts.haloSize());
+  assert.deepEqual(sizes, [0, 1, 2, 3, 4, 5, 6, 7]);
   assert.equal(loadOpts({ "apex26.cockpitHalo": "0" }).opts.halo(), false, "a stored OFF stays off");
   assert.equal(loadOpts({ "apex26.cockpitHalo": "1" }).opts.halo(), true, "a stored ON is STANDARD");
   assert.equal(loadOpts({}, "?halo=off").opts.haloSize(), 0);
@@ -217,7 +217,7 @@ test("the first-person camera eye uses the chosen seat", () => {
 
 test("all modern wheels carry the readouts, and a change reaches listeners", () => {
   const { opts } = loadOpts({});
-  assert.deepEqual([...opts.CHOICES.wheel.values].map((w) => opts.wheelHasScreen(w)), [true, true, true, true, true, true, false, true, true, false]);
+  assert.deepEqual([...opts.CHOICES.wheel.values].map((w) => opts.wheelHasScreen(w)), [true, true, true, true, true, true, false, true, true, true, true, true, false]);
   const seen = [];
   opts.onWheel((name, v) => seen.push(name + ":" + v));
   opts.setWheel("round"); opts.setSeat("low");
@@ -240,13 +240,13 @@ test("the refined wheel styles fit their mounts and keep the shared LCD and hand
     for (const side of [-1,1]) assert.ok(d.pos.some((v,i) => i%3===0 && Math.abs(v-side*0.165)<0.025
       && Math.abs(d.pos[i+1])<0.060 && d.pos[i+2]<-0.02), `${st}: a palm at the ${side<0?"left":"right"} grip`);
   }
-  assert.deepEqual([...CarMesh.COCKPIT_WHEELS], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round"], "NONE is getCockpitDash, not a wheel");
+  assert.deepEqual([...CarMesh.COCKPIT_WHEELS], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "spar", "dish", "dshape"], "NONE is getCockpitDash, not a wheel");
 });
 
 test("the interiors build inside the tub, keyed by livery, and only CLASSIC has glass", () => {
   const { CarMesh, freed } = loadMesh(), { opts } = loadOpts({});
   const rearLimit = Math.min(...opts.CHOICES.seat.values.map(s => opts.layout("f1", s).eyeF)) - 0.35;
-  for (const kind of ["carbon", "team", "suede", "ribbed", "classic"]) {
+  for (const kind of opts.CHOICES.interior.values) {
     const d = CarMesh.getCockpitCabin(kind, LIV).d, { mn, mx } = bounds(d);
     assert.ok(d.pos.length > 0 && d.idx.length % 3 === 0, `${kind} builds`);
     assert.ok(mn[0] >= -0.33 && mx[0] <= 0.33, `${kind} stays between the tub walls (±0.315): ${mn[0].toFixed(3)}..${mx[0].toFixed(3)}`);
@@ -407,10 +407,10 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
     "body.cockpit-cam (which hides the HUD gear/speed) needs a wheel with a screen — in COCKPIT only: HELMET is the visor HUD (js/camera/cam-groups.js)");
   assert.match(ms, /CockpitOpts\.onWheel\(refreshCamBtn\);/, "a mid-race change re-evaluates it");
   const exp = read("js/ui/settings-export.js");
-  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"'], ["cockpitWheelTrim", "standard", '"standard", "ice", "ember", "lime"'], ["cockpitWheelGrip", "standard", '"standard", "sport", "endurance"'], ["cockpitWheelDash", "standard", '"standard", "contrast", "minimal"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
-    ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic"']])
+  for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "spar", "dish", "dshape", "none"'], ["cockpitWheelTrim", "standard", '"standard", "ice", "ember", "lime"'], ["cockpitWheelGrip", "standard", '"standard", "sport", "endurance"'], ["cockpitWheelDash", "standard", '"standard", "contrast", "minimal"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
+    ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic", "alcantara", "quilted"']])
     assert.ok(exp.includes(`k: "${k}", lane: "raw", group: "camera", def: "${def}"`) && exp.includes(`oneOf: [${one}]`), `${k} is exported and imported`);
-  assert.ok(exp.includes('oneOf: ["0", "slim", "1", "thick", "fairing"]'), "cockpitHalo accepts the sizes and faired style");
+  assert.ok(exp.includes('oneOf: ["0", "slim", "1", "thick", "fairing", "blade", "titanium", "spine"]'), "cockpitHalo accepts the sizes, the faired style and the extra finishes");
 });
 
 // These are geometric safety contracts, rather than a frozen vertex count:
@@ -418,7 +418,7 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
 test("all cockpit geometry has finite unit normals, valid indices and non-degenerate triangles", () => {
   const { CarMesh } = loadMesh();
   const meshes = [...CarMesh.COCKPIT_WHEELS.map(w => CarMesh.getCockpitWheel(LIV,w).d),
-    ...["carbon","team","suede","ribbed","classic"].map(k=>CarMesh.getCockpitCabin(k,LIV).d), CarMesh.getCockpitDash().d,
+    ...["carbon","team","suede","ribbed","classic","alcantara","quilted"].map(k=>CarMesh.getCockpitCabin(k,LIV).d), CarMesh.getCockpitDash().d,
     ...[0, 8, 9].flatMap((n) => ["f1", "gt", "yoke"].map((s) => CarMesh.getLedStrip(n, s).d))];
   for(const d of meshes) {
     assert.equal(d.pos.length,d.nrm.length); assert.equal(d.pos.length,d.col.length);
@@ -625,7 +625,7 @@ test("body designs persist, export and take URL overrides without changing the d
   assert.equal(loadOpts({ "apex26.cockpitBody": "wide" }).opts.body(), "wide");
   assert.equal(loadOpts({ "apex26.cockpitBody": "wide" }, "?ckbody=sculpted").opts.body(), "sculpted");
   assert.equal(opts.setBody("unknown"), "standard");
-  assert.match(read("js/ui/settings-export.js"), /k: "cockpitBody".*oneOf: \["standard", "sculpted", "wide", "tapered", "stepped"\]/);
+  assert.match(read("js/ui/settings-export.js"), /k: "cockpitBody".*oneOf: \["standard", "sculpted", "wide", "tapered", "stepped", "narrow", "flared", "raised"\]/);
 });
 
 test("modern wheel alternatives retain the shared live LCD and have distinct shapes", () => {
@@ -713,7 +713,7 @@ test("every cockpit trim encloses the rear floor and bulkhead from all seats", (
 
 test("every enabled cockpit halo mounts behind the eye rather than ending beside it", () => {
   const { Car3D } = loadCar3D(), { opts } = loadOpts({});
-  for (const halo of [1, 2, 3, 4]) {
+  for (const halo of [1, 2, 3, 4, 5, 6, 7]) {
     const mesh = Car3D.build(LIV.c1, LIV.c2, { cockpit: true, halo, noWheels: true, noDriver: true, measure: true });
     let start = 0;
     for (const part of mesh.parts) { if (part.name === "cockpit") break; start += part.vertices; }
@@ -726,7 +726,7 @@ test("every enabled cockpit halo mounts behind the eye rather than ending beside
 
 test("the rear enclosure covers the halo mounting ends during an oblique glance", () => {
   const { Car3D } = loadCar3D(), { CarMesh } = loadMesh(), { opts } = loadOpts({});
-  for (const halo of [1, 2, 3, 4]) {
+  for (const halo of [1, 2, 3, 4, 5, 6, 7]) {
     const mesh = Car3D.build(LIV.c1, LIV.c2, { cockpit: true, halo, noWheels: true, noDriver: true, measure: true });
     let start = 0;
     for (const part of mesh.parts) { if (part.name === "cockpit") break; start += part.vertices; }
@@ -1443,7 +1443,7 @@ function ckGfx() {
 
 test("WHEEL gains F2 and F3; the defaults, old saves and screenless wheels are unchanged", () => {
   const { opts, store } = ckOpts();
-  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "none"]);
+  assert.deepEqual([...opts.CHOICES.wheel.values], ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "spar", "dish", "dshape", "none"]);
   assert.deepEqual([opts.CHOICES.wheel.labels.f2, opts.CHOICES.wheel.labels.f3], ["F2", "F3"]);
   assert.deepEqual([opts.wheel(), opts.wheelClass(), opts.wheelProfile().key], ["f1", "", "standard|standard|standard"], "an untouched install");
   for (const w of ["f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "none"]) assert.equal(ckOpts({ "apex26.cockpitWheel": w }).opts.wheel(), w, w + " still loads");
