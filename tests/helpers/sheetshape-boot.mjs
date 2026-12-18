@@ -40,3 +40,13 @@ export function bootSheetShape(overrides = () => ({})) {
     sb, { filename: path.join(ROOT, "js/ui/sheet-shape.js") });
   return { dom, sb, sheet: sb.SheetShape };
 }
+
+/** Wait until SheetShape's late viewport settles finish (replaces fixed sleeps in specs). */
+export async function waitSheetShapeSettled(page, seqBefore) {
+  await page.waitForFunction((before) => {
+    const settled = window.SheetShape && typeof window.SheetShape.settled === "function"
+      ? window.SheetShape.settled() : null;
+    if (!settled || settled.pending) return false;
+    return before == null || settled.seq > before;
+  }, seqBefore ?? null, { polling: 50, timeout: 20_000 });
+}

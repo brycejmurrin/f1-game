@@ -251,7 +251,7 @@ test("#11571: lsp 0 is refused when a finding-verifier or code-hunter row cites 
   for (const [agent, body] of [["finding-verifier", fvJs], ["code-hunter", chJs]]) {
     const r = stop(agent, body + LSP0);
     // the refusal names the cite, the lsp calls to re-check with, and the offending row
-    blocks(r, /lsp 0, but a row cites js\/\S+:\d+.*lsp_definition \/ lsp_references.*First offending line: '(CLAIM|FINDING) 1 /,
+    blocks(r, /lsp 0, but a row cites js\/\S+:\d+.*lsp \{op: definition \/ references\}.*First offending line: '(CLAIM|FINDING) 1 /,
       agent + ": js/ cite + lsp 0");
     passes(stop(agent, body + "\ntools used: lsp 1 · grep 2 · read 3"), agent + ": js/ cite with an lsp call");
     blocks(stop(agent, "- " + body.split("\n").join("\n- ") + "\n- tools used: lsp 0 · grep 2 · read 3"), /lsp 0/, agent + ": bulleted");

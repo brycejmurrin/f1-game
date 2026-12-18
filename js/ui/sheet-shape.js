@@ -707,6 +707,15 @@ window.SheetShape = (function () {
      settle ask below is what closes that half; the unit test pins it. */
   const SETTLE_MS = [250, 700, 1500];
   let settleTimers = [];
+  let sheetSettledSeq = 0;
+  let sheetSettlePending = 0;
+  function bumpSheetSettled() {
+    sheetSettledSeq += 1;
+    document.documentElement.dataset.sheetSettled = String(sheetSettledSeq);
+  }
+  function settled() {
+    return { seq: sheetSettledSeq, pending: sheetSettlePending > 0 };
+  }
   /* FOCUS FOLLOWS THE ROTATION (UI hunt 2026-10-29 #12). A layer's scroller
      keeps its scrollTop while a resize reflows it (CAREER 844x390 → portrait:
      #cr-body grew 765→1374 px at scrollTop 25), stranding the focused control
@@ -748,7 +757,14 @@ window.SheetShape = (function () {
   function onViewport() {
     settleViewport();
     settleTimers.forEach(clearTimeout);
-    settleTimers = SETTLE_MS.map((ms) => setTimeout(settleViewport, ms));
+    settleTimers = [];
+    sheetSettlePending = SETTLE_MS.length;
+    settleTimers = SETTLE_MS.map((ms) => setTimeout(() => {
+      settleViewport();
+      sheetSettlePending -= 1;
+      if (sheetSettlePending === 0) bumpSheetSettled();
+    }, ms));
+    if (sheetSettlePending === 0) bumpSheetSettled();
   }
 
   function init() {
@@ -942,5 +958,5 @@ window.SheetShape = (function () {
     };
   }
 
-  return { scan, observe, reclassify, layoutProbe };
+  return { scan, observe, reclassify, layoutProbe, settled };
 })();
