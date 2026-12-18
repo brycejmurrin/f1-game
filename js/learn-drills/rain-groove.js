@@ -121,6 +121,7 @@ const RainDrill = (function () {
     },
     setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "off", wind: "off" },
     begin, guide, goal: "groove", sample, score, medals: MEDALS,
+    reps: { n: 3, pick: "median" },   // three runs of sector 3 (one is ~70 s), the median scored: the wet rewards the same line every time
   });
   function define() { return typeof DrillRegistry !== "undefined" ? DrillRegistry.define(DESC) : null; }
   define();
