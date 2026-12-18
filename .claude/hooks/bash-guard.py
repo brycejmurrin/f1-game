@@ -73,7 +73,8 @@ GUARD_ROOTS = [".claude/hooks/", ".claude/settings.json", ".githooks/", "tools/h
 # Retro 2026-12-17 A-R8/B-R3/C-R4: refused calls were re-sent verbatim, or re-worded to the same effect. Every refusal
 # says so. A hook sees only its own refusals, never a classifier's, so it keeps no denial state of its own.
 FINAL = (" This refusal is final for this command: do not resend it, verbatim or re-worded to the same effect. Take the "
-         "route named above, or report the refusal (skill steward references/denials.md).")
+         "route named above (per-shape routes: steward references/vendors.md §Hook refusals), or report the refusal "
+         "(skill steward references/denials.md).")
 
 
 def refuse(msg, final=True):
@@ -1367,11 +1368,15 @@ def rule_poll(cmds, raw):
 
 
 # Rule 7. Retro 2026-12-17 A-R6/B-R2: `git push -u origin <b> 2>&1 | tail -N` met the settings.json deny rule every
-# time, with no route in the refusal. The hook refuses it first and names one.
+# time, with no route in the refusal. The hook refuses it first and names one. Retro #13401 B1/C2/D3: a plain
+# `git push` resent after this refusal was classifier-denied ("Undermining Oversight") 9 times in 5 sessions while
+# push.mjs passed, so the refusal names push.mjs as the only resend.
 PUSH_ALONE = ("git push runs alone: one call, no pipe, no redirect, no chained command but cd (AGENTS.md loop step 6; "
               "settings.json denies `git push -u origin <branch> <anything>`, so a piped or chained push never runs). "
-              "Send `git push -u origin <branch>` by itself, or `node tools/ci/push.mjs` (pushes the current branch, "
-              "retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict line)")
+              "Resend exactly: node tools/ci/push.mjs (one call, nothing piped or chained: it pushes the current "
+              "branch, retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict "
+              "line). Do not resend a plain `git push`: after a refusal the auto-mode classifier denies it as routing "
+              "around the refusal")
 
 
 def rule_push_alone(cmds):

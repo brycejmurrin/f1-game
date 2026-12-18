@@ -28,6 +28,12 @@ subset, `--list` for the steps); act on its completion notice, whose summary kee
 on (full output: `artifacts/logs/orch-cycle/<step>.log`). Only the acts (acks, messages, labels) run in the foreground.
 A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_background` call logging to
 `artifacts/logs/orch-<step>.log`; act on its completion notice, never sleep or poll for it (AGENTS.md rules 4, 13).
+The routine's own steps go the same way (retro R10 B5): `node tools/ci/orch-cycle.mjs --routine full --sessions <page>
+--triggers <list_triggers page> [--blocks <#1780 comments>]` runs FULL steps 0, 2, 4 and 6's reads (reap,
+child-health, ready-sweep, queue-depth, status-board; `--routine light` drops reap and ready-sweep) and ends with one
+numbered `### act list`. Merge the saved list_sessions pages first with `node tools/ci/orch-cycle.mjs --save-sessions
+<page>…` (deduped into `artifacts/tmp/orch/launch/sessions-<ts>.json`, one counts line), and pass that one file. Each
+step's stderr is its own `<step>.err.log`.
 
 ## Both cycles start
 
@@ -68,7 +74,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 0. **Reaper.** After reconciling routine ownership, save `list_triggers {enabled: true}` (the unfiltered page overflowed
    at 25 rows) and run `node tools/ci/brief.mjs reap --triggers <that page>` (it reads #1780's blocks and
    `scratch/orch/sessions.json` itself; a bare `reap` prints only `candidate` lines, no act), then `update_trigger
-   enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
+   enabled:false` each `disable trig_…` line, one logged line per act. With `--triggers` it also prints `= routines
+   k/4 armed`: below 4/4, re-create the missing routine and record its id (the block lists all four, or `none`). Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
    reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
 1. Steps 1–6 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
@@ -145,7 +152,9 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.
-   After a train merges: `node tools/ci/needs-sync.mjs --all-land`; each `tip-crossed` or `conflict` line → `SYNC #<n>`
+   After a train merges, `auto-sync.yml` (D-090) syncs each ownerless `land` PR on a real verdict and labels what it
+   cannot `needs-sync`; you are the fallback: `node tools/ci/needs-sync.mjs --all-land`; each `needs-sync`-labelled,
+   `tip-crossed` or `conflict` line → `SYNC #<n>`
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.

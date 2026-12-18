@@ -25,6 +25,9 @@ ORCH_ADD_LABELS = {"priority", "ratchet-raise"}
 BRAKE_LABELS = {"deploy:red", "dispatch:merge-pause"}
 ORCH_ONLY_LABELS = {"dispatch:merge-pause", "dispatch:ci-pause"}
 DECISION_BODY = re.compile(r"\s*decision\s*:", re.I)
+# A non-Claude writer's host token at a line start (R10 E5, #13426): DAD:, cursor:/codex:/grok:<id>. Twin of
+# tools/ci/lib/host-token.mjs HOST_TOKEN_SRC (tests/unit/host-token.test.mjs pins the parity); change both together.
+HOST_TOKEN = re.compile(r"^[ \t>]*(?:DAD:|(?:cursor|codex|grok):[A-Za-z0-9])", re.I | re.M)
 
 
 def is_orchestrator(subagent=False):

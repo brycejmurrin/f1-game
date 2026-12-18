@@ -25,7 +25,7 @@ const dep = Object.freeze({
 });
 const liveStore = () => { const gs = dep.GameStore; return gs ? gs.store : null; };
 
-const EXCLUDED = "photo library and personal background images, garage (parts, liveries, setup sheets, MY TEAM), saves (career, the season save, replays, daily challenge), accounts and network (Spotify, TURN, relays), renderer self-heal latches, developer flags. Time-trial leaderboards are optional in the ttlb section, and season setup, circuit mastery, ghosts, onboarding marks and your own circuits in the progress section (best laps and progress merge, season setup is replaced)";
+const EXCLUDED = "photo library and personal background images, garage (parts, liveries, setup sheets, MY TEAM), saves (career, the season save, replays, daily challenge), accounts and network (Spotify, TURN, relays), renderer self-heal latches, developer flags. Time-trial leaderboards are optional in the ttlb section, and season setup, circuit mastery, ghosts, onboarding marks, time-trial medals, LEARN medals and your own circuits in the progress section (best laps and progress merge, season setup is replaced)";
 const BUTTON_RESPONSE_SCHEMA = 2;   // Phone and touchscreen now have independent responses.
 
 // ── DATA: collect / apply / reset ───────────────────────────────────────────

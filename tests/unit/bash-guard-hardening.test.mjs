@@ -361,7 +361,8 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   // (cancel, refused at 07:04Z 2026-12-04 on #8594's run, and re-run failed jobs): bash-guard refuses both for a
   // worker, and force-cancel and `gh run cancel` stay refused for every session. sync-pr --push and the own-branch
   // `git push -u origin <lane>/*` are retro R2 (#12292, Bryce 2026-12-15 "Allow-rule PR"); the deny list above still
-  // refuses force, +refspec, --no-verify and the deploy branch.
+  // refuses force, +refspec, --no-verify and the deploy branch. push.mjs (#13424, retro #13401 A2/B1) is the push
+  // resend bash-guard's PUSH_ALONE names; it refuses the deploy branch and any branch outside claude/ cursor/ codex/.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
     ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
@@ -369,13 +370,14 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/issues/*/labels*)",
       "Bash(node tools/ci/ship-pr.mjs:*)",
+      "Bash(node tools/ci/push.mjs:*)",
       "Bash(node tools/ci/sync-pr.mjs * --push)",
       "Bash(node tools/ci/sync-pr.mjs * --push *)",
       ...["claude", "cursor", "codex"].map((l) => `Bash(git push -u origin ${l}/*)`),
       ...["gh-body", "gh-post", "claim", "orch-cycle", "brief", "orch-restore", "status-board", "pr-board", "ready-sweep"]
         .map((n) => `Bash(node tools/ci/${n}.mjs:*)`)],
     "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run, a label add " +
-    "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), sync-pr --push and own-branch push (#12292), " +
+    "(bash-guard still refuses the owner-only names), ship-pr (#11897 m3), push.mjs (#13424, retro #13401 A2/B1), sync-pr --push and own-branch push (#12292), " +
     "the orchestrator's body, comment and cycle tools (#12086), the worker's one-call claim (#13188, Bryce 2026-12-17 A-R7), and the coordination reads and sends (#12338, option B: " +
     "no blanket comment PATCH)");
   assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");

@@ -1,0 +1,173 @@
+name: Auto-sync
+
+# Sync a `land` PR on a REAL needs-sync verdict, in CI (#13303, D-090; Bryce 2026-12-17: "automatically run a sync when
+# and if needed"). A merely-behind PR reads `no` and is never synced, so land.yml's NO AUTO-SYNC (no distance syncs)
+# stays true. The logic is tools/ci/auto-sync.mjs (tests/unit/auto-sync.test.mjs); the orchestrator's LIGHT step 4
+# sweep and the standing sync worker are the fallback for what this hands back.
+#
+# Triggers: every push to the deploy branch (each train merge moves the tip), a half-hourly backstop, and dispatch
+# (`dry_run: true` prints the acts with no sync, push, label or comment).
+#
+# TRUST: three jobs, so PR code never runs beside a write token (header of tools/ci/auto-sync.mjs).
+#   plan  deploy-branch code, read-only token, no PR code (the sweep skips the local merge).
+#   sync  read-only token, no secret: sync-pr.mjs merges and verifies (PR code), never pushes; a bundle artifact.
+#   act   the `land` environment's app token, deploy-branch code only: checks the bundle holds only the sync's own
+#         commits on the planned head, pushes with a lease on that head, or labels `needs-sync` with one comment.
+# Nothing user-controlled is interpolated into a `run:` line: every value goes through env.
+
+on:
+  push:
+    branches: [claude/f1-game-project-26h3ng]
+  schedule:
+    - cron: "6 * * * *"    # the backstop, every 30 min; one minute per line (workflow-schedule-stagger)
+    - cron: "36 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the acts only: no sync, push, label or comment"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One run at a time, never two syncs of one branch; a newer trigger waits (never cancels a sync in flight).
+concurrency:
+  group: auto-sync
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.ref_name == 'claude/f1-game-project-26h3ng'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      statuses: read
+      checks: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-apex
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          mkdir -p artifacts/auto-sync
+          # shellcheck disable=SC2086 # DRY_RUN is empty or one fixed flag
+          node tools/ci/auto-sync.mjs plan --out artifacts/auto-sync/plan.json $DRY_RUN
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: auto-sync-plan
+          path: artifacts/auto-sync/plan.json
+          retention-days: 7
+
+  sync:
+    name: "sync #${{ matrix.pr }}"
+    needs: plan
+    if: needs.plan.outputs.count != '' && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Read-only and no secret: this job runs PR code (gen and the verify stages on the merge).
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      statuses: read
+      checks: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-apex
+      - name: Sync (no push)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+          BRANCH: ${{ matrix.branch }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          git config user.name apex-auto-sync
+          git config user.email noreply@anthropic.com
+          node tools/ci/auto-sync.mjs sync --pr "$PR" --branch "$BRANCH" --head "$HEAD_SHA" --out "artifacts/auto-sync/sync-$PR"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: auto-sync-sync-${{ matrix.pr }}
+          path: artifacts/auto-sync/sync-${{ matrix.pr }}
+          retention-days: 7
+
+  act:
+    name: Act
+    needs: [plan, sync]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: land
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      # The push rides the apex26-ci app token (land.yml's APP TOKEN): its push starts CI. Fail-soft: without it
+      # nothing is pushed and each synced PR is handed back (labels and comments ride GITHUB_TOKEN).
+      - name: Mint the apex26-ci app token (fail-soft)
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APEX_APP_ID }}
+          private-key: ${{ secrets.APEX_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - name: App token rate limit, or the fallback warning
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if [ -n "$APP_TOKEN" ]; then
+            GH_TOKEN="$APP_TOKEN" gh api rate_limit --jq '"app token: core.limit=\(.resources.core.limit) core.remaining=\(.resources.core.remaining)"' || echo "::warning::app token minted; its rate_limit read failed"
+          else
+            echo "::warning::apex26-ci app token NOT minted (APEX_APP_ID/APEX_APP_KEY missing from the land environment, or the app uninstalled): nothing is pushed; synced PRs are handed back" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-apex
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: auto-sync-*
+          path: artifacts/auto-sync-in
+      - name: Act
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          mkdir -p artifacts/auto-sync-in/results
+          for d in artifacts/auto-sync-in/auto-sync-sync-*; do
+            [ -d "$d" ] && mv "$d" "artifacts/auto-sync-in/results/sync-${d##*-}"
+          done
+          node tools/ci/auto-sync.mjs act --plan artifacts/auto-sync-in/auto-sync-plan/plan.json --results artifacts/auto-sync-in/results
