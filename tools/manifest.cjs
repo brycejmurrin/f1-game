@@ -440,7 +440,6 @@ const FULL = [
   "js/ui/photo-studio.js",      // PhotoStudio stub; body is LAZY_UI_PRESETS (#4978 row 5)
   "js/ui/experience.js",
   "js/ui/share-code.js", // ShareCode: APXS/APXL/APXD envelopes + #share= (player-a11y slice 4)
-  "js/social/paddock.js", // Paddock (+ Paddock.Ui): no-login mini-league (#13585)
   "js/ui/title-menu.js",
   "js/ui/deep-link.js",  // DeepLink: manifest shortcut ?go= doors, clicked once the title is live
   "js/ui/title-flow.js", // TitleFlow: main-menu race, season, career and ghost entry
@@ -1581,6 +1580,7 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
   "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
+  "js/social/paddock.js",          // Paddock (+ Paddock.Ui): no-login mini-league (#13585); the title door and #paddock= load this group
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
@@ -2478,7 +2478,6 @@ const FULL_TIERS = {
     "js/ui/photo-studio.js": "menu",
     "js/ui/experience.js": "menu",
     "js/ui/share-code.js": "menu",
-    "js/social/paddock.js": "menu",
     "js/ui/title-menu.js": "menu",
     "js/ui/deep-link.js": "menu",
     "js/ui/title-flow.js": "menu",

@@ -5564,7 +5564,7 @@
     {
       "path": "js/social/paddock.js",
       "global": "Paddock",
-      "roster": "tag"
+      "roster": "LAZY_RESULTS_SHEET"
     },
     {
       "path": "js/track/build-client.js",

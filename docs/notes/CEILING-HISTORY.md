@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock off the boot wall
+
+`js/social/paddock.js` moved to LAZY_RESULTS_SHEET (the title door and `#paddock=` links await `GameResults.ensureLoaded()`; `G.paddock` is a getter). The two entries below are superseded: fragment now `eagerCodeBytes` +1104 (inside the 5000 absorb), `eagerScripts` +0, `typeofGuards` +6 (inside the 10 absorb), `js/game.js` +1 line / +1 gMember.
+`(tree) shellNodes` 2356 → **2361** (+5). The one raise left, pending Bryce's `ratchet-raise`: the PADDOCK title door (`button`, icon `svg` + `path`, two label `span`s), the same shape as every other Play row.
+
 ## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock post/join review fixes
 
 `(tree) eagerCodeBytes` 4154287 → **4154785** (+498). Deliberate raise past the absorb: invite staging, local apply on POST TO PADDOCK, review-driven paths in `paddock.js` / results / title-flow.

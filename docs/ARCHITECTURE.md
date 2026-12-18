@@ -750,12 +750,6 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `apex-xr.js` | `ApexXR` | LAZY_XR | ApexXR: thin façade over XRPlan + XrSession for boot / settings. |
 | `xr-ui.js` | `XrUi` | LAZY_XR | ENTER VR button. |
 
-**`js/social/`**
-
-| File | Global | Loaded | Purpose (header, first sentence) |
-|---|---|---|---|
-| `paddock.js` | `Paddock` | tag | Paddock: no-login mini-league via #paddock= links and compact APXP1 daily result codes. |
-
 **`js/render/glx/shaders/`**
 
 | File | Global | Loaded | Purpose (header, first sentence) |
@@ -898,6 +892,12 @@ _Module index over 35 directories, in load order. `tag` = a `<script>` in index.
 | `share-card-layout.js` | `ShareCardLayout` | LAZY_RESULTS_SHEET | pure card layout: model + spec + text metric -> paint ops. |
 | `share-card.js` | `ShareCard` | LAZY_RESULTS_SHEET | canvas painter, PNG encoder and Web Share/download delivery. |
 | `share-card-chips.js` | `ShareCardChips` | LAZY_RESULTS_SHEET | the SHARE CARD chip and its preview sheet: one shape for every result screen. |
+
+**`js/social/`**
+
+| File | Global | Loaded | Purpose (header, first sentence) |
+|---|---|---|---|
+| `paddock.js` | `Paddock` | LAZY_RESULTS_SHEET | Paddock: no-login mini-league via #paddock= links and compact APXP1 daily result codes. |
 
 **`js/learn-drills/`**
 
