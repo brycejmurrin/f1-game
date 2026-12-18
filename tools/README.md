@@ -224,6 +224,8 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/tip-alarm.mjs** | Tip alarm: a red deploy-branch Pages / nightly CI run posts ONE tip-red: on the Board; tip-green: on the next pass. | — |
 | **ci/tip-sweep.mjs** | Tip sweep planner: every 2 h, the browser groups no merge since that group's last sweep routed (#7907, D4 A on #7517). | — |
 | **ci/token-burn.mjs** | Land's GITHUB_TOKEN core.used lines per UTC hour (peak, low remaining) and per event (a step estimate). | — |
+| **ci/train-replay.mjs** | Merge-train replay: fetch closed trains + cars, the Step 0 table, simulated merges/h and time-to-land per policy. | dispatcher |
+| **ci/train-size.mjs** | Merge-train sizing: per-car red risk, risk-budget packing, stacked trains with rebuild-above-red, eject+continue. | dispatcher |
 | **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | steward |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
 | **ci/unowned-check.mjs** | One line per PR: head sha, draft, labels, and non-plain config paths. Read-only. | dispatcher |
