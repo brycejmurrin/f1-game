@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -25,6 +25,8 @@ const FIXTURES = {
   "issues/10211/events?per_page=100&page=1": [],
   [`actions/runs?head_sha=${GREEN}&per_page=50`]: { total_count: 1, workflow_runs: [ciRun(502, GREEN, 10211, "success", "2026-12-10T19:10:00Z")] },
   "actions/runs/502/jobs?per_page=100": { total_count: 1, jobs: [job(3, "CI (draft fast tier)", "success")] },
+  [`commits/${RED}/status`]: { state: "success", statuses: [] },
+  [`commits/${GREEN}/status`]: { state: "success", statuses: [] },
   "pulls/10200": pull(10200, MERGED, { state: "closed", merged_at: "2026-12-10T20:02:03Z", merge_commit_sha: sha("deadbeef") }),
 };
 const recorder = (map) => { const calls = []; const request = (p) => { calls.push(p); return p in map ? { json: map[p] } : { error: "HTTP 404" }; }; return { calls, request }; };
@@ -207,4 +209,33 @@ test("#13120 m1: a value flag's value is never a PR token; --drafts without --bo
   assert.match(d.out[0], /^--drafts needs --board\n/);
   assert.doesNotMatch(d.out[0], /a PR number is digits/);
   assert.deepEqual(d.calls, [], "a usage error reads nothing");
+});
+
+// #13550: ci-watch reads check-runs only, so a refused `gate` commit status (#13522) never read RED. The reconcile
+// also reads the head's combined status: failure/error → one `RED #<n> · <context> · <description>` line; pending none.
+const GATED = sha("9a7e0000");
+const gatedFixtures = (gateState, description) => ({ ...FIXTURES,
+  "pulls/13522": pull(13522, GATED), "issues/13522/events?per_page=100&page=1": [{ event: "ready_for_review", created_at: "2026-12-10T19:00:00Z" }],
+  [`actions/runs?head_sha=${GATED}&per_page=50`]: { total_count: 1, workflow_runs: [ciRun(503, GATED, 13522, "success", "2026-12-10T19:20:00Z")] },
+  "actions/runs/503/jobs?per_page=100": { total_count: 1, jobs: [job(4, "CI", "success")] },
+  [`commits/${GATED}/status`]: { state: gateState, statuses: [{ context: "gate", state: gateState, description }] } });
+
+test("#13550: green check-runs plus a `gate` status failure prints one RED line naming gate", async () => {
+  const { code, out, calls } = await run(["13522"], gatedFixtures("failure", "REFUSED: ratchets, retest-broad"));
+  assert.equal(code, 0, out.join("\n"));
+  assert.deepEqual(out, ["PR #13522 head=9a7e0000 ready labels=land,lane:claude ci=passed merged=no\nRED #13522 · gate · REFUSED: ratchets, retest-broad"]);
+  assert.equal(calls.filter((c) => c === `commits/${GATED}/status`).length, 1, "one combined-status GET");
+  const j = JSON.parse((await run(["13522", "--json"], gatedFixtures("error", ""))).out.join("\n"));
+  assert.deepEqual(j.rows[0].statusReds, [{ context: "gate", state: "error", description: "error" }]);
+});
+
+test("#13550: a pending `gate` status is no red; a merged PR reads no status; an unreadable status exits 3", async () => {
+  const pending = await run(["13522"], gatedFixtures("pending", "waiting"));
+  assert.deepEqual([pending.code, pending.out], [0, ["PR #13522 head=9a7e0000 ready labels=land,lane:claude ci=passed merged=no"]]);
+  assert.ok(!(await run(["10200"])).calls.some((c) => c.startsWith("commits/")), "a merged PR reads no status");
+  const map = { ...FIXTURES }; delete map[`commits/${GREEN}/status`];
+  const bad = await run(["10211"], map);
+  assert.equal(bad.code, 3);
+  assert.equal(bad.out[0], `= status unknown #10211 — commit status: HTTP 404`);
+  assert.deepEqual(statusReds({ statuses: [{ context: "a", state: "success" }, { context: "b", state: "pending" }] }), []);
 });

@@ -17,6 +17,10 @@
    object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `vary(G, variant)`
    (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
    stage()'s undo puts it back.
+   `reps: {n, next?(G, port), pick?}` (optional, n ≥ 2) makes one run n goal events: each rep is scored on its own
+   fresh accumulator, next() (default hooks.retry, the coach's checkpoint) arms the following one, and only the
+   picked rep ("best" by its `better`, default, or "median"; clean reps first) settles, so medal tiers stay
+   single-event numbers. A bare `reps: <number>` is inert. state().rep is {i, n, best} while a set is live.
    A kind "sim" drill (vsc.js, on sim-drill.js) has no goal: it hands its own score to port.result(scored), and its
    own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
@@ -161,6 +165,7 @@ const DrillRegistry = (function () {
         guide,
         staging: false,
         run: null,       // {acc, prog}: the live run's accumulator, made on its first tick
+        reps: null,      // a multi-rep set in progress {list: scored reps, events: goal finishes}, null between sets
         result: null,    // the last finished run's result, while its card is up
         attempt: 0,
         failed: false,
@@ -261,6 +266,7 @@ const DrillRegistry = (function () {
       hideCard();
       a.result = null;
       a.run = null;
+      a.reps = null;
       try { a.d.abort?.(G); } catch (e) { Log.warn("ui", "drill " + a.d.id + " abort threw: " + (e && e.message || e)); }   // #12614: RESTART still runs
       return true;
     }
@@ -272,6 +278,7 @@ const DrillRegistry = (function () {
       hideCard();
       current.result = null;
       current.run = null;
+      current.reps = null;   // RETRY starts a fresh set of reps
       current.tickWarned = false;
       if (typeof current.d.vary === "function") current.d.vary(G, current.variant);   // the one call per rerun() too (#11792)
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
@@ -342,7 +349,24 @@ const DrillRegistry = (function () {
         return null;
       }
       if (!a.run || !s.lastDrill) return null;
-      return finish(s.lastDrill);
+      const set = repsOf(a.d);
+      if (!set) return finish(s.lastDrill);
+      // One rep of a multi-rep run: score it on its own accumulator, bank it, re-arm until n are banked.
+      // history: settled results only, never this set's earlier reps.
+      const rep = a.d.score(G, s.lastDrill, a.run.acc, a.variant, a.history.slice());
+      const set1 = { list: (a.reps ? a.reps.list : []).concat(rep ? [rep] : []), events: (a.reps ? a.reps.events : 0) + 1 };
+      a.run = null;   // the next live tick starts a fresh accumulator; the done summary is never counted twice
+      a.reps = set1;   // banked before next(): a throwing next() keeps it
+      if (set1.events < set.n) {
+        let armed = false;
+        try { armed = set.next ? set.next(G, port) : hooks.retry(); }
+        catch (e) { Log.warn("ui", "drill " + a.d.id + " reps.next threw: " + (e && e.message || e)); }
+        if (current !== a) return null;   // next() ended or replaced the drill
+        a.reps = set1;   // a next() through port.retry() cleared the set
+        if (armed !== false) { port.announce("REP " + (set1.events + 1) + "/" + set.n, 1.5, "practice"); return null; }
+      }
+      a.reps = null;   // n goal events, or next() could not re-arm: the banked reps settle
+      return set1.list.length ? settle(pickRep(set1.list, set.pick)) : null;
     }
 
     return {
@@ -360,8 +384,37 @@ const DrillRegistry = (function () {
       laps: () => (current ? current.d.setup.laps || 1 : 0),   // the live drill's race length (pit duel 11), 0 with none (#11401 D3)
       guide: () => (current ? current.guide : null),
       state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run,
-        result: current.result ? { value: current.result.value, medal: current.result.medal } : null } : null),
+        result: current.result ? { value: current.result.value, medal: current.result.medal } : null, ...repState(current) } : null),
     };
+  }
+
+  /** A descriptor's active rep set ({n ≥ 2, next?, pick}), else null: a bare number or n < 2 is inert. */
+  function repsOf(d) {
+    const r = d.reps;
+    if (!r || typeof r !== "object" || !Number.isInteger(r.n) || r.n < 2) return null;
+    return { n: r.n, next: typeof r.next === "function" ? r.next : null, pick: r.pick === "median" ? "median" : "best" };
+  }
+  /** Scored reps, best first by `better` (one drill: one direction), clean ones ahead of failed ones. "median" on an
+   *  even pool takes the better of the two middle reps. Pure. */
+  function rankReps(reps) {
+    const hi = (reps[0] && reps[0].better) !== "low";
+    return reps.slice().sort((x, y) => (!!y.clean - !!x.clean) || (hi ? y.value - x.value : x.value - y.value));
+  }
+  /** A finished set → the result it settles as: "best" the top rep, "median" the middle clean rep (the middle of all
+   *  when none is clean), with the set's tally appended to its card rows. Pure. */
+  function pickRep(reps, how) {
+    const ranked = rankReps(reps), clean = ranked.filter(r => r.clean), pool = clean.length ? clean : ranked;
+    const pick = how === "median" ? pool[Math.floor((pool.length - 1) / 2)] : ranked[0];
+    const mean = reps.reduce((t, r) => t + (+r.value || 0), 0) / reps.length;   // every rep, failed ones too
+    return { ...pick, reps: reps.length, metrics: (pick.metrics || []).concat([
+      ["Clean reps", clean.length + " of " + reps.length, ""], ["Rep average", mean.toFixed(1), pick.unit || ""]]) };
+  }
+  /** state()'s rep progress while a multi-rep drill is active: {rep: {i (1-based, the rep being run), n, best}}. */
+  function repState(a) {
+    const set = repsOf(a.d);
+    if (!set) return {};
+    const done = a.reps ? a.reps.list : [], top = done.length ? rankReps(done)[0] : null;
+    return { rep: { i: Math.min((a.reps ? a.reps.events : 0) + 1, set.n), n: set.n, best: top ? top.value : null } };
   }
 
   return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure };

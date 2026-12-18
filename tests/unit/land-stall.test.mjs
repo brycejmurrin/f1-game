@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, landAgeMinutes, redRides, CONFLICT_STALL_MIN, RED_FOLD_MIN, LAND_AGE_MIN, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -235,7 +235,8 @@ test("land-stall measure: the open list's train bodies decide the cars (no extra
   const v = measure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
   assert.equal(v.ok, true, v.error);
   assert.deepEqual(v.stalls.map((x) => x.line.split(":")[0]), ["LAND-STALL #3 unmoved 3h", "LAND-STALL #8500 unmoved 3h"]);
-  assert.equal(seen.some((p) => /^pulls\/\d+$/.test(p)), false);
+  // #12729 R2: mergeable_state is read for #3 (CONFLICT-STALL), never for a car (#1) or the train (#8500).
+  assert.deepEqual(seen.filter((p) => /^pulls\/\d+$/.test(p)), ["pulls/3"]);
 });
 
 test("EXCLUDED: a land PR named in the newest train's dropped list for EXCLUDE_MIN prints that line", () => {
@@ -392,4 +393,53 @@ test("land-stall measure: reads the bus heartbeat; an unreadable bus loses only 
     assert.equal(down.ok, true);
     assert.deepEqual(down.stalls, []);
   } finally { console.error = err; }
+});
+
+// #13612 (#12729 R2 R3, #13080 R8): three land alarms. A conflicted land car waited a day with no line naming the
+// conflict; nothing counted a car's red-train rides; nothing aged an unboarded land PR (boarding p90 4.1 h, max 9.2 h).
+const REPO_ROW = { full_name: "brycejmurrin/f1-game" };
+const redTrain = (number, cars, closedMin) => ({ number, head: { ref: `train/r${number}`, sha: sha(number), repo: REPO_ROW }, labels: [{ name: "train" }], merged_at: null,
+  created_at: ago(closedMin + 30), closed_at: ago(closedMin), body: `<!-- merge-train ${JSON.stringify({ base: sha(1), cars: cars.map((pr) => ({ pr, head: sha(pr), ref: `claude/${pr}` })) })} -->` });
+
+test("CONFLICT-STALL, RED-FOLD, LAND-AGE: each fixture prints its line; a fresh PR prints none", () => {
+  assert.deepEqual([CONFLICT_STALL_MIN, RED_FOLD_MIN, LAND_AGE_MIN], [120, 2, 360]);
+  const WAIT = "= merge-gate waiting — ci=WAIT";
+  // #1 conflicted, gate unmoved 3 h; #2 rode 2 red trains; #3 first gated 7 h ago, re-gated 5 min ago; #4 fresh.
+  const statuses = { 1: [st("pending", WAIT, 180)], 2: [st("pending", WAIT, 5)], 3: [st("pending", WAIT, 5), st("failure", REFUSED, 420)], 4: [st("pending", WAIT, 5)] };
+  const recentTrains = [redTrain(900, [2, 4], 200), redTrain(901, [2], 100), { ...redTrain(902, [2], 50), merged_at: ago(50) }];
+  const open = [land(1), land(2), land(3), land(4)];
+  const s = stalls({ open, statuses, mergeable: { 1: "dirty", 2: "blocked", 4: "clean" }, recentTrains, now: NOW }).filter((x) => x.kind !== "train" && x.kind !== "idle");
+  assert.deepEqual(s.map(printLine), [
+    "CONFLICT-STALL #1 3h: mergeable dirty, merge gate waiting 3h; past auto-sync's window — pr 1 → owner or CONTINUE PR #1: sync-pr.mjs and resolve the conflict by hand",
+    "RED-FOLD #2 2: rode red trains #900 #901 — pr 2 → owner: read those trains' failed specs against this diff (the car may be the culprit)",
+    "LAND-AGE #3 7h: land PR unboarded on this head past 6h (first gate 7h ago) — pr 3",
+  ]);
+  assert.equal(footer(s), "= land-stall 3 stall(s) (0 land unmoved, 0 clean-unarmed, 0 stale-gate, trains ok, 1 conflict, 1 red-fold, 1 land-age, 0 queued)");
+  // The fresh PR alone: none of the three.
+  const fresh = stalls({ open: [land(4)], statuses, mergeable: { 4: "clean" }, recentTrains, now: NOW });
+  assert.equal(fresh.some((x) => ["conflict", "red-fold", "land-age"].includes(x.kind)), false, JSON.stringify(fresh));
+});
+
+test("CONFLICT-STALL edges: a young conflict is auto-sync's (no line, no LAND-STALL); a car of an open train and a hold get none", () => {
+  const WAIT = "= merge-gate waiting — ci=WAIT";
+  const young = stalls({ open: [land(1)], statuses: { 1: [st("pending", WAIT, 90)] }, mergeable: { 1: "dirty" }, now: NOW });
+  assert.deepEqual(young, [], "90 min conflicted: inside auto-sync's window, and no LAND-STALL either");
+  const old = { 1: [st("pending", WAIT, 500)] };
+  assert.deepEqual(stalls({ open: [land(1), trainOf(8500, [1])], statuses: old, mergeable: { 1: "dirty" }, now: NOW }).filter((x) => x.kind === "conflict"), []);
+  assert.deepEqual(stalls({ open: [land(1, { labels: [{ name: "land" }, { name: "hold" }] })], statuses: old, mergeable: { 1: "dirty" }, now: NOW }), []);
+  // A conflict names the cause: no LAND-AGE on top of it, though its first gate is past LAND_AGE_MIN.
+  assert.deepEqual(stalls({ open: [land(1)], statuses: old, mergeable: { 1: "dirty" }, now: NOW }).map((x) => x.kind), ["conflict"]);
+});
+
+test("RED-FOLD and LAND-AGE helpers: red rides per car (merged and stale trains do not count); the oldest gate on the head", () => {
+  const stale = { ...redTrain(903, [5], 30), body: `${redTrain(903, [5], 30).body}\n<!-- merge-train-result {"outcome":"stale","why":"x"} -->` };
+  const rides = redRides([redTrain(900, [5, 6], 200), redTrain(901, [5], 100), { ...redTrain(902, [5], 60), merged_at: ago(60) }, stale, land(7)]);
+  assert.deepEqual(rides.get(5), [900, 901]);
+  assert.deepEqual(rides.get(6), [900]);
+  assert.equal(redRides([{ ...redTrain(900, [5], 10), head: { ref: "train/x", repo: { full_name: "fork/f1-game" } } }]).size, 0, "a fork's train is no train");
+  assert.equal(Math.round(landAgeMinutes([st("success", "x", 10), st("failure", REFUSED, 400), st("success", "y", 999, "other")], NOW)), 400);
+  assert.equal(landAgeMinutes([st("success", "y", 999, "other")], NOW), null);
+  assert.equal(landAgeMinutes(undefined, NOW), null);
+  // A car of an open train is boarded: no LAND-AGE.
+  assert.deepEqual(stalls({ open: [land(1), trainOf(8500, [1])], statuses: { 1: [st("pending", PARK, 420)] }, now: NOW }).filter((x) => x.kind === "land-age"), []);
 });

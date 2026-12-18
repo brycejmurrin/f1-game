@@ -205,8 +205,9 @@ export function verifyStages({ verify, changed, circuits, suites, mergeOnly = nu
   return [
     // fast: only the unit files the merged branch's OWN diff reaches (`--changed` diffs HEAD against its merge-base with the
     // deploy tip, which after the merge is the tip: the PR's paths plus whatever `npm run gen` rewrote); a diff that
-    // touches a run-all path falls back to the whole floor by itself. full: the whole ladder.
-    { name: "tooling-fast", cmd: "node", args: ["tools/ci/tooling-fast.mjs", ...(verify === "full" ? [] : ["--changed"]), "--jobs=3"], timeoutMs: STAGE_TIMEOUT_MS["tooling-fast"] },
+    // touches a run-all path falls back to the whole floor by itself. full: the whole ladder. --quiet keeps START/PASS
+    // lines in the floor's own log only (#13442 m2): a sync's console lands in the agent's context.
+    { name: "tooling-fast", cmd: "node", args: ["tools/ci/tooling-fast.mjs", ...(verify === "full" ? [] : ["--changed"]), "--jobs=3", "--quiet"], timeoutMs: STAGE_TIMEOUT_MS["tooling-fast"] },
     ...suites.filter((s) => !skip.has(s)).map((s) => ({ name: s, cmd: "npm", args: ["run", s], timeoutMs: STAGE_TIMEOUT_MS.node })),
     ...circuits.map((id) => ({ name: `verify-track:${id}`, cmd: "node", args: ["tools/track/verify-track.cjs", id], timeoutMs: STAGE_TIMEOUT_MS["verify-track"] })),
   ].map((st) => ({ ...st, skipped: [...skip] }));

@@ -51,65 +51,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
+import { escapeControlChars, parseJson, extractPage, kindOf, bodyOf, byTypeOf, maxByType, TALK, runtimeSessionId } from "./lib/transcript-parse.mjs";
 
-const KINDS = ["user", "assistant", "system", "result", "tool_progress", "control_request",
-  "control_response", "rate_limit_event", "stream_event", "tool_use_summary", "keep_alive", "env_manager_log"];
 export const ONLY = ["tools", "errors", "chat", "turns"];
 
-// A saved page is the MCP text: an untrusted-data envelope line, the `{"ccr":…}` JSON, a closing tag.
-// Raw JSON (a page or a bare `{data:[…]}`) parses too. Returns { events, hasMore, firstId, lastId }.
-// A page the harness saved as JSON (#8055 S7) is the MCP result itself: `[{type:"text",text:…}]` or
-// `{content:[…]}` (or `{result:{content:[…]}}`), the page text JSON-escaped inside; unwrap it and read that text.
-/** `s` with every raw control character (U+0000–U+001F) INSIDE a JSON string literal written as its `\u00XX`
- *  escape; structural whitespace between tokens is left alone. A saved page can carry one raw (a terminal bell in a
- *  tool result: "Bad control character in string literal", #12276's page, retro #11889 R14). Pure. */
-export function escapeControlChars(s) {
-  const out = [];
-  let from = 0, inStr = false, esc = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (!inStr) { if (c === 34) inStr = true; continue; }
-    if (esc) esc = false;
-    else if (c === 92) esc = true;
-    else if (c === 34) inStr = false;
-    if (c < 0x20) { out.push(s.slice(from, i), `\\u${c.toString(16).padStart(4, "0")}`); from = i + 1; }
-  }
-  out.push(s.slice(from));
-  return out.join("");
-}
-
-/** JSON.parse that tolerates raw control characters inside strings (escapeControlChars); other errors throw. */
-export function parseJson(text) {
-  try { return JSON.parse(text); } catch (e) {
-    if (!/control character/i.test(String(e?.message))) throw e;
-    return JSON.parse(escapeControlChars(text));
-  }
-}
-
-export function extractPage(text) {
-  let whole = null;
-  try { whole = parseJson(text.trim()); } catch { /* an envelope around the JSON: sliced below */ }
-  const blocks = Array.isArray(whole) ? whole : whole?.content || whole?.result?.content;
-  if (Array.isArray(blocks) && !whole?.data && !whole?.ccr) {
-    const inner = blocks.map((b) => (typeof b === "string" ? b : b?.type === "text" ? b.text : "")).join("\n");
-    if (inner.includes("{")) return extractPage(inner);
-  }
-  let obj = whole && !Array.isArray(whole) ? whole : null;
-  if (!obj) {
-    const start = text.indexOf('{"ccr"') >= 0 ? text.indexOf('{"ccr"') : text.indexOf("{");
-    if (start < 0) throw new Error("no JSON object in page");
-    obj = parseJson(text.slice(start, text.lastIndexOf("}") + 1));
-  }
-  if (obj.ccr) obj = obj.ccr;
-  if (!Array.isArray(obj.data)) throw new Error(`page has no data[] array (top-level keys: ${Object.keys(obj).slice(0, 8).join(", ") || "none"})`);
-  return { events: obj.data, hasMore: !!obj.has_more, firstId: obj.first_id || null, lastId: obj.last_id || null };
-}
-
-function kindOf(ev) {
-  for (const k of KINDS) if (ev[k]) return k;
-  return Object.keys(ev).find((k) => k !== "created_at") || "other";
-}
-const bodyOf = (ev, k) => (ev[k] && ev[k].internal_anthropic_catchall) || ev[k] || {};
+// The page and event-shape parser is shared with transcript-digest.mjs (tools/ci/lib/transcript-parse.mjs, #13551 K12);
+// these re-exports keep this file's import surface for its callers.
+export { escapeControlChars, parseJson, extractPage };
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const hhmmss = (iso) => (iso ? String(iso).slice(11, 19) : "--:--:--");
 
@@ -211,9 +159,8 @@ export function normalize(rawEvents) {
       const row = { t, kind: "turn", tag: "TURN", err: !!b.is_error,
         text: `${b.subtype} · ${b.num_turns ?? "?"} steps · ${Math.round((b.duration_ms || 0) / 1000)} s · $${(b.total_cost_usd ?? 0).toFixed(2)} cumulative${subTxt}${denials ? ` · ${denials} permission denials` : ""}${b.terminal_reason ? ` · ${b.terminal_reason}` : ""}${b.is_error && b.errors?.length ? ` · ${oneLine(b.errors.join("; "))}` : ""}` };
       // Surface subagent_stats.by_type for --summary / --json (absent when the payload has none).
-      if (s.by_type && typeof s.by_type === "object" && !Array.isArray(s.by_type) && Object.keys(s.by_type).length) {
-        row.by_type = { ...s.by_type };
-      }
+      const bt = byTypeOf(b);
+      if (bt) row.by_type = bt;
       rows.push(row);
     } else if (k === "control_request" && b.request?.subtype === "interrupt") {
       rows.push({ t, kind: "event", tag: "STOP", text: "interrupt requested", err: true });
@@ -265,22 +212,6 @@ export function quotaState(rows) {
   return { parked, reset: parked ? (q.reset || null) : null, retries: q?.n ?? 0, lastReal: last || null };
 }
 
-// Merge by_type maps from result.subagent_stats across turns (sum counts per type).
-function mergeByType(rows) {
-  const out = {};
-  let any = false;
-  for (const r of rows) {
-    if (!r.by_type || typeof r.by_type !== "object") continue;
-    for (const [k, v] of Object.entries(r.by_type)) {
-      const n = Number(v);
-      if (!Number.isFinite(n)) continue;
-      out[k] = (out[k] || 0) + n;
-      any = true;
-    }
-  }
-  return any ? out : null;
-}
-
 // One line per session for a miner that only needs the shape: title (first typed prompt unless --title),
 // cumulative cost (--cost wins), time of the last real turn, quota state, failed-hook count, optional by_type.
 export function summarize(rows, opts = {}) {
@@ -298,8 +229,9 @@ export function summarize(rows, opts = {}) {
     quota: st.parked ? "quota-parked" : "active", resets: st.reset, retries: st.retries,
     hookErrors: rows.filter((r) => r.kind === "hook" && r.err).length };
   if (given != null && rowsCost != null && Math.abs(rowsCost - given) > Math.abs(given) * 0.05) summary.rowsCost = rowsCost;
-  // by_type from result.subagent_stats — omit the key entirely when no turn carried it (#2893 item 10).
-  const byType = mergeByType(rows.filter((r) => r.kind === "turn"));
+  // by_type from result.subagent_stats — omit the key entirely when no turn carried it (#2893 item 10). The stats are
+  // cumulative per session, so each type is its max over the turns, not the sum (#13551 J6).
+  const byType = maxByType(rows.filter((r) => r.kind === "turn").map((r) => r.by_type));
   if (byType) summary.by_type = byType;
   return summary;
 }
@@ -705,7 +637,6 @@ export function renderWaits(rows, min = WAIT_MIN_S) {
 // `env_manager_log` and `system` rows arrive after `updated_at`. A cumulative-cost overage alone is a `warn` when the
 // conversation events carry exactly one runtime session id (get_session's cost lags a session that kept working);
 // two runtime ids, or none, refuse it.
-const TALK = ["user", "assistant", "result"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const bareId = (id) => ownerKey(String(id || "").trim().replace(/^(?:cloud|claude|claude-cloud):/i, ""));
 export function attribution(allEvents, session, requested = "") {
@@ -716,7 +647,7 @@ export function attribution(allEvents, session, requested = "") {
   const costs = rawEvents.filter((ev) => ev.result).map((ev) => bodyOf(ev, "result").total_cost_usd).filter(Number.isFinite);
   const pageMax = costs.length ? Math.max(...costs) : null;
   const cost = s.external_metadata?.usage?.cost_usd ?? s.usage?.cost_usd;
-  const ids = new Set(rawEvents.map((ev) => TALK.map((k) => ev[k]?.internal_anthropic_catchall?.session_id).find(Boolean)).filter((id) => UUID.test(id || "")));
+  const ids = new Set(rawEvents.map(runtimeSessionId).filter((id) => UUID.test(id || "")));
   if (pageMax != null && Number.isFinite(cost) && pageMax > cost * 1.02 + 0.05) {
     (ids.size === 1 ? warn : why).push(`the page's cumulative cost $${pageMax.toFixed(2)} exceeds the session's $${cost.toFixed(2)}`);
   }
