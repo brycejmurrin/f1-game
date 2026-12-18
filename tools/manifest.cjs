@@ -228,6 +228,7 @@ const FULL = [
   "js/input/bindings.js",
   "js/input/pad-menu.js",
   "js/input/haptics.js",
+  "js/ui/visual-shift-cues.js",
   "js/input/pedal-travel.js", // PedalTravel: stamp-then-ease numbers; hold-buttons.js and the phone wheel
   "js/input/hold-buttons.js",
   "js/input/controller-profiles.js",
@@ -707,6 +708,8 @@ const HARD_EDGES = [
   ["js/input/bindings.js", "js/input/input.js"],
   ["js/input/pad-menu.js", "js/input/input.js"],
   ["js/input/haptics.js", "js/input/input.js"],
+  ["js/ui/visual-shift-cues.js", "js/input/input.js"],
+  ["js/core/store.js", "js/ui/visual-shift-cues.js"],
   ["js/input/pedal-travel.js", "js/input/hold-buttons.js"],
   ["js/input/hold-buttons.js", "js/input/input.js"],
   // js/audio's intra-directory pairs moved to LAZY_AUDIO_EDGES when the
@@ -2279,6 +2282,7 @@ const FULL_TIERS = {
     "js/input/bindings.js": "boot",
     "js/input/pad-menu.js": "boot",
     "js/input/haptics.js": "boot",
+    "js/ui/visual-shift-cues.js": "boot",
     "js/input/pedal-travel.js": "boot",
     "js/input/hold-buttons.js": "boot",
     "js/input/controller-profiles.js": "boot",

@@ -5295,7 +5295,11 @@ function updateCar(c, dt, ranked) {
           down = c.local ? Input.consumeShiftDown() : !!inp.shiftDown;
     if (S.recordInput) { S.recordInput.shiftUp = !!up; S.recordInput.shiftDown = !!down; }
     if (gearsManual()) {
-      if (up && c.gear < gears && c.shiftT <= 0) { c.gear++; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(true); }
+      if (up && c.gear < gears && c.shiftT <= 0) {
+        c.gear++; c.shiftT = drive?.shift ?? 0.1;
+        if (soundOn && c.local) GameAudio.shift(true);
+        if (c.local && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
+      }
       if (down && c.gear > 1 && c.shiftT <= 0) { c.gear--; c.shiftT = drive?.shift ?? 0.1; if (soundOn && c.local) GameAudio.shift(false); }
       const hi = drive ? drive.high(c.gear, vT) : gearHi(c.gear), lo = drive ? drive.high(c.gear - 1, vT) : gearLo(c.gear);
       const frac = (c.speed - lo) / Math.max(hi - lo, 1);
@@ -5724,6 +5728,7 @@ function updateCarLongitudinal(c, dt, S) {
     const ng = S.classDrive ? S.classDrive.autoGear(c, vTop()) : naturalGear(gearSpeed);
     if (S.classDrive && ng > c.gear) c.shiftT = S.classDrive.shift;
     if (c.local && c.human && ng !== c.gear && state === "race" && soundOn) GameAudio.shift(ng > c.gear);   // your gearbox, not a VS FRIEND rival's
+    if (c.local && c.human && ng > c.gear && typeof VisualShiftCues !== "undefined" && VisualShiftCues.upshift) VisualShiftCues.upshift();
     c.gear = ng;
   }
   c.rpm = S.classDrive ? S.classDrive.rpm(c, vTop(), IDLE_RPM, MAX_RPM) : rpmFor(c.gear, gearSpeed);
