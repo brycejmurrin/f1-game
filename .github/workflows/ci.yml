@@ -3058,9 +3058,9 @@ jobs:
             # The test commit's first parent, not the event's base.sha (tools/ci/ci-pr-base.sh).
             BEFORE="$(bash tools/ci/ci-pr-base.sh "${BEFORE:-}")"
           fi
-          [ -n "${BEFORE:-}" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run_all "base ${BEFORE:-none} unreachable"
+          if [ -z "${BEFORE:-}" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then run_all "base ${BEFORE:-none} unreachable"; fi
           PLAN="$(node tools/ci/pick-tests.mjs --json --since "$BEFORE")" || run_all "pick-tests failed"
-          RTC="$(printf '%s' "$PLAN" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); const s = (r.steps || []).find((x) => x.step === "rtc-e2e"); process.stdout.write(s ? `true ${s.because}` : "false")')" || run_all "pick-tests --json unreadable"
+          RTC="$(printf '%s' "$PLAN" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); const s = (r.steps || []).find((x) => x.step === "rtc-e2e"); process.stdout.write(s ? "true " + s.because : "false")')" || run_all "pick-tests --json unreadable"
           if [ "${RTC%% *}" = true ]; then
             echo "rtc=true" >> "$GITHUB_OUTPUT"
             echo "RUNNING rtc:e2e: ${RTC#true }"
