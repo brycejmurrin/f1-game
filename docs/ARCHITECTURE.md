@@ -340,7 +340,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
 | `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
-| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: the results sheet's INCIDENTS & PENALTIES and COACH INSIGHT cards (#7923 m9b). |
+| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: stewards report, incidents timeline and coach insight on the results sheet (#7923 m9b, #13575). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |
@@ -467,6 +467,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-tips.js` | `CoachTips` | LAZY_RACE_SESSION | The coach's tip classifier (CoachTips, LAZY_RACE_SESSION, #9577 m3): which tip a car state earns, read-only. |
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
+| `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |

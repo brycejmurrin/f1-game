@@ -1989,8 +1989,9 @@ async function loadTrackStepped(idx, live, beforeReplace) {
   // via ensureScenery before any build. Callers (flyby / startRace / intro)
   // already await ensureScenery; these gates cover a direct stepped load and
   // race the in-flight memos so a meta stub / missing TrackBuildProps never
-  // reaches Tracks.buildPaced.
-  await Promise.all([ensureCircuit(idx), ensureTrackBuild()]);
+  // reaches Tracks.buildPaced. aw: one Log line per await (#13643), so a stall names it.
+  const aw = (w) => typeof Log !== "undefined" && Log.info && Log.info("track", "stepped build " + idx + " awaits " + w);
+  aw("ensureCircuit+ensureTrackBuild"); await Promise.all([ensureCircuit(idx), ensureTrackBuild()]);
   if (!live()) return false;
   const def = Tracks.LIST[idx], sessionDark = sessionDarkFor(def), wantSlots = fieldSize();
   if (builtWorldFits(def)) {
@@ -2002,9 +2003,9 @@ async function loadTrackStepped(idx, live, beforeReplace) {
   try { if (raceArmedSentinel()) PerfGov.sentinelArm(true); } catch (_) { /* governor absent in a stub */ }
   let built = null;
   try {
-    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; }
+    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { aw("gfx.warmSettled"); await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; }
     const ready = beforeReplace?.();
-    if (ready && (!(await ready) || !live())) return false;
+    if (ready && (aw("beforeReplace"), !(await ready) || !live())) return false;
     dropTrackWorld(); // a mid-warm free only queues the road depth caster; render paints nothing until that warm settles
     // apex26.buildWorker (default ON when multi-core): off the main thread for
     // IN-SESSION track switches only (state race/count). Cold race entry from
@@ -2021,7 +2022,7 @@ async function loadTrackStepped(idx, live, beforeReplace) {
     if (msg && built && (track !== null || !live())) { freeTrackMeshes(built); return false; }   // superseded during the replay
     // Read before every slice (a function): a menu build RACE! joins takes the cover's pace at its next slice.
     const pace = () => (loadingScreen.phase() ? RACE_BUILD_PACE : null);   // a cover is up: nobody taps the picker mid-build
-    if (!built) { if (track !== null || !live()) return false; built = await Tracks.buildPaced(def, opts, live, freeTrackMeshes, undefined, pace); }
+    if (!built) { if (track !== null || !live()) return false; aw("Tracks.buildPaced"); built = await Tracks.buildPaced(def, opts, live, freeTrackMeshes, undefined, pace); }
   } finally {
     try { if (!raceArmedSentinel()) PerfGov.sentinelArm(false); } catch (_) { /* as above */ }
   }
@@ -2557,11 +2558,13 @@ async function startRaceBody() {
   }
   if (stale()) return false;
   rlap("scenery");
-  let sessionOk = await ensureRaceSession(); const a = LoadingScreen.failed; while (!sessionOk && !stale() && await a() === "retry") sessionOk = await ensureRaceSession(); if (sessionOk) { let rs; do rs = await lazyBundles.ensureResultsSheet(); while (!rs && !stale() && await a() === "retry"); sessionOk = rs } if (stale()) return false;   // #2625 RETRY re-runs the load, BACK falls through; the results sheet uses the same card
+  // #13643: one Log line per await, so awaitTrackBuild's STALLED message names the one that never settled.
+  const aw = (w) => typeof Log !== "undefined" && Log.info && Log.info("race", "race start awaits " + w);
+  aw("ensureRaceSession"); let sessionOk = await ensureRaceSession(); aw("ensureResultsSheet"); const a = LoadingScreen.failed; while (!sessionOk && !stale() && await a() === "retry") sessionOk = await ensureRaceSession(); if (sessionOk) { let rs; do rs = await lazyBundles.ensureResultsSheet(); while (!rs && !stale() && await a() === "retry"); sessionOk = rs } if (stale()) return false;   // #2625 RETRY re-runs the load, BACK falls through; the results sheet uses the same card
   if (!sessionOk) { loadingScreen.stop(); quitToMenu(); announce("RACE MODULES FAILED TO LOAD — RETRY", 3, "info"); return false; }   // the stubs have no retirements or pit stops, and TT data would be lost silently
-  await ensureAudio(); if (stale()) return false;   // LAZY_AUDIO before startEngine; a failed results sheet already quit above
+  aw("ensureAudio"); await ensureAudio(); if (stale()) return false; aw("ensureCareerBody");   // LAZY_AUDIO before startEngine; a failed results sheet already quit above
   if (Career.inCareer() && (!(await ensureCareerBody()) || stale()) && (stale() || (loadingScreen.stop(), quitToMenu(), announce("CAREER MODULES FAILED TO LOAD — RETRY", 3, "info"), 1))) return false;   // LAZY_CAREER: era legality, AI setups and winter development; a silent skip would race the wrong rules
-  if (!window.LightPresets) { await ensureLightPresets(); if (stale()) return false; }   // LAZY_RACE presets before the first applyRaceSettings: a late landing re-lit the race mid-session (false = default lighting; logged)
+  aw("ensureLightPresets"); if (!window.LightPresets) { await ensureLightPresets(); if (stale()) return false; }   // LAZY_RACE presets before the first applyRaceSettings: a late landing re-lit the race mid-session (false = default lighting; logged)
   radioVoice.prepare();   // the recorded voices download over the loading screen, not under the first line
   // Completed seasons are readable, never raceable (also guarded by award()).
   const careerSaveConflict = isCareer() && Career.conflicted();
@@ -2606,10 +2609,10 @@ async function startRaceBody() {
   // Already-built worlds short-circuit inside loadTrackStepped → loadTrack.
   // live() stays true: this session owns the build (menu prep uses a generation gate).
   // live() also drops on ctxLost so a CONTEXT_LOST mid-step does not wait forever.
-  if (_menuGate.join) { const step = _menuGate.join; _menuGate.join = null; await step.catch(() => false); if (stale()) return false; }   // startRace joined the menu's build
+  if (_menuGate.join) { const step = _menuGate.join; _menuGate.join = null; aw("the menu build (_menuGate.join)"); await step.catch(() => false); if (stale()) return false; }   // startRace joined the menu's build
   if (typeof GfxEscalation !== "undefined" && GfxEscalation.softenRaceEntry) GfxEscalation.softenRaceEntry(gfx);
   if (vmNoFramePump) loadTrack(trackIdx);
-  else if (!(await raceTrackStepped(trackIdx, stale))) return false;
+  else if ((aw("raceTrackStepped"), !(await raceTrackStepped(trackIdx, stale)))) return false;
   if (stale()) return false; rlap("loadTrack");
   // Break the remaining sync legs (settings → car meshes) into separate tasks.
   // Skip in game-vm: its setTimeout queue is only flushed by hand, not by settle().

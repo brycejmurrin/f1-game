@@ -1579,7 +1579,8 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card-layout.js", // ShareCardLayout: ShareCard.render lays out before painting
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
-  "js/ui/results-coach.js",        // ResultsCoach: the INCIDENTS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
+  "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/ui/results-sheet.js",
