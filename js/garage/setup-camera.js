@@ -161,6 +161,42 @@ function keepInsideDoor(eye, ox, oy, oz, zDoor) {
   eye[0] = ox + (eye[0] - ox) * k; eye[1] = oy + (eye[1] - oy) * k; eye[2] = zMax;
   return k;
 }
+// Module scope: tests project wall boards through these (#13408).
+// az 0 = ahead of the nose (+Z), PI = behind the wing; see the eye vector below.
+// Distances are per-view because the car is 5.4 m long and 1.9 m wide, and the
+// sheet takes the right ~40% of the canvas: head-on it fits close, broadside it
+// does not. SIDE and TOP get the extra pull-back their aspect actually needs
+// rather than one nominal distance that crops the nose off two of the five.
+const SP_VIEWS = {
+  hero:  { az: Math.PI * 0.78, el: 0.30, dist: 8.35 },   // rear three-quarter
+  // A SURVEY FRAMING IS NOT A GAME PRESET. `bay` / `bayFront` lived here with
+  // no #cs-stack button — production data carrying a shot tool's camera. They
+  // are `az` / `el` / `dist` parameters now (garage-angles CAM_ALIAS), which
+  // also lets the tool sweep between them; anything a PLAYER can pick belongs
+  // in this table, and everything else is a parameter.
+  front: { az: 0,              el: 0.20, dist: 8.2 },
+  side:  { az: Math.PI * 0.5,  el: 0.10, dist: 11.2 },
+  rear:  { az: Math.PI,        el: 0.22, dist: 8.4 },
+  top:   { az: Math.PI * 0.5,  el: 1.20, dist: 11.5 },
+  // WING views: framed for watching the active-aero flaps travel. Both are
+  // deliberately three-quarter, never head-on — the flaps rotate about the
+  // car's X axis, so a dead-on view looks straight down that axis and hides
+  // the travel. `aim` names the wing the camera orbits (see setSetupView);
+  // `minDist` lets them sit closer than the whole-car floor. Distances come
+  // from the frustum (36 deg vertical fov, ~62% usable canvas width at the
+  // target). REAR-WING used to sit at 2.8 m / el 0.36 — that cropped the far
+  // endplate and parked the number board in the left half. 4.6 m back and a
+  // little above wing height keeps both endplates, the main plane and the
+  // beam wing in the visible half.
+  wingFront: { az: Math.PI * 0.30, el: 0.34, dist: 3.6, aim: "front", minDist: 2.0 },
+  wingRear:  { az: Math.PI * 0.72, el: 0.50, dist: 4.6, aim: "rear",  minDist: 2.4 },
+};
+// The point the preview camera ORBITS and LOOKS AT. ORBIT AND AIM ARE THE SAME
+// POINT, AND IT IS THE CAR'S CENTRE. These used to be [0, 0.35, -1.0] and
+// [0, 0.35, 0] — a camera circling a point 1 m BEHIND the one it looked at,
+// swinging the car across the frame instead of rotating it in place. The drawn
+// body spans z -2.69..2.72, centre z ≈ +0.015, not 0 and not -1.
+const SP_CAR_CTR = [0, 0.45, 0.245];
 /** @param {*} G the js/game.js ctx façade.
  *  @param {*} deps car-drawing helpers that stay in game.js (the garage and the
  *  race share them) — the same seam js/car/car-draw.js and
@@ -592,41 +628,6 @@ let setupPreviewXOn = false, setupPreviewAeroX = 0;
 // Orbit limits: never underneath the floor plane, never past straight down, and
 // close enough to read a decal without clipping into the nose.
 const SP_EL_MIN = 0, SP_EL_MAX = 1.30, SP_DIST_MIN = 4.6, SP_DIST_MAX = 15, SP_DIST_FREE_MIN = 0.3;
-// az 0 = ahead of the nose (+Z), PI = behind the wing; see the eye vector below.
-// Distances are per-view because the car is 5.4 m long and 1.9 m wide, and the
-// sheet takes the right ~40% of the canvas: head-on it fits close, broadside it
-// does not. SIDE and TOP get the extra pull-back their aspect actually needs
-// rather than one nominal distance that crops the nose off two of the five.
-const SP_VIEWS = {
-  hero:  { az: Math.PI * 0.78, el: 0.30, dist: 8.35 },   // rear three-quarter
-  // A SURVEY FRAMING IS NOT A GAME PRESET. `bay` / `bayFront` lived here with
-  // no #cs-stack button — production data carrying a shot tool's camera. They
-  // are `az` / `el` / `dist` parameters now (garage-angles CAM_ALIAS), which
-  // also lets the tool sweep between them; anything a PLAYER can pick belongs
-  // in this table, and everything else is a parameter.
-  front: { az: 0,              el: 0.20, dist: 8.2 },
-  side:  { az: Math.PI * 0.5,  el: 0.10, dist: 11.2 },
-  rear:  { az: Math.PI,        el: 0.22, dist: 8.4 },
-  top:   { az: Math.PI * 0.5,  el: 1.20, dist: 11.5 },
-  // WING views: framed for watching the active-aero flaps travel. Both are
-  // deliberately three-quarter, never head-on — the flaps rotate about the
-  // car's X axis, so a dead-on view looks straight down that axis and hides
-  // the travel. `aim` names the wing the camera orbits (see setSetupView);
-  // `minDist` lets them sit closer than the whole-car floor. Distances come
-  // from the frustum (36 deg vertical fov, ~62% usable canvas width at the
-  // target). REAR-WING used to sit at 2.8 m / el 0.36 — that cropped the far
-  // endplate and parked the number board in the left half. 4.6 m back and a
-  // little above wing height keeps both endplates, the main plane and the
-  // beam wing in the visible half.
-  wingFront: { az: Math.PI * 0.30, el: 0.34, dist: 3.6, aim: "front", minDist: 2.0 },
-  wingRear:  { az: Math.PI * 0.72, el: 0.50, dist: 4.6, aim: "rear",  minDist: 2.4 },
-};
-// The point the preview camera ORBITS and LOOKS AT. ORBIT AND AIM ARE THE SAME
-// POINT, AND IT IS THE CAR'S CENTRE. These used to be [0, 0.35, -1.0] and
-// [0, 0.35, 0] — a camera circling a point 1 m BEHIND the one it looked at,
-// swinging the car across the frame instead of rotating it in place. The drawn
-// body spans z -2.69..2.72, centre z ≈ +0.015, not 0 and not -1.
-const SP_CAR_CTR = [0, 0.45, 0.245];
 const SP_ORBIT_DEF = SP_CAR_CTR.slice(), SP_TGT_DEF = SP_CAR_CTR.slice();
 let setupPreviewOrbit = SP_ORBIT_DEF.slice(), setupPreviewTgt = SP_TGT_DEF.slice();
 let setupPreviewMinDist = 0, setupPreviewFree = false;   // 0 = use the global SP_DIST_MIN; free = a dev shot may leave the player's range
@@ -1728,6 +1729,6 @@ return {
 };
 }
 
-return { create, panelCover, presentOpts, glareScale, hullKeyOf, keepInsideDoor };
+return { create, panelCover, presentOpts, glareScale, hullKeyOf, keepInsideDoor, SP_VIEWS, SP_CAR_CTR };
 })();
 Object.freeze(SetupCamera);
