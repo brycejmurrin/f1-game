@@ -347,9 +347,9 @@ test("stepUntil arms a real WATCH countdown and advances its replay clock", asyn
   const fs = require("node:fs"), vm = require("node:vm");
   const { ROOT } = require("../../tools/lib/game-vm.cjs");
   evalRealRace(g.ctx);
-  const { D, Teams, Tracks, RR } = vm.runInContext("({ D: DataRealRace, Teams, Tracks, RR: RealRace })", g.ctx);
+  const { S, Teams, Tracks, RR } = vm.runInContext("({ S: DataRealRaceScript, Teams, Tracks, RR: RealRace })", g.ctx);
   const fixture = JSON.parse(fs.readFileSync(`${ROOT}/tests/fixtures/openf1-baku-2026-race.json`, "utf8"));
-  const script = D.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+  const script = S.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
   // Synthetic track-frame footage, as in real-replay-vm's WATCH fixtures.
   const traces = { frame: "track", cars: { 63: { t: [0, 10], prog: [1, 501], x: [0, 0] } } };
   const previousCars = g.G.cars;

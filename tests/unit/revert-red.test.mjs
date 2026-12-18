@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
-import { decide, gather, publicationStanding, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, notifyRollback, commitMessage, revertBranch,
+import { decide, gather, publicationStanding, baseProof, specsOfJob, baseRunSha, earliestBaseRed, mergePaused, mergedPullOf, trainCars, revertBody, ownerComment, notifyRollback, commitMessage, revertBranch,
   FIXER_LABEL as TOOL_FIXER, TRAIN_MARK as TOOL_TRAIN_MARK, REVERT_MARK, REVERT_LABELS, PAUSE_LABEL, main, reader, READ_WAIT_CAP_MS } from "../../tools/ci/revert-red.mjs";
 import { api, quotaWaiter } from "../../tools/ci/github-api.mjs";
 import { baseVerdict, fixerProof, FIXER_LABEL } from "../../tools/ci/merge-gate.mjs";
@@ -15,9 +15,10 @@ const RED = "a".repeat(40), PARENT = "b".repeat(40), SIDE = "c".repeat(40);
 const run = (o = {}) => ({ id: 900, path: ".github/workflows/pages.yml", event: "push", head_branch: DEPLOY, head_repository: { full_name: REPO },
   head_sha: RED, status: "completed", conclusion: "failure", run_attempt: 1, created_at: "2026-12-07T10:00:00Z", updated_at: "2026-12-07T10:05:00Z", html_url: "https://github.com/o/r/actions/runs/900", ...o });
 const JOBS = [{ name: "ci / tooling A", conclusion: "failure", steps: [] }, { name: "deploy", conclusion: "skipped", steps: [] }];
+const PARENT_JOBS = [{ name: "ci / tooling A", conclusion: "success" }, { name: "deploy", conclusion: "success" }];
 const pull = (o = {}) => ({ number: 4242, merged_at: "2026-12-07T09:55:00Z", merge_commit_sha: RED, base: { ref: DEPLOY }, head: { ref: "claude/some-fix" }, body: "", ...o });
 const commit = { sha: RED, parents: [{ sha: PARENT }, { sha: SIDE }] };
-const input = (o = {}) => ({ run: run(), jobs: JOBS, deployBranch: DEPLOY, repo: REPO, tipSha: RED, commit, pull: pull(), parentTip: { state: "green", evidence: "ok" }, paused: false, openReverts: [], ...o });
+const input = (o = {}) => ({ run: run(), jobs: JOBS, deployBranch: DEPLOY, repo: REPO, tipSha: RED, commit, pull: pull(), parentTip: { state: "green", runId: 899, evidence: "ok" }, parentJobs: PARENT_JOBS, paused: false, openReverts: [], ...o });
 
 test("a fixture red run plans a revert PR whose head contains the red sha and passes baseVerdict route (1)", () => {
   const v = decide(input());
@@ -209,6 +210,7 @@ function routes(extra = {}) {
     [`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100`]: [{ number: 3, head: { ref: "claude/x" } }],
     [`commits/${RED}`]: commit, [`commits/${RED}/pulls`]: [pull()], "pulls/4242": pull({ body: "full" }),
     [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] },
+    "actions/runs/899/jobs?filter=latest&per_page=100": { jobs: PARENT_JOBS },
     [`actions/workflows/ci.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [] },
     [`actions/workflows/base-run.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [] },
     ...extra,
@@ -381,4 +383,49 @@ test("revert-red.yml: the reads and notices ride the app token (GITHUB_TOKEN whe
   }
   assert.equal(steps.find((s) => s.id === "app").with["permission-actions"], "read", "the run and job reads need actions: read");
   assert.ok(wf.jobs.revert["timeout-minutes"] * 60_000 > READ_WAIT_CAP_MS + 5 * 60_000, "the quota wait fits the job");
+});
+
+// #13182 R4: run 49994152326 reverted train #12989 (#12993) for phone-shipped-defaults, already red on 7961aa77.
+const SPEC = "tests/specs/phone-shipped-defaults.spec.js";
+const SPEC_JOBS = [
+  { name: `ci / Selected specs (change-aware gate) (overbudget-2, ${SPEC}, 2, ...`, conclusion: "failure" },
+  { name: "ci / Selected specs (verdict)", conclusion: "failure" }, { name: "deploy", conclusion: "skipped" },
+];
+test("R4: a revert needs the red shown absent on the base, spec by spec and job by name", () => {
+  assert.deepEqual(specsOfJob(SPEC_JOBS[0].name), [SPEC]);
+  const green = { state: "green", runId: 899 };
+  const passedSpec = [{ name: `ci / Selected specs (change-aware gate) (overbudget-1, ${SPEC})`, conclusion: "success" }, { name: "ci / Selected specs (verdict)", conclusion: "success" }];
+  assert.equal(baseProof(SPEC_JOBS, green, passedSpec, PARENT).ok, true);
+  // The parent ran other specs only: the failed one never passed there.
+  const other = [{ name: "ci / Selected specs (change-aware gate) (overbudget-1, tests/specs/active-aero.spec.js)", conclusion: "success" }, { name: "ci / Selected specs (verdict)", conclusion: "success" }];
+  const v = baseProof(SPEC_JOBS, green, other, PARENT);
+  assert.equal(v.ok, false); assert.match(v.why, /phone-shipped-defaults\.spec\.js never passed/);
+  assert.match(baseProof(SPEC_JOBS, null, [], PARENT).why, /no completed pages\.yml tip run/);
+  assert.equal(baseProof(JOBS, green, [{ name: "ci / tooling A", conclusion: "failure" }], PARENT).ok, false, "a non-spec job needs its exact name green");
+  for (const o of [{ parentTip: null, parentJobs: [] }, { jobs: SPEC_JOBS, parentJobs: other }]) {
+    assert.deepEqual([decide(input(o)).act, decide(input(o)).code], ["none", "base-unproven"]);
+  }
+  const named = decide(input({ parentTip: null, parentJobs: [], baseRed: { sha: SIDE, runId: 49984632597 } }));
+  assert.match(named.reason, /base-run 49984632597 was already red on the ancestor cccccccc/);
+});
+
+test("R4 replay of run 49994152326: no parent tip run, so no revert, and the earlier red base-run is named", () => {
+  const OLD = "7".repeat(40), PROBE = "8".repeat(40);
+  const baseRuns = { workflow_runs: [
+    { id: 3, display_title: `base-run ${PROBE} train #12990 car #12672`, created_at: "2026-12-07T09:00:00Z" },
+    { id: 2, display_title: `base-run ${OLD} train #12954`, created_at: "2026-12-07T08:00:00Z" },
+    { id: 1, display_title: `base-run ${"9".repeat(40)} train #1`, created_at: "2026-12-01T08:00:00Z" },
+  ] };
+  assert.equal(baseRunSha(baseRuns.workflow_runs[0].display_title), null, "a car probe is not a base verdict");
+  const get = routes({
+    [attemptJobsPath(run())]: jobsResult(SPEC_JOBS),
+    [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [] },
+    "actions/workflows/base-run.yml/runs?status=failure&per_page=30": baseRuns,
+    [`compare/${OLD}...${RED}`]: { status: "ahead" },
+  });
+  const v = decide(gatherFrom(get));
+  assert.deepEqual([v.act, v.code], ["none", "base-unproven"], v.reason);
+  assert.match(revertBody(decide(input()).plan), /- base: every failed job passed on the first parent bbbbbbbb's pages\.yml run 899/);
+  assert.match(v.reason, /7777777/);
+  assert.equal(earliestBaseRed({ red: RED, since: run().created_at, get: () => { throw new Error("403"); } }), null, "a failed read names nothing");
 });

@@ -22,10 +22,10 @@ export const host = (v) => JSON.parse(JSON.stringify(v));   // VM objects into t
 export function scriptIn(g) {
   // The tab's builder in the game's own realm (Teams and Tracks are the game's).
   evalRealRace(g.ctx);
-  const D = vm.runInContext("DataRealRace", g.ctx);
+  const S = vm.runInContext("DataRealRaceScript", g.ctx);
   const Teams = vm.runInContext("Teams", g.ctx), Tracks = vm.runInContext("Tracks", g.ctx);
   const findTeam = (name) => Teams.LIST.find((t) => t.name === name) || null;
-  return { D, script: D.build(FIXTURE, findTeam, Tracks.LIST) };
+  return { script: S.build(FIXTURE, findTeam, Tracks.LIST) };
 }
 /** A synthetic track-frame trace: prog = p0 + v·t from t0 to t1 at 2 Hz (x constant). */
 
