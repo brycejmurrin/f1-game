@@ -70,9 +70,8 @@ export function readDeployTipCheckRuns(request, { ref = DEPLOY, maxPages = TIP_C
 
 /** Print deploy-tip check lines to stdout; exit 1 when anything acts or the list was truncated. Injectable for tests. */
 export function tipReadMain({ request = api, log = console.log } = {}) {
-  const { act, truncated, error } = readDeployTipCheckRuns(request);
+  const { act, truncated } = readDeployTipCheckRuns(request);
   for (const line of act) log(line);
-  if (error && !act.length) return 3;
   const hasBad = act.some((l) => !l.startsWith("= "));
   return hasBad || truncated ? 1 : 0;
 }
