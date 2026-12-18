@@ -340,3 +340,61 @@ test("a presets fetch stranded at the deadline is not re-injected by the next en
   assert.equal(await w.lb.ensureLightPresets(), true);
   assert.equal(scripts.length, 1, "one tag in total");
 });
+
+test("ensureLightPresets: applyLightTuneIfReady throw logs and still resolves true when presets landed (#13510 m1)", async () => {
+  const warns = [];
+  const w = world({
+    load: () => { w.ctx.LightPresets = {}; return Promise.resolve(true); },
+    roster: { LAZY_RACE: ["js/lighting/presets.js"] },
+    globals: { Log: { warn: (_c, m) => warns.push(m), info() {}, error() {}, debug() {} } },
+    deps: { applyLightTuneIfReady() { throw new Error("tune broke"); } },
+  });
+  assert.equal(await w.lb.ensureLightPresets(), true, "presets are resident even when apply throws");
+  assert.ok(warns.some((m) => /applyLightTuneIfReady threw: tune broke/.test(m)));
+});
+
+test("BridgeLink door: open() throw sets could-not-load text and logs (#13510 m2)", async () => {
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    let doorClick = null;
+    let small = { textContent: "" };
+    const hub = { appendChild() {} };
+    const warns = [];
+    const BRIDGE = ["js/agent/bridge-link.js"];
+    const w = world({
+      load: () => Promise.resolve(true),
+      roster: { LAZY_AGENT: BRIDGE },
+      globals: {
+        BridgeLink: { open() { throw new Error("bridge paint failed"); } },
+        Log: { warn: (_c, m) => warns.push(m), info() {}, error() {}, debug() {} },
+        document: {
+          getElementById(id) {
+            if (id === "pm-settings-index") return hub;
+            if (id === "pm-claude-link") return null;
+            return null;
+          },
+          createElement() {
+            return {
+              id: "", type: "button", textContent: "",
+              appendChild(child) { small = child; },
+              addEventListener(type, fn) { if (type === "click") doorClick = fn; },
+            };
+          },
+          head: { appendChild() {} },
+        },
+      },
+      deps: { loadAgentSurface: async () => {} },
+    });
+    assert.ok(doorClick, "mountBridgeLinkDoor installed the click handler");
+    doorClick();
+    await turns(20);
+    assert.match(small.textContent, /Could not load/);
+    assert.ok(warns.some((m) => /BridgeLink\.open threw: bridge paint failed/.test(m)));
+    assert.equal(unhandled.length, 0);
+  } finally {
+    await turns(5);
+    process.off("unhandledRejection", onUnhandled);
+  }
+});

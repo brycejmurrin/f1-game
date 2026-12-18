@@ -4620,3 +4620,10 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: unit cases for merged PR push hint, `pr.head.ref` on the PR line, and `liveVerdict` shallow compare fallback in `tests/unit/check-status.test.mjs`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
+
+## 2026-12-18 — PR #&lt;n&gt; (cursor/lazy-bundles-swallow-errors-7207): #13510 lazy-bundles swallowed-error logs and apply/BridgeLink catch
+
+`(tree) assertPins` 8884 → **8885** (+1). Deliberate raise past the absorb: two VM behaviour tests in `tests/unit/lazy-bundles-load-memos.test.mjs` for `applyLightTuneIfReady` throws and BridgeLink door `.catch` (#13510 m1/m2).
+`(tree) assertPinsAll` 11517 → **11518** (+1). The same tests' warn/text/unhandled-rejection assertions.
+`(tree) eagerCodeBytes` 4119143 → **4119610** (+467). Error logging on lighting/garage/saves load rejects; `try/catch` around `applyLightTuneIfReady`; BridgeLink door `.catch` in `js/core/lazy-bundles.js`.
+Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
