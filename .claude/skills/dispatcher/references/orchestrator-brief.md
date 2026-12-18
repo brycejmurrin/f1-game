@@ -127,7 +127,12 @@ the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK
 under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
 TELL ME line, `--stop-at start+<N>k` and `--report "<a> | <b>"` the MESSAGE ME moments. The MESSAGE line already names
 the send route, so it carries no session id; render lints its own text and refuses one that fails.
-Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
+Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Size the unit to it (#13441): render counts the spec's
+rows (`rows: [...]`, else the `(X1)` tags in `task`) and refuses one whose first turn plus rows × `context.rowK`
+(`tests/data/fleet-roles.json`, measured per finished row) passes the role's STOP AT, printing the split into specs
+that fit; launch each part, or pass `--oversize "<why>"`. A unit that needs another PR's change names it in
+`dependsOn: [<pr>]` (from an issue body: a `dependsOn: #<pr>` line): render prints `WAIT #<pr>` and exits 2 while that
+PR is open and unmerged, and `ready-sweep` lists the unit `WAITING`; `--no-wait` launches it anyway. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
 
