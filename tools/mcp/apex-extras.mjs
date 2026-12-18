@@ -2049,7 +2049,9 @@ export function createExtras(ctx) {
         .filter((k) => Array.isArray(row[k]) && row[k].length).map((k) => ({ kind: k, n: row[k].length }));
       if (row.docOverflowX) problems.push({ kind: "docOverflowX", n: 1 });
       if (!row.rootPresent) problems.push({ kind: "missingRoot", n: 1 });
-      return rewrap(r, { out: { ...row, problems, clean: problems.length === 0 } });
+      const { uiFitDprFromRow } = await import("../ui/layout-audit.mjs");
+      const dpr = uiFitDprFromRow(row);
+      return rewrap(r, { out: { ...row, problems, clean: problems.length === 0, ...(dpr ? { dpr } : {}) } });
     } finally { releaseLock(); }
   }
   async function uiShot(args, { signal }) {

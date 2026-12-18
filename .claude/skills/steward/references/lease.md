@@ -49,6 +49,10 @@ ownership rules skill `steward` §Lane 3 points at.
   `--adopt` reads the head's check runs, its newest `gate` status and `mergeable_state`, takes the lease on a failed
   check, a refused `gate` or a conflict, and writes the reason on the adopt comment's `reason:` line; on a green car
   it refuses and writes nothing (#10559). `hold` and a park label still refuse.
+  A `cloud:` owner's lease dies with its session (#13401): when `get_session` reads the owner archived, add
+  `--owner-archived <session_id>` (the refusal prints the call) and its live, open or `landing` lease is void; a
+  green `land` car stays the sentinel's. `--adopt` retries a failed receipt POST itself (3 tries) and, if the head
+  moves right after the receipt, releases the PR back and exits 1: stand down.
   Any authorized session on any host may take over eligible work by that test. An explicit user-directed transfer
   can supersede a live assignment subject to the host's supported adoption route.
 - **Before any push** write your own lease (`ship-pr` refuses an adoption the `owner:` line does not name yet;

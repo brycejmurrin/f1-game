@@ -3462,6 +3462,12 @@ function publishedInputSchema(t) {
       schema.properties[field] = retainShape(t.inputSchema.properties[field]);
     }
     if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
+    if (t.name === "apex_capture" && t.inputSchema.properties.cam?.description) {
+      schema.properties.cam = {
+        type: "string",
+        description: cutAt(t.inputSchema.properties.cam.description, PROP_KEEP + 48),
+      };
+    }
     return schema;
   }
   // Detailed property prose and bounds are available from apex_help.
