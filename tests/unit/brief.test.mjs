@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -956,6 +956,24 @@ test("CLI send: prints the resolved id, the call and the message; --json the sen
   assert.equal(rcJ, 0);
   assert.deepEqual(JSON.parse(outJ[0]), { session_id: "session_new222", message: "UNOWNED #8601 abc1234" });
   assert.equal(run(["orchestrator"])[0], 2, "no message is usage");
+  assert.match(out[1], /\[source: board\]/, "the send line names the source it used");
+});
+
+// Retro R10 A4 (#13426): a Board with no complete orchestrator record still resolves, through the one fallback.
+test("CLI send orchestrator: no complete record falls back to the newest block naming a session, and says so", () => {
+  const partial = (session, at) => `handoff\n\n\`\`\`orchestrator\nsession: ${session}\nat: ${at}\n\`\`\`\n`;
+  const text = [partial("session_old111", "2026-12-17T18:00:00Z"), partial("session_new222", "2026-12-17T18:30:00Z")].join("\n");
+  const run = (args) => { const out = []; const rc = main(["send", ...args, "--blocks", "b"], { log: (l) => out.push(l), read: () => text, api: () => { throw new Error("no network"); } }); return [rc, out]; };
+  const [rc, out] = run(["orchestrator", "UNOWNED #1 abc1234"]);
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out[0], "session_new222");
+  assert.match(out[1], /\[source: fallback\]/);
+  assert.match(out[1], /confirm the session is live \(get_session\)/);
+  assert.deepEqual(JSON.parse(run(["orchestrator", "x", "--json"])[1][0]), { session_id: "session_new222", message: "x" }, "--json stays the send_message args alone");
+  assert.equal(fallbackOrchestrator([partial("session_a1b2c3", "not a time")]), null, "no timestamp: no fallback");
+  assert.equal(fallbackOrchestrator([partial("session_a1b2c3", "2026-12-17T18:00:00Z")], ["mallory"]), null, "an untrusted author never routes");
+  const empty = []; assert.equal(main(["send", "orchestrator", "x", "--blocks", "b"], { log: (l) => empty.push(l), read: () => "no blocks", api: () => { throw new Error("no network"); } }), 1);
+  assert.match(empty[0], /^= brief no-orchestrator/);
 });
 
 // #8584 B2 (the adoption line) and B3 (a count-first step outside js/).

@@ -1208,6 +1208,19 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
 }
 
+/** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
+ *  record") from `send orchestrator` and improvised a raw send_message. The one fallback: the newest Claude block of this
+ *  scope that names a session and a timestamp, complete or not (by a Board login). null when none does. Pure. */
+export function fallbackOrchestrator(texts, authors = null, scope = null, { logins } = {}) {
+  const items = [].concat(texts || []), found = [];
+  for (let i = 0; i < items.length; i++) {
+    if (!trustedAuthor(authors?.[i], logins)) continue;
+    for (const b of parseOrchestratorBlocks([items[i]]).blocks) if (b.session && Number.isFinite(Date.parse(b.at))) found.push(b);
+  }
+  const b = newestBlock(scopeBlocks(found, scope));
+  return b ? { session: b.session, source: "fallback", why: `the newest block naming a session (block at ${b.at}); no complete orchestrator record routes for this account, so confirm the session is live (get_session) before send_message` } : null;
+}
+
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
 export function withHold(spec, hold) {
   if (!hold || spec.tip?.state === "paused") return spec;
@@ -1331,11 +1344,12 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
-    const res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.

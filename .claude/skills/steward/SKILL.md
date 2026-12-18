@@ -34,7 +34,8 @@ Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: on
 `pulls/<n>`, plus comments; not the GitHub MCP read tools) and a PR's state with `node tools/ci/pr-line.mjs <n>`.
 The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`references/vendors.md`](references/vendors.md).
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
-reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
+reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2). Its `[source: fallback]`
+is the one fallback (no complete Board record): check the id with `get_session` first; never improvise a send.
 
 1. **Claim first, before any edit** (#12321): not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>`
    (§Forms), never a hand comment + label pair. It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3)
