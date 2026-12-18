@@ -1099,7 +1099,7 @@ runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
 **The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
 sets pace inside a band until the control line (`scQueueFrac` raises the
 leader cap to the top of that band). An AI leader draws the punch-it point
-from the race seed. Tyres cool at SC pace through the existing
+from the race seed, as a fraction of the ~15 s cue at SC pace. Tyres cool at SC pace through the existing
 `js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
 player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
 Networked races follow the host: the CAUTION snapshot carries `endCued` and

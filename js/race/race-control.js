@@ -1017,8 +1017,9 @@ const RaceControl = (function () {
   // Restart window (#13593): after "SAFETY CAR IN THIS LAP" the leader sets
   // pace inside [RESTART_LO, RESTART_HI] until the control line. An AI leader
   // draws the punch-it point from the race seed, never simRnd (draw-count
-  // contract). Unlapping lets a car a lap down run UNLAP_PACE past the queue.
-  const RESTART_LO = 0.38, RESTART_HI = 0.58, UNLAP_PACE = 0.72, UNLAP_AFTER_S = 8;
+  // contract). Punch-it is a fraction of the 15 s cue at SC pace. Unlapping
+  // lets a car a lap down run UNLAP_PACE past the queue.
+  const RESTART_LO = 0.38, RESTART_HI = 0.58, UNLAP_PACE = 0.72, UNLAP_AFTER_S = 8, RESTART_LEAD_S = 15;
   const WEAVE_STEER = 0.22, AI_WEAVE = 0.65;
   // Live SC-skill flags for the module-level queue/hold rules. A const bag, not
   // a `let`: the SimState census counts lets, and reset()/dropToGreen clear it.
@@ -1062,10 +1063,10 @@ const RaceControl = (function () {
     scLive.cars = null;
     if (cars) for (let i = 0; i < cars.length; i++) if (cars[i]) cars[i]._scWeave = 0;
   }
-  function aiRestartPace(leader, total) {
+  function aiRestartPace(leader, vTop) {
     const point = 0.22 + 0.56 * scLive.restartU;
     const gone = Math.max(0, (leader.prog || 0) - scLive.cueProg);
-    const window = Math.max(1, total || 1);
+    const window = Math.max(80, (vTop > 0 ? vTop : 90) * SC_PACE * RESTART_LEAD_S);
     const need = window * point;
     if (gone < need) return SC_PACE;
     const t = Math.min(1, (gone - need) / Math.max(1, window * 0.12));
@@ -1134,7 +1135,7 @@ const RaceControl = (function () {
       if (scLive.restart) {
         if (!scLive.cueSet) { scLive.cueProg = leader.prog || 0; scLive.cueSet = true; }
         if (c.human) return RESTART_HI;
-        scLive.aiPace = aiRestartPace(leader, total);
+        scLive.aiPace = aiRestartPace(leader, vTop);
         return scLive.aiPace;
       }
       return SC_PACE;

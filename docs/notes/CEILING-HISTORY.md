@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): AI restart punch-it uses the 15 s cue window; AI weave heat does not grain
+
+`(tree) eagerCodeBytes` 4141240 → **4141298** (+58). Deliberate raise past the absorb: AI punch-it is a fraction of the live 15 s cue at SC pace, and AI weave heat no longer feeds graining.
+Fragment: `ratchets.d/cursor--sc-restart-skill-13593.json`.
+
 ## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): guest SC restart/unlap sync: endCued and wxR on the CAUTION snapshot
 
 `(tree) eagerCodeBytes` 4134188 → **4134441** (+253). Deliberate raise past the absorb: guests arm restart, unlap and weave from the host CAUTION snapshot (`endCued`/`wxR`), and the cue publishes immediately.

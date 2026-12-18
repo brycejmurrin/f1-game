@@ -130,6 +130,7 @@ test("seeded AI restart: same seed, same punch-it point; another seed differs", 
     const rc = RC.create(ctx);
     flySc(rc);
     cueRestart(rc);
+    RC.scQueueFrac(leader, cars, 5000, leader, 90);
     leader.prog = 1000 + gone;
     rc.update(1 / 60);
     const pace = RC.scQueueFrac(leader, cars, 5000, leader, 90);
@@ -141,14 +142,19 @@ test("seeded AI restart: same seed, same punch-it point; another seed differs", 
   const a = aiPaceAt(11, 0);
   const b = aiPaceAt(11, 0);
   assert.equal(a.pace, b.pace);
+  assert.equal(a.pace, SK.SC_PACE, "an AI leader holds SC pace at the cue");
   assert.equal(a.u, SK.restartU(11));
-  const lateA = aiPaceAt(11, 4000);
-  const lateB = aiPaceAt(99, 4000);
-  assert.ok(lateA.pace >= SK.SC_PACE && lateA.pace <= SK.RESTART_HI);
-  assert.ok(lateB.pace >= SK.SC_PACE && lateB.pace <= SK.RESTART_HI);
-  // After 4000 m of a 5000 m lap both draws have punched it or one still holds
-  // SC pace: the pair is allowed to differ, and a repeat of seed 11 matches.
-  assert.equal(aiPaceAt(11, 4000).pace, lateA.pace);
+  // Live window is ~15 s at SC pace (vTop 90 → ~608 m), not a full lap.
+  const liveGone = 90 * SK.SC_PACE * 15;
+  const lateA = aiPaceAt(11, liveGone);
+  const lateB = aiPaceAt(99, liveGone);
+  assert.ok(lateA.pace > SK.SC_PACE && lateA.pace <= SK.RESTART_HI,
+    "seed 11 punches inside the live cue window");
+  assert.ok(lateB.pace > SK.SC_PACE && lateB.pace <= SK.RESTART_HI,
+    "seed 99 punches inside the live cue window");
+  const mid = [3, 7, 11, 42, 99].map((seed) => aiPaceAt(seed, liveGone * 0.5).pace);
+  assert.ok(new Set(mid).size > 1, "seeded punch-it points differ inside the live window");
+  assert.equal(aiPaceAt(11, liveGone).pace, lateA.pace);
 });
 
 test("tyres cool at SC pace through the existing thermal step", () => {
@@ -178,6 +184,12 @@ test("weaving adds modest heat for the player and the AI", () => {
   assert.ok(pWeave > pCool, `player weave must add heat (${pWeave.toFixed(2)} vs ${pCool.toFixed(2)})`);
   assert.ok(aWeave > aCool, `AI weave must add heat (${aWeave.toFixed(2)} vs ${aCool.toFixed(2)})`);
   assert.ok(pWeave - pCool < 12, "weave heat stays modest");
+  const ai = { human: false, speed: 40, consistency: 0.75, accSm: 0, lap: 2, skidIntensity: 0, _scWeave: 0.65 };
+  const s = TY.create(env); s.setLevel("real");
+  s.fit(ai, { id: "t", code: "M", life: 0.74, off: 0, tread: 0, colour: [1, 1, 1] });
+  ai.tyreTs = 70; ai.tyreTb = 68;
+  for (let i = 0; i < 30; i++) s.update(ai, 1);
+  assert.equal(ai.tyreGrain || 0, 0, "AI weave heats the tyre and does not grain it");
 });
 
 test("unlap ordering and LAPPED CARS MAY NOW OVERTAKE", () => {
@@ -286,7 +298,8 @@ test("determinism: two runs with the same seed match restartU, AI pace and unlap
     const rc = RC.create(ctx);
     flySc(rc);
     cueRestart(rc);
-    leader.prog = 2500;
+    RC.scQueueFrac(leader, cars, 5000, leader, 90);
+    leader.prog = 1200 + 90 * SK.SC_PACE * 15;
     rc.update(1 / 60);
     for (let i = 0; i < 9; i++) rc.update(1);
     const out = {

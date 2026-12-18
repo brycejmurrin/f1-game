@@ -985,7 +985,7 @@ const TyreModel = (function () {
       const slide = (c.human ? (c.skidIntensity || 0) : 0) + WEAVE_SLIDE * weave;
       const tread = c.tyre.tread, t = tempInto(_tT, c.tyreTs, c.tyreTb, load, vFrac, amb, trk, c.tyre.life, slide, dt, tread);
       c.tyreTs = t[0]; c.tyreTb = t[1];
-      c.tyreGrain = grainStep(c.tyreGrain, c.tyreTs, c.tyre.life, slide, dt, tread);
+      c.tyreGrain = grainStep(c.tyreGrain, c.tyreTs, c.tyre.life, c.human ? slide : 0, dt, tread);
       c.tyreBlister = blisterStep(c.tyreBlister, c.tyreTb, c.tyre.life, dt, tread);
       // WEAR is distance, so it stops when the car does. Slip-speed factor is
       // 1 when rolling (slide 0) and rises with body slip.
