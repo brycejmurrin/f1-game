@@ -187,6 +187,14 @@ Claude orchestrator relays it (D-076, D-085). It never runs `gh pr ready` itself
 
 ## Every non-Claude host
 
+**Host token and request/ack grammar (R10 E2, E5; #13426).** Every comment a non-Claude writer posts starts with its
+host token: `DAD:`, `cursor:bc-<id>`, `codex:<id>` or `grok:<id>` (`tools/ci/lib/host-token.mjs`). `isDecision`
+(`gh-comments.mjs`) refuses a `decision:` body that carries a host token, a `request-id:` line or an agent footer, so a
+relay can never read as Bryce's own word. An ask's first line is `<token> request-id: <nonce>`; the orchestrator's
+answer's first line is `orchestrator-ack: <nonce> · <ruling>`. `pr-board.mjs --brief` reads `request-id:` comments on
+open PRs with or without `needs-orchestrator`, and folds an acked item that still has the label into one
+`NEEDS-ORCH acked, still labelled` line: the asker then removes the label.
+
 - **Claim before launch** (#8360 row 10: Codex and Cursor took the same three issues within 6 minutes, 3 duplicate
   PRs for ~4.1 h): before launching or starting work on an issue, DAD and a Codex thread run
   `node tools/ci/open-pr.mjs --issue <n> --lane <cursor|codex> --owner <host>:<id> --title "<t>" --body-file <f> --dry-run`;

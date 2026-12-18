@@ -897,6 +897,7 @@
     "tests/unit/hex-color-pair.test.mjs",
     "tests/unit/home-world.test.mjs",
     "tests/unit/hooks-documented.test.mjs",
+    "tests/unit/host-token.test.mjs",
     "// ...and an HTML-sink audit over js/: every innerHTML/outerHTML/",
     "// insertAdjacentHTML writes a constant or is in the reasoned allowlist",
     "// (the 2026-09-24 stored XSS went through one). Pure source scan, ~1 s.",
