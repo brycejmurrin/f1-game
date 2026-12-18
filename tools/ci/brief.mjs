@@ -235,12 +235,14 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** #12757: the PR sentinel compacts in place (D-068; skill dispatcher rotation.md §Threshold) and rotates only on a
- *  lineage need, so its STOP AT is absolute and above autocompact's high end on the 300k window (~257k): context-cap.py
- *  never clamps an absolute cap, and a compaction drops the context first. A `start+<N>k` cap fired 3 min into a launch
- *  (start+120k clamped to 204k, used up by the first reconcile; orchestrator w-i R9 lifted it to 270k by hand). */
-export const SENTINEL_STOP_AT = "270k";
-export const SENTINEL_STOP_MIN_K = 258;
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
+ *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+ *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
+ *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
+ *  The floor leaves a first reconcile room above the ~100k first turn. */
+export const SENTINEL_STOP_AT = "140k";
+export const SENTINEL_STOP_MIN_K = 130;
+export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
 export function sentinelScopeProblem(s) {
@@ -253,10 +255,10 @@ export function sentinelScopeProblem(s) {
 export function sentinelStopProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
-  // #13441: `compaction <N>` is the worker form; a sentinel compacts without a count, so it is refused like a relative cap.
+  // #13441: `compaction <N>` is the worker form; a sentinel rotates at an absolute cap, so it is refused like a relative cap.
   if (!m && !COMPACT_STOP_RE.test(String(s.stopAt || ""))) return null;
-  if (m && !m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
-  return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+  if (m && !m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
+  return `a PR sentinel rotates at an absolute cap (R10 C2, #13426): stopAt must be absolute, ${SENTINEL_STOP_MIN_K}k–${SENTINEL_STOP_MAX_K}k, under autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
 }
 /** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
 export const CONTEXT_FILE = fileURLToPath(new URL("../../tests/data/fleet-roles.json", import.meta.url));
@@ -291,7 +293,7 @@ export function compactStopLive(root = path.resolve(path.dirname(fileURLToPath(i
 /** The STOP AT a role may carry. A compactStop role with the hooks live: `compaction <N> (fallback <cap>)`, N the
  *  spec's own `compaction <M>` when M ≤ the role's N. Otherwise the spec's own when it resolves at or under
  *  autocompactK − marginK, else the role's cap (a `compaction <N>` spec too: the start+<N>k fallback); a sentinel
- *  keeps its own: it compacts in place, sentinelStopProblem judges it. Pure given `ctx` and `live`. */
+ *  keeps its own absolute cap: sentinelStopProblem judges it (R10 C2). Pure given `ctx` and `live`. */
 export function fitStopAt(s, ctx = contextCaps(), live = compactStopLive()) {
   const role = capRole(s);
   const cap = ctx?.caps?.[role], n = ctx?.compactStop?.[role];
