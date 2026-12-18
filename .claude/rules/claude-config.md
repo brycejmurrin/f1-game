@@ -72,7 +72,7 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   orchestrator or sentinel (a hook cannot `send_message`). Pilot: `docs/notes/COMPACT-IN-PLACE-PILOT-2026-12-04.md`.
 - Advisory: `post-edit.sh` (a `js/` edit that does not parse or staled a generated file), `lsp-hint.py` (the
   apex-lsp call after a bare-symbol code search in any segment of a command, not a grep filtering a pipe; a subagent
-  gets the exact `mcp__apex-lsp__lsp_references` call).
+  gets the exact apex-lsp call).
 - Cursor (`.cursor/hooks.json`) and Codex (`.codex/hooks.json`) reach the same scripts through adapters; neither
   sends a subagent id per call, so the subagent rules hold in Claude Code only. Cursor cloud agents send MCP calls to
   `preToolUse` as `MCP:<tool>` (routed to the GitHub table); Codex guards `apply_patch` edits by path.

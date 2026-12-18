@@ -10,7 +10,7 @@
    the two bulls rather than to a disc, so that island is dropped here and
    LiveryTex draws the sun as the circle it is (CREST_DISC). Coordinates are in
    the 0..1 fit box every crest draws in (see fit() in js/car/liverytex.js), and
-   only M/L/Z are used, so LiveryTex's tracePath needs no curve support.
+   only M/L/Z are used, so CrestDraw.tracePath (js/car/crest-draw.js) needs no curve support.
 
    These are traced from the bitmaps that used to live in assets/logos, read out
    of commit 0d040af. The bitmaps were unusable as art — filled counters,

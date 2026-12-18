@@ -47,7 +47,7 @@ export const PREAMBLE = [
   "Codex note: this role is generated from the Claude Code card `.claude/agents/<name>.md`. Its Claude",
   "frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in",
   "this body are the whole contract: where it says read-only, never edit, write or delete a file, and run",
-  "no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp_definition` are the",
+  "no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the",
   "Claude spellings; use the same MCP server's tool under Codex's name.",
 ].join("\n");
 

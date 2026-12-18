@@ -168,10 +168,12 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/change-kind.mjs** | PR diff kind: docs-only, css-only (plus prose), or code — step-level skips, never a pull_request paths filter. | — |
 | **ci/check-state.mjs** | PR-body verification state: newest tooling-fast log verdict (fresh or stale vs HEAD) + browser groups not run. | check-changes |
 | **ci/check-status.mjs** | /check status: PR state, head pushed/dirty, the = ci line, the gate status, newest local log verdict, live. | check |
+| **ci/ci-freeze.mjs** | CI freeze (#13305): pause draft CI while the tip is red, or all PR CI on dispatch:ci-pause; resume by re-run. | — |
 | **ci/ci-watch.mjs** | Watches a SHA's or `--pr N`'s CI (`--pages` too); a line per job, `--tests` a red's tests + tail; `= ci <verdict>`. | steward |
 | **ci/claude-agents.mjs** | Claude Code CLI adapter, reads only: auth status, the remembered cloud-address registry and local session reads. | — |
 | **ci/closing-refs.mjs** | Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929). | ship |
 | **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | steward |
+| **ci/ctx-baseline.mjs** | A transcript's first-turn context by part: system prompt, tool schemas per server, listings, brief. | dispatcher |
 | **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | steward |
 | **ci/deploy-child.mjs** | Bounded deploy child supervision, including descendants and cooperative shutdown. | — |
 | **ci/deploy.mjs** | The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`. | — |
@@ -194,6 +196,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/lib/lease.mjs** | The Hand-off `owner:` lease: its parser, the seven lease states and the adopted-unleased check. | — |
 | **ci/lib/merge-status.mjs** | The merge-gate `gate` commit status (land.yml): its state, age, measured tip and the STALE / REFUSED / ARM-RACE flags. | — |
 | **ci/live-run-check.mjs** | Prints WARN if this branch has in-progress ci.yml runs (3 s API lookup); exit 0 always. | check-changes |
+| **ci/merge-priority.mjs** | Merge priority tiers (red-fix > priority > normal > docs) and the docs\|code train lane; pure, no I/O. | — |
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
 | **ci/orch-cycle.mjs** | Cycle reads in parallel: one log per step, one filtered summary when all are done. | dispatcher |
 | **ci/orch-launch.mjs** | Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each. | dispatcher |

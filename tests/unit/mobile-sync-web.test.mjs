@@ -22,7 +22,8 @@ function run(args, extra = {}) {
   });
 }
 
-const { resolveSiteDir, stagedSha } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
+const { resolveSiteDir, stagedSha, recordCleanStage, isReusableStage } =
+  createRequire(import.meta.url)("../../desktop/lib/site.cjs");
 
 function fixture(t) {
   const tmp = path.join(ROOT, "artifacts", "tmp");
@@ -167,9 +168,21 @@ test("sync-web reuses a clean-produced stage at HEAD without restaging", async (
   assert.equal(await prepareSrc({ ...opts, stage: boom, stamp: boom }), src);
   assert.equal(resolveSrc({ ...opts, head: null }), null, "no HEAD (git failed): nothing is provably current");
   assert.equal(resolveSrc({ ...opts, head: OLD }), null, "the clean receipt cannot authorize a different SHA");
-  fs.unlinkSync(path.join(src, "index.html"));
-  stagedTree(src, HEAD);
+  fs.writeFileSync(path.join(src, "index.html"),
+    `<meta name="apex-build" content="2400">\n<meta name="apex-sha" content="${HEAD}">\n<script src="js/game.js?v=replaced"></script>\n`);
   assert.equal(resolveSrc(opts), null, "replacing the stamped shell invalidates the earlier receipt");
+});
+
+test("tampering a non-index staged file invalidates the clean receipt", async (t) => {
+  const root = fakeRoot(t);
+  const site = path.join(root, "artifacts", "site");
+  stagedTree(site, HEAD);
+  fs.writeFileSync(path.join(site, "extra.js"), "v1\n");
+  recordCleanStage(site, HEAD);
+  assert.equal(isReusableStage(site, HEAD), true);
+  fs.writeFileSync(path.join(site, "extra.js"), "v2\n");
+  assert.equal(isReusableStage(site, HEAD), false);
+  assert.equal(resolveSrc({ root, explicit: null, head: HEAD, clean: true }), null);
 });
 
 test("desktop resolveSiteDir only reuses the clean-produced HEAD fallback", async (t) => {

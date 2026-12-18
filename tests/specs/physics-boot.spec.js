@@ -34,8 +34,12 @@ test("player forces write finite combined-slip state after a short drive", async
     A.setInput({ steer: 0.25, throttle: true, brake: false });
     for (let i = 0; i < 90; i++) A.step(1 / 60, 1);
     const p = A.physState();
+    // The raw rear-axle charge the friction circle is built from (#13158 m3).
+    const me = A.carState().find((c) => c.isPlayer) || {};
     A.clearInput();
     return {
+      axFracR: me.axFracR,
+      rawSlipFactor: me.slipFactor,
       speed: p.speed,
       axFrac: p.axFrac,
       slipFactor: p.slipFactor,
@@ -53,6 +57,12 @@ test("player forces write finite combined-slip state after a short drive", async
   expect(r.axFrac).toBeLessThanOrEqual(1);
   expect(r.slipFactor).toBeGreaterThan(0);
   expect(r.slipFactor).toBeLessThanOrEqual(1);
+  // The budget is SPENT: under throttle the driven rear carries a real
+  // longitudinal charge, and its lateral share is the friction circle's
+  // sqrt(1 - axFracR²) (player-forces.js / wheel-state.js), not a constant 1.
+  expect(r.axFracR, "throttle must charge the rear axle's grip budget").toBeGreaterThan(0.02);
+  expect(r.rawSlipFactor).toBeLessThan(1);
+  expect(Math.abs(r.rawSlipFactor - Math.sqrt(1 - r.axFracR * r.axFracR))).toBeLessThan(1e-6);
   // Steered drive must produce some lateral / yaw response — otherwise the
   // player-forces path did not engage.
   expect(Math.abs(r.vLat) + Math.abs(r.yawRate) + Math.abs(r.slipDeg))

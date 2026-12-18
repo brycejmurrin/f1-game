@@ -1,6 +1,6 @@
 # Merge train, 2026-11-18
 
-Kind: design · Re-measure-by: 2026-12-18
+Kind: design · Re-measure-by: 2027-01-15
 
 Decision: Bryce, orchestrator chat 2026-11-18 ~10:15Z (relayed in its brief with the time), asked "How do we still have so many open PRs can we somehow merge them" and then picked "Merge train (Recommended)". He tapped `config-ok` on #5731 in person at 11:18:45Z. Its docs/DECISIONS.md row is D-035 (#5742).
 
@@ -221,6 +221,22 @@ flight: the sweep re-gates its stale pending after 900 s, or a push or label fli
 `sync-pr.mjs` onto the tip after the conflicting car lands, and the next fold takes it. The orchestrator's escape for
 a stuck or looping train is a hand close with the `merge-train-result` stale marker.
 
+## Merge tiers and the docs lane (#13306, D-086, 2026-12-17)
+
+Boarding order was `priority`, then STARVED, then the stable fold order, then age, so a red fix, a `priority` PR, a
+normal PR and a docs-only PR shared one queue and prose waited behind code trains. `tools/ci/merge-priority.mjs`
+(pure) now decides: `tierOf` (0 red-fix: `deploy:red`, `revert/*`, a `redFix: true` body line; 1 `priority`;
+2 normal; 3 docs), `boardOrder` (tier, then STARVED, then the fold seat, then age, then PR number: a total order),
+`laneOf` (`docs` | `code`) and `splitLanes`. Docs means prose to both pages.yml's `paths-ignore` (no Pages train on
+merge) and CI's `isCiDocs` (the code steps skip), both imported; pages.yml alone would make `.claude/hooks/*.py` docs.
+Unread files are never docs.
+
+Wiring is PROTECTED (merge-train.mjs, land.yml) and attended: `carCandidates` takes `rank` / `lane` / `filesOf`
+(without them, today's order). merge-train imports merge-priority statically, so merge-priority.mjs, pages-rearm.mjs,
+change-kind.mjs and tools/lib/git-run.mjs join the gate's import closure, which PROTECTED_CONFIG_PATH must cover
+(#5467): the attended patch adds them there. land.yml then keeps one open train per lane. The
+patch and its merge-train test ride the PR for #13306.
+
 ## Residual risks (accepted)
 
 - A `hold` added to a car after the train's `gate` success and before GitHub merges the train is not re-read. This is
@@ -228,3 +244,26 @@ a stuck or looping train is a hand close with the `merge-train-result` stale mar
 - "GitHub marks each car merged" is GitHub's own behaviour when a PR's head commit reaches its base branch. The first
   live train is the proof, and this PR's Plan records it.
 - The dispatcher may see a train PR as an unowned PR. It closes within one CI run, and `train` marks it.
+
+## Re-measure (2026-12-18): red rate by size
+
+Unmerged share of `train/` PRs opened 2026-12-15T08:00Z to 12-18 (from the closed-PR REST list; cars = PR numbers in the
+head ref; "unmerged" counts every close without a merge, red and stale alike, so it is an upper bound on the red rate):
+
+| cars | trains | unmerged | share |
+|---|---|---|---|
+| 1 | 29 | 4 | 14 % |
+| 2 | 23 | 5 | 22 % |
+| 3 | 15 | 7 | 47 % |
+| 4 | 23 | 8 | 35 % |
+| 5 | 14 | 4 | 29 % |
+| 6 | 7 | 3 | 43 % |
+| 7 | 6 | 3 | 50 % |
+| 8 | 48 | 20 | 42 % |
+
+The largest train in the window had 8 cars (it was 9 at the 11-25 measure; `TRAIN_MAX` is unchanged at 12). The unmerged
+share rises with size, from 14 % at one car to about 42 % at eight, and 8 is the modal size. Read per car, 42 % over eight
+cars is about 0.065 per car (1 - 0.58^(1/8)) and 14 % at one car is 0.14, so a car's risk is not size-independent: much of
+the unmerged share at one car is a train closed for a cause the car did not bring. The 11-18 note's single-shot optimum
+of 11–12 cars assumed about 0.085 per car; this window's 0.065 at the modal size is in the same range. The cause split
+(red vs stale) was not read, so this is an upper bound. `TRAIN_MAX` is not changed by this note. Next re-measure: 2027-01-15.

@@ -209,6 +209,55 @@ test('invalid camera exports preserve usable car motion and refuse camera owners
     assert.deepEqual(out, [7, 8, 9]);
   }
 });
+test('the CUT back-in eye follows the authored camera path; every other case keeps the fixed eye (#13090)', () => {
+  const { ctx, arrival } = arrivalContext(), motion = vm.runInContext('GarageEntranceMotion', ctx);
+  const cut = arrival.settings({ angle: 'cut', enterCrew: 'current', sway: 0 }), T = arrival.timeline(cut);
+  const s2 = T.door + T.lane + T.pause, span = T.base - s2, fit = [0, 0, 0], want = [0, 0, 0];
+  assert.equal(motion.endpoint(fit), true);
+  assert.deepEqual(fit.map((v) => +v.toFixed(2)), [4.63, 2.04, 7.01], 'nominal fit endpoint is the default setup eye');
+  let outside = false;
+  for (let k = 0; k <= 1.0001; k += .05) {
+    const t = s2 + span * k + 1e-9, p = arrival.pose(t, cut);
+    assert.equal(motion.camera((t - s2) / span, arrival.CAMS.right, fit, want), true);
+    for (let j = 0; j < 3; j++) assert.ok(Math.abs(p.eye[j] - want[j]) < 1e-9, `eye[${j}] at k=${k.toFixed(2)}`);
+    if (p.eye[2] > 6.8) outside = true;
+  }
+  assert.ok(outside, 'the dolly crosses the doorway');
+  assert.deepEqual(Array.from(arrival.pose(s2 + span + 1, cut).eye), fit, 'holds on the fit endpoint past the back-in');
+  // Fallback: today's fixed RIGHT eye (or the shot's own) on every path the authored camera does not own.
+  const fixed = (p, cam) => assert.deepEqual(Array.from(p.eye), Array.from(arrival.CAMS[cam]));
+  const mid = s2 + span / 2;
+  fixed(arrival.pose(mid, cut, true), 'right');                                                     // reduce motion
+  fixed(arrival.pose(mid, { ...cut, _entranceAuthored: false }), 'right');                          // procedural car
+  fixed(arrival.pose(s2 - .05, cut), 'right');                                                      // shot 2 untouched
+  fixed(arrival.pose(mid, arrival.settings({ angle: 'left', enterCrew: 'current', sway: 0 })), 'left');
+  fixed(arrival.poseHome(mid, cut), 'right');                                                       // AFTER THE RACE
+  fixed(arrival.pose(mid, arrival.settings({ angle: 'custom', shots: ['left', 'right', 'high'], enterCrew: 'current', sway: 0 })), 'high');
+  // A custom shot 3 on RIGHT after another shot 2 keeps its blended cut, not the dolly.
+  fixed(arrival.pose(mid, arrival.settings({ angle: 'custom', shots: ['left', 'left', 'right'], enterCrew: 'current', sway: 0 })), 'right');
+  assert.deepEqual(Array.from(arrival.pose(mid, arrival.settings({ angle: 'right', enterCrew: 'current', sway: 0 })).eye),
+    Array.from(arrival.pose(mid, cut).eye), 'the all-RIGHT angle shares the dolly: its shot 2 is RIGHT too');
+  // Timing: the dolly spans the back-in plus its end beat whatever the CAR SPEED or END BEAT.
+  const slow = arrival.settings({ angle: 'cut', enterCrew: 'current', sway: 0, carSpeed: 2, endBeat: 1 }), S = arrival.timeline(slow);
+  const s2s = S.door + S.lane + S.pause;
+  assert.deepEqual(Array.from(arrival.pose(s2s + 1e-9, slow).eye).map((v) => +v.toFixed(6)), Array.from(arrival.CAMS.right));
+  assert.deepEqual(Array.from(arrival.pose(S.base, slow).eye), fit);
+  assert.ok(arrival.pose(mid, arrival.settings({ angle: 'cut', move: 'push', enterCrew: 'current', sway: 0 })).eye[2] <= 6.1, 'a CAMERA MOVE keeps its own clamp');
+  const legacy = arrivalContext(false).arrival;
+  fixed(legacy.pose(mid, cut), 'right');                                                            // no motion module
+  const data = JSON.parse(vm.runInNewContext(source + ';JSON.stringify(GarageEntranceMotionData)', {}, { filename: absSrc('js/data/garage-entrance-motion.js') }));
+  delete data.camera;
+  const noCam = vm.createContext({});
+  withM4(noCam);
+  vm.runInContext(crewSource, noCam, { filename: absSrc('js/garage/crew-draw.js') });
+  vm.runInContext('const GarageEntranceMotionData=' + JSON.stringify(data) + ';', noCam, { filename: absSrc('js/data/garage-entrance-motion.js') });
+  vm.runInContext(moduleSource, noCam, { filename: absSrc('js/garage/entrance-motion.js') });
+  vm.runInContext(arrivalSource + '\n// no-camera scenario', noCam, { filename: absSrc('js/garage/arrival.js') });
+  const carOnly = vm.runInContext('GarageArrival', noCam);
+  const p = carOnly.pose(mid, cut);
+  assert.equal(p.articulated, true, 'car motion still authored');
+  fixed(p, 'right');                                                                                // no camera data
+});
 test('both garage wheel-radius exports are 0.34', () => {
   const ctx = vm.createContext({});
   vm.runInContext(moduleSource, ctx, { filename: absSrc('js/garage/entrance-motion.js') });
