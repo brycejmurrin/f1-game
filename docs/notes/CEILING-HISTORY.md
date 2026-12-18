@@ -1,10 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #13632 (sync): deploy-tip merge shellNodes reconcile
-
-`(tree) shellNodes` 2352 → **2354** (+2). Deliberate raise past the absorb: merged deploy tip with union `CEILING-HISTORY` left stacked shell counts from #13574 and #13567 on one head (#13632 sync).
-Fragment: `ratchets.d/sync-pr-cursor-energy-chess-hud-f583.json`.
-
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
 `css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
@@ -17,7 +12,7 @@ Fragment: `ratchets.d/sync-pr-cursor-energy-chess-hud-f583.json`.
 `(tree) assertPinsAll` 11524 → **11528** (+4). Deliberate raise past the absorb: same unit suite.
 `(tree) eagerCodeBytes` 4120059 → **4124524** (+4465). Deliberate raise past the absorb: eager `js/ui/hud-rel-energy.js` module (#13574).
 `(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: shell script tag for hud-rel-energy.
-`(tree) shellNodes` 2339 → **2343** (+4). Deliberate raise past the absorb: SETTINGS rival-energy row in index.html.
+`(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS rival-energy row (`#pm-rivalenergy-sel`, four new shell nodes in `index.html`, #13574); +2 of the +6 books the deploy-tip merge reconcile on the merged shell count after #13567 Open Graph `og:` / `twitter:` meta nodes landed on the tip (no extra markup in this PR beyond the rival-energy row).
 `(tree) typeofGuards` 2304 → **2312** (+8). Deliberate raise past the absorb: HudRelEnergy API guards in hud-relative and race-radio.
 Fragment: `ratchets.d/cursor--energy-chess-hud-f583.json`.
 ## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
