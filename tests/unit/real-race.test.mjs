@@ -67,7 +67,7 @@ function load({ realTyres = false } = {}) {
     ["haas", "HAA"], ["williams", "WIL"], ["audi", "AUD"], ["aston", "AMR"], ["cadillac", "CAD"]];
   const findTeam = (name) => { const n = String(name || "").toLowerCase(); const k = KEYS.find((p) => n.indexOf(p[0]) !== -1); return k ? Teams.LIST.find((t) => t.short === k[1]) || null : null; };
   const raw = host(FIXTURE); raw.session.meeting_name = FIXTURE.meeting_name;
-  const script = vm.runInContext("DataRealRace", ctx).build(raw, findTeam, TRACKS);
+  const script = vm.runInContext("DataRealRaceScript", ctx).build(raw, findTeam, TRACKS);
   return { R: vm.runInContext("RealRace", ctx), Teams, script, ctx };
 }
 
@@ -798,9 +798,9 @@ async function drivenDsqRace() {
   const { G } = g;
   G.daily.stop(); G.timeTrial = false; G.practice = false;
   evalRealRace(g.ctx);
-  const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+  const Script = vm.runInContext("DataRealRaceScript", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
   const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
-  const script = Data.build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+  const script = Script.build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
   const rus = script.drivers.find((d) => d.num === 63);
   rus.dnf = true; rus.dsq = true; rus.dns = false; rus.pos = null; rus.lapsDone = script.laps;
   Real.launch(script, { seat: "LEC", laps: 3 });
@@ -1101,20 +1101,20 @@ test("fetchTraces never caches a set with a failed request (a hub closed mid-loa
   const idb = traceIdb();
   ctx.indexedDB = idb;
   const puts = idb.stats.puts;
-  const D = vm.runInContext("DataRealRace", ctx);
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
   const s = { ...script, t0: Date.UTC(2026, 8, 20, 11), drivers: script.drivers.slice(0, 3).map((d) => ({ ...d, lapStart: [0], laps: [90] })) };
   ctx.F1API = { locationData: () => Promise.reject(new Error("cancelled")) };
-  await assert.rejects(D.fetchTraces(s), /did not load/, "every request failed: an error, not an empty replay");
+  await assert.rejects(Fetch.fetchTraces(s), /did not load/, "every request failed: an error, not an empty replay");
   const dense = Array.from({ length: 181 }, (_, i) => ({ date: s.t0 + i * 500, x: i * 10, y: i * 5 }));
   let n = 0;
   ctx.F1API = { locationData: () => (n++ === 0 ? Promise.reject(new Error("cancelled")) : Promise.resolve(dense)) };
-  const part = await D.fetchTraces(s);
+  const part = await Fetch.fetchTraces(s);
   assert.equal(Object.keys(part.cars).length, 3, "a partial set is still handed back for this session");
   assert.deepEqual(puts, [], "…but never cached");
   assert.equal(part.complete, false);
   assert.equal(part.failed.length, 1, "only the rejected driver's timing is unavailable");
   ctx.F1API = { locationData: () => Promise.resolve(dense) };
-  const full = await D.fetchTraces(s, null, part);
+  const full = await Fetch.fetchTraces(s, null, part);
   assert.equal(full.complete, true);
   assert.equal(full.cars[s.drivers[1].num], part.cars[s.drivers[1].num], "retry retains successful peers");
   assert.equal(puts.filter((k) => k !== "__lru").length, 1, "a complete set is cached");
@@ -1150,20 +1150,20 @@ test("race traces share one IndexedDB connection and keep only the newest TRACE_
   const legacy = { v: 1, sessionKey: "legacy", cars: {} };
   const idb = traceIdb([["legacy", legacy]]);   // a race stored before the order existed
   ctx.indexedDB = idb;
-  const D = vm.runInContext("DataRealRace", ctx);
-  const N = D.TRACE_MAX + 3;
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  const N = Fetch.TRACE_MAX + 3;
   for (let i = 0; i < N; i++) {
-    assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 500 + i, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from(Array.from({ length: 306 }, (_, n) => n)) }, failed: [] }), true);
-    assert.ok(await D.traceGet(500 + i), "the race just stored reads back");
+    assert.equal(await Fetch.tracePut({ v: Fetch.TRACE_V, sessionKey: 500 + i, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from(Array.from({ length: 306 }, (_, n) => n)) }, failed: [] }), true);
+    assert.ok(await Fetch.traceGet(500 + i), "the race just stored reads back");
   }
   const races = [...idb.rows.keys()].filter((k) => k !== "__lru");
-  assert.equal(races.length, D.TRACE_MAX, "at most TRACE_MAX races are kept");
+  assert.equal(races.length, Fetch.TRACE_MAX, "at most TRACE_MAX races are kept");
   assert.ok(!idb.rows.has("legacy") && !idb.rows.has("500") && idb.rows.has(String(500 + N - 1)), "the oldest go first");
   assert.equal(idb.stats.opens, 1, N * 2 + " reads and writes share one connection");
   assert.equal(idb.stats.closes, 0);
   idb.dbs[0].onversionchange();   // another tab upgrades the DB: let go, and reopen on the next use
   assert.equal(idb.stats.closes, 1);
-  assert.ok(await D.traceGet(500 + N - 1));
+  assert.ok(await Fetch.traceGet(500 + N - 1));
   assert.equal(idb.stats.opens, 2);
 });
 
@@ -1172,13 +1172,13 @@ test("a trace miss opens a readonly transaction only; a hit adds one readwrite L
   const { ctx } = load();
   const idb = traceIdb();
   ctx.indexedDB = idb;
-  const D = vm.runInContext("DataRealRace", ctx);
-  assert.equal(await D.traceGet(700), null, "a miss");
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  assert.equal(await Fetch.traceGet(700), null, "a miss");
   assert.deepEqual(idb.stats.modes, ["readonly"], "a miss opens readonly only");
-  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 700, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
-  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 701, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  assert.equal(await Fetch.tracePut({ v: Fetch.TRACE_V, sessionKey: 700, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  assert.equal(await Fetch.tracePut({ v: Fetch.TRACE_V, sessionKey: 701, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
   idb.stats.modes.length = 0;
-  assert.ok(await D.traceGet(700), "a hit");
+  assert.ok(await Fetch.traceGet(700), "a hit");
   assert.deepEqual(idb.stats.modes, ["readonly", "readwrite"], "a hit reads readonly, then bumps the LRU");
   assert.deepEqual([...idb.rows.get("__lru")], ["700", "701"], "the hit moved to the front");
 });
@@ -1187,14 +1187,14 @@ test("a trace hit still reads back when the LRU bump transaction fails", async (
   const { ctx } = load();
   const idb = traceIdb();
   ctx.indexedDB = idb;
-  const D = vm.runInContext("DataRealRace", ctx);
-  assert.equal(await D.tracePut({ v: D.TRACE_V, sessionKey: 710, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  assert.equal(await Fetch.tracePut({ v: Fetch.TRACE_V, sessionKey: 710, t0: 1, hz: 2, complete: true, cars: { 1: Float32Array.from([0, 1, 2]) }, failed: [] }), true);
   const db = idb.dbs[0], open = db.transaction;
   db.transaction = function (store, mode) {
     if (mode === "readwrite") throw new Error("the connection closed");
     return open.call(this, store, mode);
   };
-  assert.ok(await D.traceGet(710), "the bump is advisory: the hit is still served");
+  assert.ok(await Fetch.traceGet(710), "the bump is advisory: the hit is still served");
 });
 
 test("leaving the tab mid-download drops the queued position requests; a pick here re-renders the sibling tabs", async () => {
@@ -1300,8 +1300,8 @@ test("cancelling a fulfilled WATCH request before packing rejects without cachin
   let current = true, resolveRows, opens = 0, progress = 0;
   ctx.indexedDB = { open() { opens++; throw new Error("cancelled work must not write"); } };
   ctx.F1API = { locationData: () => new Promise((resolve) => { resolveRows = resolve; }) };
-  const D = vm.runInContext("DataRealRace", ctx);
-  const work = D.fetchTraces({ sessionKey: 42, t0: 1e12, complete: true,
+  const Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  const work = Fetch.fetchTraces({ sessionKey: 42, t0: 1e12, complete: true,
     drivers: [{ num: 1, lapStart: [0], laps: [90] }] }, () => { progress++; }, null, { refresh: true, current: () => current });
   for (let i = 0; i < 8; i++) await Promise.resolve();
   current = false; resolveRows([]);
@@ -1310,8 +1310,8 @@ test("cancelling a fulfilled WATCH request before packing rejects without cachin
 });
 
 test("fetchTraces preserves its rejected-promise contract when already cancelled", async () => {
-  const { ctx } = load(), D = vm.runInContext("DataRealRace", ctx);
-  await assert.rejects(D.fetchTraces({ t0: 1, drivers: [] }, null, null, { current: () => false }), { name: "AbortError" });
+  const { ctx } = load(), Fetch = vm.runInContext("DataRealRaceFetch", ctx);
+  await assert.rejects(Fetch.fetchTraces({ t0: 1, drivers: [] }, null, null, { current: () => false }), { name: "AbortError" });
 });
 
 // #10268: a DRIVEN real race (JUMP IN) in the real game — the seat keeps its own reliability draw, re-based onto the
@@ -1323,9 +1323,9 @@ async function drivenRace(opts, edit) {
   const { G } = g;
   G.daily.stop(); G.timeTrial = false; G.practice = false;
   evalRealRace(g.ctx);
-  const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+  const Script = vm.runInContext("DataRealRaceScript", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
   const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
-  const script = Data.build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+  const script = Script.build(host(FIXTURE), (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
   if (edit) edit(script);
   assert.ok(Real.launch(script, opts), "staged");
   // startRace is async: the boot race (another seat) is still on until the launched grid is up.
