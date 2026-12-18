@@ -184,6 +184,14 @@ test("adoptReceiptRefusal: no marker or a matching receipt passes; another PR's 
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(null)]), []);
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(GRANT)]), []);
   const other = { ...adoptComment(null), body: adoptComment(null).body.replace("PR #7", "PR #8") };
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 2);
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 2);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 3);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 3);
+});
+
+// #13401 R6: the refusal prints the exact re-adopt call to copy, with --owner off Claude.
+test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner gets its --owner", () => {
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [])[1],
+    "  re-adopt (it posts only the missing receipt, re-marking a renewed or lapsed lease of yours): node tools/ci/gh-body.mjs --adopt --pr 7 --lease 4h");
+  const cursor = MARKED(SHA_A).replace("owner: cloud:session_01ME", "owner: cursor:bc-9");
+  assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
 });

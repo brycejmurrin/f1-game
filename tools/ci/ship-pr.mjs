@@ -307,8 +307,12 @@ export function adoptReceiptRefusal(pr, body, comments) {
     return Number(ADOPT_RE.exec(line)?.[1]) === Number(pr) && line.includes(`(receipt ${m[3]})`);
   });
   if (has) return [];
+  // #13401 R6: the exact re-adopt call, owner included off Claude, so the caller copies it instead of reading --help.
+  const key = leaseKey(handoffLease(body).owner);
+  const ownerArg = /^[a-z][a-z-]*:\S+$/i.test(key) && !/^cloud:/i.test(key) ? ` --owner ${key}` : "";
   return [`ship --apply refused #${pr}: the body's adoption marker (head ${m[1].slice(0, 7)}, receipt ${m[3]}) has no adopt comment, so the ownership history is unverified. Nothing flipped.`,
-    `  post the receipt first: node tools/ci/gh-body.mjs --adopt --pr ${pr} (it writes only the missing comment, or refuses), then re-run ship-pr`];
+    `  re-adopt (it posts only the missing receipt, re-marking a renewed or lapsed lease of yours): node tools/ci/gh-body.mjs --adopt --pr ${pr} --lease 4h${ownerArg}`,
+    "  then re-run ship-pr; a refusal naming a moved head prints its release-and-re-adopt pair"];
 }
 
 const ghFlip = (n) => {
