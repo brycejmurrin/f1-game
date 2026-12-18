@@ -176,6 +176,22 @@ test("CONTINUE skip clears celebration particles", () => {
   assert.equal(env.PodiumBeat.visible(), false);
 });
 
+test("idle podium reset leaves unrelated pool particles in place", () => {
+  const env = boot();
+  env.Particles.confetti(0, 0, 0, [[0.9, 0.1, 0.1]], 8);
+  const before = env.Particles.count();
+  assert.ok(before > 0);
+  const { api } = startPodium(env);
+  api.reset();
+  assert.equal(env.Particles.count(), 0, "reset after a live celebration still clears");
+
+  env.Particles.confetti(0, 0, 0, [[0.2, 0.8, 0.1]], 8);
+  const idle = env.Particles.count();
+  assert.ok(idle > 0);
+  api.reset();
+  assert.equal(env.Particles.count(), idle, "idle reset must not wipe the shared pool");
+});
+
 test("ceremony skip from podium clears celebration particles", () => {
   const env = boot();
   const results = { hidden: true, dataset: {} };

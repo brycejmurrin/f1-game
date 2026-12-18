@@ -81,11 +81,16 @@ const RacePodium = (function () {
       return best;
     }
     function stopCelebration() {
+      // Race start/finish/quit call RaceCeremony.resetLive() even when the
+      // podium never ran. Clearing the shared pool there would wipe tyre
+      // smoke and spray and rewrite the transition-order golden. Skip and
+      // CONTINUE still clear, because those paths stop a live celebration.
+      const had = celebLive;
       celebLive = false;
       celebAge = 0;
       celebShots = 0;
       celebPlan = null;
-      if (typeof Particles !== "undefined" && Particles.clear) Particles.clear();
+      if (had && typeof Particles !== "undefined" && Particles.clear) Particles.clear();
     }
     function startCelebration() {
       if (typeof Particles === "undefined" || !Particles.celebratePlan) return;
