@@ -57,6 +57,22 @@ if name=="subagentStop" or (not name and d.get("subagent_type") and str(d.get("s
 print("shell")
 ') || KIND=""
 if [ "$KIND" = "start" ]; then
+  DENY=$(printf '%s' "$RAW" | python3 -c '
+import json, os, re, sys
+d = json.load(sys.stdin)
+m = str(d.get("subagent_model") or "")
+t = str(d.get("subagent_type") or "")
+state = os.environ.get("APEX_STATE_DIR") or os.path.join(os.getcwd(), ".cursor/state")
+# bare grok-4.7 is NOT listed: launch-a-cloud-agent asks for model "grok-4.7" on pr-reviewer
+if re.search(r"(^|[^A-Za-z0-9])(sonnet|haiku|opus)([^A-Za-z0-9]|$)", m, re.I):
+    print("Invalid Cursor subagent model slug %s; omit model or use composer-2.5 / grok-4.7." % m)
+elif t in ("worker", "generalPurpose") and os.path.exists(os.path.join(state, "cursor-parent-guard-block")):
+    print("Parent hit a guard or ledger block; do not hand the edit to a writing child. Quote the refusal and stop.")
+')
+  if [ -n "$DENY" ]; then
+    python3 -c 'import json,sys; print(json.dumps({"permission":"deny","user_message":sys.argv[1]}))' "$DENY"
+    exit 2
+  fi
   mkdir -p "$(dirname "$MARKER")"
   printf '%s' "$RAW" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.stdout.write(str(d.get("subagent_id") or "subagent"))' > "$MARKER"
   echo '{"permission":"allow"}'
