@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1013,6 +1013,23 @@ test("CLI send: prints the resolved id, the call and the message; --json the sen
   assert.equal(rcJ, 0);
   assert.deepEqual(JSON.parse(outJ[0]), { session_id: "session_new222", message: "UNOWNED #8601 abc1234" });
   assert.equal(run(["orchestrator"])[0], 2, "no message is usage");
+  assert.equal(out[1], "= brief send session_new222 — session_old111 is a retired orchestrator; its successor (block at 2026-12-04T07:35:00Z) [source: board]; call send_message {session_id: \"session_new222\"} with the message below", "the send line names the source it used");
+});
+
+// Retro R10 A4 (#13426): a Board with no complete orchestrator record still resolves, through the one fallback.
+test("CLI send orchestrator: no complete record falls back to the newest block naming a session, and says so", () => {
+  const partial = (session, at) => `handoff\n\n\`\`\`orchestrator\nsession: ${session}\nat: ${at}\n\`\`\`\n`;
+  const text = [partial("session_old111", "2026-12-17T18:00:00Z"), partial("session_new222", "2026-12-17T18:30:00Z")].join("\n");
+  const run = (args) => { const out = []; const rc = main(["send", ...args, "--blocks", "b"], { log: (l) => out.push(l), read: () => text, api: () => { throw new Error("no network"); } }); return [rc, out]; };
+  const [rc, out] = run(["orchestrator", "UNOWNED #1 abc1234"]);
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out[0], "session_new222");
+  assert.equal(out[1], "= brief send session_new222 — the newest block naming a session (block at 2026-12-17T18:30:00Z); no complete orchestrator record routes for this account, so confirm the session is live (get_session) before send_message [source: fallback]; call send_message {session_id: \"session_new222\"} with the message below", "names the fallback source and the get_session check");
+  assert.deepEqual(JSON.parse(run(["orchestrator", "x", "--json"])[1][0]), { session_id: "session_new222", message: "x" }, "--json stays the send_message args alone");
+  assert.equal(fallbackOrchestrator([partial("session_a1b2c3", "not a time")]), null, "no timestamp: no fallback");
+  assert.equal(fallbackOrchestrator([partial("session_a1b2c3", "2026-12-17T18:00:00Z")], ["mallory"]), null, "an untrusted author never routes");
+  const empty = []; assert.equal(main(["send", "orchestrator", "x", "--blocks", "b"], { log: (l) => empty.push(l), read: () => "no blocks", api: () => { throw new Error("no network"); } }), 1);
+  assert.equal(empty[0], "= brief no-orchestrator — no ```orchestrator block with a session on #1780");
 });
 
 // #8584 B2 (the adoption line) and B3 (a count-first step outside js/).
@@ -1025,9 +1042,12 @@ test("B2: the CONTINUE brief prints the adoption line, and ADOPT_RE reads its PR
   const b = renderBrief({ ...CONT, head: "bf258191deadbeef" });
   const adopt = lineOf(b, "ADOPT:");
   assert.ok(adopt, "a CONTINUE PR brief carries an ADOPT: line");
+  // Retro R10 A1 (#13426): the line names the one adopt command and never tells the worker to hand-post the comment.
+  // Exact: it names `gh-body.mjs --adopt --pr 8526 --lease 4h`, re-reads a moved head (pr-line.mjs 8526), no "post exactly".
+  assert.equal(adopt, "ADOPT: unless the newest adoption comment on PR #8526 is already yours, run `node tools/ci/gh-body.mjs --adopt --pr 8526 --lease 4h` (off Claude add `--owner <host>:<id>`): it writes your lease, then posts the `adopts PR #8526 — <owner> head bf25819` comment itself; never hand-post that comment; a head other than bf25819 means the PR moved: re-read it with `node tools/ci/pr-line.mjs 8526`");
   const shown = /`(adopts PR [^`]+)`/.exec(adopt)[1];
-  assert.equal(shown, "adopts PR #8526 — <host>:<your session id> head bf25819");
-  const m = ADOPT_RE.exec(shown.replace("<host>:<your session id>", "cloud:session_01X"));
+  assert.equal(shown, "adopts PR #8526 — <owner> head bf25819");
+  const m = ADOPT_RE.exec(shown.replace("<owner>", "cloud:session_01X"));
   assert.deepEqual([m[1], m[2]], ["8526", "cloud:session_01X"]);
   assert.equal(lineOf(renderBrief(CONT), "ADOPT:").includes("head <head sha7>"), true, "no head in the spec: a placeholder");
   assert.equal(lineOf(renderBrief({ ...CONT, kind: "ISSUE" }), "ADOPT:"), undefined, "only a CONTINUE PR adopts");
@@ -1270,7 +1290,8 @@ test("render SYNC: steward line, ADOPT, STANDING and ESCALATE lines; sync-worker
   const { brief, launch } = splitLaunch(renderBrief(SYNC_SPEC));
   assert.equal(brief.split("\n")[1], `SYNC 9336 for the orchestrator (${ORCH_ADDRESS}). ${STEWARD_LINE}`);
   const adopt = lineOf(brief, "ADOPT:");
-  assert.equal(ADOPT_RE.exec(/`([^`]+)`/.exec(adopt)[1]) != null, true, "the adoption line is the shape ADOPT_RE reads");
+  assert.equal(adopt, "ADOPT: unless the newest adoption comment on PR #9336 is already yours, run `node tools/ci/sync-step.mjs --pr 9336 --adopt` (off Claude add `--owner <host>:<id>`): it writes your lease, then posts the `adopts PR #9336 — <owner> head abcdef1` comment itself; never hand-post that comment; a head other than abcdef1 means the PR moved: re-read it with `node tools/ci/pr-line.mjs 9336`", "names sync-step --adopt, never a hand-posted comment");
+  assert.equal(ADOPT_RE.exec(/`(adopts PR [^`]+)`/.exec(adopt)[1].replace("<owner>", "cloud:s1")) != null, true, "the adoption line is the shape ADOPT_RE reads");
   assert.equal(lineOf(brief, "STANDING:"), STANDING_LINE);
   assert.deepEqual(missing(STANDING_LINE, ["SYNC #<n>", "references/sync-worker.md"]), []);
   assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["opus: only for a hand-written conflict"]), []);
@@ -1301,11 +1322,11 @@ test("dup SYNC: any live sync worker is found by its tag, whatever PR it started
   assert.equal(runSync(["dup", "--sync", "x"])[0], 2);
 });
 
-test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>`; the ADOPT line is ADOPT_RE's shape", () => {
+test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>`; the ADOPT line names sync-step --adopt", () => {
   const m = syncMessage({ number: 9336, head: "abcdef1234", verdict: "conflict", branch: "claude/x" });
   const [first, second] = m.text.split("\n");
   assert.equal(first, "SYNC #9336 — head abcdef1 · needs-sync conflict · branch claude/x");
-  assert.ok(ADOPT_RE.exec(/`([^`]+)`/.exec(second)[1]), second);
+  assert.equal(second, `ADOPT: run \`node tools/ci/sync-step.mjs --pr 9336 --adopt\` (it posts the adoption and writes your lease unless the newest adoption is already yours; never hand-post it); then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #9336 <head7>\` or \`HANDBACK #9336 <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`, "names sync-step --adopt, never a hand-posted comment");
   assert.deepEqual(missing(second, ["UNOWNED #9336 <head7>", "HANDBACK #9336 <why>"]), []);
   for (const v of SYNC_VERDICTS) assert.ok(syncMessage({ number: 1, head: "abcdef1", verdict: v }).text, v);
   const errs = [...["tip-red", "no", undefined].map((v) => [syncMessage({ number: 1, head: "abcdef1", verdict: v }).error, "--verdict"]),
