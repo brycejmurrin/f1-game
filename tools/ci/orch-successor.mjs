@@ -70,7 +70,8 @@ export function successorPrompt({ kv = {}, block = null, handoffUrl = "", grants
 }
 
 const USAGE = "usage: node tools/ci/orch-successor.mjs [--handoff <comment url>] [--offline <board comments.json>] [--json]\n" +
-  "  prints the standard successor prompt from the newest ```orchestrator block on #" + BOARD_ISSUE + ". Exit 0, 2 usage, 3 read failed or no block.";
+  "  prints the standard successor prompt from the newest ```orchestrator block on #" + BOARD_ISSUE + ". Exit 0, 2 usage, 3 read failed or no block.\n" +
+  "  --json keys: { kv, handoffUrl, prompt }";
 
 export function main(argv, { log = console.log, warn = console.error, get, env = process.env, now = Date.now() } = {}) {
   let code = 0;
