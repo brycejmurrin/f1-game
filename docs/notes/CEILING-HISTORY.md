@@ -1,5 +1,14 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #13369 (cursor/settings-export-excluded-13355): #13355 EXCLUDED progress clause names time-trial and LEARN medals
+
+`(tree) assertPins` 8818 → **8820** (+2). Deliberate raise past the absorb: two `assert.match` pins on `file.excluded` for time-trial and LEARN medals in `#5992` settings-export coverage.
+`(tree) assertPinsAll` 11439 → **11441** (+2). Deliberate raise past the absorb: same `#13355` excluded-text assertions in `settings-export.test.mjs`.
+Fragment: `ratchets.d/cursor--settings-export-excluded-13355.json`.
+## 2026-12-17 — #12725 (cursor/cockpit-eager-bytes-12725): pay back #12672 F1 glove and class-wiring eager bytes
+
+`(tree) eagerCodeBytes` 4119731 → **4117966** (−1765). The F2/F3 cockpit-wheel state machine left `js/car/cockpit-rig.js` for `js/camera/cockpit-class.js` (LAZY_CAM_EDITOR, off the boot wall) and loads on the first class-wheel draw. The garage installer's argument object moved into `car-studio/garage.mjs` `installFrom`, and the first-person class body draw moved into `car-studio/race.mjs` `occupy`. The F1 glove builder stays on the eager wheel and shares `_W_GLOVE`. The pre-#12672 ceiling 4098810 sits under later merged raises; this row lowers the tip by the payback, which clears the +1756 this issue owes.
+Fragment: `ratchets.d/cursor--cockpit-eager-bytes-12725.json`.
 ## 2026-12-17 — PR #<n> (cursor/helmet-hud-readable-floor-13147): #13147 helmet all-on rel and announce readable floor
 
 `css/hud.css codeLines` 2377 → **2378** (+1). Deliberate raise past the absorb: optional readouts join the top zoom band before `--fs-micro` floors, and `#announce` gains an `--fs-3` painted-size floor for capped `--hud-z-top`.
@@ -4595,6 +4604,11 @@ Fragment: `ratchets.d/codex--class-studio.json`.
 
 `(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
 
+## 2026-12-17 — PR #13397 (cursor/queue-depth-serial-gets-13118): Refs #13118 — parallel queue-depth job GETs and --interval guard
+
+`(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: one behaviour test for `REQUEST_CONCURRENCY` batch waves in `tests/unit/queue-depth.test.mjs` (#13118).
+`(tree) assertPinsAll` 11440 → **11441** (+1). The same test file’s CLI and batching cases.
+Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 ## 2026-12-17 — PR #13396 (cursor/check-status-hints-13040): Refs #13040 check-status output fixes
 
 `(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: unit cases for merged PR push hint, `pr.head.ref` on the PR line, and `liveVerdict` shallow compare fallback in `tests/unit/check-status.test.mjs`.
