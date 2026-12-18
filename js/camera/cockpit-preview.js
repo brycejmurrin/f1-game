@@ -13,7 +13,7 @@ const CockpitPreview = (function () {
     const finish = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.view(car.livery) : null;
     return Object.assign({}, car, { cockpitLivery: finish ? finish.livery : car.livery, cockpitHalo: finish && finish.halo, wheelFinish: finish ? finish.wheel : "carbon", angle, body: CockpitOpts.body(), interior: CockpitOpts.interior(),
       wheel: CockpitOpts.wheel(), wheelProfile: CockpitOpts.wheelProfile ? CockpitOpts.wheelProfile() : null,
-      seat: CockpitOpts.seat(), halo: CockpitOpts.haloSize(),
+      seat: CockpitOpts.seat(), halo: CockpitOpts.haloSize(), pillar: CockpitOpts.pillar ? CockpitOpts.pillar() : "centre",
       layout: CockpitOpts.layout() });
   }
   function mount(host) {
@@ -107,12 +107,12 @@ const CockpitPreview = (function () {
       if (!state || disposed) return;
       GLX.resize(); const s = state, lay = s.layout;
       const liv = s.cockpitLivery || s.livery;
-      const key = JSON.stringify([s.body,s.halo,s.teamId,liv,s.parts,s.cockpitHalo]);
+      const key = JSON.stringify([s.body,s.halo,s.pillar,s.teamId,liv,s.parts,s.cockpitHalo]);
       if (key !== bodyKey) {
         if (body) GLX.freeMesh(body);
         for (const mesh of tyres) GLX.freeMesh(mesh);
         body = GLX.createMesh(Car3D.build(liv.c1,liv.c2,{ cockpitHalo:s.cockpitHalo,cockpit:true,noDriver:true,noWheels:true,
-          cockpitBody:s.body,halo:s.halo,teamId:s.teamId,livery:liv,parts:s.parts })); bodyKey = key;
+          cockpitBody:s.body,halo:s.halo,pillar:s.pillar,teamId:s.teamId,livery:liv,parts:s.parts })); bodyKey = key;
         const p=s.parts || {}, visual=p._visual || {}, tyre=visual.tyres, brake=visual.brakes;
         const wt=CarWheels.tints(s.livery);
         const layers=Car3D.buildWheelLayers(.32,tyre && tyre.band || Car3D.TYRE_BAND[p.tyres || 1],
