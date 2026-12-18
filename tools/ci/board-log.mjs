@@ -5,6 +5,12 @@
 // @skill dispatcher
 //
 //   node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
+//   node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--dry-run]   (or --session <session_…>)
+//
+// `--fleet` (retro R10 B1, #13426): rewrite the live block's `sentinel:` or `shepherd:` line to name the live fleet
+// session (a block without the line gets one, before `predecessor:`, else `at:`; a shepherd's legacy `reviewer:` line
+// is rewritten as `shepherd:`). A fleet session's STOP AT rotates it every few hours, and the block's line went stale
+// (shepherd 4 named while 6 ran), so each rotation's successor runs this once. The same id already there: unchanged.
 //
 // The live Board block is the newest ```orchestrator block on #1780 (latest `at:`, ties to the later one, the rule
 // brief.mjs and child-health read it by). A launch row is one `; `-separated entry on its `models:` line
@@ -21,6 +27,8 @@ import { BOARD } from "./prepush-live-run.mjs";
 import { parseOrchestratorBlocks, newestBlock, blockScope, scopeBlocks } from "./lib/roles.mjs";
 
 const USAGE = `usage: node tools/ci/board-log.mjs --launch <n|slug> --model <m> --session <session_…> [--why "<text>"] [--dry-run]
+       node tools/ci/board-log.mjs --fleet sentinel|shepherd <session_…> [--dry-run]
+  --fleet rewrites the newest block's sentinel: or shepherd: line to that session (one PATCH; the same id: nothing written).
   Appends "#<n> <model> — <why> (<session>)" to the models: line of the newest \`\`\`orchestrator block on #${BOARD}
   and PATCHes that comment. The same launch and session already there: nothing is written.`;
 
@@ -33,19 +41,29 @@ const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 const MODEL_RE = /^[a-z][a-z0-9.-]*$/i;
 
 /** Parse argv (space or `=` form). Returns { launch, model, session, why, dryRun } or { error }. Pure. */
+export const FLEET_ROLES = Object.freeze(["sentinel", "shepherd"]);
 export function parseArgs(argv) {
   const o = { dryRun: false };
-  const keys = { "--launch": "launch", "--model": "model", "--session": "session", "--why": "why" };
+  const keys = { "--launch": "launch", "--model": "model", "--session": "session", "--why": "why", "--fleet": "fleet" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") { o.dryRun = true; continue; }
     if (a === "-h" || a === "--help") return { help: true };
+    // `--fleet <role> <session_…>`: the session may follow the role as a bare argument.
+    if (o.fleet && !o.session && !a.startsWith("--")) { o.session = a.trim(); continue; }
     const eq = a.indexOf("=");
     const name = eq > 0 ? a.slice(0, eq) : a;
     if (!(name in keys)) return { error: `unknown argument ${a}` };
     const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
     if (v === undefined || (eq < 0 && v.startsWith("--"))) return { error: `${name} takes a value` };
     o[keys[name]] = v.trim();
+  }
+  if (o.fleet !== undefined) {
+    if (!FLEET_ROLES.includes(o.fleet)) return { error: `--fleet "${o.fleet}" is not ${FLEET_ROLES.join(" or ")}` };
+    if (o.launch || o.model || o.why) return { error: "--fleet takes no --launch, --model or --why" };
+    if (!o.session) return { error: "--fleet needs a session_… id" };
+    if (!SESSION_RE.test(o.session)) return { error: `session "${o.session}" is not a session_… id` };
+    return o;
   }
   for (const k of ["launch", "model", "session"]) if (!o[k]) return { error: `--${k} is required` };
   if (!SESSION_RE.test(o.session)) return { error: `--session "${o.session}" is not a session_… id` };
@@ -86,6 +104,28 @@ export function appendToBlock(blockText, args) {
   if (at < 0) at = lines.findIndex((l) => /^\s*at\s*:/.test(l));
   if (at < 0) at = lines.length - (lines.at(-1) === "" ? 1 : 0);
   lines.splice(at, 0, `models: ${row}`);
+  return { text: lines.join("\n"), changed: true };
+}
+
+/** The block's text with its `<fleet>:` line naming `session` (retro R10 B1): an existing line (for the shepherd, a
+ *  legacy `reviewer:` line too) is rewritten, else one is placed before predecessor:/at:. Returns { text, changed }.
+ *  Pure. */
+export function setFleetLine(blockText, { fleet, session }) {
+  const lines = blockText.split("\n");
+  const keys = fleet === "shepherd" ? ["shepherd", "reviewer"] : [fleet];
+  const i = lines.findIndex((l) => keys.some((k) => new RegExp(`^\\s*${k}\\s*:`).test(l)));
+  const line = `${fleet}: ${session}`;
+  if (i >= 0) {
+    // The same id under the same key (a trailing note such as `(shepherd 6)` too) is already right.
+    const cur = /\bsession_[A-Za-z0-9]+\b/.exec(lines[i])?.[0];
+    if (cur === session && new RegExp(`^\\s*${fleet}\\s*:`).test(lines[i])) return { text: blockText, changed: false };
+    lines[i] = line;
+    return { text: lines.join("\n"), changed: true };
+  }
+  let at = lines.findIndex((l) => /^\s*predecessor\s*:/.test(l));
+  if (at < 0) at = lines.findIndex((l) => /^\s*at\s*:/.test(l));
+  if (at < 0) at = lines.length - (lines.at(-1) === "" ? 1 : 0);
+  lines.splice(at, 0, line);
   return { text: lines.join("\n"), changed: true };
 }
 
@@ -167,7 +207,8 @@ export function plan(comments, args, scope = null) {
   if (live.error) return live;
   // #13084 m3: edit the block LF-normalised, then restore its CRLF; the body outside the block is spliced untouched.
   const crlf = live.inner.includes("\r\n");
-  const { text: lf, changed } = appendToBlock(crlf ? live.inner.replace(/\r\n/g, "\n") : live.inner, args);
+  const inner = crlf ? live.inner.replace(/\r\n/g, "\n") : live.inner;
+  const { text: lf, changed } = args.fleet ? setFleetLine(inner, args) : appendToBlock(inner, args);
   const text = crlf ? lf.replace(/\r?\n/g, "\r\n") : lf;
   const body = live.comment.body.slice(0, live.start) + text + live.comment.body.slice(live.end);
   return { body, changed, commentId: live.comment.id, original: live.comment.body, session: live.block.session };
@@ -179,6 +220,7 @@ export function plan(comments, args, scope = null) {
 export function readbackHasRow(body, args, scope = null) {
   const live = liveBlock([{ id: 0, body: String(body ?? "").replace(/\r\n/g, "\n") }], scope);
   if (live.error) return false;
+  if (args.fleet) return live.block[args.fleet] === args.session;
   const line = live.inner.split("\n").find((l) => /^\s*models\s*:/.test(l));
   if (!line) return false;
   const entries = line.replace(/^\s*models\s*:\s*/, "").trim().split(/\s*;\s*/).filter(Boolean);
@@ -194,9 +236,10 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   if (board.error) { log(`board-log: ${board.error}`); return 3; }
   const p = plan(board.comments, args, scope);
   if (p.error) { log(`board-log: ${p.error}`); return 1; }
-  const row = launchRow(args);
-  if (!p.changed) { log(`= board-log unchanged — ${launchLabel(args.launch)} (${args.session}) already on the block of ${p.session}`); return 0; }
-  if (args.dryRun) { log(`= board-log dry-run — would append to comment ${p.commentId}: ${row}`); return 0; }
+  const row = args.fleet ? `${args.fleet}: ${args.session}` : launchRow(args);
+  const what = args.fleet ? `${args.fleet}: ${args.session}` : `${launchLabel(args.launch)} (${args.session})`;
+  if (!p.changed) { log(`= board-log unchanged — ${what} already on the block of ${p.session}`); return 0; }
+  if (args.dryRun) { log(`= board-log dry-run — would ${args.fleet ? "set on" : "append to"} comment ${p.commentId}: ${row}`); return 0; }
   const cur = api(`issues/comments/${p.commentId}`);
   if (cur.error) { log(`board-log: re-reading comment ${p.commentId}: ${cur.error}`); return 3; }
   if (String(cur.json?.body ?? "") !== p.original) {
@@ -207,10 +250,10 @@ export function main(argv, { api = githubApi, log = console.log, env = process.e
   if (w.error) log(`board-log: PATCH comment ${p.commentId}: ${w.error}${w.message ? `: ${w.message}` : ""}; reading back`);
   const back = api(`issues/comments/${p.commentId}`);
   if (back.error || !readbackHasRow(back.json?.body, args, scope)) {
-    log(`board-log: readback of comment ${p.commentId} does not show the row; nothing confirmed`);
+    log(`board-log: readback of comment ${p.commentId} does not show ${args.fleet ? "the line" : "the row"}; nothing confirmed`);
     return 3;
   }
-  log(`= board-log appended — ${row} (comment ${p.commentId})`);
+  log(`= board-log ${args.fleet ? "set" : "appended"} — ${row} (comment ${p.commentId})`);
   return 0;
 }
 

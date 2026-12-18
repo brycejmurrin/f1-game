@@ -230,7 +230,9 @@ publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci
 for Bryce still goes through AskUserQuestion or the Needs comment. Its top is the status card (#13328): `TRAIN`,
 `BLOCKER`, `NEXT · asks N`, any input older than 40 min marked red; Bryce's `/train` reads the same lines
 ([`commands.md`](commands.md)). State-change pushes (D-091) point him at it: [`commands.md`](commands.md)
-§State-change pushes is their rule.
+§State-change pushes is their rule. When the Artifact `read` or publish says the artifact
+was deleted (retro R10 B9), publish a new one ONCE (no `url`), record its URL in the next ```orchestrator block's
+`status:` line and the playbook mirror, and publish to that URL from then on; never a second new artifact per cycle.
 
 ## Durable state
 
@@ -259,6 +261,15 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   plus a copy-paste recommendation (the exact `decision:` line or text to paste); anything he must type into ANOTHER
   session, that session's claude.ai/code link plus a fenced copy-paste block holding the exact text. Never ask him to
   find an item or compose the text himself.
+- **Never ask Bryce** (retro R10 B3) for what a grant, a rule or the tools already decide: a launch, archive, nudge
+  or relaunch; a `CONTINUE PR`; a ROUTINE `config-ok` after reading the diff; a zero-failure re-run or a logged
+  `stale=true` dispatch; a `needs-decision` the standing grant covers (§Decisions); a routine's re-creation; status
+  ("is it green?"). Those are acts, reported after. Only the D-076 list reaches him: `hold`, merges, PROTECTED
+  `config-ok`, secrets, device acts, ratchet raises over budget.
+- **Grants carry forward:** each standing grant from Bryce is one `grants:` entry in the ```orchestrator block,
+  quoted with its time (`grants: "push-and-go on A rows" 2026-12-18T01:01Z, …` or `grants: none`). A successor
+  inherits the predecessor block's `grants:` line unchanged and acts under it without re-asking; a grant ends only
+  when Bryce narrows or lifts it (his `decision:` or chat), and the next block drops it.
 - **Open-asks ledger** (#12324): every ask still open for Bryce is one `asks:` entry in the ```orchestrator block
   (`asks: #11148 config-ok, #12001 decision` or `asks: none`), each item's link and paste-ready text living on its
   Needs line. An item leaves the ledger only when his answer is read back on GitHub (the label, the `decision:`
