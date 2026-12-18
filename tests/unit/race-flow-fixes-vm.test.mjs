@@ -77,7 +77,7 @@ const pool = new Map();
 // may appear later only AT ITS SHIPPED DEFAULT (SettingsExport.SPEC def — a mirror of an unchanged in-memory value);
 // any other settings change is a leak the guard fails.
 const RECORDS = ["lastSession", "incidentLog", "season", "onboarded", "onboardRaces", "onboardRaceBase", "pitTaught",
-  "badges", "crewVisit", "gfxBootBound"].map((k) => "apex26." + k);
+  "badges", "licence.v1", "crewVisit", "gfxBootBound"].map((k) => "apex26." + k);
 const GUARD_IDS = ["overlay", "hud", "lights", "loading", "announce", "pausemenu", "pmsettings", "standings", "howtoplay",
   "track-detail", "quali", "results", "race-settings", "carsetup", "lighting", "pausebtn"];
 const GUARD_MODULES = ["GameAudio", "RaceEntryProfile", "GLX", "PerfGov", "Input", "PedalTravel", "TouchButtonActions"];

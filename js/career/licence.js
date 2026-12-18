@@ -255,7 +255,9 @@ const DriverLicence = (function () {
     const blob = readSave(s);
     const raw = readKey(s, KEY, null);
     const ts = Number.isFinite(now) && now > 0 ? now : Date.now();
-    let dirty = !raw || raw.v !== 1;
+    // No blob and nothing earned: write nothing. A rookie's title paint must not bump G.store.rev (the HUD's
+    // team-colour memo key; tests/unit/car-fields-lifetimes-vm.test.mjs pins every car field) or seed a save row.
+    let dirty = !!raw && raw.v !== 1;
     const rank = TIERS.indexOf(snap.tier);
     for (const id of TIERS) {
       if (id === "rookie") continue;

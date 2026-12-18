@@ -156,6 +156,14 @@ test("SaveMigrate.migrateLicence fills a missing or corrupt blob and keeps valid
   if (snap.tier !== "rookie") assert.ok(after.stamped.club === 7 || after.stamped.club === 99);
 });
 
+test("DriverLicence.stamp writes nothing for a rookie with no blob (no G.store.rev bump at title paint)", () => {
+  const { L, store } = load();
+  const snap = L.snapshot(store);
+  assert.equal(snap.tier, "rookie");
+  L.stamp(store, snap, 99);
+  assert.equal(store.get("licence.v1", null), null);
+});
+
 test("DriverLicence exports the cabinet open, title chip, and share helpers", () => {
   const { L } = load();
   assert.equal(typeof L.openCabinet, "function");

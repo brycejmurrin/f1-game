@@ -989,6 +989,7 @@ let _winsCacheRef = null, _winsCacheN = -1, _winsCacheV = 0;
 // re-derived on EVERY garage frame; they only move with a save write (store.rev),
 // a different career/results array, a new result or history row, or a round.
 let _cmRev = -1, _cmC = null, _cmN = -1, _cmH = -1, _cmRound = -1, _cmSponsor = null, _cmAch = null;
+let _licRev = -1, _licV = 0;   // DriverLicence.extraTrophies, keyed on G.store.rev
 function garageCtx(asSetup = false) {
   const c = Career.inCareer() ? Career.data() : null, h = home.active && !asSetup;
   const t = c ? (Career.calendar ? Career.calendar() : Tracks.SEASON)[c.season.round % (Career.calendar ? Career.calendar() : Tracks.SEASON).length]
@@ -1023,8 +1024,10 @@ function garageCtx(asSetup = false) {
   } else {
     ctx.wins = 0; ctx.last = null; ctx.sponsor = null; ctx.career = false; ctx.round = 0;
   }
-  ctx.licenceTrophies = 0;
-  try { ctx.licenceTrophies = DriverLicence.extraTrophies() | 0; } catch (_) { /* LAZY_CAREER */ }
+  if (G.store.rev !== _licRev) {   // a full licence snapshot reads five save rows: once per store write, not per frame
+    try { _licV = DriverLicence.extraTrophies() | 0; _licRev = G.store.rev; } catch (_) { _licV = 0; /* LAZY_CAREER */ }
+  }
+  ctx.licenceTrophies = _licV;
   ctx.spin = setupPreviewSpin;
   ctx.achievements = c ? _cmAch : typeof CareerExperience !== "undefined" ? CareerExperience.garageMetadata() : null;
   ctx.sceneNow = asSetup ? ambientClock.value : garageNow();
