@@ -73,7 +73,8 @@ GUARD_ROOTS = [".claude/hooks/", ".claude/settings.json", ".githooks/", "tools/h
 # Retro 2026-12-17 A-R8/B-R3/C-R4: refused calls were re-sent verbatim, or re-worded to the same effect. Every refusal
 # says so. A hook sees only its own refusals, never a classifier's, so it keeps no denial state of its own.
 FINAL = (" This refusal is final for this command: do not resend it, verbatim or re-worded to the same effect. Take the "
-         "route named above, or report the refusal (skill steward references/denials.md).")
+         "route named above (per-shape routes: steward references/vendors.md §Hook refusals), or report the refusal "
+         "(skill steward references/denials.md).")
 
 
 def refuse(msg, final=True):

@@ -918,7 +918,8 @@ test("#12072: needsOrchRow settles a label-only request on any later orchestrato
   const ack = C(7713455329, "2026-12-14T20:49:50Z", "orchestrator-ack: needs-orchestrator received. I've read the diff at 377048418.");
   const row = needsOrchRow(pr, [ack], NOW);
   assert.deepEqual([row.state, row.pending], ["acked", []]);
-  assert.equal(needsOrchLines([row])[0], "NEEDS-ORCH #12065 47m acked (PR) — ready-gate: hasLand");
+  // R10 E2 (#13426): an acked item that keeps the label folds into one line naming the label to drop.
+  assert.deepEqual(needsOrchLines([row]), ["NEEDS-ORCH acked, still labelled: #12065 → remove needs-orchestrator (one DELETE each)"]);
   assert.equal(needsOrchRow(pr, [], NOW).state, "STALE", "no ack at all: still the item's creation, 47 min old");
   assert.equal(needsOrchRow(pr, [C(1, "2026-12-14T20:50:00Z", "orchestrator: FYI, looking")], NOW).state, "STALE", "a plain orchestrator: note is no ack");
   assert.equal(needsOrchRow(pr, [C(2, "2026-12-14T20:00:00Z", "orchestrator-ack: 1")], NOW).state, "STALE", "an ack older than the item settles nothing");
