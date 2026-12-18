@@ -3,8 +3,9 @@
  * During an immersive session the race HUD is painted onto a canvas and drawn
  * as two scene quads (steering-wheel display and one dash plate). No WebXR
  * Layers API: createTexMesh + drawDecal, same path as car decals. The comfort
- * vignette is a camera-local edge darkening driven by longitudinal deceleration
- * and yaw rate; OFF until SETTINGS › VR COMFORT VIGNETTE is ON.
+ * vignette is a head-locked quad (XrBoot.headView: the first eye's pose) driven
+ * by longitudinal deceleration and yaw rate; OFF until SETTINGS › VR COMFORT
+ * VIGNETTE is ON.
  */
 "use strict";
 
@@ -21,6 +22,7 @@ const XrHud = (function () {
   let _prevSpeed = null;
   const _dashM = M4.ident();
   const _vigM = M4.ident();
+  const VIG_Z = 0.16;        // metres ahead of the eye (view space looks down -Z)
 
   const clamp = M4.clamp;
   // Default FWD-seat layout (CockpitOpts.layout): dash plate is wheel-local on the
@@ -40,10 +42,6 @@ const XrHud = (function () {
   function dashOffset(lay) {
     const s = Number.isFinite(lay.wheelS) ? lay.wheelS : 0.80;
     return { x: 0, y: lay.wheelY + 0.075 * s, z: lay.wheelZ + 0.30 * s };
-  }
-
-  function vigOffset(lay) {
-    return { x: 0, y: lay.eyeU, z: lay.eyeF + 0.16 };
   }
 
   function smooth01(t) {
@@ -176,10 +174,11 @@ const XrHud = (function () {
     ctx.fillRect(0, 0, VIG_W, VIG_H);
   }
 
-  function quadMesh(hw, hh, z) {
+  function quadMesh(hw, hh, z, nz) {
+    nz = nz || -1;
     return {
       pos: [-hw, -hh, z, hw, -hh, z, hw, hh, z, -hw, hh, z],
-      nrm: [0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1],
+      nrm: [0, 0, nz, 0, 0, nz, 0, 0, nz, 0, 0, nz],
       uv: [0, 1, 1, 1, 1, 0, 0, 0],
       idx: [0, 1, 2, 0, 2, 3],
     };
@@ -204,7 +203,8 @@ const XrHud = (function () {
     }
     if (!_hudMeshWheel) _hudMeshWheel = gfx.createTexMesh(quadMesh(0.056, 0.034, -0.036));
     if (!_hudMeshDash) _hudMeshDash = gfx.createTexMesh(quadMesh(0.11, 0.038, 0));
-    if (!_vigMesh) _vigMesh = gfx.createTexMesh(quadMesh(0.55, 0.40, 0));
+    // Head-locked, facing the eye (+Z in view space); sized past the FOV at VIG_Z.
+    if (!_vigMesh) _vigMesh = gfx.createTexMesh(quadMesh(0.26, 0.22, -VIG_Z, 1));
     return !!(_hudCtx && _hudMeshWheel && _hudMeshDash);
   }
 
@@ -252,13 +252,22 @@ const XrHud = (function () {
     return out;
   }
 
+  /** World-from-head into `out` (the inverse of a rigid view matrix); false without one. */
+  function headPoseTo(out) {
+    const view = XrBoot.headView && XrBoot.headView();   // XrRig loads first (LAZY_XR order)
+    if (!view) return false;
+    XrRig.invertRigidTo(out, view);
+    return true;
+  }
+
   /**
    * Draw the cockpit HUD + optional vignette. No-ops unless an XR session is
    * presenting. `dashMat` is the cockpit viewmodel matrix; `wheelMat` is the
-   * rolled wheel matrix. Works without the Layers API.
+   * rolled wheel matrix, or null when the frame drew no wheel (car-studio model,
+   * wheel NONE): then only the dash plate shows. Works without the Layers API.
    */
   function drawCockpit(gfx, c, dashMat, wheelMat, dt, G) {
-    if (!presenting()) return false;
+    if (!presenting()) { _prevSpeed = null; return false; }
     if (!ensureGpu(gfx)) return false;
     const snap = snapshotFromCar(c, dt || 0, G);
     const data = mapHud(snap);
@@ -288,9 +297,7 @@ const XrHud = (function () {
       _vigTex = upload(gfx, _vigTex, _vigCv);
       _vigKey = vigKey;
     }
-    if (vigAmt > 0.01 && _vigTex && dashMat && _vigMesh && _vigM) {
-      const v = vigOffset(lay);
-      placeOffset(_vigM, dashMat, v.x, v.y, v.z);
+    if (vigAmt > 0.01 && _vigTex && _vigMesh && headPoseTo(_vigM)) {
       gfx.drawDecal(_vigMesh, _vigM, _vigTex, { glow: 0 });
     }
     return true;
@@ -305,7 +312,7 @@ const XrHud = (function () {
   return {
     mapHud, vignetteIntensity, presenting, vignetteOn, drawCockpit, reset,
     _test: Object.freeze({
-      paintHud, paintVignette, snapshotFromCar, cockpitLayout, dashOffset, vigOffset,
+      paintHud, paintVignette, snapshotFromCar, cockpitLayout, dashOffset, headPoseTo,
       VIG_MAX, DECEL_FULL, YAW_FULL,
     }),
   };

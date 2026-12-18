@@ -1576,14 +1576,13 @@ const CarDraw = (function () {
         if (CockpitOpts.wheelHasScreen(ws)) V.gfx.draw(getLedStrip(0, ws), _rigWarmBase, _rigFx);
       });
     }
-    function drawXrCockpitHud(c, dashMat, wheelMat, dt) {
-      if (typeof XrHud !== "undefined" && XrHud.drawCockpit && typeof XrBoot !== "undefined" && XrBoot.comfort())
-        XrHud.drawCockpit(V.gfx, c, dashMat, wheelMat, dt, G);
-    }
+    // XR HUD: wheel plate only when this frame rolled a wheel (_rigWhl); model path, NONE: null.
+    let _rigWhl = false;
     function drawCockpitRigHud(c, base, dt, paint) {
-      _rigB.set(base);
+      _rigWhl = false;
       const out = drawCockpitRig(c, base, dt, paint);
-      drawXrCockpitHud(c, base, _rigB, dt);
+      if (typeof XrHud !== "undefined" && typeof XrBoot !== "undefined" && XrBoot.comfort())
+        XrHud.drawCockpit(V.gfx, c, base, _rigWhl ? _rigB : null, dt, G);
       return out;
     }
     function drawCockpitRig(c, base, dt, paint) {
@@ -1594,9 +1593,7 @@ const CarDraw = (function () {
       const nite = G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track.def.night);
       _cockpitOpts.emissive = nite ? 0.20 : 0.14;
       const opt = _cockpitOpts;
-      if (model) {
-        return model.occupy(V.gfx, c, base, dt, paint, opt, deps.resolveLivery(c.team), getCockpitCabin, (fit, mirror) => drawMirrorLens(c, fit, nite, mirror));
-      }
+      if (model) return model.occupy(V.gfx, c, base, dt, paint, opt, deps.resolveLivery(c.team), getCockpitCabin, (fit, mirror) => drawMirrorLens(c, fit, nite, mirror));
       // The actual car around you: body (minus helmet) with the real paint, plus
       // the steering/spinning FRONT wheels (the rears sit right beside the camera
       // in the wide FOV and blob the bottom corners — skipped). Nudged 0.30 m
@@ -1643,7 +1640,6 @@ const CarDraw = (function () {
       if (wheelStyle === "none") {
         M4.mulTo(_rigA, base, _rigT);
         V.gfx.draw(getCockpitDash(), _rigA, opt);
-        _rigB.set(_rigA);
         return;
       }
       // Roll the wheel about the (car-local) column axis by the smoothed steering —
@@ -1658,6 +1654,7 @@ const CarDraw = (function () {
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
+      _rigWhl = true;
       // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999. Digits by arithmetic (#5057).
       const dash = G.dashKph(c.speed || 0);
       const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)

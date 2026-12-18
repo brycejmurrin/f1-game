@@ -36,6 +36,7 @@ function bootHud(lsSeed, opts) {
   seedLog(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(read("js/xr/xr-plan.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-plan.js") });
+  vm.runInContext(read("js/xr/xr-rig.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-rig.js") });
   vm.runInContext(read("js/xr/xr-opts.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-opts.js") });
   vm.runInContext(read("js/xr/xr-hud.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-hud.js") });
   ctx.XrBoot = { comfort: () => false };
@@ -95,28 +96,57 @@ test("XR-only activation: drawCockpit is a no-op unless presenting", () => {
   assert.equal(ctx.XrHud.drawCockpit(gfx, { gear: 4, speed: 40 }, ctx.M4.ident(), ctx.M4.ident(), 0.016, { cars: [{}, {}] }), false);
 });
 
-test("XR presenting draws wheel and dash HUD on the cockpit, vignette at the eye", () => {
+test("XR presenting draws wheel and dash HUD on the cockpit, vignette head-locked", () => {
   const { ctx } = bootHud({}, { canvas: true });
-  const mats = [];
+  const draws = [];
   const gfx = {
-    createTexMesh() { return { id: "m" }; },
+    createTexMesh(m) { return { z: m.pos[2], nz: m.nrm[2] }; },
     createTexture() { return { id: "t" }; },
-    drawDecal(_mesh, mat) { mats.push({ y: mat[13], z: mat[14] }); },
+    drawDecal(mesh, mat) { draws.push({ mesh, x: mat[12], y: mat[13], z: mat[14] }); },
   };
-  ctx.XrBoot = { comfort: () => true };
+  // Head 1.2 m up, 3 m along +X: view = inverse of that translation.
+  const view = ctx.M4.ident(); view[12] = -3; view[13] = -1.2;
+  ctx.XrBoot = { comfort: () => true, headView: () => view };
   ctx.XROpts._test.setComfortVignette(true);
   const ident = ctx.M4.ident();
   assert.equal(ctx.XrHud.drawCockpit(gfx, { gear: 4, speed: 40, yawRateCur: 1.2 }, ident, ident, 0.016, { cars: [{}, {}] }), true);
-  assert.ok(mats.length >= 2, "wheel + dash HUD");
   const lay = ctx.XrHud._test.cockpitLayout();
   const dash = ctx.XrHud._test.dashOffset(lay);
-  const vig = ctx.XrHud._test.vigOffset(lay);
   assert.ok(dash.y > 0.6, "dash HUD sits on the bulkhead, not the tub floor");
-  assert.ok(vig.y > 0.7, "vignette sits at eye height");
-  const dashDraw = mats.find((m) => Math.abs(m.y - dash.y) < 1e-6 && Math.abs(m.z - dash.z) < 1e-6);
-  const vigDraw = mats.find((m) => Math.abs(m.y - vig.y) < 1e-6 && Math.abs(m.z - vig.z) < 1e-6);
-  assert.ok(dashDraw, "dash decal uses cockpit dash offset");
-  assert.ok(vigDraw, "vignette decal uses eye offset");
+  assert.ok(draws.find((d) => Math.abs(d.y - dash.y) < 1e-6 && Math.abs(d.z - dash.z) < 1e-6), "dash decal uses cockpit dash offset");
+  const vig = draws.find((d) => d.mesh.nz === 1);
+  assert.ok(vig, "vignette drawn while braking/yawing with the toggle ON");
+  assert.ok(vig.mesh.z < 0, "vignette quad sits ahead of the eye (view looks down -Z)");
+  assert.ok(Math.abs(vig.x - 3) < 1e-5 && Math.abs(vig.y - 1.2) < 1e-5 && Math.abs(vig.z) < 1e-5, "vignette rides the head pose, not the car");
+  assert.equal(draws.length, 3, "wheel + dash + vignette");
+});
+
+test("no wheel matrix (car-studio model, wheel NONE): dash plate only; no head pose: no vignette", () => {
+  const { ctx } = bootHud({}, { canvas: true });
+  const draws = [];
+  const gfx = {
+    createTexMesh(m) { return { z: m.pos[2], nz: m.nrm[2] }; },
+    createTexture() { return { id: "t" }; },
+    drawDecal(mesh) { draws.push(mesh); },
+  };
+  ctx.XrBoot = { comfort: () => true, headView: () => null };
+  ctx.XROpts._test.setComfortVignette(true);
+  assert.equal(ctx.XrHud.drawCockpit(gfx, { gear: 4, speed: 40, yawRateCur: 1.2 }, ctx.M4.ident(), null, 0.016, { cars: [{}, {}] }), true);
+  assert.equal(draws.length, 1, "dash plate only");
+  assert.equal(draws[0].z, 0, "the dash mesh, not the wheel (-0.036) or vignette quad");
+});
+
+test("leaving XR drops the speed history so re-entry cannot flash a braking vignette", () => {
+  const { ctx } = bootHud({}, { canvas: true });
+  ctx.XrHud.drawCockpit(null, { speed: 80 }, null, null, 0.016, {});
+  let presenting = true;
+  ctx.XrBoot = { comfort: () => presenting, headView: () => null };
+  const snap = ctx.XrHud._test.snapshotFromCar;
+  snap({ speed: 80 }, 0.016, {});
+  presenting = false;
+  ctx.XrHud.drawCockpit({}, { speed: 80 }, null, null, 0.016, {});
+  presenting = true;
+  assert.equal(snap({ speed: 10 }, 0.016, {}).decel, 0, "first sample after re-entry has no decel");
 });
 
 test("vignette intensity curve grows with deceleration and yaw, zero when off", () => {
