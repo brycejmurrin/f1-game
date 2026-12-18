@@ -858,6 +858,8 @@
     "tests/unit/glx-fallback-routing.test.mjs",
     "tests/unit/glx-hunt-9145.test.mjs",
     "tests/unit/glx-init-lifecycle.test.mjs",
+    "// #13700: GLX tile hints in pass order: PCSS blocker DontCare before its draw; present() tail drops the sceneFBO round trip.",
+    "tests/unit/glx-invalidate-order.test.mjs",
     "// #3291: GLX setLampShadowSlot shares begin()'s ufI cache; drawChunkedBody restores the slot in finally.",
     "tests/unit/glx-lamp-shadow-slot.test.mjs",
     "tests/unit/glx-light-fit.test.mjs",
