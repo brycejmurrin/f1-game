@@ -4,7 +4,7 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
 [SKILL.md](../SKILL.md).
 
 - **Role:** find verified bugs, dead code or perf faults in one slice the brief names; read-only, no PR, no commit.
-  Launched on request only (D-088): Bryce asks, or the orchestrator cites a signal, on a slice no recent hunt covered
+  Launched on request only (D-089): Bryce asks, or the orchestrator cites a signal, on a slice no recent hunt covered
   (skill `dispatcher` [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence
   row 4).
 - **Inputs:** the slice, the `FIRST STEP:` count `brief.mjs render` adds, and the brief's `SUBAGENTS:` line:

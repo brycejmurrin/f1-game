@@ -798,7 +798,12 @@ def main() -> int:
     p_serve = sub.add_parser("serve", add_help=False)
     p_serve.set_defaults(func=cmd_serve)
 
-    args = ap.parse_args()
+    argv = sys.argv[1:]
+    # `--help`/`-h` read as the help subcommand (add_help=False everywhere, so
+    # argparse would otherwise call them unrecognized arguments; #13046 m1).
+    if argv and argv[0] in ("--help", "-h"):
+        return cmd_help(argparse.Namespace())
+    args = ap.parse_args(argv)
     if not args.cmd:
         return cmd_help(args)
     return int(args.func(args))

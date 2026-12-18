@@ -86,17 +86,17 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
    pace", wins; quote the admit line back once).
-4. **Hunters**: on request only (D-088): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
+4. **Hunters**: on request only (D-089): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: on request only (D-088), as row 4; one per named staging issue. Its spec is
+6. **Planner**: on request only (D-089), as row 4; one per named staging issue. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
-7. **Surveyor**: on request only (D-088), as row 4 (a UI PR merged since the last gallery is a signal to cite).
+7. **Surveyor**: on request only (D-089), as row 4 (a UI PR merged since the last gallery is a signal to cite).
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). The intake gate
-fails closed (D-088): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
+fails closed (D-089): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
 `--admit` or not, and exits 2 when it cannot read it, at 30+ open, or on an `admitOverride` that names no count
 (`"… up to N batches"` in Bryce's words, or `count: N`; the planner's intake cap honours N). Rows 5 and 8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real
@@ -200,6 +200,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)
   until `hold-lifted:`; the newest of a pair stands (`brief.mjs render` prints `TIP: paused`).
+  The CI freeze is automatic (#13305): while `deploy:red` is open, ci.yml's `ci-freeze` job pauses every draft run but
+  the fixer's, `priority`, revert and train runs (pr-board `paused`), and `ci-resume.yml` re-runs them at tip-green;
+  the fleet-wide switch is [`ci-run-acts.md`](ci-run-acts.md) §Pause.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run; your
   own run acts, logged: [`ci-run-acts.md`](ci-run-acts.md).
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the
