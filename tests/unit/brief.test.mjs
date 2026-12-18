@@ -623,6 +623,25 @@ test("reaper: a trigger bound to the newest block's sentinel: or shepherd: sessi
   assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
 });
 
+// Retro R10 B1 (#13426): the block named shepherd 4 while shepherd 6 ran, and the reaper called 6's backstop a stale
+// predecessor routine. fleetKept now shares child-health's predicate (lib/roles.mjs sessionFleetRole): the tag counts.
+test("reaper: a live shepherd the block does not name yet keeps its backstop (0 acts)", () => {
+  const fleetBlock = block("session_new", "2026-11-27T01:00:00Z").replace("at: ", "shepherd: session_shep4\nat: ");
+  const { blocks } = parseOrchestratorBlocks([fleetBlock]);
+  const triggers = [{ id: "trig_s6", name: "shepherd backstop", enabled: true, cron_expression: "12 * * * *", persistent_session_id: "session_shep6" }];
+  const sessions = [{ id: "session_shep6", status_bucket: "working", tags: ["apex:task-pr-shepherd-6"] }];
+  const split = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
+  assert.deepEqual([split.acts.length, split.kept.map((a) => [a.trigger, a.fleet, a.via])], [0, [["trig_s6", "shepherd", "tag"]]]);
+  const out = [];
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: fleetBlock }]), s: JSON.stringify(sessions) };
+  assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.equal(out.find((l) => l.startsWith("keep trig_s6")), "keep trig_s6 — bound to a live shepherd the block does not name: session_shep6 (board-log.mjs --fleet shepherd session_shep6)");
+  assert.equal(out.at(-1), "= brief reap — 0 trigger(s) to disable (update_trigger enabled:false; log each act)");
+  // Archived, it is reaped; an untagged worker session is reaped as before.
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ ...sessions[0], status: "archived" }] }), blocks, [{ ...sessions[0], status: "archived" }]).acts.length, 1);
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ id: "session_shep6" }] }), blocks, [{ id: "session_shep6" }]).acts.length, 1);
+});
+
 // #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
 // triggers from the blocks' `triggers:` lines, the sessions from scratch/orch/sessions.json.
 test("reaper: a bare reap reads the board, derives triggers from older blocks and defaults the sessions file", () => {

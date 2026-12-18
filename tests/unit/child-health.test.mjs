@@ -602,3 +602,13 @@ printf '\\n200  '
   assert.ok(Array.isArray(out.landRed), "the live board fed LAND-RED");
   assert.ok(out.children.length > 0);
 });
+
+// Retro R10 B1 (#13426): child-health and `brief.mjs reap` share lib/roles.mjs sessionFleetRole: an untagged session
+// the newest block names on its shepherd: line counts as the shepherd (no SHEPHERD-NONE while it lives).
+test("roleLiveness: the block's shepherd: line names an untagged session as the shepherd", () => {
+  const now = Date.parse("2026-12-18T01:00:00Z");
+  const prs = [{ number: 1, draft: true, state: "open", labels: [] }];
+  const row = { id: "session_01SHEP", title: "untitled", status_bucket: "working", updated_at: "2026-12-18T00:59:00Z" };
+  assert.deepEqual(roleLiveness([row], { prs, now, triggers: [] }).map((r) => r.kind), ["SHEPHERD-NONE"]);
+  assert.deepEqual(roleLiveness([row], { prs, now, triggers: [], fleet: new Map([["session_01SHEP", "shepherd"]]) }), []);
+});

@@ -149,7 +149,7 @@ import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -1102,16 +1102,21 @@ function scopeFor(account, env) {
   return blockScope({ account, env });
 }
 
-/** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the newest block names the
- *  bound session on its `sentinel:` or `shepherd:` line. Such a session outlives the orchestrator that launched it
- *  (#12654), so its hourly backstop is never "not the newest orchestrator's"; a trigger bound to an ARCHIVED fleet
- *  session is dead and stays an act. Pure. @returns {{ acts: object[], kept: object[] }} */
-export function fleetKept(acts, blocks) {
+/** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the bound session is a fleet
+ *  session. Such a session outlives the orchestrator that launched it (#12654), so its hourly backstop is never "not
+ *  the newest orchestrator's"; a trigger bound to an ARCHIVED fleet session is dead and stays an act. Retro R10 B1
+ *  (#13426): the fleet test is lib/roles.mjs sessionFleetRole, the one child-health uses: the newest block's
+ *  `sentinel:` / `shepherd:` line OR the session row's own launch tag or title (`sessions`), so a successor the block
+ *  does not name yet (shepherd 6 under a block naming shepherd 4) keeps its backstop. Pure.
+ *  @returns {{ acts: object[], kept: object[] }} */
+export function fleetKept(acts, blocks, sessions = []) {
   const fleet = fleetIds(newestBlock(blocks));
+  const byKey = new Map((sessions || []).filter((s) => s?.id).map((s) => [fleetKey(s.id), s]));
   const out = { acts: [], kept: [] };
   for (const a of acts || []) {
-    const role = fleet.get(a.session);
-    if (role && !/^bound to archived session/.test(a.why)) out.kept.push({ ...a, fleet: role });
+    const role = sessionFleetRole(byKey.get(fleetKey(a.session)) || { id: a.session }, { fleet });
+    const named = [...fleet.keys()].some((id) => fleetKey(id) === fleetKey(a.session));
+    if (role && !/^bound to archived session/.test(a.why)) out.kept.push({ ...a, fleet: role.toLowerCase(), via: named ? "block" : "tag" });
     else out.acts.push(a);
   }
   return out;
@@ -1297,9 +1302,10 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
     else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
-    const { acts, kept } = fleetKept(reapActs({ blocks, triggers, sessions }), blocks);
+    const { acts, kept } = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
     // #12833 T4: the sentinel's / shepherd's backstop routine is bound to that fleet session, not the orchestrator.
-    kept.forEach((a) => log(`keep ${a.trigger} — bound to the newest block's ${a.fleet}: ${a.session}`));
+    kept.forEach((a) => log(a.via === "block" ? `keep ${a.trigger} — bound to the newest block's ${a.fleet}: ${a.session}`
+      : `keep ${a.trigger} — bound to a live ${a.fleet} the block does not name: ${a.session} (board-log.mjs --fleet ${a.fleet} ${a.session})`));
     // 2026-12-08: a bare reap re-printed 8 `disable` lines for triggers disabled at 10:25Z and 16:59Z (block ids carry no state).
     acts.forEach((a) => log(derived ? a.line.replace(/^disable /, "candidate ") : a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));

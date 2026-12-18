@@ -2,7 +2,7 @@
 // writes nothing. No network: `api` is a stub client holding the #1780 comments.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow } from "../../tools/ci/board-log.mjs";
+import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow, setFleetLine } from "../../tools/ci/board-log.mjs";
 import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -147,4 +147,31 @@ test("a PATCH whose readback body GitHub normalised still reports appended (#128
   const code = main(ARGS, { api, log: (l) => out.push(l) });
   assert.equal(code, 0, out.join("\n"));
   assert.equal(out.at(-1), "= board-log appended — #10556 inherited — CI tooling (session_01NEW) (comment 100)");
+});
+
+// Retro R10 B1 (#13426): the block named shepherd 4 while shepherd 6 ran; `--fleet` rewrites that line in one PATCH.
+test("--fleet shepherd rewrites the live block's shepherd: line; a repeat writes nothing", () => {
+  const s = stub([block("session_01A", "2026-12-10T06:00:00Z", "shepherd: session_01OLD4"), block("session_01B", "2026-12-10T18:00:00Z", "shepherd: session_01SHEP4 (shepherd 4)")]);
+  const r = run(s, ["--fleet", "shepherd", "session_01SHEP6"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(s.patches(), [["PATCH", "issues/comments/101"]]);
+  assert.equal(r.out.at(-1), "= board-log set — shepherd: session_01SHEP6 (comment 101)");
+  assert.equal(parseOrchestratorBlocks([s.comments[1].body]).blocks[0].shepherd, "session_01SHEP6");
+  assert.equal(parseOrchestratorBlocks([s.comments[0].body]).blocks[0].shepherd, "session_01OLD4");
+  const again = run(s, ["--fleet", "shepherd", "--session", "session_01SHEP6"]);
+  assert.equal(again.out.at(-1).split(" — ")[0], "= board-log unchanged");
+  assert.equal(s.patches().length, 1);
+});
+
+test("--fleet sentinel adds a missing line before predecessor:; a legacy reviewer: line becomes shepherd:", () => {
+  const added = setFleetLine(["session: session_01B", "predecessor: session_01OLD", "at: 2026-12-10T18:00:00Z"].join("\n"), { fleet: "sentinel", session: "session_01S" });
+  assert.deepEqual(added.text.split("\n"), ["session: session_01B", "sentinel: session_01S", "predecessor: session_01OLD", "at: 2026-12-10T18:00:00Z"]);
+  const legacy = setFleetLine("reviewer: session_01R\nat: x", { fleet: "shepherd", session: "session_01R" });
+  assert.deepEqual([legacy.changed, legacy.text], [true, "shepherd: session_01R\nat: x"]);
+  assert.equal(setFleetLine("sentinel: session_01S (sentinel 3)\nat: x", { fleet: "sentinel", session: "session_01S" }).changed, false);
+  const bad = [["--fleet", "watcher", "session_01S"], ["--fleet", "sentinel"], ["--fleet", "sentinel", "session_01S", "--model", "x"]];
+  assert.deepEqual(bad.map((a) => typeof parseArgs(a).error), ["string", "string", "string"]);
+  const s = stub([block("session_01B", "2026-12-10T18:00:00Z")]);
+  assert.equal(run(s, ["--fleet", "sentinel", "session_01S", "--dry-run"]).out.at(-1), "= board-log dry-run — would set on comment 100: sentinel: session_01S");
+  assert.equal(s.patches().length, 0);
 });

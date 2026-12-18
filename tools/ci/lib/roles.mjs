@@ -126,7 +126,21 @@ export function fleetRole(row) {
   return null;
 }
 
-const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
+/** The id form two session ids compare by: `cse_x`, `session_x` and `claude:session_x` are one session. Pure. */
+export const fleetKey = (id) => String(id ?? "").trim().replace(/^[a-z][a-z-]*:/i, "").replace(/^(?:cse|session)_/i, "");
+/** Retro R10 B1 (#13426): THE fleet predicate, shared by `brief.mjs reap` (fleetKept) and child-health (roleLiveness,
+ *  roleContext). "Sentinel", "Shepherd" or null for a list_sessions row: a recorded sentinel id (`recorded`, state.json),
+ *  then the newest block's `sentinel:` / `shepherd:` line (`fleet`: fleetIds of that block), then the row's own launch
+ *  tag or title (fleetRole). The block line goes stale at every rotation (B1: it named shepherd 4 while 6 was live), so
+ *  the tag keeps a rotated successor's backstop routine. Archived-ness is the caller's test. Pure. */
+export function sessionFleetRole(row, { fleet = new Map(), recorded = new Set() } = {}) {
+  const k = fleetKey(row?.id);
+  if (k && [...recorded].some((r) => fleetKey(r) === k)) return "Sentinel";
+  for (const [id, role] of fleet) if (k && fleetKey(id) === k) return role === "sentinel" ? "Sentinel" : "Shepherd";
+  return fleetRole(row);
+}
+
+const FENCE_RE =/^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
 const KEYS = Object.freeze(["session", "account", "env-role", "triggers", "at"]);
 /** The platform's lineage cap: a session at depth 8 cannot create_session, create_trigger or send_later (#8019
  *  drop 5, measured 2026-12-01 16:22Z). At FRESH_ROOT_AT the hand-off asks Bryce for a fresh root instead. */
