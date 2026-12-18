@@ -14,11 +14,13 @@ The launch brief's PR first, then each `SYNC #<n> — head <sha7> · needs-sync 
 1. **Adopt and re-check:** `node tools/ci/sync-step.mjs --pr <n> --adopt` posts the `ADOPT:` line unless the newest
    adoption is already yours, writes your lease ([`lease.md`](lease.md)) and re-reads `needs-sync` on the current head.
    Exit 4 prints `HANDBACK #<n> adopted` (a newer adoption by someone else): stand down on that PR and send it.
+   Exit 5 prints `ABOARD #<n> train #<t>: wait for it to merge or close` (a car of an open train, nothing written):
+   send that line and take the next PR; `--override-train` is the orchestrator's alone.
 2. **No sync due:** exit 1 (`no`, or `tip-red`, which waits for the fix) has already restored `owner: landing …` and
    printed `UNOWNED #<n> <head7>`: no push; send that line.
 3. **Sync:** exit 0 names the branch: `node tools/ci/sync-pr.mjs <branch>` as ONE background task (`timeout: 7200000`),
    then the local floor (AGENTS.md loop step 3) and ONE push ([`cancelled-and-sync.md`](cancelled-and-sync.md)). Never
-   push a car aboard an open train (§Push).
+   push a car aboard an open train ([`../SKILL.md`](../SKILL.md) §Push); `sync-pr` refuses one itself (exit 7, `ABOARD`).
 4. **Hand back the lease:** `node tools/ci/sync-step.mjs --pr <n> --handback` restores `owner: landing …` and prints the
    `UNOWNED #<n> <head7>` line to send; keep or re-add `land` only when the PR carried it before you (its owner's
    request, not yours: §Lane 1 one-label call). A config file the sync touched voids `config-ok`: say so in the
