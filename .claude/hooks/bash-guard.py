@@ -1367,11 +1367,15 @@ def rule_poll(cmds, raw):
 
 
 # Rule 7. Retro 2026-12-17 A-R6/B-R2: `git push -u origin <b> 2>&1 | tail -N` met the settings.json deny rule every
-# time, with no route in the refusal. The hook refuses it first and names one.
+# time, with no route in the refusal. The hook refuses it first and names one. Retro #13401 B1/C2/D3: a plain
+# `git push` resent after this refusal was classifier-denied ("Undermining Oversight") 9 times in 5 sessions while
+# push.mjs passed, so the refusal names push.mjs as the only resend.
 PUSH_ALONE = ("git push runs alone: one call, no pipe, no redirect, no chained command but cd (AGENTS.md loop step 6; "
               "settings.json denies `git push -u origin <branch> <anything>`, so a piped or chained push never runs). "
-              "Send `git push -u origin <branch>` by itself, or `node tools/ci/push.mjs` (pushes the current branch, "
-              "retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict line)")
+              "Resend exactly: node tools/ci/push.mjs (one call, nothing piped or chained: it pushes the current "
+              "branch, retries a network error up to 4 times with backoff, prints the tail and one `= push` verdict "
+              "line). Do not resend a plain `git push`: after a refusal the auto-mode classifier denies it as routing "
+              "around the refusal")
 
 
 def rule_push_alone(cmds):
