@@ -321,8 +321,60 @@ env:
 
 jobs:
 
+  # THE CI FREEZE (#13305, Bryce 2026-12-17: "when deploy goes red agents still push and we can't pause or stop ci
+  # runs"). The first, cheap job: tools/ci/ci-freeze.mjs decides `run | paused-tip-red | paused-switch` from the live PR
+  # (draft, labels, head) and two brakes: an open issue labelled `deploy:red` (the Board, set by tip-alarm.yml) pauses
+  # a DRAFT; `dispatch:ci-pause` on the open `Dispatch` issue pauses every PR. Never paused: the Pages train, schedule,
+  # dispatch, a `deploy:red` fixer, a revert/* or train/* head; `priority` and ready PRs run through a red tip. Every
+  # root job below needs it and skips unless `run`; the aggregator `CI` / `CI (draft fast tier)` then FAILS at its own
+  # paused step (a skipped run must never read green), and pr-board reads the PAUSED_STEP mark as `paused`, not red.
+  # ci-resume.yml re-runs the paused run on its head when the brake lifts. A failed read is a `run` (fail open).
+  ci-freeze:
+    name: ci-freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.decide.outputs.verdict || 'run' }}
+      reason: ${{ steps.decide.outputs.reason }}
+    # Only a direct PR run is ever paused: the train, schedule and dispatch skip both steps and read `run`.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ci/ci-freeze.mjs
+            tools/lib/cli-args.mjs
+            tools/lib/gh-cli.mjs
+            tools/lib/repo.mjs
+          sparse-checkout-cone-mode: false
+      - name: Decide (run, paused-tip-red or paused-switch)
+        id: decide
+        if: ${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONCURRENCY_KEY: ${{ inputs.concurrency_key }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          DEPLOY_BRANCH: claude/f1-game-project-26h3ng
+        run: node tools/ci/ci-freeze.mjs
+      # The mark: pr-board and ci-resume.yml read THIS step's name and conclusion (ci-freeze.mjs PAUSED_STEP).
+      - name: "Paused: CI held (resumes automatically)"
+        if: ${{ steps.decide.outputs.verdict != 'run' && steps.decide.outputs.verdict != '' }}
+        env:
+          REASON: ${{ steps.decide.outputs.reason }}
+        run: echo "::notice title=ci-freeze::$REASON. Nothing to fix and nothing to push for it; ci-resume.yml re-runs this run when the brake lifts."
+
   guards-a:
     name: Structural guards (tooling A)
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     # RUNNER (2026-12-01, Bryce "Retry Ubicloud for tooling"): the node-suites expression and its rollback
     # variable APEX_CI_NODE_RUNNER; only this repo's own pull_request, never the train, nightly or a fork. A merge-train
     # head (train/*, train-next/*) stays hosted too (Bryce 2026-12-01 "Trains on GitHub runners": train #8084 lost
@@ -517,7 +569,8 @@ jobs:
     name: Structural guards (tooling B)
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling A; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
-    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
@@ -643,6 +696,8 @@ jobs:
 
   guards-c:
     name: Structural guards (tooling C)
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -760,7 +815,8 @@ jobs:
     name: Structural guards (tooling D)
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling C; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
-    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' && !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
@@ -840,9 +896,9 @@ jobs:
 
   guards:
     name: Structural guards
-    needs: [guards-a, guards-b, guards-c, guards-d]
+    needs: [ci-freeze, guards-a, guards-b, guards-c, guards-d]
     runs-on: ubuntu-latest
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.ci-freeze.outputs.verdict == 'run' }}
     timeout-minutes: 5
     # NO CHECKOUT, NO npm ci (2026-10-15): the ratchet / audit / coverage /
     # behind-ship steps run at the end of tooling B, where the tree and the
@@ -868,6 +924,8 @@ jobs:
 
   lints:
     name: Workflow and shader lints
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a Ubicloud
     # apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
@@ -1311,6 +1369,8 @@ jobs:
 
   sweeps-parts:
     name: Parts option-resolution census
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -2252,9 +2312,11 @@ jobs:
     # shard was the slowest leg on 4 of 9 sampled trains. This job runs in parallel with select, so node-suites starts
     # as soon as its own plan exists; the browser legs stay gated on select. Same checkout and npm ci as select
     # (pick-unit-slices.mjs imports select-specs.mjs, which needs espree), one more runner per run.
-    # Always runs (no `if:`), as the node matrix does: a dispatch without a diff still gets its --all plan.
+    # Runs unless ci-freeze paused the run (#13305), as the node matrix does: a dispatch without a diff still gets its --all plan.
     # actions:read for base-green.sh (the push delta gate). A job that names permissions gets ONLY what it names.
     name: Plan node unit slices
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -2353,6 +2415,8 @@ jobs:
 
   select:
     name: Select specs for this change
+    needs: [ci-freeze]
+    if: ${{ needs.ci-freeze.outputs.verdict == 'run' }}
     runs-on: ubuntu-latest
     # A Pages call (the train) is a gate too: it carries a concurrency_key and
     # its before_sha is the live commit, so the plan reads "what changed since
@@ -3286,7 +3350,7 @@ jobs:
       contents: read
       actions: read    # a dropped spec's browser-group runs on this head (#5480)
       checks: read     # their shards' apex-group records (annotations); this run's shard tallies (#5802)
-    needs: [select, selected, guards]
+    needs: [ci-freeze, select, selected, guards]
     # `!cancelled()`, not `always()` (2026-09-30): a skipped `selected` is
     # still judged (that is the point of this job), but a CANCELLED run — the
     # designed one, a draft's fast run superseded by its ready_for_review run
@@ -3295,7 +3359,7 @@ jobs:
     #
     # A failed/cancelled selected matrix is red, including setup failures before
     # its marker. Clean sibling JUnit cannot prove every planned test ran.
-    if: ${{ (!cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.concurrency_key != '')) }}
+    if: ${{ (needs.ci-freeze.outputs.verdict == 'run' && !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.concurrency_key != '')) }}
     steps:
       # Collect JUnit before the verdict for diagnostics and carry-forward.
       # Missing execution evidence never authorizes a failed selected matrix.
@@ -3635,6 +3699,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
+      - ci-freeze
       - guards-a
       - guards-b
       - guards-c
@@ -3670,6 +3735,17 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/ci/ci-verdict.mjs
           sparse-checkout-cone-mode: false
+      # A PAUSED RUN IS NEVER GREEN (#13305): the freeze skipped every heavy job, and a skip reads as a pass below.
+      # It fails here with the freeze's reason; ci-resume.yml re-runs the whole run when the brake lifts.
+      - name: Not paused by ci-freeze
+        env:
+          VERDICT: ${{ needs.ci-freeze.outputs.verdict }}
+          REASON: ${{ needs.ci-freeze.outputs.reason }}
+        run: |
+          if [ "$VERDICT" != run ]; then
+            echo "::error title=ci-freeze::$VERDICT: $REASON. Not a red to fix: ci-resume.yml re-runs this run when the brake lifts."
+            exit 1
+          fi
       - name: Aggregate job results
         env:
           NEEDS: ${{ toJSON(needs) }}

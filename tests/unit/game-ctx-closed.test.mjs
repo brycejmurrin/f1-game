@@ -8,13 +8,21 @@
  *    new `_x` is refused (give it a real name and a home in its module), and a
  *    member that goes away must leave the list, so the list only shrinks.
  * 3. tests/helpers/fake-g.mjs refuses a fake that invents a member G lacks.
+ * 4. A hand-rolled `const G = {…}` in a unit test that skips fakeG() is held to a
+ *    SHRINK-ONLY ghost baseline (tests/data/fake-g-ghosts.json, #13174): a member
+ *    GameCtx lacks fails unless the file already carried it, and a listed ghost that
+ *    no longer occurs must leave the list. Print the live map to prune it:
+ *    FAKE_G_GHOSTS_PRINT=1 node --test tests/unit/game-ctx-closed.test.mjs
  */
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 import { scanGameCtx, scanDts } from "../../tools/check/check-gctx.mjs";
-import { fakeG, netStubG, nonMembers } from "../helpers/fake-g.mjs";
+import { fakeG, netStubG, nonMembers, ghostKeys } from "../helpers/fake-g.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -89,4 +97,49 @@ test("netStubG seats the grid and is checked too", () => {
   assert.equal(G.player, G.cars[1]);
   assert.equal(netStubG(2, -1).player, null, "local -1: a spectator");
   assert.throws(() => netStubG(2, 0, { groundY: () => 0 }), /groundY/);
+});
+
+// ── 4. hand-rolled G fakes: the ghost baseline (#13174) ─────────────────────
+const GHOSTS = "tests/data/fake-g-ghosts.json";
+
+/** file → ghost names over every tests/unit/*.test.mjs (files with none omitted). */
+function scanGhosts() {
+  const out = {};
+  for (const f of fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => f.endsWith(".test.mjs")).sort()) {
+    const rel = `tests/unit/${f}`;
+    const names = ghostKeys(fs.readFileSync(path.join(ROOT, rel), "utf8"), undefined, rel);
+    if (names.length) out[rel] = names;
+  }
+  return out;
+}
+
+test("ghostKeys reads the top-level keys of const G literals only (positive control)", () => {
+  const src = [
+    "const G = { state: 'race', raceT: 0, isWetMagic: () => true, 'quoted': 1, [dyn]: 2, ...rest, nested: { deep: 1 } };",
+    "{ let G = { ghostInLet: 1 }; }",
+    "function f() { const G = { inner: 1 }; const H = { notG: 1 }; return G; }",
+    "const G2 = fakeG({ viaHelper: 1 });",
+  ].join("\n");
+  assert.deepEqual(ghostKeys(src, new Set(["state", "raceT"])), ["inner", "isWetMagic", "nested", "quoted"],
+    "a ghost at any depth is seen; computed keys, spreads, let, other names and helper calls are not; nested keys are not top-level");
+});
+
+test("no hand-rolled G fake gains a member GameCtx lacks, and the ghost baseline only shrinks", () => {
+  const now = scanGhosts();
+  if (process.env.FAKE_G_GHOSTS_PRINT) console.log(JSON.stringify(now, null, 2));
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, GHOSTS), "utf8"));
+  const added = Object.entries(now).flatMap(([f, ns]) => ns.filter((n) => !(base[f] || []).includes(n)).map((n) => `${f}: ${n}`));
+  const gone = Object.entries(base).flatMap(([f, ns]) => ns.filter((n) => !(now[f] || []).includes(n)).map((n) => `${f}: ${n}`));
+  assert.deepEqual(added, [], "a hand-rolled `const G = {…}` names a member types/game-ctx.d.ts's GameCtx lacks: build the fake "
+    + "with fakeG() (tests/helpers/fake-g.mjs) and give it the real member the module reads; keep test recorders outside the fake");
+  assertNoStale(gone, `prune these from ${GHOSTS}: the ghost is gone, so the list shrinks`);
+});
+
+test("the ghost baseline is in path order with sorted, non-empty entries", () => {
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, GHOSTS), "utf8"));
+  assert.deepEqual(Object.keys(base), Object.keys(base).sort(), "files in path order");
+  for (const [f, ns] of Object.entries(base)) {
+    assert.ok(ns.length, `${f}: an empty entry; drop the file`);
+    assert.deepEqual(ns, [...new Set(ns)].sort(), `${f}: names sorted and unique`);
+  }
 });
