@@ -247,14 +247,15 @@ function fetchExaminedRunJobs(examined, { request, batch, jobs, incompleteRef })
   }
   const pageState = examined.map((run) => ({ run, page: 1, done: false }));
   while (pageState.some((st) => !st.done)) {
-    const wave = pageState.filter((st) => !st.done && st.page <= MAX_PAGES);
+    const wave = pageState.filter((st) => !st.done);
     const paths = wave.map((st) => jobsPath(st.run.id, st.page));
     const replies = requestJobsMany(paths, request, batch);
     for (let i = 0; i < wave.length; i++) {
       const st = wave[i];
       const r = ingestJobsPage(replies[i], st.run, st.page, jobs, incompleteRef);
       if (r.error) return r;
-      if (r.done) st.done = true;
+      // Past MAX_PAGES the run is done as read: ingestJobsPage already set incomplete, as the serial loop does.
+      if (r.done || st.page >= MAX_PAGES) st.done = true;
       else st.page += 1;
     }
   }

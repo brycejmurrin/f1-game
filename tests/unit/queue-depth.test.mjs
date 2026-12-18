@@ -145,6 +145,22 @@ test("#13118: job reads use bounded parallel batches when batch is provided", ()
   assert.equal(serialJobGets(), 12);
 });
 
+test("#13397: a run with total_count > 300 stops at MAX_PAGES in the batch path too (no spin on an empty wave)", () => {
+  const runs = [{ id: 500, status: "in_progress" }, { id: 501, status: "in_progress" }];
+  const jobsOf = (id) => (id === 500 ? many(350, "in_progress") : [job("in_progress")]);
+  const serial = fakeApi({ in_progress: runs }, jobsOf);
+  const sv = measure({ request: serial.request });
+  const huge = fakeApi({ in_progress: runs }, jobsOf);
+  const batch = (urls) => new Map(urls.map((url) => [url, huge.request(url.replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\//, ""))]));
+  const bv = measure({ request: huge.request, batch });
+  for (const v of [sv, bv]) {
+    assert.equal(v.linux.running, 301, "three pages of run 500 plus run 501");
+    assert.equal(v.truncated, true, "the unread fourth page makes the count a lower bound");
+  }
+  assert.ok(!huge.calls.some((q) => q.includes("runs/500/jobs?per_page=100&page=4")), "page 4 is never read");
+  assert.equal(huge.calls.filter((q) => q.includes("/jobs?")).length, serial.calls.filter((q) => q.includes("/jobs?")).length);
+});
+
 test("#2181: queued runs are examined FIRST — 35 in-progress runs no longer hide 5 queued runs' 50 jobs", () => {
   const inProgress = Array.from({ length: 35 }, (_, i) => ({ id: 100 + i, status: "in_progress" }));
   const queued = Array.from({ length: 5 }, (_, i) => ({ id: 200 + i, status: "queued" }));
