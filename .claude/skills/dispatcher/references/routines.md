@@ -98,8 +98,9 @@ step's stderr is its own `<step>.err.log`.
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
-4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
+4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); a hunt, survey or plan
+   session launches on request only, never on queue level (D-#13312: Bryce's ask, or a cited tip red, quarantined
+   flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append
@@ -158,7 +159,7 @@ step's stderr is its own `<step>.err.log`.
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
-6. State-change push (D-092): when this cycle saw the deploy tip flip red↔green, a train land, a worker stalled over
+6. State-change push (D-093): when this cycle saw the deploy tip flip red↔green, a train land, a worker stalled over
    60 min or a new ask, ONE PushNotification batching them (under 200 chars), at most one per 30 min and none
    23:00–07:00 Pacific ([`commands.md`](commands.md) §State-change pushes).
 

@@ -13,6 +13,7 @@
 //   node tools/ci/gh-body.mjs --pr <n> --lease 4h [--owner <host:id>] --head   the Hand-off owner: until-time and head:
 //   node tools/ci/gh-body.mjs --release --pr <n> [--why "<text>"]   hand your lease back: owner: released + releases PR comment
 //   node tools/ci/gh-body.mjs --issue <n> --prepend "**remaining:** m3, m5"   a first line (a groom's; same key replaces)
+//   node tools/ci/gh-body.mjs --close <n> [--reason completed|not_planned] [--comment-file <f>]   comment, then close
 //   add --dry-run to print the diff and write nothing; --issue <n> edits an issue body instead.
 //
 // Replaces GET + python replace + PATCH. Checklist ops read the `## Plan` section (the whole body when there is none),
@@ -28,8 +29,11 @@
 // is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). A Cursor body whose
 // `<!-- CURSOR_AGENT_PR_BODY_BEGIN/END -->` slice carries the live Plan: the Plan ops (--tick --now --append --drop
 // --replace) edit only that slice, the one ready-gate's planBodySource reads (#8584 m3). Exit: 0 written / dry-run, 1 refused /
-// usage, 3 API error.
+// usage, 3 API error. --close <n> (#13553 K8, replacing a raw `gh api -X PATCH … -f state=closed`) posts the
+// --comment-file comment first (footer once, the gh-post refusals), then ONE PATCH of `state` and `state_reason`
+// (default completed); a failed comment closes nothing, and an already-closed issue is left as it is.
 import { gitTry } from "../lib/git-run.mjs";
+import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -39,6 +43,7 @@ import { spawnSync } from "node:child_process";
 import { ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON, foreignGreenCheck, handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, ownerLiveness, ownerQuietMin, OWNER_LEASE_QUIET_MIN, PARK_LABELS, standDown } from "./lib/lease.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { PLAN_FENCE, planBodySource, planMask } from "./ready-gate.mjs";
+import { formatUnknownArgument } from "./lib/arg-hint.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
   node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
@@ -57,6 +62,7 @@ usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--ev
 READS (one GET per issue, nothing written):
   node tools/ci/gh-body.mjs --issues 7,8,9 [--fields title,labels,state]   one tab-separated row per issue
   node tools/ci/gh-body.mjs --issue 7 --section "Members"                  one heading's section (--pr or --issues too)
+  node tools/ci/gh-body.mjs --pr 7 --print                                 print the current body (default print; --issue too)
   --fields: number,title,state,labels,assignees,author,comments,updated,created,closed,pr,milestone,url
 ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live one):
   node tools/ci/gh-body.mjs --adopt --pr 7 [--owner <host:id>] [--lease 4h]   new owner: lease, then the adopts PR comment
@@ -67,6 +73,8 @@ ADOPT (a lapsed, released or ownerless lease, or a Codex owner's; refuses a live
   node tools/ci/gh-body.mjs --adopt --foreign-green --pr 7   a LIVE codex:/cursor: lease on a green draft (Bryce's
     standing grant, #12325, D-080): the head's checks all green and ready-gate exit 0 on it; reason: on the comment
   node tools/ci/gh-body.mjs --stand-down --pr 7   before the flip: exit 0 while the head is the adopted one, 1 if it moved
+CLOSE (an issue or PR; the comment first, then one PATCH of state + state_reason):
+  node tools/ci/gh-body.mjs --close 7 [--reason completed|not_planned] [--comment-file <abs path>] [--dry-run]
 RELEASE (your own lease, at a park with code left; refuses another owner's or a land PR's):
   node tools/ci/gh-body.mjs --release --pr 7 [--owner <host:id>] [--why <text>] [--dry-run]   owner: released, then the releases PR comment
   --adopt and --release take --footer <claude|cursor|codex|grok>: the host named in the comment footer (default claude, #10801)`;
@@ -858,6 +866,43 @@ export function releaseMain(v, seq, { get, patch, comments, post, log, self, hos
   return 0;
 }
 
+/** The reasons GitHub takes for closing an issue (the REST `state_reason`). */
+export const CLOSE_REASONS = Object.freeze(["completed", "not_planned"]);
+
+/** `--close <n> [--reason …] [--comment-file <f>] [--dry-run]` (#13553 K8): the comment first, then one PATCH. */
+export function closeMain(v, { request, readFile, log, host = "claude", dryRun = false }) {
+  const n = String(v["--close"] || "").replace(/^#/, "");
+  if (!/^\d{1,7}$/.test(n)) return log("gh-body: --close takes an issue number"), 1;
+  const extra = Object.keys(v).filter((k) => !["--close", "--reason", "--comment-file", "--footer"].includes(k));
+  if (extra.length) return log(`gh-body: --close takes only --reason, --comment-file and --footer (drop ${extra.join(" ")})`), 1;
+  const reason = String(v["--reason"] ?? "completed").trim();
+  if (!CLOSE_REASONS.includes(reason)) return log(`gh-body: --reason takes ${CLOSE_REASONS.join(" or ")} (got ${JSON.stringify(reason)})`), 1;
+  let body = null;
+  if ("--comment-file" in v) {
+    let raw;
+    try { raw = readFile(v["--comment-file"]); } catch (e) { return log(`gh-body: cannot read ${v["--comment-file"]}: ${e.message}`), 1; }
+    if (!String(raw || "").trim()) return log(`gh-body refused: ${v["--comment-file"]} is empty`), 1;
+    const why = bodyRefusal(raw);
+    if (why) return log(`gh-body ${why}`), 1;
+    body = withFooter(raw, host);
+  }
+  const r = request(`issues/${n}`);
+  if (r.error || !r.json) return log(`gh-body: reading #${n} failed: ${r.error || "no reply"}`), 3;
+  if (r.json.state === "closed") return log(`gh-body: #${n} is already closed${r.json.state_reason ? ` (${r.json.state_reason})` : ""}; nothing written`), 0;
+  if (dryRun) {
+    if (body) log(`gh-body --dry-run: would comment on #${n} (${body.length} chars):\n${body}`);
+    return log(`gh-body --dry-run: would PATCH #${n} state=closed state_reason=${reason}`), 0;
+  }
+  if (body) {
+    const c = request(`issues/${n}/comments`, { method: "POST", body: { body } });
+    if (c.error) return log(`gh-body: commenting on #${n} failed: ${c.error}${c.message ? `: ${c.message}` : ""}; #${n} left open`), 3;
+    log(c.json?.html_url || `commented on #${n}`);
+  }
+  const w = request(`issues/${n}`, { method: "PATCH", body: { state: "closed", state_reason: reason } });
+  if (w.error) return log(`gh-body: closing #${n} failed: ${w.error}${w.message ? `: ${w.message}` : ""}${body ? " (the comment is posted)" : ""}`), 3;
+  return log(`gh-body: #${n} closed (${reason})`), 0;
+}
+
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
@@ -935,11 +980,24 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   probeRuns = () => { const r = request("actions/workflows/base-run.yml/runs?event=workflow_dispatch&per_page=100");
     return r.error ? r : Array.isArray(r.json?.workflow_runs) ? { json: r.json.workflow_runs } : { error: "not a list" }; },
   readyGate = (n) => spawnSync(process.execPath, [fileURLToPath(new URL("./ready-gate.mjs", import.meta.url)), "--pr", String(n)], { stdio: "inherit" }).status ?? 3,
-  pause = () => sleepSync(PAUSE_MS) } = {}) {
+  pause = () => sleepSync(PAUSE_MS), readFile = (f) => fs.readFileSync(f, "utf8") } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  if (argv.some((x) => x === "--close" || x.startsWith("--close="))) {
+    const c = parseArgs(argv, { values: ["--close", "--reason", "--comment-file", "--footer"], bools: ["--dry-run"] });
+    if (c.error) { log(`gh-body: ${c.error}\n${USAGE}`); return 1; }
+    const host = String(c.values["--footer"] ?? "claude").trim().toLowerCase();
+    if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
+    return closeMain(c.values, { request, readFile, log, host, dryRun: c.flags.has("--dry-run") });
+  }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", "--owner-archived", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release", "--foreign-green", "--stand-down"], multi: [...OPS, ...mods, "--adopt", "--release", "--foreign-green", "--stand-down"] });
-  if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
+  const values = ["--pr", "--issue", "--issues", "--fields", "--section", "--footer", "--owner-archived", ...OPS.filter((f) => f !== "--head"), ...mods];
+  const bools = ["--head", "--dry-run", "--allow-shrink", "--adopt", "--release", "--foreign-green", "--stand-down", "--print"];
+  const a = parseArgs(argv, { values, bools, multi: [...OPS, ...mods, "--adopt", "--release", "--foreign-green", "--stand-down"] });
+  if (a.error) {
+    const unk = /^unknown argument (\S+)/.exec(a.error);
+    log(`${unk ? formatUnknownArgument(unk[1], { known: [...values, ...bools], usage: "usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--print] …" }) : a.error}\n${USAGE}`);
+    return 1;
+  }
   const v = a.values;
   const host = String(v["--footer"] ?? "claude").trim().toLowerCase();
   if (!footerFor(host)) { log(`--footer takes one of ${Object.keys(FOOTER_HOSTS).join(", ")}\n${USAGE}`); return 1; }
@@ -957,6 +1015,16 @@ export function main(argv, { request = api, get = (kind, n) => request(`${kind}/
   if (["--issues", "--fields", "--section"].some((f) => f in v)) return readMain(v, ops, { get, log });
   const n = v["--pr"] ?? v["--issue"];
   if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
+  if (a.flags.has("--print")) {
+    if (ops.length) { log("gh-body: --print is read-only; drop the edit ops"); return 1; }
+    const kind = "--pr" in v ? "pulls" : "issues";
+    const r = get(kind, n);
+    if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
+    const cur = githubBody(r.json);
+    if (cur === undefined) { log(`gh-body: missing or malformed body on #${n}; nothing written`); return 3; }
+    log(cur);
+    return 0;
+  }
   if (!ops.length) { log(`gh-body: no edit named\n${USAGE}`); return 1; }
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);

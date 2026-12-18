@@ -41,6 +41,7 @@ test("the same press scores the same: gold on the boot's first run and on two RE
   assert.equal(first.clean, true, first.reason);
   assert.equal(first.value, at(press).bought);
   assert.equal(first.medal, "gold");
+  assert.equal(first.reps, vm.runInContext("TaperDrill.REPS", run.g.ctx), "a run is a set of straights; the best settles");
   // The boot's first run ends ONE frame (1/60 s) later than a RETRY run from the same visible state: hidden state
   // begin() does not set (the #6559 B1 reset-leak class). Named here, not widened: the speed bought is identical.
   assert.ok(Math.abs(first.straightS - at(press).seconds) <= 0.02, `first run ${first.straightS} s, refs ${at(press).seconds} s`);

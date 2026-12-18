@@ -194,6 +194,7 @@ not tabled: they move with every edit and nothing reads them.
 | `trb-` | `race-setup.css` | — |  |
 | `tune-` | `settings-controls.css` | `components.css`, `garage-experience.css`, `photo-studio.css`, `race-setup.css`, `settings.css`, `tuner.css` |  |
 | `vs-` | `overlays.css` | — |  |
+| `vsc-` | `overlays.css` | — | Visual shift / haptic edge cues on `#visual-shift-cues` (`js/ui/visual-shift-cues.js`): `vsc-edge`, `vsc-left`, `vsc-right`, `vsc-top`, `vsc-bottom`, `vsc-on`, `vsc-pulse`, `vsc-static`, `vsc-reduced` |
 | `screen-` | `screen-arranger.css` | — | Contextual layout editor entry |
 | `watch-` | `watch-transport.css` | `helmet-visor.css`, `hud.css` | WATCH replay transport and its race layout context |
 | *(unprefixed)* | `overlays.css` | most files | state classes (below) |

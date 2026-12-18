@@ -228,6 +228,19 @@ const DiveDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;   // LAZY_LEARN has no edges: js/ui/learn-door.js defines it again once the registry is up
     return DrillRegistry.define({
       id: "dive", lesson: "suspension", title: "Monza Dive Test",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Dive Test",
+        goal: "Feel how anti-dive changes the load on the front tyres under hard braking.",
+        steps: [
+          "You start at 80 % speed.",
+          "Brake hard and hold it to a stop.",
+          "Before the higher anti-dive run, predict the front load: less, same or more.",
+          "Run both settings.",
+        ],
+        scoring: "Clean stops, your prediction, then how close your two stops are.",
+        tiers: { bronze: "Both runs clean", silver: "Bronze + the right prediction", gold: "Silver + your two stops within 3 m of each other" },
+        variants: { low: "Lower anti-dive: the baseline stop.", high: "Higher anti-dive: predict the front load first." },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       variants: VARIANTS.map(({ id, label, cta }) => ({ id, label, cta })),
       begin, guide, goal: "braking", sample, stage, vary,
