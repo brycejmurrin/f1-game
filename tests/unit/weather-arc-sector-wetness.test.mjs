@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 function boot() {
   const ctx = vm.createContext({ Math, Float32Array, Float64Array, Uint8Array, Array, Object, Number, JSON, WeakMap, Error });
@@ -28,12 +29,14 @@ function boot() {
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   ctx.Particles.init({ drawParticles() {} });
   ctx.GameAudio = { startRain() {}, stopRain() {} };
-  const G = {
+  const G = fakeG({
+    // slots the module writes later: declared on GameCtx, so the closed fake takes them
+    trackWetness: undefined,
     raceWeather: "dry", soundOn: false, track: { total: 5800 }, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, state: "race", raceT: 0,
-    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
     netPlay: { active: () => false }, player: { s: 1000, x: 0 }, frame: {},
-  };
+  });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   G.trackWetness = () => wa.wetness();
   return { ctx, G, wa };

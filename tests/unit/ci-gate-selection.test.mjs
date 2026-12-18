@@ -55,11 +55,14 @@ test("every path a ci.yml change filter names still exists", () => {
 
 test("the change-aware gate blocks pushes, pull requests AND the deploy gate", () => {
   assert.ok(selectJob && selectedJob, "select / selected jobs missing");
+  // #13305: select's only `if:` is the ci-freeze gate. ci-coverage.mjs reads any `if:` without an event_name test
+  // as "not on push / pull_request", so its two event fields read false; the gate itself is pinned below.
+  const FREEZE_GATE = "${{ needs.ci-freeze.outputs.verdict == 'run' }}";
   assert.deepEqual(report.selectionGate, {
     present: true,
     blocking: true,
-    onPush: true,
-    onPullRequest: true,
+    onPush: false,
+    onPullRequest: false,
     onWorkflowCall: true,
     usesPullRequestBase: true,
     failsClosedOnInvalidBase: true,
@@ -76,8 +79,14 @@ test("the change-aware gate blocks pushes, pull requests AND the deploy gate", (
   // 2026-10-15: the job also plans the node slices (was unit-plan), so it runs whenever the node
   // matrix does: always (the dead fast_tier_run input went 2026-11-10); the spec selection keeps its own
   // event test on the step.
-  assert.equal(parseYAML(ciWorkflow).jobs.select.if, undefined,
-    "the select job always runs (no draft/label/edit gate since 2026-11-03, no fast_tier_run since 2026-11-10)");
+  // #13305: the select job runs on every event unless ci-freeze paused the run; the freeze decides only on a
+  // pull_request (every other event, a push and the Pages call included, reads `run`).
+  const wf13305 = parseYAML(ciWorkflow);
+  assert.equal(wf13305.jobs.select.if, FREEZE_GATE,
+    "the select job runs unless paused (no draft/label/edit gate since 2026-11-03, no fast_tier_run since 2026-11-10)");
+  assert.deepEqual(wf13305.jobs["ci-freeze"].steps.filter((st) => st.id === "decide").map((st) => st.if),
+    ["${{ github.event_name == 'pull_request' && inputs.concurrency_key == '' }}"],
+    "ci-freeze decides only on a pull_request: a push or the Pages call always runs the gate");
   // The JOB and the selection STEP never exclude the deploy gate; the ship
   // filter step inside the same job legitimately sits out the fast tier.
   const selectJobIf = (selectJob.match(/^    if: (.*)$/m) || [])[1] || "";
@@ -302,8 +311,9 @@ test("node-slices plans the node-suites matrix beside select and can skip unused
   const wf = parseYAML(ciWorkflow);
   const sliceJob = wf.jobs["node-slices"];
   assert.ok(sliceJob, "the node-slices job exists");
-  assert.equal(sliceJob.needs, undefined, "node-slices waits for no job: it runs in parallel with select");
-  assert.equal(sliceJob.if, undefined, "the plan always runs, as the node matrix does");
+  assert.deepEqual(sliceJob.needs, ["ci-freeze"], "node-slices waits only for ci-freeze (#13305): it runs in parallel with select");
+  assert.deepEqual(wf.jobs.select.needs, ["ci-freeze"], "select waits only for ci-freeze too, so the two still start together");
+  assert.equal(sliceJob.if, "${{ needs.ci-freeze.outputs.verdict == 'run' }}", "the plan always runs unless paused, as the node matrix does");
   assert.ok(!wf.jobs.select.steps.some((st) => st.id === "plan" || /pick-unit-slices\.mjs/.test(st.run || "")), "select no longer plans the node slices");
   for (const k of ["slices", "any_node", "driving"]) {
     assert.ok(!(k in (wf.jobs.select.outputs || {})), `select no longer exports ${k}`);
@@ -364,7 +374,8 @@ test("node-slices plans the node-suites matrix beside select and can skip unused
     assert.deepEqual(jobs[id].permissions, { contents: "read", actions: "read", checks: "read" }, `${id} needs actions:read for the runs lookup and checks:read for the draft run's guards record`);
   }
   assert.equal(jobs.guards.steps.length, 1, "the aggregator only joins the halves (no checkout, no npm ci)");
-  assert.deepEqual(jobs.guards.needs, ["guards-a", "guards-b", "guards-c", "guards-d"]);
+  // #13305: the aggregator also needs ci-freeze, so it skips with its halves on a paused run.
+  assert.deepEqual(jobs.guards.needs, ["ci-freeze", "guards-a", "guards-b", "guards-c", "guards-d"]);
   const b = jobs["guards-b"].steps.map((x) => x.name || "");
   for (const n of ["Ratchet ceilings vs the base", "Every test file belongs to a topical group", "What does this gate cover?", "How far behind ship?"])
     assert.ok(b.includes(n), `${n} runs at the end of tooling B`);
@@ -375,8 +386,9 @@ test("node-slices plans the node-suites matrix beside select and can skip unused
 test("draft PRs run the four guard shards in two jobs (A+B, C+D) with identical steps", () => {
   const jobs = parseYAML(ciWorkflow).jobs;
   const DRAFT = "inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft";
-  for (const id of ["guards-b", "guards-d"]) assert.equal(jobs[id].if, `\${{ !(${DRAFT}) }}`, `${id} skips on a draft only`);
-  for (const id of ["guards-a", "guards-c"]) assert.equal(jobs[id].if, undefined, `${id} runs on every event`);
+  const RUN = "needs.ci-freeze.outputs.verdict == 'run'";   // #13305: every guard job skips on a paused run
+  for (const id of ["guards-b", "guards-d"]) assert.equal(jobs[id].if, `\${{ ${RUN} && !(${DRAFT}) }}`, `${id} skips on a draft (or a paused run) only`);
+  for (const id of ["guards-a", "guards-c"]) assert.equal(jobs[id].if, `\${{ ${RUN} }}`, `${id} runs on every event unless paused`);
   for (const id of ["guards-a", "guards-c"]) {
     assert.equal(jobs[id].env.DRAFT_PAIR, `\${{ ${DRAFT} && '1' || '' }}`, `${id}: DRAFT_PAIR is exactly the skip condition of its partner`);
     assert.equal(jobs[id]["timeout-minutes"], `\${{ (${DRAFT}) && 30 || 18 }}`, `${id}: two shards' budget on a draft, 18 otherwise`);

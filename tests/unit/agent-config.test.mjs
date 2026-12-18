@@ -360,6 +360,14 @@ test("a subagent cannot reach a browser through MCP tools either", () => {
   assert.equal(run({ tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1" }).status, 2);
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_attach", agent_id: "a1" }).status, 2);
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_control", agent_id: "a1" }).status, 2);
+  // #13031 R7 (option A): a subagent's js-debugger refusal names the attach session, never "drives a browser",
+  // for detach (cleanup) and probe tools too.
+  for (const t of ["debugger_attach", "debugger_detach", "debugger_instances"]) {
+    const r = run({ tool_name: `mcp__js-debugger__${t}`, agent_id: "a1" });
+    assert.equal(r.status, 2, `${t} stays parent-only`);
+    assert.match(r.stderr, /acts on a debugger attach session/, `${t}: the refusal names the attach session`);
+    assert.doesNotMatch(r.stderr, /drives a browser/, `${t}: no browser wording`);
+  }
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_state" }).status, 0, "parent retains debugger access");
   assert.equal(run({ tool_name: "mcp__playwright-official__browser_navigate" }).status, 0, "the main session keeps its browser");
   assert.equal(run({ tool_name: "mcp__apex-tools__apex_track_audit", agent_id: "a1" }).status, 0, "tree tools stay open to subagents");

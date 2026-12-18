@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 function boot() {
   const ctx = vm.createContext({ Math, Float32Array, Float64Array, Uint8Array, Array, Object, Number, JSON, WeakMap, Error });
@@ -21,11 +22,11 @@ function boot() {
   ctx.Particles = { rainShow() {}, rainSeed() {} };
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/race/rain-cells.js", "js/race/weather-arc.js"])
     vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
-  const G = {
+  const G = fakeG({
     raceWeather: "dry", soundOn: false, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
-    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
-  };
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, 
+  });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const TM = ctx.TyreModel;
   // The instance the race reads (game.js hands TyreModel.create an env with these getters).

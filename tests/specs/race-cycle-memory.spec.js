@@ -29,6 +29,7 @@
 // overwritten before these readings, so tests/unit/race-retain-vm.test.mjs (built, not yet stepped) pins them.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { censusInitScript, censusAfterGc, waitFrames } from "../../tools/lib/mem-census.mjs";
+import { menuQuiet, MEMORY_CENSUS_MENU_QUIET_MS } from "../helpers/perf-session.mjs";
 import {
   HEAP_SLOPE_HARD_MB, HEAP_SLOPE_SOFT_MB, AUDIO_SLOPE_SOFT_MB, WARM_CYCLES, CONFIRM_CYCLES, STRICT, postWarmSlope, robustHeapSlope, cycleCensusIssues, gpuWrapperCounts, domLeakCounters, contextScopeCount, wrapperGrowth, censusBlindness,
 } from "../helpers/race-cycle-memory.mjs";
@@ -70,23 +71,6 @@ async function raceAndDrive(page, id) {
 // build's whole context (~30 MiB: the props output and the pine facet grid). A read that landed inside it was the
 // "high" mode of a bimodal series (tip, 8 runs: ~150-158 or ~182-210 MiB, 1 red at 13.1 MiB/cycle); measured, 24 of 24
 // high readings had exterior status "loading", and every one re-read at 155-158 MiB once it finished.
-// So "loading" counts as busy.
-const QUIET_MS = 3000;
-async function menuQuiet(page) {
-  const t0 = Date.now();
-  const hooks = await page.evaluate(() => { window.__rcmQuiet = null; const A = window.__apex;
-    return { menuPrep: typeof A.menuPrep === "function" && !!A.menuPrep(), garagePrebuild: typeof A.garagePrebuild === "function" }; });
-  expect(hooks, "menuQuiet needs __apex.menuPrep() (a snapshot) and __apex.garagePrebuild()").toEqual({ menuPrep: true, garagePrebuild: true });
-  await page.waitForFunction((quietMs) => {
-    const A = window.__apex, p = A.menuPrep(), g = A.garagePrebuild();
-    const busy = p.building || p.warming || p.warmFrames > 0 || !!(g && g.running) || !!(g && g.exterior && g.exterior.status === "loading");
-    const now = performance.now(), q = window.__rcmQuiet || (window.__rcmQuiet = { since: now });
-    if (busy) q.since = now;
-    return !busy && now - q.since >= quietMs;
-  }, QUIET_MS, { polling: 250, timeout: 120000 });
-  return Date.now() - t0;
-}
-
 // A RELOAD IS NOT A CENSUS (#5175). A mid-race reload (TLX/GLX context-loss recovery, the loop-health stall
 // watchdog, the renderer claim) re-creates the document, and the census then reads a fresh title page as "no
 // renderer, no track hooks". Count document loads in sessionStorage (it survives a reload) and stash the reason at
@@ -156,7 +140,12 @@ test("racing circuit after circuit keeps at most one world in memory", async ({ 
       expect(built.aliveTracks, `cycle ${cycle}, ${id} built: built tracks still reachable after GC`).toEqual([id]);
 
       await flagToMenu(page);
-      const quietMs = id === CIRCUITS[CIRCUITS.length - 1] ? await menuQuiet(page) : null;
+      let quietMs = null;
+      if (id === CIRCUITS[CIRCUITS.length - 1]) {
+        const quiet = await menuQuiet(page, MEMORY_CENSUS_MENU_QUIET_MS, 120_000);
+        expect(quiet.quiet, quiet.reason ?? "menu quiet before census").toBe(true);
+        quietMs = quiet.elapsedMs;
+      }
       await expectNoReload(page, loads0, `cycle ${cycle}, menu after ${id}`);
       const menu = await censusAfterGc(page, cdp);
       log({ cycle, id, at: "menu", quietMs, ...menu });

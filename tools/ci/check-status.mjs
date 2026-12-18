@@ -64,11 +64,26 @@ export function newestRun(logs, headTimeMs) {
   return l ? `${l.verdict} (${l.log})` : null;
 }
 
+/** Deployed sha on an open answer: git ancestry first, GitHub compare when history is shallow or incomplete. Pure. */
+export function liveVerdict(sha, liveSha, { isAncestor, isShallow, compare } = {}) {
+  const s7 = liveSha.slice(0, 7);
+  const unknown = `unknown (${s7}; shallow clone or missing commit: fetch and retry)`;
+  const anc = (a, b) => { const c = isAncestor?.(a, b); return c == null ? null : c; };
+  if (anc(sha, liveSha) === 0) return `yes (${s7})`;
+  if (anc(liveSha, sha) === 0) return `no (${s7})`;
+  if (!isShallow && anc(sha, liveSha) === 1) return `no (${s7})`;
+  const st = compare?.(liveSha, sha);
+  if (st === "identical" || st === "behind") return `yes (${s7})`;
+  if (st === "ahead") return `no (${s7})`;
+  return unknown;
+}
+
 /** The six lines. Pure. */
 export function shape({ pr, branch, head, push, ci, gate, run, live }) {
   const state = !pr ? "none" : pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "ready";
-  const out = [`PR ${pr ? `#${pr.number} ` : ""}${state} · ${branch}`, `head ${String(head || "?").slice(0, 7)} · ${push}`];
-  if (pr && pr.head?.sha && head && pr.head.sha !== head) out.push(`  PR head is ${pr.head.sha.slice(0, 7)}, local ${head.slice(0, 7)}: push or sync first`);
+  const prBranch = pr?.head?.ref ?? branch;
+  const out = [`PR ${pr ? `#${pr.number} ` : ""}${state} · ${prBranch}`, `head ${String(head || "?").slice(0, 7)} · ${push}`];
+  if (pr && !pr.merged_at && pr.head?.sha && head && pr.head.sha !== head) out.push(`  PR head is ${pr.head.sha.slice(0, 7)}, local ${head.slice(0, 7)}: push or sync first`);
   if (ci) out.push(`CI: ${ci}`);
   // STALE only on an open PR: a merged or closed PR's last gate is old by design.
   const stale = gate?.stale && pr && !pr.merged_at && pr.state !== "closed" ? " STALE" : "";
@@ -106,9 +121,15 @@ export function main(argv, { request = api, log = console.log } = {}) {
     .map(({ f, mtimeMs }) => ({ log: `artifacts/logs/${f}`, mtimeMs, verdict: runVerdict(fs.readFileSync(path.join(dir, f), "utf8")) })) : [];
   let live = null;
   if (liveSha) {
-    const r = git("merge-base", "--is-ancestor", sha, liveSha);
-    live = r.code === 0 ? `yes (${liveSha.slice(0, 7)})` : r.code === 1 && git("rev-parse", "--is-shallow-repository").out === "false"
-      ? `no (${liveSha.slice(0, 7)})` : `unknown (${liveSha.slice(0, 7)}; shallow clone or missing commit: fetch and retry)`;
+    const isShallow = git("rev-parse", "--is-shallow-repository").out === "true";
+    live = liveVerdict(sha, liveSha, {
+      isAncestor: (a, b) => git("merge-base", "--is-ancestor", a, b).code,
+      isShallow,
+      compare: (base, head) => {
+        const c = request(`compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+        return c.json?.status;
+      },
+    });
   } else if (pr?.merged_at) live = "unknown (pass --live-sha from agent deploy-research)";
   else if (pr) live = "no (open, unmerged)";
   const lines = shape({ pr, branch: s.branch, head, push, ci, gate, run: newestRun(logs, headMs), live });
