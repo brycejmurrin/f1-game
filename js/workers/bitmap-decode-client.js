@@ -13,6 +13,11 @@ const BitmapDecode = (function () {
   // pack); a phone core several times that. Generous: a timeout only falls back.
   const STRIP_MS = 15000;
   const STRIP_KEY = "apex26.packDecodeWorker";
+  function warnOnce(w, text) {
+    if (!w || w._bitmapDecodeWarned) return;
+    w._bitmapDecodeWarned = true;
+    try { Log.warn("assets", text); } catch (_) { /* harness without Log */ }
+  }
   function settle(seq, err, value) {
     const p = _pending.get(seq);
     if (!p) return;
@@ -57,9 +62,11 @@ const BitmapDecode = (function () {
           settle(m.seq, null, m.pix ? { pix: m.pix, stride: m.stride } : null);
           return;
         }
+        if (m.type === "error") warnOnce(w, m.message || "bitmap strip worker error");
         settle(m.seq, null, null);
       };
-      w.onerror = w.onmessageerror = () => { if (_w === w) drop(); };
+      w.onerror = (e) => { warnOnce(w, (e && e.message) || "bitmap worker error"); if (_w === w) drop(); };
+      w.onmessageerror = () => { if (_w === w) drop(); };
       _w = w;
       return w;
     } catch (_) {
@@ -91,6 +98,7 @@ const BitmapDecode = (function () {
         p.timer = setTimeout(() => {
           // A silent worker stall affects every request on this instance.
           // Retire it so the next strip can start a healthy worker.
+          warnOnce(w, "bitmap strip worker timed out");
           if (_w === w) drop(); else settle(seq, new Error("strip worker timed out"));
         }, STRIP_MS);
         // drop() may have terminated `w` between spawn() and here. Never
