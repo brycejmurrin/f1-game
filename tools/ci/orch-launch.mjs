@@ -14,6 +14,8 @@
 // An MCP result always lands in the caller's context and a script cannot call an MCP tool, so the route is:
 //   1. `prep` (here, in the orchestrator): runs `brief.mjs launch` per issue and writes its CREATE_SESSION args to
 //      `<dir>/issue-<n>.json`, printing ONE line per issue; the brief text never enters the orchestrator's context.
+//      Its OWNED line gains the registration files a NEW tool or test needs (#13319, owned-registration.mjs): one
+//      `+REG` line per added path, a `REG-MISSING` lint for the issue draft; a PROTECTED path is never added.
 //   2. ONE subagent (routines.md §Launch, archive and notifications) makes the MCP calls: create_session with each
 //      file's args, archive_session per id, ReadNotifications until 0 remain; it saves each raw result to a file
 //      under `<dir>` and returns only `digest`'s output.
@@ -38,6 +40,7 @@ import { extractPage } from "./session-transcript.mjs";
 import { api, fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel, watchState } from "./pr-line.mjs";
 import { closingRefs } from "./closing-refs.mjs";
+import { registrationPaths, ownedSuffix } from "./owned-registration.mjs";
 
 export const DEFAULT_DIR = "artifacts/tmp/orch/launch";
 /** Root files a bare token may name without a slash (same set as brief-from-issue.mjs). */
@@ -149,7 +152,8 @@ const USAGE = "usage: node tools/ci/orch-launch.mjs prep --issue <n> [--issue <n
   "       node tools/ci/orch-launch.mjs archive --sessions <list_sessions.json> [--sessions <page>…] [--handbacks <ledger>] [--github <facts.json>]\n" +
   "                                             [--blocks <comments>] [--keep <session_…>]…\n" +
   "       node tools/ci/orch-launch.mjs digest <saved result>… [--kind launch|archive|notif]\n" +
-  "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each\n" +
+  "  prep     brief.mjs launch per issue; writes <dir>/issue-<n>.json (create_session args, as is); one PREP or REFUSED line each;\n" +
+  "           OWNED widened by the registration files a NEW tool/test needs (+REG, REG-MISSING, REG-PROTECTED; owned-registration.mjs)\n" +
   "  archive  one ARCHIVE line of finished session ids from the saved list_sessions pages (the orchestrator hands that\n" +
   "           list to the subagent; it never calls archive_session itself). Finished: the tag's PR merged, closed, or ready +\n" +
   "           land + sentinel-held (apex:issue-<n> / apex:pr-<n>), a completed apex:task-<slug>, a --handbacks line\n" +
@@ -502,7 +506,26 @@ function archive(argv, { log, read, request, board }) {
   return unread ? 3 : 0;
 }
 
-function prep(argv, { log, run, write, mkdir }) {
+/** Widen a brief prompt's `OWNED:` line by the registration paths its NEW files need (#13319, owned-registration.mjs):
+ *  returns { prompt, lines } — one `+REG #n` line per added path, one `REG-MISSING #n` lint line when the issue lacked
+ *  any, one `REG-PROTECTED #n` line per PROTECTED path (never added: Bryce's config-ok). `reg` is registrationPaths. Pure given `reg`. */
+export function widenOwned(n, prompt, reg = registrationPaths) {
+  const text = String(prompt || "");
+  const m = text.match(/^OWNED:[ \t]*(.*)$/m);
+  if (!m || /^none\b/.test(m[1])) return { prompt: text, lines: [] };
+  const carve = m[1].indexOf(" (a carve:");
+  const list = carve >= 0 ? m[1].slice(0, carve) : m[1];
+  const r = reg(pathsFromOwnedLine(list));
+  const lines = [];
+  if (r.add.length) lines.push(`REG-MISSING #${n} OWNED names ${r.fresh.length} new file(s) but lacks ${r.add.map((a) => a.path).join(", ")} — add them to the issue's Files (OWNED) line`);
+  for (const a of r.add) lines.push(`+REG #${n} ${a.path} (${a.kind}) for ${a.for}`);
+  for (const p of r.protected) lines.push(`REG-PROTECTED #${n} ${p.path} for ${p.for}: not added — a PROTECTED path needs Bryce's config-ok; say so in the issue`);
+  if (!r.add.length) return { prompt: text, lines };
+  const line = `OWNED: ${list}, ${ownedSuffix(r.add)}${carve >= 0 ? m[1].slice(carve) : ""}`;
+  return { prompt: text.slice(0, m.index) + line + text.slice(m.index + m[0].length), lines };
+}
+
+function prep(argv, { log, run, write, mkdir, registration = registrationPaths }) {
   const issues = [], rest = [];
   let dir = DEFAULT_DIR, admit = null, sessions = null, ask = null;
   for (let i = 0; i < argv.length; i++) {
@@ -521,6 +544,9 @@ function prep(argv, { log, run, write, mkdir }) {
     const args = ["launch", "--issue", n, "--admit", String(admit), "--sessions", sessions, ...(ask ? ["--ask", ask] : [])];
     const r = parseLaunch(run(args));
     if (r.error) { refused++; log(`REFUSED #${n} ${r.error}`); continue; }
+    const w = widenOwned(n, r.args.prompt, registration);
+    w.lines.forEach((l) => log(l));
+    if (r.args.prompt != null) r.args.prompt = w.prompt;
     const file = path.join(dir, `issue-${n}.json`);
     write(file, `${JSON.stringify(r.args, null, 2)}\n`);
     log(prepLine(n, file, r.args));
