@@ -110,8 +110,8 @@ function bootTuning(opts = {}) {
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
     player: null, PACE: 1,
   };
-  vm.runInContext("SteerTuning", ctx).create(G);
-  return { disk, store, wires, G };
+  const steer = vm.runInContext("SteerTuning", ctx).create(G);
+  return { disk, store, wires, G, applySteerTuning: () => steer.applySteerTuning() };
 }
 
 test("#13580: three clean laps step driving help down one level and toast", () => {
@@ -174,6 +174,14 @@ test("#13580: a manual driving-help change turns adaptive off", () => {
   custom.wires["pm-assists"].write("adaptive");
   assert.equal(custom.store.get("assistsAdaptive"), true);
   assert.equal(custom.store.get("drivingHelp"), 5, "re-enabling ADAPTIVE from CUSTOM help seeds MEDIUM");
+});
+
+test("#13580: MANUAL on touch survives applySteerTuning after reload", () => {
+  const boot = bootTuning({ touch: true, disk: { assistsAdaptive: false, drivingHelp: 5 } });
+  assert.equal(boot.store.get("assistsAdaptive"), false);
+  boot.applySteerTuning();
+  assert.equal(boot.store.get("assistsAdaptive"), false);
+  assert.equal(boot.wires["pm-assists"].read(), "manual");
 });
 
 test("#13580: first-time touch/tilt players default to ADAPTIVE at MEDIUM", () => {

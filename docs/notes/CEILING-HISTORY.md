@@ -10,6 +10,14 @@
 `(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
 Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
 
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): persist assistsAdaptive across reload (#13659 settings-reload)
+
+`(tree) eagerCodeBytes` 4126731 → **4127176** (+445). Deliberate raise past the absorb: `playerStored` + `paintAdaptiveAssistRow` in `js/input/steer-tuning.js` so MANUAL survives boot/reload on touch.
+`(tree) typeofGuards` 2317 → **2318** (+1). Deliberate raise past the absorb: `localStorage` guard in `playerStored`.
+`(tree) assertPins` 8903 → **8904** (+1). Absorb: MANUAL persistence unit test in `adaptive-assists.test.mjs`.
+`(tree) assertPinsAll` 11543 → **11546** (+3). Absorb: the same test's assertions.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
 ## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): merge origin/claude/f1-game-project-26h3ng (look-apex on tip)
 
 `(tree) assertPins` 8903 → **8904** (+1). Deliberate raise past the absorb: merge-base pin booking refresh after sync (no new adaptive-assists assertions).

@@ -615,14 +615,29 @@ function firstTouchTilt() {
 }
 // First-time touch/tilt installs start on ADAPTIVE at MEDIUM driving help.
 // A store that already holds drivingHelp is a returning player: leave it.
+function playerStored(k) {
+  if (store.getStored) {
+    const v = store.getStored(k);
+    if (v !== undefined) return true;
+  }
+  try {
+    if (typeof localStorage !== "undefined" && localStorage.getItem("apex26." + k) !== null) return true;
+  } catch (_) { /* storage blocked */ }
+  return false;
+}
 function seedAdaptiveDefault() {
-  const stored = (k) => (store.getStored ? store.getStored(k) : undefined);
-  if (stored("assistsAdaptive") !== undefined) return false;
-  if (stored("drivingHelp") !== undefined) return false;
+  if (playerStored("assistsAdaptive")) return false;
+  if (playerStored("drivingHelp")) return false;
   if (!firstTouchTilt()) return false;
   store.set("assistsAdaptive", true);
   store.set("drivingHelp", HELP_LEVELS.med);
   return true;
+}
+function paintAdaptiveAssistRow() {
+  const row = $("pm-assists");
+  if (!row || typeof SettingRow === "undefined") return;
+  const VALUES = [["adaptive", "ADAPTIVE"], ["manual", "MANUAL"]];
+  SettingRow.paint(row, store.get("assistsAdaptive", false) === true ? "adaptive" : "manual", VALUES);
 }
 function manualAssistOverride() {
   if (store.get("assistsAdaptive", false) === true) store.set("assistsAdaptive", false);
@@ -798,6 +813,7 @@ function applySteerTuning() {
   paintRow("pm-padbrakedz", brakeDz, pctLabel(brakeDz));
   refreshPresetButtons();
   refreshMacros();
+  paintAdaptiveAssistRow();
 }
 for (const [id, key, push, label] of [
   ["pm-rate", "steerRate", (v) => { G.WHEELBASE = wheelbaseFromSlider(v); }],
