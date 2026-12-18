@@ -7,9 +7,10 @@
  * (vulkaninfo: one PHYSICAL_DEVICE_TYPE_CPU, no /dev/dri). js/perf/gfx-debug-overlay.js
  * turns the renderer's existing hooks into DOM the reporter can read and copy.
  *
- * The pins below are the properties that make it useful AND safe to ship:
- * off by default, no cost when off, and it never becomes a second source of
- * truth — every line it prints comes from a hook that already existed.
+ * The cases below run the real overlay in a VM and assert what it does: off by
+ * default, no cost when off, every hook guarded, and every line it prints comes
+ * from a hook that already existed. Source-text checks remain only for the
+ * must-not-ship-eagerly roster (manifest, index.html, lazy-bundles).
  *
  * Run: node --test tests/unit/gfx-debug-overlay.test.mjs  (test:tooling-fast)
  */
@@ -25,49 +26,95 @@ import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const SRC = read("js/perf/gfx-debug-overlay.js");
 
+// The real overlay in a VM: `sandbox` is the page; window is the sandbox unless it names its own.
+function load(sandbox) {
+  const store = { getItem: () => null };
+  const sb = { location: { search: "" }, localStorage: store, sessionStorage: store, performance, ...sandbox };
+  if (!("document" in sb)) sb.document = { getElementById: () => null, querySelector: () => null };
+  if (!("window" in sb)) sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(SRC.replace(/^const GfxDebug\b/m, "var GfxDebug"), ctx, { filename: absSrc("js/perf/gfx-debug-overlay.js") });
+  return { ctx, text: () => vm.runInContext("GfxDebug.text()", ctx, { filename: "vm-page:gfx-debug" }) };
+}
+
+// A body that records children, elements that keep their click listeners, and timers run by hand.
+function domPage(extra = {}, { noBody = false } = {}) {
+  const timers = [], listeners = [];
+  const mk = (tag) => ({ tag, style: {}, children: [], parentNode: null, textContent: "", on: {},
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
+    addEventListener(t, fn) { this.on[t] = fn; } });
+  const body = mk("body");
+  const document = { body: noBody ? null : body, createElement: mk, getElementById: () => null, querySelector: () => null,
+    addEventListener: (t, fn) => listeners.push([t, fn]) };
+  const sandbox = { document, setTimeout: (fn) => { timers.push(fn); return timers.length; }, setInterval: () => 1, clearInterval() {},
+    Log: { info() {}, warn() {} }, ...extra };
+  const page = load(sandbox);
+  return { ...page, body, document, listeners, runTimers: () => { while (timers.length) timers.shift()(); } };
+}
+
 test("gfx-debug is opt-in and silent otherwise", () => {
-  assert.match(SRC, /DevFlags\.get\("gfxdebug"\)/,
-    "the overlay arms through the central DevFlags registry");
-  assert.match(SRC, /localStorage\.getItem\("apex26\.gfxDebug"\) === "1"/,
-    "without DevFlags (a page that skips dev-flags.js) the old ?gfxdebug=1 / storage read still arms it");
-  // wanted() gates the ONLY install site. Without this the overlay would paint
-  // for every player, which is how a debug aid becomes a shipped regression.
-  assert.match(SRC, /if \(typeof document !== "undefined" && wanted\(\)\)/,
-    "installation must be gated on wanted() at eval time, not on a later branch");
-  const installs = SRC.match(/setTimeout\(install, 0\)/g) || [];
-  assert.equal(installs.length, 2,
-    "install runs on a later turn of the loop (body-now and DOMContentLoaded paths)");
+  const off = domPage({ DevFlags: { get: () => false }, localStorage: { getItem: () => "1" } });
+  off.runTimers();
+  assert.equal(off.body.children.length, 0, "the DevFlags registry decides: off means no panel, whatever storage says");
+  const flag = domPage({ DevFlags: { get: (k) => k === "gfxdebug" } });
+  assert.equal(flag.body.children.length, 0, "install waits a turn of the loop: game.js has not picked a backend yet");
+  flag.runTimers();
+  assert.equal(flag.body.children.length, 1, "DevFlags gfxdebug arms the overlay");
+  // Without DevFlags (a page that skips dev-flags.js) the ?gfxdebug=1 / apex26.gfxDebug storage read still arms it.
+  const stored = domPage({ localStorage: { getItem: (k) => (k === "apex26.gfxDebug" ? "1" : null) } });
+  stored.runTimers();
+  assert.equal(stored.body.children.length, 1, "apex26.gfxDebug=1 arms it");
+  const query = domPage({ location: { search: "?x=1&gfxdebug=1" } });
+  query.runTimers();
+  assert.equal(query.body.children.length, 1, "?gfxdebug=1 arms it");
+  const none = domPage();
+  none.runTimers();
+  assert.equal(none.body.children.length, 0, "no flag anywhere: the player gets nothing");
+  // A script that runs before <body>: install waits for DOMContentLoaded, then a turn.
+  const early = domPage({ DevFlags: { get: () => true } }, { noBody: true });
+  assert.deepEqual(early.listeners.map(([t]) => t), ["DOMContentLoaded"]);
+  early.document.body = early.body;
+  early.listeners[0][1]();
+  early.runTimers();
+  assert.equal(early.body.children.length, 1, "the DOMContentLoaded path installs too");
 });
 
 test("gfx-debug reports the facts that separate the bug classes", () => {
-  // gpuErrors is the whole point: it splits "the frame is wrong" from "the
-  // frame was never legally submitted". Those are unrelated bugs and a
-  // screenshot cannot tell them apart.
-  assert.match(SRC, /gpuErrors\(\)/, "the error tally must be on screen");
-  assert.match(SRC, /gpuFirstError\(\)/, "and the first message, which names the pass");
-  assert.match(SRC, /envState\(\)/, "env-probe state — a black cube lights the world black");
-  assert.match(SRC, /backendState\(\)/, "which three backend actually bound");
-  assert.match(SRC, /gfxTlxFail/, "a REFUSED backend explains the screen better than anything else");
-  assert.match(SRC, /data-engine/, "the live canvas label, which survives a silent fallback");
+  // gpuErrors is the whole point: it splits "the frame is wrong" from "the frame was never legally submitted".
+  const ls = { "apex26.gfxTlxFail": "adapter lost", "apex26.gfxBackend": "three" };
+  const { text } = load({
+    localStorage: { getItem: (k) => ls[k] ?? null },
+    document: { getElementById: (id) => (id === "game" ? { id: "game", getAttribute: () => "three-webgpu", getContext: () => null } : null), querySelector: () => null },
+    GLX: { gpuErrors: () => 2, gpuFirstError: () => "pass  shadow-csm:\n bad bind group",
+      __tlx: { backendState: () => ({ api: "webgpu", pin: "auto", isMobile: false, mobileTier: false, liteGpu: false }),
+        envState: () => ({ ready: true, blank: true, face: 3 }) } },
+  });
+  const t = text();
+  assert.match(t, /^gpuErrors=2$/m, "the error tally is on screen");
+  assert.match(t, /^ {2}first: pass shadow-csm: bad bind group$/m, "and the first message, which names the pass");
+  assert.match(t, /^env ready=true blank=true face=3\/6$/m, "env-probe state: a black cube lights the world black");
+  assert.match(t, /^three api=webgpu pin=auto/m, "which three backend actually bound");
+  assert.match(t, /^TLX REFUSED: adapter lost$/m, "a REFUSED backend explains the screen better than anything else");
+  assert.match(t, /^engine=three-webgpu$/m, "the live canvas label, which survives a silent fallback");
 });
 
 test("gfx-debug reads only existing hooks and guards every one", () => {
-  // A diagnostic that throws is worse than none: it would be blamed for the
-  // very frame it was added to explain.
-  assert.match(SRC, /typeof GLX !== "undefined" \? GLX : null/,
-    "GLX may not exist yet — the overlay installs before a backend is picked");
-  assert.doesNotMatch(SRC, /window\.GLX\b(?!\s*=)/,
-    "page code uses the BARE global; window.GLX is not the same binding");
-  // It must never invent a number. On a WebGPU-claimed canvas there is no 2D
-  // readback at all, and printing a plausible zero there would have sent this
-  // session down the same corner-sampling hole a second time.
-  assert.match(SRC, /native swapchain \(no 2D readback\)/,
-    "say when the frame cannot be measured instead of reporting a fake luma");
-  // An all-zero blit canvas means EITHER a black frame or no blit yet. Calling
-  // the second one "black" is the exact mistake that cost this session a round
-  // (a top-left 64x64 sample of a dusk sky, read as maxLuma 0).
-  assert.match(SRC, /nothing blitted yet \(not the same as black\)/,
-    "an unpainted soft canvas must not be reported as a black frame");
+  // A diagnostic that throws is worse than none: it would be blamed for the very frame it was added to explain.
+  assert.match(load({}).text(), /^GLX absent — no backend bound$/m, "GLX may not exist yet: the overlay installs before a backend is picked");
+  const boom = () => { throw new Error("boom"); };
+  const throwing = load({ GLX: { gpuErrors: () => 0, softPresent: boom,
+    __tlx: { backendState: boom, envState: boom, skyState: boom, chunkState: boom, postState: boom, memState: boom } } }).text();
+  assert.match(throwing, /^backendState threw: boom$/m, "every TLX read is guarded");
+  assert.match(throwing, /^mem heap=\S+ rObj=\? geo=\? tex=\?/m, "a throwing memState still pastes the line");
+  // Page code uses the BARE global; window.GLX is not the same binding.
+  const bare = load({ GLX: { gpuErrors: () => 0 }, window: { GLX: { gpuErrors: () => 99 } } }).text();
+  assert.match(bare, /^gpuErrors=0$/m, "the bare GLX global is the one read");
+  // An all-zero blit canvas means EITHER a black frame or no blit yet; calling the second one "black" cost a round.
+  const zero = { id: "game-soft", width: 2, height: 1, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray(8) }) }) };
+  const blank = load({ GLX: { gpuErrors: () => 0 },
+    document: { getElementById: (id) => (id === "game-soft" ? zero : null), querySelector: () => null } }).text();
+  assert.match(blank, /^frame\(soft\): nothing blitted yet \(not the same as black\)$/m, "an unpainted soft canvas is not a black frame");
 });
 
 // Run the real overlay's text() against a stub DOM: which present path it
@@ -108,7 +155,6 @@ test("gfx-debug asks the backend whether it soft-presents before saying native (
 });
 
 test("gfx-debug soft luma downscales into SAMPLE_MAX² — never getImageData of the full soft canvas (perf hunt)", () => {
-  assert.equal(/SAMPLE_MAX\s*=\s*64/.test(SRC) && /sampleSoftLuma/.test(SRC) && /drawImage\(soft/.test(SRC), true);
   const calls = [];
   const soft = {
     id: "game-soft", width: 200, height: 100,
@@ -151,9 +197,7 @@ test("gfx-debug soft luma downscales into SAMPLE_MAX² — never getImageData of
 });
 
 test("gfx-debug prints the memory line a crash report can paste (#1648)", () => {
-  assert.match(SRC, /usedJSHeapSize/, "heap comes from performance.memory");
-  assert.match(SRC, /memState\(\)/, "geometries and textures come from the TLX counter");
-  assert.match(SRC, /crashStrikes/, "the governor's strike count is on the same line");
+  // heap from performance.memory, geometries / textures from the TLX counter, strikes from the governor: one line.
   const img = { data: new Uint8ClampedArray([40, 40, 40, 255]) };
   const store = { getItem: () => null };
   const sandbox = {
@@ -222,8 +266,18 @@ test("gfx-debug pastes the stall watchdog, which a throw-only loop line hides", 
   assert.match(text, /stall: watch=on slow=4 worst=1800ms act=shed sheds=1 reloads=0/);
 });
 
-test("gfx-debug can hand the reporter the text", () => {
-  assert.match(SRC, /ApexClipboard\.write/, "one-click copy goes through ApexClipboard");
+test("gfx-debug can hand the reporter the text", async () => {
+  const wrote = [];
+  const page = domPage({ DevFlags: { get: () => true }, GLX: { gpuErrors: () => 5 },
+    ApexClipboard: { write: (t) => { wrote.push(t); return Promise.resolve(); } } });
+  page.runTimers();
+  const [btn, pre] = page.body.children[0].children;
+  assert.equal(btn.textContent, "COPY");
+  btn.on.click();
+  assert.deepEqual(wrote, [pre.textContent], "one-click copy hands ApexClipboard the panel's text");
+  assert.match(wrote[0], /^gpuErrors=5$/m);
+  await Promise.resolve();
+  assert.equal(btn.textContent, "COPIED");
   const clip = read("js/core/clipboard.js");
   assert.match(clip, /navigator\.clipboard/, "ApexClipboard owns the clipboard API call");
   assert.match(clip, /execCommand\("copy"\)/,
@@ -231,10 +285,9 @@ test("gfx-debug can hand the reporter the text", () => {
 });
 
 test("gfx-debug obeys the file conventions", () => {
-  assert.match(SRC, /^\/\* Apex 26 —/, "header comment first");
-  assert.match(SRC, /"use strict";/, "IIFE modules are strict");
-  assert.match(SRC, /^const GfxDebug = \(\(\) => \{/m, "one file, one global");
-  assert.match(SRC, /window\.GfxDebug = GfxDebug;/, "and it publishes that global");
+  const { ctx } = load({});
+  assert.equal(ctx.window.GfxDebug, vm.runInContext("GfxDebug", ctx), "one file, one global, published on window");
+  for (const k of ["text", "stop", "tiers"]) assert.equal(typeof ctx.GfxDebug[k], "function", `GfxDebug.${k}`);
   const manifest = read("tools/manifest.cjs");
   assert.ok(manifest.includes('"js/perf/gfx-debug-overlay.js"'),
     "new-file lockstep: the module roster must list it");
