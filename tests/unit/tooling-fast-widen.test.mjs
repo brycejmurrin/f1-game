@@ -319,7 +319,6 @@ test("#13401 C1 fetchDeployBase moves a stale origin/<deploy> ref; a still-stale
   }
 });
 
-// #13401 D2: 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the behaviour tests ran.
 const ALWAYS = [...TOOLING_FAST_ALWAYS_TESTS];
 
 test("selectAlwaysForChanged: js-only diff keeps ratchets and merge-hygiene, not docs or output-surface", () => {
@@ -341,11 +340,11 @@ test("selectAlwaysForChanged: docs-only diff keeps docs tests, not ratchets or o
 
 test("selectAlwaysForChanged: tools-only diff keeps output-surface and ratchets", () => {
   const ch = [TCI + "pick-tests.mjs"];
-  const got = selectAlwaysForChanged(ch, ALWAYS);
-  assert.ok(got.includes("tests/unit/ratchets.test.mjs"));
-  assert.ok(got.includes("tests/unit/output-surface.test.mjs"));
-  assert.ok(got.includes("tests/unit/merge-hygiene.test.mjs"));
-  assert.ok(!got.includes("tests/unit/docs-integrity.test.mjs"));
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/output-surface.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
 });
 
 test("selectAlwaysForChanged: widened and --all restore the full always list", () => {
@@ -355,23 +354,28 @@ test("selectAlwaysForChanged: widened and --all restore the full always list", (
 
 test("guardsSeedRoster gates always tests but keeps the rest of test:guards", () => {
   const roster = ["tests/unit/ci-verdict.test.mjs", ...ALWAYS];
-  const docsOnly = guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { reason: "matched" });
-  assert.ok(docsOnly.includes("tests/unit/ci-verdict.test.mjs"));
-  assert.ok(docsOnly.includes("tests/unit/docs-integrity.test.mjs"));
-  assert.ok(!docsOnly.includes("tests/unit/ratchets.test.mjs"));
+  assert.deepEqual(guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { reason: "matched" }), [
+    "tests/unit/ci-verdict.test.mjs",
+    "tests/unit/docs-integrity.test.mjs",
+    "tests/unit/generated-docs.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
   const wide = guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { widened: true });
   assert.deepEqual(wide.sort(), roster.slice().sort());
 });
 
 test("selectToolingFastChanged keeps docs tests that pin an edited js file", () => {
   const knobs = "js/lighting/knobs.js";
+  const docs = ["tests/unit/docs-integrity.test.mjs", "tests/unit/generated-docs.test.mjs"];
   const sel = selectToolingFastChanged([knobs]);
-  assert.ok(sel.files.includes("tests/unit/generated-docs.test.mjs"), JSON.stringify(sel.files.slice(0, 20)));
-  assert.ok(sel.files.includes("tests/unit/docs-integrity.test.mjs"));
+  assert.deepEqual(docs.filter((f) => sel.files.includes(f)), docs, JSON.stringify(sel.files.slice(0, 20)));
 });
 
 test("selectAlwaysForChanged: tests/unit edits keep ratchets", () => {
-  assert.ok(selectAlwaysForChanged([U + "tooling-fast-widen.test.mjs"], ALWAYS).includes("tests/unit/ratchets.test.mjs"));
+  assert.deepEqual(selectAlwaysForChanged([U + "tooling-fast-widen.test.mjs"], ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
 });
 
 test("filterAlwaysFiles strips gated always tests the diff does not need", () => {
@@ -380,6 +384,7 @@ test("filterAlwaysFiles strips gated always tests the diff does not need", () =>
   assert.deepEqual(filterAlwaysFiles(files, [js]), [U + "a.test.mjs", "tests/unit/ratchets.test.mjs"]);
 });
 
+// #13401 D2: 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the behaviour tests ran.
 test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing else", () => {
   assert.equal(parseToolingFastArgv(["--changed", "--mutation"]).mutation, true);
   assert.equal(parseToolingFastArgv(["--changed"]).mutation, false);

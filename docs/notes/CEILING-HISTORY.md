@@ -1,11 +1,5 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR (cursor/retro-13754-fix1): #13754 fix1 selectAlwaysForChanged unit tests
-
-`(tree) assertPins` 8916 → **8923** (+7). Deliberate raise past the absorb: unit tests for `selectAlwaysForChanged` path gates in tooling-fast-widen.test.mjs.
-`(tree) assertPinsAll` 11562 → **11569** (+7). Deliberate raise past the absorb: same test file.
-Fragment: `ratchets.d/cursor--retro-13754-fix1.json`.
-
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
 `css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
