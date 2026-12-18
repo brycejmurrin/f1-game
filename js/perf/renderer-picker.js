@@ -297,10 +297,11 @@ function clearCtxLostWindowName() {
 }
 
 function applyBackend(next, rb) {
-  if (!raceGuard(rb, "RENDERER: END THIS RACE & RELOAD?", () => paintRenderer(rb), next)) return false;
-  Log.info("game", "RendererPicker.applyBackend " + next);
-  uiSelect();
+  // UNAVAILABLE before the race guard: a stop that cannot boot must not ask
+  // to end the race for a reload that never comes (#13501 m1).
   if (!available(next)) {
+    uiSelect();
+    if (rb) disarm(rb);   // an earlier pick's confirm does not survive this tap
     if (isSelect(rb) && rb.options) {
       const opts = rb.options;
       for (let i = 0; i < opts.length; i++) {
@@ -313,6 +314,9 @@ function applyBackend(next, rb) {
     setTimeout(() => { paintRenderer(rb); }, 900);
     return false;
   }
+  if (!raceGuard(rb, "RENDERER: END THIS RACE & RELOAD?", () => paintRenderer(rb), next)) return false;
+  Log.info("game", "RendererPicker.applyBackend " + next);
+  uiSelect();
   GameStore.store.rawSet("apex26.gfxBackend", next); GameStore.store.rawDel("apex26.gfxBackendProbe");
   try { for (const k of RENDERER_SS_KEYS) sessionStorage.removeItem(k); } catch (_) { /* private mode */ }
   clearCtxLostWindowName();

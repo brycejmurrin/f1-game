@@ -489,6 +489,7 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
 
 // #13081 lens 1: the waits-by-cause tally reads the raw main-thread events, so a retro measures where a session sat.
 import { waitRows, renderWaits, waitCause, WAIT_CAUSES } from "../../tools/ci/session-transcript.mjs";
+import { landDigest, landTranscriptFiles, projectSlug } from "../../tools/ci/session-transcript.mjs";
 
 test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-decision, sleep, timer, message, user)", () => {
   let u = 0;
@@ -537,4 +538,56 @@ test("--tally waits: a catchall queued_notification ends its gap (github_webhook
   assert.equal(rows[0].wake.slice(0, 29), '<wake reason="external-event"');
   assert.deepEqual(waitRows(extractPage(page).events, { min: 60 }).map((r) => r.cause), ["floor", "pr-wake", "message"]);
   assert.equal(renderWaits(rows).split("\n").at(-1), "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)");
+});
+
+// session-transcript.mjs land digest (#13317, plan #13309 D1): a session's own local transcript (main `.jsonl` plus
+const SID = "0123abcd-0000-4000-8000-00000000beef";
+const CHECKOUT = "/home/user/f1-game";
+const ts = (s) => `2026-12-18T08:00:${String(s).padStart(2, "0")}.000Z`;
+const call = (s, id, name, input) => ({ type: "assistant", timestamp: ts(s), uuid: `a${id}`, message: { content: [{ type: "tool_use", id, name, input }] } });
+const result = (s, id, text, isErr = false) => ({ type: "user", timestamp: ts(s), uuid: `u${id}`, message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: isErr }] } });
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+function home(withSubs = true) {
+  const h = mkTmpDir("land-digest-");
+  const dir = path.join(h, ".claude", "projects", projectSlug(CHECKOUT));
+  fs.mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
+  fs.writeFileSync(path.join(dir, `${SID}.jsonl`), jsonl([
+    call(1, "t1", "Skill", { skill: "steward" }), result(2, "t1", "Launching skill: steward"),
+    call(3, "t2", "Bash", { command: "git push origin HEAD" }), result(4, "t2", "Permission to use Bash with command git push has been denied.", true),
+    call(5, "t3", "Bash", { command: "rm -rf x" }), result(6, "t3", "PreToolUse:Bash hook error: BLOCKED by bash-guard", true),
+    call(7, "t4", "Agent", { subagent_type: "pr-reviewer", description: "review the diff", prompt: "secret prompt text me@example.com" }), result(8, "t4", "ok"),
+    call(9, "t5", "Agent", { subagent_type: "pr-reviewer", description: "again" }), result(10, "t5", "ok"),
+    call(11, "t6", "Skill", { skill: "check-changes" }), result(12, "t6", "ok"),
+    call(13, "t7", "Read", { file_path: "/root/.ssh/id_rsa" }), result(14, "t7", "x"),
+  ]));
+  if (withSubs) fs.writeFileSync(path.join(dir, SID, "subagents", "agent-1.jsonl"), jsonl([
+    call(20, "s1", "Grep", { pattern: "foo" }), result(21, "s1", "x"),
+    call(22, "s2", "Skill", { skill: "steward" }), result(23, "s2", "x"),
+  ]));
+  return h;
+}
+
+test("a fixture transcript gives the expected numbers-only digest: line", () => {
+  const h = home();
+  const line = landDigest(SID, { root: CHECKOUT, home: h });
+  assert.equal(line, "digest: calls 7 main + 2 sub · skills 3 (steward×2 check-changes×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
+});
+
+test("no subagents directory: the sub count is 0", () => {
+  const h = home(false);
+  fs.rmSync(path.join(h, ".claude", "projects", projectSlug(CHECKOUT), SID), { recursive: true });
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: calls 7 main + 0 sub · skills 2 (check-changes×1 steward×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
+});
+
+test("a missing transcript, a missing or malformed session id: digest: none (no transcript), never a throw", () => {
+  const h = mkTmpDir("land-digest-none-");
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest(undefined, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest("../../etc/passwd", { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landTranscriptFiles(SID, { root: CHECKOUT, home: h }), null);
+});
+
+test("projectSlug matches Claude Code's project directory naming", () => {
+  assert.equal(projectSlug("/home/user/f1-game"), "-home-user-f1-game");
 });

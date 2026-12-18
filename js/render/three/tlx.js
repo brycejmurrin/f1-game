@@ -5777,7 +5777,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         xrLayer() { return _xr.layer(); },
         xrCapable() { return _xr.capable(); },
         attachXrSession(session) { return _xr.attach(session); },
-        detachXrSession() { _xr.detach(); },
+        detachXrSession(session) { _xr.detach(session); },
         setFoveation(v) { return _xr.setFoveation(v); },
         getFoveation() { return _xr.getFoveation(); },
         xrInfo() { return _xr.info(); },

@@ -77,9 +77,6 @@ const ThermalDrift = (() => {
       },
       /** The governor moved a rung: measure the cheaper state afresh. The cooldown minute is those windows. */
       stepped() { steps++; lifted(); },
-      /** A step undone on recovery: re-measure and cool as after a step. It keeps its rung of MAX_STEPS, which bounds heat/cool flapping. */
-      lifted,
-      recovered: () => recovered,
       /** The session restarted (new race): forget everything and lift a drift-set cap. */
       reset() { lift(); buf = []; ms = 0; win = 0; base = []; baseline = 0; ema = 0; cool = 0; steps = 0; due = false; recovered = false; },
       state() { return { baseline, ema, due, recovered, steps, windows: win, cooling: cool > 0 }; },

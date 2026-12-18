@@ -1,6 +1,6 @@
 ---
 name: dispatcher
-description: "Use when asked how workers get launched, why my issue wasn't picked up, or to plan a wave: orchestrator, create_session briefs, ready-sweep. Not for: owning one PR → steward."
+description: "Use when asked how workers get launched, why my issue wasn't picked up, to plan a wave, or for a retro (needless syncs, train waits, tool tallies): orchestrator, create_session briefs, ready-sweep. Not for: owning one PR → steward."
 ---
 
 # Dispatch — the orchestrator session launches workers
@@ -46,8 +46,8 @@ its OWN session (`brief.mjs render`, then the launch; the orchestrator is the pa
 recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend and age
 (skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). The shepherd is a BACKUP: workers ship their
 own PRs, and it acts only on green drafts whose owner is gone (skill `fleet`
-[shepherd.md](../fleet/references/shepherd.md)). Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside
-the orchestrator's own turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and
+[shepherd.md](../fleet/references/shepherd.md)). Agent `sentinel-pass` is a one-shot helper inside
+the orchestrator's own turn (one reconcile of the watch list); `shepherd-pass` (one PR's ship/no-ship verdict) is run only by the shepherd seat, which you wake with `REVIEW #n`, never inline. Both return a report and
 never subscribe, wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` /
 `SHEPHERD-NONE` means launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the
 shepherd spawns, not the shepherd session.

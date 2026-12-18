@@ -578,3 +578,162 @@ test("harvest, taper, tyre-heat and wake live cards: the one liveCard chrome und
   }
   assert.deepEqual(calls, ["retry", "retry", "retry", "retry"], "RETRY is port.retry");
 });
+
+// ── Multi-rep runs (descriptor `reps: {n, next, pick}`): each rep scored on a FRESH accumulator, next() arms the
+//    following one, only the picked rep ("best", default, or "median") settles; a bare `reps: <number>` is inert.
+const REP_SETUP = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "real" };
+
+/** One drill on a stub G; `drive(progs, clean)` runs one goal event (live ticks at each prog, then the done tick). */
+function repRig(reps, { id = "rep" } = {}) {
+  const { ctx } = loadCard();
+  const log = [], accs = [];
+  let summary = { drill: null };
+  const player = { prog: 100 };
+  const G = { state: "menu", netPlay: { active: () => false }, store: memStore(), player, cars: [player],
+    coach: { practiceGoal: () => "none", setPracticeGoal() {}, retry: () => (log.push("coach.retry"), true) },
+    startRace() {}, quitToMenu() {}, announce: (m) => log.push(["announce", m]) };
+  ctx.DrillRegistry.define({ id, lesson: "l", title: "T", goal: "slipstream", setup: REP_SETUP, begin: () => true,
+    ...(reps === undefined ? {} : { reps }),
+    sample: (g, acc) => { if (!acc.seen) { acc.seen = true; accs.push(acc); } acc.from = acc.from ?? g.player.prog; acc.max = Math.max(acc.max || 0, g.player.prog); },
+    score: (g, last, acc) => ({ value: acc.max - acc.from, unit: "m", better: "high", clean: last.clean, metrics: [["gain", acc.max - acc.from, "m"]], verdict: "v" }),
+    medals: { bronze: 5, silver: 10, gold: 20, goldClean: true } });
+  const drills = ctx.DrillRegistry.create(G, { retry: () => (log.push("hooks.retry"), true), setDirtyAir() {},
+    insights: () => ({ summary: () => summary }), reopenLesson() {} });
+  drills.launch(id);
+  G.state = "race";
+  const drive = (progs, clean = true) => {
+    summary = { drill: { mode: "slipstream", done: false } };
+    for (const p of progs) { player.prog = p; assert.equal(drills.tick(), null); }
+    summary = { drill: { mode: "slipstream", done: true }, lastDrill: { clean, reason: "" } };
+    return drills.tick();
+  };
+  return { ctx, G, drills, log, accs, drive };
+}
+
+test("reps: no reps: one goal event is one scored run, as before", () => {
+  const { drills, drive, log } = repRig(undefined);
+  assert.equal(drills.state().rep, undefined, "state() has no rep field");
+  const r = drive([100, 112]);
+  assert.equal(r.value, 12);
+  assert.equal(r.reps, undefined);
+  assert.deepEqual(r.metrics.map(m => m[0]), ["gain"], "no rep rows on the card");
+  assert.deepEqual(log, [], "no next(), no announce");
+});
+
+test("reps: a bare `reps: <number>` is inert (#13601's descriptors carry one before the host reads it)", () => {
+  const { drills, drive, log } = repRig(5);
+  assert.equal(drills.state().rep, undefined);
+  assert.equal(drive([100, 107]).value, 7);
+  assert.deepEqual(log, []);
+});
+
+test("reps: pick best (the default): n reps, next() between them, only the best rep settles", () => {
+  const { drills, drive, log, accs, G } = repRig({ n: 3, next: (g) => g.coach.retry() });
+  assert.deepEqual({ ...drills.state().rep }, { i: 1, n: 3, best: null });
+  assert.equal(drive([100, 106]), null, "rep 1 banks, no card");
+  assert.deepEqual({ ...drills.state().rep }, { i: 2, n: 3, best: 6 });
+  assert.equal(drive([100, 118]), null, "rep 2 banks");
+  assert.deepEqual({ ...drills.state().rep }, { i: 3, n: 3, best: 18 });
+  const r = drive([100, 109]);
+  assert.equal(r.value, 18, "the best rep");
+  assert.equal(r.medal, "silver", "the tier is the picked rep's own number");
+  assert.equal(r.attempt, 1, "one settled result for the set");
+  assert.equal(r.reps, 3);
+  assert.deepEqual(r.metrics.map(m => [...m]), [["gain", 18, "m"], ["Clean reps", "3 of 3", ""], ["Rep average", "11.0", "m"]]);
+  assert.deepEqual({ ...G.store.get("learnMedals.v1")["rep|classic"] }, { best: 18, medal: "silver", n: 1 }, "only the pick is saved");
+  assert.deepEqual(log, ["coach.retry", ["announce", "REP 2/3"], "coach.retry", ["announce", "REP 3/3"]]);
+  assert.equal(accs.length, 3, "a fresh accumulator per rep");
+  assert.equal(new Set(accs).size, 3);
+  assert.deepEqual({ ...drills.state().rep }, { i: 1, n: 3, best: null }, "the set is over");
+  assert.equal(drills.tick(), null, "a finish is scored once");
+});
+
+test("reps: pick median: the middle clean rep settles; a failed rep never wins over a clean one", () => {
+  const { drive } = repRig({ n: 4, pick: "median" });
+  assert.equal(drive([100, 130], false), null, "an unclean 30");
+  assert.equal(drive([100, 105]), null);
+  assert.equal(drive([100, 115]), null);
+  const r = drive([100, 110]);
+  assert.equal(r.value, 10, "median of clean 15, 10, 5");
+  assert.equal(r.clean, true);
+  assert.equal(r.metrics.find(m => m[0] === "Clean reps")[1], "3 of 4");
+});
+
+test("reps: pick best: a clean rep beats a higher unclean one; with none clean the top failed rep settles", () => {
+  const a = repRig({ n: 2 });
+  a.drive([100, 140], false);
+  assert.equal(a.drive([100, 108]).value, 8);
+  const b = repRig({ n: 2 });
+  b.drive([100, 104], false);
+  const r = b.drive([100, 109], false);
+  assert.equal(r.value, 9);
+  assert.equal(r.clean, false);
+});
+
+test("reps: default next is the host's retry hook; RETRY mid-set starts a fresh set", () => {
+  const { drills, drive, log } = repRig({ n: 3 });
+  drive([100, 104]);
+  assert.equal(log[0], "hooks.retry");
+  assert.equal(drills.state().rep.i, 2);
+  drills.retry();
+  assert.deepEqual({ ...drills.state().rep }, { i: 1, n: 3, best: null }, "RETRY drops the banked reps");
+});
+
+test("reps: a next() that cannot re-arm settles the reps banked so far", () => {
+  const { drive } = repRig({ n: 5, next: () => false });
+  const r = drive([100, 111]);
+  assert.equal(r.value, 11);
+  assert.equal(r.reps, 1);
+});
+
+test("reps: reps.n below 2 is inert", () => {
+  const { drills, drive } = repRig({ n: 1 });
+  assert.equal(drills.state().rep, undefined);
+  assert.equal(drive([100, 103]).reps, undefined);
+});
+
+test("reps: a next() that throws keeps the banked reps and settles them (review F1)", () => {
+  const { ctx, drive } = repRig({ n: 3, next: () => { throw new Error("boom"); } });
+  ctx.Log.warn = () => {};
+  const r = drive([100, 113]);
+  assert.equal(r.value, 13, "the banked rep settles, no dead run");
+  assert.equal(r.reps, 1);
+});
+
+test("reps: a rep score() rejects still counts as a goal event, so a set never runs past n (review F2)", () => {
+  const { ctx } = loadCard();
+  const r = repRigLow(ctx, { n: 2 }, [null, 6]);
+  assert.equal(r.value, 6, "two goal events settle the one scored rep");
+  assert.equal(r.reps, 1);
+});
+
+test("reps: better 'low' ranks the smallest value first, for best and median (review F4)", () => {
+  const { ctx } = loadCard();
+  const run = (pick, values) => {
+    const ret = repRigLow(ctx, { n: values.length, pick }, values);
+    return ret.value;
+  };
+  assert.equal(run("best", [4, 2, 7]), 2);
+  assert.equal(run("median", [4, 2, 7]), 4);
+  assert.equal(run("median", [9, 3, 5, 7]), 5, "an even pool: the better of the middle two");
+});
+
+/** A better:"low" rep drill whose score() returns the queued values in order. */
+function repRigLow(ctx, reps, values) {
+  const id = "low-" + reps.pick + "-" + values.join("-");
+  let summary = { drill: null }, i = 0;
+  const player = { prog: 100 };
+  const G = { state: "menu", netPlay: { active: () => false }, store: memStore(), player, cars: [player],
+    coach: { practiceGoal: () => "none", setPracticeGoal() {} }, startRace() {}, quitToMenu() {}, announce() {} };
+  ctx.DrillRegistry.define({ id, lesson: "l", goal: "braking", setup: REP_SETUP, begin: () => true, reps,
+    score: () => { const v = values[i++]; return v == null ? null : { value: v, unit: "m", better: "low", clean: true }; }, medals: { bronze: 9, silver: 5, gold: 2 } });
+  const drills = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, insights: () => ({ summary: () => summary }), reopenLesson() {} });
+  drills.launch(id);
+  G.state = "race";
+  let r = null;
+  for (const _ of values) {
+    summary = { drill: { mode: "braking", done: false } }; drills.tick();
+    summary = { drill: { mode: "braking", done: true }, lastDrill: { clean: true } }; r = drills.tick();
+  }
+  return r;
+}
