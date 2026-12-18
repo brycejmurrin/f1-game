@@ -90,6 +90,9 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pace", wins; quote the admit line back once).
 4. **Hunters**: on request only (D-092): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
+   The slice names its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet`
+   [hunter.md](../../fleet/references/hunter.md) §Slice kind). The newest escape trace (`TASK retro-escape-<window>`,
+   fleet retro.md §Escape trace) names which kinds come first.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
 6. **Planner**: on request only (D-092), as row 4; one per named staging issue. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).

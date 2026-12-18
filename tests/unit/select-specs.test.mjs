@@ -593,6 +593,29 @@ test("the renderer's blocking spec stays inside the gate it was written for", ()
     `${SPEC} is not in test:gfx, which is the group js/render/ routes to`);
 });
 
+test("a three.js-backend or gfx.js edit selects the TLX-on-WebGPU boot, which stays selectable (#13546)", () => {
+  const SPEC = "tests/specs/render-boot-webgpu.spec.js";
+  assert.ok(fs.existsSync(path.join(ROOT, SPEC)), `${SPEC} is gone; so is the pre-merge boot of the shipped WebGPU path`);
+  for (const f of ["js/render/three/tlx.js", "js/render/three/tlx-debug.js", "js/render/gfx.js"]) {
+    assert.ok(specsAffectedBySource([f]).includes(SPEC), `${f} does not route ${SPEC}`);
+  }
+  for (const f of ["js/render/glx/glx.js", "js/render/renderer-boot.js", "js/track/tracks.js"]) {
+    assert.ok(!specsAffectedBySource([f]).includes(SPEC), `${f} routes ${SPEC}, which boots only three's WebGPU path`);
+  }
+  // Selectable by declaration, same contract as render-boot: a declared timeout would drop it from the gate.
+  assert.equal(maxDeclaredTimeout(SPEC), 0, `${SPEC} declares a timeout, which excludes it from the selected gate`);
+  const cut = fit([SPEC], 15, { rank: () => 3 });
+  assert.deepEqual(cut.selected.map((r) => r.file), [SPEC],
+    `${SPEC} did not fit the budgeted shard: ${JSON.stringify({ skipped: cut.skipped, unreachable: cut.unreachable, over: cut.overBudgetSpecs })}`);
+  // And the selector's own plan for a --files run on a three.js file names it.
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/select-specs.mjs"), "--files", "js/render/three/tlx.js", "--json"],
+    { cwd: ROOT, encoding: "utf8", timeout: 60000, env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  const plan = JSON.parse(r.stdout);
+  assert.deepEqual(plan.selected.filter((row) => row.file === SPEC).map((row) => row.file), [SPEC],
+    `select-specs --files js/render/three/tlx.js does not select ${SPEC}`);
+});
+
 test("the physics-core blocking spec stays inside the gate it was written for", () => {
   /* tests/specs/physics-boot.spec.js exists BECAUSE js/physics/ routed to a
      plan that could never run: every other test:physics-core spec is either
