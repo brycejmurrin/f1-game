@@ -20,7 +20,7 @@ Paste **3–5 tool/command rules** from the domain skill you loaded (apex-lsp be
 
 ## Reviewer
 
-Run `pr-reviewer` **in the foreground** when you wait for its verdict before push (steward §Push). On Cursor, use the card under `.cursor/agents/pr-reviewer.md` — do not relaunch for Claude model pins.
+Run `pr-reviewer` **in the foreground** when you wait for its verdict before push (steward §Push). On Cursor, spawn from `.cursor/agents/pr-reviewer.md` (procedure in `.claude/agents/pr-reviewer.md`) — not a Claude `sonnet` pin.
 
 ## Parent `VERIFIED_PATHS`
 

@@ -1,8 +1,0 @@
-# Codex reads this file (agents/openai.yaml); Claude Code ignores it. It mirrors
-# `disable-model-invocation: true` in ../SKILL.md. Parity test:
-# tests/unit/f1-dev-tools-codex.test.mjs.
-interface:
-  display_name: "Dispatcher"
-  short_description: "Launch workers, waves, and fleet retros"
-policy:
-  allow_implicit_invocation: false

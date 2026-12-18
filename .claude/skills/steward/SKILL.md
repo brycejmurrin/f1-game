@@ -206,7 +206,7 @@ dispatch with `update_baseline` on the PR's own branch, then `node tools/ci/bles
 
 - Never merge, arm, rebase, force-push, `--no-verify`, or push to the deploy branch.
 - Leave sweeping many PRs to the orchestrator, and another lane's PR to its lane.
-- Run reviewer subagents on the Cursor card's model (`.cursor/agents/pr-reviewer.md`) on Cursor; `model: sonnet` on Claude Code.
+- Run reviewer subagents on the host card (`.cursor/agents/pr-reviewer.md` on Cursor; `model: sonnet` on Claude Code).
 
 ## References — read when
 

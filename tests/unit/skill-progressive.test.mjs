@@ -540,7 +540,7 @@ test("do not grow a parallel Cursor skills or agents tree", () => {
   }
   const cursorAgents = path.join(ROOT, ".cursor/agents");
   if (fs.existsSync(cursorAgents)) {
-    const allow = new Set(["pre-push-checker.md", "test-triage.md"]);
+    const allow = new Set(["pre-push-checker.md", "pr-reviewer.md", "test-triage.md"]);
     const extra = fs.readdirSync(cursorAgents).filter((f) => f.endsWith(".md") && !allow.has(f));
     assert.deepEqual(extra, [],
       `.cursor/agents allows only Cursor-only cards: ${[...allow].join(", ")}`);

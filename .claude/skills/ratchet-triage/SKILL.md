@@ -1,6 +1,6 @@
 ---
 name: ratchet-triage
-description: "Use when `node tools/check/ratchets.mjs` or the pre-commit hook prints RAISED/OVER, merge-gate shows ratchets=FAIL, or a PR red names ratchets. Not for: which tests to run → check-changes; owning the PR → steward."
+description: "Use when `node tools/check/ratchets.mjs` or the pre-commit hook prints RAISED/OVER, merge-gate shows ratchets=FAIL, or a PR red names ratchets. Not for: shrink game code or carve files → slim-bloat; which tests to run → check-changes."
 ---
 
 # Ratchet triage — read the line, fix or document, one re-check
