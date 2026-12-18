@@ -408,7 +408,7 @@ test("the rig's remaining wiring: roll damping, per-fascia LEDs, caches, and the
   assert.match(ms, /CockpitOpts\.onWheel\(refreshCamBtn\);/, "a mid-race change re-evaluates it");
   const exp = read("js/ui/settings-export.js");
   for (const [k, def, one] of [["cockpitWheel", "f1", '"f1", "gt", "butterfly", "yoke", "endurance", "retro", "round", "f2", "f3", "spar", "dish", "dshape", "none"'], ["cockpitWheelTrim", "standard", '"standard", "ice", "ember", "lime"'], ["cockpitWheelGrip", "standard", '"standard", "sport", "endurance"'], ["cockpitWheelDash", "standard", '"standard", "contrast", "minimal"'], ["cockpitSeat", "fwd", '"std", "low", "high", "fwd"'],
-    ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic", "alcantara", "quilted"']])
+    ["cockpitInterior", "team", '"carbon", "team", "suede", "ribbed", "classic", "alcantara", "quilted"'], ["cockpitPillar", "centre", '"centre", "v"']])
     assert.ok(exp.includes(`k: "${k}", lane: "raw", group: "camera", def: "${def}"`) && exp.includes(`oneOf: [${one}]`), `${k} is exported and imported`);
   assert.ok(exp.includes('oneOf: ["0", "slim", "1", "thick", "fairing", "blade", "titanium", "spine"]'), "cockpitHalo accepts the sizes, the faired style and the extra finishes");
 });
@@ -1407,9 +1407,9 @@ test("css/settings.css hides exactly the rows a class car does not have, inside 
   const missing = (set, want) => want.filter((id) => !set.has(id));
   // The F1-only option rows are the ones cockpit-class.js says do not apply to a class car.
   const { cc } = loadClassOpts(new Map(), "F2");
-  const f1Only = ["wheel", "body", "seat", "halo", "preset"];
+  const f1Only = ["wheel", "body", "seat", "halo", "pillar", "preset"];
   assert.deepEqual(f1Only.filter((n) => cc.applies(n, "F2")), []);
-  assert.deepEqual(missing(any, ["#pm-ckpreset", "#pm-ckwheel", "#pm-ckbody", "#pm-ckseat", "#pm-halo", "#ckpreview", "#pm-last-lap-energy", "#pm-energy-forecast"]), []);
+  assert.deepEqual(missing(any, ["#pm-ckpreset", "#pm-ckwheel", "#pm-ckbody", "#pm-ckseat", "#pm-halo", "#pm-ckpillar", "#ckpreview", "#pm-last-lap-energy", "#pm-energy-forecast"]), []);
   assert.deepEqual([cc.applies("interior", "GT"), cc.applies("interior", "F3")], [false, true]);
   assert.deepEqual(missing(gt, ["#pm-ckint", "#pm-ckint + p", "#pm-aero", "#pm-aero + p"]), []);
   const dom = read("index.html") + read("js/camera/cockpit-opts.js") + read("js/camera/cockpit-preview.js");

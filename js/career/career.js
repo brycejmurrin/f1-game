@@ -1314,6 +1314,15 @@ function seasonCraft() {
   return rows.reduce((a, r) => a + r.craft, 0) / rows.length;
 }
 
+/** Pure: tallies `clean` flags on stored round results (#13575). */
+function cleanRacingTally(results) {
+  const rows = Array.isArray(results) ? results : (career ? career.results : []);
+  if (!rows.length) return { clean: 0, total: 0 };
+  let clean = 0;
+  for (const r of rows) { if (r && r.clean === true) clean++; }
+  return { clean, total: rows.length };
+}
+
 function settleRound(order, player, table = Teams.POINTS) {   // table: a shortened race pays SeasonCal.payTable
   if (!inCareer() || !player || blocked()) return null;
   if (!objectives()) { Log.warn("game", "settleRound: the career bundle (objectives) has not landed"); return null; }
@@ -2111,7 +2120,7 @@ function state() {
 return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
-  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
+  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
