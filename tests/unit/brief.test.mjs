@@ -1250,8 +1250,8 @@ test("docs: the orchestrator brief names the sync role and its message; fleet re
   const sync = read(".claude/skills/fleet/references/sync.md");
   assert.deepEqual(missing(sync, ["## Per PR", "## Between messages", "## Hand back", "sync-step.mjs --pr <n> --all", "`conflict-resolver`"]), []);
   const pointer = read(".claude/skills/steward/references/sync-worker.md");
-  assert.ok(pointer.includes("(../../fleet/references/sync.md)") && !pointer.includes("## Per PR"), "steward keeps a pointer, not a second copy");
-  assert.ok(pointer.trim().split("\n").length <= 3, "the pointer page is one line under its title");
+  const shape = { links: pointer.includes("(../../fleet/references/sync.md)"), copy: pointer.includes("## Per PR"), short: pointer.trim().split("\n").length <= 3 };
+  assert.deepEqual(shape, { links: true, copy: false, short: true }, "steward keeps a one-line pointer, not a second copy");
   assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["(../fleet/references/sync.md)"]), []);
 });
 

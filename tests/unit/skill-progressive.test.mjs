@@ -342,6 +342,8 @@ test("every custom subagent declares name, description, and model", () => {
     // 2026-10-15: the all-tools implementation worker runs on the session's
     // model, like track-surveyor — it writes code, so no cheaper tier.
     "worker.md": "inherit",
+    // 2026-12-18 (Retro J1, #13548): the sync worker's conflict-resolver edits a merge in its worktree on sonnet.
+    "conflict-resolver.md": "sonnet",
     // 2026-10-28: a project agent named Explore overrides Claude Code's built-in,
     // which runs on the session's model (Opus in an Opus session); this one is
     // pinned to the cheap tier (https://code.claude.com/docs/en/sub-agents).
@@ -460,7 +462,7 @@ test("readonly review agents stay --fast and never start Playwright", () => {
   // its card restates what it relies on. The two cards that edit code keep the rules.
   for (const file of fs.readdirSync(AGENTS).filter((f) => f.endsWith(".md") && f !== "README.md")) {
     const fm = frontmatter(fs.readFileSync(path.join(AGENTS, file), "utf8"));
-    const writer = file === "worker.md" || file === "track-surveyor.md";
+    const writer = file === "worker.md" || file === "track-surveyor.md" || file === "conflict-resolver.md";
     assert.equal(fm.omitClaudeMd === true, !writer, `${file}: omitClaudeMd ${writer ? "must stay off a card that edits code" : "belongs on a read-only reporter"}`);
   }
   const phys = fs.readFileSync(path.join(AGENTS, "physics-contract-auditor.md"), "utf8");

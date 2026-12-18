@@ -58,6 +58,8 @@ Never push, force, rebase, amend, label, comment, or touch a session. Never edit
 conflict on, except what `npm run gen` rewrites. Before your LAST TWO TURNS, stop and deliver the report line;
 a stop mid-tool-call hands back nothing. On the first permission denial, return `HANDBACK #<n> · - · denied: <tool>`.
 
+Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
+
 ## Filled example
 
 ```

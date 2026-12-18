@@ -980,11 +980,11 @@ test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBA
   const meta = parseYAML(stripFrontmatter(src).fm);
   assert.deepEqual([meta.name, meta.model, meta.isolation, meta.maxTurns], ["conflict-resolver", "sonnet", "worktree", 40]);
   assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "Read", "Edit", "Bash", "Grep", "Glob"]);
-  assert.ok(src.includes("`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`"), "the RESOLVED shape");
-  assert.ok(src.includes("`HANDBACK #<n> · <file> · <why>`"), "the HANDBACK shape");
-  assert.match(src, /Never push/, "the sync worker pushes on RESOLVED, never the card");
-  assert.match(src, /a guard path is always a hand-back \(#13428\)/);
+  // One table, not one pin per phrase: the report shapes, the no-push line, the guard hand-back (#13548).
+  const want = ["`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`", "`HANDBACK #<n> · <file> · <why>`", "Never push", "a guard path is always a hand-back (#13428)"];
+  assert.deepEqual(want.filter((x) => !src.includes(x)), []);
   const ex = [...src.matchAll(/```\n([\s\S]*?)\n```/g)].at(-1)[1];
-  assert.match(ex, /^RESOLVED #\d+ @ [0-9a-f]{40} · files \d+ · floor \w+\ntools used: lsp \d+ · grep \d+ · read \d+$/, "the filled example is a RESOLVED line, then the tools-used line");
-  assert.match(read(".claude/skills/fleet/references/sync.md"), /`conflict-resolver` subagent/, "the sync page routes a hand conflict to it");
+  const exOk = /^RESOLVED #\d+ @ [0-9a-f]{40} · files \d+ · floor \w+\ntools used: lsp \d+ · grep \d+ · read \d+$/.test(ex);
+  const routed = read(".claude/skills/fleet/references/sync.md").includes("`conflict-resolver` subagent");
+  assert.deepEqual({ exOk, routed }, { exOk: true, routed: true }, "the filled example is RESOLVED then tools-used; the sync page routes a hand conflict to it");
 });
