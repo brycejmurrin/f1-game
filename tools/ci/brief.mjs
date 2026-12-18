@@ -46,8 +46,10 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. With the gate on, a hunt, survey or planner TASK
-// waits while 30+ `batch` issues are open (D-059 intake pause, #10511 H8-2; exit 2, the same override); other TASKs never wait.
+// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
+// unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
+// other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
@@ -142,7 +144,7 @@
 // `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
 // TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,
 // its intake cap reads the live open `batch` count (0 at 30+, D-059: it parks drafts and files none, unless
-// --admit-override quotes Bryce),
+// --admit-override quotes Bryce and names "up to N batches", which also caps it: capToOverride),
 // and a live planner session on the same slug refuses it (`dup --task`, from --sessions).
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
@@ -167,7 +169,7 @@ import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
 import { zeroTurn } from "./child-health.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -519,12 +521,27 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
+/** #13312 m3 (D-#13312): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+ *  batch(es)` in Bryce's words; null when it names none. Pure. */
+export function overrideCount(o) {
+  if (!overridden(o)) return null;
+  if (o.count != null) return Number.isInteger(o.count) && o.count > 0 ? o.count : null;
+  const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+/** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  waits while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2); Bryce's admitOverride lifts both. Pure. */
+ *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
-  if (isIntakeTask(spec) && Number(openBatches) >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
-    return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  if (isIntakeTask(spec)) {
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-#13312); retry when GitHub answers`;
+    if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
+    if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
+      return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  }
   if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
   if (overridden(spec.admitOverride)) return null;
   return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
@@ -1609,9 +1626,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (planner) {
       const words = flag(rest, "--admit-override"), at = flag(rest, "--admit-override-at");
       if (!words !== !at) { log(`--admit-override takes Bryce's words and --admit-override-at his time, both\n${USAGE}`); return 2; }
+      if (words && overrideCount({ words, at }) == null) { log(OVERRIDE_UNCOUNTED); return 2; }
       const labels = (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l.name));
       const staging = PLANNER_LABELS.every((l) => labels.includes(l)) && issue.json?.state === "open" && !issue.json?.pull_request;
       r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, wave: wave == null ? 1 : Number(wave), admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
+      if (!r.error && words) r = { ...r, spec: capToOverride(r.spec, overrideCount({ words, at }), wave == null ? 1 : Number(wave), issue.json?.title) };
     } else {
       r = specFromIssue(issue.json, { member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"), tip: tipArg });
       if (r.error && /planner shape is missing/.test(r.error) && PLANNER_LABELS.every((l) => (issue.json?.labels || []).some((x) => (x.name || x) === l)))
@@ -1739,6 +1758,22 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
+/** #13312 m3 (D-#13312): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+ *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
+ *  STATE line are rebuilt with the lower cap. Pure. */
+export function capToOverride(spec, count, wave = 1, title = "") {
+  if (!spec || !Number.isInteger(count)) return spec;
+  const k = Number.isInteger(wave) && wave > 0 ? wave : 1;
+  const cap = Math.min(spec.intakeCap ?? PLANNER_CAP, Math.floor(count / k));
+  if (cap === spec.intakeCap) return spec;
+  const openBatches = Number((/(\d+) open batch issue/.exec(spec.state || "") || [])[1]);
+  return {
+    ...spec, intakeCap: cap,
+    task: plannerTask({ number: spec.number, title: title || "", cap, openBatches: Number.isFinite(openBatches) ? openBatches : null, wave: k, override: true }),
+    state: String(spec.state || "").replace(/intake cap \d+/, `intake cap ${cap} (Bryce's override: up to ${count} batches)`),
+  };
+}
+
 /** The create_session arguments for a rendered brief: title, tags, prompt (the sent text), environment, mode, model,
  *  source and the extra allowed tools. `environment_id` comes from the fleet roles of this account (`role`). */
 export function launchArgs(spec, title, rendered, { account = "", roles } = {}) {
@@ -1827,11 +1862,10 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // Read only when the admit gate is on (--admit / APEX_ADMIT, the orchestrator's launch path): a bare render reads nothing.
-    if (admit != null && isIntakeTask(spec)) {
+    // #13312 m2 (D-#13312): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
-      if (openBatches == null) log(`warning: open \`batch\` count unread: the D-059 intake pause is NOT checked for this ${spec.role || "TASK"}`);
-      else if (openBatches >= INTAKE_PAUSE_AT && overridden(spec.admitOverride)) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at})`);
+      if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
     }
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }
