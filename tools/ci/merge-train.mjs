@@ -20,7 +20,7 @@
 // open, hold, plan, ci, base, gen, ratchets and retest are the train's own, measured on its head and merge result.
 //
 //   node tools/ci/merge-train.mjs --plan [--max <n>]     dry run: print the next train from live state, write nothing
-//   node tools/ci/merge-train.mjs --screen --out <f>     land.yml `train-screen` job: each car's merge-result ratchets
+//   node tools/ci/merge-train.mjs --screen --out <f>     land.yml `train-screen` job: each car's merge-result ratchets, tolerance-diff and fold guards
 //   node tools/ci/merge-train.mjs --build [--screen-file <f>] [--max <n>]   land.yml `train` job: close a finished
 //                                                        train, open the next from the cars the screen found green
 //
@@ -1236,7 +1236,7 @@ export function measureFold({ wt, tree, changed = null, git, prepare = null, che
   const p = prepare ? prepare({ cwd: wt }) : { ok: true };
   if (!p?.ok) return { prep: { ok: false, evidence: String(p?.evidence || "") } };
   const r = check({ cwd: wt, changed });
-  return { r: { ok: Boolean(r?.ok), evidence: String(r?.evidence || "") } };
+  return { r: { ok: Boolean(r?.ok), evidence: String(r?.evidence || ""), ...(r?.fatal ? { fatal: true } : {}) } };
 }
 
 /** The screen job's accept: materialise each candidate fold in a throw-away worktree whose HEAD is the tip (so the
@@ -1331,7 +1331,9 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     if (rb && !rb.ok) { record(false, rb.why); return rb; }
     if (hit) return record(true, "");
     const keep = (v) => { if (v.ok && key && MEMO_KEY.test(key)) memo.add(key); return v; };
-    const settle = (res) => (res.error ? record(false, `screen: ${res.error}`)
+    // FOLD-ONLY UNIT REDS: a check with no verdict names no car, so it fails the screen (no verdict file is written).
+    const settle = (res) => (res.r?.fatal ? (() => { const m = `screen failed: ${res.r.evidence}`; throw Object.assign(new Error(m), { stack: m }); })()
+      : res.error ? record(false, `screen: ${res.error}`)
       : res.prep ? record(false, res.prep.evidence || "gen:check fails on the fold")
         : keep(record(Boolean(res.r?.ok), res.r?.ok ? "" : res.r?.evidence || "over a ratchet")));
     const fk = `${ptree}:${tree}`;
@@ -1485,42 +1487,125 @@ export const ownTestsFor = (changed) => (Array.isArray(changed) ? changed : [])
   .filter((f) => /^tests\/unit\/[^/]+\.test\.mjs$/.test(f) && !FOLD_GUARDS.some((g) => g.test === f)).slice(0, OWN_TESTS_MAX);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
-/** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
- *  untrustedEnv (PR code runs here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard
- *  red on the fold is re-run once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there
- *  too, it is the tip's red, not the car's, and refuses no car. The car's own changed tests (ownTestsFor) run after
- *  the guards, with the same pre-check, except a test file absent on the tip. → { ok, evidence }. */
-export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null, exists = fs.existsSync }) {
-  const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
+/* FOLD-ONLY UNIT REDS (#13426 R10 E4, 2026-12-18). Two more checks were green on every car and red on the fold, so three
+ * trains closed red on the train's own CI: tolerance-diff (#13392, #13398: one car removed an assertion with no
+ * tests/data/tolerance-exceptions.json row, and it fails only beside a production change, which another car carried)
+ * and ratchets.test's one slack rule (#13431: cars each lowered waitForTimeout inside its slack, and together they left
+ * the ceiling LOOSE). The screen ran ratchets.mjs already (merge-gate ratchetsOnMerge), but under land.yml's event
+ * name, where a LOOSE row is advisory; the train's CI is a pull_request run, where it is fatal. So:
+ *  - looseRun hands ratchetsOnMerge's own `ratchets.mjs` call the pull_request rule (no GITHUB_EVENT_NAME: LOOSE is
+ *    fatal, as on the train), with no second measure: an OVER still refuses through the gate's verdict, and a run red
+ *    only for LOOSE rows passes the gate's step and leaves its LOOSE lines to foldGuards, which refuses the car for the
+ *    lines the tip does not carry (the tip's own LOOSE rows are the tip's red, not the car's: TIP-RED PRE-CHECK).
+ *  - foldGuards runs `tolerance-diff.mjs --diff-file` on the fold's diff against the worktree's HEAD (the tip, or the
+ *    train the screen stacks on): ci.yml's `--base <train base>` step on the same tree. ~0.4 s.
+ * Each finding is the folded car's (the previous fold held), with the check's line as its why; a check that gives no
+ * verdict (an error, a timeout, an exit other than 0 or 1) names no car and FAILS THE SCREEN with its output (`fatal`):
+ * no verdict file, so the build opens nothing on it. Neither rule is re-implemented here: both scripts decide. */
+/** The lines of a ratchets.mjs check run that name a LOOSE row (the row only, the cure text dropped). Pure. */
+export const looseLines = (text) => String(text ?? "").split("\n").map((l) => l.trim()).filter((l) => /^LOOSE\s/.test(l))
+  .map((l) => l.replace(/^LOOSE\s+/, "").split(" — ")[0].trim());
+const RATCHETS = "tools/check/ratchets.mjs";
+/** A `run` for merge-gate's ratchetsOnMerge: its plain `ratchets.mjs` step runs as on a pull_request (LOOSE fatal);
+ *  a run red only for LOOSE rows answers the gate green and pushes those rows onto `stash` for foldGuards. Every other
+ *  step runs as given. */
+export const looseRun = (stash, run = spawnSync) => (exe, argv, o = {}) => {
+  if (!(argv?.length === 1 && argv[0] === RATCHETS)) return run(exe, argv, o);
+  const env = { ...(o.env || process.env) };
+  delete env.GITHUB_EVENT_NAME;
+  const r = run(exe, argv, { ...o, env });
+  const rows = looseLines(r.stdout);
+  if (r.status === 1 && !r.error && rows.length && !/^(?:OVER|UNBOOKED)\s/m.test(String(r.stdout || ""))) { stash.push(...rows); return { ...r, status: 0 }; }
+  return r;
+};
+/** The fold diff tolerance-diff reads: the index (the fold's tree, read-tree) against HEAD, its own paths. */
+const TOL_DIFF = ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js"];
+/** A car whose paths can move tolerance-diff's verdict (a test, a production file, the exceptions file). */
+const TOL_SCOPE = /^(?:tests|js|css)\/|^index\.html$|^sw\.js$/;
+const tailLines = (r) => `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
+/** tolerance-diff's finding lines (REMOVED, LOOSENED, STALE), else its tail. Pure. */
+const tolWhy = (r) => String(r.stdout || "").split("\n").map((l) => l.trim()).filter((l) => /^(?:REMOVED|LOOSENED|STALE) /.test(l)).join(" | ").slice(0, 160) || tailLines(r);
+/** Run `ratchets.mjs --base HEAD`, tolerance-diff on the fold's diff and the scoped FOLD_GUARDS in the fold worktree
+ *  `cwd`, and judge the LOOSE rows `loose` (looseRun's stash). `env` is merge-gate's untrustedEnv (PR code runs
+ *  here). TIP-RED PRE-CHECK (#9340 row F): with `tip` ({ reds: Map, reset(cwd) }), a guard red on the fold is re-run
+ *  once per tip head on the tip (`reset` puts the worktree back on HEAD, built); red there too, it is the tip's red,
+ *  not the car's, and refuses no car; a LOOSE row refuses only when the tip lacks it. The car's own changed tests
+ *  (ownTestsFor) run after the guards, with the same pre-check, except a test file absent on the tip. A check with no
+ *  verdict → { ok: false, fatal: true }. → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync, tip = null, exists = fs.existsSync, loose = [], write = fs.writeFileSync }) {
+  const e = { ...env };
+  // Beside the worktree, not in it (the fold's own checks never read it; `git clean` of the next fold keeps it out).
+  const diffFile = `${String(cwd).replace(/[\\/]+$/, "")}.tolerance.diff`;
+  delete e.APEX_RATCHET_ABSOLUTE;
+  delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
+  const tolScoped = !Array.isArray(changed) || changed.some((f) => TOL_SCOPE.test(f));
+  const steps = [{ name: "ratchets.mjs --base", argv: [RATCHETS, "--base", "HEAD"] },
+    ...(tolScoped ? [{ name: "tolerance-diff", argv: ["tools/check/tolerance-diff.mjs", "--diff-file", diffFile], guard: "tools/check/tolerance-diff.mjs", diff: true, why: tolWhy }] : []),
     ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test], guard: g.test })),
     ...ownTestsFor(changed).filter((f) => exists(path.join(cwd, f)))
       .map((f) => ({ name: `own ${path.basename(f, ".test.mjs")}`, argv: ["--test", f], guard: f, own: true }))];
-  const e = { ...env };
-  delete e.APEX_RATCHET_ABSOLUTE;
-  delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
+  const fatal = (msg) => ({ ok: false, fatal: true, evidence: `no verdict on the fold (names no car): ${msg}` });
+  // One step's run: a `diff` step reads the fold's own diff (the index against HEAD) from diffFile. → { r } | { fatal }.
+  const exec = (s) => {
+    if (s.diff) {
+      const d = run("git", TOL_DIFF, { cwd, encoding: "utf8", maxBuffer: 256 << 20 });
+      if (d.error || d.status !== 0) return { fatal: `${s.name}: git diff failed: ${d.error ? d.error.message : tailLines(d) || `exit ${d.status}`}` };
+      try { write(diffFile, String(d.stdout || "")); } catch (err) { return { fatal: `${s.name}: cannot write the fold diff: ${err.message}` }; }
+    }
+    const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
+    if (s.diff && (r.error || (r.status !== 0 && r.status !== 1))) return { fatal: `${s.name}: ${r.error ? r.error.message : tailLines(r) || `exit ${r.status}`}` };
+    return { r };
+  };
   const bad = [];
   for (const s of steps) {
-    const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
-    if (r.error || r.status !== 0) {
-      const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
-      bad.push({ s, msg: `${s.name}: ${r.error ? r.error.message : tail || `exit ${r.status}`}` });
-    }
+    const x = exec(s);
+    if (x.fatal) return fatal(x.fatal);
+    const { r } = x;
+    if (r.error || r.status !== 0) bad.push({ s, msg: `${s.name}: ${r.error ? r.error.message : (s.why ? s.why(r) : tailLines(r)) || `exit ${r.status}`}` });
   }
   let head = "";
+  const toTip = () => { if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); } return head; };
+  let tipErr = "";
   const tipRed = ({ s }) => {
     if (!tip || !s.guard) return false;
-    if (!head) { head = String(run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout || "").trim() || "?"; tip.reset(cwd); }
+    toTip();
     if (s.own && !exists(path.join(cwd, s.guard))) return false; // a test the car adds cannot be the tip's red
     const key = `${head}:${s.guard}`;
-    if (!tip.reds.has(key)) { const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 }); tip.reds.set(key, Boolean(r.error) || r.status !== 0); }
+    if (!tip.reds.has(key)) {
+      const x = exec(s);
+      if (x.fatal) { tipErr ||= x.fatal; return true; }
+      tip.reds.set(key, Boolean(x.r.error) || x.r.status !== 0);
+    }
     return tip.reds.get(key);
   };
+  // The fold's LOOSE rows the tip does not carry (the tip's are read once per tip head, as the gate's step runs them).
+  const looseNew = () => {
+    const rows = [...new Set(loose || [])];
+    if (!rows.length || !tip) return rows;
+    const key = `${toTip()}:${RATCHETS}#loose`;
+    if (!tip.reds.has(key)) {
+      const te = { ...e, APEX_RATCHET_BASE_REF: "HEAD" };
+      delete te.GITHUB_EVENT_NAME;
+      const r = run(process.execPath, [RATCHETS], { cwd, env: te, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
+      if (r.error || (r.status !== 0 && r.status !== 1)) { tipErr ||= `ratchets.mjs on the tip: ${r.error ? r.error.message : tailLines(r) || `exit ${r.status}`}`; return rows; }
+      tip.reds.set(key, looseLines(r.stdout));
+    }
+    const onTip = new Set(Array.isArray(tip.reds.get(key)) ? tip.reds.get(key) : []);
+    return rows.filter((l) => !onTip.has(l));
+  };
   const real = bad.filter((b) => !tipRed(b));
-  const note = bad.length > real.length ? ` (red on the tip too, not the car's: ${bad.filter((b) => !real.includes(b)).map((b) => b.s.name).join(", ")})` : "";
-  return real.length ? { ok: false, evidence: `red on the fold: ${real.map((b) => b.msg).join("; ")}${note}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold${note}` };
+  const lz = looseNew();
+  if (tipErr) return fatal(tipErr);
+  const excused = bad.filter((b) => !real.includes(b)).map((b) => b.s.name);
+  const lzOld = (loose || []).length - lz.length;
+  if (lzOld > 0) excused.push(`ratchets.mjs LOOSE (${lzOld} row(s))`);
+  const note = excused.length ? ` (red on the tip too, not the car's: ${excused.join(", ")})` : "";
+  const msgs = [...(lz.length ? [`ratchets.mjs LOOSE: ${lz.join(" | ")} — the fold leaves the ceiling over its slack; rebase on the tip, then node tools/check/ratchets.mjs --update --lower-only`.slice(0, 260)] : []), ...real.map((b) => b.msg)];
+  return msgs.length ? { ok: false, evidence: `red on the fold: ${msgs.join("; ")}${note}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold${note}` };
 }
-/** merge-gate's checks for one screen: `prepare` (gen:check, or the given one) and `check` (ratchetsOnMerge, then the
- *  FOLD GUARDS with the TIP-RED PRE-CHECK over `reds`, per tip head and guard). PR code runs under untrustedEnv. */
+/** merge-gate's checks for one screen: `prepare` (gen:check, or the given one) and `check` (ratchetsOnMerge with its
+ *  ratchets.mjs step under looseRun, then the FOLD GUARDS with the TIP-RED PRE-CHECK over `reds`, per tip head and
+ *  guard). PR code runs under untrustedEnv. */
 export function screenChecks(gate, { reds = new Map(), prepare = null } = {}) {
   const gen = prepare || (({ cwd: wt }) => {
     const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
@@ -1528,7 +1613,11 @@ export function screenChecks(gate, { reds = new Map(), prepare = null } = {}) {
     return r.status === 0 ? { ok: true } : { ok: false, evidence: `gen:check fails on the fold: ${tail || `exit ${r.status}`}` };
   });
   const atTip = (c) => { spawnSync("git", ["read-tree", "-u", "--reset", "HEAD"], { cwd: c }); spawnSync("git", ["clean", "-fdqx", "-e", "node_modules"], { cwd: c }); gen({ cwd: c }); };
-  return { prepare: gen, check: bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv(), tip: { reds, reset: atTip } })) };
+  return { prepare: gen, check: (o) => {
+    const loose = [];
+    return bothChecks((x) => gate.ratchetsOnMerge({ cwd: x.cwd, run: looseRun(loose) }),
+      (x) => foldGuards({ cwd: x.cwd, changed: x.changed, env: gate.untrustedEnv(), tip: { reds, reset: atTip }, loose }))(o);
+  } };
 }
 /** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
 export const bothChecks = (a, b) => (o) => {
