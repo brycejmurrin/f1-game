@@ -1584,17 +1584,7 @@ const CarDraw = (function () {
       const nite = G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track.def.night);
       _cockpitOpts.emissive = nite ? 0.20 : 0.14;
       const opt = _cockpitOpts;
-      if (model) {
-        const liv = deps.resolveLivery(c.team);
-        const fitted = model.transform ? model.transform(base) : base;
-        if (model.transform) {
-          // Seal the footwell and both sidewalls with the same padded tub as F1.
-          const kind = CockpitOpts.interior();
-          V.gfx.draw(getCockpitCabin(kind === "classic" ? "team" : kind, liv), fitted, opt);
-        }
-        drawMirrorLens(c, fitted, nite, model.mirror);
-        return model.draw(V.gfx, c, base, base, dt, paint, true, liv);
-      }
+      if (model) return model.occupy(V.gfx, c, base, dt, paint, opt, deps.resolveLivery(c.team), getCockpitCabin, (fit, mirror) => drawMirrorLens(c, fit, nite, mirror));
       // The actual car around you: body (minus helmet) with the real paint, plus
       // the steering/spinning FRONT wheels (the rears sit right beside the camera
       // in the wide FOV and blob the bottom corners — skipped). Nudged 0.30 m

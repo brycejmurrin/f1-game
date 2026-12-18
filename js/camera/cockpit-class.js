@@ -90,6 +90,59 @@ function bind(G, handling) {
   return changed();
 }
 
+// F2/F3 cockpit wheel (#12955) moved off the boot wall (#12725). CockpitRig.bindClass hands the
+// rig's gfx, glove builder and material stamp; this owns the lazy car-studio import and the meshes.
+function classWheelApi() {
+  const CLASS_IDS = { f2: "F2", f3: "F3" };
+  let deps = null, _classMod = null, _classWheel = null, _classKey = "", _handsMesh = null;
+  const _classHub = new Float32Array(16), _classRead = { rpm: 0, v: 0, gear: 10, mph: false };
+  function _dropClass(hands) {
+    const gfx = deps && deps.gfx();
+    try { if (_classWheel && gfx && gfx.freeMesh) _classWheel.release(); } catch (e) { Log.warn("game", "F2/F3 wheel release failed", e); }
+    _classWheel = null; _classKey = "";
+    if (!hands) return;
+    try { if (_handsMesh && gfx && gfx.freeMesh) gfx.freeMesh(_handsMesh); } catch (e) { Log.warn("game", "F2/F3 gloves release failed", e); }
+    _handsMesh = null;
+  }
+  return {
+    boot(gfx, hands, mats) { deps = { gfx, hands, mats }; },
+    use(m) { _classMod = m; _dropClass(false); },
+    reset(hands) { _dropClass(hands); if (_classMod && !_classMod.cockpitWheel) _classMod = null; },
+    wheel(style, profile) {
+      const id = CLASS_IDS[style];
+      if (!id) return null;
+      if (_classMod === null) {
+        _classMod = false;
+        const fail = (e) => { _classMod = {}; Log.warn("game", "F2/F3 cockpit wheel unavailable", e); };
+        try { import(new URL("car-studio/race.mjs", document.baseURI).href).then((m) => { if (_classMod === false) _classMod = m; }, fail); }
+        catch (e) { fail(e); }
+      }
+      if (!_classMod || !_classMod.cockpitWheel) return null;
+      const key = id + "|" + (profile && profile.key);
+      if (key !== _classKey) {
+        _dropClass(false); _classKey = key;
+        try { _classWheel = _classMod.cockpitWheel(id, { surfaces: CarMaterials.SURFACES, profile }); }
+        catch (e) { Log.warn("game", "F2/F3 cockpit wheel build failed", e); }
+      }
+      return _classWheel;
+    },
+    hands() {
+      const gfx = deps && deps.gfx();
+      if (!_handsMesh && gfx) { const out = { pos: [], nrm: [], col: [], idx: [] }; deps.hands(out); _handsMesh = gfx.createMesh(deps.mats(out)); }
+      return _handsMesh;
+    },
+    draw(w, mat, paint, display, c, v, mph) {
+      const gfx = deps.gfx();
+      for (let i = 0; i < 16; i++) _classHub[i] = i < 12 ? mat[i] * CockpitRig.CLASS_SCALE : mat[i];
+      const R = _classRead;
+      R.rpm = ((c.rpm || PhysicsConsts.IDLE_RPM) - PhysicsConsts.IDLE_RPM) / (PhysicsConsts.MAX_RPM - PhysicsConsts.IDLE_RPM);
+      R.v = v; R.gear = c.gear || 10; R.mph = !!mph;
+      w.draw(gfx, _classHub, paint, display, M4.mulTo, R);
+    },
+  };
+}
+try { CockpitRig.bindClass(classWheelApi()); } catch (e) { /* class-opts VM has no rig */ }
+
 return { CLASSES, DEFAULTS, cls, applies, scope, def, lead, carKey, changed, bind };
 })();
 Object.freeze(CockpitClass);
