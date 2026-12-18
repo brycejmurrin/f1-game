@@ -16,8 +16,8 @@ tree-wide sweep.
 ## 0. What never changes in a style pass
 
 A style pass preserves behaviour byte-for-byte where a test can see it. Before
-renaming or deleting ANY JS symbol, ask MCP `apex-lsp` (`lsp_definition`,
-`lsp_callers`, `lsp_references`) — that is the one home for a named symbol
+renaming or deleting ANY JS symbol, ask MCP `apex-lsp` (`lsp {op}` with
+`definition`, `callers`, `references`) — that is the one home for a named symbol
 (AGENTS.md §Agent extensions; `.claude/rules/js-nav.md`; skill `code-nav`).
 Shell: `tools/mcp/lsp-mcp.sh <cmd> <target>`. Grep stays for text, comments,
 log strings, CSS, DOM ids, and for tests that read a function by source:

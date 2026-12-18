@@ -271,11 +271,20 @@ function pushSynced(row, res, bundle, dry) {
   return { done: `pushed ${commit.slice(0, 8)} (${chk.why})` };
 }
 
+/** The plan file act reads. download-artifact puts a LONE pattern match straight into `path`, not a subdirectory, so a
+ * zero-sync run (only `auto-sync-plan` uploaded) leaves `<in>/plan.json`, not `<in>/auto-sync-plan/plan.json`
+ * (#13516): fall back to `plan.json` two levels up beside the named directory. */
+export function resolvePlanPath(file, exists = fs.existsSync) {
+  if (!file || exists(file)) return file;
+  const flat = path.join(path.dirname(path.dirname(file)), path.basename(file));
+  return exists(flat) ? flat : file;
+}
+
 async function cmdAct(flags) {
   const { openTrainCarIds } = await import("./merge-train.mjs");
   // A train built while the sync ran must not lose its car to our push (#12055): re-read the trains per PR.
   const carIds = () => { try { return openTrainCarIds(openPulls()); } catch { return null; } };
-  const plan = JSON.parse(fs.readFileSync(flags.plan, "utf8"));
+  const plan = JSON.parse(fs.readFileSync(resolvePlanPath(flags.plan), "utf8"));
   const dry = flags.dryRun || plan.dryRun;
   const done = [];
   for (const row of plan.rows) {

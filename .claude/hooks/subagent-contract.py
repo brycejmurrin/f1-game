@@ -38,9 +38,10 @@
 # (#8056 P3). A row refusal quotes the card's own first example row, verbatim, and every refusal names the expected
 # row shape (or the card's line for a missing required line) and the first offending line (#10570). Once a SubagentHandback was judged for an agent,
 # its SubagentStop is not judged again (the closing text is not the report). An agent marked "lsp_js"
-# (finding-verifier, code-hunter) whose `tools used:` line reads `lsp 0` is refused when a decided row cites a
-# `js/…:<line>` path: apex-lsp serves js/, so that row is re-checked with lsp {op: definition / references} (#11571;
-# rows citing only tools/, tests/, css/ or docs stay exempt, and an UNREAD report or row is the denial route).
+# (finding-verifier, code-hunter, pr-reviewer, shepherd-pass) whose `tools used:` line reads `lsp 0` is refused when a
+# decided row cites a `js/…:<line>` path: apex-lsp serves js/ (#11571; rows citing only tools/, tests/, css/ or docs
+# stay exempt, and an UNREAD report or row is the denial route). The refusal names the exact `lsp` call for the cited
+# path (one `references` call, or one `batch` for up to 6 cites), so one retry passes (#13401 R3: 9 sessions quoted it).
 import json, re, sys
 
 # fix-retro-contract (#13081 A-R1/A-R2, #13082 C-R2), the table below stays a pure literal (tests read it with
@@ -90,7 +91,7 @@ C = {
         "need": [r"^(SHA \S+ · run \S+|no (current|confirmed) red\b)", r"^(base: (already-red-on-base|new-on-this-push|unknown)\b|no (current|confirmed) red\b)", r"^next: \S"],
     },
     "pr-reviewer": {
-        "file": "pr-reviewer.md", "prefix": "FINDING", "cap": 10,
+        "file": "pr-reviewer.md", "prefix": "FINDING", "cap": 10, "lsp_js": True,
         "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* +[—–-] +.+\btest: *\S)",
         "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
         # `@ <sha7>+dirty`: a review of an uncommitted diff names HEAD plus the marker (#11897 m2, H2: 27 refusals).
@@ -123,7 +124,7 @@ C = {
         "need": [r"^SENTINEL-PASS · prs \d+ · board rows \d+", r"^not read: "],
     },
     "shepherd-pass": {
-        "file": "shepherd-pass.md", "prefix": "FINDING", "cap": 10,
+        "file": "shepherd-pass.md", "prefix": "FINDING", "cap": 10, "lsp_js": True,
         "row": r"^FINDING (none\b|\d+ \| (blocker-candidate|nit) \| \S+:\d+\S* +[—–-] +.+\btest: *\S)",
         "shape": "FINDING <n> | blocker-candidate|nit | file:line — claim — why — test: <spec or unit test, or none> (or FINDING none)",
         "need": [r"^SHEPHERD-PASS #\d+ @ [0-9a-f]{7,} · files \d+ · review: \S", r"^gates: ready-gate \S", r"^VERDICT (SHIP|NO-SHIP)\b", r"^tools used:\s*lsp[\s=:]*\d+\W+grep[\s=:]*\d+\W+read[\s=:]*\d+"],
@@ -201,20 +202,44 @@ def shape_tail(c, bad=None):
 JS_CITE = re.compile(r"(?<![\w./-])js/[\w./-]+\.\w+:\d+")
 
 
+def lsp_call(cites):
+    """#13401 R3: the exact apex-lsp call that re-checks the cited js/ paths, as MCP args and as the Bash fallback."""
+    seen = []
+    for c in cites:
+        f, ln = c.rsplit(":", 1)
+        if (f, ln) not in seen:
+            seen.append((f, ln))
+    seen = seen[:6]                          # op batch takes up to 6 queries
+    q = ['{op: "references", file: "%s", line: %s}' % (f, ln) for f, ln in seen]
+    if len(q) == 1:
+        mcp = "lsp " + q[0]
+    else:
+        mcp = "lsp {op: \"batch\", queries: [%s]}" % ", ".join(
+            '{id: "%d", op: "references", args: {file: "%s", line: %s}}' % (i + 1, f, ln) for i, (f, ln) in enumerate(seen))
+    bash = "; ".join("node tools/mcp/lsp-mcp.mjs refs %s:%s" % (f, ln) for f, ln in seen)
+    return mcp, bash
+
+
 def lsp_js(c, ls, rows):
     """#11571: `tools used: lsp 0` beside a decided row citing js/…:<line> (apex-lsp serves js/) is refused."""
     if not c.get("lsp_js") or not any(re.match(TU0, s) for s in ls):
         return None
+    first, cites = None, []
     for s in rows:
         if re.search(r"\|\s*UNREAD\b", s):
             continue                         # a denied row: lsp may have been the denied tool
-        m = JS_CITE.search(s)
-        if m:
-            return ("`tools used:` reads lsp 0, but a row cites %s, a js/ path apex-lsp serves. Re-check that row with "
-                    "lsp {op: definition / references} (Bash fallback: node tools/mcp/lsp-mcp.mjs), cite the call in the "
-                    "row and report your real lsp count (.claude/agents/README.md §LSP-first). Rows citing only "
-                    "tools/, tests/, css/ or docs are exempt. First offending line: %r." % (m.group(0), s[:160]))
-    return None
+        hits = JS_CITE.findall(s)
+        if hits and first is None:
+            first = (hits[0], s)
+        cites += hits
+    if first is None:
+        return None
+    mcp, bash = lsp_call(cites)
+    return ("`tools used:` reads lsp 0, but a row cites %s, a js/ path apex-lsp serves. Make this call now: %s "
+            "(load it first with ToolSearch `select:mcp__apex-lsp__lsp`; Bash fallback, after the "
+            "`export APEX_SUBAGENT=1` line: %s). Check each cited row against its result, then re-emit the report "
+            "with `tools used: lsp 1` or more (.claude/agents/README.md §LSP-first). Rows citing only tools/, tests/, "
+            "css/ or docs are exempt. First offending line: %r." % (first[0], mcp, bash, first[1][:160]))
 
 
 def check(name, msg):

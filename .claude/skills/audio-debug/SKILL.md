@@ -54,7 +54,7 @@ that dies after a device switch is this path.
 | File | Owns |
 |---|---|
 | `engine-ctx.js` | `GameAudioCtx`: AudioContext create/init, gesture listeners, resume, iOS interruption, device and context rebuild |
-| `engine.js` | `GameAudio`: buses, engine voice, limiter, gear-shift cue `GameAudio.shift(up)` (callers: `js/game.js` manual up/down shifts and the auto-gear change in the car update, local car only — apex-lsp `lsp_references {symbol:"GameAudio.shift", path:"js/game.js"}`; unscoped, the stub's no-op exports bury the 3 callers) |
+| `engine.js` | `GameAudio`: buses, engine voice, limiter, gear-shift cue `GameAudio.shift(up)` (callers: `js/game.js` manual up/down shifts and the auto-gear change in the car update, local car only — apex-lsp `lsp {op:"references", symbol:"GameAudio.shift", path:"js/game.js"}`; unscoped, the stub's no-op exports bury the 3 callers) |
 | `car-sfx.js` | `CarSfx`: player contact levels (scrub/lock/surface/pitLim) for `setCarSfx` + pit-stop wheel guns — NOT gear audio |
 | `soundtrack.js` / `music-lib.js` / `music-db.js` / `spotify.js` + `spotify-auth.js` | playlist, decode caches, ducking / player's own files (IndexedDB) / optional Spotify backend + its sign-in (token, PKCE) |
 | `panel.js` / `panel-tone.js` / `race-mix-audition.js` | MUSIC & SOUND mixer page (switches, sliders, source row) / its bounded sample button |

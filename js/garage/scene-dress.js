@@ -107,6 +107,11 @@ const D_STATS  = { x: 512, y: 512, w: 512, h: 256 };
 const D_DRIVER = { x: 768, y: 128, w: 256, h: 256 };
 const D_SPEC   = { x: 0, y: 768, w: 512, h: 256 };
 const D_BUDGET = { x: 512, y: 768, w: 512, h: 128 };
+// BUDGET on -X (x set by buildDress). At z -5.4..-2.4 the parts tabs' HERO and
+// SIDE presets put it behind the docked sheet (#13408); the door end lands it
+// left of the sheet. y 1.75 clears the chest, rack and tyre stacks; z 2.3 clears
+// D_SCREEN. Pinned by tests/unit/garage-panel-side + garage-sign-occlusion.
+const BUDGET_QUAD = Object.freeze([[0, 1.75, 5.30], [0, 1.75, 2.30], [0, 2.50, 2.30], [0, 2.50, 5.30]]);
 // The free 256x128 block below DRIVER: a wide team wordmark for the floor and
 // the lit sign over the door, drawn light-on-dark so it works on both.
 const D_SIGN = { x: 768, y: 384, w: 256, h: 128 };
@@ -443,11 +448,11 @@ function buildDress(SIDES) {
   // puts the eye at x +11.1 and back-face culls +X entirely, `front` projects
   // that wall to NDC.x ~ +0.43 which is behind the docked setup sheet, and
   // `hero` is ~84 deg off axis — boards a player reads while spending money
-  // would be reachable only by spinning the turntable. BUDGET goes under STATS
-  // on -X (the wall `side` looks straight at), FITTED SPEC onto the bare left
-  // half of the back wall, which is 41% of the `front` frame and already
-  // carries the crest and driver boards.
-  dquad(g.nx, [[-xw, 0.69, -2.40], [-xw, 0.69, -5.40], [-xw, 1.44, -5.40], [-xw, 1.44, -2.40]], [1, 0, 0], D_BUDGET);
+  // would be reachable only by spinning the turntable. BUDGET goes on -X (the
+  // wall `side` looks straight at), FITTED SPEC onto the bare left half of the
+  // back wall, which is 41% of the `front` frame and already carries the crest
+  // and driver boards. BUDGET_QUAD says where on -X and why (#13408).
+  dquad(g.nx, BUDGET_QUAD.map((p) => [-xw, p[1], p[2]]), [1, 0, 0], D_BUDGET);
   // Square, because D_DRIVER is a square atlas region and a stretched quad would
   // squash the number.
   dquad(g.back, [[1.70, 1.75, zb], [3.70, 1.75, zb], [3.70, 3.75, zb], [1.70, 3.75, zb]], [0, 0, 1], D_DRIVER);
@@ -666,7 +671,7 @@ const GREY = (v) => [v, v * 1.01, v * 1.05];
   function releaseDress() { lastSpec = null; _boardInfo = null; _boardInfoKey = ""; }
 
   return { seatDriverAt, boardInfo, boardKey, paintDress, paintBoards, buildDress, resetSpec, releaseDress,
-    lookWall, lookFloorCols, lookFloor, truss, lookProps, lookLed };
+    lookWall, lookFloorCols, lookFloor, truss, lookProps, lookLed, BUDGET_QUAD };
 })();
 
 Object.freeze(GarageDress);
