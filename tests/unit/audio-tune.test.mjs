@@ -3017,7 +3017,8 @@ test("?lab=noAudioIdle leaves the layer graph plugged in through a menu cycle", 
     assert.equal(r.pans().length, 4, "precondition: four pass-by voices");
     r.menu();
     assert.equal(r.pans().reduce((s, p) => s + p.unplugs, 0), 0, `${search}: no pass-by panner is unplugged`);
-    assert.equal(r.CrowdAudio.inspect().bedGain.unplugs, 0, `${search}: the crowd bed stays plugged in`);
+    const bedOut = r.CrowdAudio.inspect().bedPan || r.CrowdAudio.inspect().bedGain;
+    assert.equal(bedOut.unplugs, 0, `${search}: the crowd bed stays plugged in`);
     r.GameAudio.startEngine();
     runs.push({ sig: sig(r), unplugs: r.unplugs(), plugs: r.plugs() });
   }
@@ -3037,7 +3038,8 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
   // Red on fcb2b81 (before #5053): the default unplugged 0.
   assert.equal((on.unplugs() - u0on) - (off.unplugs() - u0off), 13, "the menu unplugs 13 layer outputs");
   for (const p of on.pans()) assert.equal(p.unplugs, 2, "every pass-by panner is unplugged (once at init, once in the menu)");
-  assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 1, "the crowd bed is unplugged");
+  const crowdOut = on.CrowdAudio.inspect().bedPan || on.CrowdAudio.inspect().bedGain;
+  assert.equal(crowdOut.unplugs, 1, "the crowd bed is unplugged");
   assert.equal(on.ErsLayer.inspect().attached, true, "the ERS layer keeps its nodes: unplugged, not torn down");
   // Nothing new is created and the context is untouched (iOS unlock path).
   const nOn = on.all.length, nOff = off.all.length;
@@ -3050,7 +3052,7 @@ test("by default (#5053) the rival, crowd and ERS outputs unplug in menus and co
     assert.equal(p.connections.length, 3, "each panner is connected again (attach, first race entry after the init idle, second race entry; the fake disconnect keeps the list)");
     assert.equal(p.connections[1], bus, "…to the same bus");
   }
-  const bed = on.CrowdAudio.inspect().bedGain;
+  const bed = on.CrowdAudio.inspect().bedPan || on.CrowdAudio.inspect().bedGain;
   assert.equal(bed.connections.length, 2, "the crowd bed is connected again");
   // …and the restored pool takes a param write on the first race frame.
   const me = { s: 100, x: 0, speed: 50, rpm: 9000 }, rival = { s: 106, x: 1, speed: 70, rpm: 9000 };
@@ -3070,7 +3072,8 @@ test("audio idle: a resume inside the fade window never unplugs anything", async
   on.ctx.currentTime += 1;
   on.flushTimers();                 // the stale idle timer fires with the engine on
   assert.equal(on.pans().reduce((s, p) => s + p.unplugs, 0) - pan0, 0, "the stale timer unplugs no pass-by panner");
-  assert.equal(on.CrowdAudio.inspect().bedGain.unplugs, 0, "the crowd bed stays plugged in");
+  const bedIdle = on.CrowdAudio.inspect().bedPan || on.CrowdAudio.inspect().bedGain;
+  assert.equal(bedIdle.unplugs, 0, "the crowd bed stays plugged in");
 });
 
 // ── audit W19 (2026-11-09) ──────────────────────────────────────────────────
