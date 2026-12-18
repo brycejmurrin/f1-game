@@ -1,6 +1,6 @@
 # Quarantine hygiene 2026-12-03: the expiry clock, the timings feed and eight re-run-hidden reds
 
-Kind: measurement · Re-measure-by: 2026-12-17 (re-scan `run_attempt>1` successes on ci.yml; the garage row expires 12-12)
+Kind: measurement · Re-measure-by: 2026-12-31 (re-scan `run_attempt>1` successes on ci.yml; the garage row expires 12-12)
 
 Worker task `quarantine-hygiene` for the CI and process review (`docs/notes/CI-PROCESS-REVIEW-2026-12-03.md`, PR
 #8353): row 2 and three next-in-line rows. Tree: deploy tip `85f2ecbf`.

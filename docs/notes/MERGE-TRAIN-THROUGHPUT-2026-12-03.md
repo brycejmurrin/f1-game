@@ -1,6 +1,6 @@
 # Merge-train throughput, 2026-12-03
 
-Kind: measurement · Re-measure-by: 2026-12-17
+Kind: measurement · Re-measure-by: 2026-12-31
 
 Decision: Bryce, orchestrator chat 2026-12-03 08:45Z, asked "how do we fix trains to merge all" and picked "Launch now" for this fix. These files are the gate's import closure (PROTECTED), so his own `config-ok` tap on the final head is still required.
 

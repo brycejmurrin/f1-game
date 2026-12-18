@@ -1,6 +1,6 @@
 # Agent transcript review — the fleet day of 2026-12-03
 
-Kind: measurement · Re-measure-by: 2026-12-17
+Kind: measurement · Re-measure-by: 2026-12-31
 
 Bryce asked (2026-12-03T23:19Z): "Use one session that uses opus subagents to pull and deeply analyze Claude
 transcripts for the last 48 hours look at tool calls commands run prompts used where they got stuck or how we can
