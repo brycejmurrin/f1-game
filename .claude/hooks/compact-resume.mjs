@@ -9,7 +9,7 @@
  *   orchestrator (APEX_ROLE=orchestrator) or PR sentinel (launch brief opens `TASK pr-sentinel`): runs `node tools/ci/orch-restore.mjs --no-board` and prints the newest ```orchestrator block
  *   summary from scratch/orch/state.json (session, rotation and hand-off links, routines, needs).
  *   any other session: the branch, its open PR, the Plan's `**now:**` line and the ```handoff block. A worker whose
- *   brief reads `STOP AT: compaction <N>` (D-088, #13441; tools/ci/brief.mjs COMPACT_STOP_MARK) has its compactions
+ *   brief reads `STOP AT: compaction <N>` (D-089, #13441; tools/ci/brief.mjs COMPACT_STOP_MARK) has its compactions
  *   counted in scratch/compact-stop/<session> and gets the STOP line from the Nth on.
  *
  * Advisory: never blocks, a failure becomes one line, always exits 0.
@@ -35,7 +35,7 @@ export function orchLines(state, restoreLine) {
   return out;
 }
 
-/** The N of a brief's first `STOP AT: compaction <N>` (D-088, #13441), else null. Pure. */
+/** The N of a brief's first `STOP AT: compaction <N>` (D-089, #13441), else null. Pure. */
 export function compactStopOf(brief) {
   const m = /^STOP AT:\s*(?:compaction\s+(\d+)|(?:start\s*\+\s*)?\d+\s*k)/im.exec(String(brief || ""));
   return m && m[1] && Number(m[1]) > 0 ? Number(m[1]) : null;
@@ -56,7 +56,7 @@ export function bumpCompactions(proj, session) {
 export function stopLine(count, of, pr = null) {
   if (!of || !count || count < of) return null;
   const n = pr?.number ? `#${pr.number}` : "<your PR>";
-  return `STOP AT: compaction ${count} of ${of} (D-088): stop now, start no new unit. Push what is verified, refresh the PR body ` +
+  return `STOP AT: compaction ${count} of ${of} (D-089): stop now, start no new unit. Push what is verified, refresh the PR body ` +
     `(node tools/ci/gh-body.mjs --pr ${pr?.number || "<n>"} --set "next: <step>"), add needs-owner to ${n} unless only ship is left, ` +
     "message the orchestrator (node tools/ci/brief.mjs send orchestrator \"CAP " + n + " compaction " + count + "\"), end the turn (skill steward §Lane 5).";
 }
