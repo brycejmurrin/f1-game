@@ -591,6 +591,7 @@ function start(opts) {
     offers: [],
     dev: {}, tdev: {}, seats: {},
     moves: [],            // what the winter market did, for the season summary
+    talks: null,          // live silly-season choice: {year, choice, teamId}
     paidSponsors: [],
     obj: null,
     objPick: null,      // {round, i}: which of the round's three briefs was taken
@@ -1313,6 +1314,15 @@ function seasonCraft() {
   return rows.reduce((a, r) => a + r.craft, 0) / rows.length;
 }
 
+/** Pure: tallies `clean` flags on stored round results (#13575). */
+function cleanRacingTally(results) {
+  const rows = Array.isArray(results) ? results : (career ? career.results : []);
+  if (!rows.length) return { clean: 0, total: 0 };
+  let clean = 0;
+  for (const r of rows) { if (r && r.clean === true) clean++; }
+  return { clean, total: rows.length };
+}
+
 function settleRound(order, player, table = Teams.POINTS) {   // table: a shortened race pays SeasonCal.payTable
   if (!inCareer() || !player || blocked()) return null;
   if (!objectives()) { Log.warn("game", "settleRound: the career bundle (objectives) has not landed"); return null; }
@@ -1378,6 +1388,9 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
                         double: dbl, clean: cleanRun,
                         craft: Math.round(craft * 100) / 100 });
   career.obj = null;          // the next round draws its own brief on demand
+  // The PRE-SEASON TEST's reference (#13578): this circuit's best lap, per year (era() is set only once Regulations loads).
+  const ranAt = calendarOf(career)[raced];
+  if (ranAt && era()) Regulations.noteBest(career, ranAt.id, career.year, player.best);
   const closedSponsor = sponsorAt(raced);
   const sponsorVerdict = closedSponsor && raced === closedSponsor.end ? { met: closedSponsor.met, label: closedSponsor.label, reason: closedSponsor.met ? "Target met" : "Target missed", pay: closedSponsor.met ? closedSponsor.pay : 0 } : null;
   const sponsorPay = settleSponsor();
@@ -1604,10 +1617,17 @@ function hirePending() {
 const market = CareerMarket.create({
   data: () => career, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
   seasonDriverId, salaryFor, goalFor, ambition, teamOf,
+  driverStandings, roundsTotal, seasonDone, era, eraSeasonsLeft, sponsorAt, tierFinish,
 });
-const { rolloverMarket, marketValue, makeOffers } = market;
+const { rolloverMarket, marketValue, makeOffers, paddock, chooseTalks: chooseTalksMarket,
+  settleTalks, lockTalksOffer, settleTalksAccept, sillyOpen, drawRumours } = market;
 const offerBar = (tier) => CareerMarket.offerBar(tier);
 function offers() { return career ? career.offers : []; }
+function chooseTalks(choice, teamId) {
+  if (!career || blocked() || stale()) return false;
+  let ok = false;
+  return commit(() => { ok = chooseTalksMarket(choice, teamId); }) && ok;
+}
 
 function weakerSeat(team) {
   if (!team.drivers || team.drivers.length < 2) return 0;
@@ -1679,6 +1699,7 @@ function acceptOffer(i, reviewed) {
   }
   career.deal = SaveMigrate.cloneJson(preview.deal);
   career.offers = [];
+  settleTalksAccept(team.id);
   if (!keep(before)) return null;
   Log.info("game", `Career.acceptOffer team=${team.id} years=${o.years}`);
   return career.deal;
@@ -1858,6 +1879,7 @@ function rolloverApply() {
   } else {
     career.goalResult = null;
   }
+  settleTalks();
   const mv = Math.max(0, marketValue(dStand) - mvPenalty);
   if (career.flavour !== "myteam" && career.deal && career.deal.left > 0) career.deal.left--;
   rolloverHire(dStand);
@@ -1868,6 +1890,7 @@ function rolloverApply() {
   // The year turns first: an offer is for the season it starts, and its goal and dice read career.year (#11564 S4.4-1).
   career.year++;
   career.offers = career.deal && career.deal.left > 0 ? [] : makeOffers(mv);
+  lockTalksOffer();
 
   // A NEW YEAR CAN BE A NEW RULESET. Pushed here rather than left to the next
   // engage(): rollover() runs while the career is still the thing being played,
@@ -2097,7 +2120,7 @@ function state() {
 return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
-  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft,
+  OBJ_BONUS, OBJ_REP, HISTORY_MAX, CAREER_SEASONS, retire, ended, seasonsLeft, craftScore, seasonCraft, cleanRacingTally,
   SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree, usedCount,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
@@ -2116,6 +2139,7 @@ return {
   objective, objectiveFor, objectiveLabel, objectiveMet, prizeFor, settleRound, scoreRound, budgetCap,
   OBJ_CHOICES, objectiveChoices, objectivePick, chooseObjective, objectiveLocked, markWeekendStarted,
   driverStandings, teamStandings, rollover, offers, offerPreview, acceptOffer, marketValue, offerBar,
+  paddock, chooseTalks, sillyOpen, drawRumours,
   round, roundsTotal, seasonDone, trackIndex, calendar, tallyOf,
 };
 })();

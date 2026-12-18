@@ -46,7 +46,10 @@ name: GPU census
 # default branch only (GitHub's rule).
 #
 # The Verdict is tools/gfx/census-verdict.mjs (fixture tests in
-# tests/unit/census-verdict.test.mjs and gfx-backend-canary.test.mjs).
+# tests/unit/census-verdict.test.mjs and gfx-backend-canary.test.mjs). A red
+# NIGHTLY opens or comments on one tracking issue (the report-red job, #13546).
+# The pre-merge half of the same boot is tests/specs/render-boot-webgpu.spec.js
+# (SwiftShader WebGPU on Linux, routed from js/render/three/ and gfx.js).
 
 on:
   schedule:
@@ -715,3 +718,41 @@ jobs:
             game-*.webm
           if-no-files-found: warn
           retention-days: 7
+
+  # A RED NIGHTLY SPEAKS (#13546, Retro H1). Bryce plays TLX on WebGPU (D-013), and this nightly on macos-latest
+  # was its only real-GPU boot: a red one used to sit in the Actions tab unread. It now opens ONE tracking issue,
+  # or comments on the open one, so a run of reds is one thread, not one issue per night. Schedule only: a
+  # dispatch or a push request is someone's own A/B and its dispatcher reads its verdict. Never `deploy:red`:
+  # that label pauses every draft PR's CI (ci.yml ci-freeze) and belongs to a red deploy tip, not a census.
+  # Pinned by tests/unit/gpu-census-weather.test.mjs. No checkout, no npm: GitHub contexts reach the script as
+  # env values only (zizmor template-injection), and the token can write issues and nothing else.
+  report-red:
+    needs: [plan, census]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.plan.result == 'failure' || needs.census.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or comment on the GPU census tracking issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          CENSUS_RESULT: ${{ needs.census.result }}
+        run: |
+          set -euo pipefail
+          title="GPU census: nightly red"
+          body=$(printf 'gpu-census-red: nightly %s on %s (plan %s, census %s).\n\nRead the failing image'"'"'s Verdict step first (tools/gfx/census-verdict.mjs). This is the post-merge TLX-on-WebGPU boot on real hardware (D-013). Close this issue when a nightly is green again.\n' \
+            "$RUN_URL" "${SHA:0:8}" "$PLAN_RESULT" "$CENSUS_RESULT")
+          n=$(gh api -X GET "repos/$REPO/issues" -f state=open -f labels=area:render -f per_page=100 \
+            --jq "[.[] | select(.pull_request == null and .title == \"$title\")][0].number // empty")
+          if [ -n "$n" ]; then
+            gh api -X POST "repos/$REPO/issues/$n/comments" -f body="$body" --jq '.html_url'
+          else
+            gh api -X POST "repos/$REPO/issues" -f title="$title" -f body="$body" \
+              -f "labels[]=area:render" -f "labels[]=area:ci" --jq '.html_url'
+          fi

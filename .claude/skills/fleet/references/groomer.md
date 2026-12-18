@@ -18,20 +18,24 @@ this role on 2026-12-16 (#12728). The case for it is in `docs/notes/fleet-groome
   line. You have no PR and make no commit.
 - **Inputs:** `node tools/ci/ready-sweep.mjs --json` (background) gives the stale and drifted cites and the
   launchable units. `ready-sweep.mjs --issue <n>` gives one issue's cites as `finding-verifier` rows. `--claims`
-  gives stale claims. Re-check cites with agent `finding-verifier` (at most 15 cites per call). Read issues and PRs
+  gives stale claims. Flag any issue with more than 2 claims, or a PR adopted 3 or more times: report it to split
+  or narrow its brief (umbrella issues drew 44, 33, 28 and 25 claims; #12672 was adopted 6 times; #13290 R10).
+  Re-check cites with agent `finding-verifier` (at most 15 cites per call). Read issues and PRs
   with `gh api` REST, and add `is:issue` or `is:pr` to every `search/issues` query (#11896 P1).
 - **Write powers.** These are the most a groomer may do. A brief can narrow them, and only Bryce can widen them.
   - Add or remove `ready` or `batched` on an issue whose evidence you cite in the ledger, using the call shapes in
     skill `steward` [labels.md](../../steward/references/labels.md) §Adding or removing a label. Change `blocked` only
     to match the issue's native dependency ([issues.md](../../steward/references/issues.md)): set or clear the label to
     match the relation, never set it without one.
-  - Close an issue as completed only when a MERGED PR covers every row. Comment the PR number and merge sha first.
+  - Close an issue as completed only when a MERGED PR covers every row. Comment the PR number and merge sha first,
+    in one call: `node tools/ci/gh-body.mjs --close <n> --reason completed --comment-file <abs>` (never a raw PATCH).
     Never close an issue that an open PR names (that PR closes it), and never close one where you are unsure: report
     it instead.
-  - Close a duplicate as `not_planned` with a `Duplicate of #<n>` comment. The older issue, or the one that has an
+  - Close a duplicate as `not_planned` with a `Duplicate of #<n>` comment (`gh-body.mjs --close <n> --reason
+    not_planned --comment-file <abs>`). The older issue, or the one that has an
     owner, survives.
   - Split one oversize batch (over 3 members, skill `steward` labels.md §Hunt and survey output) into new issues
-    with `gh-post.mjs --new-issue`, then link them from the old batch. Apart from those split issues and the ledger issue (**Output**), create no
+    in one line, `gh-post.mjs --batch <abs rows.json>` (never a loop of `--new-issue`), then link them from the old batch. Apart from those split issues and the ledger issue (**Output**), create no
     issue.
   - Never touch these labels or their issues: `hold`, `config-ok`, `ratchet-raise`, `priority`, a label Bryce set,
     or an issue that is `claimed` or `epic`. Never edit an issue body, a PR, or the tree.

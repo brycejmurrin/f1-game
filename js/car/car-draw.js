@@ -1340,12 +1340,12 @@ const CarDraw = (function () {
     // The last key's inputs, so the per-frame call (default camera) builds no
     // string and no closure on a hit — the hoisted factory reads _cb*.
     let _cbFinish = -1;
-    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
+    let _cbTeam = null, _cbId = null, _cbVk = null, _cbHalo = null, _cbPillar = null, _cbBody = null, _cbBs = null, _cbNum = null, _cbKey = "", _cbShKey = "", _cbParts = null;
     function buildPendingCockpitBody() {
       const team = _cbTeam, source = deps.resolveLivery(team);
       const view = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.view(source) : null, liv = view ? view.livery : source;
       const data = Car3D.build(liv.c1, liv.c2,
-        { livery: liv, cockpitHalo: view && view.halo, teamId: team.id, noWheels: true, noDriver: true, cockpit: true, sourceOcclusion: true, cockpitBody: CockpitOpts.body(), halo: _cbHalo, num: _cbNum,
+        { livery: liv, cockpitHalo: view && view.halo, teamId: team.id, noWheels: true, noDriver: true, cockpit: true, sourceOcclusion: true, cockpitBody: CockpitOpts.body(), halo: _cbHalo, pillar: _cbPillar, num: _cbNum,
           parts: _cbParts, detail: carDetail().player, hero: carDetail().hero });
       const mesh = V.gfx.createMesh(data);
       if (mesh && data._cockpitOccluder) cockpitOccluders.set(mesh, data._cockpitOccluder);
@@ -1360,7 +1360,7 @@ const CarDraw = (function () {
     function buildPendingCockpitShadow() {
       const team = _cbTeam, liv = deps.resolveLivery(team);
       const geom = Car3D.build(liv.c1, liv.c2,
-        { livery: liv, teamId: team.id, silhouette: true, caster: true, noDriver: true, ownHalo: true, halo: _cbHalo, num: _cbNum,
+        { livery: liv, teamId: team.id, silhouette: true, caster: true, noDriver: true, ownHalo: true, halo: _cbHalo, pillar: _cbPillar, num: _cbNum,
           parts: _cbParts });
       geom._casterOnly = true;   // a caster, unlike the lit shared rival body
       return V.gfx.createMesh(geom);
@@ -1368,7 +1368,7 @@ const CarDraw = (function () {
     function cockpitKey(team, car, visualKey) {
       // Player-only (drawCockpitRig runs on c.isPlayer), so the cached playerVisualKey
       // is always this team's key — no per-frame partsVisualKey() rebuild.
-      const num = carDecalNum(team, car), haloSz = CockpitOpts.haloSize();   // 0 off, 1 slim, 2 standard, 3 thick, 4 faired
+      const num = carDecalNum(team, car), haloSz = CockpitOpts.haloSize(), pillar = CockpitOpts.pillar ? CockpitOpts.pillar() : "centre";   // 0 off, 1 slim, 2 standard, 3 thick, 4 faired
       // BODY: the cockpit style plus the livery's chassis (Car3D.bodyStyleKey), two inputs
       // compared apart, so a hit concatenates nothing (#5057; the key string is built on a miss).
       // Keyed on the RESOLVED body: "team" and unknown ids are the team's own
@@ -1377,11 +1377,11 @@ const CarDraw = (function () {
       const bk = Car3D.bodyStyleKey ? Car3D.bodyStyleKey(team.id, rawBs) : rawBs, bs = bk && bk !== team.id ? bk : "";
       const body = CockpitOpts.body();
       const finish = typeof CockpitFinishes !== "undefined" ? CockpitFinishes.stamp() : 0;
-      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish) {
-        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (bs ? ":S" + bs : "") + ":" + num + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
+      if (team.id !== _cbId || visualKey !== _cbVk || haloSz !== _cbHalo || pillar !== _cbPillar || body !== _cbBody || bs !== _cbBs || num !== _cbNum || finish !== _cbFinish) {
+        _cbKey = team.id + ":" + visualKey + ":H" + haloSz + ":B" + body + (pillar === "centre" ? "" : ":P" + pillar) + (bs ? ":S" + bs : "") + ":" + num + carDetail().key;   // halo size keys the cache: a change rebuilds, no reload
         _cbKey += ":F" + finish; _cbFinish = finish;
         _cbShKey = _cbKey + ":FP";   // the first-person caster: same cache (and wipes), its own key
-        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbBody = body; _cbBs = bs; _cbNum = num;
+        _cbId = team.id; _cbVk = visualKey; _cbHalo = haloSz; _cbPillar = pillar; _cbBody = body; _cbBs = bs; _cbNum = num;
       }
       _cbTeam = team;
       _cbParts = playerPartsFor(team, visualKey);

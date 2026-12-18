@@ -767,6 +767,45 @@ function create(G) {
       left.appendChild(card);
     }
 
+    const paddock = Career.paddock ? Career.paddock() : null;
+    if (paddock) {
+      left.appendChild(head("PADDOCK"));
+      const news = el("div", "cr-card");
+      news.id = "cr-paddock";
+      for (const r of paddock.rumours) news.appendChild(el("p", "cr-note", r.text));
+      for (const m of paddock.moves) news.appendChild(row("Seat move",
+        (m.name || m.code) + " · " + (m.fromName || m.from) + " → " + (m.toName || m.to)));
+      if (paddock.era) news.appendChild(row("Regulations", paddock.era.cats.length
+        ? paddock.era.name + " · " + paddock.era.left + (paddock.era.left === 1 ? " season left" : " seasons left")
+        : paddock.era.name + " · " + paddock.era.left + " to the first rule change"));
+      if (paddock.sponsor) news.appendChild(row("Sponsor window",
+        paddock.sponsor.label + (paddock.sponsor.met ? " · MET" : " · MISSED")));
+      if (paddock.talks) news.appendChild(row("Your call", paddock.talks.choice === "loyal"
+        ? "Staying loyal this winter"
+        : "Talks open with " + ((Teams.byId(paddock.talks.teamId) || {}).name || paddock.talks.teamId)));
+      else if (paddock.canChoose) {
+        const loyal = el("button", "cr-obj-pick", "STAY LOYAL");
+        loyal.type = "button";
+        loyal.onclick = () => {
+          if (!Career.chooseTalks("loyal")) { saveRefused(); return; }
+          if (G.soundOn) GameAudio.uiTick();
+          build();
+        };
+        news.appendChild(loyal);
+        for (const t of paddock.interested) {
+          const b = el("button", "cr-obj-pick", "OPEN TALKS · " + String(t.teamName || t.teamId).toUpperCase());
+          b.type = "button";
+          b.onclick = () => {
+            if (!Career.chooseTalks("open", t.teamId)) { saveRefused(); return; }
+            if (G.soundOn) GameAudio.uiTick();
+            build();
+          };
+          news.appendChild(b);
+        }
+      }
+      left.appendChild(news);
+    }
+
     left.appendChild(head("THE CAR"));
     const carCard = el("div", "cr-card");
     const fittedCost = Parts.getCost(c.fitted, team);
@@ -1172,6 +1211,23 @@ function create(G) {
     });
 
     const st = Career.state(), stEra = st && st.era;
+    const era = stEra;   // the state copy: non-null only once Regulations has loaded
+    const brief = era && Regulations.briefing({ career: c, era,
+      seasonsElapsed: Career.seasonsElapsed(), teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === c.team) });
+    if (brief) {   // #13578: the winter that enters a restricted era, until round 1 is raced
+      body.appendChild(head("REGULATION CHANGE · " + brief.era.name));
+      const rg = el("div", "cr-card");
+      rg.appendChild(el("div", "cg-p", brief.era.blurb + (brief.prev ? " Replaces " + brief.prev.name + "." : "")));
+      for (const b of brief.banned) rg.appendChild(row("Banned · " + b.label, b.options.map((o) => o.label).join(", ")));
+      rg.appendChild(row("Your parts shelved", brief.shelved.length ? brief.shelved.map((p) => p.label + (p.fitted ? " (fitted)" : "")).join(", ") : "None"));
+      if (brief.shelved.length) rg.appendChild(el("div", "cg-p", "Shelved, not lost: they come back when the era lapses."));
+      const pct = (n) => (n > 0 ? "+" : "") + n.toFixed(1) + "%";
+      for (const t of brief.teams) rg.appendChild(row(t.name + (t.player ? " · YOU" : ""), "Est. pace " + pct(t.pct) + " · parts order " + t.rankBefore + " → " + t.rankAfter));
+      rg.appendChild(el("div", "cg-p", "Estimates compare each team's parts under last era's rules and this era's; development and drivers are not included."));
+      const tt = Regulations.testTrack(c, Career.calendar());
+      if (tt) preseasonCard(rg, c, era, tt);
+      body.appendChild(rg);
+    }
     if (stEra && stEra.cats.length) {
       body.appendChild(head("REGULATIONS"));
       const rg = el("div", "cr-card");
@@ -1263,6 +1319,32 @@ function create(G) {
   }
 
   function openOffers() { Log.info("ui", "CareerUI.openOffers"); buildOffers(); Screens.go("career-offers"); }
+  // PRE-SEASON TEST (#13578): an unscored time trial at one circuit with the
+  // new-era build (SetupTrialSession), compared with last year's best there.
+  const VERDICT = { faster: "faster", slower: "slower", level: "level with last year" };
+  function preseasonCard(rg, c, era, tt) {
+    rg.appendChild(row("Pre-season test · " + tt.name, tt.last ? "Last year's best " + Dom.fmtLap(tt.last) : "No lap here last year"));
+    const done = c.preseason && c.preseason.year === (c.year | 0) && c.preseason.track === tt.id ? c.preseason : null;
+    if (done) rg.appendChild(row("Test lap", done.now == null ? "No timed lap"
+      : Dom.fmtLap(done.now) + (done.delta == null ? "" : " · " + (done.delta > 0 ? "+" : "") + done.delta.toFixed(3) + "s, " + VERDICT[done.verdict])));
+    const trial = G.setupTrialSession, go = el("button", "sel-edit", done ? "RUN THE TEST AGAIN" : "RUN PRE-SEASON TEST");
+    const status = el("p", "cg-p"); go.type = "button"; status.setAttribute("role", "status");
+    const trackIdx = Tracks.LIST.findIndex((t) => t.id === tt.id);
+    go.disabled = !trial || trackIdx < 0;
+    go.onclick = async () => {
+      const mine = ++preseasonRun;
+      selectTrack(trackIdx);
+      const res = await trial.restart({ mode: "launch", teamId: c.team, tune: SetupTune.get(c.team), isCurrent: () => mine === preseasonRun,
+        parts: Regulations.preseasonParts(c.fitted, era.id),
+        onEnd: (lap) => { if (Career.data() === c) { Regulations.notePreseason(c, tt.id, lap); Career.save(); } } });
+      if (res.ok) { closeOffers(); return; }
+      selectTrack(Career.trackIndex());   // a refused test leaves the round's circuit selected
+      status.textContent = res.reason || "The test could not start.";
+    };
+    rg.append(go, status);
+  }
+  let preseasonRun = 0;
+  const selectTrack = (i) => { G.trackIdx = i; };   // the test's one G write: its circuit, then the round's back
   function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); Screens.go("career-offers", true); }
 
   // Sums over the cumulative c.tally, NOT the history archive: the archive keeps
@@ -1339,6 +1421,15 @@ function create(G) {
       row("Championships", t.titles + " drivers' · " + t.cTitles + " constructors'"),
       row("Best championship", t.best ? "P" + t.best + " in " + t.bestYear : "no season finished yet"),
       row("Teams driven for", t.teams.map(teamName).join(", ")));
+    const cleanRows = c.results || [];
+    const clean = { total: cleanRows.length,
+      clean: cleanRows.filter((r) => r && r.clean === true).length };
+    if (clean.total > 0) {
+      const label = clean.clean === clean.total
+        ? `${clean.clean} clean ${clean.clean === 1 ? "race" : "races"} this season`
+        : `${clean.clean} of ${clean.total} clean races this season`;
+      card.append(row("Clean racing", label));
+    }
     body.appendChild(card);
 
     body.appendChild(head("SEASON BY SEASON", "ch-seasons"));

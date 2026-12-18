@@ -46,8 +46,10 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. With the gate on, a hunt, survey or planner TASK
-// waits while 30+ `batch` issues are open (D-059 intake pause, #10511 H8-2; exit 2, the same override); other TASKs never wait.
+// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
+// unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
+// other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
@@ -141,7 +143,7 @@
 // `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
 // TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,
 // its intake cap reads the live open `batch` count (0 at 30+, D-059: it parks drafts and files none, unless
-// --admit-override quotes Bryce),
+// --admit-override quotes Bryce and names "up to N batches", which also caps it: capToOverride),
 // and a live planner session on the same slug refuses it (`dup --task`, from --sessions).
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
@@ -165,7 +167,7 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -294,7 +296,7 @@ export function stopAtK(stopAt, firstK) {
   const m = /^(start\+)?(\d+)k$/.exec(String(stopAt || "").trim());
   return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
 }
-/** #13441 (D-092, amends D-087): a role in fleet-roles.json `context.compactStop` compacts in place and stops at its
+/** #13441 (D-#13441, amends D-087): a role in fleet-roles.json `context.compactStop` compacts in place and stops at its
  *  Nth compaction: `STOP AT: compaction <N> (fallback start+<M>k)`. The hooks read it: context-cap.py lets it through
  *  (no start+<N>k cap), compact-resume.mjs counts the session's compactions and prints the STOP line at the Nth. */
 export const COMPACT_STOP_RE = /^compaction (\d+)\b/;
@@ -341,7 +343,7 @@ export function specRows(s) {
 export function sizeSpec(s, ctx = contextCaps()) {
   const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
   if (!rows.length || !(rowK > 0)) return null;
-  // A compactStop role (D-092) sizes against its fallback cap: the compaction form carries no k of its own.
+  // A compactStop role (D-#13441) sizes against its fallback cap: the compaction form carries no k of its own.
   const firstK = ctx.firstTurnK?.[role] ?? 100, fit = fitStopAt(s, ctx), stopAt = fit.stopAt;
   const budgetK = stopAtK(fit.compactStop ? fit.fallback : stopAt, firstK);
   if (budgetK == null) return null;
@@ -541,12 +543,27 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
+/** #13312 m3 (D-#13312): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+ *  batch(es)` in Bryce's words; null when it names none. Pure. */
+export function overrideCount(o) {
+  if (!overridden(o)) return null;
+  if (o.count != null) return Number.isInteger(o.count) && o.count > 0 ? o.count : null;
+  const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+/** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  waits while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2); Bryce's admitOverride lifts both. Pure. */
+ *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
-  if (isIntakeTask(spec) && Number(openBatches) >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
-    return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  if (isIntakeTask(spec)) {
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-#13312); retry when GitHub answers`;
+    if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
+    if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
+      return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  }
   if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
   if (overridden(spec.admitOverride)) return null;
   return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
@@ -598,6 +615,16 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   const t = carveTests(s.owned, tests);
   const extra = [frag, ...(t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t)];
   return extra.filter((x) => !(s.owned || []).includes(x));
+}
+/** Retro R10 A8: any PR worker's OWNED widening, the unit tests that name an owned source file by its repo path
+ *  (not its basename: a carve moves code, a plain edit does not), at most `max`, else a pointer. Pure given `tests`. */
+export function ownedTests(s, tests = unitTests(), max = 12, expand = {}) {
+  const owned = s.owned || [];
+  const src = expandOwned(owned, expand).flatMap((e) => e.files)
+    .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  if (!src.length) return [];
+  const t = tests.filter((x) => src.some((p) => x.text.includes(p))).map((x) => x.file).filter((f) => !owned.includes(f));
+  return t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t;
 }
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
 export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
@@ -867,6 +894,17 @@ export const continueFetch = (s) => (s?.kind === "CONTINUE PR" && s.branch
 
 export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
   `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** Retro R10 A1 (#13426): the one command that adopts a PR. It writes the lease, then posts the adoption comment
+ *  (`adoptLine`) itself, so a brief never tells a worker to hand-post it (#13048: the hand post went out with no lease,
+ *  then the lease write was classifier-denied). A SYNC worker adopts through sync-step (references/sync-worker.md). */
+export const adoptCommand = (n) => `node tools/ci/gh-body.mjs --adopt --pr ${n} --lease 4h`;
+export const syncAdoptCommand = (n) => `node tools/ci/sync-step.mjs --pr ${n} --adopt`;
+/** The brief's `ADOPT:` line for a CONTINUE PR or SYNC spec. Pure. */
+export function adoptBriefLine(s) {
+  const head = /^[0-9a-f]{7,40}$/i.test(String(s.head || "")) ? String(s.head).slice(0, 7) : null;
+  const cmd = s.kind === "SYNC" ? syncAdoptCommand(s.number) : adoptCommand(s.number);
+  return `ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, run \`${cmd}\` (off Claude add \`--owner <host>:<id>\`): it writes your lease, then posts the \`${adoptLine(s.number, "<owner>", head || "<head sha7>")}\` comment itself; never hand-post that comment${head ? `; a head other than ${head} means the PR moved: re-read it with \`node tools/ci/pr-line.mjs ${s.number}\`` : ""}`;
+}
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
@@ -908,7 +946,8 @@ const titleAccount = (s) => { if (s.account) return s.account; try { return load
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
-  const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
+  const carve = isCarve(s) && !s.readOnly;
+  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s))];
   const protectedPaths = attendedPaths(s.owned);
   const att = attended || protectedPaths.length > 0;
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -926,7 +965,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(Array.isArray(s.rows) && s.rows.length ? [`ROWS: ${s.rows.join(", ")} (push at each finished row)`] : []),
     ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — sync onto each once it merges (sync-pr.mjs); never copy its change`] : []),
     ...(countFirst(s) ? [countFirstLine(s)] : []),
-    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [adoptBriefLine(s)] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
     ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
@@ -936,7 +975,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
-    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? " (a carve: its ratchet fragment and the tests that name a moved file)" : " (with the tests that name an owned file)") : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
@@ -979,7 +1018,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
+    `ADOPT: run \`${syncAdoptCommand(number)}\` (it posts the adoption and writes your lease unless the newest adoption is already yours; never hand-post it); then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -1053,7 +1092,7 @@ export function stopAtAdvice(text, ctx = contextCaps(), live = compactStopLive()
   const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx, live);
   if (fit.compactStop) {
     return fit.compactStop === Number((COMPACT_STOP_RE.exec(stop[1]) || [])[1]) ? null
-      : `STOP AT: ${fit.stopAt} fits (a ${fit.role} compacts in place and stops at compaction ${fit.compactStop}; tests/data/fleet-roles.json context.compactStop, D-092, #13441)`;
+      : `STOP AT: ${fit.stopAt} fits (a ${fit.role} compacts in place and stops at compaction ${fit.compactStop}; tests/data/fleet-roles.json context.compactStop, D-#13441, #13441)`;
   }
   if (COMPACT_STOP_RE.test(stop[1]) && fit.fitted) return `STOP AT: ${fit.stopAt} fits (${stop[1]} needs the compact-stop hooks live and a ${fit.role} compactStop; tests/data/fleet-roles.json context, #13441)`;
   return fit.fitted ?`STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;
@@ -1381,6 +1420,19 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
 }
 
+/** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
+ *  record") from `send orchestrator` and improvised a raw send_message. The one fallback: the newest Claude block of this
+ *  scope that names a session and a timestamp, complete or not (by a Board login). null when none does. Pure. */
+export function fallbackOrchestrator(texts, authors = null, scope = null, { logins } = {}) {
+  const items = [].concat(texts || []), found = [];
+  for (let i = 0; i < items.length; i++) {
+    if (!trustedAuthor(authors?.[i], logins)) continue;
+    for (const b of parseOrchestratorBlocks([items[i]]).blocks) if (b.session && Number.isFinite(Date.parse(b.at))) found.push(b);
+  }
+  const b = newestBlock(scopeBlocks(found, scope));
+  return b ? { session: b.session, source: "fallback", why: `the newest block naming a session (block at ${b.at}); no complete orchestrator record routes for this account, so confirm the session is live (get_session) before send_message` } : null;
+}
+
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
 export function withHold(spec, hold) {
   if (!hold || spec.tip?.state === "paused") return spec;
@@ -1526,11 +1578,12 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
-    const res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
     notes();
@@ -1617,9 +1670,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (planner) {
       const words = flag(rest, "--admit-override"), at = flag(rest, "--admit-override-at");
       if (!words !== !at) { log(`--admit-override takes Bryce's words and --admit-override-at his time, both\n${USAGE}`); return 2; }
+      if (words && overrideCount({ words, at }) == null) { log(OVERRIDE_UNCOUNTED); return 2; }
       const labels = (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l.name));
       const staging = PLANNER_LABELS.every((l) => labels.includes(l)) && issue.json?.state === "open" && !issue.json?.pull_request;
       r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, wave: wave == null ? 1 : Number(wave), admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
+      if (!r.error && words) r = { ...r, spec: capToOverride(r.spec, overrideCount({ words, at }), wave == null ? 1 : Number(wave), issue.json?.title) };
     } else {
       r = specFromIssue(issue.json, { member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"), tip: tipArg });
       if (r.error && /planner shape is missing/.test(r.error) && PLANNER_LABELS.every((l) => (issue.json?.labels || []).some((x) => (x.name || x) === l)))
@@ -1747,6 +1802,22 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
+/** #13312 m3 (D-#13312): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+ *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
+ *  STATE line are rebuilt with the lower cap. Pure. */
+export function capToOverride(spec, count, wave = 1, title = "") {
+  if (!spec || !Number.isInteger(count)) return spec;
+  const k = Number.isInteger(wave) && wave > 0 ? wave : 1;
+  const cap = Math.min(spec.intakeCap ?? PLANNER_CAP, Math.floor(count / k));
+  if (cap === spec.intakeCap) return spec;
+  const openBatches = Number((/(\d+) open batch issue/.exec(spec.state || "") || [])[1]);
+  return {
+    ...spec, intakeCap: cap,
+    task: plannerTask({ number: spec.number, title: title || "", cap, openBatches: Number.isFinite(openBatches) ? openBatches : null, wave: k, override: true }),
+    state: String(spec.state || "").replace(/intake cap \d+/, `intake cap ${cap} (Bryce's override: up to ${count} batches)`),
+  };
+}
+
 /** The create_session arguments for a rendered brief: title, tags, prompt (the sent text), environment, mode, model,
  *  source and the extra allowed tools. `environment_id` comes from the fleet roles of this account (`role`). */
 export function launchArgs(spec, title, rendered, { account = "", roles } = {}) {
@@ -1835,11 +1906,10 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // Read only when the admit gate is on (--admit / APEX_ADMIT, the orchestrator's launch path): a bare render reads nothing.
-    if (admit != null && isIntakeTask(spec)) {
+    // #13312 m2 (D-#13312): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
-      if (openBatches == null) log(`warning: open \`batch\` count unread: the D-059 intake pause is NOT checked for this ${spec.role || "TASK"}`);
-      else if (openBatches >= INTAKE_PAUSE_AT && overridden(spec.admitOverride)) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at})`);
+      if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
     }
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }

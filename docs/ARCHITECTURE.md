@@ -223,7 +223,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `save-migrate.js` | `SaveMigrate` | tag | versioned save migration (SaveMigrate). |
 | `restore-points.js` | `CareerRestorePoints` | tag | CareerRestorePoints — bounded local history at explicit round/import boundaries. |
 | `career-planning.js` | `CareerPlanning` | tag | Career planning: pure projections and bounded choices; never changes Parts legality. |
-| `career-market.js` | `CareerMarket` | tag | CAREER driver market: the winter seat swaps (career.moves), market value and the offer ladder. |
+| `career-market.js` | `CareerMarket` | tag | CAREER driver market: the winter seat swaps (career.moves), market value, the offer ladder, and the live silly-season rumours. |
 | `career.js` | `Career` | tag | CAREER core: the `apex26.career.<flavour>.0..2` saves (three DRIVER slots and three MY TEAM slots, one live at a time), the credits economy, driver an… |
 | `season-cal.js` | `SeasonCal` | tag | the SEASON CALENDAR and the WEEKEND FORMAT: which circuits a standalone championship visits and in what order, whether the weekend qualifies, whether … |
 | `badges.js` | `Badges` | tag | LICENCE BADGES: local achievements unlocked from facts the game already computes (a classified result, a pole, a daily streak), persisted at `apex26.badges`. |
@@ -249,6 +249,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). |
 | `title-fx.js` | `TitleFx` | tag | TitleFx: title-screen motion, wash and the background drawing. |
 | `track-maps.js` | `TrackMaps` | tag | TrackMaps: offline 2D circuit outlines for the track picker. |
+| `visual-shift-cues.js` | `VisualShiftCues` | tag | VisualShiftCues — screen-edge pulses when device haptics are absent (iPhone) or opted in. |
 | `flags.js` | `Flags` | tag | national flags as inline SVG, for the circuit picker's flag strip and the hero caption beside a circuit's name. |
 | `select-screen.js` | `Menus` | tag | the select-screen UI for js/game.js: the circuit picker as a flag strip over a hero (the in-game still of the chosen circuit with its lap outline drawn on top… |
 | `loading-card.js` | `LoadingCard` | tag | LOADING CARD MODEL. |
@@ -337,7 +338,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
 | `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
-| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: the results sheet's INCIDENTS & PENALTIES and COACH INSIGHT cards (#7923 m9b). |
+| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: stewards report, incidents timeline and coach insight on the results sheet (#7923 m9b, #13575). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |
@@ -464,6 +465,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-tips.js` | `CoachTips` | LAZY_RACE_SESSION | The coach's tip classifier (CoachTips, LAZY_RACE_SESSION, #9577 m3): which tip a car state earns, read-only. |
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
+| `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |
@@ -717,6 +719,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `extra-rigs.js` | `ExtraRigs` | LAZY_RACE_SESSION | EXTRA player camera rigs (RIVAL LOCK, PIT WALL, DRONE FOLLOW): append-only CAM_MODES solvers kept out of vantage.js for file-size headroom. |
 | `trackside.js` | `TracksideCams` | LAZY_RACE_SESSION | TRACKSIDE fixed cameras: one eye per measured corner, outside the fence, auto-switching as the subject car passes. |
 | `cam-avoid.js` | `CamAvoid` | LAZY_RACE_SESSION | broadcast-camera wall / building avoidance for open circuits. |
+| `look-apex.js` | `LookApex` | LAZY_RACE_SESSION | LOOK TO APEX (#13570): the driver's head turns a few degrees into the corner before turn-in, the way a real driver looks for the apex. |
 | `feel-fx.js` | `CamFx` | LAZY_RACE_SESSION | CamFx: the chase-cam ACCELERATION SURGE and the render-only IMPACT HOLD + FLASH (#7095, #6543 I1 + I3, D-053). |
 | `flyby-shots-data.js` | `FlybyShotsData` | LAZY_TRACK_BUILD | FLYBY SHOT TABLE: the shipped pre-race flyby sequence. |
 | `flyby-marks.js` | `FlybyMarks` | LAZY_TRACK_BUILD | FLYBY MARKS: what a flyby shot is ABOUT on this circuit — its landmarks (the built scenery it is recognised by), the lap's bounds, and its corners (apex arc,… |

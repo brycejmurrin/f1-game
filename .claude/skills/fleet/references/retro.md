@@ -32,6 +32,8 @@ node tools/ci/retro-stats.mjs conflicts --since <iso>             # each sync me
 node tools/ci/retro-stats.mjs boarding --since <iso> --save scratch/boarding.json   # land label → first train carrying it
 node tools/ci/retro-stats.mjs queue --run <id>,<id>               # Actions job queue waits (or saved jobs pages)
 node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --updated <iso> --cost <usd>   # one session's pages
+node tools/ci/retro-stats.mjs agents <page.txt>... --since <iso>   # children's pages: spawns per agent card, 0-spawn cards included
+node tools/ci/retro-stats.mjs store need|add|list|pack|pull --window <w> …   # the window's one transcript read (below)
 ```
 
 - `conflicts`: a **clean** replay is a sync whose merge was not needed (the sync may still have refreshed a stale
@@ -41,6 +43,15 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 - `transcripts`: pages come only through `list_events` (the MCP tool), so save them first. Delegate the page reads
   to agent `session-reader` with `ask: audit`. Pass it each session's `get_session` `created_at`, `updated_at` and
   cost. A `MISATTRIBUTED` session (exit 3) is reported as unread, never as data.
+- **One transcript read per window: the store** (D-089 R3; #13176 R3: 8 lens retros re-read one window with 72
+  reader spawns). Every retro on a window reads its sessions through `retro-stats.mjs store`, never fresh pages:
+  1. `store pull --window <w> --issue <n>` first, when an earlier retro on the window posted a pack.
+  2. `store need --window <w> <session_…>...` names the sessions with no digest. Spawn readers for those only, and
+     each reader saves its digest with `store add --window <w> --session <s> <pages> --created … --updated … --cost …`
+     (a misattributed session is stored UNREAD, so nobody reads it again).
+  3. `store list --window <w>` prints the digests the report quotes.
+  4. `store pack --window <w>` writes ONE comment body; post it on the retro issue with `gh-post.mjs --issue <n>
+     --body-file <file>`, so the next lens retro on the window pulls it instead of reading again.
 - **`list_events` misattribution** (#13081 A-R11, platform side): on an archived session `list_events` can return
   another session's events (14 of 71 sessions, 20%, in one 48 h retro; the pages carried a live orchestrator's id
   past the session's end), and `before_id` paging can fail with `Invalid before_id`. `retro-stats transcripts` keeps
@@ -50,6 +61,26 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 - **Waits by cause:** `session-transcript.mjs --tally waits` splits main-thread gaps of 3 min or more by what ended
   them (pr-wake, floor, needs-decision, sleep, timer, message, background, tool, user); quote its line, never a
   hand classifier.
+
+## Escape trace — `TASK retro-escape-<window>`
+
+The escaped-defect tracer (roles review #13290 R3) is a retro variant, not a new standing role. Bryce or a live
+watcher found 33 of 39 player-visible escapes in 60 days. No ledger records them: DEFECT-LEDGER has been frozen
+since 10-14, and `source:owner` undercounts by about 3× (#13128 E1). Hunts therefore cannot aim at where defects
+actually escape.
+
+1. List the window's player-visible bugs: issues Bryce reported or relayed, `phone` or device-check rows, and
+   tip reds that reached the player. Agent comments post as brycejmurrin, so read each body, not the author.
+2. For each bug, find the PR that introduced it (`git log -S '<fragment>'` or `git log -L` on the fixed line), the
+   time to detect, and the PR that fixed it.
+3. Classify each bug: A phone state × geometry, B mode × mode glue, C real device, GPU or WebKit, D shipped artifact
+   over time (stale tab, SW, SRI), E feel or look with no oracle, F per-circuit data checked on a sample (#13128
+   E1). Then name the lens that should have seen it: a hunter slice kind ([hunter.md](hunter.md) §Slice kind),
+   `pr-reviewer`, a routed spec, or a device read. Last, check whether the fix added a test of the SYMPTOM or only
+   of its own mechanism (E1-6: LEARN "Try it" escaped 3 times in 19 days).
+4. Report the class shares, the lens each class needs, and the next 3 hunter slices (kind and slug). The
+   orchestrator launches those slices first ([hunter.md](hunter.md) §Slice kind). Done-when for the role: two
+   traces in a row show a hunt catch in class A, C, D or E.
 
 ## Report
 

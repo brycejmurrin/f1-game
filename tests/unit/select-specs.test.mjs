@@ -593,6 +593,29 @@ test("the renderer's blocking spec stays inside the gate it was written for", ()
     `${SPEC} is not in test:gfx, which is the group js/render/ routes to`);
 });
 
+test("a three.js-backend or gfx.js edit selects the TLX-on-WebGPU boot, which stays selectable (#13546)", () => {
+  const SPEC = "tests/specs/render-boot-webgpu.spec.js";
+  assert.ok(fs.existsSync(path.join(ROOT, SPEC)), `${SPEC} is gone; so is the pre-merge boot of the shipped WebGPU path`);
+  for (const f of ["js/render/three/tlx.js", "js/render/three/tlx-debug.js", "js/render/gfx.js"]) {
+    assert.ok(specsAffectedBySource([f]).includes(SPEC), `${f} does not route ${SPEC}`);
+  }
+  for (const f of ["js/render/glx/glx.js", "js/render/renderer-boot.js", "js/track/tracks.js"]) {
+    assert.ok(!specsAffectedBySource([f]).includes(SPEC), `${f} routes ${SPEC}, which boots only three's WebGPU path`);
+  }
+  // Selectable by declaration, same contract as render-boot: a declared timeout would drop it from the gate.
+  assert.equal(maxDeclaredTimeout(SPEC), 0, `${SPEC} declares a timeout, which excludes it from the selected gate`);
+  const cut = fit([SPEC], 15, { rank: () => 3 });
+  assert.deepEqual(cut.selected.map((r) => r.file), [SPEC],
+    `${SPEC} did not fit the budgeted shard: ${JSON.stringify({ skipped: cut.skipped, unreachable: cut.unreachable, over: cut.overBudgetSpecs })}`);
+  // And the selector's own plan for a --files run on a three.js file names it.
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/select-specs.mjs"), "--files", "js/render/three/tlx.js", "--json"],
+    { cwd: ROOT, encoding: "utf8", timeout: 60000, env: cleanEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  const plan = JSON.parse(r.stdout);
+  assert.deepEqual(plan.selected.filter((row) => row.file === SPEC).map((row) => row.file), [SPEC],
+    `select-specs --files js/render/three/tlx.js does not select ${SPEC}`);
+});
+
 test("the physics-core blocking spec stays inside the gate it was written for", () => {
   /* tests/specs/physics-boot.spec.js exists BECAUSE js/physics/ routed to a
      plan that could never run: every other test:physics-core spec is either
@@ -2018,6 +2041,24 @@ test("CSS-only changes run the layout specs that measure the sheet they touch", 
   // the css branch used to take cssSpecs alone, so only the smoke ran.
   const career = legsOf(["css/career.css"]);
   assert.ok(career.has(S("career-hub")) && career.has(S("css-player-smoke")), "css/career.css runs career-hub and the smoke");
+});
+
+test("title doors and HUD/touch CSS select the phone gates: menu-baseline and bryce-phone-paint (#13163 m1, m2)", () => {
+  const S = (n) => `tests/specs/${n}.spec.js`;
+  const routed = (f) => new Set(cssSpecs([f]));
+  const legs = (f) => new Set(shards(select("HEAD", DEFAULT_BUDGET_MIN, { files: [f] })).flatMap((j) => j.specs.split(" ")));
+  // m1: css/menu-destinations.css restyles the title's doors on a coarse pointer; it selected the smoke and season
+  // only, so neither the blessed title PNGs nor the painted-px check on Bryce's windows saw it.
+  for (const spec of ["menu-baseline", "bryce-phone-paint"]) {
+    assert.equal(routed("css/menu-destinations.css").has(S(spec)), true, `css/menu-destinations.css runs ${spec}`);
+    assert.equal(legs("css/menu-destinations.css").has(S(spec)), true, `css/menu-destinations.css: ${spec} is on a CI leg`);
+  }
+  // m2: bryce-phone-paint is the only spec that judges PAINTED tap and text px on the race HUD at 852x393.
+  for (const name of ["hud", "touch-controls", "responsive"]) {
+    assert.equal(routed(`css/${name}.css`).has(S("bryce-phone-paint")), true, `css/${name}.css runs bryce-phone-paint`);
+    assert.equal(legs(`css/${name}.css`).has(S("bryce-phone-paint")), true, `css/${name}.css: bryce-phone-paint is on a CI leg`);
+  }
+  assert.equal(routed("css/settings.css").has(S("bryce-phone-paint")), false, "a sheet off those surfaces does not");
 });
 
 test("the CI select step leaves the tree it diffs untouched (a chmod there made every PR an infra diff)", () => {

@@ -455,6 +455,17 @@ const UndercutDrill = (function () {
 
   function define() {
     for (const scenario of SCENARIOS) DrillRegistry.define({ id: scenario.id, lesson: "pit-duel", kind: "sim", title: scenario.label,
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: scenario.label,
+        goal: "Beat your rival on strategy: undercut, overcut or copy their stop, then drive the out-lap.",
+        steps: [
+          "11 laps, 4 cars; the AI drives.",
+          "Each lap, call BOX (b), STAY (s) or COPY (c).",
+          "Then DRIVE OUT-LAP: take the wheel from pit exit.",
+        ],
+        scoring: "Your call against your rival, and against the best call.",
+        tiers: { bronze: "Lose 1 s or less to the best call", silver: "Beat your rival", gold: "Beat your rival with the best call" },
+      },
       setup: { laps: LAPS, field: 4, flow: "gp", session: "race", track: scenario.track, weather: "dry",
         changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, abort, begin: (G, port) => begin(G, port, scenario), retry, medals: { bronze: 1, silver: 2, gold: 3, goldClean: false } });

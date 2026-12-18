@@ -706,9 +706,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // route, so it is pre-approved like ship-pr. Lands with Bryce's settings.json patch (GUARD-PATCH, D-084).
   for (const t of ["gh-body", "gh-post", "orch-cycle", "claim", "push"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
-  const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
-  assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");
-  assert.ok(env.some((e) => e.includes("ship-pr.mjs") && e.includes("merge train")), "autoMode names ship-pr as a train request");
+  // The classifier never reads autoMode from project settings (code.claude.com/docs/en/auto-mode-config; HARNESS-SETTINGS
+  // §2b): a block here is dead config that reads as a grant. Retro R10 (#13433): it lives only in Bryce's user settings.
+  assert.equal(JSON.parse(read(".claude/settings.json")).autoMode, undefined, "no autoMode block in project settings");
   for (const t of [...perms.deny, ...(perms.ask || [])])
     assert.ok(!perms.allow.includes(t), `${t} is both allowed and gated`);
   const pre = JSON.parse(read(".claude/settings.json")).hooks.PreToolUse;
@@ -972,3 +972,54 @@ test("#13401 R3: lsp-citing cards open with an apex-lsp outline and name the hoo
     rows.push([`${name}: the lsp-before-cite rule names the hook's exact retry call`, read(`.claude/agents/${name}.md`), RETRY]);
   for (const [why, text, re] of rows) assert.match(text, re, why);
 });
+
+// Retro I10 (#13550): `@skill X` in a tools/ci header claims skill X routes to the tool, yet 36 of 76 tagged tools
+// were named nowhere under .claude/skills/X/. A tag says `@skill none`, or the tool's basename appears in X's files.
+// SKILL_TAG_GAPS is the measured backlog (2026-12-18); shrink-only: fix a tag or wire the tool into its skill, then
+// delete its row here (a row that now passes fails as stale). Never add a row: a new tool's tag names a skill that
+// names it.
+const SKILL_TAG_GAPS = new Set([
+  "behind-ship check-changes", "bless-artifacts check-changes", "branch-audit check-changes", "closing-refs ship",
+  "config-paths steward", "cursor-agents steward", "debug-unit check-changes", "dropped-group-runs steward",
+  "flake-tally check-changes", "github-api steward", "github-token check-changes", "grok-bot steward",
+  "guards-verdict check-changes", "issue-labels dispatcher", "land-stall steward", "leg-early-exit steward",
+  "live-run-check check-changes", "path-overlap steward", "playwright-occupancy check-changes", "pool-share steward",
+  "pr-ci-relay steward", "pr-wait steward", "prepush-live-run steward", "process-dashboard check-changes",
+  "prune-branches check-changes", "queue-depth steward", "rate-limit dispatcher", "reuse-draft-selected steward",
+  "session-transcript steward", "tooling-timings check-changes", "train-status steward", "transcript-digest dispatcher",
+  "unowned-check dispatcher",
+]);
+
+test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that skill X names", () => {
+  const skillText = new Map();
+  const textOf = (sk) => {
+    if (!skillText.has(sk)) {
+      const dir = path.join(ROOT, ".claude/skills", sk);
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+      skillText.set(sk, fs.existsSync(dir) ? walk(dir).map((f) => fs.readFileSync(f, "utf8")).join("\n") : null);
+    }
+    return skillText.get(sk);
+  };
+  const gaps = [], tagged = [];
+  for (const f of fs.readdirSync(path.join(ROOT, "tools/ci")).filter((n) => n.endsWith(".mjs")).sort()) {
+    const base = f.replace(/\.mjs$/, "");
+    const header = read(`tools/ci/${f}`).split("\n").slice(0, 15);
+    for (const line of header) {
+      const m = /^\s*(?:\/\/|\*)\s*@skill\s+([a-z][\w-]*)\b/.exec(line);
+      if (!m || m[1] === "none") continue;
+      tagged.push(base);
+      const text = textOf(m[1]);
+      assert.ok(text !== null, `tools/ci/${f}: @skill ${m[1]} names no .claude/skills/${m[1]}/`);
+      if (!text.includes(base)) gaps.push(`${base} ${m[1]}`);
+    }
+  }
+  assert.ok(tagged.length > 50, `the header scan found ${tagged.length} tagged tools: the @skill line form changed?`);
+  const fresh = gaps.filter((g) => !SKILL_TAG_GAPS.has(g));
+  assert.deepEqual(fresh, [], `@skill X but .claude/skills/X/ never names the tool: name it there, fix the tag, or tag \`@skill none\``);
+  const stale = [...SKILL_TAG_GAPS].filter((g) => !gaps.includes(g));
+  assert.deepEqual(stale, [], "these SKILL_TAG_GAPS rows now pass: delete them (shrink-only)");
+  // #13550 wiring: skill check routes "why is it waiting?" to pr-wait; the sentinel page routes a config-ok FORWARD to unowned-check.
+  const unwired = [["pr-wait", "check"], ["unowned-check", "fleet"]].filter(([t, sk]) => !textOf(sk).includes(`tools/ci/${t}.mjs`));
+  assert.deepEqual(unwired, [], "a tool the skill must name, by its tools/ci path");
+});
+
