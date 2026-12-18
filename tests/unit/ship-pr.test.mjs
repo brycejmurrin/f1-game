@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, safeDigest, sessionDigest } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -19,7 +19,7 @@ function fixture(body = BODY) {
   let pr = { state: "open", draft: true, labels: [], body, head: { sha: HEAD } };
   const out = [];
   const deps = {
-    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getComments: () => ({ json: [] }),
     getPr: () => ({ json: pr }), getReceipt: (n) => ({ kind: "ready", head: HEAD, planHash: planHash(body), ok: true, pr: n, at: new Date().toISOString() }),
     flip: () => { pr = { ...pr, draft: false }; return { json: null }; },
     label: () => { pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
@@ -196,6 +196,35 @@ test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner ge
   assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
 });
 
+// R10 C1 (#13426): review is a ship-time rule; a code diff ships only with a same-head blockers=0 review line.
+test("reviewRefusal: code files need a same-head blockers=0 line; docs-only, covered or a pending --review blockers=0 pass", () => {
+  const hand = (line) => `${BODY.replace("next: land", `next: land\n${line}`)}`;
+  const code = [{ filename: "js/core/log.js" }, { filename: "docs/DECISIONS.md" }];
+  assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: "docs/DECISIONS.md" }, { filename: "tools/ci/ship-pr.mjs" }]), null, "no code path, no review needed");
+  assert.equal(reviewRefusal(7, hand("review: REVIEW abcdef1 blockers=0 nits=0 agents=1"), HEAD, code), null, "same head, 0 blockers");
+  const none = reviewRefusal(7, BODY, HEAD, code);
+  assert.equal(none.code, 1);
+  assert.match(none.lines[0], /touches 1 code file\(s\) \(js\/core\/log\.js\) and the PR has no `review:` Hand-off line/);
+  assert.match(none.lines[1], /--review "blockers=0/);
+  assert.match(reviewRefusal(7, hand("review: REVIEW 1234567 blockers=0 nits=0 agents=1"), HEAD, code).lines[0], /a review of 1234567, not the head abcdef1/);
+  assert.match(reviewRefusal(7, hand("review: REVIEW abcdef1 blockers=2 nits=0 agents=1"), HEAD, code).lines[0], /blockers=2/);
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=0 nits=2 agents=1" }), null, "--review rides the --handoff PATCH");
+  assert.equal(reviewRefusal(7, BODY, HEAD, code, { pending: "blockers=1 nits=0 agents=1" }).code, 1);
+  assert.equal(reviewRefusal(7, BODY, HEAD, null).code, 3, "an unreadable file list cannot judge");
+  for (const f of ["css/hud.css", "index.html", "sw.js"]) assert.equal(reviewRefusal(7, BODY, HEAD, [{ filename: f }]).code, 1, f);
+});
+
+test("main: an unreviewed code diff exits 1 before ready-gate, and --apply flips nothing", () => {
+  const f = fixture();
+  let ran = 0;
+  const deps = { ...f.deps, run: () => (ran++, 0), getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) };
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], deps), 1);
+  assert.equal(ran, 0);
+  assert.ok(f.out.some((l) => /nothing flipped/.test(l)), f.out.join("\n"));
+  const g = fixture();
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=0 agents=1"], { ...g.deps, getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) }), 0, g.out.join("\n"));
+});
+
 test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {
   const lines = nextCallsLandOnly(7, undefined, "claude");
   assert.doesNotMatch(lines.join("\n"), /refuses here/);
@@ -209,4 +238,62 @@ test("handoffEdit --next rewrites the Hand-off next: line (#13041 R26)", () => {
   assert.match(e.body, /^next: back cursor; verify on tip$/m);
   const same = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "stale step" });
   assert.equal(same.ops.filter((o) => o.flag === "--next").length, 0);
+});
+
+// #13317 (plan #13309 D1): the landing hand-off PATCH carries one redacted, numbers-only `digest:` line; a missing
+// transcript writes `digest: none (no transcript)` and never blocks the land.
+const NOW = Date.parse("2026-12-09T01:00:00Z");
+const hasLine = (body, line) => String(body).split("\n").includes(line);
+const LINE = "digest: calls 7 main + 2 sub · skills 3 (steward×2 check-changes×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)";
+
+function digestFixture(digest) {
+  let pr = { state: "open", draft: true, labels: [], body: BODY, head: { sha: HEAD } };
+  const out = [];
+  let patches = 0;
+  const deps = {
+    // getFiles: a docs-only diff, so reviewRefusal passes and these tests exercise the digest, not the review gate.
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    getFiles: () => ({ json: [{ filename: "docs/DECISIONS.md" }] }), getPr: () => ({ json: pr }), getReceipt: (n) => ({ kind: "ready", head: HEAD, planHash: planHash(BODY), ok: true, pr: n, at: new Date().toISOString() }),
+    flip: () => { pr = { ...pr, draft: false }; return { json: null }; },
+    label: () => { pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
+    patch: (n, body) => { patches++; pr = { ...pr, body }; return { json: {} }; },
+    now: () => NOW, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01ME" }, digest,
+  };
+  return { deps, out, body: () => pr.body, patches: () => patches };
+}
+
+test("--handoff writes the digest: line into the Hand-off in the one PATCH", () => {
+  const f = digestFixture(() => LINE);
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], f.deps), 0, f.out.join("\n"));
+  assert.equal(f.patches(), 1);
+  assert.ok(hasLine(f.body(), LINE), f.body());
+  assert.equal(f.out.filter((l) => l === `+ ${LINE}`).length, 1, f.out.join("\n"));
+});
+
+test("no transcript: digest: none (no transcript), exit 0; a throwing reader never blocks the land", () => {
+  const none = digestFixture(() => "digest: none (no transcript)");
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], none.deps), 0, none.out.join("\n"));
+  assert.ok(hasLine(none.body(), "digest: none (no transcript)"), none.body());
+  const boom = digestFixture(() => { throw new Error("EACCES"); });
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], boom.deps), 0, boom.out.join("\n"));
+  assert.ok(hasLine(boom.body(), "digest: none (unreadable transcript)"), boom.body());
+});
+
+test("the CLI reader with no session id in env gives the none line (hermetic)", () => {
+  assert.equal(sessionDigest({}, "/nonexistent-home"), "digest: none (no transcript)");
+});
+
+test("safeDigest applies transcript-digest's redaction; a non-digest line is refused", () => {
+  assert.equal(safeDigest(LINE), LINE);
+  assert.equal(safeDigest("digest: skills 1 (x) /root/secret me@example.com"), "digest: skills 1 (x) <path> <email>");
+  assert.equal(safeDigest("owner: someone else"), "digest: none (redaction refused)");
+  assert.equal(safeDigest("digest: a\nb"), "digest: a b");
+});
+
+test("a re-run writes nothing: an existing digest is kept when no other line changes", () => {
+  const first = handoffEdit(BODY, { me: "cloud:session_01ME", head: HEAD, now: NOW, digest: LINE });
+  assert.ok(first.ops.some((o) => o.flag === "--digest"));
+  const again = handoffEdit(first.body, { me: "cloud:session_01ME", head: HEAD, now: NOW, digest: LINE.replace("7 main", "9 main") });
+  assert.equal(again.body, first.body);
+  assert.equal(again.ops.length, 0);
 });

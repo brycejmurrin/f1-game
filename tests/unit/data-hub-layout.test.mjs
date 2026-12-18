@@ -157,6 +157,13 @@ test("gap 23: SETTINGS › HIGH CONTRAST solidifies the hub card, as the OS pref
   assert.ok(!inGame.context.some((c) => /^@media/.test(c)), "unconditional: the setting, not a media query, decides: " + JSON.stringify(inGame.context));
 });
 
+test("tall-narrow WATCH & DRIVE tab compacts picker and pins replay actions (#13412)", () => {
+  assert.match(
+    DATA_CSS,
+    /body\[data-shape="tall"\]\[data-width="narrow"\]\s+#datahub:has\(#dh-tab-race\[aria-selected="true"\]\)\s*\{[\s\S]*?\[data-hub-part="replay"\]\s*\{[^}]*position:\s*sticky[\s\S]*?\[data-hub-part="pit-duel"\]\s*\{[^}]*display:\s*none/,
+  );
+});
+
 test("mobile-ui: ICS row share in data.css; the howto/quali/install overrides are NOT in route-loaded data.css", () => {
   assert.equal(
     decl(rules, '[data-ics="weekend"], [data-ics="season"]', "flex"),

@@ -1406,6 +1406,7 @@
         "tests/specs/lighting-ab.spec.js",
         "tests/specs/lighting-tuner-grade.spec.js",
         "tests/specs/race-cycle-memory.spec.js",
+        "tests/specs/render-boot-webgpu.spec.js",
         "tests/specs/render-boot.spec.js",
         "tests/specs/session-quit-memory.spec.js",
         "tests/specs/tlx-probes.spec.js",
@@ -2048,6 +2049,7 @@
         "tests/unit/share-code.test.mjs",
         "tests/unit/steer-lock-taper.test.mjs",
         "tests/unit/steer-tuning-lock.test.mjs",
+        "tests/unit/tab-strip-scroll.test.mjs",
         "tests/unit/throttle-latch.test.mjs",
         "tests/unit/tilt-fallback-reading.test.mjs",
         "tests/unit/touch-button-settings.test.mjs",
@@ -2859,6 +2861,11 @@
       "path": "js/camera/free-cam.js",
       "global": "FreeCam",
       "roster": "tag"
+    },
+    {
+      "path": "js/camera/look-apex.js",
+      "global": "LookApex",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/camera/mode-switch.js",

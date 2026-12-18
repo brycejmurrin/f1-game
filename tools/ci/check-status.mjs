@@ -21,9 +21,10 @@ import { api } from "./github-api.mjs";
 import { collect, parseVerdict } from "./session-status.mjs";
 import { ageWord, STALE_MIN } from "./lib/merge-status.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { prArg } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/check-status.mjs [--pr <n>] [--live-sha <sha>] [--json]\n" +
+const USAGE = "usage: node tools/ci/check-status.mjs [<n> | --pr <n>] [--live-sha <sha>] [--json]\n" +
   "  prints the /check shape: PR, head, CI, gate, run, live (a line that does not apply is dropped)";
 
 /** Newest `context: gate` status of a head's statuses list → { state, description, age, stale } | null. Pure.
@@ -97,14 +98,18 @@ const git = (...a) => { const r = spawnSync("git", a, { cwd: ROOT, encoding: "ut
 
 export function main(argv, { request = api, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, anything else is refused.
+  const parsed = prArg(argv, { values: ["--live-sha"], bools: ["--json"] });
+  if (parsed.error) { log(`${parsed.error}\n${USAGE}`); return 2; }
+  argv = parsed.argv;
   const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
-  const prArg = val("--pr"), liveSha = val("--live-sha");
-  if ((argv.includes("--pr") && !/^\d+$/.test(prArg || "")) || (argv.includes("--live-sha") && !/^[0-9a-f]{7,40}$/i.test(liveSha || ""))) { log(USAGE); return 2; }
+  const prNum = parsed.pr, liveSha = val("--live-sha");
+  if (argv.includes("--live-sha") && !/^[0-9a-f]{7,40}$/i.test(liveSha || "")) { log(USAGE); return 2; }
   const s = collect();
   const head = git("rev-parse", "HEAD").out;
   const push = s.dirty.length ? `dirty (${s.dirty.length})` : s.unpushed == null ? "no upstream" : s.unpushed ? `unpushed (${s.unpushed})` : "pushed";
   let pr = null;
-  if (prArg) pr = request(`pulls/${prArg}`).json || null;
+  if (prNum) pr = request(`pulls/${prNum}`).json || null;
   else {
     const l = request(`pulls?state=all&head=${encodeURIComponent(`brycejmurrin:${s.branch}`)}&per_page=5`);
     pr = Array.isArray(l.json) && l.json.length ? l.json[0] : null;

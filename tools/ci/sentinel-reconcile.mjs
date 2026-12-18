@@ -7,7 +7,8 @@
 //   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt   # the PR numbers in that file (`#n` tokens)
 //   node tools/ci/sentinel-reconcile.mjs --board scratch/sentinel/board.json --watch-file scratch/sentinel/watch.txt --drafts scratch/sentinel/drafts.txt   # act per row
 //   node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt --force   # WATCH/UNWATCH or safety net: past the 20-min floor
-//   node tools/ci/sentinel-reconcile.mjs 10198 --json        # { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }
+//   node tools/ci/sentinel-reconcile.mjs 10198 --json        # { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt, report }], errors }
+//   node tools/ci/sentinel-reconcile.mjs --merged-since 3h --watch-file scratch/sentinel/watch.txt   # HOW 3: ONE closed-PR list read, a `SENTINEL #n merged` line per watched PR
 //
 // Why (#10549, fleet transcript review 2026-12-10 finding 3): 11 of 19 sentinel Bash calls were hand
 // `for … gh api pulls/N` loops. This reads each pull ONCE (ci-watch's fetchPr) and, for an open PR only, its CI
@@ -17,15 +18,26 @@
 // Cadence (2026-12-08: reconciling on every wake took a sentinel to 188k of 300k tokens in 67 min): a --watch-file
 // run stamps `last-reconcile` beside the watch file and, within 20 min of the last stamp, prints `skip: last <ISO> …`
 // and reads nothing; --force (a WATCH/UNWATCH or the safety-net wake) reads anyway. The stamp is its one write.
+// R10 C9 (#13426): a merged or closed row also prints its ready-to-send `SENTINEL #<n> merged|closed — <url>` report
+// line (merged_at and any Hand-off `after-merge:` task included), and --merged-since reads pr-board's ONE closed-PR
+// list for several merges: sentinel 2 still made 8 hand `gh api pulls/<n> --jq .merged_at` GETs for HOW 3. A --board
+// file that is empty or holds no `rows` list is a named `= board-empty` error (exit 3), never a bare JSON parse error:
+// sentinel 1's handover reconcile failed on an empty pr-board output.
+// #13550: an open PR also reads its head's COMBINED commit status (`commits/<sha>/status`, one GET): ci-watch reads
+// check-runs only, so a refused `gate` status (#13522: ratchets + retest-broad) never read RED. Each status in
+// `failure`/`error` prints `RED #<n> · <context> · <description>` under the PR line; `pending` is no red. The read
+// stays here, not in ci-watch.mjs, so nothing in the merge-gate's import closure changes.
 // Read-only on GitHub. Exit: 0 every PR read or a skip, 2 usage, 3 at least one PR or its CI could not be read (the others still print).
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { api, fetchPr, triggerFloor, watchSha } from "./ci-watch.mjs";
 import { prNumbers, positionals } from "./pr-line.mjs";
+import { mergedSince, parseSince } from "./pr-board.mjs";
+import { handoffField } from "./lib/lease.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
-const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts", "--force"];
+const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts", "--force", "--merged-since"];
 const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [--watch-file <file> [--force]] [--json]\n" +
   "  <n>            PR numbers, space or comma separated (a leading # is fine)\n" +
   "  --watch-file   also every `#<n>` / bare number in that file (the sentinel's scratch/sentinel/watch.txt); stamps\n" +
@@ -33,7 +45,8 @@ const USAGE = "usage: node tools/ci/sentinel-reconcile.mjs [<n>[,<n>…] …] [-
   "  --force        with --watch-file: read inside the 20-min floor (a WATCH/UNWATCH message or the safety-net wake)\n" +
   "  --board        pr-board --json --sessions output: one act per row (SUBSCRIBE, UNWATCH, REPORT-DRAFT, FORWARD) vs --watch-file; reads no API\n" +
   "  --drafts       with --board: the file of `#<n> <sha8>` draft heads and `#<n> orch` forwards already sent (scratch/sentinel/drafts.txt)\n" +
-  "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, merged, mergedAt }], errors }\n" +
+  "  --merged-since <ISO|30m|3h|2d>  with --watch-file: ONE pr-board closed-PR list read; a `SENTINEL #<n> merged` line per watched PR merged since T\n" +
+  "  --json         { rows: [{ number, head, sha, state, draft, labels, ci, ciLine, statusReds, merged, mergedAt, report }], errors }\n" +
   "exit: 0 ok or skip, 2 usage, 3 a PR or its CI could not be read";
 
 /** PR numbers named in a watch-list file's text: each `#123` on a line; a line with no `#<n>` gives its bare numbers.
@@ -77,9 +90,48 @@ export function boardActs(rows, watched = new Set(), sent = new Set()) {
 export const sentDrafts = (text) => new Set(String(text || "").split("\n").map((l) => /^#?(\d+)\s+(orch\b|[0-9a-f]{7,40})/i.exec(l.trim()))
   .filter(Boolean).map((m) => `${m[1]} ${/^orch$/i.test(m[2]) ? "orch" : m[2].slice(0, 8).toLowerCase()}`));
 
+/** Why a saved pr-board --json output cannot be reconciled ("empty", "not JSON", "no rows list"), or null. Pure. */
+export function boardEmpty(text) {
+  if (!String(text || "").trim()) return "empty (pr-board printed nothing)";
+  let b;
+  try { b = JSON.parse(text); } catch { return "not JSON"; }
+  return b && Array.isArray(b.rows) ? null : "no rows list";
+}
+
+/** The HOW 3 report line for a merged or closed pull, ready to send; null for an open one. Pure. */
+export function reportLine(pr) {
+  if (!pr || (pr.state !== "closed" && !pr.merged_at)) return null;
+  const url = pr.html_url || `https://github.com/brycejmurrin/f1-game/pull/${pr.number}`;
+  if (!pr.merged_at) return `SENTINEL #${pr.number} closed — ${url}`;
+  const after = handoffField(pr.body || "", "after-merge");
+  return `SENTINEL #${pr.number} merged — ${url} merged_at=${pr.merged_at}${after ? ` after-merge: ${after}` : ""}`;
+}
+
+/** --merged-since over the watch list: the `SENTINEL #n merged` line of each watched PR in pr-board's merged list. Pure. */
+export const mergedReports = (prs, watched) => (prs || []).filter((p) => watched.has(p.number))
+  .map((p) => `SENTINEL #${p.number} merged — ${p.url || `https://github.com/brycejmurrin/f1-game/pull/${p.number}`} merged_at=${p.mergedAt}`);
+
+function mergedMain(F, { log, readFile, request }) {
+  const since = parseSince(F.flag("--merged-since")), wf = F.flag("--watch-file");
+  if (!since) { log(`--merged-since needs an ISO time or 30m / 3h / 2d\n${USAGE}`); return 2; }
+  if (!wf) { log(`--merged-since reads the watched PRs: add --watch-file <file>\n${USAGE}`); return 2; }
+  let watched;
+  try { watched = new Set(watchFileNumbers(readFile(wf))); } catch (e) { log(`--watch-file ${wf}: ${e.code || e.message}\n${USAGE}`); return 2; }
+  const m = mergedSince(since, { request });
+  if (m.error) { log(`= merged unknown — ${m.error}`); return 3; }
+  const lines = mergedReports(m.prs, watched);
+  if (F.has("--json")) log(JSON.stringify({ since, lines, capped: m.capped || null }, null, 1));
+  else { lines.forEach((l) => log(l)); log(`= merged ${lines.length} watched of ${m.prs.length} since ${since}${m.capped ? ` (stopped at the ${m.capped}-page cap)` : ""}`); }
+  return 0;
+}
+
 function boardMain(F, { log, readFile }) {
   let board, watched = new Set(), sent = new Set();
-  try { board = JSON.parse(readFile(F.flag("--board"))); } catch (e) { log(`--board ${F.flag("--board")}: ${e.code || e.message}\n${USAGE}`); return 2; }
+  let text;
+  try { text = readFile(F.flag("--board")); } catch (e) { log(`--board ${F.flag("--board")}: ${e.code || e.message}\n${USAGE}`); return 2; }
+  const empty = boardEmpty(text);
+  if (empty) { log(`= board-empty — ${F.flag("--board")}: ${empty}; re-run pr-board --json --sessions <page> (read its stderr) before acting, never act on no board`); return 3; }
+  board = JSON.parse(text);
   const wf = F.flag("--watch-file"), df = F.flag("--drafts");
   try { if (wf) watched = new Set(watchFileNumbers(readFile(wf))); } catch (e) { if (e.code !== "ENOENT") { log(`--watch-file ${wf}: ${e.code || e.message}`); return 2; } }
   try { if (df) sent = sentDrafts(readFile(df)); } catch (e) { if (e.code !== "ENOENT") { log(`--drafts ${df}: ${e.code || e.message}`); return 2; } }
@@ -108,14 +160,33 @@ export function ciWord(ciLine) {
   return m ? m[1] : "unknown";
 }
 
-/** The row and the text line for one pull and its CI line (null for a closed or merged PR). Pure. */
-export function row(pr, ciLine) {
+/** The failed commit statuses of a combined-status payload (`commits/<sha>/status`): each `failure` or `error`
+ *  entry as { context, state, description }; `pending` and `success` are no red. Pure. (#13550) */
+export function statusReds(combined) {
+  return (combined?.statuses || []).filter((s) => s && (s.state === "failure" || s.state === "error"))
+    .map((s) => ({ context: s.context || "?", state: s.state, description: String(s.description || "").trim() || s.state }));
+}
+
+/** `RED #<n> · <context> · <description>` for one failed status. Pure. */
+export const statusRedLine = (n, r) => `RED #${n} · ${r.context} · ${r.description}`;
+
+/** The head's failed commit statuses: { reds } or { error }. One GET; `request` is injectable. (#13550) */
+export function statusFor(sha, request = api) {
+  const r = request(`commits/${sha}/status`);
+  if (r?.error) return { error: `commit status: ${r.error}` };
+  return { reds: statusReds(r?.json) };
+}
+
+/** The row and the text line for one pull, its CI line (null for a closed or merged PR) and its failed commit
+ *  statuses (null when not read). Pure. */
+export function row(pr, ciLine, reds = null) {
   const labels = (pr.labels || []).map((l) => l?.name || l).filter(Boolean);
   const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "ready";
   const ci = ciLine == null ? "-" : ciWord(ciLine);
   const r = { number: pr.number, head: String(pr.head?.sha || "").slice(0, 8), sha: pr.head?.sha || null, state, draft: !!pr.draft,
-    labels, ci, ciLine: ciLine ?? null, merged: !!pr.merged_at, mergedAt: pr.merged_at || null };
-  const text = `PR #${r.number} head=${r.head} ${state} labels=${labels.join(",") || "-"} ci=${ci} merged=${r.mergedAt || "no"}`;
+    labels, ci, ciLine: ciLine ?? null, statusReds: reds, merged: !!pr.merged_at, mergedAt: pr.merged_at || null, report: reportLine(pr) };
+  const redText = (reds || []).map((x) => `\n${statusRedLine(r.number, x)}`).join("");
+  const text = `PR #${r.number} head=${r.head} ${state} labels=${labels.join(",") || "-"} ci=${ci} merged=${r.mergedAt || "no"}${redText}${r.report ? `\n${r.report}` : ""}`;
   return { row: r, text };
 }
 
@@ -139,6 +210,7 @@ export async function main(argv, { log = console.log, request = api, readFile = 
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
   if (F.has("--board")) return boardMain(F, { log, readFile });
+  if (F.has("--merged-since")) return mergedMain(F, { log, readFile, request });
   const wf = F.flag("--watch-file");
   if (F.has("--watch-file") && !wf) { log(`--watch-file needs a file\n${USAGE}`); return 2; }
   if (F.has("--drafts")) { log(`--drafts needs --board\n${USAGE}`); return 2; }
@@ -164,9 +236,12 @@ export async function main(argv, { log = console.log, request = api, readFile = 
   for (const n of nums) {
     const got = fetchPr(n, request);
     if (got.error) { errors.push(got.error); if (!F.has("--json")) log(`PR #${n} unreadable — ${got.error}`); continue; }
-    const ciLine = got.pr.state === "open" ? await ciLineFor(got.pr, request) : null;
-    const { row: r, text } = row(got.pr, ciLine);
+    const open = got.pr.state === "open";
+    const ciLine = open ? await ciLineFor(got.pr, request) : null;
+    const st = open ? statusFor(got.pr.head.sha, request) : { reds: null };
+    const { row: r, text } = row(got.pr, ciLine, st.reds ?? null);
     if (r.ci === "unknown") errors.push(`PR #${n} CI: ${ciLine}`);
+    if (st.error) { errors.push(`PR #${n} ${st.error}`); if (!F.has("--json")) log(`= status unknown #${n} — ${st.error}`); }
     rows.push(r);
     if (!F.has("--json")) log(text);
   }

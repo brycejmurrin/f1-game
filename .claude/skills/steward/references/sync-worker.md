@@ -32,6 +32,7 @@ The launch brief's PR first, then each `SYNC #<n> — head <sha7> · needs-sync 
 You never fix code. A hand-written conflict outside `js/` that keeps both sides (appended tests, a
 decision row: `sync-pr` moves a clashing pre-rule `D-NNN` to `D-#<issue>`, a docs line) you resolve in the sync merge commit (`../../check-changes/references/sync-pr.md`; a
 `tests/groups.json`-only conflict `sync-pr` merges by key, #9590); Opus is only for a conflict in `js/` (#10551).
+On a `HAND <path>` row, `sync-pr --show-hand <path>` prints both sides and the one cure (`--take-tip` for a re-wrap).
 Send `HANDBACK #<n> <why>` (one line, `node tools/ci/brief.mjs send orchestrator …`; an inactive-session error:
 dispatcher [`rotation.md`](../../dispatcher/references/rotation.md) §Orchestrator rotation step 1, Stale target) and set `needs-owner` when
 `sync-pr` hands back a conflict in `js/` or one that needs a choice between the sides, or the

@@ -97,7 +97,7 @@ test("#7505 R6: listOpenPulls reads every page, not the first 100", () => {
 
 test("#7505 R11: ship-pr refuses a foreign --repo before any check runs; the home repo is accepted", () => {
   const ran = [], out = [];
-  const opts = { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }) };
+  const opts = { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }) };
   assert.equal(ship(["--pr", "9", "--repo", "someone/else"], opts), 1);
   assert.equal(ship(["--pr", "9", "--repo"], opts), 1);
   assert.deepEqual(ran, [], "the gate never ran");
@@ -161,17 +161,18 @@ test("reviewWarning: a lane:cursor js/ diff with no review: item warns; with one
   assert.equal(reviewWarning(9, prOf("lane:codex", false), null).length, 1, "an unreadable list says so");
 });
 
-test("ship-pr prints the warning and still runs the gate (advisory only)", () => {
-  const ran = [], out = [];
-  const rc = ship(["--pr", "9"], { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }),
-    getPr: () => ({ json: prOf("lane:cursor", false) }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
-  assert.equal(rc, 0);
+test("ship-pr: a code diff with no same-head review line is refused before the gate (R10 C1); a covered one warns and runs it", () => {
+  const ran = [], out = [], HEAD = "abcdef1".padEnd(40, "0");
+  const deps = (b, log) => ({ run: (a) => (ran.push(a), 0), log, closing: () => ({ ok: true, lines: [] }),
+    getPr: () => ({ json: { ...prOf("lane:cursor", false), body: b, head: { sha: HEAD } } }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
+  assert.equal(ship(["--pr", "9"], deps(body(false), (l) => out.push(l))), 1);
+  assert.equal(ran.length, 0, "the gate never ran");
+  assert.match(out[0], /^ship refused #9: the diff touches 1 code file\(s\) \(js\/roster\.js\) and the PR has no `review:` Hand-off line\.$/);
+  const reviewed = `${body(false)}\n## Hand-off\n\`\`\`handoff\nreview: REVIEW abcdef1 blockers=0 nits=1 agents=1\n\`\`\`\n`;
+  const warned = [];
+  assert.equal(ship(["--pr", "9"], deps(reviewed, (l) => warned.push(l))), 0);
   assert.equal(ran.length, 1, "the gate ran");
-  assert.equal(out.filter((l) => l.startsWith("ship warning #9:")).length, 1);
-  const quiet = [];
-  ship(["--pr", "9"], { run: () => 0, log: (l) => quiet.push(l), closing: () => ({ ok: true, lines: [] }),
-    getPr: () => ({ json: prOf("lane:cursor", true) }), getComments: () => ({ json: [] }), getFiles: () => ({ json: files("js/roster.js") }) });
-  assert.equal(quiet.filter((l) => l.startsWith("ship warning")).length, 0);
+  assert.equal(warned.filter((l) => l.startsWith("ship warning #9:")).length, 1, "the vendor Plan advisory still prints");
 });
 
 test("#10729 C2: a keyword in an HTML comment, a code fence or an inline code span is no ref; prose line numbers hold", () => {

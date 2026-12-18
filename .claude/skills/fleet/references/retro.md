@@ -19,6 +19,10 @@ this role on 2026-12-16 (#12728); the page moved here from skill `dispatcher`.
 - **STOP AT:** post the report with what is measured so far, and mark the rows you did not measure. Then send the
   `LEDGER_END` lines and stop.
 
+**Lead and split by default.** The retro report opens with the lead: the one top row (cause, number, fix), then
+the other rows. A window with more than one subject (cost, conflicts, boarding, waits) is split into one section
+per subject, each with its own `= …` line, so a reader acts on the lead without the rest.
+
 The numbers come from `tools/ci/retro-stats.mjs`. Never re-derive them by hand (#8584 R2).
 
 ## Measure
@@ -28,6 +32,7 @@ node tools/ci/retro-stats.mjs conflicts --since <iso>             # each sync me
 node tools/ci/retro-stats.mjs boarding --since <iso> --save scratch/boarding.json   # land label → first train carrying it
 node tools/ci/retro-stats.mjs queue --run <id>,<id>               # Actions job queue waits (or saved jobs pages)
 node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --updated <iso> --cost <usd>   # one session's pages
+node tools/ci/retro-stats.mjs agents <page.txt>... --since <iso>   # children's pages: spawns per agent card, 0-spawn cards included
 ```
 
 - `conflicts`: a **clean** replay is a sync whose merge was not needed (the sync may still have refreshed a stale
@@ -46,6 +51,26 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 - **Waits by cause:** `session-transcript.mjs --tally waits` splits main-thread gaps of 3 min or more by what ended
   them (pr-wake, floor, needs-decision, sleep, timer, message, background, tool, user); quote its line, never a
   hand classifier.
+
+## Escape trace — `TASK retro-escape-<window>`
+
+The escaped-defect tracer (roles review #13290 R3) is a retro variant, not a new standing role. Bryce or a live
+watcher found 33 of 39 player-visible escapes in 60 days. No ledger records them: DEFECT-LEDGER has been frozen
+since 10-14, and `source:owner` undercounts by about 3× (#13128 E1). Hunts therefore cannot aim at where defects
+actually escape.
+
+1. List the window's player-visible bugs: issues Bryce reported or relayed, `phone` or device-check rows, and
+   tip reds that reached the player. Agent comments post as brycejmurrin, so read each body, not the author.
+2. For each bug, find the PR that introduced it (`git log -S '<fragment>'` or `git log -L` on the fixed line), the
+   time to detect, and the PR that fixed it.
+3. Classify each bug: A phone state × geometry, B mode × mode glue, C real device, GPU or WebKit, D shipped artifact
+   over time (stale tab, SW, SRI), E feel or look with no oracle, F per-circuit data checked on a sample (#13128
+   E1). Then name the lens that should have seen it: a hunter slice kind ([hunter.md](hunter.md) §Slice kind),
+   `pr-reviewer`, a routed spec, or a device read. Last, check whether the fix added a test of the SYMPTOM or only
+   of its own mechanism (E1-6: LEARN "Try it" escaped 3 times in 19 days).
+4. Report the class shares, the lens each class needs, and the next 3 hunter slices (kind and slug). The
+   orchestrator launches those slices first ([hunter.md](hunter.md) §Slice kind). Done-when for the role: two
+   traces in a row show a hunt catch in class A, C, D or E.
 
 ## Report
 

@@ -139,6 +139,60 @@ test("jitter does not drag the offset estimate around", () => {
     `offset should hold near 3000 despite jitter, got ${p.a.offset()}`);
 });
 
+// The two wire guards in addSample (#13165 m4): a PONG matched to a real ping of
+// ours, but whose round trip is past MAX_PLAUSIBLE_RTT_MS or whose offset is not
+// a number, must leave the clock exactly where it was. Fed as the FIRST reply so
+// a dropped guard is visible: the bad sample would become `best` on its own.
+function stubSession() {
+  let inbound;
+  const outbound = [];
+  const transport = { onMessage(fn) { inbound = fn; }, onClose() {}, close() {},
+    send(channel, data) { outbound.push({ channel, data }); return true; } };
+  const session = NetSession.create({ transport });
+  const lastPing = () => {
+    const rows = outbound.filter((row) => row.channel === NetTransport.STATE &&
+      NetSnapshot.toView(row.data).getUint8(0) === NetSession.PING);
+    const dv = NetSnapshot.toView(rows[rows.length - 1].data);
+    return { id: dv.getUint32(1), t0: dv.getFloat64(5) };
+  };
+  // Answer the newest PING: the peer stamps t1 (arrival) = t2 (departure).
+  const pong = (t1, arriveAt) => {
+    const { id, t0 } = lastPing();
+    const dv = new DataView(new ArrayBuffer(29));
+    dv.setUint8(0, NetSession.PONG); dv.setUint32(1, id);
+    dv.setFloat64(5, t0); dv.setFloat64(13, t1); dv.setFloat64(21, t1);
+    inbound(NetTransport.STATE, new Uint8Array(dv.buffer), arriveAt);
+  };
+  return { session, pong };
+}
+
+test("a PONG whose round trip exceeds MAX_PLAUSIBLE_RTT_MS leaves the offset unchanged (#13165 m4)", () => {
+  const { session, pong } = stubSession();
+  session.pump(1000);                              // PING out at t0 = 1000
+  // The peer reads 7000 ms ahead; the reply lands 4500 ms later (> 4000).
+  pong(1000 + 7000 + 2250, 1000 + 4500);
+  assert.equal(session.synced(), false, "an implausible round trip is no clock sample");
+  assert.equal(session.offset(), 0, "the offset stays where it was");
+  assert.equal(session.stats().samples, 0);
+  // Anti-vacuity: the same exchange inside the ceiling is taken.
+  session.pump(6000);
+  pong(6000 + 7000 + 20, 6000 + 40);
+  assert.equal(session.synced(), true, "a plausible reply syncs the clock");
+  assert.equal(session.offset(), 7000);
+});
+
+test("a PONG carrying a NaN offset leaves the offset unchanged (#13165 m4)", () => {
+  const { session, pong } = stubSession();
+  session.pump(1000);
+  pong(NaN, 1010);                                 // a plausible RTT, a NaN offset
+  assert.equal(session.synced(), false, "a NaN offset is no clock sample");
+  assert.equal(session.offset(), 0, "the offset is still a number, and unchanged");
+  assert.equal(session.stats().samples, 0);
+  session.pump(1200);
+  pong(1200 + 3000 + 5, 1210);
+  assert.equal(session.offset(), 3000, "a finite reply on the same session is taken");
+});
+
 test("state packets are delivered to the game; ping/pong never are", () => {
   // Clock traffic shares the unreliable channel with snapshots, so the router
   // has to keep them apart — a ping reaching the snapshot decoder would be
@@ -715,6 +769,66 @@ test("a PONG for a ping we never sent, or with a forged t0, is not a clock sampl
   session.pump(T0 + 20);
   assert.equal(session.synced(), true, "the genuine echo syncs");
   assert.equal(session.stats().samples, 1, "and a replay of it is not a second sample");
+});
+
+test("sentPings retains many unanswered sync bursts and evicts by age, not an eight-deep cap (#13492 R7)", () => {
+  const { near, far, T0 } = bareFarEnd();
+  const session = NetSession.create({ transport: near, syncPingEveryMs: 100, pingEveryMs: 500 });
+  const pings = [];
+  const realSend = near.send.bind(near);
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) {
+        pings.push({ id: dv.getUint32(1), t0: dv.getFloat64(5) });
+      }
+    }
+    return ok;
+  };
+  const pong = (id, t0, t1) => {
+    const dv = new DataView(new ArrayBuffer(21));
+    dv.setUint8(0, NetSession.PONG); dv.setUint32(1, id >>> 0); dv.setFloat64(5, t0); dv.setFloat64(13, t1);
+    return new Uint8Array(dv.buffer);
+  };
+  let t = T0;
+  for (let i = 0; i < 40; i++) {
+    session.pump(t);
+    far.pump(t);
+    t += 100;
+  }
+  assert.equal(pings.length, 40, "forty unanswered sync cadence pings stay outstanding");
+  const oldest = pings[0];
+  far.send(NetTransport.STATE, pong(oldest.id, oldest.t0, oldest.t0 + 5));
+  session.pump(t);
+  assert.equal(session.synced(), true, "answering the oldest retained ping still yields a clock sample");
+  assert.equal(session.stats().samples, 1);
+
+  const stale = NetSession.create({ transport: near, syncPingEveryMs: 100, pingEveryMs: 500 });
+  const stalePings = [];
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) {
+        stalePings.push({ id: dv.getUint32(1), t0: dv.getFloat64(5) });
+      }
+    }
+    return ok;
+  };
+  let t2 = T0 + 10_000;
+  for (let i = 0; i < 50; i++) {
+    stale.pump(t2);
+    far.pump(t2);
+    t2 += 100;
+  }
+  assert.ok(stalePings.length >= 40, "many pings were sent across a long unsynced span");
+  const expired = stalePings[0];
+  assert.ok(t2 - expired.t0 > 4000, "the first ping is older than MAX_PLAUSIBLE_RTT_MS");
+  far.send(NetTransport.STATE, pong(expired.id, expired.t0, expired.t0 + 5));
+  stale.pump(t2 + 50);
+  assert.equal(stale.synced(), false, "a PONG for an age-evicted ping is not a sample");
+  assert.equal(stale.stats().samples, 0);
 });
 
 // ── round 9: the PONG's hold is not path, and a local close() is "local" ─────

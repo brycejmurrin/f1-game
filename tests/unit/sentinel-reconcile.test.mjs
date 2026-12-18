@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, recentStamp, stampPath, boardActs, sentDrafts } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -25,6 +25,8 @@ const FIXTURES = {
   "issues/10211/events?per_page=100&page=1": [],
   [`actions/runs?head_sha=${GREEN}&per_page=50`]: { total_count: 1, workflow_runs: [ciRun(502, GREEN, 10211, "success", "2026-12-10T19:10:00Z")] },
   "actions/runs/502/jobs?per_page=100": { total_count: 1, jobs: [job(3, "CI (draft fast tier)", "success")] },
+  [`commits/${RED}/status`]: { state: "success", statuses: [] },
+  [`commits/${GREEN}/status`]: { state: "success", statuses: [] },
   "pulls/10200": pull(10200, MERGED, { state: "closed", merged_at: "2026-12-10T20:02:03Z", merge_commit_sha: sha("deadbeef") }),
 };
 const recorder = (map) => { const calls = []; const request = (p) => { calls.push(p); return p in map ? { json: map[p] } : { error: "HTTP 404" }; }; return { calls, request }; };
@@ -51,9 +53,12 @@ test("ciWord takes the verdict word of a `= ci` line", () => {
   assert.equal(ciWord("nothing"), "unknown");
 });
 
+// R10 C9: a merged PR prints its ready-to-send SENTINEL report line under the PR line.
+const MERGED_10200 = "PR #10200 head=c0ffee00 merged labels=land,lane:claude ci=- merged=2026-12-10T20:02:03Z\nSENTINEL #10200 merged — https://github.com/brycejmurrin/f1-game/pull/10200 merged_at=2026-12-10T20:02:03Z";
+
 test("row: a merged PR reads no CI and carries merged_at", () => {
   const r = row(FIXTURES["pulls/10200"], null);
-  assert.equal(r.text, "PR #10200 head=c0ffee00 merged labels=land,lane:claude ci=- merged=2026-12-10T20:02:03Z");
+  assert.equal(r.text, MERGED_10200);
   assert.deepEqual([r.row.state, r.row.merged, r.row.ci], ["merged", true, "-"]);
 });
 
@@ -63,7 +68,7 @@ test("main: one line per PR (head, draft, labels, CI verdict, merged), one pull 
   assert.deepEqual(out, [
     "PR #10198 head=e5f6a7b8 ready labels=land,lane:claude ci=failed merged=no",
     "PR #10211 head=a1b2c3d4 draft labels=lane:claude ci=passed merged=no",
-    "PR #10200 head=c0ffee00 merged labels=land,lane:claude ci=- merged=2026-12-10T20:02:03Z",
+    MERGED_10200,
   ]);
   for (const n of [10198, 10211, 10200]) assert.equal(calls.filter((c) => c === `pulls/${n}`).length, 1, `one pulls/${n} GET`);
   assert.ok(!calls.some((c) => c.includes(MERGED)), "a merged PR reads no runs");
@@ -107,7 +112,7 @@ test("stampPath sits beside the watch file; recentStamp reads only a stamp under
 test("--watch-file with no stamp reads and writes the stamp", async () => {
   const r = await run(["--watch-file", "scratch/sentinel/watch.txt"], FIXTURES, files(null), { now: () => T0 });
   assert.equal(r.code, 0, r.out.join("\n"));
-  assert.deepEqual(r.out, ["PR #10200 head=c0ffee00 merged labels=land,lane:claude ci=- merged=2026-12-10T20:02:03Z"]);
+  assert.deepEqual(r.out, [MERGED_10200]);
   assert.deepEqual(r.writes, [["scratch/sentinel/last-reconcile", "2026-12-14T18:00:00.000Z\n"]]);
 });
 
@@ -165,10 +170,72 @@ test("--board: the forward and the subscribe print, reading files only", async (
     "SUBSCRIBE #7 cccccccc ci=?", "= board 2 act(s) over 1 rows, 0 watched"]);
 });
 
+// R10 C9 (#13426): the sentinel's HOW 3 needs no hand `pulls/<n>` GET, and an empty board is a named error.
+
+test("a merged or closed pull prints its ready-to-send SENTINEL line, after-merge task included", () => {
+  assert.equal(reportLine({ number: 5, state: "open" }), null);
+  assert.equal(reportLine({ number: 5, state: "closed", html_url: "u5" }), "SENTINEL #5 closed — u5");
+  const body = "## Hand-off\n```handoff\nafter-merge: orchestrator — close #9\n```\n";
+  assert.match(reportLine({ number: 6, state: "closed", merged_at: "2026-12-18T01:00:00Z", html_url: "u6", body }),
+    /^SENTINEL #6 merged — u6 merged_at=2026-12-18T01:00:00Z/);
+});
+
+test("--merged-since reads ONE closed-PR list and reports only watched PRs", async () => {
+  const calls = [], out = [];
+  const request = (p) => { calls.push(p); return { json: [
+    { number: 7, merged_at: "2026-12-18T00:30:00Z", updated_at: "2026-12-18T00:30:00Z", html_url: "u7", head: { ref: "a" } },
+    { number: 8, merged_at: "2026-12-18T00:40:00Z", updated_at: "2026-12-18T00:40:00Z", html_url: "u8", head: { ref: "b" } }] }; };
+  const code = await main(["--merged-since", "2026-12-18T00:00:00Z", "--watch-file", "w.txt"], { log: (l) => out.push(l), request, readFile: () => "#7 abcdef12\n" });
+  assert.equal(code, 0);
+  assert.equal(calls.length, 1, "one list read, no per-PR GET");
+  assert.ok(calls[0].startsWith("pulls?state=closed"));
+  assert.deepEqual(out.filter((l) => l.startsWith("SENTINEL")), ["SENTINEL #7 merged — u7 merged_at=2026-12-18T00:30:00Z"]);
+  assert.deepEqual(mergedReports([{ number: 9, mergedAt: "t" }], new Set([1])), []);
+});
+
+test("an empty or rowless board is the named board-empty error (exit 3), not a parse error", async () => {
+  assert.match(boardEmpty(""), /empty/);
+  assert.equal(boardEmpty("{oops"), "not JSON");
+  assert.equal(boardEmpty("{}"), "no rows list");
+  assert.equal(boardEmpty('{"rows":[]}'), null);
+  const out = [];
+  assert.equal(await main(["--board", "b.json"], { log: (l) => out.push(l), readFile: () => "" }), 3);
+  assert.match(out.join("\n"), /^= board-empty — b\.json: empty/);
+});
+
 test("#13120 m1: a value flag's value is never a PR token; --drafts without --board names the misuse", async () => {
   const d = await run(["10198", "--drafts", "scratch/sentinel/drafts.txt"]);
   assert.equal(d.code, 2);
   assert.match(d.out[0], /^--drafts needs --board\n/);
   assert.doesNotMatch(d.out[0], /a PR number is digits/);
   assert.deepEqual(d.calls, [], "a usage error reads nothing");
+});
+
+// #13550: ci-watch reads check-runs only, so a refused `gate` commit status (#13522) never read RED. The reconcile
+// also reads the head's combined status: failure/error → one `RED #<n> · <context> · <description>` line; pending none.
+const GATED = sha("9a7e0000");
+const gatedFixtures = (gateState, description) => ({ ...FIXTURES,
+  "pulls/13522": pull(13522, GATED), "issues/13522/events?per_page=100&page=1": [{ event: "ready_for_review", created_at: "2026-12-10T19:00:00Z" }],
+  [`actions/runs?head_sha=${GATED}&per_page=50`]: { total_count: 1, workflow_runs: [ciRun(503, GATED, 13522, "success", "2026-12-10T19:20:00Z")] },
+  "actions/runs/503/jobs?per_page=100": { total_count: 1, jobs: [job(4, "CI", "success")] },
+  [`commits/${GATED}/status`]: { state: gateState, statuses: [{ context: "gate", state: gateState, description }] } });
+
+test("#13550: green check-runs plus a `gate` status failure prints one RED line naming gate", async () => {
+  const { code, out, calls } = await run(["13522"], gatedFixtures("failure", "REFUSED: ratchets, retest-broad"));
+  assert.equal(code, 0, out.join("\n"));
+  assert.deepEqual(out, ["PR #13522 head=9a7e0000 ready labels=land,lane:claude ci=passed merged=no\nRED #13522 · gate · REFUSED: ratchets, retest-broad"]);
+  assert.equal(calls.filter((c) => c === `commits/${GATED}/status`).length, 1, "one combined-status GET");
+  const j = JSON.parse((await run(["13522", "--json"], gatedFixtures("error", ""))).out.join("\n"));
+  assert.deepEqual(j.rows[0].statusReds, [{ context: "gate", state: "error", description: "error" }]);
+});
+
+test("#13550: a pending `gate` status is no red; a merged PR reads no status; an unreadable status exits 3", async () => {
+  const pending = await run(["13522"], gatedFixtures("pending", "waiting"));
+  assert.deepEqual([pending.code, pending.out], [0, ["PR #13522 head=9a7e0000 ready labels=land,lane:claude ci=passed merged=no"]]);
+  assert.ok(!(await run(["10200"])).calls.some((c) => c.startsWith("commits/")), "a merged PR reads no status");
+  const map = { ...FIXTURES }; delete map[`commits/${GREEN}/status`];
+  const bad = await run(["10211"], map);
+  assert.equal(bad.code, 3);
+  assert.equal(bad.out[0], `= status unknown #10211 — commit status: HTTP 404`);
+  assert.deepEqual(statusReds({ statuses: [{ context: "a", state: "success" }, { context: "b", state: "pending" }] }), []);
 });

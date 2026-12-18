@@ -227,6 +227,32 @@ test("RTC inbox pressure drops state snapshots, never reliable events", () => {
   }
 });
 
+test("iceRelayOnly in the store builds a relay-only PeerConnection; without it no policy is set (#13165 m4)", () => {
+  // The TURN test switch (localStorage apex26.iceRelayOnly = "true", ice.js relayOnly) only works if the
+  // PeerConnection is CONSTRUCTED with iceTransportPolicy "relay": set later, the browser ignores it.
+  const built = [];
+  class FakePC {
+    constructor(cfg) { built.push(cfg); this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new"; }
+    close() {}
+  }
+  global.RTCPeerConnection = FakePC;
+  try {
+    for (const [stored, policy] of [["true", "relay"], [null, undefined], ["false", undefined]]) {
+      global.localStorage = { getItem: (k) => (k === "apex26.iceRelayOnly" ? stored : null) };
+      const fresh = load("js/net/transport.js", "NetTransport");
+      built.length = 0;
+      const ep = fresh.rtc({ role: "guest" });
+      assert.ok(ep && built.length >= 1, "the endpoint built a PeerConnection");
+      assert.equal(built[0].iceTransportPolicy, policy, `iceRelayOnly=${stored} → iceTransportPolicy ${policy}`);
+      assert.ok(Array.isArray(built[0].iceServers), "iceServers ride the same construction");
+      ep.close();
+    }
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
 test("a guest adopts only the expected data-channel labels, once each (NP-7)", () => {
   class FakePC {
     constructor() { this.connectionState = "new"; this.iceConnectionState = "new"; this.iceGatheringState = "new"; }
@@ -290,6 +316,99 @@ test("RTC disconnects instead of dropping reliable events when its inbox overflo
     assert.deepEqual(closed, ["overflow"], "overflow must be explicit to the session");
     assert.equal(pcClosed, 1);
     assert.equal(ep.stats().queued, 0, "closing releases the retained payloads");
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
+test("RTC inbox overflow closes on queued byte cap, not only the EVENT count cap (#13492 R6)", () => {
+  let pcClosed = 0;
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() { pcClosed++; }
+  }
+  const channel = (label) => ({ label, readyState: "open", close() {} });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  const rtcGuest = () => {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const state = channel("state"), event = channel("event");
+    ep.pc.ondatachannel({ channel: state });
+    ep.pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    return { ep, event };
+  };
+  try {
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    const chunk = "x".repeat(400_000);
+    event.onmessage({ data: chunk });
+    event.onmessage({ data: chunk });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "two 600k strings exceed the 1 MiB inbox byte budget");
+    assert.equal(pcClosed, 1);
+  }
+  pcClosed = 0;
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    const cap = 1024 * 1024;
+    event.onmessage({ data: { size: cap + 1 } });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "unknown Blob-shaped payload is sized fail-closed");
+  }
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    event.onmessage({ data: {} });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "an unknown payload shape is treated as over-cap");
+  }
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
+test("ICE gathering census is exposed in stats().candidates while the transport is live (#13492 R8)", () => {
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() {}
+  }
+  const channel = (label) => ({ label, readyState: "open", close() {} });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  try {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const state = channel("state"), event = channel("event");
+    ep.pc.ondatachannel({ channel: state });
+    ep.pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    const pc = ep.pc;
+    const fire = (line) => pc.onicecandidate({ candidate: { candidate: line } });
+    fire("candidate:1 1 udp 1 192.168.0.1 9 typ host");
+    fire("candidate:2 1 udp 1 peer.local 9 typ host");
+    fire("candidate:3 1 udp 1 1.2.3.4 9 typ srflx");
+    fire("candidate:4 1 udp 1 10.0.0.1 9 typ relay");
+    pc.onicecandidate({ candidate: null });
+    assert.deepEqual(ep.stats().candidates, { host: 2, srflx: 1, relay: 1, mdns: 1 },
+      "host/srflx/relay and mDNS host lines are counted before close");
+    assert.equal(ep.status, "open");
   } finally {
     delete global.RTCPeerConnection;
     delete global.localStorage;
@@ -770,14 +889,14 @@ test("whitespace from a sloppy copy/paste is tolerated", async () => {
 });
 
 test("a build mismatch is refused, and says which side is stale", () => {
-  assert.equal(NetHandshake.checkBuild(817, 817).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(817, 817).ok, true);
 
-  const older = NetHandshake.checkBuild(817, 800);
+  const older = NetHandshake._test.checkBuild(817, 800);
   assert.equal(older.ok, false);
   assert.equal(older.error, "build_mismatch");
   assert.match(older.message, /ask them to reload/i);
 
-  const newer = NetHandshake.checkBuild(800, 817);
+  const newer = NetHandshake._test.checkBuild(800, 817);
   assert.equal(newer.ok, false);
   assert.match(newer.message, /reload the page to update/i);
 });
@@ -791,7 +910,7 @@ test("a build mismatch is refused, and says which side is stale", () => {
 test("an unknown build is refused, not treated as a match", () => {
   for (const [mine, theirs] of [[null, null], [null, 817], [817, null],
                                 [undefined, 817], [817, undefined]]) {
-    const r = NetHandshake.checkBuild(mine, theirs);
+    const r = NetHandshake._test.checkBuild(mine, theirs);
     assert.equal(r.ok, false, `checkBuild(${mine}, ${theirs}) must not pass`);
     assert.equal(r.error, "build_unknown");
     // The old failure mode told people to "reload the page to update", which
@@ -801,10 +920,10 @@ test("an unknown build is refused, not treated as a match", () => {
 
   // A real pair of equal builds still matches — the guard above must not have
   // swallowed the ordinary case.
-  assert.equal(NetHandshake.checkBuild(817, 817).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(817, 817).ok, true);
   // 0 is a LEGITIMATE build number, not the sentinel it used to double as.
-  assert.equal(NetHandshake.checkBuild(0, 0).ok, true);
-  assert.equal(NetHandshake.checkBuild(0, 817).error, "build_mismatch");
+  assert.equal(NetHandshake._test.checkBuild(0, 0).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(0, 817).error, "build_mismatch");
 });
 
 test("SDP survives the round trip verbatim, CRLF-terminated", () => {
@@ -1624,12 +1743,12 @@ test("localBuild() reads the shell's apex-build meta before it fetches", async (
   try {
     const fresh = load("js/net/handshake.js", "NetHandshake");
     assert.equal(fresh._test.metaBuild(), 1234);
-    assert.equal(await fresh.localBuild(), 1234, "the meta wins");
+    assert.equal(await fresh._test.localBuild(), 1234, "the meta wins");
     assert.equal(fetched, 0, "and version.json is never asked");
     global.document = { querySelector: () => null };
     const bare = load("js/net/handshake.js", "NetHandshake");
     assert.equal(bare._test.metaBuild(), null);
-    assert.equal(await bare.localBuild(), 2000, "no stamp: the fetch still answers");
+    assert.equal(await bare._test.localBuild(), 2000, "no stamp: the fetch still answers");
     assert.equal(fetched, 1);
   } finally { delete global.fetch; delete global.document; }
 });

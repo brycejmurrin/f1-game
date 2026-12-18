@@ -81,7 +81,8 @@ test("the Android app's runtime dependencies are exactly the npm packages the no
 
 test("every top-level assets/ folder is credited, excluded from the stage, or the game's own renders", () => {
   // assets/stills are the track picker's renders of the game itself (tools/gen/track-stills.mjs).
-  const OWN = ["assets/stills"];
+  // assets/og is first-party link-preview art for Open Graph / Twitter cards (issue #13567).
+  const OWN = ["assets/og", "assets/stills"];
   const credited = (dir) => NOTICE_SOURCES.some((s) => s.startsWith(dir + "/"));
   const loose = ls("assets").map((d) => "assets/" + d)
     .filter((d) => fs.statSync(path.join(ROOT, d)).isDirectory())

@@ -125,8 +125,36 @@ export function sessionRows(rows) {
   }));
 }
 
+/** The integer on a block's `compactions:` line, else null. Pure. */
+export function compactionCountFromBlock(body) {
+  const m = /^\s*compactions\s*:\s*(\d+)\s*$/im.exec(String(body || ""));
+  return m ? Number(m[1]) : null;
+}
+
+/** Saved `list_events` rows (kind `other`, type `compaction`) → how many compactions the session took. Pure. */
+export function compactionCountFromEvents(events) {
+  let n = 0;
+  for (const ev of events || []) {
+    if (!ev?.other) continue;
+    const b = ev.other.internal_anthropic_catchall || ev.other;
+    if (String(b.type || "").toLowerCase() === "compaction") n++;
+  }
+  return n;
+}
+
+/** One human-readable compaction tally for the restore summary line; never `null`. Pure. */
+export function compactionsLabel({ rot, state, events = null } = {}) {
+  const counted = state?.compactions;
+  if (counted && Number.isFinite(Number(counted.count))) return `compactions ${Number(counted.count)}`;
+  if (!rot) return "compactions 0 (no block)";
+  const fromBlock = compactionCountFromBlock(newestBlockText(rot.comment?.body || ""));
+  if (fromBlock != null) return `compactions ${fromBlock}`;
+  if (events != null) return `compactions ${compactionCountFromEvents(events)}`;
+  return "compactions unknown";
+}
+
 /** status-board's state.json from the two issues' comments. `prev` (the old state.json) lends screens and notes. Pure. */
-export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now(), scope = null }) {
+export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now(), scope = null, events = null }) {
   const rot = newestRotation(boardComments, scope);
   const codex = newestRotation(boardComments, scope, { host: "codex" });
   const handoff = findHandoff(boardComments);
@@ -138,6 +166,10 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
   if (!mirror) problems.push(`no \`## Living playbook\` comment on #${BOARD_ISSUE} in the comments read`);
   if (!needs) problems.push(`no \`Needs Bryce\` comment on #${NEEDS_ISSUE} in the comments read`);
   const mirrorBytes = mirror ? Buffer.byteLength(String(mirror.body || "")) : 0;
+  const blockN = rot ? compactionCountFromBlock(newestBlockText(rot.comment.body)) : null;
+  let compactions = prev.compactions;
+  if (blockN != null && rot?.block.session) compactions = { session: rot.block.session, count: blockN };
+  else if (events != null && rot?.block.session) compactions = { session: rot.block.session, count: compactionCountFromEvents(events) };
   const state = {
     orchestrator: rot?.block.session || prev.orchestrator || "",
     codex: codex?.block.session || prev.codex || "",
@@ -149,10 +181,10 @@ export function restoreState({ boardComments = [], needsComments = [], prev = {}
     statusUrl,
     playbook: mirror ? { comment: mirror.id, url: mirror.html_url || "", bytes: mirrorBytes } : prev.playbook || null,
     notes: prev.notes || [],
-    compactions: prev.compactions || null,
+    ...(compactions ? { compactions } : {}),
     restored: { at: new Date(now).toISOString(), by: "tools/ci/orch-restore.mjs", problems },
   };
-  return { state, mirror, needs, problems, mirrorBytes };
+  return { state, mirror, needs, problems, mirrorBytes, rot };
 }
 
 /** The orchestrator rotates after its ROTATE_AT-th compaction in place (Bryce, 2026-12-14 06:41Z, #11894 m2: 3; raised to 6 by Bryce 2026-12-17, D-082;
@@ -370,7 +402,8 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   }
   r.problems.forEach((p) => warn(`orch-restore: warning: ${p}`));
   if (r.mirrorBytes > MIRROR_MAX_BYTES) warn(`orch-restore: warning: the playbook mirror is ${r.mirrorBytes} B, over ${MIRROR_MAX_BYTES} B: move stable rules to skill dispatcher references/orchestrator-brief.md and keep only dated state (#8019 D2)`);
-  log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}${r.state.codex ? ` (codex ${r.state.codex})` : ""}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
+  const compact = compactionsLabel({ rot: r.rot, state: r.state });
+  log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}${r.state.codex ? ` (codex ${r.state.codex})` : ""}, ${compact}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
   if (rotate) log(rotate);
   return 0;
 }

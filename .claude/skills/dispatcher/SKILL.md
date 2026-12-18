@@ -40,17 +40,17 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 ## Session or subagent
 
-The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd half replaced by D-089). The standing PR
-sentinel is ALWAYS a session: the orchestrator launches it as its OWN session (`brief.mjs render`, then the launch;
-the orchestrator is the parent), one per account, recorded as the `sentinel:` line in its ```orchestrator block,
-capped by spend and age (skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). Agent
-`sentinel-pass` is a one-shot reconcile inside the orchestrator's own turn and never stands in for a missing or idle
-sentinel: `SENTINEL-NONE` means launch the session. **The PR shepherd is event-driven (D-089), no standing seat:**
-when a draft goes green (a coverage `UNCOVERED` green draft, a worker's line, a `REVIEW #n` need) the orchestrator
-runs agent `shepherd-pass` on it in the background and acts on its SHIP / NO-SHIP verdict itself, or launches one
-short shepherd for a batch of 5+ green drafts that ends after its ships (skill `fleet`
-[shepherd.md](../fleet/references/shepherd.md) §Event-driven pass). `SHEPHERD-NONE` from `child-health` is that
-pass, never a launch. Agent `pr-reviewer` is the read-only diff reviewer the pass spawns.
+The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd's backup scope Bryce 2026-12-18 ~01:57Z, which
+supersedes D-089 R1). The standing PR sentinel and PR shepherd are ALWAYS sessions: the orchestrator launches each as
+its OWN session (`brief.mjs render`, then the launch; the orchestrator is the parent), one of each per account,
+recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend and age
+(skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). The shepherd is a BACKUP: workers ship their
+own PRs, and it acts only on green drafts whose owner is gone (skill `fleet`
+[shepherd.md](../fleet/references/shepherd.md)). Agent `sentinel-pass` is a one-shot helper inside
+the orchestrator's own turn (one reconcile of the watch list); `shepherd-pass` (one PR's ship/no-ship verdict) is run only by the shepherd seat, which you wake with `REVIEW #n`, never inline. Both return a report and
+never subscribe, wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` /
+`SHEPHERD-NONE` means launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the
+shepherd spawns, not the shepherd session.
 
 ## Model choice
 

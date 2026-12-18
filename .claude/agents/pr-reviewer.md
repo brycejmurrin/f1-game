@@ -55,7 +55,8 @@ A PR number (optionally a head sha). Nothing else is needed.
    (`> scratch/pr-<n>-<basename>`) and Read that with offset/limit. Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
    `js/`, trace it through apex-lsp before you write a row about it (the tool arrives deferred: load it first with
-   ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on each changed `js/` file, then
+   ToolSearch `select:mcp__apex-lsp__lsp`; your FIRST call after it is `lsp` op `outline` on each changed `js/` file
+   (one op `batch` of outlines for several, up to 6), before any Read or Grep of a `js/` file, then
    `callers` / `references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
    by file+line from op `symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
    facade, a `deps` bag, `G.x`), add one Grep of `\.member\(` and give both numbers. A row about a changed symbol
@@ -84,7 +85,17 @@ A PR number (optionally a head sha). Nothing else is needed.
    - a spec the diff plausibly breaks that routing did NOT select (a global
      token, a shared mock, a shared helper): name it, and say it was unrouted;
    - a caller or test the diff leaves inconsistent (renamed id, changed
-     signature, moved DOM id that `index.html` or a spec still names).
+     signature, moved DOM id that `index.html` or a spec still names);
+   - a **sibling site** the fix leaves behind: the same pattern in the other
+     render backends (GLX, TLX, WGX), the other buttons or rows of the same
+     widget, or the other circuits of the roster. Search for it with one Grep or
+     an lsp `references` call. #12785 missed the truematte `pvLit` sibling and
+     #12564 missed the COPY/IMPORT labels, and both came back as follow-up PRs
+     (#13182 O5b). Make it a `nit` whose claim starts `sibling:`, so the owner files
+     it as a follow-up and does not drop it as out of scope;
+   - a fix whose new or changed test would also pass on the base (no line of
+     the test touches the changed behaviour): say which assertion would fail
+     on the base, or that none would (#13128 E4-7).
 5. Budget: about 25 turns of reading; stop when the diff is covered. Never
    run a browser, a Playwright spec, `test-bg` or `verify-change
    --wait`; `APEX_SUBAGENT=1 node --test <one unit file>` under 2 min is fine (same marker as
@@ -144,7 +155,7 @@ tools used: lsp <n> · grep <m> · read <k>
 
 ## Filled example — the shape the contract hook accepts
 
-**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>` and names the exact call to make (`lsp {op: "references", file: "js/ui/dom.js", line: 149}`); make it, then re-emit the report with your real lsp count.
 
 **Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
 

@@ -8,7 +8,8 @@ description: "Use when hunting bugs by RUNNING the game: leaks or hitches across
 A SESSION playbook, never a subagent: a subagent never starts a browser (AGENTS.md rule 10; hooks `bash-guard.sh`,
 `mcp-browser-guard.sh`). The static half is agent `code-hunter` (read-only, no browser); its rows tagged
 `runtime: needs-browser`, and `finding-verifier`'s NEEDS-BROWSER verdicts (the `needsBrowser` list of the
-`code-survey` / `total-audit` workflows), are this skill's input queue. Findings only: each fix comes later in its own PR, which takes D-047's
+`code-survey` / `total-audit` workflows), are this skill's input queue. A `journey` or `state` hunt's `needs-browser`
+rows (skill `fleet` [hunter.md](../fleet/references/hunter.md) §Slice kind) run as mode B on that one journey. Findings only: each fix comes later in its own PR, which takes D-047's
 `pr-reviewer` step before ready.
 
 ## Order — both modes

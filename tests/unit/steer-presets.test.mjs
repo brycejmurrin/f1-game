@@ -488,10 +488,13 @@ test("a preset-owned row still clears the chip", () => {
 test("lineBand treats PUSH / non-named notches as CUSTOM, never CORNERS", () => {
   // CI 37088930611: every PUSH notch (-5..-1) used to fold into CORNERS, so a
   // later LINE STEERING sync could write PULL 3 over a deliberate PUSH.
-  assert.match(SRC, /\["custom", "CUSTOM", true\]/);
-  assert.match(SRC, /return "custom"/);
-  assert.match(SRC, /n === "custom" \|\| LINE_LEVELS\[n\] == null/);
-  assert.doesNotMatch(SRC, /rl === 0 \? "off" : rl >= 5 \? "full" : "corner"/);
+  const { $, move, apply } = bootTuning({}, { steerSchema: 5, raceLine: 0 });
+  apply();
+  for (const notch of [-1, -3, -5]) {
+    move("pm-line", notch);
+    apply();
+    assert.equal($("pm-linemode").painted, "custom", `PUSH notch ${notch} paints CUSTOM on the LINE STEERING row`);
+  }
 });
 
 test("AIDS fold and DRIVING HELP row share OFF/MEDIUM/HIGH labels", () => {

@@ -126,9 +126,9 @@ const DROW = /^\|\s*D-(\d+)\s*\|/;
 const IDROW = /^\|\s*(D-#\d+[a-z]?)\s*\|/;
 const pad = (n, w) => String(n).padStart(w, "0");
 
-/** The last sequential id (E1, #13426): D-001…D-090 stay as they are; every later row is `D-#<issue>`, then
+/** The last sequential id (E1, #13426): D-001…D-091 stay as they are; every later row is `D-#<issue>`, then
  *  `D-#<issue>b`, `c`… for a second decision on one issue. knowledge-retention.test.mjs pins both. */
-export const LAST_NUMBERED = 90;
+export const LAST_NUMBERED = 91;
 /** A decision id as cited anywhere: the legacy `D-NNN` or the issue-keyed `D-#<n>[a-z]`. */
 export const DECISION_ID = /(?<![A-Za-z0-9_-])D-(?:\d{3}|#\d+[a-z]?)(?![A-Za-z0-9])/g;
 

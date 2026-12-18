@@ -954,3 +954,72 @@ test("#11897 m1: the pre-push stamp notice says ready-gate reads draft CI, not t
   assert.doesNotMatch(line, /tooling-fast\.mjs --jobs/, "the notice names no floor command to run");
   assert.match(read(".claude/skills/steward/SKILL.md"), /Run no second, full floor first: ready-gate decides on the draft run/);
 });
+
+// #13401 R3 (a): the finding-verifier and code-hunter cards make an apex-lsp outline their FIRST tool call, before
+// any Read, Grep or Bash, so `tools used: lsp ≥ 1` holds before any js/ cite; pr-reviewer outlines each changed js/
+// file before it reads one. Every card that may cite js/ says the hook names the exact retry call.
+test("#13401 R3: lsp-citing cards open with an apex-lsp outline and name the hook's exact retry", () => {
+  const FIRST = /\*\*First tool call: an apex-lsp outline[^]*select:mcp__apex-lsp__lsp[^]*lsp \{op: "outline", file: "[^]*op: "batch"[^]*before any Read, Grep[^]*node tools\/mcp\/lsp-mcp\.mjs outline js\//;
+  const RETRY = /names the exact\s+call to make \(`lsp \{op: "references", file: "js\/ui\/dom\.js", line: 149\}`\)/;
+  const PR_FIRST = /FIRST call after it is `lsp` op `outline` on each changed `js\/` file[^]*before any Read or Grep of a `js\/` file/;
+  const rows = [];
+  for (const name of ["finding-verifier", "code-hunter"]) {
+    const job = read(`.claude/agents/${name}.md`).split(/^## The job/m)[1] || "";
+    rows.push([`${name}: the first-call rule leads §The job, before step 1`, job.split(/^1\. /m)[0], FIRST]);
+  }
+  rows.push(["pr-reviewer: outline first", read(".claude/agents/pr-reviewer.md"), PR_FIRST]);
+  for (const name of ["finding-verifier", "code-hunter", "pr-reviewer"])
+    rows.push([`${name}: the lsp-before-cite rule names the hook's exact retry call`, read(`.claude/agents/${name}.md`), RETRY]);
+  for (const [why, text, re] of rows) assert.match(text, re, why);
+});
+
+// Retro I10 (#13550): `@skill X` in a tools/ci header claims skill X routes to the tool, yet 36 of 76 tagged tools
+// were named nowhere under .claude/skills/X/. A tag says `@skill none`, or the tool's basename appears in X's files.
+// SKILL_TAG_GAPS is the measured backlog (2026-12-18); shrink-only: fix a tag or wire the tool into its skill, then
+// delete its row here (a row that now passes fails as stale). Never add a row: a new tool's tag names a skill that
+// names it.
+const SKILL_TAG_GAPS = new Set([
+  "behind-ship check-changes", "bless-artifacts check-changes", "branch-audit check-changes", "closing-refs ship",
+  "config-paths steward", "cursor-agents steward", "debug-unit check-changes", "dropped-group-runs steward",
+  "flake-tally check-changes", "github-api steward", "github-token check-changes", "grok-bot steward",
+  "guards-verdict check-changes", "issue-labels dispatcher", "land-stall steward", "leg-early-exit steward",
+  "live-run-check check-changes", "path-overlap steward", "playwright-occupancy check-changes", "pool-share steward",
+  "pr-ci-relay steward", "pr-wait steward", "prepush-live-run steward", "process-dashboard check-changes",
+  "prune-branches check-changes", "queue-depth steward", "rate-limit dispatcher", "reuse-draft-selected steward",
+  "session-transcript steward", "ship-pr ship", "tooling-timings check-changes", "train-replay dispatcher",
+  "train-size dispatcher", "train-status steward", "transcript-digest dispatcher", "unowned-check dispatcher",
+]);
+
+test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that skill X names", () => {
+  const skillText = new Map();
+  const textOf = (sk) => {
+    if (!skillText.has(sk)) {
+      const dir = path.join(ROOT, ".claude/skills", sk);
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+      skillText.set(sk, fs.existsSync(dir) ? walk(dir).map((f) => fs.readFileSync(f, "utf8")).join("\n") : null);
+    }
+    return skillText.get(sk);
+  };
+  const gaps = [], tagged = [];
+  for (const f of fs.readdirSync(path.join(ROOT, "tools/ci")).filter((n) => n.endsWith(".mjs")).sort()) {
+    const base = f.replace(/\.mjs$/, "");
+    const header = read(`tools/ci/${f}`).split("\n").slice(0, 15);
+    for (const line of header) {
+      const m = /^\s*(?:\/\/|\*)\s*@skill\s+([a-z][\w-]*)\b/.exec(line);
+      if (!m || m[1] === "none") continue;
+      tagged.push(base);
+      const text = textOf(m[1]);
+      assert.ok(text !== null, `tools/ci/${f}: @skill ${m[1]} names no .claude/skills/${m[1]}/`);
+      if (!text.includes(base)) gaps.push(`${base} ${m[1]}`);
+    }
+  }
+  assert.ok(tagged.length > 50, `the header scan found ${tagged.length} tagged tools: the @skill line form changed?`);
+  const fresh = gaps.filter((g) => !SKILL_TAG_GAPS.has(g));
+  assert.deepEqual(fresh, [], `@skill X but .claude/skills/X/ never names the tool: name it there, fix the tag, or tag \`@skill none\``);
+  const stale = [...SKILL_TAG_GAPS].filter((g) => !gaps.includes(g));
+  assert.deepEqual(stale, [], "these SKILL_TAG_GAPS rows now pass: delete them (shrink-only)");
+  // #13550 wiring: skill check routes "why is it waiting?" to pr-wait; the sentinel page routes a config-ok FORWARD to unowned-check.
+  const unwired = [["pr-wait", "check"], ["unowned-check", "fleet"]].filter(([t, sk]) => !textOf(sk).includes(`tools/ci/${t}.mjs`));
+  assert.deepEqual(unwired, [], "a tool the skill must name, by its tools/ci path");
+});
+

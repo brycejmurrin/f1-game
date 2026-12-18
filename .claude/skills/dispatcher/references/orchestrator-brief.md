@@ -88,7 +88,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
    pace", wins; quote the admit line back once).
-4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle.
+4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle. The slice names
+   its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet` [hunter.md](../../fleet/references/hunter.md)
+   §Slice kind). At most one of the two is `dir`. The newest escape trace (`TASK retro-escape-<window>`, fleet
+   retro.md §Escape trace) names which kinds come first.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
 6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
@@ -286,5 +289,5 @@ so it reaches Bryce within ~30 min; his answer comes back as his own `decision:`
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
 launch spec and HOW (incl. the HOW 4b reconcile): skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md). Act on a `RED` or `SENTINEL`
 line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
-by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged.
+by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged: the seat is the one executor of shepherd-pass judgements, message-woken with no hourly backstop, and you never run agent `shepherd-pass` inline.
 Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).

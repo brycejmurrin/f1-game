@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../helpers/root.mjs";
+import { seedLogGlobal } from "../helpers/seed-log.mjs";
 
 // sdp.js reads NetBytes (hex/ascii) at call time; it loads first in LAZY_NET.
 globalThis.NetBytes = eval(fs.readFileSync(path.join(ROOT, "js/net/bytes.js"), "utf8") + ";NetBytes");
@@ -437,4 +438,66 @@ test("malformed IPv6 text with a stray colon is refused, never repackaged", () =
   }
   assert.ok(NetSdp.pack(one("1:2:3:4:5:6:7:8")), "the well-formed address still packs");
   assert.ok(NetSdp.pack(one("2001:db8::")), "a trailing :: is still valid");
+});
+
+// ---------------------------------------------------------------------------
+// The `.s.` short invite code (#13165 m3). Node has no RTCPeerConnection, so
+// packChecked's verify() refuses and every other encodeCode test lands on
+// `.z.`. A stub PC stands in for the browser's acceptance of the rebuild.
+// ---------------------------------------------------------------------------
+// The envelope's mode letter: "APEX1.s.<body>" → "s".
+const codeMode = (code) => String(code).split(".")[1];
+async function withPC(PC, fn) {
+  seedLogGlobal();
+  globalThis.NetSdp = NetSdp;                       // handshake.js binds NetSdp at call time
+  const NetHandshake = eval(fs.readFileSync(path.join(ROOT, "js/net/handshake.js"), "utf8") + ";NetHandshake");
+  const prior = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = PC;
+  try { return await fn(NetHandshake); }
+  finally { if (prior === undefined) delete globalThis.RTCPeerConnection; else globalThis.RTCPeerConnection = prior; }
+}
+
+test("a browser that accepts the rebuilt SDP gets the short .s. code, and it decodes back (#13165 m3)", async () => {
+  const offered = [];
+  let closed = 0;
+  class AcceptingPC {
+    async setRemoteDescription(desc) { offered.push(desc); }
+    close() { closed++; }
+  }
+  await withPC(AcceptingPC, async (NetHandshake) => {
+    const payload = { v: NetHandshake.MAGIC, b: 817, k: "offer", p: { team: "ferrari", driver: 0 }, s: REAL };
+    const code = await NetHandshake.encodeCode(payload);
+    assert.equal(code.split(".")[0], NetHandshake.MAGIC);
+    assert.equal(codeMode(code), "s", "the short form");
+    assert.equal(offered.length, 1, "the rebuild was handed to a probe PeerConnection");
+    assert.equal(offered[0].type, "offer");
+    assert.equal(field(offered[0].sdp, /^a=setup:(\S+)/m), "actpass", "probed as an offer");
+    assert.equal(closed, 1, "the probe is closed");
+    const zcode = await withPC(class { async setRemoteDescription() { throw new Error("x"); } close() {} },
+      (H) => H.encodeCode(payload));
+    assert.ok(code.length < zcode.length, `.s. (${code.length}) is shorter than .z. (${zcode.length})`);
+
+    const back = await NetHandshake.decodeCode(code);
+    assert.equal(back.ok, true);
+    assert.deepEqual({ ...back.payload, s: undefined }, { ...payload, s: undefined }, "every non-SDP field survives");
+    assert.equal(back.payload.s, NetSdp.unpack(NetSdp.pack(REAL)), "the SDP is the packed rebuild");
+    assert.deepEqual(NetSdp.identity(back.payload.s), NetSdp.identity(REAL), "same ufrag + fingerprint");
+  });
+});
+
+test("a browser that refuses the rebuilt SDP falls back to the whole-text .z. code (#13165 m3)", async () => {
+  let closed = 0;
+  class RejectingPC {
+    async setRemoteDescription() { const e = new Error("Invalid SDP line"); e.name = "OperationError"; throw e; }
+    close() { closed++; }
+  }
+  await withPC(RejectingPC, async (NetHandshake) => {
+    const payload = { v: NetHandshake.MAGIC, b: 817, k: "offer", p: null, s: REAL };
+    const code = await NetHandshake.encodeCode(payload);
+    assert.equal(codeMode(code), "z", "the whole-text form");
+    assert.equal(closed, 1, "the refusing probe is still closed");
+    const back = await NetHandshake.decodeCode(code);
+    assert.equal(back.ok, true);
+    assert.deepEqual(back.payload, payload, "the verbatim SDP rides the .z. code");
+  });
 });

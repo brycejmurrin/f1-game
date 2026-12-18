@@ -223,23 +223,23 @@ test("union refuses: a side edited a base line, no diff3 base, the same key adde
 });
 
 test("decision (E1, #13426): past the last numbered id a clashing row takes D-#<issue>; issue-keyed rows union", () => {
-  assert.equal(LAST_NUMBERED, 90);
-  const head = `| id | date |\n|---|---|\n| ${D("089")} | old |`;
-  // Today's wave: the tip landed D-090 and the branch also wrote D-090 (+ a second row) before the rule.
-  const text = `${head}\n${D3([`| ${D("090")} | mine | see ${D("090")} |`, `| ${D("091")} | mine 2 |`], [], [`| ${D("090")} | tip |`, `| ${K("13300")} | tip keyed |`])}\n`;
+  assert.equal(LAST_NUMBERED, 91);
+  const head = `| id | date |\n|---|---|\n| ${D("090")} | old |`;
+  // Today's wave: the tip landed D-091 and the branch also wrote D-091 (+ a second row) before the rule.
+  const text = `${head}\n${D3([`| ${D("091")} | mine | see ${D("091")} |`, `| ${D("092")} | mine 2 |`], [], [`| ${D("091")} | tip |`, `| ${K("13300")} | tip keyed |`])}\n`;
   const r = cureConflictText("docs/DECISIONS.md", text, { issue: 13328 });
   assert.deepEqual(r.hand, []);
-  assert.equal(r.text, `${head}\n| ${D("090")} | tip |\n| ${K("13300")} | tip keyed |\n| ${K("13328")} | mine | see ${K("13328")} |\n| ${K("13328b")} | mine 2 |\n`);
-  assert.deepEqual(r.renumbered, [{ from: D("090"), to: K("13328") }, { from: D("091"), to: K("13328b") }]);
-  const taken = cureConflictText("docs/DECISIONS.md", `${head}\n${D3([`| ${D("090")} | mine |`], [], [`| ${D("090")} | tip |`, `| ${K("13328")} | tip took it |`])}\n`, { issue: 13328 });
-  assert.deepEqual(taken.renumbered, [{ from: D("090"), to: K("13328b") }], "a suffix past one the tip already holds");
-  const legacy = cureConflictText("docs/DECISIONS.md", `| ${D("088")} | old |\n${D3([`| ${D("089")} | mine |`], [], [`| ${D("089")} | tip |`])}\n`, { issue: 13328 });
-  assert.deepEqual(legacy.renumbered, [{ from: D("089"), to: D("090") }], "a replay inside the numbered range stays numbered");
+  assert.equal(r.text, `${head}\n| ${D("091")} | tip |\n| ${K("13300")} | tip keyed |\n| ${K("13328")} | mine | see ${K("13328")} |\n| ${K("13328b")} | mine 2 |\n`);
+  assert.deepEqual(r.renumbered, [{ from: D("091"), to: K("13328") }, { from: D("092"), to: K("13328b") }]);
+  const taken = cureConflictText("docs/DECISIONS.md", `${head}\n${D3([`| ${D("091")} | mine |`], [], [`| ${D("091")} | tip |`, `| ${K("13328")} | tip took it |`])}\n`, { issue: 13328 });
+  assert.deepEqual(taken.renumbered, [{ from: D("091"), to: K("13328b") }], "a suffix past one the tip already holds");
+  const legacy = cureConflictText("docs/DECISIONS.md", `| ${D("089")} | old |\n${D3([`| ${D("090")} | mine |`], [], [`| ${D("090")} | tip |`])}\n`, { issue: 13328 });
+  assert.deepEqual(legacy.renumbered, [{ from: D("090"), to: D("091") }], "a replay inside the numbered range stays numbered");
   const keyed = cureConflictText("docs/DECISIONS.md", `${head}\n${D3([`| ${K("13400")} | mine |`], [], [`| ${K("13399")} | tip |`])}\n`, { issue: 13400 });
   assert.deepEqual([keyed.hand, keyed.renumbered], [[], []], "two issue-keyed rows never clash: a plain union");
   assert.equal(keyed.text, `${head}\n| ${K("13399")} | tip |\n| ${K("13400")} | mine |\n`);
-  const c = rewriteCitations(`tip cites ${D("090")}\nmine cites ${D("090")}\n`, [`mine cites ${D("090")}`], r.renumbered);
-  assert.equal(c.text, `tip cites ${D("090")}\nmine cites ${K("13328")}\n`);
+  const c = rewriteCitations(`tip cites ${D("091")}\nmine cites ${D("091")}\n`, [`mine cites ${D("091")}`], r.renumbered);
+  assert.equal(c.text, `tip cites ${D("091")}\nmine cites ${K("13328")}\n`);
   assert.deepEqual(["claude/phone-commands-13328", "cursor/x-y-9001", "claude/f1-game-project-26h3ng", ""].map(issueOfBranch), [13328, 9001, null, null]);
 });
 

@@ -24,10 +24,9 @@ Routes: failed CI → agent `ci-red-triage`; pre-push checks → skill `check-ch
 
 ## Lane — a launched session
 
-A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED`, `SYNC <n>` (the wave's standing
-sync worker: [`references/sync-worker.md`](references/sync-worker.md)) or `TASK <slug>` (a read-only hunter,
-auditor or planner: its brief names the output, and [`references/labels.md`](references/labels.md) §Hunt and survey
-output is all of this skill it reads).
+A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `SYNC <n>` (the wave's standing
+sync worker: [`references/sync-worker.md`](references/sync-worker.md)). A read-only TASK session is skill `fleet`'s,
+not this skill's.
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
 `git`/`gh api` reads. Read the issue or PR with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or
@@ -36,10 +35,10 @@ The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`r
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
 
-1. **Claim first, before any edit** (#12321): not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>`
-   (§Forms), never a hand comment + label pair. It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3)
-   and another branch's open PR closing the issue, with nothing written; else it posts `claims #<n> — <owner>` and adds
-   `claimed`. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
+1. **Claim first, before any edit** (#12321), and load each skill the brief's `SKILLS:` line names before that edit:
+   not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>` (§Forms), never a hand comment + label pair.
+   It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3) and another branch's open PR closing the
+   issue, with nothing written; else it posts `claims #<n> — <owner>` and adds `claimed`. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
    issue per call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, several
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
@@ -155,7 +154,8 @@ Commands and the why: [`references/push.md`](references/push.md).
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has finished (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
    The `pr-reviewer` review of a `js/`, `css/`, `index.html` or `sw.js` diff ran with the first floor (§Push).
-2. **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
+2. **You ship your own PR** (a shepherd is only the backup for a gone owner): `ship-pr`, with the ship-time review line for a code diff, is the owner's step.
+   **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
    cloud), because your own ready flip and label would wake you, then
    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`, sent bare: no `2>&1 | tail`, `timeout` or
    `cd … &&` (a compound falls outside the allow rule, so the classifier judges it: retro #13401 A2). It wraps `ready-gate.mjs`; exit 0 makes
@@ -205,7 +205,7 @@ dispatch with `update_baseline` on the PR's own branch, then `node tools/ci/bles
 
 - Never merge, arm, rebase, force-push, `--no-verify`, or push to the deploy branch.
 - Leave sweeping many PRs to the orchestrator, and another lane's PR to its lane.
-- Run reviewer subagents on `model: sonnet`.
+- Run reviewer subagents on the host card (`.cursor/agents/pr-reviewer.md` on Cursor; `model: sonnet` on Claude Code).
 
 ## References — read when
 

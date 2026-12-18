@@ -8,11 +8,13 @@ description: "Use when running or launching a fleet session: PR sentinel (watche
 Bryce's "design B" (2026-12-12): one skill for the sessions the orchestrator launches, a short core here and one page
 per role. Load this skill, then read the role page your brief names; the brief carries only per-launch facts. The
 orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is skill `steward` (§Lane), never this one.
+A `TASK <slug>` session is this skill's (its brief's line 1 says so); one with no role page below takes the output
+its brief names, else steward [`references/labels.md`](../steward/references/labels.md) §Hunt and survey output.
 
 | Role | Page | Launch tag |
 |---|---|---|
 | PR sentinel: watches shipped, ownerless and non-Claude-leased PRs, routes `RED` / `SENTINEL` lines | [`references/sentinel.md`](references/sentinel.md) | `apex:task-pr-sentinel[-k]` |
-| PR shepherd: event-driven, no standing seat (D-089): the orchestrator's `shepherd-pass` per green draft, or one batch session for 5+ | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
+| PR shepherd: the standing BACKUP that reviews and ships green drafts whose owner is gone (workers ship their own) | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
 | sync worker: the wave's one standing `SYNC <n>` session | [`references/sync.md`](references/sync.md) | `apex:sync-worker` |
 | planner: a read-only plan on a hunt staging issue | [`references/planner.md`](references/planner.md) | `apex:task-plan-…` |
 | hunter: a read-only bug or dead-code hunt on one slice | [`references/hunter.md`](references/hunter.md) | `apex:task-hunt-…` |
@@ -20,8 +22,8 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | retro: measures a window with `retro-stats.mjs`, one retro issue and report | [`references/retro.md`](references/retro.md) | `apex:task-retro-…` |
 | worker (`ISSUE`, `CONTINUE PR`, `DEPLOY-RED`) | skill `steward` §Lane | `apex:issue-<n>` |
 
-Agent `sentinel-pass` never stands in for the sentinel session; agent `shepherd-pass` IS the shepherd's usual form
-(D-089): skill `dispatcher` §Session or subagent.
+One-shot helpers inside the orchestrator's turn (agents `sentinel-pass`, `shepherd-pass`) never stand in for a
+session: skill `dispatcher` §Session or subagent.
 
 ## Session names
 

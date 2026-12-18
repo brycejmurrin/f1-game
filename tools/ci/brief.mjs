@@ -18,7 +18,7 @@
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
-//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
+//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
 //
@@ -67,8 +67,9 @@
 // `SKILLS: load skill …` (a skill named on PROFILE: was loaded 0 of 29 times; `render` warns when `profile` names one).
 // `askAt` is printed as given and never invented: only the literal "now" is stamped, with the UTC clock at render time.
 // Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
-// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
-// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
+// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), a "merged" report moment on an
+// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked), and telling a worker to load a skill listed
+// `user-invocable-only` or `off` in `.claude/settings.json` skillOverrides (#13538).
 // The rendered text is final (#10552: 15 renders were each patched with `sed -i` after the fact, past `lint`): render
 // and launch lint their own output and refuse one that fails, and the lines the orchestrator patched are flags
 // (withRenderFlags): `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>): "<words>"` (spec
@@ -157,7 +158,7 @@ import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
@@ -185,6 +186,12 @@ export const messageTarget = (account) => {
 export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
+/** Retro I4 (#13549): a TASK whose protocol is skill `fleet` (sentinel, shepherd, hunter, planner, groomer, retro) names
+ *  the load on LINE 1 too, after BRIEF_HEADER: a hunter given it only on line 2 loaded neither fleet nor steward. */
+export const FLEET_FIRST = "First act: load skill `fleet` (Skill tool), then the role page line 2 names.";
+const loadsFleet = (s) => s.kind === "TASK" && (isShepherd(s) || isSentinel(s) || (isSurvey(s) && surveyLine(s) !== SURVEY_LINE));
+/** Line 1 of an unattended brief: BRIEF_HEADER, plus FLEET_FIRST on a fleet TASK. Pure. */
+export const briefHeader = (s) => (loadsFleet(s) ? `${BRIEF_HEADER} ${FLEET_FIRST}` : BRIEF_HEADER);
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
  *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
@@ -235,14 +242,25 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** #12757: the PR sentinel compacts in place (D-068; skill dispatcher rotation.md §Threshold) and rotates only on a
- *  lineage need, so its STOP AT is absolute and above autocompact's high end on the 300k window (~257k): context-cap.py
- *  never clamps an absolute cap, and a compaction drops the context first. A `start+<N>k` cap fired 3 min into a launch
- *  (start+120k clamped to 204k, used up by the first reconcile; orchestrator w-i R9 lifted it to 270k by hand). */
-export const SENTINEL_STOP_AT = "270k";
-export const SENTINEL_STOP_MIN_K = 258;
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
+ *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+ *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
+ *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
+ *  The floor leaves a first reconcile room above the ~100k first turn. */
+export const SENTINEL_STOP_AT = "140k";
+export const SENTINEL_STOP_MIN_K = 130;
+export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
+/** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
+ *  reads as drifted or stale (or covered by a merged PR), named `#<n>`, never "every ready issue" (groom-ready-1217c:
+ *  40 verifier spawns, 0 acts). Pure. */
+export function groomerScopeProblem(s) {
+  if (capRole(s) !== "groomer") return null;
+  const scope = String(s.scope || "");
+  if (/\b(every|all)\b[^.;]*\bready\b/i.test(scope) || !/#\d+/.test(scope)) return "a groomer's scope is the ready-sweep drift list, named #<n> (R10 C4: launch one only when `ready-sweep.mjs --json` shows drifted or stale cites, or merged-PR coverage, > 0; never every ready issue)";
+  return null;
+}
 export function sentinelScopeProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const scope = String(s.scope || "");
@@ -254,8 +272,8 @@ export function sentinelStopProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
   if (!m) return null;
-  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
-  return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
+  return `a PR sentinel rotates at an absolute cap (R10 C2, #13426): stopAt must be absolute, ${SENTINEL_STOP_MIN_K}k–${SENTINEL_STOP_MAX_K}k, under autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
 }
 /** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
 export const CONTEXT_FILE = fileURLToPath(new URL("../../tests/data/fleet-roles.json", import.meta.url));
@@ -276,14 +294,17 @@ export function stopAtK(stopAt, firstK) {
   return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
 }
 /** The STOP AT a role may carry: the spec's own when it resolves at or under autocompactK − marginK, else the role's
- *  cap (a sentinel keeps its own: it compacts in place, sentinelStopProblem judges it). Pure given `ctx`. */
+ *  cap (a sentinel keeps its own absolute cap: sentinelStopProblem judges it, R10 C2). Pure given `ctx`. */
 export function fitStopAt(s, ctx = contextCaps()) {
   const role = capRole(s);
   const cap = ctx?.caps?.[role];
   if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
   const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
   const k = stopAtK(s.stopAt, firstK);
-  if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
+  // R10 C5 (#13426): a retro's STOP AT never exceeds the retro cap itself (a start+170k retro brief bypassed it); the
+  // lead splits the window into successors instead (skill fleet references/retro.md).
+  const limit = role === "retro" ? Math.min(ceiling, stopAtK(cap, firstK) ?? ceiling) : ceiling;
+  if (k != null && k <= limit) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
@@ -327,6 +348,40 @@ export function depWaits(s, read) {
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
+/** skillOverrides values that forbid telling a worker to load a skill (#13538, Retro I11). */
+export const WORKER_SKILL_LOAD_BLOCKED = Object.freeze(new Set(["user-invocable-only", "off"]));
+/** `.claude/settings.json` skillOverrides (empty when unreadable). Pure. */
+export function loadSkillOverrides(root = REPO_ROOT) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, ".claude/settings.json"), "utf8")).skillOverrides || {};
+  } catch { return {}; }
+}
+/** One lint/spec refusal when a brief names a skill the worker cannot load. Pure. */
+export const workerSkillLoadRefusal = (name, setting) =>
+  `skill \`${name}\` is skillOverrides "${setting}" in .claude/settings.json: a worker brief must not tell the worker to load it (load skill / SKILLS: / Skill lines)`;
+/** Skill names a brief instructs the worker to load (`load skill`, SKILLS:, or `Skill \`…\``). Reference-only
+ *  mentions (`skill \`steward\` references/…`) are excluded. Pure. */
+export function briefLoadSkills(text) {
+  const out = [];
+  const add = (raw) => {
+    const n = String(raw || "").trim();
+    if (SKILL_NAME_RE.test(n) && !out.includes(n)) out.push(n);
+  };
+  const t = String(text || "");
+  for (const m of t.matchAll(/\b(?:Load|load)\s+skill\s+(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  for (const line of t.split("\n")) {
+    if (/^SKILLS:/i.test(line)) for (const m of line.matchAll(/\bskill\s+`([^`]+)`/gi)) add(m[1]);
+  }
+  for (const m of t.matchAll(/\bSkill\s+(?!tool\b)(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  return out;
+}
+/** Refusals for skills named in a brief that skillOverrides blocks for workers. Pure. */
+export function workerSkillLoadProblems(text, overrides = loadSkillOverrides()) {
+  return briefLoadSkills(text).flatMap((name) => {
+    const setting = overrides[name];
+    return WORKER_SKILL_LOAD_BLOCKED.has(setting) ? [workerSkillLoadRefusal(name, setting)] : [];
+  });
+}
 /** An ASK time this far past the clock is a wrong stamp, not skew. */
 export const ASK_SKEW_MS = 60_000;
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK", "SYNC"]);
@@ -705,7 +760,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
-  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s)]) if (q) p.push(q);
+  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
@@ -722,6 +777,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
+  const skillOverrides = loadSkillOverrides();
+  for (const k of s.skills || []) {
+    const setting = skillOverrides[k];
+    if (WORKER_SKILL_LOAD_BLOCKED.has(setting)) p.push(workerSkillLoadRefusal(k, setting));
+  }
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (s.grant != null) {
     if (typeof s.grant !== "object" || !String(s.grant.words || "").trim() || !String(s.grant.at || "").trim()) p.push(`grant must quote Bryce's standing grant: { "words": "<his words>", "at": "<time>" } (render --grant "<words>" --grant-at <time>)`);
@@ -742,11 +802,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
 /** #7432 U3: in role tests, the task's SHAPE moved tool choice more than card wording did: a hunt or review brief
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
-export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** #8584 B3: apex-lsp resolves js/ only (`symbol not found … covers js/ only: grep those`), so a scope outside js/
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
  *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
 export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
@@ -831,7 +891,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const stop = att ? attendedStop(s.stopAndTell) : s.stopAndTell;
   const lines = [
-    att ? ATTENDED_HEADER : BRIEF_HEADER,
+    att ? ATTENDED_HEADER : briefHeader(s),
     `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? surveyLine(s) : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
@@ -956,6 +1016,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (LAND_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
+  missing.push(...workerSkillLoadProblems(t));
   return missing;
 }
 
@@ -1168,13 +1229,23 @@ const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.w
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
+/** `send`'s `account:` line, after the message (the `= brief send` line stays as pinned), naming the account it
+ *  routed by (#13549 I7); a default pick hints the brief's --account. Pure. */
+export const accountNote = (scope) => (!scope?.key ? "" : `account: ${scope.key} (${scope.why || "default"}${scope.why === "default" ? ": no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another" : ""})`);
 /** The block scope for `send` / `orchestrator` / `lineage`: `--account <key>` (the launching orchestrator's, from the
  *  brief's MESSAGE line) beats the caller's own env (#11418 m2). An unknown key is an error, never a silent default. */
 function scopeFor(account, env) {
-  if (!account) return blockScope({ env });
+  if (!account) {
+    // #13549 I7: no --account: the session's env picks it (APEX_ACCOUNT, APEX_ORCH_ENV, else the file's default), and
+    // `send` says which, so a worker routed by the default account can see it and pass the brief's --account.
+    const scope = blockScope({ env });
+    let why = "";
+    try { why = scope.json ? pickAccount(scope.json, { env })?.why || "" : ""; } catch (e) { return { error: e.message }; }
+    return { ...scope, why };
+  }
   try { if (!accountKeys().includes(account)) return { error: `account "${account}" is not in tests/data/fleet-roles.json (${accountKeys().join(" | ")})` }; }
   catch (e) { return { error: `fleet roles: ${e.message}` }; }
-  return blockScope({ account, env });
+  return { ...blockScope({ account, env }), why: "--account" };
 }
 
 /** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the bound session is a fleet
@@ -1432,6 +1503,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(res.session);
     log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
+    if (accountNote(scope)) log(accountNote(scope));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
     log(`NEXT: send_message {session_id: "${res.session}"}`);
