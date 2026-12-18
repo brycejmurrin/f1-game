@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
+
+`(tree) shellNodes` 2339 → **2348** (+9). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
+Fragment: `ratchets.d/cursor--og-link-previews-f63f.json`.
+
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
