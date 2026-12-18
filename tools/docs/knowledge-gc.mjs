@@ -102,8 +102,11 @@ export function ageGate({ advisory = false, changed = null } = {}) {
   return { strict: false, reason: "this diff touches no docs/notes/ path: a note's age is not its fault" };
 }
 
-/** Days of warning before a Re-measure-by date passes (scan().remeasureSoon; the guard prints ::warning::). */
-export const REMEASURE_WARN_DAYS = 2;
+/** Days of warning before a Re-measure-by date passes (scan().remeasureSoon; the guard prints ::warning::, and
+ *  tools/docs/remeasure-alert.mjs posts the list on the Board). 3, not 2 (2026-12-18): the nightly alert runs at
+ *  07:23Z, so a 2-day window gave ~1.7 days, about one train cycle; a re-measure PR whose first train goes red missed
+ *  it. 3 days leaves ~2.7 days, room for a second train. */
+export const REMEASURE_WARN_DAYS = 3;
 
 /**
  * The UTC committer day (YYYY-MM-DD) of commit `sha`, or null when git cannot read it. `run` is injectable.
