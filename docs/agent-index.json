@@ -2862,6 +2862,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/camera/look-apex.js",
+      "global": "LookApex",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/camera/mode-switch.js",
       "global": "CamModes",
       "roster": "tag"
