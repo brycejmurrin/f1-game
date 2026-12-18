@@ -51,6 +51,11 @@ function countingContext() {
     createGain: () => node("gain"),
     createBiquadFilter: () => node("biquad"),
     createBufferSource: () => node("src"),
+    createStereoPanner: () => {
+      const n = node("panner");
+      n.pan = param(0);
+      return n;
+    },
     createBuffer: (ch, len, sr) => ({
       sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch,
       getChannelData: () => new Float32Array(len),
@@ -168,7 +173,7 @@ test("bed is audible during a live race near the pit straight", () => {
 });
 
 test("track.props.list grandstands lift the bed only near the camera, away from the pit straight", () => {
-  const listener = { valid: true, x: 12, z: 40 };
+  const listener = { valid: true, x: 12, z: 40, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0 };
   const props = { list: [{ kind: "grandstand", x: 12, z: 40 }], spans: [] };
   const { CrowdAudio } = boot({ listener, props, player: { s: 2300, pos: 5 } });
   CrowdAudio.update();
@@ -179,6 +184,92 @@ test("track.props.list grandstands lift the bed only near the camera, away from 
   assert.ok(near.bed > CrowdAudio.inspect().bed);
 });
 
+test("standPan tracks grandstand lateral offset against listener heading", () => {
+  const { CrowdAudio } = boot();
+  const basis = { valid: true, x: 0, z: 0, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0 };
+  const right = CrowdAudio._standPan(basis, 20, 5);
+  const left = CrowdAudio._standPan(basis, -20, 5);
+  assert.ok(right > 0.2, `stand to the right pans right (${right})`);
+  assert.ok(left < -0.2, `stand to the left pans left (${left})`);
+  assert.ok(Math.abs(right + left) < 0.05, "left/right are mirrored");
+});
+
+test("the crowd bed routes through a StereoPanner aimed at the nearest grandstand", () => {
+  const listener = { valid: true, x: 0, z: 0, fwdX: 0, fwdZ: 1, rightX: 1, rightZ: 0 };
+  const props = { list: [{ kind: "grandstand", x: 30, z: 10 }], spans: [] };
+  const { CrowdAudio, nodes, bus } = boot({ listener, props, player: { s: 2300, pos: 5 } });
+  const panNode = nodes.find((n) => n.kind === "panner");
+  assert.ok(panNode, "bed graph includes a StereoPanner");
+  const trim = panNode.output;
+  assert.equal(trim.kind, "gain");
+  assert.equal(trim.output, bus, "bed panner → trim → sfx bus");
+  CrowdAudio.update();
+  const pan = CrowdAudio.inspect().pan;
+  assert.ok(pan > 0.15, `stand ahead-right pans positive (${pan})`);
+});
+
+test("a midfield overtake swell is smaller than a podium climb and respects cooldown", () => {
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
+  CrowdAudio._setPos(5);
+  G.player.pos = 3;
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  const podSwell = CrowdAudio.inspect().swell;
+  assert.ok(podSwell > 0, "P5→P3 podium swell");
+
+  CrowdAudio.silence();
+  CrowdAudio._setPos(9);
+  G.player.pos = 8;
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  const midSwell = CrowdAudio.inspect().swell;
+  assert.ok(midSwell > 0 && midSwell < podSwell, `midfield ${midSwell} < podium ${podSwell}`);
+  assert.ok(midSwell <= 0.11 + 1e-6, "midfield under SWELL_CAP");
+
+  CrowdAudio.silence();
+  ctx.currentTime += 0.5;
+  CrowdAudio._setPos(8);
+  G.player.pos = 7;
+  CrowdAudio.update();
+  assert.equal(CrowdAudio.inspect().swell, 0, "second midfield pass inside cooldown is ignored");
+
+  ctx.currentTime += 3;
+  CrowdAudio._setPos(8);
+  G.player.pos = 7;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "after cooldown another midfield pass swells");
+});
+
+test("podium overtakes are not gated by the midfield overtake cooldown", () => {
+  const { CrowdAudio, G, ctx } = boot({ player: { s: 100, pos: 9, finished: false } });
+  CrowdAudio._setPos(9);
+  G.player.pos = 8;
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "first midfield pass sets cooldown clock");
+  CrowdAudio.silence();
+  ctx.currentTime += 0.5;
+  CrowdAudio._setPos(4);
+  G.player.pos = 3;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "P4→P3 still swells inside midfield cooldown window");
+});
+
+test("detach forgets lastOvertakeSwellT on a fresh audio context", () => {
+  const { CrowdAudio, G, ctx, bus } = boot({ player: { s: 100, pos: 9, finished: false } });
+  ctx.currentTime = 500;
+  CrowdAudio._setPos(9);
+  G.player.pos = 8;
+  CrowdAudio.update();
+  CrowdAudio.detach();
+  ctx.currentTime = 0;
+  CrowdAudio.attach(ctx, bus);
+  CrowdAudio._setPos(8);
+  G.player.pos = 7;
+  CrowdAudio.update();
+  assert.ok(CrowdAudio.inspect().swell > 0, "midfield swell not suppressed by the old overtake clock");
+});
+
 test("crowd level trims the bed and sounding cheers together across idle and wake", () => {
   let level = 0.5;
   const { CrowdAudio, nodes, bus } = boot({ crowdLevel: () => level, player: { s: 2300, pos: 5 } });
@@ -186,7 +277,8 @@ test("crowd level trims the bed and sounding cheers together across idle and wak
   assert.ok(CrowdAudio.fireCheer(0.05, 1));
   const bed = CrowdAudio.inspect().bedGain;
   const cheer = nodes.find(n => n.gain.ramped);
-  const trim = bed.output;
+  const panNode = nodes.find((n) => n.kind === "panner");
+  const trim = (panNode && panNode.output) || bed.output;
   assert.equal(cheer.output, trim);
   assert.equal(trim.output, bus);
   assert.equal(trim.gain.value, 0.5);
@@ -197,7 +289,7 @@ test("crowd level trims the bed and sounding cheers together across idle and wak
   CrowdAudio.idle(false);
   level = 2;
   CrowdAudio.update();
-  assert.equal(bed.output, trim);
+  assert.equal((panNode && panNode.output) || bed.output, trim);
   assert.equal(cheer.output, trim);
   assert.equal(trim.gain.value, 2);
 });
