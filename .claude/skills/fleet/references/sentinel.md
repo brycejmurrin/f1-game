@@ -154,8 +154,9 @@ list once (HOW 0) and the predecessor unsubscribes nothing (HOW 6). Done-when: e
 calls ≤ 1.2× the PRs held.
 
 Thresholds: [dispatcher rotation.md](../../dispatcher/references/rotation.md) §Threshold. The sentinel rotates at an
-absolute `STOP AT: 190k` under autocompact, never compacting in place (R10 C2, #13426: at the old 270k each late wake
-re-read ~2.5× the context of an early one); `brief.mjs` refuses a `start+<N>k` cap (#12757: start+120k fired 3 min
+absolute `STOP AT: 270k` ABOVE autocompact: it compacts in place and rotates on its age or spend cap (above), the STOP AT
+only a backstop (Bryce 2026-12-18: fresh sentinels load ~200-206k at boot, so R10 C2's 140k cap under autocompact,
+#13426, rotated them on their first turn); `brief.mjs` refuses a `start+<N>k` cap (#12757: start+120k fired 3 min
 into a launch). It rotates on a lineage need or that cap. Successor first (review
 #8502 item 6: a 9.5 min gap). At its `STOP AT` the sentinel sends `SENTINEL rotate` with its watch list and keeps every
 subscription. The orchestrator launches the successor with no PR list (its SCOPE is the board, #12309: sentinel 8's
@@ -193,7 +194,7 @@ steward` (26 of 27 sentinels loaded 21K of steward they must not follow). What w
   "forbidden": ["every GitHub write but its ```sentinel block on #1780 (HOW 4c)", "js/", "tools/", "tests/", "docs/", "re-running or cancelling a run"],
   "report": ["a RED line", "a SENTINEL line", "SENTINEL-ON", "SENTINEL-BLOCKED", "you reach STOP AT (SENTINEL rotate)"],
   "subagents": "ci-red-triage on a red, one per failed run, read-only",
-  "stopAt": "190k", "model": "sonnet",
+  "stopAt": "270k", "model": "sonnet",
   "modelWhy": "routing and one triage subagent per red; no judgement on code (live 2026-12-10 on sonnet)",
   "tip": { "state": "green" }
 }

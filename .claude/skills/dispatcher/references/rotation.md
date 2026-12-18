@@ -26,8 +26,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `brief.mjs lint` advises on a hand-written one past it.
 - **Worker** (and sync, planner, groomer, retro): `STOP AT: start+100k` and $10 soft cost. A role that needs another
   budget says so in its own brief, inside the cap.
-- **PR sentinel:** rotate at an absolute `STOP AT: 190k` (`SENTINEL_STOP_AT`, R10 C2 #13426; raised from 140k on Bryce's 2026-12-18 ask, a ~30-PR handover filled 140k: it no longer compacts in
-  place at 270k, D-068's cost grew with context, not events; a relative cap is refused, #12757) on `model: sonnet`
+- **PR sentinel:** an absolute `STOP AT: 270k` ABOVE autocompact (`SENTINEL_STOP_AT`): it compacts in place and rotates on its 3 h age or spend cap, the STOP AT only a backstop (Bryce's 2026-12-18 ask "Let's adjust the limit for sentinels": fresh sentinels measured ~200-206k after brief + skill load, so R10 C2's 140k under autocompact, #13426, rotated them on their first turn; a relative cap is refused, #12757) on `model: sonnet`
   (#9173 F3; Sentinel 2 ran there on 2026-12-10, #10211); at the cap, rotate as
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no

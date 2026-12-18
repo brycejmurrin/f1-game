@@ -98,7 +98,7 @@ test("CLI: a jsonl file prints the breakdown; no file is a usage error; no first
 // #13527: a STOP AT sized from measured boots, so a role's cap never sits under its own boot + handover (rotate loop).
 const FIX = "tests/data/ctx-baseline";
 /** A frozen fleet-roles.json `context` block: the live file moves. */
-const ROLES_CTX = { autocompactK: 224, marginK: 20, firstTurnK: { worker: 100, sentinel: 100 }, caps: { worker: "start+100k", sentinel: "190k", orchestrator: null } };
+const ROLES_CTX = { autocompactK: 224, marginK: 20, firstTurnK: { worker: 100, sentinel: 100 }, caps: { worker: "start+100k", sentinel: "270k", orchestrator: null } };
 /** Run the CLI against ROLES_CTX written to a temp roles file. */
 function suggestCli(...args) {
   const dir = mkTmpDir("ctxb-roles-");
@@ -147,7 +147,7 @@ test("suggest-stop-at: a sentinel booting at ~140k gets an absolute cap above 14
   assert.equal(b.role, "pr-sentinel");
   assert.equal(b.firstTurn, 140000, "boot + handover + subscribes, not the ~100k first request");
   const s = suggestStopAt([b], { ctx: ROLES_CTX });
-  assert.equal(s.stopAt, "272k", "absolute like brief.mjs SENTINEL_STOP_AT: 140k × 1.3 + (190k cap − 100k firstTurnK)");
+  assert.equal(s.stopAt, "352k", "absolute like brief.mjs SENTINEL_STOP_AT: 140k × 1.3 + (270k cap − 100k firstTurnK)");
   assert.ok(s.stopK > 140, `${s.stopK}k > 140k`);
   assert.ok(s.stopK >= 140 * 1.3 + s.workK);
   const run = suggestCli(path.join(FIX, "sentinel-boot.jsonl"), "--json");
