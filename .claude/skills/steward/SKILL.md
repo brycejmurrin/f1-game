@@ -30,8 +30,9 @@ auditor or planner: its brief names the output, and [`references/labels.md`](ref
 output is all of this skill it reads).
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
-`git`/`gh api` reads. Read the issue or PR with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or
-`pulls/<n>`, plus comments; not the GitHub MCP read tools) and a PR's state with `node tools/ci/pr-line.mjs <n>`.
+`git`/`gh api` reads. Step 0: read the issue or PR in one call, `node tools/ci/issue-read.mjs <n>` (title, labels,
+body, claim line, last 5 comments; not a chained `gh api … | head`, nor the GitHub MCP read tools), and a PR's state
+with `node tools/ci/pr-line.mjs <n>`.
 The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`references/vendors.md`](references/vendors.md).
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
