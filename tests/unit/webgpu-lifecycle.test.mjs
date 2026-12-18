@@ -262,7 +262,7 @@ function makeGpuHarness(opts = {}) {
     },
     // Present only when a test asks: most of this file pins the sync path.
     ...(opts.asyncPipelines ? {
-      createRenderPipelineAsync: async (desc) => { asyncDescs.push(desc); return { desc, async: true }; },
+      createRenderPipelineAsync: async (desc) => { asyncDescs.push(desc); return { desc, async: true, getBindGroupLayout: () => ({}) }; },
     } : {}),
     createQuerySet: () => ({ count: 2 }),
     createCommandEncoder: () => {
@@ -1686,7 +1686,8 @@ test("the lit-variant warm compiles through createRenderPipelineAsync, and first
   const gfx = await h.create();
   gfx.resize();
   await new Promise((r) => setTimeout(r, 20));   // the warm's setTimeout(0), then its promises
-  const warmed = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main");
+  // Lit variants only (pos + instance buffers): FX and post pipelines now compile async at boot too.
+  const warmed = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main" && d.vertex.buffers && d.vertex.buffers.length === 2);
   assert.ok(warmed.length >= 8, "every warm variant went through the async API (got " + warmed.length + ")");
   const blended = () => h.pipelineDescs.filter((d) => d && d.vertex && d.vertex.entryPoint === "vs_main" && d.fragment?.targets?.[0]?.blend);
   const syncBefore = blended().length;
@@ -1742,7 +1743,7 @@ test("a race-like frame after the boot warm compiles no pipeline synchronously (
   const minted = h.pipelineDescs.slice(before).map((d) => (d.fragment && d.fragment.entryPoint) + (d.depthStencil ? " bias " + d.depthStencil.depthBias + "/" + d.depthStencil.depthBiasSlopeScale : "") + " x" + (d.multisample ? d.multisample.count : 1));
   assert.deepEqual(minted, [], "the race frame compiled synchronously: " + minted.join(", "));
   // No duplicate warm requests: blend implies noAlphaWrite, so { alpha, noAlphaWrite } is the { alpha } key.
-  const keys = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main").map((d) => JSON.stringify([d.depthStencil, d.fragment.targets, d.primitive, d.multisample]));
+  const keys = h.asyncDescs.filter((d) => d.vertex && d.vertex.entryPoint === "vs_main" && d.vertex.buffers && d.vertex.buffers.length === 2).map((d) => JSON.stringify([d.depthStencil, d.fragment.targets, d.primitive, d.multisample]));
   assert.equal(new Set(keys).size, keys.length, "every warm entry is a distinct pipeline");
 });
 
