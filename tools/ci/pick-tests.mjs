@@ -309,6 +309,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/key-binds\.js/, ["steering-unit"], "key-binds.test.mjs"],
   [/^js\/ui\/onboard\.js/, ["steering-unit"], "onboard.test.mjs"],
   [/^js\/ui\/settings-export\.js/, ["steering-unit"], "settings-export.test.mjs"],
+  [/^js\/ui\/visual-shift-cues\.js$/, ["steering-unit", "ui"], "visual-shift-cues.test.mjs — rumble edge mapping, defaults and reduced motion"],
 
   // ── core and the agent surface ──────────────────────────────────────────
   [/^js\/agent\/apex-gpu-capture/, ["hooks", "agent-contract"], "Spector/webgl-lint GPU capture toggle (#2964); gpu-capture.spec.js"],
