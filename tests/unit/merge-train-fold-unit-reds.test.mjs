@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
-import { foldCars, foldGuards, looseLines, looseRun, measureFold, screenFold } from "../../tools/ci/merge-train.mjs";
+import { foldCars, foldGuards, gitIn, looseLines, looseRun, measureFold, screenFold } from "../../tools/ci/merge-train.mjs";
 import { ratchetsOnMerge } from "../../tools/ci/merge-gate.mjs";
 
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
@@ -156,7 +156,7 @@ test("a fold check with no verdict names no car: foldGuards says fatal, measureF
     assert.deepEqual(v, { ok: false, fatal: true, evidence: "no verdict on the fold (names no car): tolerance-diff: tolerance-diff: cannot read the diff" });
     const wt = path.join(r.dir, "artifacts", "fatal-wt");
     r.g("worktree", "add", "-q", "--detach", wt, r.base);
-    const m = measureFold({ wt, tree: r.g("rev-parse", `${r.heads[2]}^{tree}`), changed: [XJS], git: (a, o) => spawnSync("git", a, { encoding: "utf8", ...o }), check: () => v });
+    const m = measureFold({ wt, tree: r.g("rev-parse", `${r.heads[2]}^{tree}`), changed: [XJS], git: (a, o) => gitIn(o?.cwd || wt)(a, o), check: () => v });
     assert.deepEqual(m, { r: { ok: false, evidence: v.evidence, fatal: true } });
     r.g("worktree", "remove", "--force", wt);
     const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => v, out: [], env: {} });
