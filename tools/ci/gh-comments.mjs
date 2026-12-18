@@ -20,6 +20,7 @@
 // `--comment <id>` (bash-mining 2026-12-08, docs/notes/bash-mining-2026-12-08.md round 2): 26 hand
 // `gh api issues/comments/<id> --jq .body | grep` reads in 10 sessions, most right after a notification named the id.
 // Exit: 0 ok, 2 usage, 3 cannot judge (no token / API error).
+import { carriesHostToken } from "./lib/host-token.mjs";
 import { pathToFileURL } from "node:url";
 import { api } from "./github-api.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
@@ -62,7 +63,10 @@ export function pageAll(pathQs, request, maxPages = MAX_PAGES) {
   return { error: `${pathQs}: more than ${maxPages} pages of 100; narrow it (--since a later time)` };
 }
 
-export const isDecision = (c) => c?.user?.login === OWNER && /^\s*decision:/i.test(c?.body || "");
+/** Bryce's own `decision:` comment: his login, the prefix, and no agent mark (a host token such as `DAD:` or
+ *  `cursor:bc-…`, a `request-id:` line or an agent footer; lib/host-token.mjs, R10 E5). DAD and Cursor write with his
+ *  token, so the login alone cannot tell a mis-prefixed relay from his word. */
+export const isDecision = (c) => c?.user?.login === OWNER && /^\s*decision:/i.test(c?.body || "") && !carriesHostToken(c?.body);
 const issueOf = (c) => Number(/\/issues\/(\d+)$/.exec(c?.issue_url || "")?.[1]) || null;
 const row = (c) => ({ issue: issueOf(c), author: c?.user?.login || "?", at: c?.created_at || "", url: c?.html_url || "", body: c?.body || "" });
 const clip = (body, lines, full) => {

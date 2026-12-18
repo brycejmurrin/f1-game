@@ -3,7 +3,7 @@
 // ever GETs. No network, no disk: `tree` and `api` are stand-ins. Every check is an exact equality.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { citesOf, citeState, sweepIssue, launchableReady, readyCapRow, verifierRows, sweep, render, readSweepState, main, staleClaims, renderClaims, landedQuery, deadCombo } from "../../tools/ci/ready-sweep.mjs";
+import { citesOf, citeState, sweepIssue, launchableReady, readyCapRow, verifierRows, sweep, render, readSweepState, main, staleClaims, renderClaims, rowSev, launchSevRank, launchTouchesGame, landedQuery, deadCombo } from "../../tools/ci/ready-sweep.mjs";
 
 const FILES = { "src/app.js": 100, "src/race/pit.js": 20, "kit/ci/old.mjs": 50, "main.html": 10 };
 const tree = {
@@ -51,7 +51,7 @@ test("#8022 m-a: tracking and needs-device issues never launch; each launchable 
 test("the sweep, its printed lines and the finding-verifier rows", () => {
   const issues = [issue(1, ["ready"], "src/gone.js:4"), issue(2, ["ready"], "src/app.js:900 then src/app.js:9"), issue(3, ["ready"], "src/app.js:9"), issue(4, ["ready"], "words"), issue(5, ["bug"], "src/gone.js:1")];
   const r = sweep({ issues, prs: [], landed: 3 }, tree);
-  assert.deepEqual(r.counts, { ready: 4, stale: 1, drifted: 1, ok: 1, none: 1, launchable: 4, landed: 3 });
+  assert.deepEqual(r.counts, { ready: 4, stale: 1, drifted: 1, ok: 1, none: 1, launchable: 4, waiting: 0, landed: 3 });
   assert.deepEqual(render(r), [
     "STALE #1 1/1 line-cites: src/gone.js:4 gone  — Task 1",
     "DRIFTED #2 1/2 line-cites: src/app.js:900 past-end  — Task 2",
@@ -175,6 +175,27 @@ test("the CLI refuses unknown flags before reading GitHub", async () => {
   assert.equal(main(["--clams"], { api: (p) => (calls.push(p), { json: [] }), log: (s) => out.push(s), tree, queue: () => ({}) }), 1);
   assert.equal(calls.length, 0, "no GitHub read");
   assert.equal(out[0], "ready-sweep: unknown argument --clams");
+});
+
+test("#13316 A3: launchableReady sorts priority, then highest member sev, then game before tooling, then oldest", () => {
+  const mk = (number, labels, body, created_at, extra = {}) => ({ number, title: `B${number}`, body, labels, created_at, ...extra });
+  const issues = [
+    mk(1, ["ready", "batch"], "## Members\n- #101\nFiles (OWNED): `tools/ci/brief.mjs`", "2026-01-04T00:00:00Z"),
+    mk(2, ["ready", "batch"], "## Members\n- #102", "2026-01-02T00:00:00Z"),
+    mk(3, ["ready", "batch", "priority"], "## Members\n- #103\nFiles (OWNED): `tools/ci/ready-sweep.mjs`", "2026-01-05T00:00:00Z"),
+    mk(4, ["ready", "batch"], "## Members\n- #104", "2026-01-01T00:00:00Z"),
+    mk(101, ["ready", "batched"], "sev:high\nFiles (OWNED): `tools/ci/brief.mjs`"),
+    mk(102, ["ready", "batched"], "sev:low\nFiles (OWNED): `js/game.js`"),
+    mk(103, ["ready", "batched"], "sev:low\nFiles (OWNED): `tools/ci/ready-sweep.mjs`"),
+    mk(104, ["ready", "batched"], "sev:high\nFiles (OWNED): `js/race/last-out.js`"),
+  ];
+  const byNum = new Map(issues.map((i) => [i.number, i]));
+  assert.equal(rowSev("a finding sev:med on one line"), "med");
+  assert.equal(launchSevRank(issues[0], byNum), 3);
+  assert.equal(launchSevRank(issues[1], byNum), 1);
+  assert.equal(launchTouchesGame(issues[1], byNum), true);
+  assert.equal(launchTouchesGame(issues[0], byNum), false);
+  assert.deepEqual(launchableReady(issues, []).map((i) => i.number), [3, 4, 1, 2]);
 });
 
 test("#10803: lane:cursor/codex/grok on an issue reserves it for that host: never LAUNCHABLE for Claude, printed RESERVED", () => {

@@ -24,7 +24,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
-- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-089, #13441;
+- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-091, #13441;
   amends D-087): `STOP AT: compaction 2 (fallback start+100k)`, from `context.compactStop`, and $10 soft cost.
   Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
   `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
@@ -36,8 +36,11 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR shepherd:** `STOP AT: start+100k` on the inherited model; at it, rotate as skill `fleet`
-  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
+- **PR shepherd:** no standing seat (D-089). A batch shepherd runs `STOP AT: start+100k` (the D-087 cap; its
+  `fleet-roles.json` `context` cap) and ends after one cycle, never rotates (skill `fleet`
+  [`references/shepherd.md`](../../fleet/references/shepherd.md) §Event-driven pass).
+- **PR sentinel spend and age:** besides its `STOP AT`, it rotates at 3 h or $10 (D-089; skill `fleet`
+  [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation).
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
 
@@ -56,7 +59,8 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
    `brief.mjs orchestrator` prints, which is the successor's once its block lands. The STANDING sessions do: the
    block's `sentinel:` and `shepherd:` lines carry the live PR sentinel and PR shepherd forward, and once the
-   successor's block lands it sends `ORCH <its session id>` to both (`brief.mjs send sentinel|shepherd`). After the
+   successor's block lands it sends `ORCH <its session id>` to the sentinel (`brief.mjs send sentinel`; a batch
+   shepherd, if one is live, too). After the
    2026-12-14 06:04Z rotation both sent to the archived predecessor and #11863 / #11868 went unwatched (#11894).
    **Stale target:** any session whose `send_message` fails with `Cannot send events to inactive session` re-resolves
    with `node tools/ci/brief.mjs orchestrator` and re-sends the same line once to the id it prints; never a cached id.
@@ -65,10 +69,12 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
 3. **Depth.** `lineage: <n>/8` is a session's depth in its `create_session` chain (a root Bryce started is 0; a
    successor writes its LAUNCHER's depth plus one: the anchor's with an `anchor:` line, else its predecessor's;
    `node tools/ci/brief.mjs lineage --next` prints it, D-081). With no anchor, at 6 or more in your own block
-   (`brief.mjs orchestrator` prints the `needs:` line), do NOT `create_session`: post that line on the Needs comment
-   and the status page and keep working (compacting in place) until Bryce starts a fresh root from claude.ai (at 8
-   the platform refuses `create_session`, `create_trigger` and `send_later`). A live depth-1 anchor keeps every
-   successor at depth 2, so no fresh root is due.
+   (`brief.mjs orchestrator` prints the `needs:` line), do NOT `create_session`: keep working (compacting in place)
+   and re-root the anchor first (D-089, #13183 C6: three hand-started roots in 48 h). On `ANCHOR-GONE`, promote the
+   backup to `anchor:`, have it launch a fresh idle backup (`SPAWN ANCHOR`, same steps as `SPAWN ORCH` with the
+   anchor prompt), and tell Bryce AFTER with one PushNotification; never ask. Only when the anchor AND its backup are
+   gone at depth 6+ does a fresh root need Bryce: one PushNotification plus the Needs line with a fenced paste-in
+   prompt (D-077). A live depth-1 anchor keeps every successor at depth 2, so no fresh root is due.
 4. **Successor.** With an `anchor:` line in the newest block (D-081), do NOT `create_session`: send
    `SPAWN ORCH <hand-off comment url>` to the session `node tools/ci/brief.mjs send anchor "SPAWN ORCH <url>"` prints;
    if that send fails with `inactive session`, re-run it with `--backup` and send the same line once to the backup.
@@ -76,8 +82,8 @@ routine prompt; orchestrator-brief §Durable state). Then, in order (#8019 A2, B
    environment (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links
    the comment. Then step 5.
 
-5. **One pointer.** Once the successor is launched, tell Bryce its title ONCE (one message, no id), then act on no
-   further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
+5. **No message to Bryce** (D-089, #13183 C5/C6): a rotation is routine progress; the status page and the Board
+   show the new seat. Once the successor is launched act on no further message from him and relay none (the 2026-12-10 rotation relayed his asks 3 times in 4 minutes while the
    successor also held them): a late ask is answered by the successor, which reads the same Board.
 
 **The anchor's side** (D-081; Bryce, 2026-12-16). The anchor is an idle depth-1 session (and a backup) the block's
@@ -87,13 +93,15 @@ sender, and goes idle again. It runs no routines, holds no triggers, and never a
 reaper or `orch-launch archive` archives it or its backup (`reapActs` and `archiveIds` skip both), and `lineage`
 never lists them as workers. Every successor carries the `anchor:` line forward unchanged.
 
-No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
-never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
+No chat prompt. The successor's FIRST act is its rotation record: its ```orchestrator block APPENDED to the
+predecessor's hand-off comment by one PATCH, so a rotation is ONE Board comment (D-089, #13183 C3: 28 rotations
+wrote 62 + 28 comments in 48 h); fold any addendum into that same PATCH, the role and never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it
 lands, worker messages still resolve to the predecessor. It writes `triggers: none` there and runs
 `node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It carries the predecessor block's `asks:`
 open-asks ledger forward and re-asks each open item ONCE this seat (one ask per item, links and paste-ready text;
 [`orchestrator-brief.md`](orchestrator-brief.md) §Durable state, Open-asks ledger). It transfers the predecessor's
-standing routines, posts `KIND: HANDOFF` on #8679 for that scope, and records the new trigger IDs.
+standing routines and records the new trigger IDs; a same-account Claude rotation posts no `KIND: HANDOFF` on #8679
+(the Board is the record, D-089); a hand-over to another host still does.
 Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
 ```orchestrator

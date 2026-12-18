@@ -8,7 +8,7 @@ the Grep tool's `pattern` (or the pattern of every `grep`/`rg`/`git grep` segmen
 of a Bash command, compound ones included), and when that pattern is a symbol (`Tracks\\.curvature`, `\\bGameHud\\b`,
 `function forTeam`) aimed at js/ or the whole tree, adds ONE factual line naming
 the semantic equivalent; inside a subagent (payload `agent_id`) the line names the
-exact `mcp__apex-lsp__lsp_references {symbol: …}` call per symbol. Text, regexes, comments and CSS searches get nothing.
+exact `mcp__apex-lsp__lsp {op: "references", symbol: …}` call per symbol. Text, regexes, comments and CSS searches get nothing.
 
 PostToolUse, not PreToolUse: every PreToolUse hook here is a guard that must block
 when it fails (tests/unit/bash-guard-hardening.test.mjs), and an advisory hint must
@@ -192,22 +192,22 @@ def main():
     found = symbols_found(data.get("tool_name"), data.get("tool_input") or {})
     if not found:
         return
-    calls = ["mcp__apex-lsp__%s {symbol: \"%s\"}" % ("lsp_definition" if d else "lsp_references", s) for s, d in found]
+    calls = ["mcp__apex-lsp__lsp {op: \"%s\", symbol: \"%s\"}" % ("definition" if d else "references", s) for s, d in found]
     sym = ", ".join(s for s, _ in found)
     one, is_decl = found[0]
-    call = "lsp_definition" if is_decl else "lsp_references"
+    call = "definition" if is_decl else "references"
     cli = "def" if is_decl else "refs"
     if data.get("agent_id"):
         # Inside a subagent (the payload carries agent_id): name the exact call, one per symbol, because the card's
         # report counts it (`tools used: lsp n · grep m · read k`, .claude/agents/README.md §LSP-first; #6469).
         msg = (f"lsp-hint: `{sym}` {'are JS symbols' if len(found) > 1 else 'is a JS symbol'}. The apex-lsp call for the next lookup: "
                + "; ".join(calls)
-               + " (lsp_callers for who calls it). Rows come tagged [def|export|alias|use] with the enclosing function, comments and "
+               + " (op \"callers\" for who calls it). Rows come tagged [def|export|alias|use] with the enclosing function, comments and "
                "strings excluded, and each call counts as `lsp` in your report's `tools used:` line. grep stays right for text, comments, "
                "CSS and regexes.")
     else:
         msg = (f"lsp-hint: `{sym}` {'are JS symbols' if len(found) > 1 else 'is a JS symbol'}; for the next lookup apex-lsp answers this semantically "
-               f"(MCP {call} {{symbol: \"{one}\"}}, lsp_callers for who calls it; shell: node tools/mcp/lsp-mcp.mjs {cli} {one}) — "
+               f"(MCP lsp {{op: \"{call}\", symbol: \"{one}\"}}, op \"callers\" for who calls it; shell: node tools/mcp/lsp-mcp.mjs {cli} {one}) — "
                "rows tagged [def|export|alias|use] with the enclosing function, comments and strings excluded. "
                "grep stays right for text, comments, CSS and regexes.")
     event = data.get("hook_event_name") or "PostToolUse"

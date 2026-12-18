@@ -824,7 +824,9 @@ export function tapLines(t, { now = Date.now() } = {}) {
  *  wait to the next scan is 15 min, and STALE means at least one scan passed the request by. */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
-const REQUEST_COMMENT = /^\s*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+// A request may follow the writer's host token on the same line (`DAD: request-id: dad-13164-hook`; R10 E2, #13426:
+// 11 of 13 DAD asks led with `DAD:` and were invisible to this scan). lib/host-token.mjs is the token grammar.
+const REQUEST_COMMENT = /^\s*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 // Examples are not a legacy unmarked ask, even if they're the sole comment.
 const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
@@ -875,15 +877,49 @@ export function needsOrchRow(item, comments, now = Date.now()) {
     pending: pending.map(({ id, nonce, at }) => ({ id, nonce, at })),
     ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
 }
-/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
-export const needsOrchLines = (rows) => rows.map((r) => {
-  if (r.readError) return `NEEDS-ORCH #${r.number} ${r.age} unknown (${r.kind}) — ${clip(r.title, 60)} (read error: ${r.readError})`;
-  const ids = r.pending?.map(({ id, nonce }) => id || nonce).filter(Boolean) ?? [];
-  const requests = ids.length ? ` [requests ${ids.slice(0, 4).join(",")}${ids.length > 4 ? `, +${ids.length - 4}` : ""}]` : "";
-  return `NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}`;
-});
+/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>` per open request. An acked item that still carries the label is
+ *  no request: it folds into one `NEEDS-ORCH acked, still labelled` line naming the label to drop (R10 E2: 4 answered
+ *  items kept the label and alarmed every scan). An unlabelled item's request (found by its `request-id:` comment)
+ *  says `no label`. Pure. */
+export const needsOrchLines = (rows) => {
+  const lines = [], acked = [];
+  for (const r of rows) {
+    if (r.readError) { lines.push(`NEEDS-ORCH #${r.number} ${r.age} unknown (${r.kind}) — ${clip(r.title, 60)} (read error: ${r.readError})`); continue; }
+    if (r.state === "acked") { if (!r.unlabelled) acked.push(r.number); continue; }
+    const ids = r.pending?.map(({ id, nonce }) => nonce || id).filter(Boolean) ?? [];
+    const requests = ids.length ? ` [requests ${ids.slice(0, 4).join(",")}${ids.length > 4 ? `, +${ids.length - 4}` : ""}]` : "";
+    lines.push(`NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}${r.unlabelled ? ", no label" : ""}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: <request-id> · <ruling> within ${ACK_DEADLINE_MIN} min` : ""}`);
+  }
+  if (acked.length) lines.push(`NEEDS-ORCH acked, still labelled: ${acked.map((n) => `#${n}`).join(" ")} → remove needs-orchestrator (one DELETE each)`);
+  return lines;
+};
 
-/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history. GET only.
+/** Days back an unlabelled `request-id:` ask is still scanned: older asks predate the E2 grammar (#13426). */
+export const REQUEST_SCAN_DAYS = 3;
+
+/** Open PRs that carry a `request-id:` comment but no `needs-orchestrator` label (R10 E2: 11 of 13 DAD asks had no
+ *  label). Only a marked request counts here, never a legacy unmarked comment, and only one still pending and newer
+ *  than REQUEST_SCAN_DAYS. Reads the PR and comment pages `measure` already cached. GET only. Pure over `snap`. */
+export function unlabelledRequests(snap, skip = new Set(), now = Date.now()) {
+  if (typeof snap.openPrs !== "function" || typeof snap.pr !== "function") return [];
+  const list = snap.openPrs();
+  if (list?.error || !Array.isArray(list?.json)) return [];
+  const rows = [];
+  for (const it of list.json) {
+    if (!Number.isSafeInteger(it?.number) || skip.has(it.number)) continue;
+    const pr = snap.pr(it.number)?.json;
+    if (!pr) continue;
+    const comments = ownershipComments(snap, pr);
+    if (!Array.isArray(comments)) continue;
+    const row = needsOrchRow({ ...pr, pull_request: pr.pull_request || {} }, comments, now);
+    const marked = row.pending.filter((p) => p.nonce && now - Date.parse(p.at || "") < REQUEST_SCAN_DAYS * 86_400_000);
+    if (row.state !== "acked" && marked.length) rows.push({ ...row, pending: marked, unlabelled: true });
+  }
+  return rows;
+}
+
+/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history, plus every open
+ *  PR whose pending `request-id:` comment has no label (unlabelledRequests). GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
   const seen = new Set();
@@ -904,6 +940,7 @@ export function measureNeedsOrch(snap, now = Date.now()) {
   const commentUrls = listed.rows.flatMap((it) => commentPlan(it).list || []);
   if (commentUrls.length && typeof snap.prefetch === "function") snap.prefetch(commentUrls);
   const rows = listed.rows.map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
+  rows.push(...unlabelledRequests(snap, seen, now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 

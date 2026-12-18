@@ -29,6 +29,8 @@ if not is_browser_call(name, ti if isinstance(ti, dict) else None, root):
     sys.exit(0)
 aid = d.get("agent_id")
 if isinstance(aid, str) and aid.strip():
+    if name.startswith("mcp__js-debugger__"):
+        sys.stderr.write("BLOCKED: " + name + " acts on a debugger attach session (opening, probing or closing one, on a page or a Node --inspect target), and attach sessions are parent-only: a subagent never holds one (AGENTS.md §Verification 10). Use debugger_node_test, debugger_targets or the read-backs (debugger_state, debugger_wait, debugger_collect_status, output_read), and report what needs an attach as NOT RUN.\n"); sys.exit(2)
     sys.stderr.write("BLOCKED: " + name + " drives a browser, and a subagent never starts one (AGENTS.md §Verification 10). Use the node-only routes (apex_eval {vm:true}, apex_agent {vm:true}, debugger_node_test, a tree-kind apex_job_start) and report what needs a browser as NOT RUN.\n"); sys.exit(2)
 pid = live_playwright_pid(root)
 if pid:

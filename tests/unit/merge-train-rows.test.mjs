@@ -6,6 +6,7 @@ import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS
 import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
 
 const sha = (c) => c.repeat(40);
+const noWrite = () => {}; // foldGuards writes the fold diff beside the worktree; these fakes have none
 const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, base: { ref: DEPLOY, repo: { full_name: REPO } }, labels: [{ name: "land" }], ...o });
 const okRows = () => Object.fromEntries(["open", "hold", "plan", "ci", "config", "raise", "memory"].map((k) => [k, { ok: true, evidence: "" }]));
 
@@ -73,11 +74,11 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
 test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scrubbed of a parent test context", () => {
   const calls = [];
   const run = (exe, argv, o) => { calls.push({ argv, env: o.env, cwd: o.cwd }); return argv.includes("--base") ? { status: 1, stdout: "eagerCodeBytes: raised past its absorb\nratchets: 1 raise refused\n" } : { status: 0, stdout: "" }; };
-  const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
-  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["--test", "tests/unit/transition-direct-calls.test.mjs"], ["--test", "tests/unit/dom-ownership.test.mjs"], ["--test", "tests/unit/frozen-globals.test.mjs"]]);
-  for (const c of calls) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
+  const v = foldGuards({ write: noWrite, cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
+  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js"], ["tools/check/tolerance-diff.mjs", "--diff-file", "/wt.tolerance.diff"], ["--test", "tests/unit/transition-direct-calls.test.mjs"], ["--test", "tests/unit/dom-ownership.test.mjs"], ["--test", "tests/unit/frozen-globals.test.mjs"]]);
+  for (const c of calls.filter((x) => x.argv[0] !== "diff")) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
-  assert.deepEqual(foldGuards({ cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" });
+  assert.deepEqual(foldGuards({ write: noWrite, cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" }, "no tolerance-diff for a car outside its paths");
 });
 
 test("train #10776: the fold also runs the car's own changed unit tests; a new test red on the fold is the car's", () => {
@@ -94,14 +95,14 @@ test("train #10776: the fold also runs the car's own changed unit tests; a new t
   const tip = () => ({ reds: new Map(), reset: () => { atTip = true; } });
   const changed = [fake("js", "x.js"), "tests/unit/tracks-preview-cache.test.mjs", fake("tests/unit", "gone.test.mjs")];
   const exists = (p) => !p.endsWith("gone.test.mjs");
-  const v = foldGuards({ cwd: "/wt", changed, run, tip: tip(), exists });
+  const v = foldGuards({ write: noWrite, cwd: "/wt", changed, run, tip: tip(), exists });
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: own tracks-preview-cache: not ok 6 - preview cache" });
   // a test file the car adds (absent on the tip) is never excused as the tip's red, even when the tip run fails
   atTip = false;
   const run2 = (exe, argv) => (exe === "git" ? { status: 0, stdout: "tip1\n" } : { status: argv.at(-1).includes("brand-new") ? 1 : 0, stdout: "" });
   let onTip = false;
   const t2 = { reds: new Map(), reset: () => { onTip = true; } };
-  const v2 = foldGuards({ cwd: "/wt", changed: [fake("tests/unit", "brand-new.test.mjs")], run: run2, tip: t2, exists: () => !onTip });
+  const v2 = foldGuards({ write: noWrite, cwd: "/wt", changed: [fake("tests/unit", "brand-new.test.mjs")], run: run2, tip: t2, exists: () => !onTip });
   assert.deepEqual(v2, { ok: false, evidence: "red on the fold: own brand-new: exit 1" }, "no 'red on the tip too' note");
 });
 
@@ -120,7 +121,7 @@ test("#9340 row F: a car red alone on a count guard is refused; a guard red on t
   const tip = { reds: new Map(), reset: (c) => { resets.push(c); atTip = true; } };
   // tip green on dom-ownership, red on frozen-globals: the car is refused for dom-ownership alone
   tip.reds.set("tip1:tests/unit/dom-ownership.test.mjs", false);
-  const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], run, tip });
+  const v = foldGuards({ write: noWrite, cwd: "/wt", changed: ["js/core/log.js"], run, tip });
   assert.equal(v.ok, false);
   assert.match(v.evidence, /^red on the fold: dom-ownership: not ok 1 - grown/);
   assert.match(v.evidence, /red on the tip too, not the car's: frozen-globals\)$/);
@@ -130,12 +131,12 @@ test("#9340 row F: a car red alone on a count guard is refused; a guard red on t
   // the next car on the same tip reuses the memo: frozen-globals red alone refuses nothing, no tip re-run
   atTip = false; runs.length = 0;
   const run2 = (exe, argv, o) => (exe === "git" ? { status: 0, stdout: "tip1\n" } : (runs.push(argv.at(-1)), { status: isGuard(argv, "frozen-globals") ? 1 : 0, stdout: "" }));
-  const v2 = foldGuards({ cwd: "/wt", changed: ["tools/manifest.cjs"], run: run2, tip });
+  const v2 = foldGuards({ write: noWrite, cwd: "/wt", changed: ["tools/manifest.cjs"], run: run2, tip });
   assert.equal(v2.ok, true);
   assert.match(v2.evidence, /hold on the fold \(red on the tip too, not the car's: frozen-globals\)$/);
   assert.equal(runs.filter((r) => r.includes("frozen-globals")).length, 1);
   // without the pre-check (no tip) a guard red is the car's
-  assert.equal(foldGuards({ cwd: "/wt", changed: ["tests/data/learn-drill-refs.json"], run: (e, a) => ({ status: isGuard(a, "test-helper-ratchets") ? 1 : 0, stdout: "not ok 1 - drill refs\n" }) }).ok, false);
+  assert.equal(foldGuards({ write: noWrite, cwd: "/wt", changed: ["tests/data/learn-drill-refs.json"], run: (e, a) => ({ status: isGuard(a, "test-helper-ratchets") ? 1 : 0, stdout: "not ok 1 - drill refs\n" }) }).ok, false);
 });
 
 test("row 5: bothChecks needs both; the first refusal is the verdict", () => {

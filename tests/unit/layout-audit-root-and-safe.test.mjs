@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
-import { hudOverlapSamples, hudTouchOverlaps, markAbsentRoot, geometryEmulation, printedDprNote, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { hudOverlapSamples, hudTouchOverlaps, markAbsentRoot, geometryEmulation, printedDprNote, uiFitDprFromRow, parseArgv, LAYOUT_AUDIT_FLAGS, LAYOUT_AUDIT_HELP } from "../../tools/ui/layout-audit.mjs";
+import { judgeTap, smallTapsFloorFor } from "../../tools/ui/tap-floor.mjs";
 import { issueCount } from "../../tools/ui/audit-summary.mjs";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { SCREENS } from "../../tools/ui/menu-screens.mjs";
@@ -65,6 +66,21 @@ test("#8149: a --safe= override beats the owner preset and the stock entry inset
   const safe = { l: 0, t: 0, r: 0, b: 0 };
   assert.deepEqual(paintInsets(entry, owner), owner.insets);
   assert.deepEqual(paintInsets(entry, owner, safe), { top: 0, right: 0, bottom: 0, left: 0 });
+});
+
+test("layout-audit smallTaps threshold matches max(--tap, --tap-paint) not layout --tap alone", () => {
+  const soft = smallTapsFloorFor(63, 74);
+  assert.equal(soft, 74);
+  assert.deepEqual(judgeTap({ w: 63, h: 63 }, { wcag: 24, comfy: 63 }), { tiny: false, small: false });
+  assert.deepEqual(judgeTap({ w: 62, h: 62 }, { wcag: 24, comfy: soft }), { tiny: false, small: true });
+});
+
+test("uiFitDprFromRow names descriptor DPR separately from emulated geometry DPR", () => {
+  const why = "emulated DPR 2 for the software-GL geometry pass (viewport descriptor is DPR 3, not what this cell used); paint sizes are CSS px and do not use DPR";
+  const row = { box: { w: 852, h: 393, dpr: 2 }, emulation: { dpr: 2, descriptor: 3, why } };
+  const dpr = uiFitDprFromRow(row);
+  assert.deepEqual(dpr, { emulated: 2, descriptor: 3, why, note: printedDprNote(row.box, { emulated: 2, descriptor: 3, why }) });
+  assert.equal(uiFitDprFromRow({}), null);
 });
 
 test("bryce-standalone prints the emulated DPR 2, and paint stays CSS px", () => {
