@@ -104,8 +104,6 @@ test("title hero exposes returning-player and daily doors with explicit names", 
   }
   assert.match(title, /const careerBtn = \$\("mb-career"\)[\s\S]*if \(careerBtn\) careerBtn\.onclick/,
     "optional retention nodes cannot prevent the existing Career door wiring");
-  assert.match(title, /const continueBtn = \$\("mb-continue"\)[\s\S]*if \(continueBtn\) continueBtn\.onclick/);
-  assert.match(title, /const dailyBtn = \$\("mb-daily"\)[\s\S]*if \(dailyBtn\) dailyBtn\.onclick/);
   assert.doesNotMatch(title, /\$\("mb-tt"\)\.click\(\)/,
     "Daily does not enter through free-play restore and its speculative flyby");
   assert.match(title, /G\.openTimeTrialPicker\(\{ kind: "daily" \}\)/, "the title uses the dedicated staged-daily picker path");
@@ -598,6 +596,30 @@ test("the DAILY door repaints across a foreground midnight and after a hidden da
   assert.equal(nodes["mb-daily-sub"].textContent, "Suzuka · DRY", "a hidden page does not repaint");
   doc.visibilityState = "visible"; listeners.visibilitychange();
   assert.equal(nodes["mb-daily-sub"].textContent, "Spa · DRY", "the new day's plan is on the door");
+});
+
+test("CONTINUE with a career hint resumes through openCareer, not the daily picker", () => {
+  const nodes = {};
+  const mk = (id) => (nodes[id] = { id, textContent: "", hidden: false, attrs: {}, onclick: null,
+    setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; } });
+  mk("mb-continue"); mk("mb-continue-sub");
+  nodes["mb-continue-sub"].previousSibling = { nodeType: 3, nodeValue: "CONTINUE " };
+  const routes = [];
+  const ctx = vm.createContext({ Log: { info() {} }, Career: { data: () => ({ year: 2026, season: { round: 0 } }) },
+    Tracks: { SEASON: [{ name: "MONZA" }], LIST: [] }, SeasonCal: { hasProgress: () => false, rounds: () => 24 } });
+  vm.runInContext(read("js/ui/title-menu.js"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  vm.runInContext("TitleMenu.create", ctx)({
+    $: (id) => nodes[id] || null, store: { raw: () => null },
+    daily: { plan: () => ({ trackName: "Monza", weather: "dry" }), liveStreak: () => 0 },
+    openCareerSlots() { routes.push("slots"); },
+    openCareer() { routes.push("career"); },
+    openTimeTrialPicker(opts) { routes.push("picker:" + (opts && opts.kind)); },
+  })["refresh"]();
+  nodes["mb-continue"].onclick();
+  assert.deepEqual(routes, ["career"], "a career CONTINUE routes to openCareer");
+  nodes["mb-continue"]._apexContinue = { kind: "daily" };
+  nodes["mb-continue"].onclick();
+  assert.deepEqual(routes, ["career", "picker:daily"]);
 });
 
 // #9046: the home-door rules are ranges over every landscape phone window, never one exact size.
