@@ -489,7 +489,6 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
 
 // #13081 lens 1: the waits-by-cause tally reads the raw main-thread events, so a retro measures where a session sat.
 import { waitRows, renderWaits, waitCause, WAIT_CAUSES } from "../../tools/ci/session-transcript.mjs";
-import os from "node:os";
 import { landDigest, landTranscriptFiles, projectSlug } from "../../tools/ci/session-transcript.mjs";
 
 test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-decision, sleep, timer, message, user)", () => {
@@ -550,7 +549,7 @@ const result = (s, id, text, isErr = false) => ({ type: "user", timestamp: ts(s)
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
 function home(withSubs = true) {
-  const h = fs.mkdtempSync(path.join(os.tmpdir(), "land-digest-"));
+  const h = mkTmpDir("land-digest-");
   const dir = path.join(h, ".claude", "projects", projectSlug(CHECKOUT));
   fs.mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
   fs.writeFileSync(path.join(dir, `${SID}.jsonl`), jsonl([
@@ -582,7 +581,7 @@ test("no subagents directory: the sub count is 0", () => {
 });
 
 test("a missing transcript, a missing or malformed session id: digest: none (no transcript), never a throw", () => {
-  const h = fs.mkdtempSync(path.join(os.tmpdir(), "land-digest-none-"));
+  const h = mkTmpDir("land-digest-none-");
   assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
   assert.equal(landDigest(undefined, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
   assert.equal(landDigest("../../etc/passwd", { root: CHECKOUT, home: h }), "digest: none (no transcript)");
