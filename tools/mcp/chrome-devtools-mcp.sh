@@ -66,20 +66,17 @@ wait_chrome() {
   return 0
 }
 
-# WebGPU + software-WebGL flags, both MEASURED on Chrome 148 in this container:
-#
-#   --enable-unsafe-webgpu       WGX could not boot at all without it: headless
-#       Chrome does not expose navigator.gpu by default, so TLX/WGX logged "No
-#       available adapters" and every WebGPU probe was a dead end. With it, the
-#       adapter is google/swiftshader and requestDevice() succeeds — enough to
-#       exercise WGX's validation, lifecycle and bind groups. NOT a visual
-#       oracle (CLAUDE.md): pixels still come from SwiftShader.
-#   --enable-unsafe-swiftshader  silences "Automatic fallback to software WebGL
-#       has been deprecated", which is a warning today and a refusal later.
-#
-# navigator.gpu needs a SECURE CONTEXT: it is undefined on about:blank no matter
-# which flags are set, so a WebGPU probe must navigate to http://127.0.0.1 (or
-# https) FIRST. That cost an afternoon; it is not a flag problem.
+# SwiftShader WebGPU pins are OPT-IN (APEX_CDT_WEBGPU=1), not the default.
+# Measured 2026-12-17 on this container (Chrome 153, Suzuka, 852x393):
+#   pins on  — requestAdapter() returns google/swiftshader, the game boots TLX
+#              WebGPU, #game-soft stays pixel-mean 0, awaitSoftPresent times out,
+#              and take_screenshot is a black 3D scene (HUD still draws).
+#   pins off — the playwright-official launch: "No available adapters",
+#              gfxBound webgl2, awaitPresent blits the circuit onto #game-soft.
+# A WGX/TLX-WebGPU probe still wants the pins (adapter, not pixels). mcp-cli
+# `probe --backend webgpu` and `--tlx-webgpu` set APEX_CDT_WEBGPU=1.
+# navigator.gpu needs a SECURE CONTEXT: undefined on about:blank either way.
+# Probe http://127.0.0.1 first. That is not a flag problem.
 build_mcp_args() {
   local chrome="$1"
   # Opt-in: attach to tools/mcp/debug-chrome.mjs's browser (one browser shared
@@ -103,24 +100,24 @@ build_mcp_args() {
     --chromeArg=--no-sandbox
     --chromeArg=--disable-dev-shm-usage
   )
-  # WebGPU flags MUST match tools/lib/webgpu-chrome-args.cjs (harness / wgx-shot).
-  # --use-angle=swiftshader alone leaves requestAdapter() null in headless Chrome;
-  # the Vulkan/SwiftShader pins are what make navigator.gpu return an adapter.
+  # WebGPU pins match tools/lib/webgpu-chrome-args.cjs when APEX_CDT_WEBGPU=1.
   # A file, not a process substitution. This container has no /dev/fd, and
   # bash reports that as "line 48: /dev/fd/63: No such file" before the server
   # can start.
   # Global, not local: under set -e a failing node exits the script from here, and the
   # EXIT trap (which runs after this function's locals are gone) must still name the file.
-  _APEX_WGPU_FILE="$(mktemp)"
-  trap 'rm -f "${_APEX_WGPU_FILE:-}"' EXIT
-  node "$ROOT/tools/lib/webgpu-chrome-args.cjs" mcp > "$_APEX_WGPU_FILE"
-  while IFS= read -r _wgpu_flag; do
-    # Skip duplicates of the container floor already on MCP_ARGS.
-    [[ -z "$_wgpu_flag" || "$_wgpu_flag" == "--no-sandbox" ]] && continue
-    MCP_ARGS+=("--chromeArg=${_wgpu_flag}")
-  done < "$_APEX_WGPU_FILE"
-  rm -f "$_APEX_WGPU_FILE"
-  trap - EXIT
+  if [[ "${APEX_CDT_WEBGPU:-}" == "1" ]]; then
+    _APEX_WGPU_FILE="$(mktemp)"
+    trap 'rm -f "${_APEX_WGPU_FILE:-}"' EXIT
+    node "$ROOT/tools/lib/webgpu-chrome-args.cjs" mcp > "$_APEX_WGPU_FILE"
+    while IFS= read -r _wgpu_flag; do
+      # Skip duplicates of the container floor already on MCP_ARGS.
+      [[ -z "$_wgpu_flag" || "$_wgpu_flag" == "--no-sandbox" ]] && continue
+      MCP_ARGS+=("--chromeArg=${_wgpu_flag}")
+    done < "$_APEX_WGPU_FILE"
+    rm -f "$_APEX_WGPU_FILE"
+    trap - EXIT
+  fi
   # Extra per-run flags without editing this file: APEX_CHROME_ARGS="--foo --bar".
   # Lavapipe WebGPU (three.js e2e): APEX_CHROME_ARGS="--enable-unsafe-webgpu
   #   --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE --use-angle=vulkan
@@ -356,6 +353,9 @@ Chrome DevTools MCP — local clone helper (working-tree browser probe)
 
 For the deployed site use the deploy-research subagent (host fetch / WebFetch),
 not this browser — github.io is blocked from this container's Chromium.
+
+Default launch omits SwiftShader WebGPU pins so a race screenshot paints (GLX).
+APEX_CDT_WEBGPU=1 adds tools/lib/webgpu-chrome-args.cjs (adapter probes, not pixels).
 
 Falls back to pinned npx $MCP_NPM_PACKAGE when the local clone is missing.
 Both backends run through the version gate in tools/mcp/chrome-devtools-runtime.mjs:

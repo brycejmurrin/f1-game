@@ -117,6 +117,7 @@ const PLAN = A.plan || await spawn(`Mechanical listing, no judgement, read no fi
   { label: 'slice-plan', phase: 'Slice plan', model: 'haiku', effort: 'low', schema: PLAN_SCHEMA })
 const PLANNED = []
 const notCovered = []
+const unverified = []
 if (PLAN && PLAN.circuits && PLAN.circuits.length) {
   chunk(PLAN.circuits, CIRCUIT_CHUNK).forEach((ids, i) => PLANNED.push({ k: `circuits-${i + 1}`, e: 'low', scope: `these circuits, each a PAIR read in full — the def js/circuits/<id>.js and its dressing closure js/circuits/scenery/<id>.js: ${ids.join(', ')}. Emphasis: pattern consistency across circuit defs — same keys used the same way, stale comments, copy-paste residue from a sibling circuit. Treat each scenery callback as FIRST-READ: grounding calls, placement args, side/sign conventions (+k = LEFT), s-ranges vs track.total.` }))
   const owned = new Set(R1.flatMap((r) => r.dirs || []).concat(['js/circuits/']))
@@ -142,8 +143,11 @@ if (!knownRows.length) {
 topic: runtime bugs, dead code, doc/comment drift, contradictions, duplication.
 Return each KNOWN row as one string of \`known\`.`,
     { label: 'prior-art', phase: 'Prior art', agentType: 'prior-art-scout', effort: 'low', schema: KNOWN_SCHEMA })
-  knownRows = ((scout && scout.known) || []).slice(0, 30)
-  log(`prior art: ${knownRows.length} KNOWN rows seeded by prior-art-scout${scout ? '' : ' (scout returned nothing)'}`)
+  const scoutKnown = (scout && scout.known) || []
+  const KNOWN_CAP = 30
+  knownRows = scoutKnown.slice(0, KNOWN_CAP)
+  const knownDropped = Math.max(0, scoutKnown.length - KNOWN_CAP)
+  log(`prior art: ${scoutKnown.length} known, kept ${KNOWN_CAP}, dropped ${knownDropped}${scout ? '' : ' (scout returned nothing)'}`)
 }
 const KNOWN = knownRows.map((k, i) => `${i + 1}. ${k}`).join('\n') || '(none supplied this run)'
 
@@ -198,7 +202,11 @@ async function verifyBatch(fresh, round) {
       { label: `verify${round}:${tag}${chunks.length > 1 ? `#${c.ci + 1}` : ''}`, phase: `Verify ${round}`, agentType: 'finding-verifier', schema: VERDICTS_SCHEMA, effort: 'medium' })))
   // one usable vote per skeptic, as before: a skeptic counts only if every chunk it judged came back
   const voters = [1, 2].filter((who) => calls.every((c, n) => c.who !== who || votes[n]))
-  if (!voters.length) return []
+  if (!voters.length) {
+    log(`verify${round}:${tag}: skeptic chunks failed — ${fresh.length} claims → notCovered`)
+    for (const f of fresh) notCovered.push(`${f.file}:${f.line} — skeptics failed (${tag})`)
+    return []
+  }
   const refCount = fresh.map(() => 0), heard = fresh.map(() => 0), browserIdx = new Set()
   votes.forEach((v, n) => {
     if (!v || !voters.includes(calls[n].who)) return
@@ -211,9 +219,14 @@ async function verifyBatch(fresh, round) {
     }
   })
   const out = []
+  let batchUnheard = 0
   for (let i = 0; i < fresh.length; i++) {
     const f = fresh[i]
-    if (heard[i] === 0) continue
+    if (heard[i] === 0) {
+      batchUnheard++
+      unverified.push({ file: f.file, line: f.line, kind: f.kind, severity: f.severity, claim: f.claim })
+      continue
+    }
     if (f.severity === 'high' && voters.length === 2 && refCount[i] === 1) {
       const tie = await spawn(refutePrompt([compact[i]], '3 — the tiebreak: two skeptics split on this claim'),
         { label: `tiebreak${round}:${f.file.split('/').pop()}:${f.line}`, phase: `Verify ${round}`, agentType: 'finding-verifier', schema: VERDICTS_SCHEMA, effort: 'high' })
@@ -224,6 +237,7 @@ async function verifyBatch(fresh, round) {
     const kill = f.severity === 'high' ? (refCount[i] >= 2 || refCount[i] === heard[i]) : refCount[i] >= 1
     if (!kill) out.push({ ...f, skepticsHeard: heard[i], refutes: refCount[i], needsBrowser: browserIdx.has(i) || undefined })
   }
+  if (batchUnheard) log(`verify${round}:${tag}: ${batchUnheard} claims unheard by skeptics`)
   return out
 }
 
@@ -282,4 +296,5 @@ FINDINGS: ${JSON.stringify(confirmed)}`,
   { label: 'synthesize', phase: 'Synthesize', effort: 'high' })
 
 log(`agents spawned this run: ${spawned}`)
-return { report: synthesis, confirmed, totalConfirmed: confirmed.length, coverage, notCovered, agentsSpawned: spawned }
+if (unverified.length) log(`unverified: ${unverified.length} claims unheard by skeptics`)
+return { report: synthesis, confirmed, totalConfirmed: confirmed.length, coverage, notCovered, unverified, agentsSpawned: spawned }
