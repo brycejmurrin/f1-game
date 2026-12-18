@@ -1311,7 +1311,7 @@ test("RACE IT caches bulk positions without serializing them and fresh bypasses 
     if (value && Array.isArray(value.data) && value.data.length === big.length) serialized.push(value);
     return JSON.stringify(value);
   } };
-  evalRealRace(h.context, ";globalThis.realRace=DataRealRace");
+  evalRealRace(h.context, ";globalThis.realRace=DataRealRaceFetch");
   const first = await h.context.realRace.fetchRaw(123, false);
   assert.equal(first.positions.length, big.length);
   assert.equal(serialized.length, 0, "the bulk history never reaches JSON.stringify");

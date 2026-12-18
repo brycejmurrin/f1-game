@@ -9,6 +9,8 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { bootCareerSaveDoor } from "../helpers/career-save-door-boot.mjs";
+import { POPULATED_AFTER_FULL } from "../helpers/save-migrate-ladder-helpers.mjs";
 import { screensStub } from "../helpers/screens-stub.mjs";
 import { ensureGameModes } from "../helpers/game-modes-vm.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -1677,3 +1679,31 @@ test("#11027 G417/G421: an ended career opens its summary while writerRefused, h
   assert.equal(shown.at(-1), "career-history", "G417: GO opens the read-only CAREER SUMMARY");
   assert.equal(dom.byId("ch-ended").children[0].textContent, "CAREER COMPLETE · 5 SEASONS · 2030", "the summary names the same year");
 });
+
+function assertPopulatedCareerLoaded(data, careerV, label) {
+  assert.ok(data, label + ": career loaded");
+  assert.equal(data.v, careerV, label + ": at CAREER_V");
+  assert.deepEqual(JSON.parse(JSON.stringify(data.history)), POPULATED_AFTER_FULL.history, label + ": history");
+  assert.deepEqual(JSON.parse(JSON.stringify(data.tally)), POPULATED_AFTER_FULL.tally, label + ": tally");
+  assert.deepEqual(data.results.map((r) => ({ r: r.r, p: r.p, pts: r.pts })), POPULATED_AFTER_FULL.results, label + ": results");
+  assert.ok(POPULATED_AFTER_FULL.ownedSorted.every((id) => data.owned.includes(id)), label + ": owned has " + data.owned.join(","));
+  assert.deepEqual(JSON.parse(JSON.stringify(data.dev["haas:0"])), POPULATED_AFTER_FULL.devRow, label + ": dev");
+  const pts = data.season.pts || {};
+  const champ = Object.values(pts).reduce((n, v) => n + v, 0);
+  assert.equal(champ, 43, label + ": season championship points");
+}
+
+const FIXTURE = (name) => JSON.parse(readFileSync(join(ROOT, "tests/data/save-fixtures", name), "utf8"));
+
+for (const [fixtureName, label] of [
+  ["career-v0-populated.json", "v0 populated file"],
+  ["career-v1-populated.json", "v1 populated file"],
+  ["career-v2-populated.json", "v2 populated file"],
+]) {
+  test(`populated fixture ${fixtureName} survives SaveFile.applyDoor and Career.load`, async () => {
+    const h = await bootCareerSaveDoor();
+    const r = await h.loadCareerFile(FIXTURE(fixtureName));
+    assert.equal(r.door.ok, true, r.door.reason || "door refused");
+    assertPopulatedCareerLoaded(r.data, h.SaveMigrate.CAREER_V, label);
+  });
+}
