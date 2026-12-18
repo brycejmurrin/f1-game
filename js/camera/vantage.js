@@ -190,7 +190,7 @@ function resetSmoothing(newScene) {
   for (const k in _hangFast) delete _hangFast[k];
   for (const k in _bendSgn) delete _bendSgn[k];
   for (const k in _bendDwell) delete _bendDwell[k];
-  _eyeProjMode = "";
+  _eyeProjMode = ""; _gazeRoll = 0;
   if (!newScene) return;   // a snap (race start, teleport) forgets the last-good pose and re-arms the warning (#11402)
   _goodEye[0] = _goodEye[2] = _goodTgt[0] = 0; _goodEye[1] = _goodTgt[1] = _goodTgt[2] = 1; _goodFov = 60; _nanWarned = false;
 }
@@ -357,7 +357,7 @@ function vantage(track, mode, s, x, spd, now, extra, seat) {
     if (!_nanWarned) { _nanWarned = true; Log.warn("game", "GameCams.vantage: non-finite pose in mode " + mode + ", holding the last good one"); }
     _vantEye[0] = _goodEye[0]; _vantEye[1] = _goodEye[1]; _vantEye[2] = _goodEye[2];
     _vantTgt[0] = _goodTgt[0]; _vantTgt[1] = _goodTgt[1]; _vantTgt[2] = _goodTgt[2];
-    _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = _goodFov; _vantOut.fovBoost = 0; _vantOut.cut = false; _vantOut.gazeRoll = 0;
+    _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = _goodFov; _vantOut.fovBoost = 0; _vantOut.cut = false; _vantOut.gazeRoll = _gazeRoll = 0;
     if (!extra.noListener) publishListenerBasis(mode, _vantEye, _vantTgt);
     return _vantOut;
   }

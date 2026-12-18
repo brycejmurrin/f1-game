@@ -124,8 +124,9 @@ const LookApex = (function () {
     const k = scale({ mode, bob, enabled: enabledFor(touch), reduceMotion: extra.reduceMotion,
       xr: typeof XrBoot !== "undefined" && !!XrBoot.comfort?.() });
     const goal = k > 0 && !lookingBack ? target(a.steerVis, a.yawRateCur, spd) * k : 0;
-    const y = extra.dt > 0 && k > 0 ? step(_gaze, goal, extra.dt) : reset(_gaze, goal);
-    if (!lookingBack) rotateAim(eye, tgt, y);
+    const y = extra.dt > 0 && k > 0 && !extra.snap ? step(_gaze, goal, extra.dt) : reset(_gaze, goal);
+    if (lookingBack) return 0;   // game.js mirrors the roll looking back: no leftover tilt to mirror
+    rotateAim(eye, tgt, y);
     return 0 - rollFor(y);
   }
 

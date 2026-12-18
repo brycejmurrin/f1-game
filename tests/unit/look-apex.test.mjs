@@ -120,5 +120,16 @@ test("vantage: the player's cockpit aim turns left in a left turn, and the track
   ctx.XrBoot = { comfort: () => true };
   assert.equal(solve({}).roll, 0, "XR: off");
   delete ctx.CamComfort; delete ctx.XrBoot;
+  vm.runInContext("LookApex.setEnabled(true)", ctx);
+  // A cut (resetSmoothing) clears the published tilt; a snap re-seats the spring; looking back publishes no tilt.
+  solve({ dt: 1 / 60 }); assert.ok(cams.gazeRoll() < 0);
+  cams.resetSmoothing(false); assert.equal(cams.gazeRoll(), 0, "a cut drops the stale tilt");
+  const r = vm.runInContext(`(() => { const e = [0, 1, 0], t = [0, 1, 30], x = { att: { steerVis: -1, yawRateCur: -1 }, dt: 1 / 60 };
+    for (let i = 0; i < 120; i++) LookApex.apply("cockpit", x, 50, false, e.slice(), t.slice());
+    const back = LookApex.apply("cockpit", x, 50, true, e.slice(), t.slice());
+    const flat = Object.assign({}, x, { att: {}, snap: true });
+    return { back, snapped: LookApex.apply("cockpit", flat, 50, false, e.slice(), t.slice()) }; })()`, ctx);
+  assert.equal(r.back, 0, "looking back: no gaze tilt to mirror");
+  assert.equal(r.snapped, 0, "a snap re-seats the spring at the new goal");
   vm.runInContext("LookApex.setEnabled(null)", ctx);
 });
