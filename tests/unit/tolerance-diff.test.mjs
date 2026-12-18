@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { check, loosenings, parseDiff, loadExceptions, dataKeyBound, normLine } from "../../tools/check/tolerance-diff.mjs";
+import { check, loosenings, parseDiff, loadExceptions, dataKeyBound, normLine, declaredNames, deadSubjects } from "../../tools/check/tolerance-diff.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 
@@ -217,3 +217,98 @@ test("the CLI: --diff-file exits 1 on a finding, 0 once excepted via --advisory,
   } finally { fs.rmSync(f, { force: true }); }
   assert.match(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"), /tools\/check\/tolerance-diff\.mjs --base/);
 });
+
+// Retro #13401 A4: an assertion removed together with its subject (a deleted file, or a symbol the same diff deletes) is
+// a deletion, not a widening; one removed while its subject lives stays "assertion removed" (rule 9).
+{
+  /** One `git diff -U0` file section; `hunks` is a list of { removed, added } line arrays. */
+  const section = (file, hunks, { deleted = false } = {}) => [
+    `diff --git a/${file} b/${file}`, ...(deleted ? ["deleted file mode 100644"] : []),
+    `--- a/${file}`, `+++ ${deleted ? "/dev/null" : `b/${file}`}`,
+    ...hunks.flatMap((h) => ["@@ -1 +1 @@", ...(h.removed || []).map((l) => `-${l}`), ...(h.added || []).map((l) => `+${l}`)]),
+  ].join("\n");
+  const diff = (...sections) => sections.join("\n");
+  /** readSource from a { file: text } map; a file not named reads as "". */
+  const tree = (files) => (f) => (f in files ? files[f] : "");
+
+  const PROD = "js/core/lazy-bundles.js";
+  const TF = "tests/unit/lazy-bundles-prefetch.test.mjs";
+  // The #13246 shape: awaitPackSettled deleted from a kept production file, its two tests deleted with it.
+  const DEAD_FN = { removed: ["async function awaitPackSettled(opts) {", "  return settled(getState());", "}"] };
+  const DEAD_TESTS = { removed: [
+    'test("awaitPackSettled: yields until the pack uploads", async () => {',
+    "  const done = w.lb.awaitPackSettled({ getState: () => pack });",
+    "  assert.equal(await done, true);",
+    '  assert.ok(yields >= 2, "waited across yields");',
+    "});",
+  ] };
+  const LIVE_TEST = { removed: [
+    'test("raceAssets keeps audio off the title wall", () => {',
+    "  assert.equal(w.lb.raceAssets().length, 3);",
+    "});",
+  ] };
+  const AFTER = { [PROD]: "function raceAssets() { return []; }\n", [TF]: "test(\"other\", () => {});\n" };
+
+  test("assertions removed with a deleted symbol are deletions, not findings (#13246 shape)", () => {
+    const r = check(diff(section(PROD, [DEAD_FN]), section(TF, [DEAD_TESTS])), { readSource: tree(AFTER) });
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.fail, false);
+    assert.deepEqual(r.deletedWithSubject.map((d) => d.line), ["assert.equal(await done, true);", 'assert.ok(yields >= 2, "waited across yields");']);
+  });
+
+  test("rule 9 holds: an assertion removed while its subject lives stays red", () => {
+    // the production edit deletes something else; raceAssets is still in the file
+    const r = check(diff(section(PROD, [DEAD_FN]), section(TF, [LIVE_TEST])), { readSource: tree(AFTER) });
+    assert.equal(r.fail, true);
+    assert.deepEqual(r.findings.map((f) => [f.rule, f.line]), [["assertion removed", "assert.equal(w.lb.raceAssets().length, 3);"]]);
+    assert.deepEqual(r.deletedWithSubject, []);
+  });
+
+  test("one hunk removing a dead-subject test and a live-subject test: only the live one is a finding", () => {
+    const both = { removed: [...DEAD_TESTS.removed, ...LIVE_TEST.removed] };
+    const r = check(diff(section(PROD, [DEAD_FN]), section(TF, [both])), { readSource: tree(AFTER) });
+    assert.deepEqual(r.findings.map((f) => f.line), ["assert.equal(w.lb.raceAssets().length, 3);"]);
+    assert.equal(r.deletedWithSubject.length, 2);
+  });
+
+  test("a symbol is not dead when the file still holds it or an added line re-declares it (a move)", () => {
+    const still = check(diff(section(PROD, [DEAD_FN]), section(TF, [DEAD_TESTS])),
+      { readSource: tree({ ...AFTER, [PROD]: "const awaitPackSettled = () => true;\n" }) });
+    assert.equal(still.findings.length, 2, "the subject is still in the file");
+    const moved = check(diff(section(PROD, [DEAD_FN]), section(["js", "core", "assets2.js"].join("/"), [{ added: ["async function awaitPackSettled(opts) {"] }]),
+      section(TF, [DEAD_TESTS])), { readSource: tree(AFTER) });
+    assert.equal(moved.findings.length, 2, "moved to another file, so its tests still guard it");
+  });
+
+  test("a deleted file is a dead subject; a test helper or import removed with it dies too", () => {
+    const OLD = ["js", "core", "old-bus.js"].join("/");
+    const helper = { removed: ["function loadBus() {", `  const src = fs.readFileSync(path.join(ROOT, "${OLD}"), "utf8");`, "  return ctx.Bus;", "}"] };
+    const uses = { removed: ['test("Bus is frozen", () => {', "  const bus = loadBus();", "  assert.equal(Object.isFrozen(bus), true);", "});"] };
+    const r = check(diff(section(OLD, [{ removed: ["const Bus = Object.freeze({});"] }], { deleted: true }), section(TF, [helper, uses])),
+      { readSource: tree({ ...AFTER, [OLD]: null }) });
+    assert.deepEqual(r.findings, []);
+    assert.deepEqual(r.deletedWithSubject.map((d) => d.line), ["assert.equal(Object.isFrozen(bus), true);"]);
+    const TOOL = ["tools", "check", "old-tool.mjs"].join("/");
+    const imp = { removed: [`import { oldCheck } from "../../${TOOL}";`] };
+    const call = { removed: ['test("oldCheck", () => {', "  assert.ok(oldCheck(1));", "});"] };
+    const r2 = check(diff(section(TOOL, [{ removed: ["export function oldCheck() {}"] }], { deleted: true }), section(PROD, [{ removed: ["let a = 1;"], added: ["let a = 2;"] }]),
+      section(TF, [imp, call])), { readSource: tree({ ...AFTER, [TOOL]: null }) });
+    assert.deepEqual(r2.findings, [], "imported from a deleted tool");
+    assert.equal(r2.deletedWithSubject.length, 1);
+  });
+
+  test("declaredNames: declarations, destructuring and imports; short names ignored", () => {
+    assert.deepEqual(declaredNames("async function awaitPackSettled(opts) {"), ["awaitPackSettled"]);
+    assert.deepEqual(declaredNames("var ApexEvents;"), ["ApexEvents"]);
+    assert.deepEqual(declaredNames("const { alpha, beta: gamma } = mod;").sort(), ["alpha", "gamma"]);
+    assert.deepEqual(declaredNames('import { check as runCheck, parse } from "./x.mjs";').sort(), ["parse", "runCheck"]);
+    assert.deepEqual(declaredNames("const ev = x;"), []);
+    assert.deepEqual(declaredNames('assert.equal(f("function foo"), 1);'), [], "a string is not a declaration");
+  });
+
+  test("deadSubjects: the seed is non-test files only; test-local names die only through a dead reference", () => {
+    const files = parseDiff(diff(section(TF, [{ removed: ["function helperOnly() { return 1; }"] }])));
+    const d = deadSubjects(files, tree({}));
+    assert.equal(d.names.size, 0, "deleting a test helper alone kills no subject");
+  });
+}
