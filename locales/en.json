@@ -657,8 +657,8 @@
   ],
   "radio.eng.rivalEnergyLow": [
     "{name} IS LOW ON ENERGY. ATTACK ON THE STRAIGHT",
-    "{name} IS LOW ON ENERGY. ATTACK ON THE STRAIGHT",
-    "{name} LOW ON ENERGY. PUSH ON THE STRAIGHT"
+    "{name} LOW ON ENERGY. PUSH ON THE STRAIGHT",
+    "THE CAR AHEAD IS LOW ON ENERGY. ATTACK"
   ],
   "radio.eng.rivalErr": [
     "{name} AHEAD. PUSH NOW",
