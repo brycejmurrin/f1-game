@@ -11,6 +11,10 @@ Fragment: `ratchets.d/cursor--data-hub-watch-drive-portrait-080c.json`.
 `(tree) assertPins` 8887 → **8893** (+6). Deliberate raise past the absorb: two tests in `cursor-agents.test.mjs` pin the five `.cursor/agents/` Composer 2.5 overrides against `.claude/agents/` and `path-index.mdc` `alwaysApply: true`.
 `(tree) assertPinsAll` 11522 → **11528** (+6). Deliberate raise past the absorb: the same `#13524` PR1 mirror contract suite.
 Fragment: `ratchets.d/cursor--cursor-agent-overrides-60d3.json`.
+## 2026-12-18 — PR #13545 (cursor/bitmap-decode-log-guard-3770): bitmap-decode-client Log.warn on worker failure (#13504)
+
+`(tree) eagerCodeBytes` 4119143 → **4119470** (+327). Deliberate raise past the absorb: `bitmap-decode-client.js` logs worker error, onerror, and timeout via `Log.warn` once per worker; unit cases for the guard and `onmessageerror` in the OWNED tests.
+Fragment: `ratchets.d/cursor--bitmap-decode-log-guard-3770.json`.
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
