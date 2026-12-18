@@ -6,6 +6,15 @@
 `(tree) assertPinsAll` 11405 → **11419** (+14). Deliberate raise past the absorb: the same `#13303` auto-sync contract suite.
 Fragment: `ratchets.d/claude--auto-sync-13303.json`.
 
+## 2026-12-17 — PR #13367 (cursor/sheetshape-settled-13106): SheetShape settled() signal (#13106)
+
+`(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.
+Fragment: `ratchets.d/cursor--sheetshape-settled-13106.json`.
+## 2026-12-17 — PR #13399 (cursor/ship-pr-session-status-13041): #13041 ship-pr/session-status unit cases (R25-R27)
+
+`(tree) assertPins` 8818 → **8822** (+4). Deliberate raise past the absorb: #13041 R25–R27 unit cases in `ship-pr.test.mjs` and `session-status.test.mjs`.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same #13041 push-verification and handoff `next:` coverage.
+Fragment: `ratchets.d/cursor--ship-pr-session-status-13041.json`.
 ## 2026-12-17 — PR #13378 (cursor/apex-tools-dryrun-pointer-13035): issue #13035 apex-tools MCP contract tests
 
 `(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.
@@ -4586,3 +4595,9 @@ Fragment: `ratchets.d/codex--class-studio.json`.
 ## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
 
 `(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
+
+## 2026-12-17 — PR #13396 (cursor/check-status-hints-13040): Refs #13040 check-status output fixes
+
+`(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: unit cases for merged PR push hint, `pr.head.ref` on the PR line, and `liveVerdict` shallow compare fallback in `tests/unit/check-status.test.mjs`.
+`(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
+Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.

@@ -132,3 +132,40 @@ test("the prune is gated: unrelated DOM churn does not sweep the whole registry"
   assert.ok(unobserved.includes(card) && unobserved.includes(stale),
     "and when it does run it collects everything detached, not just the trigger");
 });
+
+test("settled() is pending through the late viewport timers, then bumps seq once", () => {
+  const winListeners = new Map();
+  const add = (map) => (type, fn) => {
+    if (!map.has(type)) map.set(type, []);
+    map.get(type).push(fn);
+  };
+  const timers = [];
+  const { dom, sheet, sb } = bootSheetShape(() => ({
+    addEventListener: add(winListeners),
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+  }));
+  const fireWin = (type) => {
+    for (const fn of winListeners.get(type) || []) fn({ type });
+  };
+  const runUpTo = (ms) => {
+    const due = timers.filter((t) => t.live && t.ms <= ms).sort((a, b) => a.ms - b.ms);
+    for (const t of due) {
+      t.fn();
+      t.live = false;
+    }
+  };
+  runUpTo(1500);
+  const seqAtStart = sheet.settled().seq;
+  assert.equal(sheet.settled().pending, false);
+  fireWin("resize");
+  assert.equal(sheet.settled().pending, true, "a viewport event arms the late settle ladder");
+  assert.equal(sheet.settled().seq, seqAtStart);
+  runUpTo(1499);
+  assert.equal(sheet.settled().pending, true, "seq waits for the final 1500 ms pass");
+  const seqBefore = sheet.settled().seq;
+  runUpTo(1500);
+  assert.equal(sheet.settled().pending, false);
+  assert.equal(sheet.settled().seq, seqBefore + 1, "one bump per viewport burst");
+  assert.equal(dom.document.documentElement.dataset.sheetSettled, String(sheet.settled().seq));
+});
