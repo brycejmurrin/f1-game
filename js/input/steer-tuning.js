@@ -616,13 +616,8 @@ function firstTouchTilt() {
 // First-time touch/tilt installs start on ADAPTIVE at MEDIUM driving help.
 // A store that already holds drivingHelp is a returning player: leave it.
 function playerStored(k) {
-  if (store.getStored) {
-    const v = store.getStored(k);
-    if (v !== undefined) return true;
-  }
-  try {
-    if (typeof localStorage !== "undefined" && localStorage.getItem("apex26." + k) !== null) return true;
-  } catch (_) { /* storage blocked */ }
+  if (store.getStored && store.getStored(k) !== undefined) return true;
+  if (store.hasOnDisk && store.hasOnDisk(k)) return true;
   return false;
 }
 function seedAdaptiveDefault() {
