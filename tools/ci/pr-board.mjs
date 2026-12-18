@@ -106,6 +106,7 @@ import { isArchived, fleetRole } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { pausedRun } from "./ci-freeze.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP, listAll } from "./merge-gate.mjs";
 
@@ -183,6 +184,7 @@ export function decide(row) {
   }
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
+  if (row.ci === "paused") return { action: "WAIT", why: "ci.yml paused by ci-freeze (tip red or dispatch:ci-pause): not green, nothing to fix; ci-resume.yml re-runs it when the brake lifts" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
   if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
@@ -251,7 +253,9 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     // check-runs or runs leave it null: never RETRIGGER on what was not read.
     const credit = unread.checks || unread.runs ? null
       : ciVerdict(it.checkRuns || [], REQUIRED_CHECK, CI_APP, ciSuites(it.runs));
-    const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
+    // A run ci-freeze paused (#13305) failed only at its aggregator's paused step: `paused`, never a red to fix.
+    const paused = ci.state === "failure" && it.jobsRunId === ci.runId && pausedRun(it.jobs);
+    const failing = paused ? [] : [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const handoff = handoffLease(pr.body);
     const ownershipReadError = it.comments?.error;
     const adopted = ownershipReadError ? null : adopters(it.comments, pr.number).length;
@@ -265,7 +269,7 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ciColumn(ci),
+      ci: paused ? "paused" : ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
       fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
@@ -799,7 +803,7 @@ export function taps(rows) {
     const m = r.merge;
     if (m?.state !== "refused" || !m.rows?.length) continue;
     if (!m.rows.every((x) => x in TAP_ROWS)) continue;
-    if (["failure", "retried", "cancelled", "timed_out"].includes(r.ci) || (r.failing || []).length) continue;
+    if (["failure", "retried", "cancelled", "timed_out", "paused"].includes(r.ci) || (r.failing || []).length) continue;
     if (!/\bretest=/.test(m.description || "")) { cut.push({ number: r.number, rows: m.rows }); continue; }
     due.push({ number: r.number, title: r.title || "", needs: m.rows.map((x) => TAP_ROWS[x]), rows: m.rows, at: m.at || null });
   }

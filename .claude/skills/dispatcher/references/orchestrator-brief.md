@@ -196,6 +196,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)
   until `hold-lifted:`; the newest of a pair stands (`brief.mjs render` prints `TIP: paused`).
+  The CI freeze is automatic (#13305): while `deploy:red` is open, ci.yml's `ci-freeze` job pauses every draft run but
+  the fixer's, `priority`, revert and train runs (pr-board `paused`), and `ci-resume.yml` re-runs them at tip-green;
+  the fleet-wide switch is [`ci-run-acts.md`](ci-run-acts.md) §Pause.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run; your
   own run acts, logged: [`ci-run-acts.md`](ci-run-acts.md).
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the
