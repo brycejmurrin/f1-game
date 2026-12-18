@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #<n> (cursor/adaptive-assists-13580-4f1f): #13580 adaptive driving assists
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): #13580 adaptive driving assists
 
 `js/game.js lines` 9737 → **9740** (+3). Absorb: three lazy-module call sites (`AdaptiveAssists.create` / `tick` / `onLap`).
 `js/game.js codeLines` 5610 → **5613** (+3). Same three call sites.
@@ -9,6 +9,18 @@
 `(tree) assertPins` 8896 → **8897** (+1). Absorb: one remaining pin in `adaptive-assists.test.mjs`.
 `(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
 Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): merge origin/claude/f1-game-project-26h3ng (look-apex on tip)
+
+`(tree) assertPins` 8903 → **8904** (+1). Deliberate raise past the absorb: merge-base pin booking refresh after sync (no new adaptive-assists assertions).
+`(tree) assertPinsAll` 11543 → **11546** (+3). Same merge bookkeeping on `tests/unit/adaptive-assists.test.mjs`.
+`(tree) eagerCodeBytes` 4126705 → **4126731** (+26). Deliberate raise past the absorb: `js/camera/vantage.js` typeof-guards and LookApex hook from deploy tip #13618.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
+
+`(tree) shellNodes` 2339 → **2348** (+9). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
+Fragment: `ratchets.d/cursor--og-link-previews-f63f.json`.
 ## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
 
 `(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).

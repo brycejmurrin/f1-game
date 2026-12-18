@@ -36,6 +36,9 @@ head's CI and gate.
 **A line says `unknown`** (or the tool fails): read [references/fallbacks.md](references/fallbacks.md), the step
 for that line only (session-status, ci-watch, the statuses GET, the log rule, the live merge-base).
 
+**"Why is it still waiting?"** (CI `running`/`queued` or a gate `pending` for long): `node tools/ci/pr-wait.mjs --pr <n>`
+names the wait from bounded GETs (read-only, no polling; it never guesses a queue position; exit 2 = incomplete evidence).
+
 **Live** needs the deployed sha: agent `deploy-research` returns it, then pass `--live-sha`. An open, unmerged
 PR is `live: no` without it.
 

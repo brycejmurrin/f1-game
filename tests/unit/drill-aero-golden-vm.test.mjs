@@ -32,6 +32,8 @@ const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.c
 // tick; every row and `ended` unchanged (only `steps` differed).
 // steps 44 → 45 (#9661 m2): js/race/coach-lap-tracker.js is one more LAZY_RACE_SESSION script, one more load tick;
 // every row and `ended` unchanged (only `steps` differed).
+// steps 45 → 46 (#13570, PR #13618): js/camera/look-apex.js is one more LAZY_RACE_SESSION script, one more load tick;
+// every row and `ended` unchanged (only `steps` differed).
 // steps 45 → 46 (#13580): js/input/adaptive-assists.js is one more LAZY_RACE_SESSION script, one more load tick;
 // every row and `ended` unchanged (only `steps` differed).
 const GOLDEN = {
