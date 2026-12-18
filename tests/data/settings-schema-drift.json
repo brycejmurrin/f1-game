@@ -77,6 +77,10 @@
       "target": "pm-hold-lookback-sel"
     },
     {
+      "id": "adaptive-assists",
+      "target": "pm-assists-sel"
+    },
+    {
       "id": "wheel-lock",
       "target": "pm-wheelmodel-sel"
     },

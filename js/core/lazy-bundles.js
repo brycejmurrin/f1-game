@@ -184,6 +184,7 @@ const BUNDLES = {
   raceSession: row("LAZY_RACE_SESSION", "LAZY_RACE_SESSION_EDGES", {
     "js/fx/visor-optics.js": () => typeof VisorOptics !== "undefined" && typeof VisorOptics.bind === "function",
     "js/input/touch-button-actions.js": () => typeof TouchButtonActions !== "undefined",
+    "js/input/adaptive-assists.js": () => typeof AdaptiveAssists !== "undefined",
     "js/data/garage-departure-motion.js": () => typeof GarageDepartureMotion !== "undefined",
     "js/garage/departure-wheels.js": () => typeof GarageDepartureWheels !== "undefined",
     "js/race/reliability.js": () => typeof Reliability !== "undefined" && !!Reliability && !Reliability._stub,
