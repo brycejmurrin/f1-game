@@ -31,6 +31,11 @@ circuits run in parallel or the diagnosis would flood this context.
   banking); a new or re-routed layout is **new-track**. A missing baked elevation entry is not a
   flatness verdict; a photograph's perspective does not establish a metre dimension or camber.
 - Per-circuit research briefs describe the reference place; verify implementation claims against source.
+- **Elevation sign invariant:** no suite catches an inverted profile (a flipped Spa passed 14 suites and
+  `verify-track`, #13128 D1). For each named climb or descent in the evidence packet, record the source's
+  direction (up/down) beside the measured grade sign at that landmark (skill `agent-view` grade readout, `--vm`);
+  a mismatch is a finding, checked before and after the surveyor's edits. A fix that changes a shared invariant
+  rather than one pair is re-checked on every roster circuit, never one (#7653).
 
 ## Workflow (parent)
 
