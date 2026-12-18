@@ -123,8 +123,10 @@ var LodSelect = (function () {
   // The EXTREME crowd (crowd3d figures, js/track/scenery/detail.js): ~0.5 m of a seated figure is under 2 px at the
   // reference view past 250 m, where the figure batch's cells are culled (the stand body stays).
   const CROWD_R = 0.5;
+  // shadow false: no sun / lamp map caster (castsShadow). A ~0.5 m figure under a stand roof casts nothing a player
+  // sees, and its 36 batches (18 models x colored/fixed at silverstone EXTREME) were 36 caster draws (#13714).
   const CROWD = Object.freeze({
-    name: "crowd", r: CROWD_R, minDetail: 2,
+    name: "crowd", r: CROWD_R, minDetail: 2, shadow: false,
     bands: Object.freeze([band("figure", CROWD_R, 250), band("cull", CROWD_R, 0)]),
     match: (rec) => (String(rec.model).startsWith("crowd-fig|") ? [0, 0] : null),
   });
@@ -163,6 +165,21 @@ var LodSelect = (function () {
     return null;
   }
 
+  /**
+   * The shadow pass's caster gate (shadow-pass.js _castPropBatchesShadow). False for a coarse LOD twin (band > 0: it
+   * only ever stands beside its band-0 twin, which casts the one shadow, #10469), for a kind declared shadow:false,
+   * and for a crowd-figure batch with no lod attached (TLX marks it batch.crowd; a crowd3d build under minDetail).
+   */
+  function castsShadow(batch) {
+    if (!batch) return false;
+    if (batch.crowd === true) return false;
+    const lod = batch.lod;
+    if (!lod) return true;
+    if (lod.band > 0) return false;
+    const kind = lod.kind ? KINDS[lod.kind] : null;
+    return !(kind && kind.shadow === false);
+  }
+
   // THE BACKEND SEAM. tracks.js cannot attach where the batch is made: a worker build records createInstancedBatch and
   // the page replays it (build-client.js), and LodSelect is not in the worker. So tracks.js puts a plain spec in the
   // batch's opts (`opts.lod = { model, count, level, twin, coarse }`, structured-clone safe) and the backend that made
@@ -199,5 +216,5 @@ var LodSelect = (function () {
     return view;
   }
 
-  return Object.freeze({ REF, pxAt, fromMetres, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, viewOf, forView });
+  return Object.freeze({ REF, pxAt, fromMetres, bandIndex, select, reach, histogram, KINDS, attach, attachOpts, castsShadow, viewOf, forView });
 })();

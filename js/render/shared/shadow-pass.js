@@ -132,8 +132,10 @@ const ShadowPass = (function () {
       const planes = (G.gfx.shadowCullVP && G.gfx.makeFrustumPlanes)
         ? G.gfx.makeFrustumPlanes(G.gfx.shadowCullVP, _shPlanes) : null;
       for (let i = 0; i < _pb.length; i++) {
-        const lod = _pb[i].lod;   // band > 0: a coarse LOD twin, only ever beside its band-0 twin (an unbanded shadow cull)
-        if (lod && lod.band > 0) continue;   // one shadow per tree (#10469)
+        // The caster gate is LodSelect.castsShadow: one shadow per tree (a coarse twin, band > 0, never casts: #10469)
+        // and no crowd-figure caster (#13714). Without LodSelect only the coarse-twin skip applies.
+        const b = _pb[i];
+        if (typeof LodSelect !== "undefined" ? !LodSelect.castsShadow(b) : (b.lod && b.lod.band > 0)) continue;
         if (planes && G.gfx.cullInstances) {
           // upload:false → shadow pack only. WGX/GLX use a second instance buffer;
           // TLX packs CPU-side into a second InstancedMesh. Camera ibo/cache stay.
