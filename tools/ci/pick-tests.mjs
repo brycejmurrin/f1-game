@@ -771,7 +771,7 @@ function addedSinceBase(explicit) {
 }
 
 // Validate the selector before consulting git or starting any verification.
-export function validateSelectionArgs(argv, flags = ["--staged", "--bg", "--json", "--help", "-h"]) {
+export function validateSelectionArgs(argv, flags = ["--staged", "--bg", "--json", "--changed", "--help", "-h"]) {
   const allowed = new Set(flags);
   let sawSince = false;
   for (let i = 0; i < argv.length; i++) {
@@ -902,12 +902,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   --since <ref> files changed since <ref>
   --bg          print tools/ci/remote-group.mjs commands only (one per browser group; dispatching is Bryce's opt-in)
   --json        machine-readable {reason,files,groups} (asserted by pick-tests.test.mjs)
+  --changed     accepted no-op (same as the default merge-base selection)
   --help        this message
 
 Each matched path maps to one or more test:<group> scripts (see RULES).
 An unknown option prints this usage and exits 2.`;
   if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); process.exit(0); }
-  try { validateSelectionArgs(argv); } catch (e) { console.error(`${e.message}\n${USAGE}`); process.exit(2); }
+  try { validateSelectionArgs(argv); } catch (e) {
+    const unk = /^Unknown option: (\S+)/.exec(e.message);
+    const known = ["--staged", "--bg", "--json", "--changed", "--help", "-h", "--since"];
+    const near = unk ? known.find((k) => k.startsWith(unk[1].slice(0, 5)) || unk[1].startsWith(k.slice(0, 5))) : null;
+    const hint = unk ? `${e.message}${near ? ` — did you mean ${near}?` : ""}` : e.message;
+    console.error(`${hint}\n${USAGE}`);
+    process.exit(2);
+  }
 
   let files;
   try { files = changedFiles(argv); }

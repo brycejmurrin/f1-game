@@ -621,6 +621,11 @@
       "presentation": "native",
       "preserve": "The PR body verbatim: the Plan the merge gate parses, the land item last"
     },
+    "tools/ci/boot-pack.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "tip, ahead/behind, dirty tree, issue body, last 5 claim comments, optional PR files, pick-tests preview, skill and rule paths, PR-body reminder; exit 2 usage, 3 cannot judge"
+    },
     "tools/ci/branch-audit.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -669,12 +674,17 @@
     "tools/ci/gh-body.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "each changed body line as `- was` / `+ now`, the refusal with every candidate line on 0 or 2+ matches, the #n updated line; exit 0 written or dry-run, 1 refused, 3 API error"
+      "preserve": "each changed body line as `- was` / `+ now`, the refusal with every candidate line on 0 or 2+ matches, the #n updated line; --print dumps the current body; exit 0 written or dry-run, 1 refused, 3 API error"
     },
     "tools/ci/gh-post.mjs": {
       "action": "keep-native",
       "presentation": "native",
       "preserve": "the posted comment URL (or the --dry-run body) and any refusal line; exit 0 posted, 1 refused, 3 API error"
+    },
+    "tools/ci/lib/arg-hint.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: editDistance / suggestFlag / formatUnknownArgument / usageLine for unknown CLI flags; no CLI output"
     },
     "tools/ci/lib/write-guard.mjs": {
       "action": "keep-native",
@@ -1049,7 +1059,7 @@
     "tools/ci/pick-tests.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "Empty versus unmatched versus infrastructure; unclaimed paths and sequential cap"
+      "preserve": "Empty versus unmatched versus infrastructure; unclaimed paths and sequential cap; --changed is an accepted no-op"
     },
     "tools/ci/pick-unit-slices.mjs": {
       "action": "keep-native",
@@ -1110,6 +1120,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Informational gauge versus historical hold policy; timeout 124 and API 3"
+    },
+    "tools/ci/ratchet-explain.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "DELTA / CEILING-HISTORY / CARVE lines for the current ratchet check; --changed scopes to touched files; writes nothing; exit 1 when a scoped row is over"
     },
     "tools/ci/rate-limit.mjs": {
       "action": "keep-native",
@@ -1370,6 +1385,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Source and selected-file fingerprints, log identity, historical verdict versus current/stale/unknown applicability; advisory evidence, never permission."
+    },
+    "tools/ci/verify-paths.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "OK or MISSING (did you mean) per path, path:line accepted, optional index.html script index; exit 1 when any path is MISSING"
     },
     "tools/ci/verify-change.mjs": {
       "action": "targeted-summary",
