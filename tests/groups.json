@@ -3133,6 +3133,7 @@
         "tests/specs/lighting-ab.spec.js",
         "tests/specs/lighting-tuner-grade.spec.js",
         "tests/specs/race-cycle-memory.spec.js",
+        "tests/specs/render-boot-webgpu.spec.js",
         "tests/specs/render-boot.spec.js",
         "tests/specs/session-quit-memory.spec.js",
         "tests/specs/tlx-probes.spec.js",
