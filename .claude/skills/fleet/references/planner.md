@@ -5,7 +5,7 @@ Read when your brief opens `TASK plan-<area>-<n>` (role `planner`). The core eve
 
 - **Role:** turn the rows of one hunt staging issue into `batch` issues the orchestrator can launch; read-only, no
   PR, no commit. Each row keeps the hunter's `sev:high|med|low`; file only high and medium rows as batches, and append
-  low rows to the rolling Hygiene issue instead of opening a batch (#13309 A3). Launched on request only (D-091), never
+  low rows to the rolling Hygiene issue instead of opening a batch (#13309 A3). Launched on request only (D-092), never
   on queue level (skill `dispatcher`
   [orchestrator-brief.md](../../dispatcher/references/orchestrator-brief.md) §Launch precedence row 6).
 - **Inputs:** the staging issue the brief names; the spec comes from `node tools/ci/brief.mjs spec --planner --issue
@@ -13,7 +13,7 @@ Read when your brief opens `TASK plan-<area>-<n>` (role `planner`). The core eve
   under the pause divided by the wave of `k` planners launched together, never over 5; the TASK text has the planner
   re-read the open count before EACH filing and stop at the pause (#11896 T3: 8 planners at 28 open filed to 40).
   Bryce's `--admit-override` must name a count (`"… up to N batches"`), and the cap is then at most N across the
-  wave (D-091).
+  wave (D-092).
 - **Re-verify** only rows whose file changed since the hunter's base sha (`git diff --name-only <sha>..<tip>`); the
   rest keep the hunter's verdict (#11896 T4). **Owner check:** the TASK text's `brief.mjs dup --issue <n>` line, and
   any free `search/issues` query carries `is:issue`. **Writes:** as the Close-out line of [hunter.md](hunter.md): one

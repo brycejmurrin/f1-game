@@ -2048,6 +2048,7 @@
         "tests/unit/share-code.test.mjs",
         "tests/unit/steer-lock-taper.test.mjs",
         "tests/unit/steer-tuning-lock.test.mjs",
+        "tests/unit/tab-strip-scroll.test.mjs",
         "tests/unit/throttle-latch.test.mjs",
         "tests/unit/tilt-fallback-reading.test.mjs",
         "tests/unit/touch-button-settings.test.mjs",

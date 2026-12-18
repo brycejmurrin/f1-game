@@ -47,7 +47,7 @@
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
 // PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
-// survey or planner TASK reads the open `batch` count on every render and fails closed (D-091, #13312): exit 2 on an
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-092, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
@@ -237,14 +237,25 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** #12757: the PR sentinel compacts in place (D-068; skill dispatcher rotation.md §Threshold) and rotates only on a
- *  lineage need, so its STOP AT is absolute and above autocompact's high end on the 300k window (~257k): context-cap.py
- *  never clamps an absolute cap, and a compaction drops the context first. A `start+<N>k` cap fired 3 min into a launch
- *  (start+120k clamped to 204k, used up by the first reconcile; orchestrator w-i R9 lifted it to 270k by hand). */
-export const SENTINEL_STOP_AT = "270k";
-export const SENTINEL_STOP_MIN_K = 258;
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
+ *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+ *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
+ *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
+ *  The floor leaves a first reconcile room above the ~100k first turn. */
+export const SENTINEL_STOP_AT = "140k";
+export const SENTINEL_STOP_MIN_K = 130;
+export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
+/** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
+ *  reads as drifted or stale (or covered by a merged PR), named `#<n>`, never "every ready issue" (groom-ready-1217c:
+ *  40 verifier spawns, 0 acts). Pure. */
+export function groomerScopeProblem(s) {
+  if (capRole(s) !== "groomer") return null;
+  const scope = String(s.scope || "");
+  if (/\b(every|all)\b[^.;]*\bready\b/i.test(scope) || !/#\d+/.test(scope)) return "a groomer's scope is the ready-sweep drift list, named #<n> (R10 C4: launch one only when `ready-sweep.mjs --json` shows drifted or stale cites, or merged-PR coverage, > 0; never every ready issue)";
+  return null;
+}
 export function sentinelScopeProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const scope = String(s.scope || "");
@@ -256,8 +267,8 @@ export function sentinelStopProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
   if (!m) return null;
-  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
-  return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
+  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
+  return `a PR sentinel rotates at an absolute cap (R10 C2, #13426): stopAt must be absolute, ${SENTINEL_STOP_MIN_K}k–${SENTINEL_STOP_MAX_K}k, under autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
 }
 /** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
 export const CONTEXT_FILE = fileURLToPath(new URL("../../tests/data/fleet-roles.json", import.meta.url));
@@ -278,14 +289,17 @@ export function stopAtK(stopAt, firstK) {
   return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
 }
 /** The STOP AT a role may carry: the spec's own when it resolves at or under autocompactK − marginK, else the role's
- *  cap (a sentinel keeps its own: it compacts in place, sentinelStopProblem judges it). Pure given `ctx`. */
+ *  cap (a sentinel keeps its own absolute cap: sentinelStopProblem judges it, R10 C2). Pure given `ctx`. */
 export function fitStopAt(s, ctx = contextCaps()) {
   const role = capRole(s);
   const cap = ctx?.caps?.[role];
   if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
   const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
   const k = stopAtK(s.stopAt, firstK);
-  if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
+  // R10 C5 (#13426): a retro's STOP AT never exceeds the retro cap itself (a start+170k retro brief bypassed it); the
+  // lead splits the window into successors instead (skill fleet references/retro.md).
+  const limit = role === "retro" ? Math.min(ceiling, stopAtK(cap, firstK) ?? ceiling) : ceiling;
+  if (k != null && k <= limit) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
@@ -464,7 +478,7 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
-/** #13312 m3 (D-091): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+/** #13312 m3 (D-092): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
  *  batch(es)` in Bryce's words; null when it names none. Pure. */
 export function overrideCount(o) {
   if (!overridden(o)) return null;
@@ -472,15 +486,15 @@ export function overrideCount(o) {
   const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
-/** The refusal for an intake override that names no count (#13312 m3, D-091). */
-export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-091, #13312)";
+/** The refusal for an intake override that names no count (#13312 m3, D-092). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-092, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  fails closed (D-091): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  fails closed (D-092): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
  *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
   if (isIntakeTask(spec)) {
-    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-091); retry when GitHub answers`;
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-092); retry when GitHub answers`;
     if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
     if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
       return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
@@ -722,7 +736,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
-  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s)]) if (q) p.push(q);
+  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
@@ -759,11 +773,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
 /** #7432 U3: in role tests, the task's SHAPE moved tool choice more than card wording did: a hunt or review brief
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
-export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** #8584 B3: apex-lsp resolves js/ only (`symbol not found … covers js/ only: grep those`), so a scope outside js/
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp {op: callers, symbol}, or lsp {op: references, symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 /** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
  *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
 export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
@@ -1665,7 +1679,7 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
-/** #13312 m3 (D-091): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+/** #13312 m3 (D-092): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
  *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
  *  STATE line are rebuilt with the lower cap. Pure. */
 export function capToOverride(spec, count, wave = 1, title = "") {
@@ -1769,7 +1783,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // #13312 m2 (D-091): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    // #13312 m2 (D-092): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
     if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
       if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);

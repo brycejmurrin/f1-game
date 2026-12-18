@@ -58,7 +58,7 @@ test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 1
   assert.deepEqual(v[0], ["go", "CONTINUE PR worker for #1 (red, no live owner)"]);
   assert.ok(!v.some(([, t]) => t.includes("#2")), "a red with a live owner gets no launch");
   assert.ok(v.some(([k, t]) => k === "go" && /^Launch 5 batch workers/.test(t)), "at most 5 a cycle");
-  assert.ok(!v.some(([k, t]) => k === "go" && /hunter|planner|surveyor/i.test(t)), "D-091: a low queue proposes no hunter, planner or surveyor");
+  assert.ok(!v.some(([k, t]) => k === "go" && /hunter|planner|surveyor/i.test(t)), "D-092: a low queue proposes no hunter, planner or surveyor");
   assert.ok(v.some(([k, t]) => k === "wait" && t === ON_REQUEST));
   assert.ok(!v.some(([, t]) => /gardener/.test(t)), "no gardener while a PR is red");
 

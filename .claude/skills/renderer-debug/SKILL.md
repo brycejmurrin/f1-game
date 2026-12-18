@@ -38,7 +38,7 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
    backend's `hdrMode()` (all three implement it). A parent's scripted step 0:
    `node tools/gfx/gfx-probe.mjs --backend webgpu|three` logs the backend and a visible-canvas check.
 3. **Rule out non-shader causes** (DOM overlay, soft-present gap, duplicate IIFE
-   declaration: `lsp_definition` before editing a car/body function).
+   declaration: `lsp {op: "definition"}` before editing a car/body function).
 4. **Go to the backend's reference:**
    - `three` → TLX: [references/tlx.md](references/tlx.md); rules
      `.claude/rules/render-tlx.md`; see-through cars →

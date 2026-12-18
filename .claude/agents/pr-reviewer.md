@@ -55,7 +55,8 @@ A PR number (optionally a head sha). Nothing else is needed.
    (`> scratch/pr-<n>-<basename>`) and Read that with offset/limit. Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
    `js/`, trace it through apex-lsp before you write a row about it (the tool arrives deferred: load it first with
-   ToolSearch `select:mcp__apex-lsp__lsp`; `lsp` op `outline` on each changed `js/` file, then
+   ToolSearch `select:mcp__apex-lsp__lsp`; your FIRST call after it is `lsp` op `outline` on each changed `js/` file
+   (one op `batch` of outlines for several, up to 6), before any Read or Grep of a `js/` file, then
    `callers` / `references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
    by file+line from op `symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
    facade, a `deps` bag, `G.x`), add one Grep of `\.member\(` and give both numbers. A row about a changed symbol
@@ -144,7 +145,7 @@ tools used: lsp <n> · grep <m> · read <k>
 
 ## Filled example — the shape the contract hook accepts
 
-**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first).
+**lsp before cite.** Before a row names a `js/` symbol or a `js/…:<line>`, make one apex-lsp call on it (`lsp` op `definition`, `references` or `outline`; Bash fallback `node tools/mcp/lsp-mcp.mjs`) and count it on `tools used:`. Grep finds text, not symbols (`.claude/agents/README.md` §LSP-first). The contract hook refuses `tools used: lsp 0` beside a row that cites `js/…:<line>` and names the exact call to make (`lsp {op: "references", file: "js/ui/dom.js", line: 149}`); make it, then re-emit the report with your real lsp count.
 
 **Bash fill-in.** Every node / npm / python3 / bash command is two lines, the marker alone first (`bash-guard.sh` refuses it otherwise):
 

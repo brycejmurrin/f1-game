@@ -75,14 +75,14 @@ test("adopted-unleased: #6849's 05:52Z state is flagged; a written lease or a la
 test("ship-pr refuses an adopted-unleased PR before ready-gate runs; a leased one goes on to ready-gate", () => {
   const out = [];
   let ran = 0;
-  const go = (body) => { out.length = 0; return ship(["--pr", "6849"], { run: () => (ran++, 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body, head: { sha: "s" } } }), getComments: () => ({ json: [ADOPT_6849] }) }); };
+  const go = (body) => { out.length = 0; return ship(["--pr", "6849"], { run: () => (ran++, 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { body, head: { sha: "s" } } }), getComments: () => ({ json: [ADOPT_6849] }) }); };
   assert.equal(go(handoff("none")), 1);
   assert.equal(ran, 0, "ready-gate never ran");
   assert.equal(out[0], "ship refused #6849: adopted-unleased — claude:session_01BEw9UH2EnmpdF9otmgPFuC adopted at 2026-11-26T05:52:08Z but the Hand-off owner: line does not name it.");
   assert.deepEqual(out, leaseRefusal(6849, handoff("none"), [ADOPT_6849]));
   assert.equal(go(handoff("claude:session_01BEw9UH2EnmpdF9otmgPFuC until 2026-11-26T09:52Z")), 0);
   assert.equal(ran, 1);
-  assert.equal(ship(["--pr", "6849"], { run: () => (ran++, 0), log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: handoff("none") } }), getComments: () => ({ error: "HTTP 500" }) }), 3, "unreadable comments prevent a ship receipt");
+  assert.equal(ship(["--pr", "6849"], { run: () => (ran++, 0), log: () => {}, closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { body: handoff("none") } }), getComments: () => ({ error: "HTTP 500" }) }), 3, "unreadable comments prevent a ship receipt");
   assert.equal(ran, 1, "the unreadable history stopped the gate from running");
 });
 

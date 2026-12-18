@@ -88,12 +88,12 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
    pace", wins; quote the admit line back once).
-4. **Hunters**: on request only (D-091): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
+4. **Hunters**: on request only (D-092): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: on request only (D-091), as row 4; one per named staging issue. Its spec is
+6. **Planner**: on request only (D-092), as row 4; one per named staging issue. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
-7. **Surveyor**: on request only (D-091), as row 4 (a UI PR merged since the last gallery is a signal to cite).
+7. **Surveyor**: on request only (D-092), as row 4 (a UI PR merged since the last gallery is a signal to cite).
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
@@ -102,7 +102,7 @@ top-down and stops at the first row the counts refuse; the status page prints th
 inherited, or more than 5 sessions in one wave.
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). The intake gate
-fails closed (D-091): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
+fails closed (D-092): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
 `--admit` or not, and exits 2 when it cannot read it, at 30+ open, or on an `admitOverride` that names no count
 (`"… up to N batches"` in Bryce's words, or `count: N`; the planner's intake cap honours N). Rows 5 and 8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real

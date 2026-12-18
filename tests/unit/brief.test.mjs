@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
@@ -1018,7 +1018,7 @@ test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside
   assert.equal(line({ owned: ["js/core/log.js", "tools/ci/brief.mjs"] }), COUNT_FIRST_MIXED);
   assert.equal(line({ task: "review and/or fix" }), COUNT_FIRST, "a slash that names no repo dir is no path");
   assert.deepEqual(scopePaths({ scope: "the .claude/skills/steward/ refs", owned: [] }, isDir), [".claude/skills/steward/"]);
-  assert.deepEqual([COUNT_FIRST_GREP, COUNT_FIRST_MIXED, COUNT_FIRST].map((l) => [l.includes("grep -rnw"), l.includes("lsp_")]),
+  assert.deepEqual([COUNT_FIRST_GREP, COUNT_FIRST_MIXED, COUNT_FIRST].map((l) => [l.includes("grep -rnw"), l.includes("lsp {op")]),
     [[true, false], [true, true], [false, true]], "outside js/ apex-lsp answers `symbol not found`");
   const b = renderBrief({ ...CONT, kind: "ISSUE", role: "pr-reviewer", owned: ["tools/ci/merge-train.mjs"] });
   assert.equal(lineOf(b, "FIRST STEP:"), COUNT_FIRST_GREP, "renderBrief uses the real repo dirs");
@@ -1151,7 +1151,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at}), up to 4 batches`);
   assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
   assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
-  assert.equal(run(planner, [])[0], 2, "D-091: no --admit still reads the count and waits");
+  assert.equal(run(planner, [])[0], 2, "D-092: no --admit still reads the count and waits");
   open = 29;
   assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
   assert.equal(run(planner, [])[0], 0, "under 30 with no --admit too");
@@ -1159,7 +1159,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
 });
 
-test("#13312 D-091: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
+test("#13312 D-092: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
   const files = {};
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
   let open = 30, reads = 0;
@@ -1573,18 +1573,21 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
   }
 });
 
-// #12757: the PR sentinel compacts in place (D-068), so its STOP AT is absolute and above autocompact (a relative
+// #12757 + R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap under autocompact (130k–204k; a relative
 // start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
 test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
   const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
   const { brief } = splitLaunch(renderBrief(spec));
   assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
-  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K, "above autocompact's high end (~257k of 300k)");
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K && Number.parseInt(SENTINEL_STOP_AT, 10) <= SENTINEL_STOP_MAX_K, "R10 C2: absolute, under autocompact's low end minus the margin (204k)");
+  assert.equal(SENTINEL_STOP_AT, "140k", "R10 C2 (#13426): the sentinel rotates at ~140k");
+  assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "270k" }), /rotates at an absolute cap/, "the old compact-in-place 270k is refused");
+  assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "start+40k" }), /absolute/);
   assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
   const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
   assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
-  for (const stopAt of ["start+120k", "start+200k", "204k"]) {
-    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /compacts in place/.test(p)), stopAt);
+  for (const stopAt of ["start+120k", "start+200k", "205k", "100k"]) {
+    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /rotates at an absolute cap/.test(p)), stopAt);
   }
   assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
   assert.equal(sentinelStopProblem({ role: "pr-shepherd", stopAt: "start+160k" }), null, "the shepherd keeps its own cap");
@@ -2065,7 +2068,8 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
     if (cap == null || role === "sentinel") continue;
     assert.ok(stopAtK(cap, ctx.firstTurnK[role]) <= ceiling, `${role} cap ${cap} fits under ${ceiling}k`);
   }
-  assert.ok(stopAtK(ctx.caps.sentinel, 0) >= SENTINEL_STOP_MIN_K, "the sentinel compacts in place above autocompact (D-068)");
+  assert.equal(ctx.caps.sentinel, SENTINEL_STOP_AT, "R10 C2: fleet-roles.json caps the sentinel where brief.mjs does");
+  assert.ok(stopAtK(ctx.caps.sentinel, 0) <= ceiling, "the sentinel's absolute cap fires before autocompact (it rotates, R10 C2)");
   assert.equal(stopAtK("start+150k", 100), 250);
   assert.equal(stopAtK("204k", 100), 204);
   assert.equal(stopAtK("later", 100), null);
@@ -2080,7 +2084,23 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
-  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 270k\n", ctx), null);
+  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+});
+
+// R10 C4/C5 (#13426): a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.
+test("R10: a groomer needs a #<n> drift scope; a retro STOP AT fits to start+100k", () => {
+  const now = Date.parse("2026-12-18T02:00:00Z");
+  const groom = { ...launchSpec("sentinel"), slug: "groom-r10", role: "groomer", env: "groomer", scope: "every ready issue" };
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "every ready issue" }).startsWith("a groomer's scope is the ready-sweep drift list"), true);
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "the ready queue" }) != null, true, "no #<n> named");
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "ready-sweep drift: #12001, #12002" }), null);
+  assert.equal(groomerScopeProblem({ role: "hunter", scope: "js/ai" }), null, "not a groomer");
+  assert.ok(specProblems(groom, loadRoles(), { now }).some((p) => /drift list/.test(p)));
+  const ctx = { autocompactK: 224, marginK: 20, firstTurnK: { retro: 100 }, caps: { retro: "start+100k" } };
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+104k" }, ctx).stopAt, "start+100k", "under the window but past the retro cap");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+170k" }, ctx).stopAt, "start+100k");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+80k" }, ctx).stopAt, "start+80k");
+  assert.equal(fitStopAt({ role: "hunter", stopAt: "start+104k" }, { ...ctx, firstTurnK: { worker: 100 }, caps: { worker: "start+100k" } }).stopAt, "start+104k", "a worker keeps the window rule");
 });
 
 // Retro R10 B6 (#13426): an orchestrator block with no `anchor:` left the successor's spawner unnamed; a block listing
