@@ -8,6 +8,9 @@ Frozen copies of the four legacy file formats other than settings, read by
 |---|---|---|---|
 | `garage-v1.json` | `apex26-garage-v1` | `SettingsExport.collectGarage` | LOAD GARAGE FILE (`applyGarage`) |
 | `career-v1.json` | `apex26-career-v1` | `SettingsExport.collectCareer` | SAVES & DATA › LOAD CAREER FILE (`applyCareer`) |
+| `career-v0-populated.json` | `apex26-career-v1` | hand (old v0 slot: no `v`) | `SaveFile.applyDoor("career")` → `Career.load` (#13161) |
+| `career-v1-populated.json` | `apex26-career-v1` | hand (`v: 1`, legacy pts keys) | same |
+| `career-v2-populated.json` | `apex26-career-v1` | hand (`v: 2`, stable pts ids) | same |
 | `career-backup-v1.json` | `apex26-career-backup-v1` | `CareerBackup.build` | CAREER MODES › RESTORE … SAVES (`validate`, `applyWithUndo`) |
 | `recovery-v1.json` | `apex26-recovery-v1` | the shape `select-screen.js` `exportRecovery` writes | CAREER MODES › RECOVER SLOT (`recoveryEnvelope`) |
 

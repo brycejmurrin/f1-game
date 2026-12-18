@@ -161,9 +161,9 @@ const UpdateCheck = (function () {
     // so nothing installed until after the reload. Registering sw.js?v=<new> is a new script URL:
     // the browser installs it now, so the new build is cached before the tap. Once per build.
     let nudged = 0, reregAt = 0;
-    const register = o.register || ((u) => navigator.serviceWorker.register(u));
+    const register = o.register;
     // A failed register() is forgotten (undo), so the next check or foreground retries it.
-    const registerBuild = (b, undo) => Promise.resolve().then(() => register("sw.js?v=" + b)).catch(undo);
+    const registerBuild = (b, undo) => registerWorker(b, register).catch(undo);
     function nudgeWorker(b) {
       if (b > nudged) registerBuild(nudged = b, () => { if (nudged == b) nudged = 0; });
     }
@@ -381,7 +381,23 @@ const UpdateCheck = (function () {
     }
   }
 
+  // ONE RULE FOR EVERY sw.js REGISTRATION (#13068): never register a lower ?v= than this page
+  // already registered. index.html's deferred boot reg() runs after window load, so on a stale
+  // shell a nudge to build N+1 can land first; registering sw.js?v=<N> after it would point the
+  // registration back at the older script. Both paths call this; a lower build registers the
+  // highest one instead (the same URL again is a no-op that still returns the registration).
+  // A rejected register() gives its build back, so a retry is not pinned to a failed URL.
+  let highestRegistered = 0;
+  function registerWorker(build, register) {
+    const prev = highestRegistered;
+    const b = highestRegistered = Math.max(Number(build) || 0, prev);
+    const reg = register || ((u) => navigator.serviceWorker.register(u));
+    const p = Promise.resolve().then(() => reg(b ? "sw.js?v=" + b : "sw.js"));
+    p.catch(() => { if (highestRegistered === b) highestRegistered = prev; });
+    return p;
+  }
+
   // controllerBuild and THROTTLE_MS have no reader outside this file: tests reach them through _test (#12511).
-  return { create, listen, blocksLazyLoad, prepareLazyLoad, bootReport, _test: Object.freeze({ controllerBuild, THROTTLE_MS }) };
+  return { create, listen, blocksLazyLoad, prepareLazyLoad, bootReport, registerWorker, _test: Object.freeze({ controllerBuild, THROTTLE_MS }) };
 })();
 Object.freeze(UpdateCheck);
