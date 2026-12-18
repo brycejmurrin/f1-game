@@ -420,6 +420,8 @@ const SPEC = [
   { k: "gripSteer", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF; own-state cap via js/physics/grip-steer.js)", scope: ["aids"] },
   { k: "audioCues", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (js/audio/driving-cues.js; 1 = OFF)", scope: ["aids"] },
   { k: "drivingHelp", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF)", scope: ["aids"] },
+  { k: "assistsAdaptive", lane: "json", group: "steering", def: false, src: "js/input/steer-tuning.js (first-time touch/tilt seeds true)", scope: ["aids"],
+    search: ["adaptive-assists", "Adaptive assists", "driving", "adaptive driving help fade step down"] },
   { k: "pace", lane: "json", group: "steering", def: 11, src: "js/input/steer-tuning.js PACE_DEF",
     subsystem: "GROUND-SPEED SCALE for every car: 1.06^(v-14), so notch 11 is 84% of reference and notch 7 is 67% — a 21% slower game", search: ["pace", "Overall field speed", "advanced", "pace slower faster whole field"] },
   { k: "raceLine", lane: "json", group: "steering", def: 0, src: "js/input/steer-tuning.js", scope: ["aids"], search: [["assist", "Steer assist", "driving", "steering help racing line"], ["line", "Steering line bias", "advanced", "steer assist inside outside racing line offset"]] },

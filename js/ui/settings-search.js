@@ -21,6 +21,7 @@ const SettingsSearch = (function () {
     ["hold-gas", "Gas hold / toggle (keyboard / pad)", "a11y", "pm-hold-throttle-sel", "throttle accelerator hold toggle accessibility"],
     ["hold-lookback", "Look back hold / toggle (keyboard / pad)", "a11y", "pm-hold-lookback-sel", "rear view mirror hold toggle accessibility"],
     "assist#pm-linemode-sel",
+    "adaptive-assists#pm-assists-sel",
     ["wheel-lock", "Wheel lock & ABS", "driving", "pm-wheelmodel-sel", "abs anti lock traction control tc brake lock wheelspin wheel state"],
     "line#pm-line",
     ["throttle", "Throttle mode", "controls", "pm-throttlemode-sel", "automatic manual pedals"],

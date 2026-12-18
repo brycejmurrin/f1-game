@@ -525,6 +525,7 @@ function applyPreset(name) {
   if (!p) return;
   for (const storeKey of Object.keys(PRESET_STORE)) store.set(storeKey, p[storeKey]);
   store.set("preset", name);
+  manualAssistOverride();
   applySteerTuning();      // pushes the new values into both the live sim and the UI
   refreshPresetButtons();
 }
@@ -606,8 +607,48 @@ function migrateSteerStore() {
   store.set("steerSchema", STEER_SCHEMA);
 }
 
+function firstTouchTilt() {
+  const mode = store.get("steerMode", "buttons");
+  if (mode === "tilt" || mode === "touch") return true;
+  try { if (typeof Input !== "undefined" && Input.touchControlsNeeded && Input.touchControlsNeeded()) return true; } catch (_) { /* no Input in a store-only rig */ }
+  try { if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) return true; } catch (_) { /* matchMedia missing */ }
+  return false;
+}
+// First-time touch/tilt installs start on ADAPTIVE at MEDIUM driving help.
+// A store that already holds drivingHelp is a returning player: leave it.
+function playerStored(k) {
+  if (store.getStored && store.getStored(k) !== undefined) return true;
+  if (store.hasOnDisk && store.hasOnDisk(k)) return true;
+  return false;
+}
+function seedAdaptiveDefault() {
+  if (playerStored("assistsAdaptive")) return false;
+  if (playerStored("drivingHelp")) return false; // returning player: do not re-seed
+  if (!firstTouchTilt()) return false;
+  store.set("assistsAdaptive", true);
+  store.set("drivingHelp", HELP_LEVELS.med);
+  return true;
+}
+function paintAdaptiveAssistRow() {
+  const row = $("pm-assists");
+  if (!row || typeof SettingRow === "undefined") return;
+  const VALUES = [["adaptive", "ADAPTIVE"], ["manual", "MANUAL"]];
+  SettingRow.paint(row, store.get("assistsAdaptive", false) === true ? "adaptive" : "manual", VALUES);
+}
+function manualAssistOverride() {
+  if (store.get("assistsAdaptive", false) === true) store.set("assistsAdaptive", false);
+  if (typeof AdaptiveAssists !== "undefined" && AdaptiveAssists.manual) AdaptiveAssists.manual();
+}
+
 function applySteerTuning() {
+  // Seed before the schema ladder: v2 writes drivingHelp on a store with no
+  // `has()`, which would otherwise look like a returning player.
+  const seededAdaptive = seedAdaptiveDefault();
   migrateSteerStore();
+  if (seededAdaptive) {
+    store.set("assistsAdaptive", true);
+    store.set("drivingHelp", HELP_LEVELS.med);
+  }
   // Clamped on the way OUT of storage, not just on the way in from a slider —
   // wheelbaseFromSlider/lockFromSlider/speedRefFromSlider/etc. are plain linear
   // interpolations with no floor or ceiling of their own, and this function
@@ -769,6 +810,7 @@ function applySteerTuning() {
   paintRow("pm-padbrakedz", brakeDz, pctLabel(brakeDz));
   refreshPresetButtons();
   refreshMacros();
+  paintAdaptiveAssistRow();
 }
 for (const [id, key, push, label] of [
   ["pm-rate", "steerRate", (v) => { G.WHEELBASE = wheelbaseFromSlider(v); }],
@@ -788,7 +830,7 @@ for (const [id, key, push, label] of [
   ["pm-gripsteer", "gripSteer", (v) => {
     if (typeof GripSteer !== "undefined" && GripSteer.setLevel) GripSteer.setLevel(v);
   }, (v) => (typeof GripSteer !== "undefined" && GripSteer.labelOf) ? GripSteer.labelOf(v) : (v <= 1 ? "OFF" : "GRIP " + v)],
-  ["pm-help", "drivingHelp", (v) => { G.ROAD_FOLLOW = helpFromSlider(v); }],
+  ["pm-help", "drivingHelp", (v) => { G.ROAD_FOLLOW = helpFromSlider(v); manualAssistOverride(); }],
 ]) {
   wireTune(id, key, SLIDER_MIN, SLIDER_MAX, push, label, paintTuneReadout);
 }
@@ -800,7 +842,7 @@ $("advanced-inner").addEventListener("input", (e) => {
   if (e.target && e.target.id === "pm-audiocues") clearPresetFor("audioCues");
 });
 wireTune("pm-pace", "pace", PACE_MIN, PACE_MAX, (v) => { G.PACE = paceFromSlider(v); }, paceLabel, (id, v) => paintPace(v));
-wireTune("pm-line", "raceLine", LINE_MIN, LINE_MAX, (v) => { G.raceLineAssist = v / 5; }, lineLabel, paintTuneReadout);
+wireTune("pm-line", "raceLine", LINE_MIN, LINE_MAX, (v) => { G.raceLineAssist = v / 5; manualAssistOverride(); }, lineLabel, paintTuneReadout);
 // ROOKIE also turns the throttle over to the car; that key lives in game.js,
 // so set it here and let its setting row read it back.
 if ($("pm-preset-rookie")) $("pm-preset-rookie").onclick = () => {
@@ -952,14 +994,39 @@ function applySteerLevel(name) {
 SettingRow.wire("pm-feel", { values: FEEL_VALUES, read: () => matchSteerLevel() || "custom", write: applySteerLevel });
 SettingRow.wire("pm-helplevel", { values: HELP_VALUES, read: helpBand, write: (n) => {
   if (HELP_LEVELS[n] == null) return;   // CUSTOM is display-only
-  store.set("drivingHelp", HELP_LEVELS[n]); clearPreset(); applySteerTuning();
+  store.set("drivingHelp", HELP_LEVELS[n]); manualAssistOverride(); clearPreset(); applySteerTuning();
   if (G.soundOn) GameAudio.uiSelect();
 } });
 SettingRow.wire("pm-linemode", { values: LINE_VALUES, read: lineBand, write: (n) => {
   if (n === "custom" || LINE_LEVELS[n] == null) return;
-  store.set("raceLine", LINE_LEVELS[n]); clearPreset(); applySteerTuning();
+  store.set("raceLine", LINE_LEVELS[n]); manualAssistOverride(); clearPreset(); applySteerTuning();
   if (G.soundOn) GameAudio.uiSelect();
 } });
+// ASSISTS: ADAPTIVE is injected so the shell node ceiling stays put.
+(function ensureAdaptiveAssistRow() {
+  const jump = $("pm-helplevel-jump");
+  if (!jump || !jump.parentNode || typeof SettingRow === "undefined" || typeof document === "undefined") return;
+  if ($("pm-assists")) return;
+  const VALUES = [["adaptive", "ADAPTIVE"], ["manual", "MANUAL"]];
+  const built = SettingRow.build("pm-assists", "ASSISTS", VALUES);
+  const item = document.createElement("div"), help = document.createElement("p");
+  item.className = "adv-item"; help.className = "adv-help";
+  help.textContent = "ADAPTIVE starts at MEDIUM driving help and steps down after three clean laps, or back up after two incidents in a lap. MANUAL keeps the DRIVING HELP you pick.";
+  item.append(built.row, help);
+  jump.parentNode.after(item);
+  SettingRow.wire("pm-assists", {
+    values: VALUES,
+    read: () => (store.get("assistsAdaptive", false) === true ? "adaptive" : "manual"),
+    write: (v) => {
+      const on = v === "adaptive";
+      store.set("assistsAdaptive", on);
+      if (on && helpBand() !== "med" && helpBand() !== "high") store.set("drivingHelp", HELP_LEVELS.med);
+      applySteerTuning();
+      if (G.soundOn) GameAudio.uiSelect();
+    },
+  });
+  SettingRow.paint(built.row, store.get("assistsAdaptive", false) === true ? "adaptive" : "manual", VALUES);
+})();
 // vStd(v) = v * VMAX / vTop() = v / max(PACE, 0.05). Same identity, no
 // game.js growth — adaptive digital rate must track the pace-5 scale the
 // SPEED STEER reference is written on.
@@ -984,6 +1051,13 @@ applySteerTuning();
 return { applySteerTuning };
 }
 
-return { create, migrateValues, STEER_SCHEMA, defaultPace: paceFromSlider(PACE_DEF) };
+let liveApply = function () {};
+const createAndBind = create;
+function createBound(G) {
+  const out = createAndBind(G);
+  if (out && typeof out.applySteerTuning === "function") liveApply = out.applySteerTuning;
+  return out;
+}
+return { create: createBound, migrateValues, STEER_SCHEMA, defaultPace: paceFromSlider(PACE_DEF), apply() { liveApply(); } };
 })();
 Object.freeze(SteerTuning);
