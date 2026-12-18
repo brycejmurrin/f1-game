@@ -1,0 +1,89 @@
+{
+  "tests/unit/apex-arg-guards.test.mjs": [
+    "syncRenderAnchors"
+  ],
+  "tests/unit/driving-coach.test.mjs": [
+    "heard"
+  ],
+  "tests/unit/garage-defaults.test.mjs": [
+    "getCustomLiveries",
+    "openCustomize",
+    "saveLiveryId",
+    "setCustomLiveries",
+    "setTeamPicker",
+    "teamSwatch"
+  ],
+  "tests/unit/garage-followups.test.mjs": [
+    "getCustomLiveries",
+    "openCustomize",
+    "saveLiveryId",
+    "setCustomLiveries",
+    "setTeamPicker",
+    "teamSwatch"
+  ],
+  "tests/unit/garage-sheet-round2.test.mjs": [
+    "getCustomLiveries",
+    "saveLiveryId",
+    "setCustomLiveries"
+  ],
+  "tests/unit/home-world.test.mjs": [
+    "raceClock"
+  ],
+  "tests/unit/hunt-sim-coach-rewind-tyres.test.mjs": [
+    "heard"
+  ],
+  "tests/unit/lazy-serial-scope.test.mjs": [
+    "js/race/duel.js",
+    "js/race/pit-lane.js",
+    "js/race/spotter.js"
+  ],
+  "tests/unit/net-grid-separation.test.mjs": [
+    "COUNTDOWN_S",
+    "announcements",
+    "gridPreOrdered",
+    "onPeerQuali",
+    "onPeerQualiLive",
+    "swapGridSlots",
+    "swaps"
+  ],
+  "tests/unit/net-session.test.mjs": [
+    "COUNTDOWN_S",
+    "gridPreOrdered"
+  ],
+  "tests/unit/pit-signs.test.mjs": [
+    "createTexMesh",
+    "createTexture",
+    "freeMesh",
+    "freeTexture"
+  ],
+  "tests/unit/race-session-lazy.test.mjs": [
+    "js/race/duel.js",
+    "js/race/pit-lane.js",
+    "js/race/spotter.js",
+    "marker"
+  ],
+  "tests/unit/real-race-lazy.test.mjs": [
+    "id"
+  ],
+  "tests/unit/replay-buf.test.mjs": [
+    "raceTime"
+  ],
+  "tests/unit/s8-once-per-frame.test.mjs": [
+    "heard"
+  ],
+  "tests/unit/setup-screens-state.test.mjs": [
+    "getCustomLiveries",
+    "openCustomize",
+    "saveLiveryId",
+    "setCustomLiveries",
+    "setTeamPicker",
+    "teamSwatch"
+  ],
+  "tests/unit/sim-state.test.mjs": [
+    "memo"
+  ],
+  "tests/unit/tv-graphics.test.mjs": [
+    "lap",
+    "laps"
+  ]
+}

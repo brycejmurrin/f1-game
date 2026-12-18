@@ -25,6 +25,7 @@
   { "name": "lane:platform", "color": "eeeeee", "description": "Retired: deleted by Bryce 2026-11-25 but live again; use the host's own lane label" },
   { "name": "needs-orchestrator", "color": "f9d0c4", "description": "Another host asks the Claude orchestrator: one comment per request, orchestrator-ack: within 30 min" },
   { "name": "dispatch:pause", "color": "8250df", "description": "Retired with the dispatch Action (#6536): nothing reads it" },
+  { "name": "dispatch:ci-pause", "color": "8250df", "description": "Dispatch issue: ci.yml pauses PR CI (not deploy:red, revert, train); orchestrator or Bryce" },
   { "name": "dispatch:merge-pause", "color": "8250df", "description": "Dispatch issue: land.yml arms nothing while this is set" },
   { "name": "deploy:red", "color": "e11d21", "description": "Board: the tip's Pages train failed, one fixer launched. PR: the fixer's claim (lands with proof)" },
   { "name": "bug", "color": "d73a4a", "description": "Type: something is broken (skill steward references/labels.md §Issue scheme)" },

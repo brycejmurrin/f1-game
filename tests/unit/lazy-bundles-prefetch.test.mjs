@@ -687,6 +687,32 @@ test("ensureCircuit resolves on the retry after one transient script error", asy
   assert.equal(w.injected.get("js/circuits/monza.js"), 2, "one failure, one retry");
 });
 
+test("idle() is false while an ensure promise is pending and true after it settles", async () => {
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const queued = [];
+  const w = world({
+    roster: { LAZY_RACE_SESSION: ["js/race/engineer.js"], LAZY_RACE_SESSION_EDGES: [] },
+    globals: {
+      requestIdleCallback(fn) { queued.push(fn); return queued.length; },
+      LightPresets: {},
+    },
+    deps: { loadBackendScripts: () => gate, getContext: () => null },
+  });
+  assert.equal(w.lb.idle(), true, "quiet before any ensure");
+  const pending = w.lb.ensureRaceSession();
+  assert.equal(w.lb.idle(), false, "an ensure promise in flight is not idle");
+  release(true);
+  await pending;
+  assert.equal(w.lb.idle(), true, "idle once that ensure settles");
+  w.lb.raceAssets();
+  assert.ok(queued.length > 0, "title idle prefetches were queued");
+  assert.equal(w.lb.idle(), false, "a queued idle prefetch is not idle");
+  for (const fn of queued.splice(0)) fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(w.lb.idle(), true, "idle once those prefetches have run");
+});
+
 test("the idle lighting prefetch still makes a single attempt (pinned)", async () => {
   const w = world({
     roster: { LAZY_RACE: ["fixture-light.js"] },

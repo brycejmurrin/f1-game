@@ -498,3 +498,28 @@ test("MY TRACKS waits for the saved library and the cards follow playlist change
     assert.equal(dom.byId(p + "-play").disabled, true);
   }
 });
+
+// #13104 m2: hiding the focused shortcut hands focus to the pause menu instead of dropping it to <body>.
+test("disconnecting Spotify while the pause shortcut holds focus keeps focus inside the pause menu", () => {
+  for (const withRow of [true, false]) {
+    let connected = true, notify;
+    const SpotifyMusic = { sourceActive: () => false, connected: () => connected, status: () => ({ state: "connected" }), onChange(fn) { notify = fn; } };
+    const extra = { SpotifyMusic };
+    if (withRow) extra.Screens = { row: id => id === "pausemenu" ? { focus: "pm-resume" } : null };
+    const { dom } = boot({ soundOn: true, musicEnabled: true, extra });
+    const menu = dom.byId("pausemenu"), tray = dom.byId("pm-quick-doors");
+    menu.appendChild(dom.byId("pm-resume")); menu.appendChild(tray); tray.appendChild(dom.byId("pm-howto"));
+    menu.hidden = false;
+    notify();
+    const shortcut = dom.byId("pm-spotify");
+    assert.equal(shortcut.parentNode, tray);
+    shortcut.focus();
+    connected = false;
+    notify();
+    assert.equal(shortcut.hidden, true);
+    const active = dom.document.activeElement;
+    assert.ok(active && active !== dom.document.body && active !== shortcut, "focus moved off the hidden shortcut");
+    assert.ok(menu.contains(active), "focus stays inside #pausemenu");
+    assert.equal(active.id, withRow ? "pm-resume" : "pm-howto");
+  }
+});
