@@ -253,6 +253,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/css-zoom\.js/, ["steering-unit", "ui"], "css-zoom.test.mjs (local-rect fallback) + the UI-scale menu specs"],
   [/^js\/ui\/hud-arrange\.js/, ["steering-unit", "ui"], "hud-arrange.test.mjs (pure drag / pinch / clash maths) + the pause-card editor"],
   [/^js\/ui\/share-code\.js/, ["steering-unit", "ui"], "share-code.test.mjs — APXS/APXL/APXD + Continue lastSession"],
+  [/^js\/ui\/visual-shift-cues\.js/, ["steering-unit", "ui"], "visual-shift-cues.test.mjs — peripheral shift/kerb edge cues"],
   [/^js\/ui\/update-check\.js$/, ["service-worker", "ui"], "UpdateCheck: service-worker.test.mjs + sw-update-machine.test.mjs drive it"],
   [/^js\/ui\//, ["ui"], "DOM screens"],
   [/^js\/fx\//, ["ui"], "visual-only layers"],
@@ -309,6 +310,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/key-binds\.js/, ["steering-unit"], "key-binds.test.mjs"],
   [/^js\/ui\/onboard\.js/, ["steering-unit"], "onboard.test.mjs"],
   [/^js\/ui\/settings-export\.js/, ["steering-unit"], "settings-export.test.mjs"],
+  [/^js\/ui\/visual-shift-cues\.js$/, ["steering-unit", "ui"], "visual-shift-cues.test.mjs — rumble edge mapping, defaults and reduced motion"],
 
   // ── core and the agent surface ──────────────────────────────────────────
   [/^js\/agent\/apex-gpu-capture/, ["hooks", "agent-contract"], "Spector/webgl-lint GPU capture toggle (#2964); gpu-capture.spec.js"],
@@ -342,7 +344,8 @@ export const SPECIFIC_RULES = [
   // carsetup/tokens/select/components.css paint the same blessed screens (the
   // garage panel, the global type and colour tokens, the picker, the shared
   // .screen/.sheet/.pane primitives every menu is built from), so they ride along.
-  [/^css\/(menus|carsetup|tokens|select|components)\.css/, ["ui", "baseline"], "the menu chrome: only the blessed PNGs in menu-baseline.spec.js see it"],
+  // menu-destinations.css restyles the title's doors (its coarse-pointer rules), on the same blessed title PNGs (#13163 m1).
+  [/^css\/(menus|menu-destinations|carsetup|tokens|select|components)\.css/, ["ui", "baseline"], "the menu chrome: only the blessed PNGs in menu-baseline.spec.js see it"],
   // career.css owns #cr-left / #cr-right; phone overflow is pinned in career-hub
   // (modes), not only the generic ui screenshot group.
   [/^css\/career\.css$/, ["modes", "ui"], "career sheet: #cr-left phone overflow + hub still fit"],
@@ -392,6 +395,23 @@ export const SPECIFIC_RULES = [
   [/^\.(claude|cursor|codex)\/|^\.githooks\//, ["guards"], "agent hooks and config: the guard suites exec them"],
 ];
 export const RULES = [...ALWAYS_RULES, ...SPECIFIC_RULES];
+
+/* CI STEPS that are no `test:<group>` script: [matcher, step, why]. ci.yml's `select` job runs
+   `pick-tests --json` and starts the step's job when `steps` names it, so this list is the one router
+   for them too (tests/unit/pick-tests.test.mjs pins each route and the ci.yml wiring).
+   rtc-e2e (#13163 m3): `npm run rtc:e2e`, two Chromium pages completing a REAL RTCPeerConnection on
+   127.0.0.1. The net-unit suites run over the loopback transport (no SDP) and multiplayer-lobby.spec.js
+   swaps in a fake transport, so only this proves an offer/answer, ICE and both DataChannels open. */
+export const STEP_RULES = [
+  [/^js\/net\/|^tools\/net\/rtc-e2e[\w-]*\.mjs$|^tests\/specs\/multiplayer-lobby\.spec\.js$/, "rtc-e2e",
+   "a real WebRTC handshake between two pages: only rtc:e2e completes an RTCPeerConnection"],
+];
+/** The CI steps (STEP_RULES) `files` select: [{ step, because }], sorted by step. */
+export function pickSteps(files) {
+  const steps = new Map();
+  for (const f of files) for (const [re, step, why] of STEP_RULES) if (re.test(f) && !steps.has(step)) steps.set(step, why);
+  return [...steps].sort(([a], [b]) => a.localeCompare(b)).map(([step, because]) => ({ step, because }));
+}
 
 /** Manifest files that ONLY the two blanket rules (tiny / tooling-fast) reach:
  *  no rule names them or their directory, so an edit there is told "boot the
@@ -941,6 +961,8 @@ An unknown option prints this usage and exits 2.`;
       ...(base ? { base: `${base.ref}@${base.sha}` } : {}),
       files,
       groups: named.map((n) => ({ group: n, script: `test:${n}`, because: [...g.get(n)][0] })),
+      // CI steps outside the test:<group> scripts (STEP_RULES); ci.yml's select job reads it.
+      steps: pickSteps(files),
       specs,
       // An empty list read as "no spec needed" to a cold agent (MCP-REFINE-2026-10-30): name where the spec comes from.
       ...(specs.length || !files.length ? {} : { specsNote: `groups, not specs: the browser specs CI routes for these files: select-specs --files ${files.slice(0, 3).join(",")}${files.length > 3 ? ",…" : ""} (its floor field is the cheapest; agents never run it locally, AGENTS.md rule 5)` }),
