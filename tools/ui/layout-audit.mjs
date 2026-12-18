@@ -326,6 +326,7 @@ const PROBE = (rootSel) => {
   if (!T) throw new Error("tap-floor not installed (ensureTapFloor)");
   const floors = T.floors();
   const tapFloor = floors.comfy;
+  const softFloor = floors.smallTapsFloor ?? tapFloor;
   out.tapFloor = tapFloor;
   // Two thresholds, because they mean different things. WCAG 2.2 SC 2.5.8 (AA)
   // is 24x24 CSS px and is a CONFORMANCE floor — under it is a real defect.
@@ -333,7 +334,13 @@ const PROBE = (rootSel) => {
   // a 40px full-width circuit row with 24px of spacing around it is compliant
   // and merely below our preference. Counting both as one number had the grid
   // reporting 40 "violations" on a screen that has none.
-  out.thresholds = { smallTaps: { floor: tapFloor, slack: T.TAP_SLACK }, tinyTaps: { floor: floors.wcag, slack: T.TAP_SLACK } };
+  // smallTapsFloor is max(--tap, --tap-paint) in CSS px (#13149): tapFloor names
+  // `--tap`; thresholds.smallTaps.floor is what the soft list actually judges.
+  out.thresholds = {
+    smallTaps: { floor: softFloor, slack: T.TAP_SLACK, layoutTap: tapFloor, paintTap: floors.comfyPaint ?? tapFloor },
+    tinyTaps: { floor: floors.wcag, slack: T.TAP_SLACK },
+  };
+  const softJudge = { wcag: floors.wcag, comfy: softFloor };
   out.units = "CSS px (map metrics retain their native percent/buffer units)";
   out.tinyTaps = [];
   out.belowFold = 0;
@@ -370,7 +377,7 @@ const PROBE = (rootSel) => {
       else out.offscreen.push({ el: desc(el), box: [px(r.left), px(r.top), px(r.width), px(r.height)],
         text: (el.textContent || "").trim().slice(0, 24) });
     }
-    const judged = T.judge(m, floors);
+    const judged = T.judge(m, softJudge);
     if (judged.small) {
       const rec = { el: desc(el), w: px(m.w), h: px(m.h),
         text: (el.textContent || "").trim().slice(0, 24) };
@@ -676,6 +683,18 @@ export function geometryEmulation(vpEntry, { wantShots = false } = {}) {
 export function printedDprNote(box, emulation) {
   const dpr = box && Number.isFinite(box.dpr) ? box.dpr : emulation.emulated;
   return `dpr ${dpr} — ${emulation.why}`;
+}
+
+/** Measured-row DPR summary for apex_ui_fit (#13149). */
+export function uiFitDprFromRow(row) {
+  if (!row?.emulation) return null;
+  const emulation = { emulated: row.emulation.dpr, descriptor: row.emulation.descriptor, why: row.emulation.why };
+  return {
+    emulated: row.emulation.dpr,
+    descriptor: row.emulation.descriptor,
+    why: row.emulation.why,
+    note: printedDprNote(row.box || { dpr: row.emulation.dpr }, emulation),
+  };
 }
 
 // ------------------------------------------------------------------ the runner
