@@ -688,9 +688,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // (claim.mjs; gh-body.mjs --adopt), so neither is hand-rolled with `gh api` and denied by the classifier.
   for (const t of ["gh-body", "gh-post", "orch-cycle", "claim"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
-  const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
-  assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");
-  assert.ok(env.some((e) => e.includes("ship-pr.mjs") && e.includes("merge train")), "autoMode names ship-pr as a train request");
+  // The classifier never reads autoMode from project settings (code.claude.com/docs/en/auto-mode-config; HARNESS-SETTINGS
+  // §2b): a block here is dead config that reads as a grant. Retro R10 (#13433): it lives only in Bryce's user settings.
+  assert.equal(JSON.parse(read(".claude/settings.json")).autoMode, undefined, "no autoMode block in project settings");
   for (const t of [...perms.deny, ...(perms.ask || [])])
     assert.ok(!perms.allow.includes(t), `${t} is both allowed and gated`);
   const pre = JSON.parse(read(".claude/settings.json")).hooks.PreToolUse;
