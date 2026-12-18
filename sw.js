@@ -2118,12 +2118,14 @@ function matchFixed(req, cacheName) {
   return caches.match(req, { cacheName }).catch(() => undefined);
 }
 // Two responses carry the same bytes when their ETags match, or, with no ETag on
-// either, their Last-Modified dates do. No validator: assume changed.
+// either, their Last-Modified dates do (and their Content-Lengths, when both have
+// one: Last-Modified is only to the second). No validator: assume changed.
 function sameValidator(a, b) {
   const ea = a.headers.get("etag"), eb = b.headers.get("etag");
   if (ea || eb) return !!ea && ea === eb;
   const la = a.headers.get("last-modified"), lb = b.headers.get("last-modified");
-  return !!la && la === lb;
+  const ca = a.headers.get("content-length"), cb = b.headers.get("content-length");
+  return !!la && la === lb && (!ca || !cb || ca === cb);
 }
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.

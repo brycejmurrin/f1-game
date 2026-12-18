@@ -2012,6 +2012,15 @@ for (const [label, headers] of [["ETag", { etag: '"p1"' }], ["Last-Modified", { 
   });
 }
 
+test("the same Last-Modified with a different Content-Length is new bytes (#13722)", async () => {
+  let len = "10";
+  const { fetchPack, packPuts } = packPutHarness(() => ({ "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT", "content-length": len }));
+  await fetchPack();
+  len = "11";
+  await fetchPack();
+  assert.equal(packPuts().length, 2, "Last-Modified is only to the second");
+});
+
 test("a changed pack ETag still updates the cache (#13722)", async () => {
   let tag = '"p1"';
   const { h, fetchPack, packPuts } = packPutHarness(() => ({ etag: tag }));
