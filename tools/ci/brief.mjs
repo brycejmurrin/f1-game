@@ -314,12 +314,14 @@ export function specRows(s) {
   return [...new Set([...String(s?.task || "").matchAll(ROW_TAG_RE)].map((m) => m[1]))];
 }
 /** The context a spec's rows cost against its role's budget (#13441 B2): firstTurnK + rows × rowK (fleet-roles.json
- *  `context.rowK`) against the k its fitted STOP AT resolves to (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
+ *  `context.rowK`) against the k its fitted STOP AT resolves to, a compactStop role's fallback (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
  *  null, not judged). `fits` is how many rows one spec of this role holds; `split` the rows chunked to fit. Pure. */
 export function sizeSpec(s, ctx = contextCaps()) {
   const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
   if (!rows.length || !(rowK > 0)) return null;
-  const firstK = ctx.firstTurnK?.[role] ?? 100, stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, firstK);
+  // A compactStop role (D-091) sizes against its fallback cap: the compaction form carries no k of its own.
+  const firstK = ctx.firstTurnK?.[role] ?? 100, fit = fitStopAt(s, ctx), stopAt = fit.stopAt;
+  const budgetK = stopAtK(fit.compactStop ? fit.fallback : stopAt, firstK);
   if (budgetK == null) return null;
   const needK = firstK + rows.length * rowK, fits = Math.max(1, Math.floor((budgetK - firstK) / rowK));
   const split = [];
