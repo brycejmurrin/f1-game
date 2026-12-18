@@ -228,6 +228,18 @@ const VscDrill = (function () {
     if (typeof DrillRegistry === "undefined") return;
     DrillRegistry.define({
       id: "vsc", lesson: "vsc", kind: "sim", title: "VSC: BOX OR STAY",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "VSC: Box or Stay",
+        goal: "Call the pit stop under a Virtual Safety Car, three times: box, or stay out?",
+        steps: [
+          "Red Bull Ring, 12 laps; the AI drives.",
+          "Each round, call BOX (b) or STAY OUT (s).",
+          "NEXT ROUND (Enter) moves on.",
+          "RETRY (r) replays the rounds; QUIT (q) leaves.",
+        ],
+        scoring: "Rounds called right. A miss by under 0.5 s counts as marginal.",
+        tiers: { bronze: "1 round right", silver: "2 rounds right", gold: "All 3 rounds right" },
+      },
       setup: { laps: LAPS, flow: "gp", session: "race", track: "redbull", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, abort, begin, retry, medals: MEDALS,
     });

@@ -14,8 +14,11 @@
 //
 // It is NOT part of any npm test group, on purpose: it takes minutes on a
 // loaded box (the invite alone can take 60 s here) and it depends on the
-// machine's own network stack. Run it by hand after touching js/net/handshake.js
-// or js/net/transport.js.
+// machine's own network stack. CI runs it as the `rtc-e2e` job of ci.yml on
+// ready PRs, the train and dispatches whose diff reaches js/net/ (routed by
+// tools/ci/pick-tests.mjs STEP_RULES, #13163); a GitHub runner completes ICE on
+// host/srflx candidates. By hand: after touching js/net/handshake.js or
+// js/net/transport.js.
 //
 // It drives __apex.lobbyHost/lobbyJoin/lobbyAccept rather than clicking the
 // lobby — click actionability fights the ~25 s the handshake genuinely takes,
@@ -73,6 +76,14 @@ const b = await launchChromium({
 });
 const mk = async () => {
   const c = await b.newContext({ viewport: { width: 844, height: 390 } });
+  // GRID ON PACE ORDER (#13163). The shipped grid rule is QUALIFYING (#6564), so
+  // with the defaults lobbyStart() opens the #quali sheet and the session only
+  // starts on TO THE GRID — which nothing here presses: the first CI run sat
+  // "connected, active=false" for the whole 90 s. This harness proves the wire
+  // and the race it carries, not qualifying, so it pins the rule before boot —
+  // the same bypass __apex.race and the soak harness use. Both pages seed it, so
+  // the room's published settings agree from the first HELLO.
+  await c.addInitScript(() => { try { localStorage.setItem("apex26.raceGrid", JSON.stringify("tier")); } catch (_) {} });
   const p = await c.newPage();
   p.on("pageerror", (e) => { pageErrors.push(String(e)); log("  [pageerror]", String(e).slice(0, 160)); });
   // "load" waits for every asset (5 MB of JS + WebGL init); __apex being
@@ -185,7 +196,13 @@ while (Date.now() < deadline) {
   await new Promise((r) => setTimeout(r, 3000));
 }
 if (!ok) {
-  log(`\n*** NO SESSION after 90s ***`);
+  // Name the usual culprit: a start parked on the qualifying sheet reads exactly
+  // like a dead wire (connected, active=false) unless the screen is printed.
+  const qualiShown = await Promise.all([A, B].map((p) => p.evaluate(() => {
+    const q = document.getElementById("quali");
+    return !!(q && !q.hidden);
+  }).catch(() => null)));
+  log(`\n*** NO SESSION after 90s *** (#quali sheet shown: A=${qualiShown[0]} B=${qualiShown[1]})`);
   await shutdown();
   process.exit(1);
 }
@@ -217,7 +234,20 @@ if (!ra.cars || !rb.cars) {
 // Lights-out is armed ~2.5 s ahead by hostStart(); give the countdown time to
 // run out before expecting either car to move.
 log(`${el()} waiting out the countdown, then driving both cars…`);
-await Promise.all([A, B].map((p) => p.evaluate(() => window.__apex.setInput({ throttle: true, steer: 0 }))));
+// THE LIVE-MULTIPLAYER GATE (#10820, js/agent/apex.js netGate) refuses
+// setInput() while a VS FRIEND session is active unless window.__TEST_MODE is
+// set. Refused, it only logs and returns {ok:false}: the first CI run with a
+// session up sat at speed 0 on both peers for 24 s with nothing but a console
+// warning to say why (#13163). The flag is read per call, so it opens the gate
+// for this harness's input and nothing else; a refusal still fails loudly.
+const drive = await Promise.all([A, B].map((p) => p.evaluate(() => {
+  window.__TEST_MODE = true;
+  return window.__apex.setInput({ throttle: true, steer: 0 }) || { ok: true };
+})));
+if (drive.some((r) => r && r.ok === false)) {
+  log(`*** setInput refused: ${JSON.stringify(drive)} ***`);
+  await shutdown(); process.exit(1);
+}
 
 // Each peer's own car, and the rival as that peer sees it. Sampled REPEATEDLY,
 // because the interesting failures here are transitions — a session that comes

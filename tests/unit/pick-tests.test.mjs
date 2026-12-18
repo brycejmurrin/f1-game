@@ -9,7 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, pick, specOwners, stripSpecOwner } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, pick, pickSteps, specOwners, stripSpecOwner, STEP_RULES } from "../../tools/ci/pick-tests.mjs";
+import { parse as parseYAML } from "yaml";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -310,7 +311,7 @@ test("a spec edit selects the browser group(s) that run it; the CI selectors str
 });
 
 test("the stylesheets the blessed menu PNGs see route to baseline (incident 2026-09-16)", () => {
-  for (const f of ["css/menus.css", "css/carsetup.css", "css/tokens.css", "css/select.css", "css/components.css"]) {
+  for (const f of ["css/menus.css", "css/menu-destinations.css", "css/carsetup.css", "css/tokens.css", "css/select.css", "css/components.css"]) {
     const groups = json(f).groups.map((g) => g.group);
     assert.ok(groups.includes("baseline") && groups.includes("ui"), `${f} must pick ui + baseline, got ${groups}`);
   }
@@ -498,4 +499,39 @@ test("car-studio/ is claimed: the class models and the CAR MODEL row route to th
     assert.deepEqual(result.unclaimed, [], file);
     assert.deepEqual(result.groups.map(row => row.group).sort(), ["car", "tooling-fast", "ui"], file);
   }
+});
+
+// #13163 m3: nothing in CI completed a real RTCPeerConnection. pick-tests STEP_RULES routes a js/net/ change to the
+// rtc-e2e CI step, and ci.yml's select job reads that through `pick-tests --json` (its `steps` field).
+test("a js/net change selects the rtc-e2e CI step; ci.yml runs it from pick-tests --json", () => {
+  const steps = (...files) => json(...files).steps.map((s) => s.step);
+  assert.deepEqual(steps("js/net/transport-rtc.js"), ["rtc-e2e"], "a js/net/transport-rtc.js change selects rtc-e2e");
+  for (const f of ["js/net/handshake.js", "tools/net/rtc-e2e.mjs", "tools/net/rtc-e2e-3p.mjs", "tests/specs/multiplayer-lobby.spec.js"]) {
+    assert.deepEqual(pickSteps([f]).map((s) => s.step), ["rtc-e2e"], `${f} selects rtc-e2e`);
+  }
+  for (const f of ["js/ui/hud.js", "css/hud.css", "tools/ci/pick-tests.mjs", "docs/README.md"]) {
+    assert.deepEqual(steps(f), [], `${f} selects no CI step`);
+  }
+  assert.ok(STEP_RULES.every(([re, step, why]) => re instanceof RegExp && typeof step === "string" && why.length > 10));
+  // The workflow end: the rtcfilter step's own parser, EXECUTED on this selector's real output.
+  const wf = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+  const filter = wf.jobs.select.steps.find((st) => st.id === "rtcfilter");
+  assert.ok(filter, "select has the rtcfilter step");
+  // Ready PRs, the train and dispatches only: a draft keeps the fast tier (the job's `if:` reads this output).
+  const gates = [/!github\.event\.pull_request\.draft/, /workflow_dispatch/, /inputs\.concurrency_key != ''/];
+  assert.deepEqual(gates.filter((g) => !g.test(filter.if)), [], `rtcfilter if: skips drafts, runs on dispatch and the train: ${filter.if}`);
+  assert.match(filter.run, /node tools\/ci\/pick-tests\.mjs --json --since "\$BEFORE"/);
+  const parser = filter.run.match(/node -e '([^']+)'/);
+  assert.ok(parser, "rtcfilter parses pick-tests --json with an inline node script");
+  const decide = (...files) => execFileSync("node", ["-e", parser[1]], { input: run(...files), encoding: "utf8" });
+  assert.equal(decide("js/net/transport-rtc.js").split(" ")[0], "true", "js/net/transport-rtc.js -> rtc=true");
+  assert.equal(decide("js/ui/hud.js"), "false", "js/ui/hud.js -> rtc=false");
+  assert.equal(wf.jobs.select.outputs.rtc, "${{ steps.rtcfilter.outputs.rtc }}");
+  const job = wf.jobs["rtc-e2e"];
+  assert.ok(job, "ci.yml has the rtc-e2e job");
+  assert.equal(job.if, "${{ needs.select.outputs.rtc == 'true' }}", "the job follows the filter alone (the train runs it too)");
+  assert.ok(job.steps.some((st) => st.run === "npm run rtc:e2e"), "the job runs npm run rtc:e2e");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.scripts["rtc:e2e"], "node tools/net/rtc-e2e.mjs");
+  assert.ok(wf.jobs["ci-verdict"].needs.includes("rtc-e2e"), "a red rtc-e2e reds CI");
 });
