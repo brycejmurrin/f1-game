@@ -1253,3 +1253,20 @@ test("an invalid ttlb write warns once and still lands (#13508 m3)", () => {
   assert.equal(disk.get("apex26.ttlb.monza"), JSON.stringify({ foo: 1 }), "log-only: the invalid value still lands");
   assert.deepEqual(warns.filter((m) => m.includes("invalid save value")), ["invalid save value apex26.ttlb.monza"]);
 });
+
+// #13723: a durable write already knows the disk bytes it set; mirrorQueue must not read them back.
+test("a durable mirrored write queues its own JSON as the disk baseline, with no getItem read-back (#13723)", async () => {
+  const KEY = "apex26.career.driver.0";
+  let reads = 0;
+  class CountingDisk extends Map { get(k) { if (k === KEY) reads++; return super.get(k); } }
+  const disk = new CountingDisk();
+  const { store, idb } = loadMirrored({ disk });
+  await store.mirror.ready;
+  reads = 0;
+  const big = { money: 1, notes: "x".repeat(100000) };
+  assert.equal(store.write("career.driver.0", big).durable, true);
+  assert.equal(reads, 0, "write() + mirrorQueue read the 100 KB career value back zero times");
+  await store.mirrorFlush();
+  assert.equal(idb.rows.get(KEY), disk.get(KEY), "the mirror row matches the disk bytes");
+  assert.equal(idb.lsOk.get(KEY), true);
+});
