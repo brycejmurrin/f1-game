@@ -2139,3 +2139,48 @@ test("#13721: Jolpica retries use a 2 s base while Retry-After still wins", asyn
   assert.equal(calls, 3);
   assert.equal(err.status, 503);
 });
+
+test("#13721: Jolpica 503 backoff uses 2s then 4s when Retry-After is absent", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=30";
+  let now = 1_000_000, nextId = 0, calls = 0;
+  const timers = new Map();
+  class Clock extends Date { static now() { return now; } }
+  const flush = () => new Promise((r) => setImmediate(r));
+  async function advance(ms) {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn(); await flush();
+    }
+    now = target; await flush();
+  }
+  const context = vm.createContext({
+    Date: Clock, AbortController,
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} },
+    fetch: async () => {
+      calls++;
+      return { ok: false, status: 503, headers: { get: () => null }, text: async () => "" };
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const pending = context.__transport.request(url, 0, { cache: false }).catch((e) => e);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal([...timers.values()][0].at - now, 2000);
+  await advance(2000);
+  while ([...timers.values()].some((t) => t.at <= now + 500)) {
+    const id = [...timers].find(([, t]) => t.at <= now + 500)[0];
+    const t = timers.get(id); timers.delete(id); now = t.at; t.fn(); await flush();
+  }
+  assert.equal(calls, 2);
+  assert.equal([...timers.values()][0].at - now, 4000);
+  await advance(4000);
+  while (timers.size) { const t = [...timers.values()][0]; timers.delete([...timers.keys()][0]); now = t.at; t.fn(); await flush(); }
+  const err = await pending;
+  assert.equal(calls, 3);
+  assert.equal(err.status, 503);
+});

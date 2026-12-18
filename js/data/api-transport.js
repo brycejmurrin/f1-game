@@ -232,7 +232,11 @@ const F1Transport = (function () {
         for (const key of memCache.keys()) {
           if (!memPinned.has(key)) { memCache.delete(key); dropped = true; break; }
         }
-        if (!dropped) memCache.delete(memCache.keys().next().value);
+        if (!dropped) {
+          const victim = memCache.keys().next().value;
+          memCache.delete(victim);
+          memPinned.delete(victim);
+        }
       }
     }
 
@@ -272,7 +276,9 @@ const F1Transport = (function () {
       memPinned.add(url);
       memCache.set(url, cacheEntry(data, exp));
       trimMemCache();
-      try { effects.remove(CACHE_PREFIX + url); } catch (e) { /* no storage */ }
+      const key = CACHE_PREFIX + url;
+      noteDiskRemove(key);
+      try { effects.remove(key); } catch (e) { /* no storage */ }
     }
 
     function writeCache(url, data, memoryOnly, exp) {
