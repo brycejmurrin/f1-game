@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import {
   scopeOf, actFor, planRows, newestMark, syncMatrix, syncOutcome, conflictPaths, checkSynced, commentBody,
-  summaryLine, parseArgs, LABEL, MARK, AUTO_SYNC_NAME, MAX_SYNCS, MAX_SYNC_COMMITS,
+  summaryLine, parseArgs, resolvePlanPath, LABEL, MARK, AUTO_SYNC_NAME, MAX_SYNCS, MAX_SYNC_COMMITS,
 } from "../../tools/ci/auto-sync.mjs";
 
 const NOW = Date.parse("2026-12-17T20:00:00Z");
@@ -151,4 +151,16 @@ test("auto-sync.yml: PR code runs only in a read-only job with no secret; only a
     assert.equal(co.with["persist-credentials"], false);
   }
   assert.ok(!/\$\{\{\s*(matrix|inputs|github\.event)[^}]*\}\}/.test(wf.jobs.sync.steps.map((s) => s.run || "").join("\n")), "no expression in a run: line");
+});
+
+test("act: a zero-sync run's flattened plan.json is found (#13516)", () => {
+  const nested = "artifacts/auto-sync-in/auto-sync-plan/plan.json", flat = path.join("artifacts/auto-sync-in", "plan.json");
+  assert.equal(resolvePlanPath(nested, (f) => f === nested), nested, "the nested plan wins when present");
+  assert.equal(resolvePlanPath(nested, (f) => f === flat), flat, "a lone artifact extracted into path itself");
+  assert.equal(resolvePlanPath(nested, () => false), nested, "neither: the read names the asked path");
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "auto-sync-")), plan = path.join(dir, "plan.json");
+  try {
+    fs.writeFileSync(plan, JSON.stringify({ tip: "c".repeat(40), dryRun: true, rows: [] }));
+    assert.equal(resolvePlanPath(path.join(dir, "auto-sync-plan", "plan.json")), plan);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
