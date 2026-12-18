@@ -1,0 +1,15 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": -3
+    },
+    "js/game.js": {
+      "codeLines": 2,
+      "lines": 3
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 794,
+    "typeofGuards": 4
+  }
+}

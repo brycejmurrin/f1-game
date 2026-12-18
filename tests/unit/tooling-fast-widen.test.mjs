@@ -337,3 +337,12 @@ test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing els
   const doc = fs.readFileSync(path.join(ROOT, "docs/TESTING.md"), "utf8");
   assert.match(doc, /^### Mutation audits/m, "the recipe the usage line points to exists");
 });
+
+test("retro R10 A5: a tests/data file only a tools/ reader names selects that reader's tests, not the floor", () => {
+  // tools/check/tolerance-diff.mjs is the one reader of tolerance-exceptions.json; no test names the file itself.
+  const TD = "tests/data/";
+  const r = selectToolingFastChanged([`${TD}tolerance-exceptions.json`]);
+  assert.notEqual(r.reason, "tests-data-unpinned", "no longer the whole floor");
+  assert.ok(r.files.includes(`${U}tolerance-diff.test.mjs`), "the reader's own test runs");
+  assert.ok(r.files.length < 60, `a narrow selection, got ${r.files.length}`);
+});
