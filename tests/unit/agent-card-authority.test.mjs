@@ -41,6 +41,7 @@ const PIN = {
   "Explore.md": { Bash: READONLY },
   "ci-red-triage.md": { Bash: READONLY },
   "code-hunter.md": { Bash: READONLY },
+  "conflict-resolver.md": {},
   "deploy-research.md": { Bash: READONLY },
   "finding-verifier.md": { Bash: READONLY },
   "gardener.md": { Bash: READONLY },
