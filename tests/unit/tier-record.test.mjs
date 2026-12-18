@@ -121,6 +121,54 @@ test("tiersProbe(): a TLX stub reports what each surface says, a throwing read i
   assert.deepEqual(bad.map((b) => b.split(" ")[1]).sort(), ["envAll", "ssgi"], bad.join("\n"));
 });
 
+// Every guarded read, thrown in turn (and the two absent-surface cases): each feature read from it is null with a
+// reason, never false (census-verdict tierGate fails `on && ran === false`). CINEMA on so dof / motionBlur / ss2x read.
+test("tiersProbe(): each guarded read that throws or is absent leaves every dependent feature null with its reason", () => {
+  const boom = () => { throw new Error("boom"); };
+  const base = () => {
+    const tlx = { postState: () => ({ on: true, blocks: { ssao: true, shafts: true, ssr: true }, aa: { traa: true, taa: true, hdrPeak: 2 },
+      hi: { ran: { aoHi: 2, rays: 1, gi: true, ssrHi: true, dof: true, mblur: true } } }),
+    sky: { atmo: true }, lit: { detail: { matDetail: true, envAll: true }, carSurf: true } };
+    const GLX = { isMobile: false, mirrorMax: [2048, 1024], maxRenderScale: () => 2, __tlx: tlx,
+      shadowX: { state: () => ({ csm: { on: true, builds: [1] }, lampX: { on: true, slots: [{ builds: 1 }] } }) } };
+    return { GLX, devicePixelRatio: 1, matchMedia: () => ({ matches: true }), LightBudget: { hiBuilt: () => true },
+      Assets: { state: () => ({ uploaded: true, tier: "hd" }) }, LiveryTex: { liveryHiUsed: () => true },
+      CarDraw: { instance: () => ({ carDetailUsed: { player: 2, hero: true } }) } };
+  };
+  const POST = ["ssaoHi", "gtao", "raysHi", "ssrHi", "ssgi", "dof", "motionBlur", "traa", "hdrOut"];
+  const cases = [
+    ["LiveryTex.liveryHiUsed", (s) => { s.LiveryTex.liveryHiUsed = boom; }, ["liveryHi"]],
+    ["Assets.state", (s) => { s.Assets.state = boom; }, ["packHd"]],
+    ["CarDraw.instance", (s) => { s.CarDraw.instance = boom; }, ["meshHi", "heroCar"]],
+    ["tlx.postState", (s) => { s.GLX.__tlx.postState = boom; }, POST],
+    ["tlx.postState absent", (s) => { s.GLX.__tlx.postState = () => null; }, POST, /no post-chain state/],
+    ["no post chain built", (s) => { s.GLX.__tlx.postState = () => ({ on: false, hdr: false, blocks: {}, targets: [0, 0] }); }, POST, /no post chain built/],
+    ["matchMedia", (s) => { s.matchMedia = boom; }, ["hdrOut"]],
+    ["glx.maxRenderScale", (s) => { s.GLX.maxRenderScale = boom; }, ["superSample", "ss2x"]],
+    ["glx.mirrorMax", (s) => { Object.defineProperty(s.GLX, "mirrorMax", { get: boom }); }, ["mirrorHi"]],
+    ["glx.shadowX.state", (s) => { s.GLX.shadowX.state = boom; }, ["csm", "lampShadows"]],
+    ["glx.shadowX.state shapeless", (s) => { s.GLX.shadowX.state = () => ({}); }, ["csm", "lampShadows"], /^read threw: /],
+    ["glx.shadowX null", (s) => { s.GLX.shadowX = null; }, ["csm", "lampShadows"], /no shadow system/],
+    ["LightBudget.hiBuilt", (s) => { s.LightBudget.hiBuilt = boom; }, ["lightsHi"]],
+    ["tlx.sky", (s) => { Object.defineProperty(s.GLX.__tlx, "sky", { get: boom }); }, ["skyAtmo"]],
+    ["tlx.lit", (s) => { Object.defineProperty(s.GLX.__tlx, "lit", { get: boom }); }, ["matDetail", "envAll", "carSurf"]],
+  ];
+  const tiers = (sandbox) => { const ctx = page(2, { sandbox }); ctx.GfxQuality.setCinema(true); return vm.runInContext("GfxDebug.tiers()", ctx); };
+  const clean = tiers(base());
+  for (const [read, , deps] of cases)
+    for (const n of deps) assert.equal(clean.features[n].ran, true, `${read} → ${n}: the clean stub reads ran (so a null below is the fault's)`);
+  for (const [read, breakIt, deps, why = /^read threw: boom$/] of cases) {
+    const sb = base(); breakIt(sb);
+    const rec = tiers(sb);
+    for (const n of deps) {
+      assert.equal(rec.features[n].ran, null, `${read} → ${n}: null, not ${rec.features[n].ran}`);
+      assert.match(rec.features[n].why, why, `${read} → ${n}: names why`);
+    }
+    for (const n of Object.keys(rec.features).filter((k) => !deps.includes(k)))
+      assert.equal(rec.features[n].ran, clean.features[n].ran, `${read} leaves ${n} as the clean read`);
+  }
+});
+
 // ── The producers tiersProbe() reads, run for real (no GPU: three r187 on the fake WebGL2 where a factory needs
 // a renderer, a stub THREE for the post chain's CPU side) and fed to the real GfxDebug.tiers(). ──
 installThreeGlobals();

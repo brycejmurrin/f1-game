@@ -1,5 +1,32 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
+
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).
+`(tree) eagerCodeBytes` 4119967 → **4120147** (+180). Deliberate raise past the absorb: Object.freeze paths in `dev-flags.js`, `mat4.js`, and shipped check in `i18n.js` (#13511).
+Fragment: `ratchets.d/cursor--freeze-devflags-v3-i18n-ba00.json`.
+## 2026-12-18 — PR #13563 (cursor/xr-13505-hunt-447e): #13505 m1/m2 unit regressions
+
+`(tree) assertPins` 8895 → **8896** (+1). Deliberate raise past the absorb: stale XR attach regression in `xr-frame-loop-cancel.test.mjs`.
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: VR pref save-failure regression in `xr-opts.test.mjs`.
+`(tree) eagerCodeBytes` 4119967 → **4120214** (+247). Deliberate raise past the absorb: session-scoped XR detach in `tlx-xr.js` / wiring for #13505 m1.
+Fragment: `ratchets.d/cursor--xr-13505-hunt-447e.json`.
+
+## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
+
+`css/data.css lines` 1686 → **1719** (+33). Deliberate raise past the absorb: nested `#13412` portrait rules that compact the session picker, hide pit-duel chrome, sticky-pin replay actions, and tighten drive/watch cards on the race tab only.
+`(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: one layout pin asserting the race-tab portrait block keeps sticky replay actions and hides pit-duel.
+`(tree) assertPinsAll` 11512 → **11513** (+1). Deliberate raise past the absorb: same `#13412` `data-hub-layout` pin.
+Fragment: `ratchets.d/cursor--data-hub-watch-drive-portrait-080c.json`.
+## 2026-12-18 — PR #<n> (cursor/cursor-agent-overrides-60d3): PR1 #13524 mirror contract + path-index tests in cursor-agents.test.mjs
+
+`(tree) assertPins` 8887 → **8893** (+6). Deliberate raise past the absorb: two tests in `cursor-agents.test.mjs` pin the five `.cursor/agents/` Composer 2.5 overrides against `.claude/agents/` and `path-index.mdc` `alwaysApply: true`.
+`(tree) assertPinsAll` 11522 → **11528** (+6). Deliberate raise past the absorb: the same `#13524` PR1 mirror contract suite.
+Fragment: `ratchets.d/cursor--cursor-agent-overrides-60d3.json`.
+## 2026-12-18 — PR #13545 (cursor/bitmap-decode-log-guard-3770): bitmap-decode-client Log.warn on worker failure (#13504)
+
+`(tree) eagerCodeBytes` 4119143 → **4119470** (+327). Deliberate raise past the absorb: `bitmap-decode-client.js` logs worker error, onerror, and timeout via `Log.warn` once per worker; unit cases for the guard and `onmessageerror` in the OWNED tests.
+Fragment: `ratchets.d/cursor--bitmap-decode-log-guard-3770.json`.
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
@@ -4636,6 +4663,12 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
 
+## 2026-12-18 — PR #13542 (cursor/lazy-bundles-swallow-errors-7207): #13510 lazy-bundles swallowed-error logs and apply/BridgeLink catch
+
+`(tree) assertPins` 8884 → **8885** (+1). Deliberate raise past the absorb: two VM behaviour tests in `tests/unit/lazy-bundles-load-memos.test.mjs` for `applyLightTuneIfReady` throws and BridgeLink door `.catch` (#13510 m1/m2).
+`(tree) assertPinsAll` 11517 → **11518** (+1). The same tests' warn/text/unhandled-rejection assertions.
+`(tree) eagerCodeBytes` 4119143 → **4119610** (+467). Error logging on lighting/garage/saves load rejects; `try/catch` around `applyLightTuneIfReady`; BridgeLink door `.catch` in `js/core/lazy-bundles.js`.
+Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
 ## 2026-12-17 — PR #13512 (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
 
 `css/overlays.css lines` 2047 → **2056** (+9). Deliberate raise past the absorb: compact `#pm-race-context::before` PAUSED label and comment on the phone pause card (#13411).

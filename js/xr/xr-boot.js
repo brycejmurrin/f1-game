@@ -218,8 +218,8 @@ const XrBoot = (function () {
         }
         return api.gfx.attachXrSession(session);
       },
-      detachSession: () => {
-        if (api.gfx && typeof api.gfx.detachXrSession === "function") api.gfx.detachXrSession();
+      detachSession: (session) => {
+        if (api.gfx && typeof api.gfx.detachXrSession === "function") api.gfx.detachXrSession(session);
       },
       onStart: () => {
         _loopByXr = true;

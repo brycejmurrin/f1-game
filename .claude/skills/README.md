@@ -46,6 +46,9 @@ Descriptions route; this table is a pointer, not a second router. Rules for addi
 | **race-incidents-control** | debris, flags, VSC, safety car, retirements |
 | **race-weekend** | tyres, pit stops, strategy HUD, AI pit calls, quali, weather, sporting rules |
 | **renderer-debug** | a wrong or black canvas on TLX/GLX/WGX |
+| **ratchet-triage** | a ratchet RAISED/OVER line, `ratchets=FAIL`, or merge-gate ratchet row |
+| **pr-ship-debug** | open-pr / gh-body / ready-gate / ship-pr stuck on a Cursor PR |
+| **cursor-subagent-play** | Cursor subagent threshold, child brief paste, VERIFIED_PATHS |
 | **round** | `round <N> <target>`: N parallel read-only children over named slices, one verified ranked list, then the fix |
 | **run-f1-game** | run the game locally and drive it like a player: serve, menu-to-race REPL driver, screenshots |
 | **runtime-hunt** | a full session hunting bugs by RUNNING the game: perf/leak loops or scripted play, ranked findings filed as an issue |

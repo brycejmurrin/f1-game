@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, restoreBus, main, ALL_KINDS_SINCE,
+  compactionCountFromBlock, compactionCountFromEvents, compactionsLabel,
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
@@ -100,7 +101,7 @@ test("main --offline writes every file a routine prompt reads, in one command", 
     for (const p of ORCH_WRITES.slice(0, 5)) assert.ok(fs.existsSync(path.join(out, path.basename(p))), p);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "sessions.json"), "utf8")).map((r) => r.id), ["session_live"]);
     assert.equal(JSON.parse(fs.readFileSync(path.join(out, "state.json"), "utf8")).orchestrator, "session_017BBBBBBB");
-    assert.ok(/^= orch-restore: .*2 needs, 2 routine/.test(logs.at(-1)), logs.at(-1));
+    assert.ok(/^= orch-restore: .*compactions unknown, 2 needs, 2 routine/.test(logs.at(-1)), logs.at(-1));
     assert.equal(main(["--bogus"], { warn: () => {} }), 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -324,6 +325,39 @@ test("main: --board without a value exits 2 and does not spawn pr-board (#13085 
   });
   assert.equal(code, 2);
   assert.equal(boardSpawned, false);
+});
+
+test("#13460: compactions label reads the block line, events, or no block", () => {
+  assert.equal(compactionCountFromBlock("```orchestrator\nsession: s\ncompactions: 2\n```"), 2);
+  assert.equal(compactionCountFromBlock("triggers: none\n"), null);
+  const events = [{ other: { type: "compaction" } }, { user: {} }, { other: { type: "compaction" } }];
+  assert.equal(compactionCountFromEvents(events), 2);
+  const compactBlock = block("session_017COMPACT", "2026-12-18T10:00:00Z", "trig_01Aaaa").replace("\nat:", "\ncompactions: 2\nat:");
+  const compactBoard = [
+    c(1, "2026-12-18T10:00:00Z", "## Living playbook (test)\n"),
+    c(50, "2026-12-18T10:00:00Z", compactBlock),
+  ];
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "orch-compactions-"));
+  try {
+    const board = path.join(dir, "board.json");
+    const needs = path.join(dir, "needs.json");
+    fs.writeFileSync(board, JSON.stringify(compactBoard));
+    fs.writeFileSync(needs, JSON.stringify([NEEDS[1]]));
+    const empty = path.join(dir, "empty.json");
+    fs.writeFileSync(empty, "[]");
+    const out = path.join(dir, "orch");
+    const logs = [];
+    assert.equal(main(["--dir", out, "--offline", board, needs, "--bus", empty, "--no-board"], { log: (l) => logs.push(l), warn: () => {}, get: () => { throw new Error("offline"); } }), 0);
+    assert.ok(logs.some((l) => l.includes("compactions 2")), logs.join("\n"));
+    const state = JSON.parse(fs.readFileSync(path.join(out, "state.json"), "utf8"));
+    assert.deepEqual(state.compactions, { session: "session_017COMPACT", count: 2 });
+    const noBlock = [];
+    const logs2 = [];
+    main(["--dir", path.join(dir, "orch2"), "--no-board", "--offline", empty, empty, "--bus", empty],
+      { log: (l) => logs2.push(l), warn: () => {}, get: () => { throw new Error("offline"); }, env: { APEX_ROLE: "worker" } });
+    assert.ok(logs2.some((l) => l.includes("compactions 0 (no block)")), logs2.join("\n"));
+    assert.equal(compactionsLabel({ rot: newestRotation(BOARD), state: {} }), "compactions unknown");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("orch-restore main --host codex: the bus reader is the Board's Codex block; --needs-only prints NEEDS rows", () => {

@@ -89,7 +89,9 @@ const XRPlan = (function () {
     // Armed + VR capable from here.
     if (latch) {
       reasons.push("session latch apex26.xrFallback=webgl2");
-      fallbacks.push({ from: "webgpu", to: "webgl2", reason: "xrFallback latch" });
+      if (wantBackend === "webgpu") {
+        fallbacks.push({ from: "webgpu", to: "webgl2", reason: "xrFallback latch" });
+      }
       return webgl2Armed(reasons, fallbacks);
     }
 
