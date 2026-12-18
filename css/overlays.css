@@ -2044,16 +2044,6 @@ body[data-density="compact"] #ceremony-podium .sheet-foot { margin-top: calc(var
   :root[data-tl-edit] #tl-handle::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 }
 
-} /* @layer components */
-
-/* 12 PAINTED px DOOR FLOOR (#6434 row 5): RESTART / SETTINGS / QUIT inherit 16 px, 11.2 painted at UI SIZE 70. In
-   `base`, so it is only the DEFAULT: it beats the reset's `font: inherit` but loses to every component rule
-   (#pm-resume's --fs-5, dialogs.css). In `overlays` it shrank RESUME on desktop (pr-reviewer, PR #6468).
-   max() leaves UI SIZE 75 % and up as it was; --fs-floor is 12 / --ui-scale. */
-@layer base {
-  #pausemenu .sheet-body > button { font-size: max(1em, var(--fs-floor)); }
-}
-
 /* Visual shift / haptic edge cues (#13571): peripheral flashes, never intercept touch. */
 #visual-shift-cues {
   position: fixed; inset: 0; z-index: 9; pointer-events: none;
@@ -2081,3 +2071,13 @@ body[data-density="compact"] #ceremony-podium .sheet-foot { margin-top: calc(var
 @keyframes vsc-upshift { from { opacity: 1; } to { opacity: 0; } }
 @keyframes vsc-thump { 0% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes vsc-shift { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
+
+} /* @layer components */
+
+/* 12 PAINTED px DOOR FLOOR (#6434 row 5): RESTART / SETTINGS / QUIT inherit 16 px, 11.2 painted at UI SIZE 70. In
+   `base`, so it is only the DEFAULT: it beats the reset's `font: inherit` but loses to every component rule
+   (#pm-resume's --fs-5, dialogs.css). In `overlays` it shrank RESUME on desktop (pr-reviewer, PR #6468).
+   max() leaves UI SIZE 75 % and up as it was; --fs-floor is 12 / --ui-scale. */
+@layer base {
+  #pausemenu .sheet-body > button { font-size: max(1em, var(--fs-floor)); }
+}
