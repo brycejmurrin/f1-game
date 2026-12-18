@@ -29,10 +29,11 @@ function load() {
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/career/regulations.js", "js/career/career-planning.js"])
+                   "js/car/parts.js", "js/career/regulations.js", "js/career/career-planning.js",
+                   "js/career/regulation-briefing.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const grab = (n) => vm.runInContext(n, ctx);
-  return { Parts: grab("Parts"), Teams: grab("Teams"), Regulations: grab("Regulations"), Planning: grab("CareerPlanning") };
+  return { Parts: grab("Parts"), Teams: grab("Teams"), Regulations: grab("Regulations"), Planning: grab("CareerPlanning"), B: grab("RegulationBriefing") };
 }
 
 test("bannedIds does not cache an empty set before Parts is available", () => {
@@ -277,4 +278,109 @@ test("#12894 R2: a ban on one category's option id leaves the same id in another
   const legal = Regulations.legalityFor(era.id);
   assert.equal(legal(susp), false);
   assert.equal(legal(brakes), true, "the Parts predicate keeps brakes sport legal");
+});
+
+// ── #13578: the REGULATION CHANGE briefing and the PRE-SEASON TEST comparison ──
+// VM values carry the VM realm's prototypes; deepEqual compares them as plain data.
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("bannedClasses lists exactly the era's banned ids, grouped by its categories", () => {
+  const { Regulations, B } = load();
+  assert.deepEqual(plain(B.bannedClasses("open")), [], "the open era bans nothing");
+  for (const era of Regulations.ERAS.filter((e) => e.cats.length)) {
+    const rows = B.bannedClasses(era.id);
+    assert.deepEqual(plain(rows.map((r) => r.cat).sort()), plain(era.cats.slice().sort()), era.id + " categories");
+    const keys = rows.flatMap((r) => r.options.map((o) => Regulations.banKey(r.cat, o.id)));
+    assert.deepEqual(plain(keys.sort()), [...Regulations.bannedIds(era.id)].sort(), era.id + " ids");
+    for (const r of rows) {
+      assert.ok(r.label, "category label");
+      for (const o of r.options) assert.ok(o.cost > 0 && o.label, "a banned option is paid and named");
+    }
+  }
+});
+
+test("shelvedParts finds owned banned parts only, and flags the fitted one", () => {
+  const { Parts, Regulations, B } = load();
+  const [key] = [...Regulations.bannedIds("powertrain")];
+  const [catId, optId] = key.split(":");
+  const opt = Parts.CATALOG.find((c) => c.id === catId).options.find((o) => o.id === optId);
+  const legalCat = Parts.CATALOG.find((c) => c.id === "aero");
+  const legalPaid = legalCat.options.find((o) => o.cost > 0);
+  const owned = [Parts.ownId(opt), Parts.ownId(legalPaid)];
+  const shelved = B.shelvedParts(owned, { [catId]: optId }, "powertrain");
+  assert.equal(shelved.length, 1, "only the banned owned part");
+  assert.equal(shelved[0].cat, catId);
+  assert.equal(shelved[0].id, optId);
+  assert.equal(shelved[0].fitted, true);
+  assert.equal(B.shelvedParts(owned, {}, "powertrain")[0].fitted, false, "owned but not fitted");
+  assert.deepEqual(plain(B.shelvedParts(owned, {}, "open")), [], "nothing is shelved in the open era");
+  assert.deepEqual(plain(B.shelvedParts([], {}, "powertrain")), [], "nothing owned, nothing shelved");
+});
+
+test("paceChanges: a ban never speeds a build up, and restores the live ruleset", () => {
+  const { Parts, Teams, Regulations, B } = load();
+  const liveFn = Regulations.legalityFor("aero");
+  Parts.setLegality(liveFn, "aero");
+  const career = { team: "none", fitted: {}, aiParts: {} };
+  const rows = B.teamRows(career, Teams.LIST.slice(0, 6));
+  const out = B.paceChanges(rows, "open", "powertrain");
+  assert.equal(out.length, rows.length);
+  for (const r of out) {
+    assert.ok(r.after <= r.before + 1e-12, r.id + " cannot gain parts pace from a ban");
+    assert.ok(r.pct <= 0, r.id + " pct");
+    assert.ok(r.rankBefore >= 1 && r.rankAfter >= 1);
+  }
+  assert.ok(out.some((r) => r.pct < 0), "the powertrain freeze costs somebody");
+  for (let i = 1; i < out.length; i++) assert.ok(out[i - 1].pct >= out[i].pct, "sorted best change first");
+  assert.throws(() => B.paceChanges([{ id: "x", team: Teams.LIST[0], setup: null, get name() { throw new Error("boom"); } }], "open", "aero"));
+  assert.equal(Parts.legality(), liveFn, "the live predicate is put back");
+  assert.equal(Parts.legalityKey(), "aero");
+  const same = B.paceChanges(rows, "open", "open");
+  for (const r of same) assert.equal(r.pct, 0, "no rule change, no pace change");
+});
+
+test("teamRows restores an AI bag's shelved steps and uses the player's fitted set", () => {
+  const { Teams, B } = load();
+  const [a, b] = Teams.LIST;
+  const career = { team: a.id, fitted: { engine: "x" },
+    aiParts: { [b.id]: { owned: [], fitted: { engine: "legal" }, shelved: { engine: "banned" } } } };
+  const rows = B.teamRows(career, [a, b]);
+  assert.equal(rows[0].player, true);
+  assert.equal(rows[0].setup.engine, "x");
+  assert.equal(rows[1].setup.engine, "banned", "last era's build had the shelved step fitted");
+});
+
+test("briefing only appears on the winter that enters a restricted era", () => {
+  const { Regulations, Teams, B } = load();
+  const era = Regulations.eraFor(4);
+  const career = { team: Teams.LIST[0].id, fitted: {}, owned: [], aiParts: {}, winterReport: { eraChanged: true } };
+  const sheet = B.briefing({ career, era, seasonsElapsed: 4, teams: Teams.LIST });
+  assert.equal(sheet.era.id, era.id);
+  assert.equal(sheet.prev.id, "open");
+  assert.ok(sheet.banned.length && sheet.teams.length === Teams.LIST.length);
+  assert.equal(B.briefing({ career: { ...career, winterReport: { eraChanged: false } }, era, seasonsElapsed: 5, teams: Teams.LIST }), null);
+  assert.equal(B.briefing({ career, era: Regulations.eraFor(0), seasonsElapsed: 0, teams: Teams.LIST }), null);
+  assert.equal(B.briefing({ career: { ...career, season: { round: 1 } }, era, seasonsElapsed: 4, teams: Teams.LIST }), null,
+    "winterReport outlives the winter: once the season starts the sheet is gone");
+  assert.equal(B.briefing({ career: { ...career, results: [{ r: 0 }] }, era, seasonsElapsed: 4, teams: Teams.LIST }), null);
+});
+
+test("pre-season comparison: last year's best at the test circuit vs the new-era lap", () => {
+  const { B } = load();
+  const career = { year: 2031 };
+  assert.equal(B.noteBest(career, "monza", 2030, 82.5), true);
+  assert.equal(B.noteBest(career, "monza", 2030, 83.1), false, "a slower lap keeps the best");
+  assert.equal(B.noteBest(career, "monza", 2030, 81.9), true);
+  assert.equal(B.noteBest(career, "monza", 2028, 70), true);
+  assert.equal(B.noteBest(career, "monza", 2031, 84), true);
+  assert.equal(career.bests.monza[2028], undefined, "only the last two years are kept");
+  assert.equal(B.lastYearBest(career, "monza"), 81.9);
+  assert.equal(B.lastYearBest(career, "spa"), null);
+  const pick = B.testTrack(career, [{ id: "bahrain", name: "Bahrain" }, { id: "monza", name: "Monza" }]);
+  assert.deepEqual(plain(pick), { id: "monza", name: "Monza", last: 81.9 }, "prefers a circuit with a reference");
+  assert.equal(B.testTrack({ year: 2031 }, [{ id: "bahrain" }]).id, "bahrain", "else the opener");
+  assert.deepEqual(plain(B.compare(81.9, 82.4)), { last: 81.9, now: 82.4, delta: 0.5, verdict: "slower" });
+  assert.equal(B.compare(81.9, 81.4).verdict, "faster");
+  assert.equal(B.compare(null, 81.4).verdict, "no-reference");
+  assert.equal(B.compare(81.9, NaN).verdict, "no-lap");
 });

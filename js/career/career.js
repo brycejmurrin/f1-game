@@ -1378,6 +1378,9 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
                         double: dbl, clean: cleanRun,
                         craft: Math.round(craft * 100) / 100 });
   career.obj = null;          // the next round draws its own brief on demand
+  // The PRE-SEASON TEST's reference (#13578): this circuit's best lap, per year.
+  const ranAt = calendarOf(career)[raced];
+  if (ranAt && typeof RegulationBriefing !== "undefined") RegulationBriefing.noteBest(career, ranAt.id, career.year, player.best);
   const closedSponsor = sponsorAt(raced);
   const sponsorVerdict = closedSponsor && raced === closedSponsor.end ? { met: closedSponsor.met, label: closedSponsor.label, reason: closedSponsor.met ? "Target met" : "Target missed", pay: closedSponsor.met ? closedSponsor.pay : 0 } : null;
   const sponsorPay = settleSponsor();

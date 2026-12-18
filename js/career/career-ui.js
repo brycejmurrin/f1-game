@@ -1172,6 +1172,22 @@ function create(G) {
     });
 
     const st = Career.state(), stEra = st && st.era;
+    const brief = typeof RegulationBriefing !== "undefined" && RegulationBriefing.briefing({ career: c, era: Career.era(),
+      seasonsElapsed: Career.seasonsElapsed(), teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === c.team) });
+    if (brief) {   // #13578: the winter that enters a restricted era, until round 1 is raced
+      body.appendChild(head("REGULATION CHANGE · " + brief.era.name));
+      const rg = el("div", "cr-card cr-regs");
+      rg.appendChild(el("div", "cg-p", brief.era.blurb + (brief.prev ? " Replaces " + brief.prev.name + "." : "")));
+      for (const b of brief.banned) rg.appendChild(row("Banned · " + b.label, b.options.map((o) => o.label).join(", ")));
+      rg.appendChild(row("Your parts shelved", brief.shelved.length ? brief.shelved.map((p) => p.label + (p.fitted ? " (fitted)" : "")).join(", ") : "None"));
+      if (brief.shelved.length) rg.appendChild(el("div", "cg-p", "Shelved, not lost: they come back when the era lapses."));
+      const pct = (n) => (n > 0 ? "+" : "") + n.toFixed(1) + "%";
+      for (const t of brief.teams) rg.appendChild(row(t.name + (t.player ? " · YOU" : ""), "Est. pace " + pct(t.pct) + " · parts order " + t.rankBefore + " → " + t.rankAfter));
+      rg.appendChild(el("div", "cg-p", "Estimates compare each team's parts under last era's rules and this era's; development and drivers are not included."));
+      const tt = RegulationBriefing.testTrack(c, Career.calendar()), fmt = (t) => (typeof Dom !== "undefined" && Dom.fmtLap ? Dom.fmtLap(t) : t.toFixed(3));
+      if (tt) rg.appendChild(row("Pre-season test · " + tt.name, tt.last ? "Last year's best " + fmt(tt.last) : "No lap here last year"));
+      body.appendChild(rg);
+    }
     if (stEra && stEra.cats.length) {
       body.appendChild(head("REGULATIONS"));
       const rg = el("div", "cr-card");

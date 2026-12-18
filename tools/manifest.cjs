@@ -1513,6 +1513,7 @@ const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/car
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
+  "js/career/regulation-briefing.js", // RegulationBriefing: the REGULATION CHANGE sheet data and pre-season test bests (#13578)
   "js/career/ai-dev.js",
   "js/career/experience.js",
   "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
