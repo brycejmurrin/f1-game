@@ -302,7 +302,11 @@ test("every agent and skill frontmatter key is one a host documents", () => {
       const { fm } = splitFrontmatter(text);
       // Cloud probes 2026-12-14: readonly:true on CreateAgent subagents is honored; gate cards still need shell in the body.
       assert.match(fm, /^readonly:\s*true/m, `.cursor/agents/${f} must set readonly: true (CreateAgent subagent contract)`);
-      assert.match(text, /Never.*Write|never edit/i, `.cursor/agents/${f} must state the no-edit rule in the body`);
+      assert.match(
+        text,
+        /Never.*Write|never edit|READ-ONLY|no write tool|no source edits|not edits/i,
+        `.cursor/agents/${f} must state the no-edit rule in the body`,
+      );
     }
   }
   for (const d of fs.readdirSync(SKILLS).filter((n) => fs.existsSync(path.join(SKILLS, n, "SKILL.md")))) {

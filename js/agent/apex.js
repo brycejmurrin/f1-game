@@ -262,10 +262,11 @@ const api = {
     if (!G.player || !G.track || !finiteOrNil(frac) || !finiteOrNil(lateral)) return false;   // refuse BEFORE the shove/lights/freeze: jump()'s own check came too late (#10714)
     G.agentCtl.park(1);   // clears any sky override so the normal chase cam resumes, enters race, raceT >= 1
     if (G.loadingScreen && G.loadingScreen.lowerWaitPlate) G.loadingScreen.lowerWaitPlate();
-    resetStartLights(true);
-    G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
+    resetStartLights(true); G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
     parkOthers((c) => c.isPlayer, 600, true);
     const r = api.jump(frac, 0, lateral !== undefined ? lateral : 0);
+    // At rest: countdown coast frames left axEstSm -3.39 / axFrac 0.1 on a stopped car (tip sweep 50249801697).
+    Object.assign(G.player, { axEstSm: 0, axFrac: 0, axFracF: 0, axFracR: 0 });
     G.agentCtl.freeze(true);   // hold the scene still for a deterministic screenshot
     return r;
   },
@@ -281,8 +282,7 @@ const api = {
       smp.p[2] + smp.t[2] * 20,
     ];
     G.agentCtl.setSkyOverride({ eye: e, tgt: t, fov: 78 });
-    // snap immediately so the very first rendered frame is correct
-    G.camEye[0] = e[0]; G.camEye[1] = e[1]; G.camEye[2] = e[2];
+    G.camEye[0] = e[0]; G.camEye[1] = e[1]; G.camEye[2] = e[2];   // snap now: the first frame is correct
     G.camTgt[0] = t[0]; G.camTgt[1] = t[1]; G.camTgt[2] = t[2];
     G.camFov = 75;
     return r;
