@@ -48,7 +48,8 @@ test("gh-body --print dumps the body and writes nothing; --pritn names --print",
 
 test("pick-tests --changed is an accepted no-op; a typo still exits 2 with did-you-mean", () => {
   assert.doesNotThrow(() => validateSelectionArgs(["--changed"]));
-  const ok = cli("tools/ci/pick-tests.mjs", ["--changed", "--json"]);
+  // Pin one path so this never walks a train-sized merge diff (nodeRun caps at 10 s).
+  const ok = cli("tools/ci/pick-tests.mjs", ["--changed", "--json", "tools/ci/pick-tests.mjs"]);
   assert.equal(ok.status, 0, ok.stderr);
   const parsed = JSON.parse(ok.stdout);
   assert.equal(typeof parsed.reason, "string");
