@@ -513,3 +513,16 @@ test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-
   assert.equal(waitCause(idle, { kind: "user", text: "how is it going", results: new Set() }), "user");
   assert.equal(WAIT_CAUSES.at(-1), "other");
 });
+
+// Retro #13401 B2/A5: a wake reaches a saved page only as a catchall `queued_notification`, never as a user turn, so
+// the tally once ended every wake's gap on the next assistant step and called it "other" (pr-wake 0m over 48 sessions).
+test("--tally waits: a catchall queued_notification ends its gap (github_webhook → pr-wake, send_message → message)", async () => {
+  const fs = await import("node:fs");
+  const page = fs.readFileSync(new URL("../fixtures/session-transcript/waits-wake-page.json", import.meta.url), "utf8");
+  const rows = waitRows(extractPage(page).events);
+  // The 19:01 peer message queued inside the floor call does not split it: the floor keeps its whole 2m50s.
+  assert.deepEqual(rows.map((r) => [r.cause, r.secs]), [["pr-wake", 720], ["message", 600]]);
+  assert.equal(rows[0].wake.slice(0, 29), '<wake reason="external-event"');
+  assert.deepEqual(waitRows(extractPage(page).events, { min: 60 }).map((r) => r.cause), ["floor", "pr-wake", "message"]);
+  assert.equal(renderWaits(rows).split("\n").at(-1), "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)");
+});
