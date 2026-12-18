@@ -1658,6 +1658,7 @@
     "tests/unit/shanghai-pudong-horizon.test.mjs",
     "tests/unit/shared-math.test.mjs",
     "tests/unit/shared-tool-libs.test.mjs",
+    "tests/unit/sheet-end-reserve.test.mjs",
     "tests/unit/sheet-per-screen.test.mjs",
     "// D·DP5: SheetShape watchVisibility/reclassify batch getBoundingClientRect before classify writes.",
     "tests/unit/sheetshape-batch-measure.test.mjs",
