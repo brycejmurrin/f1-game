@@ -151,6 +151,32 @@ const OWN_FLAGS = new Set(["--team", "--livery", "--viewport", "--out", "--zoom"
   "--station", "--pair", "--flat", "--eye", "--look", "--path", "--path-steps", "--clamp", "--fov", "--centre",
   "--serve", "--watch", "--overlay", "--backend", "--list-cameras", "--capture-evidence", "--serve-capture-cells"]);
 
+/** Purpose-built bundles — same idea as render-car --preset. Every key is a
+ *  plain CLI flag (views / zoom / pan / az / el / dist / any livery field), so
+ *  a preset is a STARTING POINT and never a ceiling: `--preset=flank --az=80deg`
+ *  is the flank framing swung to a new azimuth. CLI flags override; `none` is
+ *  the default (no preset). */
+const PRESETS = {
+  workshop: { station: "toolWall,serviceCorner,safetyStation,engineerDesk" },
+  room: { station: "roomBack,roomDoor" },
+  wall:  { views: "front", zoom: 4 },
+  fin:   { views: "rear", zoom: 4 },
+  flank: { views: "side", zoom: 8, pan: "5,0" },
+  // Wall crest + flank mark + fin badge in one pass (mark colour reviews).
+  mark:  { views: "front,side,rear", zoom: 6, pan: "4,0", finBadge: "logo" },
+  quick: { views: "side", zoom: 6, pan: "4,0", fast: true },
+  // Five azimuths across the flank at flank zoom — foreshortening review.
+  sweep: { views: "side", zoom: 6, pan: "4,0", az: "50deg,70deg,90deg,110deg,130deg" },
+  // Wall crest AND saddle flank mark in one frame, at the team's own mark
+  // colours — every key here is a plain flag, `bayFront` a named camera.
+  saddleWall: { views: "bayFront", spineLogo: "saddle", spineSide: "logo", logos: "default" },
+  // Part-fill close-ups — each station carries its OWN az (no shared --az product).
+  // No preset-forced --fast: soft-blit needs settle; pass --fast only when iterating.
+  closeup: {
+    station: "fwLow,fwSide,noseTip,endplate,rwRear,rwSide,rwTop,podInlet,podFloor,wheelF,wheelR,haloBehind,mirror,cover",
+  },
+};
+
 // Bare `--help` used to be silently ignored (OWN_FLAGS only catches `--k=v`
 // unknowns as livery axes) and launch a multi-minute Chromium shoot. Exit
 // before any import that needs a browser settles — this is the first argv a
@@ -158,7 +184,7 @@ const OWN_FLAGS = new Set(["--team", "--livery", "--viewport", "--out", "--zoom"
 const GA_USAGE = `garage-angles — garage shots, ONE Chromium (soft #game-soft CDP)
 
   node tools/shot/garage-angles.mjs [--team=redbull|all] [--views=spine] [--plan]
-    [--backend=webgl2|three] [--livery=default|shipped] [--preset=wall|fin|flank|mark|quick|sweep|none]
+    [--backend=webgl2|three] [--livery=default|shipped] [--preset=${Object.keys(PRESETS).join("|")}|none]
     [--out=artifacts/garage-angles] [--fast] [--viewport=1280x720]
 
   --list-cameras[=text]  browse canonical stations, aliases and targets (no browser)
@@ -192,31 +218,6 @@ const flag = argReader(argv, { blank: false });
 // browser per value.
 const argvHas = (name) => argv.some((a) => a === name || a.startsWith(name + "="));
 
-/** Purpose-built bundles — same idea as render-car --preset. Every key is a
- *  plain CLI flag (views / zoom / pan / az / el / dist / any livery field), so
- *  a preset is a STARTING POINT and never a ceiling: `--preset=flank --az=80deg`
- *  is the flank framing swung to a new azimuth. CLI flags override; `none` is
- *  the default (no preset). */
-const PRESETS = {
-  workshop: { station: "toolWall,serviceCorner,safetyStation,engineerDesk" },
-  room: { station: "roomBack,roomDoor" },
-  wall:  { views: "front", zoom: 4 },
-  fin:   { views: "rear", zoom: 4 },
-  flank: { views: "side", zoom: 8, pan: "5,0" },
-  // Wall crest + flank mark + fin badge in one pass (mark colour reviews).
-  mark:  { views: "front,side,rear", zoom: 6, pan: "4,0", finBadge: "logo" },
-  quick: { views: "side", zoom: 6, pan: "4,0", fast: true },
-  // Five azimuths across the flank at flank zoom — foreshortening review.
-  sweep: { views: "side", zoom: 6, pan: "4,0", az: "50deg,70deg,90deg,110deg,130deg" },
-  // Wall crest AND saddle flank mark in one frame, at the team's own mark
-  // colours — every key here is a plain flag, `bayFront` a named camera.
-  saddleWall: { views: "bayFront", spineLogo: "saddle", spineSide: "logo", logos: "default" },
-  // Part-fill close-ups — each station carries its OWN az (no shared --az product).
-  // No preset-forced --fast: soft-blit needs settle; pass --fast only when iterating.
-  closeup: {
-    station: "fwLow,fwSide,noseTip,endplate,rwRear,rwSide,rwTop,podInlet,podFloor,wheelF,wheelR,haloBehind,mirror,cover",
-  },
-};
 // Discovery must exit before output reset, plan products or browser ownership.
 // The same station objects are exposed by apex_catalog section=garage; there
 // is no separate host-specific camera list to drift.
