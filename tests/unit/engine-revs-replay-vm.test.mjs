@@ -37,10 +37,10 @@ test("WATCH followed car and rivals rev with speed, not idle rpm", async () => {
     for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
     sb.GameAudio.init();
     evalRealRace(g.ctx);
-    const D = vm.runInContext("DataRealRace", g.ctx);
+    const S = vm.runInContext("DataRealRaceScript", g.ctx);
     const Teams = vm.runInContext("Teams", g.ctx);
     const Tracks = vm.runInContext("Tracks", g.ctx);
-    const script = D.build(FIXTURE, (n) => Teams.LIST.find((t) => t.name === n) || null, Tracks.LIST);
+    const script = S.build(FIXTURE, (n) => Teams.LIST.find((t) => t.name === n) || null, Tracks.LIST);
     const RR = vm.runInContext("RealRace", g.ctx);
     const traces = { frame: "track", cars: { 63: line(-14, 50, 0, -5, 200), 16: line(-24, 50, 2, -5, 200) } };
     const prev = G.cars;
@@ -69,10 +69,10 @@ async function watchStraight(g, transportSpeed) {
   for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
   sb.GameAudio.init();
   evalRealRace(g.ctx);
-  const D = vm.runInContext("DataRealRace", g.ctx);
+  const S = vm.runInContext("DataRealRaceScript", g.ctx);
   const Teams = vm.runInContext("Teams", g.ctx);
   const Tracks = vm.runInContext("Tracks", g.ctx);
-  const script = D.build(FIXTURE, (n) => Teams.LIST.find((t) => t.name === n) || null, Tracks.LIST);
+  const script = S.build(FIXTURE, (n) => Teams.LIST.find((t) => t.name === n) || null, Tracks.LIST);
   const RR = vm.runInContext("RealRace", g.ctx);
   const traces = { frame: "track", cars: { 63: line(-14, 22, 0, -5, 200), 16: line(-24, 22, 2, -5, 200) } };
   const prev = G.cars;

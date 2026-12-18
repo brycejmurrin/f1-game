@@ -23,6 +23,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 function boot(trackId = "t", { particles = false, saved = {} } = {}) {
   const sandbox = {
@@ -47,10 +48,18 @@ function boot(trackId = "t", { particles = false, saved = {} } = {}) {
     rain.init({ drawParticles: (_data, floats, additive) => { if (!additive) drawnRain += floats; } });
   }
   vm.runInContext(read("js/lighting/profiles.js"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
-  const G = {
+  // Test-side weather overrides and the reseed count, kept outside the (closed) fake.
+  const sky = { rainfall: null, wetRoad: null, seeds: 0 };
+  const G = fakeG({
+    // slots the module writes later: declared on GameCtx, so the closed fake takes them
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (k, d) => (k in saved ? saved[k] : d), set: (k, v) => { saved[k] = JSON.parse(JSON.stringify(v)); } },
-    satAdjust: (c) => c, isRaining: () => G.raceWeather === "rain", wxArc: { isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet", isWetAt: () => false, seedDrizzle: () => { if (rain) rain.rainSeed(G.raceWeather === "wet"); } },
+    // viewRainfall is a member js/game.js always defines (the arc's falling rain at the view): profiles.js
+    // gates the drizzle reseed on it, and reaches wxArc.isWetRoad() only on a G without one (#13174 m2).
+    viewRainfall: () => (sky.rainfall ?? ({ rain: 1, wet: 0.3 }[G.raceWeather] || 0)),
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => sky.wetRoad ?? (G.raceWeather === "rain" || G.raceWeather === "wet"), isWetAt: () => false,
+      seedDrizzle: () => { sky.seeds++; if (rain) rain.rainSeed(G.raceWeather === "wet"); } },
     isFloodActiveSession: () => false, _nightAmbientBand: () => 0,
     applyLightTune: (f, o) => ltStore.apply(f, o), applyRaceSettings: (b) => atmo.applyRaceSettings(b),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
@@ -58,7 +67,7 @@ function boot(trackId = "t", { particles = false, saved = {} } = {}) {
     gfx: null, state: "race", raceTimeOfDay: "default", raceWeather: "dry",
     track: { def: { id: trackId, night: false, palette: { sunDir: [0.4, 0.7, 0.3], sunColor: [1, 0.95, 0.9], sun: [1, 0.95, 0.9],
       ambientSky: [0.26, 0.33, 0.50], ambientGround: [0.24, 0.19, 0.12], zenith: [0.1, 0.3, 0.8], horizon: [0.7, 0.8, 0.9] } } },
-  };
+  });
   const ltStore = vm.runInContext("LightStore", sandbox).create(G);
   const atmo = vm.runInContext("Atmosphere", sandbox).create(G);
   const LT = vm.runInContext("LightKnobs.LT", sandbox), DEFS = vm.runInContext("LightKnobs.TUNE_DEFS", sandbox);
@@ -74,7 +83,7 @@ function boot(trackId = "t", { particles = false, saved = {} } = {}) {
     drawnRain = 0; rain.draw();
     return drawnRain;
   };
-  return { G, atmo, ltStore, LT, DEFS, P, snapLt, drawRain, saved };
+  return { G, atmo, ltStore, LT, DEFS, P, snapLt, drawRain, saved, sky };
 }
 const host = (v) => JSON.parse(JSON.stringify(v));
 const sum = (a) => a.reduce((s, v) => s + v, 0);
@@ -115,6 +124,20 @@ test("dawn wet does not impose a crushing grade relative to rain, and reapplying
     for (let i = 0; i < 3; i++) b.atmo.applyRaceSettings();
     assert.deepEqual(snapshot(), first, `${track}: repeated weather/tuner applies reconstruct the same look`);
   }
+});
+
+test("a rain-knob edit reseeds the drizzle on falling rain at the view, not on a wet road alone (profiles.js viewRainfall gate)", () => {
+  const b = boot();
+  b.G.raceWeather = "wet"; b.atmo.applyRaceSettings();
+  b.sky.seeds = 0;
+  b.ltStore.set("rainCount", 400);
+  assert.equal(b.sky.seeds, 1, "falling drizzle at the view: a reinitRain knob reseeds the rain once");
+  b.sky.rainfall = 0; b.sky.wetRoad = true;   // the shower has passed: the road is still wet, nothing falls
+  b.ltStore.set("rainCount", 420);
+  assert.equal(b.sky.seeds, 1, "a wet road with no rain falling must not reseed: the gate reads viewRainfall, not isWetRoad");
+  b.sky.rainfall = 0.02; b.sky.wetRoad = false;  // the first spits on a still-dry road
+  b.ltStore.set("rainCount", 440);
+  assert.equal(b.sky.seeds, 2, "rain starting to fall on a dry road reseeds");
 });
 
 test("the arc's step starts on the old look, walks the sun, cloud, ambient and fog, and lands on the new one", () => {

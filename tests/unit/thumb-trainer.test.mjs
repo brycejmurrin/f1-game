@@ -140,7 +140,7 @@ function runHarness(ctx2d, seed) {
     addEventListener() {}, removeEventListener() {}, performance: { now: () => clock.now },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; }, cancelAnimationFrame() {},
     setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; }, clearTimeout() {}, queueMicrotask() {},
-    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Input: { reset() {}, touchLevels: () => ({ brake: 0, gas: 0, left: 0, right: 0 }) } };
+    getComputedStyle: () => ({ getPropertyValue: () => "", fontSize: "15px" }), Dom: { safeInsets: () => ({ l: 0, r: 0, t: 0, b: 0 }), paintPressed() {} }, Input: { reset() {}, touchLevels: () => ({ brake: 0, gas: 0, left: 0, right: 0 }) } };
   sb.window = sb;
   vm.runInNewContext(src("js/ui/thumb-trainer.js"), sb, { filename: absSrc("js/ui/thumb-trainer.js") });
   const TT = vm.runInNewContext("ThumbTrainer", sb);
@@ -289,4 +289,16 @@ test("the sketch layer is rebuilt on a corner change or a resize, reused otherwi
   const lastLayer = layers.at(-1);
   h.s.close();
   assert.equal(lastLayer.width, 0, "close() frees the layer's backing store");
+});
+
+test("place() bumps the trainer's fitSeq stamp once per refit, so a spec waits on a signal, not a sleep (#13137)", () => {
+  const h = runHarness(() => { const ctx = canvasCtx(); ctx.measureText = () => ({ width: 1 }); return ctx; });
+  const root = h.dom.byId("thumb-trainer");
+  const seq = () => +root.dataset.fitSeq || 0;
+  const s0 = seq();
+  h.s.place();
+  assert.equal(seq(), s0 + 1, "one place() advances the stamp by one");
+  h.s.place(); h.s.place();
+  assert.equal(seq(), s0 + 3, "every refit advances it again, not only the first");
+  assert.ok(root.dataset.fit, "the fit verdict is written in the same pass");
 });

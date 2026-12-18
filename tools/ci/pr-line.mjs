@@ -48,6 +48,12 @@ export function prNumbers(tokens) {
   return out;
 }
 
+/** argv minus every `--flag` and the space-form value of each flag in `valueFlags`, so `--session session_abc` never
+ *  reads as a PR token (#13120 m1). Pure. */
+export function positionals(argv, valueFlags = []) {
+  return argv.filter((a, i) => !a.startsWith("--") && !valueFlags.includes(argv[i - 1]));
+}
+
 /** The fields sessions asked `--jq` for, from a REST pull. Pure. */
 export function prRow(pr) {
   return {
@@ -104,7 +110,9 @@ export function parseSentinelBlock(body) {
 export function newestSentinel(comments) {
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i], login = c?.user?.login;
-    if (login && !BOARD_LOGINS.includes(login)) continue;
+    // Stricter than roles.mjs trustedAuthor (a missing login = the caller's own file): these comments come off the
+    // live API, which sends `ghost` for a deleted user, so a null user is a hand-built payload and is skipped (#13120 m2).
+    if (!BOARD_LOGINS.includes(login)) continue;
     const s = parseSentinelBlock(c?.body);
     if (s) return s;
   }
@@ -156,7 +164,8 @@ export function main(argv, { log = console.log, request = api, read = (f) => rea
   try { F = makeFlags(argv, KNOWN_FLAGS); } catch (e) { if (!(e instanceof CliArgError)) throw e; log(`${e.message}\n${USAGE}`); return 2; }
   if (F.has("--help")) { log(USAGE); return 0; }
   if (F.has("--sentinel-block")) return blockMain(F, { log, read, now, post });
-  const nums = prNumbers(argv.filter((a) => !a.startsWith("--")));
+  for (const f of ["--session", "--publish", "--dry-run"]) if (F.has(f)) { log(`${f} needs --sentinel-block\n${USAGE}`); return 2; }
+  const nums = prNumbers(positionals(argv, ["--session"]));
   if (!nums || !nums.length) { log(`${nums ? "no PR number given" : "a PR number is digits (9444, #9444 or 9444,9428)"}\n${USAGE}`); return 2; }
   const prs = [], errors = [], text = [];
   let board = null; // read once, on the first open PR: a merged or closed PR needs no watch

@@ -69,7 +69,7 @@ test("WATCH downloads cannot launch a replaced view and keep the seat selected w
   for (const detached of [true, false]) {
     let resolveLocation, open = true, closed = 0;
     const launches = [];
-    const { D } = load({ F1API: { locationData: () => new Promise((resolve) => { resolveLocation = resolve; }) },
+    const { D, S, F } = load({ F1API: { locationData: () => new Promise((resolve) => { resolveLocation = resolve; }) },
       RealRace: { launch: (script, options) => { launches.push({ script, options }); return {}; } } });
     const tab = D.create({ isOpen: () => open, close: () => { closed++; open = false; } });
     const slot = { isConnected: true }, script = { sessionKey: 1, t0: 100000, laps: 1, drivers: [{ num: 1, lapStart: [0], laps: [30] }] };
@@ -87,7 +87,7 @@ test("WATCH downloads cannot launch a replaced view and keep the seat selected w
 });
 
 test("WATCH can start after the followed driver's retirement while JUMP IN still protects its seat", () => {
-  const { ctx, Teams } = load({ Tracks: { LIST: TRACKS }, RealReplay: { create: () => ({ stop() {} }) } });
+  const { D, S, F, ctx, Teams } = load({ Tracks: { LIST: TRACKS }, RealReplay: { create: () => ({ stop() {} }) } });
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
@@ -108,9 +108,9 @@ test("WATCH can start after the followed driver's retirement while JUMP IN still
 });
 
 test("the 2026 Baku race builds into a 22-driver, 51-lap script with the pre-start grid", () => {
-  const { D, findTeam } = load();
-  const s = host(D.build(rawBaku(), findTeam, TRACKS));
-  assert.equal(s.v, D.SCRIPT_V);
+  const { D, S, F, findTeam } = load();
+  const s = host(S.build(rawBaku(), findTeam, TRACKS));
+  assert.equal(s.v, S.SCRIPT_V);
   assert.equal(s.laps, 51);
   assert.equal(s.sessionKey, 11377);
   assert.equal(s.name, "Azerbaijan Grand Prix");
@@ -141,8 +141,8 @@ test("the 2026 Baku race builds into a 22-driver, 51-lap script with the pre-sta
 });
 
 test("retirements carry the lap they stopped on; a missing lap time ends the row", () => {
-  const { D, findTeam } = load();
-  const s = host(D.build(rawBaku(), findTeam, TRACKS));
+  const { D, S, F, findTeam } = load();
+  const s = host(S.build(rawBaku(), findTeam, TRACKS));
   const str = s.drivers.find((d) => d.code === "STR");
   assert.equal(str.dnf, true);
   assert.equal(str.lapsDone, 7);
@@ -152,14 +152,14 @@ test("retirements carry the lap they stopped on; a missing lap time ends the row
 });
 
 test("the race-control feed becomes safety-car windows on the leader's lap", () => {
-  const { D } = load();
-  const s = host(D.cautionsFor(FIXTURE.raceControl));
+  const { D, S, F } = load();
+  const s = host(S.cautionsFor(FIXTURE.raceControl));
   assert.deepEqual(s, [
     { level: 3, from: 31, to: 35, cause: "SAFETY CAR" },
     { level: 3, from: 36, to: 38, cause: "SAFETY CAR" },
   ]);
   // A VSC pairs DEPLOYED with ENDING; a red flag is a one-lap marker; an unclosed window ends where it opened.
-  const mixed = D.cautionsFor([
+  const mixed = S.cautionsFor([
     { lap_number: 3, category: "SafetyCar", message: "VIRTUAL SAFETY CAR DEPLOYED" },
     { lap_number: 4, category: "SafetyCar", message: "VIRTUAL SAFETY CAR ENDING" },
     { lap_number: 10, category: "Flag", flag: "RED", message: "RED FLAG" },
@@ -174,40 +174,40 @@ test("the race-control feed becomes safety-car windows on the leader's lap", () 
 });
 
 test("the circuit resolves by name before country, and the weather and hour read off the session", () => {
-  const { D } = load();
-  assert.equal(D.trackIdFor({ country_name: "Italy", circuit_short_name: "Monza" }, TRACKS), "monza");
-  assert.equal(D.trackIdFor({ country_name: "Italy", circuit_short_name: "Imola" }, TRACKS), "imola");
+  const { D, S, F } = load();
+  assert.equal(S.trackIdFor({ country_name: "Italy", circuit_short_name: "Monza" }, TRACKS), "monza");
+  assert.equal(S.trackIdFor({ country_name: "Italy", circuit_short_name: "Imola" }, TRACKS), "imola");
   const unknown = { country_name: "Italy", circuit_short_name: "Nowhere" };
-  assert.equal(D.trackIdFor(unknown, TRACKS), "monza", "the country's current circuit, not the classic");
-  assert.equal(D.trackIdFor(unknown, TRACKS, { exact: true }), null, "a circuit overlay needs a matched venue");
-  assert.equal(D.trackIdFor({ country_name: "United States", circuit_short_name: "Austin" }, TRACKS), "cota");
-  assert.equal(D.trackIdFor({ country_name: "Azerbaijan", circuit_short_name: "Baku" }, TRACKS), "baku");
-  assert.equal(D.trackIdFor({ country_name: "Nowhere", circuit_short_name: "X" }, TRACKS), null);
+  assert.equal(S.trackIdFor(unknown, TRACKS), "monza", "the country's current circuit, not the classic");
+  assert.equal(S.trackIdFor(unknown, TRACKS, { exact: true }), null, "a circuit overlay needs a matched venue");
+  assert.equal(S.trackIdFor({ country_name: "United States", circuit_short_name: "Austin" }, TRACKS), "cota");
+  assert.equal(S.trackIdFor({ country_name: "Azerbaijan", circuit_short_name: "Baku" }, TRACKS), "baku");
+  assert.equal(S.trackIdFor({ country_name: "Nowhere", circuit_short_name: "X" }, TRACKS), null);
   // The 2026 Bahrain GP ran at Sepang: OpenF1 names it "Kuala Lumpur" in country "Bahrain". The date window
   // (SeasonCal.REAL_2026) gives the circuit; the country fallback alone would grid it on Sakhir.
   const moved = { country_name: "Bahrain", circuit_short_name: "Kuala Lumpur", date_start: "2026-10-04T07:00:00+00:00", gmt_offset: "08:00:00" };
-  assert.equal(load({ SeasonCal: { REAL_2026: realCalendar() } }).D.trackIdFor(moved, TRACKS), "sepang", "by date window");
-  assert.equal(D.trackIdFor(moved, TRACKS), "sepang", "no calendar loaded: the venue alias still says Sepang");
-  assert.equal(D.trackIdFor({ country_name: "Bahrain", circuit_short_name: "Sakhir", date_start: "2026-02-20T09:00:00+00:00" }, TRACKS), "bahrain",
+  assert.equal(load({ SeasonCal: { REAL_2026: realCalendar() } }).S.trackIdFor(moved, TRACKS), "sepang", "by date window");
+  assert.equal(S.trackIdFor(moved, TRACKS), "sepang", "no calendar loaded: the venue alias still says Sepang");
+  assert.equal(S.trackIdFor({ country_name: "Bahrain", circuit_short_name: "Sakhir", date_start: "2026-02-20T09:00:00+00:00" }, TRACKS), "bahrain",
     "an ordinary Sakhir session stays on Sakhir");
-  assert.equal(load({ SeasonCal: { REAL_2026: realCalendar() } }).D.trackIdFor({ country_name: "Italy", circuit_short_name: "Monza", date_start: "2026-10-03T09:00:00+00:00" }, TRACKS), "monza",
+  assert.equal(load({ SeasonCal: { REAL_2026: realCalendar() } }).S.trackIdFor({ country_name: "Italy", circuit_short_name: "Monza", date_start: "2026-10-03T09:00:00+00:00" }, TRACKS), "monza",
     "an exact circuit name beats the date window");
-  assert.equal(D.todFor({ date_start: "2026-10-11T12:00:00+00:00", gmt_offset: "08:00:00" }), "night", "Singapore at 20:00 local");
-  assert.equal(D.todFor({ date_start: "2026-03-01T15:00:00+00:00", gmt_offset: "03:00:00" }), "dusk", "Bahrain at 18:00 local");
-  assert.equal(D.todFor({ date_start: "nope" }), "default");
-  assert.equal(D.weatherFor([{ rainfall: 0 }, { rainfall: 0 }]), "dry");
-  assert.equal(D.weatherFor([{ rainfall: 1 }, { rainfall: 0 }, { rainfall: 0 }]), "wet");
-  assert.equal(D.weatherFor([{ rainfall: 1 }, { rainfall: 1 }, { rainfall: 0 }]), "rain");
-  assert.deepEqual(host(D.gridFor([{ driver_number: 1, position: 5, date: "2026-10-04T12:00:02Z" }, { driver_number: 1, position: 2, date: "2026-10-04T12:00:01Z" }, { driver_number: 4, position: 1, date: "2026-10-04T12:00:03Z" }])), { 1: 2, 4: 1 });
+  assert.equal(S.todFor({ date_start: "2026-10-11T12:00:00+00:00", gmt_offset: "08:00:00" }), "night", "Singapore at 20:00 local");
+  assert.equal(S.todFor({ date_start: "2026-03-01T15:00:00+00:00", gmt_offset: "03:00:00" }), "dusk", "Bahrain at 18:00 local");
+  assert.equal(S.todFor({ date_start: "nope" }), "default");
+  assert.equal(S.weatherFor([{ rainfall: 0 }, { rainfall: 0 }]), "dry");
+  assert.equal(S.weatherFor([{ rainfall: 1 }, { rainfall: 0 }, { rainfall: 0 }]), "wet");
+  assert.equal(S.weatherFor([{ rainfall: 1 }, { rainfall: 1 }, { rainfall: 0 }]), "rain");
+  assert.deepEqual(host(S.gridFor([{ driver_number: 1, position: 5, date: "2026-10-04T12:00:02Z" }, { driver_number: 1, position: 2, date: "2026-10-04T12:00:01Z" }, { driver_number: 4, position: 1, date: "2026-10-04T12:00:03Z" }])), { 1: 2, 4: 1 });
 });
 
 test("#11001 G275/G276: a non-numeric gmt_offset reads as UTC; the grid snapshot orders by parsed time", () => {
-  const { D } = load({ SeasonCal: { REAL_2026: realCalendar() } });
+  const { D, S, F } = load({ SeasonCal: { REAL_2026: realCalendar() } });
   const utc = { country_name: "Italy", circuit_short_name: "Nowhere", date_start: "2026-10-04T12:00:00+00:00", gmt_offset: "UTC" };
-  assert.doesNotThrow(() => D.trackIdFor(utc, TRACKS), "localDay builds a valid day instead of an Invalid Date");
-  assert.equal(D.todFor(utc), "day", "noon UTC is day, not the NaN fall-through to night");
+  assert.doesNotThrow(() => S.trackIdFor(utc, TRACKS), "localDay builds a valid day instead of an Invalid Date");
+  assert.equal(S.todFor(utc), "day", "noon UTC is day, not the NaN fall-through to night");
   // "" sorted first as a string; ".5Z" sorted before "Z"; "+01:00" misordered against "Z".
-  assert.deepEqual(host(D.gridFor([
+  assert.deepEqual(host(S.gridFor([
     { driver_number: 1, position: 20, date: "" },
     { driver_number: 1, position: 3, date: "2026-10-04T12:00:00Z" },
     { driver_number: 1, position: 8, date: "2026-10-04T12:00:00.500Z" },
@@ -225,14 +225,14 @@ test("#11001 G273: a cancelled positions download keeps its loaded cars on retry
     await new Promise((resolve) => setImmediate(resolve));
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
   } };
-  const { D } = load({ F1API });
+  const { D, S, F } = load({ F1API });
   const script = { sessionKey: 7, t0, complete: true, drivers: [1, 2, 3, 4, 5, 6].map((num) => ({ num, lapStart: [0], laps: [30] })) };
-  await assert.rejects(D.fetchTraces(script, (done, _total, tr) => { snapshot = tr; if (done === 2) live = false; }, null, { current: () => live }), { name: "AbortError" });
+  await assert.rejects(F.fetchTraces(script, (done, _total, tr) => { snapshot = tr; if (done === 2) live = false; }, null, { current: () => live }), { name: "AbortError" });
   assert.equal(snapshot.complete, false, "the set handed out mid-download is not marked complete");
   const kept = Object.keys(snapshot.cars).length;
   assert.ok(kept >= 2, "cars loaded before the cancel are in the partial set");
   const before = requested.length;
-  const done = await D.fetchTraces(script, null, snapshot);
+  const done = await F.fetchTraces(script, null, snapshot);
   assert.equal(done.complete, true);
   assert.equal(requested.length - before, 6 - kept, "the retry fetches only the cars the cancel left out");
 });
@@ -255,23 +255,23 @@ test("#11001 G274: a lap-1 retiree with no timed lap does not block caching the 
     requested.push(num);
     return num === 2 ? [{ date: t0, x: 0, y: 0 }] : Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: i * 10, y: i * 10 }));
   } };
-  const { D } = load({ indexedDB, F1API });
+  const { D, S, F } = load({ indexedDB, F1API });
   const script = { sessionKey: 11, t0, complete: true, drivers: [
     { num: 1, lapStart: [0, 60], laps: [60, 40] },
     { num: 2, lapStart: [null], laps: [null], lapsDone: 0 },   // out on lap 1: no lap start at all
   ] };
-  const first = await D.fetchTraces(script);
+  const first = await F.fetchTraces(script);
   assert.equal(first.complete, true, "the retiree's short trace is not a failure");
   assert.deepEqual(host(first.failed), []);
   assert.ok(records.has("11"), "the set is cached");
-  await D.fetchTraces(script);
+  await F.fetchTraces(script);
   assert.deepEqual(requested, [1, 2], "the cached set is served on the next open");
 });
 
 // A car a lap down finishes one lap short: its crossing row ends at its own last lap. It is RUNNING, not out
 // (R2-04); only a retirement stops. fmtLap rounds before it splits (R2-05).
 test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement stays OUT; fmtLap never prints :60", () => {
-  const { D, ctx } = load();
+  const { D, S, F, ctx } = load();
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
@@ -283,18 +283,18 @@ test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement s
     { num: 2, code: "SEC", laps: lap(5, 91), pits: [], stints: [], dnf: false },
     { num: 3, code: "LAP", laps: lap(4, 100), pits: [], stints: [], dnf: false },
     { num: 4, code: "DNF", laps: lap(2, 95), lapsDone: 2, pits: [], stints: [], dnf: true } ] };
-  const before = host(D.lapBoard(script, 4));
+  const before = host(S.lapBoard(script, 4));
   assert.deepEqual(before.map((r) => r.code), ["WIN", "SEC", "LAP", "DNF"]);
   assert.equal(before.find((r) => r.code === "LAP").down, 0, "still on the lead lap at lap 4");
-  const board = host(D.lapBoard(script, 5));
+  const board = host(S.lapBoard(script, 5));
   const lapped = board.find((r) => r.code === "LAP");
   assert.equal(lapped.out, false, "a finisher a lap down is not OUT");
   assert.equal(lapped.down, 1);
   assert.equal(lapped.gap, null, "and its gap is not a time");
   assert.deepEqual(board.map((r) => r.code), ["WIN", "SEC", "LAP", "DNF"], "classified order: lead lap, lapped, then the retirement");
   assert.equal(board.find((r) => r.code === "DNF").out, true);
-  const pinned = JSON.stringify(host(D.raceBook(script)));
-  assert.equal(host(D.raceBook(script))[4].leader, "WIN");
+  const pinned = JSON.stringify(host(S.raceBook(script)));
+  assert.equal(host(S.raceBook(script))[4].leader, "WIN");
   // #12555 T1: raceBook builds the race-wide pace table once, not once per lap (O(L²) → O(L)). RealRace is frozen,
   // so a second realm gets a counting stub that forwards to the real table; the book must match the frozen realm's.
   const calls = { n: 0 };
@@ -303,59 +303,59 @@ test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement s
   ensureM4(two.ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), two.ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext("globalThis.RealRacePace = RealRacePace;", two.ctx);
-  const book = host(two.D.raceBook(script));
+  const book = host(two.S.raceBook(script));
   assert.equal(calls.n, 1, "one cumTable call per raceBook");
   assert.equal(JSON.stringify(book), pinned, "the book is unchanged by the shared table");
-  assert.equal(D.fmtLap(119.9996), "2:00.000");
-  assert.equal(D.fmtLap(59.9996), "1:00.000");
-  assert.equal(D.fmtLap(112.263), "1:52.263");
+  assert.equal(S.fmtLap(119.9996), "2:00.000");
+  assert.equal(S.fmtLap(59.9996), "1:00.000");
+  assert.equal(S.fmtLap(112.263), "1:52.263");
 });
 
 test("rain by lap aligns the weather samples to the leader's lap windows; an unfinished race is not complete", () => {
-  const { D, findTeam } = load();
+  const { D, S, F, findTeam } = load();
   const laps = [
     { driver_number: 1, lap_number: 1, date_start: "2026-01-01T10:00:00Z" }, { driver_number: 1, lap_number: 2, date_start: "2026-01-01T10:02:00Z" },
     { driver_number: 1, lap_number: 3, date_start: "2026-01-01T10:04:00Z" }, { driver_number: 2, lap_number: 3, date_start: "2026-01-01T10:04:30Z" },
   ];
   const wx = [{ date: "2026-01-01T09:50:00Z", rainfall: 1 }, { date: "2026-01-01T10:02:30Z", rainfall: 1 }, { date: "2026-01-01T10:05:00Z", rainfall: 0 }, { date: "bad", rainfall: 1 }];
-  assert.deepEqual(host(D.rainByLap(laps, wx, 4)), [false, false, true, false, false], "only lap 2's window saw rain (the pre-race sample is before lap 1)");
-  assert.equal(D.rainByLap([{ driver_number: 1, lap_number: 1 }], wx, 4), null, "no lap timestamps: no alignment");
+  assert.deepEqual(host(S.rainByLap(laps, wx, 4)), [false, false, true, false, false], "only lap 2's window saw rain (the pre-race sample is before lap 1)");
+  assert.equal(S.rainByLap([{ driver_number: 1, lap_number: 1 }], wx, 4), null, "no lap timestamps: no alignment");
   // An untimed lap in the middle: rain inside lap 2's window stays on lap 2 (it must not slide onto untimed lap 3).
   const gap = [
     { driver_number: 1, lap_number: 1, date_start: "2026-01-01T10:00:00Z" }, { driver_number: 1, lap_number: 2, date_start: "2026-01-01T10:02:00Z" },
     { driver_number: 1, lap_number: 4, date_start: "2026-01-01T10:06:00Z" },
   ];
-  assert.deepEqual(host(D.rainByLap(gap, [{ date: "2026-01-01T10:03:00Z", rainfall: 1 }], 4)), [false, false, true, false, false], "rain in lap 2's window is lap 2's, not the untimed lap 3's");
+  assert.deepEqual(host(S.rainByLap(gap, [{ date: "2026-01-01T10:03:00Z", rainfall: 1 }], 4)), [false, false, true, false, false], "rain in lap 2's window is lap 2's, not the untimed lap 3's");
   // An untimed lap 1: rain before lap 2 starts is lap 1's.
   const first = [{ driver_number: 1, lap_number: 2, date_start: "2026-01-01T10:02:00Z" }];
-  assert.deepEqual(host(D.rainByLap(first, [{ date: "2026-01-01T10:01:00Z", rainfall: 1 }], 2)), [false, true, false], "an untimed lap 1 can be wet");
+  assert.deepEqual(host(S.rainByLap(first, [{ date: "2026-01-01T10:01:00Z", rainfall: 1 }], 2)), [false, true, false], "an untimed lap 1 can be wet");
   // A race still running: laps partial, no classification -> plays as far as it goes, never cached.
   const raw = rawBaku();
   raw.result = [];
   raw.laps = raw.laps.filter((l) => l.lap_number <= 20);
-  const s = host(D.build(raw, findTeam, TRACKS));
+  const s = host(S.build(raw, findTeam, TRACKS));
   assert.equal(s.laps, 20);
   assert.equal(s.complete, false);
   const store = new Map();
   const localStorage = makeStorage(store);
   const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
-  const { D: D2 } = load({ localStorage, F1API });
-  store.set(D2.CACHE_KEY + "11377", JSON.stringify(s));
-  assert.equal(D2.cached(11377), null, "an incomplete script is never served from the cache");
+  const { F: cache } = load({ localStorage, F1API });
+  store.set(cache.CACHE_KEY + "11377", JSON.stringify(s));
+  assert.equal(cache.cached(11377), null, "an incomplete script is never served from the cache");
 });
 
 test("the script cache round-trips through localStorage and rejects a stale shape", () => {
   const store = new Map();
   const localStorage = makeStorage(store);
-  const { D, findTeam } = load({ localStorage });
-  assert.equal(D.cached(11377), null);
-  const s = D.build(rawBaku(), findTeam, TRACKS);
-  store.set(D.CACHE_KEY + "11377", JSON.stringify(s));
-  assert.equal(host(D.cached(11377)).laps, 51);
-  store.set(D.CACHE_KEY + "11377", JSON.stringify({ v: 1, laps: 51, drivers: [], complete: true }));
-  assert.equal(D.cached(11377), null, "an older script version is refetched");
-  store.set(D.CACHE_KEY + "11377", "{not json");
-  assert.equal(D.cached(11377), null);
+  const { D, S, F, findTeam } = load({ localStorage });
+  assert.equal(F.cached(11377), null);
+  const s = S.build(rawBaku(), findTeam, TRACKS);
+  store.set(F.CACHE_KEY + "11377", JSON.stringify(s));
+  assert.equal(host(F.cached(11377)).laps, 51);
+  store.set(F.CACHE_KEY + "11377", JSON.stringify({ v: 1, laps: 51, drivers: [], complete: true }));
+  assert.equal(F.cached(11377), null, "an older script version is refetched");
+  store.set(F.CACHE_KEY + "11377", "{not json");
+  assert.equal(F.cached(11377), null);
 });
 
 // Hunt #5694 B3: a complete script assembled right after the flag never
@@ -363,19 +363,19 @@ test("the script cache round-trips through localStorage and rejects a stale shap
 test("a complete script fetched within a day of the race is provisional; one fetched later is final", () => {
   const store = new Map();
   const localStorage = makeStorage(store);
-  const { D, findTeam } = load({ localStorage });
-  const s = host(D.build(rawBaku(), findTeam, TRACKS));
+  const { D, S, F, findTeam } = load({ localStorage });
+  const s = host(S.build(rawBaku(), findTeam, TRACKS));
   const H = 3600 * 1000, now = Date.now();
-  const put = (fetchedAt, dateStart) => store.set(D.CACHE_KEY + "11377",
+  const put = (fetchedAt, dateStart) => store.set(F.CACHE_KEY + "11377",
     JSON.stringify({ ...s, fetchedAt: new Date(fetchedAt).toISOString(), dateStart: new Date(dateStart).toISOString() }));
   put(now - 2 * H, now - 3 * H);   // fetched 1 h after the start, 2 h ago
-  assert.equal(D.cached(11377), null, "a provisional script past its 30 min is refetched");
+  assert.equal(F.cached(11377), null, "a provisional script past its 30 min is refetched");
   put(now - 10 * 60 * 1000, now - 3 * H);   // fetched 10 min ago, still provisional
-  assert.equal(host(D.cached(11377)).laps, 51, "a provisional script is reused for 30 min");
+  assert.equal(host(F.cached(11377)).laps, 51, "a provisional script is reused for 30 min");
   put(now - 30 * 24 * H, now - 32 * 24 * H);   // fetched two days after the race
-  assert.equal(host(D.cached(11377)).laps, 51, "a script fetched a day or more after the start is final");
-  store.set(D.CACHE_KEY + "11377", JSON.stringify({ ...s, fetchedAt: undefined }));
-  assert.equal(host(D.cached(11377)).laps, 51, "an older cache without dates is final, not refetched forever");
+  assert.equal(host(F.cached(11377)).laps, 51, "a script fetched a day or more after the start is final");
+  store.set(F.CACHE_KEY + "11377", JSON.stringify({ ...s, fetchedAt: undefined }));
+  assert.equal(host(F.cached(11377)).laps, 51, "an older cache without dates is final, not refetched forever");
 });
 
 // One script per watched session (~45 KB) with no eviction filled the 5 MB origin
@@ -384,23 +384,23 @@ test("a complete script fetched within a day of the race is provisional; one fet
 test("the script cache keeps only the newest CACHE_MAX sessions, LRU by use", () => {
   const store = new Map();
   const localStorage = makeStorage(store);
-  const { D, findTeam } = load({ localStorage });
-  const base = host(D.build(rawBaku(), findTeam, TRACKS));
-  for (let i = 0; i < 5; i++) store.set(D.CACHE_KEY + "legacy" + i, JSON.stringify(base));   // written before the index existed
+  const { D, S, F, findTeam } = load({ localStorage });
+  const base = host(S.build(rawBaku(), findTeam, TRACKS));
+  for (let i = 0; i < 5; i++) store.set(F.CACHE_KEY + "legacy" + i, JSON.stringify(base));   // written before the index existed
   store.set("apex26.settings", "{}");
-  const scripts = () => [...store.keys()].filter((k) => k.startsWith(D.CACHE_KEY));
+  const scripts = () => [...store.keys()].filter((k) => k.startsWith(F.CACHE_KEY));
   for (let i = 0; i < 200; i++) {
-    D.remember({ ...base, sessionKey: 1000 + i });
-    assert.ok(scripts().length <= D.CACHE_MAX, "at most CACHE_MAX scripts after write " + i);
+    F.remember({ ...base, sessionKey: 1000 + i });
+    assert.ok(scripts().length <= F.CACHE_MAX, "at most CACHE_MAX scripts after write " + i);
   }
-  assert.equal(scripts().length, D.CACHE_MAX);
+  assert.equal(scripts().length, F.CACHE_MAX);
   assert.ok(!scripts().some((k) => k.includes("legacy")), "pre-index scripts are pruned");
-  assert.ok(store.has(D.CACHE_KEY + "1199") && !store.has(D.CACHE_KEY + "1191"));
+  assert.ok(store.has(F.CACHE_KEY + "1199") && !store.has(F.CACHE_KEY + "1191"));
   // a cache hit is a use: the oldest kept session survives the next write, the next-oldest goes
-  assert.equal(host(D.cached(1192)).laps, 51);
-  D.remember({ ...base, sessionKey: 2000 });
-  assert.ok(store.has(D.CACHE_KEY + "1192"), "the session just read is kept");
-  assert.ok(!store.has(D.CACHE_KEY + "1193"), "the least recently used one is evicted");
+  assert.equal(host(F.cached(1192)).laps, 51);
+  F.remember({ ...base, sessionKey: 2000 });
+  assert.ok(store.has(F.CACHE_KEY + "1192"), "the session just read is kept");
+  assert.ok(!store.has(F.CACHE_KEY + "1193"), "the least recently used one is evicted");
   assert.equal(store.get("apex26.settings"), "{}", "other keys are untouched");
 });
 
@@ -412,7 +412,7 @@ function makeDom() {
 function pendingWatchHarness() {
   const requests = [], launches = [];
   let opened = true;
-  const { D } = load({
+  const { D, S, F } = load({
     // cancelAll: cancel() drops a download's queued requests (a no-op here, so
     // the stale completions below still arrive and must be discarded).
     F1API: { locationData: () => new Promise((resolve) => requests.push(resolve)), cancelAll() {} },
@@ -431,7 +431,7 @@ function pendingWatchHarness() {
 async function launchRecoveryHarness(failPositions = false, pendingPositions = false) {
   const store = new Map(), launches = [], order = [];
   let opened = true, result = false, requests = 0, cancels = 0;
-  const { D, findTeam } = load({ Tracks: { LIST: TRACKS },
+  const { D, S, F, findTeam } = load({ Tracks: { LIST: TRACKS },
     localStorage: { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     F1API: { locationData: () => {
       requests++;
@@ -445,9 +445,9 @@ async function launchRecoveryHarness(failPositions = false, pendingPositions = f
       return result;
     } },
   });
-  const script = D.build(rawBaku(), findTeam, TRACKS);
+  const script = S.build(rawBaku(), findTeam, TRACKS);
   script.drivers = script.drivers.slice(0, 1);
-  D.remember(script);
+  F.remember(script);
   const dom = makeDom(), flush = () => new Promise((resolve) => setImmediate(resolve));
   const tab = D.create({ el: dom.el, clear: dom.clear, emptyMsg: (t) => dom.el("div", null, t), spinner: () => dom.el("div"),
     sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } },
@@ -496,7 +496,7 @@ test("leaving REFRESH THIS SESSION cancels pending timing without releasing a ne
     pit: raw.pits, overtakes: raw.overtakes, race_control: raw.raceControl, weather: raw.weather,
     session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
   let cancels = 0, pickSession;
-  const { D, findTeam } = load({ Tracks: { LIST: TRACKS }, localStorage: makeStorage(new Map()), F1API: {
+  const { D, S, F, findTeam } = load({ Tracks: { LIST: TRACKS }, localStorage: makeStorage(new Map()), F1API: {
     OPENF1: "https://example.invalid",
     request(url) {
       const endpoint = new URL(url).pathname.split("/").at(-1);
@@ -507,9 +507,9 @@ test("leaving REFRESH THIS SESSION cancels pending timing without releasing a ne
     meetings: async () => [],
     cancelAll() { cancels++; pending.clear(); },   // deliberately allow a queued callback to arrive late
   } });
-  const script = D.build(raw, findTeam, TRACKS);
+  const script = S.build(raw, findTeam, TRACKS);
   const meta = { sessionKey: script.sessionKey, name: "Race", type: "Race" };
-  D.remember(script);
+  F.remember(script);
   const dom = makeDom(), flush = () => new Promise((resolve) => setImmediate(resolve));
   const tab = D.create({ el: dom.el, clear: dom.clear, emptyMsg: (t) => dom.el("div", null, t), spinner: () => dom.el("div"),
     sel: { meta }, ensureSession: async () => {}, buildPicker: (pick) => { pickSession = pick; return dom.el("div"); },
@@ -803,7 +803,7 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
     mapField: (script) => script.drivers.filter((d) => d.num === 63 || d.num === 16).map((d) => ({ driverId: d.teamId + ":0", num: d.num, teamId: d.teamId, di: 0 })) };
   const Teams = { LIST: [] };
   const Tracks = { LIST: TRACKS };
-  const { D, findTeam, ctx } = load({ localStorage, F1API, RealRace, Teams, Tracks });
+  const { D, S, F, findTeam, ctx } = load({ localStorage, F1API, RealRace, Teams, Tracks });
   // The lap board needs the director's cumulative table: the real module, in the same realm.
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
@@ -918,7 +918,7 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   assert.equal(launches[0].opts.laps, 51);
   assert.equal(launches[0].opts.startLap, 31);
   assert.equal(launches[0].script.trackId, "baku");
-  assert.ok(store.has(D.CACHE_KEY + "11377"), "the compact script is remembered");
+  assert.ok(store.has(F.CACHE_KEY + "11377"), "the compact script is remembered");
   // An entry-list JUMP IN starts from the grid in that driver's seat; a condensed distance changes only the lap count.
   tab.setDistance(0.2);
   tab.setStartLap(1);
@@ -929,13 +929,13 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
 });
 
 test("the passes, the lap board and the race book read straight off the real timing", () => {
-  const { D, findTeam, ctx } = load();
+  const { D, S, F, findTeam, ctx } = load();
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
   ensureGameModes(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
-  const s = D.build(rawBaku(), findTeam, TRACKS);
+  const s = S.build(rawBaku(), findTeam, TRACKS);
   assert.equal(s.passes.length, 128, "OpenF1's 160 overtakes dated onto laps, minus the 32 on either side of a car retiring that lap");
   assert.ok(!s.passes.some((p) => p.lap === 36 && (p.over === 4 || p.over === 10)), "the field streaming past Norris and Gasly as they stopped is not passing them");
   const l1 = s.passes.filter((p) => p.lap === 1);
@@ -943,33 +943,33 @@ test("the passes, the lap board and the race book read straight off the real tim
   assert.deepEqual([l1[0].lap, l1[0].by, l1[0].over, l1[0].pos], [1, 81, 16, 2]);
   assert.ok(l1[0].t > 10 && l1[0].t < 20 && l1[0].frac > 0.1 && l1[0].frac < 0.15, "Piastri took P2 thirteen seconds after the lights, an eighth of the way round: " + JSON.stringify(l1[0]));
   assert.equal(s.passes.filter((p) => p.lap === 36).length, 26, "the restart lap after the second safety car, without the two stopped cars");
-  const board = host(D.lapBoard(s, 51));
+  const board = host(S.lapBoard(s, 51));
   assert.equal(board[0].code, "RUS"); assert.equal(board[0].pos, 1); assert.equal(board[0].gap, 0);
   assert.equal(board[1].code, "VER");
   const sum = (num) => s.drivers.find((d) => d.num === num).laps.reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(board[1].gap - (sum(3) - sum(63))) < 1e-6, "the gap is the difference of the crossing times");
   assert.equal(board.filter((r) => r.out).length, 7);
   assert.equal(board[board.length - 1].code, "STR");
-  assert.ok(host(D.lapBoard(s, 31)).find((r) => r.code === "RUS").pitIn, "Russell's in-lap");
-  assert.ok(host(D.lapBoard(s, 32)).find((r) => r.code === "RUS").pitOut, "his out-lap");
-  const book = host(D.raceBook(s));
+  assert.ok(host(S.lapBoard(s, 31)).find((r) => r.code === "RUS").pitIn, "Russell's in-lap");
+  assert.ok(host(S.lapBoard(s, 32)).find((r) => r.code === "RUS").pitOut, "his out-lap");
+  const book = host(S.raceBook(s));
   assert.equal(book.length, 51);
   assert.equal(book[30].flag, "SAFETY CAR"); assert.equal(book[29].flag, "");
   assert.deepEqual(book[7].out, ["STR"]);
   assert.equal(book[0].leader, "RUS");
   assert.ok(book[0].fastest && book[0].fastest.t > 100);
   assert.ok(book.every((b) => b.rain === false));
-  assert.equal(D.fmtLap(112.263), "1:52.263");
-  assert.equal(D.fmtLap(null), "—");
+  assert.equal(S.fmtLap(112.263), "1:52.263");
+  assert.equal(S.fmtLap(null), "—");
   // forgetRaw drops the ten cached bodies of an unfinished race and leaves other sessions' alone.
   const store = new Map();
   const localStorage = makeStorage(store);
   const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
-  const { D: D2 } = load({ localStorage, F1API });
+  const { F: cache } = load({ localStorage, F1API });
   store.set("apex26.api.https://api.openf1.org/v1/session_result?session_key=11377", "{}");
   store.set("apex26.api.https://api.openf1.org/v1/laps?session_key=11377", "{}");
   store.set("apex26.api.https://api.openf1.org/v1/weather?session_key=11373", "{}");
-  D2.forgetRaw(11377);
+  cache.forgetRaw(11377);
   assert.deepEqual([...store.keys()], ["apex26.api.https://api.openf1.org/v1/weather?session_key=11373"]);
 });
 
@@ -984,9 +984,9 @@ test("a superseded positions load stops issuing per-car requests (#10176)", asyn
     if (++answered === 2) live = false;   // supersession arrives after 2 cars' responses, not mid-issue
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
   } };
-  const { D } = load({ F1API });
+  const { D, S, F } = load({ F1API });
   const drivers = Array.from({ length: 20 }, (_, i) => ({ num: i + 1, lapStart: [0], laps: [30] }));
-  await assert.rejects(D.fetchTraces({ sessionKey: 9, t0, drivers }, null, null, { current: () => live }), { name: "AbortError" });
+  await assert.rejects(F.fetchTraces({ sessionKey: 9, t0, drivers }, null, null, { current: () => live }), { name: "AbortError" });
   assert.ok(requested.length <= 5, "superseded after 2 cars: only requests already in flight, not all 20 (got " + requested.length + ")");
 });
 
@@ -999,21 +999,21 @@ test("real position retries retain successful cars, report partial failures, and
     if (num === 2 && rejectSecond) throw new Error("network interrupted");
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: 100 + i, y: 200 + i }));
   } };
-  const { D } = load({ F1API });
+  const { D, S, F } = load({ F1API });
   const script = { sessionKey: 7, t0, drivers: [{ num: 1, lapStart: [0], laps: [30] }, { num: 2, lapStart: [0], laps: [30] }] };
-  const partial = await D.fetchTraces(script, (done, total) => progress.push([done, total]));
+  const partial = await F.fetchTraces(script, (done, total) => progress.push([done, total]));
   assert.deepEqual(host(partial.failed), [2]);
   assert.equal(partial.cars[1].length, 306); assert.equal(partial.cars[2].length, 0);
   assert.deepEqual(progress, [[1, 2], [2, 2]], "progress reports stable totals despite a failed car request");
   rejectSecond = false;
-  const ready = await D.fetchTraces(script, null, partial);
+  const ready = await F.fetchTraces(script, null, partial);
   assert.deepEqual(requested, [[7, 1], [7, 2], [7, 2]], "retry downloads only the failed driver");
   assert.equal(ready.cars[1], partial.cars[1], "the successful car's positions are retained");
   assert.equal(ready.cars[2].length, 306); assert.deepEqual(host(ready.failed), []);
-  await D.fetchTraces({ ...script, sessionKey: 8 }, null, ready);
+  await F.fetchTraces({ ...script, sessionKey: 8 }, null, ready);
   assert.deepEqual(requested.slice(-2), [[8, 1], [8, 2]], "another race gets its own positions");
   rejectSecond = true;
-  await assert.rejects(D.fetchTraces({ ...script, drivers: [script.drivers[1]] }), /positions did not load/, "a completely failed load cannot masquerade as cached positions");
+  await assert.rejects(F.fetchTraces({ ...script, drivers: [script.drivers[1]] }), /positions did not load/, "a completely failed load cannot masquerade as cached positions");
 });
 
 test("position caches refresh when race coverage grows, and never persist unfinished timing", async () => {
@@ -1032,40 +1032,40 @@ test("position caches refresh when race coverage grows, and never persist unfini
   const t0 = Date.parse("2026-10-04T12:00:00Z");
   const script = (laps, complete) => ({ sessionKey: 123, t0, complete,
     drivers: [{ num: 1, lapStart: Array.from({ length: laps }, (_, i) => i * 60), laps: Array(laps).fill(60) }] });
-  const { D } = load({ indexedDB, F1API: { locationData: async (_key, num, start, end, options) => {
+  const { D, S, F } = load({ indexedDB, F1API: { locationData: async (_key, num, start, end, options) => {
     requested.push({ num, start, end, options });
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + (Date.parse(end) - t0) * i / 101, x: 100 + i, y: 200 + i }));
   } } });
-  const early = await D.fetchTraces(script(1, false));
+  const early = await F.fetchTraces(script(1, false));
   assert.equal(early.cars[1][303], 150);
   assert.equal(records.size, 0, "an unfinished race remains usable but is not persisted");
   // A legacy IndexedDB record is what existing players already have installed.
-  records.set("123", { v: D.TRACE_V, sessionKey: 123, t0, cars: early.cars });
-  const fullScript = script(10, true), full = await D.fetchTraces(fullScript, null, early);
+  records.set("123", { v: F.TRACE_V, sessionKey: 123, t0, cars: early.cars });
+  const fullScript = script(10, true), full = await F.fetchTraces(fullScript, null, early);
   assert.equal(requested.length, 2, "neither the legacy DB record nor incomplete in-memory retry wins");
   assert.equal(full.cars[1][303], 690, "the complete race has its complete request window");
   assert.ok(requested.every((r) => r.options.cache === false), "raw HTTP cache cannot reintroduce truncated positions");
-  await D.fetchTraces(fullScript);
+  await F.fetchTraces(fullScript);
   assert.equal(requested.length, 2, "a completed matching cache avoids another download");
-  await D.fetchTraces(script(11, true));
+  await F.fetchTraces(script(11, true));
   assert.equal(requested.length, 3, "a longer window invalidates even a formerly complete record");
-  await D.fetchTraces({ ...script(11, true), t0: t0 + 1000 });
+  await F.fetchTraces({ ...script(11, true), t0: t0 + 1000 });
   assert.equal(requested.length, 4, "a corrected lights-out timestamp invalidates the old trace clock");
   const withDriver = { ...script(11, true), t0: t0 + 1000 };
   withDriver.drivers.push({ ...withDriver.drivers[0], num: 2 });
-  await D.fetchTraces(withDriver);
+  await F.fetchTraces(withDriver);
   assert.deepEqual(requested.slice(-2).map((r) => r.num), [1, 2], "a newly published driver invalidates the old roster");
 });
 
 test("WATCH and JUMP IN reject stale in-memory coverage; reopening drops unfinished positions", async () => {
   const calls = [], launches = [], flush = () => new Promise((resolve) => setImmediate(resolve));
   const t0 = Date.parse("2026-10-04T12:00:00Z");
-  const { D } = load({ F1API: { locationData: async (_key, _num, _start, end) => {
+  const { D, S, F } = load({ F1API: { locationData: async (_key, _num, _start, end) => {
     calls.push(end); return Array.from({ length: 102 }, (_, i) => ({ date: t0 + (Date.parse(end) - t0) * i / 101, x: 100 + i, y: 200 + i }));
   } }, RealRace: { launch: (_script, options) => { launches.push(options); return true; } } });
   const earlyScript = { sessionKey: 42, t0, complete: false, laps: 1, drivers: [{ num: 1, lapStart: [0], laps: [60] }] };
   const fullScript = { ...earlyScript, complete: true, laps: 10, drivers: [{ num: 1, lapStart: [0], laps: [600] }] };
-  const early = await D.fetchTraces(earlyScript);
+  const early = await F.fetchTraces(earlyScript);
   const tab = D.create({ isOpen: () => true, close: () => tab.cancel() });
   tab.setTraces(early); tab.jumpIn(fullScript, "AAA");
   assert.equal(launches.at(-1).traces, null, "JUMP IN never seeds cars from the earlier race window");
@@ -1080,11 +1080,11 @@ test("WATCH and JUMP IN reject stale in-memory coverage; reopening drops unfinis
 });
 
 test("race scripts read lane_duration after OpenF1 removes pit_duration", () => {
-  const { D, findTeam } = load();
+  const { D, S, F, findTeam } = load();
   const raw = rawBaku();
   raw.pits = [{ driver_number: 63, lap_number: 31, lane_duration: 22.2, pit_duration: 99 },
     { driver_number: 63, lap_number: 36, pit_duration: 23.4 }];
-  const script = host(D.build(raw, findTeam, TRACKS));
+  const script = host(S.build(raw, findTeam, TRACKS));
   assert.deepEqual(script.drivers.find((d) => d.num === 63).pitDur, [22.2, 23.4]);
 });
 
@@ -1093,10 +1093,10 @@ test("the recorded Baku pit rows carry lane_duration, and the replay uses it ove
   // builder reads first. Drifting every recorded pit_duration proves which operand wins on all 36 real stops.
   assert.ok(FIXTURE.pits.length >= 30 && FIXTURE.pits.every((p) => typeof p.lane_duration === "number"),
     "the recording carries OpenF1's lane_duration on every stop");
-  const { D, findTeam } = load();
+  const { D, S, F, findTeam } = load();
   const raw = host(FIXTURE);
   for (const p of raw.pits) p.pit_duration = p.lane_duration + 50;
-  const script = host(D.build(raw, findTeam, TRACKS));
+  const script = host(S.build(raw, findTeam, TRACKS));
   let stops = 0;
   for (const d of script.drivers) {
     const want = FIXTURE.pits.filter((p) => p.driver_number === d.num).map((p) => p.lane_duration);
@@ -1107,23 +1107,23 @@ test("the recorded Baku pit rows carry lane_duration, and the replay uses it ove
 });
 
 test("complete timing covers every classified distance, including retired and explicitly untimed laps", () => {
-  const { D, findTeam } = load();
+  const { D, S, F, findTeam } = load();
   const raw = host(FIXTURE);
-  assert.equal(D.build(raw, findTeam, TRACKS).complete, true);
+  assert.equal(S.build(raw, findTeam, TRACKS).complete, true);
   const winner = raw.result.find((r) => r.position === 1).driver_number;
   raw.laps = raw.laps.filter((l) => l.driver_number === winner);
-  assert.equal(D.build(raw, findTeam, TRACKS).complete, false, "the winner alone cannot poison the cache");
+  assert.equal(S.build(raw, findTeam, TRACKS).complete, false, "the winner alone cannot poison the cache");
   const valid = host(FIXTURE);
   valid.laps.find((l) => l.lap_number === 1).lap_duration = null;
-  assert.equal(D.build(valid, findTeam, TRACKS).complete, true, "a published untimed lap is still coverage");
+  assert.equal(S.build(valid, findTeam, TRACKS).complete, true, "a published untimed lap is still coverage");
   const placeholder = host(valid);
   placeholder.laps.find((l) => l.driver_number === winner && l.lap_number === 2).lap_duration = null;
-  assert.equal(D.build(placeholder, findTeam, TRACKS).complete, false, "mid-race placeholders must refetch");
+  assert.equal(S.build(placeholder, findTeam, TRACKS).complete, false, "mid-race placeholders must refetch");
   const dns = valid.drivers[1].driver_number;
   const result = valid.result.find((r) => r.driver_number === dns);
   result.dns = true; result.number_of_laps = 0;
   valid.laps = valid.laps.filter((l) => l.driver_number !== dns);
-  assert.equal(D.build(valid, findTeam, TRACKS).complete, true, "DNS needs no lap timing");
+  assert.equal(S.build(valid, findTeam, TRACKS).complete, true, "DNS needs no lap timing");
 });
 
 // #9469: `complete` indexes the raw lap rows once instead of scanning all of them
@@ -1131,14 +1131,14 @@ test("complete timing covers every classified distance, including retired and ex
 // rows) pins the verdict, and a counting Proxy proves the rows are walked a
 // bounded number of times (the old scan read ~600 000 rows here).
 test("complete on a large lap body reads each raw row a bounded number of times", () => {
-  const { D, findTeam } = load();
+  const { D, S, F, findTeam } = load();
   const big = (mutate) => {
     const raw = host(FIXTURE);
     raw.laps = raw.laps.concat(Array.from({ length: 6000 }, (_, i) => host(FIXTURE.laps[i % FIXTURE.laps.length])));
     if (mutate) mutate(raw);
     let reads = 0;
     raw.laps = new Proxy(raw.laps, { get(t, k, r) { if (typeof k === "string" && /^\d+$/.test(k)) reads++; return Reflect.get(t, k, r); } });
-    const script = D.build(raw, findTeam, TRACKS);
+    const script = S.build(raw, findTeam, TRACKS);
     return { complete: script.complete, reads, rows: raw.laps.length };
   };
   const full = big();
@@ -1153,12 +1153,12 @@ test("empty and two-point location responses cannot become a complete replay cac
   const t0 = Date.parse("2026-09-20T11:00:00Z");
   const script = { sessionKey: 7, t0, complete: true, drivers: [{ num: 1, laps: [60], lapStart: [0] }, { num: 2, dns: true, laps: [], lapStart: [] }] };
   let rows = [], requests = [];
-  const { D } = load({ F1API: { locationData: async (_, num) => { requests.push(num); return rows; } } });
-  await assert.rejects(D.fetchTraces(script), /positions did not load/);
+  const { D, S, F } = load({ F1API: { locationData: async (_, num) => { requests.push(num); return rows; } } });
+  await assert.rejects(F.fetchTraces(script), /positions did not load/);
   rows = [{ date: t0, x: 0, y: 0 }, { date: t0 + 1000, x: 100, y: 100 }];
-  await assert.rejects(D.fetchTraces(script), /positions did not load/);
+  await assert.rejects(F.fetchTraces(script), /positions did not load/);
   rows = Array.from({ length: 102 }, (_, i) => ({ date: t0 + i * 1000, x: i * 10, y: i * 10 }));
-  assert.equal((await D.fetchTraces(script)).complete, true);
+  assert.equal((await F.fetchTraces(script)).complete, true);
   assert.deepEqual(requests, [1, 1, 1], "DNS is exempt and unavailable responses retry");
 });
 
@@ -1178,12 +1178,12 @@ test("reading an old trace cache refreshes recency before capacity eviction", as
   } };
   const t0 = 100000;
   const script = (sessionKey) => ({ sessionKey, t0, complete: true, drivers: [{ num: 1, laps: [120], lapStart: [0] }] });
-  const { D } = load({ indexedDB, F1API: { locationData: async (key) => {
+  const { D, S, F } = load({ indexedDB, F1API: { locationData: async (key) => {
     requested.push(key); return positionRows(script(key));
   } } });
-  for (let k = 1; k <= 8; k++) await D.fetchTraces(script(k));
-  const old = records.get("1"); await D.fetchTraces(script(1));
-  await D.fetchTraces(script(9));
+  for (let k = 1; k <= 8; k++) await F.fetchTraces(script(k));
+  const old = records.get("1"); await F.fetchTraces(script(1));
+  await F.fetchTraces(script(9));
   assert.equal(records.get("1"), old, "reading recency does not rewrite the large body");
   assert.equal(records.has("2"), false, "the unread oldest race is evicted");
   assert.deepEqual(requested, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -1209,12 +1209,12 @@ test("session picker cancels owned WATCH requests before selecting and repaintin
 test("a dense winner cannot permanently cache a full-distance peer's sparse positions", async () => {
   const t0 = 100000, requests = []; let sparse = true;
   const script = { sessionKey: 8, t0, complete: true, drivers: [1, 2].map((num) => ({ num, lapStart: [0], laps: [600] })) };
-  const { D } = load({ F1API: { locationData: async (_, num) => {
+  const { D, S, F } = load({ F1API: { locationData: async (_, num) => {
     requests.push(num); return Array.from({ length: num === 2 && sparse ? 2 : 102 }, (_, i) => ({ date: t0 + i * 600000 / 101, x: i * 10, y: i * 10 }));
   } } });
-  const partial = await D.fetchTraces(script);
+  const partial = await F.fetchTraces(script);
   assert.equal(partial.complete, false); assert.deepEqual(host(partial.failed), [2]);
-  sparse = false; const full = await D.fetchTraces(script, null, partial);
+  sparse = false; const full = await F.fetchTraces(script, null, partial);
   assert.equal(full.complete, true); assert.deepEqual(requests, [1, 2, 2]);
 });
 
@@ -1233,21 +1233,21 @@ test("dense truncated WATCH windows remain retryable, including matching memory 
   const t0 = 100000, script = { sessionKey: 91, t0, complete: true,
     drivers: [{ num: 1, lapStart: [0], laps: [600] }, { num: 2, lapStart: [0], laps: [30], retired: true }] };
   let from = 0, until = 600, calls = 0;
-  const { D } = load({ F1API: { locationData: async (_, num) => {
+  const { D, S, F } = load({ F1API: { locationData: async (_, num) => {
     calls++;
     const end = num === 2 ? 30 : until, start = num === 2 ? 0 : from;
     return Array.from({ length: 102 }, (_, i) => ({ date: t0 + (start + (end - start) * i / 101) * 1000, x: 100 + i, y: 200 + i }));
   } } });
-  const full = await D.fetchTraces(script);
+  const full = await F.fetchTraces(script);
   assert.equal(full.complete, true, "a genuine early retirement only needs its own distance");
   for (const [start, end] of [[0, 101], [100, 600], [100, 201]]) {
     from = start; until = end;
-    const partial = await D.fetchTraces(script);
+    const partial = await F.fetchTraces(script);
     assert.equal(partial.complete, false);
     assert.deepEqual(host(partial.failed), [1]);
     from = 0; until = 600;
     const before = calls;
-    const repaired = await D.fetchTraces(script, null, partial);
+    const repaired = await F.fetchTraces(script, null, partial);
     assert.equal(repaired.complete, true);
     assert.equal(calls - before, 1, "only the truncated car is refetched");
   }
@@ -1255,7 +1255,7 @@ test("dense truncated WATCH windows remain retryable, including matching memory 
   // Preserve enough samples to defeat a count-only check, but corrupt its clock.
   for (let i = 0; i < corrupt.cars[1].length; i += 3) corrupt.cars[1][i] /= 6;
   const before = calls;
-  assert.equal((await D.fetchTraces(script, null, corrupt)).complete, true);
+  assert.equal((await F.fetchTraces(script, null, corrupt)).complete, true);
   assert.ok(calls > before, "matching coverage metadata cannot bless truncated old memory");
 });
 
@@ -1272,38 +1272,38 @@ test("a matching complete IndexedDB record still needs actual per-driver tempora
   } };
   const script = { sessionKey: 93, t0: 100000, complete: true, drivers: [{ num: 1, lapStart: [0], laps: [600] }] };
   let requests = 0;
-  const { D } = load({ indexedDB, F1API: { locationData: async () => { requests++; return positionRows(script); } } });
-  await D.fetchTraces(script);
+  const { D, S, F } = load({ indexedDB, F1API: { locationData: async () => { requests++; return positionRows(script); } } });
+  await F.fetchTraces(script);
   const saved = records.get("93");
   for (let i = 0; i < saved.cars[1].length; i += 3) saved.cars[1][i] /= 6;
-  await D.fetchTraces(script);
+  await F.fetchTraces(script);
   assert.equal(requests, 2, "a legacy count-only complete record is repaired by a real download");
-  await D.fetchTraces(script);
+  await F.fetchTraces(script);
   assert.equal(requests, 2, "the repaired record is reusable");
 });
 
 test("WATCH packing sorts valid positions and keeps the first valid duplicate timestamp", () => {
-  const { D } = load();
-  const packed = D.packTrace([{ date: 102000, x: 30, y: 40 }, { date: NaN, x: 1, y: 2 },
+  const { D, S, F } = load();
+  const packed = F.packTrace([{ date: 102000, x: 30, y: 40 }, { date: NaN, x: 1, y: 2 },
     { date: 100000, x: 10, y: 20 }, { date: 101000, x: null, y: 30 },
     { date: 101000, x: 20, y: 30 }, { date: 101000, x: 999, y: 999 }], 100000);
   assert.deepEqual(Array.from(packed), [0, 1, 2, 1, 2, 3, 2, 3, 4]);
 });
 
 test("SC ending notice keeps its inclusive lap but releases only at TRACK CLEAR", () => {
-  const { D } = load();
+  const { D, S, F } = load();
   const rows = [
     { lap_number: 31, date: "2026-01-01T11:58:05Z", message: "SAFETY CAR DEPLOYED" },
     { lap_number: 35, date: "2026-01-01T12:09:15Z", message: "SAFETY CAR IN THIS LAP" },
     { lap_number: 36, date: "2026-01-01T12:11:14Z", message: "TRACK CLEAR" },
   ];
   const secs = (d) => Date.parse(d) / 1000;
-  const [w] = D.cautionsFor(rows, secs);
+  const [w] = S.cautionsFor(rows, secs);
   assert.equal(w.to, 35);
   assert.equal(w.tEnding, secs(rows[1].date));
   assert.equal(w.tTo - w.tEnding, 119);
-  assert.equal(D.cautionsFor(rows.slice(0, 2), secs)[0].tTo, null, "notice alone has no exact release");
-  assert.equal(D.cautionsFor([rows[0], rows[2]])[0].to, 36, "release without notice retains the last caution lap");
+  assert.equal(S.cautionsFor(rows.slice(0, 2), secs)[0].tTo, null, "notice alone has no exact release");
+  assert.equal(S.cautionsFor([rows[0], rows[2]])[0].to, 36, "release without notice retains the last caution lap");
 });
 
 // W23 #8: the venue aliases were written against names OpenF1 never sends.
@@ -1311,7 +1311,7 @@ test("SC ending notice keeps its inclusive lap but releases only at TRACK CLEAR"
 // (2026-11-10) resolves WITHOUT the date window — the calendar only knows 2026,
 // so 2023–2025 sessions rely on names alone. Ids/names as js/circuits/ ships them.
 test("every 2026 OpenF1 circuit_short_name resolves to its game circuit by name alone", () => {
-  const { D } = load();
+  const { D, S, F } = load();
   const roster = [
     ["catalunya", "CATALUNYA", "Spain"], ["madrid", "MADRID", "Spain"], ["abudhabi", "ABU DHABI", "UAE"],
     ["bahrain", "BAHRAIN", "Bahrain"], ["albert_park", "ALBERT PARK", "Australia"], ["shanghai", "SHANGHAI", "China"],
@@ -1332,9 +1332,9 @@ test("every 2026 OpenF1 circuit_short_name resolves to its game circuit by name 
     "Yas Marina Circuit": "abudhabi",
   };
   for (const [name, id] of Object.entries(openf1)) {
-    assert.equal(D.trackIdFor({ circuit_short_name: name, country_name: "Nowhere" }, roster), id, name);
+    assert.equal(S.trackIdFor({ circuit_short_name: name, country_name: "Nowhere" }, roster), id, name);
   }
-  assert.equal(D.trackIdFor({ circuit_short_name: "Madring", country_name: "Spain" }, roster), "madrid",
+  assert.equal(S.trackIdFor({ circuit_short_name: "Madring", country_name: "Spain" }, roster), "madrid",
     "Madrid's Spanish GP is not Spain's first circuit");
 });
 
@@ -1366,14 +1366,14 @@ test("a provisional rebuild refetches the stewards' bodies; the rest stay cached
     meetings: () => Promise.resolve([]),
     cancelAll() {},
   };
-  const { D, ctx, findTeam } = load({ localStorage, F1API });
+  const { D, S, F, ctx, findTeam } = load({ localStorage, F1API });
   const url = (p) => vm.runInContext("DataRealRaceFetch.OPENF1", ctx) + "/" + p + "?session_key=11377";
   // The first build, two hours after lights out: the winner still classified P1.
   for (const p of Object.keys(BODY)) if (p !== "laps" && p !== "position") cache.set(url(p), host(p === "sessions" ? [live.session] : live[BODY[p]]));
-  const first = host(D.build(rawBaku(), findTeam, TRACKS));
+  const first = host(S.build(rawBaku(), findTeam, TRACKS));
   const winner = first.drivers.find((d) => d.pos === 1).num;
   const H = 3600 * 1000, now = Date.now();
-  const putProvisional = () => store.set(D.CACHE_KEY + "11377", JSON.stringify({ ...first,
+  const putProvisional = () => store.set(F.CACHE_KEY + "11377", JSON.stringify({ ...first,
     fetchedAt: new Date(now - 31 * 60 * 1000).toISOString(), dateStart: new Date(now - 3 * H).toISOString() }));
   putProvisional();
   // Five hours after the start the stewards disqualify the winner.
@@ -1395,7 +1395,7 @@ test("a provisional rebuild refetches the stewards' bodies; the rest stay cached
   assert.deepEqual(host(cache.get(url("session_result"))), host(live.result), "the shared cache holds the stewards' latest");
   // A fresh provisional script is reused with no request.
   network.length = 0;
-  store.set(D.CACHE_KEY + "11377", JSON.stringify({ ...rebuilt, fetchedAt: new Date(now - 60 * 1000).toISOString(), dateStart: new Date(now - 3 * H).toISOString() }));
+  store.set(F.CACHE_KEY + "11377", JSON.stringify({ ...rebuilt, fetchedAt: new Date(now - 60 * 1000).toISOString(), dateStart: new Date(now - 3 * H).toISOString() }));
   assert.equal(host(await tab.scriptFor(11377)).provenance, "cached");
   assert.deepEqual(network, []);
   // Offline at the next rebuild: the provisional script beats no race.
@@ -1414,7 +1414,7 @@ test("UI hunt: successful timing refresh retires WATCH queued against the old sc
   const timing = new Promise(ok => { finishTiming = ok; });
   const positions = new Promise(ok => { finishPositions = ok; });
   const store = new Map(), launches = [];
-  const { D, findTeam } = load({ Tracks: { LIST: TRACKS },
+  const { D, S, F, findTeam } = load({ Tracks: { LIST: TRACKS },
     localStorage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     F1API: {
       OPENF1: "https://api.openf1.org/v1",
@@ -1425,9 +1425,9 @@ test("UI hunt: successful timing refresh retires WATCH queued against the old sc
     },
     RealRace: { replay: () => null, launch(script) { launches.push(script); return true; } },
   });
-  const old = D.build(raw, findTeam, TRACKS);
+  const old = S.build(raw, findTeam, TRACKS);
   old.drivers = old.drivers.slice(0, 1);
-  D.remember(old);
+  F.remember(old);
   const dom = makeDom();
   const tab = D.create({ el: dom.el, clear: dom.clear, emptyMsg: t => dom.el("div", null, t), spinner: () => dom.el("div"),
     sel: { meta: { sessionKey: old.sessionKey, name: "Race", type: "Race" } }, ensureSession: async () => {}, buildPicker: () => dom.el("div"),

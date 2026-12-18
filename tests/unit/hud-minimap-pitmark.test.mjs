@@ -138,7 +138,7 @@ function minimap(cues = false, zones = [], sameInk = false, palette = null, cust
     vpW: () => 844, vpH: () => 390, teamCss: () => "#fff", replayGhost: () => { calls.replayGhost++; return { at: () => ghost }; },
     motionReduced: () => true, fitKey: () => "stable",
   });
-  return { map, G, ghost, dataset, canvases, targetLog, colors, calls };
+  return { sb, map, G, ghost, dataset, canvases, targetLog, colors, calls };
 }
 
 test("colourblind cues OFF keeps the solid sector strokes and filled ghost dot", () => {
@@ -329,4 +329,37 @@ test("a 0- or 1-point map draws nothing instead of throwing every frame (#12398 
     assert.doesNotThrow(() => h.map.draw(), map.length + "-point map");
     assert.equal(h.canvases.length, 0, "no background cached for a " + map.length + "-point map");
   }
+});
+
+// #13173 m2 (test-audit T2 row 7): every case above counts segments and inks; none read WHERE a car lands.
+// The rig's map is 12 nodes on a circle (one per 100 m of a 1200 m lap, angle i·30°) in a 140 px box, so
+// a car at s sits on node floor(s / 100) at 8 + p·(140 − 16) local px. Breaks that must fail here: the
+// scale written 8 + p·(cssW + 16), or an off-by-one in at()'s node index.
+test("car markers land on the car's own map node, scaled into the box, in lap order", () => {
+  const h = minimap();
+  const { G, sb, map } = h;
+  G.timeTrial = false;   // no ghost: the markers are the rivals, then the player
+  const marks = [];
+  sb.TrackMaps = { ...sb.TrackMaps, drawCarMarker: (g, x, y, r, ink, featured) => marks.push({ x, y, r, featured }) };
+  const rivals = [50, 250, 650, 1150, 1450, -50].map((s) => ({ s }));   // 1450 is a lap on; -50 is behind the line
+  G.cars.push(...rivals);
+  G.player.s = 430;
+  map.draw();
+  const node = (s) => G.track.map[((Math.floor(s / 100) % 12) + 12) % 12];
+  const px = (p) => [8 + p[0] * 124, 8 + p[1] * 124];
+  assert.equal(marks.length, rivals.length + 1, "one marker per rival, then the player");
+  rivals.forEach((c, i) => {
+    assert.deepEqual([marks[i].x, marks[i].y], px(node(c.s)), `rival at s=${c.s}`);
+    assert.equal(marks[i].r, 2);
+  });
+  const me = marks.at(-1);
+  assert.deepEqual([me.x, me.y], px(node(430)), "the player's disc on its node");
+  assert.deepEqual([me.r, me.featured], [4, true]);
+  for (const m of marks) assert.ok(m.x >= 8 && m.x <= 132 && m.y >= 8 && m.y <= 132, `inside the box: ${m.x}, ${m.y}`);
+  // Lap order: the angle around the circle's centre grows with s (nodes 0, 2, 6, 11 for the first four).
+  const ang = (m) => (Math.atan2(m.y - 70, m.x - 70) + 2 * Math.PI) % (2 * Math.PI);
+  const lap = marks.slice(0, 4).map(ang);
+  for (let i = 1; i < lap.length; i++) assert.ok(lap[i] > lap[i - 1], `marker ${i} is further round the lap`);
+  assert.deepEqual([marks[4].x, marks[4].y], [marks[1].x, marks[1].y], "a lap on draws at the same place");
+  assert.deepEqual([marks[5].x, marks[5].y], [marks[3].x, marks[3].y], "a negative s wraps to the lap's last node");
 });

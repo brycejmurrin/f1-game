@@ -547,6 +547,9 @@ test("--brief: one line per PR with the fields an orchestrator acts on, then a t
   assert.equal(brief({ rows: [] }), "= pr-board: 0 open");
   const cli = (...a) => { try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...a], { encoding: "utf8", stdio: "pipe" }); return 0; } catch (e) { return e.status; } };
   assert.equal(cli("--brief", "--json"), 2, "--brief with --json is a usage error, before any request");
+  // #13119 m2: --state was read only on the --sessions text path; both dead combinations now refuse before any request.
+  assert.equal(cli("--state", "scratch/orch/state.json"), 2, "--state without --sessions is a usage error");
+  assert.equal(cli("--sessions", "page.json", "--state", "scratch/orch/state.json", "--json"), 2, "--state with --json is a usage error");
 });
 
 // #5847: the owner lease (skill `steward` §Lane 3) and the churn flag, from fixtures.
@@ -923,4 +926,10 @@ test("#12072: needsOrchRow settles a label-only request on any later orchestrato
   const ask = C(3, "2026-12-14T21:20:00Z", "request-id: r1\nPlease flip.");
   assert.equal(needsOrchRow(pr, [ack, ask], NOW).state, "pending");
   assert.equal(needsOrchRow(pr, [ack, ask, C(4, "2026-12-14T21:25:00Z", "orchestrator-ack: r1")], NOW).state, "acked");
+  // #13119 m1: an ack counts only from a Board login (roles.mjs trustedAuthor); an outsider's leaves the row open.
+  const by = (login, c) => ({ ...c, user: { login } });
+  assert.equal(needsOrchRow(pr, [by("outsider", ack)], NOW).state, "STALE", "an outsider's orchestrator-ack settles no label-only request");
+  assert.equal(needsOrchRow(pr, [by("brycejmurrin", ack)], NOW).state, "acked", "the Board login's ack still settles it");
+  assert.equal(needsOrchRow(pr, [ack, ask, by("outsider", C(4, "2026-12-14T21:25:00Z", "orchestrator-ack: r1"))], NOW).state, "pending", "an outsider's nonce ack settles no marked request");
+  assert.equal(needsOrchRow(pr, [ask, by("outsider", C(5, "2026-12-14T21:25:00Z", "orchestrator-ack: 3"))], NOW).state, "pending", "nor one citing the request's comment id");
 });

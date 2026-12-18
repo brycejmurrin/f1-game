@@ -10,7 +10,8 @@
 // (Emulation.setSafeAreaInsetsOverride), iPhone 15 windows from tests/data/phone-windows.json, his export seeded
 // the way a boot reads it (tools/lib/bryce-phone.mjs ownerStore). DPR 1: CSS geometry does not depend on it.
 import { BRYCE_WINDOWS, newestLiveExport, ownerStore } from "../../tools/lib/bryce-phone.mjs";
-import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
+import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
+import { test, expect, BOOT_MS, TRACK_MS, clickLive, bootApex } from "../helpers/fixtures.js";
 
 const EXPORT = newestLiveExport();   // his current export; 11-25 and 11-26 carry the same screenPlacement (#7607)
 const GARAGE = ["cs-cam", "cs-photo", "cs-aero", "cs-options", "cs-done"];
@@ -120,5 +121,104 @@ test.describe(`#6596 his placement, landscape ${LANDSCAPE.width}x${LANDSCAPE.hei
     });
     await page.waitForFunction(() => !document.getElementById("lighting").hidden, null, { polling: 100, timeout: BOOT_MS });
     await expectInside(page, TUNER, "lighting tuner landscape");
+  });
+});
+
+/** Pause → SETTINGS → DISPLAY → ARRANGE HUD (#11327 H9/H10 browser proofs, #12992). */
+async function openArrangeHud(page) {
+  await page.evaluate(() => window.__apex.headless(true));
+  await page.evaluate(() => window.__apex.race("bahrain"));
+  await page.waitForFunction(() => {
+    const info = window.__apex?.info();
+    return info != null && info.track != null;
+  }, null, { polling: 100, timeout: TRACK_MS });
+  await page.evaluate(() => { window.__apex.go(); window.__apex.park(0.1); });
+  await page.waitForFunction(() => {
+    const b = document.getElementById("pausebtn");
+    return !!b && !b.hidden;
+  }, null, { polling: 100, timeout: BOOT_MS });
+  await clickLive(page, "pausebtn");
+  await page.waitForFunction(() => !document.getElementById("pausemenu").hidden, null, { polling: 100, timeout: BOOT_MS });
+  await page.locator("#pm-settings").click();
+  await page.locator("#pmsettings").waitFor({ state: "visible" });
+  await page.locator("#pm-open-display").click();
+  await page.locator("#pm-hud-details > summary").click();
+  await page.locator("#pm-hud-arrange").click();
+  await page.waitForFunction(() => document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
+}
+
+test.describe("#12992 Arrange HUD drag — Chromium", () => {
+  test.describe("#11315 H9: touch drag survives capture loss on a removed leaf", () => {
+    test.use({ ...uiTestOptions({ touch: true, viewport: LANDSCAPE, deviceScaleFactor: 1 }) });
+
+    test("keeps the moved layout and continues the gesture", async ({ page, context }) => {
+      test.setTimeout(240_000);
+      await bootApex(page, { pre: async (p) => p.addInitScript(() => localStorage.removeItem("apex26.hudLayout")) });
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: BOOT_MS });
+      await openArrangeHud(page);
+      const box = await page.locator("#minimap").boundingBox();
+      expect(box).not.toBeNull();
+      const x0 = await page.evaluate(() => HudLayout.get("map").x);
+      const pointerId = 41;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      const cdp = await context.newCDPSession(page);
+      const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y, id: pointerId }],
+      });
+      await touch("touchStart", cx, cy);
+      await touch("touchMove", cx + 80, cy + 20);
+      await page.waitForFunction(() => HudLayout.get("map").x > 1, null, { polling: 50, timeout: BOOT_MS });
+      const mid = await page.evaluate(() => HudLayout.get("map").x);
+      expect(mid).toBeGreaterThan(x0 + 1);
+      await page.evaluate((pid) => {
+        const root = document.getElementById("minimap");
+        const leaf = document.createElement("span");
+        leaf.textContent = " ";
+        root.appendChild(leaf);
+        const gone = leaf;
+        gone.remove();
+        gone.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true, cancelable: true, pointerId: pid }));
+        if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
+      }, pointerId);
+      const afterLoss = await page.evaluate(() => HudLayout.get("map").x);
+      expect(afterLoss).toBeCloseTo(mid, 1);
+      await touch("touchMove", cx + 140, cy + 20);
+      await touch("touchEnd", cx + 140, cy + 20);
+      await page.waitForFunction((prev) => HudLayout.get("map").x > prev, mid, { polling: 50, timeout: BOOT_MS });
+      const settled = await page.evaluate(() => HudLayout.get("map").x);
+      expect(settled).toBeGreaterThan(mid);
+      await expect(page.locator("#hud-arrange-undo")).not.toBeDisabled();
+    });
+  });
+
+  test.describe("#11315 H10: non-primary mouse buttons", () => {
+    test.use({ ...uiTestOptions({ touch: false, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }) });
+
+    test("right and middle press start no drag; primary still drags", async ({ page }) => {
+      test.setTimeout(240_000);
+      await bootApex(page, { pre: async (p) => p.addInitScript(() => localStorage.removeItem("apex26.hudLayout")) });
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: BOOT_MS });
+      await openArrangeHud(page);
+      const box = await page.locator("#minimap").boundingBox();
+      expect(box).not.toBeNull();
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      const x0 = await page.evaluate(() => HudLayout.get("map").x);
+      for (const button of ["right", "middle"]) {
+        await page.mouse.move(cx, cy);
+        await page.mouse.down({ button });
+        await page.mouse.move(cx + 120, cy + 40);
+        await page.mouse.up({ button });
+        expect(await page.evaluate(() => HudLayout.get("map").x)).toBe(x0);
+        await expect(page.locator("#hud-arrange-undo")).toBeDisabled();
+      }
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 80, cy + 20);
+      await page.mouse.up();
+      await page.waitForFunction((start) => HudLayout.get("map").x > start + 1, x0, { polling: 50, timeout: BOOT_MS });
+    });
   });
 });

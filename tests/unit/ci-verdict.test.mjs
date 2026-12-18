@@ -178,7 +178,13 @@ test("ci.yml ci-verdict: a one-file sparse checkout of a self-contained script",
   assert.equal(co.length, 1, "one checkout");
   assert.equal(co[0].with["sparse-checkout"], "tools/ci/ci-verdict.mjs");
   assert.equal(co[0].with["sparse-checkout-cone-mode"], false, "non-cone: just the file, not tools/ci");
-  for (const st of job.steps.filter((x) => x.run)) assert.equal(st.run.trim(), "node tools/ci/ci-verdict.mjs", "the job runs only the checked-out script");
+  // #13305: one inline shell step fails a run ci-freeze paused; it reads only its env, no repo file, so the
+  // checkout still holds just the script.
+  const runs = job.steps.filter((x) => x.run);
+  assert.deepEqual(runs.map((st) => st.name), ["Not paused by ci-freeze", "Aggregate job results"], "the paused check, then the script");
+  assert.deepEqual(runs[0].env, { VERDICT: "${{ needs.ci-freeze.outputs.verdict }}", REASON: "${{ needs.ci-freeze.outputs.reason }}" });
+  assert.equal(/\bnode\b|tools\//.test(runs[0].run), false, "the paused check runs no repo file");
+  assert.equal(runs[1].run.trim(), "node tools/ci/ci-verdict.mjs", "the job runs only the checked-out script");
   const src = fs.readFileSync(path.join(ROOT, "tools/ci/ci-verdict.mjs"), "utf8");
   const specs = [...src.matchAll(/^\s*import\b[^;]*?from\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/gm)].map((m) => m[1] || m[2]);
   const outside = specs.filter((spec) => !spec.startsWith("node:"));
