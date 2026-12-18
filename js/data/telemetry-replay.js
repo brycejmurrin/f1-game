@@ -144,6 +144,176 @@ const DataTelemetryReplay = (function () {
     const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
+  // Rigid 2D similarity (rotation, uniform scale, translation, reflection check).
+  // A single global fit cannot swallow corner-by-corner lateral offset, so a
+  // driver's measured GPS stays off the registered centreline (#13430).
+  const FIT_N = 128;
+  function xyRun(loc) {
+    const runs = []; let cur = [];
+    const flush = () => { if (cur.length > 8) runs.push(cur); cur = []; };
+    for (let i = 0; i < (loc?.length || 0); i++) {
+      if (i && DataTelemetryModel.isGap(loc, i, 1500)) flush();
+      const p = loc[i];
+      if (finite(p?.x) && finite(p?.y)) cur.push([p.x, p.y]);
+    }
+    flush();
+    runs.sort((a, b) => b.length - a.length);
+    return runs[0] || null;
+  }
+  function segInfo(pts, closed) {
+    const n = pts.length, m = closed ? n : n - 1, seg = new Array(m);
+    let total = 0;
+    for (let i = 0; i < m; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      total += seg[i] = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    return { seg, total, n };
+  }
+  function nearlyClosed(pts) {
+    const gap = Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]);
+    return gap <= Math.max(segInfo(pts, false).total * 0.02, 1);
+  }
+  function resample(pts, count, closed) {
+    const L = segInfo(pts, closed);
+    if (!(L.total > 1) || pts.length < 2) return null;
+    const out = new Array(count);
+    let seg = 0, acc = 0;
+    for (let k = 0; k < count; k++) {
+      const target = (k / count) * L.total;
+      while (seg < L.seg.length - 1 && acc + L.seg[seg] < target) { acc += L.seg[seg]; seg++; }
+      const len = L.seg[seg] || 1, q = clamp((target - acc) / len, 0, 1);
+      const a = pts[seg], b = pts[(seg + 1) % L.n];
+      out[k] = [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
+    }
+    return out;
+  }
+  function sampleTrace(loc) {
+    const run = xyRun(loc);
+    if (!run || run.length < 16) return null;
+    return resample(run, FIT_N, nearlyClosed(run));
+  }
+  function roll(pts, k, reverse) {
+    const src = reverse ? pts.slice().reverse() : pts;
+    return k ? src.slice(k).concat(src.slice(0, k)) : src;
+  }
+  function alignMean(samples) {
+    const base = samples[0], n = base.length, acc = base.map((p) => [p[0], p[1]]);
+    for (let s = 1; s < samples.length; s++) {
+      const pts = samples[s];
+      let best = null, bestE = Infinity;
+      for (const reverse of [false, true]) for (let k = 0; k < n; k++) {
+        const rolled = roll(pts, k, reverse);
+        let e = 0;
+        for (let i = 0; i < n; i++) {
+          const dx = rolled[i][0] - base[i][0], dy = rolled[i][1] - base[i][1];
+          e += dx * dx + dy * dy;
+          if (e >= bestE) break;
+        }
+        if (e < bestE) { bestE = e; best = rolled; }
+      }
+      for (let i = 0; i < n; i++) { acc[i][0] += best[i][0]; acc[i][1] += best[i][1]; }
+    }
+    const inv = 1 / samples.length;
+    return acc.map((p) => [p[0] * inv, p[1] * inv]);
+  }
+  function umeyama(src, dst) {
+    const n = src.length;
+    let mx = 0, my = 0, dx = 0, dy = 0;
+    for (let i = 0; i < n; i++) { mx += src[i][0]; my += src[i][1]; dx += dst[i][0]; dy += dst[i][1]; }
+    mx /= n; my /= n; dx /= n; dy /= n;
+    let sxx = 0, sxy = 0, syx = 0, syy = 0, v = 0;
+    for (let i = 0; i < n; i++) {
+      const sx = src[i][0] - mx, sy = src[i][1] - my, tx = dst[i][0] - dx, ty = dst[i][1] - dy;
+      sxx += sx * tx; sxy += sx * ty; syx += sy * tx; syy += sy * ty; v += sx * sx + sy * sy;
+    }
+    if (!(v > 0)) return null;
+    const A = sxx + syy, B = sxy - syx, L = Math.hypot(A, B);
+    if (!(L > 0)) return null;
+    const c = A / L, s = B / L, scale = L / v;
+    const tx = dx - scale * (c * mx - s * my), ty = dy - scale * (s * mx + c * my);
+    let err = 0;
+    for (let i = 0; i < n; i++) {
+      const x = src[i][0], y = src[i][1];
+      const ex = scale * (c * x - s * y) + tx - dst[i][0], ey = scale * (s * x + c * y) + ty - dst[i][1];
+      err += ex * ex + ey * ey;
+    }
+    return { scale, rot: Math.atan2(s, c), tx, ty, rms: Math.sqrt(err / n) };
+  }
+  function applySim(p, f) {
+    let x = p[0], y = p[1];
+    if (f.reflect) x = -x;
+    const c = Math.cos(f.rot), s = Math.sin(f.rot);
+    return [f.scale * (c * x - s * y) + f.tx, f.scale * (s * x + c * y) + f.ty];
+  }
+  function applySimInv(p, f) {
+    const c = Math.cos(f.rot), s = Math.sin(f.rot);
+    const x = (p[0] - f.tx) / f.scale, y = (p[1] - f.ty) / f.scale;
+    let rx = c * x + s * y, ry = -s * x + c * y;
+    if (f.reflect) rx = -rx;
+    return [rx, ry];
+  }
+  // centre: closed [[x,y], ...] in metres. locs: OpenF1 {x,y,date} laps, pooled so one driver cannot steer the fit.
+  function fitRoad(center, locs, opts = {}) {
+    if (!center || center.length < 24) return null;
+    const samples = [];
+    for (const loc of locs || []) { const s = sampleTrace(loc); if (s) samples.push(s); }
+    if (!samples.length) return null;
+    const target = samples.length > 1 ? alignMean(samples) : samples[0];
+    const source = resample(center, FIT_N, true);
+    if (!source || !target) return null;
+    const scaleMin = opts.scaleMin ?? 7, scaleMax = opts.scaleMax ?? 13, rmsMax = opts.rmsMax ?? 80;
+    let best = null;
+    for (const reflect of [false, true]) {
+      const src = reflect ? source.map((p) => [-p[0], p[1]]) : source;
+      for (const reverse of [false, true]) for (let k = 0; k < FIT_N; k++) {
+        const fit = umeyama(src, roll(target, k, reverse));
+        if (!fit || fit.scale < scaleMin || fit.scale > scaleMax) continue;
+        const rmsM = fit.rms / fit.scale;
+        if (rmsM > rmsMax || (best && rmsM >= best.rms)) continue;
+        best = { scale: fit.scale, rot: fit.rot, tx: fit.tx, ty: fit.ty, reflect, rms: rmsM };
+      }
+    }
+    if (!best) return null;
+    return { scale: best.scale, rot: best.rot, tx: best.tx, ty: best.ty, reflect: best.reflect, rms: best.rms, unit: best.scale,
+      toFeed: (p) => applySim(p, best), toMetres: (p) => applySimInv(Array.isArray(p) ? p : [p.x, p.y], best) };
+  }
+  function poolTrace(locs) {
+    const samples = [];
+    for (const loc of locs || []) { const s = sampleTrace(loc); if (s) samples.push(s); }
+    return samples.length > 1 ? alignMean(samples) : null;
+  }
+  function trackCentre(track) {
+    if (!track) return null;
+    let pts = null;
+    try { if (track.points?.length >= 24) pts = track.points; } catch (_) { /* meta stub throws until hydrated */ }
+    if (pts) {
+      const xy = [], half = [];
+      for (const p of pts) {
+        if (!finite(p[0]) || !finite(p[2]) || !(finite(p[3]) && p[3] > 2 && p[3] < 20)) return null;
+        xy.push([p[0], p[2]]); half.push(p[3]);
+      }
+      return { xy, half, name: track.name || "" };
+    }
+    const raw = track.path?.pts;
+    if (!raw || raw.length < 24) return null;
+    const hw = halfWidth(track);
+    if (!(finite(hw) && hw > 2 && hw < 20)) return null;
+    return { xy: raw.map((p) => [p[0], p[1]]), half: raw.map(() => hw), name: track.name || "" };
+  }
+  function ribbon(center, half) {
+    const n = center.length, left = new Array(n), right = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = center[(i + n - 1) % n], b = center[(i + 1) % n];
+      let dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      const h = half[i];
+      left[i] = [center[i][0] - dy * h, center[i][1] + dx * h];
+      right[i] = [center[i][0] + dy * h, center[i][1] - dx * h];
+    }
+    const edgeL = path(left, true), edgeR = path(right, true), road = new Path2D();
+    road.addPath(edgeL); road.addPath(edgeR);
+    return { road, edges: [edgeL, edgeR], bounds: measureBounds(left.concat(right)), centre: path(center, true) };
+  }
   // One validated fetch + Path2D build per page (#10292 T3); a failure clears the memo so a later create retries.
   // The fetch owns its timeout: one instance's dispose never aborts a request another instance shares.
   let shared = null;
@@ -296,6 +466,10 @@ const DataTelemetryReplay = (function () {
       else linePath.lineTo(p.x, p.y);
     });
     function position(lane, i, t) {
+      if (geometry && gpsFit && lane.loc?.length > 1) {
+        const p = DataTelemetryModel.locationAtDate(lane.loc, DataTelemetryModel.dateAtLapT(lane.lap, t));
+        return p ? gpsFit.toMetres(p) : null;
+      }
       if (geometry) return models[i] ? point(geometry, interpolate(models[i], Math.min(t, lane.lap.lapDuration))) : null;
       const loc = lane.loc;
       if (!(loc?.length > 1)) return null;
@@ -336,6 +510,21 @@ const DataTelemetryReplay = (function () {
     }
     let bounds = measureBounds(fallbackLine);
     const band = feedBand(raw, view.track);
+    let fixed = null, gpsFit = null, pooled = false;
+    const located = view.laps.filter((lane) => lane.loc?.length > 1);
+    const centre = trackCentre(view.track);
+    const fitted = centre && fitRoad(centre.xy, located.map((lane) => lane.loc));
+    if (fitted) {
+      const mapped = centre.xy.map((p) => fitted.toFeed(p));
+      const rib = ribbon(mapped, centre.half.map((h) => h * fitted.scale));
+      road = rib.road; edges = rib.edges; linePath = rib.centre; bounds = rib.bounds;
+      fixed = { unit: fitted.unit, name: centre.name };
+    } else if (located.length > 1) {
+      const mean = poolTrace(located.map((lane) => lane.loc));
+      if (mean) { pooled = true; linePath = path(mean, nearlyClosed(mean)); bounds = measureBounds(mean); }
+    }
+    // One GPS lap and no matched centreline: the ribbon is that driver's path. Do not dash a fake centre over it.
+    const driverOnly = !fixed && !!band && located.length < 2;
     function resize() {
       if (disposed || !box.isConnected) return;
       const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -386,11 +575,11 @@ const DataTelemetryReplay = (function () {
         const badges = overview && overlay.value !== "off";
         const mapW = w - (badges && !narrow ? badgeW + 8 : 0);
         const top = badges && narrow ? badgeH + 8 : 0;
-        const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : band ? 140 * band.unit : extent / 10));
+        const scale = magnification * (overview ? Math.min(Math.max(1, mapW - 24) / Math.max(1, x1 - x0), Math.max(1, h - top - 36) / Math.max(1, y1 - y0)) : Math.min(w, h) / (geometry ? 140 : (fixed || band) ? 140 * (fixed ? fixed.unit : band.unit) : extent / 10));
         lastScale = scale;
         // Follow view is heading-up (#12995): rotate the map so the car drives up, anchored low in portrait so the
         // road ahead fills the panel. Overview and the inset stay north-up; text and badges are drawn unrotated.
-        const unit = geometry ? 1 : band ? band.unit : extent / 1400;
+        const unit = geometry ? 1 : fixed ? fixed.unit : band ? band.unit : extent / 1400;
         const rot = overview ? 0 : Math.PI / 2 - headingAt(followed, t, unit), cos = Math.cos(rot), sin = Math.sin(rot);
         lastRot = rot;
         const ax = mapW / 2, ay = overview ? (h + top) / 2 : h * (w < h ? .7 : .6);
@@ -406,10 +595,14 @@ const DataTelemetryReplay = (function () {
             c.globalAlpha = .85; c.strokeStyle = ink; c.lineWidth = wide + 2 * edge; c.stroke(linePath);
             c.globalAlpha = 1; c.strokeStyle = palette.surf; c.lineWidth = wide; c.stroke(linePath);
             c.globalAlpha = .3; c.strokeStyle = ink; c.stroke(linePath); c.restore(); }
-          // The centre line is a guide under the trail and marker: dashed on drawn roads, faint on a band.
+          // The centre line is a guide under the trail and marker: dashed on a registered road, faint on a
+          // pooled band. A lone feed lap with no matched centreline is the driver's own path — width only.
+          const guide = !!(geometry || fixed || (!driverOnly && band && !mini));
           c.strokeStyle = ink; c.lineWidth = (mini ? 1 : band && !road ? .75 : 1.5) / s;
-          if (band && !road) c.globalAlpha = .35;
-          if (geometry || (band && !mini)) c.setLineDash([5 / s, 4 / s]); c.stroke(linePath); c.setLineDash([]); c.globalAlpha = 1;
+          if (band && !road && !driverOnly) c.globalAlpha = .35;
+          if (guide) c.setLineDash([5 / s, 4 / s]);
+          if (!driverOnly || geometry || fixed) c.stroke(linePath);
+          c.setLineDash([]); c.globalAlpha = 1;
           function strokeTrail(i, rank) {
             const points = trails[i];
             c.beginPath(); let connected = false;
@@ -423,7 +616,8 @@ const DataTelemetryReplay = (function () {
           function marker(i) {
             const p = positions[i];
             if (!p) return; c.save(); c.translate(...p); c.fillStyle = cssColor(view.laneCols[i]); c.strokeStyle = c.fillStyle;
-            if (geometry && !mini && !overview) {
+            const measured = !!(geometry && gpsFit && view.laps[i].loc?.length > 1);
+            if (geometry && !measured && !mini && !overview) {
               const f = interpolate(models[i], Math.min(t, view.laps[i].lap.lapDuration)), next = point(geometry, Math.min(1, f + .0005)), prev = point(geometry, Math.max(0, f - .0005));
               c.rotate(Math.atan2(next[1] - prev[1], next[0] - prev[0])); c.lineWidth = 1.5 / s; c.strokeRect(-3, -1, 6, 2); c.fillRect(1.5, -.65, 1.5, 1.3);
             } else { c.beginPath(); c.arc(0, 0, (i ? 3 : 5) / s, 0, Math.PI * 2); i ? c.fill() : c.stroke(); }
@@ -600,7 +794,7 @@ const DataTelemetryReplay = (function () {
     observer?.observe(canvas);
     function showSource(loading = false) {
       const available = !!linePath;
-      origin.textContent = geometry ? "Estimated shared line" : available ? "Feed positions" : loading ? "Loading track…" : "Timing only";
+      origin.textContent = geometry ? (gpsFit ? "Measured GPS" : "Estimated shared line") : fixed ? "Registered centreline" : available ? "Feed positions" : loading ? "Loading track…" : "Timing only";
       empty.hidden = available;
       empty.textContent = loading ? "Loading track…" : "Position unavailable for this lap";
       canvas.tabIndex = available ? 0 : -1;
@@ -608,7 +802,7 @@ const DataTelemetryReplay = (function () {
       for (const control of [mode, zoom, focus, trail, overlay, zoomIn, zoomOut, resetMap, gestures]) control.disabled = !available;
       const missing = [];
       view.laps.forEach((lane, i) => {
-        const absent = geometry ? !models[i] : !(lane.loc?.length > 1);
+        const absent = geometry ? !(gpsFit && lane.loc?.length > 1) && !models[i] : !(lane.loc?.length > 1);
         focus.options[i].disabled = cells[i].gap.disabled = absent;
         if (absent) missing.push(names[i].code);
       });
@@ -618,9 +812,14 @@ const DataTelemetryReplay = (function () {
       if (view.laps.length > 1) note.textContent += " Gaps use equal estimated distance. Positive values mean behind.";
       if (view.laps.length > 2) note.textContent += " T = throttle, B = brake.";
     }
-    const fallback = (!linePath ? "Location data unavailable for this lap." : band
-      ? "Feed-position replay · road width from the game's " + band.name + " circuit (" + Math.round(band.width / band.unit) + " m, approximate)."
-      : "Feed-position replay · track width unavailable for this circuit.") + " Lap clocks aligned, not simultaneous race positions.";
+    const clocks = " Lap clocks aligned, not simultaneous race positions.";
+    const widthM = band ? Math.round(band.width / band.unit) : 0;
+    const feedHead = !linePath ? "Location data unavailable for this lap."
+      : fixed ? "Circuit centreline registered to the GPS feed · measured positions keep their lateral offset. Road from the game's " + (band?.name || fixed.name || "circuit") + " circuit."
+      : driverOnly ? "Driver path only · no fixed circuit centreline matched, so no centre guide is drawn. Road width from the game's " + band.name + " circuit (" + widthM + " m, approximate)."
+      : band ? "Feed-position replay · road width from the game's " + band.name + " circuit (" + widthM + " m, approximate)."
+      : "Feed-position replay · track width unavailable for this circuit.";
+    const fallback = feedHead + clocks + (pooled && !fixed ? " Road centre estimated from the loaded laps." : "");
     const supported = view.laps.every(supports);
     note.textContent = supported ? "Loading Silverstone geometry…" : fallback;
     showSource(supported);
@@ -628,10 +827,16 @@ const DataTelemetryReplay = (function () {
       loadGeometry().then((built) => {
         if (disposed) return;
         models = view.laps.map((lane) => motion(lane, built.data));
-        if (!models.some(Boolean)) throw new Error("Insufficient telemetry coverage");
-        geometry = built.data; linePath = built.linePath; edges = built.edges; road = built.road; bounds = built.bounds;
-        clearPointers(); panX = panY = 0; lastTrailKey = ""; // Feed offsets and trails use different units.
-        note.textContent = "Estimated shared line · satellite-derived widths (TUM / OpenStreetMap). Speed-integrated progress anchored to recorded sectors. Not measured lateral positions. Lap clocks aligned.";
+        const fit = fitRoad(built.data.center, view.laps.map((lane) => lane.loc));
+        const gpsOk = !!(fit && view.laps.some((lane) => lane.loc?.length > 1));
+        if (!models.some(Boolean) && !gpsOk) throw new Error("Insufficient telemetry coverage");
+        geometry = built.data; gpsFit = gpsOk ? fit : null;
+        linePath = gpsFit ? path(built.data.center, true) : built.linePath;
+        edges = built.edges; road = built.road; bounds = built.bounds;
+        clearPointers(); panX = panY = 0; lastTrailKey = ""; headings.clear(); // Feed offsets and trails use different units.
+        note.textContent = gpsFit
+          ? "Measured GPS on the Silverstone road · registered to the circuit centreline, so each car keeps its lateral offset. Lap clocks aligned."
+          : "Estimated shared line · satellite-derived widths (TUM / OpenStreetMap). Speed-integrated progress anchored to recorded sectors. Not measured lateral positions. Lap clocks aligned.";
         showSource(); resize();
       }).catch(() => {
         if (disposed) return;
@@ -660,6 +865,6 @@ const DataTelemetryReplay = (function () {
       for (const lane of view.laps) if (lane._replayRedraw === redraw) delete lane._replayRedraw; // #10292 T2
     } };
   }
-  return { supports, validGeometry, feedBand, motion, interpolate, contextAt, sampleLaneAt, trailAt, create };
+  return { supports, validGeometry, feedBand, motion, interpolate, contextAt, sampleLaneAt, trailAt, fitRoad, poolTrace, create };
 })();
 Object.freeze(DataTelemetryReplay);

@@ -40,14 +40,17 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 ## Session or subagent
 
-The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel and PR shepherd are ALWAYS sessions:
-the orchestrator launches each as its OWN session (`brief.mjs render`, then the launch; the orchestrator is the
-parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
-```orchestrator block. Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own
-turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and never subscribe,
-wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
-launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the shepherd spawns, not the
-shepherd session.
+The one home for this rule (Bryce, 2026-12-12 ~03:05Z; the shepherd's backup scope Bryce 2026-12-18 ~01:57Z, which
+supersedes D-089 R1). The standing PR sentinel and PR shepherd are ALWAYS sessions: the orchestrator launches each as
+its OWN session (`brief.mjs render`, then the launch; the orchestrator is the parent), one of each per account,
+recorded as `sentinel:` / `shepherd:` lines in its ```orchestrator block. The sentinel is capped by spend and age
+(skill `fleet` [sentinel.md](../fleet/references/sentinel.md) §Rotation). The shepherd is a BACKUP: workers ship their
+own PRs, and it acts only on green drafts whose owner is gone (skill `fleet`
+[shepherd.md](../fleet/references/shepherd.md)). Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside
+the orchestrator's own turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and
+never subscribe, wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` /
+`SHEPHERD-NONE` means launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the
+shepherd spawns, not the shepherd session.
 
 ## Model choice
 

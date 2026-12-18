@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @doc Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) beside production edits.
+// @doc Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) or drops an assertion.
 // @section runner
 //
 // tolerance-diff — AGENTS.md rule 9 ("never widen a tolerance … to get green") was prose only. A test that
@@ -7,7 +7,6 @@
 // and refuses that shape.
 //
 //   node tools/check/tolerance-diff.mjs --base <ref>          # diff merge-base(<ref>, HEAD)..HEAD; exit 1 on a finding
-//   node tools/check/tolerance-diff.mjs --base <ref> --always # also fail when no production file changed
 //   node tools/check/tolerance-diff.mjs --diff-file f.diff    # a `git diff -U0` already on disk (the unit test's door)
 //   node tools/check/tolerance-diff.mjs --base <ref> --advisory   # print, exit 0
 //
@@ -27,12 +26,20 @@
 //   expect(…)/assert…(…) lines removed as a NET drop: one with a masked twin added anywhere in the file moved,
 //   each other added assertion in the file partners one (a rewrite), and the excess is "assertion removed" (a deleted
 //   test file is not scanned)
+// DELETED SUBJECT (retro #13401 A4). A removed assertion whose subject was deleted in the same diff is a deletion,
+// not a widening: listed as `deletedWithSubject`, never a finding. A subject is dead when it is a deleted file, or a
+// name a removed non-test line declared (function/class/const/let/var) that no added line re-declares and the file
+// no longer holds at HEAD; a test helper or import removed with a reference to a dead subject is dead too (fixpoint).
+// The assertion counts only when its own removed block (the top-level statement or test( block it sat in) names a
+// dead subject: an assertion dropped while its subject lives stays "assertion removed" (rule 9).
 // In tests/data/*.json (not golden/recorded data, DATA_SKIP) a `"key": N` line whose key has a budget word
 // (max, min, budget, tol, eps, limit, ceiling, floor) moved the loosening way: min/floor lowered, the rest raised.
 // Numbers: 1, 1.5, .5, 1e-6, 1E-6, 1_000. Only lines that assert (expect/assert/toBe…) or name a tolerance are
 // looked at for the inline rules, so a loop bound is not a finding.
-// WHEN IT FAILS. Only if the same diff also touches production code (js/, css/, index.html, sw.js), because a
-// pure test-tightening or test-only PR cannot be hiding a regression; `--always` removes that condition.
+// WHEN IT FAILS. On any unexcused finding, whether or not the diff touches production code (#13426, D-067). It once
+// failed only beside a js/ css/ index.html sw.js edit, so a test-only car passed its own CI and then turned the merge
+// train red once folded beside a production car (7 of 59 trains). Rule 9 is about the tests, not the pairing, and the
+// fold applies this same check to every finding type, so no type is test-only safe. `production` is still reported.
 // EXCEPTIONS. tests/data/tolerance-exceptions.json rows {file, line, to, reason}: `line` is the WHOLE added line
 // (trimmed; a trailing `//` note and `,`/`;` ignored) and `to` the excused new value, so a later edit of the same line
 // is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`. A row
@@ -168,6 +175,66 @@ export function parseDiff(text) {
   return files;
 }
 
+/** Names a line declares: function/class/const/let/var (destructuring included) and import/require bindings. */
+const DECL_NAMES = /\b(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|\bclass\s+([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g;
+export function declaredNames(line) {
+  const c = code(line), out = new Set();
+  for (const m of c.matchAll(DECL_NAMES)) out.add(m[1] || m[2] || m[3]);
+  const destr = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=/.exec(c) || /^\s*import\s*\{([^}]*)\}/.exec(c);
+  if (destr) for (const part of destr[1].split(",")) {
+    const n = /([A-Za-z_$][\w$]*)\s*$/.exec(part.replace(/\s*=.*$/, "").trim());
+    if (n) out.add(n[1]);
+  }
+  const imp = /^\s*import\s+(?:\*\s*as\s+)?([A-Za-z_$][\w$]*)/.exec(c);
+  if (imp && imp[1] !== "type") out.add(imp[1]);
+  return [...out].filter((n) => n.length >= 3);
+}
+/** Split a hunk's removed lines into blocks: a new block starts at a top-level statement or a test(/it(/describe( call. */
+const BLOCK_START = /^(?:[A-Za-z_$]|\s*(?:test|it|describe)(?:\.\w+)?\s*\()/;
+function blocks(lines) {
+  const out = [];
+  lines.forEach((l, i) => { if (!out.length || BLOCK_START.test(l)) out.push([]); out[out.length - 1].push(i); });
+  return out;
+}
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Path suffixes of a deleted file with at least two components (`a/b/c.js` gives `a/b/c.js`, `b/c.js`). */
+const pathKeys = (file) => { const p = file.split("/"); return p.slice(0, -1).map((_, i) => p.slice(i).join("/")); };
+
+/** The subjects this diff deletes: { names: Set, paths: string[] }, and `mentions(text)` -> does text name one. */
+export function deadSubjects(files, src) {
+  const added = new Set();
+  for (const f of files) for (const h of f.hunks) for (const a of h.added) for (const n of declaredNames(a)) added.add(n);
+  const gone = (f, n) => {
+    if (added.has(n)) return false;
+    if (f.deleted) return true;
+    const s = src(f.file);
+    return s == null || !new RegExp(`(?<![\\w$])${escRe(n)}(?![\\w$])`).test(s);
+  };
+  const names = new Set(), paths = [];
+  for (const f of files) if (f.deleted) paths.push(...pathKeys(f.file));
+  const nameRe = () => names.size ? new RegExp(`(?<![\\w$])(?:${[...names].map(escRe).join("|")})(?![\\w$])`) : null;
+  const mentions = (text) => {
+    const t = String(text), re = nameRe();
+    return (re && re.test(code(t))) || paths.some((p) => t.includes(p));
+  };
+  // Seed: declarations removed from non-test files.
+  for (const f of files) if (!isTestFile(f.file)) {
+    for (const h of f.hunks) for (const r of h.removed) for (const n of declaredNames(r)) if (gone(f, n)) names.add(n);
+  }
+  // Propagate: a test-file block removed with a dead reference kills the names it declared (helpers, imports).
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const f of files) if (isTestFile(f.file)) for (const h of f.hunks) for (const b of blocks(h.removed)) {
+      const lines = b.map((i) => h.removed[i]);
+      if (!mentions(lines.join("\n"))) continue;
+      for (const l of lines) for (const n of declaredNames(l)) {
+        if (!names.has(n) && gone(f, n)) { names.add(n); grew = true; }
+      }
+    }
+  }
+  return { names, paths, mentions };
+}
+
 export function loadExceptions(file = EXCEPTIONS) {
   if (!fs.existsSync(file)) return [];
   return JSON.parse(fs.readFileSync(file, "utf8")).exceptions || [];
@@ -198,14 +265,16 @@ export function rowRotten(e, text) {
   return ![...code(line).matchAll(new RegExp(NUM, "g"))].map((m) => toNum(m[0])).includes(e.to);
 }
 
-/** -> { findings, excepted, staleExceptions, idleExceptions, production, fail }
+/** -> { findings, excepted, deletedWithSubject, staleExceptions, idleExceptions, production, fail }
  *  `readSource(file)` -> text or null; the unit test passes fixtures, the CLI reads the checkout. */
-export function check(diffText, { exceptions = [], always = false, readSource = diskSource } = {}) {
+export function check(diffText, { exceptions = [], readSource = diskSource } = {}) {
   const files = parseDiff(diffText);
   const production = files.filter((f) => isProduction(f.file)).map((f) => f.file);
   const raw = [];
   const cache = new Map();
   const src = (file) => { if (!cache.has(file)) cache.set(file, readSource(file)); return cache.get(file); };
+  const dead = deadSubjects(files, src);
+  const deletedWithSubject = [];
   for (const f of files) {
     if (isDataFile(f.file)) {
       for (const h of f.hunks) {
@@ -237,7 +306,14 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
           for (const l of loosenings(h.removed[j], add, { source: src(f.file) })) raw.push({ file: f.file, line: add.trim(), ...l });
         });
       }
-      h.removed.forEach((r, i) => { if (!used.has(i) && isAssertion(r) && !f.deleted) orphans.push(r); });
+      const blockOf = new Map();
+      for (const b of blocks(h.removed)) { const text = b.map((i) => h.removed[i]).join("\n"); for (const i of b) blockOf.set(i, text); }
+      h.removed.forEach((r, i) => {
+        if (used.has(i) || !isAssertion(r) || f.deleted) return;
+        // its subject went with it: a deletion, not a widening (retro #13401 A4)
+        if (dead.mentions(blockOf.get(i))) deletedWithSubject.push({ file: f.file, line: r.trim() });
+        else orphans.push(r);
+      });
       spare.push(...h.added.filter((a, i) => !paired.has(i)));
     }
     // An orphan whose masked twin was added elsewhere in the file moved. The rest count only as a NET drop: each
@@ -267,8 +343,8 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
     if (rowRotten(e, e.file ? src(e.file) : null)) staleExceptions.push(e);
     else idleExceptions.push(e);
   });
-  const fail = (findings.length > 0 && (always || production.length > 0)) || staleExceptions.length > 0;
-  return { findings, excepted, staleExceptions, idleExceptions, production, fail };
+  const fail = findings.length > 0 || staleExceptions.length > 0;
+  return { findings, excepted, deletedWithSubject, staleExceptions, idleExceptions, production, fail };
 }
 
 // TRANSIENT FETCH (#8469). On CI's blobless partial clone `git diff` and `git merge-base` lazily fetch from the
@@ -301,23 +377,25 @@ export function gitDiff(base, { exec = (a) => execFileSync("git", a, { cwd: ROOT
     // an unrelated ref: diff it directly; a merge-base still failing on the network is no answer, so give up
     if (isTransientFetch(e)) throw e;
   }
-  return git("diff", "-U0", "--no-color", from, "HEAD", "--", "tests", "js", "css", "index.html", "sw.js");
+  // tools/ is read only for deleted subjects (a dead tool's tests go with it); it is not production
+  return git("diff", "-U0", "--no-color", from, "HEAD", "--", "tests", "js", "css", "index.html", "sw.js", "tools");
 }
 
 function main() {
   const argv = process.argv.slice(2);
-  const cli = parseFlags(argv, ["--base", "--diff-file", "--always", "--advisory", "--help"]);
+  const cli = parseFlags(argv, ["--base", "--diff-file", "--advisory", "--help"]);
   if (cli.has("--help") || (!cli.has("--base") && !cli.has("--diff-file"))) {
-    console.log("usage: node tools/check/tolerance-diff.mjs --base <ref> [--always] [--advisory]\n"
+    console.log("usage: node tools/check/tolerance-diff.mjs --base <ref> [--advisory]\n"
       + "       node tools/check/tolerance-diff.mjs --diff-file <git diff -U0 file>\n"
-      + "  Fails when a diff loosens a test tolerance next to production changes (rows excepted in tests/data/tolerance-exceptions.json).");
+      + "  Fails when a diff loosens a test tolerance or drops an assertion (rows excepted in tests/data/tolerance-exceptions.json).");
     return;
   }
   let text;
   try { text = cli.has("--diff-file") ? fs.readFileSync(cli.flag("--diff-file"), "utf8") : gitDiff(cli.flag("--base")); }
   catch (e) { console.error(`tolerance-diff: cannot read the diff (${String(e.message).split("\n")[0]}); a shallow clone needs the base fetched`); process.exit(2); }
-  const r = check(text, { exceptions: loadExceptions(), always: cli.has("--always") });
+  const r = check(text, { exceptions: loadExceptions() });
   for (const f of r.findings) console.log(f.removed ? `REMOVED ${f.file}: assertion removed   ${f.line}` : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
+  for (const d of r.deletedWithSubject) console.log(`deleted with its subject ${d.file}: ${d.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);
   for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, or its file no longer holds that whole line with that value (fix or delete the row)`);
   console.log(`tolerance-diff: ${r.findings.length} loosened, ${r.excepted.length} excepted, ${r.staleExceptions.length} stale, `

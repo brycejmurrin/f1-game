@@ -252,6 +252,16 @@ export function raceModel(id, api, parts) {
   }
   // Rear-view panel sits 1 mm ahead of the GT mirror backing, facing the seat.
   const mirror=fit ? null : [[[-.139,1.07,.154],[.139,1.07,.154],[.139,1.132,.154],[-.139,1.132,.154]]];
+  // First-person class body: the F1 tub seals the footwell, then this model's own draw (#12725).
+  function occupy(gfx, c, base, dt, paint, opt, liv, cabin, lens) {
+    const fitted = transform ? transform(base) : base;
+    if (transform) {
+      const kind = CockpitOpts.interior();
+      gfx.draw(cabin(kind === "classic" ? "team" : kind, liv), fitted, opt);
+    }
+    lens(fitted, mirror);
+    draw(gfx, c, base, base, dt, paint, true, liv);
+  }
   if (rival) return {id,draw,release,decals:fit?.decals,transform:fit?.transform};
-  return {id,drive:handling[id],seat,mirror,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,drawGlass,departure,release,shadow:gfx=>upload(gfx,parked)};
+  return {id,drive:handling[id],seat,mirror,decals:fit?.decals,transform:fit?.transform,key:'concept/'+id,build:()=>parked,draw,drawGlass,departure,occupy,release,shadow:gfx=>upload(gfx,parked)};
 }

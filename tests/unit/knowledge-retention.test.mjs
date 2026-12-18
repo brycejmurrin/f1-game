@@ -109,7 +109,7 @@ test("scan() remeasureAsOf: overdue only once the as-of day passes the date; soo
     return { overdue: s.overdue.map((n) => n.file), soon: s.remeasureSoon.map((n) => n.file), asOf: s.remeasureAsOf };
   };
   assert.deepEqual(run(at(0)), { overdue: [], soon: [note.file], asOf: at(0) }, "on the date: not overdue, warned; a later wall clock is ignored");
-  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS)), { overdue: [], soon: [note.file], asOf: at(-REMEASURE_WARN_DAYS) }, "the window opens two days ahead");
+  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS)), { overdue: [], soon: [note.file], asOf: at(-REMEASURE_WARN_DAYS) }, `the window opens ${REMEASURE_WARN_DAYS} days ahead`);
   assert.deepEqual(run(at(-REMEASURE_WARN_DAYS - 1)).soon, [], "before the window: silent");
   assert.deepEqual(run(at(1)), { overdue: [note.file], soon: [], asOf: at(1) }, "the day after: overdue (nothing widened)");
   const s = scan({ today: at(1), files: [note.file], corpus: note.base, sizeAllow: [], uncitedAllow: [] });

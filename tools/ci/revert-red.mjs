@@ -23,9 +23,9 @@
 //      verified a publication on that exact sha;
 //   4. no revert/* PR is open (one revert in flight; a red revert waits for a person);
 //   5. the red sha is the merge commit of a PR into the deploy branch, and that PR is not itself a revert/ PR;
-//   6. the first parent's own pages.yml verdict was not code-red (red on red: the merge did not turn it red);
+//   6. the first parent's own pages.yml / ci.yml push / base-run.yml verdict was not code-red (red on red);
 //   7. the red was ABSENT on the base, shown, not assumed (#13182 R4): every failed tip job passed on the first
-//      parent's own tip run (a `Selected specs` job by its spec paths, any other job by name). No such run, or a
+//      parent's own pages.yml tip run (a `Selected specs` job by its spec paths, any other job by name). No such run, or a
 //      failed spec that never ran green there, stands down `base-unproven`, naming the earliest ancestor a plain
 //      base-run.yml run was red on (#12993: a 6-car train was reverted for a spec already red on 7961aa77).
 //
@@ -41,7 +41,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { api, quotaWaiter } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { tipRun, tipState } from "./lib/deploy-tip.mjs";
+import { tipRun, tipState, codeRedJobs } from "./lib/deploy-tip.mjs";
 
 export const FIXER_LABEL = "deploy:red";   // merge-gate.mjs FIXER_LABEL (tests/unit/revert-red.test.mjs pins it)
 /** Labels the revert PR carries (open-bot-pr adds them with the PR's token). `land` asks GitHub to land it. */
@@ -60,12 +60,66 @@ const USAGE = `revert-red.mjs — revert-first on a red deploy tip (revert-red.y
 Env: GITHUB_REPOSITORY, RUN_ID, DEPLOY_BRANCH, GH_TOKEN`;
 const SHA = /^[0-9a-f]{40}$/;
 const PAGES_PATH = ".github/workflows/pages.yml";
+const CI_PATH = ".github/workflows/ci.yml";
+const BASE_RUN_PATH = ".github/workflows/base-run.yml";
+const PARENT_RUN_SILENT = new Set(["cancelled", "skipped", "neutral", "stale"]);
+const RED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
 const PUBLISH_JOB = "deploy";
 const VERIFY_JOB = "Live shell matches the published commit and build";
 const VERIFY_STEP = "Verify published runtime bytes and lazy assets";
 const none = (code, reason) => ({ act: "none", code, reason });
 const sha8 = (s) => String(s || "").slice(0, 8);
 export const revertBranch = (sha) => `${REVERT_PREFIX}${String(sha || "").toLowerCase().slice(0, 12)}`;
+
+/** tipState for a non-pages workflow on the deploy tip: failures are code-red (no Pages-side platform excuse). Pure. */
+export function workflowTipState(run, jobs, wf) {
+  if (!run) return { state: "none", runId: null, sha: null, runAt: null, jobs: [], evidence: `no completed ${wf} run on the deploy branch` };
+  const id = run.id ?? null, full = String(run.head_sha || "").toLowerCase() || null, short = (full || "").slice(0, 8), runAt = run.created_at || null;
+  const at = `${wf} run ${id} on ${short || "?"}`;
+  if (!RED_RUN.has(run.conclusion)) return { state: "green", runId: id, sha: full, runAt, jobs: [], evidence: `${at} concluded ${run.conclusion || "?"}` };
+  const red = codeRedJobs(jobs);
+  if (!red.length) return { state: "code-red", runId: id, sha: full, runAt, jobs: [], evidence: `${at} concluded ${run.conclusion} with no job listed red (${(jobs || []).length} job(s)): counted as code` };
+  const names = red.map((j) => j.name);
+  const shown = names.slice(0, 3).map((n) => `\`${n}\``).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+  return { state: "code-red", runId: id, sha: full, runAt, jobs: names, evidence: `${at} concluded ${run.conclusion} on code: failed job(s) ${shown}` };
+}
+
+/** Keep the parent verdict that proves red-on-red: any code-red beats a clean read. Pure. */
+export function mergeParentTip(a, b) {
+  if (!b || b.state === "none") return a ?? null;
+  if (!a || a.state === "none") return b;
+  if (a.state === "code-red" && b.state === "code-red") return (Number(b.runId) || 0) > (Number(a.runId) || 0) ? b : a;
+  if (a.state === "code-red") return a;
+  if (b.state === "code-red") return b;
+  return a;
+}
+
+const parentRunJobs = (run, get) => (run.conclusion === "success" ? [] : get(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`)?.jobs || []);
+const runJobsLatest = (run, get) => get(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`)?.jobs || [];
+const newestParentRun = (runs, pred) => (runs || []).filter(pred).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+
+/** Read the first parent's deploy-branch verdict from pages.yml, ci.yml (push), and base-run.yml, plus the parent's
+ *  pages.yml jobs for baseProof (R4). Pure apart from `get`. → { parentTip, parentJobs }. */
+export function readParentTip({ parentSha, deployBranch, repo, get }) {
+  if (!parentSha) return { parentTip: null, parentJobs: [] };
+  const parent = String(parentSha).toLowerCase();
+  const onSha = (r) => String(r?.head_sha || "").toLowerCase() === parent
+    && r?.head_branch === deployBranch && r?.head_repository?.full_name === repo
+    && r?.status === "completed" && !PARENT_RUN_SILENT.has(r.conclusion);
+  let parentTip = null;
+  let parentJobs = [];
+  const pages = newestParentRun(get(`actions/workflows/pages.yml/runs?head_sha=${parent}&status=completed&per_page=20`)?.workflow_runs, (r) => onSha(r) && tipRun(r, repo));
+  if (pages) {
+    parentJobs = runJobsLatest(pages, get);
+    parentTip = tipState(pages, pages.conclusion === "success" ? [] : parentJobs);
+  }
+  const ci = newestParentRun(get(`actions/workflows/ci.yml/runs?head_sha=${parent}&status=completed&per_page=20`)?.workflow_runs, (r) => onSha(r) && r.event === "push");
+  if (ci) parentTip = mergeParentTip(parentTip, workflowTipState(ci, parentRunJobs(ci, get), "ci.yml"));
+  const base = newestParentRun(get(`actions/workflows/base-run.yml/runs?head_sha=${parent}&status=completed&per_page=20`)?.workflow_runs,
+    (r) => onSha(r) && r.event === "workflow_dispatch" && String(r.display_title || "").toLowerCase().startsWith(`base-run ${parent}`));
+  if (base) parentTip = mergeParentTip(parentTip, workflowTipState(base, parentRunJobs(base, get), "base-run.yml"));
+  return { parentTip, parentJobs };
+}
 
 /** Car receipts from either a train manifest or a rollback marker. Older rollback markers carry PR numbers only. */
 function carEntries(cars) {
@@ -133,8 +187,9 @@ export const baseRunSha = (title) => /^base-run ([0-9a-f]{40}) (?!.*\bcar #)/.ex
 
 /**
  * The decision, pure. `run`: the finished pages.yml run (REST); `jobs`: its jobs; `tipSha`: the deploy branch head now;
- * `commit`: the red sha's commit (REST: parents[].sha); `pull`: mergedPullOf(...); `parentTip`: tipState of the first
- * parent's newest completed pages.yml run (null: none found); `paused`; `openReverts`: open PRs with a revert/ head.
+ * `commit`: the red sha's commit (REST: parents[].sha); `pull`: mergedPullOf(...); `parentTip`: the stronger of the
+ * first parent's newest completed pages.yml tip run, ci.yml push on the deploy branch, or base-run.yml on that sha
+ * (null: none found; reader-built, see `readParentTip`); `paused`; `openReverts`: open PRs with a revert/ head.
  * `standDown` carries any superseded or unresolved callback/receipt from the REST reads.
  * @returns {{ act: "revert"|"none", code?: string, reason: string, plan?: object }}  (code: the stand-down, for tests and logs)
  */
@@ -351,17 +406,9 @@ export function gather({ runId, deployBranch, repo, owner, callback = null, get 
   const pull = mergedPullOf(run.head_sha, get(`commits/${run.head_sha}/pulls`), deployBranch);
   const full = pull ? get(`pulls/${pull.number}`) : null;
   const parentSha = commit?.parents?.[0]?.sha;
-  let parentTip = null, parentJobs = [];
-  if (parentSha) {
-    const runs = get(`actions/workflows/pages.yml/runs?head_sha=${parentSha}&status=completed&per_page=20`)?.workflow_runs || [];
-    const pr = runs.find((r) => tipRun(r, repo) && !["cancelled", "skipped"].includes(r.conclusion));
-    if (pr) {
-      // R4: the parent's jobs are the base proof, green or red (baseProof).
-      parentJobs = get(`actions/runs/${pr.id}/jobs?filter=latest&per_page=100`)?.jobs || [];
-      parentTip = tipState(pr, pr.conclusion === "success" ? [] : parentJobs);
-    }
-  }
-  const baseRed = parentSha && !baseProof(jobs, parentTip, parentJobs, parentSha).ok ? earliestBaseRed({ red: run.head_sha, since: run.created_at, get }) : null;
+  const { parentTip, parentJobs } = readParentTip({ parentSha, deployBranch, repo, get });
+  const baseRed = parentSha && !baseProof(jobs, parentTip, parentJobs, parentSha).ok
+    ? earliestBaseRed({ red: run.head_sha, since: run.created_at, get }) : null;
   return { ...base, jobs, tipSha, commit, pull: full || pull, parentTip, parentJobs, baseRed, paused, openReverts };
 }
 

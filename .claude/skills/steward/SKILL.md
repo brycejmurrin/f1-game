@@ -104,7 +104,9 @@ Commands and the why: [`references/push.md`](references/push.md).
   FIRST floor runs, review a diff touching `js/`, `css/`, `index.html` or `sw.js` with agent `pr-reviewer` on the
   local diff, so accepted findings join the first push (advisory; skipped when Bryce adds `land` himself):
   [`references/land.md`](references/land.md) §Review.
-- Push once per verified batch, alone (AGENTS.md loop step 6): a push over a live CI run on your head cancels it
+- Push once per verified batch, alone (AGENTS.md loop step 6), with `node tools/ci/push.mjs` (it trims the output
+  itself); after a refused push, never resend a plain `git push`: the classifier reads it as routing around the
+  refusal (retro #13401 A2, B1). A push over a live CI run on your head cancels it
   (D-046). Never push while your PR rides an open train (its manifest names your head): wait for the train's close
   comment, even after a red one names your fix (#12055: a push mid-run drops your car and can stale the rest). Never force-push.
 - Write the PR body only through `gh-body.mjs` / `gh-post.mjs` (one file, one call), never a `for … gh api` write loop.
@@ -156,7 +158,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 2. **You ship your own PR** (a shepherd is only the backup for a gone owner): `ship-pr`, with the ship-time review line for a code diff, is the owner's step.
    **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
    cloud), because your own ready flip and label would wake you, then
-   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`. It wraps `ready-gate.mjs`; exit 0 makes
+   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`, sent bare: no `2>&1 | tail`, `timeout` or
+   `cd … &&` (a compound falls outside the allow rule, so the classifier judges it: retro #13401 A2). It wraps `ready-gate.mjs`; exit 0 makes
    both calls of step 3 (a ready PR only gets the label). Its `advisory:` line (`preflip-probe.mjs`) never blocks;
    "no pre-flip probe" is normal, a probe naming a conflict or red ratchet means sync first (§Red 5). The Hand-off
    `owner:` must name this session, else it refuses; refused and a push is needed: watch the PR again first.

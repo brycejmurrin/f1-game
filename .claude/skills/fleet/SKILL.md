@@ -12,7 +12,7 @@ orchestrator's own skill is `dispatcher`; owning a PR from claim to `land` is sk
 | Role | Page | Launch tag |
 |---|---|---|
 | PR sentinel: watches shipped, ownerless and non-Claude-leased PRs, routes `RED` / `SENTINEL` lines | [`references/sentinel.md`](references/sentinel.md) | `apex:task-pr-sentinel[-k]` |
-| PR shepherd: reviews green drafts with subagents and ships the good ones | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
+| PR shepherd: the standing BACKUP that reviews and ships green drafts whose owner is gone (workers ship their own) | [`references/shepherd.md`](references/shepherd.md) | `apex:task-pr-shepherd[-k]` |
 | sync worker: the wave's one standing `SYNC <n>` session | [`references/sync.md`](references/sync.md) | `apex:sync-worker` |
 | planner: a read-only plan on a hunt staging issue | [`references/planner.md`](references/planner.md) | `apex:task-plan-…` |
 | hunter: a read-only bug or dead-code hunt on one slice | [`references/hunter.md`](references/hunter.md) | `apex:task-hunt-…` |
@@ -59,7 +59,8 @@ orchestrator as the brief's `GUARD PATHS:` patch, relayed to Bryce (D-084; orche
 Resolve the target with `node tools/ci/brief.mjs send orchestrator "<line>"`, then send the line to the id it prints
 with your host's session message (a shell cannot send it; the tool per host: skill `dispatcher`
 [other-hosts.md](../dispatcher/references/other-hosts.md) §Claude). It resolves at send time, so never reuse a session id from a brief
-or from earlier (the orchestrator rotates). `brief.mjs send sentinel|shepherd`
+or from earlier (the orchestrator rotates), and never the parent alias: the orchestrator that launched you may be archived
+(retro R9 D1, #13401: `parent send_message failed x2: session inactive`). `brief.mjs send sentinel|shepherd`
 resolves the live role from the newest orchestrator block on the Board (#1780). One line per actionable event, the
 shapes your role page lists; silence for a green check, a queued run or a confirmation. A denial is sent verbatim,
 never re-worded and retried.
