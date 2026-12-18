@@ -21,7 +21,7 @@ const DriverLicence = (function () {
     legend: Object.freeze({ id: "legends_tribute", label: "LEGENDS TRIBUTE LIVERY AND HELMET", kind: "cosmetic" }),
   });
 
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const clamp = M4.clamp;                     // shared scalar helper (js/core/mat4.js)
   const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -302,13 +302,12 @@ const DriverLicence = (function () {
   // ---- UI (no-ops without a document) ----
   let dialog = null;
 
-  function paintTitle(doc) {
+  function paintTitle(doc, meta) {
     doc = doc || (typeof document !== "undefined" ? document : null);
     if (!doc) return;
-    const meta = doc.getElementById("menu-meta");
-    if (!meta) return;
     let chip = doc.getElementById("licence-chip");
     if (!chip) {
+      if (!meta) return;
       chip = doc.createElement("button");
       chip.id = "licence-chip";
       chip.type = "button";
@@ -323,11 +322,9 @@ const DriverLicence = (function () {
     chip.setAttribute("aria-label", "Driver rating " + snap.rating + ", " + snap.tierLabel + ". Open trophy cabinet.");
   }
 
-  function paintGarage(doc) {
+  function paintGarage(doc, stack) {
     doc = doc || (typeof document !== "undefined" ? document : null);
-    if (!doc) return;
-    const stack = doc.getElementById("cs-stack");
-    if (!stack || doc.getElementById("cs-cabinet")) return;
+    if (!doc || !stack || doc.getElementById("cs-cabinet")) return;
     const btn = doc.createElement("button");
     btn.id = "cs-cabinet";
     btn.type = "button";
@@ -408,31 +405,26 @@ const DriverLicence = (function () {
     doc = doc || (typeof document !== "undefined" ? document : null);
     if (!doc) return;
     if (!dialog) {
-      dialog = doc.createElement("dialog");
+      const D = live(() => Dom);
+      if (!D || !D.el) return;
+      const el = D.el;
+      dialog = el("dialog", "screen dim");
       dialog.id = "trophy-cabinet";
-      dialog.className = "screen dim";
       dialog.hidden = true;
       dialog.setAttribute("aria-labelledby", "trophy-cabinet-title");
       dialog.setAttribute("data-esc-close", "trophy-cabinet-close");
-      const sheet = doc.createElement("div");
-      sheet.className = "sheet";
-      const head = doc.createElement("div");
-      head.className = "sheet-head";
-      const heading = doc.createElement("h2");
+      const sheet = el("div", "sheet");
+      const head = el("div", "sheet-head");
+      const heading = el("h2", "", "TROPHY CABINET");
       heading.id = "trophy-cabinet-title";
       heading.tabIndex = -1;
-      heading.textContent = "TROPHY CABINET";
       head.appendChild(heading);
-      const body = doc.createElement("div");
-      body.className = "sheet-body pane";
+      const body = el("div", "sheet-body pane");
       body.id = "trophy-cabinet-body";
-      const foot = doc.createElement("div");
-      foot.className = "sheet-foot";
-      const share = doc.createElement("button");
+      const foot = el("div", "sheet-foot");
+      const share = el("button", "bigbtn", "SHARE CARD");
       share.id = "trophy-cabinet-share";
       share.type = "button";
-      share.className = "bigbtn";
-      share.textContent = "SHARE CARD";
       share.addEventListener("click", async () => {
         share.disabled = true;
         share.textContent = "DRAWING…";
@@ -446,12 +438,10 @@ const DriverLicence = (function () {
           share.textContent = "UNAVAILABLE";
         } finally { share.disabled = false; }
       });
-      const close = doc.createElement("button");
+      const close = el("button", "bigbtn alt", "BACK");
       close.id = "trophy-cabinet-close";
       close.type = "button";
-      close.className = "bigbtn alt";
       close.autofocus = true;
-      close.textContent = "BACK";
       close.addEventListener("click", () => {
         dialog.hidden = true;
         const chip = doc.getElementById("licence-chip");
@@ -472,13 +462,6 @@ const DriverLicence = (function () {
 
   function mount(doc) {
     paintTitle(doc);
-    paintGarage(doc);
-    doc = doc || (typeof document !== "undefined" ? document : null);
-    const garage = doc && doc.getElementById("carsetup");
-    if (garage && typeof MutationObserver === "function" && !garage._licenceObs) {
-      garage._licenceObs = new MutationObserver(() => { if (!garage.hidden) paintGarage(doc); });
-      garage._licenceObs.observe(garage, { attributes: true, attributeFilter: ["hidden"] });
-    }
   }
 
   if (typeof document !== "undefined") {

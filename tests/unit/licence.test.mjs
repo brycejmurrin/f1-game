@@ -33,6 +33,7 @@ function load(init) {
     GameStore: { store },
   });
   seedSaveMigrate(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/licence.js"), "utf8"), ctx, { filename: absSrc("js/career/licence.js") });
   return { L: vm.runInContext("DriverLicence", ctx), SM: vm.runInContext("SaveMigrate", ctx), store };
 }

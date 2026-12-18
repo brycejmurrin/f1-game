@@ -1537,6 +1537,7 @@ for (const btn of document.querySelectorAll("#cs-stack [data-cs-view]")) {
 }
 $("cs-view-spin").onclick = () => { setSetupSpin(!setupPreviewSpin); if (G.soundOn) GameAudio.uiTick(); };
 $("cs-view-reset").onclick = () => { resetSetupCam(); if (G.soundOn) GameAudio.uiTick(); };
+try { const paintCab = () => { try { DriverLicence.paintGarage(document, $("cs-stack")); } catch (_) { /* LAZY_CAREER */ } }; paintCab(); LazyBundles.live().ensureCareerBody().then(paintCab); } catch (_) { /* no bundle yet */ }
 // Hold a control to move continuously; the frame loop reads spHeld. A camera
 // control that only moves on click is one you have to jab at twenty times to get
 // round the car, so press-and-hold is the primary interaction and the discrete
