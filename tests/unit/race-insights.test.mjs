@@ -662,6 +662,14 @@ test('BACKMARKERS still finishes when three distinct slower cars are cleared', (
   assert.ok(d.text.startsWith('cleared 3 of 3 in '), d.text);
   assert.ok(d.text.endsWith('s'), d.text);
 });
+test('steward journal rows carry the sector the HUD was in', () => {
+  const { api, c, G, tick } = fixture();
+  G.sectorIdx = 2;
+  tick({ cutWarn: 1 });
+  const row = api.journal().find((e) => e.kind === 'limits');
+  assert.equal(row.sector, 2);
+  assert.equal(row.lap, c.lap);
+});
 test('incident timeline: penalty, invalid lap and contact persist in order with reasons, and re-settling never duplicates', () => {
   const { api, tick, saves } = fixture();
   tick({ contactT: 1, penalty: 5 }); tick({ contactT: 0, incidentInvalidLap: true }, 2);

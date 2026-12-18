@@ -1780,6 +1780,8 @@
     "// in comments and checked by nothing until it drifted for a week. ~0.05 s.",
     "tests/unit/steer-presets.test.mjs",
     "tests/unit/steer-triage.test.mjs",
+    "// Stewards report: journal rows, clean-racing tally, friend host fields (#13575). ~instant.",
+    "tests/unit/stewards-report.test.mjs",
     "tests/unit/storage-key-prefix.test.mjs",
     "// #7924 m2: store.batch(fn) holds notifications, replays the last change per key, then one summary. VM.",
     "tests/unit/store-batch.test.mjs",
