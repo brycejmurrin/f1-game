@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
+import { prArg } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const PROBE_DIR = "artifacts/preflip";
@@ -152,16 +153,17 @@ export function runProbe({ pr = null, head = "", skipUnits = false, keep = false
 function main(argv) {
   const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[i + 1] : null; };
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log("usage: node tools/ci/preflip-probe.mjs [--pr <n>] [--skip-units] [--keep] [--json]\n" +
+    console.log("usage: node tools/ci/preflip-probe.mjs [<n> | --pr <n>] [--skip-units] [--keep] [--json]\n" +
       "Default: merge checks plus the diff-aware structural floor on the merge result.\n" +
       "--skip-units: ratchets, fixture-consumer audit and assert-pin checks only; does not claim unit coverage.\n" +
       bgHint({ pr: opt("--pr") || "<n>", skipUnits: argv.includes("--skip-units") }).join("\n"));
     return 0;
   }
-  const known = new Set(["--pr", "--skip-units", "--keep", "--json", "--help", "-h"]);
-  const bad = argv.filter((a, i) => a.startsWith("-") && !known.has(a));
-  if (bad.length) { console.error(`unknown option ${bad.join(", ")}`); return 2; }
-  const pr = opt("--pr");
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, anything else is refused.
+  const parsed = prArg(argv, { bools: ["--skip-units", "--keep", "--json"] });
+  if (parsed.error) { console.error(parsed.error); return 2; }
+  argv = parsed.argv;
+  const pr = parsed.pr;
   if (pr != null && !/^[1-9]\d*$/.test(pr)) { console.error("--pr expects a positive integer"); return 2; }
   let r;
   console.error(`[preflip] start: ${bgHint({ pr, skipUnits: argv.includes("--skip-units") })[0]}`);
