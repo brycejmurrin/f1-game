@@ -2,7 +2,7 @@
 
 Bryce, 2026-12-17 ~20:30Z (#13328): "I tend to only send small short casual prompts … consider some user facing user
 invocable skills that operate as prompts to help me". He picked /train + the status card, /needs, /seat + /new-orch,
-and state-change pushes (D-093). Evidence: 38 typed prompts over 6 orchestrator sessions, median 5.5 words; "check
+and state-change pushes (D-#13328). Evidence: 38 typed prompts over 6 orchestrator sessions, median 5.5 words; "check
 train and blocker" 8 times in 6 h; new-orchestrator set-up re-explained 8 times. Each command is a user-only skill
 (`disable-model-invocation: true`) of at most 15 lines that points here: this file is the one home of their rules.
 
@@ -75,7 +75,7 @@ this seat; the line carries forward until he lifts it.
 
 ## State-change pushes
 
-D-076 amended (D-093): besides a new ask, the orchestrator sends ONE PushNotification on a state change he would
+D-076 amended (D-#13328): besides a new ask, the orchestrator sends ONE PushNotification on a state change he would
 otherwise ask about: the deploy tip red↔green, a train landed, a worker stalled over 60 min, a new ask. At most one per
 30 min (batch what changed in that window into one line under 200 chars), and none 23:00–07:00 Pacific (the Needs
 comment and the status card carry it until morning). Never for routine progress. LIGHT step 6 sends it
