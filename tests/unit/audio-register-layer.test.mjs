@@ -300,9 +300,9 @@ function bootKerb() {
 test("KerbRumble: outGain joins the bus on kerb contact, leaves it once faded, and idle(on) unplugs it", () => {
   const { K, ctx, bus, out } = bootKerb();
   const frame = (dt, onKerb) => { ctx.currentTime += dt; K.update({ t: ctx.currentTime, dt, onKerb, speed01: 0.6, sfxOn: true }); };
-  assert.equal(out.output, null, "attach leaves outGain off the bus");
+  assert.equal(out.output, bus, "attach wires outGain to the bus (the critical-bus routing)");
   frame(0.02, false);
-  assert.equal(out.output, null, "an off-kerb frame keeps it off");
+  assert.equal(out.output, null, "the first off-kerb frame unplugs it");
   frame(0.02, true);
   assert.equal(out.output, bus, "kerb contact plugs it before the gain opens");
   assert.equal(K.inspect().plugged, true);

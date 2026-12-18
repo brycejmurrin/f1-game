@@ -64,7 +64,7 @@ var KerbRumble = (function () {
   let lastUpdateT = 0;
   let lastThumpHz = 0;
   let lastLevel = 0;
-  // Off the bus until the first kerb contact and again once the layer has faded (#13713):
+  // Off the bus from the first quiet frame until a kerb contact, and again once faded (#13713):
   // the rattle loop, square mod and bias otherwise render silence all race. `plugged` is
   // the wanted state; idle(true) (engine.js idleLayers) owns the wire while idled.
   const UNPLUG_AFTER = 0.5;   // 10 time constants of the 0.05 s fade
@@ -148,7 +148,7 @@ var KerbRumble = (function () {
       modBias.connect(outGain.gain);
       modBias.start();
     } else modBias = null;
-    rattleSrc.connect(rattleFilter).connect(outGain);   // outGain joins bus on first contact: plug()
+    rattleSrc.connect(rattleFilter).connect(outGain).connect(bus);   // the first quiet update unplugs it: plug()
     modOsc.connect(modDepth);
     modDepth.connect(outGain.gain);
     modOsc.start();
@@ -159,7 +159,7 @@ var KerbRumble = (function () {
     lastUpdateT = 0;
     lastThumpHz = 0;
     lastLevel = 0;
-    plugged = idled = false;
+    plugged = true; idled = false;
     quietAt = 0;
     return {
       src: rattleSrc, filter: rattleFilter, gain: outGain,
