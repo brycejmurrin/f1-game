@@ -336,6 +336,48 @@
       "line": "assert.match(game, /rs\\.open && typeof rs\\.close === \"function\"\\) rs\\.close\\(\\)/",
       "removed": true,
       "reason": "#13241 (#13162 m2): game.js source-text assert replaced by the VM test \"startRace() hides and closes the RACE SETTINGS dialog before it yields\" in tests/unit/race-flow-fixes-vm.test.mjs, which asserts an open :modal sheet is close()d exactly once in the same task"
+    },
+    {
+      "file": "tests/unit/hud-status-stack.test.mjs",
+      "line": "assert.match(HUD_JS, /--hud-cluster-y/,",
+      "removed": true,
+      "reason": "#13365 (#13160 m2): hud-status-stack source-regex guards on hud.js replaced by the mini-dom drive in the same file (tests/helpers/hud-phone-fit-boot.mjs boots the real HUD at 852x393 and asserts the TYRES stack sits above the pedals by measured rects)"
+    },
+    {
+      "file": "tests/unit/hud-status-stack.test.mjs",
+      "line": "assert.match(HUD_JS, /colBot/,",
+      "removed": true,
+      "reason": "#13365 (#13160 m2): hud-status-stack source-regex guards on hud.js replaced by the mini-dom drive in the same file (tests/helpers/hud-phone-fit-boot.mjs boots the real HUD at 852x393 and asserts the TYRES stack sits above the pedals by measured rects)"
+    },
+    {
+      "file": "tests/unit/hud-status-stack.test.mjs",
+      "line": "assert.match(HUD_JS, /--hud-tyre-max-h/,",
+      "removed": true,
+      "reason": "#13365 (#13160 m2): hud-status-stack source-regex guards on hud.js replaced by the mini-dom drive in the same file (tests/helpers/hud-phone-fit-boot.mjs boots the real HUD at 852x393 and asserts the TYRES stack sits above the pedals by measured rects)"
+    },
+    {
+      "file": "tests/unit/hud-status-stack.test.mjs",
+      "line": "assert.match(HUD_JS, /announceLaneTick[\\s\\S]{0,200}?radioPaintedCollapse/,",
+      "removed": true,
+      "reason": "#13365 (#13160 m2): hud-status-stack source-regex guards on hud.js replaced by the mini-dom drive in the same file (tests/helpers/hud-phone-fit-boot.mjs boots the real HUD at 852x393 and asserts the TYRES stack sits above the pedals by measured rects)"
+    },
+    {
+      "file": "tests/unit/steer-presets.test.mjs",
+      "line": "assert.match(SRC, /return \"custom\"/);",
+      "removed": true,
+      "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
+    },
+    {
+      "file": "tests/unit/steer-presets.test.mjs",
+      "line": "assert.match(SRC, /n === \"custom\" \\|\\| LINE_LEVELS\\[n\\] == null/);",
+      "removed": true,
+      "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
+    },
+    {
+      "file": "tests/unit/steer-presets.test.mjs",
+      "line": "assert.doesNotMatch(SRC, /rl === 0 \\? \"off\" : rl >= 5 \\? \"full\" : \"corner\"/);",
+      "removed": true,
+      "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
     }
   ]
 }
