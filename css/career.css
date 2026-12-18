@@ -893,6 +893,17 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   font-weight: 600; color: var(--dim); font-variant-numeric: normal;
 }
 
+/* Post-race media (#13577): one question, three answers, skip — phone-friendly taps. */
+.cr-media-card { flex-direction: column; align-items: stretch; gap: var(--gap); }
+.cr-media-q { margin: 0; font-size: var(--fs-2); color: var(--text); line-height: 1.35; }
+.cr-media-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cr-media-btn {
+  min-height: var(--chip-h, 44px); flex: 1 1 30%;
+  padding: 8px 12px; font-weight: 700; font-size: var(--fs-2);
+}
+.cr-media-skip { flex-basis: 100%; color: var(--dim); font-weight: 600; }
+.cr-media-feedback { font-size: var(--fs-micro); color: var(--dim); }
+
 /* ---------- the seats within reach ---------- */
 /* offerBar(tier) is already a visible ladder in the rules — this is it on
    screen. Rows are tiers, best at the top, so the climb reads downward and the

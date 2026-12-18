@@ -633,6 +633,7 @@ function buildResults(order, race) {
       box.appendChild(unsaved);
     }
     els.resultsTable.appendChild(box);
+    if (typeof CareerMediaUi !== "undefined" && CareerMediaUi.append) CareerMediaUi.append(G, els.resultsTable, tr);
   }
 
   if (G.seasonMode) {

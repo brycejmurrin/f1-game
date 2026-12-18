@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 5,
+      "lines": 5
+    }
+  },
+  "tree": {
+    "cssClasses": 6,
+    "eagerCodeBytes": 1022,
+    "rawSpacing": 2,
+    "typeofGuards": 3
+  }
+}

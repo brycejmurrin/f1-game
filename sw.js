@@ -99,6 +99,8 @@ const STAMPED_LAZY = [
   "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
   "js/career/career-guide.js",
+  "js/career/career-media-ui.js",
+  "js/career/career-media.js",
   "js/career/career-objectives.js",
   "js/career/career-planning-ui.js",
   "js/career/career-setup-ui.js",
@@ -1209,6 +1211,8 @@ async function precacheAssetLists() {
     "js/share/share-card.js",
     "js/share/share-card-chips.js",
     "js/ui/results-coach.js",
+    "js/career/career-media.js",
+    "js/career/career-media-ui.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
