@@ -264,7 +264,7 @@ export function stopAtK(stopAt, firstK) {
   const m = /^(start\+)?(\d+)k$/.exec(String(stopAt || "").trim());
   return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
 }
-/** #13441 (D-088, amends D-087): a role in fleet-roles.json `context.compactStop` compacts in place and stops at its
+/** #13441 (D-089, amends D-087): a role in fleet-roles.json `context.compactStop` compacts in place and stops at its
  *  Nth compaction: `STOP AT: compaction <N> (fallback start+<M>k)`. The hooks read it: context-cap.py lets it through
  *  (no start+<N>k cap), compact-resume.mjs counts the session's compactions and prints the STOP line at the Nth. */
 export const COMPACT_STOP_RE = /^compaction (\d+)\b/;
@@ -928,7 +928,7 @@ export function stopAtAdvice(text, ctx = contextCaps(), live = compactStopLive()
   const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx, live);
   if (fit.compactStop) {
     return fit.compactStop === Number((COMPACT_STOP_RE.exec(stop[1]) || [])[1]) ? null
-      : `STOP AT: ${fit.stopAt} fits (a ${fit.role} compacts in place and stops at compaction ${fit.compactStop}; tests/data/fleet-roles.json context.compactStop, D-088, #13441)`;
+      : `STOP AT: ${fit.stopAt} fits (a ${fit.role} compacts in place and stops at compaction ${fit.compactStop}; tests/data/fleet-roles.json context.compactStop, D-089, #13441)`;
   }
   if (COMPACT_STOP_RE.test(stop[1]) && fit.fitted) return `STOP AT: ${fit.stopAt} fits (${stop[1]} needs the compact-stop hooks live and a ${fit.role} compactStop; tests/data/fleet-roles.json context, #13441)`;
   return fit.fitted ?`STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;

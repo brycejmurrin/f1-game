@@ -2022,7 +2022,7 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 270k\n", ctx), null);
 });
 
-// #13441 (D-088, amends D-087; Bryce 2026-12-18 ~01:35Z picked "Both"): workers compact in place and stop at their
+// #13441 (D-089, amends D-087; Bryce 2026-12-18 ~01:35Z picked "Both"): workers compact in place and stop at their
 // 2nd compaction. fleet-roles.json context.compactStop holds the count; render writes the compaction form only while
 // both hooks read it (compactStopLive), else the start+<N>k fallback.
 test("#13441: compactStop roles stop at compaction N once the hooks read it; start+<N>k is the fallback", () => {

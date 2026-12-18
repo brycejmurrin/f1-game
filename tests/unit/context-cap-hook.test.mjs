@@ -190,7 +190,7 @@ test("past the hard cap the advisory repeats every +50k, once per step (#8021 m1
   } finally { rmDir(dir); }
 });
 
-// #13441 (D-088): `STOP AT: compaction <N>` is no context cap: the worker compacts in place and compact-resume.mjs
+// #13441 (D-089): `STOP AT: compaction <N>` is no context cap: the worker compacts in place and compact-resume.mjs
 // stops it at its Nth compaction, so the hook neither advises nor refuses a spawn at start+100k. FAILS until the
 // GUARD-PATCH on the #13441 PR lands (D-084).
 test("#13441: STOP AT: compaction <N> passes through (no cap), even past the start+<N>k fallback", () => {

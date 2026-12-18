@@ -24,7 +24,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
-- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-088, #13441;
+- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-089, #13441;
   amends D-087): `STOP AT: compaction 2 (fallback start+100k)`, from `context.compactStop`, and $10 soft cost.
   Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
   `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
