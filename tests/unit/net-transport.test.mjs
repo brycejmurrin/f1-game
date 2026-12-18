@@ -322,6 +322,99 @@ test("RTC disconnects instead of dropping reliable events when its inbox overflo
   }
 });
 
+test("RTC inbox overflow closes on queued byte cap, not only the EVENT count cap (#13492 R6)", () => {
+  let pcClosed = 0;
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() { pcClosed++; }
+  }
+  const channel = (label) => ({ label, readyState: "open", close() {} });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  const rtcGuest = () => {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const state = channel("state"), event = channel("event");
+    ep.pc.ondatachannel({ channel: state });
+    ep.pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    return { ep, event };
+  };
+  try {
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    const chunk = "x".repeat(400_000);
+    event.onmessage({ data: chunk });
+    event.onmessage({ data: chunk });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "two 600k strings exceed the 1 MiB inbox byte budget");
+    assert.equal(pcClosed, 1);
+  }
+  pcClosed = 0;
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    const cap = 1024 * 1024;
+    event.onmessage({ data: { size: cap + 1 } });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "unknown Blob-shaped payload is sized fail-closed");
+  }
+  {
+    const { ep, event } = rtcGuest();
+    const closed = [];
+    ep.onClose((why) => closed.push(why));
+    event.onmessage({ data: {} });
+    assert.equal(ep.status, "closed");
+    assert.deepEqual(closed, ["overflow"], "an unknown payload shape is treated as over-cap");
+  }
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
+test("ICE gathering census is exposed in stats().candidates while the transport is live (#13492 R8)", () => {
+  class FakePC {
+    constructor() {
+      this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.iceGatheringState = "new";
+    }
+    close() {}
+  }
+  const channel = (label) => ({ label, readyState: "open", close() {} });
+  global.RTCPeerConnection = FakePC;
+  global.localStorage = { getItem: () => null };
+  try {
+    const fresh = load("js/net/transport.js", "NetTransport");
+    const ep = fresh.rtc({ role: "guest" });
+    const state = channel("state"), event = channel("event");
+    ep.pc.ondatachannel({ channel: state });
+    ep.pc.ondatachannel({ channel: event });
+    state.onopen(); event.onopen();
+    const pc = ep.pc;
+    const fire = (line) => pc.onicecandidate({ candidate: { candidate: line } });
+    fire("candidate:1 1 udp 1 192.168.0.1 9 typ host");
+    fire("candidate:2 1 udp 1 peer.local 9 typ host");
+    fire("candidate:3 1 udp 1 1.2.3.4 9 typ srflx");
+    fire("candidate:4 1 udp 1 10.0.0.1 9 typ relay");
+    pc.onicecandidate({ candidate: null });
+    assert.deepEqual(ep.stats().candidates, { host: 2, srflx: 1, relay: 1, mdns: 1 },
+      "host/srflx/relay and mDNS host lines are counted before close");
+    assert.equal(ep.status, "open");
+  } finally {
+    delete global.RTCPeerConnection;
+    delete global.localStorage;
+  }
+});
+
 test("closePc leaves no live handler: a channel message after close delivers nothing (#11168)", () => {
   class FakePC {
     constructor() {
