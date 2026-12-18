@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
@@ -212,7 +212,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   for (const [kind, spec] of Object.entries(KIND_SPECS)) {
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
-    assert.equal(brief.split("\n")[0], BRIEF_HEADER, kind);
+    assert.equal(brief.split("\n")[0], kind === "TASK" ? `${BRIEF_HEADER} ${FLEET_FIRST}` : BRIEF_HEADER, kind);
     assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? surveyLine(spec) : STEWARD_LINE}`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
@@ -1767,6 +1767,36 @@ test("specFromIssue: OWNED leaves out the tests a Not owned line names (#11418 m
 });
 
 // ── #11418 m2: the brief names the launching account; send/orchestrator route by --account ──
+test("#13549 I4: a fleet TASK brief names skill fleet on line 1; a worker or a plain read-only TASK keeps BRIEF_HEADER", () => {
+  for (const role of ["hunter", "planner", "groomer", "retro"]) {
+    const line1 = renderBrief({ ...KIND_SPECS.TASK, role }).split("\n")[0];
+    assert.ok(line1.startsWith(BRIEF_HEADER) && /skill `fleet`/.test(line1), `${role}: ${line1}`);
+  }
+  assert.equal(briefHeader({ ...KIND_SPECS.TASK, role: "pr-sentinel" }), `${BRIEF_HEADER} ${FLEET_FIRST}`, "the sentinel");
+  assert.equal(briefHeader({ ...KIND_SPECS.TASK, role: "pr-shepherd", readOnly: false }), `${BRIEF_HEADER} ${FLEET_FIRST}`, "the shepherd");
+  assert.equal(briefHeader({ ...KIND_SPECS.TASK, role: "auditor" }), BRIEF_HEADER, "SURVEY_LINE TASK: no fleet page");
+  assert.equal(renderBrief(SPEC).split("\n")[0], BRIEF_HEADER, "an ISSUE worker");
+});
+
+test("#13549 I7: send with no --account takes the env's account and names it; the default pick says so", () => {
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  const other = Object.keys(j.accounts).find((k) => k !== j.default);
+  const blk = (session, account, at) => `\`\`\`orchestrator\nsession: ${session}\naccount: ${account}\nenv-role: orchestrator\ntriggers: trig_a\nat: ${at}\n\`\`\`\n`;
+  const texts = [blk("session_other", other, "2026-12-12T01:00:00Z"), blk("session_dflt", j.default, "2026-12-12T03:00:00Z")];
+  const api = (q) => (q.includes("/comments") ? { json: texts.map((body, i) => ({ id: i + 1, body, user: { login: "brycejmurrin" } })) } : { json: { comments: texts.length } });
+  const run = (argv, env) => { const out = []; const code = main(argv, { log: (l) => out.push(l), env, api }); return { code, out }; };
+  const viaEnv = run(["send", "orchestrator", "x"], { APEX_ACCOUNT: other });
+  assert.equal(viaEnv.code, 0, viaEnv.out.join("\n"));
+  assert.equal(viaEnv.out[0], "session_other", "APEX_ACCOUNT routes that account's block");
+  assert.ok(viaEnv.out[1].includes(`account ${other} (APEX_ACCOUNT)`), viaEnv.out[1]);
+  assert.equal(JSON.parse(run(["send", "orchestrator", "x", "--json"], { APEX_ACCOUNT: other }).out[0]).session_id, "session_other", "--json keeps its shape");
+  const dflt = run(["send", "orchestrator", "x"], {});
+  assert.equal(dflt.out[0], "session_dflt");
+  assert.ok(dflt.out[1].includes(`account ${j.default} (default: no --account`), dflt.out[1]);
+  assert.ok(run(["send", "orchestrator", "--account", other, "x"], {}).out[1].includes(`account ${other} (--account)`));
+  assert.equal(accountNote({ key: null }), "", "a flat roles file: no note");
+});
+
 test("renderBrief writes the spec's account into the MESSAGE line; send --account routes that account's newest block (#11418 m2)", () => {
   assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints; ${NO_PARENT})`);
   assert.equal(messageTarget(""), MESSAGE_TARGET, "no account: the bare route");

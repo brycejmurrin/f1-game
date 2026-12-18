@@ -24,10 +24,9 @@ Routes: failed CI → agent `ci-red-triage`; pre-push checks → skill `check-ch
 
 ## Lane — a launched session
 
-A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED`, `SYNC <n>` (the wave's standing
-sync worker: [`references/sync-worker.md`](references/sync-worker.md)) or `TASK <slug>` (a read-only hunter,
-auditor or planner: its brief names the output, and [`references/labels.md`](references/labels.md) §Hunt and survey
-output is all of this skill it reads).
+A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `SYNC <n>` (the wave's standing
+sync worker: [`references/sync-worker.md`](references/sync-worker.md)). A read-only TASK session is skill `fleet`'s,
+not this skill's.
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
 `git`/`gh api` reads. Read the issue or PR with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or
@@ -36,10 +35,10 @@ The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`r
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
 reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
 
-1. **Claim first, before any edit** (#12321): not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>`
-   (§Forms), never a hand comment + label pair. It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3)
-   and another branch's open PR closing the issue, with nothing written; else it posts `claims #<n> — <owner>` and adds
-   `claimed`. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
+1. **Claim first, before any edit** (#12321), and load each skill the brief's `SKILLS:` line names before that edit:
+   not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>` (§Forms), never a hand comment + label pair.
+   It refuses an older claim, a closed issue, a PR (adopt it, §Lane 3) and another branch's open PR closing the
+   issue, with nothing written; else it posts `claims #<n> — <owner>` and adds `claimed`. An older claim wins unless released or scoped ([`references/issues.md`](references/issues.md) §Claims). Change labels on one
    issue per call (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, several
    `labels[]` allowed; `-X DELETE …/labels/<name>`, one name). Never replace the whole list: it drops labels someone
    else just set ([`references/labels.md`](references/labels.md)).
