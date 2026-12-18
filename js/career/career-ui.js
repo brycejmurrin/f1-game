@@ -1177,7 +1177,7 @@ function create(G) {
       seasonsElapsed: Career.seasonsElapsed(), teams: Teams.LIST.filter((t) => Teams.isReal(t) || t.id === c.team) });
     if (brief) {   // #13578: the winter that enters a restricted era, until round 1 is raced
       body.appendChild(head("REGULATION CHANGE · " + brief.era.name));
-      const rg = el("div", "cr-card cr-regs");
+      const rg = el("div", "cr-card");
       rg.appendChild(el("div", "cg-p", brief.era.blurb + (brief.prev ? " Replaces " + brief.prev.name + "." : "")));
       for (const b of brief.banned) rg.appendChild(row("Banned · " + b.label, b.options.map((o) => o.label).join(", ")));
       rg.appendChild(row("Your parts shelved", brief.shelved.length ? brief.shelved.map((p) => p.label + (p.fitted ? " (fitted)" : "")).join(", ") : "None"));
