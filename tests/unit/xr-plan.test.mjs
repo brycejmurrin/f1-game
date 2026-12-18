@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { bootGlx } from "../helpers/glx-mock.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -76,6 +77,16 @@ const ROWS = [
     fallbackReason: "xrFallback latch",
   },
   {
+    name: "fallback latch with webgl2 pref already: no spurious fallback",
+    input: {
+      caps: CAPS_FULL,
+      prefs: { xr: "1", xrBackend: "webgl2" },
+      boot: { xrFallback: "webgl2" },
+    },
+    want: { xrMode: "armed", path: "webgl2", backendPref: "three" },
+    fallbacksEmpty: true,
+  },
+  {
     name: "xr off ignores webgpu preference",
     input: { caps: CAPS_FULL, prefs: { xr: "0", xrBackend: "webgpu" } },
     want: { xrMode: "off", path: null, backendPref: null },
@@ -137,6 +148,9 @@ test("XRPlan.resolve table (≥15 rows)", () => {
       assert.ok(got.fallbacks.some((f) => f.from === row.fallbackFrom && f.reason === row.fallbackReason),
         row.name + " expected fallback from " + row.fallbackFrom);
     }
+    if (row.fallbacksEmpty) {
+      assert.equal(got.fallbacks.length, 0, row.name + " fallbacks must be empty");
+    }
     if (row.reasonIncludes) {
       assert.ok(got.reasons.some((r) => r.includes(row.reasonIncludes)),
         row.name + " reason should mention " + row.reasonIncludes);
@@ -153,7 +167,12 @@ test("XRPlan never invents a gfxBackend write — resolve is pure", () => {
 });
 
 test("GLX getContext requests xrCompatible only when navigator.xr exists", () => {
-  const src = read("js/render/glx/glx.js");
-  assert.match(src, /xrCompatible:\s*true/);
-  assert.match(src, /navigator\.xr \? \{ xrCompatible: true \}/);
+  const h = bootGlx({});
+  const withoutXr = h.contextAttrs[0].attrs;
+  assert.equal(withoutXr && withoutXr.xrCompatible, undefined, "no navigator.xr → omit xrCompatible");
+  h.sandbox.navigator.xr = {};
+  h.contextAttrs.length = 0;
+  assert.equal(h.GLX.init(h.canvas), true);
+  const withXr = h.contextAttrs[h.contextAttrs.length - 1].attrs;
+  assert.equal(withXr.xrCompatible, true, "navigator.xr present → xrCompatible:true");
 });

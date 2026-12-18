@@ -178,27 +178,33 @@ const GfxDebug = (() => {
     p.meshHi = !car || car.ran === null ? (car || NO("no car built yet")) : YES(car.player >= 1);
     p.heroCar = !car || car.ran === null ? (car || NO("no car built yet")) : YES(car.hero);
     if (!tlx) { p._none = "not the three.js renderer (TLX)"; return p; }
-    const post = T(() => tlx.postState()), hi = post && post.hi, r = (hi && hi.ran) || {}, bl = (post && post.blocks) || {};
-    const aa = (post && post.aa) || {};
-    const ext = (base, why, v) => (!base ? NO(why) : YES(!!hi && v));
-    p.ssaoHi = ext(bl.ssao, "no AO pass in the last frame", r.aoHi >= 1);
-    p.gtao = ext(bl.ssao, "no AO pass in the last frame", r.aoHi === 2);
-    p.raysHi = ext(bl.shafts, "no god-ray pass in the last frame", r.rays === 1);
-    p.ssrHi = ext(bl.ssr, "no SSR in the last frame (dry road, no reflection)", !!r.ssrHi);
-    p.ssgi = ext(true, "", !!r.gi);
-    p.dof = ext(cine, "CINEMA only (replay / photo / garage)", !!r.dof);
-    p.motionBlur = ext(cine, "CINEMA only (replay / photo / garage)", !!r.mblur);
-    p.traa = YES(aa.traa && aa.taa);
-    p.hdrOut = T(() => (matchMedia("(dynamic-range: high)").matches ? YES(aa.hdrPeak > 1) : NO("the display is not HDR")));
+    // A throwing or absent postState(), or no chain built (on:false), is no signal: every feature read from it inherits that null row.
+    const post0 = T(() => tlx.postState());
+    const post = !post0 || typeof post0 !== "object" ? NO("no post-chain state") : post0.on === false ? NO("no post chain built") : post0;
+    if (post.ran === null) {
+      for (const n of ["ssaoHi", "gtao", "raysHi", "ssrHi", "ssgi", "dof", "motionBlur", "traa", "hdrOut"]) p[n] = post;
+    } else {
+      const hi = post.hi, r = (hi && hi.ran) || {}, bl = post.blocks || {}, aa = post.aa || {};
+      const ext = (base, why, v) => (!base ? NO(why) : YES(!!hi && v));
+      p.ssaoHi = ext(bl.ssao, "no AO pass in the last frame", r.aoHi >= 1);
+      p.gtao = ext(bl.ssao, "no AO pass in the last frame", r.aoHi === 2);
+      p.raysHi = ext(bl.shafts, "no god-ray pass in the last frame", r.rays === 1);
+      p.ssrHi = ext(bl.ssr, "no SSR in the last frame (dry road, no reflection)", !!r.ssrHi);
+      p.ssgi = ext(true, "", !!r.gi);
+      p.dof = ext(cine, "CINEMA only (replay / photo / garage)", !!r.dof);
+      p.motionBlur = ext(cine, "CINEMA only (replay / photo / garage)", !!r.mblur);
+      p.traa = YES(aa.traa && aa.taa);
+      p.hdrOut = T(() => (matchMedia("(dynamic-range: high)").matches ? YES(aa.hdrPeak > 1) : NO("the display is not HDR")));
+    }
     const ceil = T(() => glx.maxRenderScale());
     p.superSample = typeof ceil !== "number" ? (ceil || NO("no maxRenderScale")) :
       (ceil <= 1.001 && (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 1.25 ? NO("DPR above 1.25: no supersample headroom (RESOLUTION MAX off, or superSample shed)") : YES(ceil > 1.001));
-    p.ss2x = !cine ? NO("CINEMA only (replay / photo / garage)") : YES(typeof ceil === "number" && ceil > 1.5);
+    p.ss2x = !cine ? NO("CINEMA only (replay / photo / garage)") : typeof ceil !== "number" ? (ceil || NO("no maxRenderScale")) : YES(ceil > 1.5);
     p.mirrorHi = T(() => YES(Array.isArray(glx.mirrorMax) && glx.mirrorMax[0] > 1024));
-    const sx = T(() => (glx.shadowX ? glx.shadowX.state() : null));
-    if (sx && sx.ran === null) { p.csm = sx; p.lampShadows = sx; } else {
-      p.csm = YES(sx && sx.csm.on && sx.csm.builds.reduce((a, b) => a + (+b || 0), 0) > 0);
-      p.lampShadows = YES(sx && sx.lampX.on && sx.lampX.slots.some((s) => s.builds > 0));
+    const sx = T(() => (glx.shadowX ? glx.shadowX.state() : NO("no shadow system (shadowX absent)")));
+    if (!sx || sx.ran === null) { p.csm = sx || NO("no shadow state"); p.lampShadows = p.csm; } else {
+      p.csm = T(() => YES(sx.csm.on && sx.csm.builds.reduce((a, b) => a + (+b || 0), 0) > 0));
+      p.lampShadows = T(() => YES(sx.lampX.on && sx.lampX.slots.some((s) => s.builds > 0)));
     }
     p.lightsHi = T(() => YES(LightBudget.hiBuilt()));
     p.skyAtmo = T(() => YES(tlx.sky && tlx.sky.atmo === true));

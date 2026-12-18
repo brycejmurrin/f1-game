@@ -15,3 +15,4 @@ User preferences and corrections only, one line per topic file; what goes elsewh
 - [Rules are agent-written drafts](rules-are-agent-written-drafts.md) — reconsider AGENTS.md/memory; one audit PR (D-017)
 - [Bryce's settings profile](bryce-settings-profile.md) — his current export: tests/data/settings-live-export-2026-11-26.json
 - [Bryce asks need links and paste](bryce-asks-need-links-and-paste.md) — every ask carries the URL and a paste-ready pick
+- [Keep a backup shepherd](keep-backup-shepherd.md) — one standing backup shepherd per account; workers own and ship first (overrides D-089 default)
