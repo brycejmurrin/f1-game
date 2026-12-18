@@ -7,6 +7,17 @@
 `css/overlays.css lines` 2056 → **2059** (+3). Deliberate raise past the absorb: stewards list row styles on the results sheet (#13575).
 `(tree) cssClasses` 673 → **675** (+2). Deliberate raise past the absorb: `res-stewards-list` and `res-stewards-row`.
 Fragment: `ratchets.d/cursor--stewards-report-13575-c457.json`.
+## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
+
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).
+`(tree) eagerCodeBytes` 4119967 → **4120147** (+180). Deliberate raise past the absorb: Object.freeze paths in `dev-flags.js`, `mat4.js`, and shipped check in `i18n.js` (#13511).
+Fragment: `ratchets.d/cursor--freeze-devflags-v3-i18n-ba00.json`.
+## 2026-12-18 — PR #13563 (cursor/xr-13505-hunt-447e): #13505 m1/m2 unit regressions
+
+`(tree) assertPins` 8895 → **8896** (+1). Deliberate raise past the absorb: stale XR attach regression in `xr-frame-loop-cancel.test.mjs`.
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: VR pref save-failure regression in `xr-opts.test.mjs`.
+`(tree) eagerCodeBytes` 4119967 → **4120214** (+247). Deliberate raise past the absorb: session-scoped XR detach in `tlx-xr.js` / wiring for #13505 m1.
+Fragment: `ratchets.d/cursor--xr-13505-hunt-447e.json`.
 
 ## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
 
@@ -4656,6 +4667,12 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
 
+## 2026-12-18 — PR #13542 (cursor/lazy-bundles-swallow-errors-7207): #13510 lazy-bundles swallowed-error logs and apply/BridgeLink catch
+
+`(tree) assertPins` 8884 → **8885** (+1). Deliberate raise past the absorb: two VM behaviour tests in `tests/unit/lazy-bundles-load-memos.test.mjs` for `applyLightTuneIfReady` throws and BridgeLink door `.catch` (#13510 m1/m2).
+`(tree) assertPinsAll` 11517 → **11518** (+1). The same tests' warn/text/unhandled-rejection assertions.
+`(tree) eagerCodeBytes` 4119143 → **4119610** (+467). Error logging on lighting/garage/saves load rejects; `try/catch` around `applyLightTuneIfReady`; BridgeLink door `.catch` in `js/core/lazy-bundles.js`.
+Fragment: `ratchets.d/cursor--lazy-bundles-swallow-errors-7207.json`.
 ## 2026-12-17 — PR #13512 (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
 
 `css/overlays.css lines` 2047 → **2056** (+9). Deliberate raise past the absorb: compact `#pm-race-context::before` PAUSED label and comment on the phone pause card (#13411).

@@ -375,7 +375,8 @@ const Car3D = (function () {
     // the raised hand position; the exterior aperture keeps its own datums.
     // Deck width, height, shoulder flare, waist and forward crown per design.
     const profiles = { standard:[0,0,0,0,0], sculpted:[-0.045,-0.008,0.025,-0.040,0.026],
-      wide:[0.12,0,0.11,0.025,0.010], tapered:[-0.08,-0.015,-0.045,-0.020,-0.040], stepped:[0.04,0,0.055,-0.025,0.038] };
+      wide:[0.12,0,0.11,0.025,0.010], tapered:[-0.08,-0.015,-0.045,-0.020,-0.040], stepped:[0.04,0,0.055,-0.025,0.038],
+      narrow:[-0.10,-0.010,-0.055,-0.022,-0.012], flared:[0.15,0.004,0.13,0.032,0.012], raised:[0.02,0.010,0.04,-0.008,0.020] };
     const profile = profiles[ckpt && opts.cockpitBody] || profiles.standard;
     const hR = ckpt ? { z: 0.62, y: 0.604, w: 0.62, h: 0.118, t: 0.58 }
                     : { z: 0.30, y: 0.545, w: 0.42, h: 0.13, t: 0.58 };   // stops at the aperture (0.28), top 0.610 onto the tub line
@@ -1258,9 +1259,10 @@ const Car3D = (function () {
     if (!exHalo && opts && opts.halo) {
       cockpitHaloFrom = out.pos.length / 3;
       const faired = opts.halo === 4;
-      const hk = faired || opts.halo === true ? 1 : [0, 0.64, 1, 1.44][Math.max(1, Math.min(3, opts.halo | 0))];
+      const hk = opts.halo === 5 ? 0.78 : opts.halo === 6 ? 1.12 : opts.halo === 7 ? 0.88 : (faired || opts.halo === true ? 1 : [0, 0.64, 1, 1.44][Math.max(1, Math.min(3, opts.halo | 0))]);
       const path = haloHoopPath(0.30,0.765,-0.80,0.28,0.18,faired?1.10:1.045,0.62,faired?24:10);
       const hc = opts.cockpitHalo && _ckAcc(opts.cockpitHalo.color) || haloTint || (faired ? CARBON : HALO);
+      const hSurf = opts.halo === 2 || opts.halo === 6 ? SURFACES.metal : opts.halo === 5 ? SURFACES.paint : SURFACES.carbon;
       if (faired) {
         const start=out.pos.length/3;
         // Broad carbon roof; swept crown reads level from the seat, not a deep U over the road.
@@ -1280,21 +1282,19 @@ const Car3D = (function () {
       } else { // Visor refs: lower nearby side crown; apex and rear mounts stay fixed.
         for(const p of path) p[1]-=0.055*Math.min(1,Math.max(0,(p[2]+0.80)/0.98))*Math.pow(Math.abs(p[0])/0.28,2);
         const start=out.pos.length/3;
-        addTube(out,path,0.029*hk,10,hc,SURFACES.carbon);
+        addTube(out,path,0.029*hk,10,hc,hSurf);
         const ringSize = (out.pos.length / 3 - start) / path.length;
         for(let i=start;i<out.pos.length/3;i++) out.pos[i*3+1]=path[Math.floor((i-start)/ringSize)][1]+(out.pos[i*3+1]-path[Math.floor((i-start)/ringSize)][1])*0.64;
         CarMaterials.smoothSkin(out,start);
       }
-      // Carbon fairing: a narrow stem blending into a broad Y at the crown.
-      const stem = faired ? [[0.67,0.014,0.026],[0.90,0.018,0.025],[0.95,0.026,0.028],
-        [1.00,0.045,0.031],[1.05,0.077,0.034],[1.10,0.135,0.036]]
-        : [[0.67,0.014,0.026],[0.93,0.018,0.025],[1.059,0.060,0.031]];
-      const stemStart=out.pos.length/3;
-      for (let i=0;i<stem.length-1;i++) {
-        const ring = (v) => [[-v[1]*hk,v[0],0.62-v[2]*hk],[v[1]*hk,v[0],0.62-v[2]*hk],
-          [v[1]*hk,v[0],0.62+v[2]*hk],[-v[1]*hk,v[0],0.62+v[2]*hk]];
-        const a=ring(stem[i]), b=ring(stem[i+1]);
-        for (let j=0;j<4;j++) addQuad(out,a[j],b[j],b[(j+1)%4],a[(j+1)%4],hc,SURFACES.carbon);
+      // V pillar: two legs meet above the eye line so the phone-centre ray (x = 0) stays clear.
+      const stem = faired ? [[0.67,0.014,0.026],[0.95,0.026,0.028],[1.10,0.135,0.036]]
+        : [[0.67,0.012,0.022],[1.02,0.010,0.016]];
+      const stemStart=out.pos.length/3, span=stem.length-1, spread=opts.halo===7?1.35:1;
+      for (const sgn of [-1,1]) for (let i=0;i<span;i++) {
+        const ring = (v, t) => { const b = sgn*(0.100*(1-t)+0.048*t)*spread; return [[-v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62-v[2]*hk],[v[1]*hk+b,v[0],0.62+v[2]*hk],[-v[1]*hk+b,v[0],0.62+v[2]*hk]]; };
+        const a=ring(stem[i], i/span), b=ring(stem[i+1], (i+1)/span);
+        for (let j=0;j<4;j++) addQuad(out,a[j],b[j],b[(j+1)%4],a[(j+1)%4],hc,hSurf);
       }
       CarMaterials.smoothSkin(out,stemStart);
       cockpitHaloTo = out.pos.length / 3;

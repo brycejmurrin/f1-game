@@ -566,7 +566,7 @@ test("an unconfirmed in-race RENDERER tap keeps the picker's options, and the qu
 test("an in-race RENDERER confirm belongs to the value that asked (H29): a different pick re-asks instead of reloading", () => {
   const h = bootGfx();
   h.body.dataset.race = "1";
-  h.sel.value = "webgpu";
+  h.sel.value = "webgl2";
   h.dom.dispatch(h.sel, { type: "change" });
   assert.equal(h.sel.dataset.armed, "1", "first pick arms");
   h.sel.value = "three";   // a different renderer within the 5 s window

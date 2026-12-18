@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, cureMerge, resolvePaths, isPlainFile, pushGitConfigEnv, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, cureMerge, resolvePaths, showHand, takeTip, onlyRewrapped, isPlainFile, pushGitConfigEnv, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -534,4 +534,56 @@ test("pushGitConfigEnv appends to the container's own GIT_CONFIG_* keys and rest
   const bare = {};
   pushGitConfigEnv([["a.b", "1"]], bare)();
   assert.deepEqual(bare, {}, "no count before, none after");
+});
+
+// #13552 K5: a HAND hunk the branch only re-wrapped (#13445 rotation.md line 35) — shown, then taken from the tip.
+test("--show-hand names the hunk and both sides; --take-tip takes the tip where the branch only re-wrapped (#13552)", () => {
+  const root = mkTmpDir("sync-pr-take-tip-");
+  const read = (a, o = {}) => gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root, ...o });
+  const f = { root, read, g: (...a) => gitMust(read(a), a.join(" ")), get: (p) => fs.readFileSync(path.join(root, p), "utf8"),
+    put: (p, t) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), t); },
+    done: () => fs.rmSync(root, { recursive: true, force: true }) };
+  try {
+    const DOC = at("docs", "wrap.md");
+    f.g("init", "-q", "-b", "tip");
+    f.put(DOC, "# w\nalpha beta gamma delta\n"); f.g("add", "-A"); f.g("commit", "-qm", "base");
+    f.g("checkout", "-qb", "topic");
+    f.put(DOC, "# w\nalpha beta\ngamma delta\n"); f.g("commit", "-qam", "re-wrap");
+    f.g("checkout", "-q", "tip"); f.put(DOC, "# w\nalpha BETA gamma delta\n"); f.g("commit", "-qam", "reword");
+    f.g("checkout", "-q", "topic");
+    assert.notEqual(f.read(["-c", "merge.conflictStyle=diff3", "merge", "--no-edit", "tip"]).code, 0, "the fixture conflicts");
+    const said = [];
+    assert.equal(showHand([DOC], { readGit: f.read, cwd: f.root, report: (m) => said.push(m) }), 0, said.join("\n"));
+    assert.ok(said.includes(`HAND ${DOC} hunk 1/1 line 2 (branch side: re-wrap only)`), said.join("\n"));
+    assert.ok(said.includes("  < alpha beta") && said.includes("  < gamma delta"), "the branch side");
+    assert.ok(said.includes("  > alpha BETA gamma delta"), "the tip side");
+    assert.equal(said.at(-1), `cure ${DOC}: node tools/ci/sync-pr.mjs --take-tip ${DOC}   (the branch only re-wrapped it)`);
+    const took = [];
+    assert.equal(takeTip([DOC], { readGit: f.read, cwd: f.root, report: (m) => took.push(m) }), 0, took.join("\n"));
+    assert.equal(f.get(DOC), "# w\nalpha BETA gamma delta\n");
+    assert.equal(f.g("diff", "--name-only", "--diff-filter=U"), "", "a clean merge: nothing unmerged");
+    f.g("commit", "-q", "--no-edit");
+    assert.equal(f.read(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code, 1, "merged");
+    assert.equal(takeTip([DOC], { readGit: f.read, cwd: f.root, report: () => {} }), 3, "no merge in progress");
+  } finally { f.done(); }
+});
+
+test("--take-tip refuses a branch that changed words; onlyRewrapped is line breaks and spacing only", () => {
+  assert.equal(onlyRewrapped("a b c\n", "a b\nc\n"), true);
+  assert.equal(onlyRewrapped("a b c\n", "a b d\n"), false);
+  assert.equal(onlyRewrapped("a\n", "a\n"), false, "an unchanged side is no re-wrap");
+  assert.equal(onlyRewrapped(null, "a\n"), false, "no base (both added): never");
+  const f = cureFixture("sync-pr-take-tip-refuse-");
+  try {
+    f.g("checkout", "-q", "tip"); f.put(NOTE, "# n\ntip rewrote base\n"); f.g("commit", "-qam", "tip prose");
+    f.g("checkout", "-q", "topic");
+    assert.notEqual(f.read(["-c", "merge.conflictStyle=diff3", "merge", "--no-edit", "tip"]).code, 0);
+    const said = [];
+    assert.equal(takeTip([NOTE], { readGit: f.read, cwd: f.root, report: (m) => said.push(m) }), 1);
+    assert.ok(said.some((m) => m.endsWith(`--show-hand ${NOTE}`)), said.join("\n"));
+    assert.ok(f.get(NOTE).includes("<<<<<<<"), "the file is left as it was");
+    const shown = [];
+    showHand([NOTE], { readGit: f.read, cwd: f.root, report: (m) => shown.push(m) });
+    assert.ok(shown.at(-1).startsWith(`cure ${NOTE}: edit the hunk(s) above, then git add -- ${NOTE}`), shown.join("\n"));
+  } finally { f.g("merge", "--abort"); f.done(); }
 });
