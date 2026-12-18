@@ -464,20 +464,25 @@ test("roleLiveness: SENTINEL-IDLE, SENTINEL-NONE and SHEPHERD-IDLE (#10211)", ()
   assert.deepEqual(kinds([sent(), rev()], { prs: [{ ...land[0], draft: true }] }), [], "a draft needs no sentinel");
   assert.deepEqual(kinds([], { recorded: new Set(["session_recRRRR"]) }), ["SENTINEL-NONE session_recRRRR 1 open land PR"]);
   assert.deepEqual(roleLivenessLines(roleLiveness([rev({ updated_at: ago(90) })], { prs: land, now, triggers: [] })), [
-    "SHEPHERD-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → archive session_judgeBBBB: the standing PR shepherd is retired (R10 C1); an ownerless green draft gets agent `shepherd-pass`",
+    "SHEPHERD-IDLE session_judgeBBBB (quiet 90 min, no pending send_later or routine) → send_message session_judgeBBBB `SHEPHERD cycle` (wakes it); no turn within 10 min → relaunch from skill fleet references/shepherd.md §Launch",
     "SENTINEL-NONE (1 open land PR) → launch a PR sentinel (skill fleet references/sentinel.md §Launch), SCOPE #10198",
   ]);
 });
 
-// R10 C1 (#13426): the standing shepherd is retired, so an open draft with no shepherd is healthy (#10478's SHEPHERD-NONE is gone).
-test("roleLiveness: no SHEPHERD-NONE row: open drafts expect no standing shepherd (R10 C1)", () => {
+// #10478: roleLiveness named SENTINEL-NONE but never the shepherd's NONE, so a fleet with no standing shepherd read healthy.
+test("roleLiveness: SHEPHERD-NONE while a draft is open and no shepherd lives (#10478)", () => {
   const now = Date.parse("2026-12-10T08:00:00Z");
   const fresh = new Date(now - 5 * 60000).toISOString();
   const sent = { id: "session_sent2AAAA", tags: ["apex:task-pr-sentinel-2"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh };
   const draft = [{ ...pr(10478, "claude:session_wrkDDDD"), draft: true }];
   const kinds = (rows, prs = draft) => roleLivenessLines(roleLiveness(rows, { prs, now, triggers: [] }));
-  assert.deepEqual(kinds([sent]), []);
-  assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-shepherd"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), [], "a fresh leftover shepherd is not flagged");
+  assert.deepEqual(kinds([sent]), ["SHEPHERD-NONE (1 open draft) → launch a PR shepherd (skill fleet references/shepherd.md §Launch)"]);
+  assert.deepEqual(kinds([sent, { id: "session_oneOffEEEE", tags: ["apex:task-pr-reviewer"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]).map((l) => l.split(" ")[0]),
+    ["SHEPHERD-NONE"], "a one-off pr-reviewer task is not the standing shepherd");
+  assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-shepherd"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), []);
+  // back-compat for one rotation: the old tag still counts; drop after 2026-12-26
+  assert.deepEqual(kinds([sent, { id: "session_judgeBBBB", tags: ["apex:task-pr-review-ship"], status_bucket: "SESSION_STATUS_BUCKET_IDLE", updated_at: fresh }]), []);
+  assert.deepEqual(kinds([sent], []), [], "no draft, no shepherd needed");
 });
 
 test("isSentinel matches the tag by prefix: apex:task-pr-sentinel and apex:task-pr-sentinel-2 (#10211 A4)", () => {

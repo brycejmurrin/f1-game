@@ -15,7 +15,7 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
   durable state). The FULL, LIGHT and REQUESTS routines: [`references/routines.md`](references/routines.md)
   (a confirmed tip red gets ONE `DEPLOY-RED` fixer even at admit 0; cross-harness requests answered within ~15 min). The PR sentinel
-  (watches shipped PRs, reports `RED` lines) and every launched
+  (watches shipped PRs, reports `RED` lines), the PR shepherd (reviews and ships green drafts) and every launched
   role: skill [`fleet`](../fleet/SKILL.md) + `references/<role>.md`, which also holds §Session names; session or
   subagent: §Session or subagent below. A hand fire's address prompt: `tools/ci/worker-prompt.md`.
 - How many: `node tools/ci/status-board.mjs` prints `admit N` (orchestrator-brief §Launch precedence row 3; an empty
@@ -40,15 +40,14 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
 
 ## Session or subagent
 
-The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel is ALWAYS a session: the
-orchestrator launches it as its OWN session (`brief.mjs render`, then the launch; the orchestrator is the parent), one
-per account, recorded as the `sentinel:` line in its ```orchestrator block. The standing PR shepherd is retired
-(R10 C1, Bryce 2026-12-18 01:01Z): launch none. Review happens at ship time (the worker's `ship-pr --review`, which
-`ship-pr` requires for a code diff) and in agent `shepherd-pass`, spawned on an ownerless green draft. Agents
-`sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own turn (one reconcile of the watch
-list, one PR's ship/no-ship verdict): they return a report and never subscribe, wait, send or write. `sentinel-pass`
-never stands in for a missing or idle sentinel: `SENTINEL-NONE` means launch the session, not the agent. Agent
-`pr-reviewer` is the read-only diff reviewer a worker runs before `ship-pr --review`.
+The one home for this rule (Bryce, 2026-12-12 ~03:05Z). The standing PR sentinel and PR shepherd are ALWAYS sessions:
+the orchestrator launches each as its OWN session (`brief.mjs render`, then the launch; the orchestrator is the
+parent), one of each per account, recorded as `sentinel:` / `shepherd:` lines in its
+```orchestrator block. Agents `sentinel-pass` / `shepherd-pass` are one-shot helpers inside the orchestrator's own
+turn (one reconcile of the watch list, one PR's ship/no-ship verdict): they return a report and never subscribe,
+wait, send or write, and never stand in for a missing or idle session: `SENTINEL-NONE` / `SHEPHERD-NONE` means
+launch the session, not the agent. Agent `pr-reviewer` is the read-only diff reviewer the shepherd spawns, not the
+shepherd session.
 
 ## Model choice
 

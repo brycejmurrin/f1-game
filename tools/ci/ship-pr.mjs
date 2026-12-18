@@ -256,7 +256,7 @@ export function reviewWarning(pr, prJson, files) {
   if (reviewed) return [];
   return [`ship warning #${pr}: ${lane} PR touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and its Plan has no ticked \`review:\` item — run agent \`pr-reviewer\` on the diff before \`land\` (advisory, not a refusal)`];
 }
-/** The review-line refusal (R10 C1, #13426: the standing PR shepherd is retired, so review happens at ship time): a PR
+/** The review-line refusal (R10 C1, #13426: review happens at ship time, whoever ships): a PR
  *  whose `files` touch REVIEW_PATHS ships only with a same-head `review: REVIEW <sha7> blockers=0` Hand-off line
  *  (reviewCovers), or a `--review "blockers=0 …"` riding this --apply --handoff call (`pending`, written on this head).
  *  Every lane, not just vendors. `files` null (unreadable) → { code: 3 }; covered or no code file → null. Pure. */

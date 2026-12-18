@@ -233,11 +233,6 @@ export const SENTINEL_STOP_MIN_K = 130;
 export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
-/** R10 C1 (#13426, Bryce 2026-12-18 01:01Z): the standing PR shepherd is retired. A `pr-shepherd` spec is refused;
- *  review runs at ship time (ship-pr's review-line refusal) and agent `shepherd-pass` judges an ownerless green draft.
- *  The isShepherd plumbing stays so an old block's `shepherd:` line still parses. Pure. */
-export const SHEPHERD_RETIRED = "the standing PR shepherd is retired (R10 C1, #13426): launch none; a worker reviews at ship time (`ship-pr --review`) and an ownerless green draft gets agent `shepherd-pass` (skill fleet references/shepherd.md)";
-export const shepherdProblem = (s) => (isShepherd(s) ? SHEPHERD_RETIRED : null);
 /** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
  *  reads as drifted or stale (or covered by a merged PR), named `#<n>`, never "every ready issue" (groom-ready-1217c:
  *  40 verifier spawns, 0 acts). Pure. */
@@ -673,7 +668,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
-  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), shepherdProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
+  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");

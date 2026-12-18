@@ -6,8 +6,8 @@
     "windowK": 300,
     "autocompactK": 224,
     "marginK": 20,
-    "firstTurnK": { "worker": 100, "sync": 100, "planner": 100, "groomer": 100, "retro": 100, "sentinel": 100, "orchestrator": 100 },
-    "caps": { "worker": "start+100k", "sync": "start+100k", "planner": "start+100k", "groomer": "start+100k", "retro": "start+100k", "sentinel": "140k", "orchestrator": null }
+    "firstTurnK": { "worker": 100, "sync": 100, "planner": 100, "groomer": 100, "retro": 100, "shepherd": 100, "sentinel": 100, "orchestrator": 100 },
+    "caps": { "worker": "start+100k", "sync": "start+100k", "planner": "start+100k", "groomer": "start+100k", "retro": "start+100k", "shepherd": "start+100k", "sentinel": "140k", "orchestrator": null }
   },
   "accounts": {
     "fullaccess-h": {

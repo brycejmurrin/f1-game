@@ -4,7 +4,7 @@ Read when you launch workers (`create_session`); the orchestrator session is the
 facts: the rules live in AGENTS.md and skill `steward`, so cite them, never restate them (restated rules drifted into
 three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCHESTRATION-REVIEW-2026-11-11.md`, #8019, #8502,
 #8584, #9173. Elsewhere: context numbers and rotation [`rotation.md`](rotation.md); the FULL and LIGHT routines
-[`routines.md`](routines.md); the PR sentinel: skill [`fleet`](../../fleet/SKILL.md) [`references/sentinel.md`](../../fleet/references/sentinel.md) (the PR shepherd is retired: [`references/shepherd.md`](../../fleet/references/shepherd.md)); run acts [`ci-run-acts.md`](ci-run-acts.md).
+[`routines.md`](routines.md); the PR sentinel and PR shepherd: skill [`fleet`](../../fleet/SKILL.md) [`references/sentinel.md`](../../fleet/references/sentinel.md), [`references/shepherd.md`](../../fleet/references/shepherd.md); run acts [`ci-run-acts.md`](ci-run-acts.md).
 
 ## Contents
 
@@ -18,7 +18,7 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 - Status page
 - Durable state
 - Cross-host requests
-- PR sentinel; ownerless green drafts
+- PR sentinel and PR shepherd
 
 ## Before launching
 
@@ -229,7 +229,7 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
 - **The Needs comment** on #7148 starts `Needs Bryce`, is edited in place, one line per item:
   `- [<what>](<link>) — <the exact decision: line or label>` (`orch-restore.mjs` parses it into `state.json`).
 - **Asking Bryce** (D-076): what stays Bryce's ALWAYS reaches him, and only the orchestrator asks or notifies him;
-  workers (any host), and the sentinel route to it. Bodies go through a file written in an EARLIER call
+  workers (any host), the sentinel and the shepherd route to it. Bodies go through a file written in an EARLIER call
   (`-F body=@<abs file>`) and the API path is spelled literally. When he is away, or the ask would block a routine
   turn, nothing blocks on him: ONE PushNotification (one line under 200 chars: the act and the PR or issue number,
   e.g. `config-ok needed: #11148 settings PR`), the item on Needs and in the open-asks ledger (below), work continues, and the AskUserQuestion is
@@ -256,11 +256,10 @@ relay (D-076): each LIGHT cycle turns each new such item into one PushNotificati
 so it reaches Bryce within ~30 min; his answer comes back as his own `decision:` comment or label. Gap: the Grok/DAD
 #8679 listener is still to fill; with no live orchestrator only GitHub's own notifications reach him.
 
-## PR sentinel; ownerless green drafts
+## PR sentinel and PR shepherd
 
 Shipped, ownerless and non-Claude-leased PRs are watched by one read-only sentinel session; its report lines, rotation,
 launch spec and HOW (incl. the HOW 4b reconcile): skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md). Act on a `RED` or `SENTINEL`
-line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. No PR shepherd session runs (R10 C1, retired): a
-worker reviews its own draft at ship time (`ship-pr` refuses a code diff with no same-head `review: … blockers=0` line),
-and an ownerless green draft gets agent `shepherd-pass` in your turn (skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md)).
-Record the sentinel's id in your ```orchestrator block (`sentinel:`; an old `shepherd:` line still parses). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).
+line as read: a `RED` line is a `CONTINUE PR` brief's EVIDENCE, with no re-read. Green drafts are reviewed and shipped
+by one PR shepherd session (role `pr-shepherd`): skill `fleet` [`references/shepherd.md`](../../fleet/references/shepherd.md); send it `REVIEW #n` for a draft you want judged.
+Record both ids in your ```orchestrator block (`sentinel:`, `shepherd:`; `reviewer:` still parses until 2026-12-26). Titles: skill fleet [§Session names](../../fleet/SKILL.md#session-names).

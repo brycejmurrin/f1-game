@@ -60,8 +60,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
    line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
-   `WATCH #n` to the sentinel; a green draft with no live owner → agent `shepherd-pass` on it (inside your turn; SHIP → adopt it or one `CONTINUE PR`, skill fleet [shepherd.md](../../fleet/references/shepherd.md)); a red or conflicting draft with no live
-   owner → one `CONTINUE PR`; `no live sentinel` → launch that session first. `uncovered 0` needs nothing.
+   `WATCH #n` to the sentinel; a green draft → `REVIEW #n` to the shepherd; a red or conflicting draft with no live
+   owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`
 
@@ -73,12 +73,12 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
 1. Steps 1–6 above. Start `child-health.mjs` (step 2) **(bg)** as soon as step 0's `list_triggers` page and the
    sessions pages are saved.
-2. **Children and Sentinel.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
+2. **Children, Sentinel and Shepherd.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments>
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
-   (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent; a SHEPHERD-IDLE is a leftover of the retired shepherd: archive it) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
-   `SENTINEL-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
+   (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
+   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
    launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
    failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and tell Bryce. Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
@@ -175,16 +175,16 @@ steps 1–2 too (§Both cycles start step 5); no cycle skips them.
 **Orphan check before any archive** (#12309: archiving L5 orphaned #12239): run `node tools/ci/pr-board.mjs --brief
 --sessions <each saved page>` **(bg)** first and re-home every open PR whose Hand-off names a session on the archive
 list: a ready PR → `WATCH #n` to the sentinel (archive only after `watched=sentinel@…`, §LIGHT step 3), a draft →
-agent `shepherd-pass` (green) or one `CONTINUE PR` (red). The rotation message (`SENTINEL rotate`) carries no PR list
-and a successor's brief names none: the sentinel derives its scope from the board (skill fleet
-[sentinel.md](../../fleet/references/sentinel.md) §Scope).
+`REVIEW #n` to the shepherd (green) or one `CONTINUE PR` (red). Rotation messages (`SENTINEL rotate`, `SHEPHERD
+rotate`) carry no PR list and a successor's brief names none: the sentinel and the shepherd derive their scope from
+the board (skill fleet [sentinel.md](../../fleet/references/sentinel.md) §Scope, [shepherd.md](../../fleet/references/shepherd.md) §Rules).
 
 The one route for `create_session`, `archive_session`, `ReadNotifications` and a `list_sessions` page (#10548: in 53
 minutes those four put ~300k characters in one orchestrator's context and it compacted every 16 to 23 minutes; an
 archive returns the whole session record, a notification read a fixed preamble plus each body verbatim, a launch
 the brief read back and then sent). Their results land in the caller's context and a script cannot call an MCP tool,
 so the orchestrator never calls them itself; ONE subagent (`general-purpose`, `model: sonnet`) per batch does, and
-the orchestrator sees one line per session. That route is for WORKER waves only: the PR sentinel and
+the orchestrator sees one line per session. That route is for WORKER waves only: the PR sentinel, the PR shepherd and
 an orchestrator successor come from the orchestrator's own `create_session` (dispatcher SKILL §Session or subagent). The ids to archive come from
 `node tools/ci/orch-launch.mjs archive --sessions <each saved list_sessions page> [--handbacks <ledger>]`: one
 `ARCHIVE <id>…` line, judged on GitHub by the session's tag (#12653: the platform paraphrases the row's summary and

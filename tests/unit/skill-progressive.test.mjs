@@ -232,7 +232,7 @@ test("a folded skill's trigger words live in the hub description", () => {
     "agent-view": [/geometry/i, /curvature/i, /groundY/i],
     "steward": [/own a PR at any stage/i, /CONTINUE PR/, /land/i],   // 2026-11-03: worker + ship folded in
     "survey-track": [/multi-circuit/i, /campaign/i],
-    "fleet": [/sentinel/i, /a missed red PR/i],   // pr-sentinel folded in 2026-12-12; the shepherd retired 2026-12-18 (R10 C1, #13426)
+    "fleet": [/sentinel/i, /shepherd/i, /ship green drafts/i, /a missed red PR/i],   // pr-sentinel + pr-shepherd folded in 2026-12-12
   };
   for (const [hub, res] of Object.entries(need)) {
     const fm = frontmatter(fs.readFileSync(path.join(SKILLS, hub, "SKILL.md"), "utf8"));

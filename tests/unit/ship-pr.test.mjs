@@ -196,7 +196,7 @@ test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner ge
   assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
 });
 
-// R10 C1 (#13426): the standing shepherd is retired; a code diff ships only with a same-head blockers=0 review line.
+// R10 C1 (#13426): review is a ship-time rule; a code diff ships only with a same-head blockers=0 review line.
 test("reviewRefusal: code files need a same-head blockers=0 line; docs-only, covered or a pending --review blockers=0 pass", () => {
   const hand = (line) => `${BODY.replace("next: land", `next: land\n${line}`)}`;
   const code = [{ filename: "js/game.js" }, { filename: "docs/DECISIONS.md" }];
