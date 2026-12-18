@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13632 (sync): deploy-tip merge shellNodes reconcile
+
+`(tree) shellNodes` 2352 → **2354** (+2). Deliberate raise past the absorb: merged deploy tip with union `CEILING-HISTORY` left stacked shell counts from #13574 and #13567 on one head (#13632 sync).
+Fragment: `ratchets.d/sync-pr-cursor-energy-chess-hud-f583.json`.
+
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
 `css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
