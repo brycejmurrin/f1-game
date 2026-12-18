@@ -75,6 +75,7 @@
     "js/ui/css-zoom.js",
     "js/ui/flags.js",
     "js/ui/hud-damage.js",
+    "js/ui/hud-rel-energy.js",
     "js/ui/hud-relative.js",
     "js/ui/hud-skin.js",
     "js/ui/hud-strategy.js",

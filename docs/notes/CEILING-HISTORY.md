@@ -1,5 +1,54 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
+
+`css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
+`css/hud.css lines` 2669 → **2690** (+21). Deliberate raise past the absorb: same HUD stylesheet growth.
+`js/game.js codeLines` 5610 → **5624** (+14). Deliberate raise past the absorb: `rivalEnergyIntel` setting wire and SETTINGS row (#13574).
+`js/game.js gMembers` 254 → **255** (+1). Deliberate raise past the absorb: `G.rivalEnergyIntel` getter/setter.
+`js/game.js lines` 9737 → **9752** (+15). Deliberate raise past the absorb: same game.js HUD setting surface.
+`js/game.js topLets` 114 → **115** (+1). Deliberate raise past the absorb: `rivalEnergyIntel` module state.
+`(tree) assertPins` 8889 → **8893** (+4). Deliberate raise past the absorb: `hud-rel-energy.test.mjs` coverage (#13574).
+`(tree) assertPinsAll` 11524 → **11528** (+4). Deliberate raise past the absorb: same unit suite.
+`(tree) eagerCodeBytes` 4120059 → **4124524** (+4465). Deliberate raise past the absorb: eager `js/ui/hud-rel-energy.js` module (#13574).
+`(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: shell script tag for hud-rel-energy.
+`(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS rival-energy row (`#pm-rivalenergy-sel`, four new shell nodes in `index.html`, #13574); +2 of the +6 books the deploy-tip merge reconcile on the merged shell count after #13567 Open Graph `og:` / `twitter:` meta nodes landed on the tip (no extra markup in this PR beyond the rival-energy row).
+`(tree) typeofGuards` 2304 → **2312** (+8). Deliberate raise past the absorb: HudRelEnergy API guards in hud-relative and race-radio.
+Fragment: `ratchets.d/cursor--energy-chess-hud-f583.json`.
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): #13580 adaptive driving assists
+
+`js/game.js lines` 9737 → **9740** (+3). Absorb: three lazy-module call sites (`AdaptiveAssists.create` / `tick` / `onLap`).
+`js/game.js codeLines` 5610 → **5613** (+3). Same three call sites.
+`(tree) eagerCodeBytes` 4120386 → **4123513** (+3127). Absorb: first-time ADAPTIVE seed, manual override, the injected ASSISTS row, and preset/CUSTOM re-enable handling in eager `steer-tuning.js`.
+`(tree) typeofGuards` 2304 → **2312** (+8). Absorb: lazy `AdaptiveAssists` and optional `store.getStored` / `SettingRow` guards.
+`(tree) assertPins` 8896 → **8897** (+1). Absorb: one remaining pin in `adaptive-assists.test.mjs`.
+`(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): diskGet throw path
+
+`(tree) eagerCodeBytes` 4134147 → **4134148** (+1). Absorb: `hasOnDisk` try/catch after `diskGet` stops swallowing blocked reads.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): hasOnDisk for playerStored (CI raw-storage ratchet)
+
+`(tree) eagerCodeBytes` 4127159 → **4127215** (+56). Absorb: `diskGet` / `hasOnDisk` in `js/core/store.js` and `playerStored` in `steer-tuning.js` (MANUAL on disk without a raw `localStorage` call in steer-tuning).
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): persist assistsAdaptive across reload (#13659 settings-reload)
+
+`(tree) eagerCodeBytes` 4126731 → **4127176** (+445). Deliberate raise past the absorb: `playerStored` + `paintAdaptiveAssistRow` in `js/input/steer-tuning.js` so MANUAL survives boot/reload on touch.
+`(tree) typeofGuards` 2317 → **2318** (+1). Deliberate raise past the absorb: `localStorage` guard in `playerStored`.
+`(tree) assertPins` 8903 → **8904** (+1). Absorb: MANUAL persistence unit test in `adaptive-assists.test.mjs`.
+`(tree) assertPinsAll` 11543 → **11546** (+3). Absorb: the same test's assertions.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): merge origin/claude/f1-game-project-26h3ng (look-apex on tip)
+
+`(tree) assertPins` 8903 → **8904** (+1). Deliberate raise past the absorb: merge-base pin booking refresh after sync (no new adaptive-assists assertions).
+`(tree) assertPinsAll` 11543 → **11546** (+3). Same merge bookkeeping on `tests/unit/adaptive-assists.test.mjs`.
+`(tree) eagerCodeBytes` 4126705 → **4126731** (+26). Deliberate raise past the absorb: `js/camera/vantage.js` typeof-guards and LookApex hook from deploy tip #13618.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
