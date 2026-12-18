@@ -244,12 +244,14 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~190k instead of compacting in place at 270k (D-068, #12757):
  *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
  *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
  *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
- *  The floor leaves a first reconcile room above the ~100k first turn. */
-export const SENTINEL_STOP_AT = "140k";
+ *  The floor leaves a first reconcile room above the ~100k first turn. Raised 140k → 190k (Bryce 2026-12-18T23:31Z: "Let's
+ *  adjust the limit for sentinels"): sentinel 21 hit 140k minutes after a ~30-PR handover (first turn plus the
+ *  handover subscribes), while sentinel 20 ran fine to 192k. */
+export const SENTINEL_STOP_AT = "190k";
 export const SENTINEL_STOP_MIN_K = 130;
 export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the

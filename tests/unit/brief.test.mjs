@@ -1643,7 +1643,7 @@ test("#12757: the sentinel brief carries an absolute STOP AT above autocompact a
   const { brief } = splitLaunch(renderBrief(spec));
   assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
   assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K && Number.parseInt(SENTINEL_STOP_AT, 10) <= SENTINEL_STOP_MAX_K, "R10 C2: absolute, under autocompact's low end minus the margin (204k)");
-  assert.equal(SENTINEL_STOP_AT, "140k", "R10 C2 (#13426): the sentinel rotates at ~140k");
+  assert.equal(SENTINEL_STOP_AT, "190k", "R10 C2 (#13426), raised on Bryce's 2026-12-18 ask: the sentinel rotates at ~190k");
   assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "270k" }), /rotates at an absolute cap/, "the old compact-in-place 270k is refused");
   assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "start+40k" }), /absolute/);
   assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
@@ -2177,7 +2177,7 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
-  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 190k\n", ctx), null);
 });
 
 // R10 C4/C5 (#13426): a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.
