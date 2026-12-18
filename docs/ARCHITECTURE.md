@@ -555,6 +555,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `input.js` | `Input` | tag | Input: keyboard / gamepad / tilt / touch for Apex 26. |
 | `steer-tuning.js` | `SteerTuning` | tag | steering-tuning sliders, presets and macro levels for the ADVANCED pause-menu page. |
 | `touch-button-actions.js` | `TouchButtonActions` | LAZY_RACE_SESSION | Touch appearance and action gestures mount with the race HUD or the paired phone. |
+| `adaptive-assists.js` | `AdaptiveAssists` | LAZY_RACE_SESSION | AdaptiveAssists: step DRIVING HELP down after clean laps and back up after incidents. |
 | `phone-pad-codec.js` | `PhonePadCodec` | LAZY_NET | PhonePadCodec — the PHONE AS CONTROLLER wire format, one home. |
 | `phone-pad-page.js` | `PhonePadPage` | LAZY_NET | PhonePadPage — the phone wheel. |
 | `phone-pad.js` | `PhonePad` | LAZY_NET | PhonePad — PHONE AS CONTROLLER: a phone on the sofa steers the game on the screen by tilting, over the multiplayer wire, and shows a steering-wheel dash fed… |
