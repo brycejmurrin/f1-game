@@ -45,6 +45,7 @@ green check, a queued or running run, a subscription confirmation, or a `land.ym
 | a PR carrying `needs-orchestrator` (HOW 4b `FORWARD`), once per PR | `SENTINEL #<n> <sha8>: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)` |
 | a draft whose owner session is dead (HOW 4b), once per head | `SENTINEL #<n> <sha8>: ownerless draft (owner <archived\|failed\|disconnected>) ci=<verdict>` |
 | conflict, review comment or question, a gate pending > 45 min with no Land run | `SENTINEL #<n> <sha8>: <what> — <run id or comment url>` |
+| a `train/` PR whose open run has had no job progress for 45 min (HOW 4b board row, once per head) | `TRAIN-STALL #<n> <sha8>: no progress 45 min — <run id>` (a wake line for the orchestrator: it alone cancels or re-runs, you only name the run) |
 | a reconcile hands a PR back to a live owner | `SENTINEL #<n> handed to <owner>` |
 | subscribed after the first reconcile, or to an orchestrator's `WATCH` (HOW 4) | `SENTINEL-ON #a #b …` |
 | a subscribe missing or refused | `SENTINEL-BLOCKED <facts>` (the one reply to a `WATCH`) |
