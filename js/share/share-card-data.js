@@ -11,10 +11,12 @@ const ShareCardData = (function () {
   const CHART_POINTS = 120;
 
   function text(value, max) {
-    return String(value == null ? "" : value)
+    const limit = max || 80;
+    const cleaned = String(value == null ? "" : value)
       .replace(/[\x00-\x1f\x7f]/g, " ")
       .replace(/formula\s*1/gi, "GRAND PRIX")
-      .trim().slice(0, max || 80);
+      .trim();
+    return Array.from(cleaned).slice(0, limit).join("");
   }
   function lapTime(value) {
     if (!(typeof value === "number" && isFinite(value) && value > 0)) return "NO LAP";
@@ -22,6 +24,9 @@ const ShareCardData = (function () {
     return ShareCode.clock(value);
   }
   function freezeModel(model) {
+    for (const key of Object.keys(model)) {
+      if (!MODEL_KEYS.includes(key)) throw new Error("share-card model has unexpected key: " + key);
+    }
     for (const key of ["rows", "hero", "chart", "display"]) {
       const value = model[key];
       if (Array.isArray(value)) {
@@ -239,6 +244,10 @@ const ShareCardData = (function () {
     return freezeModel(Object.assign(model, common(opts)));
   }
 
-  return Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS, lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear });
+  // MAX_ROWS / CHART_POINTS / MODEL_KEYS are internal caps; tests read them through _test (#13507 m1).
+  return Object.freeze({
+    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear,
+    _test: Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS }),
+  });
 })();
 Object.freeze(ShareCardData);
