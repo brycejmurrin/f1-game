@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #13367 (cursor/sheetshape-settled-13106): SheetShape settled() signal (#13106)
+
+`(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.
+Fragment: `ratchets.d/cursor--sheetshape-settled-13106.json`.
 ## 2026-12-17 — PR #13378 (cursor/apex-tools-dryrun-pointer-13035): issue #13035 apex-tools MCP contract tests
 
 `(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.

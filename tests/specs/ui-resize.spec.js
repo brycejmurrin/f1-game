@@ -53,6 +53,7 @@ import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 import { waitGarageSheet } from "../helpers/garage-sheet.js";
+import { waitSheetShapeSettled } from "../helpers/sheetshape-boot.mjs";
 
 const DESKTOP = { width: 1440, height: 900 };
 // 490, NOT 462. `--compact-at: 480` (css/carsetup.css) plus SHORT_HYST: 40 means
@@ -240,10 +241,12 @@ test.describe("Live resize — the garage re-answers its own layout questions", 
     const first = await readState(page);
 
     for (let i = 0; i < 3; i++) {
+      let seq = await page.evaluate(() => window.SheetShape.settled().seq);
       await page.setViewportSize(PHONE_LANDSCAPE);
-      await page.waitForTimeout(250);
+      await waitSheetShapeSettled(page, seq);
+      seq = await page.evaluate(() => window.SheetShape.settled().seq);
       await page.setViewportSize(PHONE_PORTRAIT);
-      await page.waitForTimeout(250);
+      await waitSheetShapeSettled(page, seq);
     }
     const afterCycles = await readState(page);
 
@@ -468,7 +471,8 @@ test.describe("Live resize — the garage re-answers its own layout questions", 
       });
       await page.waitForFunction(() => !document.getElementById("lighting").hidden,
         null, { polling: 50, timeout: 8_000 });
-      await page.waitForTimeout(500);
+      // No viewport change here — only drain an in-flight settle ladder (replaces 500 ms sleep).
+      await waitSheetShapeSettled(page);
 
       const state = await page.evaluate(() => {
         const el = document.getElementById("lighting-inner");
