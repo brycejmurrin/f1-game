@@ -17,4 +17,14 @@
 # HARD_EDGES, tooling-fast). Union keeps BOTH number lines and corrupts
 # ceilings; see docs/notes/MERGE-HYGIENE-2026-09-29.md and
 # tools/check/merge-hygiene.mjs (one-entry-per-line + sorted keys instead).
+#
+# NOT docs/DECISIONS.md: it is numbered (D-xxx), and union would hide two PRs
+# taking the same D-number; that must conflict. NOT docs/changelog.d/: one file
+# per PR, nothing to append to. NOT a docs/notes glob: most notes are rewritten,
+# not appended (retro #13401 C7, orchestrator ruling D-067). One file per line;
+# tests/unit/merge-hygiene.test.mjs pins this list.
+#
+# On GitHub union does nothing: its mergeability check merges as text and calls
+# the PR dirty. needs-sync names that `union-conflict` and sync-pr's local merge
+# applies the union (#5922).
 docs/notes/CEILING-HISTORY.md   merge=union

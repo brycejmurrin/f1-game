@@ -926,6 +926,11 @@
       "presentation": "native",
       "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
     },
+    "tools/ci/lib/host-token.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: leadingHostToken / carriesHostToken over a comment body; no CLI output"
+    },
     "tools/ci/lib/land-ci-evidence.mjs": {
       "action": "protocol-only",
       "presentation": "native",

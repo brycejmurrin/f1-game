@@ -304,3 +304,12 @@ export function install(bay, speed, setup, raceModel) {
     return model;
   };
 }
+// The eager bay passes the closures it already holds (#12725). Teams is the page global.
+export function installFrom(bay, G, deps, locals) {
+  return install(bay, G.dashKph, {
+    game: G, factoryLivery: deps.factoryLivery, previewKey: locals.previewKey, garageSeat: locals.garageSeat,
+    getTeamParts: locals.getTeamParts, team: () => Teams.LIST[G.teamIdx],
+    setModelPaint: deps.setModelPaint, openPaint: deps.openPaint, draft: () => G.livDraftOverride,
+    fixed: () => G.daily?.current()?.class === "standard",
+  }, locals.raceModel);
+}

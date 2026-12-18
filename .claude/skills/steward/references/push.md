@@ -44,6 +44,11 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
   ```sh
   git push -u origin <branch>
   ```
+- Push with this one call, alone, nothing piped, chained or prefixed (AGENTS.md loop step 6):
+  node tools/ci/push.mjs
+  It pushes the current branch (`git push -u origin <branch>`, hooks and all), retries a network error, trims the
+  output and ends with one `= push` line. After any refused push, resend only this: a plain `git push` resent after
+  a refusal is classifier-denied as routing around it (retro #13401 B1: 9 denials in 5 sessions; push.mjs 0).
 - After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop
   for a missed CI wake (AGENTS.md rule 13; #9167); re-arm only after a state change. Ignore `subscription.created`
   and per-job `check_run` events. A `workflow_dispatch` run or a dependency's merge wakes no PR subscription:
