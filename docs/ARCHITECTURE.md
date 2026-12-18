@@ -282,6 +282,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `hud-skin.js` | `HudSkin` | tag | HudSkin: the runtime team accent of the HUD (skinAccent + its WCAG ink pick). |
 | `hud-readouts.js` | `HudReadouts` | tag | the race HUD's derived readouts, kept out of js/ui/hud.js. |
 | `hud-relative.js` | `HudRelative` | tag | Opt-in RELATIVE HUD. |
+| `hud-rel-energy.js` | `HudRelEnergy` | tag | RELATIVE HUD rival energy read (#13574). |
 | `hud-strategy.js` | `HudStrategy` | tag | the opt-in STRATEGY panel for GameHud. |
 | `hud-layout-pack.js` | `HudLayoutPack` | tag | Phone 150% packer: dock boxes become screen-pixel corrections while the map, tower, radio, flag and touch controls stay fixed. |
 | `hud-layout.js` | `HudLayout` | tag | Race HUD storage contract: docs/notes/SCREEN-LOOKS-STORAGE.md. |
