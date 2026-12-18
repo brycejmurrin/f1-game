@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #<n> (cursor/bitmap-decode-log-guard-3770): bitmap-decode-client Log.warn on worker failure (#13504)
+## 2026-12-18 — PR #13545 (cursor/bitmap-decode-log-guard-3770): bitmap-decode-client Log.warn on worker failure (#13504)
 
 `(tree) eagerCodeBytes` 4119143 → **4119470** (+327). Deliberate raise past the absorb: `bitmap-decode-client.js` logs worker error, onerror, and timeout via `Log.warn` once per worker; unit cases for the guard and `onmessageerror` in the OWNED tests.
 Fragment: `ratchets.d/cursor--bitmap-decode-log-guard-3770.json`.
