@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // js/core/log.js declares Log.NAMESPACES, and nothing enforced it: "race" and
 // "xr" were in use for months without being declared, so a `?log=race:debug`
@@ -166,11 +167,7 @@ test("Log exports exactly its member set (no dead Log.time, #11566)", () => {
 test("Log.persist stores String(spec), removes only on null, and a stored spec applies on the next boot", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
   const store = new Map();
-  const localStorage = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => { store.set(k, String(v)); },
-    removeItem: (k) => { store.delete(k); },
-  };
+  const localStorage = makeStorage(store);
   const boot = () => {
     const ctx = vm.createContext({ console, Date, localStorage, performance: { now: () => 0 } });
     return vm.runInContext(src + "\nLog", ctx, { filename: absSrc("js/core/log.js") });
