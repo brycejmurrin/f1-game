@@ -34,8 +34,12 @@ export function readBackend() {
   return { backend, api, gl };
 }
 
-/** Wait until the title is idle (no menu prep, no garage prebuild) for quietMs. */
+/** Memory-census specs need a longer quiet than the perf-session heap gate (title warm starts at 1.2 s). */
+export const MEMORY_CENSUS_MENU_QUIET_MS = 3000;
+
+/** Wait until the title is idle (no menu prep, no garage prebuild, no garage exterior build) for quietMs. */
 export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
+  const t0Wall = Date.now();
   const hooks = await page.evaluate(() => {
     // Start a fresh observation after Quit, even if the first poll is idle.
     window.__perfSessionQuiet = null;
@@ -45,13 +49,15 @@ export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
       garagePrebuild: !!(A && typeof A.garagePrebuild === "function"),
     };
   });
-  if (!hooks.menuPrep || !hooks.garagePrebuild) return { quiet: false, reason: "menu hooks missing" };
+  if (!hooks.menuPrep || !hooks.garagePrebuild) return { quiet: false, reason: "menu hooks missing", elapsedMs: Date.now() - t0Wall };
   try {
     await page.waitForFunction((ms) => {
       const A = window.__apex;
       const p = A.menuPrep();
       const g = A.garagePrebuild();
-      const busy = !!(p && (p.building || p.warming || p.warmFrames > 0)) || !!(g && g.running);
+      const busy = !!(p && (p.building || p.warming || p.warmFrames > 0))
+        || !!(g && g.running)
+        || !!(g && g.exterior && g.exterior.status === "loading");
       if (busy) {
         window.__perfSessionQuiet = null;
         return false;
@@ -60,9 +66,9 @@ export async function menuQuiet(page, quietMs = 2000, timeout = 45_000) {
       window.__perfSessionQuiet ??= now;
       return now - window.__perfSessionQuiet >= ms;
     }, quietMs, { polling: 250, timeout });
-    return { quiet: true };
+    return { quiet: true, elapsedMs: Date.now() - t0Wall };
   } catch (err) {
-    return { quiet: false, reason: String(err && err.message || err).slice(0, 240) };
+    return { quiet: false, reason: String(err && err.message || err).slice(0, 240), elapsedMs: Date.now() - t0Wall };
   }
 }
 
