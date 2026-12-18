@@ -105,13 +105,15 @@ test("PngStrip exports only decode (unfilterRows stays internal)", () => {
   assert.deepEqual(Object.keys(ctx.PngStrip).sort(), ["decode"]);
 });
 
-function stripClient({ flag = "1" } = {}) {
+function stripClient({ flag = "1", log = false } = {}) {
   let worker, timer, clears = 0;
+  const warns = [];
   const ctx = vm.createContext({
     URL, location: { href: "http://x/" }, window: {}, Uint8Array,
     localStorage: { getItem: () => flag },
     setTimeout: (fn) => { timer = fn; return 1; }, clearTimeout: () => clears++,
     Worker: class { constructor() { worker = this; } postMessage(m) { this.request = m; } terminate() { this.dead = true; } },
+    ...(log ? { Log: { warn: (cat, msg) => warns.push([cat, msg]) } } : {}),
   });
   ctx.window = ctx;
   vm.runInContext(read(CLIENT), ctx, { filename: absSrc(CLIENT) });
@@ -120,14 +122,17 @@ function stripClient({ flag = "1" } = {}) {
     get worker() { return worker; },
     fire: () => timer(),
     get clears() { return clears; },
+    warns,
   };
 }
 
 test("client strip deadline retires its worker and lets a later strip respawn", async () => {
-  const h = stripClient();
+  const h = stripClient({ log: true });
   const pending = h.api.strip({}, 1, [1]);
   h.fire();
   assert.equal(await pending, null);
+  assert.equal(h.warns.length, 1);
+  assert.deepEqual(h.warns[0], ["assets", "bitmap strip worker timed out"]);
   assert.equal(h.worker.dead, true);
   assert.equal(h.clears, 1);
   const next = h.api.strip({}, 1, [1]);
@@ -185,6 +190,15 @@ test("crossed / error replies to strip answer null", async () => {
   const errPending = h.api.strip(new Blob([new Uint8Array(4)]), 1, [1]);
   h.worker.onmessage({ data: { type: "error", seq: h.worker.request.seq, message: "boom" } });
   assert.equal(await errPending, null);
+});
+
+test("worker error reply warns once then settles null", async () => {
+  const h = stripClient({ log: true });
+  const pending = h.api.strip(new Blob([new Uint8Array(4)]), 1, [1]);
+  h.worker.onmessage({ data: { type: "error", seq: h.worker.request.seq, message: "x" } });
+  assert.equal(await pending, null);
+  assert.equal(h.warns.length, 1);
+  assert.deepEqual(h.warns[0], ["assets", "x"]);
 });
 
 test("#11349: the error reply settles null and touches no bmp (the strip-only worker never sends one)", async () => {

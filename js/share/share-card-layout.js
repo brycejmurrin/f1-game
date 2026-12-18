@@ -19,7 +19,11 @@ const ShareCardLayout = (function () {
     while (size > minSize && measure(text, size) > maxWidth) size--;
     if (measure(text, size) <= maxWidth) return { text, size };
     const ellipsis = "…";
-    while (text.length && measure(text + ellipsis, size) > maxWidth) text = text.slice(0, -1);
+    while (text.length && measure(text + ellipsis, size) > maxWidth) {
+      const chars = Array.from(text);
+      chars.pop();
+      text = chars.join("");
+    }
     return { text: text + ellipsis, size };
   }
   function textOp(id, value, x, y, maxWidth, maxSize, minSize, color, align, measure) {
@@ -149,6 +153,7 @@ const ShareCardLayout = (function () {
     return Object.freeze(ops.map(Object.freeze));
   }
 
-  return Object.freeze({ SPECS, PALETTE, layout });
+  // PALETTE is layout-internal; tests reach it through _test (#13507 m1).
+  return Object.freeze({ SPECS, layout, _test: Object.freeze({ PALETTE }) });
 })();
 Object.freeze(ShareCardLayout);
