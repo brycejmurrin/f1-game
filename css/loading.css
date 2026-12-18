@@ -165,7 +165,7 @@
 /* THE FLYBY and THE HAND-OFF keep their see-through centre (the world is the
    picture), so the DOM screens that sit over the canvas go instead. Dialogs are
    in the top layer and are closed before the run; this is the in-flow menus. */
-body:has(#loading:is([data-phase="run"], [data-phase="handoff"]):not([hidden])) :is(#overlay, #select, #career, #carsetup, #photo-studio) { visibility: hidden; }
+body:has(> #loading:is([data-phase="run"], [data-phase="handoff"]):not([hidden])) :is(#overlay, #select, #career, #carsetup, #photo-studio) { visibility: hidden; }
 /* LETTERBOX — 2.35:1 bars over the flyby, which is what makes the same shots
    read as a title sequence rather than a paused game. One bar per pseudo so
    each moves on `transform` alone (compositor-only; the flyby is already
