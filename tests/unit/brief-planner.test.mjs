@@ -90,7 +90,7 @@ test("m1: the intake cap reads the live open-batch count: 0 at 30+ (D-059) unles
   assert.equal(spec.task.split(" 3. ")[1].slice(0, 42), "Intake cap 0: file no new `batch` issue(s)");
   assert.equal(out.filter((l) => l.startsWith("note: intake cap 0: 130 open `batch` issues")).length, 1);
   const o1 = [];
-  assert.equal(main(["spec", "--planner", "--issue", "10137", "--no-dup", "--admit-override", "plan them", "--admit-override-at", "2026-12-10 10:00Z"], deps(STAGING(), { open: 58, out: o1 })), 2, "#13312 D-092: an override with no count is refused");
+  assert.equal(main(["spec", "--planner", "--issue", "10137", "--no-dup", "--admit-override", "plan them", "--admit-override-at", "2026-12-10 10:00Z"], deps(STAGING(), { open: 58, out: o1 })), 2, "#13312 D-#13312: an override with no count is refused");
   assert.equal(o1.at(-1), OVERRIDE_UNCOUNTED);
   const o2 = [];
   assert.equal(main(["spec", "--planner", "--issue", "10137", "--no-dup", "--admit-override", "plan them, up to 9 batches", "--admit-override-at", "2026-12-10 10:00Z"], deps(STAGING(), { open: 58, out: o2 })), 0, o2.join("\n"));
