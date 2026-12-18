@@ -88,15 +88,28 @@ const DataLive = (function () {
   // reads the cached whole-session snapshots (several MB on a phone, so never
   // re-downloaded per build); their cursor then seeds liveState through
   // mergePositionBatch / mergeIntervalBatch, and every later refresh is a delta.
-  function liveFeedRequests(api, sessionKey, state, phase) {
+  // A running session with no interval cursor asks only for the last
+  // LIVE_SEED_MS (#13719): OpenF1 posts every driver's gap every few seconds,
+  // so the window fills the table without the whole session's MB. Positions
+  // post only on a CHANGE (a driver holding P5 for 10 laps sends nothing), so
+  // their first read stays whole; liveState outliving a hub re-entry keeps
+  // that read to once per session.
+  const LIVE_SEED_MS = 90 * 1000;
+  function liveFeedRequests(api, sessionKey, state, phase, now) {
     const seed = phase === "COMPLETED";
+    const at = now == null ? Date.now() : now;
+    // A cursor older than the window (a re-entry long after the last batch)
+    // would replay every row since: re-seed the window instead.
+    const stale = !seed && state.okAt && at - state.okAt > LIVE_SEED_MS;
+    const intervalCursor = stale ? null : state.intervalCursor;
     return {
       position: seed && !state.positionCursor && api.sessionPositions
         ? api.sessionPositions(sessionKey)
         : api.livePositions(sessionKey, state.positionCursor),
       interval: seed && !state.intervalCursor && api.sessionIntervals
         ? api.sessionIntervals(sessionKey)
-        : api.liveIntervals(sessionKey, state.intervalCursor),
+        : api.liveIntervals(sessionKey, intervalCursor
+          || (seed ? null : new Date(at - LIVE_SEED_MS).toISOString())),
       // A delta too (#12554 A2): never the whole session's weather, never cached.
       weather: api.liveWeather(sessionKey, state.weatherCursor)
     };
@@ -111,6 +124,9 @@ const DataLive = (function () {
     let liveRefreshGen = 0;
     const liveOpts = { auto: false, sort: "pos" };
     let armAuto = null;
+    // The last session's merged state outlives a re-render (hub re-entry), so
+    // a re-entry resumes from its cursors (#13719); another session resets it.
+    let liveMemo = null;
 
     function stopLiveAuto() {
       if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
@@ -211,11 +227,14 @@ const DataLive = (function () {
       let refreshPromise = null;
       let scheduleAuto = null;
       let sortControls = {};
-      const liveState = {
-        positionCursor: null, intervalCursor: null, weatherCursor: null,
-        positions: new Map(), intervals: Object.create(null), weather: null,
-        okAt: 0,          // last accepted position or interval update
-      };
+      if (!liveMemo || liveMemo.key !== meta.sessionKey) {
+        liveMemo = { key: meta.sessionKey, state: {
+          positionCursor: null, intervalCursor: null, weatherCursor: null,
+          positions: new Map(), intervals: Object.create(null), weather: null,
+          okAt: 0,          // last accepted position or interval update
+        } };
+      }
+      const liveState = liveMemo.state;
 
       function refresh() {
         if (refreshPromise) return refreshPromise;
@@ -352,6 +371,9 @@ const DataLive = (function () {
         if (!liveOpts.auto || armAuto !== scheduleAuto) return;
         // An in-flight batch owns scheduling through its finally arm above.
         if (refreshPromise) return;
+        // A finished session's feed no longer moves: no 30 s re-arm spending
+        // the shared OpenF1 budget (#13719). REFRESH still works by hand.
+        if (sessionStatus(meta) === "COMPLETED") return;
         liveTimer = setTimeout(() => {
           liveTimer = null;
           if (!liveOpts.auto || armAuto !== scheduleAuto || !dataEl.isConnected) return;
