@@ -26,6 +26,6 @@ Run local fallback `bash tools/mcp/apex-tools-mcp.sh call apex_status '{}'` in t
 
 ### JavaScript
 
-Use `code-nav` and `apex-lsp` before grep. Query `lsp_definition`, `lsp_references`, `lsp_callers` or `lsp_outline` with `Name` or `Head.member`. Fallback `tools/mcp/lsp-mcp.sh def|refs|callers|outline <name>`. Bound searches and definitions. Retrieve omitted ranges instead of repeating whole manuals or files. After edits pass a JS file to `lsp_diagnostics` or `tools/mcp/lsp-mcp.sh diag <file.js>`.
+Use `code-nav` and `apex-lsp` before grep. Query `lsp {op}` (`definition`, `references`, `callers` or `outline`) with `Name` or `Head.member`. Fallback `tools/mcp/lsp-mcp.sh def|refs|callers|outline <name>`. Bound searches and definitions. Retrieve omitted ranges instead of repeating whole manuals or files. After edits pass a JS file to `lsp_diagnostics` or `tools/mcp/lsp-mcp.sh diag <file.js>`.
 
 For source inspection on the parent's same authorized local Chrome page use `js-debugger` per `docs/research/AGENT-JS-DEBUGGER-MCP.md`. Shell fallback uses persistent `js-debugger-mcp.sh serve-http` and separate `call debugger_*` clients. Never launch another browser. Refresh pause token after each step, resume before dependent browser actions and detach when done. GPU profiling is separate.
