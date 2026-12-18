@@ -1006,9 +1006,20 @@ export class Lsp {
   async outline({ file, symbol, all = false, offset = 0, limit = MAX_ROWS, concise = false }, prepare = () => this.prepare()) {
     await prepare();
     const paginate = (heading, rows) => {
-      if (offset > 0 && offset >= rows.length) return `${heading}\noffset ${offset} is past the last of ${rows.length} rows`;
-      const page = rows.slice(offset, offset + limit), shown = page.length;
-      return `${heading}\n${page.join("\n")}${rows.length > offset + shown ? `\n… ${rows.length - offset - shown} more rows (offset: ${offset + shown})` : ""}`;
+      const member = r => /^  /.test(r);
+      const memberIdx = rows.map((r, i) => i).filter(i => member(rows[i]));
+      const pageableIdx = memberIdx.length ? memberIdx : rows.map((_, i) => i);
+      const pageable = memberIdx.length ? member : () => true;
+      const total = pageableIdx.length;
+      if (offset > 0 && offset >= total) return `${heading}\noffset ${offset} is past the last of ${total} rows`;
+      const pageIdx = pageableIdx.slice(offset, offset + limit);
+      if (!pageIdx.length) return `${heading}\noffset ${offset} is past the last of ${total} rows`;
+      let start = pageIdx[0];
+      while (start > 0 && !pageable(rows[start - 1])) start--;
+      const end = pageIdx[pageIdx.length - 1];
+      const body = rows.slice(start, end + 1);
+      const shown = pageIdx.length;
+      return `${heading}\n${body.join("\n")}${total > offset + shown ? `\n… ${total - offset - shown} more rows (offset: ${offset + shown})` : ""}`;
     };
     if (symbol && !file) {
       const declarations = this.repeatedIifeDecl(symbol, true);
@@ -1017,7 +1028,7 @@ export class Lsp {
         for (const declaredFile of new Set(declarations.map(d => d.file))) {
           const section = await this.outlineRows({ file: declaredFile, symbol, all, concise });
           rows.push(section.file);
-          for (const row of section.rows) rows.push(row);
+          for (const row of section.rows) if (row !== section.file) rows.push(row);
         }
         return paginate(`multiple declarations of ${symbol}; runtime load order may determine the implementation`, rows);
       }

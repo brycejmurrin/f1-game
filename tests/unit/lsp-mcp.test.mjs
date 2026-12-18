@@ -711,30 +711,37 @@ test("scoped supplemental reference patterns skip out-of-scope file analysis", (
   assert.deepEqual(reads, ["fixtures/in.js"]);
 });
 
-test("outline paging visits every row once and footers match the slice", async () => {
+test("outline paging counts member rows only — section headers do not eat limit", async () => {
   const lsp = new Lsp();
   lsp.prepare = async () => {};
   lsp.repeatedIifeDecl = () => [];
-  const dataRows = Array.from({ length: 15 }, (_, i) => `  row ${i + 1}`);
-  lsp.outlineRows = async () => ({ file: "mod.js", rows: dataRows });
+  const rows = [
+    "Symbol  :2  IIFE module: 1 exported, 0 internal",
+    ...Array.from({ length: 14 }, (_, i) => `  [export] fn${i + 1}  function  :${i + 1}`),
+  ];
+  lsp.outlineRows = async () => ({ file: "mod.js", rows });
   const pageLines = async (offset, limit) => {
     const result = await callTool(lsp, "lsp_outline", { file: "mod.js", offset, limit });
     assert.equal(result.isError, false);
     return result.content[0].text.split("\n");
   };
   const first = await pageLines(0, 8);
-  assert.deepEqual(first.slice(0, 2), ["mod.js", "  row 1"]);
-  assert.equal(first.filter(l => l.startsWith("  row ")).length, 8);
-  assert.equal(first.at(-1), "… 7 more rows (offset: 8)");
+  assert.equal(first[0], "mod.js");
+  assert.equal(first[1], rows[0]);
+  assert.equal(first.filter(l => l.startsWith("  [export]")).length, 8);
+  assert.equal(first.at(-1), "… 6 more rows (offset: 8)");
+  const second = await pageLines(8, 8);
+  assert.equal(second.filter(l => l.startsWith("  [export]")).length, 6);
+  assert.equal(second.at(-1)?.startsWith("…"), false);
   const seen = new Set();
-  for (let offset = 0; offset < 15;) {
+  for (let offset = 0; offset < 14;) {
     const lines = await pageLines(offset, 8);
-    for (const line of lines) if (line.startsWith("  row ")) seen.add(line);
+    for (const line of lines) if (line.startsWith("  [export]")) seen.add(line);
     const footer = lines.at(-1);
     const m = footer?.match(/^… (\d+) more rows \(offset: (\d+)\)$/);
-    offset = m ? Number(m[2]) : 15;
+    offset = m ? Number(m[2]) : 14;
   }
-  assert.equal(seen.size, 15);
+  assert.equal(seen.size, 14);
 });
 
 test("repeated declarations page across raw sections without inner page footers", async () => {
@@ -742,7 +749,7 @@ test("repeated declarations page across raw sections without inner page footers"
   lsp.prepare = async () => {};
   lsp.repeatedIifeDecl = () => [{ file: "stub.js" }, { file: "stub.js" }, { file: "active.js" }];
   lsp.outlineRows = async ({ file }) => ({
-    file, rows: file === "stub.js" ? Array.from({ length: 2001 }, (_, i) => `member ${i + 1}`) : ["active member"],
+    file, rows: file === "stub.js" ? Array.from({ length: 2001 }, (_, i) => `  member ${i + 1}`) : ["active.js", "  active member"],
   });
   const ask = async (offset, limit) => {
     const result = await callTool(lsp, "lsp_outline", { symbol: "Audio", offset, limit });
@@ -750,9 +757,9 @@ test("repeated declarations page across raw sections without inner page footers"
     return result.content[0].text.split("\n");
   };
   const heading = "multiple declarations of Audio; runtime load order may determine the implementation";
-  assert.deepEqual(await ask(2000, 2), [heading, "member 2000", "member 2001", "… 2 more rows (offset: 2002)"]);
-  assert.deepEqual(await ask(2002, 2), [heading, "active.js", "active member"]);
-  assert.deepEqual(await ask(2004, 2), [heading, "offset 2004 is past the last of 2004 rows"]);
+  assert.deepEqual(await ask(1999, 2), [heading, "  member 2000", "  member 2001", "… 1 more rows (offset: 2001)"]);
+  assert.deepEqual(await ask(2001, 2), [heading, "active.js", "  active member"]);
+  assert.deepEqual(await ask(2002, 2), [heading, "offset 2002 is past the last of 2002 rows"]);
 });
 
 test("scoped supplemental caller scans and fallback hints stay inside the requested path", async () => {
