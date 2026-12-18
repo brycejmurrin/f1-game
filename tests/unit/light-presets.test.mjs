@@ -31,6 +31,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -219,13 +220,14 @@ function resolveLive(trackId, tod, wx, extra = {}) {
   });
   vm.runInContext(read("js/lighting/profiles.js"), ctx, { filename: absSrc("js/lighting/profiles.js") });
   const stored = { lightTune: extra.saved || null };
-  const G = {
+  const G = fakeG({
     store: { get: (k, d) => (stored[k] == null ? d : stored[k]), set: (k, v) => { stored[k] = v; } },
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
     track: { def: { id: trackId, night: tod === "night" } },
     raceTimeOfDay: tod, raceWeather: wx, state: "race",
     applyRaceSettings() {}, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
-  };
+    viewRainfall: () => ({ rain: 1, wet: 0.3 }[wx] || 0),   // game.js always defines it; profiles.js gates the drizzle reseed on it
+  });
   const store = vm.runInContext("LightStore", ctx).create(G);
   store.apply();
   return { LT: vm.runInContext("LightTune.LT", ctx), TUNE_DEFS, store, stored };

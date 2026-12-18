@@ -39,7 +39,7 @@
 # row shape (or the card's line for a missing required line) and the first offending line (#10570). Once a SubagentHandback was judged for an agent,
 # its SubagentStop is not judged again (the closing text is not the report). An agent marked "lsp_js"
 # (finding-verifier, code-hunter) whose `tools used:` line reads `lsp 0` is refused when a decided row cites a
-# `js/…:<line>` path: apex-lsp serves js/, so that row is re-checked with lsp_definition / lsp_references (#11571;
+# `js/…:<line>` path: apex-lsp serves js/, so that row is re-checked with lsp {op: definition / references} (#11571;
 # rows citing only tools/, tests/, css/ or docs stay exempt, and an UNREAD report or row is the denial route).
 import json, re, sys
 
@@ -211,7 +211,7 @@ def lsp_js(c, ls, rows):
         m = JS_CITE.search(s)
         if m:
             return ("`tools used:` reads lsp 0, but a row cites %s, a js/ path apex-lsp serves. Re-check that row with "
-                    "lsp_definition / lsp_references (Bash fallback: node tools/mcp/lsp-mcp.mjs), cite the call in the "
+                    "lsp {op: definition / references} (Bash fallback: node tools/mcp/lsp-mcp.mjs), cite the call in the "
                     "row and report your real lsp count (.claude/agents/README.md §LSP-first). Rows citing only "
                     "tools/, tests/, css/ or docs are exempt. First offending line: %r." % (m.group(0), s[:160]))
     return None

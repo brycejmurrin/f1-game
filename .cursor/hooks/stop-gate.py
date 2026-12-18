@@ -74,6 +74,7 @@ CLAIM_PATTERNS = (
 )
 CI_BUSY = {"in_progress", "queued", "pending", "waiting", "requested"}
 BLOCK = "stop BLOCKED; paste the failing assertion into not-run"
+ROUTE = "steward references/vendors.md §Hook refusals"
 
 
 def root():
@@ -541,7 +542,7 @@ def block_reason(paths, command):
         blob.update(production_targets(path))
         blob.add(path)
         if any(path_hit(item, blob) for item in touched) or touches(command, blob):
-            return "%s (%s failed %d times)" % (BLOCK, path, count)
+            return "%s (%s failed %d times; route: %s)" % (BLOCK, path, count, ROUTE)
     failing = [path for path, result in latest.items() if result == "fail"]
     if not failing:
         return ""
@@ -558,7 +559,7 @@ def block_reason(paths, command):
             produced.append(rel)
     if not produced:
         return ""
-    return "%s (failing test %s is on the brief FORBIDDEN list)" % (BLOCK, failing[0])
+    return "%s (failing test %s is on the brief FORBIDDEN list; route: %s)" % (BLOCK, failing[0], ROUTE)
 
 
 def payload_command(raw):

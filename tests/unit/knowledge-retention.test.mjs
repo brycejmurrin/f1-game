@@ -110,7 +110,7 @@ test("scan() remeasureAsOf: overdue only once the as-of day passes the date; soo
     return { overdue: s.overdue.map((n) => n.file), soon: s.remeasureSoon.map((n) => n.file), asOf: s.remeasureAsOf };
   };
   assert.deepEqual(run(at(0)), { overdue: [], soon: [note.file], asOf: at(0) }, "on the date: not overdue, warned; a later wall clock is ignored");
-  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS)), { overdue: [], soon: [note.file], asOf: at(-REMEASURE_WARN_DAYS) }, "the window opens two days ahead");
+  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS)), { overdue: [], soon: [note.file], asOf: at(-REMEASURE_WARN_DAYS) }, `the window opens ${REMEASURE_WARN_DAYS} days ahead`);
   assert.deepEqual(run(at(-REMEASURE_WARN_DAYS - 1)).soon, [], "before the window: silent");
   assert.deepEqual(run(at(1)), { overdue: [note.file], soon: [], asOf: at(1) }, "the day after: overdue (nothing widened)");
   const s = scan({ today: at(1), files: [note.file], corpus: note.base, sizeAllow: [], uncitedAllow: [] });
@@ -147,7 +147,7 @@ test("every live note renders one table row from its own header lines", () => {
 // ---------------------------------------------------------------------------
 // docs/DECISIONS.md — the D-NNN ledger
 
-// E1 (#13426): D-001…D-087 are the frozen numbered block; every later row is `D-#<issue>` (a second decision on one
+// E1 (#13426): D-001…D-090 are the frozen numbered block; every later row is `D-#<issue>` (a second decision on one
 // issue: `D-#<issue>b`, `c`…). An issue number cannot collide, so parallel PRs append rows that union on a sync.
 test("every decision id cited anywhere exists in docs/DECISIONS.md, ids are unique, new rows are D-#<issue>, and each row's related files exist", () => {
   const ledger = read("docs/DECISIONS.md");

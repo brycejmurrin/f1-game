@@ -16,7 +16,7 @@
 //   decision         docs/DECISIONS.md rows: the tip's row stands (it landed). New rows take `D-#<issue>` (E1, #13426),
 //                    which cannot collide, so two appended rows are a plain union. A branch's legacy numbered row
 //                    (written before the rule) that clashes moves to `D-#<issue>` when the caller knows the branch's
-//                    issue (`issue`) and the next number would pass D-087, else past the tip's highest; the caller rewrites the
+//                    issue (`issue`) and the next number would pass D-090, else past the tip's highest; the caller rewrites the
 //                    branch's own citations (rewriteCitations).
 //
 // Anything else — a hunk where a side edited or removed lines, product code (js/, css/, index.html, sw.js) outside a
@@ -126,9 +126,9 @@ const DROW = /^\|\s*D-(\d+)\s*\|/;
 const IDROW = /^\|\s*(D-#\d+[a-z]?)\s*\|/;
 const pad = (n, w) => String(n).padStart(w, "0");
 
-/** The last sequential id (E1, #13426): D-001…D-087 stay as they are; every later row is `D-#<issue>`, then
+/** The last sequential id (E1, #13426): D-001…D-090 stay as they are; every later row is `D-#<issue>`, then
  *  `D-#<issue>b`, `c`… for a second decision on one issue. knowledge-retention.test.mjs pins both. */
-export const LAST_NUMBERED = 87;
+export const LAST_NUMBERED = 90;
 /** A decision id as cited anywhere: the legacy `D-NNN` or the issue-keyed `D-#<n>[a-z]`. */
 export const DECISION_ID = /(?<![A-Za-z0-9_-])D-(?:\d{3}|#\d+[a-z]?)(?![A-Za-z0-9])/g;
 

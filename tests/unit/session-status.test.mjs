@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseVerdict, toMarkdown, toSummary, collect, ciSummary, livePrLines, fetchLivePr } from "../../tools/ci/session-status.mjs";
+import { parseVerdict, toMarkdown, toSummary, collect, ciSummary, livePrLines, fetchLivePr, pushedVsOrigin } from "../../tools/ci/session-status.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // ── live PR state (--pr): pure formatting over mocked API answers ────────────
@@ -100,6 +100,58 @@ test("parseVerdict respects the latest exit and a compound group's failed second
   assert.equal(parseVerdict("= bg exit 0\n= bg exit 137"), "failed (exit 137; no reporter summary)");
   assert.equal(parseVerdict("= run passed (2 passed)\n= bg exit 137"), "failed (exit 137; last summary: passed (2 passed))");
   assert.equal(parseVerdict("= run failed (1 failed)\n= bg exit 1\n= run passed (1 passed)\n= bg exit 0"), "passed (1 passed)");
+});
+
+test("pushedVsOrigin: origin match clears a stale tracking unpushed=0; ls-remote failure keeps tracking (#13041 R27)", () => {
+  const head = "c".repeat(40);
+  assert.deepEqual(pushedVsOrigin({ branch: "cursor/x", head, trackingUnpushed: 0, lsRemoteSha: head }),
+    { unpushed: 0, originVerified: true });
+  assert.deepEqual(pushedVsOrigin({ branch: "cursor/x", head, trackingUnpushed: 0, lsRemoteSha: null }),
+    { unpushed: 0, originVerified: false });
+  const md = toMarkdown({
+    at: AT, branch: "cursor/x", base: null, ahead: 0, behind: 0, unpushed: 2, originVerified: true,
+    upstream: "origin/cursor/x", sessions: [], commits: [], dirty: [], logs: [], live: null,
+  });
+  assert.match(md, /2 commit\(s\) NOT pushed/);
+  assert.doesNotMatch(md, /unverified/);
+  const stale = toMarkdown({
+    at: AT, branch: "cursor/x", base: null, ahead: 0, behind: 0, unpushed: 0, originVerified: false,
+    upstream: "origin/cursor/x", sessions: [], commits: [], dirty: [], logs: [], live: null,
+  });
+  assert.match(stale, /yes \(tracking ref only; origin unverified\)/);
+});
+
+test("collect with a stale upstream reports not pushed when ls-remote disagrees", (t) => {
+  const dir = mkTmpDir("session-status-push-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const local = "f".repeat(40);
+  const remote = "a".repeat(40);
+  fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh
+case "$*" in
+  "rev-parse --abbrev-ref HEAD") echo cursor/test-13041; exit 0;;
+  "rev-parse HEAD") echo ${local}; exit 0;;
+  "rev-parse --verify -q origin/claude/f1-game-project-26h3ng") exit 1;;
+  "rev-parse --abbrev-ref --symbolic-full-name @{u}") echo origin/cursor/test-13041; exit 0;;
+  "rev-list --count origin/cursor/test-13041..HEAD") echo 0; exit 0;;
+  "log --format=%h%x09%s HEAD~10..HEAD") echo ""; exit 0;;
+  "log --format=%(trailers:key=Claude-Session,valueonly) HEAD~10..HEAD") echo ""; exit 0;;
+  "status --porcelain") echo ""; exit 0;;
+  "ls-remote -h origin refs/heads/cursor/test-13041") echo "${remote}\trefs/heads/cursor/test-13041"; exit 0;;
+  "rev-list --count ${remote}..${local}") echo 3; exit 0;;
+esac
+exit 1
+`, { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  try {
+    process.env.PATH = dir + path.delimiter + (previousPath || "");
+    const s = collect();
+    assert.equal(s.unpushed, 3);
+    assert.equal(s.originVerified, true);
+    assert.match(toMarkdown(s), /3 commit\(s\) NOT pushed/);
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  }
 });
 
 test("toMarkdown flags unpushed commits, dirt and a live run", () => {
