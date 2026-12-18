@@ -125,7 +125,8 @@ async function raceFresh(e) {
   g.apex.setInput({ throttle: false, brake: false, steer: 0 });
   g.apex.headless(false);
   if (e.dom) { doc.querySelectorAll = e.dom.qsa; for (const [id, h] of e.dom.hidden) doc.getElementById(id).hidden = h; }
-  if (e.records) for (const [k, v] of e.records) { if (v == null) g.sandbox.localStorage.removeItem(k); else g.sandbox.localStorage.setItem(k, v); }
+  // Drop each restored key from G.store's cache too: a stale cached badge would let the title paint re-stamp licence.v1.
+  if (e.records) for (const [k, v] of e.records) { if (v == null) g.sandbox.localStorage.removeItem(k); else g.sandbox.localStorage.setItem(k, v); g.G.store._cache.delete(k); }
   g.flushTimers();
   g.G.quitToMenu();
   g.flushTimers();
