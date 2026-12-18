@@ -29,11 +29,13 @@ sync worker: skill `fleet` [`references/sync.md`](../fleet/references/sync.md)).
 not this skill's.
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
-`git`/`gh api` reads. Read the issue or PR with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or
-`pulls/<n>`, plus comments; not the GitHub MCP read tools) and a PR's state with `node tools/ci/pr-line.mjs <n>`.
+`git`/`gh api` reads. Step 0: read the issue or PR in one call, `node tools/ci/issue-read.mjs <n>` (title, labels,
+body, claim line, last 5 comments; not a chained `gh api … | head`, nor the GitHub MCP read tools), and a PR's state
+with `node tools/ci/pr-line.mjs <n>`.
 The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`references/vendors.md`](references/vendors.md).
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
-reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
+reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2). Its `[source: fallback]`
+is the one fallback (no complete Board record): check the id with `get_session` first; never improvise a send.
 
 1. **Claim first, before any edit** (#12321), and load each skill the brief's `SKILLS:` line names before that edit:
    not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>` (§Forms), never a hand comment + label pair.
@@ -44,7 +46,7 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    else just set ([`references/labels.md`](references/labels.md)).
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you. You boot on the deploy
-   tip; STATE names the branch to fetch (lease.md §Start): `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
+   tip; STATE names the branch: `git fetch origin <branch>` then `git switch <branch>` (lease.md §Start). Then `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
    (`--owner <host>:<id>` off Claude). It writes your lease, then the `adopts` comment, and refuses a live owner, a
    green `land` car (the sentinel's: report, write nothing), `hold` or a park label; a plain `--lease --owner` checks
    none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>

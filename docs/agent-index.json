@@ -1892,6 +1892,7 @@
         "tests/unit/career-seat-rollover.test.mjs",
         "tests/unit/career-settle.test.mjs",
         "tests/unit/career-setup-file.test.mjs",
+        "tests/unit/career-silly-season.test.mjs",
         "tests/unit/career-sponsor-seed.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
         "tests/unit/career-used-count.test.mjs",
@@ -2055,6 +2056,7 @@
         "tests/unit/touch-button-settings.test.mjs",
         "tests/unit/touch-drag-anchor.test.mjs",
         "tests/unit/touch-drag-speed.test.mjs",
+        "tests/unit/visual-shift-cues.test.mjs",
         "tests/unit/xr-opts.test.mjs",
         "tests/unit/xr-phase0.test.mjs",
         "tests/unit/xr-plan.test.mjs"
@@ -5108,6 +5110,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/stewards-report.js",
+      "global": "StewardsReport",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/race/stopped-cars.js",
       "global": "StoppedCars",
       "roster": "LAZY_RACE_SESSION"
@@ -6250,6 +6257,11 @@
     {
       "path": "js/ui/update-check.js",
       "global": "UpdateCheck",
+      "roster": "tag"
+    },
+    {
+      "path": "js/ui/visual-shift-cues.js",
+      "global": "VisualShiftCues",
       "roster": "tag"
     },
     {

@@ -6,7 +6,7 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 `Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT, §REQUESTS), so the steps live
 here, in the repo, and never drift in a trigger (#9173 S6). A successor re-creates all four and disables the old ones
 (`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :07/:37 and its screen takes ~12 min, so a
-check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
+check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Train sizing (#13308): `tools/ci/train-size.mjs` decides, `tools/ci/train-replay.mjs` measures and replays a window. Before `create_trigger`, read your lineage depth with `get_session`
 (`lineage.depth` against its `limit`): at the limit the platform refuses, so re-root through the anchor
 (rotation.md §Orchestrator rotation step 3, D-089) instead of retrying; a paste-in prompt for Bryce only when anchor and backup are both gone. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
@@ -98,8 +98,9 @@ step's stderr is its own `<step>.err.log`.
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
-4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
+4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); a hunt, survey or plan
+   session launches on request only, never on queue level (D-#13312: Bryce's ask, or a cited tip red, quarantined
+   flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append

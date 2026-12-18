@@ -228,6 +228,7 @@ const FULL = [
   "js/input/bindings.js",
   "js/input/pad-menu.js",
   "js/input/haptics.js",
+  "js/ui/visual-shift-cues.js",
   "js/input/pedal-travel.js", // PedalTravel: stamp-then-ease numbers; hold-buttons.js and the phone wheel
   "js/input/hold-buttons.js",
   "js/input/controller-profiles.js",
@@ -707,6 +708,8 @@ const HARD_EDGES = [
   ["js/input/bindings.js", "js/input/input.js"],
   ["js/input/pad-menu.js", "js/input/input.js"],
   ["js/input/haptics.js", "js/input/input.js"],
+  ["js/ui/visual-shift-cues.js", "js/input/input.js"],
+  ["js/core/store.js", "js/ui/visual-shift-cues.js"],
   ["js/input/pedal-travel.js", "js/input/hold-buttons.js"],
   ["js/input/hold-buttons.js", "js/input/input.js"],
   // js/audio's intra-directory pairs moved to LAZY_AUDIO_EDGES when the
@@ -1576,7 +1579,8 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card-layout.js", // ShareCardLayout: ShareCard.render lays out before painting
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
-  "js/ui/results-coach.js",        // ResultsCoach: the INCIDENTS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
+  "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
@@ -2279,6 +2283,7 @@ const FULL_TIERS = {
     "js/input/bindings.js": "boot",
     "js/input/pad-menu.js": "boot",
     "js/input/haptics.js": "boot",
+    "js/ui/visual-shift-cues.js": "boot",
     "js/input/pedal-travel.js": "boot",
     "js/input/hold-buttons.js": "boot",
     "js/input/controller-profiles.js": "boot",
