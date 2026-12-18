@@ -137,6 +137,17 @@ const WakeDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "wake", lesson: "chassis", title: "Monza Wake Footprint Drill",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Wake Footprint Drill",
+        goal: "Follow a car into Curva Grande and find where its wake costs you grip.",
+        steps: [
+          "You start 18 m behind, into Curva Grande.",
+          "Stay within 30 m without passing.",
+          "A car-width aside gets your grip back.",
+        ],
+        scoring: "Percent of grip retained. Every medal needs a clean run.",
+        tiers: { bronze: "88.8 % grip retained, clean", silver: "91.4 % grip retained, clean", gold: "94 % grip retained, clean" },
+      },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "corner", sample, score, medals: MEDALS,
       reps: { n: REPS },   // the best follow of the set settles (registry.js reps)

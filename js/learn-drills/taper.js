@@ -157,6 +157,17 @@ const TaperDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;   // LAZY_LEARN has no edges: js/ui/learn-door.js defines it again once the registry is up
     return DrillRegistry.define({
       id: "taper", lesson: "deployment", title: "Monza Taper Hunt",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Taper Hunt",
+        goal: "Spend a 1.0 MJ battery where it buys the most speed at the gate 400 m down the road.",
+        steps: [
+          "Go flat out toward the gate 400 m away.",
+          "Choose WHEN to press BOOST (Space on keys).",
+          "Empty the store, with no lift and no brake.",
+        ],
+        scoring: "km/h gained at the gate. Clean = store emptied, no lift, no brake; every medal needs it.",
+        tiers: { bronze: "14.8 km/h, clean", silver: "19.5 km/h, clean", gold: "22.4 km/h, clean" },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "taper", sample, score,
       reps: { n: REPS },   // one run is REPS presses down the straight; the best settles (registry.js reps)

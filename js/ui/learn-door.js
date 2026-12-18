@@ -215,10 +215,11 @@ const LearnDoor = (function () {
             let ok = false, why = "";
             if (UiLayers.top()?.id !== "overlay") why = "THE TITLE IS NOT READY";
             else {
+              DrillRegistry.armBrief?.(true);
               try { ok = launchDrill(drill.id) !== false; } catch (e) {
                 Log.warn("ui", "Learn drill " + drill.id + " threw: " + (e && e.message || e));
                 why = "ERROR: " + String(e && e.message || e).slice(0, 80);
-              }
+              } finally { DrillRegistry.armBrief?.(false); }
             }
             if (!ok) {
               why ||= DrillRegistry.lastFailure?.() || "";
