@@ -19,10 +19,6 @@ const XrRig = (function () {
   const _refFromWorld = M4.ident();
   const _worldFromRef = M4.ident();
   const _tmp = M4.ident();
-  const _invProj = M4.ident();
-  const _invVP = M4.ident();
-  const _vp = M4.ident();
-  const _eye = [0, 0, 0];
 
   /** Invert a rigid (rotation+translation) column-major 4×4 into `out`. */
   function invertRigidTo(out, m) {
@@ -98,12 +94,12 @@ const XrRig = (function () {
     }
 
     const proj = projMat && projMat.length >= 16 ? projMat : null;
-    const oView = out.view || _view;
+    const oView = out.view;
     const oProj = out.proj;
-    const oVP = out.viewProj || _vp;
-    const oInvP = out.invProj || _invProj;
-    const oInvVP = out.invViewProj || _invVP;
-    const oEye = out.eye || _eye;
+    const oVP = out.viewProj;
+    const oInvP = out.invProj;
+    const oInvVP = out.invViewProj;
+    const oEye = out.eye;
 
     for (let i = 0; i < 16; i++) oView[i] = _view[i];
     if (proj && oProj) {
