@@ -1,6 +1,16 @@
 {
   "$comment": "Fleet roles -> cloud environments (#6887 phase 2, #7049), per Claude account. Bryce runs the fleet from two Claude accounts and each has its own environments: an id from one account is 'not found' on the other. Skills, briefs and docs name a ROLE; only this file holds an environment id. Read it through tools/ci/lib/roles.mjs (loadRoles picks the account: an explicit key, else APEX_ACCOUNT, else the account one of whose ids equals APEX_ORCH_ENV, which the orchestrator environment sets to its own id, else `default`); `node tools/ci/brief.mjs role <role>` prints the id to pass to create_session. A renamed or rebuilt environment is a one-line edit here; a third account is one more entry under `accounts`.",
   "default": "fullaccess-h",
+  "context": {
+    "$comment": "Per-role context caps that fit the window (#13310, Bryce 2026-12-17 ~19:52Z: 'Caps that fit the window'). Account-independent. autocompactK is autocompact's LOW end on the 300k window (224k; some orchestrators show 257.6k, so the low one binds); a cap fires at least marginK under it. firstTurnK is the measured first-turn context (tools/ci/ctx-baseline.mjs; docs/notes/CONTEXT-BASELINE-2026-12-17.md). caps: a start+<N>k cap with firstTurnK + N <= autocompactK - marginK, or an absolute <N>k; null = no STOP AT (compacts in place). The sentinel's 270k sits ABOVE autocompact on purpose: it compacts in place (D-068, #12757). brief.mjs render fits a spec's stopAt to its role's cap; numbers' prose home: skill dispatcher references/rotation.md §Threshold.",
+    "windowK": 300,
+    "autocompactK": 224,
+    "marginK": 20,
+    "firstTurnK": { "worker": 100, "sync": 100, "planner": 100, "groomer": 100, "retro": 100, "shepherd": 100, "sentinel": 100, "orchestrator": 100 },
+    "rowK": 25,
+    "rowKNote": "k of context per finished Plan row (#13441 B1, 2026-12-18): R10 workers r10-orch-cycle (#13437, 8 rows, 100.9k -> 207.6k = 13.3k/row) and r10-ids-sync (#13439, 2 rows, 100.5k -> 206.7k = 53.1k/row), 212.7k / 10 rows = 21.3k, rounded up; brief.mjs render sizes a spec's rows with it (sizeSpec)",
+    "caps": { "worker": "start+100k", "sync": "start+100k", "planner": "start+100k", "groomer": "start+100k", "retro": "start+100k", "shepherd": "start+100k", "sentinel": "270k", "orchestrator": null }
+  },
   "accounts": {
     "fullaccess-h": {
       "label": "the account whose list_environments shows Full Access and H (picked by Bryce 2026-12-03 07:30Z, docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md §Update 2026-12-03)",

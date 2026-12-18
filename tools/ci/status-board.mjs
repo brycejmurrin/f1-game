@@ -65,7 +65,12 @@ import { FRESH_ROOT_AT, isArchived, fleetRole } from "./lib/roles.mjs";
 import { staleClaims } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
+import { POOL, batchGet } from "../lib/pr-snapshot.mjs";
+import { urlFor } from "./github-api.mjs";
 import { ownerSession, sessionDeath, sessionKey } from "./child-health.mjs";
+
+/** Parallel pull prefetch size for collect()'s try-cache (#13117 m2; pr-snapshot POOL). */
+export const TRY_CACHE_FETCH_CONCURRENCY = POOL;
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = DEPLOY_BRANCH;
@@ -157,6 +162,37 @@ export function roleOf(x) {
   if (/apex:deploy-red/.test(t)) return "Fixer";
   return "Task";
 }
+/** Whether `owner` (a Hand-off owner line or merged PR owner) names session `sessionId` (#13117 m1: sessionKey, not substring). Pure. */
+export function ownerMatchesSession(owner, sessionId) {
+  const sid = ownerSession(owner);
+  if (sid) return sessionKey(sid) === sessionKey(sessionId);
+  return String(owner || "").includes(sessionId);
+}
+
+/** Drop try-cache keys outside the current merged-PR read window (#13117 m2). Pure. */
+export function pruneTryCache(cache, mergedNumbers) {
+  const keep = new Set((mergedNumbers || []).map((n) => Number(n)));
+  for (const key of Object.keys(cache || {})) if (!keep.has(Number(key))) delete cache[key];
+}
+
+/** One merged PR's try-cache row (`ok` false when a read failed; not written). Pure. */
+export function readTryCacheEntry(n, gh, pages, prjPrefetch = null) {
+  const prj = prjPrefetch ?? gh(`repos/${REPO}/pulls/${n}`);
+  const read = pages(`repos/${REPO}/pulls/${n}/files?per_page=100`, 30); // GitHub lists at most 3000 files
+  let ok = prj != null && read.complete;
+  const files = read.rows.filter((f) => f.status !== "removed").map((f) => f.filename);
+  const entries = [];
+  for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
+    const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
+    if (raw == null) ok = false;
+    entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
+  }
+  return {
+    ok,
+    entry: { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" },
+  };
+}
+
 /** #9173 F15: the live sessions done with their PR (merged, or ended at land), one { id, title, why } each. `merged`
  *  rows may carry `owner` (the merged PR's Hand-off owner line). Pure. */
 export function archiveRows({ sessions = [], board = [], merged = [], state = {} } = {}) {
@@ -167,8 +203,8 @@ export function archiveRows({ sessions = [], board = [], merged = [], state = {}
     if (bucketOf(x) === "working") continue;
     const named = new Set([...String(x.title || "").matchAll(/\bPR\s*#?(\d+)/gi), ...(x.tags || []).join(" ").matchAll(/apex:pr-(\d+)/g)].map((m) => Number(m[1])));
     const why = [];
-    for (const m of merged) if (named.has(Number(m.n)) || String(m.owner || "").includes(x.id)) why.push(`#${Number(m.n)} merged`);
-    for (const r of board) if (String(r.owner || "").includes(x.id) && (r.land || /^landing\b/i.test(String(r.owner)))) why.push(`#${Number(r.number)} at land`);
+    for (const m of merged) if (named.has(Number(m.n)) || ownerMatchesSession(m.owner, x.id)) why.push(`#${Number(m.n)} merged`);
+    for (const r of board) if (ownerMatchesSession(r.owner, x.id) && (r.land || /^landing\b/i.test(String(r.owner)))) why.push(`#${Number(r.number)} at land`);
     if (why.length) out.push({ id: x.id, title: String(x.title || ""), why: [...new Set(why)].join(", ") });
   }
   return out;
@@ -664,25 +700,28 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   }
   const cachePath = path.join(dir, "try-cache.json");
   const cache = readJson(cachePath, {});
+  pruneTryCache(cache, merged.map((m) => m.n));
   const deployedSha = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&status=success&per_page=1`)?.workflow_runs?.[0]?.head_sha || null;
+  const needFetch = merged.filter((m) => !cache[m.n]).map((m) => m.n);
+  const pullByN = new Map();
+  if (needFetch.length && rawGh === ghGet) {
+    const batch = batchGet(needFetch.map((n) => urlFor(`pulls/${n}`)), { pool: TRY_CACHE_FETCH_CONCURRENCY });
+    if (batch) {
+      for (const [url, { json }] of batch) {
+        const n = Number(/\/pulls\/(\d+)(?:\?|$)/.exec(url)?.[1]);
+        if (n) pullByN.set(n, json);
+      }
+    }
+  }
   const tries = [];
   let quietMerges = 0;
   for (const m of merged) {
     let c = cache[m.n];
     if (!c) {
-      const prj = gh(`repos/${REPO}/pulls/${m.n}`);
-      const read = pages(`repos/${REPO}/pulls/${m.n}/files?per_page=100`, 30); // GitHub lists at most 3000 files
-      let ok = prj != null && read.complete;
-      const files = read.rows.filter((f) => f.status !== "removed").map((f) => f.filename);
-      const entries = [];
-      for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
-        const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
-        if (raw == null) ok = false;
-        entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
-      }
-      c = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" };
+      const read = readTryCacheEntry(m.n, gh, pages, pullByN.get(m.n) ?? null);
+      c = read.entry;
       // #11419 m1: a failed read is this run's row only; caching it would count the PR quiet forever.
-      if (ok) cache[m.n] = c;
+      if (read.ok) cache[m.n] = c;
     }
     if (c.owner) m.owner = c.owner;
     if (!c.live && c.mergeSha && deployedSha) {

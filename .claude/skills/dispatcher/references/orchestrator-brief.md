@@ -47,6 +47,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   whose fix needs one sends `GUARD-PATCH #<pr> <comment id>` (the brief's `GUARD PATHS:` line): in the session Bryce
   attends, review the ```diff comment and relay it to Bryce (AskUserQuestion, its link first): he applies it or allows
   the push himself, then taps `config-ok`. Never apply or push it yourself (D-084).
+- **Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own
+  car, never folded into a wave's train (retro R9 A1, #13401: two guard fixes waited 11.4 h).
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
@@ -94,6 +96,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
+**No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
+inherited, or more than 5 sessions in one wave.
+
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). Rows 4-8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real
 code dependency, and overlap is a coordination note (D-033). One exception (#8585 C2): a second worker changing the
@@ -121,7 +127,12 @@ the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK
 under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
 TELL ME line, `--stop-at start+<N>k` and `--report "<a> | <b>"` the MESSAGE ME moments. The MESSAGE line already names
 the send route, so it carries no session id; render lints its own text and refuses one that fails.
-Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
+Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Size the unit to it (#13441): render counts the spec's
+rows (`rows: [...]`, else the `(X1)` tags in `task`) and refuses one whose first turn plus rows × `context.rowK`
+(`tests/data/fleet-roles.json`, measured per finished row) passes the role's STOP AT, printing the split into specs
+that fit; launch each part, or pass `--oversize "<why>"`. A unit that needs another PR's change names it in
+`dependsOn: [<pr>]` (from an issue body: a `dependsOn: #<pr>` line): render prints `WAIT #<pr>` and exits 2 while that
+PR is open and unmerged, and `ready-sweep` lists the unit `WAITING`; `--no-wait` launches it anyway. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `render --spec <f> --prompt-out <file>` writes exactly that send text to `<file>` (no awk/sed cut of the `LAUNCH:` block); `brief.mjs watch <pr>` prints the one `WATCH #<pr> <head7> …` line to send the PR sentinel. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
 
@@ -196,6 +207,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)
   until `hold-lifted:`; the newest of a pair stands (`brief.mjs render` prints `TIP: paused`).
+  The CI freeze is automatic (#13305): while `deploy:red` is open, ci.yml's `ci-freeze` job pauses every draft run but
+  the fixer's, `priority`, revert and train runs (pr-board `paused`), and `ci-resume.yml` re-runs them at tip-green;
+  the fleet-wide switch is [`ci-run-acts.md`](ci-run-acts.md) §Pause.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run; your
   own run acts, logged: [`ci-run-acts.md`](ci-run-acts.md).
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the
@@ -215,7 +229,7 @@ publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci
 `scratch/orch/status/board.html`; its header is the home of its inputs and sections. A view, never a store: an item
 for Bryce still goes through AskUserQuestion or the Needs comment. Its top is the status card (#13328): `TRAIN`,
 `BLOCKER`, `NEXT · asks N`, any input older than 40 min marked red; Bryce's `/train` reads the same lines
-([`commands.md`](commands.md)). State-change pushes (D-087) point him at it: [`commands.md`](commands.md)
+([`commands.md`](commands.md)). State-change pushes (D-091) point him at it: [`commands.md`](commands.md)
 §State-change pushes is their rule.
 
 ## Durable state
@@ -237,7 +251,7 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   turn, nothing blocks on him: ONE PushNotification (one line under 200 chars: the act and the PR or issue number,
   e.g. `config-ok needed: #11148 settings PR`), the item on Needs and in the open-asks ledger (below), work continues, and the AskUserQuestion is
   repeated when he next speaks. One push per new item, batched per wave; never for routine progress; state changes
-  push too (D-087, [`commands.md`](commands.md) §State-change pushes).
+  push too (D-091, [`commands.md`](commands.md) §State-change pushes).
   `AskUserQuestion` only while he is active in the session: 1-4 questions, each standing alone, your pick first and
   marked "(Recommended)", never for status; links first (D-066): the chat message before the call lists every item
   with its URL, and an ask for his own act (a label tap, a ready flip, a token) offers exactly `Done` and `Later`.

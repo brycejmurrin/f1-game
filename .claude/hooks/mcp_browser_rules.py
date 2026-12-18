@@ -2,7 +2,7 @@
 apex-tools CLI `call`). Judged on the tool name AND its tool_input, so a tree-mode call of a mixed tool passes:
 
   * playwright-official, chrome-devtools, browser-use, a browserstack live/automate/screenshot/scan session: browser;
-  * js-debugger: browser, except the node-only and read-back tools (debugger_node_test, output_read,
+  * js-debugger: an attach session (a page or a Node --inspect target), parent-only like a browser, except the node-only and read-back tools (debugger_node_test, output_read,
     debugger_targets (lists an endpoint, launches nothing), debugger_state, debugger_wait, debugger_collect_status,
     debugger_logpoint_read without clear, debugger_exception_log {action:"read"}). debugger_instances (forces a GC
     in the page), exception_log start/clear/stop and a logpoint clear change the page or its probes: browser;

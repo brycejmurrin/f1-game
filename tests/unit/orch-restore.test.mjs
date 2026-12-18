@@ -314,6 +314,18 @@ test("orch-restore bus as a codex: reader: the requests to codex, cleared by a c
   assert.deepEqual(restoreBus([...asks, ack], "codex:thread-9f3a").pending.map((m) => m.id), [203]);
 });
 
+test("main: --board without a value exits 2 and does not spawn pr-board (#13085 m3)", () => {
+  let boardSpawned = false;
+  const code = main(["--board"], {
+    warn: () => {},
+    log: () => {},
+    get: () => assert.fail("must not read GitHub"),
+    runBoard: () => { boardSpawned = true; return "{}"; },
+  });
+  assert.equal(code, 2);
+  assert.equal(boardSpawned, false);
+});
+
 test("orch-restore main --host codex: the bus reader is the Board's Codex block; --needs-only prints NEEDS rows", () => {
   const dir = mkTmpDir("orch-codex-");
   const at = "2026-12-17T02:10:00Z";

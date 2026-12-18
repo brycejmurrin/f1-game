@@ -4,6 +4,7 @@ Load from traps.md when debugging this class of failure.
 
 ## Contents
 - Measured cost: never render in the MCP browser while Playwright is running
+- Black 3D scene: SwiftShader WebGPU pins (measured 2026-12-17)
 - Garage tab clicks and the black-canvas trap combine (measured 2026-09-15)
 
 ## Measured cost: never render in the MCP browser while Playwright is running
@@ -69,6 +70,30 @@ read a stale-frame transform, delta 694 vs `< 5`). Both passed clean solo. So:
   `GLX.awaitSoftPresent()` then capture `#game-soft` (or a compositor clip of
   its box). For UI (not 3D) work, `headless(true)` + hide `#game` first — that's
   survey-ui-matrix's department.
+
+---
+
+## Black 3D scene: SwiftShader WebGPU pins (measured 2026-12-17)
+
+Issue #13144. The isolated chrome-devtools launch (`chrome-devtools-mcp.sh run`,
+the attached MCP) passed `tools/lib/webgpu-chrome-args.cjs`: `--enable-unsafe-webgpu`,
+`--enable-features=Vulkan`, `--use-vulkan=swiftshader`, `--use-webgpu-adapter=swiftshader`.
+On this container (Chrome 153) that makes `requestAdapter()` return
+`google/swiftshader`. The unset backend then boots TLX WebGPU. The HUD and the
+minimap draw, `__apex.renderRate().drawn` climbs, and `#game-soft` stays pixel
+mean 0: `await __apex.awaitPresent()` times out. `take_screenshot` is a black
+3D scene.
+
+The same Suzuka race with those pins omitted (the playwright-official launch:
+`--headless`, `--no-sandbox`, no WebGPU adapter flags) logs "No available
+adapters", binds `webgl2`, and `awaitPresent` blits the circuit onto
+`#game-soft` (pixel mean ~76). A CDP screenshot of that page shows the cars
+and the grandstands.
+
+The default isolated launch now matches that paint path. Set `APEX_CDT_WEBGPU=1`
+when the probe needs the adapter (validation, not pixels). `node tools/mcp/mcp-cli.mjs
+probe --backend webgpu` and `--tlx-webgpu` set it. Pixels for a WebGPU backend
+stay on `node tools/gfx/gfx-probe.mjs`, not this screenshot launch.
 
 ---
 

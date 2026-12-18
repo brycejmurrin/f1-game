@@ -282,24 +282,29 @@ function mergeByType(rows) {
 }
 
 // One line per session for a miner that only needs the shape: title (first typed prompt unless --title),
-// cumulative cost, time of the last real turn, quota state, failed-hook count, optional by_type.
+// cumulative cost (--cost wins), time of the last real turn, quota state, failed-hook count, optional by_type.
 export function summarize(rows, opts = {}) {
   const folded = foldQuota(rows);
   const st = quotaState(folded);
   const turns = folded.filter((r) => r.kind === "turn" && !r.err);
   const lastTurn = turns[turns.length - 1];
-  const cost = [...rows].reverse().map((r) => /\$([\d.]+) cumulative/.exec(r.text || "")).find(Boolean);
+  const m = [...rows].reverse().map((r) => /\$([\d.]+) cumulative/.exec(r.text || "")).find(Boolean);
+  const rowsCost = m ? Number(m[1]) : null;
+  // --cost (get_session's usage.cost_usd) wins over the rows' cumulative figure; a >5% gap keeps both visible (#13072).
+  const given = Number.isFinite(opts.cost) ? opts.cost : null;
+  const cost = given ?? rowsCost;
   const title = opts.title || folded.find((r) => r.kind === "user" && !r.sub)?.text || "(no typed prompt on these pages)";
-  const summary = { title: clip(title, 60), cost: cost ? Number(cost[1]) : null, lastRealTurn: lastTurn?.t || null,
+  const summary = { title: clip(title, 60), cost, lastRealTurn: lastTurn?.t || null,
     quota: st.parked ? "quota-parked" : "active", resets: st.reset, retries: st.retries,
     hookErrors: rows.filter((r) => r.kind === "hook" && r.err).length };
+  if (given != null && rowsCost != null && Math.abs(rowsCost - given) > Math.abs(given) * 0.05) summary.rowsCost = rowsCost;
   // by_type from result.subagent_stats — omit the key entirely when no turn carried it (#2893 item 10).
   const byType = mergeByType(rows.filter((r) => r.kind === "turn"));
   if (byType) summary.by_type = byType;
   return summary;
 }
 export const summaryLine = (s) => {
-  const base = `${s.title} | ${s.cost == null ? "$?" : `$${s.cost.toFixed(2)}`} | last real turn ${s.lastRealTurn || "none"} | ${s.quota}${s.resets ? ` until ${s.resets}` : ""}${s.retries ? ` (×${s.retries})` : ""} | ${s.hookErrors} hook errors`;
+  const base = `${s.title} | ${s.cost == null ? "$?" : `$${s.cost.toFixed(2)}${s.rowsCost != null ? ` (rows $${s.rowsCost.toFixed(2)})` : ""}`} | last real turn ${s.lastRealTurn || "none"} | ${s.quota}${s.resets ? ` until ${s.resets}` : ""}${s.retries ? ` (×${s.retries})` : ""} | ${s.hookErrors} hook errors`;
   if (!s.by_type) return base;
   const types = Object.entries(s.by_type).map(([k, v]) => `${k}×${v}`).join(",");
   return `${base} | by_type ${types}`;
@@ -601,7 +606,8 @@ export function renderCacheBreaks(ctx) {
 // verify-change, verify-track, the commit hook's test:guards) or `tool`. A gap between turns is `needs-decision` when
 // the turn before it set that label, else by the wake: `pr-wake` (a GitHub event: CI, review, label), `floor` or
 // `background` (a task notification), `timer` (send_later, a scheduled task, a safety net), `message` (another
-// session), `user` (typed) or `other`. Pure.
+// session), `user` (typed) or `other`. A wake reaches the page as a catchall `queued_notification` (its `origin`:
+// github_webhook, mcp_send_message), not a user turn; one queued while a tool call is open does not end a gap. Pure.
 export const WAIT_MIN_S = 180;
 export const WAIT_CAUSES = Object.freeze(["pr-wake", "floor", "needs-decision", "sleep", "timer", "message", "background", "tool", "user", "other"]);
 const WAIT_FLOOR_RE = /tooling-fast|verify-change|verify-track|test:guards|\bgit commit\b|\bfloor\b/;
@@ -609,7 +615,7 @@ const WAIT_SLEEP_RE = /(?:^|[;&|(\s])sleep\s+\d|wait-for\.mjs/;
 const WAIT_PR_RE = /<event source="github"|reason="external-event"|subscription\.created|\bcheck_run\b|\bcheck_suite\b|pull_request_review|\bworkflow_run\b/;
 const WAIT_TASK_RE = /<task-notification|<task-id>/;
 const WAIT_TIMER_RE = /send_later|scheduled (?:task|trigger|message)|<scheduled|safety net|SHEPHERD cycle|ScheduleWakeup|<<autonomous-loop/i;
-const WAIT_MESSAGE_RE = /<agent-message|<peer-message|sent by (?:another|this|a peer) (?:Claude )?session|from session_[A-Za-z0-9]|send_message/i;
+const WAIT_MESSAGE_RE = /<agent-message|<peer-message|<cross-session-message|sent by (?:another|this|a peer) (?:Claude )?session|from session_[A-Za-z0-9]|send_message/i;
 const WAIT_DECISION_RE = /needs-decision/;
 
 /** Main-thread events in time order: { ms, at, kind, text, uses: [{ id, name, cmd }], results: Set<id> }. Pure. */
@@ -634,6 +640,11 @@ function mainTimeline(rawEvents) {
       out.push({ ms, at: ev.created_at, kind: results.size ? "result" : b.isSynthetic || INJECTED.test(text) ? "injected" : "user", text, uses: [], results });
     } else if (k === "system" && b.subtype === "task_notification") {
       out.push({ ms, at: ev.created_at, kind: "task", text: oneLine(`<task-notification> ${b.status || ""} ${b.summary || ""} ${b.description || ""}`), uses: [], results: new Set() });
+    } else if (b.type === "queued_notification" && b.notification) {
+      // A wake (a GitHub event, a peer's send_message, a scheduled task) reaches the page only as a catchall
+      // `queued_notification`, never as a user turn (retro #13401 B2): keep it, so the gap ends on the wake.
+      const n = b.notification;
+      out.push({ ms, at: ev.created_at, kind: "wake", origin: String(n.origin || ""), text: oneLine(n.content), uses: [], results: new Set() });
     }
   }
   return out.sort((a, b) => a.ms - b.ms);
@@ -649,7 +660,8 @@ export function waitCause(a, b, turnCmds = []) {
   }
   if (turnCmds.some((c) => WAIT_DECISION_RE.test(c))) return "needs-decision";
   const t = b.text || "";
-  if (WAIT_PR_RE.test(t)) return "pr-wake";
+  if (b.origin === "github_webhook" || WAIT_PR_RE.test(t)) return "pr-wake";
+  if (b.origin === "mcp_send_message") return "message";
   if (b.kind === "task" || WAIT_TASK_RE.test(t)) return WAIT_FLOOR_RE.test(t) ? "floor" : "background";
   if (WAIT_TIMER_RE.test(t)) return "timer";
   if (WAIT_MESSAGE_RE.test(t)) return "message";
@@ -659,14 +671,21 @@ export function waitCause(a, b, turnCmds = []) {
 
 /** Every main-thread gap ≥ `min` seconds: { at, secs, cause, wake }, in time order. Pure. */
 export function waitRows(rawEvents, { min = WAIT_MIN_S } = {}) {
-  const tl = mainTimeline(rawEvents), out = [];
-  let turnCmds = [];
+  const tl = mainTimeline(rawEvents), out = [], open = new Set();
+  let turnCmds = [], a = tl[0];
+  for (const u of a?.uses || []) open.add(u.id);
   for (let i = 1; i < tl.length; i++) {
-    const a = tl[i - 1], b = tl[i];
+    const b = tl[i];
+    // A wake queued while a tool call is still open waits for that call: it does not split the call's gap.
+    if (b.kind === "wake" && open.size) continue;
     turnCmds.push(...a.uses.map((u) => u.cmd));
     const secs = Math.round((b.ms - a.ms) / 1000);
     if (secs >= min) out.push({ at: a.at, secs, cause: waitCause(a, b, turnCmds), wake: b.text.slice(0, 80) });
-    if (b.kind === "user" || b.kind === "injected" || b.kind === "task") turnCmds = [];
+    if (b.kind === "user" || b.kind === "injected" || b.kind === "task" || b.kind === "wake") turnCmds = [];
+    if (b.kind === "assistant") open.clear(); // a new model step means every earlier call has returned
+    for (const id of b.results) open.delete(id);
+    for (const u of b.uses) open.add(u.id);
+    a = b;
   }
   return out;
 }

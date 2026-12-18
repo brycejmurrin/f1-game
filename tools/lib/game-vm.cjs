@@ -971,21 +971,21 @@ async function createGame(opts) {
     }
     // LAZY_CIRCUIT: title boots meta-only TrackDefs; VM tests (and race()) build
     // centreline from Tracks.LIST synchronously, so hydrate every full def here
-    // the way ensureCircuit() does in the browser after a pick.
+    // through the SAME two calls ensureCircuit() makes in the browser after a pick
+    // (js/core/lazy-bundles.js: Tracks.fullRaw, then Tracks.hydrate) — never a
+    // hand-written lookup, so ~290 VM tests prove the shipped path (#13157 m3).
+    // A circuit with no payload, or one hydrate refuses, fails the boot loudly.
     for (const f of (MANIFEST.LAZY_CIRCUIT || [])) {
       if (SKIP.has(f)) continue;
       runFile(ctx, f, record);
     }
     if (ctx.Tracks && typeof ctx.Tracks.hydrate === "function") {
-      const TD = ctx.TrackDefs || [];
       for (const def of ctx.Tracks.LIST || []) {
         if (!def || !def._metaOnly) continue;
-        for (let i = TD.length - 1; i >= 0; i--) {
-          const d = TD[i];
-          if (d && d.id === def.id && d.path && d.path.pts && d.path.pts.length) {
-            ctx.Tracks.hydrate(d);
-            break;
-          }
+        const raw = ctx.Tracks.fullRaw(def.id, ctx.TrackDefs);
+        if (!raw) throw new Error("game-vm: circuit payload missing path after load: " + def.id);
+        if (!ctx.Tracks.hydrate(raw) || !ctx.Tracks.circuitPayloadResident(def)) {
+          throw new Error("game-vm: circuit payload not resident after hydrate: " + def.id);
         }
       }
     }

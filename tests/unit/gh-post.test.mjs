@@ -2,9 +2,11 @@
 // --each order and its stop at the first failure, --dry-run for both, and the refusals. No network: `api` is a stand-in.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { main, eachPlan, resolveBodyPath, createLabelsRefusal, routeRefusal } from "../../tools/ci/gh-post.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const rig = ({ fail = () => false, files = {}, dir = [] } = {}) => {
   const calls = [], out = [];
@@ -115,4 +117,24 @@ test("a hand-written claims or adopts comment is refused toward its one route (r
   const e = rig({ files: { "5.md": "ok", "6.md": "claims #6 — cloud:session_Y" }, dir: ["5.md", "6.md"] });
   assert.equal(e.run(["--each", "d"]), 1);
   assert.deepEqual(e.calls, []);
+});
+
+test("a plain post and --each resolve a relative path under the repo root from another cwd (#13115 m1)", () => {
+  const root = mkTmpDir("gh-post-root-");
+  fs.mkdirSync(path.join(root, "scratch", "each"), { recursive: true });
+  fs.writeFileSync(path.join(root, "scratch", "b.md"), "relative body\n");
+  fs.writeFileSync(path.join(root, "scratch", "each", "7.md"), "each body\n");
+  const out = [];
+  const log = (l) => out.push(l);
+  const api = () => { throw new Error("no write on --dry-run"); };
+  assert.equal(main(["--pr", "12", "--body-file", "scratch/b.md", "--dry-run"], { api, log, root }), 0, out.join("\n"));
+  assert.deepEqual(out.at(-1).split("\n").slice(0, 2), ["gh-post --dry-run: would post on #12:", "relative body"]);
+  assert.equal(main(["--each", "scratch/each", "--dry-run"], { api, log, root }), 0, out.join("\n"));
+  assert.equal(out.at(-1).replace(/ \(\d+ chars\)$/, ""), "gh-post --dry-run: would post 7.md on #7");
+});
+
+test("a failed plain post prints GitHub's message, not only the status (#13115 m2)", () => {
+  const r = rig({ fail: (p) => p === "issues/12/comments", files: { "b.md": "hello" } });
+  assert.equal(r.run(["--pr", "12", "--body-file", "b.md"]), 3);
+  assert.equal(r.out.at(-1), "gh-post: posting on #12 failed: HTTP 422: nope");
 });

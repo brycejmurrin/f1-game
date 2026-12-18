@@ -1432,7 +1432,7 @@ function ckOpts(disk = {}, search = "") {
 const ckCtx = { Log: { info() {}, warn() {}, error() {} }, GaragePrims: { block() {} } };
 ckCtx.window = ckCtx;
 vm.createContext(ckCtx);
-runFiles(ckCtx, ["js/core/mat4.js", "js/physics/consts.js", "js/car/car-materials.js", "js/car/cockpit-rig.js"]);
+runFiles(ckCtx, ["js/core/mat4.js", "js/physics/consts.js", "js/car/car-materials.js", "js/car/cockpit-rig.js", "js/camera/cockpit-class.js"]);
 const { rig: ckRig, surfaces: ckSurf } = vm.runInContext("({ rig: CockpitRig, surfaces: CarMaterials.SURFACES })", ckCtx);
 
 function ckGfx() {

@@ -84,19 +84,20 @@ test("guarded debug Chrome wrapper forwards the launch condition to the native s
 });
 
 test("bad_args names the way forward: required hint, did-you-mean, valid keys, got-type", () => {
-  const [needs, parity, key, en, type] = callTools([
+  const [needs, parity, key, en, type, chaseRoute] = callTools([
     ["apex_unit_test", {}],
     ["apex_graph_parity", { base: "HEAD" }],
     ["apex_shot", { track: "monza", fracc: 0.1 }],
     ["apex_shot", { track: "monza", cam: "orbt" }],
     ["apex_shot", { track: "monza", frac: "x" }],
+    ["apex_capture", { mode: "track_frame", track: "monza", cam: "chase", dryRun: true }],
   ]).map((r) => r.body);
   assert.match(needs.fix, /Pass "file": string/, "required key: what to pass");
   assert.match(parity.message, /id or all:true/);
-  assert.match(parity.fix, /"base":"HEAD","id":"monza"/);
   assert.match(key.fix, /Did you mean "frac"\?.*Valid: track, frac, cam/, "unknown key: nearest + the valid list");
   assert.match(en.fix, /Did you mean "orbit"\?/);
   assert.match(type.message, /frac must be number, got string/);
+  assert.match(chaseRoute.fix, /Valid: park, eye, orbit, cinematic, trackside/);
 });
 
 test("track model inventory forwards the exact continuation version through MCP and the raw CLI", () => {

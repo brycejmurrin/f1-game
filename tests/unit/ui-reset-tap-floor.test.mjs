@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import {
-  readFloors, toCssPx, judgeTap, unionRect, measureTapTarget, isRendered, TAP_FLOOR_SRC, WCAG_MIN, COMFY_FALLBACK,
+  readFloors, readFloorsFromBody, smallTapsFloorFor, toCssPx, judgeTap, unionRect, measureTapTarget, isRendered, TAP_FLOOR_SRC,
+  WCAG_MIN, COMFY_FALLBACK,
 } from "../../tools/ui/tap-floor.mjs";
 import { resetOverlays, resetConfig, ROUTE_BODY_CLASSES, NEVER_HIDE } from "../../tools/ui/ui-reset.mjs";
 import { OVERLAY_IDS, SCREENS } from "../../tools/ui/menu-screens.mjs";
@@ -20,6 +21,13 @@ test("floors: body --tap is the comfort floor, WCAG 24 the conformance floor", (
   assert.deepEqual(readFloors("52px"), { wcag: 24, comfy: 52 });
   assert.deepEqual(readFloors(" 40px"), { wcag: 24, comfy: 40 });
   assert.deepEqual(readFloors(""), { wcag: WCAG_MIN, comfy: COMFY_FALLBACK });
+});
+
+test("smallTaps floor is max of --tap and --tap-paint in CSS px (#13149)", () => {
+  const gcs = (body) => ({ getPropertyValue: (k) => ({ "--tap": "63px", "--tap-paint": "74px" }[k] || "") });
+  assert.deepEqual(readFloorsFromBody({}, gcs), { wcag: 24, comfy: 63, comfyPaint: 74, smallTapsFloor: 74 });
+  assert.equal(smallTapsFloorFor(52, 40), 52);
+  assert.deepEqual(judgeTap({ w: 48, h: 48 }, { wcag: 24, comfy: smallTapsFloorFor(63, 74) }), { tiny: false, small: true });
 });
 
 test("measure divides the painted box by currentCSSZoom and judges min(w,h) with slack", () => {
@@ -49,7 +57,9 @@ test("TAP_FLOOR_SRC installs the same rule in a page, idempotently", () => {
   const body = {};
   const ctx = {
     document: { body },
-    getComputedStyle: (el) => ({ getPropertyValue: (k) => (el === body && k === "--tap" ? "52px" : "") }),
+    getComputedStyle: (el) => ({
+      getPropertyValue: (k) => (el === body ? ({ "--tap": "52px", "--tap-paint": "52px" }[k] || "") : ""),
+    }),
     CSS: { escape: (s) => s },
   };
   ctx.window = ctx;
@@ -58,7 +68,7 @@ test("TAP_FLOOR_SRC installs the same rule in a page, idempotently", () => {
   assert.equal(vm.runInContext(TAP_FLOOR_SRC, ctx, vmOpts), true);
   const T = ctx.window.__apexTap;
   // Cross-realm objects: compare as JSON.
-  assert.equal(JSON.stringify(T.floors()), JSON.stringify({ wcag: 24, comfy: 52 }));
+  assert.equal(JSON.stringify(T.floors()), JSON.stringify({ wcag: 24, comfy: 52, comfyPaint: 52, smallTapsFloor: 52 }));
   assert.equal(JSON.stringify(T.judge({ w: 100, h: 40 }, T.floors())), JSON.stringify({ tiny: false, small: true }));
   vm.runInContext(TAP_FLOOR_SRC, ctx, vmOpts);
   assert.equal(ctx.window.__apexTap, T, "second install keeps the first");

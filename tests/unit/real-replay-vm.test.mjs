@@ -108,8 +108,9 @@ test("the highlights list every moment of the race in time order, and the reel k
   const g = await createGame({ track: "baku" });
   try {
     const R = vm.runInContext("RealReplay", g.ctx);
-    const { D, script } = scriptIn(g);
-    assert.equal(script.v, D.SCRIPT_V);
+    const { script } = scriptIn(g);
+    const S = vm.runInContext("DataRealRaceScript", g.ctx);
+    assert.equal(script.v, S.SCRIPT_V);
     assert.ok(script.t0 > 0 && script.fastest && script.fastest.num === 63 && script.fastest.lap === 49, "the fastest lap: Russell's 49th");
     const list = R.highlightsFor(script);
     const kinds = {};

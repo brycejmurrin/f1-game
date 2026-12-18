@@ -156,8 +156,9 @@ test("fixture workspace: callers, outline, body, paging, concise, diagnostics ne
     r = await text("lsp_outline", { file: "src/a.js", all: true });
     assert.match(r.t, /SECRET {2}\w+ {2}:3/);
     const fullOutline = await text("lsp_outline", { file: "src/a.js" });
+    const pageableRows = fullOutline.t.split("\n").slice(1).filter(l => /^  /.test(l)).length;
     r = await text("lsp_outline", { file: "src/a.js", limit: 1, offset: 99999 });
-    assert.deepEqual(r, { err: false, t: `src/a.js\noffset 99999 is past the last of ${fullOutline.t.split("\n").length - 1} rows` });
+    assert.deepEqual(r, { err: false, t: `src/a.js\noffset 99999 is past the last of ${pageableRows} rows` });
 
     r = await text("lsp_definition", { symbol: "Alpha.ping", body: true });
     assert.match(r.t, /\n\nsrc\/a\.js:\n {5}4 {4}function ping\(x\) \{\n {5}5 {6}return x \+ SECRET;\n {5}6 {4}\}$/, r.t);

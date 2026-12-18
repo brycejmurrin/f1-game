@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -184,6 +184,29 @@ test("adoptReceiptRefusal: no marker or a matching receipt passes; another PR's 
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(null)]), []);
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(GRANT)]), []);
   const other = { ...adoptComment(null), body: adoptComment(null).body.replace("PR #7", "PR #8") };
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 2);
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 2);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 3);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 3);
+});
+
+// #13401 R6: the refusal prints the exact re-adopt call to copy, with --owner off Claude.
+test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner gets its --owner", () => {
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [])[1],
+    "  re-adopt (it posts only the missing receipt, re-marking a renewed or lapsed lease of yours): node tools/ci/gh-body.mjs --adopt --pr 7 --lease 4h");
+  const cursor = MARKED(SHA_A).replace("owner: cloud:session_01ME", "owner: cursor:bc-9");
+  assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
+});
+
+test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {
+  const lines = nextCallsLandOnly(7, undefined, "claude");
+  assert.doesNotMatch(lines.join("\n"), /refuses here/);
+  assert.equal(lines.length, 2);
+});
+
+test("handoffEdit --next rewrites the Hand-off next: line (#13041 R26)", () => {
+  const body = BODY.replace("next: land", "next: stale step");
+  const e = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "back cursor; verify on tip" });
+  assert.ok(e.ops.some((o) => o.flag === "--next"), e.ops);
+  assert.match(e.body, /^next: back cursor; verify on tip$/m);
+  const same = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "stale step" });
+  assert.equal(same.ops.filter((o) => o.flag === "--next").length, 0);
 });
