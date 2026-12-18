@@ -231,7 +231,7 @@ const DiveDrill = (function () {
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       variants: VARIANTS.map(({ id, label, cta }) => ({ id, label, cta })),
       begin, guide, goal: "braking", sample, stage, vary,
-      reps: 5, repScore: "median",   // five stops per variant (one is ~5 s); the median stop is the one compared: a steady stop, not a lucky one
+      reps: { n: 5, pick: "median" },   // five stops per variant (one is ~5 s); the median stop is the one compared: a steady stop, not a lucky one
       score, medals,
     });
   }

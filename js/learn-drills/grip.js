@@ -184,7 +184,7 @@ const GripDrill = (function () {
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       variants: VARIANTS,
       begin, guide, goal: "grip", sample, score, medals,
-      reps: 5, repScore: "best",   // five Parabolica approaches per variant (one is ~18 s), scored by the best
+      reps: { n: 5, pick: "best" },   // five Parabolica approaches per variant (one is ~18 s), scored by the best
     });
   }
   define();

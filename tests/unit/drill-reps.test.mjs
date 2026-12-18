@@ -1,8 +1,8 @@
 /* drill-reps.test.mjs — the LEARN drills' run structure (TASK drill-length-a, 2026-12-18). A scored drill that used to
- * end on ONE goal event (a 3-26 s run) now names `reps` (goal events per run, from the begin() checkpoint) and
- * `repScore` ("best" or "median": which rep the run is scored by). Measured single-event lengths (VM, 2026-12-18):
+ * end on ONE goal event (a 3-26 s run) now names `reps: {n, pick}`: n goal events per run from the begin() checkpoint
+ * (next: the host's default coach retry), pick "best" or "median" the rep it is scored by. One event (VM, 2026-12-18):
  * aero 2.8 s, dive 4.7 s, harvest 6.2 s, grip ~18 s, lines ~26 s, rain ~70 s; charge (a ~121 s lap) and stint
- * (a sim drill of three rounds) keep one. The host counting reps is DrillRegistry's (the SHARED-CAUSE diff on the PR). */
+ * (a sim drill of three rounds) keep one. The host counting reps is DrillRegistry (#13604). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,9 +31,9 @@ test("each repeated drill names its reps and how a run is scored", () => {
   for (const [id, [reps, how]] of Object.entries(EXPECT)) {
     const d = R.get(id);
     assert.ok(d, id + " is defined");
-    assert.equal(d.reps, reps, id + " reps");
-    assert.equal(d.repScore, how, id + " repScore");
-    assert.ok(Number.isInteger(d.reps) && d.reps >= 2, id + ": reps is an integer of at least 2");
+    assert.equal(d.reps.n, reps, id + " reps.n");
+    assert.equal(d.reps.pick, how, id + " reps.pick");
+    assert.ok(Number.isInteger(d.reps.n) && d.reps.n >= 2 && !("next" in d.reps), id + ": n is an integer of at least 2; next is the host default");
   }
 });
 

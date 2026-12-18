@@ -218,7 +218,7 @@ const LinesDrill = (function () {
       id: "lines", lesson: "racing-line", title: "Monza Racing Lines Drill",
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       begin, guide, goal: "apex", sample, score, medals: MEDALS,
-      reps: 4, repScore: "best",   // four passes through the turn per cone (one is ~26 s), scored by the best
+      reps: { n: 4, pick: "best" },   // four passes through the turn per cone (one is ~26 s), scored by the best
     });
   }
   define();
