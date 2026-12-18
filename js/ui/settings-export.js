@@ -207,6 +207,7 @@ const SPEC = [
   { k: "hudCutoutGuide", lane: "json", group: "hud", def: "iphone15", deviceBound: true, oneOf: CUTOUT_GUIDES.map(([id]) => id), src: "js/ui/dock-layout.js editor cutout guide" },
   { k: "hudColors", lane: "json", group: "hud", def: null, src: "js/ui/hud-layout.js per-element colors" },
   { k: "hudMirror", lane: "json", group: "hud", def: "auto", src: "js/render/shared/mirror-pass.js", oneOf: ["auto", "on", "off"], search: ["mirror", "Rear-view mirror", "display", "rear view camera"] },
+  { k: "rivalEnergyIntel", lane: "json", group: "hud", def: "coarse", oneOf: ["off", "coarse", "exact"], src: "js/ui/hud-rel-energy.js RELATIVE rival energy pip", search: ["energy chess", "Rival energy", "hud", "relative battery FULL OK LOW"] },
   { k: "garageArrival", lane: "json", group: "camera", def: null, src: "js/garage/arrival.js (null = shipped arrival settings)" },
   { k: "flybyShots", lane: "json", group: "camera", def: null, src: "js/camera/flyby-panel.js FLYBY SHOT EDITOR (null = shipped shots)" },
   { k: "ldCard", lane: "json", group: "camera", def: null, src: "js/ui/loading-screen.js loading card {scale, x, y} (null = shipped)" },

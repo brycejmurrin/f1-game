@@ -1,5 +1,21 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
+
+`css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
+`css/hud.css lines` 2669 → **2690** (+21). Deliberate raise past the absorb: same HUD stylesheet growth.
+`js/game.js codeLines` 5610 → **5624** (+14). Deliberate raise past the absorb: `rivalEnergyIntel` setting wire and SETTINGS row (#13574).
+`js/game.js gMembers` 254 → **255** (+1). Deliberate raise past the absorb: `G.rivalEnergyIntel` getter/setter.
+`js/game.js lines` 9737 → **9752** (+15). Deliberate raise past the absorb: same game.js HUD setting surface.
+`js/game.js topLets` 114 → **115** (+1). Deliberate raise past the absorb: `rivalEnergyIntel` module state.
+`(tree) assertPins` 8889 → **8893** (+4). Deliberate raise past the absorb: `hud-rel-energy.test.mjs` coverage (#13574).
+`(tree) assertPinsAll` 11524 → **11528** (+4). Deliberate raise past the absorb: same unit suite.
+`(tree) eagerCodeBytes` 4120059 → **4124524** (+4465). Deliberate raise past the absorb: eager `js/ui/hud-rel-energy.js` module (#13574).
+`(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: shell script tag for hud-rel-energy.
+`(tree) shellNodes` 2339 → **2343** (+4). Deliberate raise past the absorb: SETTINGS rival-energy row in index.html.
+`(tree) typeofGuards` 2304 → **2312** (+8). Deliberate raise past the absorb: HudRelEnergy API guards in hud-relative and race-radio.
+Fragment: `ratchets.d/cursor--energy-chess-hud-f583.json`.
+
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
