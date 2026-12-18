@@ -2063,7 +2063,7 @@ test("R2, A3/B4, A1, D1: the role pages carry the no-wait, needs-decision RED, g
   const F = ".claude/skills/fleet/", D = ".claude/skills/dispatcher/references/";
   const want = [
     ...["hunter", "planner", "groomer"].map((r) => [`${F}references/${r}.md`, "**No waits in this role**"]),
-    ...["SKILL.md", "references/hunter.md", "references/planner.md", "references/groomer.md", "references/retro.md"].map((p) => [`${F}${p}`, "never `@parent`"]),
+    ...["SKILL.md", "references/hunter.md", "references/planner.md", "references/groomer.md", "references/retro.md"].map((p) => [`${F}${p}`, "never the parent alias"]),
     [`${F}references/sentinel.md`, "| a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m"],
     [`${F}references/sentinel.md`, "issues?labels=needs-decision&state=open"],
     [`${D}orchestrator-brief.md`, "**Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own car"],
