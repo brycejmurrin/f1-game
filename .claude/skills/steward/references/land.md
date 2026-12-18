@@ -21,7 +21,9 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   makes the call a compound that `Bash(node tools/ci/ship-pr.mjs:*)` does not cover, so the classifier judges it
   ("Undermining Oversight"), and the identical resend that passed at 18:33:25 shows it was a coin flip (retro #13401
   A2). A `timeout N` prefix is harmless (Claude Code strips it before matching), but the output needs no trim. It runs ready-gate, flips ready, adds `land` alone ([`labels.md`](labels.md)), then ONE body PATCH ticks the
-  `land:` item and writes `head:` and `owner: landing <you> until +4h`, and prints the `UNOWNED #<n> <head7>` line to
+  `land:` item and writes `head:`, `owner: landing <you> until +4h` and one numbers-only `digest:` line (skills,
+  subagent types and refusal classes counted off your own transcript, redacted; `digest: none (no transcript)` never
+  blocks, #13317), and prints the `UNOWNED #<n> <head7>` line to
   send and any `trig_…` check-in to `delete_trigger`; a re-run writes nothing. It replaces the hand chain
   (`ci-watch` → `gh-body --tick` → `ship-pr --apply` → `gh-body --set owner/head` → send → delete). Without `--apply`
   (Cursor, Codex, Grok) it prints the two `gh api` calls. Read the result back with `node tools/ci/pr-line.mjs <n>`

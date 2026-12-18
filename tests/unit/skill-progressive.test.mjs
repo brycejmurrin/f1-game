@@ -525,9 +525,21 @@ test("every mcp__ tool an agent body names is in its tools: list", () => {
 test("do not grow a parallel Cursor skills or agents tree", () => {
   // Cursor loads .claude/skills and .claude/agents. A second tree under
   // .cursor/ is the drift this repo already paid for with CLAUDE.md vs AGENTS.md.
-  // Allowlist: explicitly Cursor-only subagents under .cursor/agents/ only.
-  assert.equal(fs.existsSync(path.join(ROOT, ".cursor/skills")), false,
-    ".cursor/skills exists — keep skills in .claude/");
+  // Allowlist: steward fast path (#13524) and Cursor-only subagents.
+  const cursorSkills = path.join(ROOT, ".cursor/skills");
+  if (fs.existsSync(cursorSkills)) {
+    const skillAllow = new Set(["steward"]);
+    const extraSkills = fs.readdirSync(cursorSkills, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !skillAllow.has(e.name)).map((e) => e.name);
+    assert.deepEqual(extraSkills, [],
+      `.cursor/skills allows only: ${[...skillAllow].join(", ")}`);
+    for (const name of skillAllow) {
+      const p = path.join(cursorSkills, name, "SKILL.md");
+      assert.ok(fs.existsSync(p), `${p} missing`);
+      const lines = fs.readFileSync(p, "utf8").split("\n").length;
+      assert.ok(lines <= 80, `${p} is ${lines} lines (cap 80)`);
+    }
+  }
   const cursorAgents = path.join(ROOT, ".cursor/agents");
   if (fs.existsSync(cursorAgents)) {
     const allow = new Set([

@@ -18,7 +18,7 @@ reaches for these first. They are not bloat.
 | Copy constants out instead of moving them | aerozones leftover; settings then `ReferenceError`. `grep` the old names. | `docs/ARCHITECTURE.md` §Extraction lessons |
 | Flatten `HARD_EDGES` / script order | Eval-time destructure order is load-bearing. | `tools/manifest.cjs`, `load-order.test.mjs` |
 | "Fix" seeded float associativity / lockstep net | Same-machine reproducibility only; peers have authority. | ENGINEERING-PRACTICE-NOTES §2 |
-| Put a skill under `.cursor/skills/` | Second tree = CLAUDE.md vs AGENTS.md drift again. | `skill-progressive.test.mjs` |
+| Put a skill under `.cursor/skills/` (except `steward/`) | Second tree = drift; only the steward fast path is allowlisted. | `skill-progressive.test.mjs` |
 | Paste a catalog into `SKILL.md` | Fat always-loaded skills burn tokens. Caps are pinned by the test. | `skill-progressive.test.mjs` |
 | "Do not simplify" these tests back | `shared-math`, `perf-governor`, `wait-polling` pin the bug they caught. | those suite headers |
 

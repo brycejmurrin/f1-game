@@ -63,6 +63,7 @@ by key itself, #9590):
 The escalation (`tests/data/fleet-roles.json` `sync.escalate`, Retro J2): the orchestrator relaunches a handed-back
 PR as a Sonnet `CONTINUE PR` first (#13348 cost $0.92; the Opus ones averaged $2.86), and on the inherited model
 (Opus) only if that Sonnet session hands back too. A PR handed back once never goes back into the sync queue.
+On a `HAND <path>` row, `sync-pr --show-hand <path>` prints both sides and the one cure (`--take-tip` for a re-wrap).
 Manual cures: [`sync-pr.md`](../../check-changes/references/sync-pr.md).
 
 ## Between messages
