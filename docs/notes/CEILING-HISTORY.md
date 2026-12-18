@@ -23,6 +23,23 @@ Fragment: `ratchets.d/cursor--visual-shift-cues-7fbb.json`.
 `css/overlays.css lines` 2056 → **2059** (+3). Deliberate raise past the absorb: stewards list row styles on the results sheet (#13575).
 `(tree) cssClasses` 673 → **675** (+2). Deliberate raise past the absorb: `res-stewards-list` and `res-stewards-row`.
 Fragment: `ratchets.d/cursor--stewards-report-13575-c457.json`.
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): #13580 adaptive driving assists
+
+`js/game.js lines` 9737 → **9740** (+3). Absorb: three lazy-module call sites (`AdaptiveAssists.create` / `tick` / `onLap`).
+`js/game.js codeLines` 5610 → **5613** (+3). Same three call sites.
+`(tree) eagerCodeBytes` 4120386 → **4123513** (+3127). Absorb: first-time ADAPTIVE seed, manual override, the injected ASSISTS row, and preset/CUSTOM re-enable handling in eager `steer-tuning.js`.
+`(tree) typeofGuards` 2304 → **2312** (+8). Absorb: lazy `AdaptiveAssists` and optional `store.getStored` / `SettingRow` guards.
+`(tree) assertPins` 8896 → **8897** (+1). Absorb: one remaining pin in `adaptive-assists.test.mjs`.
+`(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): merge origin/claude/f1-game-project-26h3ng (look-apex on tip)
+
+`(tree) assertPins` 8903 → **8904** (+1). Deliberate raise past the absorb: merge-base pin booking refresh after sync (no new adaptive-assists assertions).
+`(tree) assertPinsAll` 11543 → **11546** (+3). Same merge bookkeeping on `tests/unit/adaptive-assists.test.mjs`.
+`(tree) eagerCodeBytes` 4126705 → **4126731** (+26). Deliberate raise past the absorb: `js/camera/vantage.js` typeof-guards and LookApex hook from deploy tip #13618.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
 ## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
 
 `(tree) shellNodes` 2339 → **2350** (+11). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).

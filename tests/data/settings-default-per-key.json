@@ -236,6 +236,7 @@
     "gripSteer": 1,
     "audioCues": 1,
     "drivingHelp": 1,
+    "assistsAdaptive": false,
     "pace": 11,
     "raceLine": 0,
     "steerSchema": 1,
