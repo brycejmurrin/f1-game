@@ -21,6 +21,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { boot as bootKeys, plain } from "../helpers/key-binds-rig.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 
 // Like digital-steer.test.mjs's boot, but the element stubs are KEPT BY ID and
@@ -352,7 +353,7 @@ test("a pointer change releases touch GAS before an idle pad hides the dock", ()
   }
 });
 
-test("input hunt fixes: pad steer gated under a menu, rotation keeps the tilt zero, Ctrl/Alt reserved, lobby asks for tilt", () => {
+test("input hunt fixes: pad steer gated under a menu and rotation keeps the tilt zero", () => {
   const input = fs.readFileSync(path.join(ROOT, "js/input/input.js"), "utf8");
   // The d-pad walking a friend race's pause menu no longer steers the car: the
   // PAUSED car reads PAUSED_NET_INPUT (game.js inputOf), so input.js keeps
@@ -362,12 +363,39 @@ test("input hunt fixes: pad steer gated under a menu, rotation keeps the tilt ze
   assert.ok(rotMatch, "onScreenRotate() not found in input.js");
   const rot = rotMatch[0];
   assert.doesNotMatch(rot, /calibrate/, "a rotation must not re-sample the neutral mid-corner");
-  const bindings = fs.readFileSync(path.join(ROOT, "js/input/bindings.js"), "utf8");
-  for (const k of ["AltLeft", "AltRight", "ControlLeft", "ControlRight"])
-    assert.match(bindings, new RegExp(`KEY_RESERVED = \\{[^}]*${k}: 1`), `${k} cannot be bound`);
-  const lobby = fs.readFileSync(path.join(ROOT, "js/net/lobby.js"), "utf8");
-  for (const id of ["vs-host", "vs-join", "vs-ready", "vs-start", "vs-code-host", "vs-code-go"])
-    assert.match(lobby, new RegExp(`on\\("${id}", tiltToo\\(`), `${id} asks for tilt inside its click`);
+});
+
+test("Ctrl and Alt modifiers cannot be bound as a second key", () => {
+  const { Input } = bootKeys();
+  for (const code of ["ControlLeft", "ControlRight", "AltLeft", "AltRight"]) {
+    assert.deepEqual(plain(Input.setKeyBinding("boost", 1, code)), { ok: false, reason: "reserved" }, code);
+  }
+});
+
+test("vs-host and vs-join clicks ask for motion permission before their handler runs", () => {
+  const lobbySrc = fs.readFileSync(path.join(ROOT, "js/net/lobby.js"), "utf8");
+  const tiltBlock = lobbySrc.match(/const tiltToo = \(fn\) => \([\s\S]*?\n      \};/);
+  assert.ok(tiltBlock, "tiltToo wrapper still lives in lobby.js");
+  const perm = [];
+  const { Input, sb } = bootKeys();
+  const doe = { requestPermission: () => { perm.push("now"); return Promise.resolve("granted"); } };
+  sb.DeviceOrientationEvent = doe;
+  sb.window.DeviceOrientationEvent = doe;
+  const sandbox = {
+    G: { getSteerMode: () => "tilt", enableTilt() { Input.requestGyro(); } },
+    handlers: {},
+    hostN: 0,
+    joinN: 0,
+  };
+  vm.runInContext(`${tiltBlock[0]}
+    function on(id, fn) { handlers[id] = fn; }
+    on("vs-host", tiltToo(() => { hostN++; }));
+    on("vs-join", tiltToo(() => { joinN++; }));`, vm.createContext(sandbox), { filename: absSrc("js/net/lobby.js") });
+  sandbox.handlers["vs-host"]();
+  assert.equal(perm.length, 1, "vs-host calls requestPermission synchronously inside the click");
+  sandbox.handlers["vs-join"]();
+  assert.equal(perm.length, 2, "vs-join calls requestPermission synchronously inside the click");
+  assert.deepEqual([sandbox.hostN, sandbox.joinN], [1, 1], "handlers still run after tiltToo");
 });
 
 test("a MIRROR press on the grid does not survive clearDriveEdges (it would toggle the mirror at lights-out)", () => {

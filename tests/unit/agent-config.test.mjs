@@ -360,6 +360,14 @@ test("a subagent cannot reach a browser through MCP tools either", () => {
   assert.equal(run({ tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1" }).status, 2);
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_attach", agent_id: "a1" }).status, 2);
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_control", agent_id: "a1" }).status, 2);
+  // #13031 R7 (option A): a subagent's js-debugger refusal names the attach session, never "drives a browser",
+  // for detach (cleanup) and probe tools too.
+  for (const t of ["debugger_attach", "debugger_detach", "debugger_instances"]) {
+    const r = run({ tool_name: `mcp__js-debugger__${t}`, agent_id: "a1" });
+    assert.equal(r.status, 2, `${t} stays parent-only`);
+    assert.match(r.stderr, /acts on a debugger attach session/, `${t}: the refusal names the attach session`);
+    assert.doesNotMatch(r.stderr, /drives a browser/, `${t}: no browser wording`);
+  }
   assert.equal(run({ tool_name: "mcp__js-debugger__debugger_state" }).status, 0, "parent retains debugger access");
   assert.equal(run({ tool_name: "mcp__playwright-official__browser_navigate" }).status, 0, "the main session keeps its browser");
   assert.equal(run({ tool_name: "mcp__apex-tools__apex_track_audit", agent_id: "a1" }).status, 0, "tree tools stay open to subagents");
@@ -673,6 +681,14 @@ test("skill descriptions: a char budget, every arrow resolves", () => {
   assert.ok(chars <= BUDGET.skillDescriptionChars, `${skills.length} skill descriptions are ${chars} chars (budget ${BUDGET.skillDescriptionChars})`);
 });
 
+test("steward shows ship-pr and the push bare: a piped form falls outside the allow rule (retro #13401 A2)", () => {
+  const dir = ".claude/skills/steward";
+  const files = ["SKILL.md", ...fs.readdirSync(path.join(ROOT, dir, "references")).map((f) => `references/${f}`)];
+  const piped = /`[^`\n]*(?:ship-pr\.mjs|git push|push\.mjs)[^`\n]*(?:\|\s*(?:tail|head)|2>&1)[^`\n]*`/;
+  for (const f of files.filter((f) => f.endsWith(".md")))
+    assert.doesNotMatch(read(`${dir}/${f}`), piped, `${dir}/${f} shows a piped ship or push command`);
+});
+
 test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 2026-10-15)", () => {
   const perms = JSON.parse(read(".claude/settings.json")).permissions;
   for (const t of ["mcp__github__delete_file", "mcp__github__create_repository", "mcp__github__fork_repository"])
@@ -686,7 +702,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // auto-mode classifier is told that ship/adopt are the train's request route, not a merge.
   // Bryce 2026-12-17 (retro #13081 A-R7, #13082 C-R5): a worker's claim and adopt are one pre-approved call each
   // (claim.mjs; gh-body.mjs --adopt), so neither is hand-rolled with `gh api` and denied by the classifier.
-  for (const t of ["gh-body", "gh-post", "orch-cycle", "claim"])
+  // Retro #13401 A2 (2026-12-18): a plain push resent after a refusal was classifier-denied; push.mjs is the push
+  // route, so it is pre-approved like ship-pr. Lands with Bryce's settings.json patch (GUARD-PATCH, D-084).
+  for (const t of ["gh-body", "gh-post", "orch-cycle", "claim", "push"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
   const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
   assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");

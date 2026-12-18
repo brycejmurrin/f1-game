@@ -47,6 +47,7 @@ import { bootRendererBoot } from "../helpers/renderer-boot-vm.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { installRealGfx, deferBackendFakes } from "../helpers/gfx-boot-seam.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil, withTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -274,7 +275,15 @@ function bootLiveBackend({ pref = "three", ss = {}, ls = {}, backend = { backend
   const h = bootRendererBoot({ ls: { "apex26.gfxBackend": pref, ...ls }, ss, setTimeout: () => 1 });
   const events = [], creates = [];
   h.ctx.GLX = glx;
-  h.ctx.Gfx = { async create(_canvas, opts) { creates.push(opts.backend); return backend; } };
+  installRealGfx(h.ctx);
+  h.ctx.TLX = { async create() { return pref === "three" ? backend : null; } };
+  h.ctx.WGX = { async create() { return pref === "webgpu" ? backend : null; } };
+  h.ctx.Gfx = vm.runInContext("Gfx", h.ctx);
+  const realCreate = h.ctx.Gfx.create.bind(h.ctx.Gfx);
+  h.ctx.Gfx.create = async (canvas, opts) => {
+    creates.push(opts.backend);
+    return realCreate(canvas, opts);
+  };
   h.ctx.Event = class { constructor(type) { this.type = type; } };
   h.ctx.window.dispatchEvent = (event) => events.push({ type: event.type, bound: h.ss.getItem("apex26.gfxBound") });
   return { ...h, events, creates, glx };
@@ -4289,7 +4298,9 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 // RendererBoot.start() itself, booted in a VM: the canary's strike ledger
 // across cold boots that share one localStorage. `bindPick` = the deferred
 // backend's create() succeeds; GLX always attaches.
-function rendererBootRun(ls, { bindPick = true, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
+function rendererBootRun(ls, { bindPick = true, calls = [], ss = new Map(), build = undefined, tlxCreate, wgxCreate } = {}) {
+  const tlx = tlxCreate || (async () => (bindPick ? { api: "three" } : null));
+  const wgx = wgxCreate || (async () => (bindPick ? { api: "webgpu" } : null));
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
     localStorage: makeStorage(ls),
@@ -4300,18 +4311,20 @@ function rendererBootRun(ls, { bindPick = true, realGfx = false, calls = [], ss 
     document: { createElement: () => ({}), head: { appendChild() {} } },
     Event: class { constructor(type) { this.type = type; } },
     GLX: { init: () => { calls.push("GLX.init"); return true; } },
-    Gfx: { create: async () => (bindPick ? { api: "three" } : null) },
   });
   ctx.window = ctx;
   ctx.dispatchEvent = () => true;
   if (build !== undefined) ctx.__APEX_BUILD = build;
   seedLog(ctx);
-  if (realGfx) vm.runInContext(readFile("js/render/gfx.js"), ctx, { filename: absSrc("js/render/gfx.js") });
+  installRealGfx(ctx);
   vm.runInContext(readFile("js/render/renderer-boot.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/renderer-boot.js") });
   return vm.runInContext("RendererBoot", ctx).create({
     $: () => null, els: {}, canvas: {}, ensureDataHub() {}, loadBackendScripts: async (files) => {
       calls.push(...files);
-      if (files.includes("tlx.js")) ctx.TLX = { create: async () => { calls.push("TLX.create"); return { api: "three" }; } };
+      deferBackendFakes(ctx, files, {
+        tlxCreate: async () => { calls.push("TLX.create"); return tlx(); },
+        wgxCreate: async () => { calls.push("WGX.create"); return wgx(); },
+      });
     },
   });
 }

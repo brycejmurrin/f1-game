@@ -22,7 +22,7 @@
 // The cap row is one line, the same on every surface: launchable `ready` units against PRs merged into the repository in
 // the last `--days` (7). A unit is what one worker launch would take, by the launch rule (skill `dispatcher`): `ready`
 // without `claimed`, `blocked`, `needs-decision`, `epic`, `tracking` or `needs-device` (no worker can do a tracker or
-// a device step, #8022 m-a), not reserved for another host by `lane:cursor|codex|grok` (`RESERVED #n`, #10803), not a
+// a device step, #8022 m-a), not waiting on an open PR its body names in `dependsOn: #<pr>` (WAITING, #13441 B3), not reserved for another host by `lane:cursor|codex|grok` (`RESERVED #n`, #10803), not a
 // batch member, and with no open PR that closes it. Each one prints `LAUNCHABLE #n`
 // (`--json`: `launchable: [{number, title}]`; `counts.launchable` stays the count).
 //
@@ -47,6 +47,7 @@ import { fileURLToPath } from "node:url";
 import { api as githubApi, REPO } from "./github-api.mjs";
 import { getAll, labelsOf, batchMembers, linkedIssues } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
 import { claimState, refsIssue } from "./open-pr.mjs";
 import { leaseOwnerKey } from "./lib/lease.mjs";
@@ -102,16 +103,73 @@ export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "bat
  *  `lane:*` on an issue is a host reservation, so the Claude orchestrator never launches it (#10803; labels.md). Pure. */
 export const laneReserved = (i) => labelsOf(i).map((l) => /^lane:([a-z]+)$/.exec(l)?.[1]).find((h) => h && h !== "claude") || null;
 
+/** Game-ship paths before fleet tooling in launch order (#13309 A3 / #13316). */
+export const GAME_PATH = /^(?:js|css)\/|^index\.html$|^sw\.js$/;
+const ROW_SEV_RE = /\bsev:(high|med|low)\b/;
+const SEV_RANK = { high: 3, med: 2, low: 1 };
+
+/** The `sev:high|med|low` on one issue body, else null. Pure. */
+export function rowSev(body) {
+  const m = ROW_SEV_RE.exec(String(body || "").replace(/<!--[\s\S]*?-->/g, ""));
+  return m ? m[1] : null;
+}
+
+/** Backticked repo paths named in a body (first token of each). Pure. */
+export function pathsInBody(body) {
+  const out = [];
+  for (const m of String(body || "").matchAll(/`([^`]+)`/g)) {
+    const p = m[1].replace(/^\.\//, "").split(/[\s,;(]+/)[0];
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+/** Whether any named path is game code (js/, css/, index.html, sw.js). Pure. */
+export function touchesGame(body) {
+  return pathsInBody(body).some((p) => GAME_PATH.test(p));
+}
+
+/** The highest member `sev` rank on a batch, or this issue's own `sev`, else 0. Pure given `byNum`. */
+export function launchSevRank(issue, byNum) {
+  if (has(issue, "batch")) {
+    let max = 0;
+    for (const n of batchMembers(issue.body)) max = Math.max(max, SEV_RANK[rowSev(byNum.get(n)?.body)] || 0);
+    return max;
+  }
+  return SEV_RANK[rowSev(issue.body)] || 0;
+}
+
+/** Game before tooling: the batch issue plus every member body. Pure given `byNum`. */
+export function launchTouchesGame(issue, byNum) {
+  const bodies = [issue.body];
+  if (has(issue, "batch")) for (const n of batchMembers(issue.body)) bodies.push(byNum.get(n)?.body);
+  return bodies.some((b) => touchesGame(b));
+}
+
+const launchSortKey = (issue, byNum) => [
+  has(issue, "priority") ? 1 : 0,
+  launchSevRank(issue, byNum),
+  launchTouchesGame(issue, byNum) ? 1 : 0,
+  -(Date.parse(issue.created_at || "") || Number(issue.number) || 0),
+];
+
 /** The `ready` issues one worker launch each would take (the launch rule, skill `dispatcher`). `issues` and
- *  `prs` are the OPEN ones. Pure. */
+ *  `prs` are the OPEN ones. Sorted: `priority`, highest member `sev`, game paths before tooling, oldest first (#13316).
+ *  Pure. */
 export function launchableReady(issues, prs, repo = REPO) {
   const member = new Set();
   for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
   // `Refs #n` counts too: open-pr writes it for a batch member, whose PR closes nothing (#10649 1).
   const closed = new Set(prs.flatMap((p) => linkedIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
-  return issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
+  const byNum = new Map(issues.map((i) => [Number(i.number), i]));
+  const list = issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
     && !laneReserved(i) && !member.has(Number(i.number)) && !taken(i));
+  return list.sort((a, b) => {
+    const ka = launchSortKey(a, byNum), kb = launchSortKey(b, byNum);
+    for (let i = 0; i < ka.length; i++) { const d = kb[i] - ka[i]; if (d) return d; }
+    return Number(a.number) - Number(b.number);
+  });
 }
 
 function claudeSession(owner) {
@@ -199,6 +257,16 @@ export function verifierRows(swept) {
 }
 
 /** The whole sweep over open issues and PRs. Pure given `tree`. */
+/** #13441 B3: the PR numbers a body's `dependsOn: #a, #b` (or `Depends on: #a`) line names, in order. Pure. */
+export function dependsOnIn(text) {
+  const out = [];
+  for (const m of String(text || "").matchAll(/^[\s>*-]*\**(?:depends\s*on)\**\s*:?\**\s*((?:#\d{1,7}(?:\s*(?:,|and)\s*)?)+)/gim))
+    for (const n of m[1].matchAll(/#(\d{1,7})/g)) if (!out.includes(Number(n[1]))) out.push(Number(n[1]));
+  return out;
+}
+/** The named PRs still open (so unmerged): `open` holds the open PRs' numbers. Pure. */
+export const openDeps = (deps, open) => deps.filter((n) => open.has(Number(n)));
+
 export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree) {
   const ready = issues.filter((i) => !i.pull_request && has(i, "ready"));
   const rows = ready.map((i) => sweepIssue(i, tree));
@@ -207,9 +275,13 @@ export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree)
   const units = [...launchableReady(issues, prs).map((i) => ({ number: Number(i.number), title: String(i.title || "") })),
     ...issues.filter((i) => dead.has(Number(i.number)) && !member.has(Number(i.number)))
       .map((i) => ({ number: Number(i.number), title: String(i.title || ""), deadClaim: dead.get(Number(i.number)) }))];
+  // #13441 B3: a unit whose body names an open PR in `dependsOn:` waits for it (WAITING), never counts as launchable.
+  const open = new Set(prs.map((p) => Number(p.number))), body = new Map(issues.map((i) => [Number(i.number), i.body]));
+  const waiting = units.map((u) => ({ ...u, waitOn: openDeps(dependsOnIn(body.get(u.number)), open) })).filter((u) => u.waitOn.length);
+  units.splice(0, units.length, ...units.filter((u) => !waiting.some((w) => w.number === u.number)));
   const launchable = units.length;
   const reserved = ready.filter((i) => laneReserved(i)).map((i) => ({ number: Number(i.number), title: String(i.title || ""), host: laneReserved(i) }));
-  return { rows, launchable: units, reserved, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
+  return { rows, launchable: units, waiting, reserved, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, waiting: waiting.length, landed },
     cap: readyCapRow({ ready: ready.length, launchable, landed, days }) };
 }
 
@@ -219,6 +291,7 @@ export function render(result) {
   for (const v of ["stale", "drifted"]) for (const r of result.rows.filter((x) => x.verdict === v))
     out.push(`${v.toUpperCase()} #${r.number} ${r.bad}/${r.judged} line-cites: ${badOf(r).slice(0, 4).join("; ")}${r.bad > 4 ? "; …" : ""}  — ${String(r.title).slice(0, 70)}`);
   for (const u of result.launchable || []) out.push(`LAUNCHABLE #${u.number}${u.deadClaim ? ` dead-claim (${u.deadClaim}; post the release first)` : ""} — ${u.title.slice(0, 70)}`);
+  for (const u of result.waiting || []) out.push(`WAITING #${u.number} on ${u.waitOn.map((n) => `#${n}`).join(", ")} (dependsOn: launch once merged, or brief.mjs render --no-wait) — ${u.title.slice(0, 70)}`);
   for (const u of result.reserved || []) out.push(`RESERVED #${u.number} lane:${u.host} (that host launches it, not Claude) — ${u.title.slice(0, 70)}`);
   const c = result.counts;
   out.push(result.cap);
@@ -253,11 +326,18 @@ export function renderClaims(r) {
 
 // ---- I/O (GETs only) -------------------------------------------------------------------------------------------
 const slim = (x) => ({ number: x.number, title: x.title, body: x.body || "", labels: labelsOf(x), pull_request: x.pull_request || null });
+/** The search query for PRs landed on the deploy branch since `now - days`: a full UTC timestamp (a bare date widens
+ *  the window by up to 24 h) and the deploy base, with `train/*` PRs left out — a train re-lands cars already
+ *  counted (#13116 m1). Pure. */
+export function landedQuery({ now, days = 7, repo = REPO, base = DEPLOY_BRANCH }) {
+  const since = new Date(now - days * 864e5).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return `repo:${repo} is:pr is:merged base:${base} -head:train/ merged:>=${since}`;
+}
+
 export function readSweepState({ api = githubApi, now = Date.now(), days = 7, repo = REPO } = {}) {
   const issues = getAll(api, "issues?state=open").filter((i) => !i.pull_request).map(slim);
   const prs = getAll(api, "pulls?state=open").map(slim);
-  const since = new Date(now - days * 864e5).toISOString().slice(0, 10);
-  const r = api(`https://api.github.com/search/issues?q=${encodeURIComponent(`repo:${repo} is:pr is:merged merged:>=${since}`)}&per_page=1`);
+  const r = api(`https://api.github.com/search/issues?q=${encodeURIComponent(landedQuery({ now, days, repo }))}&per_page=1`);
   if (r.error) throw new Error(`search merged PRs: ${r.error}`);
   return { issues, prs, landed: Number(r.json?.total_count) || 0, days };
 }
@@ -266,21 +346,40 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
        node tools/ci/ready-sweep.mjs --issue <n>
        node tools/ci/ready-sweep.mjs --claims [--hours <h>] [--json] [--now <iso>]
   (no flag)    reads GitHub (GETs only) and the checked-out tree; prints one STALE / DRIFTED line per issue whose
-               file:line cites no longer land, one LAUNCHABLE #n line per launchable unit, the "ready over|within cap" row,
+               file:line cites no longer land, one LAUNCHABLE #n line per launchable unit (a unit whose body's
+               \`dependsOn: #<pr>\` names an open PR prints WAITING #n on #<pr> instead), the "ready over|within cap" row,
                and a "= ready-sweep:" verdict line (--json: the same, launchable as [{number, title}])
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --sessions <f> repeat for every saved list_sessions {mine:true} page; owner recovery requires terminal evidence
                for every live claim and no open PR. Unread or truncated pages leave owner recovery unresolved.
-  --days <n>   the landing window for the cap row (default 7)
+  --days <n>   the landing window for the cap row (default 7): PRs merged into the deploy branch in the last
+               <n> x 24 h, train/* PRs left out
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
                LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
   Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
                "= ready-sweep: hold …" first and launches nothing (--json: hold: true); the sweep still prints. Unreadable: a note.
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
-  exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
+  --hours goes only with --claims; --claims takes none of --issue, --sessions, --days; --issue takes neither
+               --sessions nor --days (each would be ignored: exit 2 says which)
+  exit 0 = swept; 1 = usage; 2 = a flag the chosen mode would ignore; 3 = GitHub could not be read.`;
 
 const BOOL_FLAGS = new Set(["--json", "--claims"]);
 const VALUE_FLAGS = new Set(["--days", "--now", "--issue", "--hours", "--sessions"]);
+/** The reason `argv` names a flag its mode would silently ignore (#13116 m2), else null. Pure. */
+export function deadCombo(argv) {
+  const on = (f) => argv.includes(f);
+  if (on("--claims")) {
+    const dead = ["--issue", "--sessions", "--days"].find(on);
+    return dead ? `${dead} does nothing with --claims (it reads only claimed issues and open PRs)` : null;
+  }
+  if (on("--hours")) return "--hours needs --claims (it is the stale-claim age; the sweep ignores it)";
+  if (on("--issue")) {
+    const dead = ["--sessions", "--days"].find(on);
+    return dead ? `${dead} does nothing with --issue (it prints that issue's line-cites only)` : null;
+  }
+  return null;
+}
+
 /** The first argument that is not a known flag (or a known flag's value), else null. Pure. */
 export function unknownFlag(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -296,6 +395,8 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
   // An unknown or misspelt flag is a usage error, never a silent full sweep (#10649 2).
   const unknown = unknownFlag(argv);
   if (unknown) { log(`ready-sweep: unknown argument ${unknown}`); log(USAGE); return 1; }
+  const ignored = deadCombo(argv);
+  if (ignored) { log(`ready-sweep: ${ignored}`); return 2; }
   const val = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const days = val("--days") === undefined ? 7 : Number(val("--days"));
   const when = val("--now") ? Date.parse(val("--now")) : now();

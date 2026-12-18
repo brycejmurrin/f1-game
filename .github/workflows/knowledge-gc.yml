@@ -26,6 +26,12 @@ name: Knowledge GC
 # delayed under load (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule),
 # so the minute is off the hour and nothing depends on the exact time.
 #
+# NOTE-EXPIRY ALERT (2026-12-18, job expiry-alert). A note whose Re-measure-by date passes turns every train
+# touching docs/notes/ red, and the guard's ::warning:: a few days ahead sat in logs nobody read. The same nightly
+# run reads the deploy tip's notes with tools/docs/remeasure-alert.mjs and, when any is due within
+# REMEASURE_WARN_DAYS (knowledge-gc.mjs) or overdue, posts ONE `note-expiry:` comment on the Board (#1780); an
+# identical list posted in the last 24 h is skipped. It runs whether or not a gc PR is open.
+#
 # Syntax: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
 # (on.schedule cron is UTC, runs from the default branch; permissions per job).
 
@@ -124,3 +130,26 @@ jobs:
           labels: land
           pr-token: ${{ secrets.LAND_TOKEN }}
           github-token: ${{ github.token }}
+
+  expiry-alert:
+    name: Note-expiry alert on the Board
+    if: github.ref_name == 'claude/f1-game-project-26h3ng'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write   # the one Board comment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+      # No npm ci: remeasure-alert.mjs and knowledge-gc.mjs import only node: built-ins and tools/lib.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Post the due notes on the Board (once per list per 24 h)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOARD_ISSUE: "1780"
+        run: node tools/docs/remeasure-alert.mjs --apply

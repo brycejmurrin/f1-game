@@ -716,6 +716,11 @@
       "presentation": "shared-levels",
       "preserve": "Advisory is not blocking; fixed coverage is not selected execution"
     },
+    "tools/ci/ci-freeze.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "GITHUB_OUTPUT verdict=/reason= lines; resume receipt per PR; exits 0 (decide) or 0/1 (resume)"
+    },
     "tools/ci/ci-pr-base.sh": {
       "action": "protocol-only",
       "presentation": "native",
@@ -775,6 +780,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Missing coverage failure and actual inputs; generated HTML is artifact"
+    },
+    "tools/ci/ctx-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Measured first-turn total; per-part rows are estimates at the session's chars/token"
     },
     "tools/ci/cursor-agents.mjs": {
       "action": "keep-native",
@@ -915,6 +925,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
+    },
+    "tools/ci/lib/host-token.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: leadingHostToken / carriesHostToken over a comment body; no CLI output"
     },
     "tools/ci/lib/land-ci-evidence.mjs": {
       "action": "protocol-only",
@@ -1211,6 +1226,11 @@
       "presentation": "native",
       "preserve": "Shard bounds; expected duration is estimate; all chosen files retained"
     },
+    "tools/ci/auto-sync.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
+    },
     "tools/ci/sync-pr.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -1405,6 +1425,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/docs/remeasure-alert.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each due note row and the `= remeasure-alert` post/skip line with its reason verbatim; a failed GitHub read or write exits 1"
     },
     "tools/env/apex-lightsail-preflight.py": {
       "action": "keep-native",

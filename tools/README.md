@@ -159,6 +159,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **ci/apt-cached-install.sh** | Installs CI apt packages without the mirror when it can: none if dpkg has them, cached .debs, then bounded apt. | — |
+| **ci/auto-sync.mjs** | auto-sync.yml's logic: plan (needs-sync sweep + scope), sync (sync-pr, no push), act (validate, push, label). | steward |
 | **ci/bless-artifacts.mjs** | Bless route output: --stage keeps only the baselines a shard rewrote; --merge makes one blessed-baselines artifact. | check-changes |
 | **ci/bot-pr-body.mjs** | Wrap a scheduled bot's one-line PR summary in the PR template (Goal, closed Plan, land item) the merge gate reads. | — |
 | **ci/branch-audit.mjs** | Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch). | check-changes |
@@ -168,10 +169,12 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/change-kind.mjs** | PR diff kind: docs-only, css-only (plus prose), or code — step-level skips, never a pull_request paths filter. | — |
 | **ci/check-state.mjs** | PR-body verification state: newest tooling-fast log verdict (fresh or stale vs HEAD) + browser groups not run. | check-changes |
 | **ci/check-status.mjs** | /check status: PR state, head pushed/dirty, the = ci line, the gate status, newest local log verdict, live. | check |
+| **ci/ci-freeze.mjs** | CI freeze (#13305): pause draft CI while the tip is red, or all PR CI on dispatch:ci-pause; resume by re-run. | — |
 | **ci/ci-watch.mjs** | Watches a SHA's or `--pr N`'s CI (`--pages` too); a line per job, `--tests` a red's tests + tail; `= ci <verdict>`. | steward |
 | **ci/claude-agents.mjs** | Claude Code CLI adapter, reads only: auth status, the remembered cloud-address registry and local session reads. | — |
 | **ci/closing-refs.mjs** | Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929). | ship |
 | **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | steward |
+| **ci/ctx-baseline.mjs** | A transcript's first-turn context by part: system prompt, tool schemas per server, listings, brief. | dispatcher |
 | **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | steward |
 | **ci/deploy-child.mjs** | Bounded deploy child supervision, including descendants and cooperative shutdown. | — |
 | **ci/deploy.mjs** | The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`. | — |
@@ -373,6 +376,7 @@ Agent-facing generated pages: the coverage table, the hook index and the static 
 | **docs/gen-coverage-table.mjs** | Builds the per-file coverage page (artifacts/, never committed) from each suite's header or groups.json note. | check-changes |
 | **docs/hunt-note.mjs** | Runtime-hunt note skeleton: header, Method, impact-ranked findings table and Hand-off block. | runtime-hunt |
 | **docs/knowledge-gc.mjs** | docs/notes retention: lists uncited notes; `--apply` archives them and repoints links; `--index`; `--move`. | slim-bloat |
+| **docs/remeasure-alert.mjs** | Note-expiry alert: notes due for re-measure within REMEASURE_WARN_DAYS or overdue → one Board comment per 24 h. | slim-bloat |
 
 ### `tools/shot/`
 
@@ -841,7 +845,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **check/i18n-lint.mjs** | Locale lint: unknown keys, placeholders, CLDR plurals; --guard bans new literals in migrated files. |
 | **check/offline-precache-check.cjs** | Does an installed PWA still work with the origin gone? The only check that sees a bare circuit after a missed precache. |
 | **check/reject-lint.mjs** | An unhandled rejection paints a full-screen overlay — finds promise-returning API calls that discard theirs. |
-| **check/tolerance-diff.mjs** | Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) beside production edits. |
+| **check/tolerance-diff.mjs** | Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) or drops an assertion. |
 | **check/vm-filename-lint.mjs** | Flags a vm source load in tests/unit or tests/helpers with a relative filename, which breakpoints and coverage miss. |
 | **check/wait-polling-lint.mjs** | A declared `waitForFunction` timeout that cannot fire is not a bound — checks every call carries `{ polling }`. |
 | **ci/assert-audit.mjs** | Does each declared test ASSERT anything? Grades `asserting` / `implicit` / `vacuous`; flags empty `.catch(() => {})`. |
@@ -879,6 +883,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/lib/deploy-tip.mjs** | Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not. |
 | **ci/lib/draft-node-slices.mjs** | Draft node plan: keeps a draft PR's needed vm-a*/vm-b* node-suites rows only (#8013 m2). |
 | **ci/lib/gh-rows.mjs** | Shared GitHub row helpers: labelsOf, getAll, closingIssues, batchMembers, branchPrPath, ADOPT_RE, RELEASE_RE. |
+| **ci/lib/host-token.mjs** | Host tokens (`DAD:`, `cursor:bc-…`, `codex:…`, `grok:…`): which writer posted a comment made with Bryce's token. |
 | **ci/lib/node-floor.mjs** | The floor's data: TOOLING_FAST_FILES, ALWAYS_ON_TOPICAL, topicalPool, timings, CI shard split, isPlanNeutralData. |
 | **ci/lib/provenance.mjs** | Provenance of GitHub label events and comments: byOwner (owner, no app), byAgent, decision: comments, label events. |
 | **ci/lib/roles.mjs** | Fleet roles → env ids (tests/data/fleet-roles.json), env-literal scan, rotation-block parser, routine reaper. |

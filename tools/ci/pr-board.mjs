@@ -102,10 +102,11 @@ import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
-import { isArchived, fleetRole } from "./lib/roles.mjs";
+import { isArchived, fleetRole, trustedAuthor } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { pausedRun } from "./ci-freeze.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP, listAll } from "./merge-gate.mjs";
 
@@ -183,6 +184,7 @@ export function decide(row) {
   }
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
+  if (row.ci === "paused") return { action: "WAIT", why: "ci.yml paused by ci-freeze (tip red or dispatch:ci-pause): not green, nothing to fix; ci-resume.yml re-runs it when the brake lifts" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
   if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
@@ -251,7 +253,9 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     // check-runs or runs leave it null: never RETRIGGER on what was not read.
     const credit = unread.checks || unread.runs ? null
       : ciVerdict(it.checkRuns || [], REQUIRED_CHECK, CI_APP, ciSuites(it.runs));
-    const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
+    // A run ci-freeze paused (#13305) failed only at its aggregator's paused step: `paused`, never a red to fix.
+    const paused = ci.state === "failure" && it.jobsRunId === ci.runId && pausedRun(it.jobs);
+    const failing = paused ? [] : [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const handoff = handoffLease(pr.body);
     const ownershipReadError = it.comments?.error;
     const adopted = ownershipReadError ? null : adopters(it.comments, pr.number).length;
@@ -265,7 +269,7 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ciColumn(ci),
+      ci: paused ? "paused" : ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
       fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
@@ -799,7 +803,7 @@ export function taps(rows) {
     const m = r.merge;
     if (m?.state !== "refused" || !m.rows?.length) continue;
     if (!m.rows.every((x) => x in TAP_ROWS)) continue;
-    if (["failure", "retried", "cancelled", "timed_out"].includes(r.ci) || (r.failing || []).length) continue;
+    if (["failure", "retried", "cancelled", "timed_out", "paused"].includes(r.ci) || (r.failing || []).length) continue;
     if (!/\bretest=/.test(m.description || "")) { cut.push({ number: r.number, rows: m.rows }); continue; }
     due.push({ number: r.number, title: r.title || "", needs: m.rows.map((x) => TAP_ROWS[x]), rows: m.rows, at: m.at || null });
   }
@@ -820,9 +824,26 @@ export function tapLines(t, { now = Date.now() } = {}) {
  *  wait to the next scan is 15 min, and STALE means at least one scan passed the request by. */
 export const ACK_DEADLINE_MIN = 30;
 const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
-const REQUEST_COMMENT = /^\s*(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
-// Examples are not a legacy unmarked ask, even if they're the sole comment.
-const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
+// A request may follow the writer's host token on the same line (`DAD: request-id: dad-13164-hook`; R10 E2, #13426:
+// 11 of 13 DAD asks led with `DAD:` and were invisible to this scan). lib/host-token.mjs is the token grammar.
+const REQUEST_COMMENT = /^\s*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
+// A later line may carry the nonce too, but only in the `request-id:` / `nonce:` colon form, at the line's start
+// (#13465: the DAD hand-back on #13171 put `request-id: dad-13171-hook-…` on its LAST line and stayed STALE).
+const REQUEST_LINE = /^[ \t]*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request[ -]id|nonce)[ \t]*:[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t:\r]|$)/im;
+// Examples are not a legacy unmarked ask, even if they're the sole comment: a marker inside a code fence, an inline
+// code span or a `>` quote (#13465: prose outside those is a live line, never an example).
+const REQUEST_EXAMPLE = /(?:request(?:[ -]id)?|nonce)(?:[ \t]*:|[ \t]+[A-Za-z0-9])/i;
+const QUOTED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm;
+/** The nonce a request comment carries, or `example` when its only marker is quoted. Pure. */
+function requestNonce(body) {
+  const first = REQUEST_COMMENT.exec(body)?.[1];
+  if (first) return { nonce: first };
+  const quoted = [];
+  const live = body.replace(QUOTED, (m) => { quoted.push(m); return ""; });
+  const later = REQUEST_LINE.exec(live)?.[1];
+  if (later) return { nonce: later };
+  return { nonce: null, example: quoted.some((q) => REQUEST_EXAMPLE.test(q)) };
+}
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 const ANY_ACK = /^\s*orchestrator-ack:/i;
 
@@ -830,16 +851,19 @@ const ANY_ACK = /^\s*orchestrator-ack:/i;
  *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. An item whose
  *  request lives only in the label or the body (no comment but the orchestrator's) is settled by any
  *  `orchestrator-ack:` comment posted after the item was created: there is no ID or nonce to cite (#12072 row 5,
- *  #12065 printed `pending` after its 20:49Z ack). */
+ *  #12065 printed `pending` after its 20:49Z ack). An ack counts only from a Board login (#13119). */
 export function needsOrchRow(item, comments, now = Date.now()) {
   const list = [...(Array.isArray(comments) ? comments : [])]
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
-  const citedIds = new Set(list.map((c) => ACK_COMMENT.exec(String(c.body || ""))?.[1]).filter(Boolean));
+  // Only a Board login's comment acks (#13119 m1), as orch-restore and brief read the bus; a comment with no
+  // login (fixtures, a pre-filtered page) stays trusted, per trustedAuthor.
+  const ackOf = (c) => (trustedAuthor(c?.user?.login) ? ACK_COMMENT.exec(String(c?.body || ""))?.[1] : undefined);
+  const citedIds = new Set(list.map(ackOf).filter(Boolean));
   const candidates = list.flatMap((c, index) => {
     const body = String(c.body || "");
     if (ORCH_COMMENT.test(body)) return [];
-    const nonce = REQUEST_COMMENT.exec(body)?.[1] ?? null;
-    if (!nonce && REQUEST_EXAMPLE.test(body)) return [];
+    const { nonce, example } = requestNonce(body);
+    if (example) return [];
     return [{ id: c.id == null ? null : String(c.id), nonce, at: c.created_at, index }];
   });
   const requests = candidates.filter((c) => c.nonce);
@@ -850,7 +874,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   }
   const settled = new Set();
   list.forEach((c, index) => {
-    const ref = ACK_COMMENT.exec(String(c.body || ""))?.[1];
+    const ref = ackOf(c);
     if (!ref) return;
     const exact = requests.find((r) => r.id === ref);
     const byNonce = exact ? [] : requests.filter((r) => r.nonce === ref);
@@ -859,7 +883,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   });
   const pending = requests.filter((r) => !settled.has(r.index));
   const labelAck = candidates.length ? null
-    : list.find((c) => ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
+    : list.find((c) => trustedAuthor(c?.user?.login) && ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
   const acked = requests.length > 0 ? !pending.length : Boolean(labelAck);
   const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
@@ -868,15 +892,49 @@ export function needsOrchRow(item, comments, now = Date.now()) {
     pending: pending.map(({ id, nonce, at }) => ({ id, nonce, at })),
     ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
 }
-/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
-export const needsOrchLines = (rows) => rows.map((r) => {
-  if (r.readError) return `NEEDS-ORCH #${r.number} ${r.age} unknown (${r.kind}) — ${clip(r.title, 60)} (read error: ${r.readError})`;
-  const ids = r.pending?.map(({ id, nonce }) => id || nonce).filter(Boolean) ?? [];
-  const requests = ids.length ? ` [requests ${ids.slice(0, 4).join(",")}${ids.length > 4 ? `, +${ids.length - 4}` : ""}]` : "";
-  return `NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}`;
-});
+/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>` per open request. An acked item that still carries the label is
+ *  no request: it folds into one `NEEDS-ORCH acked, still labelled` line naming the label to drop (R10 E2: 4 answered
+ *  items kept the label and alarmed every scan). An unlabelled item's request (found by its `request-id:` comment)
+ *  says `no label`. Pure. */
+export const needsOrchLines = (rows) => {
+  const lines = [], acked = [];
+  for (const r of rows) {
+    if (r.readError) { lines.push(`NEEDS-ORCH #${r.number} ${r.age} unknown (${r.kind}) — ${clip(r.title, 60)} (read error: ${r.readError})`); continue; }
+    if (r.state === "acked") { if (!r.unlabelled) acked.push(r.number); continue; }
+    const ids = r.pending?.map(({ id, nonce }) => nonce || id).filter(Boolean) ?? [];
+    const requests = ids.length ? ` [requests ${ids.slice(0, 4).join(",")}${ids.length > 4 ? `, +${ids.length - 4}` : ""}]` : "";
+    lines.push(`NEEDS-ORCH #${r.number} ${r.age} ${r.state} (${r.kind}${r.unlabelled ? ", no label" : ""}) — ${clip(r.title, 60)}${requests}${r.state === "STALE" ? ` → orchestrator-ack: <request-id> · <ruling> within ${ACK_DEADLINE_MIN} min` : ""}`);
+  }
+  if (acked.length) lines.push(`NEEDS-ORCH acked, still labelled: ${acked.map((n) => `#${n}`).join(" ")} → remove needs-orchestrator (one DELETE each)`);
+  return lines;
+};
 
-/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history. GET only.
+/** Days back an unlabelled `request-id:` ask is still scanned: older asks predate the E2 grammar (#13426). */
+export const REQUEST_SCAN_DAYS = 3;
+
+/** Open PRs that carry a `request-id:` comment but no `needs-orchestrator` label (R10 E2: 11 of 13 DAD asks had no
+ *  label). Only a marked request counts here, never a legacy unmarked comment, and only one still pending and newer
+ *  than REQUEST_SCAN_DAYS. Reads the PR and comment pages `measure` already cached. GET only. Pure over `snap`. */
+export function unlabelledRequests(snap, skip = new Set(), now = Date.now()) {
+  if (typeof snap.openPrs !== "function" || typeof snap.pr !== "function") return [];
+  const list = snap.openPrs();
+  if (list?.error || !Array.isArray(list?.json)) return [];
+  const rows = [];
+  for (const it of list.json) {
+    if (!Number.isSafeInteger(it?.number) || skip.has(it.number)) continue;
+    const pr = snap.pr(it.number)?.json;
+    if (!pr) continue;
+    const comments = ownershipComments(snap, pr);
+    if (!Array.isArray(comments)) continue;
+    const row = needsOrchRow({ ...pr, pull_request: pr.pull_request || {} }, comments, now);
+    const marked = row.pending.filter((p) => p.nonce && now - Date.parse(p.at || "") < REQUEST_SCAN_DAYS * 86_400_000);
+    if (row.state !== "acked" && marked.length) rows.push({ ...row, pending: marked, unlabelled: true });
+  }
+  return rows;
+}
+
+/** Every open issue and PR carrying `needs-orchestrator`, with its complete bounded comment history, plus every open
+ *  PR whose pending `request-id:` comment has no label (unlabelledRequests). GET only.
  *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
 export function measureNeedsOrch(snap, now = Date.now()) {
   const seen = new Set();
@@ -897,6 +955,7 @@ export function measureNeedsOrch(snap, now = Date.now()) {
   const commentUrls = listed.rows.flatMap((it) => commentPlan(it).list || []);
   if (commentUrls.length && typeof snap.prefetch === "function") snap.prefetch(commentUrls);
   const rows = listed.rows.map((it) => needsOrchRow(it, ownershipComments(snap, it), now));
+  rows.push(...unlabelledRequests(snap, seen, now));
   return { rows: rows.sort((a, b) => a.number - b.number) };
 }
 
@@ -929,6 +988,8 @@ function parseArgs(argv) {
   if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   if (out.taps && (out.brief || out.alarm || out.mergedSince)) return { error: "--taps is its own list; it takes --json and --pr only" };
+  // --state only names the live sentinel on the --sessions text lines; anywhere else it was silently dropped (#13119 m2).
+  if (out.state && (!out.sessions.length || out.json)) return { error: "--state names the sentinel for the --sessions text lines only; it needs --sessions and no --json" };
   if (out.coverage && (!out.sessions.length || out.json || out.brief || out.alarm || out.taps || out.mergedSince || out.only != null))
     return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state) only" };
   return out;

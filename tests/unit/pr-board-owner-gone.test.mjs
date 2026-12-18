@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd } from "../../tools/ci/pr-board.mjs";
+import { liveSentinel, ownerGone, ownerGoneLines, ownerless, ownerlessDraft, evaluate, brief, foreignLapsed, foreignLapsedLines, FOREIGN_RED_HOURS, needsOrchRow, needsOrchLines, measureNeedsOrch, unlabelledRequests, REQUEST_SCAN_DAYS, ACK_DEADLINE_MIN, coverage, coverageLines, liveShepherd } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -153,8 +153,8 @@ test("needsOrchRow: pending, stale, and acknowledged by exact comment ID or nonc
   const bare = needsOrchRow({ number: 9, title: "x", created_at: "2026-12-03T08:45:00Z", pull_request: {} }, [], NOW);
   assert.deepEqual([bare.state, bare.kind, bare.age], ["pending", "PR", "15m"], "no comment: the item's creation is the request");
   assert.deepEqual(needsOrchLines([later, fresh]), [
-    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination [requests 6] → orchestrator-ack: within 30 min",
-    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination [requests 1]",
+    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination [requests p1-d] → orchestrator-ack: <request-id> · <ruling> within 30 min",
+    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination [requests p1-a]",
   ]);
   assert.equal(needsOrchLines([needsOrchRow(issue, { error: "HTTP 502" }, NOW)])[0], "NEEDS-ORCH #7854 2d unknown (issue) — cross-host coordination (read error: HTTP 502)");
 });
@@ -173,7 +173,7 @@ test("needsOrchRow keeps the oldest unmatched request after duplicate ACKs and u
   assert.equal(needsOrchRow(issue, [C(9, b.created_at, "orchestrator-ack: B"), b], NOW).state, "STALE");
 });
 
-test("#9684: only the first meaningful line can introduce a marked Board request", () => {
+test("#9684: a quoted or fenced marker is an example, never a Board request", () => {
   const issue = { number: 9, created_at: "2026-12-03T05:00:00Z" };
   const ask = C(10, "2026-12-03T08:00:00Z", " \r\n\r\nrequest-id: tracked\r\nPlease route.");
   const ack = C(13, "2026-12-03T08:20:00Z", "orchestrator-ack: tracked");
@@ -181,7 +181,7 @@ test("#9684: only the first meaningful line can introduce a marked Board request
     "Here is an example:\n```text\nrequest-id: example\n```",
     "> request-id: example",
     "Try `request-id: example` in a comment.",
-    "A note introducing a marker\nrequest-id: example",
+    "Indented fence:\n  ~~~\n  nonce: example\n  ~~~\nthanks",
   ];
   for (const [i, text] of examples.entries()) {
     const example = C(i + 20, "2026-12-03T08:10:00Z", text);
@@ -253,7 +253,7 @@ test("measureNeedsOrch lists labelled items with GETs only and brief prints them
   assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100&page=1", "c7854/2"]);
   assert.equal(m.rows[0].state, "acked");
   const out = brief({ rows: [] }, { needsOrch: m, now: NOW }).split("\n");
-  assert.deepEqual(out, ["NEEDS-ORCH #7854 1h acked (issue) — t", "= pr-board: 0 open"]);
+  assert.deepEqual(out, ["NEEDS-ORCH acked, still labelled: #7854 → remove needs-orchestrator (one DELETE each)", "= pr-board: 0 open"]);
   assert.deepEqual(brief({ rows: [] }, { needsOrch: measureNeedsOrch({ get: () => ({ error: "HTTP 401" }) }) }).split("\n")[0], "NEEDS-ORCH unknown (read error: labelled items page 1: HTTP 401)");
 });
 
@@ -268,6 +268,77 @@ test("measureNeedsOrch keeps requests on earlier pages and degrades on an unread
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].at, request.created_at);
   pages[101] = { error: "HTTP 503" };
   assert.equal(measureNeedsOrch(snap, NOW).rows[0].readError, "comments page 2: HTTP 503");
+});
+
+// R10 E2 (#13426): 11 of 13 DAD asks led with `DAD:` or had no label, and 4 answered items kept the label.
+test("R10 E2: a host-token-led request parses; an ack by request-id settles it", () => {
+  const issue = { number: 13164, title: "hook stop", created_at: "2026-12-03T05:00:00Z", pull_request: {} };
+  const ask = C(10, "2026-12-03T08:00:00Z", "DAD: request-id: dad-13164-hook-1501\n\nStopping Cursor lane …");
+  const row = needsOrchRow(issue, [ask], NOW);
+  assert.deepEqual([row.state, row.pending.map((p) => p.nonce)], ["STALE", ["dad-13164-hook-1501"]]);
+  const ack = C(11, "2026-12-03T08:20:00Z", "orchestrator-ack: dad-13164-hook-1501 · the stop was correct (D-067)");
+  assert.equal(needsOrchRow(issue, [ask, ack], NOW).state, "acked");
+  const cursor = C(12, "2026-12-03T08:40:00Z", "cursor:bc-12ab request-id: cur-7 please tap config-ok");
+  assert.deepEqual(needsOrchRow(issue, [cursor], NOW).pending.map((p) => p.nonce), ["cur-7"]);
+  const ruling = C(13, "2026-12-03T08:50:00Z", "orchestrator ruling (D-067): fine");
+  assert.equal(needsOrchRow(issue, [ask, ruling], NOW).state, "STALE", "a ruling without the ack line answers nothing");
+});
+
+// #13465: the #13171 DAD hand-back put its nonce on the LAST line, among other plain comments, and stayed STALE.
+test("#13465: a request-id: line anywhere in the body is a request; its id or nonce settles it", () => {
+  const issue = { number: 13171, title: "hook stop", created_at: "2026-12-03T05:00:00Z", pull_request: {} };
+  const ask = C(7824107371, "2026-12-03T07:00:00Z",
+    "DAD: Stopping Cursor lane on #13171 (hook refused the push)\n\nWhat I need: a ruling on the guard patch.\n\nrequest-id: dad-13171-hook-20261217-1509");
+  const noise = [C(7824000001, "2026-12-03T06:00:00Z", "claims #13171 — cursor:bc-1"), C(7824200000, "2026-12-03T07:10:00Z", "Pushed abc1234.")];
+  const row = needsOrchRow(issue, [...noise, ask], NOW);
+  assert.deepEqual([row.state, row.pending.map((p) => [p.id, p.nonce])], ["STALE", [["7824107371", "dad-13171-hook-20261217-1509"]]]);
+  for (const ref of ["7824107371", "dad-13171-hook-20261217-1509"]) {
+    const ack = C(7829795149, "2026-12-03T08:14:00Z", `orchestrator-ack: ${ref} · handled`);
+    assert.equal(needsOrchRow(issue, [...noise, ask, ack], NOW).state, "acked", `orchestrator-ack: ${ref}`);
+  }
+  assert.equal(needsOrchRow(issue, [ask, C(9, "2026-12-03T08:14:00Z", "orchestrator-ack: dad-13171-other")], NOW).state, "STALE");
+  const mid = C(20, "2026-12-03T08:00:00Z", "Status first\n  nonce: n-2\nmore text");
+  assert.deepEqual(needsOrchRow(issue, [mid], NOW).pending.map((p) => p.nonce), ["n-2"], "indented nonce: line mid-body");
+  for (const text of ["See:\n```\nrequest-id: ex-1\n```", "Quoted:\n> request-id: ex-2", "Use `nonce: ex-3` there."]) {
+    assert.deepEqual(needsOrchRow(issue, [C(21, "2026-12-03T08:00:00Z", text)], NOW).pending, [], text);
+  }
+  const quotedThenLive = C(22, "2026-12-03T08:00:00Z", "> request-id: quoted\nreply below\nrequest-id: live-1");
+  assert.deepEqual(needsOrchRow(issue, [quotedThenLive], NOW).pending.map((p) => p.nonce), ["live-1"], "the live line wins over the quote");
+  const prose = C(23, "2026-12-03T08:00:00Z", "Please add a request-id: line next time.");
+  assert.deepEqual(needsOrchRow(issue, [prose], NOW).pending, [{ id: "23", nonce: null, at: prose.created_at }], "mid-line prose is a plain comment, not an example");
+});
+
+test("R10 E2: unlabelledRequests finds a pending request-id: on an open PR with no label", () => {
+  const prs = {
+    1: { number: 1, title: "dad ask", comments: 1, created_at: "2026-12-02T00:00:00Z" },
+    2: { number: 2, title: "acked", comments: 2, created_at: "2026-12-02T00:00:00Z" },
+    3: { number: 3, title: "plain chat", comments: 1, created_at: "2026-12-02T00:00:00Z" },
+    4: { number: 4, title: "labelled", comments: 1, created_at: "2026-12-02T00:00:00Z" },
+    5: { number: 5, title: "old ask", comments: 1, created_at: "2026-11-01T00:00:00Z" },
+  };
+  const old = new Date(NOW - (REQUEST_SCAN_DAYS + 1) * 86_400_000).toISOString();
+  const comments = {
+    1: [C(1, "2026-12-03T08:00:00Z", "DAD: request-id: dad-1-config-ok")],
+    2: [C(2, "2026-12-03T08:00:00Z", "request-id: r2"), C(3, "2026-12-03T08:10:00Z", "orchestrator-ack: r2 · tapped")],
+    3: [C(4, "2026-12-03T08:00:00Z", "Could someone look?")],
+    4: [C(5, "2026-12-03T08:00:00Z", "request-id: r4")],
+    5: [C(6, old, "request-id: r5")],
+  };
+  const snap = {
+    openPrs: () => ({ json: Object.values(prs).map(({ number }) => ({ number })) }),
+    pr: (n) => ({ json: prs[n] }),
+    comments: (n) => ({ json: comments[n] }),
+    get: () => ({ json: [{ number: 4, title: "labelled", comments: 1, created_at: "2026-12-02T00:00:00Z", pull_request: {} }] }),
+  };
+  const rows = unlabelledRequests(snap, new Set([4]), NOW);
+  assert.deepEqual(rows.map((r) => [r.number, r.state, r.unlabelled]), [[1, "STALE", true]]);
+  const m = measureNeedsOrch(snap, NOW);
+  assert.deepEqual(m.rows.map((r) => r.number), [1, 4], "the labelled item once, plus the unlabelled ask");
+  assert.deepEqual(needsOrchLines(m.rows), [
+    "NEEDS-ORCH #1 1h STALE (PR, no label) — dad ask [requests dad-1-config-ok] → orchestrator-ack: <request-id> · <ruling> within 30 min",
+    "NEEDS-ORCH #4 1h STALE (PR) — labelled [requests r4] → orchestrator-ack: <request-id> · <ruling> within 30 min",
+  ]);
+  assert.deepEqual(unlabelledRequests({ get: () => ({}) }), [], "a snapshot without openPrs (the labelled-only mock) adds nothing");
 });
 
 test("labels: needs-orchestrator and lane:grok are in .github/labels.json, the label source", () => {

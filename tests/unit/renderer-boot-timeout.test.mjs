@@ -13,13 +13,14 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
+import { installRealGfx, deferBackendFakes } from "../helpers/gfx-boot-seam.mjs";
 
 const src = readFileSync(new URL("../../js/render/renderer-boot.js", import.meta.url), "utf8");
 const BOOT_STEP_MS = Number(src.match(/let ms = (\d+);/)?.[1] || 15000);
 const settle = () => new Promise((r) => setImmediate(r));
 
 const gfxSeam = vm.runInNewContext(readFileSync(new URL("../../js/render/gfx.js", import.meta.url), "utf8") + ";Gfx");
-function boot({ stored = "three", gfxCreate, loadBackend, xrDetect, noGLX = false, ownerProtocol = false, requestAdapter,
+function boot({ stored = "three", gfxCreate, tlxCreate, wgxCreate, loadBackend, xrDetect, noGLX = false, ownerProtocol = false, requestAdapter,
   ls = new Map(stored ? [["apex26.gfxBackend", stored]] : []), ss = new Map(), onReload, build } = {}) {
   const timers = [], warns = [], calls = [];
   const ctx = vm.createContext({
@@ -34,7 +35,6 @@ function boot({ stored = "three", gfxCreate, loadBackend, xrDetect, noGLX = fals
     Event: class { constructor(type) { this.type = type; } },
     GLX: noGLX ? {} : { init: () => { calls.push("GLX.init"); return true; } },
     RendererPicker: { showUnavailable() { calls.push("unavailable"); } },
-    Gfx: { create: gfxCreate || (async () => null), ...(ownerProtocol ? { createInitOwner: gfxSeam.createInitOwner } : {}) },
     Log: { warn: (_ns, ...m) => warns.push(m.join(" ")), info() {} },
     // Manual clock: the 8 s caps are fired by the test.
     setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; },
@@ -43,10 +43,19 @@ function boot({ stored = "three", gfxCreate, loadBackend, xrDetect, noGLX = fals
   ctx.window = ctx;
   if (build) ctx.__APEX_BUILD = build;
   ctx.dispatchEvent = () => true;
+  const loadScripts = loadBackend || (async (files) => {
+    calls.push(...files);
+    deferBackendFakes(ctx, files, { tlxCreate, wgxCreate });
+  });
+  if (gfxCreate !== undefined) {
+    ctx.Gfx = { create: gfxCreate, ...(ownerProtocol ? { createInitOwner: gfxSeam.createInitOwner } : {}) };
+  } else {
+    installRealGfx(ctx);
+  }
   vm.runInContext(src.replace(/^const\b/gm, "var"), ctx);
   const rb = vm.runInContext("RendererBoot", ctx).create({
     $: () => null, els: {}, canvas: { getContext: () => ({}) }, ensureDataHub() {},
-    loadBackendScripts: loadBackend || (async (files) => { calls.push(...files); }),
+    loadBackendScripts: loadScripts,
   });
   const fire = (ms) => { for (const t of timers) if (t.live && t.ms === ms) { t.live = false; t.fn(); } };
   return { rb, ls, ss, warns, calls, fire, timers };
@@ -547,4 +556,20 @@ test("#7045: no adapter + a TLX create() that throws picks GLX and records gfxFa
   assert.equal(r2.bound, false);
   assert.deepEqual(none.calls, ["GLX.init"], "no adapter: GLX, three never fetched");
   assert.equal(none.ss.get("apex26.gfxAdapterWhy"), "requestAdapter() returned null");
+});
+
+test("#13159: real Gfx — TLX.create() resolving null binds GLX (not only throws)", async () => {
+  const h = boot({ stored: "three", requestAdapter: async () => ({}), tlxCreate: async () => null });
+  const r = await h.rb.start();
+  assert.equal(r.bound, false, "Gfx returned null so RendererBoot stays on GLX");
+  assert.deepEqual(h.calls, ["tlx.js", "GLX.init"], "GLX.init ran after TLX refused");
+  assert.equal(h.ss.get("apex26.gfxBound"), "webgl2", "session publishes WebGL2 as the bound backend");
+});
+
+test("#13159: real Gfx — WGX.create() resolving null binds GLX", async () => {
+  const h = boot({ stored: "webgpu", requestAdapter: async () => ({}), wgxCreate: async () => null });
+  const r = await h.rb.start();
+  assert.equal(r.bound, false);
+  assert.ok(h.calls.includes("wgx.js") && h.calls.includes("GLX.init"), "WGX was tried then GLX attached");
+  assert.equal(h.ss.get("apex26.gfxBound"), "webgl2");
 });

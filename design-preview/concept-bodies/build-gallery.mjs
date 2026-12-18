@@ -1,10 +1,22 @@
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import { lowerEnvelope } from "./envelope-limits.mjs";
+const git = (args) => { try { return execFileSync("git", args, { encoding: "utf8" }).trim(); } catch { return ""; } };
 const b64ab = (f) => "data:image/jpeg;base64," + fs.readFileSync(f).toString("base64");
 const G = process.env.GAL || "scratch/d1d/gal/", b64 = (f) => "data:image/jpeg;base64," + fs.readFileSync(G + f).toString("base64");
 const env = JSON.parse(fs.readFileSync("scratch/d1d/env.json" /* node design-preview/concept-bodies/envelope.mjs --json > scratch/d1d/env.json */, "utf8"));
 const ceiling = lowerEnvelope(env.p75);
-const R = (process.env.ROUND || "1"), SHA = process.env.SHA || "", FIT = JSON.parse(process.env.FIT || "{}"), SIDE = JSON.parse(process.env.SIDE || "{}");
+const R = (process.env.ROUND || "1"),
+  BRANCH = process.env.BRANCH || process.env.GITHUB_HEAD_REF || git(["rev-parse", "--abbrev-ref", "HEAD"]),
+  SHA = process.env.SHA || process.env.GITHUB_SHA || git(["rev-parse", "--short", "HEAD"]),
+  FIT = JSON.parse(process.env.FIT || "{}"), SIDE = JSON.parse(process.env.SIDE || "{}");
+const FONT_FACES = `@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600;font-display:swap;src:url('/assets/fonts/barlow-condensed-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:700;font-display:swap;src:url('/assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:800;font-display:swap;src:url('/assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2')}
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:400;font-display:swap;src:url('/assets/fonts/titillium-web-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:500;font-display:swap;src:url('/assets/fonts/titillium-web-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:600;font-display:swap;src:url('/assets/fonts/titillium-web-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:700;font-display:swap;src:url('/assets/fonts/titillium-web-latin-700-normal.woff2') format('woff2')}`;
 const BODIES = [
   ["rift", "Rift", "Narrow pod front over a deep sculpted undercut, a dark teardrop scoop on the pod shoulder behind the inlet, pointed nose."],
   ["keel", "Keel", "Wide slab-sided pods that run straight back with a flat, low shoulder and a shallow belly; long flat nose."],
@@ -19,11 +31,11 @@ const card = ([id, name, blurb]) => `<section class="body" id="${id}"><header><h
 <dl class="nums"><div><dt>fit NEW / WORSE</dt><dd>${FIT[id] || "–"}</dd></div><div><dt>side Δ vs team</dt><dd>${SIDE[id] || "–"}</dd></div>${keys.map((k) => `<div><dt>${lab[k]}</dt><dd>${env.rows[id].dims[k]} <small>/ ceiling ${ceiling[k]} mm</small></dd></div>`).join("")}</dl></section>`;
 const html = `<title>Concept Bodies Gallery</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400&display=swap">
 <style>
+${FONT_FACES}
 /* layout: one band per body, three garage frames in a row, a measurement strip under each */
 :root{--bg:#e9eaec;--panel:#f7f7f8;--fg:#17181b;--muted:#5d6068;--line:#c9cbd0;--gold:#b77a06;
---display:"Barlow Condensed","Arial Narrow",sans-serif;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+--display:"Barlow Condensed","Arial Narrow",sans-serif;--body:"DM Sans",system-ui,sans-serif;--mono:ui-monospace,monospace}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121316;--panel:#1b1c20;--fg:#e8e9ec;--muted:#9a9da6;--line:#33353b;--gold:#e5a21a;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#121316;--panel:#1b1c20;--fg:#e8e9ec;--muted:#9a9da6;--line:#33353b;--gold:#e5a21a;color-scheme:dark}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 48px}
@@ -47,7 +59,7 @@ dt{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var
 </style>
 <main>
 <div class="intro"><h1>Concept bodies <span>· round ${R}</span></h1>
-<p>Rift, Keel, Delta and Serpent as BODY styles, from the concept sheet below. In-game garage renders, TLX, the Chrome catalog livery in gloss (silver body, black wings, gold accent, no sponsors), closest to the sheet. Wings are the aero lane's (D3c); these frames show the body shells only. Branch <code>cursor/design-bodies-aero-d1d-4047</code>${SHA ? " @" + SHA : ""}, PR #3162.</p>
+<p>Rift, Keel, Delta and Serpent as BODY styles, from the concept sheet below. In-game garage renders, TLX, the Chrome catalog livery in gloss (silver body, black wings, gold accent, no sponsors), closest to the sheet. Wings are the aero lane's (D3c); these frames show the body shells only. Branch <code>${BRANCH}</code>${SHA ? " @" + SHA : ""}.</p>
 <p class="state">${process.env.STATE || ""}</p></div>
 <figure class="ref"><img src="${b64("ref.jpg")}" alt="Concept sheet: Rift, Keel, Delta, Serpent"><figcaption>Bryce's concept sheet (reference)</figcaption></figure>
 ${BODIES.map(card).join("\n")}

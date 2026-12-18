@@ -4,12 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -17,7 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
-import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK, lintBlockText, countFirst, claimRefusal, specMember } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -36,7 +36,8 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 test("render: hunters, reviewers, auditors, verifiers and read-only briefs get the caller-count first step", () => {
   const first = (over) => renderBrief({ ...SPEC, ...over }).split("\n").filter((l) => l.startsWith("FIRST STEP:"));
   const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
-    ["planner", { readOnly: true, owned: [] }, 1]];
+    ["planner", { readOnly: true, owned: [] }, 0], ["planner", { readOnly: true, owned: ["js/core/log.js"] }, 1],
+    ["retro", { readOnly: true, owned: [] }, 0], ["groomer", { readOnly: true, owned: [] }, 0], ["triage", { readOnly: true, owned: [] }, 0]];
   assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
   const JS = { owned: ["js/core/log.js"] };
   assert.deepEqual(first({ role: "code-hunter", ...JS }), [COUNT_FIRST], "a js/ scope counts with apex-lsp");
@@ -53,7 +54,7 @@ test("render: every required line, the predicted config-ok, the tip state and th
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
-  assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+150k");
+  assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+100k", "#13310: start+150k (~250k) is fitted to the worker cap");
   assert.equal(lineOf(b, "ENV:"), undefined, "create_session metadata is not part of the sent text (#7472)");
   assert.equal(lineOf(b, "  env:"), `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:issue-6400"]`, "the role and its name, never the id");
   assert.equal(splitLaunch(b).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)");
@@ -180,7 +181,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
-  assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+150k");
+  assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+100k");
   [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
   assert.equal(out.split("\n").at(-1), "= brief duplicate — ISSUE 6400: 1 already on it; do not launch");
@@ -258,8 +259,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
-  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
@@ -287,6 +288,7 @@ test("render: the sent brief pastes each named subagent card's first report row 
 const mergedApi = (pulls, created_at = "2026-12-01T00:00:00Z", calls = []) => (p) => {
   calls.push(p);
   if (/^issues\/\d+$/.test(p)) return { json: { created_at } };
+  if (/^issues\/\d+\/comments\?/.test(p)) return { json: [] };
   if (p.startsWith("pulls?state=closed")) return { json: p.endsWith("page=1") ? pulls : [] };
   return { error: `unexpected ${p}` };
 };
@@ -433,7 +435,7 @@ test("dup: MERGED pull requests that reference the issue are rows and a duplicat
   let [rc, out] = run(["dup", "--issue", "6400"]);
   assert.equal(rc, 1, "the tool's duplicate status");
   assert.deepEqual(out.slice(1), [...rows, "= brief duplicate — ISSUE 6400: 3 merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)"]);
-  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"], "GET only; a short page ends the walk");
+  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", "issues/6400/comments?per_page=100&page=1"], "GET only; a short page ends the walk");
   [rc, out] = run(["dup", "--issue", "6400", "--allow-merged"]);
   assert.equal(rc, 0);
   assert.deepEqual(out.slice(1), [...rows, "= brief clear — no open PR or live session on ISSUE 6400 (3 merged PR(s) allowed: --allow-merged)"]);
@@ -590,7 +592,8 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
   const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: blocks.length ? block("session_new", "2026-11-27T01:00:00Z") : "" }]), s: JSON.stringify({ data: sessions }) };
   assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
   assert.deepEqual(out, ["disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new",
-    "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
+    "lineage unknown (the newest block has no lineage: line)", "= routines 0/4 armed (the newest block's ids on the enabled list_triggers page)",
+    "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
 });
 
 // #12833 T4: the PR shepherd's / sentinel's hourly backstop is bound to that fleet session, which the newest block names;
@@ -623,6 +626,25 @@ test("reaper: a trigger bound to the newest block's sentinel: or shepherd: sessi
   assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
 });
 
+// Retro R10 B1 (#13426): the block named shepherd 4 while shepherd 6 ran, and the reaper called 6's backstop a stale
+// predecessor routine. fleetKept now shares child-health's predicate (lib/roles.mjs sessionFleetRole): the tag counts.
+test("reaper: a live shepherd the block does not name yet keeps its backstop (0 acts)", () => {
+  const fleetBlock = block("session_new", "2026-11-27T01:00:00Z").replace("at: ", "shepherd: session_shep4\nat: ");
+  const { blocks } = parseOrchestratorBlocks([fleetBlock]);
+  const triggers = [{ id: "trig_s6", name: "shepherd backstop", enabled: true, cron_expression: "12 * * * *", persistent_session_id: "session_shep6" }];
+  const sessions = [{ id: "session_shep6", status_bucket: "working", tags: ["apex:task-pr-shepherd-6"] }];
+  const split = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
+  assert.deepEqual([split.acts.length, split.kept.map((a) => [a.trigger, a.fleet, a.via])], [0, [["trig_s6", "shepherd", "tag"]]]);
+  const out = [];
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: fleetBlock }]), s: JSON.stringify(sessions) };
+  assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.equal(out.find((l) => l.startsWith("keep trig_s6")), "keep trig_s6 — bound to a live shepherd the block does not name: session_shep6 (board-log.mjs --fleet shepherd session_shep6)");
+  assert.equal(out.at(-1), "= brief reap — 0 trigger(s) to disable (update_trigger enabled:false; log each act)");
+  // Archived, it is reaped; an untagged worker session is reaped as before.
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ ...sessions[0], status: "archived" }] }), blocks, [{ ...sessions[0], status: "archived" }]).acts.length, 1);
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ id: "session_shep6" }] }), blocks, [{ id: "session_shep6" }]).acts.length, 1);
+});
+
 // #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
 // triggers from the blocks' `triggers:` lines, the sessions from scratch/orch/sessions.json.
 test("reaper: a bare reap reads the board, derives triggers from older blocks and defaults the sessions file", () => {
@@ -651,7 +673,7 @@ const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${s
 test("lint refuses a literal orchestrator session on the address or MESSAGE ME line; elsewhere it is data", () => {
   const b = splitLaunch(renderBrief(SPEC)).brief;
   assert.deepEqual(lintBrief(b), []);
-  const literal = b.replace(`(send_message to ${MESSAGE_TARGET})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
+  const literal = b.replace(`(send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
   assert.notEqual(literal, b, "the MESSAGE line names MESSAGE_TARGET");
   assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${MESSAGE_TARGET}"; the orchestrator rotates (#8019)`]);
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
@@ -1506,22 +1528,25 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
     assert.deepEqual(lintBrief(brief, { now }), [], file);
     assert.equal(sessionTag(spec.kind, spec.slug), tag, file);
     assert.equal(lineOf(launch, "  model:"), `  model: ${model}`, file);
-    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${spec.stopAt}`, file);
+    assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${fitStopAt(spec).stopAt}`, file);
   }
 });
 
-// #12757: the PR sentinel compacts in place (D-068), so its STOP AT is absolute and above autocompact (a relative
+// #12757 + R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap under autocompact (130k–204k; a relative
 // start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
 test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
   const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
   const { brief } = splitLaunch(renderBrief(spec));
   assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
-  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K, "above autocompact's high end (~257k of 300k)");
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K && Number.parseInt(SENTINEL_STOP_AT, 10) <= SENTINEL_STOP_MAX_K, "R10 C2: absolute, under autocompact's low end minus the margin (204k)");
+  assert.equal(SENTINEL_STOP_AT, "140k", "R10 C2 (#13426): the sentinel rotates at ~140k");
+  assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "270k" }), /rotates at an absolute cap/, "the old compact-in-place 270k is refused");
+  assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "start+40k" }), /absolute/);
   assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
   const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
   assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
-  for (const stopAt of ["start+120k", "start+200k", "204k"]) {
-    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /compacts in place/.test(p)), stopAt);
+  for (const stopAt of ["start+120k", "start+200k", "205k", "100k"]) {
+    assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /rotates at an absolute cap/.test(p)), stopAt);
   }
   assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
   assert.equal(sentinelStopProblem({ role: "pr-shepherd", stopAt: "start+160k" }), null, "the shepherd keeps its own cap");
@@ -1664,8 +1689,8 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(rc, 0, text);
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
-  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+120k");
-  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")})`, "--account names the launching account (#11418 m2)");
+  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+100k", "#13310: --stop-at start+120k (~220k) is fitted under autocompact");
+  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
   assert.equal(run(noAsk, ["--grant", "x", "--grant-at", "2026-12-01 09:00Z"])[1].split("\n").find((l) => l.startsWith("ASK")), `ASK (Bryce's grant, 2026-12-01 09:00Z): "x"`, "a given time prints as given");
@@ -1743,7 +1768,7 @@ test("specFromIssue: OWNED leaves out the tests a Not owned line names (#11418 m
 
 // ── #11418 m2: the brief names the launching account; send/orchestrator route by --account ──
 test("renderBrief writes the spec's account into the MESSAGE line; send --account routes that account's newest block (#11418 m2)", () => {
-  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints)`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints; ${NO_PARENT})`);
   assert.equal(messageTarget(""), MESSAGE_TARGET, "no account: the bare route");
   assert.equal(messageTarget("x y`"), MESSAGE_TARGET, "a key that is not a plain token is never written into a command");
   const j = JSON.parse(read("tests/data/fleet-roles.json"));
@@ -1990,4 +2015,65 @@ test("#13184 D2: a third CONTINUE PR launch on one PR is refused without a split
     assert.equal(lineOf(out, "SPLIT:"), "SPLIT: only the tests/ half (this PR's third or later launch: work only this part, then hand off)");
     assert.equal(run(KIND_SPECS.ISSUE)[0], 0, "an ISSUE is not counted");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #13310 (Bryce 2026-12-17 ~19:52Z, "Caps that fit the window"): each role's STOP AT fires at least marginK under
+// autocompact's low end; render writes the fitted cap, lint advises on a hand-written one past it.
+test("#13310: per-role caps fit the window; render fits an over-window stopAt, a sentinel keeps its own, lint advises", () => {
+  const ctx = contextCaps();
+  assert.ok(ctx && ctx.autocompactK && ctx.marginK, "fleet-roles.json carries a context block");
+  const ceiling = ctx.autocompactK - ctx.marginK;
+  for (const [role, cap] of Object.entries(ctx.caps)) {
+    if (cap == null || role === "sentinel") continue;
+    assert.ok(stopAtK(cap, ctx.firstTurnK[role]) <= ceiling, `${role} cap ${cap} fits under ${ceiling}k`);
+  }
+  assert.equal(ctx.caps.sentinel, SENTINEL_STOP_AT, "R10 C2: fleet-roles.json caps the sentinel where brief.mjs does");
+  assert.ok(stopAtK(ctx.caps.sentinel, 0) <= ceiling, "the sentinel's absolute cap fires before autocompact (it rotates, R10 C2)");
+  assert.equal(stopAtK("start+150k", 100), 250);
+  assert.equal(stopAtK("204k", 100), 204);
+  assert.equal(stopAtK("later", 100), null);
+  assert.deepEqual(["worker", "shepherd", "sentinel", "sync", "planner"].map((r) => capRole({ role: r === "worker" ? "worker" : r === "shepherd" ? "pr-shepherd" : r === "sentinel" ? "pr-sentinel" : r })), ["worker", "shepherd", "sentinel", "sync", "planner"]);
+  assert.equal(capRole({ kind: "SYNC", role: "x" }), "sync");
+  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx).stopAt, ctx.caps.worker);
+  assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx).fitted, false, "a cap that fits stands");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx).stopAt, "190k");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
+  assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
+  assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
+  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
+  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+});
+
+// Retro R10 B6 (#13426): an orchestrator block with no `anchor:` left the successor's spawner unnamed; a block listing
+// 2 of the 4 routines hid two lapsed ones. `lint --block` refuses both before the block is posted.
+test("lint --block: refuses no anchor: and a partial triggers: list; `none` and a Codex block pass", () => {
+  const four = "trig_f, trig_l, trig_r1, trig_r2";
+  const anchored = (t) => block("session_new", "2026-12-18T01:00:00Z", t).replace("at: ", "anchor: session_anc (depth 1); backup session_bak\nat: ");
+  assert.deepEqual(lintBlockText(anchored(four)), []);
+  assert.deepEqual(lintBlockText(anchored("none")), [], "a successor's first block writes triggers: none");
+  assert.deepEqual(lintBlockText(block("session_new", "2026-12-18T01:00:00Z", four)), ["block 0: no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)"]);
+  assert.deepEqual(lintBlockText(anchored("trig_f, trig_l")), ["block 0: `triggers:` lists 2 id(s), not 4 (FULL, LIGHT, two REQUESTS; write `triggers: none` before they exist)"]);
+  assert.deepEqual(lintBlockText("no fence here"), ["no ```orchestrator block in the file"]);
+  assert.deepEqual(blockLint({ host: "codex", triggers: [] }, ""), [], "a Codex block (D-083) has no routines and no anchor");
+  const out = [];
+  assert.equal(main(["lint", "--block", "f"], { log: (l) => out.push(l), read: () => block("session_new", "2026-12-18T01:00:00Z", "trig_x") }), 1);
+  assert.equal(out.at(-1), "= brief lint-refused — 2 block problem(s)");
+  assert.equal(main(["lint", "--block", "f"], { log: () => {}, read: () => anchored(four) }), 0);
+  assert.equal(main(["lint", "--block"], { log: () => {} }), 2);
+});
+
+// Retro R10 B7: one routine count (routines.md: four), and reap says how many of the newest block's are armed.
+test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it only with --triggers", () => {
+  assert.equal(ROUTINE_TRIGGERS, 4);
+  const b = { triggers: ["trig_f", "trig_l", "trig_r1", "trig_r2"] };
+  assert.equal(routinesArmed(b, [{ id: "trig_f", enabled: true }, { id: "trig_l" }, { id: "trig_r1", enabled: false }, { id: "trig_x" }]).k, 2);
+  assert.equal(routinesArmed(b, b.triggers.map((id) => ({ id }))).line, "= routines 4/4 armed (the newest block's ids on the enabled list_triggers page)");
+  assert.equal(routinesArmed(null, []), null);
+  assert.equal(routinesArmed(b, null), null);
+  const docs = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references/rotation.md"), "utf8");
+  const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
+  assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
+  assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
 });

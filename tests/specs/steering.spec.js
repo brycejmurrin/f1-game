@@ -435,19 +435,15 @@ test.describe("Apex 26 — steering", () => {
   test("racing-line assist off by default", async ({ page }) => {
     await startLiveRace(page);
     /* ESTABLISH THE DEFAULT, do not assume it. On a worker-scoped page an
-       earlier test's setRaceLine() is still in the store, so "the store is
-       empty" stopped being true the moment this file started sharing a boot.
-       Assert the two halves separately and honestly:
-         1. with the key GONE (forgetStored drops it AND GameStore's cached
-            copy - a bare removeItem leaves the game answering from memory)
-            the stored default really is 0; and
-         2. the LIVE assist is 0, which is what the physics below depends on.
+       earlier test's setRaceLine() is still in the store, so drop the key
+       (forgetStored clears it AND GameStore's cached copy) before asserting.
+       Reading the key back proved nothing: GameStore.store.get("raceLine", 0)
+       answers with the caller's own 0 when the key is gone (#13158 m5). What
+       the physics below depends on is the LIVE assist, read from the sim.
        game.js keeps applySteerTuning in its own closure, so the only way to
        push a store value into the running sim is the slider's own handler,
        which is what setRaceLine is. */
     await forgetStored(page, ["raceLine"]);
-    const storedDefault = await page.evaluate(() => GameStore.store.get("raceLine", 0));
-    expect(storedDefault).toBe(0);
     await setRaceLine(page, 0);
     await page.evaluate(() => window.__apex.setPhysics({ roadFollow: 0 }));
     const assist = await page.evaluate(() => window.__apex.tuning().raceLineAssist);

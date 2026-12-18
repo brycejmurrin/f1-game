@@ -5,8 +5,11 @@ description: "Use when poking the live game in Chrome DevTools: __apex, console,
 
 # Probing the live game with the Chrome MCP
 
-**chrome-devtools** is the live-poking MCP: the working tree, canvas visible, WebGPU flags
-from `tools/lib/webgpu-chrome-args.cjs`. Claude Code attaches its tools as
+**chrome-devtools** is the live-poking MCP: the working tree, canvas visible. The
+isolated launch leaves SwiftShader WebGPU pins off so a race screenshot paints
+through GLX; `APEX_CDT_WEBGPU=1` adds `tools/lib/webgpu-chrome-args.cjs` (and
+`mcp-cli probe --backend webgpu` / `--tlx-webgpu` set it). traps-chrome.md.
+Claude Code attaches its tools as
 `mcp__chrome-devtools__<tool>` (e.g. `mcp__chrome-devtools__evaluate_script`); the probe-mcp.py CLI and the apex
 docs call them `chrome_<tool>` (`chrome_click` = `click`). `tools/mcp/probe-mcp.py` is a CLI (not
 MCP-attached since 2026-09) whose `chrome-start` daemon keeps ONE Chromium alive across `call`s.
