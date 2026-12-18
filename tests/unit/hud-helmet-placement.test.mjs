@@ -47,6 +47,26 @@ test("touch helmet ENERGY stays in the cluster grid beside the gear (never ancho
     "only automatic TYRES drop the shipped translate; manual offsets remain intact");
 });
 
+test("touch rel and announce keep the 10 CSS px painted floor when --hud-z-top caps the band (helmet all-on, 852×393)", () => {
+  const src = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const optStart = src.indexOf("#hud-rel, #hud-strat, #hud-inputs");
+  const microFloor = src.indexOf("--fs-micro: max(var(--fs-hud-micro)");
+  const relHudZ = src.indexOf("--hud-z: var(--hud-z-top", optStart);
+  assert.ok(optStart >= 0 && relHudZ > optStart && relHudZ < microFloor,
+    "RELATIVE / STRATEGY / INPUTS publish --hud-z before the --fs-micro floor reads it");
+  assert.equal(decl(rules, "#announce", "font-size"), "var(--fs-3)", "main #announce card still uses the token");
+  assert.equal(
+    decl(rules, "#announce", "--fs-3"),
+    "max(var(--fs-hud-3), calc(var(--fs-hud-3) / 1.6 / var(--hud-z, 1)))",
+    "announce body carries an --fs-3 floor beside micro",
+  );
+  const paintedMicro = (fs, z) => Math.max(fs, fs / 1.4 / z) * z;
+  const painted3 = (fs, z) => Math.max(fs, fs / 1.6 / z) * z;
+  const zCap = 0.49;
+  assert.ok(paintedMicro(14, zCap) >= 9.99, `rel micro paints ${paintedMicro(14, zCap).toFixed(2)}px at z=${zCap}`);
+  assert.ok(painted3(16, zCap) >= 9.99, `announce fs-3 paints ${painted3(16, zCap).toFixed(2)}px at z=${zCap}`);
+});
+
 test("portrait helmet touch hides the PLAN row when it would crowd GEAR/SPEED", () => {
   const src = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.match(src,

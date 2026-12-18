@@ -14,6 +14,11 @@ Fragment: `ratchets.d/cursor--ship-pr-session-status-13041.json`.
 `(tree) assertPins` 8818 → **8820** (+2). Deliberate raise past the absorb: two `assert.match` pins on `file.excluded` for time-trial and LEARN medals in `#5992` settings-export coverage.
 `(tree) assertPinsAll` 11439 → **11441** (+2). Deliberate raise past the absorb: same `#13355` excluded-text assertions in `settings-export.test.mjs`.
 Fragment: `ratchets.d/cursor--settings-export-excluded-13355.json`.
+## 2026-12-17 — PR #<n> (cursor/helmet-hud-readable-floor-13147): #13147 helmet all-on rel and announce readable floor
+
+`css/hud.css codeLines` 2377 → **2378** (+1). Deliberate raise past the absorb: optional readouts join the top zoom band before `--fs-micro` floors, and `#announce` gains an `--fs-3` painted-size floor for capped `--hud-z-top`.
+`css/hud.css lines` 2667 → **2669** (+2). Deliberate raise past the absorb: same #13147 helmet all-on readability fix in `css/hud.css`.
+Fragment: `ratchets.d/cursor--helmet-hud-readable-floor-13147.json`.
 ## 2026-12-17 — PR #13378 (cursor/apex-tools-dryrun-pointer-13035): issue #13035 apex-tools MCP contract tests
 
 `(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.
