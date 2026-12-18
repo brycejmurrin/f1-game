@@ -617,6 +617,9 @@ const NetRtc = (function () {
     };
   }
 
-  return { create, nostrCourier, EVENT_CRITICAL, EVENT_OUT_CAP, EVENT_TERMINAL };
+  return {
+    create, EVENT_CRITICAL, EVENT_OUT_CAP, EVENT_TERMINAL,
+    _test: Object.freeze({ nostrCourier }),
+  };
 })();
 Object.freeze(NetRtc);

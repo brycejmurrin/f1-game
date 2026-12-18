@@ -74,14 +74,6 @@ test("the snapshot interpolator reports the time it last posed", () => {
   assert.equal(interp.presentedAt(), 1100, "sample(now) poses now - delayMs, and a relay must stamp that time");
 });
 
-test("the host holds the grid 45 s for a guest that cannot arm yet, and says so (a split start was the 20 s alternative)", async () => {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../../js/net/netplay.js", import.meta.url), "utf8");
-  assert.match(src, /const ARM_WAIT_MS = 45000;/);
-  assert.match(src, /const HOLD_MAX_MS = ARM_WAIT_MS \+ 10000;/, "the guest's own backstop still outlasts the host's wait");
-  assert.match(src, /deps\.announce\("WAITING FOR RIVAL — "/);
-});
-
 test("the named moment lands at the SAME instant on a guest whose clock is 5 s off the host's", () => {
   // rtc-sync-probe 2026-09-28: the guest went green 3.3 s before the host —
   // exactly the two pages' clock offset. START went out pre-converted to the

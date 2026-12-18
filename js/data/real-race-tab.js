@@ -316,6 +316,7 @@ const DataRealRace = (function () {
 
     function pitDuelCard(script, slot, seats) {
       const card = el("section", "dh-livecard");
+      card.dataset.hubPart = "pit-duel";
       card.appendChild(el("h3", "dh-section", "PIT-STOP DUEL"));
       card.appendChild(el("p", "dh-live-sub", "Observed net gap change across two stops. A negative change means the first driver gained time; this does not isolate the cause."));
       const fields = el("div", "dh-pick-fields"), picks = [];
@@ -467,17 +468,14 @@ const DataRealRace = (function () {
       lapSession = script.sessionKey;
       const seats = seatsFor(script);
 
-      const watchCard = el("section", "dh-livecard");
-      watchCard.appendChild(el("h3", "dh-section", "WATCH THE REAL RACE"));
-      watchCard.appendChild(el("p", "dh-live-sub", "Follow any driver with the TV director, or choose your own camera. Highlights takes you straight to the race's key moments."));
-      const pickRow = el("div", "dh-pick-fields");
-      pickRow.appendChild(seatPicker(script, seats)); pickRow.appendChild(watchCameraPicker());
-      watchCard.appendChild(pickRow); watchCard.appendChild(replayRow(script, slot)); slot.appendChild(watchCard);
-      slot.appendChild(pitDuelCard(script, slot, seats));
-
       const driveCard = el("section", "dh-livecard");
+      driveCard.dataset.hubPart = "drive-race";
       driveCard.appendChild(el("h3", "dh-section", "DRIVE THIS RACE"));
       driveCard.appendChild(el("p", "dh-live-sub", "Take the selected driver's seat. Choose your distance; real stops and flags stay in proportion. Open RACE STORY below to start from a particular lap."));
+      driveAction = el("button", "dh-livebtn", "JUMP IN AS " + (seatCode || "—") + " · L" + startLap);
+      driveAction.type = "button"; driveAction.disabled = !seatCode;
+      driveAction.addEventListener("click", () => jumpIn(script, seatCode));
+      driveCard.appendChild(driveAction);
       // Distance controls belong to driving; WATCH always uses the real race clock.
       const pills = el("div", "dh-rounds");
       DISTANCES.forEach((f) => {
@@ -489,9 +487,18 @@ const DataRealRace = (function () {
         pills.appendChild(b);
       });
       driveCard.appendChild(pills);
-      driveAction = el("button", "dh-livebtn", "JUMP IN AS " + (seatCode || "—") + " · L" + startLap);
-      driveAction.type = "button"; driveAction.disabled = !seatCode;
-      driveAction.addEventListener("click", () => jumpIn(script, seatCode)); driveCard.appendChild(driveAction); slot.appendChild(driveCard);
+      slot.appendChild(driveCard);
+
+      const watchCard = el("section", "dh-livecard");
+      watchCard.dataset.hubPart = "watch-race";
+      watchCard.appendChild(el("h3", "dh-section", "WATCH THE REAL RACE"));
+      watchCard.appendChild(el("p", "dh-live-sub", "Follow any driver with the TV director, or choose your own camera. Highlights takes you straight to the race's key moments."));
+      watchCard.appendChild(replayRow(script, slot));
+      const pickRow = el("div", "dh-pick-fields");
+      pickRow.appendChild(seatPicker(script, seats)); pickRow.appendChild(watchCameraPicker());
+      watchCard.appendChild(pickRow);
+      slot.appendChild(watchCard);
+      slot.appendChild(pitDuelCard(script, slot, seats));
       const story = el("details"); story.appendChild(el("summary", "adv-more-btn", "RACE STORY · EVERY LAP, PASS & PIT STOP"));
       story.appendChild(lapList(script, slot)); slot.appendChild(story);
 
