@@ -1,5 +1,18 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
+
+`(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
+`(tree) assertPinsAll` 11460 → **11476** (+16). Deliberate raise past the absorb: the same three contract tests.
+`(tree) rawGameReads` unchanged: the `ship-pr` test's fake code file is `js/core/log.js`, not a raw `game.js` read.
+Fragments: `ratchets.d/claude--adopt-void-lease-13401.json`, `ratchets.d/claude--r10-fleet-trim.json`, `ratchets.d/claude--r10-fleet-trim-2.json`.
+
+## 2026-12-17 — PR #13378 (cursor/apex-tools-dryrun-pointer-13035): issue #13035 apex-tools MCP contract tests
+
+`(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same `#13035` apex-tools MCP tests.
+Fragment: `ratchets.d/cursor--apex-tools-dryrun-pointer-13035.json`.
+
 ## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
 
 `(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).

@@ -102,10 +102,11 @@ import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
-import { isArchived, fleetRole } from "./lib/roles.mjs";
+import { isArchived, fleetRole, trustedAuthor } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath, sessionKey, isSentinel, recordedSentinels, unlistedSentinel, readState } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { pausedRun } from "./ci-freeze.mjs";
 import { staleGate, parkedGate, lastTrainClose, openTrainCars, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP, listAll } from "./merge-gate.mjs";
 
@@ -183,6 +184,7 @@ export function decide(row) {
   }
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
+  if (row.ci === "paused") return { action: "WAIT", why: "ci.yml paused by ci-freeze (tip red or dispatch:ci-pause): not green, nothing to fix; ci-resume.yml re-runs it when the brake lifts" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
   if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
@@ -251,7 +253,9 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     // check-runs or runs leave it null: never RETRIGGER on what was not read.
     const credit = unread.checks || unread.runs ? null
       : ciVerdict(it.checkRuns || [], REQUIRED_CHECK, CI_APP, ciSuites(it.runs));
-    const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
+    // A run ci-freeze paused (#13305) failed only at its aggregator's paused step: `paused`, never a red to fix.
+    const paused = ci.state === "failure" && it.jobsRunId === ci.runId && pausedRun(it.jobs);
+    const failing = paused ? [] : [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const handoff = handoffLease(pr.body);
     const ownershipReadError = it.comments?.error;
     const adopted = ownershipReadError ? null : adopters(it.comments, pr.number).length;
@@ -265,7 +269,7 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ciColumn(ci),
+      ci: paused ? "paused" : ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
       fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
@@ -799,7 +803,7 @@ export function taps(rows) {
     const m = r.merge;
     if (m?.state !== "refused" || !m.rows?.length) continue;
     if (!m.rows.every((x) => x in TAP_ROWS)) continue;
-    if (["failure", "retried", "cancelled", "timed_out"].includes(r.ci) || (r.failing || []).length) continue;
+    if (["failure", "retried", "cancelled", "timed_out", "paused"].includes(r.ci) || (r.failing || []).length) continue;
     if (!/\bretest=/.test(m.description || "")) { cut.push({ number: r.number, rows: m.rows }); continue; }
     due.push({ number: r.number, title: r.title || "", needs: m.rows.map((x) => TAP_ROWS[x]), rows: m.rows, at: m.at || null });
   }
@@ -830,11 +834,14 @@ const ANY_ACK = /^\s*orchestrator-ack:/i;
  *  have an unmarked initial request. A bare ACK or unrelated comment cannot settle a marked request. An item whose
  *  request lives only in the label or the body (no comment but the orchestrator's) is settled by any
  *  `orchestrator-ack:` comment posted after the item was created: there is no ID or nonce to cite (#12072 row 5,
- *  #12065 printed `pending` after its 20:49Z ack). */
+ *  #12065 printed `pending` after its 20:49Z ack). An ack counts only from a Board login (#13119). */
 export function needsOrchRow(item, comments, now = Date.now()) {
   const list = [...(Array.isArray(comments) ? comments : [])]
     .sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0) || Number(a.id ?? 0) - Number(b.id ?? 0));
-  const citedIds = new Set(list.map((c) => ACK_COMMENT.exec(String(c.body || ""))?.[1]).filter(Boolean));
+  // Only a Board login's comment acks (#13119 m1), as orch-restore and brief read the bus; a comment with no
+  // login (fixtures, a pre-filtered page) stays trusted, per trustedAuthor.
+  const ackOf = (c) => (trustedAuthor(c?.user?.login) ? ACK_COMMENT.exec(String(c?.body || ""))?.[1] : undefined);
+  const citedIds = new Set(list.map(ackOf).filter(Boolean));
   const candidates = list.flatMap((c, index) => {
     const body = String(c.body || "");
     if (ORCH_COMMENT.test(body)) return [];
@@ -850,7 +857,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   }
   const settled = new Set();
   list.forEach((c, index) => {
-    const ref = ACK_COMMENT.exec(String(c.body || ""))?.[1];
+    const ref = ackOf(c);
     if (!ref) return;
     const exact = requests.find((r) => r.id === ref);
     const byNonce = exact ? [] : requests.filter((r) => r.nonce === ref);
@@ -859,7 +866,7 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   });
   const pending = requests.filter((r) => !settled.has(r.index));
   const labelAck = candidates.length ? null
-    : list.find((c) => ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
+    : list.find((c) => trustedAuthor(c?.user?.login) && ANY_ACK.test(String(c.body || "")) && !(Date.parse(c.created_at) < Date.parse(item.created_at || "")));
   const acked = requests.length > 0 ? !pending.length : Boolean(labelAck);
   const at = pending[0]?.at ?? requests.at(-1)?.at ?? item.created_at ?? null;
   const ageMin = (now - Date.parse(at || "")) / 60000;
@@ -929,6 +936,8 @@ function parseArgs(argv) {
   if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   if (out.taps && (out.brief || out.alarm || out.mergedSince)) return { error: "--taps is its own list; it takes --json and --pr only" };
+  // --state only names the live sentinel on the --sessions text lines; anywhere else it was silently dropped (#13119 m2).
+  if (out.state && (!out.sessions.length || out.json)) return { error: "--state names the sentinel for the --sessions text lines only; it needs --sessions and no --json" };
   if (out.coverage && (!out.sessions.length || out.json || out.brief || out.alarm || out.taps || out.mergedSince || out.only != null))
     return { error: "--coverage is its own list over every open PR; it needs --sessions (and takes --state) only" };
   return out;

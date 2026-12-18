@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, SH, MCP_JSON, rpc, callCli } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { saveOutputArtifact } from "../../tools/agent/output.mjs";
 
 test("apex-tools-mcp.mjs and shell entry exist", () => {
   assert.ok(fs.existsSync(MCP));
@@ -332,6 +333,21 @@ test("apex_pick_tests argv never contains --bg; includes --json", () => {
   assert.ok(!body.argv.includes("--bg"), body.argv);
 });
 
+test("apex_pick_tests and apex_select_specs refuse files outside the tree (#13046 m2)", () => {
+  for (const name of ["apex_pick_tests", "apex_select_specs"]) {
+    for (const files of [["../x"], ["js/../../x"], ["/etc/passwd"], ["a,b"]]) {
+      const r = callCli(name, { files, dryRun: true });
+      assert.equal(r.status, 1, `${name} ${JSON.stringify(files)}: ${r.stdout}${r.stderr}`);
+      const body = JSON.parse(r.stdout);
+      assert.equal(body.error, "bad_args", `${name} ${JSON.stringify(files)}`);
+      assert.equal(body.message, `${name}: files are repo-relative paths without commas`);
+    }
+  }
+  const ok = callCli("apex_pick_tests", { files: ["js/ui/hud.js"], dryRun: true });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(JSON.parse(ok.stdout).argv.includes("js/ui/hud.js"));
+});
+
 test("target=deploy on a tree tool is refused at the schema (the tree schemas no longer advertise target)", () => {
   const r = callCli("apex_pick_tests", { target: "deploy" });
   assert.equal(r.status, 1, r.stderr); // structured refuse → CLI exit 1
@@ -402,6 +418,46 @@ test("serve stdout is JSON-RPC only (no log lines)", () => {
   for (const line of r.stdout.split("\n").filter(Boolean)) {
     assert.doesNotThrow(() => JSON.parse(line), `non-JSON stdout: ${line.slice(0, 120)}`);
   }
+});
+
+test("output_read collection miss hints the /structuredContent envelope root", () => {
+  const { path: artifact } = saveOutputArtifact(
+    { structuredContent: { rows: [{ id: 0 }, { id: 1 }] } },
+    { root: ROOT, tool: "apex-tools-mcp-test", kind: "mcp" },
+  );
+  const r = callCli("apex_evidence", {
+    operation: "read",
+    artifact,
+    format: "collection",
+    pointer: "/rows",
+    limit: 20,
+  });
+  assert.equal(r.status, 1, r.stderr);
+  const body = JSON.parse(r.stdout);
+  assert.equal(body.ok, false);
+  assert.match(body.message, /structuredContent/);
+  assert.match(body.message, /\/structuredContent\/rows/);
+});
+
+test("apex_ui_diff dryRun refuses missing before/after inspection files", () => {
+  const r = callCli("apex_ui_diff", {
+    dryRun: true,
+    before: "scratch/no-such-before-inspection.json",
+    after: "scratch/no-such-after-inspection.json",
+  });
+  assert.equal(r.status, 1, r.stderr);
+  const body = JSON.parse(r.stdout);
+  assert.equal(body.ok, false);
+  assert.equal(body.dryRun, true);
+  assert.match(body.message, /before/);
+  assert.match(body.message, /no-such-before/);
+});
+
+test("apex_eval description names agent-view for vm:true and playwright-probe for the browser route", () => {
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  const description = listed.find((tool) => tool.name === "apex_eval").description;
+  assert.match(description, /Skill:\s*agent-view.*vm:\s*true/i);
+  assert.match(description, /playwright-probe.*browser/i);
 });
 
 test("published job status wait cap is 45 and profile does not advertise a working backend", () => {

@@ -1,4 +1,4 @@
-/* Apex 26 — DATA HUB WATCH & DRIVE tab. DataRealRace.create paints the lap board, the seat pick and JUMP IN / WATCH, and re-exports the script builder and the position cache. */
+/* Apex 26 — DATA HUB WATCH & DRIVE tab. DataRealRace.create paints the lap board, the seat pick and JUMP IN / WATCH. Script and cache APIs live on DataRealRaceScript and DataRealRaceFetch. */
 const DataRealRace = (function () {
   "use strict";
 
@@ -579,7 +579,6 @@ const DataRealRace = (function () {
              setWatchCamera: (camera) => { watchCamera = camera; return watchCamera; } };
   }
 
-  return { create, build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor, gridFor, lapBoard, raceBook, fmtLap, fetchRaw, forgetRaw, cached, remember,
-           pitDuel, traceDetails, fetchTraces, packTrace, traceGet, tracePut, SCRIPT_V, TRACE_V, TRACE_MAX, CACHE_KEY, CACHE_MAX };
+  return { create };
 })();
 Object.freeze(DataRealRace);
