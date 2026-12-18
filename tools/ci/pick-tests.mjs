@@ -64,6 +64,8 @@ export const ALWAYS_RULES = [
 export const SPECIFIC_RULES = [
   [/^tests\/unit\/render-final-contracts\.test\.mjs$/, ["tooling-fast"], "renderer ownership, post health, material detail and particle residency contracts"],
   [/^plugins\/f1-dev-tools\//, ["tooling-fast"], "F1 Dev Tools helpers and package routing — f1-dev-tools.test.mjs"],
+  [/^design-preview\/concept-bodies\/build-gallery\.mjs$/, ["tooling-fast"],
+   "concept-bodies gallery HTML generator (#13089); concept-bodies contracts in f1-dev-tools.test.mjs"],
   // ── renderer ────────────────────────────────────────────────────────────
   // NOT "visual" — tests/manual/tracks-visual.spec.js is PARKED. It has no
   // committed golden baselines and self-skips all 40 circuits, so the group

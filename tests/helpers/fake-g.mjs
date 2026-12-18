@@ -9,6 +9,8 @@
 // that writes a non-member throws too. Keep test-only recorders (a list of
 // announcements, caught cautions) in the test's own closure, not on the fake.
 import vm from "node:vm";
+import * as acorn from "acorn";
+import * as walk from "acorn-walk";
 import { scanDts } from "../../tools/check/check-gctx.mjs";
 import { absSrc } from "./abs-src.mjs";
 import { symbolSource, GAME_REL } from "./game-source.mjs";
@@ -97,4 +99,36 @@ export function netStubG(n = 2, local = 0, over = {}) {
     announce() {},
     ...over,
   });
+}
+
+/**
+ * The top-level keys of every `const G = { … }` object literal in `src` (at any
+ * depth) that `known` lacks, sorted and unique: the ghosts a hand-rolled fake
+ * carries (#13174). Computed keys, spreads, other names and non-literal inits
+ * (`const G = fakeG({…})`) are not read.
+ * @param {string} src  a test file's text
+ * @param {Set<string>} [known]  the member names (default: GameCtx's)
+ * @param {string} [file]  for the parse error
+ * @returns {string[]}
+ */
+export function ghostKeys(src, known = gameCtxMembers(), file = "<src>") {
+  let ast;
+  try {
+    ast = acorn.parse(src, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
+  } catch (e) {
+    throw new Error(`${file}: acorn could not parse it (${e.message}); the ghost scan must see every test file`);
+  }
+  const ghosts = new Set();
+  walk.full(ast, (n) => {
+    if (n.type !== "VariableDeclaration" || n.kind !== "const") return;
+    for (const d of n.declarations) {
+      if (d.id.type !== "Identifier" || d.id.name !== "G" || d.init?.type !== "ObjectExpression") continue;
+      for (const p of d.init.properties) {
+        if (p.type !== "Property" || p.computed) continue;
+        const k = p.key.type === "Identifier" ? p.key.name : String(p.key.value);
+        if (!known.has(k)) ghosts.add(k);
+      }
+    }
+  });
+  return [...ghosts].sort();
 }

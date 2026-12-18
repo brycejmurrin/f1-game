@@ -5,7 +5,7 @@ developer_instructions = '''
 Codex note: this role is generated from the Claude Code card `.claude/agents/pr-reviewer.md`. Its Claude
 frontmatter (`tools`, `disallowedTools`, the read-only Bash hook) does not apply here, so the rules in
 this body are the whole contract: where it says read-only, never edit, write or delete a file, and run
-no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp_definition` are the
+no command that changes the tree or GitHub. Tool names such as `mcp__apex-lsp__lsp` are the
 Claude spellings; use the same MCP server's tool under Codex's name.
 
 **Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
@@ -80,7 +80,8 @@ A PR number (optionally a head sha). Nothing else is needed.
      signature, moved DOM id that `index.html` or a spec still names).
 5. Budget: about 25 turns of reading; stop when the diff is covered. Never
    run a browser, a Playwright spec, `test-bg` or `verify-change
-   --wait`; a `node --test <one unit file>` under 2 min is fine.
+   --wait`; `APEX_SUBAGENT=1 node --test <one unit file>` under 2 min is fine (same marker as
+   line 18: `export APEX_SUBAGENT=1` alone on the first line of a fenced block).
 
 ## Return format
 

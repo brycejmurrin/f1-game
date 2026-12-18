@@ -147,7 +147,7 @@ function simCareerRound() {
 // not quote that text (quoting it moves the slice and invents a hook called
 // `for`).
 // READ-ONLY hooks never force it (#6488: menuPrep pollers in a picker tap's settle froze 0.5-1 s, replacing the stepped build). Every hook documented read-only belongs here (#7147).
-const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "bootMarks", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle", "curtain"]);
+const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "bootMarks", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle", "lazyIdle", "curtain"]);
 function lazyTrackEnsure(o) {
   for (const k of Object.keys(o)) {
     const fn = o[k];
@@ -2049,6 +2049,12 @@ const api = {
   survey(opts) { return agentView.survey(opts); },
 
   rollout(opts) { return agentView.rollout(opts); },
+
+  // Read-only: true when no lazy-bundle load is in flight and no idle prefetch is queued.
+  lazyIdle() {
+    const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
+    return !!(lb && lb.idle && lb.idle());
+  },
 
   // play: the def() registry rows (js/agent/apex-play.js), merged at call time because gen-agent-index evaluates
   // agentview.js's agentHelp() literal statically and cannot fold a call.

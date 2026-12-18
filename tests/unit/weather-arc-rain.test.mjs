@@ -12,10 +12,10 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const STORM = 0.72;   // component-fixture contract; real game coverage below
 
 function boot() {
   const rng = makeRng(0x7a1e);
@@ -34,11 +34,12 @@ function boot() {
   ctx.GameAudio = { startRain() { audio.on = true; audio.starts = (audio.starts || 0) + 1; }, stopRain() { audio.on = false; audio.stops = (audio.stops || 0) + 1; } };
   let wa = null;
   const wetness = () => wa.wetness ? wa.wetness() : TM.wetness(G.raceWeather, wa && wa.arc);   // game.js trackWetness (guarded below); the fallback is the pre-2026-10-14 lerp
-  const G = {
+  const G = fakeG({
     raceWeather: "dry", soundOn: true, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
-    isRaining: () => wetness() >= STORM,
-  };
+    // slots the cases seat as they go: declared on GameCtx, so the closed fake takes them
+    frame: undefined, netPlay: undefined, player: undefined, raceT: undefined, state: undefined,
+  });
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const eye = [0, 1.2, 0];
   // One frame: the physics tick, then game.js render's rain gate, update, draw.
@@ -509,12 +510,12 @@ function bootSegs(opts = {}) {
   vm.runInContext(src.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/weather-arc.js") });
   ctx.Particles.init({ drawParticles() {} });
   ctx.GameAudio = { startRain() {}, stopRain() {} };
-  const G = {
+  const G = fakeG({
     raceWeather: "dry", soundOn: false, track: { total: 5800 }, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, state: "race", raceT: 0,
-    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => false,
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
     netPlay: { active: () => false }, player: { s: 1000, x: 0 },
-  };
+  });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   return { ctx, G, wa };
 }

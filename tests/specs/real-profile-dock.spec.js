@@ -81,12 +81,16 @@ for (const [win, geo] of [["standalone", GEO], ["portrait", PORTRAIT]]) for (con
       await expect(page.locator("#thumb-trainer")).toBeVisible({ timeout: BOOT_MS });
       await page.waitForFunction(() => document.getElementById("thumb-trainer").dataset.fit, null, { polling: 100, timeout: BOOT_MS });
       for (const phase of ["idle", "after a run", "pedal explorer"]) {
+        const seq0 = await page.evaluate(() => +document.getElementById("thumb-trainer").dataset.fitSeq || 0);
         if (phase === "pedal explorer") await page.locator("#tt-view").click();
         if (phase === "after a run") await page.evaluate(() => {   // the longest text a finished run writes: two tips and the score
           document.getElementById("tt-cue").textContent = "Arrow late by 230 ms. Start it while you're still braking. Brake and arrow together for 0.21 s, target 0.62 s. Keep a little brake on as the arrow winds on.";
           document.getElementById("tt-score").textContent = "Match 64% · arrow 71% · brake 58% · gas 63% · best 82%";
         });
-        await page.waitForTimeout(250);
+        // Ask for a refit (the trainer's resize listener queues place()) and wait for the stamp place() bumps at its
+        // end (#13137): the measure below reads a finished layout, not a sleep's guess.
+        await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+        await page.waitForFunction((s) => +document.getElementById("thumb-trainer").dataset.fitSeq > s, seq0, { polling: 50, timeout: 10_000 });
         const g = await page.evaluate(trainerFitInPage);
         const tag = `${win} ${profile} ${phase} (fit ${g.fit}):`;
         expect(g.vignette, `${tag} the race vignette is off over the drill`).toBe("none");

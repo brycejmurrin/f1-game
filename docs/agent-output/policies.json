@@ -716,6 +716,11 @@
       "presentation": "shared-levels",
       "preserve": "Advisory is not blocking; fixed coverage is not selected execution"
     },
+    "tools/ci/ci-freeze.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "GITHUB_OUTPUT verdict=/reason= lines; resume receipt per PR; exits 0 (decide) or 0/1 (resume)"
+    },
     "tools/ci/ci-pr-base.sh": {
       "action": "protocol-only",
       "presentation": "native",
@@ -775,6 +780,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Missing coverage failure and actual inputs; generated HTML is artifact"
+    },
+    "tools/ci/ctx-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Measured first-turn total; per-part rows are estimates at the session's chars/token"
     },
     "tools/ci/cursor-agents.mjs": {
       "action": "keep-native",
