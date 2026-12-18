@@ -723,6 +723,17 @@ export const continueFetch = (s) => (s?.kind === "CONTINUE PR" && s.branch
 
 export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
   `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** Retro R10 A1 (#13426): the one command that adopts a PR. It writes the lease, then posts the adoption comment
+ *  (`adoptLine`) itself, so a brief never tells a worker to hand-post it (#13048: the hand post went out with no lease,
+ *  then the lease write was classifier-denied). A SYNC worker adopts through sync-step (references/sync-worker.md). */
+export const adoptCommand = (n) => `node tools/ci/gh-body.mjs --adopt --pr ${n} --lease 4h`;
+export const syncAdoptCommand = (n) => `node tools/ci/sync-step.mjs --pr ${n} --adopt`;
+/** The brief's `ADOPT:` line for a CONTINUE PR or SYNC spec. Pure. */
+export function adoptBriefLine(s) {
+  const head = /^[0-9a-f]{7,40}$/i.test(String(s.head || "")) ? String(s.head).slice(0, 7) : null;
+  const cmd = s.kind === "SYNC" ? syncAdoptCommand(s.number) : adoptCommand(s.number);
+  return `ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, run \`${cmd}\` (off Claude add \`--owner <host>:<id>\`): it writes your lease, then posts the \`${adoptLine(s.number, "<owner>", head || "<head sha7>")}\` comment itself; never hand-post that comment${head ? `; a head other than ${head} means the PR moved: re-read it with \`node tools/ci/pr-line.mjs ${s.number}\`` : ""}`;
+}
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
@@ -780,7 +791,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(s.grant ? [`ASK (Bryce's grant, ${s.grant.at}): "${s.grant.words}"`] : []),
     `TASK: ${s.task}${isHunter(s) && !String(s.task).includes(DUP_SEARCH_RULE) ? ` Owner check: ${DUP_SEARCH_RULE}.` : ""}`,
     ...(countFirst(s) ? [countFirstLine(s)] : []),
-    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [adoptBriefLine(s)] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
     ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
@@ -833,7 +844,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
+    `ADOPT: run \`${syncAdoptCommand(number)}\` (it posts the adoption and writes your lease unless the newest adoption is already yours; never hand-post it); then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
   ].join("\n") };
 }
 

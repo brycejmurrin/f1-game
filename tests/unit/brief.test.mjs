@@ -968,10 +968,14 @@ test("B2: the CONTINUE brief prints the adoption line, and ADOPT_RE reads its PR
   const b = renderBrief({ ...CONT, head: "bf258191deadbeef" });
   const adopt = lineOf(b, "ADOPT:");
   assert.ok(adopt, "a CONTINUE PR brief carries an ADOPT: line");
+  // Retro R10 A1 (#13426): the line names the one adopt command and never tells the worker to hand-post the comment.
+  assert.ok(adopt.includes("`node tools/ci/gh-body.mjs --adopt --pr 8526 --lease 4h`"), adopt);
+  assert.ok(!/post exactly/.test(adopt), adopt);
   const shown = /`(adopts PR [^`]+)`/.exec(adopt)[1];
-  assert.equal(shown, "adopts PR #8526 — <host>:<your session id> head bf25819");
-  const m = ADOPT_RE.exec(shown.replace("<host>:<your session id>", "cloud:session_01X"));
+  assert.equal(shown, "adopts PR #8526 — <owner> head bf25819");
+  const m = ADOPT_RE.exec(shown.replace("<owner>", "cloud:session_01X"));
   assert.deepEqual([m[1], m[2]], ["8526", "cloud:session_01X"]);
+  assert.ok(adopt.includes("node tools/ci/pr-line.mjs 8526"), "a spec head: a moved head is re-read");
   assert.equal(lineOf(renderBrief(CONT), "ADOPT:").includes("head <head sha7>"), true, "no head in the spec: a placeholder");
   assert.equal(lineOf(renderBrief({ ...CONT, kind: "ISSUE" }), "ADOPT:"), undefined, "only a CONTINUE PR adopts");
   assert.deepEqual(lintBrief(b), [], "the rendered brief lints clean");
@@ -1172,7 +1176,8 @@ test("render SYNC: steward line, ADOPT, STANDING and ESCALATE lines; sync-worker
   const { brief, launch } = splitLaunch(renderBrief(SYNC_SPEC));
   assert.equal(brief.split("\n")[1], `SYNC 9336 for the orchestrator (${ORCH_ADDRESS}). ${STEWARD_LINE}`);
   const adopt = lineOf(brief, "ADOPT:");
-  assert.equal(ADOPT_RE.exec(/`([^`]+)`/.exec(adopt)[1]) != null, true, "the adoption line is the shape ADOPT_RE reads");
+  assert.ok(adopt.includes("`node tools/ci/sync-step.mjs --pr 9336 --adopt`") && !/post exactly/.test(adopt), adopt);
+  assert.equal(ADOPT_RE.exec(/`(adopts PR [^`]+)`/.exec(adopt)[1].replace("<owner>", "cloud:s1")) != null, true, "the adoption line is the shape ADOPT_RE reads");
   assert.equal(lineOf(brief, "STANDING:"), STANDING_LINE);
   assert.deepEqual(missing(STANDING_LINE, ["SYNC #<n>", "references/sync-worker.md"]), []);
   assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["opus: only for a hand-written conflict"]), []);
@@ -1203,11 +1208,11 @@ test("dup SYNC: any live sync worker is found by its tag, whatever PR it started
   assert.equal(runSync(["dup", "--sync", "x"])[0], 2);
 });
 
-test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>`; the ADOPT line is ADOPT_RE's shape", () => {
+test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>`; the ADOPT line names sync-step --adopt", () => {
   const m = syncMessage({ number: 9336, head: "abcdef1234", verdict: "conflict", branch: "claude/x" });
   const [first, second] = m.text.split("\n");
   assert.equal(first, "SYNC #9336 — head abcdef1 · needs-sync conflict · branch claude/x");
-  assert.ok(ADOPT_RE.exec(/`([^`]+)`/.exec(second)[1]), second);
+  assert.ok(second.includes("`node tools/ci/sync-step.mjs --pr 9336 --adopt`") && !/post exactly/.test(second), second);
   assert.deepEqual(missing(second, ["UNOWNED #9336 <head7>", "HANDBACK #9336 <why>"]), []);
   for (const v of SYNC_VERDICTS) assert.ok(syncMessage({ number: 1, head: "abcdef1", verdict: v }).text, v);
   const errs = [...["tip-red", "no", undefined].map((v) => [syncMessage({ number: 1, head: "abcdef1", verdict: v }).error, "--verdict"]),
