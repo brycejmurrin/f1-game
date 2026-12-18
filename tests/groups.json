@@ -1091,6 +1091,8 @@
     "// clamped out of localStorage before they reach a CSS custom property, where",
     "// a NaN is not an error but a silently dropped declaration.",
     "tests/unit/loading-card.test.mjs",
+    "// #13406: the loading cover is opaque over the menu (wait plates solid; the flyby hides in-flow screens).",
+    "tests/unit/loading-cover-opaque.test.mjs",
     "tests/unit/loading-screen-busy.test.mjs",
     "tests/unit/loading-screen-pack-gate.test.mjs",
     "// The garage -> flyby hand-off sweep: fires once, after the garage only, in the team colour.",
