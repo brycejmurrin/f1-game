@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/stewards-report-13575-c457): stewards report #13575
+
+`(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
+`(tree) vmSrcLoads` 592 → **593** (+1). Deliberate raise past the absorb: one new `vm.runInContext` load of `stewards-report.js` in a results-sheet harness.
+`css/overlays.css lines` 2056 → **2059** (+3). Deliberate raise past the absorb: stewards list row styles on the results sheet (#13575).
+`(tree) cssClasses` 673 → **675** (+2). Deliberate raise past the absorb: `res-stewards-list` and `res-stewards-row`.
+Fragment: `ratchets.d/cursor--stewards-report-13575-c457.json`.
+
 ## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
 
 `(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).

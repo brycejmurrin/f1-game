@@ -117,7 +117,8 @@ window.ScreenRegions = (function () {
     story: part('[data-results-part="story"]', "Race story"), podium: part('[data-results-part="podium"]', "Podium"),
     finishers: part('[data-ranking="race"]', "Classification"), ...rankings,
     leaderboard: part('[data-ranking="laps"]', "Lap leaderboard"), stints: part(".res-stints", "Tyre stints"),
-    incidents: part("#res-incidents", "Incidents"), settlement: part(".res-settle", "Career settlement"),
+    stewards: part("#res-stewards", "Stewards report"), incidents: part("#res-incidents", "Incidents (legacy)"),
+    settlement: part(".res-settle", "Career settlement"),
     menu: part("#res-menu", "Menu"), next: part("#res-next", "Continue"),
   });
   const hubPages = {};
