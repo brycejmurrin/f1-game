@@ -38,7 +38,7 @@ function descendants(node) {
   return [node, ...node.children.flatMap(descendants)];
 }
 
-function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copyOk = true } = {}) {
+function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copyOk = true, race = false, roster = null } = {}) {
   const byId = {
     nogl: element("div", "nogl"),
     loading: element("div", "loading"),
@@ -54,6 +54,7 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
     getElementById: (id) => byId[id] || null,
     addEventListener() {},
   };
+  if (race) document.body = { dataset: { race: "1" } };
   const win = { addEventListener() {}, name: windowName };
   const location = { reloads: 0, reload() { this.reloads++; } };
   const mapStore = (m) => m && makeStorage(m);
@@ -67,6 +68,9 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
     window: win,
   });
   if (survey) ctx.SurveyHud = survey;
+  if (roster) ctx.ApexRoster = roster;
+  const timers = [];
+  if (race) { ctx.setTimeout = (fn, ms) => { timers.push(ms); return timers.length; }; ctx.clearTimeout = () => {}; }
   seedLog(ctx);
   seedClipboard(ctx);
   const copied = [];
@@ -75,7 +79,7 @@ function bootPicker({ windowName = "", ls = null, ss = null, survey = null, copy
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
   vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   const G = vm.runInContext("RendererPicker", ctx);
-  return { G, byId, hud, overlay, dataDialog, helpDialog, document, win, location, copied };
+  return { G, byId, hud, overlay, dataDialog, helpDialog, document, win, location, copied, timers };
 }
 
 function dataHubButton(panel) {
@@ -312,4 +316,26 @@ test("DATA HUB success opens the hub and its dialog, then clears the status", as
   assert.equal(dataDialog.hidden, false);
   assert.equal(statusLine(h.byId.nogl).textContent, "");
   assert.equal(data.disabled, false);
+});
+
+test("in a race, tapping an unavailable WEBGPU flashes UNAVAILABLE without arming the reload prompt (#13501 m1)", () => {
+  // Files present, no navigator.gpu: WebGPU is unavailable for the device alone.
+  const h = bootPicker({ race: true, roster: { DEFERRED: { three: ["x.js"], webgpu: ["y.js"] } } });
+  const rb = element("button", "pm-renderer");
+  rb.dataset = {};
+  rb.classList = { add() {}, remove() {} };
+  assert.equal(h.G.applyBackend("webgpu", rb), false);
+  assert.equal(rb.dataset.armed, undefined, "no END THIS RACE prompt for a stop that cannot boot");
+  assert.equal(rb.textContent, "RENDERER: WEBGPU (UNAVAILABLE)");
+  assert.deepEqual(h.timers, [900], "only the UNAVAILABLE repaint timer, no arm expiry");
+  assert.equal(h.location.reloads, 0);
+  // An available stop in the same race still asks first.
+  assert.equal(h.G.applyBackend("webgl2", rb), false);
+  assert.equal(rb.dataset.armed, "1", "an available pick keeps the two-tap race guard");
+  assert.equal(rb.textContent, "RENDERER: END THIS RACE & RELOAD?");
+  // An unavailable tap after that drops the WEBGL2 confirm instead of leaving it armed.
+  assert.equal(h.G.applyBackend("webgpu", rb), false);
+  assert.equal(rb.dataset.armed, undefined, "an unavailable tap disarms an earlier pick's prompt");
+  assert.equal(rb.dataset.armedFor, undefined);
+  assert.equal(h.location.reloads, 0);
 });

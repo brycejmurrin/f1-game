@@ -179,8 +179,6 @@ const XrSession = (function () {
   function latchWebgl2(reason) {
     if (typeof ApexXR !== "undefined" && ApexXR.noteFallback) {
       try { ApexXR.noteFallback("webgpu", "webgl2", reason); } catch (_) { /* */ }
-    } else {
-      try { sessionStorage.setItem("apex26.xrFallback", "webgl2"); } catch (_) { /* */ }
     }
   }
 
@@ -303,8 +301,8 @@ const XrSession = (function () {
       try {
         await b.attachSession(session, { backend: _backend, preferWebgpu: preferGpu });
         if (_session !== session || generation !== _generation) {
-          // An async renderer attachment can finish after the end event.
-          if (!_session && typeof b.detachSession === "function") b.detachSession();
+          // Undo this session's layer only — not a newer presentation (tlx-xr matches session).
+          if (typeof b.detachSession === "function") b.detachSession(session);
           return null;
         }
       } catch (e) {

@@ -7616,7 +7616,7 @@ function render(dt) {
     camSlipSm = damp(camSlipSm, clamp(slipRaw, -1, 1), 10, dt);
     const viewSign = camId === "rear" || camId === "reverse" ? -1 : 1;
     const bodyLean = onboard && player ? (player.baRoll || 0) * 0.85 : 0;
-    const roll = CamTune.rollTarget(roadCamRoll, camSlipSm * viewSign, bodyLean, false);
+    const roll = CamTune.rollTarget(roadCamRoll, camSlipSm * viewSign, bodyLean, false) + (onboard ? GameCams.gazeRoll() : 0);   // + LOOK TO APEX head tilt (#13570)
     const lookingBack = typeof CamFeel !== "undefined" && CamFeel.lookingBackNow();
     feel.camRoll = damp(feel.camRoll, lookingBack ? -roll : roll, 7, dt);
   }

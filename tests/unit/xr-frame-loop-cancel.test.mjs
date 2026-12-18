@@ -130,6 +130,54 @@ test("X5: tap, cancel, re-tap while the first request hangs: no error flash, the
   assert.equal(ctx.XrUi._test.ensureButton().textContent, "ENTER VR");
 });
 
+test("#13505 m1: a stale attachSession detaches after end() then a newer session started", async () => {
+  const sessionA = fakeSession();
+  const sessionB = fakeSession();
+  let resolveAttachA;
+  let reqN = 0;
+  const calls = [];
+  const ctx = vm.createContext({
+    Math, JSON, Promise, Array, Object, Float32Array, Error, setTimeout, clearTimeout,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    navigator: {
+      xr: {
+        isSessionSupported: async () => true,
+        requestSession: async () => (++reqN === 1 ? sessionA : sessionB),
+      },
+    },
+    XRRigidTransform: function (p, o) { this.position = p; this.orientation = o; },
+    XrRig: { recenterOffsetFromPose: () => ({ position: {}, orientation: {} }) },
+    document: { createElement: () => ({ setAttribute() {}, addEventListener() {} }) },
+    ApexXR: { noteFallback() {} },
+  });
+  seedLog(ctx);
+  vm.runInContext(read("js/xr/xr-session.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/xr/xr-session.js") });
+  ctx.XrSession.seed(true);
+  ctx.XrSession.bind({
+    attachSession: async (s) => {
+      calls.push(["attach", s]);
+      if (s === sessionA) await new Promise((r) => { resolveAttachA = r; });
+    },
+    detachSession: (s) => { calls.push(["detach", s]); },
+  });
+  const startA = ctx.XrSession.start();
+  await new Promise((r) => setTimeout(r, 0));
+  await ctx.XrSession.end();
+  const startB = ctx.XrSession.start();
+  await new Promise((r) => setTimeout(r, 0));
+  resolveAttachA();
+  await startA;
+  await startB;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(ctx.XrSession.getSession(), sessionB);
+  const attachSessions = calls.filter((c) => c[0] === "attach").map((c) => c[1]);
+  assert.deepEqual(attachSessions, [sessionA, sessionB]);
+  const lastAttachAIdx = calls.findLastIndex((c) => c[0] === "attach" && c[1] === sessionA);
+  const staleDetachIdx = calls.findIndex((c, i) => i > lastAttachAIdx && c[0] === "detach" && c[1] === sessionA);
+  assert.ok(lastAttachAIdx >= 0 && staleDetachIdx > lastAttachAIdx, "detach follows the stale session A attach");
+});
+
 test("X1: pollInput passes the same options object to XrInput.mapFrame every frame", async () => {
   const session = fakeSession();
   const seen = [];

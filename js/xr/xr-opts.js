@@ -57,10 +57,11 @@ const XROpts = (function () {
   }
 
   function setXr(on) {
-    _xr = !!on;
-    rawSet(KEY_XR, _xr ? "1" : "0");
+    const val = !!on;
+    if (!rawSet(KEY_XR, val ? "1" : "0")) return false;
+    _xr = val;
     if (typeof ApexXR !== "undefined" && ApexXR.invalidate) ApexXR.invalidate();
-    return _xr;
+    return true;
   }
 
   function xrBackend() {
@@ -69,10 +70,11 @@ const XROpts = (function () {
   }
 
   function setXrBackend(v) {
-    _backend = (typeof XRPlan !== "undefined" ? XRPlan.normBackend(v) : (v === "webgpu" ? "webgpu" : "webgl2"));
-    rawSet(KEY_BACKEND, _backend);
+    const norm = (typeof XRPlan !== "undefined" ? XRPlan.normBackend(v) : (v === "webgpu" ? "webgpu" : "webgl2"));
+    if (!rawSet(KEY_BACKEND, norm)) return false;
+    _backend = norm;
     if (typeof ApexXR !== "undefined" && ApexXR.invalidate) ApexXR.invalidate();
-    return _backend;
+    return true;
   }
 
   // Live choice; read on every XR frame so imports and another tab take effect.
@@ -103,6 +105,16 @@ const XROpts = (function () {
     if (!_reloadHint) return;
     _reloadHint.textContent = msg;
     _reloadHint.hidden = false;
+  }
+
+  const SAVE_FAIL_HINT = "Could not save VR setting";
+
+  function onXrPrefWrite(ok) {
+    if (!ok) {
+      showHint(SAVE_FAIL_HINT);
+      return;
+    }
+    requestReload();
   }
 
   function capsVr() {
@@ -146,10 +158,7 @@ const XROpts = (function () {
     modeRow.row.title = "Arm VR mode: loads VR support at start-up and shows ENTER VR on a phone. On a renderer that cannot present to a headset, ENTER VR switches to THREE WebGL2 for that visit and reloads (never mid-race); your RENDERER pick comes back afterwards.";
     SettingRow.wire(modeRow.row, {
       read: () => (xr() ? "on" : "off"),
-      write: (v) => {
-        setXr(v === "on");
-        requestReload();
-      },
+      write: (v) => { onXrPrefWrite(setXr(v === "on")); },
     });
     wrap.appendChild(modeRow.row);
 
@@ -160,10 +169,7 @@ const XROpts = (function () {
     backendRow.row.title = "VR presents through WebGL2 (THREE WebGL2) either way: a WebGPU headset session is not wired yet, so WEBGPU is kept as a preference only. Reload to apply.";
     SettingRow.wire(backendRow.row, {
       read: () => xrBackend(),
-      write: (v) => {
-        setXrBackend(v);
-        requestReload();
-      },
+      write: (v) => { onXrPrefWrite(setXrBackend(v)); },
     });
     wrap.appendChild(backendRow.row);
 
@@ -204,7 +210,9 @@ const XROpts = (function () {
   // unit tests reach them through _test (#11790 B3; key set pinned in xr-opts.test).
   return {
     xrInput, xr, xrBackend, onCaps,
-    _test: Object.freeze({ setXrInput, setXr, setXrBackend, initUI, capsVr }),
+    _test: Object.freeze({
+      setXrInput, setXr, setXrBackend, initUI, capsVr, onXrPrefWrite, showHint, requestReload,
+    }),
   };
 })();
 Object.freeze(XROpts);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @doc Land stall watchdog: land PR unmoved > 60 min or parked with no train open, idle train, land.yml job queued > 10 min.
+ * @doc Land stall watchdog: unmoved, parked, conflicted, red-folded or long-unboarded land PRs; idle train; queued jobs.
  * @section runner
  * @skill steward
  *
@@ -42,6 +42,17 @@
  *                                       voided it) and no session works it (ownerWorking): config-carry.mjs's verdict and
  *                                       who acts (orchestrator: carry routine; Bryce: tap (protected); owner or
  *                                       CONTINUE PR: re-read) (#9444 row 1).
+ *   CONFLICT-STALL #<n> <age>: … → <act>   a ready `land` PR (no `hold`, not a car of an open train) whose
+ *                                       mergeable_state is `dirty` and whose newest `gate` (land.yml stops re-gating a
+ *                                       conflicting PR, so it dates the conflict; none: updated_at) is older than
+ *                                       CONFLICT_STALL_MIN. D-090 auto-sync cures only mechanical conflicts; past this
+ *                                       one needs a hand (#12729 R2). It replaces that PR's LAND-STALL line, and a
+ *                                       younger conflict prints nothing (auto-sync's window).
+ *   RED-FOLD #<n> <k>: … → <act>        a ready `land` PR that rode RED_FOLD_MIN or more red trains (pastTrains outcome
+ *                                       `red`, any head) among the recent pulls (#12729 R3): the car may be the culprit.
+ *   LAND-AGE #<n> <age>: …              a ready `land` PR not riding an open train whose oldest `gate` status on this
+ *                                       head is older than LAND_AGE_MIN (boarding p90 4.1 h, max 9.2 h: #13080 R8). A
+ *                                       push restarts the clock (a new head boards afresh); a CONFLICT-STALL PR gets none.
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
  *   TIP-RED <workflow> run <id> <age>: … → <act>   an open `tip-red:` bulletin on the Board (#1780: tip-alarm.mjs for a
  *                                       red Pages or nightly run, merge-train.mjs when a train's base run confirms its
@@ -70,7 +81,7 @@ import { DEPLOY, REPO } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord, refusedRows } from "./lib/merge-status.mjs";
-import { trainManifest } from "./merge-train.mjs";
+import { trainManifest, pastTrains } from "./merge-train.mjs";
 import { judge, gateVoidsConfig, lineFor } from "./config-carry.mjs";
 import { listAll } from "./merge-gate.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
@@ -85,6 +96,13 @@ export const QUEUE_MIN = 10;
 export const PARK_IDLE_MIN = 45;
 /** Minutes a land PR may sit in the newest train's dropped list before land-stall prints EXCLUDED. */
 export const EXCLUDE_MIN = 30;
+/** Minutes a land PR may sit conflicted (mergeable_state `dirty`) before CONFLICT-STALL (#12729 R2): past D-090's
+ *  auto-sync of mechanical conflicts, which runs inside the hour. */
+export const CONFLICT_STALL_MIN = 120;
+/** Red trains a PR may ride before RED-FOLD (#12729 R3). */
+export const RED_FOLD_MIN = 2;
+/** Minutes a land PR may wait unboarded on one head before LAND-AGE (#13080 R8: boarding p90 4.1 h, max 9.2 h). */
+export const LAND_AGE_MIN = 360;
 const TRAIN = "train/";
 const isTrain = (p) => String(p?.head?.ref || "").startsWith(TRAIN);
 /** Recent pulls of any state, newest first: the latest train/ PRs (opened, closed).
@@ -152,6 +170,22 @@ function gateRun(statuses, keep) {
   for (const s of g) { if (!keep(s)) break; run.push(s); }
   return run;
 }
+/** Minutes since the OLDEST `gate` status on this head (land.yml posts one when `land` is added; a push starts a new
+ *  head's list), else null. A full page (100) gives its oldest row: an under-count, never a false alarm. Pure. */
+export function landAgeMinutes(statuses, now = Date.now()) {
+  const t = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate").map((s) => Date.parse(s.created_at || "")).filter(Number.isFinite);
+  return t.length ? (now - Math.min(...t)) / 60000 : null;
+}
+
+/** Map PR number → the red trains it rode ([train number], oldest first) among closed train rows (pastTrains). Pure. */
+export function redRides(recent = []) {
+  const out = new Map();
+  for (const t of pastTrains(recent).filter((x) => x.outcome === "red").sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed))) {
+    for (const c of t.cars) out.set(c.pr, [...(out.get(c.pr) || []), t.number]);
+  }
+  return out;
+}
+
 const runSince = (run) => run.length ? Date.parse(run.at(-1).created_at || "") : NaN;
 
 /** A gate that leaves the car ready to board: passed, parked for the next train, or refused on `retest` alone (the
@@ -270,7 +304,7 @@ export function codexSilent(hb, now = Date.now()) {
  * The stalls from collected facts. Pure.
  * @param {{ open: object[], statuses?: Record<number, object[]>, mergeable?: Record<number, string>, deployTip?: string|null, recentTrains?: object[], landJobs?: Array<{ runId: number, job: object }>, now?: number }} f
  *   open = the open pulls into the deploy branch (list rows); statuses = head statuses page per PR number;
- *   mergeable = mergeable_state per PR number (read for passed, unarmed gates); deployTip = the deploy branch's sha;
+ *   mergeable = mergeable_state per PR number (read for passed, unarmed gates and land PRs outside a train); deployTip = the deploy branch's sha;
  *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
  * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
  */
@@ -296,6 +330,13 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     }
     // A car of an open train: the train measures it; its own `gate` text is read by nothing until the train closes.
     if (boarded.has(pr.number)) continue;
+    // #12729 R2: a conflict holds the gate still (land.yml skips a conflicting PR), so the gate's age dates it.
+    if (mergeable[pr.number] === "dirty") {
+      const cm = minsSince(ms.at || pr.updated_at, now);
+      if (cm > CONFLICT_STALL_MIN) out.push({ kind: "conflict", line: `CONFLICT-STALL #${pr.number} ${ageWord(cm)}: mergeable dirty, merge gate ${ms.state === "none" ? "none posted" : mergeLabel(ms, now)}; past auto-sync's window — ${String(pr.title || "").slice(0, 50)}`,
+        act: `owner or CONTINUE PR #${pr.number}: sync-pr.mjs and resolve the conflict by hand` });
+      continue;
+    }
     const idle = staleGate(ms, { openTrains, trainClosedAt, now });
     if (idle != null) {
       out.push({ kind: "stale-gate", line: `STALE-GATE #${pr.number} parked ${ageWord(idle)}: merge gate ${mergeLabel(ms, now)} says a train is in flight, but none has been open for ${ageWord(idle)}; nothing measures this PR until land.yml re-gates it — ${String(pr.title || "").slice(0, 50)}` });
@@ -350,6 +391,19 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     const d = configVoid[p.number], m = configWaitMinutes(statuses[p.number], now);
     out.push({ kind: "config-void", line: `CONFIG-VOID #${p.number} ${m != null ? ageWord(m) : "?"}: config-ok void on ${String(d.head || "").slice(0, 8)} (${d.why}); lease ${lease} ${configVoidAct(d)}` });
   }
+  // #12729 R3: a car that keeps riding red trains may be their cause.
+  const rides = redRides(recentTrains);
+  for (const p of open.filter((x) => !x.draft && !isTrain(x) && names(x).includes("land") && !names(x).includes("hold")).sort((a, b) => a.number - b.number)) {
+    const r = rides.get(p.number) || [];
+    if (r.length >= RED_FOLD_MIN) out.push({ kind: "red-fold", line: `RED-FOLD #${p.number} ${r.length}: rode red trains ${r.map((t) => `#${t}`).join(" ")} — ${String(p.title || "").slice(0, 50)}`,
+      act: "owner: read those trains' failed specs against this diff (the car may be the culprit)" });
+  }
+  // #13080 R8: a land PR unboarded on one head past LAND_AGE_MIN; a CONFLICT-STALL already names its cause.
+  for (const p of open.filter((x) => !x.draft && !isTrain(x) && !boarded.has(x.number) && names(x).includes("land") && !names(x).includes("hold")).sort((a, b) => a.number - b.number)) {
+    if (out.some((s) => s.line.startsWith(`CONFLICT-STALL #${p.number} `))) continue;
+    const m = landAgeMinutes(statuses[p.number], now);
+    if (m != null && m > LAND_AGE_MIN) out.push({ kind: "land-age", line: `LAND-AGE #${p.number} ${ageWord(m)}: land PR unboarded on this head past ${ageWord(LAND_AGE_MIN)} (first gate ${ageWord(m)} ago) — ${String(p.title || "").slice(0, 50)}` });
+  }
   for (const { runId, job } of landJobs) {
     if (job?.status !== "queued") continue;
     const m = minsSince(job.created_at, now);
@@ -376,7 +430,7 @@ export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
   const ex = n("excluded");
-  return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("queue")} queued${n("codex") ? ", codex silent" : ""})`;
+  return `= land-stall ${list.length} stall(s) (${n("tip-red") ? `${n("tip-red")} tip red, ` : ""}${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("config-void") ? `${n("config-void")} config void, ` : ""}${n("conflict") ? `${n("conflict")} conflict, ` : ""}${n("red-fold") ? `${n("red-fold")} red-fold, ` : ""}${n("land-age") ? `${n("land-age")} land-age, ` : ""}${n("queue")} queued${n("codex") ? ", codex silent" : ""})`;
 }
 
 /** The CLI's printed text and exit code for a measured verdict. Pure. `--exit-zero` keeps the verdict, exits 0. */
@@ -408,11 +462,13 @@ export function measure(opts = {}) {
     if (r.error) return { ok: false, error: `PR #${p.number} statuses: ${r.error}` };
     statuses[p.number] = r.json;
   }
-  // mergeable_state is only on pulls/{n}: read it for passed, unarmed gates (the CLEAN-UNARMED candidates).
+  // mergeable_state is only on pulls/{n}: read it for passed, unarmed gates (the CLEAN-UNARMED candidates) and for
+  // every land PR outside an open train (CONFLICT-STALL, #12729 R2).
   const mergeable = {};
-  const passed = landing.filter((p) => !p.auto_merge && mergeStatus(statuses[p.number]).state === "passed");
-  snap.prefetch([`branches/${encodeURIComponent(DEPLOY)}`, ...passed.map((p) => `pulls/${p.number}`)]);
-  for (const p of passed) {
+  const cars = openTrainCars(open);
+  const readMergeable = landing.filter((p) => !isTrain(p) && !cars.has(p.number) || (!p.auto_merge && mergeStatus(statuses[p.number]).state === "passed"));
+  snap.prefetch([`branches/${encodeURIComponent(DEPLOY)}`, ...readMergeable.map((p) => `pulls/${p.number}`)]);
+  for (const p of readMergeable) {
     const d = snap.pr(p.number);
     if (!d.error) mergeable[p.number] = d.json?.mergeable_state || null;
   }
@@ -461,6 +517,9 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   STALL-IDLE        no train open; green car(s) waiting more than ${STALL_IDLE_MIN} min, each with its minutes (#9184)
   CONFIG-WAIT       one line: the land cars at config=FAIL waiting on Bryce's config-ok, with minutes (#9184)
   CONFIG-VOID #<n>  a sync voided config-ok, no live owner: config-carry's verdict and who acts (#9444)
+  CONFLICT-STALL #<n>  mergeable dirty and the gate unmoved > ${CONFLICT_STALL_MIN} min: past auto-sync, needs a hand (#12729)
+  RED-FOLD #<n>     the PR rode >= ${RED_FOLD_MIN} red trains in the recent pulls (#12729)
+  LAND-AGE #<n>     a land PR unboarded on this head > ${LAND_AGE_MIN} min since its first gate (#13080)
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
   TIP-RED           an open tip-red: bulletin on Board #${BOARD}; ends \`→ fix in flight: #<n>\` or
                     \`→ launch ONE DEPLOY-RED <run> fixer …; exempt from admit 0\` (#12051)
