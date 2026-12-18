@@ -1406,6 +1406,7 @@
         "tests/specs/lighting-ab.spec.js",
         "tests/specs/lighting-tuner-grade.spec.js",
         "tests/specs/race-cycle-memory.spec.js",
+        "tests/specs/render-boot-webgpu.spec.js",
         "tests/specs/render-boot.spec.js",
         "tests/specs/session-quit-memory.spec.js",
         "tests/specs/tlx-probes.spec.js",
@@ -2861,6 +2862,11 @@
       "path": "js/camera/free-cam.js",
       "global": "FreeCam",
       "roster": "tag"
+    },
+    {
+      "path": "js/camera/look-apex.js",
+      "global": "LookApex",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/camera/mode-switch.js",
