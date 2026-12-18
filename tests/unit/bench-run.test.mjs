@@ -245,6 +245,40 @@ test("bench-run: a refused plan write reloads nothing, pins no renderer and leav
   assert.equal(r.logs.filter((m) => /refused/.test(m)).length, 1);
 });
 
+test("bench-run: a refused save whose restore rejects is logged and named in the notice (#13503 m1)", async () => {
+  const career = "x".repeat(3000);
+  const ls = new Map(Object.entries({ "apex26.career.slot1": career, "apex26.gfxBackend": "glx" }));
+  const used = () => [...ls].reduce((n, [k, v]) => n + k.length + v.length, 0);
+  const localStorage = { get length() { return ls.size; }, key: (i) => [...ls.keys()][i] ?? null,
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null), removeItem: (k) => { ls.delete(k); },
+    setItem: (k, v) => { const was = ls.get(k); ls.set(k, String(v)); if (used() > 4000) { if (was == null) ls.delete(k); else ls.set(k, was); throw new Error("QuotaExceededError"); } } };
+  const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k);
+  const store = { raw: (k) => localStorage.getItem(full(k)), rawDel: (k) => { localStorage.removeItem(full(k)); return true; },
+    rawSet: (k, v) => { try { localStorage.setItem(full(k), v); return true; } catch (_) { return false; } },
+    write() {}, get: (_k, d) => d,
+    mirrorFlush: async () => { throw new Error("mirror restore rejected"); } };
+  const logs = [];
+  const dom = makeDom(), doc = dom.document, timers = new Map();
+  const panel = dom.byId("pm-panel-graphics"), dialog = dom.byId("bench");
+  dialog.appendChild(dom.byId("bench-body")); dialog.appendChild(dom.byId("bench-back"));
+  doc.getElementById = (id) => doc.querySelector("#" + id);
+  const ctx = vm.createContext({ document: doc, performance: { now: () => 0 }, setTimeout(fn, ms) { timers.set(ms, fn); return 0; },
+    localStorage, GameStore: { store }, Log: { info: (_c, m) => logs.push(m) }, location: { reload() {} } });
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
+  loadDom(ctx);
+  vm.runInContext(SRC + "\nBenchRun.create({});", ctx, { filename: absSrc("js/perf/bench-run.js") });
+  timers.get(400)();
+  panel.querySelector("#pm-bench-open").click();
+  const B = vm.runInContext("BenchRun", ctx);
+  assert.equal(B.run("quick"), false, "refused");
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(logs.find((m) => m === "BenchRun refused: restore failed: mirror restore rejected"),
+    "BenchRun refused: restore failed: mirror restore rejected", logs.join(" | "));
+  assert.equal(dialog.querySelector('[role="status"]').textContent,
+    "BENCHMARK needs free storage: nothing was run (restore failed: mirror restore rejected) (recorders failed: mirror restore rejected)");
+});
+
 test("bench-run: with room the plan is saved before the leg pins its renderer, and skips the disposable caches", () => {
   const r = quotaRun(1e6, { "apex26.gfxBackend": "glx", "apex26.api.feed": "{}", "apex26.realrace.x": "{}", "apex26.hudLayout": "null" });
   assert.equal(r.B.run("quick"), true);

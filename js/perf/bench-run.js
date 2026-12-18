@@ -138,9 +138,17 @@ const BenchRun = (function () {
     _busy = false; wakeRelease();
     clear();
     if (plan.test !== "graphics") writePrefs(plan.prefs);   // an earlier leg's pins come off
-    if (plan.restore) restore(plan.restore).catch(() => {});
-    endRecorders(plan.recorders, plan.restore).catch(() => {});
-    say("BENCHMARK needs free storage: nothing was run");
+    const base = "BENCHMARK needs free storage: nothing was run";
+    let notice = base;
+    say(notice);
+    const onFail = (what) => (err) => {
+      const why = (err && err.message) ? err.message : String(err || "unknown");
+      log("refused: " + what + " failed: " + why);
+      notice += " (" + what + " failed: " + why + ")";
+      say(notice);
+    };
+    if (plan.restore) restore(plan.restore).catch(onFail("restore"));
+    endRecorders(plan.recorders, plan.restore).catch(onFail("recorders"));
   }
   async function waitReady() {
     const t0 = now();
@@ -322,8 +330,8 @@ const BenchRun = (function () {
         if (had.indexOf(k) < 0) { if (r.get() != null) r.del(); }
         else if (v != null && r.get() !== v) r.set(v);
       }
-      if (S && S.mirrorFlush) await S.mirrorFlush();
     } catch (_) { /* blocked storage */ }
+    if (S && S.mirrorFlush) await S.mirrorFlush();
   }
   function snapshot() {
     const o = {};
@@ -347,7 +355,7 @@ const BenchRun = (function () {
         if (S && json) S.write(short(k), v); else localStorage.setItem(k, snap[k]);
       }
     } catch (_) { /* blocked storage */ }
-    try { if (S && S.mirrorFlush) await S.mirrorFlush(); } catch (_) { /* no mirror: localStorage is the whole store */ }
+    if (S && S.mirrorFlush) await S.mirrorFlush();
   }
   // The title's GARAGE button, timed to a sheet with tabs; the arrival animation is skipped as a player would.
   async function openGarage(leg) {
@@ -476,8 +484,12 @@ const BenchRun = (function () {
     plan.summary = BenchSummary.summarize(plan.legs); plan.scenes = BenchSummary.scenes(plan.legs);
     if (plan.test === "graphics" && state === "complete") plan.advice = BenchSummary.graphicsAdvice(plan.legs);
     if (BC()) plan.capture = BC().budget(plan);
-    await endRecorders(plan.recorders, plan.restore); delete plan.recorders;
-    if (plan.restore) { await restore(plan.restore); plan.restoreAfter = plan.restore; delete plan.restore; }
+    try { await endRecorders(plan.recorders, plan.restore); } catch (err) { log("recorders restore failed: " + ((err && err.message) || err)); }
+    delete plan.recorders;
+    if (plan.restore) {
+      try { await restore(plan.restore); } catch (err) { log("restore failed: " + ((err && err.message) || err)); }
+      plan.restoreAfter = plan.restore; delete plan.restore;
+    }
     if (plan.test !== "graphics") writePrefs(plan.prefs);
     save(plan);
     log("done " + state);

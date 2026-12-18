@@ -233,6 +233,13 @@ function quality(ua, saved = {}) {
   return ctx.GfxQuality;
 }
 
+test("graphics: a Fire TV empty store reads feature(adaptiveModels) false before init (#13503 m3)", () => {
+  const Q = quality(UA.fireTvStick4k, {});
+  assert.equal(Q.feature("adaptiveModels"), false, "pre-init cache uses the TV default, not high");
+  Q.init();
+  assert.equal(Q.feature("adaptiveModels"), false, "init keeps the TV tier off automatic extras");
+});
+
 test("graphics: a Fire TV starts on TV (#10770); the MacBook stays HIGH and the iPhone 15 stays LOW", () => {
   assert.equal(quality(UA.fireTvStick4k).defaultId(false), "tv", "a TV that is not a phone class");
   assert.equal(quality(UA.fireTvStick4k).defaultId(true, { weak: false }), "tv", "a TV the renderer calls mobile");
