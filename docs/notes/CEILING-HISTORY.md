@@ -4632,3 +4632,10 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: unit cases for merged PR push hint, `pr.head.ref` on the PR line, and `liveVerdict` shallow compare fallback in `tests/unit/check-status.test.mjs`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
+
+## 2026-12-17 — PR #13512 (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
+
+`css/overlays.css lines` 2047 → **2056** (+9). Deliberate raise past the absorb: compact `#pm-race-context::before` PAUSED label and comment on the phone pause card (#13411).
+`(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: source pin that the landscape status cell exposes a PAUSED label while `.sheet-head` stays hidden.
+`(tree) assertPinsAll` 11512 → **11513** (+1). The same assertion in `tests/unit/pause-hud-layout.test.mjs`.
+Fragment: `ratchets.d/cursor--pause-landscape-heading-e211.json`.
