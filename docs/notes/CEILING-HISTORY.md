@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #<n> (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
+## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
 
 `css/data.css lines` 1686 → **1719** (+33). Deliberate raise past the absorb: nested `#13412` portrait rules that compact the session picker, hide pit-duel chrome, sticky-pin replay actions, and tighten drive/watch cards on the race tab only.
 `(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: one layout pin asserting the race-tab portrait block keeps sticky replay actions and hides pit-duel.
