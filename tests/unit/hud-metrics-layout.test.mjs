@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { cssRules as parseCss, decl } from "../helpers/css-rules.mjs";
+import { bootHudPhone } from "../helpers/hud-phone-fit-boot.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const hudDepSlice = (hudSrc) => {
@@ -180,7 +181,28 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   assert.ok(helper.includes('toggleAttribute("data-lane-collapsed", true)'), "the helper paints data-lane-collapsed on a hit");
   // invalidateFit re-picks the slot, so it must run the same guard right after (it used to leave a relit top slot until the next tick).
   const inv = hud.slice(hud.indexOf("function invalidateFit"), hud.indexOf("_invalidateFit = invalidateFit"));
-  assert.ok(inv.indexOf("radioPaintedCollapse(root)") > inv.indexOf("radioTopSlot("), "invalidateFit runs the painted collapse after its own radioTopSlot");
+  const slotAt = inv.indexOf("radioTopSlot(");
+  const collapseAt = inv.indexOf("radioPaintedCollapse(root)");
+  assert.ok(slotAt >= 0 && collapseAt >= 0, "invalidateFit must call both radioTopSlot and radioPaintedCollapse");
+  assert.ok(collapseAt > slotAt, "invalidateFit runs the painted collapse after its own radioTopSlot");
+});
+
+test("invalidateFit keeps a painted-over radio card collapsed after its slot re-pick", () => {
+  const h = bootHudPhone({ W: 844, H: 390, scale: 1.5 });
+  const announce = h.dom.byId("announce");
+  const gearbox = h.dom.byId("hud-gearbox");
+  const speed = h.dom.byId("hud-speed");
+  announce.hidden = false;
+  gearbox.hidden = false;
+  speed.hidden = false;
+  gearbox._rect = h.R(600, 300, 120, 60);
+  speed._rect = h.R(600, 300, 120, 60);
+  announce._rect = h.R(400, 300, 220, 70);
+  for (let i = 0; i < 3; i++) h.refit();
+  assert.ok(announce.hasAttribute("data-lane-collapsed"), "precondition: painted collapse fired on the fit");
+  h.sb.GameHud.invalidateFit();
+  assert.ok(announce.hasAttribute("data-lane-collapsed"),
+    "invalidateFit must re-run radioPaintedCollapse after radioTopSlot (no relit top slot)");
 });
 
 test("HUD layout options live in a full-width pause submenu", () => {
