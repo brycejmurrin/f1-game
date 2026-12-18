@@ -28,7 +28,7 @@
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
-//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+100k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, modelWhy (one line; required when model is below or beside Opus and not the role row's), quotaOverride: { words, at },
 //   branch (create_session source_revision; a CONTINUE PR boots on the tip and its STATE names the branch, #12831), sourceUrl (default REPO_URL; never empty), redFix (CONTINUE PR: it fixes
@@ -42,7 +42,7 @@
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
 // PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
-// survey or planner TASK reads the open `batch` count on every render and fails closed (D-087, #13312): exit 2 on an
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-088, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
@@ -247,6 +247,35 @@ export function sentinelStopProblem(s) {
   if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K) return null;
   return `a PR sentinel compacts in place (D-068, #12757): stopAt must be absolute, at least ${SENTINEL_STOP_MIN_K}k, above autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
 }
+/** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
+export const CONTEXT_FILE = fileURLToPath(new URL("../../tests/data/fleet-roles.json", import.meta.url));
+export function contextCaps(file = CONTEXT_FILE) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")).context || null; } catch { return null; }
+}
+/** The cap role of a spec (or a brief's ROLE/address words): sentinel, shepherd, sync, planner, groomer, retro or worker. Pure. */
+export function capRole(s) {
+  if (isShepherd(s)) return "shepherd";
+  if (isSentinel(s)) return "sentinel";
+  if (s.kind === "SYNC" || /^sync\b/i.test(String(s.role || ""))) return "sync";
+  const r = /\b(planner|groomer|retro)\b/i.exec(String(s.role || ""));
+  return r ? r[1].toLowerCase() : "worker";
+}
+/** A STOP AT value resolved to k with `firstK` as the start; null when it does not parse. Pure. */
+export function stopAtK(stopAt, firstK) {
+  const m = /^(start\+)?(\d+)k$/.exec(String(stopAt || "").trim());
+  return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
+}
+/** The STOP AT a role may carry: the spec's own when it resolves at or under autocompactK − marginK, else the role's
+ *  cap (a sentinel keeps its own: it compacts in place, sentinelStopProblem judges it). Pure given `ctx`. */
+export function fitStopAt(s, ctx = contextCaps()) {
+  const role = capRole(s);
+  const cap = ctx?.caps?.[role];
+  if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
+  const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
+  const k = stopAtK(s.stopAt, firstK);
+  if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
+  return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
+}
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
@@ -385,7 +414,7 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
-/** #13312 m3 (D-087): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+/** #13312 m3 (D-088): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
  *  batch(es)` in Bryce's words; null when it names none. Pure. */
 export function overrideCount(o) {
   if (!overridden(o)) return null;
@@ -393,15 +422,15 @@ export function overrideCount(o) {
   const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
-/** The refusal for an intake override that names no count (#13312 m3, D-087). */
-export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-087, #13312)";
+/** The refusal for an intake override that names no count (#13312 m3, D-088). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-088, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  fails closed (D-087): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  fails closed (D-088): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
  *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
   if (isIntakeTask(spec)) {
-    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-087); retry when GitHub answers`;
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-088); retry when GitHub answers`;
     if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
     if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
       return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
@@ -784,7 +813,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
-    `STOP AT: ${s.stopAt}`,
+    `STOP AT: ${fitStopAt(s).stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
@@ -883,6 +912,16 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
+}
+
+/** #13310: the advisory for a hand-written brief whose STOP AT resolves past its role's cap (null when it fits). Advisory,
+ *  not a lint refusal: context-cap.py clamps a start+<N>k cap below autocompact anyway; render writes the fitted cap. Pure. */
+export function stopAtAdvice(text, ctx = contextCaps()) {
+  const t = String(text || ""), stop = STOP_AT_RE.exec(t);
+  if (!stop) return null;
+  const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
+  const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx);
+  return fit.fitted ? `STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;
 }
 
 /** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */
@@ -1200,6 +1239,8 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     try { text = read(rest[0]); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     const m = lintBrief(text, { now: now() });
     m.forEach((x) => log(`missing: ${x}`));
+    const adv = stopAtAdvice(text);
+    if (adv) log(`advisory: ${adv}`);
     log(m.length ? `= brief lint-refused — ${m.length} missing line(s)` : "= brief lint-ok");
     return m.length ? 1 : 0;
   }
@@ -1516,7 +1557,7 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
-/** #13312 m3 (D-087): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+/** #13312 m3 (D-088): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
  *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
  *  STATE line are rebuilt with the lower cap. Pure. */
 export function capToOverride(spec, count, wave = 1, title = "") {
@@ -1608,7 +1649,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // #13312 m2 (D-087): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    // #13312 m2 (D-088): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
     if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
       if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);

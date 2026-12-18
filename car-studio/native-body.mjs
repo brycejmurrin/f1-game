@@ -31,7 +31,7 @@ export function nativeBody(id, api, parts, cockpit=false, paint=classPaint(id,ap
   const {primary,secondary,livery}=paint;
   const {pos,nrm,idx,mat,col}=car.buildComplete(primary,secondary,{
     teamId:team?.id ?? "custom", num:num ?? team?.drivers?.[0]?.num ?? (id==="F3" ? 3 : 2), livery, parts,
-    noWheels:true, noDriver:true, cockpit, feederCockpit:true, halo:cockpit,
+    noWheels:true, noDriver:true, cockpit, halo:cockpit,
     ...(api.rival ? {field:true} : car.garageDetail())
   });
   return {pos,nrm,idx,mat,col};

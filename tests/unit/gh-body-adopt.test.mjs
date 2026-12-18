@@ -1,9 +1,9 @@
 // @doc gh-body --adopt (#9591 m3): a lapsed, released or Codex-held lease is adopted with one checked PATCH and one adopt comment; a live lease refuses and writes nothing. Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptCheck, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
+import { main, adoptCheck, sameBody, storedBody, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
-import { handoffLease, leaseWord } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseWord, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
 
 const NOW = Date.parse("2026-12-09T02:00:00Z");
@@ -496,4 +496,104 @@ test("#12853: an adopt refused by a label names that label and the next step, wi
     assert.deepEqual(f.writes, []);
     assert.equal(f.out.at(-1), `gh-body: #7 adoption refused by label \`${label}\`: ${next}. Nothing written.`);
   }
+});
+
+// #13338 readback: a body GitHub stores in another form, or a stale read after the PATCH, is still this run's own write.
+const RB_NOW = Date.parse("2026-12-16T08:00:00Z");
+const RB_HEAD = "feedc0de1122";
+const RB_ME = "cloud:session_shepherd";
+const RB_LIVE = "cursor:bc-1 until 2026-12-16T10:00:00Z";
+const RB_GREEN = [{ name: "fast", status: "completed", conclusion: "success" }];
+// A Cursor footer like #13323's: raw HTML GitHub may hand back in another form.
+const RB_FOOTER = '<div><a href="https://cursor.com/x"><picture><source media="(prefers-color-scheme: dark)" srcset="d.png"></picture></a>&nbsp;</div>';
+const rbBody = (owner) => ["## Plan", "- [x] a", "- [ ] land: y", "```handoff", "head: feedc0d", `owner: ${owner}`, "next: ship", "```", "", RB_FOOTER].join("\n");
+
+/** `store` maps the sent body to the stored one (GitHub's normalisation); `respond` returns the stored body on the
+ *  PATCH; `stale` GETs after each PATCH return the previous body; `after` runs once after the first PATCH (another
+ *  writer). The PATCH refuses an `expected` body that is not the stored one exactly, as api()'s body guard does. */
+function rbFixture({ store = (b) => b, respond = true, stale = 0, after = null, postError = false } = {}) {
+  let saved = rbBody(RB_LIVE), prev = saved, staleLeft = 0, patches = 0;
+  const writes = [], out = [], cs = [], pauses = [];
+  const pr = (body) => ({ json: { number: 7, state: "open", draft: true, body, labels: [], head: { sha: RB_HEAD } } });
+  const deps = {
+    get: () => (staleLeft > 0 ? (staleLeft--, pr(prev)) : pr(saved)),
+    checks: () => ({ json: RB_GREEN }), statuses: () => ({ json: [] }),
+    commit: () => ({ json: { commit: { committer: { date: "2026-12-16T07:55:00Z" } } } }),
+    readyGate: () => 0,
+    patch: (kind, n, b, _shrink, expected) => {
+      writes.push(["PATCH", b, expected]);
+      if (expected !== undefined && expected !== saved) return { error: "body guard: changed", bodyConflict: true };
+      prev = saved; saved = store(b); staleLeft = stale;
+      if (++patches === 1 && after) saved = after(saved);
+      return { json: respond ? { body: patches === 1 && after ? store(b) : saved } : {} };
+    },
+    comments: () => ({ json: cs }),
+    post: (n, b) => { writes.push(["POST", b]); if (postError) return { error: "HTTP 422" }; cs.push({ body: b, created_at: "2026-12-16T08:00:30Z" }); return { json: {} }; },
+    log: (l) => out.push(l), now: () => RB_NOW, self: () => RB_ME, pause: () => pauses.push(1),
+  };
+  return { deps, writes, out, pauses, body: () => saved };
+}
+const rbAdopt = (f) => main(["--adopt", "--foreign-green", "--pr", "7"], f.deps);
+const rbCrlf = (b) => b.replace(/\n/g, "\r\n");
+const rbEscape = (b) => b.replace(/<source ([^>]*)>/g, "`` &lt;source $1&gt; ``");
+
+test("sameBody / storedBody: whitespace-only forms match; the PATCH response is trusted only when it keeps the prepared lease", () => {
+  assert.equal(sameBody("a\nb", "a\r\nb  \n"), true);
+  assert.equal(sameBody("owner: x", "owner: y"), false);
+  assert.equal(sameBody(undefined, ""), false);
+  const p = rbBody(RB_ME);
+  assert.equal(storedBody({ json: { body: rbEscape(p) } }, p), rbEscape(p), "a normalised stored form is taken");
+  assert.equal(storedBody({ json: { body: rbBody("cloud:session_x") } }, p), p, "a response with another lease is not");
+  assert.equal(storedBody({ json: {} }, p), p, "a response with no body falls back to the prepared string");
+  assert.equal(storedBody({ error: "lost", json: { body: rbEscape(p) } }, p), p);
+});
+
+test("#13338: --adopt --foreign-green posts its adopt comment when GitHub stores a normalised body", () => {
+  for (const [name, store, respond] of [["CRLF, no response body", rbCrlf, false], ["CRLF", rbCrlf, true], ["HTML rewritten", rbEscape, true]]) {
+    const f = rbFixture({ store, respond });
+    assert.equal(rbAdopt(f), 0, `${name}: ${f.out.join("\n")}`);
+    assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"], name);
+    const [first, reason] = f.writes[1][1].split("\n");
+    assert.deepEqual([ADOPT_RE.exec(first)?.slice(1), reason], [["7", RB_ME], `reason: ${FOREIGN_GREEN_REASON}`], name);
+    assert.equal(handoffLease(f.body()).owner, RB_ME, name);
+  }
+});
+
+test("#13338: a stale read straight after the PATCH is read once more, then the adoption goes on", () => {
+  const f = rbFixture({ stale: 1 });
+  assert.equal(rbAdopt(f), 0, f.out.join("\n"));
+  assert.deepEqual([f.writes.map((w) => w[0]), f.pauses.length], [["PATCH", "POST"], 1]);
+  const still = rbFixture({ stale: 5 });
+  assert.equal(rbAdopt(still), 3, "a read still stale after the retry stays unverified");
+  assert.ok(!still.writes.some((w) => w[0] === "POST"), "no adopt comment");
+});
+
+test("#13338: a body another writer changed after the PATCH still refuses, with no adopt comment and no rollback over it", () => {
+  for (const [name, after] of [
+    ["owner line", (b) => b.replace(/^owner: .*$/m, "owner: cursor:bc-1 until 2026-12-16T11:00:00Z")],
+    ["a Plan line", (b) => b.replace("- [x] a", "- [x] a\n- [ ] b")],
+  ]) {
+    const f = rbFixture({ store: rbEscape, after });
+    assert.equal(rbAdopt(f), 3, name);
+    assert.ok(!f.writes.some((w) => w[0] === "POST"), `${name}: no adopt comment`);
+    assert.equal(f.writes[1][1], rbBody(RB_LIVE), `${name}: the rollback tried to restore the read body`);
+    assert.equal(f.writes.length, 2, `${name}: the rollback PATCH was refused by the body guard`);
+  }
+});
+
+test("#13338: a refused adopt comment rolls back against the stored (normalised) body", () => {
+  const f = rbFixture({ store: rbEscape, postError: true });
+  assert.equal(rbAdopt(f), 3);
+  assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST", "PATCH"]);
+  assert.equal(f.writes[2][2], rbEscape(f.writes[0][1]), "the rollback is checked against the stored form, not the string sent");
+  assert.equal(handoffLease(f.body()).owner, "cursor:bc-1", "the read owner line is back");
+});
+
+test("#13338: a plain --set verifies against the stored form too", () => {
+  const f = rbFixture({ store: rbCrlf, respond: false });
+  assert.equal(main(["--pr", "7", "--set", "next: land"], f.deps), 0, f.out.join("\n"));
+  const g = rbFixture({ store: rbEscape });
+  assert.equal(main(["--pr", "7", "--set", "next: land"], g.deps), 0, g.out.join("\n"));
+  const moved = rbFixture({ store: rbEscape, after: (b) => b.replace("next: land", "next: other") });
+  assert.equal(main(["--pr", "7", "--set", "next: land"], moved.deps), 3, "another writer's edit still reads as unverified");
 });

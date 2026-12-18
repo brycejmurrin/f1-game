@@ -634,7 +634,7 @@
   padding: 2px 6px; border-radius: var(--r-pill);
   background: var(--red); color: var(--ink-on-accent);
 }
-.co-offer.staying .co-offer-tag { background: rgba(255, 255, 255, 0.14); color: var(--dim); }
+.co-offer.staying .co-offer-tag { color: var(--dim); }
 
 /* ---------- career history (#career-history) ---------- */
 /* Same relationship to the hub as #career-offers: a .dim modal laid over it, at
@@ -889,7 +889,7 @@
   gap: 0 var(--gap); align-items: baseline;
   font-size: var(--fs-2); color: var(--dim); padding: 3px 0;
 }
-.cr-ladder-k { font-weight: 700; color: #c9c9d4; }
+.cr-ladder-k { font-weight: 700; }
 /* The teams sit under their tier's label rather than beside it: three or four
    short names would push the OPEN column out of alignment on a phone. */
 .cr-ladder-teams {
@@ -900,8 +900,6 @@
   font-variant-numeric: tabular-nums; font-size: var(--fs-micro);
   font-weight: 800; letter-spacing: var(--ls-4); align-self: center;
 }
-/* A tier you clear is a seat that will talk to you at the end of the year. */
-.cr-ladder.open .cr-ladder-k { color: var(--ink-on-accent); }
 .cr-ladder.open .cr-ladder-v { color: var(--red-ink); }
 
 /* ---------- extra funds ---------- */
@@ -955,7 +953,6 @@
   overflow-x: hidden; overflow-y: auto;
   overscroll-behavior-x: auto; overscroll-behavior-y: contain; touch-action: manipulation;
   padding: 0 calc(var(--gap) * 0.5) calc(var(--gap) * 0.5) var(--pad);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
   /* Grid items default min-height:auto = min-content. The rail's chip
      stack is taller than a short wide sheet, so the 1fr row refused to
      shrink and the head painted 60px above the card (measured 860×560
@@ -1123,6 +1120,7 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 .res-settle-row.total,
 .res-settle-row.total .res-settle-v { color: var(--text); }
 .cr-ladder-k { color: color-mix(in oklab, var(--text) 82%, var(--dim)); }
+/* A tier you clear is a seat that will talk to you at the end of the year. */
 .cr-ladder.open .cr-ladder-k { color: var(--text); }
 #career-guide .sheet[data-shape="wide"] > #cg-contents,
 #career-history .sheet[data-shape="wide"] > #ch-contents {

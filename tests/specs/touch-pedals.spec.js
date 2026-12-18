@@ -9,7 +9,7 @@
 // for the split is written there.
 //
 // Keep this file under 10 tests.
-import { test, expect } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, waitApex } from "../helpers/fixtures.js";
 import { useTouchCanvas } from "../helpers/touch-input.js";
 
 useTouchCanvas(test);
@@ -53,13 +53,38 @@ test.describe("on-screen pedals report travel, not just a press", () => {
   test("throttle travel survives to the physics", async ({ page }) => {
     // throttleLevel() existed for a long time with NO consumer anywhere — the
     // pad's analog trigger was thresholded to a boolean and the travel thrown
-    // away. This is the assertion that it now reaches the car.
-    await press(page, "btn-throttle", 24, 300);
-    expect(await page.evaluate(() => Input.throttleLevel())).toBe(1);
-    await slide(page, "btn-throttle", 24, 180);
-    const eased = await page.evaluate(() => Input.throttleLevel());
-    expect(eased).toBeLessThan(0.6);
-    expect(eased).toBeGreaterThan(0);
+    // away. Reading Input.throttleLevel() back proved only the input layer
+    // (#13172 m1): this asserts the CAR — the live pedal, through Input.sample
+    // and the speed integrator, gains less speed eased than floored. The game's
+    // steer mode stays BUTTONS (the store default), so auto-throttle is off.
+    await waitApex(page, () => window.__apex != null, { polling: 100, timeout: BOOT_MS });
+    await page.evaluate(() => window.__apex.race("monza"));
+    await waitApex(page, () => window.__apex.info().track != null, { polling: 100, timeout: BOOT_MS });
+    const r = await page.evaluate(() => {
+      const A = window.__apex, gas = document.getElementById("btn-throttle");
+      A.headless(true); A.go(); A.clearInput();   // no scripted input: the live Input drives the player
+      A.cars().forEach((c, i) => { if (!c.p) A.retire(i, "bench"); });
+      const pe = (type, pointerId, y) => gas.dispatchEvent(new PointerEvent(type, { pointerId, clientY: y, bubbles: true }));
+      const run = (pointerId, toY) => {
+        A.jump(0.02, 20, 0);
+        pe("pointerdown", pointerId, 300);
+        if (toY != null) pe("pointermove", pointerId, toY);
+        const level = Input.throttleLevel(), v0 = A.physState().speed;
+        A.step(1 / 60, 180);
+        const dv = A.physState().speed - v0;
+        window.dispatchEvent(new PointerEvent("pointerup", { pointerId }));
+        return { level, dv };
+      };
+      return { full: run(24), eased: run(27, 180) };
+    });
+    const msg = JSON.stringify(r);
+    expect(r.full.level, msg).toBe(1);
+    expect(r.eased.level, msg).toBeGreaterThan(0);
+    expect(r.eased.level, msg).toBeLessThan(0.6);
+    // Same start, same PACE: the ratio of the two gains is scale-free.
+    expect(r.full.dv, msg).toBeGreaterThan(1);
+    expect(r.eased.dv, msg).toBeGreaterThan(0);
+    expect(r.eased.dv, msg).toBeLessThan(0.8 * r.full.dv);
   });
 
   test("releasing clears travel", async ({ page }) => {

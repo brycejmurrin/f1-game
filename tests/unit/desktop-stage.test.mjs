@@ -74,7 +74,7 @@ test("stampStaged rewrites ?v=dev tags to content hashes", () => {
 
 
 test("default desktop stages must match HEAD while explicit overrides stay intentional", () => {
-  const { resolveSiteDir } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
+  const { resolveSiteDir, recordCleanStage } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
   const tmp = mkTmpDir("apex-site-freshness-");
   const desktop = path.join(tmp, "desktop");
   const dist = path.join(desktop, "dist-site");
@@ -96,7 +96,12 @@ test("default desktop stages must match HEAD while explicit overrides stay inten
       assert.throws(() => resolveSiteDir(desktop, { head }), /stale dist-site.*npm run stage/);
     }
     fs.writeFileSync(path.join(dist, "index.html"), `<meta name="apex-sha" content="${head}">`);
+    recordCleanStage(dist, head);
     assert.equal(resolveSiteDir(desktop, { head }), dist);
+    fs.mkdirSync(path.join(dist, "js"), { recursive: true });
+    fs.writeFileSync(path.join(dist, "js", "game.js"), "// tampered\n");
+    assert.throws(() => resolveSiteDir(desktop, { head }), /stale dist-site.*npm run stage/,
+      "dist-site after receipt must match the staged tree digest");
     process.env.APEX_SITE_DIR = dist;
     assert.equal(resolveSiteDir(desktop, { head: "b".repeat(40) }), dist);
   } finally {

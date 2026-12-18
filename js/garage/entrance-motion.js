@@ -95,6 +95,14 @@ const GarageEntranceMotion = (function () {
     }
     return true;
   }
+  // The nominal fit endpoint (the default setup eye).
+  function endpoint(out) {
+    const c = cameraData();
+    if (!c || !out) return false;
+    const p = c.segments[c.segments.length - 1].points[3];
+    for (let j = 0; j < 3; j++) out[j] = p[j];
+    return true;
+  }
   /** Horizontal-only travel so ground heave cannot spin the rims; seek-safe once `travel.primed` is cleared.
    *  The one copy: the setup camera's preview (eager caller, guarded) and GarageDepartureWheels both call it.
    *  sqrt, not Math.hypot: this runs every drive-out frame and V8's hypot makes an array per call (#5462). */
@@ -110,5 +118,5 @@ const GarageEntranceMotion = (function () {
     }
     return tr.distance;
   }
-  return Object.freeze({ sample, pose, camera, cameraAvailable: () => !!cameraData(), WHEEL_RADIUS, accumulateTravel, available: () => !!data() });
+  return Object.freeze({ sample, pose, camera, endpoint, cameraAvailable: () => !!cameraData(), WHEEL_RADIUS, accumulateTravel, available: () => !!data() });
 })();

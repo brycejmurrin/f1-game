@@ -52,6 +52,23 @@ export function worktreeFor(branchName, porcelain) {
   return null;
 }
 
+/** The main checkout path — the first `worktree` line in porcelain output. */
+export function mainWorktreePath(porcelain) {
+  for (const line of porcelain.split("\n")) {
+    if (line.startsWith("worktree ")) return line.slice(9);
+  }
+  return null;
+}
+
+/** Worktree path safe to `git worktree remove`, or null when none or the branch is on the main checkout. */
+export function cleanupWorktree(branchName, porcelain) {
+  const wt = worktreeFor(branchName, porcelain);
+  if (!wt) return null;
+  const main = mainWorktreePath(porcelain);
+  if (main && wt === main) return null;
+  return wt;
+}
+
 /** The ordered plan, as [label, argv] pairs — what --dry-run prints and the real run executes. */
 export function plan(circuit, baseSha, surveyorBranch, wt) {
   for (const ref of [baseSha, surveyorBranch]) if (!isSafeRef(ref)) throw Error(`not a safe git ref: ${JSON.stringify(ref)}`);
@@ -89,11 +106,16 @@ function main() {
     process.exit(2);
   }
   const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
-  const wt = flags.has("--keep-worktree") ? null : worktreeFor(branch, run("git", ["worktree", "list", "--porcelain"]).stdout || "");
+  const porcelain = run("git", ["worktree", "list", "--porcelain"]).stdout || "";
+  const branchWt = worktreeFor(branch, porcelain);
+  const wt = flags.has("--keep-worktree") ? null : cleanupWorktree(branch, porcelain);
   const steps = plan(id, base, branch, wt);
   if (flags.has("--dry-run")) {
     for (const [label, cmd] of steps) console.log(`= plan ${label}: ${cmd.join(" ")}`);
-    if (!wt && !flags.has("--keep-worktree")) console.log(`= plan cleanup: (no worktree is checked out on ${branch})`);
+    if (!flags.has("--keep-worktree")) {
+      if (!branchWt) console.log(`= plan cleanup: (no worktree is checked out on ${branch})`);
+      else if (!wt) console.log(`= plan cleanup: (skipped — ${branch} is on the main worktree)`);
+    }
     return;
   }
   for (const [label, [cmd, ...args]] of steps) {
