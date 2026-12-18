@@ -11,7 +11,7 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const SH = path.join(ROOT, "tools/mcp/chrome-devtools-mcp.sh");
 
-function runWithStub(t, { failWgpu }) {
+function runWithStub(t, { failWgpu, webgpu = true }) {
   const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "cdmcp-sh-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, "bin"), tmp = path.join(dir, "tmp");
@@ -26,7 +26,7 @@ function runWithStub(t, { failWgpu }) {
   const r = spawnSync("bash", [SH, "run"], {
     encoding: "utf8", cwd: ROOT, timeout: 30000,
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, CHROMIUM_PATH: "/bin/true",
-      APEX_CDT_BROWSER_URL: "", APEX_MCP_PREFLIGHT_SECS: "0", APEX_CHROME_WAIT_S: "0" },
+      APEX_CDT_BROWSER_URL: "", APEX_CDT_WEBGPU: webgpu ? "1" : "", APEX_MCP_PREFLIGHT_SECS: "0", APEX_CHROME_WAIT_S: "0" },
   });
   return { r, left: fs.readdirSync(tmp) };
 }
@@ -42,6 +42,12 @@ test("the normal path still removes its temp file", (t) => {
   const { r, left } = runWithStub(t, { failWgpu: false });
   assert.notEqual(r.status, 7, "the flag list was read; the script failed later, at the stubbed launch");
   assert.deepEqual(left, []);
+});
+
+test("the default launch does not pass SwiftShader WebGPU adapter pins", (t) => {
+  const { r, left } = runWithStub(t, { failWgpu: true, webgpu: false });
+  assert.notEqual(r.status, 7, r.stderr);
+  assert.deepEqual(left, [], "the flag list was not written");
 });
 
 function between(src, start, end) {

@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #<n> (cursor/helmet-hud-readable-floor-13147): #13147 helmet all-on rel and announce readable floor
+
+`css/hud.css codeLines` 2377 → **2378** (+1). Deliberate raise past the absorb: optional readouts join the top zoom band before `--fs-micro` floors, and `#announce` gains an `--fs-3` painted-size floor for capped `--hud-z-top`.
+`css/hud.css lines` 2667 → **2669** (+2). Deliberate raise past the absorb: same #13147 helmet all-on readability fix in `css/hud.css`.
+Fragment: `ratchets.d/cursor--helmet-hud-readable-floor-13147.json`.
 ## 2026-12-17 — PR #13367 (cursor/sheetshape-settled-13106): SheetShape settled() signal (#13106)
 
 `(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.

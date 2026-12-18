@@ -203,3 +203,11 @@ test("conflicts: a local origin/<deploy> that lags its remote is refused naming 
   g("remote", "set-url", "origin", path.join(tmp, "missing.git"));
   assert.equal(deployRefLag({ cwd: work }).stale, null);
 });
+
+// Retro #13401 B2/A5: the retro's waits line (transcriptStats) classifies a saved page's catchall PR wake as pr-wake.
+test("transcriptStats: a saved page's queued_notification PR wake counts as pr-wake, not other", async () => {
+  const fs = await import("node:fs");
+  const page = fs.readFileSync(new URL("../fixtures/session-transcript/waits-wake-page.json", import.meta.url), "utf8");
+  const waits = transcriptStats([page]).lines.join("\n").split("\n").find((l) => l.startsWith("= waits"));
+  assert.equal(waits, "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)", "no gap is other");
+});
