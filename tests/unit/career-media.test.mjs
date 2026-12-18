@@ -101,13 +101,13 @@ test("optional rivalHeat and mateRel apply only when present on the save", () =>
   assert.equal(rich.mateRel, 2);
 });
 
-test("SaveMigrate v3 gains mediaRound through the v4 rung", () => {
+test("SaveMigrate v4 gains mediaRound through the v5 rung", () => {
   const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, isFinite, console,
     Teams: { LIST: [{ id: "haas", drivers: [{ code: "AAA" }, { code: "BBB" }] }] } });
   seedSaveMigrate(ctx);
   const SM = vm.runInContext("SaveMigrate", ctx);
-  assert.equal(SM.CAREER_V, 4);
-  const migrated = SM.migrateCareer(populatedCareerBody({ v: 3, splitGrant: true }));
-  assert.equal(migrated.v, 4);
+  assert.equal(SM.CAREER_V, 5);
+  const migrated = SM.migrateCareer(populatedCareerBody({ v: 4, splitGrant: true, talks: null }));
+  assert.equal(migrated.v, 5);
   assert.equal(migrated.mediaRound, null);
 });
