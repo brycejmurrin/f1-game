@@ -980,7 +980,7 @@ function releaseExterior(hard) {
 // One reused ctx object per frame — GarageScene.draw / live / ctxKey read it
 // synchronously, so a fresh {} (+ results.filter) every orbit frame was GC only.
 const _garageCtx = {
-  track: null, weather: null, tod: null, night: false, wins: 0, last: null,
+  track: null, weather: null, tod: null, night: false, wins: 0, licenceTrophies: 0, last: null,
   sponsor: null, career: false, round: 0, spin: false, achievements: null,
   sceneNow: 0, ambient: true, studio: false, unlimited: false,
 };
@@ -1023,6 +1023,8 @@ function garageCtx(asSetup = false) {
   } else {
     ctx.wins = 0; ctx.last = null; ctx.sponsor = null; ctx.career = false; ctx.round = 0;
   }
+  ctx.licenceTrophies = 0;
+  try { ctx.licenceTrophies = DriverLicence.extraTrophies() | 0; } catch (_) { /* LAZY_CAREER */ }
   ctx.spin = setupPreviewSpin;
   ctx.achievements = c ? _cmAch : typeof CareerExperience !== "undefined" ? CareerExperience.garageMetadata() : null;
   ctx.sceneNow = asSetup ? ambientClock.value : garageNow();

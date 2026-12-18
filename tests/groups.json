@@ -3673,6 +3673,7 @@
         "tests/unit/key-binds-pad-menu.test.mjs",
         "tests/unit/key-binds-ui.test.mjs",
         "tests/unit/key-binds.test.mjs",
+        "tests/unit/licence.test.mjs",
         "tests/unit/liv-swatch-box-cache.test.mjs",
         "tests/unit/livery-sanitiser-pin.test.mjs",
         "tests/unit/low-speed-lock.test.mjs",

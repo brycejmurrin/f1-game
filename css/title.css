@@ -91,6 +91,11 @@
    affects layout, so without it UI SIZE would rescale and re-crop the art.
    xMidYMid slice = `background-size: cover` centred; it only bites on the
    portrait phone, whose capped band crops sky and ground, never car. */
+#licence-chip { letter-spacing: 0.04em; }
+#licence-chip[data-tier="club"],
+#licence-chip[data-tier="national"],
+#licence-chip[data-tier="super"],
+#licence-chip[data-tier="legend"] { outline: 1px solid var(--plate-line); outline-offset: 2px; }
 #title-car {
   /* THE BOX CARRIES THE VIEWBOX'S OWN ASPECT, pinned to the foot of the frame:
      at 1400/900 slice (cover) and meet (fit) are the SAME scale, so the art is
