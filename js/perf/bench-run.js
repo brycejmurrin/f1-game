@@ -504,7 +504,10 @@ const BenchRun = (function () {
       if (plan.restoreAfter) {
         const snap = plan.restoreAfter; delete plan.restoreAfter; save(plan);
         const want = {}; for (const k of Object.keys(snap)) if (kept(k)) want[k] = snap[k];
-        if (JSON.stringify(snapshot()) !== JSON.stringify(want)) { await restore(want); reload(); return; }
+        if (JSON.stringify(snapshot()) !== JSON.stringify(want)) {
+          try { await restore(want); } catch (err) { log("restore failed: " + ((err && err.message) || err)); }
+          reload(); return;
+        }
       }
       if (plan.show) { plan.show = false; save(plan); if (await waitReady()) open(); }
       return;

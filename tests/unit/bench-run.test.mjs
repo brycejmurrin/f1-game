@@ -280,6 +280,31 @@ test("bench-run: a refused save whose restore rejects is logged and named in the
     "BENCHMARK needs free storage: nothing was run (restore failed: mirror restore rejected) (recorders failed: mirror restore rejected)");
 });
 
+test("bench-run: a post-finish restore whose mirrorFlush rejects is logged and still reloads", async () => {
+  const B0 = load(), plan = B0.newPlan("quick", { backend: "glx", threePath: null });
+  plan.state = "complete"; plan.show = false;
+  plan.restoreAfter = { "apex26.gfxBackend": "glx" };
+  const ls = new Map([["apex26.benchRun", JSON.stringify(plan)], ["apex26.gfxBackend", "three"]]);
+  const localStorage = makeStorage(ls);
+  const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k);
+  const store = { raw: (k) => localStorage.getItem(full(k)), rawDel: (k) => { localStorage.removeItem(full(k)); return true; },
+    rawSet: (k, v) => { localStorage.setItem(full(k), v); return true; },
+    write: (k, v) => { if (v === undefined) localStorage.removeItem(full(k)); else localStorage.setItem(full(k), JSON.stringify(v)); return true; },
+    get: (_k, d) => d, mirrorFlush: async () => { throw new Error("mirror restore rejected"); } };
+  const logs = [], reloads = [], boot = [];
+  const ctx = vm.createContext({ localStorage, performance: { now: () => 0 }, location: { reload: () => reloads.push(1) },
+    document: { hidden: false, getElementById: () => null, addEventListener() {} }, setTimeout: (fn, ms) => { if (ms === 0) boot.push(fn); return 0; },
+    Log: { info: (_c, m) => logs.push(m) }, GameStore: { store } });
+  const B = benchInContext(ctx);
+  B.create({ state: "menu" });
+  ctx.setTimeout = (fn) => setImmediate(fn);
+  boot.forEach((fn) => fn());
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(logs.find((m) => m === "BenchRun restore failed: mirror restore rejected"),
+    "BenchRun restore failed: mirror restore rejected", logs.join(" | "));
+  assert.equal(reloads.length, 1, "the results reopen still reloads after a logged restore failure");
+});
+
 test("bench-run: with room the plan is saved before the leg pins its renderer, and skips the disposable caches", () => {
   const r = quotaRun(1e6, { "apex26.gfxBackend": "glx", "apex26.api.feed": "{}", "apex26.realrace.x": "{}", "apex26.hudLayout": "null" });
   assert.equal(r.B.run("quick"), true);
