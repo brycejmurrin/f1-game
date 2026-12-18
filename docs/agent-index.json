@@ -5102,6 +5102,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/stewards-report.js",
+      "global": "StewardsReport",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/race/stopped-cars.js",
       "global": "StoppedCars",
       "roster": "LAZY_RACE_SESSION"
