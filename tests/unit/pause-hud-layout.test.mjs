@@ -265,12 +265,152 @@ test("a give-back warning is not starved behind the caution's own radio card: it
   assert.match(sc, /ev\.type === "cleared"\) \{ announce\("POSITION RETURNED — NO PENALTY", [\d.]+, "penalty-warn"\); return; \}/);
 });
 
-test("losing focus while visible pauses a solo race; an iOS audio interruption does too; neither in a friend race", () => {
-  const game = fs.readFileSync(path.join(ROOT, "js/ui/platform-session.js"), "utf8");
-  const blur = game.match(/window\.addEventListener\("blur", \(\) => \{[\s\S]*?\n\}\);/)[0];
-  assert.match(blur, /document\.hidden \|\| document\.hasFocus\(\) \|\| navigator\.webdriver \|\| G\.netPlay\.active\(\) \|\| G\.paused\)/, "settled, visible-only, never under automation, in MP or already paused (#5017)");
-  assert.match(blur, /if \(G.state === "race" \|\| G.state === "count"\) setPaused\(true, "blur"\);/);
-  assert.match(game, /GameAudio\.onInterrupted\(\(\) => \{\s*if \(\(G.state === "race" \|\| G.state === "count"\) && !G\.netPlay\.active\(\) && !G\.paused\) setPaused\(true, "audio-interrupted"\);/, "#5017: never a second pause");
+// The player-only branches of PlatformSession.wireLifecycle, driven (#13164, test-audit T1 row 7, T2 rows 2 and 4).
+// Every Playwright run has navigator.webdriver true, which skips them, and the old cover was regex over the source.
+// Here the real js/ui/platform-session.js runs in a vm with webdriver false, a fake clock and EventTarget stand-ins
+// for window, document, navigator.serviceWorker and #update-chip:
+//   m1  window blur settles 250 ms, then pauses a solo race ("blur"); never in a friend race, hidden, or paused.
+//   m2  GameAudio.onInterrupted (an iOS call, Siri) pauses a solo race ("audio-interrupted"); same negatives.
+//   m3  the UPDATE READY chip's click calls updates.apply(); a controllerchange calls updates.newerActive().
+const PS_SRC = "js/ui/platform-session.js";
+
+/** A clock the vm's setTimeout runs on: advance(ms) fires every timer due by then, in order. */
+function fakeClock() {
+  let now = 0, seq = 0;
+  const timers = new Map();
+  return {
+    setTimeout(fn, ms = 0) { const id = ++seq; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    setInterval() { return ++seq; },
+    clearInterval() {},
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]); now = due[1].at; due[1].fn();
+      }
+      now = end;
+    },
+    pending: () => timers.size,
+  };
+}
+
+/** Boot PlatformSession.create(G, deps).wireLifecycle() as a player: navigator.webdriver false. */
+function boot({ state = "race", paused = false, net = false, hidden = false, focus = false, sw = true } = {}) {
+  const clock = fakeClock();
+  const pauses = [];
+  const calls = { apply: 0, newerActive: 0, listen: [] };
+  const win = new EventTarget();
+  const doc = new EventTarget();
+  doc.hidden = hidden;
+  doc.hasFocus = () => focus;
+  doc.querySelector = () => null;
+  const chip = new EventTarget();
+  chip.hidden = true;
+  const serviceWorker = sw ? new EventTarget() : undefined;
+  let interrupted = null;
+  const G = {
+    state, paused, els: {}, store: {},
+    netPlay: { active: () => net, tick() {} },
+    $: (id) => (id === "update-chip" ? chip : null),
+  };
+  const deps = {
+    setPaused(on, why) { pauses.push([on, why]); G.paused = on; },
+    disarmProbeOnLeave() {}, cancelMirrorPrep() {}, postFinishWait: () => false, skipToResults() {},
+    raceWakeLock: { wanted: () => false, hold() {} },
+  };
+  const ctx = vm.createContext({
+    G, deps, window: win, document: doc, Date, URLSearchParams,
+    navigator: { webdriver: false, serviceWorker },
+    performance: { now: () => 0 },
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+    setInterval: clock.setInterval, clearInterval: clock.clearInterval,
+    UpdateCheck: {
+      create: () => ({ apply() { calls.apply++; }, newerActive() { calls.newerActive++; } }),
+      listen: (u, w, d) => { calls.listen.push([w, d]); },
+    },
+    UiLayers: { inRace: () => G.state === "race", top: () => null },
+    PerfGov: { sentinelArm() {}, sentinelResume() {} },
+    GameAudio: { onInterrupted(fn) { interrupted = fn; } },
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, PS_SRC), "utf8"), ctx, { filename: absSrc(PS_SRC) });
+  vm.runInContext("PlatformSession.create(G, deps).wireLifecycle()", ctx);
+  return {
+    G, doc, win, chip, serviceWorker, clock, pauses, calls,
+    blur() { win.dispatchEvent(new Event("blur")); },
+    interrupt() { assert.equal(typeof interrupted, "function", "wireLifecycle hands GameAudio an onInterrupted callback"); interrupted(); },
+  };
+}
+
+test("m1: a window blur with no focus pauses a solo race after the 250 ms settle, once, with reason blur", () => {
+  for (const state of ["race", "count"]) {
+    const h = boot({ state });
+    h.blur();
+    h.clock.advance(249);
+    assert.deepEqual(h.pauses, [], `${state}: nothing before the settle`);
+    h.clock.advance(1);
+    assert.deepEqual(h.pauses, [[true, "blur"]], `${state}: paused at 250 ms`);
+    h.blur(); h.clock.advance(250);
+    assert.deepEqual(h.pauses, [[true, "blur"]], `${state}: an already-paused race is not paused again (#5017)`);
+  }
+});
+
+test("m1: blur never pauses a friend race, a hidden tab, a refocused window, a paused race or a menu", () => {
+  const cases = [
+    [{ net: true }, "netPlay active"],
+    [{ hidden: true }, "document.hidden (visibilitychange owns it)"],
+    [{ focus: true }, "focus came back within the settle"],
+    [{ paused: true }, "already paused"],
+    [{ state: "menu" }, "a menu"],
+    [{ state: "results" }, "results"],
+  ];
+  for (const [opts, why] of cases) {
+    const h = boot(opts);
+    h.blur();
+    h.clock.advance(1000);
+    assert.equal(h.clock.pending(), 0, `${why}: the settle timer ran`);
+    assert.deepEqual(h.pauses, [], `${why}: no pause`);
+  }
+});
+
+test("m2: GameAudio.onInterrupted (iOS call, Siri) pauses a solo race with reason audio-interrupted, once", () => {
+  for (const state of ["race", "count"]) {
+    const h = boot({ state });
+    h.interrupt();
+    assert.deepEqual(h.pauses, [[true, "audio-interrupted"]], `${state}: paused at once`);
+    h.interrupt();
+    assert.deepEqual(h.pauses, [[true, "audio-interrupted"]], `${state}: never a second pause (#5017)`);
+  }
+});
+
+test("m2: an audio interruption never pauses a friend race, a menu or a paused race", () => {
+  for (const [opts, why] of [[{ net: true }, "netPlay active"], [{ state: "menu" }, "a menu"], [{ paused: true }, "already paused"]]) {
+    const h = boot(opts);
+    h.interrupt();
+    assert.deepEqual(h.pauses, [], `${why}: no pause`);
+  }
+});
+
+test("m3: the UPDATE READY chip's click applies the update; a controllerchange marks a newer worker active", () => {
+  const h = boot({ state: "menu" });
+  assert.deepEqual(h.calls.listen, [[h.win, h.doc]], "UpdateCheck.listen(updates, window, document): visibility, pageshow, focus");
+  assert.equal(h.calls.apply, 0);
+  h.chip.dispatchEvent(new Event("click"));
+  assert.equal(h.calls.apply, 1, "#update-chip click → updates.apply()");
+  assert.equal(h.calls.newerActive, 0);
+  h.serviceWorker.dispatchEvent(new Event("controllerchange"));
+  assert.equal(h.calls.newerActive, 1, "navigator.serviceWorker controllerchange → updates.newerActive()");
+  assert.equal(h.calls.apply, 1, "a controller change alone never reloads");
+});
+
+test("m3: with no service worker (a file:// or private window) wiring still completes and the chip still applies", () => {
+  const h = boot({ state: "menu", sw: false });
+  h.chip.dispatchEvent(new Event("click"));
+  assert.equal(h.calls.apply, 1);
+});
+
+test("GameAudio's interrupted() hands the pause its callback (the engine side of m2 below)", () => {
   const eng = fs.readFileSync(path.join(ROOT, "js/audio/engine.js"), "utf8");
   assert.match(eng, /interrupted\(\) \{\s*if \(_onInterrupted\) \{ try \{ _onInterrupted\(\);/);
 });
