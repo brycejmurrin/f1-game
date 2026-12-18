@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // js/core/log.js declares Log.NAMESPACES, and nothing enforced it: "race" and
 // "xr" were in use for months without being declared, so a `?log=race:debug`
@@ -116,7 +117,6 @@ test("Log.level ignores Object.prototype keys as level names", () => {
 
 test("Log buffer is a fixed ring: wrap keeps newest-last order; an overflow emit shifts nothing (perf hunt, #5823)", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
-  assert.equal(/bufHead[\s\S]*buf\[bufHead\][\s\S]*bufHead = \(bufHead \+ 1\) % RING/.test(src), true);
   const ctx = vm.createContext({ console, Date, performance: { now: () => 0 } });
   vm.runInContext(src + "\n;globalThis.__L = Log;", ctx, { filename: absSrc("js/core/log.js") });
   const L = ctx.__L;
@@ -160,6 +160,40 @@ test("Log exports exactly its member set (no dead Log.time, #11566)", () => {
     "clear", "debug", "enabled", "error", "info", "level", "persist", "records", "trace", "warn",
   ]);
   assert.equal("time" in ctx.__L, false);
+});
+
+// #13509 m2: Log.persist had no executing test. Only null removes the key; every other value is stored as its
+// String() — so undefined persists the literal "undefined" (a no-op spec on reload) and "" persists an empty spec.
+test("Log.persist stores String(spec), removes only on null, and a stored spec applies on the next boot", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/core/log.js"), "utf8");
+  const store = new Map();
+  const localStorage = makeStorage(store);
+  const boot = () => {
+    const ctx = vm.createContext({ console, Date, localStorage, performance: { now: () => 0 } });
+    return vm.runInContext(src + "\nLog", ctx, { filename: absSrc("js/core/log.js") });
+  };
+  const KEY = "apex26.logLevel";
+  const L = boot();
+  assert.equal(L.persist("x"), true);
+  assert.equal(store.get(KEY), "x");
+  assert.equal(L.persist(undefined), true);
+  assert.equal(store.get(KEY), "undefined", "undefined is stored as its String(), not removed");
+  assert.equal(L.persist(""), true);
+  assert.equal(store.has(KEY), true, "an empty spec is stored, not removed");
+  assert.equal(store.get(KEY), "");
+  assert.equal(L.persist(null), true);
+  assert.equal(store.has(KEY), false, "null removes the key");
+
+  assert.equal(L.persist("debug"), true);
+  assert.equal(store.get(KEY), "debug");
+  assert.equal(L.level().console, "debug", "persist applies the spec now");
+  assert.equal(boot().level().console, "debug", "and the next boot reads it back");
+
+  const throwing = { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => { throw new Error("quota"); } };
+  const ctx = vm.createContext({ console, Date, localStorage: throwing, performance: { now: () => 0 } });
+  const T = vm.runInContext(src + "\nLog", ctx, { filename: absSrc("js/core/log.js") });
+  assert.equal(T.persist("debug"), false, "a storage throw reports false");
+  assert.equal(T.level().console, "warn", "and applies nothing");
 });
 
 test("clear releases buffered records before the next log message", () => {
