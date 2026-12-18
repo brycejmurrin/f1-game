@@ -22,6 +22,13 @@ export APEX_SUBAGENT=1
 node tools/ci/session-transcript.mjs <page.txt> --digest
 ~~~
 
+Several pages of one session go in ONE call, every saved path in a row, never one call per page:
+
+~~~sh
+export APEX_SUBAGENT=1
+node tools/ci/session-transcript.mjs <page1.txt> <page2.txt> <page3.txt> --digest
+~~~
+
 You read other Claude Code sessions for the orchestrator and report facts.
 Your `tools:` list is the four READ tools of the claude-code-remote server plus
 Bash for the digest scripts. You cannot message, create, archive, interrupt or
