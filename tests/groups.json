@@ -195,6 +195,8 @@
     "tests/unit/brief-planner.test.mjs",
     "tests/unit/brief-quota.test.mjs",
     "tests/unit/brief-r2.test.mjs",
+    "// brief.mjs render sizing (rows x context.rowK vs the role budget) and dependsOn WAIT; ready-sweep WAITING (#13441 B). Stubbed API, ~0.1 s.",
+    "tests/unit/brief-sizing.test.mjs",
     "tests/unit/brief.test.mjs",
     "// Phone browser MCP over streamable HTTP (token gate + tools/list) and the",
     "// reuse/start decision for its public tunnel. Pure Node, no Chromium.",

@@ -51,7 +51,7 @@ test("#8022 m-a: tracking and needs-device issues never launch; each launchable 
 test("the sweep, its printed lines and the finding-verifier rows", () => {
   const issues = [issue(1, ["ready"], "src/gone.js:4"), issue(2, ["ready"], "src/app.js:900 then src/app.js:9"), issue(3, ["ready"], "src/app.js:9"), issue(4, ["ready"], "words"), issue(5, ["bug"], "src/gone.js:1")];
   const r = sweep({ issues, prs: [], landed: 3 }, tree);
-  assert.deepEqual(r.counts, { ready: 4, stale: 1, drifted: 1, ok: 1, none: 1, launchable: 4, landed: 3 });
+  assert.deepEqual(r.counts, { ready: 4, stale: 1, drifted: 1, ok: 1, none: 1, launchable: 4, waiting: 0, landed: 3 });
   assert.deepEqual(render(r), [
     "STALE #1 1/1 line-cites: src/gone.js:4 gone  — Task 1",
     "DRIFTED #2 1/2 line-cites: src/app.js:900 past-end  — Task 2",
