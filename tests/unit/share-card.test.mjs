@@ -476,7 +476,7 @@ test("render keeps a card under the 1.5 MB budget: JPEG once, then a refusal", a
   }
   const card = load({ OffscreenCanvas, ShareCardLayout: vm.runInContext("ShareCardLayout", layoutCtx) });
   const model = { title: "T", subtitle: "", trackName: "X", rows: [], hero: { label: "L", value: "1:00.000" }, link: null };
-  assert.equal(card.MAX_BYTES, 1.5 * 1024 * 1024);
+  assert.equal(card._test.MAX_BYTES, 1.5 * 1024 * 1024);
   sizes.png = 200 * 1024;
   assert.equal((await card.render(model, "square")).type, "image/png");
   sizes.png = 2 * 1024 * 1024; sizes.jpeg = 600 * 1024;
