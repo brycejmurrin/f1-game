@@ -1165,14 +1165,17 @@ const SYNC_SPEC = { kind: "SYNC", number: 9336, head: "abcdef1234", role: "sync"
 const missing = (text, subs) => subs.filter((x) => !String(text).includes(x));
 const runSync = (argv, live = { error: "no live read in this test" }) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null, readSync: () => live }); return [rc, out.join("\n")]; };
 
-test("fleet roles: every account has a `sync` role in the worker environment on sonnet, escalating to Opus only for a hand-written conflict", () => {
+test("fleet roles: every account has a `sync` role in the worker environment on sonnet, escalating to Sonnet first and Opus only after a Sonnet hand-back (Retro J2)", () => {
   const j = JSON.parse(read("tests/data/fleet-roles.json"));
   for (const [k, a] of Object.entries(j.accounts)) {
     const sync = a.roles.sync;
     assert.ok(sync, `${k}: sync role`);
     assert.equal(sync.env, "worker", `${k}: the sync worker runs where workers run, never the orchestrator's environment`);
     assert.equal(sync.model, "sonnet", `${k}: B1 addendum`);
-    assert.equal(String(sync.escalate).slice(0, 38), "opus: only for a hand-written conflict", k);
+    const esc = String(sync.escalate);
+    assert.equal(esc.slice(0, 12), "sonnet first", `${k}: a hand-back goes to a Sonnet CONTINUE PR first (#13548)`);
+    assert.ok(esc.indexOf("Sonnet CONTINUE PR") < esc.indexOf("opus"), `${k}: sonnet is named before opus`);
+    assert.deepEqual(missing(esc, ["only if that Sonnet session hands back", "never re-enters the sync queue"]), [], k);
     assert.equal(sync.id, undefined, `${k}: one id per environment: sync borrows the worker's`);
     assert.deepEqual(findEnvLiterals(JSON.stringify(sync)), [], k);
     const r = roleEnv("sync", a.roles);
@@ -1197,7 +1200,7 @@ test("render SYNC: steward line, ADOPT, STANDING and ESCALATE lines; sync-worker
   assert.equal(ADOPT_RE.exec(/`([^`]+)`/.exec(adopt)[1]) != null, true, "the adoption line is the shape ADOPT_RE reads");
   assert.equal(lineOf(brief, "STANDING:"), STANDING_LINE);
   assert.deepEqual(missing(STANDING_LINE, ["SYNC #<n>", "references/sync-worker.md"]), []);
-  assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["opus: only for a hand-written conflict"]), []);
+  assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["sonnet first", "Sonnet CONTINUE PR"]), []);
   assert.deepEqual(lintBrief(brief), []);
   const roles = loadRoles();
   assert.equal(launch.split("\n")[1], `  env: sync ("${roles.worker.name}") · permission_mode auto · tags ["${SYNC_TAG}"]`);
@@ -1241,11 +1244,15 @@ test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>
   assert.deepEqual(missing(out, ["model sonnet"]), []);
 });
 
-test("docs: the orchestrator brief names the sync role and its message; steward's sync-worker reference covers between messages", () => {
+test("docs: the orchestrator brief names the sync role and its message; fleet references/sync.md is the protocol's one home (Retro I3)", () => {
   const ob = read(".claude/skills/dispatcher/references/orchestrator-brief.md");
   assert.deepEqual(missing(ob, ["**Sync**", "`SYNC #<n>`", "brief.mjs sync"]), []);
-  assert.deepEqual(missing(read(".claude/skills/steward/references/sync-worker.md"), ["## Per PR", "## Between messages", "## Hand back"]), []);
-  assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["references/sync-worker.md"]), []);
+  const sync = read(".claude/skills/fleet/references/sync.md");
+  assert.deepEqual(missing(sync, ["## Per PR", "## Between messages", "## Hand back", "sync-step.mjs --pr <n> --all", "`conflict-resolver`"]), []);
+  const pointer = read(".claude/skills/steward/references/sync-worker.md");
+  assert.ok(pointer.includes("(../../fleet/references/sync.md)") && !pointer.includes("## Per PR"), "steward keeps a pointer, not a second copy");
+  assert.ok(pointer.trim().split("\n").length <= 3, "the pointer page is one line under its title");
+  assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["(../fleet/references/sync.md)"]), []);
 });
 
 test("#9552 m1: `brief.mjs sync <n>` re-reads needs-sync on the live head and refuses what sync-pr would refuse", () => {

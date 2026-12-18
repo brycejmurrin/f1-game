@@ -25,7 +25,7 @@ Routes: failed CI → agent `ci-red-triage`; pre-push checks → skill `check-ch
 ## Lane — a launched session
 
 A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED`, `SYNC <n>` (the wave's standing
-sync worker: [`references/sync-worker.md`](references/sync-worker.md)) or `TASK <slug>` (a read-only hunter,
+sync worker: skill `fleet` [`references/sync.md`](../fleet/references/sync.md)) or `TASK <slug>` (a read-only hunter,
 auditor or planner: its brief names the output, and [`references/labels.md`](references/labels.md) §Hunt and survey
 output is all of this skill it reads).
 

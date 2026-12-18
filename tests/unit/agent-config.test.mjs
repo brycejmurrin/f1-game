@@ -972,3 +972,19 @@ test("#13401 R3: lsp-citing cards open with an apex-lsp outline and name the hoo
     rows.push([`${name}: the lsp-before-cite rule names the hook's exact retry call`, read(`.claude/agents/${name}.md`), RETRY]);
   for (const [why, text, re] of rows) assert.match(text, re, why);
 });
+
+// Retro J1 (#13548): the sync worker's conflict-resolver card runs on Sonnet in its own worktree, never pushes, and
+// reports one of two line shapes; its filled example is a RESOLVED line.
+test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBACK report shapes", () => {
+  const src = read(".claude/agents/conflict-resolver.md");
+  const meta = parseYAML(stripFrontmatter(src).fm);
+  assert.deepEqual([meta.name, meta.model, meta.isolation, meta.maxTurns], ["conflict-resolver", "sonnet", "worktree", 40]);
+  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "Read", "Edit", "Bash", "Grep", "Glob"]);
+  assert.ok(src.includes("`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`"), "the RESOLVED shape");
+  assert.ok(src.includes("`HANDBACK #<n> · <file> · <why>`"), "the HANDBACK shape");
+  assert.match(src, /Never push/, "the sync worker pushes on RESOLVED, never the card");
+  assert.match(src, /a guard path is always a hand-back \(#13428\)/);
+  const ex = [...src.matchAll(/```\n([\s\S]*?)\n```/g)].at(-1)[1];
+  assert.match(ex, /^RESOLVED #\d+ @ [0-9a-f]{40} · files \d+ · floor \w+\ntools used: lsp \d+ · grep \d+ · read \d+$/, "the filled example is a RESOLVED line, then the tools-used line");
+  assert.match(read(".claude/skills/fleet/references/sync.md"), /`conflict-resolver` subagent/, "the sync page routes a hand conflict to it");
+});
