@@ -78,7 +78,7 @@ export const HANDOFF_LEASE = "4h";
 /** The --handoff edit of a landed PR's body: { body, changes, ops } through gh-body's applyOps (one PATCH), or
  *  { error }. Ticks an open `land:` item, writes `owner: landing <me> until now+4h` unless a live landing lease of
  *  `me` stands, and `head: <head8>`. An unchanged body means a re-run: nothing to write. Pure. */
-export function handoffEdit(body, { me, head, now, review = null }) {
+export function handoffEdit(body, { me, head, now, review = null, next = null }) {
   const sha8 = String(head || "").slice(0, 8);
   if (!/^[0-9a-f]{8}$/i.test(sha8)) return { error: `no head sha (${JSON.stringify(head)})` };
   const ops = [];
@@ -86,6 +86,10 @@ export function handoffEdit(body, { me, head, now, review = null }) {
     const r = reviewLine(review, head);
     if (r.error) return { error: r.error };
     if (handoffField(body, "review") !== r.line) ops.push({ flag: "--review", op: "set", value: `review: ${r.line}` });
+  }
+  if (next != null) {
+    const text = String(next);
+    if (handoffField(body, "next") !== text) ops.push({ flag: "--next", op: "set", value: `next: ${text}` });
   }
   const land = openItems(body).filter((x) => LAND_ITEM.test(x.text));
   if (land.length === 1) ops.push({ flag: "--tick", op: "tick", value: land[0].text, extra: { evidence: `${sha8}: land requested` } });
@@ -183,7 +187,6 @@ export function nextCallsLandOnly(pr, repo = REPO, host = "claude") {
   if (host === "claude") return [
     `0. unsubscribe_pr_activity on #${pr} FIRST (host tool): your own \`land\` otherwise wakes you for nothing (#8502 row 4)`,
     `1. ${landRest}   ${landNote}`,
-    off,
   ];
   if (host === "cursor") return [
     `0. unsubscribe the PR watches for #${pr} first (skill steward references/host-watch.md §Codex and Cursor)`,
@@ -379,14 +382,14 @@ function writeReview(pr, spec, { getPr, patch, me, log }) {
 }
 
 /** --handoff after a landed apply: confirm authorization on both sides of the one expected-body PATCH. */
-function handoff(pr, { recheck, patch, head, me, now, log, review = null }) {
+function handoff(pr, { recheck, patch, head, me, now, log, review = null, next = null }) {
   const checked = recheck({ landing: true });
   if (checked.code) {
     log(`ship --handoff: #${pr} reached the land-label step, but the live PR could not be revalidated. No hand-off PATCH or send.`);
     return checked.code;
   }
   const cur = checked.pr.body;
-  const e = handoffEdit(cur, { me, head, now: now(), review });
+  const e = handoffEdit(cur, { me, head, now: now(), review, next });
   if (e.error) { log(`ship --handoff refused #${pr}: ${e.error}; land stands, nothing written`); return 1; }
   // The WATCH send prints just above the verdict line, so the verdict and the UNOWNED tail keep their places.
   if (e.body === cur) { log(watchSend(pr, head)); log(`ship --handoff: #${pr} hand-off already written (no PATCH)`); }
@@ -433,6 +436,9 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const doApply = argv.includes("--apply"), doHandoff = argv.includes("--handoff");
   if (doHandoff && !doApply) { log(`ship refused #${pr}: --handoff writes the landing hand-off after --apply; run --apply --unsubscribed --handoff`); return 1; }
   const ri = argv.indexOf("--review"), review = ri >= 0 ? (argv[ri + 1] ?? "") : null;
+  const ni = argv.indexOf("--next");
+  const nextHandoff = ni >= 0 ? (argv[ni + 1] ?? "") : null;
+  if (ni >= 0 && !doHandoff) { log(`ship refused #${pr}: --next updates the Hand-off \`next:\` line in --handoff; run --apply --unsubscribed --handoff --next "<text>"`); return 1; }
   if (review != null) {
     const spec = reviewLine(review, "0".repeat(40));
     if (spec.error) { log(`ship refused #${pr}: ${spec.error}`); return 1; }
@@ -513,7 +519,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     };
     const checked = recheck();
     const landed = checked.code || apply(pr, checked.pr, { recheck, flip, label, log, handoffNext: doHandoff });
-    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log, review });
+    return landed || !doHandoff ? landed : handoff(pr, { recheck, patch, head, me, now, log, review, next: nextHandoff });
   }
   if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr, REPO, host).forEach((l) => log(l));

@@ -118,6 +118,7 @@ test("15-F5: a green draft run is reused only on its first attempt and the same 
     fs.writeFileSync(path.join(dir, "gh"), [
       "#!/usr/bin/env bash",
       'case "$2" in',
+      '  repos/o/r/branches/*) [ "${STUB_BRANCH_EXIT:-0}" -eq 0 ] || exit 1; printf \'{"commit":{"sha":"%s"}}\' "${STUB_TIP:-}" ;;',
       '  repos/o/r/check-runs/*/annotations*) printf \'%s\' "$STUB_ANN"; exit "${STUB_ANN_EXIT:-0}" ;;',
       '  repos/o/r/actions/runs/*/jobs*) printf \'%s\' "$STUB_JOBS"; exit "${STUB_JOBS_EXIT:-0}" ;;',
       '  repos/o/r/actions/runs*) printf \'{"workflow_runs":[{"id":77,"run_attempt":%s,"status":"completed","conclusion":"success","path":".github/workflows/ci.yml","event":"pull_request"}]}\' "$STUB_ATTEMPT" ;;',
@@ -129,15 +130,22 @@ test("15-F5: a green draft run is reused only on its first attempt and the same 
     const reuse = (extra = {}) => cp.spawnSync("bash", [script], {
       encoding: "utf8",
       env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_ACTION: "ready_for_review",
-        PR_HEAD_SHA: "a".repeat(40), GITHUB_RUN_ID: "1", CURRENT_BASE: BASE, STUB_ATTEMPT: "1",
+        PR_HEAD_SHA: "a".repeat(40), GITHUB_RUN_ID: "1", CURRENT_BASE: BASE, PR_BASE_REF: "deploy", STUB_ATTEMPT: "1",
+        STUB_TIP: BASE,
         STUB_ANN: ann(`mode=changed base=${BASE}`),
         STUB_JOBS: JSON.stringify({ jobs: [{ id: 5, name: "Structural guards (tooling A)", conclusion: "success" }] }), ...extra },
     });
     const r1 = reuse();
     assert.equal(r1.stdout, "reuse=true\nrun=77\nguards_mode=changed\n", r1.stderr);
-    const moved = reuse({ CURRENT_BASE: "c".repeat(40) });
+    const moved = reuse({ CURRENT_BASE: "c".repeat(40), STUB_TIP: "c".repeat(40) });
     assert.equal(moved.stdout, "reuse=false\n", "the base moved since the draft ran: the merge-dependent checks must re-run");
     assert.equal(moved.stderr, "reuse-draft-fast: draft run 77 tested base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, this run tests cccccccccccccccccccccccccccccccccccccccc — merge-dependent checks must re-run\n");
+    const staleMerge = reuse({ STUB_TIP: "d".repeat(40) });
+    assert.equal(staleMerge.stdout, "reuse=false\n", "the live deploy tip must match this merge ref's first parent");
+    assert.equal(staleMerge.stderr,
+      "reuse-draft-fast: the deploy tip moved: this merge ref sits on bbbbbbbbbbbb, the tip is dddddddddddd — merge-dependent checks must re-run\n");
+    assert.equal(reuse({ STUB_BRANCH_EXIT: "1" }).stdout, "reuse=false\n", "an unreadable deploy tip fails safe");
+    assert.equal(reuse({ PR_BASE_REF: "" }).stdout, "reuse=false\n", "no base ref means the tip cannot be read");
     const rerun = reuse({ STUB_ATTEMPT: "2" });
     assert.equal(rerun.stdout, "reuse=false\n", "a draft that passed only on a re-run is not reused");
     assert.equal(rerun.stderr, "reuse-draft-fast: ci.yml run 77 passed on attempt 2, not its first — run the fast tier\n");

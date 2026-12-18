@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -223,4 +223,19 @@ test("main: an unreviewed code diff exits 1 before ready-gate, and --apply flips
   assert.ok(f.out.some((l) => /nothing flipped/.test(l)), f.out.join("\n"));
   const g = fixture();
   assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff", "--review", "blockers=0 nits=0 agents=1"], { ...g.deps, getFiles: () => ({ json: [{ filename: "js/core/log.js" }] }) }), 0, g.out.join("\n"));
+});
+
+test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {
+  const lines = nextCallsLandOnly(7, undefined, "claude");
+  assert.doesNotMatch(lines.join("\n"), /refuses here/);
+  assert.equal(lines.length, 2);
+});
+
+test("handoffEdit --next rewrites the Hand-off next: line (#13041 R26)", () => {
+  const body = BODY.replace("next: land", "next: stale step");
+  const e = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "back cursor; verify on tip" });
+  assert.ok(e.ops.some((o) => o.flag === "--next"), e.ops);
+  assert.match(e.body, /^next: back cursor; verify on tip$/m);
+  const same = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "stale step" });
+  assert.equal(same.ops.filter((o) => o.flag === "--next").length, 0);
 });

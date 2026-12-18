@@ -107,3 +107,51 @@ test("CommonJS fallback follows only the exported owner binding", async () => {
     assert.match(def, /@base-def\b/);
   } finally { lsp.stop(); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+function multiFilePagingFixture() {
+  const root = mkTmpDir("apex-lsp-files-page-");
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "jsconfig.json"), JSON.stringify({ compilerOptions: { allowJs: true, checkJs: false, noEmit: true }, include: ["src/**/*.js"] }));
+  fs.writeFileSync(path.join(root, "src/core.js"), `"use strict";
+window.Shared = { ping(x) { return x; } }; /*@core*/
+`);
+  for (const name of ["b.js", "c.js", "d.js", "e.js", "f.js"]) {
+    fs.writeFileSync(path.join(root, "src", name), `"use strict";
+function use${name[0].toUpperCase()}() { return Shared.ping(1); }
+`);
+  }
+  return root;
+}
+
+test("files:true honors limit and offset for references and callers", { timeout: 60000 }, async () => {
+  const root = multiFilePagingFixture(), lsp = new Lsp({ root, src: "src", anchor: "src/core.js", cmd: TSC, idleMs: 0 });
+  try {
+    for (const tool of ["lsp_references", "lsp_callers"]) {
+      const fileRow = l => /^src\/\S+ \d+/.test(l);
+      const full = await ask(lsp, tool, { symbol: "Shared.ping", files: true });
+      const total = full.split("\n").slice(1).filter(fileRow).length;
+      assert.ok(total > 3, `${tool} needs >3 files, got ${total}:\n${full}`);
+      const page = await ask(lsp, tool, { symbol: "Shared.ping", files: true, limit: 3, offset: 0 });
+      assert.equal(page.split("\n").slice(1).filter(fileRow).length, 3, `${tool} first page:\n${page}`);
+      assert.equal(page.split("\n").at(-1), `… ${total - 3} more (offset: 3)`);
+      const next = await ask(lsp, tool, { symbol: "Shared.ping", files: true, limit: 3, offset: 3 });
+      const nextBody = next.split("\n").slice(1);
+      assert.equal(nextBody.filter(fileRow).length, total - 3, next);
+      assert.equal(fileRow(nextBody.at(-1) ?? ""), true);
+    }
+  } finally { lsp.stop(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("callers paging footer mentions files: true; explicit files:false hides it", async () => {
+  const root = multiFilePagingFixture(), lsp = new Lsp({ root, src: "src", anchor: "src/core.js", cmd: TSC, idleMs: 0 });
+  try {
+    const hint = "files: true for per-file counts";
+    const hasHint = text => text.split("\n").some(line => line.includes(hint));
+    const callers = await ask(lsp, "lsp_callers", { symbol: "Shared.ping", limit: 1, offset: 0 });
+    assert.equal(hasHint(callers), true);
+    const refs = await ask(lsp, "lsp_references", { symbol: "Shared.ping", limit: 1, offset: 0 });
+    assert.equal(hasHint(refs), true);
+    const hidden = await ask(lsp, "lsp_callers", { symbol: "Shared.ping", limit: 1, offset: 0, files: false });
+    assert.equal(hasHint(hidden), false);
+  } finally { lsp.stop(); fs.rmSync(root, { recursive: true, force: true }); }
+});
