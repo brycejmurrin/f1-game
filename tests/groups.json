@@ -972,6 +972,8 @@
     "tests/unit/ios-wake-note.test.mjs",
     "// issue-labels: the label-scheme audit (tools/ci/issue-labels.mjs) — one type, >=1 area:*, PRs skipped, TYPES in labels.json, GET-only audit; write mode call order and refusals; no network; < 0.1 s.",
     "tests/unit/issue-labels.test.mjs",
+    "// issue-read.mjs (#13553 I1): one read of an issue or PR, labels, claim line, last 5 comments newest last. Fixture API.",
+    "tests/unit/issue-read.test.mjs",
     "// #3315: Jeddah night_pass/dual_lite/scenery orbit at frac 0 clears near-field neon canyon (game-vm + propsGeo, ~5 s).",
     "tests/unit/jeddah-night-orbit.test.mjs",
     "tests/unit/job-log.test.mjs",
