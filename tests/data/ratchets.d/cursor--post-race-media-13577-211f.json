@@ -6,7 +6,6 @@
     }
   },
   "tree": {
-    "cssClasses": 3,
     "eagerCodeBytes": 1022,
     "typeofGuards": 3
   }

@@ -12,33 +12,41 @@ const CareerMediaUi = (function () {
     return bits.join(" · ");
   }
 
-  function append(G, table, tr) {
-    if (!CareerMedia || !Career || !G.careerSettlement || !G.player) return null;
+  /** Appends into the round settlement box (existing res-settle-* styles; no new CSS). */
+  function append(G, settleBox, tr) {
+    if (!CareerMedia || !Career || !G.careerSettlement || !G.player || !settleBox) return null;
     const career = Career.data();
     if (!CareerMedia.shouldOffer(career, G.careerSettlement, G.player)) return null;
     const rnd = (a, b, c) => Career.rnd(a, b, c);
     const offer = CareerMedia.packageOffer(career, G.careerSettlement, G.player, rnd);
     if (!offer) return null;
 
-    const card = document.createElement("div");
-    card.className = "res-personal cr-media-card";
-    card.id = "res-media";
-    card.setAttribute("data-results-part", "media");
-    const head = document.createElement("strong");
+    const head = document.createElement("div");
+    head.className = "res-settle-head";
     head.textContent = tr("results.mediaHead", null, "PRESS");
-    const prompt = document.createElement("p");
-    prompt.textContent = offer.question.question;
-    const actions = document.createElement("div");
-    actions.className = "cr-media-actions";
+    const row = document.createElement("div");
+    row.className = "res-settle-row craft";
+    const label = document.createElement("span");
+    label.textContent = offer.question.question;
+    const val = document.createElement("span");
+    val.className = "res-settle-v";
+    val.style.display = "flex";
+    val.style.flexWrap = "wrap";
+    val.style.gap = "var(--gap)";
+    val.style.justifyContent = "flex-end";
 
     const feedback = document.createElement("span");
     feedback.hidden = true;
+    feedback.style.flexBasis = "100%";
+    feedback.style.textAlign = "right";
+    feedback.style.fontWeight = "600";
+    feedback.style.color = "var(--dim)";
 
     const persist = () => { if (Career.save) Career.save(); };
 
     const finish = (key) => {
       const result = CareerMedia.resolve(career, offer, key, persist);
-      for (const b of actions.querySelectorAll("button")) b.disabled = true;
+      for (const b of val.querySelectorAll("button")) b.disabled = true;
       if (result && !result.duplicate) {
         const line = effectLine(result.delta || {}, tr);
         feedback.hidden = false;
@@ -48,28 +56,23 @@ const CareerMediaUi = (function () {
       }
     };
 
-    const addBtn = (key, label) => {
+    const addBtn = (key, text) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "sel-chip";
-      btn.textContent = label;
+      btn.textContent = text;
       btn.onclick = () => finish(key);
-      actions.appendChild(btn);
+      val.appendChild(btn);
     };
 
     addBtn("measured", offer.question.answers.measured.label);
     addBtn("bold", offer.question.answers.bold.label);
     addBtn("deflect", offer.question.answers.deflect.label);
-    const skip = document.createElement("button");
-    skip.type = "button";
-    skip.className = "sel-chip cr-media-skip";
-    skip.textContent = tr("results.mediaSkip", null, "SKIP");
-    skip.onclick = () => finish("skip");
-    actions.append(skip);
-
-    card.append(head, prompt, actions, feedback);
-    table.appendChild(card);
-    return card;
+    addBtn("skip", tr("results.mediaSkip", null, "SKIP"));
+    val.appendChild(feedback);
+    row.append(label, val);
+    settleBox.append(head, row);
+    return row;
   }
 
   return Object.freeze({ append });

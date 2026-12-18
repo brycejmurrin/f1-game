@@ -632,8 +632,8 @@ function buildResults(order, race) {
       unsaved.textContent = tr("results.sessionOnly", null, "SESSION ONLY — this result has not been saved to this device.");
       box.appendChild(unsaved);
     }
+    if (typeof CareerMediaUi !== "undefined" && CareerMediaUi.append) CareerMediaUi.append(G, box, tr);
     els.resultsTable.appendChild(box);
-    if (typeof CareerMediaUi !== "undefined" && CareerMediaUi.append) CareerMediaUi.append(G, els.resultsTable, tr);
   }
 
   if (G.seasonMode) {

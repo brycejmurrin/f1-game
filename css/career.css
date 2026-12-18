@@ -893,12 +893,6 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
   font-weight: 600; color: var(--dim); font-variant-numeric: normal;
 }
 
-/* Post-race media (#13577): layout only — buttons reuse .sel-chip / .res-personal. */
-.cr-media-card { flex-direction: column; align-items: stretch; gap: var(--gap); }
-.cr-media-actions { display: flex; flex-wrap: wrap; gap: var(--gap); }
-.cr-media-actions .sel-chip { flex: 1 1 30%; font-weight: 700; }
-.cr-media-skip { flex-basis: 100%; font-weight: 600; color: var(--dim); }
-
 /* ---------- the seats within reach ---------- */
 /* offerBar(tier) is already a visible ladder in the rules — this is it on
    screen. Rows are tiers, best at the top, so the climb reads downward and the
