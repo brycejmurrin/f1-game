@@ -67,8 +67,9 @@
 // `SKILLS: load skill …` (a skill named on PROFILE: was loaded 0 of 29 times; `render` warns when `profile` names one).
 // `askAt` is printed as given and never invented: only the literal "now" is stamped, with the UTC clock at render time.
 // Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
-// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
-// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
+// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), a "merged" report moment on an
+// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked), and telling a worker to load a skill listed
+// `user-invocable-only` or `off` in `.claude/settings.json` skillOverrides (#13538).
 // The rendered text is final (#10552: 15 renders were each patched with `sed -i` after the fact, past `lint`): render
 // and launch lint their own output and refuse one that fails, and the lines the orchestrator patched are flags
 // (withRenderFlags): `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>): "<words>"` (spec
@@ -347,6 +348,40 @@ export function depWaits(s, read) {
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
+/** skillOverrides values that forbid telling a worker to load a skill (#13538, Retro I11). */
+export const WORKER_SKILL_LOAD_BLOCKED = Object.freeze(new Set(["user-invocable-only", "off"]));
+/** `.claude/settings.json` skillOverrides (empty when unreadable). Pure. */
+export function loadSkillOverrides(root = REPO_ROOT) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, ".claude/settings.json"), "utf8")).skillOverrides || {};
+  } catch { return {}; }
+}
+/** One lint/spec refusal when a brief names a skill the worker cannot load. Pure. */
+export const workerSkillLoadRefusal = (name, setting) =>
+  `skill \`${name}\` is skillOverrides "${setting}" in .claude/settings.json: a worker brief must not tell the worker to load it (load skill / SKILLS: / Skill lines)`;
+/** Skill names a brief instructs the worker to load (`load skill`, SKILLS:, or `Skill \`…\``). Reference-only
+ *  mentions (`skill \`steward\` references/…`) are excluded. Pure. */
+export function briefLoadSkills(text) {
+  const out = [];
+  const add = (raw) => {
+    const n = String(raw || "").trim();
+    if (SKILL_NAME_RE.test(n) && !out.includes(n)) out.push(n);
+  };
+  const t = String(text || "");
+  for (const m of t.matchAll(/\b(?:Load|load)\s+skill\s+(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  for (const line of t.split("\n")) {
+    if (/^SKILLS:/i.test(line)) for (const m of line.matchAll(/\bskill\s+`([^`]+)`/gi)) add(m[1]);
+  }
+  for (const m of t.matchAll(/\bSkill\s+(?!tool\b)(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  return out;
+}
+/** Refusals for skills named in a brief that skillOverrides blocks for workers. Pure. */
+export function workerSkillLoadProblems(text, overrides = loadSkillOverrides()) {
+  return briefLoadSkills(text).flatMap((name) => {
+    const setting = overrides[name];
+    return WORKER_SKILL_LOAD_BLOCKED.has(setting) ? [workerSkillLoadRefusal(name, setting)] : [];
+  });
+}
 /** An ASK time this far past the clock is a wrong stamp, not skew. */
 export const ASK_SKEW_MS = 60_000;
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK", "SYNC"]);
@@ -742,6 +777,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
+  const skillOverrides = loadSkillOverrides();
+  for (const k of s.skills || []) {
+    const setting = skillOverrides[k];
+    if (WORKER_SKILL_LOAD_BLOCKED.has(setting)) p.push(workerSkillLoadRefusal(k, setting));
+  }
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (s.grant != null) {
     if (typeof s.grant !== "object" || !String(s.grant.words || "").trim() || !String(s.grant.at || "").trim()) p.push(`grant must quote Bryce's standing grant: { "words": "<his words>", "at": "<time>" } (render --grant "<words>" --grant-at <time>)`);
@@ -976,6 +1016,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (LAND_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
+  missing.push(...workerSkillLoadProblems(t));
   return missing;
 }
 
