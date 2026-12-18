@@ -82,6 +82,7 @@
   ["stick-deadzone", "Stick dead zone", "advanced", "pm-paddz", "controller gamepad drift deadzone stick pad wheel centre center"],
   ["haptics", "Haptics strength", "driving", "pm-haptics", "vibration rumble feedback"],
   ["trigger-haptics", "Trigger haptics", "driving", "pm-triggerhap-sel", "controller vibration feedback"],
+  ["visual-shift-cues", "Visual shift cues", "driving", "pm-visualshift-sel", "haptic edge screen flash iphone"],
   ["pace", "Overall field speed", "advanced", "pm-pace", "pace slower faster whole field"],
   ["spotter", "Spotter", "audio", "as-spot-sel", "nearby cars voice"],
   ["radio-volume", "Radio voice volume", "audio", "as-rvol", "speech engineer loud quiet"],

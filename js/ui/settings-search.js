@@ -48,7 +48,7 @@ const SettingsSearch = (function () {
     "units#pm-units-sel",
     ["button-profiles", "Button profiles", "controls", "pm-button-profiles", "save apply profiles presets keyboard gamepad touch phone controller bindings"],
     "help-text#pm-helptext-sel", "tilt-sensitivity#pm-tiltsimple", "pad-gas-deadzone#pm-padgasdz", "pad-brake-deadzone#pm-padbrakedz", "stick-deadzone#pm-paddz", "haptics#pm-haptics",
-    "trigger-haptics#pm-triggerhap-sel", "pace#pm-pace", "spotter#as-spot-sel", "radio-volume#as-rvol",
+    "trigger-haptics#pm-triggerhap-sel", "visual-shift-cues#pm-visualshift-sel", "pace#pm-pace", "spotter#as-spot-sel", "radio-volume#as-rvol",
     ["files-health", "Storage health and restore points", "files", "pm-files-health", "account storage quota durability cache cleanup recovery history"],
     ["files-save", "Save a backup file", "files", "pm-files-show-save", "export settings garage career saves backup download"],
     ["files-restore", "Restore a backup file", "files", "pm-files-show-restore", "import load settings garage career backup"],

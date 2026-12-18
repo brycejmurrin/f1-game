@@ -13,8 +13,8 @@ import { torqueDrill, deriveTorqueTiers, PRESS_AT, REFS } from "../helpers/torqu
 
 const refs = JSON.parse(readFileSync(REFS, "utf8")).torque;
 const at = (pressAt) => refs.runs.find(r => r.pressAt === pressAt);
-let run;
-before(async () => { run = await torqueDrill(); });
+let run, REPS;
+before(async () => { run = await torqueDrill(); REPS = vm.runInContext("TorqueDrill.REPS", run.g.ctx); });
 after(() => run?.close());
 
 test("learn-drill-refs.json: clean runs, the tiers follow from them, and the shipped drill carries them", () => {
@@ -37,6 +37,8 @@ test("the same press scores the same, twice on one boot: gold, deterministic, sa
   assert.deepEqual([b.value, b.straightS, b.medal, b.clean], [a.value, a.straightS, a.medal, a.clean]);
   assert.deepEqual(b.metrics, a.metrics);
   assert.equal(a.clean, true, a.reason);
+  assert.equal(a.reps, REPS, "a run is a set of exits; the best settles");
+  assert.deepEqual([...a.metrics.find(m => m[0] === "Clean reps")], ["Clean reps", REPS + " of " + REPS, ""]);
   assert.equal(a.medal, "gold");
   assert.equal(a.value, +(refs.base - at(press).seconds).toFixed(2));
   const row = JSON.parse(run.g.sandbox.localStorage.getItem("apex26.learnMedals.v1"))["torque|classic"];
@@ -55,18 +57,22 @@ test("a late press earns less; no press earns nothing and the run is still timed
 });
 
 test("braking or lifting before the taper is not clean and earns no medal", () => {
-  const go = (input, frames) => {
+  const go = (input, frames) => {   // the fault opens every rep of the set, so no clean rep can settle
     assert.ok(run.retry());
-    for (let i = 0; i < 60 * 30; i++) {
+    const repOf = () => run.host.state().rep.i;
+    let rep = repOf(), i = 0;
+    for (let k = 0; k < 60 * 30 * REPS; k++, i++) {
       run.g.apex.act(i < frames ? input : { throttle: true, brake: false, steer: 0 }, 1 / 60, 1);
       const r = run.host.tick();
       if (r) return r;
+      if (repOf() !== rep) { rep = repOf(); i = -1; }
     }
     return null;
   };
   const braked = go({ throttle: false, brake: true, steer: 0 }, 12);
   assert.equal(braked.clean, false);
   assert.equal(braked.reason, "braked before the taper");
+  assert.equal(braked.reps, REPS);
   assert.equal(braked.medal, null);
   const lifted = go({ throttle: false, brake: false, steer: 0 }, 30);
   assert.equal(lifted.clean, false);
