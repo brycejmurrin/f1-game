@@ -30,7 +30,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitTry } from "../lib/git-run.mjs";
+import { gitRun, gitTry } from "../lib/git-run.mjs";
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { verificationIdentity, readVerification } from "./verification-receipt.mjs";
 import { liveSpecRun } from "./test-bg.mjs";
@@ -41,6 +41,30 @@ export const DEPLOY = DEPLOY_BRANCH;
 
 // Porcelain's first space is the index status column, not padding: trim the end only.
 const git = (...args) => gitTry(args, { cwd: ROOT, trim: "end" });   // "" on failure (tools/lib/git-run.mjs)
+
+/** Unpushed commit count vs origin for `branch` at `head` ({ unpushed, originVerified }). When ls-remote
+ *  succeeds, it wins over a stale local tracking ref; on failure `originVerified` is false and `unpushed` stays the
+ *  tracking-based count (may be null without upstream). Pure over injected git reads. */
+export function pushedVsOrigin({ branch, head, trackingUnpushed, lsRemoteSha }) {
+  if (!branch || branch === "HEAD" || !/^[0-9a-f]{40}$/i.test(String(head || ""))) {
+    return { unpushed: trackingUnpushed, originVerified: false };
+  }
+  if (lsRemoteSha === null) return { unpushed: trackingUnpushed, originVerified: false };
+  const remote = String(lsRemoteSha || "").trim().toLowerCase();
+  if (!remote) return { unpushed: trackingUnpushed ?? null, originVerified: true };
+  const h = String(head).toLowerCase();
+  if (remote === h) return { unpushed: 0, originVerified: true };
+  const ahead = Number(gitTry(["rev-list", "--count", `${remote}..${h}`], { cwd: ROOT })) || 0;
+  return { unpushed: ahead, originVerified: true };
+}
+
+function originHeadSha(branch) {
+  if (!branch || branch === "HEAD") return { sha: null, ok: false };
+  const r = gitRun(["ls-remote", "-h", "origin", `refs/heads/${branch}`], { cwd: ROOT, timeout: 15000 });
+  if (r.code !== 0) return { sha: null, ok: false };
+  const sha = (r.out.split(/\s+/)[0] || "").trim();
+  return { sha: /^[0-9a-f]{40}$/i.test(sha) ? sha : "", ok: true };
+}
 
 /** The LAST verdict line a runner wrote: the Playwright reporter's `= run <s>`,
  *  tooling-fast's `[tooling-fast] = run <s>`, or test-bg's `= bg exit N` trailer
@@ -128,8 +152,13 @@ export function collect() {
     .map((l) => { const [sha, ...s] = l.split("\t"); return { sha, subject: s.join("\t") }; });
   const sessions = [...new Set(git("log", "--format=%(trailers:key=Claude-Session,valueonly)", range)
     .split("\n").map((s) => s.trim()).filter(Boolean))];
+  const headSha = git("rev-parse", "HEAD");
   const upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}");
-  const unpushed = upstream ? Number(git("rev-list", "--count", `${upstream}..HEAD`)) || 0 : null;
+  const trackingUnpushed = upstream ? Number(git("rev-list", "--count", `${upstream}..HEAD`)) || 0 : null;
+  const remote = originHeadSha(branch);
+  const { unpushed, originVerified } = pushedVsOrigin({
+    branch, head: headSha, trackingUnpushed, lsRemoteSha: remote.ok ? (remote.sha ?? "") : null,
+  });
   const dirty = git("status", "--porcelain").split("\n").filter(Boolean);
   const logDir = path.join(ROOT, "artifacts/logs");
   const source = verificationIdentity(ROOT);
@@ -144,7 +173,7 @@ export function collect() {
   let live = null;
   try { live = liveSpecRun(); } catch (_) { live = null; }
   return { at: new Date().toISOString(), branch, base: base || null, ahead, behind, unpushed,
-           upstream: upstream || null, sessions, commits, dirty, logs, live };
+           upstream: upstream || null, originVerified, sessions, commits, dirty, logs, live };
 }
 
 export function toMarkdown(s) {
@@ -157,7 +186,10 @@ export function toMarkdown(s) {
   // called HEAD (2026-10-04). Name the branch first.
   const pushHint = s.branch === "HEAD" ? "detached HEAD — name a branch first: `git switch -c claude/<topic>`"
     : "no upstream — `git push -u origin " + s.branch + "`";
-  out.push(`- **Pushed** ${s.upstream == null ? pushHint : s.unpushed ? `${s.unpushed} commit(s) NOT pushed` : "yes"}`);
+  const pushed = s.upstream == null ? pushHint
+    : s.unpushed ? `${s.unpushed} commit(s) NOT pushed${s.originVerified === false ? " (tracking ref; origin unverified)" : ""}`
+      : s.originVerified === false ? "yes (tracking ref only; origin unverified)" : "yes";
+  out.push(`- **Pushed** ${pushed}`);
   out.push(`- **Working tree** ${s.dirty.length ? `${s.dirty.length} uncommitted: ${s.dirty.slice(0, 8).map((d) => "`" + d.slice(3) + "`").join(", ")}${s.dirty.length > 8 ? ", …" : ""}` : "clean"}`);
   out.push(`- **Live browser run** ${s.live ? "`" + s.live + "` — its verdict is NOT read yet" : "none"}`);
   out.push(`- **Ready gate** before draft→ready: \`node tools/ci/ready-gate.mjs\` must exit 0 (tooling-fast / Structural guards on tip; #1111)`);
@@ -180,10 +212,11 @@ export function toSummary(s) {
     `### Status summary (generated at ${s.at})`,
     `- **Branch** \`${s.branch}\`` + (s.base ? ` — ${s.ahead} ahead / ${s.behind} behind \`${s.base}\`` : " — deploy branch not fetched; ahead/behind unknown"),
   ];
+  const unv = s.originVerified === false ? " (tracking ref; origin unverified)" : "";
   const push = s.upstream == null
     ? (s.branch === "HEAD" ? "detached HEAD — name a branch before pushing" : "unknown (no resolvable upstream)")
     : s.unpushed == null ? "unknown (unpushed count unavailable)"
-      : s.unpushed ? `${s.unpushed} commit(s) NOT pushed` : "yes";
+      : s.unpushed ? `${s.unpushed} commit(s) NOT pushed${unv}` : (s.originVerified === false ? `yes (tracking ref only; origin unverified)` : "yes");
   out.push(`- **Pushed** ${push}`);
   out.push(`- **Working tree** ${s.dirty.length ? `${s.dirty.length} uncommitted (paths omitted)` : "clean"}`);
   out.push(`- **Live browser run** ${s.live ? "`" + s.live + "` — its verdict is NOT read yet" : "none"}`);
