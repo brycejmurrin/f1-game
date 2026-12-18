@@ -7,8 +7,8 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 here, in the repo, and never drift in a trigger (#9173 S6). A successor re-creates all four and disables the old ones
 (`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :07/:37 and its screen takes ~12 min, so a
 check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
-(`lineage.depth` against its `limit`): at the limit the platform refuses, so print ONE paste-in prompt for Bryce
-instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
+(`lineage.depth` against its `limit`): at the limit the platform refuses, so re-root through the anchor
+(rotation.md §Orchestrator rotation step 3, D-089) instead of retrying; a paste-in prompt for Bryce only when anchor and backup are both gone. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
 
 ## Contents
@@ -60,8 +60,8 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
    line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
-   `WATCH #n` to the sentinel; a green draft → `REVIEW #n` to the shepherd; a red or conflicting draft with no live
-   owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
+   `WATCH #n` to the sentinel; a green draft → agent `shepherd-pass` on it (D-089, skill fleet [shepherd.md](../../fleet/references/shepherd.md) §Event-driven pass); a red or conflicting draft with no live
+   owner → one `CONTINUE PR`; `no live sentinel` → launch that session first; `no live shepherd` needs no launch (D-089). `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`
 
@@ -77,10 +77,10 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
    --watching <the sentinel's list from the playbook> --triggers <the step 0 list_triggers page> [--results <id>=<file> …]`
    (a failed child's `list_events kinds:["result"]` page per `--results`); act on every PARK / RELAUNCH / WAITING row
    (orchestrator-brief §While workers run), and on `SENTINEL-NONE`, `SENTINEL-IDLE`, `SHEPHERD-NONE` and `SHEPHERD-IDLE` as the line's
-   `→` says (a NONE is a session launch, never the `-pass` agent) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
+   `→` says (`SENTINEL-NONE` is a session launch, never the `-pass` agent; `SHEPHERD-NONE` is the `shepherd-pass` run, D-089) (skill fleet [sentinel.md](../../fleet/references/sentinel.md), [shepherd.md](../../fleet/references/shepherd.md)).
    `SENTINEL-CTX` / `SHEPHERD-CTX <id> (<used>/<max> …)` (at its rotation mark): treat it as that session's `rotate` and
-   launch the successor now (its page §Rotation). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
-   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and tell Bryce. Read each live worker; archive a
+   launch the successor now for a sentinel (its page §Rotation); a batch shepherd never rotates (it ends after one cycle). `ANCHOR-GONE <id>` (the block's `anchor:` primary or backup archived,
+   failed, disconnected or unlisted; #12654): name a new anchor or backup in the next block and record it on the Board (no message to Bryce, rotation.md). Read each live worker; archive a
    shipped one as LIGHT step 3 says (through §Launch, archive and notifications), nudge one whose blocker cleared,
    relaunch one at its cap.
 3. ONE subagent (`run_in_background`) surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `artifacts/tmp/orch/`; act
@@ -145,7 +145,7 @@ A slow step outside orch-cycle, marked **(bg)** below, is its own `run_in_backgr
 4. At most 3 orchestrator-requested syncs at once while the CI queue is deep; red or conflict → the owner, else one
    `CONTINUE PR`; green draft 30+ min with an idle owner → nudge to land; fixable gate row or voided `config-ok` → the
    owner; a merge → one line on the task list.
-   After a train merges, `auto-sync.yml` (D-089) syncs each ownerless `land` PR on a real verdict and labels what it
+   After a train merges, `auto-sync.yml` (D-090) syncs each ownerless `land` PR on a real verdict and labels what it
    cannot `needs-sync`; you are the fallback: `node tools/ci/needs-sync.mjs --all-land`; each `needs-sync`-labelled,
    `tip-crossed` or `conflict` line → `SYNC #<n>`
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one

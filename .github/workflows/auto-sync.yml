@@ -1,6 +1,6 @@
 name: Auto-sync
 
-# Sync a `land` PR on a REAL needs-sync verdict, in CI (#13303, D-089; Bryce 2026-12-17: "automatically run a sync when
+# Sync a `land` PR on a REAL needs-sync verdict, in CI (#13303, D-090; Bryce 2026-12-17: "automatically run a sync when
 # and if needed"). A merely-behind PR reads `no` and is never synced, so land.yml's NO AUTO-SYNC (no distance syncs)
 # stays true. The logic is tools/ci/auto-sync.mjs (tests/unit/auto-sync.test.mjs); the orchestrator's LIGHT step 4
 # sweep and the standing sync worker are the fallback for what this hands back.

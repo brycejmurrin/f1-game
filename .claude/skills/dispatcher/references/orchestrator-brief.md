@@ -47,6 +47,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   whose fix needs one sends `GUARD-PATCH #<pr> <comment id>` (the brief's `GUARD PATHS:` line): in the session Bryce
   attends, review the ```diff comment and relay it to Bryce (AskUserQuestion, its link first): he applies it or allows
   the push himself, then taps `config-ok`. Never apply or push it yourself (D-084).
+- **Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own
+  car, never folded into a wave's train (retro R9 A1, #13401: two guard fixes waited 11.4 h).
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
@@ -93,6 +95,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 7. **Surveyor**: a UI PR merged since the last screenshot gallery; one.
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
+
+**No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
+inherited, or more than 5 sessions in one wave.
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). Rows 4-8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real

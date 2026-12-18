@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { GH_MAX_BUFFER, LAUNCH, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { GH_MAX_BUFFER, LAUNCH, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -296,6 +296,34 @@ test("archiveRows: a merged PR's owner and an owner gone to land are listed; wor
   assert.deepEqual(rows.map((r) => [r.id, r.why]), [["session_mergedTitle", "#9001 merged"], ["session_mergedOwner", "#9002 merged"], ["session_atLand", "#9003 at land"]]);
   assert.equal(archiveLine(rows), "archive: 3 — session_mergedTitle (#9001 merged); session_mergedOwner (#9002 merged); session_atLand (#9003 at land) → archive_session each (log each act)");
   assert.equal(archiveLine([]), "archive: none");
+});
+
+test("#13117 m1: archiveRows matches merged owner cloud:cse_* to session_* via sessionKey", () => {
+  const sessions = [{ id: "session_abc12345", title: "ISSUE 812", status_bucket: "SESSION_STATUS_BUCKET_IDLE" }];
+  const merged = [{ n: 9002, title: "y", owner: "cloud:cse_abc12345" }];
+  const rows = archiveRows({ sessions, board: [], merged, state: {} });
+  assert.deepEqual(rows.map((r) => [r.id, r.why]), [["session_abc12345", "#9002 merged"]]);
+  assert.equal(ownerMatchesSession("cloud:cse_abc12345", "session_abc12345"), true);
+  assert.equal(ownerMatchesSession("cloud:cse_abc12345", "session_other12"), false);
+});
+
+test("#13117 m2: collect() prunes try-cache entries outside the merged read window", async () => {
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("sb-prune-cache-");
+  try {
+    fs.writeFileSync(path.join(dir, "try-cache.json"), JSON.stringify({ 7: { mergeSha: "m7", files: [], entries: [], live: false, owner: "" }, 999: { mergeSha: "old", files: [], entries: [], live: false, owner: "" } }));
+    const gh = (p) => p.includes("is%3Amerged") ? { items: [{ number: 7, title: "m", pull_request: { merged_at: "2026-12-04T08:00:00Z" } }] }
+      : p.endsWith("/pulls/7") ? { merge_commit_sha: "m7", body: "" }
+      : p.includes("/pulls/7/files") ? []
+      : { error: "HTTP 404" };
+    collect(dir, { gh, now: NOW });
+    const cached = JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"));
+    assert.ok("7" in cached);
+    assert.ok(!("999" in cached), "PR 999 is outside the 24 h merged window");
+    const empty = {};
+    pruneTryCache(empty, [1, 2]);
+    assert.deepEqual(empty, {});
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // Surface audit S17: no scratch/orch/state.json degrades (blank Needs/lineage/quota) instead of exiting 2; the admit

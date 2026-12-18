@@ -1,4 +1,4 @@
-// auto-sync.test.mjs — CI auto-sync of `land` PRs on a real needs-sync verdict (#13303, D-089): scope, verdict → act,
+// auto-sync.test.mjs — CI auto-sync of `land` PRs on a real needs-sync verdict (#13303, D-090): scope, verdict → act,
 // sync-pr outcome → act, the push side's bundle check, and the workflow's trust split.
 import test from "node:test";
 import assert from "node:assert/strict";
