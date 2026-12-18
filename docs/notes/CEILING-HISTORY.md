@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/bitmap-decode-log-guard-3770): bitmap-decode-client Log.warn on worker failure (#13504)
+
+`(tree) eagerCodeBytes` 4119143 → **4119470** (+327). Deliberate raise past the absorb: `bitmap-decode-client.js` logs worker error, onerror, and timeout via `Log.warn` once per worker; unit cases for the guard and `onmessageerror` in the OWNED tests.
+Fragment: `ratchets.d/cursor--bitmap-decode-log-guard-3770.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
