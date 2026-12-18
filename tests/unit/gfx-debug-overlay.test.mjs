@@ -34,7 +34,7 @@ function load(sandbox) {
   if (!("window" in sb)) sb.window = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(SRC.replace(/^const GfxDebug\b/m, "var GfxDebug"), ctx, { filename: absSrc("js/perf/gfx-debug-overlay.js") });
-  return { ctx, text: () => vm.runInContext("GfxDebug.text()", ctx, { filename: "vm-page:gfx-debug" }) };
+  return { ctx, text() { return vm.runInContext("GfxDebug.text()", ctx, { filename: "vm-page:gfx-debug" }); } };
 }
 
 // A body that records children, elements that keep their click listeners, and timers run by hand.
