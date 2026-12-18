@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR (draft) (cursor/season-results-hub-ghost-7ffa): #13407 pin #results hub fade + opaque sheet in career.css
+## 2026-12-18 — PR #13485 (cursor/season-results-hub-ghost-7ffa): #13407 pin #results hub fade + opaque sheet in career.css
 
 `(tree) assertPins` 8879 → **8881** (+2). Deliberate raise past the absorb: two `assert.match` pins on `career.css` fade-under-results and opaque `#results > .sheet` for #13407.
 `(tree) assertPinsAll` 11512 → **11514** (+2). Deliberate raise past the absorb: same #13407 career hub ghosting CSS contract in `ui-journey-career.test.mjs`.
