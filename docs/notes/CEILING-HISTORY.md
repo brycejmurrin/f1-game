@@ -11,6 +11,10 @@ Fragment: `ratchets.d/cursor--freeze-devflags-v3-i18n-ba00.json`.
 `(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: VR pref save-failure regression in `xr-opts.test.mjs`.
 `(tree) eagerCodeBytes` 4119967 → **4120214** (+247). Deliberate raise past the absorb: session-scoped XR detach in `tlx-xr.js` / wiring for #13505 m1.
 Fragment: `ratchets.d/cursor--xr-13505-hunt-447e.json`.
+## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
+
+`(tree) shellNodes` 2339 → **2348** (+9). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
+Fragment: `ratchets.d/cursor--og-link-previews-f63f.json`.
 
 ## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
 
