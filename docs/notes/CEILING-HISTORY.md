@@ -4621,7 +4621,7 @@ Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
 `(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
 Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.
 
-## 2026-12-17 — PR #<n> (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
+## 2026-12-17 — PR #13512 (cursor/pause-landscape-heading-e211): #13411 landscape PAUSED label regression pin
 
 `css/overlays.css lines` 2047 → **2056** (+9). Deliberate raise past the absorb: compact `#pm-race-context::before` PAUSED label and comment on the phone pause card (#13411).
 `(tree) assertPins` 8879 → **8880** (+1). Deliberate raise past the absorb: source pin that the landscape status cell exposes a PAUSED label while `.sheet-head` stays hidden.
