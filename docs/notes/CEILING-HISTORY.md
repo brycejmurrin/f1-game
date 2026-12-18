@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/cursor-agent-overrides-60d3): PR1 #13524 mirror contract + path-index tests in cursor-agents.test.mjs
+
+`(tree) assertPins` 8887 → **8893** (+6). Deliberate raise past the absorb: two tests in `cursor-agents.test.mjs` pin the five `.cursor/agents/` Composer 2.5 overrides against `.claude/agents/` and `path-index.mdc` `alwaysApply: true`.
+`(tree) assertPinsAll` 11522 → **11528** (+6). Deliberate raise past the absorb: the same `#13524` PR1 mirror contract suite.
+Fragment: `ratchets.d/cursor--cursor-agent-overrides-60d3.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
