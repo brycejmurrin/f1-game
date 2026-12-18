@@ -34,6 +34,10 @@ Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
 `(tree) assertPinsAll` 11543 → **11546** (+3). Same merge bookkeeping on `tests/unit/adaptive-assists.test.mjs`.
 `(tree) eagerCodeBytes` 4126705 → **4126731** (+26). Deliberate raise past the absorb: `js/camera/vantage.js` typeof-guards and LookApex hook from deploy tip #13618.
 Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
+
+`(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own
+`-26` drop (`ratchets.d/claude--fleet-intake-on-request-13312.json`) no longer holds and is removed; the PR touches no `js/`.
 
 ## 2026-12-18 — PR (cursor/visual-shift-cues-7fbb): feat(ui): visual shift edge cues #13571
 
