@@ -22,15 +22,10 @@ const XrHud = (function () {
   const _dashM = M4.ident();
   const _vigM = M4.ident();
 
-  function clamp(v, lo, hi) {
-    v = Number(v);
-    if (!Number.isFinite(v)) return lo;
-    return v < lo ? lo : v > hi ? hi : v;
-  }
+  const clamp = M4.clamp;
 
   function smooth01(t) {
-    t = clamp(t, 0, 1);
-    return t * t * (3 - 2 * t);
+    return M4.smoothstep(t);
   }
 
   function signedDelta(v) {
@@ -58,7 +53,7 @@ const XrHud = (function () {
       const field = src.field || 0;
       pos = rank && field ? (rank + "/" + field) : (rank ? String(rank) : "—");
     }
-    const ers = clamp(src.energy, 0, 1);
+    const ers = clamp(Number(src.energy) || 0, 0, 1);
     return {
       gear: gear,
       speed: speed,
