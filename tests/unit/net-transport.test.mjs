@@ -796,14 +796,14 @@ test("whitespace from a sloppy copy/paste is tolerated", async () => {
 });
 
 test("a build mismatch is refused, and says which side is stale", () => {
-  assert.equal(NetHandshake.checkBuild(817, 817).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(817, 817).ok, true);
 
-  const older = NetHandshake.checkBuild(817, 800);
+  const older = NetHandshake._test.checkBuild(817, 800);
   assert.equal(older.ok, false);
   assert.equal(older.error, "build_mismatch");
   assert.match(older.message, /ask them to reload/i);
 
-  const newer = NetHandshake.checkBuild(800, 817);
+  const newer = NetHandshake._test.checkBuild(800, 817);
   assert.equal(newer.ok, false);
   assert.match(newer.message, /reload the page to update/i);
 });
@@ -817,7 +817,7 @@ test("a build mismatch is refused, and says which side is stale", () => {
 test("an unknown build is refused, not treated as a match", () => {
   for (const [mine, theirs] of [[null, null], [null, 817], [817, null],
                                 [undefined, 817], [817, undefined]]) {
-    const r = NetHandshake.checkBuild(mine, theirs);
+    const r = NetHandshake._test.checkBuild(mine, theirs);
     assert.equal(r.ok, false, `checkBuild(${mine}, ${theirs}) must not pass`);
     assert.equal(r.error, "build_unknown");
     // The old failure mode told people to "reload the page to update", which
@@ -827,10 +827,10 @@ test("an unknown build is refused, not treated as a match", () => {
 
   // A real pair of equal builds still matches — the guard above must not have
   // swallowed the ordinary case.
-  assert.equal(NetHandshake.checkBuild(817, 817).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(817, 817).ok, true);
   // 0 is a LEGITIMATE build number, not the sentinel it used to double as.
-  assert.equal(NetHandshake.checkBuild(0, 0).ok, true);
-  assert.equal(NetHandshake.checkBuild(0, 817).error, "build_mismatch");
+  assert.equal(NetHandshake._test.checkBuild(0, 0).ok, true);
+  assert.equal(NetHandshake._test.checkBuild(0, 817).error, "build_mismatch");
 });
 
 test("SDP survives the round trip verbatim, CRLF-terminated", () => {
@@ -1650,12 +1650,12 @@ test("localBuild() reads the shell's apex-build meta before it fetches", async (
   try {
     const fresh = load("js/net/handshake.js", "NetHandshake");
     assert.equal(fresh._test.metaBuild(), 1234);
-    assert.equal(await fresh.localBuild(), 1234, "the meta wins");
+    assert.equal(await fresh._test.localBuild(), 1234, "the meta wins");
     assert.equal(fetched, 0, "and version.json is never asked");
     global.document = { querySelector: () => null };
     const bare = load("js/net/handshake.js", "NetHandshake");
     assert.equal(bare._test.metaBuild(), null);
-    assert.equal(await bare.localBuild(), 2000, "no stamp: the fetch still answers");
+    assert.equal(await bare._test.localBuild(), 2000, "no stamp: the fetch still answers");
     assert.equal(fetched, 1);
   } finally { delete global.fetch; delete global.document; }
 });
