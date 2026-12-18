@@ -35,6 +35,9 @@ export const METAL_SEC = {
   "tests/specs/lighting-ab.spec.js": 52,
   "tests/specs/instanced-draw.spec.js": 42,
   "tests/specs/glx-fallback.spec.js": 41,
+  // PROVISIONAL (#13546): not yet measured on Metal; seeded from Linux SwiftShader (~31 s first present plus
+  // the black-frame test). Replace with the figure from its first green renderer-macos log.
+  "tests/specs/render-boot-webgpu.spec.js": 40,
   "tests/specs/session-quit-memory.spec.js": 22,
   "tests/specs/ctx-lost-retry.spec.js": 19,
   "tests/specs/render-boot.spec.js": 14,

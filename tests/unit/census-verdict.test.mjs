@@ -42,7 +42,7 @@ test("the census runs only tracked tools: four controls, no scratch/ scripts, no
   const text = fs.readFileSync(path.join(ROOT, ".github/workflows/gpu-census.yml"), "utf8");
   assert.doesNotMatch(text.replace(/^\s*#.*$/gm, ""), /node scratch\//, "no step runs an untracked scratch/ script");
   assert.doesNotMatch(text, /run-id:/, "no step downloads artifacts of a fixed (expiring) run");
-  assert.deepEqual(Object.keys(WF.jobs), ["plan", "census"]);
+  assert.deepEqual(Object.keys(WF.jobs), ["plan", "census", "report-red"]); // report-red: #13546
   for (const out of ["garage_ab", "reanalysis", "livery"]) assert.equal(plan.outputs[out], undefined, `${out} output retired`);
 
   const py = split.run.slice(split.run.indexOf("\n", split.run.indexOf("<<'PY'")) + 1).split("\nPY")[0];
