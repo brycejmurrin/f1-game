@@ -3,7 +3,7 @@
  * harness, so it may steer from the road's curvature (the contract binds game code, not the test's robot).
  *
  *   const run = await wakeDrill();   // boot, launch, rolling start
- *   const r = run.drive(offset);     // one run, `offset` m to the rival's left (+x); returns the host's result
+ *   const r = run.drive(offset);     // one run, every rep `offset` m to the rival's left (+x); the host's result
  *   run.retry();                     // RETRY: back to the begin() checkpoint
  *
  * Writer: `node tests/helpers/wake-drill-vm.mjs --write` re-runs the OFFSETS ladder into tests/data/learn-drill-refs.json
@@ -29,8 +29,10 @@ export async function wakeDrill() {
   /** One run: P on the lateral error, D on its rate, curvature feed-forward. Returns the host's result (null: none). */
   function drive(offset, maxS = 30) {
     const before = G.drills().lastResult();
-    let px = null;
-    for (let i = 0; i < 60 * maxS; i++) {
+    const repOf = () => G.drills().state()?.rep?.i ?? 1, n = G.drills().state()?.rep?.n ?? 1;   // maxS bounds each rep
+    let px = null, rep = repOf();
+    for (let i = 0; i < 60 * maxS * n; i++) {
+      if (repOf() !== rep) { rep = repOf(); px = null; }   // the next rep rewound the car: no rate across the jump
       const p = G.player, r = G.cars.find((c) => c !== p);
       const vx = px == null ? 0 : (p.x - px) * 60;
       px = p.x;

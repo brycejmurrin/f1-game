@@ -4,9 +4,9 @@
 // @section runner
 // @skill steward
 //
-//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
+//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" [--body-file <file> | --body-init] [--branch <b>] [--lane claude|cursor|codex] [--owner cloud:session_…] [--member <k>] [--goal "<text>"] [--plan "a;b"] [--dry-run]
 //   node tools/ci/open-pr.mjs --no-issue --title "<title>" [--body-file <file> | --body-init] …   a PR with no issue: PR + lane label, no claim
-//   --footer <claude|cursor|codex|grok>: the host named in the claim comment's footer (default: the --lane host, so claude; #10801)
+//   --footer <claude|cursor|codex|grok>: the host named in the claim comment's footer (default: the lane host, so the branch prefix's; #10801, #13442)
 //
 // Body (#9589 m1): with no --body-file (or --body-init) the body is built from .github/pull_request_template.md, its
 // Hand-off `head:` set to HEAD and `owner:` to this session `until` now + 4 h (as `gh-body --lease 4h` writes it),
@@ -46,6 +46,7 @@ const USAGE = `usage: node tools/ci/open-pr.mjs (--issue <n> | --no-issue) --tit
   --body-file <file>: that body; only the Hand-off head:/owner: placeholders it still has are filled.
   --goal <text> / --plan "a;b" (default body only): fill ## Goal and the Plan (first item = **now:**) in the same call.
   --no-issue (or no --issue): a PR for no issue: the draft PR and the lane label, no claim and no Closes line.
+  --lane: default from the branch prefix: cursor/… → lane:cursor, codex/… → lane:codex, else lane:claude.
   --member <k>: claim only member k and insert Refs #<n> in the default body. To close the umbrella on the final member, supply Closes #<n> in --body-file.`;
 
 /** The template's `## ` headings in order. A unit test pins this against the file, and initBody refuses a template
@@ -263,7 +264,8 @@ export function main(argv, { call = api, branchOf = currentBranch, headOf = curr
   if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
   const branch = v["--branch"] || branchOf();
   if (!branch || branch === DEPLOY) { log(`open-pr refused: branch ${branch || "(detached HEAD)"} — work on your own branch, never the deploy branch`); return 1; }
-  const lane = `lane:${v["--lane"] || "claude"}`;
+  // #13442 m3: no --lane reads the branch prefix (cursor/… → cursor, codex/… → codex), else claude.
+  const lane = `lane:${v["--lane"] || (/^(cursor|codex)\//.exec(branch)?.[1] ?? "claude")}`;
   if (!/^lane:(claude|cursor|codex)$/.test(lane)) { log(`open-pr refused: --lane ${v["--lane"]} (claude, cursor or codex)`); return 1; }
   const host = String(v["--footer"] ?? lane.slice("lane:".length)).trim().toLowerCase();
   if (!footerFor(host)) { log(`open-pr refused: --footer ${v["--footer"]} (one of ${Object.keys(FOOTER_HOSTS).join(", ")})`); return 1; }

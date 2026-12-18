@@ -138,3 +138,47 @@ test("a failed plain post prints GitHub's message, not only the status (#13115 m
   assert.equal(r.run(["--pr", "12", "--body-file", "b.md"]), 3);
   assert.equal(r.out.at(-1), "gh-post: posting on #12 failed: HTTP 422: nope");
 });
+
+test("--batch over 3 rows: 3 creates in order, each row's labels in one POST, the numbers printed (#13553 I2)", () => {
+  const files = { "a.md": "A", "b.md": "B", "c.md": "C", "rows.json": JSON.stringify([
+    { title: "One", bodyFile: "a.md", labels: ["bug", "area:ui"] },
+    { title: "Two", bodyFile: "b.md" },
+    { title: "Three", bodyFile: "c.md", labels: ["enhancement"] },
+  ]) };
+  let k = 0;
+  const calls = [], out = [];
+  const api = (p, o = {}) => { calls.push([o.method, p, o.body]); return p === "issues" ? { json: { number: 100 + ++k, html_url: `u/${100 + k}` } } : { json: {} }; };
+  const readFile = (f) => { const b = path.basename(f); if (!(b in files)) throw new Error("ENOENT"); return files[b]; };
+  assert.equal(main(["--batch", "scratch/rows.json"], { api, readFile, log: (l) => out.push(l), root: "/repo" }), 0);
+  assert.deepEqual(calls, [
+    ["POST", "issues", { title: "One", body: "A" + FOOTER }],
+    ["POST", "issues/101/labels", { labels: ["bug", "area:ui"] }],
+    ["POST", "issues", { title: "Two", body: "B" + FOOTER }],
+    ["POST", "issues", { title: "Three", body: "C" + FOOTER }],
+    ["POST", "issues/103/labels", { labels: ["enhancement"] }],
+  ]);
+  assert.equal(out.at(-1), "gh-post --batch: filed #101 #102 #103");
+});
+
+test("--batch stops at the first failure and lists the rows not filed; refusals and bad rows file nothing", () => {
+  const rows = (r) => JSON.stringify(r);
+  const three = rows([{ title: "One", bodyFile: "a.md" }, { title: "Two", bodyFile: "a.md", labels: ["bug"] }, { title: "Three", bodyFile: "a.md" }]);
+  const r = rig({ files: { "a.md": "A", "rows.json": three }, fail: (p) => p === "issues/77/labels" });
+  assert.equal(r.run(["--batch", "rows.json"]), 3);
+  assert.deepEqual(r.calls.map((c) => c[1]), ["issues", "issues", "issues/77/labels"], "row 1 created, row 2 created but labels failed, row 3 never");
+  assert.equal(r.out.at(-2), 'gh-post --batch: stopped; not filed: "Three"');
+  const c = rig({ files: { "a.md": "A", "rows.json": three }, fail: (p) => p === "issues" });
+  assert.equal(c.run(["--batch", "rows.json"]), 3);
+  assert.equal(c.calls.length, 1, "a failed create stops the batch");
+  assert.equal(c.out.at(-1), 'gh-post --batch: stopped; not filed: "One", "Two", "Three"');
+  for (const bad of [rows([{ title: "One", bodyFile: "a.md", labels: ["hold"] }]), rows([{ title: "One", bodyFile: "d.md" }]), rows([{ title: "One" }]), rows([]), "not json"]) {
+    const x = rig({ files: { "a.md": "A", "d.md": "decision: A", "rows.json": bad } });
+    assert.equal(x.run(["--batch", "rows.json"]), 1, bad);
+    assert.deepEqual(x.calls, [], bad);
+  }
+  const dry = rig({ files: { "a.md": "A", "rows.json": three } });
+  assert.equal(dry.run(["--batch", "rows.json", "--dry-run"]), 0);
+  assert.deepEqual(dry.calls, []);
+  assert.equal(dry.out.length, 3);
+  assert.equal(rig().run(["--batch", "rows.json", "--body-file", "a.md"]), 1, "--batch takes no --body-file");
+});

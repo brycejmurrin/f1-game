@@ -14,12 +14,20 @@
 //   node tools/ci/ctx-baseline.mjs <session.jsonl>... [--role <r>]     # one breakdown per transcript
 //   node tools/ci/ctx-baseline.mjs <session.jsonl>... --table           # one markdown table, one column per transcript
 //   node tools/ci/ctx-baseline.mjs <session.jsonl>... --json
+//   node tools/ci/ctx-baseline.mjs <session.jsonl>... --role <r> --suggest-stop-at [--work <N>k]   # a STOP AT (#13527)
+//
+// --suggest-stop-at sizes a role's STOP AT from its measured boots: p90 of the transcripts' first-turn context (the
+// peak main-thread context before the session's second user message: boot, skill loads, a sentinel's handover and
+// subscribes, #13527) × 1.3, plus the role's work budget (--work, else from fleet-roles.json `context.caps`: a
+// `start+<N>k` cap's N, or an absolute cap less the role's `firstTurnK`). It prints the cap in the form the role's
+// cap uses (`start+<N>k`, or `<N>k` for an absolute one such as the sentinel's); fleet-roles.json is not edited.
 //
 // The role comes from --role, else the brief's `ROLE:` line (or a sentinel / shepherd / orchestrator word in it).
 // Exit: 0 printed, 1 unreadable or no first turn, 2 usage.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROLES_FILE } from "./lib/roles.mjs";
 
 /** The display name of an MCP server whose id is an opaque connector uuid: the first words of its instructions. */
 const CONNECTORS = [[/^Claude Docs/i, "claude-docs"], [/Drive/, "google-drive"], [/TinyFish/, "tinyfish"], [/Context7/, "context7"]];
@@ -98,7 +106,68 @@ export function baseline(lines, { role } = {}) {
   const chars = [...parts.values()].reduce((n, c) => n + c, 0);
   const ratio = chars && total ? chars / total : 4;
   const rows = [...parts].map(([part, c]) => ({ part, chars: c, tokens: Math.round(c / ratio) })).sort((a, b) => b.tokens - a.tokens);
-  return { role: role || roleOf(brief), total, cacheRead: u.cache_read_input_tokens || 0, ratio: Math.round(ratio * 100) / 100, rows };
+  return { role: role || roleOf(brief), total, firstTurn: firstTurnPeak(lines, firstAsst, total), cacheRead: u.cache_read_input_tokens || 0, ratio: Math.round(ratio * 100) / 100, rows };
+}
+
+const usageTotal = (u) => (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+/** A genuine next user turn: a main-thread, non-meta user message that is not only tool results. */
+const isUserTurn = (e) => e.type === "user" && !e.isSidechain && !e.isMeta && (typeof e.message?.content === "string"
+  ? !!e.message.content : Array.isArray(e.message?.content) && e.message.content.some((b) => b.type !== "tool_result"));
+
+/** Pure: the peak main-thread context of the first turn, from the first assistant usage up to the next user turn
+ *  (the boot a session pays before any work: #13527's sentinel booted at 185k though its first request was ~100k). */
+export function firstTurnPeak(lines, firstAsst, total) {
+  let peak = total;
+  for (let i = firstAsst + 1; i < lines.length; i++) {
+    const e = lines[i];
+    if (isUserTurn(e)) break;
+    if (e.type === "assistant" && !e.isSidechain && e.message?.usage) peak = Math.max(peak, usageTotal(e.message.usage));
+  }
+  return peak;
+}
+
+/** Nearest-rank percentile (p in 0..100) of a number list; NaN for none. Pure. */
+export function percentile(xs, p) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.min(s.length, Math.max(1, Math.ceil((p / 100) * s.length))) - 1] : NaN;
+}
+
+/** The fleet-roles `context` key for a transcript role (`pr-sentinel` → `sentinel`), or the role itself. Pure. */
+export function capKey(role, caps = {}) {
+  const r = String(role || "").toLowerCase();
+  if (r in caps) return r;
+  return Object.keys(caps).find((key) => new RegExp(`\\b${key}\\b`).test(r)) || r;
+}
+
+/** Pure: the role's work budget in k: an explicit `workK`, else its cap (`start+<N>k` → N; `<N>k` → N − firstTurnK). */
+export function workBudgetK(role, ctx = {}, workK) {
+  if (Number.isFinite(workK)) return { workK, cap: null, why: "--work" };
+  const key = capKey(role, ctx.caps), cap = ctx.caps?.[key];
+  const rel = /^start\+(\d+)k$/.exec(String(cap || "")), abs = /^(\d+)k$/.exec(String(cap || ""));
+  if (rel) return { workK: +rel[1], cap, why: `${key} cap ${cap}` };
+  if (abs && Number.isFinite(ctx.firstTurnK?.[key])) return { workK: Math.max(0, +abs[1] - ctx.firstTurnK[key]), cap, why: `${key} cap ${cap} − firstTurnK ${ctx.firstTurnK[key]}k` };
+  return null;
+}
+
+/** Pure: transcripts' baselines → the suggested STOP AT: ceil(p90 first turn × 1.3 + work) k, written as `<N>k` when the
+ *  role's cap is absolute, else `start+<N>k` with N = the suggestion less the p90 boot (the start it is added to). */
+export function suggestStopAt(list, { role, ctx = {}, workK } = {}) {
+  const r = role || list[0]?.role;
+  const budget = workBudgetK(r, ctx, workK);
+  if (!budget) return null;
+  const p90K = percentile(list.map((b) => b.firstTurn ?? b.total), 90) / 1000;
+  const stopK = Math.ceil(p90K * 1.3 + budget.workK);
+  const absolute = /^\d+k$/.test(String(budget.cap || ""));
+  const stopAt = absolute ? `${stopK}k` : `start+${Math.max(0, stopK - Math.floor(p90K))}k`;
+  const ceilK = Number.isFinite(ctx.autocompactK) ? ctx.autocompactK - (ctx.marginK || 0) : null;
+  return { role: r, n: list.length, p90K: Math.round(p90K * 10) / 10, workK: budget.workK, why: budget.why, stopK, stopAt, overAutocompact: ceilK != null && stopK > ceilK ? ceilK : null };
+}
+
+export function renderSuggestion(s) {
+  const out = [`= ctx-baseline suggest ${s.role} STOP AT: ${s.stopAt}`,
+    `  p90 first turn ${s.p90K}k over ${s.n} transcript(s) × 1.3 + work ${s.workK}k (${s.why}) = ${s.stopK}k`];
+  if (s.overAutocompact != null) out.push(`  warn: ${s.stopK}k is above autocompact − margin (${s.overAutocompact}k): the session compacts before it rotates; cut the boot`);
+  return out.join("\n");
 }
 
 /** Rows grouped by kind (tool schemas / deferred listing / mcp instructions → one row each) for the table. */
@@ -146,7 +215,10 @@ function main(argv) {
     if (a === "--json") opts.json = true;
     else if (a === "--table") opts.table = true;
     else if (a === "--role") opts.role = argv[++i];
-    else if (a === "--help" || a === "-h") { console.log("usage: node tools/ci/ctx-baseline.mjs <session.jsonl>... [--role <r>] [--table] [--json]"); return 0; }
+    else if (a === "--suggest-stop-at") opts.suggest = true;
+    else if (a === "--work") { const m = /^(\d+)k?$/.exec(argv[++i] || ""); if (!m) { console.error("--work takes <N>k"); return 2; } opts.workK = +m[1]; }
+    else if (a === "--roles-file") opts.rolesFile = argv[++i];
+    else if (a === "--help" || a === "-h") { console.log("usage: node tools/ci/ctx-baseline.mjs <session.jsonl>... [--role <r>] [--table] [--json] [--suggest-stop-at [--work <N>k] [--roles-file <f>]]"); return 0; }
     else if (a.startsWith("--")) { console.error(`unknown flag ${a}`); return 2; }
     else files.push(a);
   }
@@ -157,6 +229,14 @@ function main(argv) {
     try { b = baseline(readJsonl(f), { role: opts.role }); } catch (e) { console.error(`= ctx-baseline unreadable ${f}: ${e.message}`); return 1; }
     if (!b) { console.error(`= ctx-baseline no-first-turn ${f}`); return 1; }
     list.push({ ...b, file: f });
+  }
+  if (opts.suggest) {
+    let ctx = {};
+    try { ctx = JSON.parse(fs.readFileSync(opts.rolesFile || ROLES_FILE, "utf8")).context || {}; } catch (e) { if (opts.workK == null) { console.error(`= ctx-baseline unreadable roles file: ${e.message}`); return 1; } }
+    const s = suggestStopAt(list, { role: opts.role, ctx, workK: opts.workK });
+    if (!s) { console.error(`= ctx-baseline no-work-budget ${opts.role || list[0].role}: no start+<N>k or absolute cap with a firstTurnK for this role; pass --work <N>k`); return 2; }
+    console.log(opts.json ? JSON.stringify(s, null, 2) : renderSuggestion(s));
+    return 0;
   }
   if (opts.json) console.log(JSON.stringify(list, null, 2));
   else if (opts.table) console.log(table(list));

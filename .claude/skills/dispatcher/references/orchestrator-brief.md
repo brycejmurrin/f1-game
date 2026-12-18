@@ -34,6 +34,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 - OWNED includes the unit test the issue's Done-when names (4 of the 5 workers in one orchestrator's first wave
   stopped on a missing one). A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
   and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
+  `node tools/ci/owned-registration.mjs <path>…` prints the registration files a NEW tool or test path in OWNED
+  needs (hand or generated, `--json`), so OWNED names them before launch (#13319).
 - Re-verify on the deploy tip first. A hunt, survey or plan issue is a STAGING issue (D-059). Settle every human step
   before launch (device check, `config-ok`, decision) and cite its comment URL.
 - `config-ok` on a ROUTINE config path and `ratchet-raise` you add yourself, after reading the PR's config diff or its
@@ -88,7 +90,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
    pace", wins; quote the admit line back once).
-4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle.
+4. **Hunters**: fewer than 20 open batches, on a slice no recent hunt covered; at most 2 a cycle. The slice names
+   its kind (`dir`, `journey`, `state`, `tests`, `realism`: skill `fleet` [hunter.md](../../fleet/references/hunter.md)
+   §Slice kind). At most one of the two is `dir`. The newest escape trace (`TASK retro-escape-<window>`, fleet
+   retro.md §Escape trace) names which kinds come first.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
 6. **Planner**: hunt staging issues pile up un-batched, or fewer than 10 batches are left; one. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).

@@ -38,6 +38,32 @@ test("selector and verifier reject typo and missing-value flags before diff sele
   assert.deepEqual(JSON.parse(plan.stdout).unclaimed, ["playwright.config.js"]);
 });
 
+// #13442 m1: --changed is the default's explicit spelling (tooling-fast's flag), not an unknown option.
+// The no-paths case runs in a one-file git fixture, never the real checkout, so a large train diff or a
+// loaded runner cannot push it past node-run's 10 s timeout (#13646): it tests flag parity, not load.
+test("pick-tests --changed exits 0 with the same groups as no flag; an unknown flag still exits 2", (t) => {
+  assert.doesNotThrow(() => validateSelectionArgs(["--changed"]));
+  const dir = fixture(t);
+  initRepo(dir);
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), "base\n");
+  commitAll(dir, "base");
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), "edited\n");
+  const fixtureEnv = { GIT_DIR: path.join(dir, ".git"), GIT_WORK_TREE: dir };
+  for (const [paths, env] of [[["AGENTS.md", "tools/ci/pick-tests.mjs"], {}], [[], fixtureEnv]]) {
+    const plain = cli("tools/ci/pick-tests.mjs", ["--json", ...paths], env);
+    const changed = cli("tools/ci/pick-tests.mjs", ["--changed", "--json", ...paths], env);
+    assert.ifError(plain.error);
+    assert.ifError(changed.error);
+    assert.equal(changed.status, plain.status, changed.stderr);
+    assert.ok(plain.stdout, `pick-tests produced no JSON: ${plain.stderr}`);
+    if (paths.length) assert.equal(changed.status, 0, changed.stderr);
+    assert.deepEqual(JSON.parse(changed.stdout || "null"), JSON.parse(plain.stdout || "null"), `paths: ${paths.join(" ") || "(none)"}`);
+  }
+  const typo = cli("tools/ci/pick-tests.mjs", ["--chnaged"]);
+  assert.equal(typo.status, 2, typo.stderr);
+  assert.match(typo.stderr, /Unknown option: --chnaged/);
+});
+
 test("revision-only selectors reject filenames and preserve real refs, ranges and path modes", (t) => {
   const dir = fixture(t);
   const git = initRepo(dir);

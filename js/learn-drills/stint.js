@@ -369,6 +369,18 @@ const StintDrill = (function () {
     if (typeof DrillRegistry === "undefined") return;
     DrillRegistry.define({
       id: "stint", lesson: "stint", kind: "sim", title: "STINT: TWO CURVES",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Stint: Two Curves",
+        goal: "Read a stint: split the lap time into fuel burn and tyre wear, and find the lap where they cross.",
+        steps: [
+          "Hungaroring, 10 laps, one round per compound.",
+          "Set the fuel slope and tyre slope sliders (±2 s/lap).",
+          "Set the crossing lap.",
+          "Submit with Enter.",
+        ],
+        scoring: "Your medal is your lowest round across the compounds.",
+        tiers: { bronze: "Fuel slope negative and tyre slope positive", silver: "Within 50 % and ±2 laps", gold: "Within 25 % and ±1 lap" },
+      },
       setup: { laps: LAPS, flow: "gp", session: "race", track: "hungaroring", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, abort, begin, retry, medals: MEDALS,
     });

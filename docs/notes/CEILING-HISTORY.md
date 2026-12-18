@@ -1,5 +1,37 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/visual-shift-cues-7fbb): feat(ui): visual shift edge cues #13571
+
+`css/overlays.css lines` 2056 → **2084** (+28). Deliberate raise past the absorb: `#visual-shift-cues` edge overlay styles and keyframes for upshift, shift-point, kerb, lock-up and wall flashes.
+`js/game.js codeLines` 5610 → **5615** (+5). Deliberate raise past the absorb: manual and auto upshift hooks call `VisualShiftCues.upshift()`.
+`js/game.js lines` 9737 → **9742** (+5). Deliberate raise past the absorb: same upshift integration lines.
+`js/ui/hud.js codeLines` 841 → **843** (+2). Deliberate raise past the absorb: shift-point and tick hooks on the tach redline latch.
+`js/ui/hud.js lines` 1266 → **1268** (+2). Deliberate raise past the absorb: same HUD hooks.
+`(tree) cssClasses` 673 → **682** (+9). Deliberate raise past the absorb: v1 edge cue classes and settings shell row.
+`(tree) eagerCodeBytes` 4120059 → **4126133** (+6074). Deliberate raise past the absorb: new `js/ui/visual-shift-cues.js` boot module and input/hud/game wiring.
+`(tree) eagerScripts` 296 → **297** (+1). Deliberate raise past the absorb: `visual-shift-cues.js` in the eager shell.
+`(tree) rawColor` 229 → **238** (+9). Deliberate raise past the absorb: edge cue accent/amber/kerb tints in overlays CSS.
+`(tree) rawColorDistinct` 164 → **169** (+5). Deliberate raise past the absorb: same cue palette.
+`(tree) shellNodes` 2339 → **2345** (+6). Deliberate raise past the absorb: SETTINGS row for VISUAL SHIFT CUES in `index.html`.
+`(tree) typeofGuards` 2304 → **2314** (+10). Deliberate raise past the absorb: guarded `VisualShiftCues` / `GameStore` reads in game, hud and input.
+Fragment: `ratchets.d/cursor--visual-shift-cues-7fbb.json`.
+`(tree) shellNodes` 2354 → **2356** (+2). Sync fold onto deploy: eleven `og:`/`twitter:` meta tags count as +11 shell nodes; the merged `cursor--og-link-previews-f63f` fragment had +9.
+## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
+
+`(tree) shellNodes` 2339 → **2350** (+11). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).
+Fragment: `ratchets.d/cursor--og-link-previews-f63f.json`.
+## 2026-12-18 — PR #13561 (cursor/freeze-devflags-v3-i18n-ba00): freeze DevFlags/V3 and I18n.set shipped guard (#13511)
+
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: freeze assertions for DevFlags, REGISTRY, and V3 plus I18n unshipped persist guard (#13511).
+`(tree) eagerCodeBytes` 4119967 → **4120147** (+180). Deliberate raise past the absorb: Object.freeze paths in `dev-flags.js`, `mat4.js`, and shipped check in `i18n.js` (#13511).
+Fragment: `ratchets.d/cursor--freeze-devflags-v3-i18n-ba00.json`.
+## 2026-12-18 — PR #13563 (cursor/xr-13505-hunt-447e): #13505 m1/m2 unit regressions
+
+`(tree) assertPins` 8895 → **8896** (+1). Deliberate raise past the absorb: stale XR attach regression in `xr-frame-loop-cancel.test.mjs`.
+`(tree) assertPinsAll` 11530 → **11531** (+1). Deliberate raise past the absorb: VR pref save-failure regression in `xr-opts.test.mjs`.
+`(tree) eagerCodeBytes` 4119967 → **4120214** (+247). Deliberate raise past the absorb: session-scoped XR detach in `tlx-xr.js` / wiring for #13505 m1.
+Fragment: `ratchets.d/cursor--xr-13505-hunt-447e.json`.
+
 ## 2026-12-18 — PR #13540 (cursor/data-hub-watch-drive-portrait-080c): #13412 tall-narrow WATCH & DRIVE portrait compaction block
 
 `css/data.css lines` 1686 → **1719** (+33). Deliberate raise past the absorb: nested `#13412` portrait rules that compact the session picker, hide pit-duel chrome, sticky-pin replay actions, and tighten drive/watch cards on the race tab only.

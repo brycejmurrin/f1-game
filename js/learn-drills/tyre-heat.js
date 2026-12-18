@@ -176,6 +176,17 @@ const TyreHeatDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "tyre-heat", lesson: "tyre-heat", title: "Monza Tyre Thermal Lab",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Tyre Thermal Lab",
+        goal: "Bring the mediums into their working window and keep them there for as much of the run as you can.",
+        steps: [
+          "You start on mediums at 70 °C.",
+          "Drive to bring them into the window, then hold them there.",
+          "The run ends 150 m before the line.",
+        ],
+        scoring: "Percent of the run with the tyres in the window. Every medal needs a clean run.",
+        tiers: { bronze: "55.5 % in the window, clean", silver: "84.8 % in the window, clean", gold: "90.3 % in the window, clean" },
+      },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "thermal", sample, score, medals: MEDALS,
     });

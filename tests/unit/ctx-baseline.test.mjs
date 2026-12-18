@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { baseline, roleOf, serverOf, textLen, table, render, readJsonl } from "../../tools/ci/ctx-baseline.mjs";
+import { baseline, roleOf, serverOf, textLen, table, render, readJsonl, firstTurnPeak, percentile, capKey, workBudgetK, suggestStopAt } from "../../tools/ci/ctx-baseline.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -93,4 +93,64 @@ test("CLI: a jsonl file prints the breakdown; no file is a usage error; no first
     assert.equal(run(f, "--bogus").status, 2);
     assert.equal(run(empty).status, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #13527: a STOP AT sized from measured boots, so a role's cap never sits under its own boot + handover (rotate loop).
+const FIX = "tests/data/ctx-baseline";
+/** A frozen fleet-roles.json `context` block: the live file moves. */
+const ROLES_CTX = { autocompactK: 224, marginK: 20, firstTurnK: { worker: 100, sentinel: 100 }, caps: { worker: "start+100k", sentinel: "140k", orchestrator: null } };
+/** Run the CLI against ROLES_CTX written to a temp roles file. */
+function suggestCli(...args) {
+  const dir = mkTmpDir("ctxb-roles-");
+  try {
+    const roles = path.join(dir, "roles.json");
+    fs.writeFileSync(roles, JSON.stringify({ context: ROLES_CTX }));
+    return nodeRun("tools/ci/ctx-baseline.mjs", [...args, "--suggest-stop-at", "--roles-file", roles]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const fixtureBaseline = (name) => baseline(readJsonl(path.join(FIX, `${name}.jsonl`)));
+
+test("firstTurn is the first turn's peak main-thread context: sidechains and turns after the next user message excluded", () => {
+  const b = fixtureBaseline("worker-c");
+  assert.equal(b.total, 98000, "first request");
+  assert.equal(b.firstTurn, 112000, "peak before the next user turn, not the sidechain's 162k nor the later 172k");
+  const lines = readJsonl(path.join(FIX, "worker-c.jsonl"));
+  assert.equal(firstTurnPeak(lines, lines.findIndex((e) => e.type === "assistant"), 1), 112000);
+  assert.equal(percentile([3, 1, 2], 90), 3);
+  assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90), 9);
+  assert.ok(Number.isNaN(percentile([], 90)));
+  assert.equal(capKey("pr-sentinel", ROLES_CTX.caps), "sentinel");
+  assert.equal(workBudgetK("orchestrator", ROLES_CTX), null, "a null cap has no budget without --work");
+  assert.equal(workBudgetK("orchestrator", ROLES_CTX, 60).workK, 60);
+});
+
+test("suggest-stop-at: 3 worker boots → at least p90 first turn × 1.3 + the role's work budget, as start+<N>k", () => {
+  const list = ["worker-a", "worker-b", "worker-c"].map(fixtureBaseline);
+  assert.ok(list.length >= 3 && list.every((b) => b.role === "worker"));
+  const s = suggestStopAt(list, { role: "worker", ctx: ROLES_CTX });
+  const p90K = percentile(list.map((b) => b.firstTurn), 90) / 1000;
+  assert.equal(p90K, 112);
+  assert.equal(s.workK, 100, "start+100k cap → 100k of work");
+  assert.ok(s.stopK >= p90K * 1.3 + s.workK, `${s.stopK} >= ${p90K} × 1.3 + ${s.workK}`);
+  assert.equal(s.stopAt, "start+134k", "the worker cap's form: 112k × 1.3 + 100k = 246k, less the 112k start");
+  assert.ok(p90K + 134 >= p90K * 1.3 + s.workK, "start (the p90 boot) + N reaches the suggestion");
+  assert.equal(s.overAutocompact, 204, "flags a suggestion past autocompact − margin");
+  const run = suggestCli(...["a", "b", "c"].map((x) => path.join(FIX, `worker-${x}.jsonl`)), "--role", "worker");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.split("\n")[0], `= ctx-baseline suggest worker STOP AT: ${s.stopAt}`);
+  const none = suggestCli(path.join(FIX, "worker-a.jsonl"), "--role", "orchestrator");
+  assert.equal(none.status, 2, "no budget for a null cap: pass --work");
+});
+
+test("suggest-stop-at: a sentinel booting at ~140k gets an absolute cap above 140k (the #13527 rotate loop)", () => {
+  const b = fixtureBaseline("sentinel-boot");
+  assert.equal(b.role, "pr-sentinel");
+  assert.equal(b.firstTurn, 140000, "boot + handover + subscribes, not the ~100k first request");
+  const s = suggestStopAt([b], { ctx: ROLES_CTX });
+  assert.equal(s.stopAt, "222k", "absolute like brief.mjs SENTINEL_STOP_AT: 140k × 1.3 + (140k cap − 100k firstTurnK)");
+  assert.ok(s.stopK > 140, `${s.stopK}k > 140k`);
+  assert.ok(s.stopK >= 140 * 1.3 + s.workK);
+  const run = suggestCli(path.join(FIX, "sentinel-boot.jsonl"), "--json");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout).stopAt, s.stopAt);
 });
