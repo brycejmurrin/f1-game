@@ -129,6 +129,46 @@ test("garage mirrors enforce item, aggregate and key-count limits in transaction
   for (let i = 0; i < 100; i++) q.store.write("parts.t" + i, { n: i });
   await q.store.mirrorFlush(); assert.equal(q.store.mirror.authoredKeys, 96); assert.equal(q.store.mirror.skipped, 4);
 });
+// #13509 m3: the restore-side cap (store.js mirrorRestore) — an over-cap authored row is skipped, not restored.
+test("restoring an over-cap authored mirror row skips it and still restores the rows under the cap", async () => {
+  const idb = database();
+  const big = "x".repeat(300000);   // (key + 300000 chars) × 2 bytes > the 512 KiB row cap
+  idb.dbs.set("apex26-store", new Map([["kv", new Map([
+    ["apex26.customLogo", { k: "apex26.customLogo", v: JSON.stringify(big), lsOk: true }],
+    ["apex26.setup.ferrari", { k: "apex26.setup.ferrari", v: '{"n":7}', lsOk: true }],
+  ])]]));
+  const h = boot({ idb });
+  assert.equal(await h.store.mirror.ready, 1, "only the under-cap row is restored");
+  assert.equal(h.store.mirror.skipped, 1);
+  assert.equal(h.store.mirror.limitReason, "authored mirror limit");
+  assert.equal(h.disk.has("apex26.customLogo"), false, "the over-cap row never reaches the disk");
+  assert.equal(h.disk.get("apex26.setup.ferrari"), '{"n":7}');
+  assert.equal(h.store.get("setup.ferrari").n, 7);
+});
+// #13509 m3: an IndexedDB open that never settles degrades to "no mirror" after MIRROR_OPEN_MS (4 s).
+test("a mirror open that never fires times out at 4 s and the store runs localStorage-only", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const opens = [];
+  const idb = { open() { const r = {}; opens.push(r); return r; } };   // no onsuccess, onerror or onblocked ever
+  const h = boot({ idb });
+  let n = "pending";
+  h.store.mirror.ready.then((v) => { n = v; });
+  await tick();
+  assert.equal(opens.length, 1);
+  t.mock.timers.tick(3999);
+  await tick();
+  assert.equal(n, "pending", "still opening before MIRROR_OPEN_MS");
+  assert.equal(h.store.mirror.settled, false);
+  t.mock.timers.tick(1);
+  await tick(); await tick();
+  assert.equal(n, 0, "the restore resolves with nothing restored");
+  assert.equal(h.store.mirror.supported, false);
+  assert.equal(h.store.mirror.settled, true);
+  h.store.write("setup.ferrari", { n: 3 });
+  assert.equal(h.disk.get("apex26.setup.ferrari"), '{"n":3}', "writes still land in localStorage");
+  assert.equal(h.store.get("setup.ferrari").n, 3);
+  t.mock.timers.reset();
+});
 test("authored mirror catches a foreign write even before its storage event arrives", async () => {
   const h = boot(); await h.store.mirror.ready;
   h.store.write("setup.ferrari", { n: 1 }); h.disk.set("apex26.setup.ferrari", '{"n":99}');

@@ -1032,13 +1032,19 @@
       cap8Idle = 0; cap8T = capNow();   // every request, 8-bit pass-through included (the soft present asks per frame)
       if (!rt || !rt.texture || rt.texture.type === THREE.UnsignedByteType || !P.blit) return rt;
       try {
-        if (!cap8RT) { cap8RT = makeRT(rt.width, rt.height, THREE.UnsignedByteType); cap8RT.texture.name = "TLXPostCap8"; }
-        rtSetSize(cap8RT, rt.width, rt.height);
+        // phys: rt is a physical allocation drawn in its top-left logical viewport; the copy is the logical image only,
+        // and the blit's uv (screenCoordinate / B.V) must read THIS target's size, not the last blit's (#13513 m1).
+        const lw = phys && rt.viewport ? Math.max(1, rt.viewport.z | 0) : rt.width;
+        const lh = phys && rt.viewport ? Math.max(1, rt.viewport.w | 0) : rt.height;
+        if (!cap8RT) { cap8RT = makeRT(lw, lh, THREE.UnsignedByteType); cap8RT.texture.name = "TLXPostCap8"; }
+        rtSetSize(cap8RT, lw, lh);
         const B = P.blit, t0 = renderer.getRenderTarget(), ac = renderer.autoClear, tex0 = B.tex.value;
+        const v0 = phys && B.V ? B.V.size.value.clone() : null;
         try {
           B.U.mono.value = 0; B.U.gain.value = 1; B.tex.value = rt.texture;
+          vset(B, lw, lh);
           runPass(B.mat, cap8RT);
-        } finally { B.tex.value = tex0; renderer.setRenderTarget(t0); renderer.autoClear = ac; }
+        } finally { B.tex.value = tex0; if (v0) B.V.size.value.copy(v0); renderer.setRenderTarget(t0); renderer.autoClear = ac; }
         return cap8RT;
       } catch (_) { return rt; }
     }

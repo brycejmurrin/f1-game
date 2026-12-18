@@ -1,6 +1,6 @@
 ---
 description: Path-scoped rules — read the matching .mdc before editing listed trees (glob rules may not attach on Read in cloud)
-alwaysApply: false
+alwaysApply: true
 ---
 
 # Path rules index

@@ -2961,10 +2961,10 @@
         <button id="vs-join" class="bigbtn alt">JOIN A FRIEND</button>
         <!-- Room codes are a BACKUP path, and ALWAYS available — nothing is
              ever hidden here. They need no configuration: with no private
-             relay set they ride the public Nostr relay pool
-             (NetRendezvous.configured() is unconditionally true, js/net/
-             rendezvous.js:90); localStorage apex26.rendezvous only switches
-             them to a private Worker relay. They stay the backup path because
+             relay set they ride the public Nostr relay pool (see
+             js/net/rendezvous.js usingPrivateRelay); localStorage
+             apex26.rendezvous only switches them to a private Worker relay.
+             They stay the backup path because
              everything else in this game is static files that cannot break,
              while this one depends on a service somebody keeps alive. -->
         <div id="vs-code-entry">

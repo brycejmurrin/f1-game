@@ -81,12 +81,7 @@ test("the inert netPlay owns race control and classification (solo owns everythi
     assert.match(m[1], new RegExp(`${fn}:\\s*\\(\\)\\s*=>\\s*true`),
       `${fn} must be TRUE while inert — js/net/netplay.js returns !active || role === "host"`);
   }
-  // ...and the real module must still agree, or this test is pinning a fossil.
-  const real = readFileSync(join(ROOT, "js/net/netplay.js"), "utf8");
-  for (const fn of ["ownsRaceControl", "ownsClassification"]) {
-    assert.match(real, new RegExp(`function ${fn}\\(\\)\\s*\\{\\s*return !active \\|\\| role === "host"; \\}`),
-      `js/net/netplay.js ${fn} changed shape — re-derive the stub's value from it`);
-  }
+  // The real predicates are exercised in net-authority.test.mjs (not source-scanned here).
 });
 
 // The predicates that gate the frame loop and the solo paths must be FALSE, or

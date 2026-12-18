@@ -59,7 +59,7 @@ function hostPc() {
 }
 
 test("localBuild() is the shell stamp the guard compares against", async () => {
-  assert.equal(await H.localBuild(), MINE);
+  assert.equal(await H._test.localBuild(), MINE);
 });
 
 test("acceptInvite: an invite from another build is refused as build_mismatch and touches no peer connection", async () => {
@@ -74,7 +74,7 @@ test("acceptInvite: an invite from another build is refused as build_mismatch an
     const r = await H.acceptInvite({ pc }, await H.encodeCode({ b: theirs, k: "offer", p: { team: 2 }, s: OFFER }), { team: 1 });
     assert.equal(r.ok, false, `an invite stamped ${JSON.stringify(theirs)} must not pair with build ${MINE}`);
     assert.equal(r.error, "build_mismatch");
-    assert.equal(r.message, H.checkBuild(MINE, theirs).message, "the player is told which side is stale");
+    assert.equal(r.message, H._test.checkBuild(MINE, theirs).message, "the player is told which side is stale");
     assert.equal(r.code, undefined, "no answer code is minted");
     assert.deepEqual(pc.calls, [], "no remote description, no answer: the peer connection is untouched");
   }
@@ -101,7 +101,7 @@ test("acceptAnswer: an answer from another build is refused as build_mismatch an
     const r = await H.acceptAnswer({ pc }, await answer(theirs));
     assert.equal(r.ok, false, `an answer stamped ${theirs} must not pair with build ${MINE}`);
     assert.equal(r.error, "build_mismatch");
-    assert.equal(r.message, H.checkBuild(MINE, theirs).message, "the player is told which side is stale");
+    assert.equal(r.message, H._test.checkBuild(MINE, theirs).message, "the player is told which side is stale");
     assert.equal(r.peer, undefined, "no peer is reported");
     assert.deepEqual(pc.calls, [], "the answer is never applied");
     assert.equal(pc.signalingState, "have-local-offer", "the offer is still waiting for a matching answer");

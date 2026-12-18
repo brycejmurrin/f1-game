@@ -12,7 +12,6 @@ const NetRendezvous = (function () {
   const PRIVATE_CODE_LEN = 32;   // 32 unbiased base-31 draws: >158 bits, shared out of band
   const PRIVATE_PROTOCOL = "3";
 
-  const DEFAULT_URL = "";
   const STORE_KEY = "apex26.rendezvous";
   let sessionUrl;   // QR pairing can select a relay for this document, never another tab/device
 
@@ -44,25 +43,24 @@ const NetRendezvous = (function () {
 
   function baseUrl() {
     if (sessionUrl !== undefined) return sessionUrl;
-    let raw = DEFAULT_URL;
-    try { raw = (localStorage.getItem(STORE_KEY) || "").trim() || DEFAULT_URL; } catch (e) { /* storage blocked (private mode): use the default */ }
+    let raw = "";
+    try { raw = (localStorage.getItem(STORE_KEY) || "").trim(); } catch (e) { /* storage blocked (private mode): no saved relay */ }
     if (!raw) return null;
     return validRelayUrl(raw);
   }
 
-  const configured = () => true;
   const usingPrivateRelay = () => !!baseUrl();
 
   function setUrl(url) {
     if (url) {
       const normalized = validRelayUrl(url);
       if (!normalized) return false;
-      try { localStorage.setItem(STORE_KEY, normalized); return configured(); }
+      try { localStorage.setItem(STORE_KEY, normalized); return true; }
       catch (e) { return false; }
     }
     try {
       localStorage.removeItem(STORE_KEY);
-      return configured();
+      return true;
     } catch (e) { return false; }
   }
 
@@ -469,19 +467,19 @@ const NetRendezvous = (function () {
     }
   }
 
-  // PRIVATE_CODE_LEN / DEFAULT_URL / ENVELOPE_TAG stay module-local.
+  // PRIVATE_CODE_LEN / ENVELOPE_TAG stay module-local.
   return {
     // Read by js/ (lobby, nostr, transport-rtc, phone-pad, phone-pad-page).
     PROTOCOL, topic, usingPrivateRelay, setSessionUrl, baseUrl, swap, hostRoom,
     seal, open, verifyFor,
     makeCode, normalise, valid,
     // TEST SEAM (#10164 m3): no js/ reader; tests/unit/net-rendezvous.test.mjs
-    // (and rendezvous-worker's sealPrivate) drive these directly. configured() is
-    // `() => true` by design (lobby.js codeJoin's note: the public relay pool
-    // is always there); the rest are the private-relay internals swap/hostRoom
-    // compose. Not an API for new js/ callers.
+    // (and rendezvous-worker's sealPrivate) drive these directly. The public
+    // Nostr relay pool needs no URL (lobby.js codeJoin); the rest are the
+    // private-relay internals swap/hostRoom compose. Not an API for new js/ callers.
     ALPHABET, CODE_LEN, VERIFY_LEN, STORE_KEY, POLL_TIMEOUT_MS, HOST_POLL_TIMEOUT_MS,
-    configured, setUrl, privateRoomId, verifyCode, sealPrivate, openPrivate, put, get: httpGet, waitFor,
+    privateRoomId, verifyCode, sealPrivate, openPrivate, put, get: httpGet, waitFor,
+    _test: Object.freeze({ setUrl }),
   };
 })();
 Object.freeze(NetRendezvous);

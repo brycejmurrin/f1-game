@@ -43,6 +43,10 @@ const V3 = vm.runInContext("V3", ctx);
 // ---------------------------------------------------------------------------
 // 1. semantics
 
+test("V3 is frozen at load", () => {
+  assert.ok(Object.isFrozen(V3));
+});
+
 test("camera roll tilts toward camera right and stays upright for a vertical view", () => {
   const out = new Float32Array(3), target = [0, 0, 0];
   assert.equal(V3.rolledUpTo(out, [0, 5, 2], target, Math.PI / 2), out);
