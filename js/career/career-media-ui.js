@@ -27,13 +27,11 @@ const CareerMediaUi = (function () {
     const head = document.createElement("strong");
     head.textContent = tr("results.mediaHead", null, "PRESS");
     const prompt = document.createElement("p");
-    prompt.className = "cr-media-q";
     prompt.textContent = offer.question.question;
     const actions = document.createElement("div");
     actions.className = "cr-media-actions";
 
     const feedback = document.createElement("span");
-    feedback.className = "cr-media-feedback";
     feedback.hidden = true;
 
     const persist = () => { if (Career.save) Career.save(); };
@@ -53,7 +51,7 @@ const CareerMediaUi = (function () {
     const addBtn = (key, label) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "cr-media-btn";
+      btn.className = "sel-chip";
       btn.textContent = label;
       btn.onclick = () => finish(key);
       actions.appendChild(btn);
@@ -64,7 +62,7 @@ const CareerMediaUi = (function () {
     addBtn("deflect", offer.question.answers.deflect.label);
     const skip = document.createElement("button");
     skip.type = "button";
-    skip.className = "cr-media-btn cr-media-skip";
+    skip.className = "sel-chip cr-media-skip";
     skip.textContent = tr("results.mediaSkip", null, "SKIP");
     skip.onclick = () => finish("skip");
     actions.append(skip);

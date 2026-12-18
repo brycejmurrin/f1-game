@@ -6,9 +6,8 @@
     }
   },
   "tree": {
-    "cssClasses": 6,
+    "cssClasses": 3,
     "eagerCodeBytes": 1022,
-    "rawSpacing": 2,
     "typeofGuards": 3
   }
 }
