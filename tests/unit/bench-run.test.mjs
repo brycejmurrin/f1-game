@@ -248,10 +248,11 @@ test("bench-run: a refused plan write reloads nothing, pins no renderer and leav
 test("bench-run: a refused save whose restore rejects is logged and named in the notice (#13503 m1)", async () => {
   const career = "x".repeat(3000);
   const ls = new Map(Object.entries({ "apex26.career.slot1": career, "apex26.gfxBackend": "glx" }));
+  const plain = makeStorage(ls);
   const used = () => [...ls].reduce((n, [k, v]) => n + k.length + v.length, 0);
-  const localStorage = { get length() { return ls.size; }, key: (i) => [...ls.keys()][i] ?? null,
-    getItem: (k) => (ls.has(k) ? ls.get(k) : null), removeItem: (k) => { ls.delete(k); },
-    setItem: (k, v) => { const was = ls.get(k); ls.set(k, String(v)); if (used() > 4000) { if (was == null) ls.delete(k); else ls.set(k, was); throw new Error("QuotaExceededError"); } } };
+  const localStorage = { get length() { return plain.length; }, key: (i) => plain.key(i),
+    getItem: (k) => plain.getItem(k), removeItem: (k) => plain.removeItem(k),
+    setItem: (k, v) => { const was = ls.get(k); plain.setItem(k, v); if (used() > 4000) { if (was == null) ls.delete(k); else ls.set(k, was); throw new Error("QuotaExceededError"); } } };
   const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k);
   const store = { raw: (k) => localStorage.getItem(full(k)), rawDel: (k) => { localStorage.removeItem(full(k)); return true; },
     rawSet: (k, v) => { try { localStorage.setItem(full(k), v); return true; } catch (_) { return false; } },
