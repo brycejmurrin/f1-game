@@ -318,6 +318,71 @@ test("a GUEST obeys a CAUTION from the host", () => {
   assert.deepEqual(rec(G).cautions, [{ kind: "sc", lap: 3 }], "the host's caution is authoritative");
 });
 
+test("reportCaution sends only from the host — a guest publish is refused (#13493 R9)", () => {
+  const data = { kind: "sc", lap: 3 };
+  const host = started("host");
+  const guest = started("guest");
+  assert.equal(host.net.reportCaution(data), true, "the host broadcasts caution");
+  const hostCaution = host.s.sent.filter((e) => e.t === NetPlay.EV.CAUTION);
+  assert.equal(hostCaution.length, 1);
+  assert.deepEqual(hostCaution[0].d, data);
+
+  const before = guest.s.sent.length;
+  assert.equal(guest.net.reportCaution(data), false, "a guest must not broadcast caution");
+  const guestCaution = guest.s.sent.slice(before).filter((e) => e.t === NetPlay.EV.CAUTION);
+  assert.deepEqual(guestCaution, [], "no CAUTION row must leave a guest session");
+});
+
+test("ownsRaceControl and ownsClassification are true solo, on the host, and after stop (#13493 R11)", () => {
+  const G = stubG();
+  const net = netOf(G);
+  assert.equal(net.active(), false);
+  assert.equal(net.ownsRaceControl(), true, "inactive netPlay owns race control");
+  assert.equal(net.ownsClassification(), true, "inactive netPlay owns classification");
+
+  const host = started("host");
+  assert.equal(host.net.ownsRaceControl(), true);
+  assert.equal(host.net.ownsClassification(), true);
+
+  const guest = started("guest");
+  assert.equal(guest.net.active(), true);
+  assert.equal(guest.net.ownsRaceControl(), false, "an active guest does not own race control");
+  assert.equal(guest.net.ownsClassification(), false);
+  guest.net.stop();
+  assert.equal(guest.net.active(), false);
+  assert.equal(guest.net.ownsRaceControl(), true, "after stop the guest returns to solo authority");
+  assert.equal(guest.net.ownsClassification(), true);
+});
+
+test("penWire is the owner's ledger on the wire; reportLap carries it to the host (#13493 R10)", () => {
+  const host = started("host");
+  const guestPeer = host.G.cars.find((c) => c.human && !c.local);
+  assert.ok(guestPeer, "the host seats the guest on the grid");
+  const guest = started("guest");
+  const car = guest.G.cars.find((c) => c.local);
+  assert.ok(car, "the guest harness seats a local car");
+  // Lobby roster sync: the guest's local id matches the seat the host reserved.
+  Object.assign(car, { driverId: guestPeer.driverId, code: guestPeer.code });
+
+  assert.deepEqual(guest.net.penWire({ penalty: 0 }), { pen: 0, pw: undefined });
+  Object.assign(car, { penalty: 0, penaltyWhy: null, lap: 3 });
+  assert.deepEqual(guest.net.penWire(car), { pen: 0, pw: undefined });
+  Object.assign(car, { penalty: 5, penaltyWhy: "track limits", lap: 4 });
+  assert.deepEqual(guest.net.penWire(car), { pen: 5, pw: "track limits" });
+
+  const before = guest.s.sent.length;
+  const lap = { lap: 4, time: 90.1, best: 90.1, code: car.code, ...guest.net.penWire(car) };
+  assert.equal(guest.net.reportLap(lap), true);
+  const wire = guest.s.sent.slice(before).find((e) => e.t === NetPlay.EV.LAP);
+  assert.ok(wire, "reportLap must emit a LAP row");
+  assert.equal(wire.d.pen, 5);
+  assert.equal(wire.d.pw, "track limits");
+
+  host.s.deliver("lap", wire.d);
+  assert.equal(guestPeer._nPen, 5, "the host stores the guest's pen from reportLap's wire row");
+  assert.equal(guestPeer._nPenWhy, "track limits");
+});
+
 test("a HOST ignores a RESULT arriving from a guest", () => {
   // peerResult is declared "the host's classification, if sent" and is consumed
   // only on the guest path — so a host that accepted one was storing a value
