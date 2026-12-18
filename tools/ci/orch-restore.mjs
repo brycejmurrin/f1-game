@@ -291,7 +291,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     const a = argv[i];
     if (a === "--dir") opt.dir = argv[++i];
     else if (a === "--sessions") opt.sessions.push(argv[++i]);
-    else if (a === "--board") opt.board = argv[++i];
+    else if (a === "--board") { opt.board = argv[++i]; if (!opt.board) { warn(USAGE); return 2; } }
     else if (a === "--no-board") opt.noBoard = true;
     else if (a === "--offline") opt.offline = [argv[++i], argv[++i]];
     else if (a === "--bus-only") opt.busOnly = true;
