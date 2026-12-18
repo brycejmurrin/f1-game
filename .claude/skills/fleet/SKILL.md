@@ -1,6 +1,7 @@
 ---
 name: fleet
 description: "Use when running or launching a fleet session: PR sentinel (watches shipped or ownerless PRs, a missed red PR), PR shepherd (review and ship green drafts), sync, planner, hunter, issue groomer, retro. Not for: owning one PR → steward; planning a wave → dispatcher."
+disable-model-invocation: true
 ---
 
 # Fleet — the shared core of every launched session

@@ -328,7 +328,8 @@ const BUILTIN_AGENTS = new Set(["general-purpose", "Explore", "Plan"]);
 const FORKED_SKILLS = ["challenge"];
 // A cost-bearing user-level skill that Claude may fire on its own is the trigger layer's main risk
 // (docs/notes/ORCHESTRATION-ROLES-2026-10-30.md): exactly these set disable-model-invocation: true.
-const USER_ONLY_SKILLS = ["challenge", "ship"];   // 2026-11-03: orchestrate deleted; /ship is a PR-state table into steward's sections
+const USER_ONLY_SKILLS = ["challenge", "dispatcher", "fleet", "handoff", "round", "ship"];
+// challenge/ship: user slash-table; dispatcher/fleet/handoff/round: orchestrator or explicit brief only (#13524 PR3)
 test("every skill with agent: names an existing subagent or a builtin, and forks", () => {
   const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
     .filter((n) => n.endsWith(".md") && n !== "README.md").map((n) => n.replace(/\.md$/, "")));
