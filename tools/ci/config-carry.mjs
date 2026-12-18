@@ -217,7 +217,9 @@ export function stateNext({ pr, ok, cls = "routine", paths = [], labeled = false
   if (ok === "carried") {
     if (labeled && !voided) return "none";
     if (cls === "protected") return `Bryce re-taps ${CONFIG_LABEL} (protected)`;
-    return `orchestrator re-taps: ${labeled ? `gh api -X DELETE ${lbl}/${CONFIG_LABEL} && ` : ""}gh api -X POST ${lbl} -f "labels[]=${CONFIG_LABEL}"`;
+    // A re-tap of a label still on the PR needs a remove first, and bash-guard refuses any agent removing config-ok.
+    if (labeled) return `ask Bryce to re-tap ${CONFIG_LABEL} (it is still on the PR; an agent may not remove it)`;
+    return `orchestrator re-adds: gh api -X POST ${lbl} -f "labels[]=${CONFIG_LABEL}"`;
   }
   const list = paths.length ? ` (${paths.slice(0, 4).join(", ")}${paths.length > 4 ? ", …" : ""})` : "";
   return `read gh api repos/${REPO}/pulls/${pr}/files${list}, then ${who} ${CONFIG_LABEL}`;

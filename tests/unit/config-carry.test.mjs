@@ -173,8 +173,11 @@ test("stateOf (--state): a synced PR with unchanged own config lines → carried
   const w = world();
   w.pr.labels.push({ name: "config-ok" });
   const same = stateOf(w.pr, w.request);
-  assert.equal(stateLine(same), "config: own-lines-changed=no · config-ok=carried · next: orchestrator re-taps: "
-    + "gh api -X DELETE repos/brycejmurrin/f1-game/issues/7/labels/config-ok && gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f \"labels[]=config-ok\"");
+  // bash-guard refuses any agent removing config-ok: a voided label still on the PR is Bryce's re-tap, never a DELETE.
+  assert.equal(stateLine(same), "config: own-lines-changed=no · config-ok=carried · next: ask Bryce to re-tap config-ok (it is still on the PR; an agent may not remove it)");
+  assert.ok(!stateLine(same).includes("DELETE"));
+  assert.equal(stateNext({ pr: 7, ok: "carried", labeled: false, voided: true }),
+    "orchestrator re-adds: gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f \"labels[]=config-ok\"");
   const moved = world({ headPatch: "@@ -1 +1 @@\n-a\n+b2" });
   assert.equal(stateLine(stateOf(moved.pr, moved.request)), "config: own-lines-changed=yes · config-ok=needs-tap · next: "
     + "read gh api repos/brycejmurrin/f1-game/pulls/7/files (tools/ci/pr-board.mjs), then orchestrator taps config-ok");
