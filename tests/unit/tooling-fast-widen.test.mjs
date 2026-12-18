@@ -14,7 +14,8 @@ import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buil
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
-import { changedVsDeploy, changedSelection, staleBaseRefusal, widenedLine, ageText, OLD_BASE_SEC } from "../../tools/ci/tooling-fast.mjs";
+import { changedVsDeploy, changedSelection, staleBaseRefusal, widenedLine, ageText, OLD_BASE_SEC, deployBaseFetchArgs, fetchDeployBase,
+  mutationSelection, parseToolingFastArgv, TOOLING_FAST_USAGE } from "../../tools/ci/tooling-fast.mjs";
 
 // Fixture paths are built from a prefix so docs-integrity's source-path scan does not read them as dead pointers.
 const HLP = "tests/helpers/";
@@ -213,12 +214,24 @@ test("#11996 a branch cut from a newer tip than origin/<deploy>: refused naming 
       `[tooling-fast] --changed refused (exit 4): stale deploy base origin/deploy@${a.slice(0, 12)} (${ageText(d.base.ageSec)} old) — ` +
       `HEAD already holds a newer tip ${b.slice(0, 12)}, so the diff carries every commit landed since. Fetch it, then re-run: git fetch origin deploy`,
       "the first line names the fetch");
-    // The selection a LOCAL --changed floor makes refuses before selecting anything; CI keeps the WARNING line only.
-    assert.throws(() => changedSelection({ noSyncShortcut: true }, { vsDeploy: () => d, env: {} }),
+    // A LOCAL --changed floor whose fetch fails (offline) refuses before selecting anything; CI keeps the WARNING line only.
+    const said = [];
+    assert.throws(() => changedSelection({ noSyncShortcut: true }, { vsDeploy: () => d, fetchBase: () => false, out: (l) => said.push(l), env: {} }),
       (e) => e.code === "STALE_DEPLOY_BASE" && e.message === staleBaseRefusal(d.base));
+    assert.match(said.join("\n"), /the fetch failed/);
     assert.equal(changedSelection({ noSyncShortcut: true }, { vsDeploy: () => d, env: { GITHUB_ACTIONS: "true" } }).meta.base.newer, b);
 
-    g("update-ref", "refs/remotes/origin/deploy", b); // fetched
+    // #13401 C1: the floor runs the fetch the refusal names itself, re-diffs, and selects the branch diff.
+    const vsDeploy = () => changedVsDeploy(dir, { branch: "deploy" });
+    const fetched = [];
+    const sel = changedSelection({ noSyncShortcut: true }, { vsDeploy, out: (l) => fetched.push(l), env: {},
+      fetchBase: (base) => { fetched.push(base.sha); g("update-ref", "refs/remotes/origin/deploy", b); return true; } });
+    assert.equal(fetched[0], a, "the fetch ran once, for the stale base");
+    assert.equal(sel.meta.base.sha, b, "re-diffed against the fetched tip");
+    assert.equal(sel.meta.base.newer, null);
+    assert.deepEqual(sel.meta.files.filter((f) => f.startsWith("landed")), [], "no landing reaches the selection");
+    assert.match(fetched[1], new RegExp(`fetched \\(git fetch -q origin \\+refs/heads/deploy:refs/remotes/origin/deploy\\), now @${b.slice(0, 12)}; re-diffed \\(1 path`));
+
     const fresh = changedVsDeploy(dir, { branch: "deploy" });
     assert.equal(fresh.base.newer, null);
     assert.equal(staleBaseRefusal(fresh.base, { widened: "x" }), null);
@@ -270,4 +283,57 @@ test("#11996 an old base is named, with the fetch, on the WIDENED: first line; a
     "if that is not this branch's fork point: git fetch origin deploy, then re-run");
   assert.equal(widenedLine({ widened: "x", base: base(OLD_BASE_SEC - 60) }, 9), "WIDENED: x (9 files)");
   assert.equal(widenedLine({ widened: "x" }, 9), "WIDENED: x (9 files)");
+});
+
+// #13401 C1: the default fetch is the one the refusal names, as a real `git fetch` against a remote; a fetch that still
+// leaves the base stale refuses as before; APEX_FLOOR_NO_FETCH=1 keeps the floor offline.
+test("#13401 C1 fetchDeployBase moves a stale origin/<deploy> ref; a still-stale base refuses; the opt-out never fetches", () => {
+  const up = mkTmpDir("apex-ff-up-");
+  const dir = mkTmpDir("apex-ff-clone-");
+  const g = initRepo(up, { branch: "deploy" });
+  try {
+    fs.writeFileSync(path.join(up, "a.js"), "1\n"); const a = commitAll(up, "deploy A");
+    fs.writeFileSync(path.join(up, "b.js"), "1\n"); const b = commitAll(up, "deploy B");
+    fs.rmSync(dir, { recursive: true, force: true });
+    gitIn(up)("clone", "-q", "-b", "deploy", `file://${up}`, dir);
+    const h = gitIn(dir);
+    h("update-ref", "refs/remotes/origin/deploy", a); // the clone's ref predates the tip
+    const base = { ref: "origin/deploy", sha: a, newer: b };
+    assert.deepEqual(deployBaseFetchArgs(base), ["fetch", "-q", "origin", "+refs/heads/deploy:refs/remotes/origin/deploy"]);
+    assert.deepEqual(deployBaseFetchArgs({ ref: "deploy" }), ["fetch", "-q", "origin", "deploy:deploy"]);
+    assert.equal(fetchDeployBase(base, { cwd: dir, env: { APEX_FLOOR_NO_FETCH: "1" } }), false, "the opt-out never fetches");
+    assert.equal(h("rev-parse", "origin/deploy"), a);
+    assert.equal(fetchDeployBase(base, { cwd: dir, env: {} }), true);
+    assert.equal(h("rev-parse", "origin/deploy"), b, "the ref moved to the remote tip");
+
+    const stale = { base: { ref: "origin/deploy", sha: a, newer: b }, paths: [] };
+    let calls = 0;
+    assert.throws(() => changedSelection({ noSyncShortcut: true }, { vsDeploy: () => stale, fetchBase: () => { calls++; return true; },
+      out: () => {}, env: {} }), (e) => e.code === "STALE_DEPLOY_BASE", "still stale after the fetch: refused");
+    assert.equal(calls, 1, "one fetch, no retry loop");
+    let ciCalls = 0;
+    changedSelection({ noSyncShortcut: true }, { vsDeploy: () => stale, fetchBase: () => { ciCalls++; return true; }, env: { GITHUB_ACTIONS: "true" } });
+    assert.equal(ciCalls, 0, "CI never fetches");
+  } finally {
+    for (const d of [up, dir]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+// #13401 D2: 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the behaviour tests ran.
+test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing else", () => {
+  assert.equal(parseToolingFastArgv(["--changed", "--mutation"]).mutation, true);
+  assert.equal(parseToolingFastArgv(["--changed"]).mutation, false);
+  assert.match(TOOLING_FAST_USAGE, /\[--mutation\]/);
+  assert.match(TOOLING_FAST_USAGE, /docs\/TESTING\.md §Mutation audits/);
+  const roster = [U + "ratchets.test.mjs", U + "assert-match-ratchet.test.mjs", U + "agent-config.test.mjs"];
+  const sel = [U + "ratchets.test.mjs", U + "assert-match-ratchet.test.mjs", U + "agent-config.test.mjs",
+    U + "ratchets-exact-drop.test.mjs", U + "physics.test.mjs"];
+  const m = mutationSelection(sel, roster);
+  assert.deepEqual(m.skipped, [U + "ratchets.test.mjs", U + "assert-match-ratchet.test.mjs"]);
+  assert.deepEqual(m.files, [U + "agent-config.test.mjs", U + "ratchets-exact-drop.test.mjs", U + "physics.test.mjs"],
+    "a ratchet TOOL test outside the guards roster still runs, and so does every behaviour test");
+  const live = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups["test:guards"].files;
+  assert.ok(mutationSelection(live, live).skipped.includes(U + "ratchets.test.mjs"), "the live roster's byte-size ratchet is skipped");
+  const doc = fs.readFileSync(path.join(ROOT, "docs/TESTING.md"), "utf8");
+  assert.match(doc, /^### Mutation audits/m, "the recipe the usage line points to exists");
 });

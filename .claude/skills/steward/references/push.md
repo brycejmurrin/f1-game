@@ -23,10 +23,12 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
   node tools/ci/gh-body.mjs --pr <n> --now "<text>"
   node tools/ci/gh-body.mjs --pr <n> --append "<item>"
   ```
-- Never fetch → edit → PATCH the body by hand. Write a body or comment file in ONE call and post it in the NEXT
-  (`node tools/ci/gh-post.mjs --pr <n> --body-file <file>`; it refuses a body starting `decision:`, which reads as
-  Bryce's own, so relay one as [lane.md](lane.md) §6 says); many posts are one literal file and one call each
-  (`bash-guard` and the classifier refuse a write loop, #8584 E2).
+- Never fetch → edit → PATCH the body by hand. Write a body or comment file in ONE call and post it in the NEXT:
+  `node tools/ci/gh-post.mjs --pr <n> --body-file <abs path>` for a PR comment, or
+  `node tools/ci/gh-post.mjs --issue <n> --body-file <abs path>` for an issue comment (a claim or a
+  needs-decision ask). It refuses a body starting `decision:`, which reads as Bryce's own, so relay one as
+  [lane.md](lane.md) §6 says; many posts are one literal file and one call each (`bash-guard` and the classifier
+  refuse a write loop, #8584 E2).
 - Read a PR's or issue's comments with `node tools/ci/gh-comments.mjs --issue <n> --last 5` (`gh pr view` /
   `gh issue view` are refused). Refresh the Hand-off block at every push and whenever you add `land`, `needs-owner`
   or `needs-decision`.
@@ -38,6 +40,15 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
   count, or keep it with `node tools/check/ratchets.mjs --update --fragment --reason="<why>"`.
 - Read pending notifications right before `git push` (a hold sent during your turn reaches you only then). A
   Stop-hook nag ("unpushed commits") while the floor, `sync-pr` or a push hold runs: answer in one line, do not push.
+- Push alone, no output pipe (AGENTS.md loop step 6):
+  ```sh
+  git push -u origin <branch>
+  ```
+- Push with this one call, alone, nothing piped, chained or prefixed (AGENTS.md loop step 6):
+  node tools/ci/push.mjs
+  It pushes the current branch (`git push -u origin <branch>`, hooks and all), retries a network error, trims the
+  output and ends with one `= push` line. After any refused push, resend only this: a plain `git push` resent after
+  a refusal is classifier-denied as routing around it (retro #13401 B1: 9 denials in 5 sessions; push.mjs 0).
 - After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop
   for a missed CI wake (AGENTS.md rule 13; #9167); re-arm only after a state change. Ignore `subscription.created`
   and per-job `check_run` events. A `workflow_dispatch` run or a dependency's merge wakes no PR subscription:

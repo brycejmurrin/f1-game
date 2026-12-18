@@ -202,6 +202,16 @@ log converts the whole batch cost into agent wall time. Shipping with a
 named, deliberate gap ("group X not run, here is why") is an allowed
 outcome; silently skipping is not.
 
+### Mutation audits (planted breaks)
+
+A planted-break or mutation audit edits source on purpose to see which test goes red. Run each break with
+`node tools/ci/tooling-fast.mjs --changed --mutation --jobs=3 --quiet --await` (or name the files instead of
+`--changed`), then revert the break. `--mutation` drops the `test:guards` ratchet files
+(`ratchets.test.mjs` and the other `*ratchet*` guards: a planted line moves bytes, not behaviour), runs no guards-first
+phase that could stop the run, and writes no source receipt or guards seed. Its verdict belongs to the audit, never to
+a floor or a push. Before #13401 D2, 3 of 6 audits stopped on a +6-byte size ratchet with 209 files never started.
+Keep each break's run under ~20 min: shard a long audit into several breaks.
+
 ### Reaching the GARAGE: use the door, not the race flow
 
 Measured on this container, one worker, per test:

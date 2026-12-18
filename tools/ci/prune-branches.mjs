@@ -47,7 +47,15 @@
 // Usage (in a full clone, every remote branch fetched):
 //   node tools/ci/prune-branches.mjs [--base <branch>] [--min-age-days N]
 //        [--keep <regex>] [--prs <json>] [--runs <json>] [--also <verdicts>]
-//        [--report <md>] [--json <file>] [--default <branch>] [--apply]
+//        [--report <md>] [--json <file>] [--default <branch>] [--only <regex>]
+//        [--preset cursor] [--apply]
+// --only <regex>: consider only branch names that match; every other branch is kept ("--only").
+// --preset cursor (R10 E10, #13426: 381 stale cursor/* branches, cloned by every CI checkout): --only ^cursor/,
+// --also pr-closed,unmerged,superseded, --min-age-days 7. An explicit flag overrides the preset's value. The
+// lossy verdicts are archived first (refs/archive/<branch>) as always. WEEKLY: the orchestrator dispatches
+// prune-branches.yml each Monday with apply, min_age_days 7, also "pr-closed,unmerged,superseded" and keep
+// "^(?!cursor/)" (the workflow's inputs spell the preset; the keep lookahead is --only ^cursor/); target: cursor/*
+// at 60 or fewer.
 // --prs: `gh pr list --state all --json number,state,headRefName,headRefOid,
 // baseRefName,title,mergedAt,closedAt,createdAt` — open heads are kept, merged heads are
 // merged. --runs: `gh run list --json headSha,conclusion,status,workflowName,
@@ -113,6 +121,21 @@ export const DEPLOY = DEPLOY_BRANCH;
 // be audited away.
 export const ALWAYS_KEEP = [/^gh-pages$/, /^claude\/claims-board$/, /^phone-shots$/];
 export const CLAIMS = /^claude\/claims\//;
+/** Named flag sets (--preset). Each value is a default an explicit flag overrides. */
+export const PRESETS = {
+  cursor: { "--only": "^cursor/", "--also": "pr-closed,unmerged,superseded", "--min-age-days": "7" },
+};
+
+/** argv with a --preset's flags filled in where the caller gave none; null for an unknown preset. Pure. */
+export function applyPreset(argv) {
+  const i = argv.indexOf("--preset");
+  if (i < 0) return argv;
+  const p = PRESETS[argv[i + 1]];
+  if (!p) return null;
+  const out = argv.filter((_, j) => j !== i && j !== i + 1);
+  for (const [flag, val] of Object.entries(p)) if (!out.includes(flag)) out.push(flag, val);
+  return out;
+}
 const CLAIM_MIN_DAYS = 1;
 
 /** Decide, per branch, prune or keep. Pure: git and the clock come in.
@@ -121,7 +144,8 @@ const CLAIM_MIN_DAYS = 1;
  *  branch-audit verdict) and allow: the verdicts that may be pruned when not merged.
  *  reasons: Map(name -> why it goes). */
 export function selectPrunable(branches, { base = DEPLOY, defaultBranch = null, openHeads = new Set(), keep = null,
-  minAgeDays = 1, now = Math.floor(Date.now() / 1000), isMerged, mergedHeads = new Map(), verdicts = new Map(), allow = new Set(["absorbed"]) }) {
+  minAgeDays = 1, now = Math.floor(Date.now() / 1000), isMerged, mergedHeads = new Map(), verdicts = new Map(), allow = new Set(["absorbed"]),
+  only = null }) {
   const quiet = (b, days) => Number.isFinite(b.time) && now - b.time >= days * 86400;
   const prune = [], kept = [], reasons = new Map();
   for (const b of branches) {
@@ -130,6 +154,7 @@ export function selectPrunable(branches, { base = DEPLOY, defaultBranch = null, 
     else if (defaultBranch && b.name === defaultBranch) why = "default branch";
     else if (ALWAYS_KEEP.some((re) => re.test(b.name))) why = "protected name";
     else if (keep && keep.test(b.name)) why = "--keep";
+    else if (only && !only.test(b.name)) why = "--only";
     else if (openHeads.has(b.name)) why = "open PR";
     else if (CLAIMS.test(b.name)) why = quiet(b, Math.max(minAgeDays, CLAIM_MIN_DAYS)) ? null : "live claim";
     else if (!quiet(b, minAgeDays)) why = "recent";
@@ -162,11 +187,14 @@ function arg(argv, flag, dflt) {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : dflt;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export function main(rawArgv = process.argv.slice(2)) {
+  const argv = applyPreset(rawArgv);
+  if (!argv) { console.error(`prune-branches: --preset takes ${Object.keys(PRESETS).join(", ")}`); return 2; }
   const git = (...a) => gitOut(a, { cwd: process.cwd(), trim: false });
   const base = arg(argv, "--base", DEPLOY);
   const minAgeDays = Number(arg(argv, "--min-age-days", "1"));
   const keepSrc = arg(argv, "--keep", "");
+  const onlySrc = arg(argv, "--only", "");
   const headsFile = arg(argv, "--open-heads", null);
   const prsFile = arg(argv, "--prs", null);
   const apply = argv.includes("--apply");
@@ -203,7 +231,7 @@ export function main(argv = process.argv.slice(2)) {
     try { git("merge-base", "--is-ancestor", sha, baseRef); return true; } catch (_) { return false; }
   };
   const { prune, kept, reasons } = selectPrunable(branches, {
-    base, defaultBranch: arg(argv, "--default", null), openHeads, keep: keepSrc ? new RegExp(keepSrc) : null, minAgeDays, isMerged, mergedHeads,
+    base, defaultBranch: arg(argv, "--default", null), openHeads, keep: keepSrc ? new RegExp(keepSrc) : null, only: onlySrc ? new RegExp(onlySrc) : null, minAgeDays, isMerged, mergedHeads,
     verdicts, allow: new Set(["absorbed", ...also]),
   });
   if (arg(argv, "--report", null)) fs.writeFileSync(arg(argv, "--report"), renderMarkdown(rows, base, { scope: auditAll ? "" : surveyScope(quietHours) }));

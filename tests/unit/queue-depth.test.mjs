@@ -7,9 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import {
-  LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, DEFAULT_OUT,
-  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission, OPTIONAL_LINUX_LIMIT_TRAIN,
+  LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, DEFAULT_OUT, REQUEST_CONCURRENCY,
+  isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, parseArgs, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission, OPTIONAL_LINUX_LIMIT_TRAIN,
 } from "../../tools/ci/queue-depth.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -22,7 +23,18 @@ test("thresholds are the measured account slots", () => {
   assert.equal(MACOS_SLOTS, 5);
   assert.equal(QUEUED_HOLD, 10);
   assert.equal(MAX_RUNS, 30);
+  assert.equal(REQUEST_CONCURRENCY, 6);
   assert.equal(DEFAULT_OUT, "apex-status/queue-depth.json");
+});
+
+test("#13118: --interval without --wait is refused with exit 2", () => {
+  const args = parseArgs(["--interval", "30"]);
+  assert.equal(args.interval, 30);
+  assert.equal(args.intervalSet, true);
+  assert.equal(args.wait, null);
+  const cli = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/queue-depth.mjs"), "--interval", "30"], { encoding: "utf8" });
+  assert.equal(cli.status, 2);
+  assert.match(cli.stderr, /--interval is only valid with --wait/);
 });
 
 test("optional work defers at the Linux capacity knee without changing the push gauge", () => {
@@ -108,6 +120,46 @@ function fakeApi(byStatus, jobsOf) {
   };
   return { calls, request };
 }
+
+test("#13118: job reads use bounded parallel batches when batch is provided", () => {
+  const inProgress = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, status: "in_progress" }));
+  const serial = fakeApi({ in_progress: inProgress }, () => [job("in_progress")]);
+  const serialJobGets = () => serial.calls.filter((q) => q.includes("/jobs?")).length;
+  measure({ request: serial.request, maxRuns: 12 });
+  assert.equal(serialJobGets(), 12);
+  const parallel = fakeApi({ in_progress: inProgress }, () => [job("in_progress")]);
+  const waves = [];
+  const batch = (urls) => {
+    waves.push(urls.length);
+    const got = new Map();
+    for (const url of urls) {
+      const m = /runs\/(\d+)\/jobs/.exec(url);
+      got.set(url, { json: { total_count: 1, jobs: parallel.request(`actions/runs/${m[1]}/jobs?per_page=100`).json.jobs } });
+    }
+    return got;
+  };
+  measure({ request: parallel.request, batch, maxRuns: 12 });
+  assert.equal(waves.length, 2);
+  assert.equal(waves[0], REQUEST_CONCURRENCY);
+  assert.equal(waves[1], REQUEST_CONCURRENCY);
+  assert.equal(serialJobGets(), 12);
+});
+
+test("#13397: a run with total_count > 300 stops at MAX_PAGES in the batch path too (no spin on an empty wave)", () => {
+  const runs = [{ id: 500, status: "in_progress" }, { id: 501, status: "in_progress" }];
+  const jobsOf = (id) => (id === 500 ? many(350, "in_progress") : [job("in_progress")]);
+  const serial = fakeApi({ in_progress: runs }, jobsOf);
+  const sv = measure({ request: serial.request });
+  const huge = fakeApi({ in_progress: runs }, jobsOf);
+  const batch = (urls) => new Map(urls.map((url) => [url, huge.request(url.replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\//, ""))]));
+  const bv = measure({ request: huge.request, batch });
+  for (const v of [sv, bv]) {
+    assert.equal(v.linux.running, 301, "three pages of run 500 plus run 501");
+    assert.equal(v.truncated, true, "the unread fourth page makes the count a lower bound");
+  }
+  assert.ok(!huge.calls.some((q) => q.includes("runs/500/jobs?per_page=100&page=4")), "page 4 is never read");
+  assert.equal(huge.calls.filter((q) => q.includes("/jobs?")).length, serial.calls.filter((q) => q.includes("/jobs?")).length);
+});
 
 test("#2181: queued runs are examined FIRST — 35 in-progress runs no longer hide 5 queued runs' 50 jobs", () => {
   const inProgress = Array.from({ length: 35 }, (_, i) => ({ id: 100 + i, status: "in_progress" }));
