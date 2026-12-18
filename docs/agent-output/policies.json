@@ -776,6 +776,11 @@
       "presentation": "native",
       "preserve": "Missing coverage failure and actual inputs; generated HTML is artifact"
     },
+    "tools/ci/ctx-baseline.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Measured first-turn total; per-part rows are estimates at the session's chars/token"
+    },
     "tools/ci/cursor-agents.mjs": {
       "action": "keep-native",
       "presentation": "native",

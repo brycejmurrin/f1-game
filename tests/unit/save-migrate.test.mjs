@@ -24,6 +24,8 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { populatedCareerBody } from "../helpers/populated-career-fixture.mjs";
+import { careerStartVersion, CAREER_MIGRATION_STEPS, playerLadderSnapshot, POPULATED_AFTER_FULL } from "../helpers/save-migrate-ladder-helpers.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/career/save-migrate.js"), "utf8");
 
@@ -36,11 +38,10 @@ function load() {
   return vm.runInContext("SaveMigrate", ctx);
 }
 
-/** One representative save per rung the ladder has seen. */
+/** One representative save per rung the ladder has seen (populated player data). */
 const RUNG_INPUTS = {
-  v0: () => ({ flavour: "driver", team: "haas", money: 100 }),                       // predates `v` and `season`
-  v1: () => ({ v: 1, flavour: "driver", team: "haas", money: 100, year: 2026,
-    season: { round: 2, pts: { AAA: 25 }, teamPts: { haas: 25 }, driverCodes: {} } }),
+  v0: () => populatedCareerBody(),
+  v1: () => populatedCareerBody({ v: 1, briefStake: { year: 2026, round: 1, committed: true, escrow: 50 }, sponsorPicks: { "2026:1": 0 } }),
 };
 
 test("CAREER_V equals the number of rungs in CAREER_MIGRATIONS (source-slice)", () => {
@@ -52,13 +53,46 @@ test("CAREER_V equals the number of rungs in CAREER_MIGRATIONS (source-slice)", 
   assert.equal(load().CAREER_V, v, "the exported constant is the declared one");
 });
 
-test("a v0 save climbs every rung and lands on CAREER_V with a season", () => {
+test("a v0 save climbs every rung and lands on CAREER_V with populated player data intact", () => {
   const SM = load();
   const c = SM.migrateCareer(RUNG_INPUTS.v0());
   assert.equal(c.v, SM.CAREER_V);
-  assert.deepEqual(JSON.parse(JSON.stringify(c.season)), { round: 0, pts: {}, teamPts: {}, driverCodes: {}, finishes: {}, roundPts: {} });
   assert.equal(c.flavour, "driver");
-  assert.equal(c.year, 2026, "a save with no year reads as the first season");
+  assert.equal(c.year, 2026);
+  assert.deepEqual(playerLadderSnapshot(c), {
+    history: POPULATED_AFTER_FULL.history,
+    tally: POPULATED_AFTER_FULL.tally,
+    results: POPULATED_AFTER_FULL.results,
+    owned: POPULATED_AFTER_FULL.ownedSorted,
+    dev: populatedCareerBody().dev,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(c.season.pts)), POPULATED_AFTER_FULL.seasonPts);
+  assert.equal(c.season.round, 3);
+});
+
+test("each ladder rung keeps populated history, tally, results, parts and dev", () => {
+  const migBody = /const CAREER_MIGRATIONS = \[([\s\S]*?)\n  \];/.exec(SRC)?.[1] || "";
+  assert.equal(CAREER_MIGRATION_STEPS.length, (migBody.match(/^\s*\(c\) =>/gm) || []).length,
+    "CAREER_MIGRATION_STEPS must stay in lockstep with save-migrate.js — edit both");
+  const rungs = CAREER_MIGRATION_STEPS;
+  const SM = load();
+  for (const [name, mk] of Object.entries(RUNG_INPUTS)) {
+    const start = mk();
+    const expected = playerLadderSnapshot(start);
+    const c = structuredClone(start);
+    let v = careerStartVersion(c);
+    assert.notEqual(v, null, `${name}: invalid start version`);
+    while (v < SM.CAREER_V && rungs[v]) {
+      rungs[v](c);
+      v++;
+      assert.deepEqual(playerLadderSnapshot(c), expected, `${name} after v${v - 1}->v${v} player fields`);
+      if (name === "v1" && v === 2) {
+        assert.equal(c.briefStake, null, `${name}: v1->v2 clears briefStake by design`);
+        assert.deepEqual(c.sponsorPicks, {}, `${name}: v1->v2 clears sponsorPicks by design`);
+      }
+      if (v === 3) assert.equal(c.splitGrant, true, `${name}: v2->v3 sets splitGrant`);
+    }
+  }
 });
 
 test("migration is idempotent at every rung", () => {
@@ -78,7 +112,8 @@ test("migration is idempotent at every rung", () => {
 
 test("legacy code-keyed points remap onto stable ids exactly once", () => {
   const SM = load();
-  const c = SM.migrateCareer(RUNG_INPUTS.v1());
+  const c = SM.migrateCareer({ v: 1, flavour: "driver", team: "haas", money: 100, year: 2026,
+    season: { round: 2, pts: { AAA: 25 }, teamPts: { haas: 25 }, driverCodes: {} } });
   assert.deepEqual(JSON.parse(JSON.stringify(c.season.pts)), { "haas:0": 25 });
   assert.equal(c.season.driverCodes["haas:0"], "AAA");
   const again = SM.migrateCareer(c);
@@ -340,11 +375,14 @@ test("#12869 R9: migrate does not invent tally.starts when an older save never s
 test("a save from before the tally derives it once from its history; a present tally is kept", () => {
   const SM = load();
   const hist = [{ pos: 1, cPos: 2, wins: 5, podiums: 8, pts: 300 }, { pos: 3, cPos: 1, wins: 1, podiums: 4, pts: 150 }, null];
-  const c = SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { history: hist }));
+  const c = SM.migrateCareer({ v: 1, flavour: "driver", team: "haas", money: 100, year: 2026,
+    season: { round: 2, pts: { AAA: 25 }, teamPts: { haas: 25 }, driverCodes: {} }, history: hist });
   assert.deepEqual(JSON.parse(JSON.stringify(c.tally)), { seasons: 2, wins: 6, podiums: 12, titles: 1, cTitles: 1, pts: 450 });
   c.history.length = 0;                       // the archive trimmed: the tally must not shrink with it
   assert.equal(SM.migrateCareer(c).tally.seasons, 2);
-  const bad = SM.migrateCareer(Object.assign(RUNG_INPUTS.v1(), { tally: { seasons: "x", wins: -4, titles: 1e309 } }));
+  const bad = SM.migrateCareer({ v: 1, flavour: "driver", team: "haas", money: 100, year: 2026,
+    season: { round: 2, pts: { AAA: 25 }, teamPts: { haas: 25 }, driverCodes: {} },
+    tally: { seasons: "x", wins: -4, titles: 1e309 } });
   assert.ok(Object.values(bad.tally).every((n) => Number.isFinite(n) && n >= 0), "a poisoned tally is made finite");
 });
 

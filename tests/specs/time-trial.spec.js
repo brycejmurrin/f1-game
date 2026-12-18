@@ -576,7 +576,6 @@ test.describe("Time Trial — results panel", () => {
     await page.evaluate(() => window.__apex.park(0));
     await page.waitForTimeout(200);
     await page.evaluate(() => window.__apex.finishRace());
-    await page.waitForTimeout(300);
 
     await expect(page.locator("#results")).toBeVisible({ timeout: 5000 });
     const title = await page.locator("#results-title").innerText();
