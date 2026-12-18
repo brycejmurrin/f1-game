@@ -622,7 +622,7 @@ function playerStored(k) {
 }
 function seedAdaptiveDefault() {
   if (playerStored("assistsAdaptive")) return false;
-  if (playerStored("drivingHelp")) return false;
+  if (playerStored("drivingHelp")) return false; // returning player: do not re-seed
   if (!firstTouchTilt()) return false;
   store.set("assistsAdaptive", true);
   store.set("drivingHelp", HELP_LEVELS.med);
