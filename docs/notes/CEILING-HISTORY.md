@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #<n> (cursor/retro-13754-fix3-490a): decisions-fold unit tests (4 assert pins)
+
+`(tree) assertPins` 8916 → **8917** (+1). Deliberate raise past the absorb: four strict asserts in `tests/unit/decisions-fold.test.mjs` for fragment parse, collect, fold, and committed-tree hygiene.
+`(tree) assertPinsAll` 11562 → **11563** (+1). Deliberate raise past the absorb: same new unit file.
+Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
+
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
 
 `(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
