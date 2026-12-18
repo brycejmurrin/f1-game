@@ -1029,6 +1029,10 @@ export function lastRepeat(text, log, livePid, { marker = path.join(ROOT, "artif
 export const AWAIT_FRESH_MS = 30_000;
 const hasVerdict = (text) => /^= (tooling-fast (passed|failed|killed by signal)|bg exit \d+)/m.test(text || "");
 
+/** Retro #13401 K4: a backgrounded --await caller reached for `sleep` or a tail of the task's .output (the poll guard
+ *  refused it 4x in 3 sessions). Printed once the run is started or attached: the wake is the task notification. */
+export const AWAIT_WAIT_BANNER = "next: the task notification wakes you; end the turn (never sleep, never tail the task's .output)";
+
 /** --await (#10554): start the floor (or attach to the live one: never a second), block until its verdict, then
  *  print the --last report. → { code, lines, attached }: lastReport's code; 124 at the timeout; 2 when the live run
  *  logs elsewhere (a foreground run). Every effect is injectable for the unit test. */
@@ -1049,6 +1053,7 @@ export async function awaitFloor(argv, { log = floorLogPath(), livePid = () => l
   }
   if (attached) out(`[tooling-fast] --await: attached to the live run${pid ? ` (pid ${pid})` : ""}; log=${rel}`);
   else { const r = start(argv.filter((a) => a !== "--await")); out(`[tooling-fast] --await pid=${r.pid} log=${rel}`); }
+  out(AWAIT_WAIT_BANNER);
   for (;;) {
     const text = read(log);
     if (hasVerdict(text)) return { ...lastReport(text, rel), attached };
