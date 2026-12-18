@@ -592,6 +592,16 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   const extra = [frag, ...(t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t)];
   return extra.filter((x) => !(s.owned || []).includes(x));
 }
+/** Retro R10 A8: any PR worker's OWNED widening, the unit tests that name an owned source file by its repo path
+ *  (not its basename: a carve moves code, a plain edit does not), at most `max`, else a pointer. Pure given `tests`. */
+export function ownedTests(s, tests = unitTests(), max = 12, expand = {}) {
+  const owned = s.owned || [];
+  const src = expandOwned(owned, expand).flatMap((e) => e.files)
+    .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  if (!src.length) return [];
+  const t = tests.filter((x) => src.some((p) => x.text.includes(p))).map((x) => x.file).filter((f) => !owned.includes(f));
+  return t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t;
+}
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
 export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
   if (!isCarve(s)) return null;
@@ -860,6 +870,17 @@ export const continueFetch = (s) => (s?.kind === "CONTINUE PR" && s.branch
 
 export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
   `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** Retro R10 A1 (#13426): the one command that adopts a PR. It writes the lease, then posts the adoption comment
+ *  (`adoptLine`) itself, so a brief never tells a worker to hand-post it (#13048: the hand post went out with no lease,
+ *  then the lease write was classifier-denied). A SYNC worker adopts through sync-step (references/sync-worker.md). */
+export const adoptCommand = (n) => `node tools/ci/gh-body.mjs --adopt --pr ${n} --lease 4h`;
+export const syncAdoptCommand = (n) => `node tools/ci/sync-step.mjs --pr ${n} --adopt`;
+/** The brief's `ADOPT:` line for a CONTINUE PR or SYNC spec. Pure. */
+export function adoptBriefLine(s) {
+  const head = /^[0-9a-f]{7,40}$/i.test(String(s.head || "")) ? String(s.head).slice(0, 7) : null;
+  const cmd = s.kind === "SYNC" ? syncAdoptCommand(s.number) : adoptCommand(s.number);
+  return `ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, run \`${cmd}\` (off Claude add \`--owner <host>:<id>\`): it writes your lease, then posts the \`${adoptLine(s.number, "<owner>", head || "<head sha7>")}\` comment itself; never hand-post that comment${head ? `; a head other than ${head} means the PR moved: re-read it with \`node tools/ci/pr-line.mjs ${s.number}\`` : ""}`;
+}
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
@@ -901,7 +922,8 @@ const titleAccount = (s) => { if (s.account) return s.account; try { return load
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
-  const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
+  const carve = isCarve(s) && !s.readOnly;
+  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s))];
   const protectedPaths = attendedPaths(s.owned);
   const att = attended || protectedPaths.length > 0;
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -919,7 +941,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(Array.isArray(s.rows) && s.rows.length ? [`ROWS: ${s.rows.join(", ")} (push at each finished row)`] : []),
     ...(specDeps(s).length ? [`DEPENDS ON: ${specDeps(s).map((n) => `#${n}`).join(", ")} — sync onto each once it merges (sync-pr.mjs); never copy its change`] : []),
     ...(countFirst(s) ? [countFirstLine(s)] : []),
-    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
+    ...(s.kind === "CONTINUE PR" || s.kind === "SYNC" ? [adoptBriefLine(s)] : []),
     ...(s.kind === "SYNC" ? [STANDING_LINE] : []),
     ...(modelLine(s, env) ? [modelLine(s, env)] : []),
     ...(isSentinel(s) ? [] : env.escalate ? [`ESCALATE: ${env.escalate}`] : isBelowOpus(modelOf(s, env)) ? [`ESCALATE: ${MODEL_ESCALATE}`] : []),
@@ -929,7 +951,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
-    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? " (a carve: its ratchet fragment and the tests that name a moved file)" : " (with the tests that name an owned file)") : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     ...(att || s.readOnly ? [] : [GUARD_LINE]),
@@ -972,7 +994,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
+    `ADOPT: run \`${syncAdoptCommand(number)}\` (it posts the adoption and writes your lease unless the newest adoption is already yours; never hand-post it); then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -1369,6 +1391,19 @@ export function resolveRecipient(to, blocks, { backup = false } = {}) {
   return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
 }
 
+/** Retro R10 A4 (#13426): 6 of 6 workers at 18–19Z on 2026-12-17 got `no-orchestrator` ("not a complete orchestrator
+ *  record") from `send orchestrator` and improvised a raw send_message. The one fallback: the newest Claude block of this
+ *  scope that names a session and a timestamp, complete or not (by a Board login). null when none does. Pure. */
+export function fallbackOrchestrator(texts, authors = null, scope = null, { logins } = {}) {
+  const items = [].concat(texts || []), found = [];
+  for (let i = 0; i < items.length; i++) {
+    if (!trustedAuthor(authors?.[i], logins)) continue;
+    for (const b of parseOrchestratorBlocks([items[i]]).blocks) if (b.session && Number.isFinite(Date.parse(b.at))) found.push(b);
+  }
+  const b = newestBlock(scopeBlocks(found, scope));
+  return b ? { session: b.session, source: "fallback", why: `the newest block naming a session (block at ${b.at}); no complete orchestrator record routes for this account, so confirm the session is live (get_session) before send_message` } : null;
+}
+
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
 export function withHold(spec, hold) {
   if (!hold || spec.tip?.state === "paused") return spec;
@@ -1514,11 +1549,12 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
     const { blocks, skipped } = rotationVerdict(board.texts, board.authors, scope);
     const notes = () => { if (!rest.includes("--json")) boardNotes(board, skipped).forEach((x) => log(x)); };
-    const res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    let res = resolveRecipient(to, blocks, { backup: rest.includes("--backup") });
+    if (res.code === "no-orchestrator") res = fallbackOrchestrator(board.texts, board.authors, scope) || res;
     if (res.error) { log(`= brief ${res.code} — ${res.error}`); notes(); return res.code === "usage" ? 2 : 1; }
     if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
     log(res.session);
-    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(`= brief send ${res.session} — ${res.why} [source: ${res.source || "board"}]; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
     if (accountNote(scope)) log(accountNote(scope));
     notes();

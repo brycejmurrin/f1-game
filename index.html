@@ -1815,7 +1815,15 @@
                   <button id="pm-hudgaps-next" type="button" data-step="1" aria-label="Next gaps">&rsaquo;</button>
                 </div>
               </div>
-              <p class="adv-help">MAP is the circuit minimap; GAPS is the time to the cars just ahead and behind. AUTO hides them only where the HUD style or the screen leaves no room.</p>
+              <div id="pm-rivalenergy" class="set-row" role="group" aria-labelledby="pm-rivalenergy-label">
+                <span class="tune-label" id="pm-rivalenergy-label">RIVAL ENERGY</span>
+                <div>
+                  <button id="pm-rivalenergy-prev" type="button" data-step="-1" aria-label="Previous rival energy">&lsaquo;</button>
+                  <select id="pm-rivalenergy-sel" aria-labelledby="pm-rivalenergy-label"></select>
+                  <button id="pm-rivalenergy-next" type="button" data-step="1" aria-label="Next rival energy">&rsaquo;</button>
+                </div>
+              </div>
+              <p class="adv-help">MAP is the circuit minimap; GAPS is the time to the cars just ahead and behind. AUTO hides them only where the HUD style or the screen leaves no room. RIVAL ENERGY adds a FULL / OK / LOW battery read on the Relative box for the car directly ahead and behind; EXACT shows a percentage.</p>
               <div id="pm-hudmirror" class="set-row" role="group" aria-labelledby="pm-hudmirror-label">
                 <span class="tune-label" id="pm-hudmirror-label">MIRROR</span>
                 <div>
@@ -4368,6 +4376,7 @@
 <script defer crossorigin="anonymous" src="js/ui/hud-skin.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-readouts.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-relative.js?v=dev"></script>
+<script defer crossorigin="anonymous" src="js/ui/hud-rel-energy.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-strategy.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/camera/cam-groups.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-layout-pack.js?v=dev"></script>
