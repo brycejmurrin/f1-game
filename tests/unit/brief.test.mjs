@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
@@ -17,7 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
-import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK } from "../../tools/ci/brief.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK, countFirst, claimRefusal, specMember } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -36,7 +36,8 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 test("render: hunters, reviewers, auditors, verifiers and read-only briefs get the caller-count first step", () => {
   const first = (over) => renderBrief({ ...SPEC, ...over }).split("\n").filter((l) => l.startsWith("FIRST STEP:"));
   const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
-    ["planner", { readOnly: true, owned: [] }, 1]];
+    ["planner", { readOnly: true, owned: [] }, 0], ["planner", { readOnly: true, owned: ["js/core/log.js"] }, 1],
+    ["retro", { readOnly: true, owned: [] }, 0], ["groomer", { readOnly: true, owned: [] }, 0], ["triage", { readOnly: true, owned: [] }, 0]];
   assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
   const JS = { owned: ["js/core/log.js"] };
   assert.deepEqual(first({ role: "code-hunter", ...JS }), [COUNT_FIRST], "a js/ scope counts with apex-lsp");
@@ -258,8 +259,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
-  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
@@ -287,6 +288,7 @@ test("render: the sent brief pastes each named subagent card's first report row 
 const mergedApi = (pulls, created_at = "2026-12-01T00:00:00Z", calls = []) => (p) => {
   calls.push(p);
   if (/^issues\/\d+$/.test(p)) return { json: { created_at } };
+  if (/^issues\/\d+\/comments\?/.test(p)) return { json: [] };
   if (p.startsWith("pulls?state=closed")) return { json: p.endsWith("page=1") ? pulls : [] };
   return { error: `unexpected ${p}` };
 };
@@ -433,7 +435,7 @@ test("dup: MERGED pull requests that reference the issue are rows and a duplicat
   let [rc, out] = run(["dup", "--issue", "6400"]);
   assert.equal(rc, 1, "the tool's duplicate status");
   assert.deepEqual(out.slice(1), [...rows, "= brief duplicate — ISSUE 6400: 3 merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)"]);
-  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"], "GET only; a short page ends the walk");
+  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1", "issues/6400/comments?per_page=100&page=1"], "GET only; a short page ends the walk");
   [rc, out] = run(["dup", "--issue", "6400", "--allow-merged"]);
   assert.equal(rc, 0);
   assert.deepEqual(out.slice(1), [...rows, "= brief clear — no open PR or live session on ISSUE 6400 (3 merged PR(s) allowed: --allow-merged)"]);
@@ -651,7 +653,7 @@ const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${s
 test("lint refuses a literal orchestrator session on the address or MESSAGE ME line; elsewhere it is data", () => {
   const b = splitLaunch(renderBrief(SPEC)).brief;
   assert.deepEqual(lintBrief(b), []);
-  const literal = b.replace(`(send_message to ${MESSAGE_TARGET})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
+  const literal = b.replace(`(send_message to ${MESSAGE_TARGET}; ${NO_PARENT})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
   assert.notEqual(literal, b, "the MESSAGE line names MESSAGE_TARGET");
   assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${MESSAGE_TARGET}"; the orchestrator rotates (#8019)`]);
   const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
@@ -1129,7 +1131,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at}), up to 4 batches`);
   assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
   assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
-  assert.equal(run(planner, [])[0], 2, "D-089: no --admit still reads the count and waits");
+  assert.equal(run(planner, [])[0], 2, "D-090: no --admit still reads the count and waits");
   open = 29;
   assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
   assert.equal(run(planner, [])[0], 0, "under 30 with no --admit too");
@@ -1137,7 +1139,7 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
 });
 
-test("#13312 D-089: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
+test("#13312 D-090: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
   const files = {};
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
   let open = 30, reads = 0;
@@ -1706,7 +1708,7 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
   assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+100k", "#13310: --stop-at start+120k (~220k) is fitted under autocompact");
-  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")})`, "--account names the launching account (#11418 m2)");
+  assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
   assert.equal(run(noAsk, ["--grant", "x", "--grant-at", "2026-12-01 09:00Z"])[1].split("\n").find((l) => l.startsWith("ASK")), `ASK (Bryce's grant, 2026-12-01 09:00Z): "x"`, "a given time prints as given");
@@ -1784,7 +1786,7 @@ test("specFromIssue: OWNED leaves out the tests a Not owned line names (#11418 m
 
 // ── #11418 m2: the brief names the launching account; send/orchestrator route by --account ──
 test("renderBrief writes the spec's account into the MESSAGE line; send --account routes that account's newest block (#11418 m2)", () => {
-  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints)`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, account: "h-2026-12-12" }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to the session \`node tools/ci/brief.mjs send orchestrator --account h-2026-12-12 "<msg>"\` prints; ${NO_PARENT})`);
   assert.equal(messageTarget(""), MESSAGE_TARGET, "no account: the bare route");
   assert.equal(messageTarget("x y`"), MESSAGE_TARGET, "a key that is not a plain token is never written into a command");
   const j = JSON.parse(read("tests/data/fleet-roles.json"));

@@ -633,7 +633,7 @@ const CATALOG = [
   {
     name: "apex_eval",
     week: 2,
-    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: playwright-probe.",
+    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: agent-view (vm:true); playwright-probe (browser).",
     inputSchema: {
       type: "object",
       properties: {
@@ -3462,6 +3462,12 @@ function publishedInputSchema(t) {
       schema.properties[field] = retainShape(t.inputSchema.properties[field]);
     }
     if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
+    if (t.name === "apex_capture" && t.inputSchema.properties.cam?.description) {
+      schema.properties.cam = {
+        type: "string",
+        description: cutAt(t.inputSchema.properties.cam.description, PROP_KEEP + 48),
+      };
+    }
     return schema;
   }
   // Detailed property prose and bounds are available from apex_help.

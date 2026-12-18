@@ -897,7 +897,9 @@
     "// #9199 row 3: the one hex <-> 0..1 RGB pair (store.js hexToRgb/rgbToHex) on valid and bad input. VM, < 0.1 s.",
     "tests/unit/hex-color-pair.test.mjs",
     "tests/unit/home-world.test.mjs",
+    "tests/unit/hook-refusal-routes.test.mjs",
     "tests/unit/hooks-documented.test.mjs",
+    "tests/unit/host-token.test.mjs",
     "// ...and an HTML-sink audit over js/: every innerHTML/outerHTML/",
     "// insertAdjacentHTML writes a constant or is in the reasoned allowlist",
     "// (the 2026-09-24 stored XSS went through one). Pure source scan, ~1 s.",
@@ -3315,6 +3317,7 @@
     "test:net-unit": {
       "files": [
         "tests/unit/fuzz-untrusted-inputs.test.mjs",
+        "tests/unit/handshake-build-guard.test.mjs",
         "tests/unit/handshake-hardening.test.mjs",
         "tests/unit/hunt-systems-qr-dark-module.test.mjs",
         "tests/unit/lobby-answer-flight.test.mjs",
@@ -3330,6 +3333,7 @@
         "tests/unit/net-ice-fetch-checks.test.mjs",
         "tests/unit/net-lobby-friend-quali.test.mjs",
         "tests/unit/net-lobby-lifecycle.test.mjs",
+        "tests/unit/net-lobby-rendezvous.test.mjs",
         "tests/unit/net-nostr-sockets.test.mjs",
         "tests/unit/net-peer-handlers.test.mjs",
         "tests/unit/net-qr.test.mjs",
@@ -3350,6 +3354,7 @@
         "tests/unit/netplay-lap-clock.test.mjs",
         "tests/unit/netplay-rebase-finish-10869.test.mjs",
         "tests/unit/netplay-resilience.test.mjs",
+        "tests/unit/phone-pairing-real-host.test.mjs",
         "tests/unit/rendezvous-worker.test.mjs",
         "tests/unit/track-codec.test.mjs"
       ],
@@ -3778,6 +3783,7 @@
         "tests/specs/photo-studio.spec.js",
         "tests/specs/picker-edit-button.spec.js",
         "tests/specs/picker-tab-inplace.spec.js",
+        "tests/specs/player-only-branches.spec.js",
         "tests/specs/portrait-button-size.spec.js",
         "tests/specs/real-profile-dock.spec.js",
         "tests/specs/rotation-recovery.spec.js",

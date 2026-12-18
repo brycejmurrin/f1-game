@@ -42,7 +42,7 @@
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
 // PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
-// survey or planner TASK reads the open `batch` count on every render and fails closed (D-089, #13312): exit 2 on an
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-090, #13312): exit 2 on an
 // unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
 // other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
@@ -109,7 +109,9 @@
 // sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
-// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
+// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
+// `= brief claimed`) an issue another owner claimed: a live `claims` comment, or a `claimed` label with no claim
+// comment (retro R9 C5, #13401); `launch`/`render` run the same check. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
 // (`children:true` misses a rotated predecessor's workers, #8019).
 //
 // `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
@@ -148,7 +150,8 @@ import { api as ghApi } from "./github-api.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
-import { closingIssues } from "./lib/gh-rows.mjs";
+import { closingIssues, getAll } from "./lib/gh-rows.mjs";
+import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
 import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks } from "./lib/roles.mjs";
@@ -173,6 +176,9 @@ export const messageTarget = (account) => {
   const a = String(account || "").trim();
   return /^[\w.-]+$/.test(a) ? `the session \`node tools/ci/brief.mjs send orchestrator --account ${a} "<msg>"\` prints` : MESSAGE_TARGET;
 };
+/** Retro R9 D1 (#13401): two children lost their reports to `@parent` after the orchestrator that launched them was
+ *  archived ("parent send_message failed x2: session inactive"). Every report line names the send route and says so. */
+export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
@@ -414,7 +420,7 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
-/** #13312 m3 (D-089): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+/** #13312 m3 (D-090): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
  *  batch(es)` in Bryce's words; null when it names none. Pure. */
 export function overrideCount(o) {
   if (!overridden(o)) return null;
@@ -422,15 +428,15 @@ export function overrideCount(o) {
   const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
-/** The refusal for an intake override that names no count (#13312 m3, D-089). */
-export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-089, #13312)";
+/** The refusal for an intake override that names no count (#13312 m3, D-090). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-090, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  fails closed (D-089): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  fails closed (D-090): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
  *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
   if (isIntakeTask(spec)) {
-    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-089); retry when GitHub answers`;
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-090); retry when GitHub answers`;
     if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
     if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
       return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
@@ -713,7 +719,16 @@ export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols 
  *  counts with grep, and a scope that spans both names both routes. */
 export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
-export const countFirst = (s) => !isShepherd(s) && !isSentinel(s) && (/hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true);
+/** Retro R9 R8 (#13401): a retro, groomer or planner TASK (or any other read-only role) reads issues and sessions, not
+ *  symbols, so its brief gets the count only when it OWNS a js/ path; a hunter, reviewer, auditor or verifier always does. */
+export const NO_SYMBOL_ROLE_RE = /retro|groom|plan/i;
+export const ownsJs = (s) => (s.owned || []).some((p) => /^js\//.test(String(p)));
+export const countFirst = (s) => {
+  if (isShepherd(s) || isSentinel(s)) return false;
+  const role = String(s.role || "");
+  if (NO_SYMBOL_ROLE_RE.test(role)) return ownsJs(s);
+  return /hunt|review|audit|verif/i.test(role) || (s.readOnly === true && ownsJs(s));
+};
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
 /** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
@@ -816,7 +831,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `STOP AT: ${fitStopAt(s).stopAt}`,
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)})`,
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     ...(surveyTaskEnd(s) ? [LEDGER_END] : []),
     "",
@@ -850,7 +865,7 @@ export function syncMessage({ number, head, verdict, branch } = {}) {
   const h = String(head).slice(0, 7);
   return { text: [
     `SYNC #${number} — head ${h} · needs-sync ${verdict}${branch ? ` · branch ${branch}` : ""}`,
-    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${ORCH_ADDRESS}).`,
+    `ADOPT: post exactly \`${adoptLine(number, "<host>:<your session id>", h)}\` unless the newest adoption comment is already yours; then skill \`steward\` references/sync-worker.md §Per PR; report \`UNOWNED #${number} <head7>\` or \`HANDBACK #${number} <why>\` (send_message to ${MESSAGE_TARGET}; ${NO_PARENT}).`,
   ].join("\n") };
 }
 
@@ -1016,7 +1031,20 @@ export function fetchMerged(number, { api = ghApi } = {}) {
     pulls.push(...(r.json || []));
     if ((r.json || []).length < 100) break;
   }
-  return { createdAt: issue.json?.created_at || "", pulls };
+  return { createdAt: issue.json?.created_at || "", labels: (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)), pulls };
+}
+/** The batch member a rendered ISSUE spec is for (`m2 of batch #n …`, specFromIssue), else null. Pure. */
+export const specMember = (s) => /^(m\d+) of batch #\d+/.exec(String(s?.task || ""))?.[1] ?? null;
+/** Retro R9 C5 (#13401): two launches landed on issues another host had claimed first. null when issue `number` may be
+ *  launched, else the refusal line: a live `claims` comment that blocks (open-pr claimState: releases, scoped member
+ *  claims, claims voided by a merged PR and `(launching claude)` hops do not), or a `claimed` label with no claim
+ *  comment at all (ask its owner first). `merged`: numbers of merged PRs. Pure. */
+export function claimRefusal({ number, labels = [], comments = [], merged = new Set(), member = null }) {
+  const n = Number(number);
+  const st = claimState(comments, n, { merged, mergedTags: new Set(), member, owner: "claude:brief-launch" });
+  if (st.blocking) return `= brief claimed — ISSUE ${n}${member ? ` ${member}` : ""}: claimed by ${st.blocking.owner} ${st.blocking.url}; do not launch (message that owner, or wait for its release comment)`;
+  if (labels.includes("claimed") && !st.live.length && !st.released.length) return `= brief claimed — ISSUE ${n}: the \`claimed\` label stands with no claims comment; do not launch (find its owner, or clear the label with evidence first)`;
+  return null;
 }
 
 /** A saved list_sessions result: an array, or { data | sessions: [...] }. */
@@ -1152,7 +1180,7 @@ export function blockTriggers(blocks, { hours = REAP_BLOCK_HOURS } = {}) {
   return [...out.values()];
 }
 
-function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false }) {
+function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false, member = null }) {
   let sessions = [];
   if (sessionsFile) {
     try { sessions = readSessions(sessionsFile); } catch (e) { log(`= brief cannot-judge — ${sessionsFile}: ${e.message}`); return 3; }
@@ -1165,6 +1193,10 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   if (kind === "ISSUE") {
     const m = fetchMerged(number, { api });
     if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    let comments;
+    try { comments = getAll(api, `issues/${number}/comments`); } catch (e) { log(`= brief cannot-judge — claims on #${number}: ${e.message}`); return 3; }
+    const claimed = claimRefusal({ number, labels: m.labels, comments, member, merged: new Set(m.pulls.filter((p) => p?.merged_at).map((p) => p.number)) });
+    if (claimed) { log(claimed); return 1; }
     merged = mergedRefs({ number, pulls: m.pulls, createdAt: m.createdAt });
     merged.forEach((x) => log(x));
     if (merged.length && !allowMerged) { log(`= brief duplicate — ${address(kind, number)}: ${merged.length} merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)`); return 1; }
@@ -1557,7 +1589,7 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
-/** #13312 m3 (D-089): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+/** #13312 m3 (D-090): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
  *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
  *  STATE line are rebuilt with the lower cap. Pure. */
 export function capToOverride(spec, count, wave = 1, title = "") {
@@ -1649,7 +1681,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // #13312 m2 (D-089): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    // #13312 m2 (D-090): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
     if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
       if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
@@ -1659,7 +1691,7 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     if (admit === 0 && spec.admitOverride && WORKER_KINDS.includes(spec.kind)) log(`warning: status-board reads admit 0; launching on Bryce's override (${spec.admitOverride.at})`);
     [...specWarnings(spec), domainSkillWarning(spec)].filter(Boolean).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
-      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
+      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged"), member: specMember(spec) });
       if (code) return code;
     }
     if (spec.kind === "CONTINUE PR" && flag(rest, "--sessions")) {

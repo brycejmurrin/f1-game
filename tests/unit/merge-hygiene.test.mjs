@@ -99,3 +99,26 @@ test("on-disk ratchets render is byte-stable under a second normalize", () => {
   const g2 = renderGroups(JSON.parse(g1));
   assert.equal(g1, g2);
 });
+
+// Retro #13401 C7 (orchestrator ruling, D-067): which paths merge=union. Union keeps BOTH sides, so it is only for an
+// append-only journal: a rewritten line comes back twice. docs/DECISIONS.md is numbered (a D-number collision must
+// conflict, not merge), JSON and ordered lists corrupt (MERGE-HYGIENE-2026-09-29.md), and docs/changelog.d/ is one
+// file per PR, so a union there would only hide a slug collision. Adding a journal: add it here AND in .gitattributes.
+const UNION_PATHS = ["docs/notes/CEILING-HISTORY.md"];
+const UNION_NEVER = [/^docs\/DECISIONS\.md$/, /\.json$/, /^docs\/changelog\.d\//, /^CHANGELOG\.md$/, /manifest\.cjs$/, /tooling-fast/];
+function unionPaths(text) {
+  return String(text).split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean)
+    .map((l) => l.split(/\s+/)).filter(([, ...attrs]) => attrs.includes("merge=union")).map(([p]) => p);
+}
+
+test(".gitattributes: merge=union is exactly the append-only journal list; never DECISIONS, JSON or changelog.d", () => {
+  const got = unionPaths(fs.readFileSync(path.join(ROOT, ".gitattributes"), "utf8"));
+  assert.deepEqual(got, UNION_PATHS, "update UNION_PATHS with the journal and its reason, or drop the line");
+  const bad = got.flatMap((p) => [
+    ...(/[*?[]/.test(p) ? [`${p}: a glob would union a file that is rewritten, not appended`] : []),
+    ...(fs.existsSync(path.join(ROOT, p)) ? [] : [`${p}: union entry for a missing file`]),
+    ...UNION_NEVER.filter((re) => re.test(p)).map((re) => `${p}: never merge=union (${re})`),
+  ]);
+  assert.deepEqual(bad, []);
+  assert.deepEqual(unionPaths("docs/DECISIONS.md merge=union\n# x.json merge=union\na.md -merge\n"), ["docs/DECISIONS.md"], "parser");
+});

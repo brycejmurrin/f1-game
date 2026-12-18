@@ -1,6 +1,5 @@
 // Load the real-race trio in order: the script builder, the cache, then the tab.
-// DataRealRace re-exports the first two, so a harness that only evals the tab
-// throws at the eval-time destructure.
+// Load script and fetch before the tab; the tab destructures them at eval time.
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";

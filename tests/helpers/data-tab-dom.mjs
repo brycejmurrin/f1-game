@@ -139,12 +139,14 @@ export function bootDataRealRace(extra = {}, opts = {}) {
   vm.runInContext(fs.readFileSync(absSrc("js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
   evalRealRace(ctx);
   const D = vm.runInContext("DataRealRace", ctx);
-  if (!opts.teams) return { D };
+  const S = vm.runInContext("DataRealRaceScript", ctx);
+  const F = vm.runInContext("DataRealRaceFetch", ctx);
+  if (!opts.teams) return { D, S, F };
   const Teams = vm.runInContext("Teams", ctx);
   const findTeam = (name) => {
     const n = String(name || "").toLowerCase();
     const k = TEAM_KEYS.find((p) => n.indexOf(p[0]) !== -1);
     return k ? Teams.LIST.find((t) => t.short === k[1]) || null : null;
   };
-  return { D, ctx, Teams, findTeam };
+  return { D, S, F, ctx, Teams, findTeam };
 }

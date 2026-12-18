@@ -93,7 +93,7 @@ export const savedOutputInput = {
     format: { type: "string", enum: ["page", "collection", "original"] },
     offset: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 1, maximum: 65536 },
-    pointer: { type: "string", description: "Collection only. JSON pointer to the retained array." },
+    pointer: { type: "string", description: "Collection only. RFC 6901 JSON pointer from the stored envelope (/structuredContent/...), not from the retained array alone." },
     outputLevel: { type: "string", enum: ["compact", "diagnostic", "full"], description: "Original replay requires full." },
   },
 };
@@ -199,6 +199,27 @@ function mergeShapes([first, ...rest]) {
   return { anyOf: shapes };
 }
 
+const TRACK_SCENE_CAMS = ["park", "eye", "orbit", "cinematic", "trackside"];
+
+/** #13145: listed apex_capture.cam must name per-mode values, not a union of scene + HUD enums. */
+export function captureCamProperty(modes) {
+  const trackModes = [];
+  const hudModes = [];
+  for (const [mode, schema] of modes) {
+    const spec = schema.properties?.cam;
+    if (!spec?.enum) continue;
+    const trackOnly = spec.enum.length === TRACK_SCENE_CAMS.length &&
+      TRACK_SCENE_CAMS.every((id) => spec.enum.includes(id));
+    if (trackOnly) trackModes.push(mode);
+    else hudModes.push(mode);
+  }
+  const lines = [];
+  if (trackModes.length) lines.push(`${trackModes.join("|")}: ${TRACK_SCENE_CAMS.join("|")}`);
+  for (const mode of hudModes) lines.push(`${mode}: CamModes (apex_help)`);
+  if (!lines.length) return null;
+  return { type: "string", description: lines.join("; ") };
+}
+
 export function workflowCatalog(schemaFor, captureShotSchema) {
   // A router over a router (apex_harness → apex_harness_control) reads the entry built just before it.
   const built = [];
@@ -211,6 +232,10 @@ export function workflowCatalog(schemaFor, captureShotSchema) {
       return [mode, { ...captureShotSchema, properties, required: captureShotSchema.required.filter(key => key !== "kind") }];
     });
     const properties = mergedProperties(modes.map(([, schema]) => schema));
+    if (name === "apex_capture") {
+      const cam = captureCamProperty(modes);
+      if (cam) properties.cam = cam;
+    }
     const harness = name === "apex_harness_control";
     if (harness) noteHarnessProviders(modes);
     return {

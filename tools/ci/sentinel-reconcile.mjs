@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { api, fetchPr, triggerFloor, watchSha } from "./ci-watch.mjs";
-import { prNumbers } from "./pr-line.mjs";
+import { prNumbers, positionals } from "./pr-line.mjs";
 import { makeFlags, CliArgError } from "../lib/cli-args.mjs";
 
 const KNOWN_FLAGS = ["--watch-file", "--json", "--help", "--board", "--drafts", "--force"];
@@ -141,9 +141,8 @@ export async function main(argv, { log = console.log, request = api, readFile = 
   if (F.has("--board")) return boardMain(F, { log, readFile });
   const wf = F.flag("--watch-file");
   if (F.has("--watch-file") && !wf) { log(`--watch-file needs a file\n${USAGE}`); return 2; }
-  const fileArg = argv.indexOf("--watch-file");
-  const rest = argv.filter((a, i) => !a.startsWith("--") && !(fileArg >= 0 && i === fileArg + 1));
-  const nums = prNumbers(rest);
+  if (F.has("--drafts")) { log(`--drafts needs --board\n${USAGE}`); return 2; }
+  const nums = prNumbers(positionals(argv, ["--watch-file", "--drafts", "--board"]));
   if (!nums) { log(`a PR number is digits (10198, #10198 or 10198,10211)\n${USAGE}`); return 2; }
   if (wf) {
     let text;
