@@ -209,6 +209,8 @@ function routes(extra = {}) {
     [`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100`]: [{ number: 3, head: { ref: "claude/x" } }],
     [`commits/${RED}`]: commit, [`commits/${RED}/pulls`]: [pull()], "pulls/4242": pull({ body: "full" }),
     [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] },
+    [`actions/workflows/ci.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [] },
+    [`actions/workflows/base-run.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [] },
     ...extra,
   };
   return (p) => { assert(Object.hasOwn(values, p), `unexpected read ${p}`); return values[p]; };
@@ -225,6 +227,24 @@ test("gather reads a complete current failure attempt and preserves genuine code
   assert.equal(decide(gatherFrom(routes({
     [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: PARENT } },
   }))).code, "tip-moved");
+});
+
+test("parent red on ci.yml base-run only, pages.yml green or absent -> red-on-red", () => {
+  const baseRun = {
+    id: 8991, path: ".github/workflows/base-run.yml", event: "workflow_dispatch", head_branch: DEPLOY,
+    head_repository: { full_name: REPO }, head_sha: PARENT, status: "completed", conclusion: "failure",
+    display_title: `base-run ${PARENT} train #12954`,
+  };
+  const baseJobs = { jobs: [{ name: "Failed specs on the train's base", conclusion: "failure", steps: [] }] };
+  const g = gatherFrom(routes({
+    [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] },
+    [`actions/workflows/base-run.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [baseRun] },
+    "actions/runs/8991/jobs?filter=latest&per_page=100": baseJobs,
+  }));
+  assert.equal(g.parentTip.state, "code-red");
+  assert.match(g.parentTip.evidence, /base-run\.yml run 8991/);
+  const v = decide(g);
+  assert.deepEqual([v.act, v.code], ["none", "red-on-red"], v.reason);
 });
 
 test("an older Pages failure callback stands down after a newer verified publication on the same SHA", () => {
