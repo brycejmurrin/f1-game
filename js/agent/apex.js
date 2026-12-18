@@ -266,6 +266,11 @@ const api = {
     G.lightsLit = 0;   // the DOM alone leaves the counter at 5 — see the façade
     parkOthers((c) => c.isPlayer, 600, true);
     const r = api.jump(frac, 0, lateral !== undefined ? lateral : 0);
+    // Parked = at rest: drop the smoothed longitudinal estimate and the friction-ellipse bill a run before park()
+    // left behind. At speed 0 the coast target is -COAST_DRAG, so countdown frames before park() settled axEstSm
+    // at -3.39 and physState read axFrac 0.1 on a stationary car (tip sweep 50249801697). Frozen next: no step rewrites them.
+    const P = G.player;
+    P.axEstSm = 0; P.axFrac = 0; P.axFracF = 0; P.axFracR = 0;
     G.agentCtl.freeze(true);   // hold the scene still for a deterministic screenshot
     return r;
   },
