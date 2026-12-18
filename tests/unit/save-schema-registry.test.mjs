@@ -420,3 +420,18 @@ test("circuit photo schema accepts only bounded JPEG data URLs", () => {
   assert.equal(R.validateKey(key, "https://example.invalid/"), false);
   assert.equal(R.validateKey(key, photo + "A".repeat(84000)), false);
 });
+
+test("cache-section family() rows are the quota-recovery set; progress rows are not (#13508 m2)", () => {
+  const R = loadRegistry();
+  assert.equal(R.family("api.https://example.invalid/").section, "cache");
+  assert.equal(R.family("realrace.v1.1").section, "cache");
+  assert.equal(R.family("ttlb.monza").section, "progress");
+  assert.equal(R.SECTIONS.cache.disposable, true);
+});
+
+test("ttlb validator accepts a newer {v,laps} board and rejects a shapeless object (#13508 m1/m3)", () => {
+  const R = loadRegistry();
+  assert.equal(R.validateKey("ttlb.monza", { v: 3, laps: [{ t: 81.2 }] }), true);
+  assert.equal(R.validateKey("ttlb.monza", { v: 2, laps: [] }), true);
+  assert.equal(R.validateKey("ttlb.monza", { foo: 1 }), false);
+});
