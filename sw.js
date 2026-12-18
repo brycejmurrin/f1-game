@@ -1212,6 +1212,7 @@ async function precacheAssetLists() {
     "js/share/share-card-layout.js",
     "js/share/share-card.js",
     "js/share/share-card-chips.js",
+    "js/race/stewards-report.js",
     "js/ui/results-coach.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",

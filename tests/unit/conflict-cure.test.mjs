@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveGenBlocks, mergeJson3, mergePackageJson, pathListsFromSource, planTipCures, mergeGroupsJson, mergeStringList3 } from "../../tools/lib/conflict-cure.mjs";
 import * as generatedPaths from "../../tools/lib/generated-paths.mjs";
-import { parseConflicts, unionHunk, cureConflictText, renumberDecisions, rewriteCitations, resolveText, planConflictCures, cureReport } from "../../tools/ci/lib/conflict-hunks.mjs";
+import { parseConflicts, unionHunk, cureConflictText, renumberDecisions, rewriteCitations, resolveText, planConflictCures, cureReport, issueOfBranch, LAST_NUMBERED } from "../../tools/ci/lib/conflict-hunks.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const SHELL = (scripts, extra = "", after = "") => `<head>
@@ -183,6 +183,8 @@ test("mergeStringList3: removals from either side go, additions keep their place
 // real paths and real ledger citations.
 const at = (...parts) => parts.join("/");
 const D = (n) => `D-${n}`;
+// An issue-keyed id, built so the ledger test does not read a fixture id as a real citation.
+const K = (n) => `D-${"#"}${n}`;
 const D3 = (ours, base, theirs) => ["<<<<<<< HEAD", ...ours, "||||||| base", ...base, "=======", ...theirs, ">>>>>>> origin/tip"].join("\n");
 
 test("parseConflicts reads diff3 hunks and refuses an unterminated one", () => {
@@ -218,6 +220,27 @@ test("union refuses: a side edited a base line, no diff3 base, the same key adde
   assert.equal(js.text, D3(["a();"], [], ["b();"]), "a hand file keeps its markers");
   const bad = cureConflictText(at("tests", "data", "x.json"), `{\n${D3(['  "a": 1'], [], ['  "b": 2'])}\n}\n`);
   assert.equal(bad.hand[0].why.split(" (")[0], "the union is not valid JSON", "two keys with no comma between them is caught by the parse check");
+});
+
+test("decision (E1, #13426): past the last numbered id a clashing row takes D-#<issue>; issue-keyed rows union", () => {
+  assert.equal(LAST_NUMBERED, 92);
+  const head = `| id | date |\n|---|---|\n| ${D("091")} | old |`;
+  // The tip landed the last numbered id and the branch also wrote that id (+ a second row) before the rule.
+  const text = `${head}\n${D3([`| ${D("092")} | mine | see ${D("092")} |`, `| ${D("093")} | mine 2 |`], [], [`| ${D("092")} | tip |`, `| ${K("13300")} | tip keyed |`])}\n`;
+  const r = cureConflictText("docs/DECISIONS.md", text, { issue: 13328 });
+  assert.deepEqual(r.hand, []);
+  assert.equal(r.text, `${head}\n| ${D("092")} | tip |\n| ${K("13300")} | tip keyed |\n| ${K("13328")} | mine | see ${K("13328")} |\n| ${K("13328b")} | mine 2 |\n`);
+  assert.deepEqual(r.renumbered, [{ from: D("092"), to: K("13328") }, { from: D("093"), to: K("13328b") }]);
+  const taken = cureConflictText("docs/DECISIONS.md", `${head}\n${D3([`| ${D("092")} | mine |`], [], [`| ${D("092")} | tip |`, `| ${K("13328")} | tip took it |`])}\n`, { issue: 13328 });
+  assert.deepEqual(taken.renumbered, [{ from: D("092"), to: K("13328b") }], "a suffix past one the tip already holds");
+  const legacy = cureConflictText("docs/DECISIONS.md", `| ${D("089")} | old |\n${D3([`| ${D("090")} | mine |`], [], [`| ${D("090")} | tip |`])}\n`, { issue: 13328 });
+  assert.deepEqual(legacy.renumbered, [{ from: D("090"), to: D("091") }], "a replay inside the numbered range stays numbered");
+  const keyed = cureConflictText("docs/DECISIONS.md", `${head}\n${D3([`| ${K("13400")} | mine |`], [], [`| ${K("13399")} | tip |`])}\n`, { issue: 13400 });
+  assert.deepEqual([keyed.hand, keyed.renumbered], [[], []], "two issue-keyed rows never clash: a plain union");
+  assert.equal(keyed.text, `${head}\n| ${K("13399")} | tip |\n| ${K("13400")} | mine |\n`);
+  const c = rewriteCitations(`tip cites ${D("092")}\nmine cites ${D("092")}\n`, [`mine cites ${D("092")}`], r.renumbered);
+  assert.equal(c.text, `tip cites ${D("092")}\nmine cites ${K("13328")}\n`);
+  assert.deepEqual(["claude/phone-commands-13328", "cursor/x-y-9001", "claude/f1-game-project-26h3ng", ""].map(issueOfBranch), [13328, 9001, null, null]);
 });
 
 test("decision: the branch's new D-rows renumber past the tip's, its own citations follow, the tip's stand", () => {
