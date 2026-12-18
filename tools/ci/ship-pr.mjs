@@ -44,7 +44,9 @@
 // --review "blockers=N nits=M agents=K" (#10558) writes the one fixed line `review: REVIEW <sha7> blockers=N nits=M
 // agents=K` into the Hand-off block, on the live head: alone it runs no gate and flips nothing (owner-only, one
 // expected-body PATCH, read back); with --apply --handoff it joins the hand-off PATCH. reviewCovers() is the reader:
-// a REVIEW on the current head with 0 blockers means the PR shepherd ships without a second subagent review.
+// a REVIEW on the current head with 0 blockers covers the ship. The review-line refusal (R10 C1, reviewRefusal): a diff
+// touching js/, css/, index.html or sw.js ships only with that same-head blockers=0 line (any lane; ready-gate is
+// PROTECTED, so the check lives here); an unreadable file list exits 3.
 //
 //   node tools/ci/ship-pr.mjs --pr <n> [--host claude|cursor] [--review "blockers=N nits=M agents=K"] [--apply --unsubscribed [--handoff]] [--repo owner/name]
 //
@@ -120,8 +122,8 @@ export function handoffReview(body) {
   return m ? { sha7: m[1].toLowerCase(), blockers: +m[2], nits: +m[3], agents: +m[4] } : null;
 }
 
-/** True when the body's REVIEW line judged this exact head with 0 blockers: the shepherd ships it without a second
- *  subagent review (skill fleet references/shepherd.md §Rules Same-head review). Pure. */
+/** True when the body's REVIEW line judged this exact head with 0 blockers: the ship needs no second subagent review
+ *  (reviewRefusal; skill steward §Land 1). Pure. */
 export function reviewCovers(body, head) {
   const r = handoffReview(body);
   return !!r && r.blockers === 0 && String(head || "").toLowerCase().startsWith(r.sha7);
@@ -256,6 +258,20 @@ export function reviewWarning(pr, prJson, files) {
   const reviewed = planBodySource(prJson?.body || "").split(/\r?\n/).some((l) => /^[ \t]*[-*][ \t]+\[[xX]\][ \t]*(?:\*\*)?review:/i.test(l));
   if (reviewed) return [];
   return [`ship warning #${pr}: ${lane} PR touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and its Plan has no ticked \`review:\` item — run agent \`pr-reviewer\` on the diff before \`land\` (advisory, not a refusal)`];
+}
+/** The review-line refusal (R10 C1, #13426: review happens at ship time, whoever ships): a PR
+ *  whose `files` touch REVIEW_PATHS ships only with a same-head `review: REVIEW <sha7> blockers=0` Hand-off line
+ *  (reviewCovers), or a `--review "blockers=0 …"` riding this --apply --handoff call (`pending`, written on this head).
+ *  Every lane, not just vendors. `files` null (unreadable) → { code: 3 }; covered or no code file → null. Pure. */
+export function reviewRefusal(pr, body, head, files, { pending = null } = {}) {
+  if (!files) return { code: 3, lines: [`ship could not read #${pr}'s file list to check for a needed review line: re-run ship-pr`] };
+  const code = files.map((f) => f?.filename || "").filter((f) => REVIEW_PATHS.test(f));
+  if (!code.length || reviewCovers(body, head)) return null;
+  if (pending && /(?:^|\s)blockers=0(?:\s|$)/.test(pending)) return null;
+  const r = handoffReview(body), sha7 = String(head || "").slice(0, 7);
+  const why = !r ? "has no `review:` Hand-off line" : r.blockers ? `has \`review: REVIEW ${r.sha7} blockers=${r.blockers}\`` : `has a review of ${r.sha7}, not the head ${sha7}`;
+  return { code: 1, lines: [`ship refused #${pr}: the diff touches ${code.length} code file(s) (${code.slice(0, 3).join(", ")}${code.length > 3 ? ", …" : ""}) and the PR ${why}.`,
+    `  run agent \`pr-reviewer\` on head ${sha7}, fix or answer each blocker, then: node tools/ci/ship-pr.mjs --pr ${pr} --review "blockers=0 nits=<n> agents=<k>" (or pass that --review with --apply --unsubscribed --handoff), then re-run ship-pr`] };
 }
 const fetchComments = (n) => { try { return { json: getAll(api, `issues/${n}/comments`) }; } catch (e) { return { error: e.message }; } };
 
@@ -458,10 +474,10 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (p0.error || !p0.json) { log(`ship could not read #${pr} (${p0.error || "missing PR data"})`); return 3; }
   const lease = checkLease(Number(pr), p0.json, getComments, log, { apply: doApply });
   if (lease) return lease;
-  if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) {
-    const fl = getFiles(Number(pr));
-    reviewWarning(pr, p0.json, fl?.error || !Array.isArray(fl?.json) ? null : fl.json).forEach((l) => log(l));
-  }
+  const fl = getFiles(Number(pr)), files = fl?.error || !Array.isArray(fl?.json) ? null : fl.json;
+  const rv = reviewRefusal(pr, p0.json.body || "", p0.json.head?.sha, files, { pending: doApply && doHandoff ? review : null });
+  if (rv) { rv.lines.forEach((l) => log(l)); if (doApply) log(`ship --apply: nothing flipped; subscribe_pr_activity on #${pr} again before you end the turn`); return rv.code; }
+  if (labelsOf(p0.json).some((l) => VENDOR_LANES.includes(l))) reviewWarning(pr, p0.json, files).forEach((l) => log(l));
   const alreadyReady = doApply && p0.json.draft === false;
   const head = p0.json.head?.sha;
   const plan = doApply ? planHash(p0.json.body) : null;
