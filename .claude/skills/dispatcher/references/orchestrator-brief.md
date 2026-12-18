@@ -236,7 +236,10 @@ Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :34, :04 and after any change worth
 archive, a new item for Bryce). ONE artifact per orchestrator lineage, the same URL across rotations (the successor
 publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci/status-board.mjs` builds
 `scratch/orch/status/board.html`; its header is the home of its inputs and sections. A view, never a store: an item
-for Bryce still goes through AskUserQuestion or the Needs comment. When the Artifact `read` or publish says the artifact
+for Bryce still goes through AskUserQuestion or the Needs comment. Its top is the status card (#13328): `TRAIN`,
+`BLOCKER`, `NEXT · asks N`, any input older than 40 min marked red; Bryce's `/train` reads the same lines
+([`commands.md`](commands.md)). State-change pushes (D-093) point him at it: [`commands.md`](commands.md)
+§State-change pushes is their rule. When the Artifact `read` or publish says the artifact
 was deleted (retro R10 B9), publish a new one ONCE (no `url`), record its URL in the next ```orchestrator block's
 `status:` line and the playbook mirror, and publish to that URL from then on; never a second new artifact per cycle.
 
@@ -258,7 +261,8 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   (`-F body=@<abs file>`) and the API path is spelled literally. When he is away, or the ask would block a routine
   turn, nothing blocks on him: ONE PushNotification (one line under 200 chars: the act and the PR or issue number,
   e.g. `config-ok needed: #11148 settings PR`), the item on Needs and in the open-asks ledger (below), work continues, and the AskUserQuestion is
-  repeated when he next speaks. One push per new item, batched per wave; never for routine progress.
+  repeated when he next speaks. One push per new item, batched per wave; never for routine progress; state changes
+  push too (D-093, [`commands.md`](commands.md) §State-change pushes).
   `AskUserQuestion` only while he is active in the session: 1-4 questions, each standing alone, your pick first and
   marked "(Recommended)", never for status; links first (D-066): the chat message before the call lists every item
   with its URL, and an ask for his own act (a label tap, a ready flip, a token) offers exactly `Done` and `Later`.

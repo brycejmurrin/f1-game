@@ -15,6 +15,10 @@
  *   node tools/ci/status-board.mjs --since scratch/orch/board-rows.json    # the same, printing only rows changed since
  *                                                       # that snapshot (then rewritten), plus the admit line
  *
+ * Every run first prints the status card (#13328, statusCard): `TRAIN …`, `BLOCKER …`, `NEXT … · asks N` (plus
+ * `STALE <input>` past 40 min), the same three lines at the top of the page; with --since and nothing moved it adds
+ * `unchanged since <time> Pacific` (the previous snapshot's time), which answers a repeat `/train`.
+ *
  * Then publish the file with the Artifact tool (same file path, so the same URL; a successor passes `url`).
  *
  * Inputs in --dir (default scratch/orch): state.json (the orchestrator's: needs[], screens, orchestrator, rotation,
@@ -335,6 +339,32 @@ export function labelStackTables(html) {
  * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
  * tries, quietMerges, tipRun, deployedSha, since, now}.
  */
+/**
+ * The status card (#13328): TRAIN · BLOCKER · NEXT plus the open-asks count, the three lines Bryce's `/train` reads
+ * first and the top of the page. `board`: pr-board rows (a `train/` branch is the train); `inputs`: collect()'s, any
+ * input older than CARD_STALE_MIN (or missing) marks the card stale. Pure: returns
+ * { train, blocker, next, asks, stale: [names], text }.
+ */
+export const CARD_STALE_MIN = 40;
+export function statusCard({ state = {}, board = [], tipRun = null, inputs = [], now = Date.now() } = {}) {
+  const tipState = tipStateOf(tipRun);
+  const train = board.find((r) => String(r.branch || "").startsWith("train/"));
+  const landQ = board.filter((r) => !r.draft && r.land && !String(r.branch || "").startsWith("train/"));
+  const reds = board.filter((r) => isRed(r) && !String(r.branch || "").startsWith("train/"));
+  const asks = (state.needs || []).length;
+  const trainLine = train ? `train #${train.number} ci=${train.ci || "?"}${isRed(train) ? " RED" : ""}, ${landQ.length} land PR(s) queued`
+    : `no open train, ${landQ.length} land PR(s) queued`;
+  const blocker = tipState !== "success" && tipState !== "running" ? `deploy tip ${tipState}: landings paused (DEPLOY-RED fixer)`
+    : train && isRed(train) ? `train #${train.number} red (node tools/ci/train-status.mjs names the car)`
+      : reds.length ? `${reds.length} red PR(s), first #${reds[0].number}` : "none";
+  const next = asks ? `${asks} ask(s) wait for you: /needs`
+    : blocker !== "none" ? "orchestrator acts on the blocker; nothing for you"
+      : landQ.length && !train ? "the next train forms from the land queue" : "nothing for you";
+  const stale = inputs.filter((x) => x.name !== "GitHub" && (!x.at || now - (typeof x.at === "number" ? x.at : Date.parse(x.at)) > CARD_STALE_MIN * 60000)).map((x) => x.name);
+  const text = [`TRAIN ${trainLine}`, `BLOCKER ${blocker}`, `NEXT ${next} · asks ${asks}${stale.length ? ` · STALE ${stale.join(",")}` : ""}`];
+  return { train: trainLine, blocker, next, asks, stale, text };
+}
+
 export function renderBoard({ state = {}, board = [], sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
@@ -354,6 +384,7 @@ export function renderBoard({ state = {}, board = [], sessions = [], costs = [],
   const adm = admitOf({ board, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
+  const card = statusCard({ state, board, tipRun, inputs, now });
 
   const headline = !tipRun ? "Deploy tip state unknown"
     : !tipOk ? (tipState === "running" ? "Deploy tip is building; landings wait for it" : "Deploy tip is red: landings paused, a fixer owns it")
@@ -435,6 +466,7 @@ th{text-align:left;font-weight:600;color:var(--mute);border-bottom:1px solid var
 td{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;vertical-align:top;white-space:nowrap}
 td.t{white-space:normal}
 span.is-red{color:var(--hot);font-weight:600}
+.card{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px}.card p{margin:2px 0;font-weight:600}.card p.is-red{color:var(--hot)}
 tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
 .mono{font-family:ui-monospace,monospace;font-size:13px}
 .cells{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:0 0 14px;max-width:520px}
@@ -477,6 +509,7 @@ tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
 </style>
 
 <header class="band top"><div class="wrap">
+<div class="card" id="card">${card.text.map((l, i) => `<p${(i === 1 && card.blocker !== "none") || (i === 2 && card.stale.length) ? ' class="is-red"' : ""}>${esc(l)}</p>`).join("")}</div>
 <h1>${esc(headline)}</h1>
 <p class="sub">Updated ${upd} Pacific · deploy tip ${tipLine} · GitHub is the record; this page is a view of it.</p>
 <div class="figs">${figs.map(([l, v, s]) => `<div class="fig"><b>${v}</b><span>${esc(l)}</span><small>${esc(s)}</small></div>`).join("")}</div>
@@ -712,8 +745,9 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
  * with this run's, so each call prints only what moved since the last one. */
 const prState = (r) => `${r.draft ? "draft" : r.land ? "land" : "ready"} ci=${r.ci || "?"}${isRed(r) ? " red" : ""}`;
 /** model → {"#<n>": state, "batch #<n>": state, "session <id>": state}. Pure. */
-export function boardSnapshot({ board = [], batches = [], sessions = [] } = {}) {
+export function boardSnapshot({ board = [], batches = [], sessions = [], card = null } = {}) {
   const snap = {};
+  if (card) snap.card = card.text.join(" | ");
   for (const r of board) snap[`#${r.number}`] = `${prState(r)} · ${String(r.title || "").slice(0, 60)}`;
   for (const b of batches) snap[`batch #${b.n}`] = `${b.claimed ? "claimed" : "open"} · ${String(b.title || "").slice(0, 60)}`;
   for (const x of sessions) if (x?.id) snap[`session ${x.id}`] = `${bucketOf(x)} · ${String(x.title || "").slice(0, 60)}`;
@@ -756,8 +790,12 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
   const admitLine = `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
   if (since) {
     const prev = readJson(since, {}) || {};
-    const next = boardSnapshot(model);
+    const card = statusCard(model);
+    const next = boardSnapshot({ ...model, card });
     const rows = changedRows(prev, next);
+    const prevAt = mtimeOf(since);
+    for (const l of card.text) log(l);
+    if (!rows.length && prevAt) log(`unchanged since ${pt(new Date(prevAt).toISOString())} Pacific`);
     log(`${out}: ${rows.length} changed row${rows.length === 1 ? "" : "s"} since ${since}, tip ${tipStateOf(model.tipRun)}`);
     for (const r of rows) log(r);
     log(admitLine);
@@ -765,6 +803,7 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
     fs.writeFileSync(since, JSON.stringify(next, null, 1));
     return 0;
   }
+  for (const l of statusCard(model).text) log(l);
   log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   log(admitLine);
   log(archiveLine(archiveRows(model)));
