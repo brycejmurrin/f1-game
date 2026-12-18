@@ -1,6 +1,6 @@
 # Compact-in-place pilot — 2026-12-04
 
-Kind: measurement · Re-measure-by: 2026-12-18
+Kind: measurement · Re-measure-by: 2027-01-15
 
 **Ask.** Bryce, 2026-12-04 00:09 PT: "Pilot on sentinel first". At 00:13 PT he widened it: compaction also applies
 to the orchestrator environment now (env H), not only the sentinel. Evidence: research-agents ledger #1780
@@ -40,3 +40,12 @@ the worker session. `tests/unit/session-lifecycle-hooks.test.mjs` pins it.
 - Count the DEAD and CAP lines per day on #1780 and on worker PRs.
 
 The pilot passes if compaction replaces rotation and no state is lost. Then it gets a D-060 amendment.
+
+## Re-measure (2026-12-18)
+
+**Not re-measured.** The four measures above need the sentinel and orchestrator session transcripts and the DEAD and CAP
+lines on #1780 across each compaction; none of that is on disk in this container (a worker session cannot read the
+orchestrator's `list_events` pages by hand-rolled counts). The pilot verdict and the D-060 amendment stay open. The
+R10 retro (#13426) reports the orchestrator seat compacts every 8–20 min and costs about $17/h: a cost figure, not the
+state-loss measure, cited rather than measured here.
+

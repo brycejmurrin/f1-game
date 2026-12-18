@@ -602,10 +602,10 @@ test("paused WATCH keeps overlapping traces and ignores manual recover in the re
   assert.equal(instantReplayButton().hidden, false, "the actual solo loop offers instant replay after three seconds");
   g.sandbox.document.getElementById("pm-resume").onclick();
   evalRealRace(g.ctx);
-  const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+  const Script = vm.runInContext("DataRealRaceScript", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
   const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
   const fixture = JSON.parse(readFileSync(join(ROOT_C, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
-  const script = Data.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+  const script = Script.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
   script.cautions = [{ from: 1, to: 1, level: 3, tFrom: 0, tTo: 8, cause: "WATCH REGRESSION" }];
   const line = (p, speed, x) => ({ t: [0, 2, 8], prog: [p, p + 2 * speed, p + 8 * speed], x: [x, x, x] });
   Real.launch(script, { seat: "STR", watch: true, traces: { frame: "track", cars: {

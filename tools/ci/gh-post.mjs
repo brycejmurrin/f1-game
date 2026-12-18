@@ -18,8 +18,8 @@
 // create_labels_refusal). An empty body is refused. --new-issue resolves --body-file itself (cwd, then the repo
 // root), creates the issue, then adds every --label in ONE POST for that issue (#9594, Bryce's N5) and prints the
 // number. --each posts `<dir>/<n>.md` on issue n in ascending n, stops at the first failure and lists what it did
-// not post. A new issue labelled `ready` must pass `brief.mjs spec`'s refusal check (specFromIssue: a `Files (OWNED):`
-// line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). --edit-body
+// not post; it and a plain post resolve their path the same way (#13115). A new issue labelled `ready` must pass
+// `brief.mjs spec`'s refusal check (specFromIssue: a `Files (OWNED):` line naming a backticked path) before it is posted (#10552: 4 issues reached launch without one). --edit-body
 // replaces issue n's body in ONE PATCH (#11896 S2: 25 hunters hit bash-guard on a `D=… && cat > $D/x.md … -F body=@`
 // chain; Write the body to an absolute path, then this one call). A lease comment has ONE route each (retro B2 row 9,
 // #13152): a hand-written `claims #n — …` is refused toward claim.mjs and `adopts PR #n — …` toward gh-body.mjs --adopt,
@@ -126,8 +126,8 @@ function editBody(a, { api, readFile, log, root }) {
   return 0;
 }
 
-function each(a, { api, readFile, readDir, log }) {
-  const dir = path.resolve(a.values["--each"]);
+function each(a, { api, readFile, readDir, log, root }) {
+  const dir = resolveBodyPath(a.values["--each"], { root });
   let names;
   try { names = readDir(dir); } catch (e) { log(`gh-post: cannot read ${dir}: ${e.message}`); return 1; }
   const { files, ignored } = eachPlan(names);
@@ -175,20 +175,21 @@ export function main(argv, { api = githubApi, post = (n, body) => api(`issues/${
   }
   if ("--each" in a.values) {
     if ("--body-file" in a.values) { log(`--each reads its own files; drop --body-file\n${USAGE}`); return 1; }
-    return each(a, { api, readFile, readDir, log });
+    return each(a, { api, readFile, readDir, log, root });
   }
   const n = a.values["--issue"] ?? a.values["--pr"];
   if (!/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
+  const file = a.values["--body-file"] !== undefined ? resolveBodyPath(a.values["--body-file"], { root }) : null;
   let raw;
-  try { raw = a.values["--body-file"] !== undefined ? readFile(a.values["--body-file"]) : stdin(); }
-  catch (e) { log(`gh-post: cannot read ${a.values["--body-file"]}: ${e.message}`); return 1; }
+  try { raw = file !== null ? readFile(file) : stdin(); }
+  catch (e) { log(`gh-post: cannot read ${file}: ${e.message}`); return 1; }
   if (!String(raw || "").trim()) { log("gh-post refused: empty body (pass --body-file or pipe it on stdin)"); return 1; }
   const why = bodyRefusal(raw) || routeRefusal(raw);
   if (why) { log(`gh-post ${why}`); return 1; }
   const body = withFooter(raw, a.host);
   if (a.flags.has("--dry-run")) { log(`gh-post --dry-run: would post on #${n}:\n${body}`); return 0; }
   const r = post(Number(n), body);
-  if (r.error) { log(`gh-post: posting on #${n} failed: ${r.error}`); return 3; }
+  if (r.error) { log(`gh-post: posting on #${n} failed: ${errText(r)}`); return 3; }
   log(r.json?.html_url || `posted on #${n}`);
   return 0;
 }

@@ -716,6 +716,11 @@
       "presentation": "shared-levels",
       "preserve": "Advisory is not blocking; fixed coverage is not selected execution"
     },
+    "tools/ci/ci-freeze.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "GITHUB_OUTPUT verdict=/reason= lines; resume receipt per PR; exits 0 (decide) or 0/1 (resume)"
+    },
     "tools/ci/ci-pr-base.sh": {
       "action": "protocol-only",
       "presentation": "native",
@@ -920,6 +925,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
+    },
+    "tools/ci/lib/host-token.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: leadingHostToken / carriesHostToken over a comment body; no CLI output"
     },
     "tools/ci/lib/land-ci-evidence.mjs": {
       "action": "protocol-only",

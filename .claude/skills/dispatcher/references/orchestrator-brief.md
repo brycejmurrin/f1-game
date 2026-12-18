@@ -47,6 +47,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
   whose fix needs one sends `GUARD-PATCH #<pr> <comment id>` (the brief's `GUARD PATHS:` line): in the session Bryce
   attends, review the ```diff comment and relay it to Bryce (AskUserQuestion, its link first): he applies it or allows
   the push himself, then taps `config-ok`. Never apply or push it yourself (D-084).
+- **Guard-patch PR first:** a PR whose diff unblocks hook or classifier denials goes ahead of the queue as its own
+  car, never folded into a wave's train (retro R9 A1, #13401: two guard fixes waited 11.4 h).
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints the
   id for this account; a "not found" means the other account: rerun with the `--account` it names), permission_mode
   `auto`; a `plan` or `default` child stalls on an unanswered prompt. The call itself, its archive and every
@@ -93,6 +95,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 7. **Surveyor**: a UI PR merged since the last screenshot gallery; one.
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
+
+**No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+`admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
+inherited, or more than 5 sessions in one wave.
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). Rows 4-8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real
@@ -196,6 +202,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)
   until `hold-lifted:`; the newest of a pair stands (`brief.mjs render` prints `TIP: paused`).
+  The CI freeze is automatic (#13305): while `deploy:red` is open, ci.yml's `ci-freeze` job pauses every draft run but
+  the fixer's, `priority`, revert and train runs (pr-board `paused`), and `ci-resume.yml` re-runs them at tip-green;
+  the fleet-wide switch is [`ci-run-acts.md`](ci-run-acts.md) §Pause.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run; your
   own run acts, logged: [`ci-run-acts.md`](ci-run-acts.md).
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the

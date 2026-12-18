@@ -633,7 +633,7 @@ const CATALOG = [
   {
     name: "apex_eval",
     week: 2,
-    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: playwright-probe.",
+    description: "Browser (lock first; `vm: true` takes no lock) — boot harness Chromium and evaluate one __apex expression; `backend` pins three|webgl2|webgpu (a `GLX.*` expr under the default answers for TLX); `vm: true` runs the same expr in the Node VM instead (no browser, no lock, runs beside another browser tool, no pixels, ~4 s); `raw: true` prints arrays in full. Local only, no --url. Skill: agent-view (vm:true); playwright-probe (browser).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1252,6 +1252,16 @@ function badArgs(message, fix) {
   throw Object.assign(new Error(message), {
     refuse: refuse("bad_args", message, fix || "See the tool inputSchema."),
   });
+}
+
+/** `files` for apex_pick_tests and apex_select_specs: repo-relative paths only — no absolute path, no `..`
+ *  segment and no comma (select-specs joins them into one --files value). Both CLIs read the paths as git
+ *  pathspecs, so a path outside the tree is refused here rather than at the CLI (#13046 m2). */
+export function assertRepoRelativeFiles(tool, files) {
+  if (files.some((f) => f.includes(",") || path.isAbsolute(f) || f.split(/[\\/]/).includes(".."))) {
+    badArgs(`${tool}: files are repo-relative paths without commas`, 'e.g. {"files":["js/ui/hud.js"]}.');
+  }
+  return files;
 }
 
 /** An OUTPUT path (file or directory) strictly inside artifacts/ or scratch/: the bare root is refused, since a
@@ -1953,9 +1963,7 @@ function buildArgv(name, args) {
       const argv = [...nodeTool("ci/pick-tests.mjs"), "--json"];
       if (args.since) argv.push("--since", String(args.since));
       if (args.staged) argv.push("--staged");
-      if (Array.isArray(args.files)) {
-        for (const f of args.files) argv.push(String(f));
-      }
+      if (Array.isArray(args.files)) argv.push(...assertRepoRelativeFiles("apex_pick_tests", args.files.map(String)));
       return argv;
     }
     case "apex_bump_cache_check": {
@@ -2056,7 +2064,7 @@ function buildArgv(name, args) {
       if (!args.since && !files.length) {
         badArgs("apex_select_specs needs since or files", 'Pass {"since":"HEAD~1"} or {"files":["js/ui/hud.js"]}.');
       }
-      if (files.some((f) => f.includes(",") || path.isAbsolute(f) || f.split(/[\\/]/).includes(".."))) badArgs("apex_select_specs: files are repo-relative paths without commas", 'e.g. {"files":["js/ui/hud.js"]}.');
+      assertRepoRelativeFiles("apex_select_specs", files);
       // The CLI unions origin/bot/spec-timings into APEX_SPEC_TIMINGS when that
       // ref exists (same overlay as ci-select-specs-step.sh) and fails soft to
       // the committed file. Leave the env unset here so a CI preset is kept.
@@ -3454,6 +3462,12 @@ function publishedInputSchema(t) {
       schema.properties[field] = retainShape(t.inputSchema.properties[field]);
     }
     if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
+    if (t.name === "apex_capture" && t.inputSchema.properties.cam?.description) {
+      schema.properties.cam = {
+        type: "string",
+        description: cutAt(t.inputSchema.properties.cam.description, PROP_KEEP + 48),
+      };
+    }
     return schema;
   }
   // Detailed property prose and bounds are available from apex_help.

@@ -179,7 +179,15 @@ export function createUITools(ctx) {
     },
     apex_ui_diff(args) {
       try {
-        if (args.dryRun) { assertSafeOut(args.before); assertSafeOut(args.after); return toolResult({ ok: true, dryRun: true, browser: false }); }
+        if (args.dryRun) {
+          for (const label of ["before", "after"]) {
+            const file = assertSafeOut(args[label]);
+            if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+              return toolResult({ ok: false, dryRun: true, browser: false, error: "missing_file", message: `Missing inspection file (${label}): ${args[label]}` });
+            }
+          }
+          return toolResult({ ok: true, dryRun: true, browser: false });
+        }
         const before = read(args.before), after = read(args.after);
         const a = inspections(before), b = inspections(after);
         if (before.provenance?.screen !== after.provenance?.screen) return refuse('incompatible_inspections', 'Catalog screens differ.', 'Compare the same screen.');

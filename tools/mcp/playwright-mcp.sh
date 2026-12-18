@@ -132,6 +132,10 @@ cmd_run() {
   # call just made; nothing reads it). README of the pinned 0.0.79, "--codegen <lang>"; MCP-REFINE-2026-10-30.
   local extra=(--codegen "${APEX_PW_CODEGEN:-none}")
   [[ -n "${APEX_PW_DEVICE:-}" ]] && extra+=(--device "$APEX_PW_DEVICE")
+  # @playwright/mcp writes bare browser_take_screenshot filenames relative to the
+  # server process cwd, not --output-dir alone (#13148). Run from OUTDIR so
+  # "x.png" lands under artifacts/playwright-mcp.
+  cd "$OUTDIR"
   if [[ -n "${APEX_PW_CDP:-}" ]]; then
     run_npx_pin \
       --cdp-endpoint "$APEX_PW_CDP" \

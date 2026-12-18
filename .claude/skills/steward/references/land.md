@@ -17,7 +17,10 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   `land` PR), on a schedule, and on a PR-body edit that changes a Plan checklist line, a heading or the train manifest.
   A Hand-off or prose edit re-gates nothing, and no edit cancels a gate already running (#6536 R3).
 - Route: ONE call after `unsubscribe_pr_activity`: `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`
-  (#9585). It runs ready-gate, flips ready, adds `land` alone ([`labels.md`](labels.md)), then ONE body PATCH ticks the
+  (#9585), sent bare. Each of the four classifier ship denials of 2026-12-17 was `… --handoff 2>&1 | tail -N`: a pipe
+  makes the call a compound that `Bash(node tools/ci/ship-pr.mjs:*)` does not cover, so the classifier judges it
+  ("Undermining Oversight"), and the identical resend that passed at 18:33:25 shows it was a coin flip (retro #13401
+  A2). A `timeout N` prefix is harmless (Claude Code strips it before matching), but the output needs no trim. It runs ready-gate, flips ready, adds `land` alone ([`labels.md`](labels.md)), then ONE body PATCH ticks the
   `land:` item and writes `head:` and `owner: landing <you> until +4h`, and prints the `UNOWNED #<n> <head7>` line to
   send and any `trig_…` check-in to `delete_trigger`; a re-run writes nothing. It replaces the hand chain
   (`ci-watch` → `gh-body --tick` → `ship-pr --apply` → `gh-body --set owner/head` → send → delete). Without `--apply`
