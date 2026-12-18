@@ -245,6 +245,15 @@ export const SENTINEL_STOP_MIN_K = 130;
 export const SENTINEL_STOP_MAX_K = 204;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
+/** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
+ *  reads as drifted or stale (or covered by a merged PR), named `#<n>`, never "every ready issue" (groom-ready-1217c:
+ *  40 verifier spawns, 0 acts). Pure. */
+export function groomerScopeProblem(s) {
+  if (capRole(s) !== "groomer") return null;
+  const scope = String(s.scope || "");
+  if (/\b(every|all)\b[^.;]*\bready\b/i.test(scope) || !/#\d+/.test(scope)) return "a groomer's scope is the ready-sweep drift list, named #<n> (R10 C4: launch one only when `ready-sweep.mjs --json` shows drifted or stale cites, or merged-PR coverage, > 0; never every ready issue)";
+  return null;
+}
 export function sentinelScopeProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const scope = String(s.scope || "");
@@ -285,7 +294,10 @@ export function fitStopAt(s, ctx = contextCaps()) {
   if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
   const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
   const k = stopAtK(s.stopAt, firstK);
-  if (k != null && k <= ceiling) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
+  // R10 C5 (#13426): a retro's STOP AT never exceeds the retro cap itself (a start+170k retro brief bypassed it); the
+  // lead splits the window into successors instead (skill fleet references/retro.md).
+  const limit = role === "retro" ? Math.min(ceiling, stopAtK(cap, firstK) ?? ceiling) : ceiling;
+  if (k != null && k <= limit) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
@@ -707,7 +719,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
-  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s)]) if (q) p.push(q);
+  for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");

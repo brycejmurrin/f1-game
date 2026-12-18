@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13445 (claude/r10-fleet-trim-2): R10 fleet trim, adopt lease voiding, ship-time review refusal
+
+`(tree) assertPins` 8834 → **8850** (+16). Deliberate raise past the absorb: new pins for the #13401 adopt path (archived owner's lease voided, receipt retry, stand-down on a moved head), the sentinel 140k absolute cap and merged-PR list read (R10 C2, C9), and `ship-pr`'s same-head `review:` refusal (R10 C4).
+`(tree) assertPinsAll` 11460 → **11476** (+16). Deliberate raise past the absorb: the same three contract tests.
+`(tree) rawGameReads` unchanged: the `ship-pr` test's fake code file is `js/core/log.js`, not a raw `game.js` read.
+Fragments: `ratchets.d/claude--adopt-void-lease-13401.json`, `ratchets.d/claude--r10-fleet-trim.json`, `ratchets.d/claude--r10-fleet-trim-2.json`.
+
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
 `(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).

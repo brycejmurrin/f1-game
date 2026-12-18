@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
+  BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
@@ -2044,6 +2044,22 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
   assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
   assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+});
+
+// R10 C4/C5 (#13426): a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.
+test("R10: a groomer needs a #<n> drift scope; a retro STOP AT fits to start+100k", () => {
+  const now = Date.parse("2026-12-18T02:00:00Z");
+  const groom = { ...launchSpec("sentinel"), slug: "groom-r10", role: "groomer", env: "groomer", scope: "every ready issue" };
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "every ready issue" }).startsWith("a groomer's scope is the ready-sweep drift list"), true);
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "the ready queue" }) != null, true, "no #<n> named");
+  assert.equal(groomerScopeProblem({ role: "groomer", scope: "ready-sweep drift: #12001, #12002" }), null);
+  assert.equal(groomerScopeProblem({ role: "hunter", scope: "js/ai" }), null, "not a groomer");
+  assert.ok(specProblems(groom, loadRoles(), { now }).some((p) => /drift list/.test(p)));
+  const ctx = { autocompactK: 224, marginK: 20, firstTurnK: { retro: 100 }, caps: { retro: "start+100k" } };
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+104k" }, ctx).stopAt, "start+100k", "under the window but past the retro cap");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+170k" }, ctx).stopAt, "start+100k");
+  assert.equal(fitStopAt({ role: "retro", stopAt: "start+80k" }, ctx).stopAt, "start+80k");
+  assert.equal(fitStopAt({ role: "hunter", stopAt: "start+104k" }, { ...ctx, firstTurnK: { worker: 100 }, caps: { worker: "start+100k" } }).stopAt, "start+104k", "a worker keeps the window rule");
 });
 
 // Retro R10 B6 (#13426): an orchestrator block with no `anchor:` left the successor's spawner unnamed; a block listing
