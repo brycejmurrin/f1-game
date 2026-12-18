@@ -414,6 +414,12 @@
       "line": "assert.doesNotMatch(SRC, /rl === 0 \\? \"off\" : rl >= 5 \\? \"full\" : \"corner\"/);",
       "removed": true,
       "reason": "#13365 (#13160 m5): steer-presets source-regex guards replaced by the vm drive in the same file (the PUSH notch paints pm-linemode as \"custom\" on the real panel code)"
+    },
+    {
+      "file": "tests/unit/net-stub-surface.test.mjs",
+      "line": "assert.match(real, new RegExp(`function ${fn}\\\\(\\\\)\\\\s*\\\\{\\\\s*return !active \\\\|\\\\| role === \"host\"; \\\\}`),",
+      "removed": true,
+      "reason": "#13493 R11: netplay.js ownsRaceControl/ownsClassification regex replaced by real NetPlay VM tests in net-authority.test.mjs (solo, host, active guest, after stop)"
     }
   ]
 }
