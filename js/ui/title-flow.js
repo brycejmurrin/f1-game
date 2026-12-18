@@ -157,12 +157,14 @@ async function consumeGhostHash() {
     await paddock.consumeHash({
       valid: titleLive,
       onLink: (link) => {
-        Paddock.Ui.open(G);
-        return { ok: true, kind: "link", staged: link };
+        Paddock.Ui.open(G, { stageInvite: link });
+        return { ok: false, reason: "needs-display-name", link };
       },
       notify: (result) => {
-        if (result && result.ok) G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
-        else if (result && result.reason === "needs-display-name") Paddock.Ui.open(G);
+        if (result && result.ok && result.kind === "result") G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
+        else if (result && result.reason === "needs-display-name") {
+          if (!result.link) Paddock.Ui.open(G);
+        }
       },
     });
   }

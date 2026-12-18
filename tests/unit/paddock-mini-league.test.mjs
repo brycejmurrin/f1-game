@@ -57,6 +57,10 @@ test("join, result code, points by finishing order", () => {
   const pts = Paddock.pointsForDay(league.posts[day]);
   assert.equal(pts[aliceId].points, 2);
   assert.equal(pts[bobId].points, 1);
+  assert.equal(league.members[aliceId].name, "Alice");
+  assert.equal(Paddock.joinLeague(store, Paddock.decodeResult(Paddock.encodeResult({
+    day, leagueId, memberId: aliceId, memberName: "Alice", time: 80, medal: "gold", ghostHash: "x",
+  }).code), "Zed").ok, false);
 });
 
 test("posted-today nudge and invalid code", () => {
@@ -71,4 +75,21 @@ test("posted-today nudge and invalid code", () => {
   assert.equal(nudge.label, "1 of 1 posted today");
   assert.equal(Paddock.decode("garbage").ok, false);
   assert.equal(Paddock.importCode(store, "APXP1.r.20261399~x~y~0~g~0~A").ok, false);
+});
+
+test("buildDaily post applies result locally", () => {
+  const { Paddock, store } = harness();
+  const G = {
+    daily: {
+      shareResult: () => ({ day: "2026-12-18", best: 88.5, medal: "gold", track: "monza" }),
+    },
+  };
+  Paddock.createLeague(store, "Post League", "Pat");
+  const league = Paddock.create(store).activeLeague();
+  const built = Paddock.create(store).buildDailyResult(G, { time: 88.5 });
+  assert.equal(built.ok, true);
+  const decoded = Paddock.decodeResult(built.code);
+  Paddock.create(store).applyResult(decoded);
+  const again = Paddock.create(store).activeLeague();
+  assert.equal(again.posts["2026-12-18"][league.selfId].time, 88.5);
 });

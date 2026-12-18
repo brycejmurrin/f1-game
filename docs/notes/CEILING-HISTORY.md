@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR #13763 (cursor/paddock-mini-league-13585): Paddock post/join review fixes
+
+`(tree) eagerCodeBytes` 4154287 → **4154785** (+498). Deliberate raise past the absorb: invite staging, local apply on POST TO PADDOCK, review-driven paths in `paddock.js` / results / title-flow.
+`(tree) typeofGuards` 2328 → **2329** (+1). Deliberate raise past the absorb: guarded `Paddock.decodeResult` in results sheet.
+Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+
 ## 2026-12-18 — PR (cursor/paddock-mini-league-13585): feat(social): Paddock mini-league via links (#13585)
 
 `js/game.js codeLines` 5618 → **5620** (+2). Deliberate raise past the absorb: `G.paddock` getter on the façade.

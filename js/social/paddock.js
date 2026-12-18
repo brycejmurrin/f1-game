@@ -93,7 +93,7 @@ const Paddock = (function () {
     const raw = String(code || "").trim();
     const m = new RegExp("^" + LINK_MAGIC + "\\.l\\.([a-z0-9]{4,12})~([A-Z0-9]{1," + MAX_TAG + "})$").exec(raw);
     if (!m) return CORRUPT;
-    return { ok: true, kind: "link", leagueId: m[1], nameTag: m[2] };
+    return { ok: true, kind: "link", code: raw, leagueId: m[1], nameTag: m[2] };
   }
 
   function encodeResult(payload) {
@@ -170,7 +170,7 @@ const Paddock = (function () {
   }
 
   function joinLeague(store, linkDecoded, selfDisplayName) {
-    if (!linkDecoded || !linkDecoded.ok || linkDecoded.kind !== "link") return linkDecoded || CORRUPT;
+    if (!linkDecoded || !linkDecoded.ok || linkDecoded.kind !== "link") return CORRUPT;
     const selfName = cleanName(selfDisplayName);
     if (!selfName) return CORRUPT;
     const root = read(store);
@@ -194,10 +194,9 @@ const Paddock = (function () {
       league = normalizeLeague({ name: "Paddock " + resultDecoded.leagueId, posts: {}, members: {} }, resultDecoded.leagueId);
       root.leagues[resultDecoded.leagueId] = league;
     }
-    const display = resultDecoded.nameTag
-      ? String(resultDecoded.nameTag).replace(/([A-Z0-9])/g, " $1").trim()
-      : "Driver";
-    ensureMember(league, resultDecoded.memberId, display);
+    if (!league.members[resultDecoded.memberId]) {
+      ensureMember(league, resultDecoded.memberId, resultDecoded.nameTag || "Driver");
+    }
     const day = resultDecoded.day;
     const dayPosts = league.posts[day] || (league.posts[day] = {});
     const prev = dayPosts[resultDecoded.memberId];
@@ -400,7 +399,7 @@ const Paddock = (function () {
       btnJoin.type = "button";
       btnJoin.onclick = () => {
         const decoded = Paddock.decode(joinIn.value);
-        if (!decoded.ok) { status.textContent = "That invite is incomplete or invalid."; return; }
+        if (!decoded.ok || decoded.kind !== "link") { status.textContent = "That invite is incomplete or invalid."; return; }
         if (!displayName.value.trim()) { status.textContent = "Enter your display name to join."; return; }
         const joined = paddock.joinLeague(decoded, displayName.value);
         status.textContent = joined.ok ? "Joined " + joined.league.name + "." : "Could not join.";
@@ -451,9 +450,19 @@ const Paddock = (function () {
     dlg.appendChild(close);
   }
 
-  function open(G) {
+  function open(G, opts) {
     const paddock = G.paddock || Paddock.create(G.store);
     paint(G, paddock);
+    const stage = opts && opts.stageInvite;
+    if (stage && stage.ok && stage.kind === "link") {
+      const joinIn = document.getElementById("paddock-join-in");
+      const status = document.getElementById("paddock-status");
+      if (joinIn) {
+        const enc = stage.code ? null : Paddock.encodeLink(stage.leagueId, stage.nameTag || stage.leagueId);
+        joinIn.value = stage.code || (enc && enc.ok ? (enc.url || enc.code) : "");
+      }
+      if (status) status.textContent = "Enter your display name, then tap JOIN FROM LINK.";
+    }
     const dlg = ensureDialog();
     dlg.hidden = false;
     if (typeof dlg.showModal === "function") dlg.showModal();

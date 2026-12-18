@@ -828,6 +828,8 @@ function buildTTResults() {
         padBtn.onclick = () => {
           const built = G.paddock.buildDailyResult(G, Ghost.snapshot());
           if (!built.ok) { padBtn.textContent = built.reason === "no-lap" ? "NO LAP YET" : "UNAVAILABLE"; return; }
+          const decoded = typeof Paddock !== "undefined" ? Paddock.decodeResult(built.code) : null;
+          if (decoded && decoded.ok) G.paddock.applyResult(decoded);
           ApexClipboard.write(built.code).then((ok) => {
             padBtn.textContent = ok ? "COPIED" : built.code;
           }, () => { padBtn.textContent = built.code; });
