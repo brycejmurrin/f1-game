@@ -32,7 +32,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   skill `fleet` [`references/sentinel.md`](../../fleet/references/sentinel.md) §Rotation says. A sentinel is not archived (by itself, the orchestrator or a reaper) before its
   successor has reported (`SENTINEL handover` to it, then `SENTINEL-ON` to the orchestrator): a 29-minute gap with no
   sentinel left #10198 red and unwatched (#10549).
-- **PR shepherd:** `STOP AT: start+160k` on the inherited model; at it, rotate as skill `fleet`
+- **PR shepherd:** `STOP AT: start+100k` on the inherited model; at it, rotate as skill `fleet`
   [`references/shepherd.md`](../../fleet/references/shepherd.md) §Launch says.
 
 A worker reads its own brief's `STOP AT` line; it never opens this page for the number.
