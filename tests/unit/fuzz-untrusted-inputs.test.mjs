@@ -552,7 +552,7 @@ test("TrackCodec.decode and CustomTracks.sanitize never throw or leak NaN (N=200
   });
 });
 
-// ── DataRealRace.build (Data Hub RACE IT: an OpenF1 race body) ────────────
+// ── DataRealRaceScript.build (Data Hub RACE IT: an OpenF1 race body) ────────────
 // The bodies come from OpenF1 over HTTPS, but one bad upstream row is still a
 // row: a fractional or huge `lap_number` / `number_of_laps` became the length
 // of a per-driver array (R3-HOSTILE-1: 2.5 threw, 3e6 built a 3M-lap race, 1e9
@@ -560,7 +560,7 @@ test("TrackCodec.decode and CustomTracks.sanitize never throw or leak NaN (N=200
 function bootRealRace() {
   const ctx = vm.createContext({ console, Log: { debug() {}, info() {}, warn() {}, error() {} },
     localStorage: { getItem() { return null; }, setItem() {}, removeItem() {}, key() { return null; }, length: 0 } });
-  evalRealRace(ctx, "\nthis.R = DataRealRace;");
+  evalRealRace(ctx, "\nthis.R = DataRealRaceScript;");
   return ctx.R;
 }
 function assertSaneLaps(label, script) {
@@ -571,7 +571,7 @@ function assertSaneLaps(label, script) {
   }
 }
 
-test("DataRealRace.build: a fractional or huge lap count builds a bounded race, never throws", () => {
+test("DataRealRaceScript.build: a fractional or huge lap count builds a bounded race, never throws", () => {
   const R = bootRealRace();
   const base = (laps, result) => ({ session: { date_start: "2026-04-01T12:00:00Z", circuit_short_name: "Baku" },
     drivers: [{ driver_number: 1, name_acronym: "AAA", team_name: "X" }], laps, result: result || [] });
@@ -593,14 +593,14 @@ test("DataRealRace.build: a fractional or huge lap count builds a bounded race, 
   }
 });
 
-test("DataRealRace.build survives one hostile field in the Baku fixture (seeded, N=200)", async () => {
+test("DataRealRaceScript.build survives one hostile field in the Baku fixture (seeded, N=200)", async () => {
   const R = bootRealRace();
   const fx = JSON.parse(read("tests/fixtures/openf1-baku-2026-race.json"));
   const real = R.build(structuredClone(fx), () => null, []);
   const keys = Object.keys(fx).filter((k) => Array.isArray(fx[k]) && fx[k].length);
   // Half the trials hit a lap-count column (the one that sizes arrays), half any field.
   const LAP_FIELDS = [["laps", "lap_number"], ["result", "number_of_laps"], ["pits", "lap_number"], ["stints", "lap_start"], ["stints", "lap_end"]];
-  await fuzz("DataRealRace.build", "realrace-row-v1", 200, async (rng) => {
+  await fuzz("DataRealRaceScript.build", "realrace-row-v1", 200, async (rng) => {
     let k, f;
     if (rng.bool()) [k, f] = rng.pick(LAP_FIELDS);
     else { k = rng.pick(keys); f = rng.pick(Object.keys(fx[k][0] || { x: 0 })); }

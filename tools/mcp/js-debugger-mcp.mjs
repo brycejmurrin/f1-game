@@ -288,6 +288,23 @@ export async function handleRpc(session, msg) {
   });
 }
 
+export const MAX_REQUEST_CHARS = 64000;
+
+/** One stdin line → `{ msg }` or `{ error }` (a JSON-RPC error to write back). An oversized line keeps its
+ *  request id when one is readable in the head, so a client matching replies by id gets its answer instead of
+ *  waiting out its own timeout, and the size limit is named as such rather than read as bad JSON (#13046 m3). */
+export function parseRequestLine(line) {
+  if (line.length > MAX_REQUEST_CHARS) {
+    const idRe = /"id"\s*:\s*(-?\d+(?:\.\d+)?|"(?:[^"\\]|\\.){0,256}")/;
+    const m = idRe.exec(line.slice(0, 4096)) || idRe.exec(line.slice(-4096));
+    let id = null;
+    if (m) try { id = JSON.parse(m[1]); } catch { id = null; }
+    return { error: rpcError(id, -32600, `request too large (${line.length} chars; limit ${MAX_REQUEST_CHARS} chars)`) };
+  }
+  try { return { msg: JSON.parse(line) }; }
+  catch { return { error: rpcError(null, -32700, "Invalid JSON") }; }
+}
+
 export async function serve() {
   const session = new DebugSession(), work = new Set();
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -303,9 +320,8 @@ export async function serve() {
   bindShutdownSignals(cleanup);
   for await (const line of input) {
     if (!line.trim()) continue;
-    let msg;
-    try { if (line.length > 64000) throw Error("too large"); msg = JSON.parse(line); }
-    catch { process.stdout.write(JSON.stringify(rpcError(null, -32700, "Invalid or oversized JSON")) + "\n"); continue; }
+    const { msg, error } = parseRequestLine(line);
+    if (error) { process.stdout.write(JSON.stringify(error) + "\n"); continue; }
     // Never serialize transport processing behind a paused/evaluating target.
     const p = handleRpc(session, msg).then(response => {
       if (response) process.stdout.write(JSON.stringify(response) + "\n");

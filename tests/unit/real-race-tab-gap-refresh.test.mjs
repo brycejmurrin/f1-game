@@ -69,26 +69,26 @@ test("explicit refresh replaces a stale interior gap and keeps pit and red-flag 
   const records = new Map(), requests = [];
   let repair = false, rejectStale = false;
   const script = gapScript();
-  const { D } = load({ indexedDB: idb(records), F1API: { locationData: async (_key, num, _start, _end, options) => {
+  const { D, S, F } = load({ indexedDB: idb(records), F1API: { locationData: async (_key, num, _start, _end, options) => {
     requests.push({ num, options });
     if (rejectStale && num === 1) throw new Error("offline");
     return rows(num, repair);
   } } });
 
-  const first = await D.fetchTraces(script);
+  const first = await F.fetchTraces(script);
   assert.equal(first.complete, true, "an interior hole is still a usable recording, including a pit stop and a red flag");
-  const gapsOf = (tr, num) => host(D.traceDetails(script, tr).find((d) => d.num === num).gaps);
+  const gapsOf = (tr, num) => host(S.traceDetails(script, tr).find((d) => d.num === num).gaps);
   assert.deepEqual(gapsOf(first, 1), [[50, 550]], "the stale hole is disclosed");
   assert.deepEqual(gapsOf(first, 2), [[50, 550]], "the pit-stop hole is kept");
   assert.deepEqual(gapsOf(first, 3), [[50, 550]], "the red-flag hole is kept");
   assert.deepEqual(host(first.failed), []);
 
-  const cached = await D.fetchTraces(script, null, first);
+  const cached = await F.fetchTraces(script, null, first);
   assert.equal(requests.length, 3, "a later open reuses the persisted recording");
   assert.deepEqual(gapsOf(cached, 1), [[50, 550]]);
 
   repair = true;
-  const fixed = await D.fetchTraces(script, null, first, { refresh: true });
+  const fixed = await F.fetchTraces(script, null, first, { refresh: true });
   assert.equal(requests.length, 6, "refresh asks the API again for every car");
   assert.ok(requests.slice(3).every((r) => r.options && r.options.cache === false), "refresh bypasses the raw API cache");
   assert.deepEqual(gapsOf(fixed, 1), [], "the repaired feed replaces the stale hole");
@@ -97,11 +97,11 @@ test("explicit refresh replaces a stale interior gap and keeps pit and red-flag 
   assert.equal(fixed.complete, true);
   assert.deepEqual(gapsOf(records.get("2465"), 1), [], "the repaired recording replaces the persisted one");
 
-  await D.fetchTraces(script);
+  await F.fetchTraces(script);
   assert.equal(requests.length, 6, "the next open reuses the repaired recording");
 
   rejectStale = true;
-  await assert.rejects(D.fetchTraces(script, null, fixed, { refresh: true }), /refresh did not load every car/);
+  await assert.rejects(F.fetchTraces(script, null, fixed, { refresh: true }), /refresh did not load every car/);
   assert.deepEqual(gapsOf(records.get("2465"), 1), [], "a failed refresh leaves the playable recording in place");
 });
 
@@ -115,7 +115,7 @@ test("the positions control offers refresh while WATCH stays available", async (
   const script = gapScript();
   script.v = 6;
   const store = new Map();
-  const { D } = load({
+  const { D, S, F } = load({
     indexedDB: idb(records),
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -128,8 +128,8 @@ test("the positions control offers refresh while WATCH stays available", async (
     RealRace: { replay() {} },
     F1API: { locationData: async (_k, num) => { requests++; return rows(num, requests > 3); }, cancelAll() {} },
   });
-  await D.fetchTraces(script);
-  D.remember(script);
+  await F.fetchTraces(script);
+  F.remember(script);
   const ui = dom();
   const tab = D.create({
     el: ui.el, clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
@@ -167,7 +167,7 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
     weather: "dry", circuit: "Monza", country: "Italy", trackId: "monza", year: 2026, v: 6,
     cautions: [], rain: [false, false, false], drivers: [driver(1, 2), driver(2, 0)] };
   const store = new Map();
-  const { D } = load({
+  const { D, S, F } = load({
     indexedDB: idb(records),
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v),
       removeItem: (k) => store.delete(k), key: () => null, length: 0 },
@@ -175,8 +175,8 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
     RealRace: { replay() {}, mapField: () => [{ num: 2 }], launch: (_s, o) => { launched.push(o.seat); return launchOk; } },
     F1API: { locationData: async (_k, num) => rows(num, true), cancelAll() {} },
   });
-  await D.fetchTraces(script);
-  D.remember(script);
+  await F.fetchTraces(script);
+  F.remember(script);
   const ui = dom();
   const tab = D.create({
     el: ui.el, clear: ui.clear, emptyMsg: (t) => ui.el("div", null, t), spinner: () => ui.el("div"),
@@ -218,7 +218,7 @@ test("Retry and Watch keeps the original seat through a failure and a partial re
   const launched = [];
   let missing = new Set([1, 2, 3]);
   const store = new Map();
-  const { D } = load({
+  const { D, S, F } = load({
     localStorage: {
       getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value),
       removeItem: (key) => store.delete(key), key: () => null, length: 0,
@@ -233,7 +233,7 @@ test("Retry and Watch keeps the original seat through a failure and a partial re
       cancelAll() {},
     },
   });
-  D.remember(script);
+  F.remember(script);
   const ui = dom();
   const tab = D.create({
     el: ui.el, clear: ui.clear, emptyMsg: (text) => ui.el("div", null, text), spinner: () => ui.el("div"),
@@ -276,7 +276,7 @@ test("the three abandon-download paths leave the same state; only a refresh drop
     session_result: raw.result, position: raw.positions, team_radio: raw.teamRadio };
   const TRACKS = [{ id: "baku", name: "BAKU" }];
   let cancels = 0;
-  const { D, findTeam } = bootDataRealRace({
+  const { D, S, F, findTeam } = bootDataRealRace({
     Tracks: { LIST: TRACKS },
     localStorage: makeStorage(new Map()),
     RealRace: { replay() {} },
@@ -284,8 +284,8 @@ test("the three abandon-download paths leave the same state; only a refresh drop
       request: async (url) => endpoints[new URL(url).pathname.split("/").at(-1)] || [],
       meetings: async () => [], locationData: () => new Promise(() => {}), cancelAll() { cancels++; } },
   }, { float32: true, placeLabel: true, teams: true });
-  const script = D.build(raw, findTeam, TRACKS);
-  D.remember(script);
+  const script = S.build(raw, findTeam, TRACKS);
+  F.remember(script);
   const meta = { sessionKey: script.sessionKey, name: "Race", type: "Race" };
   const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 

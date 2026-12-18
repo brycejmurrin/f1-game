@@ -168,7 +168,7 @@ test("ci.yml runs on PRs into the deploy branch only, on four event types, with 
 // the selected budget, for a draft push, a ready push and the ready flip.
 test("a draft push runs the fast tier with a selection plan and defers browser jobs; ready adds the full tier under the name `CI`", () => {
   const wf = parseYAML(ciWorkflow);
-  const ctx = ({ action = "synchronize", draft = true } = {}) => ({
+  const ctx = ({ action = "synchronize", draft = true, verdict = "run" } = {}) => ({
     github: {
       event_name: "pull_request", run_id: 4242, ref_name: "77/merge",
       event: { action, pull_request: { number: 77, draft, body: "", labels: [], head: { ref: "cursor/x" } } },
@@ -177,7 +177,9 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
     // The plan routes everything, so only the tier gates decide what runs; the renderer and xr path
     // questions are steps that sit out a draft (ci-gate-selection pins their `if`), so their outputs are
     // empty there, and empty reads as "do not run" in both jobs.
-    needs: { select: { result: "success", outputs: { any: "true", renderer: draft ? "" : "true",
+    // #13305: ci-freeze's verdict gates every root job; `run` unless a case pauses it.
+    needs: { "ci-freeze": { result: "success", outputs: { verdict, reason: "" } },
+      select: { result: "success", outputs: { any: "true", renderer: draft ? "" : "true",
       xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } }, "guards-a": { result: "success" },
     "node-slices": { result: "success", outputs: { any_node: "true", driving: "true" } } },
   });
@@ -189,6 +191,11 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
       budget: evalTemplate(budgetEnv, c) };
   };
   const on = (v) => Object.entries(v.jobs).filter(([, x]) => x).map(([id]) => id).sort();
+  // #13305: a paused draft runs only the freeze job and the CI aggregator (which then fails: never a hollow green).
+  const paused = view(ctx({ verdict: "paused-tip-red" }));
+  for (const id of ["guards-a", "guards-c", "guards", "lints", "sweeps-parts", "select", "node-slices", "selected-verdict"])
+    assert.ok(!paused.jobs[id], `a paused draft push skips ${id}`);
+  assert.ok(paused.jobs["ci-freeze"] && paused.jobs["ci-verdict"], "a paused draft push still runs ci-freeze and the CI aggregator");
   const draft = view(ctx());
   for (const id of ["guards-a", "guards-c", "guards", "lints", "sweeps-parts", "select", "selected-verdict", "ci-verdict"])
     assert.ok(draft.jobs[id], `a draft push runs ${id}`);
@@ -295,7 +302,8 @@ test("geometry rollup accepts only successful shards or a proven empty plan", ()
 
 test("cancellation diagnostics preserve truthful checks and evidence", () => {
   const jobs = parseYAML(ciWorkflow).jobs;
-  assert.equal(jobs["sweeps-parts"].if, undefined, "the census runs on every event, a draft push included (2026-11-03)");
+  assert.equal(jobs["sweeps-parts"].if, "${{ needs.ci-freeze.outputs.verdict == 'run' }}",
+    "the census runs on every event unless ci-freeze paused the run, a draft push included (2026-11-03, #13305)");
   assert.match(jobs["ci-verdict"].name, /CI \(draft fast tier\)/);
   for (const id of ["smoke", "driving-model", "xr"]) {
     const upload = jobs[id].steps.find((s) => s.name === "Failure artifacts");

@@ -200,3 +200,11 @@ test("an empty or rowless board is the named board-empty error (exit 3), not a p
   assert.equal(await main(["--board", "b.json"], { log: (l) => out.push(l), readFile: () => "" }), 3);
   assert.match(out.join("\n"), /^= board-empty — b\.json: empty/);
 });
+
+test("#13120 m1: a value flag's value is never a PR token; --drafts without --board names the misuse", async () => {
+  const d = await run(["10198", "--drafts", "scratch/sentinel/drafts.txt"]);
+  assert.equal(d.code, 2);
+  assert.match(d.out[0], /^--drafts needs --board\n/);
+  assert.doesNotMatch(d.out[0], /a PR number is digits/);
+  assert.deepEqual(d.calls, [], "a usage error reads nothing");
+});
