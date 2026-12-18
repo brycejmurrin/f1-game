@@ -234,7 +234,20 @@ if (!ra.cars || !rb.cars) {
 // Lights-out is armed ~2.5 s ahead by hostStart(); give the countdown time to
 // run out before expecting either car to move.
 log(`${el()} waiting out the countdown, then driving both cars…`);
-await Promise.all([A, B].map((p) => p.evaluate(() => window.__apex.setInput({ throttle: true, steer: 0 }))));
+// THE LIVE-MULTIPLAYER GATE (#10820, js/agent/apex.js netGate) refuses
+// setInput() while a VS FRIEND session is active unless window.__TEST_MODE is
+// set. Refused, it only logs and returns {ok:false}: the first CI run with a
+// session up sat at speed 0 on both peers for 24 s with nothing but a console
+// warning to say why (#13163). The flag is read per call, so it opens the gate
+// for this harness's input and nothing else; a refusal still fails loudly.
+const drive = await Promise.all([A, B].map((p) => p.evaluate(() => {
+  window.__TEST_MODE = true;
+  return window.__apex.setInput({ throttle: true, steer: 0 }) || { ok: true };
+})));
+if (drive.some((r) => r && r.ok === false)) {
+  log(`*** setInput refused: ${JSON.stringify(drive)} ***`);
+  await shutdown(); process.exit(1);
+}
 
 // Each peer's own car, and the rival as that peer sees it. Sampled REPEATEDLY,
 // because the interesting failures here are transitions — a session that comes
