@@ -129,26 +129,35 @@ test("stepped() re-baselines on the cheaper state and waits a cooldown; recovery
   const r2 = run(d, () => 16.7 + 0.3 * jitter(i++), 900, r.t);
   assert.equal(r2.firstDue, -1);
   assert.equal(d.state().steps, 1);
-  assert.equal(d.recovered(), false, "cheap from the step on: the post-step baseline is cool, nothing to recover from");
+  assert.equal(d.state().recovered, false, "cheap from the step on: the post-step baseline is cool, nothing to recover from");
 });
 
-test("recovered(): frames clearly under a HOT post-step baseline; lifted() returns the step and cools", () => {
-  const d = ThermalDrift.drift();
+test("state.recovered: frames clearly under a HOT post-step baseline; a drift-owned 45 is lifted and cools", () => {
+  const R = tier("auto");
+  const d = ThermalDrift.drift(R);
   let i = 0;
   const r = run(d, (t) => 16.7 + 0.3 * jitter(i++) + (t < 90 ? 0 : 5), 300);
   assert.ok(r.firstDue > 0);
+  assert.equal(d.cap(), true, "first resort on a phone is the 45 cap");
   d.stepped();
   const hot = run(d, () => 21.7 + 0.3 * jitter(i++), 120, r.t);   // still hot: baseline locks at ~21.7
-  assert.equal(d.recovered(), false, "no recovery while the phone stays hot");
+  assert.equal(d.state().recovered, false, "no recovery while the phone stays hot");
   let t = hot.t, n = 0;
-  while (!d.recovered() && n < 200000) { const ms = 16.7 + 0.3 * jitter(i++); d.feed(ms); t += ms / 1000; n++; }
-  assert.equal(d.recovered(), true, "cooled frames read as recovered");
+  while (!d.state().cooling && n < 200000) { const ms = 16.7 + 0.3 * jitter(i++); d.feed(ms); t += ms / 1000; n++; }
+  assert.equal(d.state().recovered, false, "the automatic lift clears recovered after the cool");
   assert.ok(t - hot.t >= 20, "an EMA over windows, not one cool window");
-  d.lifted();
-  assert.deepEqual([d.state().steps, d.state().cooling, d.recovered(), d.state().baseline], [1, true, false, 0],
+  assert.deepEqual([d.state().steps, d.state().cooling, d.state().recovered, d.state().baseline], [1, true, false, 0],
     "the lift keeps its rung (MAX_STEPS bounds flapping), re-baselines and cools");
+  assert.equal(R.state().mode, "auto", "a drift-owned 45 returns to auto");
   const again = run(d, (tt) => 16.7 + 0.3 * jitter(i++) + (tt - t < 70 ? 0 : 5), 300, t);
   assert.ok(again.firstDue > 0, "a re-heat after the lift is detected again");
+});
+
+test("the drift object exports no recovered() or lifted() (#13503 m2)", () => {
+  const d = ThermalDrift.drift();
+  assert.equal(typeof d.recovered, "undefined");
+  assert.equal(typeof d.lifted, "undefined");
+  assert.equal(typeof d.state().recovered, "boolean");
 });
 
 test("a step budget caps the detector (the ladder is finite)", () => {

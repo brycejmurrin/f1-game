@@ -2,7 +2,7 @@
 // own config change unmoved) or `re-read`. Pure core plus measure() over an injected request; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tappedHead, chainSince, intentKey, ownIntent, ownDelta, OWN_COMMIT_CAP, decide, lineFor, footer, gateVoidsConfig, lastTapAt, candidate, judge, measure } from "../../tools/ci/config-carry.mjs";
+import { tappedHead, chainSince, intentKey, ownIntent, ownDelta, OWN_COMMIT_CAP, decide, lineFor, footer, gateVoidsConfig, lastTapAt, candidate, judge, measure, stateOf, stateLine, stateNext } from "../../tools/ci/config-carry.mjs";
 
 const sha = (c) => c.repeat(40);
 const A = sha("a"), B = sha("b"), M = sha("c"), T = sha("d"), O = sha("e");
@@ -166,4 +166,31 @@ test("measure: an unreadable statuses page is an API error", () => {
   const v = measure({ request, env: { APEX_PR_SNAPSHOT: "0" } });
   assert.equal(v.ok, false);
   assert.equal(v.error, "PR #7 statuses: HTTP 502");
+});
+
+// #13552 K6: one line for a PR's config push state.
+test("stateOf (--state): a synced PR with unchanged own config lines → carried; changed lines → needs-tap", () => {
+  const w = world();
+  w.pr.labels.push({ name: "config-ok" });
+  const same = stateOf(w.pr, w.request);
+  // bash-guard refuses any agent removing config-ok: a voided label still on the PR is Bryce's re-tap, never a DELETE.
+  assert.equal(stateLine(same), "config: own-lines-changed=no · config-ok=carried · next: ask Bryce to re-tap config-ok (it is still on the PR; an agent may not remove it)");
+  assert.ok(!stateLine(same).includes("DELETE"));
+  assert.equal(stateNext({ pr: 7, ok: "carried", labeled: false, voided: true }),
+    "orchestrator re-adds: gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f \"labels[]=config-ok\"");
+  const moved = world({ headPatch: "@@ -1 +1 @@\n-a\n+b2" });
+  assert.equal(stateLine(stateOf(moved.pr, moved.request)), "config: own-lines-changed=yes · config-ok=needs-tap · next: "
+    + "read gh api repos/brycejmurrin/f1-game/pulls/7/files (tools/ci/pr-board.mjs), then orchestrator taps config-ok");
+});
+
+test("stateOf (--state): never tapped → needs-tap; no config path → not-needed; a passing gate on a carried tap → none", () => {
+  const never = world({ events: [] });
+  assert.equal(stateOf(never.pr, never.request).ok, "needs-tap");
+  const plain = world();
+  const request = (p) => (p.startsWith("compare/") ? { json: { files: [file("js/core/log.js", "+x")] } } : plain.request(p));
+  assert.equal(stateLine(stateOf(plain.pr, request)), "config: own-lines-changed=no · config-ok=not-needed · next: none");
+  assert.equal(stateNext({ pr: 7, ok: "carried", labeled: true, voided: false }), "none");
+  assert.equal(stateNext({ pr: 7, ok: "carried", cls: "protected", labeled: true, voided: true }), "Bryce re-taps config-ok (protected)");
+  const bad = world();
+  assert.equal(stateOf(bad.pr, (p) => (p.includes("/statuses") ? { error: "HTTP 502" } : bad.request(p))).error, "statuses: HTTP 502");
 });
