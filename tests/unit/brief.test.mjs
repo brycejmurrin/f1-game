@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1169,7 +1169,7 @@ test("F5: admit 0 refuses an ISSUE or a non-red CONTINUE (exit 2, the reason), a
   assert.deepEqual(specProblems({ ...SPEC, admitOverride: { words: "go" } }), ['admitOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }']);
 });
 
-test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits it with the override", () => {
+test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits it with a counted override", () => {
   const files = {};
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
   let open = 30;
@@ -1180,18 +1180,59 @@ test("#10511 H8-2: at 30 open batches the gate refuses a planner TASK and admits
   assert.equal(rc, 2, out);
   assert.equal(out.split("\n").at(-1), admitRefusal(planner, 2, { openBatches: 30 }));
   assert.equal(out.split("\n").at(-1).split(" (D-059")[0], "= brief intake-paused — 30 open `batch` issues");
-  const over = { words: "plan it anyway", at: "2026-12-10T20:00:00Z" };
+  const over = { words: "plan it anyway, up to 4 batches", at: "2026-12-10T20:00:00Z" };
   [rc, out] = run({ ...planner, admitOverride: over }, ["--admit", "2"]);
   assert.equal(rc, 0, out);
-  assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at})`);
+  assert.equal(lineOf(out, "warning: 30 open batches"), `warning: 30 open batches (D-059 intake pause); launching on Bryce's override (${over.at}), up to 4 batches`);
   assert.equal(run(KIND_SPECS.TASK, ["--admit", "2"])[0], 2, "a hunter waits too");
   assert.equal(run({ ...KIND_SPECS.TASK, slug: "triage-ci", role: "triage" }, ["--admit", "2"])[0], 0, "a non-intake TASK never waits");
-  assert.equal(run(planner, [])[0], 0, "no admit given: nothing is read, nothing blocks");
+  assert.equal(run(planner, [])[0], 2, "D-#13312: no --admit still reads the count and waits");
   open = 29;
   assert.equal(run(planner, ["--admit", "2"])[0], 0, "under 30 the planner goes");
-  assert.equal(admitRefusal(planner, 1, { openBatches: null }), null, "an unread count does not refuse");
+  assert.equal(run(planner, [])[0], 0, "under 30 with no --admit too");
   assert.equal(isIntakeTask({ kind: "TASK", role: "code-hunter" }), true);
   assert.equal(isIntakeTask({ kind: "ISSUE", role: "planner" }), false);
+});
+
+test("#13312 D-#13312: the intake gate fails closed — read on every render, an unread count refuses, an override must name a count", () => {
+  const files = {};
+  const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
+  let open = 30, reads = 0;
+  const api = (p) => { if (!p.startsWith("issues?labels=batch")) return { error: `unexpected ${p}` }; reads++; return open == null ? { error: "HTTP 502" } : { json: Array.from({ length: open }, (_, i) => ({ number: i })) }; };
+  const run = (spec, argv = []) => { files["s.json"] = JSON.stringify(spec); const out = []; const rc = main(["render", "--spec", "s.json", "--no-dup", "--no-hold", ...argv], { log: (l) => out.push(l), read, api, env: {} }); return [rc, out.join("\n")]; };
+  const hunter = KIND_SPECS.TASK;
+  // 1. a hunter render with no --admit and 30 open batches exits 2
+  let [rc, out] = run(hunter);
+  assert.equal(rc, 2, out);
+  assert.equal(reads, 1, "the count is read without --admit");
+  assert.equal(out.split("\n").at(-1), admitRefusal(hunter, null, { openBatches: 30 }));
+  assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");
+  // 2. an unread count exits 2 (never a warning and a launch)
+  open = null;
+  [rc, out] = run(hunter);
+  assert.equal(rc, 2, out);
+  assert.equal(out.split("\n").at(-1), admitRefusal(hunter, null, { openBatches: null }));
+  assert.equal(out.split("\n").at(-1).startsWith("= brief intake-unread — "), true);
+  assert.equal(run(hunter, ["--admit", "3"])[0], 2, "unread with --admit too");
+  assert.equal(run({ ...hunter, admitOverride: { words: "go, up to 2 batches", at: "2026-12-17T19:27:00Z" } })[0], 2, "an override does not lift an unread count");
+  // 3. an override with no count exits 2; the same override with a count passes
+  open = 30;
+  const at = "2026-12-17T19:27:00Z";
+  [rc, out] = run({ ...hunter, admitOverride: { words: "hunt js/race", at } });
+  assert.equal(rc, 2, out);
+  assert.equal(out.split("\n").at(-1), OVERRIDE_UNCOUNTED);
+  [rc, out] = run({ ...hunter, admitOverride: { words: "hunt js/race, up to 3 batches", at } });
+  assert.equal(rc, 0, out);
+  assert.equal(run({ ...hunter, admitOverride: { words: "hunt js/race", at, count: 3 } })[0], 0, "count: N names it too");
+  open = 4;
+  assert.equal(run({ ...hunter, admitOverride: { words: "hunt js/race", at } })[0], 2, "uncounted refuses under the pause as well");
+  assert.equal(run(hunter)[0], 0, "under the pause with no override the hunter goes");
+  // the worker admit-0 override needs no count; a non-intake TASK reads nothing
+  reads = 0;
+  assert.equal(run({ ...SPEC, admitOverride: { words: "Handle all that you can", at } }, ["--admit", "0"])[0], 0);
+  assert.equal(run({ ...hunter, slug: "triage-ci", role: "triage" })[0], 0);
+  assert.equal(reads, 0, "only an intake TASK reads the count");
+  assert.deepEqual([overrideCount({ words: "up to 12 batches", at }), overrideCount({ words: "Up to 1 new batch", at }), overrideCount({ words: "go", at }), overrideCount({ words: "go", at, count: 0 }), overrideCount({ words: "up to 3 batches" })], [12, 1, null, null, null]);
 });
 
 // ── #8584 B1 (orchestrator pick 2026-12-08 00:55Z): the wave's one standing sync worker: a `sync` fleet role on sonnet in the worker environment, a SYNC launch brief, and the `SYNC #<n>` message ──
