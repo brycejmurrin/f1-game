@@ -25,6 +25,8 @@
    own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
    (tests/unit/drill-registry.test.mjs). Not MasteryStore.DRILLS (practice goals): a separate namespace.
+   `brief` (optional; briefError() below) is the pre-start briefing DrillCard.brief shows: a LEARN door launch arms it
+   (armBrief), brief() holds the countdown at `staging` until START, a NEXT variant and the HOW TO chip reopen it frozen.
    LAZY_LEARN; ensureDefined() registers every descriptor module once the bundle (or a test VM) has loaded it. */
 const DrillRegistry = (function () {
   "use strict";
@@ -34,6 +36,25 @@ const DrillRegistry = (function () {
   const defs = new Map();
   let lastFailure = "";   // the last refused or failed LEARN drill start, the host's reason (#12914)
 
+  /** Why a descriptor's `brief` is malformed, "" when it is absent or fits the card (DrillCard.brief; no scroll at
+   *  852x393). Text limits are characters. variants: keyed by the descriptor's own variant ids. */
+  function briefError(b, desc) {
+    if (b === undefined) return "";
+    const txt = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+    if (!b || typeof b !== "object") return "not an object";
+    if (!txt(b.title, 60)) return "title";
+    if (!txt(b.goal, 200)) return "goal";
+    if (!Array.isArray(b.steps) || b.steps.length < 1 || b.steps.length > 5 || !b.steps.every(x => txt(x, 110))) return "steps";
+    if (!txt(b.scoring, 200)) return "scoring";
+    if (!b.tiers || !["bronze", "silver", "gold"].every(m => txt(b.tiers[m], 110))) return "tiers";
+    if (b.controls !== undefined && !(b.controls && txt(b.controls.touch, 120) && txt(b.controls.keys, 120))) return "controls";
+    if (b.variants !== undefined) {
+      const ids = (desc.variants || []).map(v => v.id);
+      if (!b.variants || typeof b.variants !== "object" || Object.keys(b.variants).some(k => !ids.includes(k) || !txt(b.variants[k], 140))) return "variants";
+    }
+    return "";
+  }
+
   function define(desc) {
     if (!desc || typeof desc.id !== "string" || !desc.id || typeof desc.begin !== "function" || !desc.setup ||
         SETUP.some(k => !(k in desc.setup)) ||
@@ -41,11 +62,17 @@ const DrillRegistry = (function () {
         ("laps" in desc.setup && !(Number.isInteger(desc.setup.laps) && desc.setup.laps >= 1)) ||
         ("field" in desc.setup && !(Number.isInteger(desc.setup.field) && desc.setup.field >= 2 && desc.setup.field <= 22)))
       throw new Error("DrillRegistry.define: bad descriptor " + (desc && desc.id));
+    const bad = briefError(desc.brief, desc);
+    if (bad) throw new Error("DrillRegistry.define: bad brief (" + bad + ") " + desc.id);
     if (defs.has(desc.id)) return defs.get(desc.id);   // idempotent: the lazy definer runs on every LEARN open
-    const d = Object.freeze({ ...desc, setup: Object.freeze({ ...desc.setup }) });
+    const d = Object.freeze({ ...desc, setup: Object.freeze({ ...desc.setup }), ...(desc.brief ? { brief: Object.freeze({ ...desc.brief }) } : {}) });
     defs.set(d.id, d);
     return d;
   }
+  let briefArmed = false;
+  /** The LEARN door's launch only (learn-door.js): armBrief(true) around it, so launch() wants the briefing. __apex
+   *  drill launches and VM specs leave it off and start at once. */
+  const armBrief = on => { briefArmed = !!on; return briefArmed; };
   let foreign = false;
   /** @type {null | (() => boolean)} */
   let foreignLive = null;
@@ -120,7 +147,23 @@ const DrillRegistry = (function () {
       result: (scored, action) => settle(scored, action),   // a sim drill hands in its own score and optional card action
     });
     let current = null;
-    const hideCard = () => { if (typeof DrillCard !== "undefined") DrillCard.hide(); };   // DrillCard is LAZY_LEARN
+    const card = () => (typeof DrillCard !== "undefined" ? DrillCard : null);   // DrillCard is LAZY_LEARN
+    const hideCard = () => card()?.hide(), briefUi = () => card()?.brief || null;
+    let briefMode = null;   // the briefing on screen: "start" | "next" | "howto" | null (state())
+    let briefFroze = false;   // this host froze the race for a "next"/"howto" card (a sim drill's own freeze is left alone)
+    const thaw = () => { briefMode = null; if (briefFroze) { briefFroze = false; G.agentCtl?.freeze(false); } };
+    /** The briefing over a running drill (a NEXT variant, the HOW TO chip): the race frozen while it is up. RESUME
+     *  thaws; BACK TO LESSON thaws and quits. False with no brief (or no card module). */
+    function briefOver(mode) {
+      const a = current, ui = briefUi();
+      if (!a || !a.d.brief || !ui) return false;
+      if (!briefFroze && !G.frozen && G.agentCtl) { G.agentCtl.freeze(true); briefFroze = true; }
+      briefMode = mode;
+      ui.show(a.d, a.variant, { mode, paused: () => !!G.paused,
+        start: () => { if (current === a) thaw(); },
+        back: () => { if (current === a) { thaw(); G.quitToMenu(); } } });
+      return true;
+    }
     let lastResult = null;
     let failure = "";   // why the last launch() returned false, for the title's announce (#9174)
     const refuse = (why) => { failure = lastFailure = why; return false; };   // #12914: LEARN reads the reason (lastFailure)
@@ -172,12 +215,32 @@ const DrillRegistry = (function () {
         variant: variantOf(d, variant).id,
         history: [],     // this launch's finished results, oldest first (a medal function's second argument)
         tickWarned: false,   // tick() warns once per launch/RETRY: a persistent throw reruns every frame (#12614)
+        wantsBrief: briefArmed && !!d.brief,   // a LEARN door launch: the briefing before the first countdown
+        briefDone: false,
+        /** @type {null | Promise<boolean>} */
+        briefP: null,
+        /** @type {null | ((go: boolean) => void)} */
+        briefRes: null,
+        /** game.js awaits this at `staging`, before begin(): true at once when no briefing is due (or it was read: a
+         *  pause RESTART), else ONE shared promise, START → true, BACK → false (game.js then quits). */
+        brief() {
+          const ui = briefUi();
+          if (!this.wantsBrief || this.briefDone || !ui) return Promise.resolve(true);
+          if (this.briefP) return this.briefP;
+          const a = this;
+          const done = go => { const r = a.briefRes; a.briefRes = null; a.briefP = null; briefMode = null; if (go) a.briefDone = true; if (r) r(go); };
+          this.briefP = new Promise(res => { a.briefRes = res; });
+          briefMode = "start";
+          ui.show(d, this.variant, { mode: "start", paused: () => !!G.paused, start: () => done(true), back: () => done(false) });
+          return this.briefP;
+        },
         begin() {
           this.staging = false;
           this.tickWarned = false;
           if (guide) guide.hide();
           const ok = d.begin(G, port);
           if (!ok) this.failed = true;   // game.js quits; end() then reopens nothing
+          else if (this.wantsBrief) briefUi()?.chip(() => { if (!briefMode) briefOver("howto"); });   // HOW TO: the briefing again, mid-run
           return ok;
         },
         restore() {
@@ -242,12 +305,18 @@ const DrillRegistry = (function () {
      *  saw nothing happen. A quit before begin() (backing out of the loading screen) is the player's: no notice. */
     function end(reason) {
       if (!current) return false;
-      const { d, failed } = current, result = lastResult;
+      const a = current, { d, failed } = a, result = lastResult;
       hideCard();
-      try { current.restore(); }
+      const ui = briefUi();
+      if (ui) { ui.hide(); ui.chip(null); }
+      thaw();
+      try { a.restore(); }
       finally {   // #10220 L1: a throwing restore left `current` set, and launch() refused every later drill
         current = null;
         lastResult = null;
+        const r = a.briefRes;   // a start still waiting on its briefing: game.js's await sees false (and a stale entry)
+        a.briefRes = a.briefP = null;
+        if (r) r(false);
       }
       if (reason !== "stale") {   // "stale": the LEARN door clears a leftover, then launches (#9174)
         const notice = failed || reason === "place-failed" ? "COULD NOT START THE DRILL — ITS CARS COULD NOT BE PLACED" : "";
@@ -264,6 +333,9 @@ const DrillRegistry = (function () {
       const a = current;
       if (!a) return false;
       hideCard();
+      const ui = briefUi();   // a pending START card stays: the restarted entry awaits the same brief() promise
+      if (ui && briefMode && briefMode !== "start") { ui.hide(); briefMode = null; }
+      briefFroze = false;   // pm-restart holds `frozen` itself until the new start commits: never thaw under it
       a.result = null;
       a.run = null;
       a.reps = null;
@@ -317,7 +389,7 @@ const DrillRegistry = (function () {
       const vs = d.variants || [], k = vs.findIndex(v => v.id === a.variant), nv = vs.length > 1 ? vs[(k + 1) % vs.length] : null;
       const next = action
         ? { label: action.label, run: () => { if (current === a && a.result === r) action.run(); } }
-        : nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => rerun(nv.id) } : null;
+        : nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => { if (rerun(nv.id) && a.wantsBrief) briefOver("next"); } } : null;
       DrillCard.show(r, { retry, back: () => G.quitToMenu(), next, paused: () => !!G.paused });
       return r;
     }
@@ -383,7 +455,7 @@ const DrillRegistry = (function () {
       active: () => current,
       laps: () => (current ? current.d.setup.laps || 1 : 0),   // the live drill's race length (pit duel 11), 0 with none (#11401 D3)
       guide: () => (current ? current.guide : null),
-      state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run,
+      state: () => (current ? { id: current.id, variant: current.variant, staging: current.staging, attempt: current.attempt, live: !!current.run, brief: briefMode,
         result: current.result ? { value: current.result.value, medal: current.result.medal } : null, ...repState(current) } : null),
     };
   }
@@ -417,6 +489,6 @@ const DrillRegistry = (function () {
     return { rep: { i: Math.min((a.reps ? a.reps.events : 0) + 1, set.n), n: set.n, best: top ? top.value : null } };
   }
 
-  return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure };
+  return { define, briefError, armBrief, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined, lastFailure: () => lastFailure };
 })();
 Object.freeze(DrillRegistry);
