@@ -181,6 +181,18 @@ const GripDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;
     return DrillRegistry.define({
       id: "grip", lesson: "braking", title: "Monza Grip & Braking Drill",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Monza Grip & Braking Drill",
+        goal: "Use the whole grip circle: brake and turn so the car rides its rim, without locking or spinning.",
+        steps: [
+          "Brake into the corner the way this run asks.",
+          "Ride the rim of the grip circle.",
+          "Going off, contact, a lock over 0.3 s or a spin fails the run.",
+        ],
+        scoring: "Percent of the grip circle's rim you use.",
+        tiers: { bronze: "A clean run", silver: "44 % rim use", gold: "47 % rim use + the gate within 0.15 s of your best TRAIL run" },
+        variants: { vline: "V-line: brake hard in a straight line, release, then turn.", trail: "Trail: turn in while you bleed the brake off.", free: "Free: your own way. Ride the rim of the circle." },
+      },
       setup: { flow: "gp", session: "tt", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       variants: VARIANTS,
       begin, guide, goal: "grip", sample, score, medals,
