@@ -10,6 +10,8 @@
 // endplates, diffuser) and every gearbox option (casing, strakes, fins) on one car, for the rear assembly.
 //
 // #11029 G437 re-records audi, cadillac and cockpit: level-0 caliper pads now follow calA (those teams set caliperPos).
+// #12966 re-records every full-car hash except lods: the 4 mm helmet endplate fins came off the full lid (8 triangles).
+// Field and silhouette LODs stay on the previous hash.
 //
 // Run: node --test tests/unit/car3d-exhaust-leaf-pin.test.mjs   (~20 s, no browser)
 import { test } from "node:test";
@@ -57,24 +59,24 @@ function measure() {
 }
 
 const PIN = {
-  mercedes: "c521b6c54d2518ad",
-  ferrari: "c9d8426dc5c44937",
-  mclaren: "989e9db323f0ac10",
-  redbull: "54df5db6964deaee",
-  alpine: "514b5206a1e57fdf",
-  racingbulls: "f03c72df96eb8fdd",
-  haas: "8b6f030ee514c2c1",
-  williams: "351199341f412903",
-  audi: "aa595800a41a3b54",
-  astonmartin: "e2649a4ef74072bc",
-  cadillac: "ac6d0cb62712b16b",
-  cockpit: "47eaa85012796fb0",
-  exhaustSweep: "24aad96a751987d9",
-  flame: "cb34a5eb2dbad594",
-  engineSweep: "880a5d56af65b4af",
-  floorSweep: "18a5ef123e05446d",
-  aeroSweep: "8771653bf086f0a2",
-  gearboxSweep: "a9934bbd066bb864",
+  mercedes: "64724dcbeabe6d2a",
+  ferrari: "0dfeedb2724f6a10",
+  mclaren: "e6a7bbec17edf27f",
+  redbull: "dd0f0d0f2f8a6e99",
+  alpine: "d50fad5a9faf8225",
+  racingbulls: "f578beaa3ef14813",
+  haas: "442ee1be00e06184",
+  williams: "fa350c97f2cb104c",
+  audi: "95ea6e64921e1001",
+  astonmartin: "da09d550496929e4",
+  cadillac: "2d080e84723939d0",
+  cockpit: "62fa694108f536d4",
+  exhaustSweep: "d0a54325a0a4f5e4",
+  flame: "b1c5a93ff8394e4d",
+  engineSweep: "68e8add2a0aa4704",
+  floorSweep: "1641a693197e1a5d",
+  aeroSweep: "14a342c7b5031743",
+  gearboxSweep: "49d156830b2e5b58",
   lods: "61c780d002d72c5e",
 };
 

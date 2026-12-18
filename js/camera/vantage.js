@@ -190,7 +190,7 @@ function resetSmoothing(newScene) {
   for (const k in _hangFast) delete _hangFast[k];
   for (const k in _bendSgn) delete _bendSgn[k];
   for (const k in _bendDwell) delete _bendDwell[k];
-  _eyeProjMode = "";
+  _eyeProjMode = ""; _gazeRoll = 0;
   if (!newScene) return;   // a snap (race start, teleport) forgets the last-good pose and re-arms the warning (#11402)
   _goodEye[0] = _goodEye[2] = _goodTgt[0] = 0; _goodEye[1] = _goodTgt[1] = _goodTgt[2] = 1; _goodFov = 60; _nanWarned = false;
 }
@@ -302,7 +302,11 @@ function onboardAttitude(mode, eye, tgt, extra, s, spN) {
 }
 
 const _vantEye = [0, 0, 0], _vantTgt = [0, 0, 0];
-const _vantOut = { eye: _vantEye, tgt: _vantTgt, fov: 60, fovBoost: 0 };
+const _vantOut = { eye: _vantEye, tgt: _vantTgt, fov: 60, fovBoost: 0, gazeRoll: 0 };
+// LOOK TO APEX (js/camera/look-apex.js, #13570): the player's cockpit/helmet glance, from steer and yaw rate
+// only (no track curvature in a driven camera). It turns the AIM; game.js adds gazeRoll to the screen roll.
+let _gazeRoll = 0;
+function gazeRoll() { return _gazeRoll; }
 // The last finite pose, held when a solve goes non-finite: the render damper in game.js
 // is exponential, so ONE NaN frame would poison camEye/camTgt/camFov until the next snap.
 const _goodEye = [0, 1, 0], _goodTgt = [0, 1, 1];
@@ -353,7 +357,7 @@ function vantage(track, mode, s, x, spd, now, extra, seat) {
     if (!_nanWarned) { _nanWarned = true; Log.warn("game", "GameCams.vantage: non-finite pose in mode " + mode + ", holding the last good one"); }
     _vantEye[0] = _goodEye[0]; _vantEye[1] = _goodEye[1]; _vantEye[2] = _goodEye[2];
     _vantTgt[0] = _goodTgt[0]; _vantTgt[1] = _goodTgt[1]; _vantTgt[2] = _goodTgt[2];
-    _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = _goodFov; _vantOut.fovBoost = 0; _vantOut.cut = false;
+    _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = _goodFov; _vantOut.fovBoost = 0; _vantOut.cut = false; _vantOut.gazeRoll = _gazeRoll = 0;
     if (!extra.noListener) publishListenerBasis(mode, _vantEye, _vantTgt);
     return _vantOut;
   }
@@ -740,6 +744,9 @@ function vantage(track, mode, s, x, spd, now, extra, seat) {
     }
     tgt[0] = eye[0] - dx; tgt[2] = eye[2] - dz;
   }
+  // LOOK TO APEX: the player's own solve only (not a noLook TV shot); looking back springs home.
+  let gazeRoll = 0;
+  if (ownHead && !extra.noLook && typeof LookApex !== "undefined") gazeRoll = _gazeRoll = LookApex.apply(mode, extra, spd, _lb, eye, tgt);
   // Speed / brake / yaw motion. Before the ground clamp so a dip cannot put
   // the eye under the road. No-op without a timestep.
   if (typeof CamFeel !== "undefined" && CamFeel.drive) {
@@ -845,7 +852,7 @@ function vantage(track, mode, s, x, spd, now, extra, seat) {
   }
   _vantEye[0] = eye[0]; _vantEye[1] = eye[1]; _vantEye[2] = eye[2];
   _vantTgt[0] = tgt[0]; _vantTgt[1] = tgt[1]; _vantTgt[2] = tgt[2];
-  _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = fov; _vantOut.fovBoost = fovBoost; _vantOut.cut = vantCut;
+  _vantOut.eye = _vantEye; _vantOut.tgt = _vantTgt; _vantOut.fov = fov; _vantOut.fovBoost = fovBoost; _vantOut.cut = vantCut; _vantOut.gazeRoll = gazeRoll;
   if (!extra.noListener) publishListenerBasis(mode, eye, tgt);
   _vTrack = null;   // a per-call input: left set, it pinned the last raced world through the menu
   return _vantOut;
@@ -888,7 +895,7 @@ function applyFreeCam(cam, eyeOut, tgtOut) {
 }
 function getListenerBasis() { return _listener.valid ? _listener : null; }
 
-return { init, vantage, resetSmoothing, cockpitViewmodelAxes, eyeInsideCar, seatFwd, seatUp, headState, COCKPIT_EYE_FWD, COCKPIT_EYE_UP,
+return { init, vantage, gazeRoll, resetSmoothing, cockpitViewmodelAxes, eyeInsideCar, seatFwd, seatUp, headState, COCKPIT_EYE_FWD, COCKPIT_EYE_UP,
   HELMET_EYE_FWD, HEAD_MAX, CHASE_CORNER_LEAD_DEFAULT, publishListenerBasis, rigMode, applyFreeCam, getListenerBasis };
 })();
 // A cut (registration order = manifest order, so after cam-feel; `after` would throw in a rig that loads a module subset): the held bend sides and hang smoothing restart (#6890), after the CamFeel follows they pair with.

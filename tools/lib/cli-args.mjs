@@ -94,10 +94,7 @@ export function makeFlags(argv, known, { prefix = "", eq = true, takes = (n) => 
     if (!a.startsWith("--") || a === "--") continue;
     const name = VALUE.test(a) ? a.slice(0, a.indexOf("=")) : a;
     if (set.has(name)) continue;
-    // A typo is nearly always one edit away from a real flag; say which.
-    const near = known.filter((k) => k.startsWith(name.slice(0, 4)) || name.startsWith(k.slice(0, 4)));
-    throw new CliArgError(`unknown flag ${name}${near.length ? ` — did you mean ${near.join(" or ")}?` : ""}`
-      + `\n  accepts: ${known.join(" ")}`);
+    throw new CliArgError(unknownFlag(name, known));
   }
   const read = (bare, dflt) => {
     const name = prefix + bare;
@@ -114,6 +111,67 @@ export function makeFlags(argv, known, { prefix = "", eq = true, takes = (n) => 
     list: (name, dflt) => (read(name, dflt) || "").split(",").map((s) => s.trim()).filter(Boolean),
     has: (bare) => argv.includes(prefix + bare) || (eq && argv.some((a) => a.startsWith(prefix + bare + "="))),
   };
+}
+
+/** The one line an unknown flag gets: a typo is nearly always one edit away from a real flag, so say which. */
+function unknownFlag(name, known) {
+  const near = known.filter((k) => k.startsWith(name.slice(0, 4)) || name.startsWith(k.slice(0, 4)));
+  return `unknown flag ${name}${near.length ? ` — did you mean ${near.join(" or ")}?` : ""}\n  accepts: ${known.join(" ")}`;
+}
+
+const PR_NUMBER = /^#?(\d{1,7})$/;
+
+/** THE PR-ARGUMENT CONTRACT (#13315, plan #13309 B4) for a tools/ci CLI that takes one PR number.
+ *
+ *  WHY. On 2026-12-17 `node tools/ci/ready-gate.mjs 13289` read nothing from the bare 13289: its hand-rolled
+ *  `opt()` skipped positionals, so it judged the local HEAD and refused, and the caller read that as #13289's
+ *  verdict. Seventeen tools/ci CLIs took a PR number in two conventions (`--pr <n>` or a bare `<n>`), so the
+ *  commonest spelling worked on some and was silently ignored on others.
+ *
+ *  The contract: a bare integer positional (`13289` or `#13289`) means `<flag> 13289`; `--k v` and `--k=v` read
+ *  alike; anything else is refused, never ignored: an unknown flag (with the near-miss line), a value on a bool
+ *  flag, a positional that is not a PR number, two PR numbers, or `<flag>` and the bare number disagreeing.
+ *  `values` are the flags that take a value (the PR flag is added), `bools` the ones that do not (`--help`/`-h`
+ *  are added). A value flag takes the next token unless it starts with `--`, so `--timeout -5` still reaches the
+ *  tool's own range check. Pure: returns `{ pr, argv, error }` and never exits, so a `main(argv)` that returns
+ *  its code keeps doing so. `argv` is the normalised list (space form, the bare number moved to `<flag> <n>`,
+ *  a leading `#` dropped), so a tool's existing `argv.indexOf(...)` reads keep working unchanged; `pr` is the
+ *  number as a string, or null when none was given. */
+export function prArg(argv, { values = [], bools = [], flag = "--pr" } = {}) {
+  const vals = new Set([flag, ...values]);
+  const flags = new Set([...bools, "--help", "-h"]);
+  const known = [...vals, ...flags];
+  const fail = (error) => ({ pr: null, argv: [...argv], error });
+  const out = [], loose = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = String(argv[i]);
+    if (!a.startsWith("-") || a === "-") { loose.push(a); continue; }
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const name = eq > 0 ? a.slice(0, eq) : a;
+    if (vals.has(name)) {
+      out.push(name);
+      if (eq > 0) out.push(a.slice(eq + 1));
+      else if (argv[i + 1] !== undefined && !String(argv[i + 1]).startsWith("--")) out.push(String(argv[++i]));
+    } else if (flags.has(name)) {
+      if (eq > 0) return fail(`${name} takes no value (got ${JSON.stringify(a)})`);
+      out.push(name);
+    } else return fail(unknownFlag(name, known));
+  }
+  const notPr = loose.find((a) => !PR_NUMBER.test(a));
+  if (notPr !== undefined) return fail(`unexpected argument ${JSON.stringify(notPr)}: the only bare argument is a PR number (13289 or #13289)`);
+  const given = [];
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] !== flag) continue;
+    const v = out[i + 1];
+    if (v === undefined || vals.has(v) || flags.has(v) || !PR_NUMBER.test(v)) return fail(`${flag} needs a PR number${v === undefined || vals.has(v) || flags.has(v) ? "" : `, got ${JSON.stringify(v)}`}`);
+    out[i + 1] = v.replace(/^#/, "");
+    given.push(out[i + 1]);
+  }
+  const nums = [...new Set([...given, ...loose.map((a) => a.replace(/^#/, ""))])];
+  if (nums.length > 1) return fail(`one PR number only: got ${nums.join(" and ")}`);
+  const pr = nums[0] ?? null;
+  if (pr !== null && !given.length) out.push(flag, pr);
+  return { pr, argv: out, error: null };
 }
 
 /** NON-VALIDATING value reader, `(name, dflt) => value`, for a tool whose unknown-flag check lives elsewhere

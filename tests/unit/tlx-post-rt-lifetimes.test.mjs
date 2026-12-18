@@ -1,13 +1,14 @@
-/* #7229 (#7219 R5/R6/R7): TLX post render-target lifetimes. Source-shape canaries plus a node simulation of the
- * capture-RT shed; the live gate is CI's gfx-probe --tlx-webgpu --lavapipe (gpuErrors 0), not this file. */
+/* #7229 (#7219 R5/R6/R7): TLX post render-target lifetimes. Source-shape canaries, plus the REAL chain over a stub
+ * renderer for the capture-RT and TAA-history sheds and the phys-mode capture blit (#13513); the live gate is CI's
+ * gfx-probe --tlx-webgpu --lavapipe (gpuErrors 0), not this file. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { ROOT } from "../helpers/root.mjs";
-
-
+import vm from "node:vm";
+import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const post = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-post.js"), "utf8");
 const aa = fs.readFileSync(path.join(ROOT, "js/render/three/tsl-aa.js"), "utf8");
@@ -42,31 +43,121 @@ test("#10403 G3: the closure predicate rejects each closure source, not only arr
     "identifiers that merely contain function/bind are not closures");
 });
 
-test("R5: capture RTs are shed after SHED_FRAMES presents AND CAP_HOLD_MS since the last request", () => {
-  assert.match(post, /let cap8RT = null, cap8Idle = 0, fxaaCapIdle = 0/);
-  assert.match(post, /const CAP_HOLD_MS = 30000/);
-  assert.match(body(post, "function cap8(", "if (!rt || !rt.texture"), /cap8Idle = 0; cap8T = capNow\(\)/, "reset before the 8-bit early return");
-  assert.match(body(post, "function captureTarget()", "rtSetSize(fxaaCaptureRT"), /fxaaCapIdle = 0; fxaaCapT = capNow\(\)/);
-  assert.match(post, /dropRT\(cap8RT\); cap8RT = null/);
-  assert.match(post, /dropRT\(fxaaCaptureRT\); fxaaCaptureRT = null/);
+/* #13513: the REAL tlx-post chain (tlx-post + tsl-post + tsl-aa, real three r187 node graphs) over a stub renderer that
+ * draws nothing. Every shed, capture and pass below runs the shipped code; only the GPU and the clock are stand-ins. */
+function postRig(opts = {}) {
+  const clock = { now: 0 };
+  const ctx = { Log: { info() {}, warn: opts.warn || (() => {}), error() {}, debug() {} }, localStorage: { getItem() { return null; } },
+    performance: { now: () => clock.now }, URLSearchParams, location: { search: "" } };
+  ctx.window = ctx; vm.createContext(ctx);
+  for (const f of ["js/render/three/tlx-util.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-viewport.js",
+    "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-aa.js", "js/render/three/tsl-post.js",
+    "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const fixed = opts.fixedTargets !== false;
+  const VP = fixed ? ctx.TLXShaders.viewport(THREE, THREE.TSL, { enabled: true }) : null;
+  let target = null;
+  const draws = [];   // { mat, rt, V } per stub draw: V is the blit's output size at draw time
+  const renderer = { backend: { isWebGPUBackend: true, device: { features: new Set() } }, autoClear: true,
+    domElement: { width: 844, height: 390 },
+    setRenderTarget(t) { target = t; }, getRenderTarget() { return target; },
+    getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null, setMRT() {} };
+  let graph;
+  const makeGraph = ctx.TLXShaders.post;
+  ctx.TLXShaders.post = (...args) => (graph = makeGraph(...args));
+  renderer.render = (q) => draws.push({ mat: q.material, rt: target, V: graph.blit.V ? graph.blit.V.size.value.toArray() : null });
+  const post = ctx.TLXShaders.postChain(THREE, THREE.TSL, { renderer, isWebGPU: () => true, isMobile: fixed,
+    chunks: ctx.TLXShaders.chunks(THREE, THREE.TSL), fixedTargets: fixed, vp: VP, shadow: null,
+    wantSpatialUpscale: () => false, ...opts });
+  const I = new THREE.Matrix4().toArray();
+  const frame = { proj: I, invProj: I, invVP: I, viewProj: I, sunDir: [0, 1, 0], sunColor: [1, 1, 1], upVS: [0, 1, 0], eye: [0, 0, 0] };
+  const quiet = { bloom: 0, carReflect: 0, reflect: 0, flareMul: 0 };
+  const present = (o = quiet) => { clock.now += 16; post.present(o, frame); };
+  const SHED_FRAMES = Number(/const SHED_FRAMES = (\d+)/.exec(read("js/render/three/tlx-post.js"))[1]);
+  const CAP_HOLD_MS = Number(/const CAP_HOLD_MS = (\d+)/.exec(read("js/render/three/tlx-post.js"))[1]);
+  return { post, graph: () => graph, draws, clock, present, renderer, SHED_FRAMES, CAP_HOLD_MS };
+}
+const disposed = (rt) => { const s = { hit: false }; rt.addEventListener("dispose", () => { s.hit = true; }); return s; };
+
+test("#13513 m3: the real capture shed drops cap8RT after SHED_FRAMES presents past CAP_HOLD_MS; a per-frame requester keeps it", () => {
+  const r = postRig({ fixedTargets: false, vp: null, isMobile: false, hdrPeak: 2 });
+  try {
+    r.post.resize(320, 180);
+    r.present();
+    const cap = r.post.ldrTarget();
+    assert.equal(cap.texture.name, "TLXPostCap8", "a half-float LDR is copied into the 8-bit capture target");
+    const gone = disposed(cap);
+    for (let i = 0; i < r.SHED_FRAMES + 2; i++) r.present();
+    assert.equal(gone.hit, false, "inside CAP_HOLD_MS a pending read may still name it: held");
+    r.clock.now += r.CAP_HOLD_MS;
+    for (let i = 0; i < r.SHED_FRAMES; i++) r.present();
+    assert.equal(gone.hit, true, "the one-off capture target is disposed");
+    assert.notEqual(r.post.ldrTarget(), cap, "the next request allocates a fresh target");
+    // The soft present asks every frame: the count never reaches SHED_FRAMES, whatever the clock says.
+    const soft = r.post.ldrTarget(), kept = disposed(soft);
+    for (let i = 0; i < 3 * r.SHED_FRAMES; i++) { r.clock.now += r.CAP_HOLD_MS; r.present(); assert.equal(r.post.ldrTarget(), soft); }
+    assert.equal(kept.hit, false, "a per-frame requester keeps cap8RT");
+  } finally { r.post.dispose(); }
 });
 
-test("R5: shed simulation — one capture then 10 presents and the hold holds nothing; a per-frame requester keeps cap8RT", () => {
-  const SHED_FRAMES = Number(/const SHED_FRAMES = (\d+)/.exec(post)[1]);
-  const HOLD = Number(/const CAP_HOLD_MS = (\d+)/.exec(post)[1]);
-  let now = 0;
-  const mk = () => ({ rt: null, idle: 0, t: 0 });
-  const capture = (c) => { c.idle = 0; c.t = now; if (!c.rt) c.rt = {}; };
-  const present = (c) => { now += 16; if (c.rt && ++c.idle >= SHED_FRAMES && now - c.t >= HOLD) { c.rt = null; c.idle = 0; } };
-  const once = mk(); capture(once);
-  for (let i = 0; i < 10; i++) present(once);
-  assert.ok(once.rt, "a pending read may still name it: held inside the wall-clock window");
-  now += HOLD;
-  for (let i = 0; i < 10; i++) present(once);
-  assert.equal(once.rt, null, "one-off capture RT shed");
-  const soft = mk();
-  for (let i = 0; i < 3000; i++) { capture(soft); present(soft); }
-  assert.ok(soft.rt, "soft present keeps the RT");
+test("#13513 m3: the real capture shed drops fxaaCaptureRT the same way after a direct-to-canvas capture", () => {
+  const r = postRig({ fixedTargets: false, vp: null, isMobile: false });
+  try {
+    r.post.resize(320, 180);
+    r.present();
+    const cap = r.post.captureTarget();
+    assert.equal(cap.texture.name, "TLXPostFXAACapture", "a direct FXAA present replays into the capture target");
+    const gone = disposed(cap);
+    for (let i = 0; i < r.SHED_FRAMES + 2; i++) r.present();
+    assert.equal(gone.hit, false, "held inside CAP_HOLD_MS");
+    r.clock.now += r.CAP_HOLD_MS;
+    for (let i = 0; i < r.SHED_FRAMES; i++) r.present();
+    assert.equal(gone.hit, true, "disposed after SHED_FRAMES presents past CAP_HOLD_MS");
+    const soft = r.post.captureTarget(), kept = disposed(soft);
+    for (let i = 0; i < 3 * r.SHED_FRAMES; i++) { r.clock.now += r.CAP_HOLD_MS; r.present(); assert.equal(r.post.captureTarget(), soft); }
+    assert.equal(kept.hit, false, "a per-frame requester keeps it");
+  } finally { r.post.dispose(); }
+});
+
+test("#13513 m2: the real chain sheds the TAA history after SHED_FRAMES presents with TAA off", () => {
+  let upscale = false;
+  const warns = [];
+  const r = postRig({ fixedTargets: false, vp: null, isMobile: false, hdrPeak: 2, traa: true, wantSpatialUpscale: () => upscale, warn: (...a) => warns.push(a.join(" ")) });
+  try {
+    r.post.resize(320, 180);
+    assert.deepEqual(warns, [], "the TRAA controller built");
+    assert.equal(r.post.state().aa.traa, true);
+    for (let i = 0; i < 3; i++) r.present();
+    assert.equal(r.post.state().aa.taa, true, "TAA presented");
+    assert.equal(r.post.state().aa.state.held, true, "the history pair is held while TAA presents");
+    upscale = true;   // spatial upscale claims the final pass: TAA off
+    for (let i = 0; i < r.SHED_FRAMES - 1; i++) r.present();
+    assert.equal(r.post.state().aa.taa, false);
+    assert.equal(r.post.state().aa.state.held, true, "a spell under SHED_FRAMES keeps the pair");
+    r.present();
+    assert.equal(r.post.state().aa.state.held, false, "the SHED_FRAMES-th TAA-off present frees the history");
+    upscale = false; r.present();
+    assert.equal(r.post.state().aa.state.held, true, "the next TAA present re-allocates it");
+  } finally { r.post.dispose(); }
+});
+
+test("#13513 m1: in phys mode cap8 blits the logical rect with B.V set to the cap8RT size, then restores B.V", () => {
+  const r = postRig({ hdrPeak: 2 });
+  try {
+    r.post.resize(422, 194, 844, 390);
+    r.present();
+    const B = r.graph().blit;
+    B.V.size.value.set(7, 9);   // a stale size from an earlier blit
+    r.draws.length = 0;
+    const cap = r.post.ldrTarget();
+    assert.equal(cap.texture.name, "TLXPostCap8");
+    assert.deepEqual([cap.width, cap.height], [422, 194], "sized to the logical rect, not the 844x390 allocation");
+    const pass = r.draws.filter((d) => d.rt === cap);
+    assert.equal(pass.length, 1, "one cap8 pass");
+    assert.equal(pass[0].mat, B.mat);
+    assert.deepEqual(pass[0].V, [cap.width, cap.height], "B.V equals the cap8RT size during the cap8 pass");
+    assert.deepEqual(B.V.size.value.toArray(), [7, 9], "B.V restored after the pass");
+  } finally { r.post.dispose(); }
 });
 
 test("R7: TAA history resize goes through ctx.rtSetSize so rtResizes counts it", () => {

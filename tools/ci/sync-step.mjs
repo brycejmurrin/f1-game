@@ -26,8 +26,9 @@ import { ownerEvents } from "./lib/lease.mjs";
 import { sameOwner, sessionOwner } from "./lib/write-guard.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { trainManifest, TRAIN_PREFIX } from "./merge-train.mjs";
+import { prArg } from "../lib/cli-args.mjs";
 
-const USAGE = "usage: node tools/ci/sync-step.mjs --pr <n> (--adopt | --handback) [--owner <host>:<session id>] [--override-train]\n" +
+const USAGE = "usage: node tools/ci/sync-step.mjs (<n> | --pr <n>) (--adopt | --handback) [--owner <host>:<session id>] [--override-train]\n" +
   "  exit 0 sync due · 1 no sync due (UNOWNED) · 2 usage · 3 read/write failed · 4 HANDBACK · 5 ABOARD an open train (--override-train: orchestrator only)";
 /** sync-step's exit when the PR is a car of an open train. */
 export const ABOARD_EXIT = 5;
@@ -78,6 +79,10 @@ export const leaseLine = (owner, nowMs, landing = false) =>
 export function main(argv, { request = ghApi, log = console.log, env = process.env, now = Date.now,
   setOwner = (n, line) => ghBody(["--pr", String(n), "--set", line], { log }), check = (n) => liveSync(n, { api: request }) } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag is refused.
+  const parsed = prArg(argv, { values: ["--owner"], bools: ["--adopt", "--handback", "--override-train"] });
+  if (parsed.error) { log(`sync-step: ${parsed.error}\n${USAGE}`); return 2; }
+  argv = parsed.argv;
   const at = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null; };
   const n = at("--pr"), adopt = argv.includes("--adopt"), back = argv.includes("--handback");
   const owner = at("--owner") || sessionOwner(env);

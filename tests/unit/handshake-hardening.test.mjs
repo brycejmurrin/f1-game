@@ -41,14 +41,14 @@ test("S5/r11: decodeCode refuses an array, a scalar or a kind-less object in mod
 });
 
 test("S4: a non-numeric build is build_unknown; a numeric string equals the number", () => {
-  assert.equal(H.checkBuild(1695, "1695").ok, true);
-  assert.equal(H.checkBuild(1695, 1695).ok, true);
+  assert.equal(H._test.checkBuild(1695, "1695").ok, true);
+  assert.equal(H._test.checkBuild(1695, 1695).ok, true);
   for (const bad of ["abc", NaN, {}, [], "", "12x"]) {
-    const r = H.checkBuild(1695, bad);
+    const r = H._test.checkBuild(1695, bad);
     assert.equal(r.error, "build_unknown", String(bad));
   }
-  assert.equal(H.checkBuild(1695, 1700).message.includes("newer"), true);
-  assert.equal(H.checkBuild(1695, 1600).message.includes("older"), true);
+  assert.equal(H._test.checkBuild(1695, 1700).message.includes("newer"), true);
+  assert.equal(H._test.checkBuild(1695, 1600).message.includes("older"), true);
 });
 
 function answerFor(o) {
@@ -65,7 +65,7 @@ function fakeTransport(calls) {
 test("S6: an answer with no offer id is wrong_offer; a matching one pairs", async () => {
   const calls = [];
   const t = fakeTransport(calls);
-  const b = await H.localBuild();
+  const b = await H._test.localBuild();
   assert.equal(b, 1700);
   const mk = (o) => H.encodeCode({ k: "answer", b, s: "v=0\r\na=ice-ufrag:abcd\r\n", ...(o === undefined ? {} : { o }) });
   const none = await H.acceptAnswer(t, await mk());
@@ -79,7 +79,7 @@ test("S6: an answer with no offer id is wrong_offer; a matching one pairs", asyn
 });
 
 test("S4.5-3 (#10821): an answer is refused when this side cannot compute its own offer id", async () => {
-  const b = await H.localBuild();
+  const b = await H._test.localBuild();
   const good = H._test.offerId("v=0\r\na=ice-ufrag:abcd\r\n");
   assert.ok(good);
   const mk = (o) => H.encodeCode({ k: "answer", b, s: "v=0\r\na=ice-ufrag:abcd\r\n", o });
@@ -124,7 +124,7 @@ test("#11875 m1: createInvite refuses build_unknown, with no code, when the buil
   assert.equal(r.error, "build_unknown");
   assert.equal(r.code, undefined);
   assert.equal(r.url, undefined);
-  assert.equal(r.message, H.checkBuild(null, 1).message, "the checkBuild wording");
+  assert.equal(r.message, H._test.checkBuild(null, 1).message, "the checkBuild wording");
   assert.equal(fetches, 1);
   assert.deepEqual(calls, [], "no offer is created for an invite that cannot be used");
 });

@@ -199,6 +199,9 @@ const ShareCard = (function () {
     return !env.navigator && nativeSave();
   }
 
-  return Object.freeze({ MAX_BYTES, paint, render, deliver, extension, canShareFiles, download: browserDownload });
+  return Object.freeze({
+    paint, render, deliver, extension, canShareFiles, download: browserDownload,
+    _test: Object.freeze({ MAX_BYTES }),
+  });
 })();
 Object.freeze(ShareCard);

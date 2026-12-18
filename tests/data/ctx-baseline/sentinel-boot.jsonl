@@ -1,0 +1,11 @@
+{"type":"attachment","isSidechain":false,"attachment":{"type":"hook_success","hookEvent":"SessionStart","content":"session-start ok"}}
+{"type":"user","isSidechain":false,"message":{"role":"user","content":"TASK pr-sentinel\nROLE: pr-sentinel\nSTOP AT: 140k"}}
+{"type":"attachment","isSidechain":false,"attachment":{"type":"prompt_snapshot","systemPrompt":["system prompt"],"tools":[{"name":"Bash","description":"run a command"}]}}
+{"type":"assistant","isSidechain":false,"message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":98997,"cache_creation_input_tokens":1000}}}
+{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"skill body"}]}}
+{"type":"assistant","isSidechain":true,"message":{"id":"s1","usage":{"input_tokens":3,"cache_read_input_tokens":188997,"cache_creation_input_tokens":1000}}}
+{"type":"assistant","isSidechain":false,"message":{"id":"m2","usage":{"input_tokens":3,"cache_read_input_tokens":138997,"cache_creation_input_tokens":1000}}}
+{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}
+{"type":"assistant","isSidechain":false,"message":{"id":"m3","usage":{"input_tokens":3,"cache_read_input_tokens":136997,"cache_creation_input_tokens":1000}}}
+{"type":"user","isSidechain":false,"message":{"role":"user","content":"next wake"}}
+{"type":"assistant","isSidechain":false,"message":{"id":"m4","usage":{"input_tokens":3,"cache_read_input_tokens":198997,"cache_creation_input_tokens":1000}}}
