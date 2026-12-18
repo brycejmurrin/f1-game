@@ -876,11 +876,12 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/flake-tally.mjs** | Nightly flake tally — first-try fails and pass-on-retry by spec+title across recent scheduled CI runs. |
 | **ci/gfx-shard.mjs** | Runs one duration-balanced piece of a browser group's spec files (the renderer-macos Metal shards). |
 | **ci/gh-body.mjs** | Edits PR/issue body lines per op (Plan tick/now/append/drop/replace, Hand-off set/lease/head) in one PATCH. |
-| **ci/gh-post.mjs** | Posts an issue/PR comment, a new issue (--new-issue) or one comment per <n>.md file (--each), footer once. |
+| **ci/gh-post.mjs** | Posts an issue/PR comment, new issues (--new-issue, --batch rows) or one comment per <n>.md (--each), footer once. |
 | **ci/github-api.mjs** | The one GitHub REST client: token on curl stdin, 5xx/429 backoff, ETag/304 GETs, JSON bodies; repo constants. |
 | **ci/github-token.mjs** | Resolve a GitHub token for read-only Actions tools: env first, then `gh auth token`. |
 | **ci/inputs-hash.mjs** | Per-job inputs hash for the CI verdict cache (#1712); sha256 of a declared path set + node version. |
 | **ci/issue-labels.mjs** | Issue label audit (no type, two types, no area:*); --add/--remove --issues writes labels per steward labels.md. |
+| **ci/issue-read.mjs** | Prints an issue or PR's title, state, labels, body, newest claim/release line and its last 5 comments (bounded). |
 | **ci/junit-failed.mjs** | Spec files with a failed/errored testcase in `artifacts/test-results-*/junit.xml`, for `select-specs --failed-from`. |
 | **ci/land-stall.mjs** | Land stall watchdog: unmoved, parked, conflicted, red-folded or long-unboarded land PRs; idle train; queued jobs. |
 | **ci/leg-early-exit.mjs** | A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red. |
