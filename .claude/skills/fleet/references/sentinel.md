@@ -41,12 +41,14 @@ green check, a queued or running run, a subscription confirmation, or a `land.ym
 | Event | Line |
 |---|---|
 | red or cancelled run on a head (after HOW 2b) | `RED #<n> <sha8> <job>[,<job>…] <file:line> <cause> base=<red\|green\|?> flake=<y\|n>` (`base=` maps ci-red-triage's `already-red-on-base` → red, `new-on-this-push` → green, `unknown` → ?; `flake=y` only for a test named in `tests/data/flaky-quarantine.json` or green on another attempt of the same head) |
+| a failed or errored commit status on a watched head (the `gate` status REFUSED; `pending` is none), printed by `sentinel-reconcile`, once per head | `RED #<n> · gate · <description>` (the context is the status's own; #13550: ci-watch reads check-runs only, so a refused `gate` read green) |
 | merged or closed | `SENTINEL #<n> merged\|closed — <PR URL>` (+ `merged_at`, any `after-merge:` task) |
 | a PR carrying `needs-orchestrator` (HOW 4b `FORWARD`), once per PR | `SENTINEL #<n> <sha8>: needs-orchestrator — ack within 15 min (orchestrator-ack: <request-id>)` |
 | a `needs-decision` label open over 30 min on any issue or PR (HOW 4b step 4), once per label | `RED #<n> needs-decision open <m>m — <ask comment url>` (retro R9 A3/B4, #13401: asks sat 54–720 min) |
 | a draft whose owner session is dead (HOW 4b), once per head | `SENTINEL #<n> <sha8>: ownerless draft (owner <archived\|failed\|disconnected>) ci=<verdict>` |
 | conflict, review comment or question, a gate pending > 45 min with no Land run | `SENTINEL #<n> <sha8>: <what> — <run id or comment url>` |
 | a `train/` PR whose open run has had no job progress for 45 min (HOW 4b board row, once per head) | `TRAIN-STALL #<n> <sha8>: no progress 45 min — <run id>` (a wake line for the orchestrator: it alone cancels or re-runs, you only name the run) |
+| a `land` PR named by `node tools/ci/land-stall.mjs --exit-zero` (safety-net wake) as `CONFLICT-STALL` (dirty > 2 h), `RED-FOLD` (rode ≥ 2 red trains) or `LAND-AGE` (unboarded > 6 h), once per head | the line as printed (#13612; a wake cue for the orchestrator: it launches the `CONTINUE PR`, you only name it) |
 | a reconcile hands a PR back to a live owner | `SENTINEL #<n> handed to <owner>` |
 | subscribed after the first reconcile, or to an orchestrator's `WATCH` (HOW 4) | `SENTINEL-ON #a #b …` |
 | a subscribe missing or refused | `SENTINEL-BLOCKED <facts>` (the one reply to a `WATCH`) |
@@ -77,7 +79,8 @@ One numbered route, in order; never a hand `for … gh api pulls/<n>` loop (11 o
 
 1. **Watched heads:** `node tools/ci/sentinel-reconcile.mjs --watch-file scratch/sentinel/watch.txt` (add `--force` on
    a WATCH/UNWATCH message or the safety-net wake): one line per watched PR from one pull GET each plus ci-watch's
-   verdict. It stamps `scratch/sentinel/last-reconcile`; within 20 min of the last stamp it prints `skip: last <ISO>`
+   verdict, plus the head's combined commit status (`commits/<sha>/status`, one GET): a `failure`/`error` status
+   prints `RED #<n> · <context> · <description>` under the PR line; send it (§Report lines). It stamps `scratch/sentinel/last-reconcile`; within 20 min of the last stamp it prints `skip: last <ISO>`
    and reads nothing: then stop here (reconciling on every wake took a sentinel to 188k of 300k tokens in 67 min,
    2026-12-08). At start, after a handover and on every safety-net wake, steps 2–4 run whatever step 1 printed:
    they are how the scope is derived (#12309).
@@ -98,6 +101,9 @@ One numbered route, in order; never a hand `for … gh api pulls/<n>` loop (11 o
      `land` PR leased to cursor:/codex:/grok: `true` (#10886), and an owner line of `landing …`, `released …`,
      `none`, `bot:` or empty, or an owner session archived, failed or disconnected; a bare `cloud:session_…` is not
      proof of a live owner (retro #8584 D1).
+   - a `FORWARD` whose ask is `config-ok`: add the PR's config paths to its line from ONE read,
+     `node tools/ci/unowned-check.mjs <n> [<n>…]` (read-only; `config=` lists routine/protected paths), never a
+     hand `pulls/<n>/files` loop.
    - `UNWATCH` (a watched `ownerless: false` row): unsubscribe and send its `SENTINEL #<n> handed to <owner>` line.
    - no act (a null `ownerless`: a draft, a foreign host's draft or non-`land` PR, or an unverified (unlisted)
      owner): leave existing subscriptions and ownership as they are.

@@ -27,7 +27,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
-import { extractPage, normalize, reconcileAttribution, contextRows, cacheBreaks, bashHead, bashShapes, denialsOf, methodOf } from "./session-transcript.mjs";
+import { extractPage, bodyOf } from "./lib/transcript-parse.mjs";
+import { normalize, reconcileAttribution, contextRows, cacheBreaks, bashHead, bashShapes, denialsOf, methodOf } from "./session-transcript.mjs";
 
 // ---- redaction --------------------------------------------------------------------------------------------
 // Order matters: URLs before emails (a URL may hold an @), secrets before the generic long-hex fold.
@@ -51,13 +52,12 @@ export function leaks(text) {
 
 // ---- one session ------------------------------------------------------------------------------------------
 const count = (keys) => { const by = {}; for (const k of keys) by[k] = (by[k] || 0) + 1; return Object.entries(by).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
-const body = (ev, k) => (ev[k] && ev[k].internal_anthropic_catchall) || ev[k] || {};
 const mins = (ms) => Math.round(ms / 6000) / 10;
 
 /** Turn timing from `result` events: each ends a turn at created_at after duration_ms of work. Pure. */
 export function turnTiming(events) {
   const turns = events.filter((ev) => ev.result && Date.parse(ev.created_at || "")).map((ev) => {
-    const b = body(ev, "result");
+    const b = bodyOf(ev, "result");
     const end = Date.parse(ev.created_at);
     return { start: end - (b.duration_ms || 0), end, ms: b.duration_ms || 0, steps: b.num_turns || 0, err: !!b.is_error };
   }).sort((a, b) => a.end - b.end);

@@ -170,6 +170,7 @@ const ThumbDrill = (function () {
     const keys = { left: false, right: false };
     let scorer = null, marks = null, total = 0, raf = 0, left = false, raced = false, marked = false, armedLap = false;
     let flash = null, cardUntil = 0, cueText = "", subText = "";
+    const session = [];   // this launch's lap scores, oldest first
     let loadSeen = performance.now(), starting = false;
     const root = document.createElement("div");
     root.id = "thumb-drill";
@@ -221,7 +222,11 @@ const ThumbDrill = (function () {
       best.lap = Math.max(prevBest, lap.all);
       for (const c of lap.corners) best[c.name] = Math.max(best[c.name] || 0, c.all);
       TT.writeBest(Object.assign(TT.readBest(), { track: best }));
-      head.textContent = `LAP THUMBS ${pct(lap.all)} · ${lap.corners.length}/${marks.length} corners · best ${pct(best.lap)}` + (lap.all > prevBest && prevBest ? " · NEW BEST" : "");
+      // The session: every scored lap of this launch, so a lap reads against the average of the laps before it.
+      session.push(lap.all);
+      const n = session.length, avg = session.reduce((a, v) => a + v, 0) / n;
+      head.textContent = `LAP THUMBS ${pct(lap.all)} · ${lap.corners.length}/${marks.length} corners · best ${pct(best.lap)}`
+        + (lap.all > prevBest && prevBest ? " · NEW BEST" : "") + (n > 1 ? ` · lap ${n}, avg ${pct(avg)}` : "");
       grid.replaceChildren(...lap.corners.map(c => {
         const cell = document.createElement("span");
         cell.textContent = c.name + " " + pct(c.all);
@@ -304,7 +309,7 @@ const ThumbDrill = (function () {
       Log.info("ui", "ThumbDrill closed");
     }
     raf = requestAnimationFrame(tick);
-    return { stop, fail, starting: setStarting, left: wasLeft, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
+    return { stop, fail, starting: setStarting, left: wasLeft, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, laps: session.slice(), marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
   }
 
   const isLive = () => !!live;

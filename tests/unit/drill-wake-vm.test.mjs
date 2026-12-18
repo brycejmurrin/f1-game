@@ -50,6 +50,7 @@ test("one seed, two runs: a centred follow scores the same, bit for bit, and its
   assert.equal(b.value, a.value);
   assert.equal(b.medal, a.medal);
   assert.equal(a.value, ref(0).value, "the ladder's centred run");
+  assert.equal(a.reps, vm.runInContext("WakeDrill.REPS", run.g.ctx, FN), "a run is a set of follows; the best settles");
   assert.equal(a.medal, "bronze");
 });
 
@@ -60,7 +61,8 @@ test("a 2 m offset keeps more grip than centred, takes gold, and the score is th
   const sampleOff = run.g.apex.act.bind(run.g.apex);
   run.g.apex.act = (input, dt, n) => {   // sample what player-forces applied, frame by frame, inside the window
     const out = sampleOff(input, dt, n), p = G.player;
-    if (last != null && p.s >= apex - W.WIN_IN && p.s <= apex + W.WIN_OUT) { sum += PF.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p)) * (G.raceT - last); t += G.raceT - last; }
+    const step = last == null ? 0 : G.raceT - last;   // a rep's rewind steps raceT back: no negative slice
+    if (step > 0 && p.s >= apex - W.WIN_IN && p.s <= apex + W.WIN_OUT) { sum += PF.wakeGripRatio(p, G.vTop(), G.aeroDfMult(p)) * step; t += step; }
     last = G.raceT;
     return out;
   };

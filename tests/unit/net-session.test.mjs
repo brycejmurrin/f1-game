@@ -771,6 +771,66 @@ test("a PONG for a ping we never sent, or with a forged t0, is not a clock sampl
   assert.equal(session.stats().samples, 1, "and a replay of it is not a second sample");
 });
 
+test("sentPings retains many unanswered sync bursts and evicts by age, not an eight-deep cap (#13492 R7)", () => {
+  const { near, far, T0 } = bareFarEnd();
+  const session = NetSession.create({ transport: near, syncPingEveryMs: 100, pingEveryMs: 500 });
+  const pings = [];
+  const realSend = near.send.bind(near);
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) {
+        pings.push({ id: dv.getUint32(1), t0: dv.getFloat64(5) });
+      }
+    }
+    return ok;
+  };
+  const pong = (id, t0, t1) => {
+    const dv = new DataView(new ArrayBuffer(21));
+    dv.setUint8(0, NetSession.PONG); dv.setUint32(1, id >>> 0); dv.setFloat64(5, t0); dv.setFloat64(13, t1);
+    return new Uint8Array(dv.buffer);
+  };
+  let t = T0;
+  for (let i = 0; i < 40; i++) {
+    session.pump(t);
+    far.pump(t);
+    t += 100;
+  }
+  assert.equal(pings.length, 40, "forty unanswered sync cadence pings stay outstanding");
+  const oldest = pings[0];
+  far.send(NetTransport.STATE, pong(oldest.id, oldest.t0, oldest.t0 + 5));
+  session.pump(t);
+  assert.equal(session.synced(), true, "answering the oldest retained ping still yields a clock sample");
+  assert.equal(session.stats().samples, 1);
+
+  const stale = NetSession.create({ transport: near, syncPingEveryMs: 100, pingEveryMs: 500 });
+  const stalePings = [];
+  near.send = (channel, data) => {
+    const ok = realSend(channel, data);
+    if (channel === NetTransport.STATE && data && data.byteLength >= 13) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PING) {
+        stalePings.push({ id: dv.getUint32(1), t0: dv.getFloat64(5) });
+      }
+    }
+    return ok;
+  };
+  let t2 = T0 + 10_000;
+  for (let i = 0; i < 50; i++) {
+    stale.pump(t2);
+    far.pump(t2);
+    t2 += 100;
+  }
+  assert.ok(stalePings.length >= 40, "many pings were sent across a long unsynced span");
+  const expired = stalePings[0];
+  assert.ok(t2 - expired.t0 > 4000, "the first ping is older than MAX_PLAUSIBLE_RTT_MS");
+  far.send(NetTransport.STATE, pong(expired.id, expired.t0, expired.t0 + 5));
+  stale.pump(t2 + 50);
+  assert.equal(stale.synced(), false, "a PONG for an age-evicted ping is not a sample");
+  assert.equal(stale.stats().samples, 0);
+});
+
 // ── round 9: the PONG's hold is not path, and a local close() is "local" ─────
 test("a single low-RTT outlier PONG cannot steal the offset before a step run confirms", () => {
   // clockStepRun exists so one disagreeing sample is not a step. Before the

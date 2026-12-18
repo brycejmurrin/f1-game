@@ -24,12 +24,13 @@
 // runs, and four WGX defects shipped behind a green mock. The image-quality
 // questions stay with test:gfx, which is still the right place for them.
 //
-// WGX IS DELIBERATELY NOT HERE, and that is a gap worth stating rather than
-// papering over. The selected gate runs under Mesa llvmpipe, which exposes no
-// `navigator.gpu` (AGENTS.md §Verification), so WGX cannot boot in the job this
-// spec was written to be selected into. Booting it needs SwiftShader, and
-// pinning that here would cost the budget this file exists to stay inside.
-// WGX's gate remains `.claude/rules/render-wgx.md` plus the macOS census.
+// WEBGPU IS DELIBERATELY NOT HERE. The selected gate runs under Mesa llvmpipe,
+// whose launch exposes no `navigator.gpu` (AGENTS.md §Verification), so the TLX
+// cases below pin `tlxForceGL`. TLX on WebGPU, the shipped default (D-013), boots
+// in its own file, tests/specs/render-boot-webgpu.spec.js, which adds the
+// SwiftShader WebGPU launch pins and a ~31 s soft present: kept out of this file
+// so its budget stays the three cheap boots above. WGX's gate remains
+// `.claude/rules/render-wgx.md` plus the macOS census.
 import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { awaitPresentedFrame, presentedCanvasClip } from "../helpers/presented-canvas.js";
 

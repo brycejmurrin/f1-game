@@ -76,7 +76,17 @@ A PR number (optionally a head sha). Nothing else is needed.
    - a spec the diff plausibly breaks that routing did NOT select (a global
      token, a shared mock, a shared helper): name it, and say it was unrouted;
    - a caller or test the diff leaves inconsistent (renamed id, changed
-     signature, moved DOM id that `index.html` or a spec still names).
+     signature, moved DOM id that `index.html` or a spec still names);
+   - a **sibling site** the fix leaves behind: the same pattern in the other
+     render backends (GLX, TLX, WGX), the other buttons or rows of the same
+     widget, or the other circuits of the roster. Search for it with one Grep or
+     an lsp `references` call. #12785 missed the truematte `pvLit` sibling and
+     #12564 missed the COPY/IMPORT labels, and both came back as follow-up PRs
+     (#13182 O5b). Make it a `nit` whose claim starts `sibling:`, so the owner files
+     it as a follow-up and does not drop it as out of scope;
+   - a fix whose new or changed test would also pass on the base (no line of
+     the test touches the changed behaviour): say which assertion would fail
+     on the base, or that none would (#13128 E4-7).
 5. Budget: about 25 turns of reading; stop when the diff is covered. Never
    run a browser, a Playwright spec, `test-bg` or `verify-change
    --wait`; `APEX_SUBAGENT=1 node --test <one unit file>` under 2 min is fine (same marker as
