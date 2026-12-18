@@ -827,8 +827,23 @@ const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
 // A request may follow the writer's host token on the same line (`DAD: request-id: dad-13164-hook`; R10 E2, #13426:
 // 11 of 13 DAD asks led with `DAD:` and were invisible to this scan). lib/host-token.mjs is the token grammar.
 const REQUEST_COMMENT = /^\s*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request(?:[ -]id)?|nonce)(?:[ \t]*:[ \t]*|[ \t]+)([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
-// Examples are not a legacy unmarked ask, even if they're the sole comment.
-const REQUEST_EXAMPLE = /(?:^|[\s>`])(?:request(?:[ -]id)?|nonce)[ \t]*:|(?:^[ \t>]*|`)(?:request(?:[ -]id)?|nonce)[ \t]+[A-Za-z0-9]/im;
+// A later line may carry the nonce too, but only in the `request-id:` / `nonce:` colon form, at the line's start
+// (#13465: the DAD hand-back on #13171 put `request-id: dad-13171-hook-…` on its LAST line and stayed STALE).
+const REQUEST_LINE = /^[ \t]*(?:(?:DAD:|(?:cursor|codex|grok):\S+)[ \t]+)?(?:request[ -]id|nonce)[ \t]*:[ \t]*([A-Za-z0-9][\w.-]*)(?=[ \t:\r]|$)/im;
+// Examples are not a legacy unmarked ask, even if they're the sole comment: a marker inside a code fence, an inline
+// code span or a `>` quote (#13465: prose outside those is a live line, never an example).
+const REQUEST_EXAMPLE = /(?:request(?:[ -]id)?|nonce)(?:[ \t]*:|[ \t]+[A-Za-z0-9])/i;
+const QUOTED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm;
+/** The nonce a request comment carries, or `example` when its only marker is quoted. Pure. */
+function requestNonce(body) {
+  const first = REQUEST_COMMENT.exec(body)?.[1];
+  if (first) return { nonce: first };
+  const quoted = [];
+  const live = body.replace(QUOTED, (m) => { quoted.push(m); return ""; });
+  const later = REQUEST_LINE.exec(live)?.[1];
+  if (later) return { nonce: later };
+  return { nonce: null, example: quoted.some((q) => REQUEST_EXAMPLE.test(q)) };
+}
 const ACK_COMMENT = /^\s*orchestrator-ack:[ \t]+([A-Za-z0-9][\w.-]*)(?=[ \t:\r\n]|$)/i;
 const ANY_ACK = /^\s*orchestrator-ack:/i;
 
@@ -847,8 +862,8 @@ export function needsOrchRow(item, comments, now = Date.now()) {
   const candidates = list.flatMap((c, index) => {
     const body = String(c.body || "");
     if (ORCH_COMMENT.test(body)) return [];
-    const nonce = REQUEST_COMMENT.exec(body)?.[1] ?? null;
-    if (!nonce && REQUEST_EXAMPLE.test(body)) return [];
+    const { nonce, example } = requestNonce(body);
+    if (example) return [];
     return [{ id: c.id == null ? null : String(c.id), nonce, at: c.created_at, index }];
   });
   const requests = candidates.filter((c) => c.nonce);
