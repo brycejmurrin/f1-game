@@ -16,6 +16,8 @@ interface RaceControlPort {
   readonly raceWeather: GameCtx["raceWeather"];
   /** null means no leader; undefined preserves a present, incomplete harness car. */
   readonly leaderLap: number | null | undefined;
+  /** Race seed for the SC restart draw (#13593). Optional: harnesses omit it. */
+  readonly seed?: () => number;
   readonly readCaution: () => unknown;
   readonly writeCaution: (enabled: boolean) => void;
   readonly networkActive: () => boolean;

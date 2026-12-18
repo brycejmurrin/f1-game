@@ -1,0 +1,239 @@
+/* sc-restart-skill.test.mjs — safety car restart as a skill (#13593).
+ *
+ * Pins the leader pace band, seeded AI restart point, SC-pace cooling and
+ * weave heat for player and AI, unlap ordering and message, cautions opt-in,
+ * and seed reproducibility. Pure VM: RaceControl + TyreModel, no browser.
+ *
+ * Run: node --test tests/unit/sc-restart-skill.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import vm from "node:vm";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+function loadRace() {
+  const ctx = withM4(vm.createContext({
+    Math, JSON, Object, Array, String, Number, isNaN, isFinite, console,
+    DebrisWorld: { active: () => false, hazards: () => null },
+  }));
+  seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), ctx,
+    { filename: absSrc("js/race/race-control.js") });
+  return vm.runInContext("RaceControl", ctx);
+}
+
+function loadTyre() {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/race/weather-arc.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  return vm.runInContext("TyreModel", ctx);
+}
+
+function car(over) {
+  return Object.assign({
+    lap: 3, prog: 0, s: 0, speed: 40, human: false, retired: false, finished: false,
+    steerCommand: 0, _scWeave: 0,
+  }, over);
+}
+
+function field() {
+  const leader = car({ human: true, lap: 3, prog: 3000, s: 3000, steerCommand: 0 });
+  const p2 = car({ lap: 3, prog: 2900, s: 2900 });
+  const lapped = car({ lap: 2, prog: 2800, s: 2800 });
+  const cars = [leader, p2, lapped];
+  return { leader, p2, lapped, cars, ranked: [leader, p2, lapped] };
+}
+
+function makeCtx(over = {}, savedCaution = true) {
+  const saved = new Map();
+  if (savedCaution !== undefined) saved.set("caution", savedCaution);
+  const notes = [];
+  const f = over.field || field();
+  const ctx = Object.assign({
+    state: "race",
+    ranked: f.ranked,
+    cars: f.cars,
+    player: f.leader.human ? f.leader : f.cars.find((c) => c.human) || f.leader,
+    track: { total: 5000 },
+    seed: 7,
+    simSeed: () => ctx.seed,
+    raceT: 10,
+    netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
+    store: {
+      get: (k, d) => (saved.has(k) ? saved.get(k) : d),
+      set: (k, v) => saved.set(k, v),
+    },
+    announce: (text) => { notes.push(text); return true; },
+    notes,
+    field: f,
+  }, over);
+  ctx.simSeed = () => ctx.seed;
+  return ctx;
+}
+
+function flySc(rc) {
+  rc.hold(3, "SAFETY CAR");
+  rc.update(1 / 60);
+}
+
+function cueRestart(rc) {
+  const snap = rc.snapshot();
+  snap.caution.endCued = true;
+  rc.load(snap);
+  rc.update(1 / 60);
+}
+
+const RC = loadRace();
+const SK = RC.scSkill;
+const TY = loadTyre();
+
+test("leader pace band: clamp holds [RESTART_LO, RESTART_HI], player leader cap is the top", () => {
+  RC.create(makeCtx()).reset();
+  assert.equal(SK.clampLeaderPace(0.10), SK.RESTART_LO);
+  assert.equal(SK.clampLeaderPace(0.90), SK.RESTART_HI);
+  assert.equal(SK.clampLeaderPace(0.50), 0.50);
+  assert.ok(SK.RESTART_LO < SK.SC_PACE && SK.SC_PACE < SK.RESTART_HI);
+
+  const ctx = makeCtx();
+  const rc = RC.create(ctx);
+  flySc(rc);
+  cueRestart(rc);
+  assert.equal(RC.scQueueFrac(ctx.field.leader, ctx.cars, 5000, ctx.field.leader, 90), SK.RESTART_HI,
+    "a leading player may run up to the top of the restart band");
+  rc.reset();
+});
+
+test("seeded AI restart: same seed, same punch-it point; another seed differs", () => {
+  const u1 = SK.restartU(11);
+  const u1b = SK.restartU(11);
+  const u2 = SK.restartU(99);
+  assert.equal(u1, u1b);
+  assert.notEqual(u1, u2);
+
+  function aiPaceAt(seed, gone) {
+    const leader = car({ human: false, lap: 3, prog: 1000, s: 1000 });
+    const cars = [leader, car({ lap: 3, prog: 900 })];
+    const ctx = makeCtx({
+      seed, cars, ranked: cars, player: null,
+      field: { leader, cars, ranked: cars },
+    });
+    ctx.player = null;
+    const rc = RC.create(ctx);
+    flySc(rc);
+    cueRestart(rc);
+    leader.prog = 1000 + gone;
+    rc.update(1 / 60);
+    const pace = RC.scQueueFrac(leader, cars, 5000, leader, 90);
+    const u = RC.scSkill.live().restartU;
+    rc.reset();
+    return { pace, u };
+  }
+
+  const a = aiPaceAt(11, 0);
+  const b = aiPaceAt(11, 0);
+  assert.equal(a.pace, b.pace);
+  assert.equal(a.u, SK.restartU(11));
+  const lateA = aiPaceAt(11, 4000);
+  const lateB = aiPaceAt(99, 4000);
+  assert.ok(lateA.pace >= SK.SC_PACE && lateA.pace <= SK.RESTART_HI);
+  assert.ok(lateB.pace >= SK.SC_PACE && lateB.pace <= SK.RESTART_HI);
+  // After 4000 m of a 5000 m lap both draws have punched it or one still holds
+  // SC pace: the pair is allowed to differ, and a repeat of seed 11 matches.
+  assert.equal(aiPaceAt(11, 4000).pace, lateA.pace);
+});
+
+test("tyres cool at SC pace through the existing thermal step", () => {
+  const { tempInto } = TY._t;
+  const hot = 110, bulk = 108, load = 1.1, amb = 30, track = 48, life = 0.74, dt = 1;
+  const race = tempInto([0, 0], hot, bulk, load, 0.95, amb, track, life, 0, dt, 0);
+  const sc = tempInto([0, 0], hot, bulk, load, 0.45, amb, track, life, 0, dt, 0);
+  assert.ok(sc[0] < race[0], `SC pace must cool faster than racing pace (${sc[0].toFixed(2)} vs ${race[0].toFixed(2)})`);
+  assert.ok(sc[0] < hot, "SC pace must drop a hot set");
+});
+
+test("weaving adds modest heat for the player and the AI", () => {
+  const env = {
+    lapsTarget: 10, track: { total: 5000, def: {} }, LAT_MAX: 22,
+    aTop: () => 7, vTop: () => 90, raceWeather: "dry", raceTyreWear: "real",
+  };
+  function run(human, weave) {
+    const s = TY.create(env); s.setLevel("real");
+    const c = { human, speed: 40, consistency: 0.75, accSm: 0, lap: 2, skidIntensity: 0, _scWeave: weave };
+    s.fit(c, { id: "t", code: "M", life: 0.74, off: 0, tread: 0, colour: [1, 1, 1] });
+    c.tyreTs = 95; c.tyreTb = 93;
+    for (let i = 0; i < 30; i++) s.update(c, 1);
+    return c.tyreTs;
+  }
+  const pCool = run(true, 0), pWeave = run(true, 0.8);
+  const aCool = run(false, 0), aWeave = run(false, 0.65);
+  assert.ok(pWeave > pCool, `player weave must add heat (${pWeave.toFixed(2)} vs ${pCool.toFixed(2)})`);
+  assert.ok(aWeave > aCool, `AI weave must add heat (${aWeave.toFixed(2)} vs ${aCool.toFixed(2)})`);
+  assert.ok(pWeave - pCool < 12, "weave heat stays modest");
+});
+
+test("unlap ordering and LAPPED CARS MAY NOW OVERTAKE", () => {
+  const ctx = makeCtx();
+  const rc = RC.create(ctx);
+  flySc(rc);
+  for (let i = 0; i < 9; i++) rc.update(1);
+  assert.ok(ctx.notes.some((m) => m === "LAPPED CARS MAY NOW OVERTAKE"), "the director's unlap call goes out: " + JSON.stringify(ctx.notes));
+  assert.ok(ctx.notes.some((m) => m === "TYRES COOLING, WEAVE"));
+  assert.equal(RC.scSkill.live().unlap, true);
+  const order = SK.unlapOrder(ctx.cars, ctx.field.leader);
+  assert.deepEqual(Array.from(order, (c) => c.prog), [3000, 2900, 2800],
+    "lead-lap cars keep order; the lapped car rejoins at the back");
+  assert.equal(RC.holdCap(ctx.field.lapped, ctx.ranked, null), Infinity, "a lapped car may pass");
+  assert.equal(RC.scQueueFrac(ctx.field.lapped, ctx.cars, 5000, ctx.field.leader, 90), SK.UNLAP_PACE);
+  rc.reset();
+});
+
+test("cautions opt-in: CAUTIONS off raises no restart, unlap, weave or call", () => {
+  const ctx = makeCtx({}, false);
+  const rc = RC.create(ctx);
+  rc.hold(3, "SAFETY CAR");
+  for (let i = 0; i < 12; i++) rc.update(1);
+  assert.equal(rc.level, 3, "a script hold still flies the SC");
+  assert.equal(RC.scSkill.live().on, false);
+  assert.equal(RC.scSkill.live().unlap, false);
+  assert.equal(RC.scSkill.live().restart, false);
+  assert.deepEqual(ctx.notes.filter((m) => /LAPPED CARS|TYRES COOLING/.test(m)), []);
+  assert.equal(ctx.field.lapped._scWeave || 0, 0);
+  assert.equal(RC.scQueueFrac(ctx.field.leader, ctx.cars, 5000, ctx.field.leader, 90), SK.SC_PACE);
+  rc.reset();
+});
+
+test("determinism: two runs with the same seed match restartU, AI pace and unlap order", () => {
+  function once(seed) {
+    const leader = car({ human: false, lap: 4, prog: 1200 });
+    const p2 = car({ lap: 4, prog: 1100 });
+    const lapped = car({ lap: 3, prog: 1000 });
+    const cars = [leader, p2, lapped];
+    const ctx = makeCtx({ seed, cars, ranked: cars, player: null, field: { leader, cars, ranked: cars } });
+    ctx.player = { tyreTs: 90 };
+    const rc = RC.create(ctx);
+    flySc(rc);
+    cueRestart(rc);
+    leader.prog = 2500;
+    rc.update(1 / 60);
+    for (let i = 0; i < 9; i++) rc.update(1);
+    const out = {
+      u: RC.scSkill.live().restartU,
+      pace: RC.scQueueFrac(leader, cars, 5000, leader, 90),
+      order: Array.from(SK.unlapOrder(cars, leader), (c) => c.prog),
+      notes: Array.from(ctx.notes),
+    };
+    rc.reset();
+    return out;
+  }
+  assert.deepEqual(once(42), once(42));
+  assert.notEqual(once(42).u, once(43).u);
+});

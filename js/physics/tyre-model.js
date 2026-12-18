@@ -417,6 +417,9 @@ const TyreModel = (function () {
   // at all. At 1.5 a flat-out lap equilibrated at 144 C against a 100 C
   // optimum — measured, and the reason both this and HEAT_K came down.
   const HEAT_K = 7.8, HEAT_ROLL = 1.0, HEAT_SLIP = 0.55;
+  // Safety-car weave (#13593): modest extra slip heat. Race control stamps
+  // c._scWeave (0..1) under the SC; 0 leaves the thermal step bit-identical.
+  const WEAVE_SLIDE = 0.35;
   const COOL_V = 0.8;
   // Fraction of the thermal sink that is the asphalt (rest is air). oxiphysics
   // cools toward one ambient; we blend air + track so a hot dry surface holds
@@ -978,7 +981,8 @@ const TyreModel = (function () {
       // asymmetry the load model documents). An AI car still heats, cools and
       // blisters; it just never grains, and the field is scored on one curve
       // either way because blistering is the bulk-temperature failure.
-      const slide = c.human ? (c.skidIntensity || 0) : 0;
+      const weave = (typeof c._scWeave === "number" && c._scWeave > 0) ? Math.min(1, c._scWeave) : 0;
+      const slide = (c.human ? (c.skidIntensity || 0) : 0) + WEAVE_SLIDE * weave;
       const tread = c.tyre.tread, t = tempInto(_tT, c.tyreTs, c.tyreTb, load, vFrac, amb, trk, c.tyre.life, slide, dt, tread);
       c.tyreTs = t[0]; c.tyreTb = t[1];
       c.tyreGrain = grainStep(c.tyreGrain, c.tyreTs, c.tyre.life, slide, dt, tread);
