@@ -119,5 +119,5 @@ const GarageCrewMotion = (function () {
       part(rig, gfx, "fore", ax, ey, ez, hy - ey, hz - ez, ARM, opts);
     }
   }
-  return Object.freeze({ create, free, draw, sample, joint, sampleCount: KEYS.length });
+  return Object.freeze({ create, free, draw, sample, sampleCount: KEYS.length });
 })();

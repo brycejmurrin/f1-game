@@ -1168,14 +1168,13 @@ test('exterior cancellation after upload frees partial handles and never publish
   assert.equal(h.ext.ready(),false);
 });
 
-test('exterior failures require explicit bounded retries and unsupported bays stay optional', async () => {
+test('exterior failures stay failed on repeat request until the geometry key changes', async () => {
   let loads=0;
   const h=exteriorHarness({load:async()=>{loads++; throw new Error('offline');}}), s=h.selection();
   assert.equal(await h.ext.request(s),false); assert.equal(h.ext.state().status,'failed');
   for(let i=0;i<5;i++) assert.equal(await h.ext.request(s),false);
-  assert.equal(await h.ext.retry(s),false); assert.equal(loads,1,'backoff prevents immediate retries');
-  h.advance(1001); assert.equal(await h.ext.retry(s),false); assert.equal(loads,2);
-  h.advance(1001); assert.equal(await h.ext.retry(s),false); assert.equal(loads,2,'two attempts maximum for selected geometry');
+  assert.equal(loads,1,'a failed geometry key does not reload on repeat request');
+  assert.equal(await h.ext.request(h.selection('b')),false); assert.equal(loads,2,'a new geometry key may try again');
   const missing=exteriorHarness({geometry:()=>({supported:false,reason:'no real bay'})});
   assert.equal(await missing.ext.request(missing.selection()),false);
   assert.equal(missing.ext.state().status,'unsupported'); assert.equal(missing.uploads.length,0);
