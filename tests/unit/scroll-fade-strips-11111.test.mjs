@@ -18,6 +18,7 @@ const STRIPS = [
   '[data-career-part="nav"]',
   '#trackdesigner [data-role="mode-bar"] > .td-chips',
   '.cs-liv-editor [role="tablist"]',
+  "#htp-contents", "#cg-contents", "#ch-contents",   // #13409
 ];
 
 /** Flat rule list of a stylesheet: [{ prelude, decls: {prop: value} }].
@@ -67,9 +68,14 @@ test("a [data-sf-strip] gets a wider sideways fade and no vertical axis", () => 
   const px = (v) => Number.parseFloat(v);
   const row = px(decl(list, ".sf-b", "--sfade-b"));
   assert.equal(row, 36, "the row fade stays 36px (pixel baselines read it)");
+  // #13409: the strip fade is --sfade-strip, max(48px floor, 1.25 chips), so
+  // it stays a chip wide inside the UI-scale zoom; the floor is what we read.
+  const strip = decl(list, "[data-sf-strip]", "--sfade-strip");
+  assert.ok(strip.includes("var(--chip-h"), `strip fade scales with the chip: ${strip}`);
+  const floor = px(strip.slice("max(".length));
   for (const edge of ["l", "r"]) {
-    const w = px(decl(list, `[data-sf-strip].sf-${edge}`, `--sfade-${edge}`));
-    assert.ok(w > row, `strip --sfade-${edge} (${w}px) is wider than the ${row}px row fade`);
+    assert.equal(decl(list, `[data-sf-strip].sf-${edge}`, `--sfade-${edge}`), "var(--sfade-strip)");
+    assert.ok(floor > row, `strip --sfade-${edge} floor (${floor}px) is wider than the ${row}px row fade`);
   }
   // overflow-x: auto alone computes overflow-y to auto; ScrollFade would then
   // paint a vertical thumb and sf-t/sf-b on a sub-pixel chip overflow.
