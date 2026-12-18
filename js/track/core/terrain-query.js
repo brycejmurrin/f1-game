@@ -39,7 +39,7 @@ const TrackTerrainQuery = (function () {
     if (!g || !g.pos || !g.idx) return null;
     if (track._terrGrid && track._terrGrid.geo === g) return track._terrGrid;
     const key = track._buildMemoKey;
-    if (key) {
+    if (key && track._buildMemoCache) {
       const hit = _gridMemo.findIndex((m) => m.key === key);
       if (hit >= 0) {
         const row = _gridMemo.splice(hit, 1)[0];

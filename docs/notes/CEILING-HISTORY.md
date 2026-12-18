@@ -2,8 +2,8 @@
 
 ## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
 
-`js/track/tracks.js lines` 570 → **579** (+9). Deliberate raise past the absorb: `buildMemoKey` and `_buildMemoKey` wiring for cross-build CPU-table reuse (#13674).
-`(tree) eagerCodeBytes` 4137326 → **4137663** (+337). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
+`js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
+`(tree) eagerCodeBytes` 4137326 → **4137892** (+566). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
 Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
 
 ## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575

@@ -540,7 +540,8 @@ const TrackHiddenFaces = (function () {
     stats.trisBefore = stats.trisAfter = T;
     if (!T || !nrm || nrm.length !== pos.length) return stats;
     const memoKey = opts && opts.buildMemoKey;
-    if (memoKey) {
+    const memoCache = opts && opts.buildMemoCache;
+    if (memoKey && memoCache) {
       const hit = _stripMemo.findIndex((m) => m.key === memoKey && m.tris === T);
       if (hit >= 0) {
         const row = _stripMemo.splice(hit, 1)[0];
