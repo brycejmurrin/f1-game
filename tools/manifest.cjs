@@ -440,6 +440,7 @@ const FULL = [
   "js/ui/photo-studio.js",      // PhotoStudio stub; body is LAZY_UI_PRESETS (#4978 row 5)
   "js/ui/experience.js",
   "js/ui/share-code.js", // ShareCode: APXS/APXL/APXD envelopes + #share= (player-a11y slice 4)
+  "js/social/paddock.js", // Paddock (+ Paddock.Ui): no-login mini-league (#13585)
   "js/ui/title-menu.js",
   "js/ui/deep-link.js",  // DeepLink: manifest shortcut ?go= doors, clicked once the title is live
   "js/ui/title-flow.js", // TitleFlow: main-menu race, season, career and ghost entry
@@ -485,7 +486,7 @@ const CSS = [
   "css/career.css",
   "css/data.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css", "css/career-experience.css",
-  "css/garage-experience.css", "css/photo-studio.css", "css/experience.css",
+  "css/garage-experience.css", "css/photo-studio.css", "css/experience.css", "css/paddock.css",
   "css/editor.css",         // the TRACK DESIGNER screen (td-*); deferred like data.css
   "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
 ];
@@ -509,7 +510,7 @@ const CSS_DEFERRED = [
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
   "css/career-experience.css", "css/garage-experience.css",
-  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
+  "css/photo-studio.css", "css/experience.css", "css/paddock.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
   "css/dialogs.css", "css/settings.css", "css/settings-controls.css",
   "css/dialog-platform.css", "css/save-health.css", "css/select.css", "css/race-setup.css",
 ];
@@ -2476,6 +2477,7 @@ const FULL_TIERS = {
     "js/ui/photo-studio.js": "menu",
     "js/ui/experience.js": "menu",
     "js/ui/share-code.js": "menu",
+    "js/social/paddock.js": "menu",
     "js/ui/title-menu.js": "menu",
     "js/ui/deep-link.js": "menu",
     "js/ui/title-flow.js": "menu",

@@ -815,6 +815,29 @@ function buildTTResults() {
       };
       els.resultsTable.appendChild(codeBtn);
     }
+    if (!daily?.weekly && !daily?.evening && typeof Paddock !== "undefined" && G.paddock?.activeLeague) {
+      const league = G.paddock.activeLeague();
+      if (league) {
+        const padBtn = document.createElement("button");
+        padBtn.type = "button";
+        padBtn.className = "sel-chip";
+        padBtn.id = "res-paddock-post";
+        padBtn.textContent = "POST TO PADDOCK";
+        padBtn.onclick = () => {
+          const built = G.paddock.buildDailyResult(G, Ghost.snapshot());
+          if (!built.ok) { padBtn.textContent = built.reason === "no-lap" ? "NO LAP YET" : "UNAVAILABLE"; return; }
+          ApexClipboard.write(built.code).then((ok) => {
+            padBtn.textContent = ok ? "COPIED" : built.code;
+          }, () => { padBtn.textContent = built.code; });
+        };
+        els.resultsTable.appendChild(padBtn);
+        const nudge = G.paddock.postedTodayNudge(league, daily.day);
+        const padNote = document.createElement("p");
+        padNote.className = "res-row";
+        padNote.textContent = nudge.label + " · paste codes or use invite links to sync tables (honour system)";
+        els.resultsTable.appendChild(padNote);
+      }
+    }
   }
 
   // Portable PB export. The guest slot is deliberately not exported here:

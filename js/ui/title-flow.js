@@ -102,7 +102,7 @@ async function consumeGhostHash() {
     if (titleIsLive(top)) return true;
     Log.info("game", "ghost link deferred: title not live");
     // One-shot; a re-defer re-arms it on whatever layer is then on top.
-    if (typeof MutationObserver === "function" && /(?:^#|&)(?:ghost|share)=/.test(location.hash) && !els.overlay._apexLinkWatch) {
+    if (typeof MutationObserver === "function" && /(?:^#|&)(?:ghost|share|paddock)=/.test(location.hash) && !els.overlay._apexLinkWatch) {
       const watch = els.overlay._apexLinkWatch = new MutationObserver(() => {
         watch.disconnect(); els.overlay._apexLinkWatch = null; setTimeout(consumeGhostHash, 0);
       });
@@ -152,9 +152,24 @@ async function consumeGhostHash() {
       },
     });
   }
+  if (typeof Paddock !== "undefined" && titleLive()) {
+    const paddock = G.paddock || Paddock.create(G.store);
+    await paddock.consumeHash({
+      valid: titleLive,
+      onLink: (link) => {
+        Paddock.Ui.open(G);
+        return { ok: true, kind: "link", staged: link };
+      },
+      notify: (result) => {
+        if (result && result.ok) G.announce("Paddock updated — open PADDOCK for standings.", 3, "info");
+        else if (result && result.reason === "needs-display-name") Paddock.Ui.open(G);
+      },
+    });
+  }
   return shared;
 }
 consumeGhostHash();
+if ($("mb-paddock")) $("mb-paddock").onclick = () => { if (G.soundOn) GameAudio.uiSelect(); Paddock.Ui.open(G); };
 DeepLink.create(G);   // installed-icon shortcuts: ?go=race|daily|nextgp|garage
 window.addEventListener("hashchange", consumeGhostHash);
 // HTP section links write #htp-*; CLOSE (and Esc via data-esc-close) must drop

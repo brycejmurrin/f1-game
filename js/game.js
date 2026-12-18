@@ -3419,6 +3419,7 @@ const G = {
   referencePole: (kind) => quali.referencePole(kind),
   redFlagRestart,
   get daily() { return daily; },
+  get paddock() { return paddock; },
   holdCaution: (level, cause) => raceCtl.hold(level, cause),   // a scripted flag (js/race/real-race.js); 0 releases it
   resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); },   // the sim-state registrant: SimState.clear (#7931 m2)
   paceRef: () => paceRef(),   // SimState "pace" (#6860)
@@ -3491,6 +3492,7 @@ const coach = DrivingCoach.create(G);     // FULL — UiExperience captures this
 setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
 const daily = DailyChallenge.create(G, { ttDistance: TT_LAPS });   // the day's time-trial plan (js/race/daily-challenge.js)
+const paddock = typeof Paddock !== "undefined" ? Paddock.create(G.store) : null;   // friend mini-league (#13585)
 const realRace = RealRace.create(G, { photoState });      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
 function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady

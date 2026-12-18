@@ -1,5 +1,18 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/paddock-mini-league-13585): feat(social): Paddock mini-league via links (#13585)
+
+`js/game.js codeLines` 5618 → **5620** (+2). Deliberate raise past the absorb: `G.paddock` getter on the façade.
+`js/game.js gMembers` 254 → **255** (+1). Deliberate raise past the absorb: same façade member.
+`js/game.js lines` 9745 → **9747** (+2). Deliberate raise past the absorb: `paddock` instance beside `daily`.
+`tools/ci/pick-tests.mjs blanketOnlyRoutes` 2 → **3** (+1). Deliberate raise past the absorb: `tools/manifest.cjs` change widens tooling-fast to the full suite.
+`(tree) eagerCodeBytes` 4130527 → **4147514** (+16987). Deliberate raise past the absorb: eager `js/social/paddock.js` (logic + dialog UI) plus title/results wiring.
+`(tree) eagerScripts` 297 → **298** (+1). Deliberate raise past the absorb: paddock module on the boot wall.
+`(tree) gWrites` 293 → **295** (+2). Deliberate raise past the absorb: results/title paddock UI writes.
+`(tree) shellNodes` 2356 → **2361** (+5). Deliberate raise past the absorb: PADDOCK title door and paddock CSS/JS tags.
+`(tree) typeofGuards` 2318 → **2324** (+6). Deliberate raise past the absorb: guarded `Paddock` / `Paddock.Ui` reads.
+Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+
 ## 2026-12-18 — PR #13348 (claude/fleet-intake-on-request-13312): sync merge of the deploy tip 2020cd57
 
 `(tree) eagerCodeBytes` 4123578 → **4123604** (+26). Merge-only: the tip merge brought the tree to 4123604, so this branch's own
