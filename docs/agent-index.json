@@ -1892,6 +1892,7 @@
         "tests/unit/career-seat-rollover.test.mjs",
         "tests/unit/career-settle.test.mjs",
         "tests/unit/career-setup-file.test.mjs",
+        "tests/unit/career-silly-season.test.mjs",
         "tests/unit/career-sponsor-seed.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
         "tests/unit/career-used-count.test.mjs",
@@ -5108,6 +5109,11 @@
       "path": "js/race/start-lights.js",
       "global": "StartLights",
       "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/stewards-report.js",
+      "global": "StewardsReport",
+      "roster": "LAZY_RESULTS_SHEET"
     },
     {
       "path": "js/race/stopped-cars.js",

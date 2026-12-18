@@ -130,6 +130,7 @@
     "motionBlur": 5,
     "speedLines": 5,
     "cockpitHalo": "fairing",
+    "cockpitPillar": "centre",
     "cockpitWheelFinish": "carbon",
     "cockpitBodyFinish": "livery",
     "cockpitHaloFinish": "livery",

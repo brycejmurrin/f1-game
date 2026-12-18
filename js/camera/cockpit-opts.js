@@ -22,7 +22,9 @@ const LEAD_MAX = 1;
 //             distance from the eye (the cockpit near plane is 0.09 m, #12203).
 //   INTERIOR  the trim car-mesh.js builds inside the tub (getCockpitCabin).
 //   HALO      OFF / SLIM / STANDARD / THICK / FAIRED: the hoop's tube (car3d.js, halo size).
+//   PILLAR    the hoop's front post, orthogonal to HALO: SINGLE (default), the pre-#12966 centre stem, or V (two legs, off the x = 0 ray) (#13656).
 const CHOICES = {
+  pillar:   { key: "apex26.cockpitPillar", url: "ckpillar", values: ["centre", "v"], labels: { centre: "SINGLE", v: "V" } },
   helmetEye: { key: "apex26.helmetEye", url: "helmeteye", values: ["standard", "tucked", "upright", "forward", "back", "high", "low"],
               labels: { standard: "STANDARD", tucked: "TUCKED", upright: "UPRIGHT", forward: "FORWARD", back: "BACK", high: "HIGH", low: "LOW" } },
   helmetMount: { key: "apex26.helmetMount", url: "helmetmount", values: ["center", "left", "right"],
@@ -247,6 +249,8 @@ function body() { return choice("body"); }
 function setBody(v) { return setChoice("body", v); }
 function seat() { return choice("seat"); }
 function setSeat(v) { return setChoice("seat", v); }
+function pillar() { return choice("pillar"); }
+function setPillar(v) { return setChoice("pillar", v); }
 function interior() { return choice("interior"); }
 function setInterior(v) { return setChoice("interior", v); }
 function visor() { return choice("visor"); }
@@ -535,7 +539,9 @@ function initUI() {
   row("pm-ckseat", "SEAT", C.seat.values, C.seat.labels,
     "Where you sit in the car. The wheel moves with the seat.", seat, setSeat);
   row("pm-halo", "HALO", HALO_VALUES, HALO_LABELS,
-    "The halo over the cockpit. FAIRED is the carbon roof. BLADE, TITANIUM and SPINE are extra hoop finishes; the centre pillar is a V so it stays off the middle of the screen.", haloSetting, setHalo);
+    "The halo over the cockpit. FAIRED is the carbon roof. BLADE, TITANIUM and SPINE are extra hoop finishes; HALO PILLAR picks the front post.", haloSetting, setHalo);
+  row("pm-ckpillar", "HALO PILLAR", C.pillar.values, C.pillar.labels,
+    "The halo's front post on every hoop. SINGLE is the real car's one centre post; V splits it into two legs that keep the middle of the screen clear.", pillar, setPillar);
   row("pm-ckint", "INTERIOR", C.interior.values, C.interior.labels,
     "The cockpit trim: carbon, team padding, suede, ribbed pads, or a 1960s cockpit with an aeroscreen and round gauges.", interior, setInterior);
 
@@ -557,7 +563,7 @@ if (typeof document !== "undefined") {
 
 return {
   KEY_LEAD, LEAD_DEFAULT, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES, HALO_LABELS,
-  preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
+  preset, setPreset, halo, haloSize, setHalo, pillar, setPillar, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
   helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
