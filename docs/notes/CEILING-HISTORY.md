@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #<n> (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
+## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
 `css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).
 `css/hud.css lines` 2669 → **2690** (+21). Deliberate raise past the absorb: same HUD stylesheet growth.
