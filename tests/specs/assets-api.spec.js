@@ -145,21 +145,22 @@ test("the game still renders with the baked materials fully on", async ({ page }
     window.__apex.matTex(1);
     await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     const st = window.__apex.assets();
+    // present() drains getError only for the first DRAIN_PRESENTS frames, so
+    // gpuErrors() stays 0 when this later frame errors. Drain after it presents.
+    const gl = {
+      reader: typeof GLX !== "undefined" && typeof GLX.drainGpuErrors === "function",
+      errs: typeof GLX !== "undefined" && typeof GLX.drainGpuErrors === "function" ? GLX.drainGpuErrors() : null,
+      first: typeof GLX !== "undefined" && GLX.backendState ? (GLX.backendState().gpuFirstError || null) : null,
+    };
     window.__apex.matTex(0);
-    return st;
+    return { st, gl };
   });
-  expect(r.uploaded).toBe(true);
+  expect(r.st.uploaded).toBe(true);
   // No GL error tripped the renderer into its failure path.
-  // Read through the live backend's own counter (GLX.gpuErrors, glx.js). The
-  // old window.__apexGlErrors was defined nowhere, so this was always 0
-  // (review R3-02); assert the reader exists so "nobody asked" cannot read as 0.
-  const gl = await page.evaluate(() => ({
-    reader: typeof GLX !== "undefined" && typeof GLX.gpuErrors === "function",
-    errs: typeof GLX !== "undefined" && typeof GLX.gpuErrors === "function" ? GLX.gpuErrors() : null,
-    first: typeof GLX !== "undefined" && GLX.backendState ? (GLX.backendState().gpuFirstError || null) : null,
-  }));
-  expect(gl.reader, "GLX.gpuErrors must exist or the check below is vacuous").toBe(true);
-  expect(gl.errs, `first GL error: ${JSON.stringify(gl.first)}`).toBe(0);
+  // drainGpuErrors() (glx.js) reads the sticky flag the present drain skipped.
+  // Assert the reader exists so "nobody asked" cannot read as 0.
+  expect(r.gl.reader, "GLX.drainGpuErrors must exist or the check below is vacuous").toBe(true);
+  expect(r.gl.errs, `first GL error: ${JSON.stringify(r.gl.first)}`).toBe(0);
 });
 
 test("credits cover every baked asset", async ({ page }) => {

@@ -94,7 +94,7 @@ top-down and stops at the first row the counts refuse; the status page prints th
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
-**No launch approval** (D-088, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
+**No launch approval** (D-089, #13183 C5: five launch AskUserQuestions in 48 h that this list already decided): at
 `admit ≥ 1` launch without asking. AskUserQuestion only for an `admit 0` override (row 3), a model tier above
 inherited, or more than 5 sessions in one wave.
 
@@ -200,6 +200,9 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   `deploy:red` claim); launch a fixer only if none exists. ONE Board (#1780) comment `tip-red:` (sha, test, fixing PR)
   sent to every live worker; at the fix, one `tip-green:`. Other markers: `hold-all:` (no host pushes or re-runs)
   until `hold-lifted:`; the newest of a pair stands (`brief.mjs render` prints `TIP: paused`).
+  The CI freeze is automatic (#13305): while `deploy:red` is open, ci.yml's `ci-freeze` job pauses every draft run but
+  the fixer's, `priority`, revert and train runs (pr-board `paused`), and `ci-resume.yml` re-runs them at tip-green;
+  the fleet-wide switch is [`ci-run-acts.md`](ci-run-acts.md) §Pause.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run; your
   own run acts, logged: [`ci-run-acts.md`](ci-run-acts.md).
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the

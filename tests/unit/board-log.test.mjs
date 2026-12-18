@@ -2,7 +2,7 @@
 // writes nothing. No network: `api` is a stub client holding the #1780 comments.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow } from "../../tools/ci/board-log.mjs";
+import { main, parseArgs, launchRow, appendToBlock, liveBlock, readbackHasRow, fetchBoard } from "../../tools/ci/board-log.mjs";
 import { parseOrchestratorBlocks } from "../../tools/ci/lib/roles.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -147,4 +147,96 @@ test("a PATCH whose readback body GitHub normalised still reports appended (#128
   const code = main(ARGS, { api, log: (l) => out.push(l) });
   assert.equal(code, 0, out.join("\n"));
   assert.equal(out.at(-1), "= board-log appended — #10556 inherited — CI tooling (session_01NEW) (comment 100)");
+});
+
+// #13084: a paginated stub that honours per_page/page like GitHub; `onPage(p)` runs before a page is served.
+const paged = (bodies, onPage = () => {}) => {
+  const comments = bodies.map((body, i) => ({ id: 100 + i, body }));
+  const calls = [];
+  const api = (p, o = {}) => {
+    calls.push([o.method || "GET", p]);
+    if (p === "issues/1780") return { json: { comments: comments.length } };
+    const pm = /^issues\/1780\/comments\?per_page=(\d+)&page=(\d+)$/.exec(p);
+    if (pm) {
+      const [per, page] = [Number(pm[1]), Number(pm[2])];
+      onPage(page, comments);
+      return { json: comments.slice((page - 1) * per, page * per).map((c) => ({ ...c })) };
+    }
+    const m = /^issues\/comments\/(\d+)$/.exec(p);
+    const c = m && comments.find((x) => x.id === Number(m[1]));
+    if (!c) return { error: "HTTP 404" };
+    if (o.method === "PATCH") { c.body = o.body.body; return { json: { ...c } }; }
+    return { json: { ...c } };
+  };
+  return { api, calls, comments, patches: () => calls.filter(([m]) => m === "PATCH"), pageReads: () => calls.filter(([, p]) => p.includes("comments?")).map(([, p]) => Number(p.split("page=").pop())) };
+};
+const filler = (n) => Array.from({ length: n }, (_, i) => `chatter ${i}`);
+
+test("m1: a comment posted mid-read on a page boundary is read, not skipped or fatal (#13084)", () => {
+  // 200 comments: the count names 2 pages; one more lands before page 2 is served, so page 2 is full and page 3 holds it.
+  const late = block("session_01LATE", "2026-12-17T20:00:00Z");
+  let grown = false;
+  const s = paged([...filler(150), block("session_01B", "2026-12-10T18:00:00Z"), ...filler(49)], (page, cs) => {
+    if (page === 2 && !grown) { grown = true; cs.push({ id: 100 + cs.length, body: late }); }
+  });
+  const r = fetchBoard({ api: s.api });
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.comments.at(-1).body, late, "the mid-read comment is in the read");
+  assert.equal(liveBlock(r.comments).block.session, "session_01LATE");
+  const run2 = paged([...filler(199), block("session_01B", "2026-12-10T18:00:00Z")]);
+  const g = run2.api;
+  let added = false;
+  run2.api = (p, o) => { if (!added && p.includes("page=2")) { added = true; run2.comments.push({ id: 999, body: "posted mid-read" }); } return g(p, o); };
+  const out = [];
+  assert.equal(main(ARGS, { api: run2.api, log: (l) => out.push(l) }), 0, out.join("\n"));
+  assert.equal(run2.patches().length, 1);
+});
+
+test("m2: a Board past 2000 comments still finds the newest block, reading only its tail (#13084)", () => {
+  const s = paged([block("session_01OLD", "2026-12-01T00:00:00Z"), ...filler(2098), block("session_01NOW", "2026-12-17T18:00:00Z"), "trailing chatter"]);
+  assert.equal(s.comments.length, 2101);
+  const out = [];
+  assert.equal(main(ARGS, { api: s.api, log: (l) => out.push(l) }), 0, out.join("\n"));
+  assert.deepEqual(s.patches(), [["PATCH", `issues/comments/${100 + 2099}`]]);
+  assert.match(modelsLine(s.comments[2099].body), /#10556 inherited — CI tooling \(session_01NEW\)$/);
+  assert.deepEqual(s.pageReads(), [22, 21], "two pages read, not 22");
+  // The block two pages back: the read walks back until it holds one.
+  const back = paged([...filler(1900), block("session_01BACK", "2026-12-17T18:00:00Z"), ...filler(200)]);
+  const r = fetchBoard({ api: back.api });
+  assert.equal(r.partial, true);
+  assert.equal(liveBlock(r.comments).block.session, "session_01BACK");
+  assert.deepEqual(back.pageReads(), [22, 21, 20]);
+  // No block at all: the whole Board is read (no page cap) and the count must be met.
+  const none = paged(filler(2101));
+  const all = fetchBoard({ api: none.api });
+  assert.equal(all.comments.length, 2101);
+  assert.equal(all.partial, false);
+});
+
+test("fetchBoard refusals: a short full read, an unordered page, endless growth (#13084)", () => {
+  const short = paged(filler(150));
+  const sa = short.api;
+  short.api = (p, o) => (p === "issues/1780" ? { json: { comments: 160 } } : sa(p, o));
+  assert.equal(fetchBoard({ api: short.api }).error, "incomplete Board read (150 of 160)");
+  const dup = paged(filler(150));
+  const da = dup.api;
+  dup.api = (p, o) => { const r = da(p, o); if (p.endsWith("page=1")) r.json.push({ ...r.json[0] }); return r; };
+  assert.match(fetchBoard({ api: dup.api }).error, /unordered Board comment/);
+  const full = (p) => (p === "issues/1780" ? { json: { comments: 100 } } : { json: Array.from({ length: 100 }, (_, i) => ({ id: Number(p.split("page=").pop()) * 1000 + i, body: "x" })) });
+  assert.match(fetchBoard({ api: full }).error, /grew past 5 pages/);
+});
+
+test("m3: a CRLF Board comment round-trips with only the models: line changed (#13084)", () => {
+  const crlf = block("session_01B", "2026-12-10T18:00:00Z", "models: #10552 inherited — CI tooling (session_01Y)").replace(/\n/g, "\r\n");
+  const s = paged([crlf]);
+  const out = [];
+  assert.equal(main(ARGS, { api: s.api, log: (l) => out.push(l) }), 0, out.join("\n"));
+  const after = s.comments[0].body;
+  const want = crlf.replace("(session_01Y)", "(session_01Y); #10556 inherited — CI tooling (session_01NEW)");
+  assert.equal(after, want, "CRLF kept everywhere, one line changed");
+  assert.equal(after.split("\r\n").length, crlf.split("\r\n").length);
+  // A second run sees the row and writes nothing.
+  assert.equal(main(ARGS, { api: s.api, log: (l) => out.push(l) }), 0);
+  assert.equal(s.patches().length, 1);
+  assert.equal(out.at(-1).split(" — ")[0], "= board-log unchanged");
 });

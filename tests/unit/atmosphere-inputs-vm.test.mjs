@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const WEATHERS = ["dry", "wet", "rain", "storm", "fog", "overcast"];
 const TODS = ["day", "default", "night"];
@@ -26,10 +27,12 @@ function boot() {
     vm.runInContext(read(f), sandbox, { filename: absSrc(f) });
   vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
   vm.runInContext(read("js/lighting/profiles.js"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
-  const G = {
+  const G = fakeG({
+    // slots the module writes later: declared on GameCtx, so the closed fake takes them
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     store: { get: (_k, d) => d, set() {} },
-    satAdjust: (c) => c, isRaining: () => false, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
     isFloodActiveSession: () => false, _nightAmbientBand() {},
     applyLightTune: (f, o) => ltStore.apply(f, o),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
@@ -38,7 +41,7 @@ function boot() {
     track: { def: { id: "spa", night: false, palette: { sunDir: [0.4, 0.7, 0.3], sunColor: [1, 0.95, 0.9], sun: [1, 0.95, 0.9],
       ambientSky: [0.26, 0.33, 0.50], ambientGround: [0.24, 0.19, 0.12], zenith: [0.1, 0.3, 0.8], horizon: [0.7, 0.8, 0.9],
       fog: [0.66, 0.74, 0.88], fogDensity: 0.0012, cloud: 0.4 } } },
-  };
+  });
   const ltStore = vm.runInContext("LightStore", sandbox).create(G);
   const atmo = vm.runInContext("Atmosphere", sandbox).create(G);
   return { G, atmo };
