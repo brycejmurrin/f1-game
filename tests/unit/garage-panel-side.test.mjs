@@ -465,3 +465,39 @@ test("only the AUTO turntable is held inside: presets, zoom, lenses, Home and ar
   // Arrivals overwrite the eye after the clamp, so they are untouched by construction.
   assert.ok(SRC.indexOf("_spEffDist *= keepInsideDoor(") < SRC.indexOf("eye[0] = arriving.eye[0]"));
 });
+
+// #13408: the parts tabs frame HERO (ENGINE, ERS, FUEL) or SIDE (FLOOR, BRAKES, TYRES,
+// WHEELS); the BUDGET board must land in the canvas LEFT of the docked sheet in both.
+// The panel rects are the live #cs-inner rects measured at each window (2026-12-18).
+test("#13408: HERO and SIDE put the BUDGET board left of the docked sheet, phone and desktop", () => {
+  const dctx = vm.createContext({ GaragePrims: { HALF_W: 5.4, Z_BACK: -6.4, Z_DOOR: 6.4, scale() {}, rgb() {}, css() {} } });
+  vm.runInContext(read("js/garage/scene-dress.js"), dctx, { filename: absSrc("js/garage/scene-dress.js") });
+  const quad = vm.runInContext("GarageDress.BUDGET_QUAD", dctx).map((p) => [-5.37, p[1], p[2]]);
+  const { SP_VIEWS, SP_CAR_CTR: C } = vm.runInContext("SetupCamera", ctx);
+  const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => a.map((v) => v / Math.hypot(...a));
+  // The preset camera of the frame segment: eye on the orbit, aim at the car, lens shift proj[8] = panelFrac.
+  const project = (view, aspect, shift, p) => {
+    const { az, el, dist } = SP_VIEWS[view];
+    const eye = [C[0] + Math.sin(az) * dist * Math.cos(el), C[1] + dist * Math.sin(el), C[2] + Math.cos(az) * dist * Math.cos(el)];
+    const zA = unit(sub(eye, C)), xA = unit(cross([0, 1, 0], zA)), yA = cross(zA, xA), v = sub(p, eye);
+    const cx = dot(xA, v), cy = dot(yA, v), depth = -dot(zA, v), t = 1 / Math.tan(18 * Math.PI / 180);
+    return { x: (t / aspect) * cx / depth - shift, y: t * cy / depth, depth };
+  };
+  const windows = [[852, 393, 424, 420], [1440, 900, 1008, 420], [1728, 1117, 1233, 483]];
+  const placed = (q) => windows.flatMap(([w, h, left, pw]) => {
+    const f = panelCover(rect(left, 0, pw, h), rect(0, 0, w, h), w, h, noCam).x, edge = 2 * left / w - 1;
+    assert.ok(f > 0, `${w}x${h} docks right`);
+    return ["hero", "side"].map((view) => {
+      const pts = q.map((p) => project(view, w / h, f, p));
+      const ok = pts.every((s) => s.depth > 0 && s.x > -1 && s.x < edge && Math.abs(s.y) < 1);
+      return { ok, at: `${view} ${w}x${h}: x ${Math.min(...pts.map((s) => s.x)).toFixed(2)}..${Math.max(...pts.map((s) => s.x)).toFixed(2)} vs sheet ${edge.toFixed(2)}` };
+    });
+  });
+  const bad = placed(quad).filter((r) => !r.ok).map((r) => r.at);
+  assert.deepEqual(bad, [], "BUDGET board behind the sheet or off the canvas:\n" + bad.join("\n"));
+  // The math must see the bug: the pre-#13408 spot (z -5.4..-2.4, y 0.69..1.44) fails HERO everywhere.
+  const old = [[-5.37, 0.69, -2.4], [-5.37, 0.69, -5.4], [-5.37, 1.44, -5.4], [-5.37, 1.44, -2.4]];
+  assert.ok(placed(old).filter((r) => r.at.startsWith("hero")).every((r) => !r.ok), "the old spot should read as hidden");
+});
