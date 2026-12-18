@@ -27,12 +27,16 @@
  *
  *   node tools/ci/config-carry.mjs          # one line per PR, then `= config-carry none|<k> due (…)`
  *   node tools/ci/config-carry.mjs --json   # { rows, requests }
+ *   node tools/ci/config-carry.mjs --pr <n> --state   # one PR, one line (#13552 K6), any PR state:
+ *     config: own-lines-changed=yes|no · config-ok=carried|needs-tap|not-needed · next: <cmd>
+ *     `carried` = the newest tap still covers the PR's own config lines (judge's carry, or a tap on this head);
+ *     `needs-tap` = never tapped, or the own lines moved since the tap (judge's re-read). Exit 0, 2 or 3.
  *
  * Exit: 0 none due, 1 something due, 2 bad args, 3 no token / API error.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEPLOY } from "./github-api.mjs";
+import { DEPLOY, REPO } from "./github-api.mjs";
 import { isConfigPath, isProtectedConfigPath, filePaths, listAll, CONFIG_LABEL, COMPARE_FILE_CAP } from "./merge-gate.mjs";
 import { refusedRows } from "./lib/merge-status.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
@@ -205,6 +209,47 @@ export function judge(pr, get, base = DEPLOY) {
   return decide({ pr: n, head, from: t.from, chain, was: cmp(t.from), now: cmp(head), delta });
 }
 
+/** The `next:` command for one PR's config state. Pure. */
+export function stateNext({ pr, ok, cls = "routine", paths = [], labeled = false, voided = false }) {
+  const who = cls === "protected" ? "Bryce taps" : "orchestrator taps";
+  const lbl = `repos/${REPO}/issues/${pr}/labels`;
+  if (ok === "not-needed") return "none";
+  if (ok === "carried") {
+    if (labeled && !voided) return "none";
+    if (cls === "protected") return `Bryce re-taps ${CONFIG_LABEL} (protected)`;
+    return `orchestrator re-taps: ${labeled ? `gh api -X DELETE ${lbl}/${CONFIG_LABEL} && ` : ""}gh api -X POST ${lbl} -f "labels[]=${CONFIG_LABEL}"`;
+  }
+  const list = paths.length ? ` (${paths.slice(0, 4).join(", ")}${paths.length > 4 ? ", …" : ""})` : "";
+  return `read gh api repos/${REPO}/pulls/${pr}/files${list}, then ${who} ${CONFIG_LABEL}`;
+}
+
+/** The --state line. Pure. */
+export const stateLine = (s) => `config: own-lines-changed=${s.changed} · config-ok=${s.ok} · next: ${stateNext(s)}`;
+
+/**
+ * One PR's config state (GET only through `get`), whatever its labels or gate: { pr, changed, ok, cls, paths,
+ * labeled, voided } or { error }.
+ */
+export function stateOf(pr, get, base = DEPLOY) {
+  const n = pr.number, head = low(pr.head?.sha);
+  const labeled = names(pr).includes(CONFIG_LABEL);
+  const st = get(statusPath(head));
+  if (st.error) return { error: `statuses: ${st.error}` };
+  const voided = gateVoidsConfig(st.json);
+  const ev = listAll(`issues/${n}/events`, get, (j) => j, 10);
+  if (ev.error) return { error: `events: ${ev.error}` };
+  const row = { pr: n, labeled, voided };
+  const cmp = get(`compare/${encodeURIComponent(base)}...${head}`);
+  if (cmp.error) return { error: `compare ${short(head)}: ${cmp.error}` };
+  const now = ownIntent(cmp.json?.files);
+  const cls = now.protected?.length ? "protected" : "routine";
+  if (!now.error && !now.keys.size) return { ...row, changed: "no", ok: "not-needed", cls, paths: [] };
+  if (!lastTapAt(ev.rows)) return { ...row, changed: "yes", ok: "needs-tap", cls, paths: now.keys ? [...now.keys.keys()].sort() : [] };
+  const d = judge(pr, get, base);
+  if (!d) return { ...row, changed: "no", ok: "carried", cls, paths: [...now.keys.keys()].sort() };
+  return { ...row, changed: d.verdict === "carry" ? "no" : "yes", ok: d.verdict === "carry" ? "carried" : "needs-tap", cls: d.cls, paths: d.paths };
+}
+
 /** Statuses path for a head. */
 export const statusPath = (sha) => `commits/${sha}/statuses?per_page=100`;
 
@@ -229,14 +274,33 @@ export function measure(opts = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/config-carry.mjs [--json]
+  exitIfHelp(argv, `usage: node tools/ci/config-carry.mjs [--json] | --pr <n> --state
 
 One line per open \`land\` PR whose gate refuses config after it once carried ${CONFIG_LABEL}:
   #<n> carry routine|protected <head8>   only deploy-tip merges or plain-path own commits since the tap; own config change unchanged
   #<n> re-read <paths>[ protected]       a config path's own change moved, an own commit touched a config path, or unreadable history
-then \`= config-carry none|<k> due (…)\`. Read-only (GET). Exit 0 none, 1 due, 2 bad args, 3 API/token.`);
-  const bad = argv.find((a) => a !== "--json");
+then \`= config-carry none|<k> due (…)\`. Read-only (GET). Exit 0 none, 1 due, 2 bad args, 3 API/token.
+
+--pr <n> --state: one PR, any state, one line:
+  config: own-lines-changed=yes|no · config-ok=carried|needs-tap|not-needed · next: <cmd>
+Exit 0, 2 bad args, 3 API/token.`);
+  const i = argv.indexOf("--pr");
+  const prArg = i >= 0 ? argv[i + 1] : null;
+  const bad = argv.find((a, k) => !["--json", "--state", "--pr"].includes(a) && !(i >= 0 && k === i + 1));
   if (bad) { console.error(`config-carry: unknown arg: ${bad}`); process.exit(2); }
+  if (argv.includes("--state") !== (i >= 0) || (i >= 0 && !/^\d+$/.test(prArg || ""))) {
+    console.error("config-carry: --state takes --pr <n> (and --pr only goes with --state)"); process.exit(2);
+  }
+  if (i >= 0) {
+    const snap = createSnapshot({});
+    const p = snap.get(`pulls/${prArg}`);
+    if (p.error) { console.error(`config-carry: pulls/${prArg}: ${p.error}`); process.exit(3); }
+    const s = stateOf(p.json, snap.get);
+    snap.save();
+    if (s.error) { console.error(`config-carry: #${prArg} ${s.error}`); process.exit(3); }
+    console.log(argv.includes("--json") ? JSON.stringify({ ...s, line: stateLine(s) }, null, 2) : stateLine(s));
+    process.exit(0);
+  }
   const v = measure();
   if (!v.ok) { console.error(`config-carry: ${v.error}`); process.exit(3); }
   if (argv.includes("--json")) console.log(JSON.stringify({ rows: v.rows, requests: v.requests }, null, 2));

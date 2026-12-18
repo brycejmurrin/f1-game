@@ -371,71 +371,15 @@ ownership. Check occupancy and the individual tool’s live help before starting
 `Skill` names the workflow. Discover tool names through the host’s active tool
 list or the wrapper’s `list-tools` command, and schemas through `apex_help`.
 `apex_catalog` supplies valid argument IDs, not the tool inventory. The table
-below maps tools to CLIs; the historical expansion follows: 30 → 11 on 2026-09: the audits, startline,
-survey-track, carshot, wgx-shot/capture/validate-live, layout-audit --survey,
-quick-validate, select-recall, track-verts, assets-verify
-and verify-track are plain CLIs now — `tools/README.md`; 11 → 12 on 2026-09-24 for
-`apex_frame_report`, a node-VM framing report that answers in seconds what a
-flyby render answers in minutes; 12 → 13 on 2026-10-01 for the read-only
-`apex_doctor` capability and skill diagnostics; 13 → 16 on 2026-10-02 for
-`apex_who_is_on_it` (retired 2026-10-27 with the claims board), the one
-read-only session checks; 16 → 24 on 2026-10-03 for `apex_track` (a persistent
-track session: boot once, then shots in ~10–25 s instead of ~45 s each),
-`apex_job_start`/`_status`/`_cancel` (survey-track, layout-audit matrices,
-flicker-gate, frame-report --fleet, parts-sweep, livery-contrast in the
-background), `apex_ui_fit`/`apex_ui_shot` (one menu screen × viewport, ~15 s)
-and `apex_car_audit`/`apex_track_audit` (offline checks, seconds); 24 → 26 on
-2026-10-04 for `apex_hud_shot` and `apex_hud_survey`, the race-HUD survey —
-one CLI, `shot/hud-survey.mjs`, two wraps: one cell vs a matrix); 26 → 27 on
-2026-10-05 for `apex_unit_test` (`node --test` of one `tests/unit/` file, the
-browser-free check eight skills run every session and none had a wrap). The
-same day `apex_eval` gained `backend` and `vm` (the Node VM route, no
-Chromium), `apex_hud_shot` / `apex_hud_survey` gained `backend`, and
-`apex_track_audit` gained `checks` (every per-circuit audit against its
-baseline through `track/audit-circuit.cjs`; the bare call still runs the
-verify-track + float-audit pair). `apex_unit_test` is built-in: `node --test`
-of one `tests/unit/` file, no CLI of its own.
-28 → 29 on 2026-10-10 for `apex_hud_mock` (`shot/hud-mock.mjs`): the race HUD on
-black with every widget mocked and a labelled box per element, one race boot per
-pointer type then ~1 s a shot — the fast look at a layout; `apex_hud_shot` stays
-the tool when the 3D frame behind the HUD matters.
-29 → 30 on 2026-10-10 for `apex_catalog` (built-in): every valid id the other tools
-accept (tracks, cams, tods, shot presets, HUD devices/cams, job kinds, UI screens
-and viewports) in one read, sourced from the tools' own schemas so it cannot drift.
-30 → 31 on 2026-10-16 for `apex_profile_query` (`perf/query.mjs`: summarise or compare saved profile artifacts, tree kind). The profiler run itself is `apex_job_start` kind `profile` (`perf/profile.mjs`, a browser job behind the already-guarded job door).
-31 → 32 on 2026-10-16 for `apex_profile`, the same job as a direct browser-kind tool (`profile` joined the settings matcher, `mcp-browser-guard.sh` and `.claude/hooks/mcp_browser_rules.py` for the browser-tool set); it returns a jobId and holds the browser lock until the job exits.
-32 → 33 on 2026-10-16 for `apex_locations`: authored turn and sector targets
-on all 52 circuits, plus curated named scenery with source-located fractions.
-33 → 34 on 2026-10-18 for `apex_help`; `tools/list` now publishes a compact form (71.5 → ~51 KB).
-34 → 35 on 2026-10-18 for `apex_viewer` (`viewer/build-viewer.mjs`): one
-self-contained three.js page (a live car customiser running the game's own
-`Car3D` — every team, livery, finish and garage part — and circuits), written to
-`artifacts/viewer/` with no browser, for publishing as an Artifact where a host
-does not render MCP Apps panels. Its `--shots` stills and `--sheet` variant sheets
-(one PNG per item plus a contact sheet, to post into a chat on a phone) launch Chromium, so they stay a
-CLI flag rather than an argument of this tree-kind tool.
-35 → 40 on 2026-10-18 for `apex_ui_inspect` (bounded semantic/CSS inspection),
-`apex_ui_diff` (saved inspection comparison), `apex_ui_mission_plan` (named replay
-scenario preparation), `apex_garage_plan` (browser-free camera/design matrix) and
-`apex_diagnostics` (capabilities, background memory/GPU/renderer/VM probes, and
-saved report queries). Browser diagnostics use the existing job lock; planning
-and report comparison do not launch Chromium.
-40 → 46 between 2026-10-26 and 2026-11-02 for `apex_claude_agents`, the Codex pair,
-the four inbox tools and `apex_cursor_agents`' write verbs — then **46 → 34 on
-2026-11-03 (agent-surface reset, `docs/plans/2026-11-03-agent-surface-reset.md`
-§4.8)**: `apex_codex_control` and `apex_codex_agents` (with `ci/codex-cloud.py`
-and `mcp/apex-codex-agents.mjs`, both deleted), the four `apex_inbox_*` tools (with
-`mcp/inbox-mcp.mjs`, deleted; the GitHub MCP reads the same comments), and the
-pass-through wraps whose CLI already prints JSON — `apex_locations`
-(`shot/shot-survey.mjs --list-locations --track <id>`), `apex_track_audit`
-(`track/audit-circuit.cjs <id> --json`; the bare pair is `verify-track.cjs` +
-`float-audit.cjs --json`), `apex_car_audit` (`car/parts-ladder.mjs --json`,
-`car/crest-sweep.mjs --json`), `apex_profile_query` (`perf/query.mjs`),
-`apex_rotate_markings_check` (`track/rotate-markings.cjs --check`) and
-`apex_diagnostics` (`perf/diagnostics.mjs`; its four job kinds stay on
-`apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
-wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
-adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
+below maps tools to CLIs. The roster grew from 11 wraps (2026-09) to 46, was cut to 34 on
+2026-11-03 (agent-surface reset, `docs/plans/2026-11-03-agent-surface-reset.md` §4.8: the
+Codex adapter, the inbox tools and the pass-through wraps whose CLI already prints JSON —
+`shot/shot-survey.mjs --list-locations`, `track/audit-circuit.cjs --json`,
+`car/parts-ladder.mjs --json`, `perf/query.mjs`, `track/rotate-markings.cjs --check`,
+`perf/diagnostics.mjs`, whose four job kinds stay on `apex_job_start`), then grew again;
+`git log -p docs/AGENT-SURFACE.md` holds each step. Every name this doc spells `apex_*`
+is registered in `tools/mcp/apex-tools-mcp.json` (`tests/unit/agent-surface.test.mjs`).
+Use `tools/list` or `apex_help` for the live count.
 **51 → 38 listed on 2026-12-08 (#9419, per-session context diet)**: the 13 tree
 routes behind a router (`apex_verify`: pick_tests, select_specs, unit_test,
 cache_check, fast; `apex_evidence`: compare, pack; `apex_harness_sessions`:
@@ -874,12 +818,12 @@ read-only.
   [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript) ·
   [Codex App Server](https://developers.openai.com/codex/app-server) ·
   [Grok Build and Cursor Cloud runs](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints)
-- `apex_codex_control`, `apex_codex_agents`, the server module `mcp/apex-codex-agents.mjs`
+- The two Codex adapter tools, the server module `mcp/apex-codex-agents.mjs`
   and the CLI `ci/codex-cloud.py` are deleted (`tools/env/codex-cloud-history.py`,
   the offline history export, stays). The history notes under `docs/notes/`
   (`CODEX-CLOUD-MCP-2026-10-31.md`, `CLAUDE-AGENTS-MCP-2026-10-31.md`) describe
   the retired adapters and are kept as the record of what was measured.
-- The four `apex_inbox_*` tools and their server module `mcp/inbox-mcp.mjs` are
+- The four inbox tools and their server module `mcp/inbox-mcp.mjs` are
   deleted: the GitHub MCP reads the same issue comments, and a SQLite mirror of
   them was a second copy of the bus (`docs/notes/AGENT-INBOX.md` is the record).
 - Hook side (`.claude/hooks/`, not this doc's to edit): with the write verbs
@@ -1063,7 +1007,7 @@ Pins the wrap always applies (you cannot override them):
   is present; never spawns N separate `shot.mjs` boots
 - `apex_shot_survey.location` takes the ids `node tools/shot/shot-survey.mjs
   --list-locations --track <id>` prints (authored turn/sector fractions and named
-  scenery; the `apex_locations` wrap left 2026-11-03). A target fraction is not
+  scenery; its separate wrap left 2026-11-03). A target fraction is not
   proof that a landmark is framed in the raster.
 - `apex_track` → one session per server: `open` takes the browser lock until
   `close` (or the server exits); `op survey` is the same batch as
