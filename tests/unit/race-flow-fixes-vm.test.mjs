@@ -667,10 +667,10 @@ test("3.2 a real race (Data Hub JUMP IN) is never diverted into a qualifying she
     G.daily.stop(); G.timeTrial = false; G.practice = false;
     G.raceGrid = "quali";
     evalRealRace(g.ctx);
-    const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+    const Script = vm.runInContext("DataRealRaceScript", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
     const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
     const fixture = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
-    const script = Data.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+    const script = Script.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
     Real.launch(script, { seat: "STR" });
     await g.settle(() => G.track?.def?.id === "baku" && ["count", "race"].includes(G.state), 8000);
     assert.equal(Real.status().active, true, "the real race is staged");
@@ -935,10 +935,10 @@ test("launch: Data Hub JUMP IN (opts.intro) plays the garage drive-out before th
       G.daily.stop(); G.timeTrial = false; G.practice = false;
       G.quitToMenu();   // the hub is opened from the menu (createGame leaves a race running)
       evalRealRace(g.ctx);
-      const Data = vm.runInContext("DataRealRace", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
+      const Script = vm.runInContext("DataRealRaceScript", g.ctx), Teams = vm.runInContext("Teams", g.ctx);
       const Tracks = vm.runInContext("Tracks", g.ctx), Real = vm.runInContext("RealRace", g.ctx);
       const fixture = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
-      const script = Data.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
+      const script = Script.build(fixture, (name) => Teams.LIST.find((t) => t.name === name) || null, Tracks.LIST);
       Real.launch(script, { seat: "STR", intro });
       const r = await untilGarageOrGrid(g);
       if (intro) {

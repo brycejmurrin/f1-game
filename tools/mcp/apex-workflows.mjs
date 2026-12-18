@@ -93,7 +93,7 @@ export const savedOutputInput = {
     format: { type: "string", enum: ["page", "collection", "original"] },
     offset: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 1, maximum: 65536 },
-    pointer: { type: "string", description: "Collection only. JSON pointer to the retained array." },
+    pointer: { type: "string", description: "Collection only. RFC 6901 JSON pointer from the stored envelope (/structuredContent/...), not from the retained array alone." },
     outputLevel: { type: "string", enum: ["compact", "diagnostic", "full"], description: "Original replay requires full." },
   },
 };

@@ -10,16 +10,16 @@
 //   - event listeners live on window, document and every element the game created or looked up
 //     (add minus remove, keyed by type + function, the DOM's own dedupe rule).
 //   - live setInterval handles, and every pending timer.
-// Each reading is a NUMBER, not a heap size: the same seed gives the same count on every run
-// (measured 2026-10-24: monza 33 meshes / 23 textures / 31 batches, spa 33 / 23 / 32, 110 window +
-// 48 document listeners, identical on cycles 1–4), so a leak gate needs no tolerance.
+// Each reading is a NUMBER, not a heap size: the same seed gives the same count on every run (seed-exact),
+// so a leak gate needs no tolerance. Rerun the census on the current tree to refresh the baseline note
+// (Monza menu on deploy tip 2026-12-17: 44 meshes / 23 textures / 27 batches, 179 window + 51 document listeners).
 //
 //   node tools/perf/vm-leak-census.mjs [--circuits monza,spa] [--cycles 3] [--steps 240] [--json artifacts/perf/vm-leak-census.json]
 //
 // A browser renders, so TLX/WGX can still leak BELOW this contract (three's caches): that is
 // tests/specs/track-switch-memory.spec.js and race-cycle-memory.spec.js. This census is the layer above.
 import { exitIfHelp } from "../lib/cli-args.mjs";
-exitIfHelp(process.argv[1]?.endsWith("/vm-leak-census.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/vm-leak-census.mjs [options]\nVM leak census: live GPU handles, event listeners and timers across race → QUIT TO MENU cycles (count-based, exact).\n--help prints this and exits 0.");
+exitIfHelp(process.argv[1]?.endsWith("/vm-leak-census.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/vm-leak-census.mjs [--circuits <ids>] [--cycles <n>] [--steps <n>] [--json <path>]\nVM leak census: live GPU handles, event listeners and timers across race → QUIT TO MENU cycles (count-based, exact).\n--help prints this and exits 0.");
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";

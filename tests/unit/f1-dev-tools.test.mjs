@@ -171,7 +171,7 @@ test('production WATCH API: batch validation is atomic and timeout restores repl
     const fixture=JSON.parse(fs.readFileSync(root+'/tests/fixtures/openf1-baku-2026-race.json','utf8'));
     g.ctx.fixture=fixture;
     vm.runInContext(`{
-      const script=DataRealRace.build(fixture,name=>Teams.LIST.find(t=>t.name===name)||null,Tracks.LIST);
+      const script=DataRealRaceScript.build(fixture,name=>Teams.LIST.find(t=>t.name===name)||null,Tracks.LIST);
       const line=(p,v,x)=>{const t=[],prog=[],xs=[];for(let tt=-5;tt<=120;tt+=0.5){t.push(tt);prog.push(tt<0?p:p+v*tt);xs.push(x);}return {t,prog,x:xs};};
       RealRace.launch(script,{seat:'LEC',watch:true,camera:'chase',traces:{frame:'track',cars:{63:line(-14,50,0),16:line(-22,48,1)}},startLap:1});
     }`,g.ctx);
