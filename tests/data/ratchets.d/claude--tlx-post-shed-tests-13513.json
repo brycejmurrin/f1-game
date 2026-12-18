@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/render/three/tlx-post.js": {
+      "lines": 6
+    }
+  },
+  "tree": {
+    "assertPins": -6,
+    "assertPinsAll": -6
+  }
+}
