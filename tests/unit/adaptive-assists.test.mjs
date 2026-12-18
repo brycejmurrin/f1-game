@@ -164,6 +164,16 @@ test("#13580: a manual driving-help change turns adaptive off", () => {
   assert.equal(boot.wires["pm-assists"] != null, true);
   boot.wires["pm-assists"].write("adaptive");
   assert.equal(boot.store.get("assistsAdaptive"), true);
+
+  const preset = bootTuning({ disk: { assistsAdaptive: true, drivingHelp: 5 } });
+  preset.G.$("pm-preset-standard").onclick();
+  assert.equal(preset.store.get("assistsAdaptive"), false, "a preset bundle is a manual override");
+  assert.equal(preset.store.get("drivingHelp"), 1);
+
+  const custom = bootTuning({ disk: { assistsAdaptive: false, drivingHelp: 2 } });
+  custom.wires["pm-assists"].write("adaptive");
+  assert.equal(custom.store.get("assistsAdaptive"), true);
+  assert.equal(custom.store.get("drivingHelp"), 5, "re-enabling ADAPTIVE from CUSTOM help seeds MEDIUM");
 });
 
 test("#13580: first-time touch/tilt players default to ADAPTIVE at MEDIUM", () => {

@@ -524,6 +524,7 @@ function applyPreset(name) {
   if (!p) return;
   for (const storeKey of Object.keys(PRESET_STORE)) store.set(storeKey, p[storeKey]);
   store.set("preset", name);
+  manualAssistOverride();
   applySteerTuning();      // pushes the new values into both the live sim and the UI
   refreshPresetButtons();
 }
@@ -986,7 +987,7 @@ SettingRow.wire("pm-linemode", { values: LINE_VALUES, read: lineBand, write: (n)
     write: (v) => {
       const on = v === "adaptive";
       store.set("assistsAdaptive", on);
-      if (on && helpBand() === "low") store.set("drivingHelp", HELP_LEVELS.med);
+      if (on && helpBand() !== "med" && helpBand() !== "high") store.set("drivingHelp", HELP_LEVELS.med);
       applySteerTuning();
       if (G.soundOn) GameAudio.uiSelect();
     },

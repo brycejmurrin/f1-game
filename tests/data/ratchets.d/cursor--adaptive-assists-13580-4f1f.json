@@ -8,7 +8,7 @@
   "tree": {
     "assertPins": 1,
     "assertPinsAll": 3,
-    "eagerCodeBytes": 3082,
+    "eagerCodeBytes": 3127,
     "typeofGuards": 8
   }
 }

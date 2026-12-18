@@ -4,7 +4,7 @@
 
 `js/game.js lines` 9737 → **9740** (+3). Absorb: three lazy-module call sites (`AdaptiveAssists.create` / `tick` / `onLap`).
 `js/game.js codeLines` 5610 → **5613** (+3). Same three call sites.
-`(tree) eagerCodeBytes` 4120386 → **4123468** (+3082). Absorb: first-time ADAPTIVE seed, manual override, and the injected ASSISTS row in eager `steer-tuning.js`.
+`(tree) eagerCodeBytes` 4120386 → **4123513** (+3127). Absorb: first-time ADAPTIVE seed, manual override, the injected ASSISTS row, and preset/CUSTOM re-enable handling in eager `steer-tuning.js`.
 `(tree) typeofGuards` 2304 → **2312** (+8). Absorb: lazy `AdaptiveAssists` and optional `store.getStored` / `SettingRow` guards.
 `(tree) assertPins` 8896 → **8897** (+1). Absorb: one remaining pin in `adaptive-assists.test.mjs`.
 `(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
