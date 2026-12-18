@@ -56,7 +56,8 @@ test.describe.parallel("Career — save", () => {
     await startCareer(page);
     // Driver slot 0 — the two modes keep separate sets of three keys each.
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("apex26.career.driver.0")));
-    expect(saved.v).toBe(3);   // CAREER_V (v3: #8421 split-grant rung)
+    expect(saved.v).toBe(4);   // CAREER_V (v4: #13577 post-race media rung)
+    expect(saved.mediaRound).toBeNull();
     expect(saved.flavour).toBe("driver");
     expect(saved.team).toBe("haas");
     expect(saved.year).toBe(2026);
@@ -92,7 +93,8 @@ test.describe.parallel("Career — save", () => {
     });
     await boot(page);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("apex26.career.driver.0")));
-    expect(saved.v).toBe(3);   // CAREER_V (v3: #8421 split-grant rung)
+    expect(saved.v).toBe(4);   // CAREER_V (v4: #13577 post-race media rung)
+    expect(saved.mediaRound).toBeNull();
     expect(saved.season.pts["williams:0"]).toBe(12);   // remapped onto the stable id
     expect(saved.season.pts.SAI).toBeUndefined();
     expect(Array.isArray(saved.owned)).toBe(true);
