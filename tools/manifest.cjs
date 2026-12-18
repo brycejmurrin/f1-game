@@ -2442,6 +2442,7 @@ const FULL_TIERS = {
     "js/ui/hud-skin.js": "menu",
     "js/ui/hud-readouts.js": "menu",
     "js/ui/hud-relative.js": "menu",
+    "js/ui/hud-rel-energy.js": "menu",
     "js/ui/hud-strategy.js": "menu",
     "js/camera/cam-groups.js": "race",
     "js/ui/hud-layout-pack.js": "menu",
