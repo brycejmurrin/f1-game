@@ -10,6 +10,11 @@
 `(tree) assertPinsAll` 11534 → **11537** (+3). Absorb: the same adaptive-assists suite.
 Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
 
+## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): diskGet throw path
+
+`(tree) eagerCodeBytes` 4134147 → **4134148** (+1). Absorb: `hasOnDisk` try/catch after `diskGet` stops swallowing blocked reads.
+Fragment: `ratchets.d/cursor--adaptive-assists-13580-4f1f.json`.
+
 ## 2026-12-18 — PR #13635 (cursor/adaptive-assists-13580-4f1f): hasOnDisk for playerStored (CI raw-storage ratchet)
 
 `(tree) eagerCodeBytes` 4127159 → **4127215** (+56). Absorb: `diskGet` / `hasOnDisk` in `js/core/store.js` and `playerStored` in `steer-tuning.js` (MANUAL on disk without a raw `localStorage` call in steer-tuning).
