@@ -981,6 +981,11 @@
       "presentation": "native",
       "preserve": "Library: sweep job names, grouping and complete shard receipts for the planner and Board alarm; no CLI output"
     },
+    "tools/ci/lib/transcript-parse.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: extractPage / parseJson / kindOf / bodyOf / runtimeSessionId / byTypeOf / maxByType for session-transcript, transcript-digest and retro-stats; no CLI output"
+    },
     "tools/ci/land-stall.mjs": {
       "action": "keep-native",
       "presentation": "native",
