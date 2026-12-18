@@ -706,9 +706,9 @@ test("settings.json denies GitHub-MCP repo surgery; nothing asks (the owner, 202
   // route, so it is pre-approved like ship-pr. Lands with Bryce's settings.json patch (GUARD-PATCH, D-084).
   for (const t of ["gh-body", "gh-post", "orch-cycle", "claim", "push"])
     assert.ok(perms.allow.includes(`Bash(node tools/ci/${t}.mjs:*)`), `permissions.allow pre-approves ${t}`);
-  const env = JSON.parse(read(".claude/settings.json")).autoMode.environment;
-  assert.equal(env[0], "$defaults", "autoMode.environment keeps the built-in entries first");
-  assert.ok(env.some((e) => e.includes("ship-pr.mjs") && e.includes("merge train")), "autoMode names ship-pr as a train request");
+  // The classifier never reads autoMode from project settings (code.claude.com/docs/en/auto-mode-config; HARNESS-SETTINGS
+  // §2b): a block here is dead config that reads as a grant. Retro R10 (#13433): it lives only in Bryce's user settings.
+  assert.equal(JSON.parse(read(".claude/settings.json")).autoMode, undefined, "no autoMode block in project settings");
   for (const t of [...perms.deny, ...(perms.ask || [])])
     assert.ok(!perms.allow.includes(t), `${t} is both allowed and gated`);
   const pre = JSON.parse(read(".claude/settings.json")).hooks.PreToolUse;
@@ -986,8 +986,8 @@ const SKILL_TAG_GAPS = new Set([
   "live-run-check check-changes", "path-overlap steward", "playwright-occupancy check-changes", "pool-share steward",
   "pr-ci-relay steward", "pr-wait steward", "prepush-live-run steward", "process-dashboard check-changes",
   "prune-branches check-changes", "queue-depth steward", "rate-limit dispatcher", "reuse-draft-selected steward",
-  "session-transcript steward", "ship-pr ship", "tooling-timings check-changes", "train-replay dispatcher",
-  "train-size dispatcher", "train-status steward", "transcript-digest dispatcher", "unowned-check dispatcher",
+  "session-transcript steward", "tooling-timings check-changes", "train-status steward", "transcript-digest dispatcher",
+  "unowned-check dispatcher",
 ]);
 
 test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that skill X names", () => {
