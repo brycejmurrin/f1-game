@@ -32,6 +32,7 @@ node tools/ci/retro-stats.mjs conflicts --since <iso>             # each sync me
 node tools/ci/retro-stats.mjs boarding --since <iso> --save scratch/boarding.json   # land label → first train carrying it
 node tools/ci/retro-stats.mjs queue --run <id>,<id>               # Actions job queue waits (or saved jobs pages)
 node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --updated <iso> --cost <usd>   # one session's pages
+node tools/ci/retro-stats.mjs store need|add|list|pack|pull --window <w> …   # the window's one transcript read (below)
 ```
 
 - `conflicts`: a **clean** replay is a sync whose merge was not needed (the sync may still have refreshed a stale
@@ -41,6 +42,15 @@ node tools/ci/retro-stats.mjs transcripts <page.txt>... --created <iso> --update
 - `transcripts`: pages come only through `list_events` (the MCP tool), so save them first. Delegate the page reads
   to agent `session-reader` with `ask: audit`. Pass it each session's `get_session` `created_at`, `updated_at` and
   cost. A `MISATTRIBUTED` session (exit 3) is reported as unread, never as data.
+- **One transcript read per window: the store** (D-089 R3; #13176 R3: 8 lens retros re-read one window with 72
+  reader spawns). Every retro on a window reads its sessions through `retro-stats.mjs store`, never fresh pages:
+  1. `store pull --window <w> --issue <n>` first, when an earlier retro on the window posted a pack.
+  2. `store need --window <w> <session_…>...` names the sessions with no digest. Spawn readers for those only, and
+     each reader saves its digest with `store add --window <w> --session <s> <pages> --created … --updated … --cost …`
+     (a misattributed session is stored UNREAD, so nobody reads it again).
+  3. `store list --window <w>` prints the digests the report quotes.
+  4. `store pack --window <w>` writes ONE comment body; post it on the retro issue with `gh-post.mjs --issue <n>
+     --body-file <file>`, so the next lens retro on the window pulls it instead of reading again.
 - **`list_events` misattribution** (#13081 A-R11, platform side): on an archived session `list_events` can return
   another session's events (14 of 71 sessions, 20%, in one 48 h retro; the pages carried a live orchestrator's id
   past the session's end), and `before_id` paging can fail with `Invalid before_id`. `retro-stats transcripts` keeps
