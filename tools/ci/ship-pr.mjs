@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ship-pr.mjs — the one ready→flip→land route: run ready-gate, then print (or, with --apply, make) the two calls.
 // @doc Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply).
-// @skill ship
+// @skill steward
 //
 // Without --apply it prints the literal `gh api` REST lines (the GitHub MCP write route retired 2026-11-30): the
 // draft→ready flip `pulls/<n>/ccr/ready_for_review` and the ONE-label `land` POST (skill `steward` §Land). With

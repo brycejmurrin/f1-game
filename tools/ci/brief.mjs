@@ -470,6 +470,16 @@ export function carveOwned(s, tests = unitTests(), max = 12) {
   const extra = [frag, ...(t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t)];
   return extra.filter((x) => !(s.owned || []).includes(x));
 }
+/** Retro R10 A8: any PR worker's OWNED widening, the unit tests that name an owned source file by its repo path
+ *  (not its basename: a carve moves code, a plain edit does not), at most `max`, else a pointer. Pure given `tests`. */
+export function ownedTests(s, tests = unitTests(), max = 12, expand = {}) {
+  const owned = s.owned || [];
+  const src = expandOwned(owned, expand).flatMap((e) => e.files)
+    .filter((p) => /\.(m?js|cjs)$/.test(p) && !/^tests\//.test(p) && !CARVE_HUBS.includes(p));
+  if (!src.length) return [];
+  const t = tests.filter((x) => src.some((p) => x.text.includes(p))).map((x) => x.file).filter((f) => !owned.includes(f));
+  return t.length > max ? [...t.slice(0, max), `(+${t.length - max} more tests naming an owned file)`] : t;
+}
 /** A carve that adds a js/ file (absent on disk) and asserts a bare "No ratchet raise": refused (R1-6, d05dd1ae). */
 export function carveRatchetProblem(s, exists = (p) => fs.existsSync(path.join(REPO_ROOT, p)), expand = {}) {
   if (!isCarve(s)) return null;
@@ -775,7 +785,8 @@ const titleAccount = (s) => { if (s.account) return s.account; try { return load
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const env = roleEnv(envRoleOf(s), roles);
-  const owned = [...s.owned, ...(isCarve(s) && !s.readOnly ? carveOwned(s) : [])];
+  const carve = isCarve(s) && !s.readOnly;
+  const owned = [...s.owned, ...(carve ? carveOwned(s) : s.readOnly || s.kind === "SYNC" ? [] : ownedTests(s))];
   const protectedPaths = attendedPaths(s.owned);
   const att = attended || protectedPaths.length > 0;
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned, { attended: att }).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -801,7 +812,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     ...(stop ? [`STOP AND TELL ME: ${stop}`] : []),
     `SCOPE: ${s.scope}`,
     ...(s.split ? [`SPLIT: ${s.split} (this PR's third or later launch: work only this part, then hand off)`] : []),
-    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? " (a carve: its ratchet fragment and the tests that name a moved file)" : ""}`,
+    `OWNED: ${owned.length ? owned.join(", ") : "none"}${owned.length > s.owned.length ? (carve ? " (a carve: its ratchet fragment and the tests that name a moved file)" : " (with the tests that name an owned file)") : ""}`,
     ...(ownsAgents(s.owned) ? [`AGENTS.md HEADROOM: ${s.agentsHeadroom} B under the byte cap (agentsMdBytes); slim what you replace, never raise it`] : []),
     `FORBIDDEN: ${(s.forbidden || []).length ? s.forbidden.join(", ") : "everything outside OWNED"}; ${att ? "no PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) file outside OWNED; Bryce taps config-ok for the OWNED ones" : "nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap"}`,
     ...(att || s.readOnly ? [] : [GUARD_LINE]),

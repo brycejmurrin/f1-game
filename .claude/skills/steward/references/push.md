@@ -36,6 +36,8 @@ Read with [SKILL.md](../SKILL.md) §Push; the one-line rules stay there, the com
 - After each commit, read the pre-commit hook's `RAISED <scope> <metric>: <old> -> <new> (+N, …)` lines (the hook
   auto-raises small ratchet growth and stages it): a raise you did not intend is work before the push: shrink the
   count, or keep it with `node tools/check/ratchets.mjs --update --fragment --reason="<why>"`.
+- Push with `node tools/ci/push.mjs` (or a bare `git push -u origin <branch>` alone): it retries a network error
+  with backoff and prints `= push ok <branch> <sha7>`; a piped `git push … | tail` is refused.
 - Read pending notifications right before `git push` (a hold sent during your turn reaches you only then). A
   Stop-hook nag ("unpushed commits") while the floor, `sync-pr` or a push hold runs: answer in one line, do not push.
 - After each push, `subscribe_pr_activity` on the PR you own and arm ONE `send_later` of ≤ 50 minutes as the backstop

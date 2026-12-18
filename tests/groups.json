@@ -994,6 +994,7 @@
     "// #7837 F1/F3: the merge-gate `gate` status flags (STALE, REFUSED, ARM-RACE) and the land stall watchdog. ~0.1 s.",
     "tests/unit/land-stall.test.mjs",
     "tests/unit/land-workflow-run-filter.test.mjs",
+    "tests/unit/lane-contract.test.mjs",
     "// Round-2: the m:ss formatters round before splitting (no 1:60.00) and signed deltas never print -0.000.",
     "tests/unit/lap-format-rollover.test.mjs",
     "tests/unit/lap-grade.test.mjs",

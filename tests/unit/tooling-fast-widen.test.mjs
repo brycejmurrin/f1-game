@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
-  selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
+  selectToolingFastChanged, toolsNaming } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
@@ -270,4 +270,20 @@ test("#11996 an old base is named, with the fetch, on the WIDENED: first line; a
     "if that is not this branch's fork point: git fetch origin deploy, then re-run");
   assert.equal(widenedLine({ widened: "x", base: base(OLD_BASE_SEC - 60) }, 9), "WIDENED: x (9 files)");
   assert.equal(widenedLine({ widened: "x" }, 9), "WIDENED: x (9 files)");
+});
+
+test("retro R10 A5: a tests/data file only a tools/ reader names selects that reader's tests, not the floor", () => {
+  const TD = "tests/data/", TOOLS = "tools/";
+  const data = `${TD}tolerance-exceptions.json`;
+  assert.deepEqual(toolsNaming(data), ["tools/check/tolerance-diff.mjs"], "the one tools/ reader");
+  const r = selectToolingFastChanged([data]);
+  assert.notEqual(r.reason, "tests-data-unpinned", "no longer the whole floor");
+  assert.ok(r.files.includes(`${U}tolerance-diff.test.mjs`), "the reader's own test runs");
+  assert.ok(r.files.length < 60, `a narrow selection, got ${r.files.length}`);
+  // A data path neither a test nor a tools/ file names still goes full (fail-safe).
+  const tmp = mkTmpDir("tf-a5-");
+  fs.mkdirSync(path.join(tmp, "tools"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "tools", "r.mjs"), `// "${TD}x.json" in a comment only\nconst a = "${TD}y.json";\n`);
+  assert.deepEqual(toolsNaming(`${TD}x.json`, tmp), [], "a comment is no reader");
+  assert.deepEqual(toolsNaming(`${TD}y.json`, tmp), [`${TOOLS}r.mjs`]);
 });
