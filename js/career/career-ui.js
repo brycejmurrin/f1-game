@@ -767,6 +767,45 @@ function create(G) {
       left.appendChild(card);
     }
 
+    const paddock = Career.paddock ? Career.paddock() : null;
+    if (paddock) {
+      left.appendChild(head("PADDOCK"));
+      const news = el("div", "cr-card");
+      news.id = "cr-paddock";
+      for (const r of paddock.rumours) news.appendChild(el("p", "cr-note", r.text));
+      for (const m of paddock.moves) news.appendChild(row("Seat move",
+        (m.name || m.code) + " · " + (m.fromName || m.from) + " → " + (m.toName || m.to)));
+      if (paddock.era) news.appendChild(row("Regulations", paddock.era.cats.length
+        ? paddock.era.name + " · " + paddock.era.left + (paddock.era.left === 1 ? " season left" : " seasons left")
+        : paddock.era.name + " · " + paddock.era.left + " to the first rule change"));
+      if (paddock.sponsor) news.appendChild(row("Sponsor window",
+        paddock.sponsor.label + (paddock.sponsor.met ? " · MET" : " · MISSED")));
+      if (paddock.talks) news.appendChild(row("Your call", paddock.talks.choice === "loyal"
+        ? "Staying loyal this winter"
+        : "Talks open with " + ((Teams.byId(paddock.talks.teamId) || {}).name || paddock.talks.teamId)));
+      else if (paddock.canChoose) {
+        const loyal = el("button", "cr-obj-pick", "STAY LOYAL");
+        loyal.type = "button";
+        loyal.onclick = () => {
+          if (!Career.chooseTalks("loyal")) { saveRefused(); return; }
+          if (G.soundOn) GameAudio.uiTick();
+          build();
+        };
+        news.appendChild(loyal);
+        for (const t of paddock.interested) {
+          const b = el("button", "cr-obj-pick", "OPEN TALKS · " + String(t.teamName || t.teamId).toUpperCase());
+          b.type = "button";
+          b.onclick = () => {
+            if (!Career.chooseTalks("open", t.teamId)) { saveRefused(); return; }
+            if (G.soundOn) GameAudio.uiTick();
+            build();
+          };
+          news.appendChild(b);
+        }
+      }
+      left.appendChild(news);
+    }
+
     left.appendChild(head("THE CAR"));
     const carCard = el("div", "cr-card");
     const fittedCost = Parts.getCost(c.fitted, team);
