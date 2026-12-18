@@ -34,6 +34,8 @@ three wordings, one contradicting the skill). Evidence: `docs/archive/notes/ORCH
 - OWNED includes the unit test the issue's Done-when names (4 of the 5 workers in one orchestrator's first wave
   stopped on a missing one). A NEW `tests/unit` file also needs `tests/groups.json` (shared contract), `npm run gen`
   and a docs/TESTING.md §5 coverage row (docs/TESTING.md §Adding a test file): put all three in OWNED.
+  `node tools/ci/owned-registration.mjs <path>…` prints the registration files a NEW tool or test path in OWNED
+  needs (hand or generated, `--json`), so OWNED names them before launch (#13319).
 - Re-verify on the deploy tip first. A hunt, survey or plan issue is a STAGING issue (D-059). Settle every human step
   before launch (device check, `config-ok`, decision) and cite its comment URL.
 - `config-ok` on a ROUTINE config path and `ratchet-raise` you add yourself, after reading the PR's config diff or its

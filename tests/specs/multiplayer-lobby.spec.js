@@ -7,7 +7,10 @@
 // profile exchange. They deliberately do NOT try to complete a real WebRTC
 // connection — that needs two browsers and a network path, and asserting on
 // NAT traversal in CI would produce a test that fails for reasons no one can
-// fix. The wire itself is covered by the loopback suites instead.
+// fix. The wire itself is covered by the loopback suites instead, and the real
+// handshake by `npm run rtc:e2e` (two Chromium pages on 127.0.0.1), which CI's
+// rtc-e2e job runs when a ready PR touches js/net/ or this spec (#13163 m3;
+// tools/ci/pick-tests.mjs STEP_RULES).
 //
 // The claim worth testing hardest is the profile one: what crosses the wire is
 // part IDS, never resolved multipliers. Since Phase 0 made upgrades per-car, a

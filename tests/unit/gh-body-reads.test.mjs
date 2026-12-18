@@ -67,3 +67,39 @@ test("main --issue n --section: prints the cut; --issues with --section heads ea
     assert.deepEqual(h.calls, [], `${argv.join(" ")}: no GET`);
   }
 });
+
+test("--close: posts the comment (footer once) BEFORE one PATCH carrying state and state_reason (#13553 K8)", async () => {
+  const { FOOTER } = await import("../../tools/ci/lib/write-guard.mjs");
+  const run = (argv, { state = "open", fail = () => false } = {}) => {
+    const calls = [], out = [];
+    const request = (p, o = {}) => {
+      calls.push([o.method || "GET", p, o.body]);
+      if (fail(p, o)) return { error: "HTTP 422" };
+      return o.method ? { json: { html_url: `u/${p}` } } : { json: { number: 5, state } };
+    };
+    const code = main(argv, { request, log: (l) => out.push(l), readFile: (f) => { if (f !== "/abs/c.md") throw new Error("ENOENT"); return "Fixed on abc123.\n"; } });
+    return { code, calls, out };
+  };
+  const r = run(["--close", "5", "--reason", "not_planned", "--comment-file", "/abs/c.md"]);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.calls, [
+    ["GET", "issues/5", undefined],
+    ["POST", "issues/5/comments", { body: "Fixed on abc123." + FOOTER }],
+    ["PATCH", "issues/5", { state: "closed", state_reason: "not_planned" }],
+  ]);
+  assert.equal(r.out.at(-1), "gh-body: #5 closed (not_planned)");
+  const bare = run(["--close", "5"]);
+  assert.deepEqual(bare.calls.slice(1), [["PATCH", "issues/5", { state: "closed", state_reason: "completed" }]], "default reason completed, no comment");
+  const failed = run(["--close", "5", "--comment-file", "/abs/c.md"], { fail: (p, o) => o.method === "POST" });
+  assert.equal(failed.code, 3);
+  assert.ok(!failed.calls.some((c) => c[0] === "PATCH"), "a failed comment closes nothing");
+  assert.equal(run(["--close", "5"], { state: "closed" }).calls.length, 1, "already closed: no write");
+  for (const bad of [["--close", "5", "--reason", "duplicate"], ["--close", "x"], ["--close", "5", "--comment-file", "/abs/missing.md"], ["--close", "5", "--pr", "5"]]) {
+    const b = run(bad);
+    assert.equal(b.code, 1, bad.join(" "));
+    assert.deepEqual(b.calls, [], bad.join(" "));
+  }
+  const dry = run(["--close", "5", "--comment-file", "/abs/c.md", "--dry-run"]);
+  assert.equal(dry.code, 0);
+  assert.deepEqual(dry.calls.map((c) => c[0]), ["GET"], "--dry-run reads only");
+});

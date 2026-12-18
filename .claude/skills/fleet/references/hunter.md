@@ -40,7 +40,10 @@ Read when your brief opens `TASK hunt-<slice>` (role `hunter`). The core every f
   `search/issues` query always carries `is:issue` (or `is:pr`): without one GitHub answers 422 (#11896 P1).
 - **Close-out:** Write each body (staging issue, ledger comment) with the Write tool to an ABSOLUTE path, then post it
   with ONE call per write: `node tools/ci/gh-post.mjs --issue <n> --body-file <abs>` for a comment, `--edit-body
-  --issue <n> --body-file <abs>` to replace the staging body, `--new-issue` to file it. Never chain `D=scratch/… &&
+  --issue <n> --body-file <abs>` to replace the staging body, `--new-issue` to file it, and N rows in one line:
+  `node tools/ci/gh-post.mjs --batch <abs rows.json>` (`[{"title","bodyFile","labels"}]`; stops at the first
+  failure; never a shell loop of `--new-issue`, Retro I2). Close a row with `gh-body.mjs --close <n> --reason
+  completed|not_planned --comment-file <abs>`, never a raw PATCH (K8). Never chain `D=scratch/… &&
   cat > $D/x.md … gh api -F body=@…`: bash-guard refuses it (25 refusals, one per hunter, #11896 S2).
 - **Report lines:** the brief's last line (`LEDGER_END`): at most 3 lines to the orchestrator (`brief.mjs send
   orchestrator`, never the parent alias: SKILL.md §Report lines), the detail in the ledger comment.

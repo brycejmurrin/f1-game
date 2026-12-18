@@ -165,6 +165,96 @@ const DrillCard = (function () {
     return { root, scope, ctx, task, readout, retry, copy };
   }
 
-  return { KEY, medalOf, read, record, bestMedal, show, hide, liveCard, open: () => !!card };
+  /* brief — the one pre-start briefing every LEARN in-car drill shows (Bryce, 2026-12-18: "they don't
+     explain what to do before you begin"). A descriptor's optional `brief` field, validated by DrillRegistry.define():
+       brief: { title, goal, steps: [1..5 strings], scoring, tiers: {bronze, silver, gold}, controls?: {touch, keys},
+                variants?: {<variant id>: "the variant's own line"} }
+     DrillRegistry.define() checks the shape (registry.js briefError: LAZY_LEARN evaluates in arrival order, so the
+     check cannot live here). show(d, variant, {mode, start, back, paused?}) builds #drill-brief over the race: the goal, WHAT TO DO (numbered),
+     SCORING with the three medal lines, CONTROLS (touch and keys; a drill without its own gets the driving or the
+     decision default) and two buttons, START (focused; Enter or Space) and BACK (Esc). mode "start" is the first
+     launch, held at `staging` by the host (registry.js brief()), "next" a NEXT-variant run and "howto" the mid-run
+     chip (#drill-brief-chip, chip()), both with the race frozen by the host: their buttons read RESUME and BACK TO
+     LESSON. Phone first: 852x393 at 3x fits with no scroll (two columns under max-height 500px, css/overlays.css).
+     Render-only: it reads the descriptor, never a car. LAZY_LEARN, after registry.js. */
+  const brief = (function () {
+    const MEDALS = ["bronze", "silver", "gold"];
+    const DRIVE = Object.freeze({ touch: "GAS and BRAKE pedals; steer as you set it in CONTROLS", keys: "↑ gas · ↓ brake · ← → steer · R retry" });
+    const DECIDE = Object.freeze({ touch: "Tap the big buttons at the bottom corners", keys: "The letter shown on each button · Enter for NEXT" });
+    /** The controls a brief shows: its own, else the decision default for a kind "sim" drill, else the driving one. */
+    const controlsOf = d => d.brief.controls || (d.kind === "sim" ? DECIDE : DRIVE);
+
+    let card = null, onKey = null, chipEl = null;
+
+    function hide() {
+      if (onKey) removeEventListener("keydown", onKey, true);
+      onKey = null;
+      if (card) card.remove();
+      card = null;
+    }
+
+    function el(tag, props, ...kids) {
+      const e = document.createElement(tag);
+      for (const k in props || {}) { if (k === "text") e.textContent = props[k]; else e.setAttribute(k, props[k]); }
+      e.append(...kids);
+      return e;
+    }
+
+    /** The card. opts: {mode: "start" | "next" | "howto", start(), back(), paused?()}. Returns the element. */
+    function show(d, variant, opts) {
+      hide();
+      const b = d.brief, v = (d.variants || []).find(x => x.id === variant) || null;
+      const vLine = v && b.variants && b.variants[v.id];
+      const first = opts.mode === "start";
+      const steps = el("ol", { id: "drill-brief-steps" }, ...b.steps.map(s => el("li", { text: s })));
+      const tiers = el("ul", { id: "drill-brief-tiers" }, ...MEDALS.map(m => el("li", { "data-medal": m }, el("b", { text: m.toUpperCase() }), " " + b.tiers[m])));
+      const c = controlsOf(d);
+      const start = el("button", { type: "button", id: "drill-brief-start", text: first ? "START" : "RESUME" });
+      const back = el("button", { type: "button", id: "drill-brief-back", text: first ? "BACK" : "BACK TO LESSON" });
+      card = el("div", { id: "drill-brief", role: "dialog", "aria-modal": "true", "aria-labelledby": "drill-brief-title",
+        "aria-describedby": "drill-brief-goal", "data-mode": opts.mode, "data-drill": d.id, "data-esc-close": "drill-brief-back" },
+        el("header", {}, el("strong", { id: "drill-brief-title", text: b.title.toUpperCase() }),
+          v ? el("span", { id: "drill-brief-variant", text: v.label.toUpperCase() }) : ""),
+        el("p", { id: "drill-brief-goal" }, el("b", { text: "GOAL " }), b.goal),
+        vLine ? el("p", { id: "drill-brief-vline", text: vLine }) : "",
+        el("div", { id: "drill-brief-cols" },
+          el("section", { "aria-labelledby": "drill-brief-h-do" }, el("h3", { id: "drill-brief-h-do", text: "WHAT TO DO" }), steps),
+          el("section", { "aria-labelledby": "drill-brief-h-score" }, el("h3", { id: "drill-brief-h-score", text: "SCORING" }),
+            el("p", { id: "drill-brief-scoring", text: b.scoring }), tiers,
+            el("h3", { text: "CONTROLS" }), el("p", { id: "drill-brief-controls" }, el("b", { text: "Touch " }), c.touch, el("br"), el("b", { text: "Keys " }), c.keys))),
+        el("div", { id: "drill-brief-actions" }, start, back));
+      start.addEventListener("click", () => { hide(); opts.start(); });
+      back.addEventListener("click", () => { hide(); opts.back(); });
+      document.body.append(card);
+      // While the card is up it owns the keys (capture on window, before the race's own handlers: Space is BOOST and
+      // Enter skips to results there). Enter or Space presses the focused button (START unless Tab moved), Esc is BACK.
+      onKey = (e) => {
+        const pm = document.getElementById?.("pausemenu");
+        if ((pm && !pm.hidden) || (opts.paused && opts.paused())) return;   // the pause menu owns the keys
+        if (e.key === "Tab") return;
+        e.stopPropagation();
+        if (e.key === "Escape") { e.preventDefault(); back.click(); }
+        else if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); (document.activeElement === back ? back : start).click(); }
+      };
+      addEventListener("keydown", onKey, true);
+      start.focus();
+      return card;
+    }
+
+    /** The mid-run HOW TO chip (one per page): onOpen() reopens the brief. chip(null) removes it. */
+    function chip(onOpen) {
+      if (chipEl) chipEl.remove();
+      chipEl = null;
+      if (!onOpen) return null;
+      chipEl = el("button", { type: "button", id: "drill-brief-chip", "aria-label": "How to: this drill's briefing", text: "HOW TO" });
+      chipEl.addEventListener("click", () => onOpen());
+      document.body.append(chipEl);
+      return chipEl;
+    }
+
+    return Object.freeze({ show, hide, chip, controlsOf, open: () => !!card, DRIVE, DECIDE });
+  })();
+
+  return { KEY, medalOf, read, record, bestMedal, show, hide, liveCard, brief, open: () => !!card };
 })();
 Object.freeze(DrillCard);
