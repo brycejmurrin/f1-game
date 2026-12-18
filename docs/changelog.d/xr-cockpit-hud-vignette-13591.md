@@ -1,0 +1,1 @@
+New: In VR, gear, speed, position, lap delta and ERS sit on the steering-wheel display and a dash plate, and an optional VR COMFORT VIGNETTE darkens the view edges under heavy braking or yaw (#13591).

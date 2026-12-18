@@ -1163,6 +1163,7 @@ async function precacheAssetLists() {
     "js/xr/xr-session.js",
     "js/xr/apex-xr.js",
     "js/xr/xr-ui.js",
+    "js/xr/xr-hud.js",
     // LAZY_CAM_EDITOR — camera tuner + flyby shot editor panels
     "js/lighting/tuner-panel.js",
     "js/camera/tuner-panel.js",

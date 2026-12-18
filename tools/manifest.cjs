@@ -1474,6 +1474,7 @@ const LAZY_XR = [
   "js/xr/xr-session.js", // XrSession: immersive-vr owner
   "js/xr/apex-xr.js",    // ApexXR: bootPick / detect (renderer-boot typeof-guards)
   "js/xr/xr-ui.js",      // XrUi: ENTER VR button
+  "js/xr/xr-hud.js",     // XrHud: cockpit HUD texture + comfort vignette
 ];
 // Call-time only (mapFrame / start / bootPick); order is the inject order.
 const LAZY_XR_EDGES = [
@@ -1483,6 +1484,7 @@ const LAZY_XR_EDGES = [
   ["js/xr/xr-input.js", "js/xr/xr-session.js"],
   ["js/xr/xr-session.js", "js/xr/xr-ui.js"],
   ["js/xr/apex-xr.js", "js/xr/xr-ui.js"],
+  ["js/xr/xr-ui.js", "js/xr/xr-hud.js"],
 ];
 
 // CAMERA TUNER + FLYBY SHOT EDITOR panels (~48 KB). Pause-menu authoring

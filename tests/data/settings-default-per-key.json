@@ -84,6 +84,7 @@
     "xr": "0",
     "xrBackend": "webgl2",
     "xrInput": "controllers",
+    "xrComfortVignette": "0",
     "hudProfile": "standard",
     "hudMetricsLayout": "full",
     "hudMapVis": "on",

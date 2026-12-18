@@ -1576,7 +1576,17 @@ const CarDraw = (function () {
         if (CockpitOpts.wheelHasScreen(ws)) V.gfx.draw(getLedStrip(0, ws), _rigWarmBase, _rigFx);
       });
     }
+    function drawXrCockpitHud(c, dashMat, wheelMat, dt) {
+      if (typeof XrHud !== "undefined" && XrHud.drawCockpit && typeof XrBoot !== "undefined" && XrBoot.comfort())
+        XrHud.drawCockpit(V.gfx, c, dashMat, wheelMat, dt, G);
+    }
     function drawCockpitRig(c, base, dt, paint) {
+      for (let i = 0; i < 16; i++) _rigB[i] = base[i];
+      const out = drawCockpitRigBody(c, base, dt, paint);
+      drawXrCockpitHud(c, base, _rigB, dt);
+      return out;
+    }
+    function drawCockpitRigBody(c, base, dt, paint) {
       const model = c.isPlayer && deps.raceModel?.();
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
       // circuit on the default TOD. (Was the same check; kept next to the glass
@@ -1584,7 +1594,9 @@ const CarDraw = (function () {
       const nite = G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track.def.night);
       _cockpitOpts.emissive = nite ? 0.20 : 0.14;
       const opt = _cockpitOpts;
-      if (model) return model.occupy(V.gfx, c, base, dt, paint, opt, deps.resolveLivery(c.team), getCockpitCabin, (fit, mirror) => drawMirrorLens(c, fit, nite, mirror));
+      if (model) {
+        return model.occupy(V.gfx, c, base, dt, paint, opt, deps.resolveLivery(c.team), getCockpitCabin, (fit, mirror) => drawMirrorLens(c, fit, nite, mirror));
+      }
       // The actual car around you: body (minus helmet) with the real paint, plus
       // the steering/spinning FRONT wheels (the rears sit right beside the camera
       // in the wide FOV and blob the bottom corners — skipped). Nudged 0.30 m
@@ -1631,6 +1643,7 @@ const CarDraw = (function () {
       if (wheelStyle === "none") {
         M4.mulTo(_rigA, base, _rigT);
         V.gfx.draw(getCockpitDash(), _rigA, opt);
+        for (let i = 0; i < 16; i++) _rigB[i] = _rigA[i];
         return;
       }
       // Roll the wheel about the (car-local) column axis by the smoothed steering —
