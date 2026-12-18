@@ -607,20 +607,23 @@ function audioYieldToMain(kind) {
   // second hop after yield so presentation can commit. Never rIC — game-vm
   // stubs it as a no-op and would hang awaiters.
   const macrotask = () => new Promise((r) => setTimeout(r, 0));
+  // #13643: NEVER a bare scheduler.yield() here. Its continuation INHERITS the priority of the task
+  // that began the chain, and the idle prefetch (scheduleIdle) begins it in a requestIdleCallback:
+  // every yield of that load then waits for an idle period at BACKGROUND priority, through every
+  // await. A menu rendering on software GL (back-to-back ~400 ms frames) gives none, so the
+  // race-session load starved for minutes and RACE!, which awaits the same memo, never built.
+  // postTask with an explicit priority does not inherit.
+  const S = typeof scheduler !== "undefined" ? scheduler : null;
+  const yieldOnce = S && typeof S.postTask === "function" ? () => S.postTask(() => {}, { priority: "user-visible" })
+    : S && typeof S.yield === "function" ? () => S.yield() : macrotask;
   if (kind === "paint") {
     // One frame of wall time (not rAF): lets the tap's next paint commit
     // before script eval. rAF would wait on garage WebGL; a 0-delay task
     // often resumes at ~2 ms, still inside the same vsync as the click.
     const afterFrame = () => new Promise((r) => setTimeout(r, 16));
-    if (typeof scheduler !== "undefined" && typeof scheduler.yield === "function") {
-      return scheduler.yield().then(afterFrame);
-    }
-    return afterFrame();
+    return S ? yieldOnce().then(afterFrame) : afterFrame();
   }
-  if (typeof scheduler !== "undefined" && typeof scheduler.yield === "function") {
-    return scheduler.yield();
-  }
-  return macrotask();
+  return yieldOnce();
 }
 /** Settings hub visible (or the Settings door still focused): keep the sheet
  *  interactive by yielding between LAZY_AUDIO chunks instead of one multi-second
