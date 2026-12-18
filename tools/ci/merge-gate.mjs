@@ -10,6 +10,7 @@
 // `gate` check and `land.yml` arms auto-merge when it is green.
 //
 //   node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--json <path>]
+//   (a bare <n> is --pr <n>, --k=v reads as --k v, an unknown flag or stray argument is exit 1: prArg, #13315)
 //
 // Rows (all must pass; each prints `= gate <row>: ok|FAIL <reason>`, then one final `= merge-gate passed|refused …`
 // line, which land.yml reads as the check title):
@@ -100,7 +101,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { memoryVerdict, planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
@@ -1694,7 +1695,8 @@ export function quickLines(v) {
   return lines;
 }
 
-const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--quick] [--json <path>] [--cache-out <path>] [--local-cache <path>]
+const USAGE = `usage: node tools/ci/merge-gate.mjs --pr <n> [--sha <head>] [--check] [--trusted] [--quick] [--json <path>] [--cache-out <path>] [--local-cache <path>] [--queue-candidate]
+  A bare <n> is --pr <n>; --k=v reads as --k v; an unknown flag or stray argument is a usage error (#13315).
   The landing gate: the CI check named \`gate\` (land.yml), also runnable locally with a GitHub token
   (GH_TOKEN / GITHUB_TOKEN or \`gh auth token\`). Rows, each printed as \`= gate <row>: ok|FAIL <reason>\`, then one
   final \`= merge-gate passed|refused …\` line (the check title):
@@ -1722,6 +1724,14 @@ export const progressLine = (ms, msg) => `· merge-gate +${(ms / 1000).toFixed(1
 
 export function main(argv, { request = api, root = ROOT, log = console.log, localMerge = localMergeGenCheck, write = fs.writeFileSync, read = (f) => fs.readFileSync(f, "utf8"), owner = OWNER, credit = ciCredit, note = (l) => process.stderr.write(l + "\n"), now = Date.now } = {}) {
   exitIfHelp(argv, USAGE);
+  // The PR-argument contract (#13315): a bare <n> is --pr <n>, --k=v reads as --k v, and an unknown flag or stray
+  // argument is a usage error (exit 1) before any read, never silently dropped.
+  const parsed = prArg(argv, {
+    values: ["--sha", "--json", "--cache-out", "--local-cache", "--max-behind"],
+    bools: ["--check", "--trusted", "--quick", "--queue-candidate"],
+  });
+  if (parsed.error) { log(`= merge-gate error — ${parsed.error.replace(/\n\s*/g, "; ")}`); return 1; }
+  argv = parsed.argv;
   const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[i + 1] : null; };
   const pr = Number(opt("--pr"));
   if (!Number.isInteger(pr) || pr < 1) { log("= merge-gate error — --pr <n> is required"); return 1; }

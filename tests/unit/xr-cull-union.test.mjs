@@ -87,9 +87,26 @@ function check(ctx, label, views) {
 
 const QUEST = { L: proj(52, 42, 42, 50), R: proj(42, 52, 42, 50) };
 
+function nearIdent(M4, m, eps = 1e-3) {
+  const I = M4.ident();
+  for (let i = 0; i < 16; i++) if (Math.abs(m[i] - I[i]) > eps) return false;
+  return true;
+}
+function assertInverses(ctx, eyes, label) {
+  const { M4 } = ctx;
+  for (let i = 0; i < eyes.length; i++) {
+    const e = eyes[i];
+    const vpInv = M4.mulTo(new Float32Array(16), e.viewProj, e.invViewProj);
+    const pInv = M4.mulTo(new Float32Array(16), e.proj, e.invProj);
+    assert.ok(nearIdent(M4, vpInv), `${label} eye ${i}: viewProj · invViewProj ≈ I`);
+    assert.ok(nearIdent(M4, pInv), `${label} eye ${i}: proj · invProj ≈ I`);
+  }
+}
+
 test("a Quest-class asymmetric pair: the cull keeps everything the RIGHT eye sees, and stays tight", () => {
   const ctx = load();
   const r = check(ctx, "quest", [{ pose: pose(-0.0315), proj: QUEST.L }, { pose: pose(0.0315), proj: QUEST.R }]);
+  assertInverses(ctx, ctx.eyes, "quest");
   assert.ok(r.cullOnly / r.seen < 0.02, "the union adds < 2 % beyond the two eyes (" + (r.cullOnly / r.seen * 100).toFixed(2) + " %)");
   assert.notEqual(r.frame.viewProj, ctx.eyes[0].viewProj, "the cull frustum is not eye 0's");
   assert.equal(r.frame.view, ctx.eyes[0].view, "the camera matrices stay eye 0's (presentXR applies each eye)");

@@ -13,6 +13,7 @@
 //   node tools/ci/ready-gate.mjs                 # HEAD
 //   node tools/ci/ready-gate.mjs --sha <sha>
 //   node tools/ci/ready-gate.mjs --pr <n>        # that PR: open draft, Plan closed, head green, memory marker
+//   node tools/ci/ready-gate.mjs <n>             # the same: a bare PR number is --pr (prArg, #13315)
 //   node tools/ci/ready-gate.mjs --json
 //   node tools/ci/ready-gate.mjs --local         # local stamp only (no API)
 //
@@ -30,7 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, REPO } from "./github-api.mjs";
-import { exitIfHelp } from "../lib/cli-args.mjs";
+import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { commitTreeId } from "../lib/work-tree-id.mjs";
 import { writeReceipt } from "../lib/gate-receipt.mjs";
 
@@ -456,7 +457,8 @@ export function stampReadySha(sha, { tree = "", stampPath = LOCAL_STAMP, write =
   return true;
 }
 
-const USAGE = `usage: node tools/ci/ready-gate.mjs [--sha <sha|ref>] [--pr <n>] [--local] [--json] [--wait [--timeout <min>]]
+const USAGE = `usage: node tools/ci/ready-gate.mjs [<n> | --pr <n>] [--sha <sha|ref>] [--local] [--json] [--wait [--timeout <min>]]
+  A bare PR number is --pr (#13315); --k=v reads as --k v; an unknown flag or stray argument is refused (exit 1).
   The worker's pre-flip check. Exit 0 only when the matching tooling-fast stamp or intended PR's ci.yml Structural guards is green on the
   tip and, with --pr: the PR is an open draft, not CONFLICTING (mergeable_state dirty: sync first), every item of
   the body's ## Plan checklist is ticked or struck (an item starting \`land:\` is the landing step and never blocks),
@@ -486,6 +488,11 @@ export function planHash(body) {
 export function main(argv, { request = api, resolve = resolveSha, judge = evaluate, receipt = (d) => writeReceipt(ROOT, "ready", d), sleep = (s) => spawnSync("sleep", [String(s)]), now = Date.now, log = console.log, advisory = null } = {}) {
   exitIfHelp(argv, USAGE);
   const say = (...a) => log("[ready-gate]", ...a);
+  // The PR-argument contract (#13315): `ready-gate.mjs 13289` is `--pr 13289` (it used to judge the local HEAD),
+  // `--k=v` reads as `--k v`, and an unknown flag or stray argument is refused before any read.
+  const parsed = prArg(argv, { values: ["--sha", "--timeout", "--max-behind"], bools: ["--local", "--json", "--wait"] });
+  if (parsed.error) { say(parsed.error); log(USAGE.split("\n")[0]); return 1; }
+  argv = parsed.argv;
   if (argv.includes("--max-behind")) { say(MAX_BEHIND_GONE); return 1; }
   // The ready receipt: written for a --pr run only, pass or refuse, as the local record of WHY the last run passed or
   // refused. No hook reads it (the flip is not hook-gated since 2026-11-03).
