@@ -97,18 +97,25 @@ test("worker strip: a PNG it does not take answers pix:null; garbage answers err
 });
 
 // The client over a fake Worker that runs the real worker script in a VM.
-function clientCtx({ flag = "1", worker = "real" } = {}) {
+function clientCtx({ flag = "1", worker = "real", reply = null, stall = false } = {}) {
   const spawned = [];
+  const workers = [];
   class FakeWorker {
     constructor(url) {
       spawned.push(url);
+      workers.push(this);
       if (worker === "throw") throw new Error("no workers here");
       const self = this;
-      this.w = worker === "real" ? workerCtx({
+      this.w = worker === "real" && !reply ? workerCtx({
         postMessage: (m) => queueMicrotask(() => self.onmessage && self.onmessage({ data: m })),
       }).ctx : null;
     }
     postMessage(m) {
+      if (stall) { this.request = m; return; }
+      if (typeof reply === "function") {
+        queueMicrotask(() => this.onmessage && this.onmessage({ data: reply(m) }));
+        return;
+      }
       if (worker === "crash") return queueMicrotask(() => this.onerror && this.onerror(new Error("boom")));
       this.w.onmessage({ data: m });
     }
@@ -123,7 +130,7 @@ function clientCtx({ flag = "1", worker = "real" } = {}) {
   });
   ctx.window = ctx;
   vm.runInContext(read(CLIENT), ctx, { filename: absSrc(CLIENT) });
-  return { BD: ctx.BitmapDecode, spawned };
+  return { BD: ctx.BitmapDecode, spawned, workers };
 }
 
 test("client strip: OFF by default — null, and no worker is spawned", async () => {
@@ -159,6 +166,30 @@ test("client strip: a worker that cannot spawn or crashes answers null (the page
   }
   const { BD } = clientCtx();
   assert.equal(await BD.strip(new Blob([new Uint8Array(8)]), 128, [0, 0]), null, "no layer asked for");
+});
+
+test("client strip: bad stride or short pix answers null (input guard)", async () => {
+  const size = 2, layer = size * size * 4;
+  const short = await clientCtx({
+    reply: (m) => ({ type: "strip", seq: m.seq, pix: new Uint8Array(layer - 1), stride: size * 4 }),
+  });
+  assert.equal(await short.BD.strip(new Blob([new Uint8Array(8)]), size, [1]), null, "short pix");
+  const stride = clientCtx({
+    reply: (m) => ({ type: "strip", seq: m.seq, pix: new Uint8Array(layer), stride: size * 4 + 1 }),
+  });
+  assert.equal(await stride.BD.strip(new Blob([new Uint8Array(8)]), size, [1]), null, "bad stride");
+});
+
+test("client strip: onmessageerror drops the worker", async () => {
+  const { BD, workers } = clientCtx({ stall: true });
+  const pending = BD.strip(new Blob([new Uint8Array(8)]), 128, [1]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(workers.length, 1);
+  workers[0].onmessageerror(new Error("deserialise"));
+  assert.equal(await pending, null);
+  BD.strip(new Blob([new Uint8Array(8)]), 128, [1]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(workers.length, 2, "drop clears _w so strip respawns");
 });
 
 // The assets.js opt-in (_decodeStrip): the worker's layers are what reach the

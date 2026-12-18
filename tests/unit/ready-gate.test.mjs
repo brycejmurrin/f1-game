@@ -388,7 +388,7 @@ test("a ready PR that already carries `land` is not told to add it again (#11958
 test("ship-pr: runs ready-gate; a pass prints the REST flip and the land label call, a refusal prints neither; nothing is flipped itself", async () => {
   const { main: ship, nextCalls } = await import("../../tools/ci/ship-pr.mjs");
   const out = [], seen = [];
-  const go = (argv, code) => { out.length = 0; return [ship(argv, { run: (a) => (seen.push(a), code), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }), env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_ship_pr_test" } }), out.join("\n")]; };
+  const go = (argv, code) => { out.length = 0; return [ship(argv, { run: (a) => (seen.push(a), code), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }), env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_ship_pr_test" } }), out.join("\n")]; };
   let [rc, text] = go(["--pr", "7"], 0);
   assert.equal(rc, 0);
   assert.deepEqual(seen.at(-1), ["--pr", "7"]);
@@ -439,7 +439,7 @@ test("ship-pr on plan-open prints the exact Plan edit: each open line, its ticke
   assert.deepEqual(planEdit("## Plan\n- [x] done — s\n- [ ] land: go", "s"), [], "a closed Plan needs no edit");
   assert.deepEqual(planEdit("no plan", "s"), []);
   const out = [];
-  assert.equal(ship(["--pr", "7"], { run: () => 1, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body, head: { sha: "0123456789abcdef" } } }), getComments: () => ({ json: [] }) }), 1);
+  assert.equal(ship(["--pr", "7"], { run: () => 1, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getFiles: () => ({ json: [] }), getPr: () => ({ json: { body, head: { sha: "0123456789abcdef" } } }), getComments: () => ({ json: [] }) }), 1);
   assert.equal(out[0], lines[0], "the refusal prints the edit first");
   assert.equal(out.at(-1), "ready-gate refused #7: fix what its `= ready-gate` line names, then re-run ship-pr (no flip, no `land` yet)");
 });
