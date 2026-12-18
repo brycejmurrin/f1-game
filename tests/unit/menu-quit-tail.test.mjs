@@ -370,3 +370,38 @@ test("MenuTeardown.endQuit: with rAF stalled, the timeout fallback releases QUIT
   assert.equal(MT.report().mask, 0);
   assert.equal(MT.cover(), false);
 });
+
+test("MenuTeardown.runSync logs slow work to LoopHealth", () => {
+  let nowMs = 0;
+  const noteSync = [];
+  const Log = { warn() {} };
+  const LoopHealth = { noteSync: (ms, label) => noteSync.push({ ms, label }) };
+  const { MT } = teardownVm({
+    performance: { now: () => nowMs },
+    Log,
+    LoopHealth,
+  });
+  MT.runSync("quit-overlay", () => { nowMs += 60; });
+  assert.equal(noteSync.length, 1);
+  assert.equal(noteSync[0].label, "quit-overlay");
+  assert.equal(noteSync[0].ms, 60);
+  assert.equal(MT.report().lastSync.ms, 60);
+});
+
+test("MenuTeardown.deferUi logs defer failures and rethrows when Log.error throws", () => {
+  const logs = [];
+  const err = new Error("defer boom");
+  const Log = {
+    error(tag, msg, e) {
+      logs.push([tag, msg, e]);
+      throw new Error("logger down");
+    },
+  };
+  const { MT, raf, timers } = teardownVm({ Log });
+  MT.deferUi(() => { throw err; });
+  raf.splice(0).forEach((f) => f());
+  const run = timers.find((t) => t.ms === 0).fn;
+  assert.throws(() => run(), (e) => e === err);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][1], "menu teardown defer failed");
+});

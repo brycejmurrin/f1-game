@@ -47,6 +47,27 @@ test("wrap map names match tools/mcp/apex-tools-mcp.json", () => {
   assert.deepEqual(mapped, listed, "AGENT-SURFACE wrap table drifted from apex-tools-mcp.json");
 });
 
+// #13552 K11: every `apex_*` name the doc spells must be a registered tool. A
+// trailing `_` (from `apex_job_*`) is a family: some tool must start with it.
+function unregisteredApexNames(text, tools) {
+  const names = new Set(text.match(/\bapex_[a-z0-9_]+/g) || []);
+  return [...names].filter((n) => n.endsWith("_")
+    ? !tools.some((t) => t.startsWith(n))
+    : !tools.includes(n)).sort();
+}
+
+test("unregisteredApexNames flags a retired name and accepts a family glob", () => {
+  const tools = ["apex_job_start", "apex_status"];
+  assert.deepEqual(unregisteredApexNames("`apex_status`, `apex_job_*`, `apex_locations`", tools),
+    ["apex_locations"]);
+});
+
+test("docs/AGENT-SURFACE.md names no apex_* tool missing from apex-tools-mcp.json", () => {
+  const { tools } = JSON.parse(fs.readFileSync(CATALOG, "utf8"));
+  assert.deepEqual(unregisteredApexNames(fs.readFileSync(DOC, "utf8"), tools), [],
+    "retired apex_* names: delete them or name the CLI instead");
+});
+
 test("every wrap row has a real CLI (or built-in) and a real skill", () => {
   const doc = fs.readFileSync(DOC, "utf8");
   const wrap = parseTable(doc, "<!-- WRAP-MAP -->");
@@ -332,7 +353,9 @@ const BUILTIN_AGENTS = new Set(["general-purpose", "Explore", "Plan"]);
 const FORKED_SKILLS = ["challenge"];
 // A cost-bearing user-level skill that Claude may fire on its own is the trigger layer's main risk
 // (docs/notes/ORCHESTRATION-ROLES-2026-10-30.md): exactly these set disable-model-invocation: true.
-const USER_ONLY_SKILLS = ["challenge", "ship"];   // 2026-11-03: orchestrate deleted; /ship is a PR-state table into steward's sections
+const USER_ONLY_SKILLS = ["challenge", "handoff", "round", "ship"];
+// challenge/ship: user slash-table; handoff/round: explicit brief only (#13524 PR3). fleet/dispatcher must stay model-invokable (fleetLoadLine / launches).
+const LAUNCH_SKILL_NO_DISABLE = ["dispatcher", "fleet"];
 test("every skill with agent: names an existing subagent or a builtin, and forks", () => {
   const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
     .filter((n) => n.endsWith(".md") && n !== "README.md").map((n) => n.replace(/\.md$/, "")));
@@ -348,6 +371,15 @@ test("every skill with agent: names an existing subagent or a builtin, and forks
     if (/^disable-model-invocation:\s*true\s*$/m.test(fm)) userOnly.push(d);
   }
   assert.deepEqual([forked.sort(), userOnly.sort()], [[...FORKED_SKILLS].sort(), [...USER_ONLY_SKILLS].sort()], "the forked or user-only set changed — update the lists and their reasons here");
+});
+
+test("fleet and dispatcher stay model-invokable (launch briefs call the Skill tool)", () => {
+  const bad = [];
+  for (const name of LAUNCH_SKILL_NO_DISABLE) {
+    const text = fs.readFileSync(path.join(SKILLS, name, "SKILL.md"), "utf8");
+    if (/^disable-model-invocation:\s*true\s*$/m.test(splitFrontmatter(text).fm)) bad.push(name);
+  }
+  assert.deepEqual(bad, [], "fleetLoadLine and orchestrator launches need Skill-tool load");
 });
 
 // 2026-11-03: skill `paths:` is allowed again (code.claude.com/docs/en/skills documents it as additive

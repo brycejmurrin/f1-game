@@ -717,6 +717,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `extra-rigs.js` | `ExtraRigs` | LAZY_RACE_SESSION | EXTRA player camera rigs (RIVAL LOCK, PIT WALL, DRONE FOLLOW): append-only CAM_MODES solvers kept out of vantage.js for file-size headroom. |
 | `trackside.js` | `TracksideCams` | LAZY_RACE_SESSION | TRACKSIDE fixed cameras: one eye per measured corner, outside the fence, auto-switching as the subject car passes. |
 | `cam-avoid.js` | `CamAvoid` | LAZY_RACE_SESSION | broadcast-camera wall / building avoidance for open circuits. |
+| `look-apex.js` | `LookApex` | LAZY_RACE_SESSION | LOOK TO APEX (#13570): the driver's head turns a few degrees into the corner before turn-in, the way a real driver looks for the apex. |
 | `feel-fx.js` | `CamFx` | LAZY_RACE_SESSION | CamFx: the chase-cam ACCELERATION SURGE and the render-only IMPACT HOLD + FLASH (#7095, #6543 I1 + I3, D-053). |
 | `flyby-shots-data.js` | `FlybyShotsData` | LAZY_TRACK_BUILD | FLYBY SHOT TABLE: the shipped pre-race flyby sequence. |
 | `flyby-marks.js` | `FlybyMarks` | LAZY_TRACK_BUILD | FLYBY MARKS: what a flyby shot is ABOUT on this circuit — its landmarks (the built scenery it is recognised by), the lap's bounds, and its corners (apex arc,… |

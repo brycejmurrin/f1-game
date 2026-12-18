@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, readyRunOf, reflipLines, READY_RUN_TRIES } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, reviewRefusal, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly, readyRunOf, reflipLines, READY_RUN_TRIES, safeDigest, sessionDigest } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -280,4 +280,62 @@ test("--apply on an already-ready PR reads no run back (no flip of its own); an 
   const g = fixture();
   assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed"], g.deps), 0);
   assert.equal(g.out.some((l) => /ready run|NO ready run/.test(l)), false, "no ciRuns injected beside a fixture flip: no read-back");
+});
+
+// #13317 (plan #13309 D1): the landing hand-off PATCH carries one redacted, numbers-only `digest:` line; a missing
+// transcript writes `digest: none (no transcript)` and never blocks the land.
+const NOW = Date.parse("2026-12-09T01:00:00Z");
+const hasLine = (body, line) => String(body).split("\n").includes(line);
+const LINE = "digest: calls 7 main + 2 sub · skills 3 (steward×2 check-changes×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)";
+
+function digestFixture(digest) {
+  let pr = { state: "open", draft: true, labels: [], body: BODY, head: { sha: HEAD } };
+  const out = [];
+  let patches = 0;
+  const deps = {
+    // getFiles: a docs-only diff, so reviewRefusal passes and these tests exercise the digest, not the review gate.
+    run: () => 0, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getComments: () => ({ json: [] }),
+    getFiles: () => ({ json: [{ filename: "docs/DECISIONS.md" }] }), getPr: () => ({ json: pr }), getReceipt: (n) => ({ kind: "ready", head: HEAD, planHash: planHash(BODY), ok: true, pr: n, at: new Date().toISOString() }),
+    flip: () => { pr = { ...pr, draft: false }; return { json: null }; },
+    label: () => { pr = { ...pr, labels: [{ name: "land" }] }; return { json: [] }; },
+    patch: (n, body) => { patches++; pr = { ...pr, body }; return { json: {} }; },
+    now: () => NOW, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01ME" }, digest,
+  };
+  return { deps, out, body: () => pr.body, patches: () => patches };
+}
+
+test("--handoff writes the digest: line into the Hand-off in the one PATCH", () => {
+  const f = digestFixture(() => LINE);
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], f.deps), 0, f.out.join("\n"));
+  assert.equal(f.patches(), 1);
+  assert.ok(hasLine(f.body(), LINE), f.body());
+  assert.equal(f.out.filter((l) => l === `+ ${LINE}`).length, 1, f.out.join("\n"));
+});
+
+test("no transcript: digest: none (no transcript), exit 0; a throwing reader never blocks the land", () => {
+  const none = digestFixture(() => "digest: none (no transcript)");
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], none.deps), 0, none.out.join("\n"));
+  assert.ok(hasLine(none.body(), "digest: none (no transcript)"), none.body());
+  const boom = digestFixture(() => { throw new Error("EACCES"); });
+  assert.equal(ship(["--pr", "7", "--apply", "--unsubscribed", "--handoff"], boom.deps), 0, boom.out.join("\n"));
+  assert.ok(hasLine(boom.body(), "digest: none (unreadable transcript)"), boom.body());
+});
+
+test("the CLI reader with no session id in env gives the none line (hermetic)", () => {
+  assert.equal(sessionDigest({}, "/nonexistent-home"), "digest: none (no transcript)");
+});
+
+test("safeDigest applies transcript-digest's redaction; a non-digest line is refused", () => {
+  assert.equal(safeDigest(LINE), LINE);
+  assert.equal(safeDigest("digest: skills 1 (x) /root/secret me@example.com"), "digest: skills 1 (x) <path> <email>");
+  assert.equal(safeDigest("owner: someone else"), "digest: none (redaction refused)");
+  assert.equal(safeDigest("digest: a\nb"), "digest: a b");
+});
+
+test("a re-run writes nothing: an existing digest is kept when no other line changes", () => {
+  const first = handoffEdit(BODY, { me: "cloud:session_01ME", head: HEAD, now: NOW, digest: LINE });
+  assert.ok(first.ops.some((o) => o.flag === "--digest"));
+  const again = handoffEdit(first.body, { me: "cloud:session_01ME", head: HEAD, now: NOW, digest: LINE.replace("7 main", "9 main") });
+  assert.equal(again.body, first.body);
+  assert.equal(again.ops.length, 0);
 });

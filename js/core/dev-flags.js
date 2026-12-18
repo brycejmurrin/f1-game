@@ -111,7 +111,9 @@ const DevFlags = (function () {
     return Object.keys(REGISTRY);
   }
 
-  return { get, flags, names, REGISTRY };
+  const api = { get, flags, names, REGISTRY };
+  Object.freeze(REGISTRY);
+  return Object.freeze(api);
 })();
 
 if (typeof window !== "undefined") window.DevFlags = DevFlags;
