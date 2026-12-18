@@ -9,7 +9,7 @@ import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, S
   BRIEF_HEADER, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, attendedPaths, syncMessage, liveSync, watchLine, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
-import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -17,7 +17,7 @@ import { specFromIssue, members, ownedLine, pathsIn, asPath, skillsIn, collides,
   from "../../tools/ci/lib/brief-from-issue.mjs";
 import { isProtectedConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { main as main_post, readyBodyRefusal } from "../../tools/ci/gh-post.mjs";
-import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK, countFirst, claimRefusal, specMember } from "../../tools/ci/brief.mjs";
+import { ghComment, briefCommentBody, BRIEF_COMMENT_MARK, lintBlockText, countFirst, claimRefusal, specMember } from "../../tools/ci/brief.mjs";
 // Hermetic: the block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
 delete process.env.APEX_ACCOUNT;
@@ -594,7 +594,8 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
   const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: blocks.length ? block("session_new", "2026-11-27T01:00:00Z") : "" }]), s: JSON.stringify({ data: sessions }) };
   assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
   assert.deepEqual(out, ["disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new",
-    "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
+    "lineage unknown (the newest block has no lineage: line)", "= routines 0/4 armed (the newest block's ids on the enabled list_triggers page)",
+    "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
 });
 
 // #12833 T4: the PR shepherd's / sentinel's hourly backstop is bound to that fleet session, which the newest block names;
@@ -625,6 +626,25 @@ test("reaper: a trigger bound to the newest block's sentinel: or shepherd: sessi
     "keep trig_sent — bound to the newest block's sentinel: session_sent",
     "disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new"]);
   assert.equal(out.at(-1), "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)");
+});
+
+// Retro R10 B1 (#13426): the block named shepherd 4 while shepherd 6 ran, and the reaper called 6's backstop a stale
+// predecessor routine. fleetKept now shares child-health's predicate (lib/roles.mjs sessionFleetRole): the tag counts.
+test("reaper: a live shepherd the block does not name yet keeps its backstop (0 acts)", () => {
+  const fleetBlock = block("session_new", "2026-11-27T01:00:00Z").replace("at: ", "shepherd: session_shep4\nat: ");
+  const { blocks } = parseOrchestratorBlocks([fleetBlock]);
+  const triggers = [{ id: "trig_s6", name: "shepherd backstop", enabled: true, cron_expression: "12 * * * *", persistent_session_id: "session_shep6" }];
+  const sessions = [{ id: "session_shep6", status_bucket: "working", tags: ["apex:task-pr-shepherd-6"] }];
+  const split = fleetKept(reapActs({ blocks, triggers, sessions }), blocks, sessions);
+  assert.deepEqual([split.acts.length, split.kept.map((a) => [a.trigger, a.fleet, a.via])], [0, [["trig_s6", "shepherd", "tag"]]]);
+  const out = [];
+  const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: fleetBlock }]), s: JSON.stringify(sessions) };
+  assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.equal(out.find((l) => l.startsWith("keep trig_s6")), "keep trig_s6 — bound to a live shepherd the block does not name: session_shep6 (board-log.mjs --fleet shepherd session_shep6)");
+  assert.equal(out.at(-1), "= brief reap — 0 trigger(s) to disable (update_trigger enabled:false; log each act)");
+  // Archived, it is reaped; an untagged worker session is reaped as before.
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ ...sessions[0], status: "archived" }] }), blocks, [{ ...sessions[0], status: "archived" }]).acts.length, 1);
+  assert.equal(fleetKept(reapActs({ blocks, triggers, sessions: [{ id: "session_shep6" }] }), blocks, [{ id: "session_shep6" }]).acts.length, 1);
 });
 
 // #9173 orchestrator notes: a bare `reap` (the FULL routine's text) defaults its own inputs: #1780 through the api, the
@@ -2066,4 +2086,36 @@ test("#13441: compactStop roles stop at compaction N once the hooks read it; sta
     assert.equal(compactStopLive(dir), true);
     assert.equal(compactStopLive(path.join(dir, "nope")), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Retro R10 B6 (#13426): an orchestrator block with no `anchor:` left the successor's spawner unnamed; a block listing
+// 2 of the 4 routines hid two lapsed ones. `lint --block` refuses both before the block is posted.
+test("lint --block: refuses no anchor: and a partial triggers: list; `none` and a Codex block pass", () => {
+  const four = "trig_f, trig_l, trig_r1, trig_r2";
+  const anchored = (t) => block("session_new", "2026-12-18T01:00:00Z", t).replace("at: ", "anchor: session_anc (depth 1); backup session_bak\nat: ");
+  assert.deepEqual(lintBlockText(anchored(four)), []);
+  assert.deepEqual(lintBlockText(anchored("none")), [], "a successor's first block writes triggers: none");
+  assert.deepEqual(lintBlockText(block("session_new", "2026-12-18T01:00:00Z", four)), ["block 0: no `anchor:` line (D-081: name the anchor session and its backup; carry it forward unchanged)"]);
+  assert.deepEqual(lintBlockText(anchored("trig_f, trig_l")), ["block 0: `triggers:` lists 2 id(s), not 4 (FULL, LIGHT, two REQUESTS; write `triggers: none` before they exist)"]);
+  assert.deepEqual(lintBlockText("no fence here"), ["no ```orchestrator block in the file"]);
+  assert.deepEqual(blockLint({ host: "codex", triggers: [] }, ""), [], "a Codex block (D-083) has no routines and no anchor");
+  const out = [];
+  assert.equal(main(["lint", "--block", "f"], { log: (l) => out.push(l), read: () => block("session_new", "2026-12-18T01:00:00Z", "trig_x") }), 1);
+  assert.equal(out.at(-1), "= brief lint-refused — 2 block problem(s)");
+  assert.equal(main(["lint", "--block", "f"], { log: () => {}, read: () => anchored(four) }), 0);
+  assert.equal(main(["lint", "--block"], { log: () => {} }), 2);
+});
+
+// Retro R10 B7: one routine count (routines.md: four), and reap says how many of the newest block's are armed.
+test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it only with --triggers", () => {
+  assert.equal(ROUTINE_TRIGGERS, 4);
+  const b = { triggers: ["trig_f", "trig_l", "trig_r1", "trig_r2"] };
+  assert.equal(routinesArmed(b, [{ id: "trig_f", enabled: true }, { id: "trig_l" }, { id: "trig_r1", enabled: false }, { id: "trig_x" }]).k, 2);
+  assert.equal(routinesArmed(b, b.triggers.map((id) => ({ id }))).line, "= routines 4/4 armed (the newest block's ids on the enabled list_triggers page)");
+  assert.equal(routinesArmed(null, []), null);
+  assert.equal(routinesArmed(b, null), null);
+  const docs = fs.readFileSync(path.join(ROOT, ".claude/skills/dispatcher/references/rotation.md"), "utf8");
+  const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
+  assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
+  assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
 });
