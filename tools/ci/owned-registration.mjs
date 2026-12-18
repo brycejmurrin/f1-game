@@ -97,7 +97,7 @@ export function ownedSuffix(add) {
   return add.map((r) => (r.kind === "generated" ? `${r.path} (generator output only: npm run gen)` : r.path)).join(", ");
 }
 
-const USAGE = "usage: node tools/ci/owned-registration.mjs <path>… [--json]\n  prints the registration paths a NEW tool or test file in OWNED needs (+REG lines), PROTECTED ones as REG-PROTECTED\nexit: 0 ok, 2 usage";
+const USAGE = "usage: node tools/ci/owned-registration.mjs <path>… [--json]\n  prints the registration paths a NEW tool or test file in OWNED needs (+REG lines), PROTECTED ones as REG-PROTECTED\n  --json  json keys: add, protected, fresh\nexit: 0 ok, 2 usage";
 
 export function main(argv, { log = console.log, tracked } = {}) {
   // Strict: an unknown --flag exits 2 with the usage (the cli-strict guard: new tools/ci CLIs parse strictly); --help/-h exit 0.
