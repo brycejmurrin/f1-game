@@ -1,6 +1,6 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
-## 2026-12-18 — PR #<n> (cursor/spatial-crowd-pan-9fa4): crowd bed StereoPanner + standPan hooks
+## 2026-12-18 — PR #13609 (cursor/spatial-crowd-pan-9fa4): crowd bed StereoPanner + standPan hooks
 
 `(tree) typeofGuards` 2304 → **2305** (+1). Deliberate raise past the absorb: one new `typeof` guard on optional `createStereoPanner` in `js/audio/crowd.js`.
 Fragment: `ratchets.d/cursor--spatial-crowd-pan-9fa4.json`.
