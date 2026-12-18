@@ -594,6 +594,7 @@ function start(opts) {
     paidSponsors: [],
     obj: null,
     objPick: null,      // {round, i}: which of the round's three briefs was taken
+    mediaRound: null,   // last round that showed post-race media (#13577)
     history: [],
     tally: { seasons: 0, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 },
     roster: null,
@@ -1312,6 +1313,16 @@ function seasonCraft() {
   if (!rows.length) return null;
   return rows.reduce((a, r) => a + r.craft, 0) / rows.length;
 }
+
+// Post-race press: session contact ids for rival-collision facts (#13577).
+let mediaContacts = null;
+function mediaResetSession() { mediaContacts = new Set(); }
+function mediaNoteContact(driverId) {
+  if (!driverId) return;
+  if (!mediaContacts) mediaContacts = new Set();
+  mediaContacts.add(driverId);
+}
+function mediaSessionContacts() { return mediaContacts || new Set(); }
 
 function settleRound(order, player, table = Teams.POINTS) {   // table: a shortened race pays SeasonCal.payTable
   if (!inCareer() || !player || blocked()) return null;
@@ -2117,6 +2128,7 @@ return {
   OBJ_CHOICES, objectiveChoices, objectivePick, chooseObjective, objectiveLocked, markWeekendStarted,
   driverStandings, teamStandings, rollover, offers, offerPreview, acceptOffer, marketValue, offerBar,
   round, roundsTotal, seasonDone, trackIndex, calendar, tallyOf,
+  mediaResetSession, mediaNoteContact, mediaSessionContacts,
 };
 })();
 Object.freeze(Career);

@@ -91,6 +91,7 @@ test("each ladder rung keeps populated history, tally, results, parts and dev", 
         assert.deepEqual(c.sponsorPicks, {}, `${name}: v1->v2 clears sponsorPicks by design`);
       }
       if (v === 3) assert.equal(c.splitGrant, true, `${name}: v2->v3 sets splitGrant`);
+      if (v === 4) assert.equal(c.mediaRound, null, `${name}: v3->v4 sets mediaRound`);
     }
   }
 });
