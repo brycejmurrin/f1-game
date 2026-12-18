@@ -40,8 +40,9 @@ async function runPhone(browser, baseURL, forceApex) {
     await waitApex(page, () => window.__apex.info() && window.__apex.info().track === "monza", { polling: 100, timeout: BOOT });
     await page.evaluate(() => { window.__apex.go(); });
     await page.waitForSelector("#hud:not([hidden])", { timeout: BOOT });
-    // Let lazy race-session bundles and the first frames' loaders run.
-    await page.evaluate(() => new Promise((done) => { let n = 0; const f = () => (++n >= 60 ? done(n) : requestAnimationFrame(f)); f(); }));
+    // Idle prefetch (ensureRaceSession at 9s, ensureCircuit) can fetch after a fixed
+    // frame count. Wait until nothing is in flight and no idle prefetch is queued.
+    await waitApex(page, () => window.__apex.lazyIdle(), { polling: 100, timeout: BOOT });
     const late = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((u) => /\/assets\/hd\//.test(u)));
     return { hd: [...hd, ...late], gate };
   } finally {

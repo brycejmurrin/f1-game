@@ -41,27 +41,27 @@ test("lap row key handler leaves descendant button activation to the browser", (
 test("pit duel uses observed crossings and suppresses incomplete or lap-down timing", () => {
   const ctx = vm.createContext({});
   evalRealRace(ctx);
-  const api = vm.runInContext("DataRealRace", ctx);
+  const S = vm.runInContext("DataRealRaceScript", ctx);
   const driver = (num, offset) => ({ num, code: "D" + num, laps: [10, 10, 10, 10, 10], lapStart: [0, 10, 20, 30, 40].map((t) => t + offset), lapsDone: 5, pits: [2], stints: [{ c: "SOFT", from: 1 }, { c: "HARD", from: 3 }] });
   const script = { laps: 5, drivers: [driver(1, 2), driver(2, 0)], cautions: [{ from: 2, to: 2 }], rain: [false, false, true] };
   script.drivers[0].lapStart[2] = 21;
-  let r = api.pitDuel(script, 1, 2, 2, 2);
+  let r = S.pitDuel(script, 1, 2, 2, 2);
   assert.equal(r.available, true); assert.equal(r.gapBefore, 2); assert.equal(r.gapAfter, 1); assert.equal(r.change, -1);
   assert.equal(r.caution, true); assert.equal(r.rain, true); assert.equal(r.startLap, 1);
   script.drivers[0].laps[1] = null;
-  assert.equal(api.pitDuel(script, 1, 2, 2, 2).available, false);
+  assert.equal(S.pitDuel(script, 1, 2, 2, 2).available, false);
   script.drivers[0].laps[1] = 10; script.drivers[0].dnf = true;
-  assert.equal(api.pitDuel(script, 1, 2, 2, 2).available, false);
+  assert.equal(S.pitDuel(script, 1, 2, 2, 2).available, false);
   script.drivers[0].dnf = false; script.drivers[0].lapStart[1] = 30;
-  assert.equal(api.pitDuel(script, 1, 2, 2, 2).reason, "Unavailable: possible lap-down mismatch.");
+  assert.equal(S.pitDuel(script, 1, 2, 2, 2).reason, "Unavailable: possible lap-down mismatch.");
 });
 
 test("feed coverage records windows and gaps without implying retirement", () => {
   const ctx = vm.createContext({});
   evalRealRace(ctx);
-  const api = vm.runInContext("DataRealRace", ctx);
+  const S = vm.runInContext("DataRealRaceScript", ctx);
   const script = { drivers: [{ num: 1, code: "A" }, { num: 2, code: "B", dnf: true }, { num: 3, code: "C", dns: true }] };
-  const rows = api.traceDetails(script, { cars: { 1: Float32Array.from([-2, 0, 0, 0, 1, 1, 6, 2, 2]) }, failed: [2] });
+  const rows = S.traceDetails(script, { cars: { 1: Float32Array.from([-2, 0, 0, 0, 1, 1, 6, 2, 2]) }, failed: [2] });
   assert.equal(rows[0].start, -2); assert.equal(rows[0].end, 6); assert.equal(rows[0].count, 3);
   assert.deepEqual(JSON.parse(JSON.stringify(rows[0].gaps)), [[0, 6]]); assert.equal(rows[0].retired, false);
   assert.equal(rows[1].count, 0); assert.equal(rows[1].retry, true); assert.equal(rows[1].retired, true); assert.equal(rows[2].dns, true);

@@ -67,11 +67,13 @@ test("desktop distribution at two same-count siblings remains uniquely attributa
     return git("rev-parse", "HEAD");
   }
 
+  const { recordCleanStage } = createRequire(import.meta.url)("../../desktop/lib/site.cjs");
   function extractProvenance(name, sha, ref, event = {}) {
     const build = 2000 + Number(git("rev-list", "--count", "HEAD"));
     fs.writeFileSync(path.join(site, "index.html"), `<meta name="apex-sha" content="${sha}">`);
     fs.writeFileSync(path.join(site, "version.json"), JSON.stringify({ build }));
     fs.copyFileSync(path.join(fixture, "runtime.js"), path.join(site, "runtime.js"));
+    recordCleanStage(site, sha);
     execFileSync(process.execPath, [path.join(desktop, "scripts/prebuild.mjs")], {
       cwd: desktop, env: { ...env, ...event }, stdio: "pipe",
     });

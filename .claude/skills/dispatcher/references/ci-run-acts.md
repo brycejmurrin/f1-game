@@ -17,6 +17,11 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   had a red job ([`land.md`](../../steward/references/land.md)).
 - **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
   (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
+- **Pause** (#13305, Bryce 2026-12-17): add `dispatch:ci-pause` to the open `Dispatch` issue (one-label call) to pause
+  every PR's ci.yml run at its `ci-freeze` job; never a `deploy:red` fixer, a `revert/*` or `train/*` head, the Pages
+  train, schedule or dispatch. Remove the label to resume: `ci-resume.yml` re-runs each paused head's newest run (capped
+  per pass; dispatch it with `dry_run` to preview). The orchestrator or Bryce flips it, never a worker. Tip-red drafts
+  pause and resume on their own. A paused run reads `paused` on pr-board (not green, nothing to fix).
 - **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
 
 How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce

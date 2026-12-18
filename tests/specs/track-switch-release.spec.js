@@ -5,7 +5,13 @@
 // screen. Exact assertion, no heap noise: every chunk-backed vertex array drawn for circuit A (a WeakRef taken
 // while A is on screen) is collected once circuit B has drawn and the GC has run twice.
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
-import { censusInitScript, censusAfterGc, pickTrack, settle, waitUntilDrawn } from "../../tools/lib/mem-census.mjs";
+import { censusInitScript, censusAfterGc, pickTrack, waitUntilDrawn } from "../../tools/lib/mem-census.mjs";
+import { menuQuiet, MEMORY_CENSUS_MENU_QUIET_MS } from "../helpers/perf-session.mjs";
+
+async function awaitMenuQuiet(page) {
+  const quiet = await menuQuiet(page, MEMORY_CENSUS_MENU_QUIET_MS, 120_000);
+  expect(quiet.quiet, quiet.reason ?? "menu quiet before census").toBe(true);
+}
 
 test.use({ viewport: { width: 960, height: 540 } });
 
@@ -52,10 +58,10 @@ test("a picked circuit's chunk vertex data is gone from the render objects after
   };
   const alive = (tag) => window.__relWatch[tag].filter((w) => w.deref() !== undefined).length;
 
-  await pickTrack(page, "monaco"); await waitUntilDrawn(page, "monaco"); await settle(page, 6000);
+  await pickTrack(page, "monaco"); await waitUntilDrawn(page, "monaco"); await awaitMenuQuiet(page);
   const watched = await page.evaluate(watch, "monaco");
   expect(watched, "monaco drew no chunk geometry: the test would be vacuous").toBeGreaterThan(0);
-  await pickTrack(page, "monza"); await waitUntilDrawn(page, "monza"); await settle(page, 6000);
+  await pickTrack(page, "monza"); await waitUntilDrawn(page, "monza"); await awaitMenuQuiet(page);
   await censusAfterGc(page, cdp);
   const left = await page.evaluate(alive, "monaco");
   expect(left, `${left} of ${watched} monaco chunk vertex arrays still reachable while monza is on screen`).toBe(0);

@@ -40,6 +40,7 @@
     deltaSeries = series(lanes, from, gate, reference).map(point => ({
       ...point, time: DataTelemetryModel.timeAtDist(lanes[reference].cum, point.distance),
     }));
+    layerKey = "";
     const middle = readAt(lanes, checkpoint, "distance", reference).delta;
     get("checkpoint-delta").textContent = "Equal-distance checkpoints · " + Number(checkpoint.toFixed(1)) + " m: " + signed(middle) + " · " + to + " m: " + signed(landmarks.deltaAfter);
     for (const button of checkpoints) {
@@ -52,17 +53,85 @@
     return axis === "time" ? maxTime : gate;
   }
 
-  function draw() {
+  // The lanes, grid and delta trace change only with the size, axis, gate, reference or
+  // appearance: they paint once into an offscreen layer, and a scrub step only composites
+  // that layer and draws the cursor (#13087 R6). The backing store is sized only on resize.
+  let size = null;
+  let layer = null;
+  let layerKey = "";
+  let geometry = null;
+
+  function resize() {
     if (!context) return;
     const width = chart.clientWidth, height = chart.clientHeight;
-    if (width < 100 || height < 100) return;
+    if (width < 100 || height < 100) {
+      size = null;
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     const backingWidth = Math.round(width * dpr), backingHeight = Math.round(height * dpr);
     if (chart.width !== backingWidth || chart.height !== backingHeight) {
       chart.width = backingWidth;
       chart.height = backingHeight;
     }
+    size = { width, height, dpr, backingWidth, backingHeight };
+    layerKey = "";
+    draw();
+  }
+
+  function restyle() {
+    layerKey = "";
+    draw();
+  }
+
+  function draw() {
+    if (!context || !size) return;
+    // A display or zoom change moves the pixel ratio without a box resize: re-size once.
+    if ((window.devicePixelRatio || 1) !== size.dpr) return resize();
+    const key = [axis, gate, reference].join("|");
+    if (key !== layerKey) {
+      paintLayer();
+      layerKey = key;
+    }
+    const { dpr } = size;
     const ctx = context;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size.backingWidth, size.backingHeight);
+    ctx.drawImage(layer, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const { x, y, bands, left, right, top, bottom, ink, accent, paper } = geometry;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x(cursor), top);
+    ctx.lineTo(x(cursor), bottom);
+    ctx.stroke();
+    ctx.restore();
+
+    if (landmarks.available) {
+      ctx.fillStyle = paper;
+      ctx.strokeStyle = accent;
+      const px = x(axis === "time" ? landmarks.lanes[reference].end : to);
+      const py = y(3, landmarks.deltaAfter, ...bands[3].limits);
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  function paintLayer() {
+    const { width, height, dpr, backingWidth, backingHeight } = size;
+    layer ??= document.createElement("canvas");
+    if (layer.width !== backingWidth || layer.height !== backingHeight) {
+      layer.width = backingWidth;
+      layer.height = backingHeight;
+    }
+    const ctx = layer.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const style = getComputedStyle(chart);
@@ -168,24 +237,8 @@
       });
     });
     trace(deltaSeries.map(point => [point[axis], point.delta]), 3, accent, []);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x(cursor), top);
-    ctx.lineTo(x(cursor), bottom);
-    ctx.stroke();
     ctx.restore();
-
-    if (landmarks.available) {
-      ctx.fillStyle = paper;
-      ctx.strokeStyle = accent;
-      const px = x(axis === "time" ? landmarks.lanes[reference].end : to);
-      const py = y(3, landmarks.deltaAfter, ...bands[3].limits);
-      ctx.beginPath();
-      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
+    geometry = { x, y, bands, left, right, top, bottom, ink, accent, paper };
   }
 
   function update(announce = false) {
@@ -350,8 +403,8 @@
 
   buildComparison();
   selectAxis("time", 0);
-  LearnAppearance.mount(reduced => { replay.reduced(reduced); draw(); });
-  new ResizeObserver(draw).observe(chart);
+  LearnAppearance.mount(reduced => { replay.reduced(reduced); restyle(); });
+  new ResizeObserver(resize).observe(chart);
 })();
 // TRY IT IN THE CAR: Telemetry Detective (js/learn-drills/telemetry.js); BACK TO LESSON posts its last run beside the button.
 if (typeof LearnAppearance !== "undefined") LearnAppearance.drill?.("telemetry", "Telemetry Detective");

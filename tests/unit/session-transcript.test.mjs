@@ -196,6 +196,18 @@ test("--summary is one line: title, cost, last real turn, quota state, hook erro
   assert.equal(Object.hasOwn(ok, "by_type"), false, "ordinary fixture has no by_type");
 });
 
+test("--summary header takes --cost over the rows' cumulative cost, rows beside it when they differ (#13072)", () => {
+  const off = summarize(normalize(PARKED), { cost: 16.02 });
+  assert.equal(off.cost, 16.02);
+  assert.equal(off.rowsCost, 818.99);
+  assert.equal(summaryLine(off), "Fix the flaky spec | $16.02 (rows $818.99) | last real turn 07:00:05 | quota-parked until Oct 20, 3pm (×3) | 1 hook errors");
+  const near = summarize(normalize(PARKED), { cost: 820 });
+  assert.equal(near.cost, 820);
+  assert.equal(Object.hasOwn(near, "rowsCost"), false, "within 5%: no rows figure");
+  assert.equal(summaryLine(near), "Fix the flaky spec | $820.00 | last real turn 07:00:05 | quota-parked until Oct 20, 3pm (×3) | 1 hook errors");
+  assert.equal(summarize(normalize(PARKED), { cost: NaN }).cost, 818.99, "a non-finite --cost falls back to rows");
+});
+
 test("--summary / --json surface by_type from result.subagent_stats (#2893 item 10)", () => {
   const withTypes = [
     hear(1, "Run the board"),

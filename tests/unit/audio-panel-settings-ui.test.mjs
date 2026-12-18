@@ -241,6 +241,50 @@ test("audio page leave preserves a later independent voice and does not stop uno
   }
 });
 
+// #13104 m1: a system-voice announcer TEST started from the panel is the panel's to stop.
+test("leaving audio stops the system-voice announcer sample the panel started, and only that one", () => {
+  for (const tested of [true, false]) {
+    const h = bootRecordedPanel();
+    let samples = 0, stops = 0;
+    h.G.announcer = { available: () => true, enabled: () => true, sample: () => { samples++; return true; }, stop: () => { stops++; } };
+    h.G.radio.recordedOn = () => false;   // no recorded announcer: TEST takes the speech-synthesis sample path
+    if (tested) h.dom.byId("as-v-announcer-test").onclick();
+    assert.equal(samples, tested ? 1 : 0);
+    h.leaves.forEach(fn => fn("audio"));
+    assert.equal(stops, tested ? 1 : 0, tested ? "the panel's sample is cancelled on leave" : "an unowned announcer read is left alone");
+    h.leaves.forEach(fn => fn("audio"));
+    assert.equal(stops, tested ? 1 : 0, "stopped once, then no longer owned");
+  }
+});
+test("a panel announcer sample that already finished is not stopped on leave", () => {
+  const h = bootRecordedPanel();
+  let stops = 0, talking = true;
+  h.G.announcer = { available: () => true, enabled: () => true, sample: () => true, speaking: () => talking, stop: () => { stops++; } };
+  h.G.radio.recordedOn = () => false;
+  h.dom.byId("as-v-announcer-test").onclick();
+  talking = false;
+  h.leaves.forEach(fn => fn("audio"));
+  assert.equal(stops, 0, "nothing of the panel's is still speaking");
+});
+
+// #13104 m3: one fold paint per panel sync, and a voice slider drag repaints only its readout.
+test("syncAudioPanel paints the audio folds once; a voice slider drag frame does not resync the panel", () => {
+  const h = bootRecordedPanel();
+  let folds = 0;
+  h.ctx.__countFold = () => { folds++; };
+  vm.runInContext("Dom = Object.assign({}, Dom, { paintFold(t, b) { if (t && t.id === 'as-music-sum') __countFold(); return Dom.__real(t, b); }, __real: Dom.paintFold });", h.ctx);
+  h.dom.dispatch(h.dom.byId("pm-audio"), { type: "click" });
+  assert.equal(folds, 1, "one paintAudioFolds per syncAudioPanel");
+  const slider = h.dom.byId("as-v-radio-pitch");
+  slider.value = "120"; folds = 0;
+  slider.oninput();
+  assert.equal(h.G.radio.tuneFor("radio").pitch, 1.2);
+  assert.equal(h.dom.byId("as-v-radio-pitch-v").textContent, "1.20");
+  assert.equal(folds, 0, "a drag frame repaints only its readout");
+  slider.onchange();
+  assert.equal(folds, 1, "the change repaints the panel once");
+});
+
 // #9274 m2 characterization: the ENGINE TONE surface (profile row, tuner
 // sliders, layer switches, RESET) paints and persists the same DOM and store
 // writes wherever its code lives. A stateful GameAudio double stands in for

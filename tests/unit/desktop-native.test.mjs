@@ -42,6 +42,7 @@ test("menu-baseline waits for the controlling worker, never blocks registration"
 test("desktop preload exposes a frozen __APEX_NATIVE__ with desktop:true", () => {
   assert.match(PRELOAD, /contextBridge\.exposeInMainWorld\("__APEX_NATIVE__"/);
   assert.match(PRELOAD, /desktop:\s*true/);
+  assert.doesNotMatch(PRELOAD, /process\.versions\.node/);
 });
 
 test("desktop main uses privileged app:// via app-protocol (Range handler)", () => {
