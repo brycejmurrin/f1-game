@@ -67,6 +67,15 @@ test("touch rel and announce keep the 10 CSS px painted floor when --hud-z-top c
   assert.ok(painted3(16, zCap) >= 9.99, `announce fs-3 paints ${painted3(16, zCap).toFixed(2)}px at z=${zCap}`);
 });
 
+test("touch announce who uses floored micro type (hud-mock’s smallest announce ink)", () => {
+  assert.equal(decl(rules, "#announce-who", "font-size"), "var(--fs-micro)",
+    "the channel line is micro, not --fs-3; it must ride the band’s --fs-micro floor");
+  const zCap = 0.49;
+  const paintedMicro = (fs, z) => Math.max(fs, fs / 1.4 / z) * z;
+  assert.ok(paintedMicro(14, zCap) >= 9.99,
+    `announce-who paints ${paintedMicro(14, zCap).toFixed(2)}px at z=${zCap}`);
+});
+
 test("portrait helmet touch hides the PLAN row when it would crowd GEAR/SPEED", () => {
   const src = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.match(src,

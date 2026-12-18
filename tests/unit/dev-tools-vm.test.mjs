@@ -277,10 +277,18 @@ test("returns required fields including lap and wrongWay", async () => {
 
 test("exposes combined-slip traction circle fields", async () => {
   await parked();
+  // Coast at speed first (what countdown frames before park() did in tip sweep 50249801697): park() must clear it.
+  A().clearInput();   // coast: no pedal
+  A().jump(0.1, 60, 0);
+  for (let i = 0; i < 30; i++) A().step(1 / 60);
+  assert.ok(A().physState().axEstSm < -1, "coasting at speed settles axEstSm at the coast-drag decel");
+  A().park(0.1);
   const ps = A().physState();
   for (const k of ["axEstSm", "axFrac", "slipFactor"]) assert.ok(Number.isFinite(ps[k]), `${k} must be a finite number`);
-  closeTo(ps.axFrac, 0, 1);
-  closeTo(ps.slipFactor, 1, 1);
+  assert.equal(ps.speed, 0);
+  assert.equal(ps.axEstSm, 0);
+  assert.equal(ps.axFrac, 0);
+  assert.equal(ps.slipFactor, 1);
 });
 
 test("slipFactor drops when braking hard", async () => {

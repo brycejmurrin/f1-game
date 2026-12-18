@@ -29,7 +29,7 @@ test("fromDaily returns a frozen JSON-safe model with only the card schema", () 
     4,
     { link: "https://example.test/#share=APXD1.x", displayName: "  DRIVER 7\u0007  " },
   );
-  assert.deepEqual(Object.keys(model), Array.from(data.MODEL_KEYS));
+  assert.deepEqual(Object.keys(model), Array.from(data._test.MODEL_KEYS));
   assert.equal(model.kind, "daily");
   assert.equal(model.trackName, "Spa -Francorchamps");
   assert.equal(model.hero.value, "1:21.345");
@@ -109,7 +109,7 @@ test("fromRace keeps the classified podium and adds the player's row from outsid
   const order = ["AAA", "BBB", "CCC", "DDD", "EEE", "YOU"].map((c) => car(c, { isPlayer: c === "YOU" }));
   const model = data.fromRace(order, { points: POINTS, trackId: "spa", trackName: "Spa", fastestLap: "bbb",
     color: () => "rgb(255,0,0)", title: "Formula 1 race" });
-  assert.deepEqual(Object.keys(model), Array.from(data.MODEL_KEYS));
+  assert.deepEqual(Object.keys(model), Array.from(data._test.MODEL_KEYS));
   assert.equal(model.kind, "race");
   assert.deepEqual(plain(model.rows.map((r) => [r.pos, r.code, r.value, r.you])),
     [[1, "AAA", "+25 PTS", false], [2, "BBB", "+19 PTS", false], [3, "CCC", "+15 PTS", false], [6, "YOU", "+8 PTS", true]]);
@@ -156,7 +156,7 @@ test("fromSeason clamps to ten rows and keeps a lower-ranked player as the tenth
   const standings = Array.from({ length: 14 }, (_, i) => ({ code: "D" + i, name: "Driver " + i,
     teamColor: "#123456", value: (200 - i * 10) + " pts", you: i === 12 }));
   const model = data.fromSeason(standings, { round: 6, rounds: 24 });
-  assert.equal(model.rows.length, data.MAX_ROWS);
+  assert.equal(model.rows.length, data._test.MAX_ROWS);
   assert.equal(model.rows[9].code, "D12");
   assert.equal(model.rows[9].pos, 13);
   assert.equal(model.rows[9].you, true);
@@ -231,11 +231,11 @@ test("fromGhost resamples to <= 120 points and ends on the exact finish delta", 
   const data = load();
   const a = ghostLap(1), b = ghostLap(1.01, 0.0004);
   const model = data.fromGhost(a, b, { trackId: "spa", trackName: "Spa", link: "https://example.test/#share=APXC1.l.spa~-~81345", rivalName: "rival" });
-  assert.deepEqual(Object.keys(model), Array.from(data.MODEL_KEYS));
+  assert.deepEqual(Object.keys(model), Array.from(data._test.MODEL_KEYS));
   assert.equal(model.kind, "ghost");
   assert.equal(model.title, "LAP VS RIVAL");
   const c = model.chart;
-  assert.ok(c.s.length <= data.CHART_POINTS && c.s.length >= 100);
+  assert.ok(c.s.length <= data._test.CHART_POINTS && c.s.length >= 100);
   assert.equal(c.a.length, c.s.length); assert.equal(c.b.length, c.s.length); assert.equal(c.d.length, c.s.length);
   assert.equal(c.s[0], 0); assert.equal(c.s.at(-1), 1);
   assert.ok(c.s.every((v, i) => i === 0 || v > c.s[i - 1]), "distance is monotonic");
@@ -290,6 +290,18 @@ test("fromGhost alone draws one trace; a broken lap yields no chart", () => {
   assert.equal(broken.rows.length, 0);
   assert.equal(broken.hero.value, "NO LAP");
   assert.doesNotMatch(JSON.stringify(data.fromGhost(ghostLap(1), null, { trackName: "Formula 1 GP" })), /FORMULA\s*1/i);
+});
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+
+test("text trim keeps a trailing emoji whole at the track-name cap (#13507 m2)", () => {
+  const data = load();
+  const emoji = "\u{1F3C1}"; // 🏁 (one code point; two UTF-16 units)
+  const raw = "X".repeat(71) + emoji;
+  const model = data.fromDaily({ day: "2026-12-18", trackId: "t", trackName: raw }, { best: 90 }, null, 0, {});
+  assert.equal(Array.from(model.trackName).length, 72);
+  assert.ok(model.trackName.endsWith(emoji));
+  assert.doesNotMatch(model.trackName, LONE_SURROGATE);
 });
 
 test("fromGhost with no valid own lap is a solo LAP card, never VS/DELTA (#10657 S1)", () => {
