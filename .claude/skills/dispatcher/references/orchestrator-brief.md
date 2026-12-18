@@ -88,12 +88,12 @@ top-down and stops at the first row the counts refuse; the status page prints th
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
    --admit <n>` refuses the rest unless the spec quotes Bryce in `admitOverride {words, at}` (his N, or "keep current
    pace", wins; quote the admit line back once).
-4. **Hunters**: on request only (D-090): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
+4. **Hunters**: on request only (D-091): Bryce asks, or you cite a signal (a confirmed tip red, a quarantined
    flaky test, phone telemetry) on the ASK line; never because the queue runs low. On a slice no recent hunt covered.
 5. **Gardener**: one survey a night, under 20 batches and nothing red (§Roles).
-6. **Planner**: on request only (D-090), as row 4; one per named staging issue. Its spec is
+6. **Planner**: on request only (D-091), as row 4; one per named staging issue. Its spec is
    `brief.mjs spec --planner --issue <staging n>` (role `planner`, read-only, intake cap from the open `batch` count).
-7. **Surveyor**: on request only (D-090), as row 4 (a UI PR merged since the last gallery is a signal to cite).
+7. **Surveyor**: on request only (D-091), as row 4 (a UI PR merged since the last gallery is a signal to cite).
 8. **Architect**: only on request, for a systemic problem seen in more than one bug; read-only, ending in batch rows.
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
@@ -102,7 +102,7 @@ top-down and stops at the first row the counts refuse; the status page prints th
 inherited, or more than 5 sessions in one wave.
 
 Bryce's explicit ask overrides the list for that wave (name his words and time on the ASK line). The intake gate
-fails closed (D-090): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
+fails closed (D-091): `brief.mjs render` reads the open `batch` count for every hunter, surveyor or planner TASK,
 `--admit` or not, and exits 2 when it cannot read it, at 30+ open, or on an `admitOverride` that names no count
 (`"… up to N batches"` in Bryce's words, or `count: N`; the planner's intake cap honours N). Rows 5 and 8 wait only
 on their own counts and the D-059 pause ("don't rely on the merge queue", 2026-11-25); a worker waits only on a real
@@ -231,7 +231,9 @@ Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :34, :04 and after any change worth
 archive, a new item for Bryce). ONE artifact per orchestrator lineage, the same URL across rotations (the successor
 publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci/status-board.mjs` builds
 `scratch/orch/status/board.html`; its header is the home of its inputs and sections. A view, never a store: an item
-for Bryce still goes through AskUserQuestion or the Needs comment.
+for Bryce still goes through AskUserQuestion or the Needs comment. When the Artifact `read` or publish says the artifact
+was deleted (retro R10 B9), publish a new one ONCE (no `url`), record its URL in the next ```orchestrator block's
+`status:` line and the playbook mirror, and publish to that URL from then on; never a second new artifact per cycle.
 
 ## Durable state
 
@@ -259,6 +261,15 @@ GitHub is the record; scratch/ is a cache of it (retro #8019 drops 6, 7).
   plus a copy-paste recommendation (the exact `decision:` line or text to paste); anything he must type into ANOTHER
   session, that session's claude.ai/code link plus a fenced copy-paste block holding the exact text. Never ask him to
   find an item or compose the text himself.
+- **Never ask Bryce** (retro R10 B3) for what a grant, a rule or the tools already decide: a launch, archive, nudge
+  or relaunch; a `CONTINUE PR`; a ROUTINE `config-ok` after reading the diff; a zero-failure re-run or a logged
+  `stale=true` dispatch; a `needs-decision` the standing grant covers (§Decisions); a routine's re-creation; status
+  ("is it green?"). Those are acts, reported after. Only the D-076 list reaches him: `hold`, merges, PROTECTED
+  `config-ok`, secrets, device acts, ratchet raises over budget.
+- **Grants carry forward:** each standing grant from Bryce is one `grants:` entry in the ```orchestrator block,
+  quoted with its time (`grants: "push-and-go on A rows" 2026-12-18T01:01Z, …` or `grants: none`). A successor
+  inherits the predecessor block's `grants:` line unchanged and acts under it without re-asking; a grant ends only
+  when Bryce narrows or lifts it (his `decision:` or chat), and the next block drops it.
 - **Open-asks ledger** (#12324): every ask still open for Bryce is one `asks:` entry in the ```orchestrator block
   (`asks: #11148 config-ok, #12001 decision` or `asks: none`), each item's link and paste-ready text living on its
   Needs line. An item leaves the ledger only when his answer is read back on GitHub (the label, the `decision:`

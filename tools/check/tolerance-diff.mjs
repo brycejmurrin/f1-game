@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @doc Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) beside production edits.
+// @doc Fails a PR that loosens a test tolerance (toBeCloseTo digits, a bound, tol/eps) or drops an assertion.
 // @section runner
 //
 // tolerance-diff — AGENTS.md rule 9 ("never widen a tolerance … to get green") was prose only. A test that
@@ -7,7 +7,6 @@
 // and refuses that shape.
 //
 //   node tools/check/tolerance-diff.mjs --base <ref>          # diff merge-base(<ref>, HEAD)..HEAD; exit 1 on a finding
-//   node tools/check/tolerance-diff.mjs --base <ref> --always # also fail when no production file changed
 //   node tools/check/tolerance-diff.mjs --diff-file f.diff    # a `git diff -U0` already on disk (the unit test's door)
 //   node tools/check/tolerance-diff.mjs --base <ref> --advisory   # print, exit 0
 //
@@ -37,8 +36,10 @@
 // (max, min, budget, tol, eps, limit, ceiling, floor) moved the loosening way: min/floor lowered, the rest raised.
 // Numbers: 1, 1.5, .5, 1e-6, 1E-6, 1_000. Only lines that assert (expect/assert/toBe…) or name a tolerance are
 // looked at for the inline rules, so a loop bound is not a finding.
-// WHEN IT FAILS. Only if the same diff also touches production code (js/, css/, index.html, sw.js), because a
-// pure test-tightening or test-only PR cannot be hiding a regression; `--always` removes that condition.
+// WHEN IT FAILS. On any unexcused finding, whether or not the diff touches production code (#13426, D-067). It once
+// failed only beside a js/ css/ index.html sw.js edit, so a test-only car passed its own CI and then turned the merge
+// train red once folded beside a production car (7 of 59 trains). Rule 9 is about the tests, not the pairing, and the
+// fold applies this same check to every finding type, so no type is test-only safe. `production` is still reported.
 // EXCEPTIONS. tests/data/tolerance-exceptions.json rows {file, line, to, reason}: `line` is the WHOLE added line
 // (trimmed; a trailing `//` note and `,`/`;` ignored) and `to` the excused new value, so a later edit of the same line
 // is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`. A row
@@ -266,7 +267,7 @@ export function rowRotten(e, text) {
 
 /** -> { findings, excepted, deletedWithSubject, staleExceptions, idleExceptions, production, fail }
  *  `readSource(file)` -> text or null; the unit test passes fixtures, the CLI reads the checkout. */
-export function check(diffText, { exceptions = [], always = false, readSource = diskSource } = {}) {
+export function check(diffText, { exceptions = [], readSource = diskSource } = {}) {
   const files = parseDiff(diffText);
   const production = files.filter((f) => isProduction(f.file)).map((f) => f.file);
   const raw = [];
@@ -342,7 +343,7 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
     if (rowRotten(e, e.file ? src(e.file) : null)) staleExceptions.push(e);
     else idleExceptions.push(e);
   });
-  const fail = (findings.length > 0 && (always || production.length > 0)) || staleExceptions.length > 0;
+  const fail = findings.length > 0 || staleExceptions.length > 0;
   return { findings, excepted, deletedWithSubject, staleExceptions, idleExceptions, production, fail };
 }
 
@@ -382,17 +383,17 @@ export function gitDiff(base, { exec = (a) => execFileSync("git", a, { cwd: ROOT
 
 function main() {
   const argv = process.argv.slice(2);
-  const cli = parseFlags(argv, ["--base", "--diff-file", "--always", "--advisory", "--help"]);
+  const cli = parseFlags(argv, ["--base", "--diff-file", "--advisory", "--help"]);
   if (cli.has("--help") || (!cli.has("--base") && !cli.has("--diff-file"))) {
-    console.log("usage: node tools/check/tolerance-diff.mjs --base <ref> [--always] [--advisory]\n"
+    console.log("usage: node tools/check/tolerance-diff.mjs --base <ref> [--advisory]\n"
       + "       node tools/check/tolerance-diff.mjs --diff-file <git diff -U0 file>\n"
-      + "  Fails when a diff loosens a test tolerance next to production changes (rows excepted in tests/data/tolerance-exceptions.json).");
+      + "  Fails when a diff loosens a test tolerance or drops an assertion (rows excepted in tests/data/tolerance-exceptions.json).");
     return;
   }
   let text;
   try { text = cli.has("--diff-file") ? fs.readFileSync(cli.flag("--diff-file"), "utf8") : gitDiff(cli.flag("--base")); }
   catch (e) { console.error(`tolerance-diff: cannot read the diff (${String(e.message).split("\n")[0]}); a shallow clone needs the base fetched`); process.exit(2); }
-  const r = check(text, { exceptions: loadExceptions(), always: cli.has("--always") });
+  const r = check(text, { exceptions: loadExceptions() });
   for (const f of r.findings) console.log(f.removed ? `REMOVED ${f.file}: assertion removed   ${f.line}` : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
   for (const d of r.deletedWithSubject) console.log(`deleted with its subject ${d.file}: ${d.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);

@@ -1226,6 +1226,11 @@
       "presentation": "native",
       "preserve": "Shard bounds; expected duration is estimate; all chosen files retained"
     },
+    "tools/ci/auto-sync.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "plan/sync/act split: PR code only in the read-only sync job; act re-checks scope + bundle before the app-token push"
+    },
     "tools/ci/sync-pr.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -1420,6 +1425,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/docs/remeasure-alert.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each due note row and the `= remeasure-alert` post/skip line with its reason verbatim; a failed GitHub read or write exits 1"
     },
     "tools/env/apex-lightsail-preflight.py": {
       "action": "keep-native",

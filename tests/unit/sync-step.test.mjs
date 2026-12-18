@@ -1,7 +1,8 @@
 // sync-step.mjs (#9552 m2): the sync worker's adopt / hand-back bookkeeping on a fixture PR body and comment list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptPlan, leaseLine } from "../../tools/ci/sync-step.mjs";
+import { main, adoptPlan, leaseLine, OPEN_PULLS, aboardTrain, aboardLine, readAboard, ABOARD_EXIT } from "../../tools/ci/sync-step.mjs";
+import { trainCheck, ABOARD_EXIT as SYNC_PR_ABOARD, KNOWN_FLAGS } from "../../tools/ci/sync-pr.mjs";
 import { applyOp } from "../../tools/ci/gh-body.mjs";
 import { handoffLease } from "../../tools/ci/lib/lease.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -16,6 +17,7 @@ const adopt = (who, at) => ({ body: `adopts PR #9336 — ${who} head abcdef1\n\n
 function fixture({ comments = [], verdict = "conflict" } = {}) {
   const st = { comments: [...comments], body: BODY, posts: 0, out: [] };
   const request = (p, o = {}) => {
+    if (p === OPEN_PULLS) return { json: [{ number: 9336, state: "open", head: { ref: "claude/x" }, body: "" }] };
     if (p === "pulls/9336") return { json: { head: { sha: HEAD, ref: "claude/x" }, body: st.body } };
     if (p.startsWith("issues/9336/comments") && o.method === "POST") { st.posts++; st.comments.push({ body: o.body.body, created_at: "2026-12-08T23:00:00Z" }); return { json: {} }; }
     if (p.startsWith("issues/9336/comments")) return { json: /page=1\b/.test(p) ? st.comments : [] };
@@ -73,4 +75,78 @@ test("adoptPlan and leaseLine are pure", () => {
   assert.equal(adoptPlan([adopt(ME.replace("cloud:", "claude-code:"), "2026-12-08T21:00:00Z")], 9336, ME), "skip", "any Claude host spelling of the same session");
   assert.equal(adoptPlan([adopt(ME, "2026-12-08T21:00:00Z"), { body: "releases PR #9336", created_at: "2026-12-08T21:30:00Z" }], 9336, ME), "post");
   assert.equal(leaseLine(ME, NOW, true), `owner: landing ${ME} until 2026-12-09T03:00:00Z`);
+});
+
+// #13464: sync-step --adopt and sync-pr refuse a car of an open train/ PR (ABOARD), read from ONE open-pulls call and
+// the train manifest through merge-train's pure trainManifest; --override-train (orchestrator only) skips the check.
+const sha = (c) => c.repeat(40);
+const manifest = (cars) => `## Train\n<!-- merge-train ${JSON.stringify({ base: sha("a"), cars })} -->\n`;
+const TRAIN = { number: 13458, state: "open", head: { ref: "train/20261218T0300-13369-13388", sha: sha("t") },
+  body: manifest([{ pr: 13369, head: sha("b"), ref: "cursor/tip-a" }, { pr: 13388, head: sha("c"), ref: "claude/car-b" }]) };
+const CAR = { number: 13388, state: "open", head: { ref: "claude/car-b", sha: sha("c") }, body: "" };
+const OTHER = { number: 13400, state: "open", head: { ref: "claude/not-a-car", sha: sha("d") }, body: "" };
+
+test("aboardTrain: a car is found by number or by branch; a non-car and a list with no train pass", () => {
+  const pulls = [OTHER, CAR, TRAIN];
+  assert.deepEqual(aboardTrain(pulls, { pr: 13388 }), { pr: 13388, train: 13458 });
+  assert.deepEqual(aboardTrain(pulls, { branch: "claude/car-b" }), { pr: 13388, train: 13458 });
+  assert.deepEqual(aboardTrain(pulls, { branch: "cursor/tip-a" }), { pr: 13369, train: 13458 }, "the manifest ref alone names a car");
+  assert.equal(aboardTrain(pulls, { pr: 13400, branch: "claude/not-a-car" }), null);
+  assert.equal(aboardTrain([OTHER, CAR], { pr: 13388, branch: "claude/car-b" }), null, "no open train");
+  assert.equal(aboardTrain([CAR, { ...TRAIN, body: "no manifest" }], { pr: 13388 }), null, "a train with no manifest carries nothing");
+  assert.equal(aboardLine({ pr: 13388, train: 13458 }), "ABOARD #13388 train #13458: wait for it to merge or close");
+});
+
+test("readAboard: exactly one open-pulls GET; an unreadable list is an error, not a pass", () => {
+  const calls = [];
+  const r = readAboard((p) => { calls.push(p); return { json: [CAR, TRAIN] }; }, { branch: "claude/car-b" });
+  assert.deepEqual(r, { aboard: { pr: 13388, train: 13458 } });
+  assert.deepEqual(calls, [OPEN_PULLS]);
+  assert.equal(readAboard(() => ({ error: "HTTP 502" }), { pr: 1 }).error, "open pulls unreadable: HTTP 502");
+});
+
+test("sync-pr trainCheck: a car refuses with its own exit, a non-car and no train pass, --override-train skips the read", () => {
+  const out = [], list = (rows) => () => ({ json: rows });
+  const hit = trainCheck("claude/car-b", { request: list([OTHER, CAR, TRAIN]), report: (l) => out.push(l) });
+  assert.equal(hit.code, SYNC_PR_ABOARD);
+  assert.equal(SYNC_PR_ABOARD, 7);
+  assert.equal(hit.line, "REFUSED: ABOARD #13388 train #13458: wait for it to merge or close (exit 7; orchestrator only: --override-train)");
+  assert.equal(trainCheck("claude/not-a-car", { request: list([OTHER, CAR, TRAIN]) }), null);
+  assert.equal(trainCheck("claude/car-b", { request: list([OTHER, CAR]) }), null);
+  assert.equal(trainCheck("claude/car-b", { request: () => ({ error: "x" }) }).code, 3);
+  let read = 0;
+  assert.equal(trainCheck("claude/car-b", { override: true, request: () => { read++; return { json: [CAR, TRAIN] }; }, report: (l) => out.push(l) }), null);
+  assert.equal(read, 0);
+  assert.equal(out.at(-1), "WARNING: --override-train: the open-train check is skipped (orchestrator only)");
+  assert.equal(KNOWN_FLAGS.filter((f) => f === "--override-train").length, 1);
+});
+
+/** sync-step --adopt on PR 13388 over a given open-pulls list; counts every write. */
+function adoptAboard(rows, extra = []) {
+  const st = { writes: 0, out: [] };
+  const request = (p, o = {}) => {
+    if (o.method) { st.writes++; return { json: {} }; }
+    if (p === OPEN_PULLS) return rows ? { json: rows } : { error: "HTTP 500" };
+    if (p === "pulls/13388") return { json: CAR };
+    if (p.startsWith("issues/13388/comments")) return { json: [] };
+    return { error: `unexpected ${p}` };
+  };
+  const code = main(["--pr", "13388", "--adopt", "--owner", "cloud:session_SyncWorker01", ...extra], { request, log: (l) => st.out.push(l),
+    env: {}, now: () => 0, setOwner: () => { st.writes++; return 0; }, check: () => ({ head: sha("c"), branch: "claude/car-b", verdict: "conflict" }) });
+  return { code, ...st };
+}
+
+test("sync-step --adopt: a car prints ABOARD, exits 5 and writes nothing; no train or --override-train adopts", () => {
+  const car = adoptAboard([CAR, TRAIN]);
+  assert.equal(car.code, ABOARD_EXIT);
+  assert.equal(ABOARD_EXIT, 5);
+  assert.equal(car.writes, 0);
+  assert.equal(car.out.at(-1).split("   ")[0], "ABOARD #13388 train #13458: wait for it to merge or close");
+  const free = adoptAboard([CAR]);
+  assert.equal(free.code, 0, free.out.join("\n"));
+  const over = adoptAboard([CAR, TRAIN], ["--override-train"]);
+  assert.equal(over.code, 0, over.out.join("\n"));
+  const blind = adoptAboard(null);
+  assert.equal(blind.code, 3);
+  assert.equal(blind.writes, 0);
 });

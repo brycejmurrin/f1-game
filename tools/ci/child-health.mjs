@@ -99,7 +99,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
-import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef } from "./lib/roles.mjs";
+import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, anchorRows, blockTexts, isArchived, fleetRole, fleetRef, fleetIds, newestBlock, sessionFleetRole } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -420,15 +420,16 @@ const pendingFor = (id, triggers, now) => (triggers || []).some((t) => t && t.en
 
 /** #10211 A4/B3: the liveness of the standing roles. `rows`: every saved list_sessions row (not lineage-filtered);
  *  `triggers`: list_triggers rows or null (unknown); `recorded`: the recorded sentinel ids. Returns
- *  [{ kind: "SENTINEL-IDLE"|"SHEPHERD-IDLE"|"SENTINEL-NONE"|"SHEPHERD-NONE", id, why, next }]: SENTINEL-NONE while a land PR
+ *  [{ kind: "SENTINEL-IDLE"|"SHEPHERD-IDLE"|"SENTINEL-NONE"|"SHEPHERD-NONE", id, why, next }]. A row's role is lib/roles.mjs
+ *  sessionFleetRole (retro R10 B1, the predicate `brief.mjs reap` shares): `recorded`, the newest block's lines (`fleet`:
+ *  fleetIds), then its tag or title.: SENTINEL-NONE while a land PR
  *  is open and no sentinel lives, SHEPHERD-NONE while a draft (the shepherd's candidates) is open and no shepherd lives
  *  (#10478). Pure. */
-export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), now = Date.now() } = {}) {
-  const rec = new Set([...recorded].map(sessionKey));
+export function roleLiveness(rows, { prs = [], triggers = null, recorded = new Set(), fleet = new Map(), now = Date.now() } = {}) {
   const out = [];
   let sentinels = 0, shepherds = 0;
   for (const row of rows || []) {
-    const role = rec.has(sessionKey(row?.id || "")) ? "Sentinel" : fleetRole(row);
+    const role = sessionFleetRole(row, { fleet, recorded });
     if (!role) continue;
     const death = sessionDeath(row);
     if (death === "archived" || death === "failed") continue;
@@ -481,11 +482,10 @@ const ageOf = (row, now) => {
 /** #12654: SENTINEL-CTX / SHEPHERD-CTX rows: a live sentinel or shepherd (fleetRole, or a recorded sentinel id) whose
  *  used context is at or past CTX_AT (or `ctxAt`: { Sentinel, Shepherd }). Its busyness never hides it: a busy session
  *  never reads IDLE, yet compacts or dies at its limit mid-rotation. Pure. */
-export function roleContext(rows, { recorded = new Set(), ctxAt = CTX_AT, now = Date.now() } = {}) {
-  const rec = new Set([...recorded].map(sessionKey));
+export function roleContext(rows, { recorded = new Set(), fleet = new Map(), ctxAt = CTX_AT, now = Date.now() } = {}) {
   const out = [];
   for (const row of rows || []) {
-    const role = rec.has(sessionKey(row?.id || "")) ? "Sentinel" : fleetRole(row);
+    const role = sessionFleetRole(row, { fleet, recorded });
     if (!role) continue;
     const death = sessionDeath(row);
     if (death === "archived" || death === "failed") continue;
@@ -643,7 +643,8 @@ async function main(argv) {
   const watching = f.flag("--watching") ? watchingSet(f.flag("--watching")) : null;
   const unwatched = unwatchedLandPrs(children, prs, { watching, recorded });
   const unownedDead = unownedDeadPrs(children, prs, { watching, recorded });
-  const roles = [...roleLiveness(allRows, { prs, triggers, recorded }), ...roleContext(allRows, { recorded }), ...anchorHealth(allRows, blockText)];
+  const fleet = blockText ? fleetIds(newestBlock(parseOrchestratorBlocks(blockTexts(blockText)).blocks)) : new Map();
+  const roles = [...roleLiveness(allRows, { prs, triggers, recorded, fleet }), ...roleContext(allRows, { recorded, fleet }), ...anchorHealth(allRows, blockText)];
   if (f.has("--json")) console.log(JSON.stringify({ children, prs: out, landRed, unwatched, unownedDead, roles }, null, 1));
   else console.log([render(children, out), ...landRedLines(landRed), ...unwatchedLines(unwatched), ...unownedDeadLines(unownedDead), ...roleLivenessLines(roles)].join("\n"));
   return out.length || landRed.length || unwatched.length || unownedDead.length || roles.length ? 1 : 0;
