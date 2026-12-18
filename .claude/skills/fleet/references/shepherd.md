@@ -1,4 +1,4 @@
-# PR shepherd — the standing session that reviews green drafts and ships them
+# PR shepherd — the BACKUP session for green drafts whose owner is gone
 
 Read when your brief opens `TASK pr-shepherd` (role `pr-shepherd`), or to launch, rotate or fix the shepherd. The core
 every fleet session shares is [SKILL.md](../SKILL.md). Bryce, 2026-12-10 07:10Z: "every 10 minutes it scans prs or
@@ -6,7 +6,7 @@ gets them from you and it uses its subagents to review land and ship drafts"; 07
 they are good" (#10211, D-073). This page is the shepherd's one protocol (role `pr-shepherd`, tag
 `apex:task-pr-shepherd`; named `pr-review-ship` until 2026-12-12); other files link here. It is always a SESSION the
 orchestrator launches (skill `dispatcher` §Session or subagent). It reviews green drafts with read-only subagents and
-ships the good ones, so a finished draft never waits on an idle owner; it never fixes code. A one-shot review of one
+ships the good ones, so a finished draft never waits on a gone owner; it never fixes code. **Backup only (Bryce, 2026-12-18, "backup shepherd, but workers should own"):** a worker ships its own PR (`ship-pr` with the ship-time review line, skill `steward` §Land 2), and the shepherd never reviews or ships a PR that has a live owner. A one-shot review of one
 PR inside the orchestrator's turn is agent `shepherd-pass`, which never stands in for this session. The read-only diff
 reviewer it spawns is agent `pr-reviewer`, a different job.
 
@@ -20,6 +20,12 @@ reviewer it spawns is agent `pr-reviewer`, a different job.
 
 ## Rules
 
+- **Backup scope (rulings #13426 comment 7827501315 and 7827528301):** the shepherd acts only on a green draft whose
+  owner is gone: `needs-owner`, a sentinel `UNOWNED` line, or an owner archived or past its STOP. For those it adopts
+  per [steward lease.md](../../steward/references/lease.md), then ships the PR or hands it back as `needs-owner` with a
+  reason. A draft that sits green over 60 min while its owner is idle gets a report to the orchestrator, never an
+  adoption. A live owner's PR is skipped: no review, no `REVIEW` comment, no adopt. The live-owner bullets under Ship
+  rules below are superseded by this rule.
 - **Candidates:** open DRAFT PRs whose head's draft CI is green and that `scratch/reviewer/state.json` (`{"<pr>":
   "<head sha>"}`) has not reviewed at that head, plus each `REVIEW #<n>` the orchestrator sends. At most 4 a cycle,
   oldest green first. **Derived from the board every cycle** (§HOW 1), never from a carried list (#12309: #12239, a

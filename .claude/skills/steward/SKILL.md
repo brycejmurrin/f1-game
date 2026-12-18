@@ -153,7 +153,8 @@ Commands and the why: [`references/push.md`](references/push.md).
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has finished (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
    The `pr-reviewer` review of a `js/`, `css/`, `index.html` or `sw.js` diff ran with the first floor (§Push).
-2. **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
+2. **You ship your own PR** (a shepherd is only the backup for a gone owner): `ship-pr`, with the ship-time review line for a code diff, is the owner's step.
+   **Claude cloud:** stop watching the PR first ([`references/host-watch.md`](references/host-watch.md) §Claude
    cloud), because your own ready flip and label would wake you, then
    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed --handoff`. It wraps `ready-gate.mjs`; exit 0 makes
    both calls of step 3 (a ready PR only gets the label). Its `advisory:` line (`preflip-probe.mjs`) never blocks;
