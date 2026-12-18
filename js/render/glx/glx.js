@@ -1200,8 +1200,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // texture every surface in the game from the per-vertex material id it already
   // carries — no UV channel, no new vertex attribute, no per-material draw call.
   //
-  // `images` is a sparse array indexed by MAT id (holes = that material has no
-  // baked map and keeps its procedural look). Every image must already be
+  // `images` is a sparse array indexed by array SLOT (Assets.MAT_SLOT maps a MAT
+  // id to its slot, #13669; holes = that material has no baked map and keeps its procedural look). Every image must already be
   // size×size; the caller (js/render/shared/assets.js) guarantees that from the pack
   // manifest. Returns null rather than throwing on any failure — a missing or
   // malformed pack must degrade to the shipping look, never break the render.

@@ -119,7 +119,7 @@ const TLXMatPack = (function () {
     return {
       maps: matMaps,   // the placeholders tsl-lit binds at factory time (null: the baked path compiles out)
       // Baked material arrays — the GLX.createTextureArray counterpart
-      // `images` is sparse, indexed by MAT id. three needs RAW pixels for a
+      // `images` is sparse, indexed by array slot (Assets.MAT_SLOT, #13669). three needs RAW pixels for a
       // DataArrayTexture, so each ImageBitmap is read back once through a
       // scratch WebGL2 context; GLX can hand the bitmap straight to
       // texSubImage3D, which is why this readback lives here and not in
@@ -141,7 +141,7 @@ const TLXMatPack = (function () {
         try {
           const n = layers || 17;
           const page = size * size * 4;
-          // #7885 m3: the page-thread byte decode (Assets) is one contiguous buffer with layer i at page i (packPix).
+          // #7885 m3: the page-thread byte decode (Assets) is one contiguous buffer with slot i at page i (packPix).
           // Take it as the array's data rather than allocating and copying 17 pages (~4.4 MB a strip at 256 px).
           const pp = images.packPix;
           const packed = !!(pp && ArrayBuffer.isView(pp) && pp.BYTES_PER_ELEMENT === 1 && pp.length >= page * n &&
