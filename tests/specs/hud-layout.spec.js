@@ -21,6 +21,7 @@ import { test, expect } from "@playwright/test";
 import { BOOT_MS, awaitTrackBuild, bootApex, waitApex } from "../helpers/fixtures.js";
 import { awaitApexBoot } from "../helpers/await-track-build.js";
 import { analyzeOverlap, probeHudElements } from "../../tools/lib/hud-geometry.mjs";
+import { forceHudFit, refitAndWaitStamp } from "../helpers/hud-fit-stamp.mjs";
 
 function notchedView(name, { width, height, insets }) {
   return { name, w: width, h: height, sal: insets.left, sar: insets.right, sat: insets.top, sab: insets.bottom };
@@ -100,39 +101,6 @@ const PIN_PREVIOUS_LOOK = pinPreviousLookHud();
 /** Two animation frames so sibling style invalidation lands before a sync wait (#2825). */
 async function settlePaint(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-}
-
-/**
- * Force one HUD fit while frozen. updateHud(false) returns early when G.frozen,
- * so invalidateFit's _fitPending never clears and syncPhoneFit cannot publish
- * --hud-fit-stamp until jump → refreshHud(true) runs fitHud (#2941 / #2825).
- */
-async function forceHudFit(page) {
-  await page.evaluate(() => {
-    try { if (window.__apex && window.__apex.jump) window.__apex.jump(0.1, 60, 0); } catch (_) { /* */ }
-  });
-}
-
-/**
- * Re-fit NOW and wait until that fit has published a NEW --hud-fit-stamp. The
- * race() pages are frozen, and a frozen page's 10 Hz updateHud(false) returns
- * before fitHud (js/ui/hud.js), so a fixed sleep "for two HUD ticks" waits on
- * a fit that never comes. invalidateFit voids the stamp, jump → refreshHud(true)
- * runs fitHud, and a stamp other than the one held before proves it ran.
- */
-async function refitAndWaitStamp(page, timeout = 10_000) {
-  const prev = await page.evaluate(() => {
-    const st = document.documentElement.style.getPropertyValue("--hud-fit-stamp");
-    if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
-    return st;
-  });
-  await forceHudFit(page);
-  await page.waitForFunction((before) => {
-    const st = document.documentElement.style.getPropertyValue("--hud-fit-stamp");
-    if (/^\d+$/.test(st) && st !== before) return true;
-    try { if (window.__apex && window.__apex.jump) window.__apex.jump(0.1, 60, 0); } catch (_) { /* */ }
-    return false;
-  }, prev, { polling: 100, timeout });
 }
 
 /** Touch: fitHud painted clearance + published --hud-fit-stamp before probes. */
@@ -1072,10 +1040,11 @@ test.describe("moved sector plate above the pedals (iPhone 15, BUTTON SIZE 237)"
     await page.evaluate(() => { __apex.freeze(true); __apex.headless(true); });
     // DRAGGED THERE, not dropped: the old pass was bistable; a finger drag crosses both positions.
     for (const [x, y] of [[23, 5], [25, 10]]) {
-      await page.evaluate(([x, y]) => { HudLayout.set("sectors", { x, y }); GameHud.invalidateFit(); }, [x, y]);
-      await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));
+      await page.evaluate(([x, y]) => { HudLayout.set("sectors", { x, y }); }, [x, y]);
+      await refitAndWaitStamp(page);   // a fit has RUN at this spot (frozen: no 10 Hz refit to sleep on)
     }
-    await page.evaluate(async () => { await document.fonts.ready; await new Promise((r) => setTimeout(r, 1500)); }); // fonts and pack follow-up settle
+    await page.evaluate(() => document.fonts.ready);
+    await refitAndWaitStamp(page);   // the fit after the faces landed (fonts.ready invalidates the fit)
     const seen = await page.evaluate(() => new Promise((resolve) => {
       const out = new Map(), sec = document.getElementById("hud-sectors"), t0 = performance.now();
       const iv = setInterval(() => {
@@ -1845,12 +1814,14 @@ test.describe("unrestricted manual widgets", () => {
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
     await page.waitForFunction(() => __apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => { __apex.go(); __apex.camera("chase"); __apex.jump(.1, 30, 0); });
-    const read = () => page.evaluate(async () => {
-      __apex.freeze(false);
-      await new Promise(r => setTimeout(r, 1200));   // the 10 Hz HUD tick refits after the switch
-      const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top }; };
-      return { tower: r(".hud-top"), map: r("#minimap"), w: innerWidth };
-    });
+    const read = async () => {
+      await page.evaluate(() => __apex.freeze(false));
+      await refitAndWaitStamp(page);   // a fit has RUN after the switch
+      return page.evaluate(() => {
+        const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top }; };
+        return { tower: r(".hud-top"), map: r("#minimap"), w: innerWidth };
+      });
+    };
     const live = () => page.evaluate(() => { const s = document.getElementById("pm-hudprofile-sel"); s.value = "broadcast"; s.dispatchEvent(new Event("change", { bubbles: true })); });
     await page.evaluate(() => { __apex.freeze(false); const s = document.getElementById("pm-hudprofile-sel"); s.value = "standard"; s.dispatchEvent(new Event("change", { bubbles: true }));
       HudLayout.set("tower", { x: 3 }, "other", "broadcast"); HudLayout.set("map", { y: 10 }, "other", "broadcast"); });
@@ -1992,7 +1963,7 @@ test.describe("moved radio card on his short Safari window (live export)", () =>
           window.__apex.snapCam(); window.__apex.freeze(true);
         }, steer);
         await page.waitForSelector("#hud:not([hidden])");
-        await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));   // the steer switch's dock refit
+        await refitAndWaitStamp(page);   // the steer switch's dock refit has RUN
         // Both legs must really differ (the row exists with the menu shut) and paint his MOVED card's saved spot.
         const st = await page.evaluate(() => ({ steer: document.body.classList.contains("steer-" + document.getElementById("pm-steer-sel")?.value) && document.getElementById("pm-steer-sel").value,
           y: HudLayout.get("announce").y,
