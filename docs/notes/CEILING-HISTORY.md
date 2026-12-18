@@ -16,6 +16,13 @@
 `(tree) typeofGuards` 2304 → **2314** (+10). Deliberate raise past the absorb: guarded `VisualShiftCues` / `GameStore` reads in game, hud and input.
 Fragment: `ratchets.d/cursor--visual-shift-cues-7fbb.json`.
 `(tree) shellNodes` 2354 → **2356** (+2). Sync fold onto deploy: eleven `og:`/`twitter:` meta tags count as +11 shell nodes; the merged `cursor--og-link-previews-f63f` fragment had +9.
+## 2026-12-18 — PR #13621 (cursor/stewards-report-13575-c457): stewards report #13575
+
+`(tree) eagerCodeBytes` 4120059 → **4120353** (+294). Deliberate raise past the absorb: new `js/race/stewards-report.js` in LAZY_RESULTS_SHEET (+ sector on RaceInsights events) and regenerated shell index.
+`(tree) vmSrcLoads` 592 → **593** (+1). Deliberate raise past the absorb: one new `vm.runInContext` load of `stewards-report.js` in a results-sheet harness.
+`css/overlays.css lines` 2056 → **2059** (+3). Deliberate raise past the absorb: stewards list row styles on the results sheet (#13575).
+`(tree) cssClasses` 673 → **675** (+2). Deliberate raise past the absorb: `res-stewards-list` and `res-stewards-row`.
+Fragment: `ratchets.d/cursor--stewards-report-13575-c457.json`.
 ## 2026-12-18 — PR #13605 (cursor/og-link-previews-f63f): #13567 Open Graph and Twitter meta tags in index.html
 
 `(tree) shellNodes` 2339 → **2350** (+11). Deliberate raise past the absorb: eleven static `og:` / `twitter:` meta tags in `index.html` for rich link previews (#13567).

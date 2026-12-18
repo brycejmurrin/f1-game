@@ -1382,6 +1382,15 @@ function create(G) {
       row("Championships", t.titles + " drivers' · " + t.cTitles + " constructors'"),
       row("Best championship", t.best ? "P" + t.best + " in " + t.bestYear : "no season finished yet"),
       row("Teams driven for", t.teams.map(teamName).join(", ")));
+    const cleanRows = c.results || [];
+    const clean = { total: cleanRows.length,
+      clean: cleanRows.filter((r) => r && r.clean === true).length };
+    if (clean.total > 0) {
+      const label = clean.clean === clean.total
+        ? `${clean.clean} clean ${clean.clean === 1 ? "race" : "races"} this season`
+        : `${clean.clean} of ${clean.total} clean races this season`;
+      card.append(row("Clean racing", label));
+    }
     body.appendChild(card);
 
     body.appendChild(head("SEASON BY SEASON", "ch-seasons"));
