@@ -36,7 +36,8 @@ const XJS = ["js", "x.js"].join("/");
 const ASSERT = "  expect(await liveTracks(page)).toBe(0);";
 
 /** Base: a spec with two assertions, a production file, waits 19, the real tolerance-diff. Cars, each alone green:
- *  #1 drops an assertion (test-only), #2 changes js/ (production), #3 excepts #1's drop, #4 and #5 lower waits by 2. */
+ *  #1 drops an assertion (test-only; red alone since #13426 fails a test-only drop), #2 changes js/ (production),
+ *  #3 excepts #1's drop, #4 and #5 lower waits by 2. */
 function repo({ baseLoose = false } = {}) {
   const dir = scratch("fold-unit-reds-");
   const g = initRepo(dir, { branch: "main" });
@@ -96,16 +97,16 @@ const withEvent = (ev, fn) => {
   try { return fn(); } finally { if (was === undefined) delete process.env.GITHUB_EVENT_NAME; else process.env.GITHUB_EVENT_NAME = was; }
 };
 
-test("tolerance-diff on the fold (#13392, #13398): a test-only assertion drop rides alone; the production car that turns it red is left out with the finding as its why", () => {
+test("tolerance-diff on the fold (#13392, #13398, #13426): a test-only assertion drop is red in any order, so the drop is left out with the finding as its why and the production car rides", () => {
   const r = repo();
   try {
     const { f, out } = screen(r, [1, 2]);
-    assert.deepEqual(f.cars.map((c) => c.pr), [1], "#1 boards (no production change beside its drop), #2 does not");
+    assert.deepEqual(f.cars.map((c) => c.pr), [2], "#1 is left out (its drop fails alone, test-only or not), #2 boards");
     assert.equal(f.dropped.length, 1);
-    assert.equal(f.dropped[0].pr, 2);
+    assert.equal(f.dropped[0].pr, 1);
     assert.match(f.dropped[0].why, /^red on the fold: tolerance-diff: REMOVED tests\/specs\/a\.spec\.js: assertion removed {3}expect\(await liveTracks\(page\)\)\.toBe\(0\);/);
-    assert.deepEqual(out.map((v) => `${v.pr}:${v.ok}`), ["1:true", "2:false"]);
-    // the car that removes the assertion alone, beside a production change already aboard, is the named one
+    assert.deepEqual(out.map((v) => `${v.pr}:${v.ok}`), ["1:false", "2:true"]);
+    // the order does not matter: beside a production change already aboard, the drop is still the named one
     const s2 = screen(r, [2, 1]);
     assert.deepEqual(s2.f.cars.map((c) => c.pr), [2]);
     assert.equal(s2.f.dropped[0].pr, 1);

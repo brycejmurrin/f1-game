@@ -95,19 +95,22 @@ lands, worker messages still resolve to the predecessor. It writes `triggers: no
 `node tools/ci/orch-restore.mjs` to rebuild the task list and bus state. It carries the predecessor block's `asks:`
 open-asks ledger forward and re-asks each open item ONCE this seat (one ask per item, links and paste-ready text;
 [`orchestrator-brief.md`](orchestrator-brief.md) §Durable state, Open-asks ledger). It transfers the predecessor's
-standing routines and records the new trigger IDs; a same-account Claude rotation posts no `KIND: HANDOFF` on #8679
-(the Board is the record, D-089); a hand-over to another host still does.
+standing routines and records the new trigger IDs (all four, or `triggers: none` until they exist); a same-account
+Claude rotation posts no `KIND: HANDOFF` on #8679 (the Board is the record, D-089); a hand-over to another host still
+does. Before posting any block, `node tools/ci/brief.mjs lint --block <file>` refuses one with no `anchor:` line or a
+partial `triggers:` list (retro R10 B6; a Codex block is exempt).
 Both sessions reconcile affected item ownership before writes. [Routine startup](routines.md#both-cycles-start)
 
 ```orchestrator
 session: session_01ExampleSuccessor
 account: brycejmurrin
 env-role: orchestrator
-triggers: trig_01ExampleFull, trig_01ExampleLight
+triggers: trig_01ExampleFull, trig_01ExampleLight, trig_01ExampleReq19, trig_01ExampleReq49
 lineage: 2/8
 anchor: session_01ExampleAnchor (depth 1); backup session_01ExampleBackup
 watch: #7971, #7958
 asks: #11148 config-ok
+grants: "push-and-go on A rows" 2026-11-27T06:40Z
 sentinel: session_01ExampleSentinel
 shepherd: session_01ExampleShepherd
 predecessor: session_01ExamplePredecessor
