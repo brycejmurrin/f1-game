@@ -427,6 +427,12 @@ export function wholeGeneratedDocs(cwd = ROOT) {
   try { return new Set(r.status === 0 ? JSON.parse(r.stdout) : []); } catch { return new Set(); }
 }
 
+/** True only for a regular file: lstat never follows a symlink, so a link to a directory (mode 120000, e.g.
+ *  .agents/skills/<name>) is never read; existsSync + readFileSync threw EISDIR on one (#13469). */
+export function isPlainFile(p) {
+  try { return fs.lstatSync(p).isFile(); } catch { return false; }
+}
+
 /** The conflicted paths of the merge in progress, each with its diff3 text, or text null when it is not a plain
  *  content conflict (modify/delete, binary). */
 export function conflictedFiles(readGit, cwd) {
@@ -434,7 +440,7 @@ export function conflictedFiles(readGit, cwd) {
   return files.map((f) => {
     const stages = new Set(readGit(["ls-files", "-u", "--", f]).out.split("\n").filter(Boolean).map((l) => l.split(/\s+/)[2]));
     const p = path.join(cwd, f);
-    const text = stages.has("2") && stages.has("3") && fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
+    const text = stages.has("2") && stages.has("3") && isPlainFile(p) ? fs.readFileSync(p, "utf8") : null;
     return { path: f, text: text != null && !text.includes("\0") ? text : null };
   });
 }
@@ -458,7 +464,7 @@ export function rewriteBranchCitations(renumbered, { readGit = git, cwd = ROOT, 
   const out = [];
   for (const f of readGit(["diff", "--name-only", mb, branchRef]).out.split("\n").filter(Boolean)) {
     const p = path.join(cwd, f);
-    if (f === DECISIONS || !fs.existsSync(p)) continue;
+    if (f === DECISIONS || !isPlainFile(p)) continue; // a symlink carries no D-id citation (#13469)
     const added = readGit(["diff", "-U0", mb, branchRef, "--", f], { trim: false }).out.split("\n")
       .filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
     const r = rewriteCitations(fs.readFileSync(p, "utf8"), added, renumbered);
@@ -553,7 +559,7 @@ export function resolvePaths(mode, paths, { readGit = git, cwd = ROOT, report = 
   let code = 0;
   for (const f of paths) {
     const p = path.join(cwd, f);
-    const r = fs.existsSync(p) ? resolveText(fs.readFileSync(p, "utf8"), mode, f) : { error: "no such file in the work tree" };
+    const r = isPlainFile(p) ? resolveText(fs.readFileSync(p, "utf8"), mode, f) : { error: "no such regular file in the work tree (missing, a directory or a symlink)" };
     if (r.error) { report(`${f}: ${r.error}`); code = 1; continue; }
     if (!r.hunks) { report(`${f}: no conflict markers left (resolved already?); to start this file over: git checkout --merge --conflict=diff3 -- ${f}`); code = 1; continue; }
     fs.writeFileSync(p, r.text);
