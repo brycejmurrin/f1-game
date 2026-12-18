@@ -253,6 +253,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/css-zoom\.js/, ["steering-unit", "ui"], "css-zoom.test.mjs (local-rect fallback) + the UI-scale menu specs"],
   [/^js\/ui\/hud-arrange\.js/, ["steering-unit", "ui"], "hud-arrange.test.mjs (pure drag / pinch / clash maths) + the pause-card editor"],
   [/^js\/ui\/share-code\.js/, ["steering-unit", "ui"], "share-code.test.mjs — APXS/APXL/APXD + Continue lastSession"],
+  [/^js\/ui\/visual-shift-cues\.js/, ["steering-unit", "ui"], "visual-shift-cues.test.mjs — peripheral shift/kerb edge cues"],
   [/^js\/ui\/update-check\.js$/, ["service-worker", "ui"], "UpdateCheck: service-worker.test.mjs + sw-update-machine.test.mjs drive it"],
   [/^js\/ui\//, ["ui"], "DOM screens"],
   [/^js\/fx\//, ["ui"], "visual-only layers"],
@@ -309,6 +310,7 @@ export const SPECIFIC_RULES = [
   [/^js\/ui\/key-binds\.js/, ["steering-unit"], "key-binds.test.mjs"],
   [/^js\/ui\/onboard\.js/, ["steering-unit"], "onboard.test.mjs"],
   [/^js\/ui\/settings-export\.js/, ["steering-unit"], "settings-export.test.mjs"],
+  [/^js\/ui\/visual-shift-cues\.js$/, ["steering-unit", "ui"], "visual-shift-cues.test.mjs — rumble edge mapping, defaults and reduced motion"],
 
   // ── core and the agent surface ──────────────────────────────────────────
   [/^js\/agent\/apex-gpu-capture/, ["hooks", "agent-contract"], "Spector/webgl-lint GPU capture toggle (#2964); gpu-capture.spec.js"],
