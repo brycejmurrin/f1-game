@@ -6,6 +6,11 @@
 `(tree) assertPinsAll` 11460 → **11476** (+16). Deliberate raise past the absorb: the same three contract tests.
 `(tree) rawGameReads` unchanged: the `ship-pr` test's fake code file is `js/core/log.js`, not a raw `game.js` read.
 Fragments: `ratchets.d/claude--adopt-void-lease-13401.json`, `ratchets.d/claude--r10-fleet-trim.json`, `ratchets.d/claude--r10-fleet-trim-2.json`.
+## 2026-12-18 — PR #13485 (cursor/season-results-hub-ghost-7ffa): #13407 pin #results hub fade + opaque sheet in career.css
+
+`(tree) assertPins` 8879 → **8881** (+2). Deliberate raise past the absorb: two `assert.match` pins on `career.css` fade-under-results and opaque `#results > .sheet` for #13407.
+`(tree) assertPinsAll` 11512 → **11514** (+2). Deliberate raise past the absorb: same #13407 career hub ghosting CSS contract in `ui-journey-career.test.mjs`.
+Fragment: `ratchets.d/cursor--season-results-hub-ghost-7ffa.json`.
 
 ## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
 
