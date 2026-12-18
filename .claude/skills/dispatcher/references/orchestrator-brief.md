@@ -125,8 +125,8 @@ spec alone). A body with no OWNED line is refused: write that spec by hand and r
 state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,
 `AGENTS.md` owned without `agentsHeadroom`, a carve adding a js/ file under a bare "No ratchet raise"). It reads the
 tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
-naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
-decision id (`D-NNN`, one per brief), into EVIDENCE.
+naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap into EVIDENCE.
+A decision row takes `D-#<issue>`, keyed by the PR's issue (the docs/DECISIONS.md header), so a brief assigns no number.
 The `render` (or `launch`) output is final: send it as printed, never edit it after render (no `sed`; #10552). Set
 the lines by flag instead: `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>)` for a launch
 under his standing grant (`--ask` stays his words for this task; one or the other), `--stop "<text>"` the STOP AND
