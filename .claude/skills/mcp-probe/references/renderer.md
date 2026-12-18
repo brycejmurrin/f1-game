@@ -24,8 +24,11 @@ Four traps, each of which has cost a run:
   no matter which Chrome flags are set, and reads exactly like a missing flag —
   measured across four flag combinations before the origin turned out to be the
   variable. Probe `http://127.0.0.1`. (The flags are needed too: the wrapper now
-  passes `--enable-unsafe-webgpu`, without which headless Chrome exposes no
-  WebGPU at all and every WGX probe reports "No available adapters".)
+  passes `--enable-unsafe-webgpu` only when `APEX_CDT_WEBGPU=1`
+  (`mcp-cli probe --backend webgpu` and `--tlx-webgpu` set it). The default
+  isolated launch leaves the pins off: with them on, TLX WebGPU boots and
+  `#game-soft` stays black. Without them, headless Chrome reports "No available
+  adapters" and GLX paints the screenshot.)
 - **Script globals are not `window` properties.** `js/*.js` files assign
   `const GLX = …` at top level, a lexical binding: `window.GLX` is `undefined`
   while bare `GLX` works. Same for `Assets`, `Tracks`, `TLX`, `WGX`.

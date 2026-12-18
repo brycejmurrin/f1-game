@@ -118,6 +118,25 @@ test("failingTests reads the test and its assertion from the run-playwright log,
   assert.equal(failingTests(Array.from({ length: 9 }, (_, i) => `not ok ${i} - t${i}`).join("\n")).length, 3, "capped");
 });
 
+// Shape from run 49129005464 (sweep ui): 251/396, RUN ERROR, UNFINISHED 2, no FAIL rows.
+const SUITE_TIMEOUT_LOG = [
+  "[04:10:12] . running 251/396 done, 0 failed | w0 120s sweep-ui › panel opens",
+  "[04:15:00] x RUN ERROR: Timed out waiting 2700s",
+  "[04:15:00] = UNFINISHED 2 (killed mid-test):",
+  "             w0 1800s sweep-ui › panel opens",
+  "             w1 400s sweep-ui › menu scroll",
+  "[04:15:00] = run timedout  (251/396 done, 0 failed, 0 skipped)",
+].join("\n");
+
+test("#13071: failingTests names a live-reporter suite timeout and in-flight specs when no FAIL row matched", () => {
+  const tests = failingTests(SUITE_TIMEOUT_LOG);
+  const body = redBody({ run: run(), workflow: "tip-sweep.yml", jobs: [{ name: "sweep ui", tests }] });
+  assert.deepEqual([tests.map((t) => t.test), body.includes("none found in the log tail")], [
+    ["suite timeout at 251/396 (0 failed): Timed out waiting 2700s", "sweep-ui › panel opens", "sweep-ui › menu scroll"],
+    false,
+  ]);
+});
+
 test("the bulletins carry sha, job, step, test and run link, and parse back as bulletins", () => {
   const body = redBody({ run: run(), workflow: "ci.yml", jobs: [{ name: "Selected specs", step: "Run the selection", tests: [{ test: "T", error: "Error: E" }] }] });
   assert.deepEqual(body.split("\n"), ["tip-red: ci.yml run 45521203604 on dc8ebfdc failure", "", `- sha: \`${SHA}\``,

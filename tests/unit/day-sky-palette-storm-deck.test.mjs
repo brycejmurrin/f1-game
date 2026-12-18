@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fakeG } from "../helpers/fake-g.mjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));        // arrays minted in another vm realm
@@ -25,15 +26,17 @@ function run({ palette, tod = "day", weather = "dry", night = false, knobs = {} 
   vm.runInContext("LightTune = { LT: LightKnobs.LT, buildTrackLights: () => [] };", sandbox);
   Object.assign(vm.runInContext("LightKnobs.LT", sandbox), knobs);
   const wet = weather === "rain" || weather === "storm";
-  const G = {
+  const G = fakeG({
+    // slots the module writes later: declared on GameCtx, so the closed fake takes them
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
-    satAdjust: (c) => c, isRaining: () => wet, wxArc: { isWetRoad: () => wet, isWetAt: () => false, seedDrizzle: () => {} }, isFloodActiveSession: () => false,
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => wet, isWetAt: () => false, seedDrizzle: () => {} }, isFloodActiveSession: () => false,
     _nightAmbientBand: () => 0, applyLightTune: () => {},
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5], fogDensity: 0.0016 },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
     gfx: null, state: "menu", raceTimeOfDay: tod, raceWeather: weather,
     track: { def: { id: "testtrack", night, palette } },
-  };
+  });
   vm.runInContext("Atmosphere", sandbox).create(G).applyRaceSettings();
   return { zenith: plain(G.frameSky.zenith), horizon: plain(G.frameSky.horizon), fog: plain(G.frame.fogColor),
            fogDensity: G.frame.fogDensity, sunDir: plain(G.frameSky.sunDir), sky: G.frame.skyZenith && plain(G.frame.skyZenith) };
@@ -123,15 +126,17 @@ function bootAtm({ tod = "day", weather = "storm", palette = BRIGHT } = {}) {
     vm.runInContext(read(f), sandbox, { filename: absSrc(f) });
   vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
   const wet = weather === "rain" || weather === "storm";
-  const G = {
+  const G = fakeG({
+    // slots the module writes later: declared on GameCtx, so the closed fake takes them
+    _cloudBase: undefined, _lastFloodEmit: undefined, _ltBase: undefined, _ltFlash: undefined, _ltNextT: undefined,
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
-    satAdjust: (c) => c, isRaining: () => wet, wxArc: { isWetRoad: () => wet, isWetAt: () => false, seedDrizzle: () => {} }, isFloodActiveSession: () => false,
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => wet, isWetAt: () => false, seedDrizzle: () => {} }, isFloodActiveSession: () => false,
     _nightAmbientBand: () => 0, applyLightTune: () => {},
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5], fogDensity: 0.0016 },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
     gfx: null, state: "menu", raceTimeOfDay: tod, raceWeather: weather,
     track: { def: { id: "testtrack", night: false, palette } },
-  };
+  });
   return { G, atm: vm.runInContext("Atmosphere", sandbox).create(G) };
 }
 

@@ -16,6 +16,10 @@
 //   comfy — the game's own `--tap` token READ OFF <body> (css/tokens.css raises
 //           it on `body:not(.desktop)`, so :root answers the desktop 44 on a
 //           phone); 44 when unreadable. A house comfort target, not conformance.
+//   comfyPaint — body's `--tap-paint` (52 painted px on touch at 100% UI SIZE).
+//   smallTapsFloor — max(comfy, comfyPaint) in CSS px: layout-audit's soft list
+//           judges on this so a 44px-painted control is not hidden when `--tap`
+//           reads 63 at UI SIZE 70% (#13149).
 // THE MEASURE (.claude/skills/survey-ui-matrix/references/probes.md §1):
 //   - a checkbox/radio is activated by its whole <label>: measure the union;
 //   - `--tap` is declared INSIDE the zoom, so compare in CSS px: divide the
@@ -32,12 +36,33 @@ export const WCAG_MIN = 24;
 export const COMFY_FALLBACK = 44;
 export const TAP_SLACK = 0.5;
 // Bump when the rule changes, so cached cells (menu-mock's cellCache) re-measure.
-export const TAP_RULE_VERSION = 2;
+export const TAP_RULE_VERSION = 3;
 
 /** The two floors, from the body's computed `--tap` string ("52px", "" when unset). */
 export function readFloors(tapVar) {
   const comfy = parseFloat(tapVar);
   return { wcag: WCAG_MIN, comfy: comfy > 0 ? comfy : COMFY_FALLBACK };
+}
+
+/** Resolved custom-property length on `body` in CSS px (0 when unset/unreadable). */
+export function readCustomLengthPx(body, prop, getComputedStyle) {
+  const cs = getComputedStyle(body);
+  const n = parseFloat(cs.getPropertyValue(prop));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Floors from live body tokens (same unit as measureTapTarget's CSS px). */
+export function readFloorsFromBody(body, getComputedStyle) {
+  const comfy = readCustomLengthPx(body, "--tap", getComputedStyle) || COMFY_FALLBACK;
+  const paint = readCustomLengthPx(body, "--tap-paint", getComputedStyle);
+  const comfyPaint = paint > 0 ? paint : comfy;
+  return { wcag: WCAG_MIN, comfy, comfyPaint, smallTapsFloor: smallTapsFloorFor(comfy, comfyPaint) };
+}
+
+/** The soft tap list uses the stricter of layout `--tap` and painted `--tap-paint`. */
+export function smallTapsFloorFor(comfy, comfyPaint) {
+  const paint = comfyPaint > 0 ? comfyPaint : comfy;
+  return Math.max(comfy, paint);
 }
 
 /** Union of two DOMRect-likes. */
@@ -92,6 +117,9 @@ export const TAP_FLOOR_SRC = `(() => {
   if (window.__apexTap && window.__apexTap.v === ${TAP_RULE_VERSION}) return true;
   const WCAG_MIN = ${WCAG_MIN}, COMFY_FALLBACK = ${COMFY_FALLBACK}, TAP_SLACK = ${TAP_SLACK};
   ${readFloors.toString()}
+  ${readCustomLengthPx.toString()}
+  ${readFloorsFromBody.toString()}
+  ${smallTapsFloorFor.toString()}
   ${unionRect.toString()}
   ${toCssPx.toString()}
   ${judgeTap.toString()}
@@ -99,7 +127,7 @@ export const TAP_FLOOR_SRC = `(() => {
   ${isRendered.toString()}
   window.__apexTap = {
     v: ${TAP_RULE_VERSION}, WCAG_MIN, TAP_SLACK,
-    floors: () => readFloors(getComputedStyle(document.body).getPropertyValue("--tap")),
+    floors: () => readFloorsFromBody(document.body, getComputedStyle),
     measure: measureTapTarget,
     judge: judgeTap,
     rendered: isRendered,

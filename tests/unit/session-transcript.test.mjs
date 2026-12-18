@@ -196,6 +196,18 @@ test("--summary is one line: title, cost, last real turn, quota state, hook erro
   assert.equal(Object.hasOwn(ok, "by_type"), false, "ordinary fixture has no by_type");
 });
 
+test("--summary header takes --cost over the rows' cumulative cost, rows beside it when they differ (#13072)", () => {
+  const off = summarize(normalize(PARKED), { cost: 16.02 });
+  assert.equal(off.cost, 16.02);
+  assert.equal(off.rowsCost, 818.99);
+  assert.equal(summaryLine(off), "Fix the flaky spec | $16.02 (rows $818.99) | last real turn 07:00:05 | quota-parked until Oct 20, 3pm (×3) | 1 hook errors");
+  const near = summarize(normalize(PARKED), { cost: 820 });
+  assert.equal(near.cost, 820);
+  assert.equal(Object.hasOwn(near, "rowsCost"), false, "within 5%: no rows figure");
+  assert.equal(summaryLine(near), "Fix the flaky spec | $820.00 | last real turn 07:00:05 | quota-parked until Oct 20, 3pm (×3) | 1 hook errors");
+  assert.equal(summarize(normalize(PARKED), { cost: NaN }).cost, 818.99, "a non-finite --cost falls back to rows");
+});
+
 test("--summary / --json surface by_type from result.subagent_stats (#2893 item 10)", () => {
   const withTypes = [
     hear(1, "Run the board"),
@@ -512,4 +524,17 @@ test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-
   assert.equal(waitCause(idle, { kind: "injected", text: "<agent-message>x</agent-message>", results: new Set() }), "message");
   assert.equal(waitCause(idle, { kind: "user", text: "how is it going", results: new Set() }), "user");
   assert.equal(WAIT_CAUSES.at(-1), "other");
+});
+
+// Retro #13401 B2/A5: a wake reaches a saved page only as a catchall `queued_notification`, never as a user turn, so
+// the tally once ended every wake's gap on the next assistant step and called it "other" (pr-wake 0m over 48 sessions).
+test("--tally waits: a catchall queued_notification ends its gap (github_webhook → pr-wake, send_message → message)", async () => {
+  const fs = await import("node:fs");
+  const page = fs.readFileSync(new URL("../fixtures/session-transcript/waits-wake-page.json", import.meta.url), "utf8");
+  const rows = waitRows(extractPage(page).events);
+  // The 19:01 peer message queued inside the floor call does not split it: the floor keeps its whole 2m50s.
+  assert.deepEqual(rows.map((r) => [r.cause, r.secs]), [["pr-wake", 720], ["message", 600]]);
+  assert.equal(rows[0].wake.slice(0, 29), '<wake reason="external-event"');
+  assert.deepEqual(waitRows(extractPage(page).events, { min: 60 }).map((r) => r.cause), ["floor", "pr-wake", "message"]);
+  assert.equal(renderWaits(rows).split("\n").at(-1), "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)");
 });

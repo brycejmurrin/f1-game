@@ -45,7 +45,7 @@ test("A6: every steward §Forms and brief ADOPT/WRITES/SHIP command exists, read
     assert.ok(SHIP_LINE.includes(name), `SHIP line names ${name}`);
     cmds.push({ script: `tools/ci/${name}.mjs`, flags: [] });
   }
-  assert.match(WRITE_PROBE_LINE, /claim, label or draft PR/, "WRITES names the sanctioned writes (claim.mjs, a label, open-pr)");
+  assert.equal(WRITE_PROBE_LINE, "WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.", "WRITES names the sanctioned writes (claim.mjs, a label, open-pr)");
   cmds.push({ script: "tools/ci/claim.mjs", flags: [] }, { script: "tools/ci/open-pr.mjs", flags: [] });
   const problems = [];
   for (const { script, flags } of cmds) {
@@ -99,5 +99,5 @@ test("D2: every tools/ci `@skill X` tag's script is named in skill X (known miss
   const fixed = [...KNOWN_MISS].filter((x) => !misses.includes(x));
   assert.deepEqual(fresh, [], "a new @skill tag whose skill never names the script: name it there or retag it");
   assert.deepEqual(fixed, [], "a known miss is fixed: delete it from KNOWN_MISS");
-  assert.ok(!misses.includes("push.mjs -> steward") && !misses.includes("ship-pr.mjs -> steward"));
+  assert.deepEqual(misses.filter((x) => x === "push.mjs -> steward" || x === "ship-pr.mjs -> steward"), [], "the ship and push scripts are named");
 });

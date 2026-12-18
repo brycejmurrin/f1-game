@@ -171,7 +171,49 @@ export function failingTests(log, max = 3) {
     const err = lines.slice(i + 1, i + 8).map((l) => l.trim()).find((l) => /^(Error|AssertionError|TypeError|expect\()/.test(l) || /^error:/i.test(l));
     out.push({ test: name, error: err || "" });
   }
-  return out;
+  if (out.length) return out;
+  return suiteTimeoutTests(lines, max);
+}
+
+/** Live-reporter suite kill: RUN ERROR / UNFINISHED when no FAIL row matched. */
+function suiteTimeoutTests(lines, max) {
+  let runError = "";
+  for (const line of lines) {
+    const m = line.match(/x RUN ERROR:\s*(.+?)\s*$/);
+    if (m) runError = m[1].trim();
+  }
+  let inflight = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/= UNFINISHED\s+\d+\s+\(killed mid-test\):/.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const row = lines[j];
+      const m = row.match(/^\s+w\d+\s+\d+s\s+(.+?)\s*$/);
+      if (m) { inflight.push(m[1].trim()); continue; }
+      if (/^\s+\S/.test(row) && !/^\[/.test(row.trim())) continue;
+      break;
+    }
+  }
+  if (!runError && !inflight.length) return [];
+  let done = null;
+  let total = null;
+  let failed = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let m = lines[i].match(/\. running\s+(\d+)\/(\d+)\s+done,\s*(\d+)\s+failed/);
+    if (m) { done = +m[1]; total = +m[2]; failed = +m[3]; break; }
+    m = lines[i].match(/= run \w+\s+\((\d+)\/(\d+)\s+done,\s*(\d+)\s+failed/);
+    if (m) { done = +m[1]; total = +m[2]; failed = +m[3]; break; }
+    m = lines[i].match(/(?:x FAIL|\+ pass|~ skip)\s+(\d+)\/(\d+)/);
+    if (m) { done = +m[1]; total = +m[2]; break; }
+  }
+  const head = done != null && total != null
+    ? `suite timeout at ${done}/${total} (${failed} failed)${runError ? `: ${runError}` : ""}`
+    : `suite timeout${runError ? `: ${runError}` : ""}`;
+  const out = [{ test: head, error: "" }];
+  for (const name of inflight) {
+    if (out.length >= max) break;
+    out.push({ test: name, error: "" });
+  }
+  return out.slice(0, max);
 }
 
 /** The bulletin bodies. Pure. `jobs`: [{ name, step, tests: [{test, error}] }]. */

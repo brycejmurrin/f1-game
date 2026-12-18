@@ -12,13 +12,15 @@
 # Callers skip the expensive fast-tier STEPS (names still report) and still
 # run the browser jobs routed to the ready PR.
 #
-# THE BASE MUST NOT HAVE MOVED (15-F5, 2026-10-10). A pull_request run tests
-# refs/pull/N/merge: the head merged into the base tip AT THAT TIME. Marking
-# ready hours later puts the new run on a newer base, and the merge-dependent
+# THE BASE MUST NOT HAVE MOVED (15-F5, 2026-10-10; #13126 live tip). A pull_request
+# run tests refs/pull/N/merge: the head merged into the base tip AT THAT TIME.
+# Marking ready hours later puts the new run on a newer base, and the merge-dependent
 # checks the reuse skips (tooling A/B, ratchet comparison, test:audit, the node
 # slices) are exactly the ones that fail on a semantic merge. The base each run
-# tested is the first parent of its merge commit; the draft run's is read from
-# its record, this run's from its own checkout, and they must be the same SHA.
+# tested is the first parent of its merge commit; the draft run's is read from its
+# record, this run's from its own checkout, and they must be the same SHA. This run's
+# merge parent must also equal the deploy branch head right now (reuse-draft-selected.mjs
+# tip guard): otherwise the merge ref is stale against the live tip.
 # (This compared the base tip's committer date with the run's start until
 # 2026-11-10; a re-run resets `run_started_at`, and a date is not a commit.)
 #
@@ -49,6 +51,20 @@ current_base() {
   git cat-file -p HEAD 2>/dev/null | sed -n 's/^parent //p' | head -1
 }
 
+# The deploy branch's head commit (the live tip). Empty when the ref or lookup fails.
+live_deploy_tip() {
+  local ref="${PR_BASE_REF:-}" tip=""
+  if [ -z "$ref" ] && [ -n "${GITHUB_EVENT_PATH:-}" ]; then
+    ref="$(node -e "try{const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(j.pull_request?.base?.ref||'')}catch{}" "$GITHUB_EVENT_PATH" 2>/dev/null)" || ref=""
+  fi
+  [ -n "$ref" ] || return 1
+  local json=""
+  json="$(gh api "repos/$REPO/branches/$(node -e "process.stdout.write(encodeURIComponent(process.argv[1]))" "$ref")" 2>/dev/null)" || return 1
+  tip="$(printf '%s' "$json" | node -e "let j='';process.stdin.on('data',d=>j+=d);process.stdin.on('end',()=>{try{process.stdout.write(JSON.parse(j).commit?.sha||'')}catch{}})")" || return 1
+  [ -n "$tip" ] || return 1
+  printf '%s' "$tip"
+}
+
 if [ "${1:-}" = "--record" ]; then
   mode="${SCOPE_MODE:-${REUSED_MODE:-}}"
   case "$mode" in full|changed) ;; *) mode=unknown ;; esac
@@ -68,6 +84,8 @@ case "$HEAD" in ""|0000000000000000000000000000000000000000) no "no PR head sha"
 command -v gh >/dev/null 2>&1 || no "no gh"
 BASE="${CURRENT_BASE:-$(current_base)}"
 [ -n "$BASE" ] || no "this run's base SHA is unknown — run the fast tier"
+TIP="$(live_deploy_tip)" || no "the deploy tip could not be read"
+[ "$TIP" = "$BASE" ] || no "the deploy tip moved: this merge ref sits on ${BASE:0:12}, the tip is ${TIP:0:12} — merge-dependent checks must re-run"
 # FIRST-ATTEMPT GREEN (#8268, one reader: tools/ci/lib/green.mjs). The NEWEST other ci.yml pull_request run on
 # this head decides: it must have passed on run_attempt 1. An older green under a newer red, or a pass on a re-run,
 # is not reused (AGENTS.md rule 9).

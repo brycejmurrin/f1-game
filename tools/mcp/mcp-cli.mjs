@@ -193,6 +193,7 @@ function probeCalls(o) {
 
 const argv = process.argv.slice(2);
 let calls;
+let webgpuLaunch = false;   // probe --backend webgpu / --tlx-webgpu: the wrapper's adapter pins
 let consoleGrep = null;
 let o_json = false;   // probe --json: print results in full (no 2500-char cut)
 let waitCall = null;  // probe: the evaluate_script that sleeps --wait first; its ceiling must exceed that wait
@@ -202,6 +203,7 @@ if (argv[0] === "probe") {
   try { o = parseProbeArgs(argv.slice(1)); }
   catch (e) { console.error(e.message); process.exit(2); }
   calls = probeCalls(o);
+  webgpuLaunch = o.backend === "webgpu" || o.tlxWebgpu;
   waitCall = calls.findLast((c) => c.name === "evaluate_script");
   waitMs = o.wait;
   consoleGrep = o.console;
@@ -231,6 +233,10 @@ probe flags:
   --json             print the evaluate result raw
   --dry-run          print the MCP call batch and exit (no browser)
 
+The wrapper's default Chrome launch paints (no SwiftShader WebGPU pins).
+--backend webgpu and --tlx-webgpu set APEX_CDT_WEBGPU=1 so requestAdapter()
+resolves. Set that env yourself for a raw call array that needs the adapter.
+
 In page code use BARE globals (GLX / Assets / TLX): they are const script
 bindings, so window.GLX is undefined. navigator.gpu needs http://127.0.0.1 —
 it is absent on about:blank whatever the Chrome flags say.`);
@@ -244,7 +250,9 @@ it is absent on about:blank whatever the Chrome flags say.`);
 // Its own process group, so teardown reaches the wrapper's node server and
 // Chrome too, not only the shell (#11504 m1: a timeout used to throw past the
 // kill and orphan the whole tree).
-const srv = spawn(WRAPPER, ["run"], { stdio: ["pipe", "pipe", "pipe"], detached: true });
+const env = { ...process.env };
+if (webgpuLaunch && (env.APEX_CDT_WEBGPU == null || env.APEX_CDT_WEBGPU === "")) env.APEX_CDT_WEBGPU = "1";
+const srv = spawn(WRAPPER, ["run"], { stdio: ["pipe", "pipe", "pipe"], detached: true, env });
 
 let buf = "";
 const pending = new Map();   // id -> { res, rej, timer }

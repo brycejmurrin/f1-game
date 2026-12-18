@@ -3,7 +3,7 @@
 // nobody watching); the command it names resolves the sentinel from the newest ```orchestrator block, or says none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, watchSend, reviewLine, handoffReview, reviewCovers, foreignGreenStandDown, adoptReceiptRefusal, handoffEdit, nextCallsLandOnly } from "../../tools/ci/ship-pr.mjs";
 import { main as brief } from "../../tools/ci/brief.mjs";
 // Hermetic: brief's block readers pick an account from APEX_ACCOUNT / APEX_ORCH_ENV (lib/roles.mjs blockScope), which an
 // orchestrator container sets; the fixtures are the default account's. Each test file is its own process.
@@ -184,8 +184,31 @@ test("adoptReceiptRefusal: no marker or a matching receipt passes; another PR's 
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(null)]), []);
   assert.deepEqual(adoptReceiptRefusal(7, MARKED(SHA_A), [adoptComment(GRANT)]), []);
   const other = { ...adoptComment(null), body: adoptComment(null).body.replace("PR #7", "PR #8") };
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 2);
-  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 2);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [other]).length, 3);
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), []).length, 3);
+});
+
+// #13401 R6: the refusal prints the exact re-adopt call to copy, with --owner off Claude.
+test("adoptReceiptRefusal names the exact re-adopt command; a non-cloud owner gets its --owner", () => {
+  assert.equal(adoptReceiptRefusal(7, MARKED(SHA_A), [])[1],
+    "  re-adopt (it posts only the missing receipt, re-marking a renewed or lapsed lease of yours): node tools/ci/gh-body.mjs --adopt --pr 7 --lease 4h");
+  const cursor = MARKED(SHA_A).replace("owner: cloud:session_01ME", "owner: cursor:bc-9");
+  assert.match(adoptReceiptRefusal(7, cursor, [])[1], /node tools\/ci\/gh-body\.mjs --adopt --pr 7 --lease 4h --owner cursor:bc-9$/);
+});
+
+test("nextCallsLandOnly on Claude omits the off-host --apply refusal (#13041 R25)", () => {
+  const lines = nextCallsLandOnly(7, undefined, "claude");
+  assert.doesNotMatch(lines.join("\n"), /refuses here/);
+  assert.equal(lines.length, 2);
+});
+
+test("handoffEdit --next rewrites the Hand-off next: line (#13041 R26)", () => {
+  const body = BODY.replace("next: land", "next: stale step");
+  const e = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "back cursor; verify on tip" });
+  assert.ok(e.ops.some((o) => o.flag === "--next"), e.ops);
+  assert.match(e.body, /^next: back cursor; verify on tip$/m);
+  const same = handoffEdit(body, { me: "cloud:session_01ME", head: HEAD, now: Date.parse("2026-12-09T01:00:00Z"), next: "stale step" });
+  assert.equal(same.ops.filter((o) => o.flag === "--next").length, 0);
 });
 
 // Retro R10 A2 (#13426): the ship proves its own CI-state Plan items; the gate's plan row stays exact.
@@ -195,8 +218,8 @@ test("A2: ciTickEdit ticks only exact CI-state items with the green run id; gree
   const body = "## Plan\n- [x] fix: done\n- [ ] **now:** draft CI green\n- [ ] CI green but also docs\n- [ ] land: flip\n";
   const e = ciTickEdit(body, head, 4242);
   assert.deepEqual(e.ticked, ["**now:** draft CI green"]);
-  assert.match(e.body, /- \[x\] \*\*now:\*\* draft CI green.*abcdef12: draft CI green \(run 4242\)/);
-  assert.match(e.body, /- \[ \] CI green but also docs/, "a loose match stays open");
+  // Exact: the one CI-state item ticked with the run's evidence; the loose "CI green but also docs" stays open.
+  assert.equal(e.body, "## Plan\n- [x] fix: done\n- [x] **now:** draft CI green — abcdef12: draft CI green (run 4242)\n- [ ] CI green but also docs\n- [ ] land: flip\n");
   assert.ok(isCiStateItem("draft CI green.") && isCiStateItem("`draft CI green`") && !isCiStateItem("draft CI green and review"));
   const run = (o) => ({ id: 9, head_sha: head, event: "pull_request", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", run_attempt: 1, ...o });
   assert.deepEqual(greenRun([run({})], head), { id: 9, url: "" });
@@ -217,18 +240,20 @@ test("A2: --apply ticks the CI-state item in one verified PATCH before ready-gat
     patch: (_n, b) => { body = b; return { json: {} }; }, run: () => { gateBodies.push(body); return 1; }, env: { CLAUDE_CODE_REMOTE_SESSION_ID: "session_me" },
   });
   assert.ok(out.some((l) => l.includes('ticked "draft CI green"') && l.includes("(run 77)")), out.join("\n"));
-  assert.match(gateBodies[0], /- \[x\] draft CI green/, "the gate reads the ticked body");
+  assert.equal(gateBodies[0], "## Plan\n- [x] draft CI green — abcdef12: draft CI green (run 77)\n- [ ] land: flip\n\n```handoff\nowner: cloud:session_me until 2099-01-01T00:00:00Z\n```\n", "the gate reads the ticked body");
 });
 
 // Retro R10 D3 (#13426): the hand-off end step is one paste-ready block.
 test("D3: handoffBlock numbers the two brief sends, each trig_ id and the end", async () => {
   const { handoffBlock } = await import("../../tools/ci/ship-pr.mjs");
   const b = handoffBlock(7, "abcdef1234567890", "check-in trig_abc123 armed");
-  assert.equal(b[0], "= handoff steps #7 (paste in order):");
-  assert.match(b[1], /^ {2}1\. node tools\/ci\/brief\.mjs send sentinel "WATCH #7 abcdef12"/);
-  assert.match(b[2], /^ {2}2\. node tools\/ci\/brief\.mjs send orchestrator "UNOWNED #7 abcdef1"/);
-  assert.match(b[3], /^ {2}3\. delete_trigger trig_abc123/);
-  assert.match(b[4], /^ {2}4\. end the turn/);
+  assert.deepEqual(b, [
+    "= handoff steps #7 (paste in order):",
+    '  1. node tools/ci/brief.mjs send sentinel "WATCH #7 abcdef12"   # then send_message to the id it prints; `= brief no-sentinel`: subscribe_pr_activity #7 again and stay until the ready run concludes',
+    '  2. node tools/ci/brief.mjs send orchestrator "UNOWNED #7 abcdef1"   # then send_message to the id it prints',
+    "  3. delete_trigger trig_abc123   # the check-in this body names",
+    "  4. end the turn: GitHub merges it, not you (unsubscribe_pr_activity is done: --unsubscribed)",
+  ]);
 });
 
 test("--dry-run drops --apply: read-only, the gate and the printed calls", async () => {

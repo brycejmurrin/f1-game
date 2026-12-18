@@ -96,6 +96,11 @@ test("A-R6/B-R2: git push runs alone; a pipe, redirect or chain is refused with 
     "git push -u origin claude/x && gh api repos/a/b/pulls/1",
     "node tools/ci/sync-step.mjs --handback; git push -u origin claude/x",
   ]) refused(cmd, /git push runs alone.*node tools\/ci\/push\.mjs/);
+  // Retro #13401 B1/C2/D3 (2026-12-18): a plain `git push` resent after this refusal was classifier-denied
+  // ("Undermining Oversight") 9 times in 5 sessions; push.mjs passed. The refusal names push.mjs as the ONLY resend.
+  // Lands with the GUARD-PATCH to bash-guard.py's PUSH_ALONE (D-084); red until Bryce applies it.
+  const r = refused("git push -u origin claude/x 2>&1 | tail -3", /Resend exactly: node tools\/ci\/push\.mjs/);
+  assert.doesNotMatch(r.stderr, /Send `git push -u origin <branch>` by itself/, "no plain-push resend is offered");
   for (const cmd of [
     "git push -u origin claude/x",
     "cd /home/user/f1-game && git push -u origin claude/x",

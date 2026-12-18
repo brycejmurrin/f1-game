@@ -1,5 +1,40 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-17 — PR #13320 (claude/auto-sync-13303): #13303 CI auto-sync unit tests
+
+`(tree) assertPins` 8792 → **8805** (+13). Deliberate raise past the absorb: new `auto-sync.test.mjs` pins the scope, verdict → act and sync outcome → act tables, the push-side bundle check, the hand-back comment and the workflow's trust split (PR code never beside a write token).
+`(tree) assertPinsAll` 11405 → **11419** (+14). Deliberate raise past the absorb: the same `#13303` auto-sync contract suite.
+Fragment: `ratchets.d/claude--auto-sync-13303.json`.
+
+## 2026-12-17 — PR #13369 (cursor/settings-export-excluded-13355): #13355 EXCLUDED progress clause names time-trial and LEARN medals
+
+`(tree) assertPins` 8818 → **8820** (+2). Deliberate raise past the absorb: two `assert.match` pins on `file.excluded` for time-trial and LEARN medals in `#5992` settings-export coverage.
+`(tree) assertPinsAll` 11439 → **11441** (+2). Deliberate raise past the absorb: same `#13355` excluded-text assertions in `settings-export.test.mjs`.
+Fragment: `ratchets.d/cursor--settings-export-excluded-13355.json`.
+## 2026-12-17 — #12725 (cursor/cockpit-eager-bytes-12725): pay back #12672 F1 glove and class-wiring eager bytes
+
+`(tree) eagerCodeBytes` 4119731 → **4117966** (−1765). The F2/F3 cockpit-wheel state machine left `js/car/cockpit-rig.js` for `js/camera/cockpit-class.js` (LAZY_CAM_EDITOR, off the boot wall) and loads on the first class-wheel draw. The garage installer's argument object moved into `car-studio/garage.mjs` `installFrom`, and the first-person class body draw moved into `car-studio/race.mjs` `occupy`. The F1 glove builder stays on the eager wheel and shares `_W_GLOVE`. The pre-#12672 ceiling 4098810 sits under later merged raises; this row lowers the tip by the payback, which clears the +1756 this issue owes.
+Fragment: `ratchets.d/cursor--cockpit-eager-bytes-12725.json`.
+## 2026-12-17 — PR #<n> (cursor/helmet-hud-readable-floor-13147): #13147 helmet all-on rel and announce readable floor
+
+`css/hud.css codeLines` 2377 → **2378** (+1). Deliberate raise past the absorb: optional readouts join the top zoom band before `--fs-micro` floors, and `#announce` gains an `--fs-3` painted-size floor for capped `--hud-z-top`.
+`css/hud.css lines` 2667 → **2669** (+2). Deliberate raise past the absorb: same #13147 helmet all-on readability fix in `css/hud.css`.
+Fragment: `ratchets.d/cursor--helmet-hud-readable-floor-13147.json`.
+## 2026-12-17 — PR #13367 (cursor/sheetshape-settled-13106): SheetShape settled() signal (#13106)
+
+`(tree) eagerCodeBytes` 4119300 → **4119739** (+439). Deliberate raise past the absorb: `sheet-shape.js` publishes `settled()` / `data-sheet-settled` after the iOS late-settle ladder; specs drop four fixed `waitForTimeout` sleeps.
+Fragment: `ratchets.d/cursor--sheetshape-settled-13106.json`.
+## 2026-12-17 — PR #13399 (cursor/ship-pr-session-status-13041): #13041 ship-pr/session-status unit cases (R25-R27)
+
+`(tree) assertPins` 8818 → **8822** (+4). Deliberate raise past the absorb: #13041 R25–R27 unit cases in `ship-pr.test.mjs` and `session-status.test.mjs`.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same #13041 push-verification and handoff `next:` coverage.
+Fragment: `ratchets.d/cursor--ship-pr-session-status-13041.json`.
+## 2026-12-17 — PR #13378 (cursor/apex-tools-dryrun-pointer-13035): issue #13035 apex-tools MCP contract tests
+
+`(tree) assertPins` 8818 → **8824** (+6). Deliberate raise past the absorb: three unit tests in `apex-tools-mcp.test.mjs` for `output_read` envelope pointer hint, `apex_ui_diff` dryRun stat, and `apex_eval` dual skill routing.
+`(tree) assertPinsAll` 11440 → **11446** (+6). Deliberate raise past the absorb: same `#13035` apex-tools MCP tests.
+Fragment: `ratchets.d/cursor--apex-tools-dryrun-pointer-13035.json`.
+
 ## 2026-12-17 — PR #13330 (cursor/contact-batch-13092): C2 car-box halves exported from ContactGeometry
 
 `(tree) eagerCodeBytes` 4119852 → **4119898** (+46). Deliberate raise past the absorb: export `HALF_LONG`/`HALF_WIDE` from `contact-geometry.js` and derive `LCAR`/`WCAR` in `collide.js` (one car-box literal).
@@ -4574,3 +4609,14 @@ Fragment: `ratchets.d/codex--class-studio.json`.
 ## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
 
 `(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
+
+## 2026-12-17 — PR #13397 (cursor/queue-depth-serial-gets-13118): Refs #13118 — parallel queue-depth job GETs and --interval guard
+
+`(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: one behaviour test for `REQUEST_CONCURRENCY` batch waves in `tests/unit/queue-depth.test.mjs` (#13118).
+`(tree) assertPinsAll` 11440 → **11441** (+1). The same test file’s CLI and batching cases.
+Fragment: `ratchets.d/cursor--queue-depth-serial-gets-13118.json`.
+## 2026-12-17 — PR #13396 (cursor/check-status-hints-13040): Refs #13040 check-status output fixes
+
+`(tree) assertPins` 8818 → **8819** (+1). Deliberate raise past the absorb: unit cases for merged PR push hint, `pr.head.ref` on the PR line, and `liveVerdict` shallow compare fallback in `tests/unit/check-status.test.mjs`.
+`(tree) assertPinsAll` 11440 → **11441** (+1). Same test file assertions; inside the 5-pin absorb.
+Fragment: `ratchets.d/cursor--check-status-hints-13040.json`.

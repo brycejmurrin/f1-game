@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
-import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH } from "../../tools/ci/orch-cycle.mjs";
+import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionPages, codexSteps, codexActions, stepsFor, CODEX_LAUNCH, routineSteps, routineActs, mergeSessionPages, sessionCounts, saveSessions, readDeployTipCheckRuns, tipReadMain } from "../../tools/ci/orch-cycle.mjs";
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
@@ -72,6 +72,43 @@ test("main: --list and usage need no network", async () => {
   } finally { console.log = log; console.error = err; }
 });
 
+test("main: unknown --only names and a missing --dir value exit 2 with a named error (#13085 m2)", async () => {
+  const err = console.error;
+  const seen = [];
+  console.error = (m) => seen.push(String(m));
+  try {
+    assert.equal(await main(["--only", "tip,typo"]), 2);
+    assert.match(seen.at(-1), /unknown step name\(s\) in --only: typo/);
+    seen.length = 0;
+    assert.equal(await main(["--dir"]), 2);
+    assert.match(seen.at(-1), /--dir requires a value/);
+  } finally { console.error = err; }
+});
+
+test("readDeployTipCheckRuns pages past 100 and prints a failure on page 3 red (#13085 m1)", () => {
+  const good = (i) => ({ name: `ok${i}`, status: "completed", conclusion: "success" });
+  const runs = [...Array(200)].map((_, i) => good(i)).concat([{ name: "land-gate", status: "completed", conclusion: "failure" }]);
+  const ref = "claude/f1-game-project-26h3ng";
+  const seen = [];
+  const request = (p) => {
+    seen.push(p);
+    const page = Number(p.match(/page=(\d+)$/)?.[1] || 1);
+    return { json: { total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) } };
+  };
+  const { act, truncated } = readDeployTipCheckRuns(request, { ref, maxPages: 10 });
+  assert.equal(truncated, false);
+  assert.deepEqual(act, ["land-gate completed failure"]);
+  assert.equal(seen.length, 3, "three pages for 201 runs");
+  const out = [];
+  assert.equal(tipReadMain({ request, log: (l) => out.push(l) }), 1);
+  assert.deepEqual(out, ["land-gate completed failure"]);
+});
+
+test("cycleSteps: the tip step pages check-runs via --tip-read", () => {
+  const tip = cycleSteps().find((s) => s.name === "tip");
+  assert.deepEqual(tip.args, ["tools/ci/orch-cycle.mjs", "--tip-read"]);
+});
+
 // #12081 shepherd blockers: a failed spawn resolves once (error and close both fire); exit 1 with no verdict line fails.
 test("failed: exit 1 counts as act lines only with a verdict line; tip fails on any non-zero exit", () => {
   assert.equal(failed({ name: "stall", code: 0, timedOut: false, text: "" }), false);
@@ -87,7 +124,7 @@ test("run: a command that cannot spawn resolves once with 127, no EBADF", async 
   try {
     const r = await run({ name: "ghost", cmd: "/nonexistent/orch-cycle-no-such-cmd", args: [] }, dir, 5);
     assert.equal(r.code, 127);
-    assert.match(r.text, /orch-cycle: .*ENOENT/);
+    assert.match(r.err, /orch-cycle: .*ENOENT/, "the spawn note goes to the err log");
     assert.equal(failed(r), true);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -112,7 +149,7 @@ test("gates step: pr-board --json, one GATE line per land PR, never merge-gate -
   assert.ok(steps.every((s) => !s.args.some((a) => /merge-gate/.test(a))));
   const now = Date.parse("2026-12-15T09:00:00Z");
   const row = (number, extra = {}) => ({ number, land: true, merge: { state: "none", at: null, tip: null, rows: [] }, mergeFlags: [], ...extra });
-  const board = (rows) => `pr-board: degraded note on stderr\n${JSON.stringify({ rows }, null, 2)}\n`;
+  const board = (rows) => `${JSON.stringify({ rows }, null, 2)}\n`; // stdout only: stderr is the .err.log (R10 B8)
   const text = board([
     row(12001, { merge: { state: "refused", at: "2026-12-15T08:00:00Z", tip: "abcdef1234", rows: ["config", "ci"] }, mergeFlags: ["REFUSED config,ci"] }),
     row(12002, { merge: { state: "passed", at: "2026-12-15T08:50:00Z", tip: null, rows: [] }, armed: true }),
@@ -173,4 +210,92 @@ test("--host codex codexActions: GitHub-only actions, the launch tool named, a q
   assert.deepEqual(codexActions([]), [head, "1. bus #8679: no request to codex awaits an ACK", "2. PRs: nothing to act on",
     "3. launch: no launchable issue", "4. Needs: none listed", tick]);
   assert.deepEqual(actLines("sweep", "noise\nLAUNCHABLE #3 — y\n= ready-sweep: 1"), ["LAUNCHABLE #3 — y", "= ready-sweep: 1"]);
+});
+
+// Retro R10 B8 (#13426): a degraded-read note on stderr holding a `{` made the gates JSON read start at the note.
+test("run: stdout and stderr go to separate logs; the gates JSON reads stdout only", async () => {
+  const dir = mkTmpDir("orch-cycle-");
+  try {
+    const json = JSON.stringify({ rows: [{ number: 7, land: true, merge: { state: "passed", at: null, tip: null, rows: [] }, mergeFlags: [] }] });
+    const r = await run({ name: "gates", cmd: process.execPath, args: ["-e", `console.error("{degraded: pulls page 2 HTTP 502}"); console.log(${JSON.stringify(json)})`] }, dir, 10);
+    assert.equal(r.code, 0);
+    assert.equal(r.err, "{degraded: pulls page 2 HTTP 502}\n");
+    assert.equal(fs.readFileSync(r.errLog, "utf8"), r.err);
+    assert.equal(r.errLog, path.join(dir, "gates.err.log"));
+    assert.equal(r.text, `${json}\n`, "stdout holds only the JSON");
+    assert.deepEqual(gateLines(r.text).at(-1), "= gates 1 land PR(s) (0 flagged)");
+    assert.equal(failed(r), false);
+    // A crash's trace is on stderr: still a failure, and the summary shows its tail.
+    const crash = await run({ name: "stall", cmd: process.execPath, args: ["-e", "throw new Error('boom')"] }, dir, 10);
+    assert.equal(failed(crash), true);
+    assert.equal(summarize(crash).split("\n")[1], `stderr (${path.join(dir, "stall.err.log")}):`);
+    // A verdict line printed on stderr still counts as the step's verdict.
+    assert.equal(failed({ name: "sync", code: 1, timedOut: false, text: "", err: "= needs-sync 2 to act\n" }), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Retro R10 B5: the FULL / LIGHT routine's own reads as one background job, then a numbered act list.
+test("--routine: FULL runs reap, child-health, ready-sweep, queue-depth, status-board; LIGHT drops reap and sweep", async () => {
+  const full = routineSteps("full", { sessions: ["a.json", "b.json"], triggers: "t.json", blocks: "c.json" });
+  assert.deepEqual(full.map((s) => s.name), ["reap", "health", "sweep", "queue", "status"]);
+  assert.deepEqual(full[0].args, ["tools/ci/brief.mjs", "reap", "--triggers", "t.json", "--blocks", "c.json", "--sessions", "a.json"]);
+  assert.deepEqual(full[1].args, ["tools/ci/child-health.mjs", "--sessions", "a.json", "--sessions", "b.json", "--blocks", "c.json", "--triggers", "t.json"]);
+  assert.deepEqual(routineSteps("light", { sessions: ["a.json"] }).map((s) => s.name), ["health", "queue", "status"]);
+  const err = console.error, log = console.log, seen = [];
+  console.error = (m) => seen.push(String(m)); console.log = (m) => seen.push(String(m));
+  try {
+    assert.equal(await main(["--routine", "full", "--sessions", "a.json"]), 2, "FULL needs --triggers");
+    assert.equal(await main(["--routine", "light"]), 2, "a routine needs --sessions");
+    assert.equal(await main(["--routine", "hourly"]), 2);
+    assert.equal(await main(["--routine", "light", "--host", "codex", "--sessions", "a.json"]), 2);
+    seen.length = 0;
+    assert.equal(await main(["--routine", "light", "--sessions", "a.json", "--list"]), 0);
+    assert.deepEqual(seen[0].split("\n").map((l) => l.split(":")[0]), ["health", "queue", "status"]);
+  } finally { console.error = err; console.log = log; }
+});
+
+test("routineActs: one numbered act per line to act on; a failed step says so instead of acting", () => {
+  const ok = (name, text) => ({ name, code: 0, timedOut: false, text, err: "", log: `d/${name}.log` });
+  const acts = routineActs([
+    ok("reap", "keep trig_s — bound to the newest block's sentinel: session_s\ndisable trig_old (LIGHT) — recurring\n= routines 3/4 armed (x)\n= brief reap — 1 trigger(s) to disable\n"),
+    { ...ok("health", "= child-health: 4 children, 1 dead, 1 PR\nDEAD session_x quota\nPARK     #12 owner session_x (quota) → add needs-owner\nSENTINEL-NONE — 2 open land PRs → launch\n"), code: 1 },
+    ok("sweep", "LAUNCHABLE #5 — a\nLAUNCHABLE #6 — b\n= ready-sweep: 2\n"),
+    ok("queue", "= queue hold (30 Linux jobs in flight / 20)\n"),
+    ok("status", "= status-board written\n"),
+  ], "full");
+  assert.deepEqual(acts, ["### act list (--routine full)",
+    "1. update_trigger enabled:false trig_old (log it) — disable trig_old (LIGHT) — recurring",
+    "2. routines 3/4 armed (x): re-create the missing routine(s) (routines.md), then record their ids in the block",
+    "3. DEAD session_x quota",
+    "4. PARK     #12 owner session_x (quota) → add needs-owner",
+    "5. SENTINEL-NONE — 2 open land PRs → launch",
+    "6. 2 launchable issue(s): launch per orchestrator-brief §Launch precedence, each logged with board-log.mjs --launch",
+    "7. queue hold (30 Linux jobs in flight / 20) — informational: nothing holds a push on it",
+    "8. publish scratch/orch/status/board.html to the status page URL (orchestrator-brief §Status page)"]);
+  const light = routineActs([{ name: "health", code: 3, timedOut: false, text: "", err: "child-health: HTTP 502", log: "d/health.log" }, ok("queue", "= queue ok\n")], "light");
+  assert.deepEqual(light, ["### act list (--routine light)", "1. child-health FAILED (exit 3; read d/health.log)", "2. status-board not run"]);
+  assert.equal(routineActs([ok("reap", "= routines 4/4 armed (x)\n= brief reap — 0\n"), ok("sweep", "= ready-sweep: hold — 40 queued\nLAUNCHABLE #1 — x\n")], "full")[2],
+    "2. launch nothing: ready-sweep reads a queue hold");
+});
+
+// Retro R10 B11: list_sessions pages merged once on disk, so a cycle never carries each page's JSON in context.
+test("--save-sessions: pages merged and deduped by id, saved under artifacts/tmp/orch/launch, counts printed", () => {
+  const p1 = { data: [{ id: "session_a", status_bucket: "working", tags: ["apex:task-pr-sentinel-3"] }, { id: "session_b", status_bucket: "completed" }] };
+  const p2 = [{ id: "session_b", status_bucket: "working" }, { id: "session_c", status_bucket: "failed" }, { title: "no id" }];
+  const { rows, dup } = mergeSessionPages([p1, p2]);
+  assert.deepEqual([rows.map((r) => r.id), dup], [["session_a", "session_b", "session_c"], 1]);
+  assert.equal(rows[1].status_bucket, "completed", "the first (newest) page's copy wins");
+  assert.equal(sessionCounts(rows, { dup, pages: 2 }), "= sessions 3 from 2 page(s), 1 duplicate(s) dropped: working 1, completed 1, failed 1; fleet Sentinel 1");
+  const dir = mkTmpDir("orch-cycle-");
+  try {
+    const f1 = path.join(dir, "p1.json"), f2 = path.join(dir, "p2.json");
+    fs.writeFileSync(f1, JSON.stringify(p1)); fs.writeFileSync(f2, JSON.stringify(p2));
+    const out = [];
+    assert.equal(saveSessions([f1, f2], { now: new Date("2026-12-18T02:00:00Z"), outDir: dir, log: (l) => out.push(l) }), 0);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "sessions-2026-12-18T02-00-00-000Z.json"), "utf8"));
+    assert.deepEqual(saved.data.map((r) => r.id), ["session_a", "session_b", "session_c"]);
+    assert.equal(out[1], "= sessions 3 from 2 page(s), 1 duplicate(s) dropped: working 1, completed 1, failed 1; fleet Sentinel 1");
+    const err = console.error; console.error = () => {};
+    try { assert.equal(saveSessions([path.join(dir, "missing.json")], { outDir: dir, log: () => {} }), 2); } finally { console.error = err; }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
