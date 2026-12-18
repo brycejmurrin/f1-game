@@ -7,6 +7,7 @@
 - Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 - Grok launcher (DAD)
 - Every non-Claude host
+- Hook refusals
 - `LAND_TOKEN` and the ruleset
 - Floor waits and ship-pr off Claude
 
@@ -205,9 +206,31 @@ open PRs with or without `needs-orchestrator`, and folds an acked item that stil
   reads `owner: landing <host>:<id> until <ISO UTC>` (lapsed past it), a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
   all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
 - **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
+- **Stale `cursor/*` branches** (R10 E10: 381, cloned by every CI checkout): weekly, Mondays, the orchestrator
+  dispatches `prune-branches.yml` with `apply`, `min_age_days` 7, `also` `pr-closed,unmerged,superseded` and `keep`
+  `^(?!cursor/)`, the inputs that spell `prune-branches.mjs --preset cursor`. Lossy verdicts are archived to
+  `refs/archive/<branch>` first; an open PR's head is never touched. Target: `cursor/*` at 60 or fewer.
 - **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
   saying what you need (protocol, ack deadline: skill `dispatcher` [`other-hosts.md`](../../dispatcher/references/other-hosts.md#cross-host-requests-and-ownership)).
   A Cursor worker labels and comments itself under the allow-list in §Cursor (GH_TOKEN, exercised Dec 10); only if a write returns 403 does it write the ask in `next:` for DAD or a Claude lane.
+
+## Hook refusals
+
+R10 E6 (#13426): a DAD or Cursor lane stopped on a Claude hook it could not read (#13164, #13171; #13397's not-run
+stop), and a Claude re-claim redid the work. Match the refusal's text to a row and take its route; never re-word the
+call to slip past it (SKILL.md §Lane 6, [`denials.md`](denials.md)). `tests/unit/hook-refusal-routes.test.mjs` pins
+each shape to its hook source, so a reworded hook fails it.
+
+| Refusal text contains | Hook | Route |
+|---|---|---|
+| `This refusal is final for this command` | `.claude/hooks/bash-guard.py` | The command is refused for good: take the route the message names; else report it (Claude: the orchestrator; Cursor/DAD: `needs-orchestrator` + one comment, `next:` if that write 403s). |
+| `a subagent never starts a browser run` | `.claude/hooks/bash-guard.py` | Run the node-only checks and name the browser groups NOT RUN in the report; the parent or the PR's CI runs them. |
+| `stop BLOCKED; paste the failing assertion into not-run` | `.cursor/hooks/stop-gate.py` | One test failed 3 times (AGENTS.md rule 9), or every failing test is on the brief's FORBIDDEN list: stop editing, paste the failing assertion under the PR body's Verified / Not run, add `needs-orchestrator`. |
+| `Report contract (` | `.claude/hooks/subagent-contract.py` | Re-emit the whole final report in the agent card's contract shape; start no new work. |
+| `is a shared-contract file` | `.claude/hooks/protect-files.py` | A worktree agent never edits it: hand the edit to the main session. |
+| `this agent is a read-only reporter` | `.claude/hooks/readonly_bash.py` | A read-only subagent: report the command for the parent to run. |
+| `would open a second browser while a Playwright run` | `.claude/hooks/mcp-browser-guard.sh` | One browser at a time (AGENTS.md rule 5): wait for the run's `= run` line. |
+| `(fail closed)` | `.claude/hooks/bash-guard.sh` | The hook itself broke, not your call: report the hook error; do not work around it. |
 
 ## `LAND_TOKEN` and the ruleset
 

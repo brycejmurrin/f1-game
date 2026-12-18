@@ -896,6 +896,7 @@
     "// #9199 row 3: the one hex <-> 0..1 RGB pair (store.js hexToRgb/rgbToHex) on valid and bad input. VM, < 0.1 s.",
     "tests/unit/hex-color-pair.test.mjs",
     "tests/unit/home-world.test.mjs",
+    "tests/unit/hook-refusal-routes.test.mjs",
     "tests/unit/hooks-documented.test.mjs",
     "tests/unit/host-token.test.mjs",
     "// ...and an HTML-sink audit over js/: every innerHTML/outerHTML/",

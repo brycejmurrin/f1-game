@@ -3,7 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { HOST_TOKEN_SRC, carriesHostToken, leadingHostToken } from "../../tools/ci/lib/host-token.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { HOST_TOKEN_SRC, HOST_TOKEN_RE, carriesHostToken, leadingHostToken } from "../../tools/ci/lib/host-token.mjs";
 import { isDecision } from "../../tools/ci/gh-comments.mjs";
 
 const bryce = (body) => ({ user: { login: "brycejmurrin" }, body });
@@ -38,11 +40,19 @@ test("isDecision: Bryce's plain decision counts; one carrying a host token does 
   assert.equal(isDecision({ user: { login: "someone" }, body: "decision: ok" }), false);
 });
 
-// The guard-side table lands by GUARD-PATCH (D-084): until github_rules.py carries HOST_TOKEN this is a todo, after
-// it the two patterns must match.
+// The guard-side pattern lands by GUARD-PATCH (D-084, posted on PR #13438): until github_rules.py carries HOST_TOKEN
+// this skips with that reason; once it lands the two sources must be byte-equal and compile to the same matches.
 test("HOST_TOKEN parity with .claude/hooks/github_rules.py", (t) => {
   const py = fs.readFileSync(new URL("../../.claude/hooks/github_rules.py", import.meta.url), "utf8");
   const m = /^HOST_TOKEN = re\.compile\(r"((?:[^"\\]|\\.)*)"/m.exec(py);
-  if (!m) { t.todo("github_rules.py HOST_TOKEN lands by GUARD-PATCH (R10 E5)"); return; }
+  if (!m) { t.skip("awaiting GUARD-PATCH: github_rules.py HOST_TOKEN (R10 E5, PR #13438)"); return; }
   assert.equal(m[1], HOST_TOKEN_SRC);
+  // Behaviour, not text: the compiled Python pattern carries HOST_TOKEN_RE's "im" flags and judges bodies the same.
+  const hooks = fileURLToPath(new URL("../../.claude/hooks/", import.meta.url));
+  const bodies = ["DAD: x", "decision: ok\ncursor:bc-1", "decision: yes", "> codex:t1 asked", "see cursor:", "Grok:a"];
+  const r = spawnSync("python3", ["-I", "-c", "import sys, json, re; sys.path.insert(0, sys.argv[1]); import github_rules as g; " +
+    "h = g.HOST_TOKEN; print(json.dumps([bool(h.flags & re.I), bool(h.flags & re.M)] + [bool(h.search(b)) for b in json.loads(sys.argv[2])]))",
+    hooks, JSON.stringify(bodies)], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [true, true, ...bodies.map((b) => HOST_TOKEN_RE.test(b))]);
 });
