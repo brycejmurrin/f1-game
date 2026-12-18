@@ -821,7 +821,11 @@ for (const phase of ['reference', 'attach']) for (const outcome of ['resolve', '
     assert.equal(await old, null);
     if (!presenting) assert.equal(xr.start(), replacement, 'old finally must not clear the replacement startup promise');
     assert.equal(xr.getSession(), newer, 'late completion/error cannot end the newer session');
-    assert.equal(h.stats().detachments, detachments, 'late cleanup cannot detach the newer renderer session');
+    const wantDetach = phase === 'attach' && outcome === 'resolve' ? detachments + 1 : detachments;
+    assert.equal(h.stats().detachments, wantDetach,
+      phase === 'attach' && outcome === 'resolve'
+        ? 'stale attach resolve undoes its renderer binding'
+        : 'late cleanup cannot detach the newer renderer session');
     assert.equal(xr.lastError(), null, 'stale error is not reported against a fresh attempt');
     replacementAttach.resolve();
     assert.equal(await replacement, newer);

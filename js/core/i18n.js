@@ -304,7 +304,10 @@ const I18n = (function () {
   async function set(lang, opts) {
     const next = cleanLang(lang) || "en";
     const persist = !(opts && opts.persist === false);
-    if (persist && typeof GameStore !== "undefined") GameStore.store.set(LANG_KEY, next);
+    if (persist && typeof GameStore !== "undefined") {
+      if (!SHIPPED_LANGS.includes(next) && !PSEUDO_LANGS.includes(next)) await loadManifest();
+      if (isShipped(next)) GameStore.store.set(LANG_KEY, next);
+    }
     await boot(next);   // notify() runs I18nDom.apply (#10716)
     return activeLang;
   }
