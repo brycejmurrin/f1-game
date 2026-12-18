@@ -100,7 +100,7 @@ var RadioLines = (function () {
     "eng.battLow": ["BATTERY LOW. LIFT AND COAST", "ENERGY LOW, HARVEST THIS LAP"],
     "eng.battFull": ["BATTERY FULL. USE IT ON {ahead}", "FULL CHARGE. DEPLOY ON {ahead}"],
     "eng.rivalEnergyLow": ["{name} IS LOW ON ENERGY. ATTACK ON THE STRAIGHT",
-      "{name} LOW ON ENERGY. PUSH ON THE STRAIGHT", "THE CAR AHEAD IS LOW ON ENERGY. ATTACK"],
+      "{name} LOW ON ENERGY. PUSH ON THE STRAIGHT", "{name} AHEAD. PUSH ON THE STRAIGHT"],
     "eng.hurt": ["STAY CALM. LONG RACE STILL", "KEEP YOUR HEAD. IT'S A LONG RACE"],
     // ── COMMENTARY ─────────────────────────────────────────────────────────
     "tv.start": ["AND IT'S LIGHTS OUT AND AWAY WE GO!", "LIGHTS OUT! {leader} LEADS THEM AWAY"],
