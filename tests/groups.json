@@ -585,6 +585,7 @@
     "tests/unit/drill-host-hardening.test.mjs",
     "tests/unit/drill-late-registry.test.mjs",
     "tests/unit/drill-registry.test.mjs",
+    "tests/unit/drill-reps.test.mjs",
     "tests/unit/drill-telemetry.test.mjs",
     "// drive-login / drive-upload (gcloud Drive upload from a cloud container): log URL, placeholder token, chunk math, args; no network, ~0.5 s.",
     "tests/unit/drive-upload.test.mjs",
