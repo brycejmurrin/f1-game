@@ -18,7 +18,7 @@
 //   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs lineage --next [--blocks <comments.json|txt>] [--account <key>]   (the `lineage:` the successor writes, D-081)
 //   node tools/ci/brief.mjs send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <comments.json|txt>] [--account <key>] [--json]   (resolve at send time;
-//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names)
+//     --account: the launching orchestrator's account, which every rendered brief's MESSAGE line names; none: the env picks it and an `account:` line after the message names it, #13549)
 //   node tools/ci/brief.mjs handover [--poll-only <n,n>] [--out <file>, default scratch/sentinel/handover.txt]   (a rotating
 //     sentinel's subscription list: the newest #1780 ```sentinel block minus the poll-only PRs, #13081 A-R9 / #13080 B-R6)
 //
@@ -46,8 +46,10 @@
 // extra_allowed_tools [send_message] (F8: a worker's one report sat on an approval prompt); an owned PROTECTED path
 // (isProtectedConfigPath, merge-gate.mjs) requires `--attended` and emits a handoff without launch metadata. The admit gate
 // (F5): `--admit <n>` (or a pasted status-board `admit N (…)` line, or APEX_ADMIT) at 0 refuses an ISSUE or a CONTINUE
-// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. With the gate on, a hunt, survey or planner TASK
-// waits while 30+ `batch` issues are open (D-059 intake pause, #10511 H8-2; exit 2, the same override); other TASKs never wait.
+// PR that is not a redFix with exit 2, unless the spec quotes Bryce in admitOverride; DEPLOY-RED never waits. A hunt,
+// survey or planner TASK reads the open `batch` count on every render and fails closed (D-#13312, #13312): exit 2 on an
+// unread count, while 30+ are open (D-059, #10511 H8-2), or on an admitOverride that names no count ("up to N batches");
+// other TASKs never wait.
 // Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
@@ -67,8 +69,9 @@
 // `SKILLS: load skill …` (a skill named on PROFILE: was loaded 0 of 29 times; `render` warns when `profile` names one).
 // `askAt` is printed as given and never invented: only the literal "now" is stamped, with the UTC clock at render time.
 // Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
-// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
-// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
+// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), a "merged" report moment on an
+// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked), and telling a worker to load a skill listed
+// `user-invocable-only` or `off` in `.claude/settings.json` skillOverrides (#13538).
 // The rendered text is final (#10552: 15 renders were each patched with `sed -i` after the fact, past `lint`): render
 // and launch lint their own output and refuse one that fails, and the lines the orchestrator patched are flags
 // (withRenderFlags): `--grant "<words>" --grant-at <time|now>` writes `ASK (Bryce's grant, <time>): "<words>"` (spec
@@ -140,7 +143,7 @@
 // `spec --planner` (#10219) reads a hunt staging issue (open, `tracking` + `source:hunt`, else refused) as a read-only
 // TASK `plan-<area>-<n>` (role and env `planner`, owned []): lib/brief-from-issue.mjs plannerTask is the one task text,
 // its intake cap reads the live open `batch` count (0 at 30+, D-059: it parks drafts and files none, unless
-// --admit-override quotes Bryce),
+// --admit-override quotes Bryce and names "up to N batches", which also caps it: capToOverride),
 // and a live planner session on the same slug refuses it (`dup --task`, from --sessions).
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
@@ -157,14 +160,14 @@ import { closingIssues, getAll } from "./lib/gh-rows.mjs";
 import { claimState } from "./open-pr.mjs";
 import { fetchPr } from "./ci-watch.mjs";
 import { prRow, fetchSentinel } from "./pr-line.mjs";
-import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
+import { CODEX_SESSION_RE, findEnvLiterals, resolveRole, loadRoles, loadAccount, pickAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, anchorRows, lineageOrchestrators, anchorIds, fleetIds, fleetKey, sessionFleetRole, nextDepth, blockTexts, routableBlocks, trustedAuthor, fleetLoadLine, fleetRef, blockScope, scopeBlocks, blockLint, orchestratorFences, routinesArmed } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE, localMergeGenCheck } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
-import { specFromIssue, plannerSpecFromIssue, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
+import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
@@ -185,6 +188,12 @@ export const messageTarget = (account) => {
 export const NO_PARENT = "never @parent: the launching orchestrator may have rotated";
 /** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
 export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
+/** Retro I4 (#13549): a TASK whose protocol is skill `fleet` (sentinel, shepherd, hunter, planner, groomer, retro) names
+ *  the load on LINE 1 too, after BRIEF_HEADER: a hunter given it only on line 2 loaded neither fleet nor steward. */
+export const FLEET_FIRST = "First act: load skill `fleet` (Skill tool), then the role page line 2 names.";
+const loadsFleet = (s) => s.kind === "TASK" && (isShepherd(s) || isSentinel(s) || (isSurvey(s) && surveyLine(s) !== SURVEY_LINE));
+/** Line 1 of an unattended brief: BRIEF_HEADER, plus FLEET_FIRST on a fleet TASK. Pure. */
+export const briefHeader = (s) => (loadsFleet(s) ? `${BRIEF_HEADER} ${FLEET_FIRST}` : BRIEF_HEADER);
 /** #12302: line 1 of an attended brief. Bryce pastes it into a session he started; that session makes the PROTECTED
  *  edit itself (a brief read as "hand this on" stopped Bryce's own session on #12292). At most 240 chars. */
 export const ATTENDED_HEADER = "You are Bryce's attended session: Bryce pasted this brief himself, and it covers the PROTECTED edit of the OWNED paths. Make that edit yourself; do not propose it. Bryce taps config-ok on the PR.";
@@ -341,6 +350,40 @@ export function depWaits(s, read) {
 /** The kinds whose session owns a PR and ends at `land`. */
 export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
 export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
+/** skillOverrides values that forbid telling a worker to load a skill (#13538, Retro I11). */
+export const WORKER_SKILL_LOAD_BLOCKED = Object.freeze(new Set(["user-invocable-only", "off"]));
+/** `.claude/settings.json` skillOverrides (empty when unreadable). Pure. */
+export function loadSkillOverrides(root = REPO_ROOT) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, ".claude/settings.json"), "utf8")).skillOverrides || {};
+  } catch { return {}; }
+}
+/** One lint/spec refusal when a brief names a skill the worker cannot load. Pure. */
+export const workerSkillLoadRefusal = (name, setting) =>
+  `skill \`${name}\` is skillOverrides "${setting}" in .claude/settings.json: a worker brief must not tell the worker to load it (load skill / SKILLS: / Skill lines)`;
+/** Skill names a brief instructs the worker to load (`load skill`, SKILLS:, or `Skill \`…\``). Reference-only
+ *  mentions (`skill \`steward\` references/…`) are excluded. Pure. */
+export function briefLoadSkills(text) {
+  const out = [];
+  const add = (raw) => {
+    const n = String(raw || "").trim();
+    if (SKILL_NAME_RE.test(n) && !out.includes(n)) out.push(n);
+  };
+  const t = String(text || "");
+  for (const m of t.matchAll(/\b(?:Load|load)\s+skill\s+(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  for (const line of t.split("\n")) {
+    if (/^SKILLS:/i.test(line)) for (const m of line.matchAll(/\bskill\s+`([^`]+)`/gi)) add(m[1]);
+  }
+  for (const m of t.matchAll(/\bSkill\s+(?!tool\b)(?:`([^`]+)`|([a-z0-9][a-z0-9:-]*))/g)) add(m[1] || m[2]);
+  return out;
+}
+/** Refusals for skills named in a brief that skillOverrides blocks for workers. Pure. */
+export function workerSkillLoadProblems(text, overrides = loadSkillOverrides()) {
+  return briefLoadSkills(text).flatMap((name) => {
+    const setting = overrides[name];
+    return WORKER_SKILL_LOAD_BLOCKED.has(setting) ? [workerSkillLoadRefusal(name, setting)] : [];
+  });
+}
 /** An ASK time this far past the clock is a wrong stamp, not skew. */
 export const ASK_SKEW_MS = 60_000;
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK", "SYNC"]);
@@ -476,12 +519,27 @@ export const INTAKE_ROLES_RE = /\b(?:hunt|survey|plan)/i;
 /** Is a spec an intake TASK (a hunter, surveyor or planner)? Pure. */
 export const isIntakeTask = (s) => s?.kind === "TASK" && !isShepherd(s) && INTAKE_ROLES_RE.test(`${s.role || ""} ${s.slug || s.number || ""}`);
 const overridden = (o) => !!(o && String(o.words || "").trim() && String(o.at || "").trim());
+/** #13312 m3 (D-#13312): the batch count an admitOverride names: its `count` (a positive integer), else `up to N
+ *  batch(es)` in Bryce's words; null when it names none. Pure. */
+export function overrideCount(o) {
+  if (!overridden(o)) return null;
+  if (o.count != null) return Number.isInteger(o.count) && o.count > 0 ? o.count : null;
+  const m = /\bup\s+to\s+(\d{1,3})\s+(?:new\s+)?batch(?:es)?\b/i.exec(String(o.words));
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+/** The refusal for an intake override that names no count (#13312 m3, D-#13312). */
+export const OVERRIDE_UNCOUNTED = "= brief override-uncounted — an admitOverride on a hunter, surveyor or planner TASK must name a count: \"up to N batches\" in Bryce's words, or count: N (D-#13312, #13312)";
 /** The admit gate (orchestrator-brief §Launch precedence row 3): null when the launch may go, else the refusal line.
  *  Only an ISSUE, or a CONTINUE PR that is not a redFix, waits at admit 0. An intake TASK (hunt, survey, planner)
- *  waits while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2); Bryce's admitOverride lifts both. Pure. */
+ *  fails closed (D-#13312): it refuses on an unread `openBatches` (null), on an admitOverride that names no count, and
+ *  while `openBatches` >= INTAKE_PAUSE_AT (D-059, #10511 H8-2) unless a counted admitOverride lifts it. Pure. */
 export function admitRefusal(spec, admit, { openBatches = null } = {}) {
-  if (isIntakeTask(spec) && Number(openBatches) >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
-    return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  if (isIntakeTask(spec)) {
+    if (!Number.isInteger(openBatches)) return `= brief intake-unread — the open \`batch\` count could not be read: the D-059 intake gate fails closed (D-#13312); retry when GitHub answers`;
+    if (spec.admitOverride && overrideCount(spec.admitOverride) == null) return OVERRIDE_UNCOUNTED;
+    if (openBatches >= INTAKE_PAUSE_AT && !overridden(spec.admitOverride))
+      return `= brief intake-paused — ${openBatches} open \`batch\` issues (D-059 pauses intake at ${INTAKE_PAUSE_AT}): no hunter, surveyor or planner TASK launches unless Bryce says so; quote his words, time and a count as admitOverride: { "words": "… up to N batches", "at": "…" } (--admit-override on \`spec --planner\`)`;
+  }
   if (admit !== 0 || !WORKER_KINDS.includes(spec.kind) || (spec.kind === "CONTINUE PR" && spec.redFix === true)) return null;
   if (overridden(spec.admitOverride)) return null;
   return `= brief admit-refused — status-board reads admit 0: launch only red-fix CONTINUE PRs (redFix: true), DEPLOY-RED and read-only TASKs, unless Bryce says so; quote his words and time as admitOverride: { "words": "…", "at": "…" } (#9189 F5)`;
@@ -736,6 +794,11 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   if (s.branch != null && !/^[\w./-]+$/.test(String(s.branch))) p.push("branch must be a branch name (create_session source_revision; a CONTINUE PR's STATE fetch line)");
   const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
   if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
+  const skillOverrides = loadSkillOverrides();
+  for (const k of s.skills || []) {
+    const setting = skillOverrides[k];
+    if (WORKER_SKILL_LOAD_BLOCKED.has(setting)) p.push(workerSkillLoadRefusal(k, setting));
+  }
   if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
   if (s.grant != null) {
     if (typeof s.grant !== "object" || !String(s.grant.words || "").trim() || !String(s.grant.at || "").trim()) p.push(`grant must quote Bryce's standing grant: { "words": "<his words>", "at": "<time>" } (render --grant "<words>" --grant-at <time>)`);
@@ -845,7 +908,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
   const tip = s.tip;
   const stop = att ? attendedStop(s.stopAndTell) : s.stopAndTell;
   const lines = [
-    att ? ATTENDED_HEADER : BRIEF_HEADER,
+    att ? ATTENDED_HEADER : briefHeader(s),
     `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isShepherd(s) ? SHEPHERD_LINE : isSentinel(s) ? SENTINEL_LINE : isSurvey(s) ? surveyLine(s) : STEWARD_LINE}`,
     ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
@@ -970,6 +1033,7 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   if (LAND_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (/^OWNED:.*(?<![\w/.-])AGENTS\.md\b/m.test(t) && !HEADROOM_RE.test(t)) missing.push(`AGENTS.md HEADROOM: <bytes> (OWNED lists AGENTS.md; ${agentsHeadroom()} B left now under agentsMdBytes)`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
+  missing.push(...workerSkillLoadProblems(t));
   return missing;
 }
 
@@ -1182,13 +1246,23 @@ const boardNotes = (board, skipped) => [...(board.warning ? [`warning: ${board.w
 
 // Space form only; the next token is the value even when it is a flag, and a flag at the end reads undefined.
 const flag = (argv, name) => argReader(argv, { eq: false, stop: "", missing: "next" })(name);
+/** `send`'s `account:` line, after the message (the `= brief send` line stays as pinned), naming the account it
+ *  routed by (#13549 I7); a default pick hints the brief's --account. Pure. */
+export const accountNote = (scope) => (!scope?.key ? "" : `account: ${scope.key} (${scope.why || "default"}${scope.why === "default" ? ": no --account, APEX_ACCOUNT or APEX_ORCH_ENV; pass the brief's --account if it names another" : ""})`);
 /** The block scope for `send` / `orchestrator` / `lineage`: `--account <key>` (the launching orchestrator's, from the
  *  brief's MESSAGE line) beats the caller's own env (#11418 m2). An unknown key is an error, never a silent default. */
 function scopeFor(account, env) {
-  if (!account) return blockScope({ env });
+  if (!account) {
+    // #13549 I7: no --account: the session's env picks it (APEX_ACCOUNT, APEX_ORCH_ENV, else the file's default), and
+    // `send` says which, so a worker routed by the default account can see it and pass the brief's --account.
+    const scope = blockScope({ env });
+    let why = "";
+    try { why = scope.json ? pickAccount(scope.json, { env })?.why || "" : ""; } catch (e) { return { error: e.message }; }
+    return { ...scope, why };
+  }
   try { if (!accountKeys().includes(account)) return { error: `account "${account}" is not in tests/data/fleet-roles.json (${accountKeys().join(" | ")})` }; }
   catch (e) { return { error: `fleet roles: ${e.message}` }; }
-  return blockScope({ account, env });
+  return { ...blockScope({ account, env }), why: "--account" };
 }
 
 /** #12833 T4: split reapActs' rows into those still to act on and those `kept` because the bound session is a fleet
@@ -1446,6 +1520,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     log(res.session);
     log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
     log(message);
+    if (accountNote(scope)) log(accountNote(scope));
     notes();
     // Retro #11889 T1: callers pipe this to `tail -3`; the notes above used to bury the id, so the id closes the output.
     log(`NEXT: send_message {session_id: "${res.session}"}`);
@@ -1530,9 +1605,11 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (planner) {
       const words = flag(rest, "--admit-override"), at = flag(rest, "--admit-override-at");
       if (!words !== !at) { log(`--admit-override takes Bryce's words and --admit-override-at his time, both\n${USAGE}`); return 2; }
+      if (words && overrideCount({ words, at }) == null) { log(OVERRIDE_UNCOUNTED); return 2; }
       const labels = (issue.json?.labels || []).map((l) => (typeof l === "string" ? l : l.name));
       const staging = PLANNER_LABELS.every((l) => labels.includes(l)) && issue.json?.state === "open" && !issue.json?.pull_request;
       r = plannerSpecFromIssue(issue.json, { openBatches: staging ? openBatchCount({ api }) : null, wave: wave == null ? 1 : Number(wave), admitOverride: words ? { words, at } : undefined, ask: flag(rest, "--ask"), askAt, tip: tipArg });
+      if (!r.error && words) r = { ...r, spec: capToOverride(r.spec, overrideCount({ words, at }), wave == null ? 1 : Number(wave), issue.json?.title) };
     } else {
       r = specFromIssue(issue.json, { member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"), tip: tipArg });
       if (r.error && /planner shape is missing/.test(r.error) && PLANNER_LABELS.every((l) => (issue.json?.labels || []).some((x) => (x.name || x) === l)))
@@ -1660,6 +1737,22 @@ export function openBatchCount({ api = ghApi, maxPages = 5 } = {}) {
   return null;
 }
 
+/** #13312 m3 (D-#13312): a planner spec's intake cap honours the count Bryce's admitOverride names: at most `count`
+ *  batches across the wave (floored per planner), never over the cap the spec already holds. The task text and the
+ *  STATE line are rebuilt with the lower cap. Pure. */
+export function capToOverride(spec, count, wave = 1, title = "") {
+  if (!spec || !Number.isInteger(count)) return spec;
+  const k = Number.isInteger(wave) && wave > 0 ? wave : 1;
+  const cap = Math.min(spec.intakeCap ?? PLANNER_CAP, Math.floor(count / k));
+  if (cap === spec.intakeCap) return spec;
+  const openBatches = Number((/(\d+) open batch issue/.exec(spec.state || "") || [])[1]);
+  return {
+    ...spec, intakeCap: cap,
+    task: plannerTask({ number: spec.number, title: title || "", cap, openBatches: Number.isFinite(openBatches) ? openBatches : null, wave: k, override: true }),
+    state: String(spec.state || "").replace(/intake cap \d+/, `intake cap ${cap} (Bryce's override: up to ${count} batches)`),
+  };
+}
+
 /** The create_session arguments for a rendered brief: title, tags, prompt (the sent text), environment, mode, model,
  *  source and the extra allowed tools. `environment_id` comes from the fleet roles of this account (`role`). */
 export function launchArgs(spec, title, rendered, { account = "", roles } = {}) {
@@ -1748,11 +1841,10 @@ function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now,
     const admit = admitArg(rest, env);
     if (Number.isNaN(admit)) { log(`--admit takes a number or status-board's \`admit N (…)\` line\n${USAGE}`); return 2; }
     let openBatches = null;
-    // Read only when the admit gate is on (--admit / APEX_ADMIT, the orchestrator's launch path): a bare render reads nothing.
-    if (admit != null && isIntakeTask(spec)) {
+    // #13312 m2 (D-#13312): an intake TASK reads the open-batch count on every render, --admit or not; unread refuses below.
+    if (isIntakeTask(spec)) {
       openBatches = openBatchCount({ api });
-      if (openBatches == null) log(`warning: open \`batch\` count unread: the D-059 intake pause is NOT checked for this ${spec.role || "TASK"}`);
-      else if (openBatches >= INTAKE_PAUSE_AT && overridden(spec.admitOverride)) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at})`);
+      if (openBatches != null && openBatches >= INTAKE_PAUSE_AT && overrideCount(spec.admitOverride) != null) log(`warning: ${openBatches} open batches (D-059 intake pause); launching on Bryce's override (${spec.admitOverride.at}), up to ${overrideCount(spec.admitOverride)} batches`);
     }
     const noAdmit = admitRefusal(spec, admit, { openBatches });
     if (noAdmit) { log(noAdmit); return 2; }

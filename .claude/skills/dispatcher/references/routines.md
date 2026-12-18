@@ -66,7 +66,7 @@ step's stderr is its own `<step>.err.log`.
    `pr-board.mjs` (orch-cycle's `prboard` step, or `node tools/ci/pr-board.mjs --coverage --sessions <each page>`
    **(bg)** alone) ends with ONE `= coverage <n> open: owner a, sentinel b, shepherd c, foreign d; uncovered k: #x …`
    line. Re-home each uncovered PR this cycle (its `UNCOVERED #n (<why>)` line is in the step log): a ready PR →
-   `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd (skill fleet [shepherd.md](../../fleet/references/shepherd.md)); a red or conflicting draft with no live
+   `WATCH #n` to the sentinel; a green draft whose owner is gone → `REVIEW #n` to the backup shepherd, the one shepherd-pass executor (skill fleet [shepherd.md](../../fleet/references/shepherd.md); never run shepherd-pass inline); a red or conflicting draft with no live
    owner → one `CONTINUE PR`; `no live sentinel|shepherd` → launch that session first. `uncovered 0` needs nothing.
 
 ## FULL `34 * * * *`
@@ -98,8 +98,9 @@ step's stderr is its own `<step>.err.log`.
    or one PushNotification + the Needs comment when he is away; D-076). Each new GitHub-only ask from a Codex, Cursor or
    Grok worker (`needs-decision`, `needs-orchestrator`) is relayed the same way this cycle. Batch his PROTECTED
    taps from `node tools/ci/pr-board.mjs --taps` **(bg)** into one message per wave.
-4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan
-   session while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
+4. A staging issue whose rows are all handed off is closed with its row ledger (D-059); a hunt, survey or plan
+   session launches on request only, never on queue level (D-#13312: Bryce's ask, or a cited tip red, quarantined
+   flaky test or phone telemetry), and none while 30+ `batch` issues are open; queue health: `node tools/ci/queue-depth.mjs`; launch candidates: `node tools/ci/ready-sweep.mjs` **(bg)**; one Claude Link window per
    wave; launch per orchestrator-brief §Launch precedence, every launch through §Launch, archive and notifications;
    update the task list. Log each launch with
    `node tools/ci/board-log.mjs --launch <n> --model <m> --session <id> [--why "<text>"]`, the only Board append

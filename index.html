@@ -69,6 +69,17 @@
 <meta name="apple-mobile-web-app-title" content="Apex 26">
 <meta name="theme-color" content="#0c0c14">
 <meta name="description" content="Apex 26 — an unofficial racing fan game. Drive 52 real circuits in the browser with career, garage, and live data.">
+<meta property="og:title" content="Apex 26: race a friend's ghost lap">
+<meta property="og:description" content="Unofficial browser racing fan game — career, daily challenges, ghost laps and live championship data.">
+<meta property="og:image" content="https://brycejmurrin.github.io/f1-game/assets/og/apex-link-preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:url" content="https://brycejmurrin.github.io/f1-game/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Apex 26: race a friend's ghost lap">
+<meta name="twitter:description" content="Unofficial browser racing fan game — career, daily challenges, ghost laps and live championship data.">
+<meta name="twitter:image" content="https://brycejmurrin.github.io/f1-game/assets/og/apex-link-preview.png">
 <!-- Monotonic shell/service-worker generation. Asset URLs below are independently
      content-hashed so an unrelated release does not invalidate every script. -->
 <meta name="apex-build" content="1695">
@@ -1675,6 +1686,17 @@
       </div>
       <p class="adv-help">L2/R2 motors on pads that support them (Chrome/Edge 126+, Opera, Samsung Internet on Windows and macOS, and over Bluetooth on Linux/ChromeOS). Lock-up buzzes the brake trigger; wheelspin the throttle. OFF falls back to the grip rumble. Adaptive trigger resistance is not available through the browser Gamepad API. Safari and Firefox have no pad rumble.</p>
     </div>
+    <div class="adv-item" id="pm-visualshift-item">
+      <div id="pm-visualshift" class="set-row" role="group" aria-labelledby="pm-visualshift-label">
+        <span class="tune-label" id="pm-visualshift-label">VISUAL SHIFT CUES</span>
+        <div>
+          <button id="pm-visualshift-prev" type="button" data-step="-1" aria-label="Previous visual shift cues">&lsaquo;</button>
+          <select id="pm-visualshift-sel" aria-labelledby="pm-visualshift-label"></select>
+          <button id="pm-visualshift-next" type="button" data-step="1" aria-label="Next visual shift cues">&rsaquo;</button>
+        </div>
+      </div>
+      <p class="adv-help">Brief screen-edge flashes for upshifts, the shift point, kerbs, lock-ups and wall contact when the device cannot rumble. ON by default on iPhone and iPad; optional on desktop. REDUCE MOTION shows a steady tick instead of pulses.</p>
+    </div>
     </div>
     </details>
           <div id="pm-gears" class="set-row" role="group" aria-labelledby="pm-gears-label">
@@ -2961,10 +2983,10 @@
         <button id="vs-join" class="bigbtn alt">JOIN A FRIEND</button>
         <!-- Room codes are a BACKUP path, and ALWAYS available — nothing is
              ever hidden here. They need no configuration: with no private
-             relay set they ride the public Nostr relay pool
-             (NetRendezvous.configured() is unconditionally true, js/net/
-             rendezvous.js:90); localStorage apex26.rendezvous only switches
-             them to a private Worker relay. They stay the backup path because
+             relay set they ride the public Nostr relay pool (see
+             js/net/rendezvous.js usingPrivateRelay); localStorage
+             apex26.rendezvous only switches them to a private Worker relay.
+             They stay the backup path because
              everything else in this game is static files that cannot break,
              while this one depends on a service somebody keeps alive. -->
         <div id="vs-code-entry">
@@ -4183,6 +4205,7 @@
 <script defer crossorigin="anonymous" src="js/input/bindings.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/pad-menu.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/haptics.js?v=dev"></script>
+<script defer crossorigin="anonymous" src="js/ui/visual-shift-cues.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/pedal-travel.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/hold-buttons.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/input/controller-profiles.js?v=dev"></script>

@@ -1450,6 +1450,9 @@ export const SOURCE_AFFECTED = [
   // to the flag runs GLX, so a three.js-WebGPU reload after the finish shipped
   // unseen. Any renderer, loop or vendored-library edit runs the unpinned spec.
   [/^(js\/render\/|js\/game\.js$|vendor\/)/, "tests/specs/shipped-defaults.spec.js"],
+  // TLX ON WEBGPU (#13546, Retro H1): the path Bryce plays (D-013) had no pre-merge boot; render-boot pins
+  // tlxForceGL under llvmpipe. The SwiftShader WebGPU boot runs on any three.js-backend or backend-picker edit.
+  [/^js\/render\/(three\/|gfx\.js$)/, "tests/specs/render-boot-webgpu.spec.js"],
   // ROUTED TO SPECS THAT DO NOT EXERCISE THEM (#5241 G4). js/fx/ goes to group `ui`, whose specs run the GLX pin and
   // assert no fx layer; the one spec that asserts one (M6: the skid batch after a driven slide, on the three.js path
   // players get) is tlx-probes in `gfx`. #5181 changed js/fx/skidmarks.js and ran 60 specs, not that one.
@@ -1636,7 +1639,9 @@ export function cssSpecs(changed) {
   const files = changed.filter((f) => /^css\//.test(f));
   if (!files.length) return [];
   const specs = new Set(["tests/specs/css-player-smoke.spec.js"]);
-  if (files.some((f) => /^css\/(menus|title|carsetup|tokens|select|fonts-hud|components|responsive|dialogs|dialog-platform|overlays|garage-experience)\.css$/.test(f))) specs.add("tests/specs/menu-baseline.spec.js");
+  // menu-destinations.css paints the title's door grid (its coarse-pointer rules restyle the doors on a phone), which
+  // the blessed title PNGs see: until #13163 m1 it reached neither menu-baseline nor bryce-phone-paint.
+  if (files.some((f) => /^css\/(menus|menu-destinations|title|carsetup|tokens|select|fonts-hud|components|responsive|dialogs|dialog-platform|overlays|garage-experience)\.css$/.test(f))) specs.add("tests/specs/menu-baseline.spec.js");
   // Home layout CSS also moves doors that only exist mid-season. Ship CI
   // 39017766676 (086e55bf, #2633): #menu-garage was laid over PLAY's 6th cell,
   // so #mb-standings (hidden until round 1 ends) could not be clicked. A fresh
@@ -1730,6 +1735,10 @@ const HUD_LAYOUT = ["tests/specs/hud-layout.spec.js", "tests/specs/ui-scale.spec
 const SHEET_LAYOUT = ["tests/specs/ui-resize.spec.js"];
 const TITLE_LAYOUT = ["tests/specs/title-fit.spec.js"];
 const GARAGE_LAYOUT = ["tests/specs/garage-aero.spec.js"];
+// The one spec that judges PAINTED px (text >= 12, taps >= 44, safe box) at Bryce's own windows and live export, on
+// the title and the race HUD among others (#13163 m1, m2): hud-layout and ui-scale measure each element's own px,
+// so a HUD, touch or title-door sheet change could shrink what his thumb gets with only those green.
+export const BRYCE_PHONE_PAINT = ["tests/specs/bryce-phone-paint.spec.js"];
 export const CSS_LAYOUT_SPECS = [
   [/^css\/screen-arranger\.css$/, ["tests/specs/appearance-orientation.spec.js"]],
   [/^css\/(hud|hud-formats|touch-controls|touch-button-colors|helmet-visor|fonts-hud)\.css$/, HUD_LAYOUT],
@@ -1738,6 +1747,7 @@ export const CSS_LAYOUT_SPECS = [
   [/^css\/(title|menus|menu-destinations)\.css$/, TITLE_LAYOUT],
   [/^css\/(garage-experience|carsetup)\.css$/, GARAGE_LAYOUT],
   [/^css\/(tokens|responsive|components)\.css$/, [...HUD_LAYOUT, ...SHEET_LAYOUT, ...TITLE_LAYOUT, ...GARAGE_LAYOUT]],
+  [/^css\/(hud|touch-controls|responsive|menu-destinations)\.css$/, BRYCE_PHONE_PAINT],
 ];
 /** Sheets whose surface no phone-shape layout spec measures yet: the smoke (and menu-baseline where listed) only. */
 export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;

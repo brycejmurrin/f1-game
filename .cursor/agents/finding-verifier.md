@@ -47,7 +47,11 @@ counts on `tools used:`, so `lsp ≥ 1` holds before you cite a line. No `js/` p
    and the test. Follow factory/alias/callback consumers and bounded HTML/string
    cross-checks; static misses or clipped pages cannot prove absence.
    Reachability is the usual failure — a "bug" behind a gate that
-   never opens is REFUTED.
+   never opens is REFUTED. Rare is not unreachable: a path the player takes once
+   (first boot, the first race of a session, after a deploy with a tab open, an
+   old save, a touch-only or standalone-only branch) is reachable. Many escaped
+   defects lived on exactly those paths (#13128 E1-9), so never refute a claim as
+   "boot-only" or "rare".
 4. Cheap checks are fine: `node --test <one unit file>`, a one-off
    `node -e` arithmetic or regex check. Nothing over ~2 min, nothing that boots
    a browser. When only a rendered or driven run can settle it (pixels, frame
@@ -76,7 +80,7 @@ Run one simple command per Bash call (no `&&`, `|`, `;`, `$()` or `git -C`) so a
 ## Return format
 
 ```
-CLAIM <n> | CONFIRMED | evidence: file:line "quote" (or command → output)
+CLAIM <n> | CONFIRMED | evidence: read — file:line "quote"   (or: evidence: run — command → output)
 CLAIM <n> | STALE (fixed/superseded in <sha>) | evidence: …
 CLAIM <n> | REFUTED | evidence: file:line "quote" — why the claim is wrong
 CLAIM <n> | NEEDS-BROWSER | what only a rendered run can show; probe: <hook or spec>
@@ -84,6 +88,11 @@ CLAIM <n> | UNREAD | reason (a denied tool, an unreadable file)
 refuted: 1/5 stale: 0/5
 tools used: lsp 5 · grep 2 · read 6   (calls you made; your own counts; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
+
+A CONFIRMED row's evidence opens with its basis: `evidence: run —` when a command you ran showed the
+behaviour (a unit test, a VM run, `node -e`), `evidence: read —` when you only read code. A read is a second
+reading of the claimant's own trace. Hunt refutation was 1.3% (#13128 E4-9), so the parent treats `read` rows as
+weaker than `run` rows.
 
 The verdict cell is exactly one of four words: CONFIRMED, STALE, REFUTED, NEEDS-BROWSER (UNREAD only for a
 denied or unreadable item). No PARTIAL or other word: a partly true claim is REFUTED, with the true part in

@@ -216,6 +216,18 @@ const ChargeDrill = (function () {
     if (typeof DrillRegistry === "undefined") return null;   // LAZY_LEARN has no edges: js/ui/learn-door.js defines it again once the registry is up
     return DrillRegistry.define({
       id: "charge", lesson: "hybrid", title: "Charge-Sustaining Lap",
+      brief: {   // the pre-start briefing card (DrillCard.brief; registry.js briefError)
+        title: "Charge-Sustaining Lap",
+        goal: "Lap as fast as you can and finish with at least the energy you started with.",
+        steps: [
+          "One lap with 2.0 MJ in the store.",
+          "Plan each sector with the chips: MANUAL → DEPLOY → SAVE.",
+          "BOOST overrides the plan.",
+          "Cross the gate with the store at or above where it started.",
+        ],
+        scoring: "Mean speed; it counts only if the store at the gate is at or above the start. Every medal needs it.",
+        tiers: { bronze: "202.2 km/h, clean", silver: "202.6 km/h, clean", gold: "203 km/h, clean" },
+      },
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "charge", sample, score,
       medals: MEDALS,

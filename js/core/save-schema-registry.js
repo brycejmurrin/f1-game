@@ -2,8 +2,8 @@
    Owner module, schema version, lane (json | raw), and a validator id. Settings
    rows are ingested from SettingsExport.SPEC at eval; everything else is listed
    here as EXACT keys or PREFIX patterns. GameStore.write/rawSet consults
-   resolve() when present; tests/unit/save-schema-registry.test.mjs fails on any
-   write site the manifest does not cover. */
+   resolve() when present; write() asks validateKey() log-only (warn, no reject).
+   tests/unit/save-schema-registry.test.mjs fails on any uncovered write site. */
 const SaveSchemaRegistry = (function () {
   "use strict";
 
@@ -330,8 +330,7 @@ const SaveSchemaRegistry = (function () {
     return null;
   }
 
-  // TEST-ONLY seam (#10404): no js/ caller. store.js asks only family() and noteWrite(); the
-  // unit tests call this to pin each row's validator. It validates nothing at runtime.
+  // GameStore.write asks this and warns on false; it never rejects the write.
   function validateKey(k, value) {
     const e = resolve(k);
     if (!e) return false;
@@ -377,7 +376,7 @@ const SaveSchemaRegistry = (function () {
   }
 
   // PREFIX / EXACT / validators stay module-private: resolve/family/noteWrite/
-  // ingestSettingsSpec are the runtime seams, validateKey the test-only one; exactKeys/prefixSources list the rows
+  // ingestSettingsSpec/validateKey are the runtime seams; exactKeys/prefixSources list the rows
   // for the section pin (save-sections-6602.test.mjs).
   return {
     resolve, validateKey, noteWrite, ingestSettingsSpec, deviceOnly, family, SECTIONS,

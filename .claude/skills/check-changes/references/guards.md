@@ -3,6 +3,15 @@
 Load this before a push, or when a spec fails and you need to decide stale
 expectation vs real regression.
 
+## Session CLIs (read-only)
+
+- **boot-pack** — `node tools/ci/boot-pack.mjs --issue <n> [--pr <p>] [--json]` once after claim or adopt:
+  tip, tree, claims, optional PR row, `pick-tests` preview, skill hints.
+- **ratchet-explain** — `node tools/ci/ratchet-explain.mjs [--changed] [--json]` before the first push when
+  counted trees may move: deltas vs merge-base, `CEILING-HISTORY` need, carve candidates (never edits ratchets).
+- **verify-paths** — `node tools/ci/verify-paths.mjs <path>…` or `--scripts` when a brief cites paths: OK/MISSING,
+  `path:line`, eager `index.html` script index.
+
 ## Code guards (apply the checks selected for the changed paths)
 
 For prose-only changes, use the "docs or skills only" row of `docs/VERIFICATION.md` §By change;

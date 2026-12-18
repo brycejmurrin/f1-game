@@ -42,7 +42,7 @@ const NetRendezvous = eval(
 test("a successful response arriving after cancellation never publishes a payload", async () => {
   const nativeFetch = globalThis.fetch;
   const previousUrl = NetRendezvous.baseUrl();
-  NetRendezvous.setUrl("http://127.0.0.1:9");
+  NetRendezvous._test.setUrl("http://127.0.0.1:9");
   let resolve, started;
   const entered = new Promise((r) => { started = r; });
   globalThis.fetch = () => { started(); return new Promise((r) => { resolve = r; }); };
@@ -56,17 +56,17 @@ test("a successful response arriving after cancellation never publishes a payloa
     assert.equal(result.ok, false);
     assert.equal(result.error, "cancelled");
     assert.equal(result.payload, undefined);
-  } finally { globalThis.fetch = nativeFetch; NetRendezvous.setUrl(previousUrl); }
+  } finally { globalThis.fetch = nativeFetch; NetRendezvous._test.setUrl(previousUrl); }
 });
 
 // #11832 A2: a GET that never answers held a cancel or an expiry back for up to FETCH_TIMEOUT_MS (8 s).
 async function hungWait(run) {
   const nativeFetch = globalThis.fetch;
   const previousUrl = NetRendezvous.baseUrl();
-  NetRendezvous.setUrl("http://127.0.0.1:9");
+  NetRendezvous._test.setUrl("http://127.0.0.1:9");
   let calls = 0;
   globalThis.fetch = () => { calls++; return new Promise(() => {}); };   // never resolves, ignores abort
-  try { return await run(() => calls); } finally { globalThis.fetch = nativeFetch; NetRendezvous.setUrl(previousUrl); }
+  try { return await run(() => calls); } finally { globalThis.fetch = nativeFetch; NetRendezvous._test.setUrl(previousUrl); }
 }
 
 test("#11832 A2: waitFor resolves CANCELLED within 1 s of cancel while a GET hangs", () => hungWait(async (calls) => {
@@ -144,7 +144,7 @@ function relay(opts = {}) {
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const url = `http://127.0.0.1:${server.address().port}`;
-      NetRendezvous.setUrl(url);
+      NetRendezvous._test.setUrl(url);
       resolve({ url, rooms, requests, close: () => new Promise((r) => server.close(r)) });
     });
   });
@@ -155,7 +155,7 @@ function relay(opts = {}) {
 // ---------------------------------------------------------------------------
 
 test("codes avoid the characters people mishear", () => {
-  NetRendezvous.setUrl(null);
+  NetRendezvous._test.setUrl(null);
   // The entire point is that six characters survive being read aloud. 0/O and
   // 1/I/L are where that breaks, so they are not in the alphabet at all.
   for (const bad of ["0", "O", "1", "I", "L"]) {
@@ -208,7 +208,7 @@ test("typing is forgiving about case and spacing, strict about the rest", () => 
 });
 
 test("public codes are eight letters; a six-letter code typed from an older build still joins (#5313)", () => {
-  NetRendezvous.setUrl(null);
+  NetRendezvous._test.setUrl(null);
   assert.equal(NetRendezvous.CODE_LEN, 8);
   assert.equal(NetRendezvous.makeCode().length, 8);
   assert.equal(NetRendezvous.valid("ABCD2345"), true);
@@ -479,7 +479,7 @@ test("a dead relay is reported, never thrown", async () => {
 test("#11016: a 2 MB relay body returns relay error without reading more than the cap", async () => {
   const nativeFetch = globalThis.fetch;
   const previousUrl = NetRendezvous.baseUrl();
-  NetRendezvous.setUrl("https://relay.test");
+  NetRendezvous._test.setUrl("https://relay.test");
   const cap = 12800;
   let bytesRead = 0;
   const hugeLen = 2 * 1024 * 1024;
@@ -514,7 +514,7 @@ test("#11016: a 2 MB relay body returns relay error without reading more than th
     assert.equal(bytesRead, 0, "content-length over the cap rejects before streaming");
   } finally {
     globalThis.fetch = nativeFetch;
-    NetRendezvous.setUrl(previousUrl);
+    NetRendezvous._test.setUrl(previousUrl);
   }
 });
 
@@ -527,14 +527,14 @@ test("a captive portal answering 200 with HTML is 'relay', not 'offline'", async
     res.end("<html><body>Welcome to the hotel Wi-Fi</body></html>");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  NetRendezvous.setUrl("http://127.0.0.1:" + server.address().port);
+  NetRendezvous._test.setUrl("http://127.0.0.1:" + server.address().port);
   try {
     const res = await NetRendezvous.get(NetRendezvous.makeCode(), "offer");
     assert.equal(res.ok, false);
     assert.equal(res.error, "relay");
     assert.equal(res.message, "The room service answered with something unexpected — this network may be intercepting it. Use the invite link instead.", "should point at the path that still works");
   } finally {
-    NetRendezvous.setUrl(null);
+    NetRendezvous._test.setUrl(null);
     await new Promise((r) => server.close(r));
   }
 });
@@ -549,14 +549,13 @@ test("an unreachable relay is reported, never thrown", async () => {
 
 test("room codes are available with nothing configured at all", () => {
   // The point of the public-broker backend: no deploy, no URL, no terminal.
-  // configured() is unconditionally true because the fallback always exists;
-  // usingPrivateRelay() is the one that says WHICH backend will be used.
-  NetRendezvous.setUrl(null);
-  assert.equal(NetRendezvous.configured(), true);
+  // usingPrivateRelay() is false until a relay URL is stored; the public Nostr
+  // pool is the fallback (lobby.js codeJoin).
+  NetRendezvous._test.setUrl(null);
   assert.equal(NetRendezvous.usingPrivateRelay(), false);
-  NetRendezvous.setUrl("https://example.invalid");
+  NetRendezvous._test.setUrl("https://example.invalid");
   assert.equal(NetRendezvous.usingPrivateRelay(), true, "a set URL takes precedence");
-  NetRendezvous.setUrl(null);
+  NetRendezvous._test.setUrl(null);
 });
 
 // ---------------------------------------------------------------------------
@@ -696,7 +695,7 @@ test("waitFor() still gives up on a relay that is refusing every poll", async ()
 async function scriptedWait(steps) {
   const nativeFetch = globalThis.fetch, nativeSetTimeout = globalThis.setTimeout;
   const previousUrl = NetRendezvous.baseUrl();
-  NetRendezvous.setUrl("http://127.0.0.1:9");
+  NetRendezvous._test.setUrl("http://127.0.0.1:9");
   const code = NetRendezvous.makeCode();
   const sealed = await NetRendezvous.sealPrivate(code, "answer", "APEX1.s.ANSWER");
   const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { "x-apex-rendezvous": "3" } });
@@ -716,7 +715,7 @@ async function scriptedWait(steps) {
     return { got, polls };
   } finally {
     globalThis.fetch = nativeFetch; globalThis.setTimeout = nativeSetTimeout;
-    NetRendezvous.setUrl(previousUrl);
+    NetRendezvous._test.setUrl(previousUrl);
   }
 }
 
@@ -837,7 +836,7 @@ test("private room traffic never reveals the high-entropy token or a usable encr
     assert.equal((await NetRendezvous.put("ABC234", "offer", "OLD")).error, "bad_code");
     assert.equal((await NetRendezvous.get("ABC234", "offer")).error, "bad_code");
     assert.equal(r.requests.length, 2, "legacy private calls never reach HTTP");
-  } finally { await r.close(); NetRendezvous.setUrl(null); }
+  } finally { await r.close(); NetRendezvous._test.setUrl(null); }
 });
 
 test("private tokens fail closed without cryptographic randomness", () => {
@@ -848,7 +847,7 @@ test("private tokens fail closed without cryptographic randomness", () => {
 
 test("an old Worker requires an upgrade, never a six-character or plaintext downgrade", async () => {
   const nativeFetch = globalThis.fetch;
-  NetRendezvous.setUrl("https://old-worker.test");
+  NetRendezvous._test.setUrl("https://old-worker.test");
   const requests = [];
   try {
     const code = NetRendezvous.makeCode();
@@ -860,12 +859,12 @@ test("an old Worker requires an upgrade, never a six-character or plaintext down
     }
     assert.equal(requests.length, 3, "one request per attempt, no legacy retry");
     assert.ok(requests.every((url) => new URL(url).pathname.startsWith("/v3/r/")));
-  } finally { globalThis.fetch = nativeFetch; NetRendezvous.setUrl(null); }
+  } finally { globalThis.fetch = nativeFetch; NetRendezvous._test.setUrl(null); }
 });
 
 
 test("QR relay configuration is validated and scoped to the controller document", () => {
-  NetRendezvous.setUrl("https://saved-worker.test");
+  NetRendezvous._test.setUrl("https://saved-worker.test");
   try {
     assert.equal(NetRendezvous.setSessionUrl("https://qr-worker.test/base/"), true);
     assert.equal(NetRendezvous.baseUrl(), "https://qr-worker.test/base");
@@ -881,21 +880,21 @@ test("QR relay configuration is validated and scoped to the controller document"
     assert.equal(NetRendezvous.makeCode().length, NetRendezvous.CODE_LEN);
     NetRendezvous.setSessionUrl(undefined);
     assert.equal(NetRendezvous.baseUrl(), "https://saved-worker.test");
-  } finally { NetRendezvous.setSessionUrl(undefined); NetRendezvous.setUrl(null); }
+  } finally { NetRendezvous.setSessionUrl(undefined); NetRendezvous._test.setUrl(null); }
 });
 
 test("persistent relay configuration uses the same secure URL policy", () => {
-  NetRendezvous.setUrl("https://saved-worker.test/base/");
+  NetRendezvous._test.setUrl("https://saved-worker.test/base/");
   try {
     assert.equal(NetRendezvous.baseUrl(), "https://saved-worker.test/base");
     for (const invalid of ["http://untrusted.test", "javascript:alert(1)", "https://user:pw@worker.test",
       "https://worker.test?secret=x", "https://worker.test#x", "/relative"]) {
-      assert.equal(NetRendezvous.setUrl(invalid), false, invalid);
+      assert.equal(NetRendezvous._test.setUrl(invalid), false, invalid);
       assert.equal(NetRendezvous.baseUrl(), "https://saved-worker.test/base", "invalid input must not replace the saved relay");
     }
-    assert.equal(NetRendezvous.setUrl("http://127.0.0.1:3456/private/"), true);
+    assert.equal(NetRendezvous._test.setUrl("http://127.0.0.1:3456/private/"), true);
     assert.equal(NetRendezvous.baseUrl(), "http://127.0.0.1:3456/private");
-  } finally { NetRendezvous.setUrl(null); }
+  } finally { NetRendezvous._test.setUrl(null); }
 });
 
 // ── room-code join honesty: fail a missing code in ~8–15 s, not 120 s ────────

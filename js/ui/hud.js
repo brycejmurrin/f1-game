@@ -642,6 +642,8 @@ function paintInstruments(player) {
   // pulse animation) every tick the needle hovered on the line, which is
   // exactly where a driver holding a gear sits. Enter at 92%, leave at 89%.
   _redline = player.rpm > MAX_RPM * (_redline ? 0.89 : 0.92);
+  if (typeof VisualShiftCues !== "undefined" && VisualShiftCues.setShiftPoint) VisualShiftCues.setShiftPoint(_redline);
+  if (typeof VisualShiftCues !== "undefined" && VisualShiftCues.tick) VisualShiftCues.tick();
   if ((_tachOn = (!dep.HudElements || dep.HudElements.isOn("gear")) && !document.body.classList.contains("cockpit-cam"))) {
     const rpmFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     const g = "" + player.gear;   // GEAR POP on a shift (not the first paint); none under Reduce Motion

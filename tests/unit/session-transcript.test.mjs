@@ -228,6 +228,30 @@ test("--summary / --json surface by_type from result.subagent_stats (#2893 item 
   assert.equal(Object.hasOwn(summarize(normalize(emptyType)), "by_type"), false, "empty by_type omitted");
 });
 
+// #13551 J6: subagent_stats is cumulative per session, so two result rows that both say {code-hunter: 3} are 3 spawns,
+// not 6 (hunt-net printed 15/15/5 where the truth was 3/3/1). A type that grows takes its latest (max) figure.
+test("--summary by_type takes each type's max over cumulative result rows, never the sum (J6)", () => {
+  const turn = (s, by_type) => wrap("result", s, { subtype: "success", is_error: false, num_turns: 2, duration_ms: 1000,
+    total_cost_usd: s / 10, subagent_stats: { spawned: 3, completed: 3, failed: 0, by_type } });
+  const cumulative = [hear(1, "Hunt"), turn(2, { "code-hunter": 3 }), hear(3, "again"), turn(4, { "code-hunter": 3 })];
+  const s = summarize(normalize(cumulative));
+  assert.deepEqual(s.by_type, { "code-hunter": 3 });
+  assert.equal(summaryLine(s).split(" | ").at(-1), "by_type code-hunter×3", "3, not 6");
+  const growing = [turn(2, { "code-hunter": 1 }), turn(4, { "code-hunter": 3, "finding-verifier": 1 }), turn(6, { "code-hunter": 3, "finding-verifier": 1 })];
+  assert.deepEqual(summarize(normalize(growing)).by_type, { "code-hunter": 3, "finding-verifier": 1 });
+});
+
+// #13551 K12: one parser for the page and the event shape; this file re-exports it, so both tools read one copy.
+test("the page parser is the shared lib's (tools/ci/lib/transcript-parse.mjs), not a copy", async () => {
+  const lib = await import("../../tools/ci/lib/transcript-parse.mjs");
+  assert.equal(extractPage, lib.extractPage);
+  assert.equal(parseJson, lib.parseJson);
+  assert.equal(escapeControlChars, lib.escapeControlChars);
+  assert.equal(lib.bodyOf(EVENTS[1], "user").message.content, "Check the CI watch");
+  assert.deepEqual(lib.maxByType([{ a: 3 }, null, { a: 3, b: 1 }, { a: "x" }]), { a: 3, b: 1 });
+  assert.equal(lib.maxByType([null, {}]), null);
+});
+
 test("--ctx: per-turn context = input + cache read + cache write, one row per message id, main thread only", () => {
   const a = (at, id, u, extra = {}) => ({ created_at: at, assistant: { message: { id, usage: u }, ...extra } });
   const evs = [
@@ -489,6 +513,7 @@ test("#12323 CLI: mixed page tallies in-span rows and prints foreign events drop
 
 // #13081 lens 1: the waits-by-cause tally reads the raw main-thread events, so a retro measures where a session sat.
 import { waitRows, renderWaits, waitCause, WAIT_CAUSES } from "../../tools/ci/session-transcript.mjs";
+import { landDigest, landTranscriptFiles, projectSlug } from "../../tools/ci/session-transcript.mjs";
 
 test("--tally waits: main-thread gaps ≥ 3 min by cause (pr-wake, floor, needs-decision, sleep, timer, message, user)", () => {
   let u = 0;
@@ -537,4 +562,56 @@ test("--tally waits: a catchall queued_notification ends its gap (github_webhook
   assert.equal(rows[0].wake.slice(0, 29), '<wake reason="external-event"');
   assert.deepEqual(waitRows(extractPage(page).events, { min: 60 }).map((r) => r.cause), ["floor", "pr-wake", "message"]);
   assert.equal(renderWaits(rows).split("\n").at(-1), "= waits 2 gaps ≥ 3m · total 22m · pr-wake 1 (12m) · message 1 (10m)");
+});
+
+// session-transcript.mjs land digest (#13317, plan #13309 D1): a session's own local transcript (main `.jsonl` plus
+const SID = "0123abcd-0000-4000-8000-00000000beef";
+const CHECKOUT = "/home/user/f1-game";
+const ts = (s) => `2026-12-18T08:00:${String(s).padStart(2, "0")}.000Z`;
+const call = (s, id, name, input) => ({ type: "assistant", timestamp: ts(s), uuid: `a${id}`, message: { content: [{ type: "tool_use", id, name, input }] } });
+const result = (s, id, text, isErr = false) => ({ type: "user", timestamp: ts(s), uuid: `u${id}`, message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: isErr }] } });
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+function home(withSubs = true) {
+  const h = mkTmpDir("land-digest-");
+  const dir = path.join(h, ".claude", "projects", projectSlug(CHECKOUT));
+  fs.mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
+  fs.writeFileSync(path.join(dir, `${SID}.jsonl`), jsonl([
+    call(1, "t1", "Skill", { skill: "steward" }), result(2, "t1", "Launching skill: steward"),
+    call(3, "t2", "Bash", { command: "git push origin HEAD" }), result(4, "t2", "Permission to use Bash with command git push has been denied.", true),
+    call(5, "t3", "Bash", { command: "rm -rf x" }), result(6, "t3", "PreToolUse:Bash hook error: BLOCKED by bash-guard", true),
+    call(7, "t4", "Agent", { subagent_type: "pr-reviewer", description: "review the diff", prompt: "secret prompt text me@example.com" }), result(8, "t4", "ok"),
+    call(9, "t5", "Agent", { subagent_type: "pr-reviewer", description: "again" }), result(10, "t5", "ok"),
+    call(11, "t6", "Skill", { skill: "check-changes" }), result(12, "t6", "ok"),
+    call(13, "t7", "Read", { file_path: "/root/.ssh/id_rsa" }), result(14, "t7", "x"),
+  ]));
+  if (withSubs) fs.writeFileSync(path.join(dir, SID, "subagents", "agent-1.jsonl"), jsonl([
+    call(20, "s1", "Grep", { pattern: "foo" }), result(21, "s1", "x"),
+    call(22, "s2", "Skill", { skill: "steward" }), result(23, "s2", "x"),
+  ]));
+  return h;
+}
+
+test("a fixture transcript gives the expected numbers-only digest: line", () => {
+  const h = home();
+  const line = landDigest(SID, { root: CHECKOUT, home: h });
+  assert.equal(line, "digest: calls 7 main + 2 sub · skills 3 (steward×2 check-changes×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
+});
+
+test("no subagents directory: the sub count is 0", () => {
+  const h = home(false);
+  fs.rmSync(path.join(h, ".claude", "projects", projectSlug(CHECKOUT), SID), { recursive: true });
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: calls 7 main + 0 sub · skills 2 (check-changes×1 steward×1) · agents 2 (pr-reviewer×2) · refusals 2 (denied×1 hook×1)");
+});
+
+test("a missing transcript, a missing or malformed session id: digest: none (no transcript), never a throw", () => {
+  const h = mkTmpDir("land-digest-none-");
+  assert.equal(landDigest(SID, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest(undefined, { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landDigest("../../etc/passwd", { root: CHECKOUT, home: h }), "digest: none (no transcript)");
+  assert.equal(landTranscriptFiles(SID, { root: CHECKOUT, home: h }), null);
+});
+
+test("projectSlug matches Claude Code's project directory naming", () => {
+  assert.equal(projectSlug("/home/user/f1-game"), "-home-user-f1-game");
 });
