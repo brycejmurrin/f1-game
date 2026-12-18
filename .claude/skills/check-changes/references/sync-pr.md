@@ -12,6 +12,9 @@ Verify is `--verify=fast` by default (tooling-fast `--jobs=3` + the node suites
 clean merge only), each stage timed; a stopped stage prints
 `sync-pr.mjs <branch> --resume --from=<stage>`, which re-verifies the kept temp
 branch without a new merge. `--push` publishes at once (no queue hold since 2026-10-16).
+A car of an open `train/` PR is refused before any fetch (exit 7, `ABOARD #<n> train #<t>: wait for it to merge or
+close`; one open-pulls read, #13464): a push mid-train drops the car and stales the train. `--override-train` is the
+orchestrator's alone.
 
 ```sh
 node tools/ci/sync-pr.mjs <branch>              # verifies, leaves HEAD on sync-pr-<branch>

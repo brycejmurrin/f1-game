@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, cureMerge, resolvePaths, pushGitConfigEnv, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, loadThreshold, syncRefusal, verdictReport, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT, keepBranchFragment, leaveConflict, conflictHandback, cureMerge, resolvePaths, isPlainFile, pushGitConfigEnv, runStage, stageEnv, verifyStages, pushGuardsStage } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -435,6 +435,33 @@ test("cureMerge cures appended lists and a decision clash in a real merge, rewri
     assert.equal(f.g("rev-list", "--parents", "-n1", "HEAD").split(" ").length, 3, "a real merge commit");
     assert.equal(fs.existsSync(path.join(f.root, ".git/rr-cache")), false, "the cure leaves rerere off for later merges");
   } finally { f.done(); }
+});
+
+test("cureMerge completes when the branch also adds a symlink to a directory (#13469: no EISDIR)", async () => {
+  const f = cureFixture("sync-pr-cure-link-");
+  try {
+    const skill = at(".claude", "skills", "demo"), link = at(".agents", "skills", "demo");
+    f.put(at(skill, "SKILL.md"), "# demo cites D-002\n");
+    fs.mkdirSync(path.join(f.root, ".agents", "skills"), { recursive: true });
+    fs.symlinkSync(path.join("..", "..", skill), path.join(f.root, link));
+    f.g("add", "-A"); f.g("commit", "-qm", "a linked skill");
+    assert.equal(f.g("ls-files", "-s", "--", link).split(/\s+/)[0], "120000", "committed as a symlink");
+    const r = await cureMerge({ readGit: f.read, cwd: f.root, tipRef: "tip", generated: new Set(), gen: () => true,
+      finish: () => f.g("commit", "-q", "--no-edit") });
+    assert.equal(r.merged, true, r.lines.join("\n"));
+    assert.equal(f.get(NOTE), "# n\nbase\nmine cites D-003\n");
+    assert.equal(f.get(at(skill, "SKILL.md")), "# demo cites D-003\n", "the real file behind the link is rewritten once");
+    assert.ok(fs.lstatSync(path.join(f.root, link)).isSymbolicLink(), "the link stays a link");
+  } finally { f.done(); }
+});
+
+test("isPlainFile: a regular file only, never a link to a directory, a directory or a missing path", () => {
+  const root = mkTmpDir("sync-pr-plain-");
+  try {
+    fs.mkdirSync(path.join(root, "d")); fs.writeFileSync(path.join(root, "f"), "x");
+    fs.symlinkSync("d", path.join(root, "ld")); fs.symlinkSync("f", path.join(root, "lf"));
+    assert.deepEqual(["f", "d", "ld", "lf", "none"].map((n) => isPlainFile(path.join(root, n))), [true, false, false, false, false]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test("cureMerge hands the deploy-cureable rest to mergeDeployTip: git rerere replays the hand cures on its merge", async () => {
