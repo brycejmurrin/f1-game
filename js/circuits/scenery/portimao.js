@@ -11,7 +11,7 @@
         billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         cameraTower, sponsorHoarding, signBoard, groundedSegments, bankedKerbStrip,
-        addBox, addCyl, addCone, addPrism, addFrustum, forestEdge, terrainYAt, groundAt, seat } = api;
+        addBox, addCyl, addCone, addPrism, addFrustum, forestEdge, terrainYAt, groundAt, seat, track, ds } = api;
 
       {
         const CORK_LEAF  = [0.34, 0.38, 0.16];
@@ -325,74 +325,112 @@
         });
       }
 
-      // Paddock: six structurally independent blocks (A–F) with separate roofs
-      // and dilatation joints — Dimeconsult project notes for the 2008 AIA
-      // paddock (A–D boxes + VIP; D press; E race control tower kept as its
-      // own required landmark; F media). Wave roof phase rides continuously
-      // across all six so it still reads as one undulation.
+      // Paddock: six structurally independent blocks (A–F) separated by
+      // dilatation joints — Dimeconsult project notes for the 2008 AIA
+      // paddock (A–D boxes + VIP suites, press in D; E race control, its
+      // tower kept as its own required landmark; F media centre; two to four
+      // raised service floors). One wave roof rides over all six.
       // https://dimeconsult.pt/projectos_desenv2.php?ano=2008&id=9&m=3
+      // It IS the pit building (`def.pit.building`): the engine keeps the
+      // lane, the twelve team bays and their door frames and drops its own
+      // garage shell, so the blocks stand ON the bay row, read off
+      // `track.pit` (x back from the garage line, y up from the pit floor,
+      // z along the lap from the first bay's wall). A–D are the row itself,
+      // three bays a block, so every joint falls on a party wall and the roof
+      // bridges it; E and F run on up the lane from the first bay, the end
+      // the race-control tower stands at (it rises behind D's first bay, 5 m
+      // past the E joint). Nothing stands nearer the lane than 0.6 m behind
+      // the garage line (its keep-out is 0.3 m), and the bay rooms stay
+      // hollow: a deck over them at 5.3 m, a wall behind them at 13.2 m.
       {
-        const PIT_BLOCK_FRACS = [0.938, 0.950, 0.962, 0.974, 0.986, 0.998];
-        const PIT_ROOF_SLICES = 3;
-        const PIT_ROOF_PHASE_STEPS = PIT_BLOCK_FRACS.length * PIT_ROOF_SLICES - 1;
-        const a0 = anchor(K(0.968), 1, 20);
-        const b0 = [a0.r, a0.u, a0.t];
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        const ROW = arc(row.s1 - row.s0), BL = ROW / 4, LB = 28.8, ZA = -2 * LB, ZB = ROW + 1.4;
+        const F = 0.6, FACE = 2.4, ROOM = 13.2, BACK = 15.6, DECK0 = 5.3, DECK1 = 5.7;
+        const OFFW = [0.90, 0.89, 0.86], ROOF = [0.94, 0.94, 0.92], EDGE = [0.20, 0.44, 0.28];
+        const GLAZE = [0.15, 0.22, 0.30], JOINT = [0.22, 0.24, 0.26], POST = [0.88, 0.88, 0.90];
+        // A frame ON the garage line, z metres past the first bay's wall:
+        // origin on the pit floor, axes the lane's own there. Each block takes
+        // its own, so the building follows the ground instead of chording it.
+        const frame = (z) => {
+          const kf = arc(row.s0 + z) / ds, k = Math.round(kf), a = anchor(k, S, G);
+          const o = vadd(vadd(a.c, a.t, (kf - k) * ds), a.u, 0.33);
+          return { r: a.r, u: a.u, t: a.t, b: [a.r, a.u, a.t],
+                   at: (x, y, zz) => vadd(vadd(vadd(o, a.r, S * x), a.u, y), a.t, zz - z) };
+        };
+        // One undulation over the whole building, phase read from block A's
+        // end: crest over B, trough over E, still low where the tower stands.
+        const wave = (z) => 1.5 * Math.sin((ZB - z) / (ZB - ZA) * Math.PI * 2);
+        const mix = (p, q, c, s) => [p[0] * c + q[0] * s, p[1] * c + q[1] * s, p[2] * c + q[2] * s];
+        // [z0, z1, storeys, on the bay row, roof z0, roof z1] — F, E, then D to A.
+        const BLOCKS = [
+          [ZA, -LB, 4, false, ZA, -LB], [-LB, 0, 2, false, 0.2 - LB, -0.4],
+          [0, BL, 3, true, -0.2, BL], [BL, 2 * BL, 3, true, BL, 2 * BL],
+          [2 * BL, 3 * BL, 3, true, 2 * BL, 3 * BL], [3 * BL, ROW + 1, 3, true, 3 * BL, ZB],
+        ];
+        const bodyOf = (storeys) => 3.6 + storeys * 2.4;
         // Named dresser keeps {required:true} inside the BATCH-01 2200-char window.
         const dressPitBlocks = (stage) => {
-          for (let i = 0; i < PIT_BLOCK_FRACS.length; i++) {
-            const a = anchor(K(PIT_BLOCK_FRACS[i]), 1, 20);
-            // Seat each block foot on local terrain — the ridge falls away
-            // behind the lane and a single anchor buried façade panes.
-            const foot = a.c.slice();
-            const gy = groundAt(foot[0], foot[2]);
-            if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
-            const b = [a.r, a.u, a.t];
-            const storeys = i < 4 ? 3 : (i === 4 ? 2 : 4); // A–D / E stub / F media
-            const bodyH = 3.6 + storeys * 2.4;
+          BLOCKS.forEach(([z0, z1, storeys, onRow, r0, r1], i) => {
+            const f = frame((z0 + z1) / 2), bodyH = bodyOf(storeys), tall = storeys >= 3;
+            const u0 = z0 + 0.4, u1 = z1 - 0.4;   // the block's own mass, between its joints
+            const slab = (x0, x1, y0, y1, za, zb, col) =>
+              addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2), [x1 - x0, y1 - y0, zb - za], col, f.b);
             stage._mat = MAT.CONCRETE;
-            addBox(stage, vadd(foot, a.u, bodyH * 0.5), [15, bodyH, 28], LIME, b);
-            // Joint gap: slim dark strip at the track-facing dilatation.
-            addBox(stage, vadd(vadd(foot, a.t, -14.2), a.u, bodyH * 0.45),
-              [14.5, bodyH * 0.85, 0.35], [0.22, 0.24, 0.26], b);
-            // Upper hospitality / media setback (taller on A–D and F).
-            if (storeys >= 3) {
-              addBox(stage, vadd(vadd(foot, a.r, 2.2), a.u, bodyH + 2.0),
-                [10, 4.0, 24], [0.90, 0.89, 0.86], b);
+            if (onRow) {
+              // Only a wall behind the engine's bay rooms (12.8 m deep), and
+              // the end wall past the last one.
+              slab(ROOM, BACK, -1.6, DECK0, z0, z1, LIME);
+              if (i === BLOCKS.length - 1) slab(F, ROOM, -0.4, DECK0, ROW + 0.3, z1, LIME);
+            } else {
+              // No bays under E and F: one mass footed below the slope behind
+              // the lane, 0.25 m clear of the first bay's room.
+              slab(0.75, BACK, -2.2, DECK0, u0, i === 1 ? -0.15 : u1, LIME);
             }
+            slab(F, BACK, DECK0, DECK1, z0, z1, OFFW);              // first-floor deck, over the bays
+            slab(FACE, BACK, DECK1, bodyH, u0, u1, LIME);           // the raised service floors
+            // Dilatation joint to the next block: a dark recess, not a gap.
+            if (i + 1 < BLOCKS.length) {
+              const top = Math.min(bodyH, bodyOf(BLOCKS[i + 1][2])) - 0.5;
+              slab(FACE + 0.3, BACK - 0.3, DECK1, top, u1, z1 + 0.4, JOINT);
+              if (i === 0) slab(FACE + 0.3, BACK - 0.3, -2.0, DECK0, u1, z1 + 0.4, JOINT);
+            }
+            // Upper hospitality / media setback (A–D and F).
+            if (tall) slab(6.7, BACK - 0.3, bodyH, bodyH + 3.4, u0 + 2, u1 - 2, OFFW);
             stage._mat = MAT.GLASS;
-            addBox(stage, vadd(vadd(foot, a.r, -7.6), a.u, 3.6),
-              [0.35, 4.0, 25], [0.15, 0.22, 0.30], b);
-            if (storeys >= 3) {
-              addBox(stage, vadd(vadd(foot, a.r, -2.8), a.u, bodyH + 2.1),
-                [0.35, 2.8, 22], [0.16, 0.26, 0.34], b);
+            if (!onRow) slab(F, 0.85, 1.4, 5.0, u0 + 1.5, u1 - 1.5, GLAZE);
+            if (tall) {
+              slab(FACE - 0.2, FACE + 0.1, 5.95, 8.25, u0 + 1.5, u1 - 1.5, GLAZE);   // VIP suites over the boxes
+              slab(6.5, 6.8, bodyH + 0.5, bodyH + 2.9, u0 + 3, u1 - 3, [0.16, 0.26, 0.34]);
             }
             stage._mat = MAT.METAL;
-            for (let p = 0; p < PIT_ROOF_SLICES; p++) {
-              const globalSlice = i * PIT_ROOF_SLICES + p;
-              const phase = globalSlice / PIT_ROOF_PHASE_STEPS * Math.PI * 2;
-              const lift = bodyH + (storeys >= 3 ? 4.6 : 1.2) + Math.sin(phase) * 1.5;
-              const off = (p - 1) * 8.4;
-              addBox(stage, vadd(vadd(foot, a.t, off), a.u, lift), [19, 0.45, 8.5],
-                [0.94, 0.94, 0.92], b);
-              addBox(stage, vadd(vadd(vadd(foot, a.t, off), a.r, -9.6), a.u, lift - 0.4),
-                [0.45, 0.55, 8.5], [0.20, 0.44, 0.28], b);
+            // Wave roof: slabs pitched end to end along the undulation, a
+            // green edge on the track side.
+            const base = bodyH + (tall ? 5.3 : 2.1), nS = Math.round((r1 - r0) / 8.5);
+            for (let p = 0; p < nS; p++) {
+              const za = r0 + (r1 - r0) * p / nS, zb = r0 + (r1 - r0) * (p + 1) / nS;
+              const ya = base + wave(za), yb = base + wave(zb), len = Math.hypot(zb - za, yb - ya);
+              const c = (zb - za) / len, s = (yb - ya) / len;
+              const tb = [f.r, mix(f.u, f.t, c, -s), mix(f.t, f.u, c, s)];
+              addBox(stage, f.at(8.775, (ya + yb) / 2, (za + zb) / 2), [15.65, 0.45, len], ROOF, tb);
+              addBox(stage, f.at(0.825, (ya + yb) / 2 - 0.4, (za + zb) / 2), [0.45, 0.55, len], EDGE, tb);
             }
-            for (let c = 0; c < 3; c++) {
-              const off = (c - 1) * 9.0;
-              addCyl(stage, vadd(vadd(vadd(foot, a.t, off), a.r, -8.6), a.u, bodyH * 0.55),
-                0.14, bodyH + 4.5, [0.88, 0.88, 0.90], 6, b);
+            // Colonnade on the deck, up to the roof.
+            for (const q of [1 / 6, 1 / 2, 5 / 6]) {
+              const zc = u0 + (u1 - u0) * q;
+              addCyl(stage, f.at(1.35, DECK1, zc), 0.14, base + wave(zc) - 0.2 - DECK1, POST, 6, f.b);
             }
-            // Algarve identity band on the track-facing fascia (DETAIL 2026-10-05).
-            stage._mat = MAT.METAL;
-            addBox(stage, vadd(vadd(foot, a.r, -7.8), a.u, bodyH * 0.72),
-              [0.25, 0.85, 26], [0.16, 0.44, 0.26], b);
-            addBox(stage, vadd(vadd(vadd(foot, a.r, -7.8), a.t, 8), a.u, bodyH * 0.72),
-              [0.25, 0.85, 8], [0.76, 0.16, 0.16], b);
+            // Algarve identity band on the track-facing fascia (DETAIL 2026-10-05):
+            // green, its last third red.
+            const by = bodyH - 1.35, zr = u1 - 1 - (u1 - u0 - 2) * 0.31;
+            slab(FACE - 0.2, FACE + 0.05, by - 0.425, by + 0.425, u0 + 1, zr, [0.16, 0.44, 0.26]);
+            slab(FACE - 0.2, FACE + 0.05, by - 0.425, by + 0.425, zr, u1 - 1, [0.76, 0.16, 0.16]);
             stage._mat = 0;
-          }
+          });
         };
+        const mid = frame((ZA + ZB) / 2);
         modelGroup("portimao-pit-blocks", {
-          center: vadd(a0.c, a0.u, 9), size: [28, 22, 220], basis: b0,
+          center: mid.at(8.8, 9.1, (ZA + ZB) / 2), size: [16.6, 23, ZB - ZA + 1], basis: mid.b,
         }, dressPitBlocks, { required: true });
       }
       {

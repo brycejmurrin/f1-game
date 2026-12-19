@@ -32,7 +32,7 @@ convention from clockwise circuits.
 
 | s | Side | Distance | Box description |
 |---|---|---|---|
-| 0.005 | -1 | 12 | **`korea-pit-complex`** (required): F1-standard permanent pit/paddock on the harbour-side half (RacingCircuits.info). Pale fascia garage run, motorhome row, camera tower. |
+| bay row | pit side | 14.6 | **`korea-pit-complex`** (required): F1-standard permanent pit/paddock on the harbour-side half (RacingCircuits.info). Pale fascia garage run, motorhome row, camera tower. It is the def's `pit.building`: eight 22 m modules read off `track.pit`, six over the engine's twelve bays (hollow; the engine's doors, signs and canopy are the lane face) and two closed ones before the row, the fascia 0.7 m behind the garage line, 16 m deep, flat steel roof at 7 m. The engine's generic race control stays at the exit end. |
 | 0.020 | +1 | 22 | **`korea-main-grandstand`** (required): permanent covered steel stand facing the pit straight; sponsor hoarding; estuary `waterBand` behind. |
 | 0.065 | +1 | 30 | Turn 1 exit: wide grey `runoffApron` (not gravel), `tyreWall` then `guardrail`, `marshalPost`. Pit exit lengthened around T1 in 2013 (Wikipedia). |
 | 0.083 | -1 | 15 | Turn 1–2 infield: `marshalPost`, lone `billboard`, thin `bush` on salt-bleached fill. |
@@ -71,4 +71,6 @@ convention from clockwise circuits.
 - Turn 17 wall moved back 2011 for pit-entry visibility — Wikipedia.
 
 **UNCERTAIN (not built as fact):**
+- Which side of the main straight the real pits are on. The def builds them on the driver's left (`pit: { side: -1 }`, the infield); Wikipedia describes the original pit exit as feeding into the outside of Turn 1, and Turns 1-2 are left-handers on the built lap, which would put the real pit lane on the driver's right. Not checked against a circuit map. The pit building reads its side off `track.pit`, so it follows the lane if the def's side is ever changed; the main grandstand and paddock rows do not.
+- The pit building's storeys, length and facade. Junglim Architecture lists the F1 paddock as the Pit Building, Race Control Building, Media Center, fourteen Team Buildings and an Entrance Building ([Junglim](https://junglim.com/en/f1-korea-intl-circuit/)) and gives no dimensions; the model keeps the generic pale single-storey run.
 - Named harbour hotels, yacht clubs, or specific tower brands — Wikipedia’s “hotels and yachts” phrasing describes the *planned* temporary section, not delivered buildings. Model only generic unfinished shells.

@@ -38,7 +38,7 @@ seat props; do not add knife-edge grade spikes.
 ## 4. Landmarks & surroundings by lap position
 | s | Side | Distance | Box description |
 |------|------|----------|-----------------|
-| 0.95–1.00 | R | mid | **Pit terrace** (`estoril-pit-terrace`, required): 30 limewashed garage bays under one continuous pantile roof, azulejo band, open roof terrace with three stair towers. Official boxes 17×6.70 m; control tower separate |
+| 0.981–0.021 | R | near | **Pit terrace** (`estoril-pit-terrace`, required, `pit.building`): the pit building itself, on the engine's bay row — its front 0.6 m behind the garage line, 17 m deep, 166 m long. Limewashed first floor over the twelve team bays (the engine's rooms and door frames show under it), five shut 6.70 m boxes running on toward the tower, azulejo band, open roof terrace with three stair towers under one continuous pantile roof. Official building: 30 boxes of 17×6.70 m (201 m); control tower separate |
 | 0.978 | R | near | **Torre de cronometragem** (`estoril-timing-tower`, required): square limewashed tower, external leaning stair, open observation deck, tiled pyramid cap |
 | 0.955 | L | near | Masonry terrace stand at the line — uncovered, terracotta-fronted |
 | 0.95–0.045 | L | near | Sponsor hoarding run down the ~985 m S/F straight |
@@ -70,11 +70,12 @@ seat props; do not add knife-edge grade spikes.
 - Keep the backdrop **asymmetric**: Serra de Sintra inland; no ocean sheet beside the track (circuit is inland Alcabideche — Guincho / Cascais bay are ~7 km away with the Malveira ridge between).
 - Use only limewash, terracotta and rust-primed tube for everything built.
 - Never reintroduce `sceneryStartFrac` (Estoril lesson, `docs/BUGS.md`).
+- The pit terrace is the def's `pit.building`: it reads the bay row off `track.pit` and replaces the engine's generic garage shell (`docs/SCENERY-API.md` §Collision and shared dressing). Keep its lane-side face behind the garage line, its ground floor open over the twelve bays, and its exit end at the last bay (the engine's race-control block stands 3 m past it). It was parked at dist 34, behind the complex, where the real building never stood. It is 166 m, not the official 201 m: the timing tower stands where the last five boxes would go, and the two models may not overlap.
 
 ## Research pass — wave 6 (2026-09-29)
 
 ### Sourced and built / corrected
-- 30-bay pit terrace with roof terrace + three stairs — official technical data.
+- 30-bay pit terrace with roof terrace + three stairs — official technical data. (Since 2026-12-18 it is the pit building on the bay row: 12 team bays + 5 shut boxes; see §6.)
 - Timing tower, aldeia, depósito kept as required landmarks.
 - Docs corrected: inland Alcabideche plateau; Atlantic/farol sheet removed from the brief (already gone from scenery).
 - Motorhome row removed — posts buried up to 5.6 m into hillside terrain.

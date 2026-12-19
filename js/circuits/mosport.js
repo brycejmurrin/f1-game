@@ -25,7 +25,11 @@
     id: "mosport",
     revision: 2,
     // Keep the short pit exit's wall outside Turn 1's widened road envelope.
-    pit: { side: 1, bands: { verge: 4 } },
+    // The club garage run is the pit building (scenery/mosport.js), so the engine builds no generic
+    // garage shell here (docs/SCENERY-API.md, `pit.building`). No generic race-control block either:
+    // the brief allows no tower on the pit block, and CTMP's race control sits in the Event Centre,
+    // which this circuit ships as its own landmark (`mosport-event-centre`).
+    pit: { side: 1, bands: { verge: 4 }, building: "mosport-pit-garages", raceControl: false },
     classic: true,
     // Projected trace winding is CCW for a clockwise circuit — the x axis is
     // negated by the projection, so it mirrors handedness. Calibrated against

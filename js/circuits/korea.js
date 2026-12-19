@@ -17,7 +17,10 @@
     // scenery/korea.js builds its pit wall, garages and paddock on (harbour
     // side; the main grandstand faces it from the right). Without this the
     // engine built lane and garages on the default right, under the stand.
-    pit: { side: -1 },
+    // The pale garage run is the pit building (scenery/korea.js): it stands on
+    // the bay row and the engine builds no generic garage shell there
+    // (docs/SCENERY-API.md, `pit.building`). The engine's race control stays.
+    pit: { side: -1, building: "korea-pit-complex" },
     classic: true,
     // Yeongam runs ANTICLOCKWISE, and so does the built lap with reverse:false:
     // the built centreline integrates to +2π of curvature (+k = LEFT, so net
