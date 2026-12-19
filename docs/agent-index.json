@@ -2096,6 +2096,7 @@
         "tests/unit/lamp-mast-placement.test.mjs",
         "tests/unit/lod-census.test.mjs",
         "tests/unit/pit-complex.test.mjs",
+        "tests/unit/pit-own-building.test.mjs",
         "tests/unit/pit-signs.test.mjs",
         "tests/unit/prop-clipping.test.mjs",
         "tests/unit/props-hi-detail.test.mjs",

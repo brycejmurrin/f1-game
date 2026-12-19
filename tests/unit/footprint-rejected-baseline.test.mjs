@@ -83,14 +83,11 @@ test("no new never-landing modelGroup, and no stale baseline row (fleet)", { tim
 // in the pit complex is downgraded and dropped (js/track/scenery/models.js), and one behind an outer
 // `if (!onTrack(...))` is never called, and neither fails verify-track. Audit js-circuits-02 F1.
 // KNOWN_UNSHIPPED is the explicit list of registered ids that do not ship, each with how it is lost.
-// What is left is the six circuit pit buildings: the engine's generic garage row stands on the same
-// ground, so each waits for a circuit-owned pit building to replace that row. A new id cannot join
-// silently, and an entry that starts shipping fails until it is removed here.
+// It is empty: the six circuit pit buildings ship as `def.pit.building` (docs/SCENERY-API.md), which
+// replaces the generic garage row they used to overlap. A new id cannot join silently, and an entry
+// that starts shipping fails until it is removed here.
 const KNOWN_UNSHIPPED = {
-  superseded: [   // footprint inside the engine pit complex: suppressed "superseded by the pit complex"
-    "dijon-pit-garages", "estoril-pit-terrace", "korea-pit-complex", "mosport-pit-garages",
-    "okayama-pit-garages", "portimao-pit-blocks",
-  ],
+  superseded: [],   // footprint inside the engine pit complex: suppressed "superseded by the pit complex"
   neverCalled: [],  // skipped by the circuit's own outer onTrack() guard: no diagnostic at all
 };
 
