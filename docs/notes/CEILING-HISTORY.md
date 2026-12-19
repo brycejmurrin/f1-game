@@ -4787,7 +4787,7 @@ Fragment: `ratchets.d/cursor--pause-landscape-heading-e211.json`.
 `(tree) assertPinsAll` 11545 → **11550** (+5). The same assertions counted with their non-pin siblings (#13433).
 Fragment: `ratchets.d/claude--r10-lane-contract.json`.
 
-## 2026-12-19 — PR #<n> (claude/ratchet-pins-13547): #13547 seed pureScanFiles and jsSourcePins (Retro H5)
+## 2026-12-19 — PR #13883 (claude/ratchet-pins-13547): #13547 seed pureScanFiles and jsSourcePins (Retro H5)
 
 `(tree) pureScanFiles` new → **80** (slack 0, no absorb). tests/unit files that read js/ or css/ text and run none of it (`node tools/check/tree-counts.mjs --offenders`).
 `(tree) jsSourcePins` new → **3140** (slack 0, no absorb). Pin-shaped asserts whose subject is a js/ read. Both shrink-only; `assertPinsAll` stays for history. The daily fold now runs `--update --lower-only` after `--fold`, so a drop locks in (Retro H2).
