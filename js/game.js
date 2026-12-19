@@ -4353,9 +4353,9 @@ function syncRotateBlocker(moveFocus) {
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
   box.setAttribute("aria-hidden", active ? "false" : "true");
-  // The HUD, touch docks, race buttons and photo controls sit UNDER the blocker: inert drops them from tab order and AT
-  // (#13926). Lift only the inert this set (_rotInert): compat recovery and survey-hud own #hud.inert too.
-  for (const el of [...["hud", "photo-controls", "pausebtn", "btn-cam", "hud-restore"].map($), ...(body?.ownerDocument?.querySelectorAll?.(".dock-grp") ?? [])]) {
+  // The HUD, touch docks and race buttons sit UNDER the blocker: inert drops them from tab order and AT (#13926).
+  // Lift only the inert this set (_rotInert): compat recovery and survey-hud own #hud.inert too.
+  for (const el of [...["hud", "pausebtn", "btn-cam", "hud-restore"].map($), ...(body?.ownerDocument?.querySelectorAll?.(".dock-grp") ?? [])]) {
     if (!el) continue; if (active && !el.inert) { el.inert = true; el._rotInert = true; } else if (!active && el._rotInert) { el.inert = false; el._rotInert = false; }
   }
   if (active && typeof DockLayout !== "undefined") DockLayout.cancelArrange?.();

@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 
 // The minimap left js/ui/hud.js for js/ui/hud-minimap.js (#1656); the block ends at create()'s return.
 const hud = fs.readFileSync(path.join(ROOT, "js/ui/hud-minimap.js"), "utf8");
@@ -366,8 +367,8 @@ test("car markers land on the car's own map node, scaled into the box, in lap or
 
 // #13926 member 2: no empty framed box before the first blit (archive#76 hud bryce/landscape).
 test("#minimap is stamped data-drawn only by a real blit, and a track change clears the stamp", () => {
-  const css = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
-  assert.match(css, /#minimap:not\(\[data-drawn\]\)\s*\{\s*visibility:\s*hidden;\s*\}/, "hud.css gates the pre-draw box");
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8"));
+  assert.equal(decl(rules, "#minimap:not([data-drawn])", "visibility"), "hidden", "hud.css gates the pre-draw box");
   const h = minimap(), attrs = new Set(), el = h.G.els.minimap;
   el.setAttribute = (k) => attrs.add(k); el.removeAttribute = (k) => attrs.delete(k);
   const track = h.G.track;

@@ -23,7 +23,7 @@ function rig({ pausedFirst }) {
   const classes = new Set();
   const body = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) }, hasAttribute: () => false };
   const box = { setAttribute() {} }, pausemenu = { hidden: true, contains: () => false }, garage = { hidden: true };
-  const layers = Object.fromEntries(["hud", "photo-controls", "pausebtn", "btn-cam", "hud-restore"].map((id) => [id, { inert: false }])), docks = [{ inert: false }, { inert: false }];
+  const layers = Object.fromEntries(["hud", "pausebtn", "btn-cam", "hud-restore"].map((id) => [id, { inert: false }])), docks = [{ inert: false }, { inert: false }];
   body.ownerDocument = { querySelectorAll: (sel) => (sel === ".dock-grp" ? docks : []) };
   const calls = [];
   let ctx;
@@ -108,10 +108,10 @@ test("a quit that zeroes paused directly leaves no stale claim for the next race
   assert.equal(pausemenu.hidden, false);
 });
 
-test("the HUD, touch docks and photo controls are inert only while the blocker shows (#13926)", () => {
+test("the HUD, touch docks and race buttons are inert only while the blocker shows (#13926)", () => {
   const { ctx, layers, docks } = rig({ pausedFirst: false });
   const inert = () => [...Object.values(layers), ...docks].map((el) => el.inert);
-  const all = (v) => Array(7).fill(v);
+  const all = (v) => Array(6).fill(v);
   ctx.syncRotateBlocker(true);
   assert.deepEqual(inert(), all(true), "portrait: nothing under the blocker stays focusable");
   ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);   // rotate back to landscape

@@ -13,7 +13,7 @@ const { vpW, vpH, teamCss, replayGhost, motionReduced } = deps;
 const els = G.els;
 const mm = els.minimap.getContext("2d");
 let minimapBg = null;         // offscreen canvas with pre-rendered track shape
-let _mmDrawn = false;         // #minimap carries data-drawn (set at the first blit, cleared by invalidate)
+let _mmDrawn = false;         // the map canvas carries data-drawn: set at the first blit, cleared by invalidate
 let minimapBgKey = "";        // cssW|cssH|ratio it was rendered for — NOT the
                               // derived (W,H): 140css@2x and 280css@1x share a
                               // bitmap size but need different path transforms
