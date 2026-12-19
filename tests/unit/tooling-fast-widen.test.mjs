@@ -142,6 +142,27 @@ test("a test pins what its imported helpers load, transitively, from their code 
   assert.equal(idx.get(J + "editor"), undefined, "a helper load gives no parent-directory key");
 });
 
+test("a test that names a module global pins the js/ file that defines it, exactly", () => {
+  // kerb-by-corner and terrain-falloff reach js/track/core/surface.js only as `ctx.TrackSurface`: no path literal,
+  // so a surface.js edit selected neither.
+  const root = mkTmpDir("tf-widen-");
+  const J = "js/";
+  fs.mkdirSync(path.join(root, "tests/unit"), { recursive: true });
+  fs.mkdirSync(path.join(root, J + "track/core"), { recursive: true });
+  fs.writeFileSync(path.join(root, J + "track/core/surface.js"), "const TrackSurface = (function () {\n  const Inner = 1;\n})();\n");
+  fs.writeFileSync(path.join(root, J + "track/flags.js"), "const FLAG_LEVELS = 3;\nwindow.TrackFlags = {};\n");
+  fs.writeFileSync(path.join(root, U + "kerb.test.mjs"), "const c = ctx.TrackSurface.findCorners(t); window.TrackFlags;\n");
+  fs.writeFileSync(path.join(root, U + "other.test.mjs"), "// TrackSurface is only named in this comment\nInner; FLAG_LEVELS;\n");
+  const t = U + "kerb.test.mjs";
+  const idx = buildToolingFastPinIndex([t, U + "other.test.mjs"], root);
+  assert.deepEqual([...idx.get(J + "track/core/surface.js")], [t], "ctx.TrackSurface pins surface.js; a comment does not");
+  assert.deepEqual([...idx.get(J + "track/flags.js")], [t], "a window.X global pins its file; an ALL_CAPS constant does not");
+  assert.equal(idx.get(J + "track/core"), undefined, "a global gives no parent-directory key");
+  const sel = selectToolingFastChanged([J + "track/core/surface.js"], { allFiles: [t, U + "other.test.mjs"], pinIndex: idx,
+    topicalFiles: [], rosterReaders: [], cssScanners: [] });
+  assert.deepEqual(sel.files, [t]);
+});
+
 test("#9546's file list selects m4-repoint-pins, which loads js/editor/randomise.js only through editor-vm", () => {
   // PR #9546 (head 3e74a6ab) dropped generate()'s straightM key; its CI selected 84 floor tests without this pin and
   // the red surfaced on train #9558 (run 48180948854).
