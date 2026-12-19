@@ -1977,7 +1977,7 @@ function dropTrackWorld() {
   _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
   photoRaceLens.visit = -1;
-  track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
+  track = null; builtTrackId = null; gfx?.flushTexPool?.();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
 }
 // THE BUILD IN STEPS (Tracks.buildPaced): loadTrack at ~8 ms per frame, so the garage
@@ -2118,7 +2118,7 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
     // null between here and the assignment below.
     const prevTrackId = built ? builtPrevId : builtTrackId;   // read before the reset below: sameCircuit compares against it
     photoRaceLens.visit = -1;
-    track = null; builtTrackId = null;   // a build that throws must not leave the old id claiming a freed world
+    track = null; builtTrackId = null; gfx?.flushTexPool?.();   // no old id on a freed world; pool flushed pre-peak
     if (typeof LampBake !== "undefined") LampBake.reset();   // its cache holds the old track + atlas too
     // Pass the active backend so tracks.js builds its meshes through the façade
     // (opts.gfx) instead of reaching the GLX global directly. On the explicit
