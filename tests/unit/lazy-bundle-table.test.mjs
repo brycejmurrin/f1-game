@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 
 const require = createRequire(import.meta.url);
 const manifest = require("../../tools/manifest.cjs");
@@ -185,4 +186,22 @@ test("awaitGarageSetup: taps while cold dedupe to one open; a miss notifies, the
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual([opened, fails.length, loads], [["share"], 1, 2], "one load, one open, the latest from");
   assert.equal(w.lb.garageSetupReady(), true);
+});
+
+test("a cold RACE! tap survives an unloaded setup bundle, and the race start mounts the pause comparison box (#13894)", async () => {
+  const start = symbolSource("function startRace() {"), head = start.slice(0, start.indexOf("  const rs = $(\"race-settings\");"));
+  const kick = symbolSource("function kickRaceBundles(audio) {").split("\nfunction startRace() {")[0];   // a one-line body: the helper reads on to the next top-level close
+  let cancelled = 0, mounted = 0, resolve;
+  const landed = new Promise((r) => { resolve = r; });
+  const c = vm.createContext({ titleVisit: 0, pendingFinishQuit: true, ttGarageDoor() {}, G: {},
+    setupTrialSession: { pending: () => false, cancel: () => { cancelled++; } },
+    setupCam: null, ensureRaceSession() {}, ensureLightPresets() {}, ensureGarageData() {}, ensureAudio() {},
+    lazyBundles: { ensureResultsSheet() {}, ensureGarageSetup: () => landed } });
+  vm.runInContext(head + "}\n" + kick + "\nthis.startRace = startRace; this.kick = kickRaceBundles;", c, { filename: absSrc(GAME_REL) });
+  assert.doesNotThrow(() => c.startRace(), "SetupTrials is unbound until the setup bundle lands");
+  assert.equal(cancelled, 1);
+  c.kick(false);
+  c.SetupTrials = { mountPause: (g) => { assert.equal(g, c.G); mounted++; } };
+  resolve(true); await landed; await null;
+  assert.equal(mounted, 1, "the landed bundle mounts the pause box without the sheet ever opening");
 });
