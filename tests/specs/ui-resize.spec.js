@@ -1031,3 +1031,45 @@ for (const win of PHONE_WINDOWS) test.describe("UI contract select + race cells 
     expect(rs.goPaintedH, rtag + "START RACE paints the WCAG floor").toBeGreaterThanOrEqual(44);
   });
 });
+
+// #13928 (archive#74 finding 1): Bryce's portrait shape (PANEL HEIGHT 60 at UI 70) capped the garage sheet at nine
+// taps and #cs-options got ~1.5 part rows ("Stock" alone, faded under CLOSE GARAGE). The portrait PANEL HEIGHT
+// floor (chrome + 3.5 part rows, css/carsetup.css §PANEL HEIGHT) keeps three rows; the default profile is untouched.
+test.describe("Garage portrait sheet keeps three part rows on Bryce's export (#13928)", () => {
+  test.setTimeout(300_000);
+  test.use({ viewport: PHONE_PORTRAIT, hasTouch: true });
+  for (const prof of ["live", "default"]) {
+    test(`${prof} profile: Engine and Livery show >= 3 option rows above CLOSE GARAGE`, async ({ page }) => {
+      await bootApex(page);
+      if (prof === "live") {
+        const imp = await page.evaluate((d) => SettingsExport.applySettings(d, {}), readProfile("live"));
+        expect(imp.ok && !imp.failed, "the export seeds the store " + JSON.stringify(imp)).toBe(true);
+        await page.reload();
+      }
+      await waitReady(page);
+      await openGarage(page);
+      const bad = [], seen = {};
+      for (const tab of ["engine", "livery"]) {
+        await page.evaluate((t) => document.getElementById("cs-tab-" + t).click(), tab);
+        await page.waitForFunction((t) => document.getElementById("cs-tab-" + t)?.classList.contains("active")
+          && document.querySelector("#cs-options .cs-opt"), tab, { polling: 50, timeout: 10_000 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await waitSheetShapeSettled(page);
+        const m = await page.evaluate(() => {
+          const rect = (el) => el.getBoundingClientRect();
+          const opts = rect(document.getElementById("cs-options"));
+          const row = rect(document.querySelector("#cs-options .cs-opt"));
+          const done = rect(document.getElementById("cs-done"));
+          const inner = rect(document.getElementById("cs-inner"));
+          return { shape: document.getElementById("cs-inner").dataset.shape, optsH: opts.height, rowH: row.height,
+            optsBottom: opts.bottom, doneTop: done.top, doneBottom: done.bottom, innerBottom: inner.bottom, vh: innerHeight };
+        });
+        seen[tab] = m;
+        if (m.optsH < 3 * m.rowH - 1) bad.push(`${tab}: #cs-options ${m.optsH.toFixed(0)} px < 3 x ${m.rowH.toFixed(0)} px rows`);
+        if (m.optsBottom > m.doneTop + 1) bad.push(`${tab}: the list runs under CLOSE GARAGE (${m.optsBottom} > ${m.doneTop})`);
+        if (m.doneBottom > Math.min(m.innerBottom, m.vh) + 1) bad.push(`${tab}: CLOSE GARAGE is clipped (${m.doneBottom})`);
+      }
+      expect(bad, JSON.stringify(seen)).toEqual([]);
+    });
+  }
+});
