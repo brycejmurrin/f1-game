@@ -20,6 +20,19 @@ function load() {
   return vm.runInContext("ShareCardData", boot());
 }
 
+test("fromCabinet returns a frozen rating card listing earned trophies", () => {
+  const data = load();
+  const model = data.fromCabinet(
+    { rating: 42, tierLabel: "CLUB" },
+    [{ label: "FIRST WIN", kind: "badge" }, { label: "CLUB PROFILE FRAME", kind: "trophy" }],
+  );
+  assert.equal(model.kind, "cabinet");
+  assert.equal(model.hero.value, "42");
+  assert.equal(model.rows.length, 2);
+  assert.equal(model.rows[0].name, "FIRST WIN");
+  assert.deepEqual(Object.keys(model).sort(), [...data._test.MODEL_KEYS].sort());
+});
+
 test("fromDaily returns a frozen JSON-safe model with only the card schema", () => {
   const data = load();
   const model = data.fromDaily(

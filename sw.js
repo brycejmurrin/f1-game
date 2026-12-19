@@ -107,6 +107,7 @@ const STAMPED_LAZY = [
   "js/career/career-setup-ui.js",
   "js/career/career-ui.js",
   "js/career/experience.js",
+  "js/career/licence.js",
   "js/career/regulations.js",
   "js/career/save-file.js",
   "js/circuits/",
@@ -210,7 +211,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js","js/career/licence.js"];
 const REQUIRED_RENDER = ["js/render/glx/shaders/glsl-chunks.js","js/render/glx/shaders/glsl-lit.js","js/render/glx/shaders/glsl-sky.js","js/render/glx/shaders/glsl-fx.js","js/render/glx/shaders/glsl-post.js","js/render/glx/post.js","js/render/glx/shadow.js","js/render/glx/chunked.js","js/render/glx/soft.js","js/render/glx/materials.js","js/render/glx/gpu-timer.js","js/render/glx/texledger.js","js/render/shared/lod-select.js","js/render/glx/glx.js","js/render/shared/soft-waiters.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
@@ -1185,6 +1186,7 @@ async function precacheAssetLists() {
     "js/career/ai-dev.js",
     "js/career/experience.js",
     "js/career/career-objectives.js",
+    "js/career/licence.js",
     // LAZY_UI_PRESETS — APPEARANCE LAYOUT PRESET row behind the first APPEARANCE enter
     "js/ui/desktop-graphics.js",
     "js/ui/screen-regions.js",

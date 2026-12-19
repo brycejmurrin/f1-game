@@ -507,6 +507,15 @@ const SaveMigrate = (function () {
     remapPoints(season);
     return season;
   }
+
+  function migrateLicence(raw) {
+    const stamped = {}, src = raw && raw.stamped && typeof raw.stamped === "object" ? raw.stamped : {};
+    for (const id of ["club", "national", "super", "legend"]) {
+      const ts = src[id];
+      if (Number.isFinite(ts) && ts > 0) stamped[id] = ts;
+    }
+    return { v: 1, stamped };
+  }
   const cloneJson=(v)=>JSON.parse(JSON.stringify(v));
 
   function sameSeasonValue(a, b) {
@@ -584,7 +593,7 @@ const SaveMigrate = (function () {
   });
 
   // tallyOf derives a tally from history (cleanTally, and Career.tallyOf's fallback for a career without one, #10224 C17).
-  return { migrateCareer, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
+  return { migrateCareer, migrateLicence, tallyOf, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
            SPARE_PAST_CAP, CAREER_SEASON_CAP,
            careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave, sameSeasonValue, recoverySeasonAlias,

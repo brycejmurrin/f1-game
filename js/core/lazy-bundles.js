@@ -125,6 +125,7 @@ const BUNDLES = {
     "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
     "js/career/experience.js": () => typeof CareerExperience !== "undefined",
     "js/career/career-objectives.js": () => typeof CareerObjectives !== "undefined",
+    "js/career/licence.js": () => typeof DriverLicence !== "undefined",
   }, () => {   // mirrors career.js engage()
     if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
     if (Career.applyRegs() && Career.save) Career.save({ migration: true });

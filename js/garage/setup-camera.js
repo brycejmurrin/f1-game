@@ -980,7 +980,7 @@ function releaseExterior(hard) {
 // One reused ctx object per frame — GarageScene.draw / live / ctxKey read it
 // synchronously, so a fresh {} (+ results.filter) every orbit frame was GC only.
 const _garageCtx = {
-  track: null, weather: null, tod: null, night: false, wins: 0, last: null,
+  track: null, weather: null, tod: null, night: false, wins: 0, licenceTrophies: 0, last: null,
   sponsor: null, career: false, round: 0, spin: false, achievements: null,
   sceneNow: 0, ambient: true, studio: false, unlimited: false,
 };
@@ -989,6 +989,7 @@ let _winsCacheRef = null, _winsCacheN = -1, _winsCacheV = 0;
 // re-derived on EVERY garage frame; they only move with a save write (store.rev),
 // a different career/results array, a new result or history row, or a round.
 let _cmRev = -1, _cmC = null, _cmN = -1, _cmH = -1, _cmRound = -1, _cmSponsor = null, _cmAch = null;
+let _licRev = -1, _licV = 0;   // DriverLicence.extraTrophies, keyed on G.store.rev
 function garageCtx(asSetup = false) {
   const c = Career.inCareer() ? Career.data() : null, h = home.active && !asSetup;
   const t = c ? (Career.calendar ? Career.calendar() : Tracks.SEASON)[c.season.round % (Career.calendar ? Career.calendar() : Tracks.SEASON).length]
@@ -1023,6 +1024,10 @@ function garageCtx(asSetup = false) {
   } else {
     ctx.wins = 0; ctx.last = null; ctx.sponsor = null; ctx.career = false; ctx.round = 0;
   }
+  if (G.store.rev !== _licRev) {   // a full licence snapshot reads five save rows: once per store write, not per frame
+    try { _licV = DriverLicence.extraTrophies() | 0; _licRev = G.store.rev; } catch (_) { _licV = 0; /* LAZY_CAREER */ }
+  }
+  ctx.licenceTrophies = _licV;
   ctx.spin = setupPreviewSpin;
   ctx.achievements = c ? _cmAch : typeof CareerExperience !== "undefined" ? CareerExperience.garageMetadata() : null;
   ctx.sceneNow = asSetup ? ambientClock.value : garageNow();
@@ -1535,6 +1540,7 @@ for (const btn of document.querySelectorAll("#cs-stack [data-cs-view]")) {
 }
 $("cs-view-spin").onclick = () => { setSetupSpin(!setupPreviewSpin); if (G.soundOn) GameAudio.uiTick(); };
 $("cs-view-reset").onclick = () => { resetSetupCam(); if (G.soundOn) GameAudio.uiTick(); };
+try { const cab = () => { try { DriverLicence.paintGarage(null, $("cs-view-reset")); } catch (_) { /* LAZY_CAREER */ } }; cab(); LazyBundles.live().ensureCareerBody().then(cab); } catch (_) { /* no bundle yet */ }
 // Hold a control to move continuously; the frame loop reads spHeld. A camera
 // control that only moves on click is one you have to jab at twenty times to get
 // round the car, so press-and-hold is the primary interaction and the discrete

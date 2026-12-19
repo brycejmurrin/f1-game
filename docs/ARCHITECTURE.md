@@ -240,6 +240,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
 | `career-objectives.js` | `CareerObjectives` | LAZY_CAREER | CareerObjectives: the round brief (#9277 m2, out of career.js). |
+| `licence.js` | `DriverLicence` | LAZY_CAREER | DRIVER RATING and SUPER LICENCE (#13595). |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
 | `career-media.js` | `CareerMedia` | LAZY_RESULTS_SHEET | CareerMedia: post-race press — one question, three answers (#13577). |
 | `career-media-ui.js` | `CareerMediaUi` | LAZY_RESULTS_SHEET | CareerMediaUi: post-race press card on the results sheet (#13577). |

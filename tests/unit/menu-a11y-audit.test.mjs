@@ -579,6 +579,7 @@ test("every layer in the shell is a named region or dialog, and #announce is a l
     "dock-edit-bar": "a named toolbar built by DockToolbar, covered by its editor tests",
     "thumb-trainer": "a named region built by ThumbTrainer on demand, covered by thumb-trainer.test.mjs",
     learn: "dialog created on demand, covered by the Learn door test below",
+    "trophy-cabinet": "dialog created on demand by DriverLicence",
     // Pre-race plate: role=status (not region/dialog); named via aria-label.
     loading: "status plate — announces once, not a navigable region",
   };
@@ -634,6 +635,7 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
     }
     if (id === "screen-arranger") continue;   // the live dialog's door: appearance-orientation.spec.js
     if (id === "learn") continue; // the on-demand dialog is covered below
+    if (id === "trophy-cabinet") continue; // DriverLicence builds the dialog and names data-esc-close
     if (id === "dock-edit-bar") continue; // dock-layout.test.mjs drives Back through the live Cancel control.
     if (id === "thumb-trainer") continue; // thumb-trainer.test.mjs: data-esc-close names its BACK
     if (id === "hud-arrange-bar") {
