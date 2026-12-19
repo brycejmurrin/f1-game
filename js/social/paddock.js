@@ -36,7 +36,8 @@ const Paddock = (function () {
     return (id.slice(0, 8) || "pad1").padEnd(6, "0");
   }
   function memberIdFor(league, displayName) {
-    return Hash32.fnv1a(league + ":member:" + cleanName(displayName).toUpperCase()).toString(36).slice(0, 6);
+    // padStart: a small hash is 1-3 base-36 chars, and decodeResult needs 4-8; ids of 4+ chars stay as they were.
+    return Hash32.fnv1a(league + ":member:" + cleanName(displayName).toUpperCase()).toString(36).slice(0, 6).padStart(4, "0");
   }
   function medalChar(medal) {
     return medal && MEDAL_TO[medal] ? MEDAL_TO[medal] : "-";

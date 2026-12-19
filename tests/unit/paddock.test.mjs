@@ -13,7 +13,7 @@ import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { makeStorage } from "../helpers/storage-faults.mjs";
 
-function harness() {
+function harness(fnv1a) {
   const ctx = vm.createContext({ localStorage: makeStorage(), DailyChallenge: {
     dayKey: () => "2026-12-18",
     weekKey: (d) => {
@@ -22,6 +22,7 @@ function harness() {
     },
   }, location: { origin: "https://example.test", pathname: "/f1/", href: "https://example.test/f1/" } });
   seedHash32(ctx);
+  if (fnv1a) ctx.Hash32 = { ...ctx.Hash32, fnv1a };   // paddock.js reads the Hash32 global at call time
   seedStore(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/social/paddock.js"), "utf8"), ctx, { filename: absSrc("js/social/paddock.js") });
   return { Paddock: vm.runInContext("Paddock", ctx), store: vm.runInContext("GameStore.store", ctx) };
@@ -51,4 +52,15 @@ test("posted-today nudge and invalid code", () => {
   assert.equal(nudge.label, "1 of 1 posted today");
   assert.equal(Paddock.decode("garbage").ok, false);
   assert.equal(Paddock.importCode(store, "APXP1.r.20261399~x~y~0~g~0~A").ok, false);
+});
+
+test("a member id from a small hash is padded and its result code round-trips", () => {
+  const { Paddock } = harness(() => 1000);   // 1000 is "rs" in base 36: too short for decodeResult unpadded
+  const id = Paddock.memberIdFor("abc12", "Ana");
+  assert.equal(id, "00rs");
+  const enc = Paddock.encodeResult({ day: "2026-12-18", leagueId: "abc12", memberId: id, memberName: "Ana", time: 75, medal: "gold", ghostHash: "aa" });
+  assert.equal(enc.ok, true);
+  const dec = Paddock.decodeResult(enc.code);
+  assert.equal(dec.ok, true);
+  assert.equal(dec.memberId, id);
 });
