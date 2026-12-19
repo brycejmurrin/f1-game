@@ -1134,3 +1134,27 @@ test("hud_mock summary reports the clearance verdict, not only overlaps (#10804)
   const text = hudMockResult(raw).content[1].text;
   assert.deepEqual(text.split("\n").slice(1), [`- crowded: no overlaps; clearance < ${CLEARANCE_GAP_PX}px: gearbox+energy 3px`, "- clear: no overlaps"]);
 });
+
+test("#13911 member 3: apex_eval exprs runs N expressions after one boot (argv + refusals)", () => {
+  const cli = (args) => JSON.parse(callCli("apex_eval", args).stdout);
+  const plan = cli({ track: "monza", exprs: ["a.info()", "a.corners().length"], dryRun: true });
+  assert.equal(plan.ok, true, JSON.stringify(plan));
+  assert.deepEqual(plan.argv.slice(-3), ["monza", "--exprs", JSON.stringify(["a.info()", "a.corners().length"])]);
+  const vm = cli({ track: "monza", exprs: ["1"], vm: true, dryRun: true });
+  assert.deepEqual(vm.argv.slice(-3), ["--exprs", "[\"1\"]", "--vm"]);
+  assert.equal(cli({ exprs: ["1"], expr: "2", dryRun: true }).error, "bad_args");
+  assert.equal(cli({ exprs: [], dryRun: true }).error, "bad_args");
+  assert.equal(cli({ exprs: ["  "], dryRun: true }).error, "bad_args");
+  assert.equal(cli({ exprs: Array(33).fill("1"), dryRun: true }).error, "bad_args");
+  assert.equal(cli({ expr: "1", fresh: true, dryRun: true }).error, "bad_args");
+});
+
+test("#13911 member 3: apex-eval --exprs parse and verdict are pure", async () => {
+  const { parseExprs, exprsVerdict, EXPRS_MAX } = await import("../../tools/shot/apex-eval.mjs");
+  assert.deepEqual(parseExprs('["a.info()","1"]'), ["a.info()", "1"]);
+  for (const bad of ["a.info()", "[]", "[1]", '[""]', JSON.stringify(Array(EXPRS_MAX + 1).fill("1"))]) {
+    assert.throws(() => parseExprs(bad), /--exprs/, bad);
+  }
+  assert.deepEqual(exprsVerdict([{ ok: true, val: 3 }, { err: "boom" }]), { out: [{ ok: true, val: 3 }, { ok: false, err: "boom" }], code: 1 });
+  assert.deepEqual(exprsVerdict([{ ok: true, val: undefined }]), { out: [{ ok: true, val: null }], code: 0 });
+});
