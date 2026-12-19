@@ -350,6 +350,18 @@ test("silent on countdown, pause, results, and SFX off", () => {
   assert.equal(b.CrowdAudio.inspect().bed, 0, "SFX off silent");
 });
 
+test("CrowdAudio.swell cheers through a results/podium state while the bed stays silent", () => {
+  const { CrowdAudio, G, ctx, nodes } = boot({ player: { s: 50, pos: 1, finished: true } });
+  G.state = "results";
+  ctx.currentTime += 0.05;
+  CrowdAudio.update();
+  assert.equal(CrowdAudio.inspect().bed, 0, "bed stays silent on results");
+  CrowdAudio.swell(0.1, 2.6);
+  assert.ok(CrowdAudio.inspect().swell > 0, "podium swell stamps the inspect amount");
+  const cheered = nodes.filter((n) => n.kind === "gain" && n.gain.ramps && n.gain.ramps.some((x) => x > 0.01));
+  assert.ok(cheered.length >= 1, "podium swell fires a cheer while the bed is silent");
+});
+
 test("P3 overtake and chequered-flag swells are capped", () => {
   const { CrowdAudio, G, ctx, GameAudio, nodes } = boot({ player: { s: 100, pos: 5, finished: false } });
   CrowdAudio._setPos(5);

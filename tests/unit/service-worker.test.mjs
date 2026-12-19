@@ -1983,6 +1983,72 @@ test("pack routing is unchanged when voice is network-first", async () => {
   assert.equal(await (await ev.responsePromise).text(), '{"new":true}');
 });
 
+// #13722: an unhashed pack file whose validator matches the copy in this build's
+// generation costs no second full-body put; a changed validator still writes.
+function packPutHarness(headersFor) {
+  const puts = [];
+  const h = createHarness({
+    putImpl: (name, req) => puts.push(`${name} ${typeof req === "string" ? req : req.url}`),
+    fetchImpl: async (request) => {
+      const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      if (url.pathname.endsWith("/version.json")) return new Response('{"build":321}', { status: 200 });
+      return new Response("pack-bytes", { status: 200, headers: headersFor(url) });
+    },
+  });
+  const fetchPack = async (init) => {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/assets/pack/manifest.json`, init));
+    assert.equal(await (await ev.responsePromise).text(), "pack-bytes");
+    await Promise.all(ev.lifetimes);
+  };
+  return { h, fetchPack, packPuts: () => puts.filter((p) => p.includes("/assets/pack/")) };
+}
+
+for (const [label, headers] of [["ETag", { etag: '"p1"' }], ["Last-Modified", { "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }]]) {
+  test(`two identical unhashed pack fetches cost one put (same ${label}, #13722)`, async () => {
+    const { fetchPack, packPuts } = packPutHarness(() => headers);
+    await fetchPack();
+    await fetchPack();
+    assert.deepEqual(packPuts(), [`apex26-321 ${ORIGIN}/assets/pack/manifest.json`]);
+  });
+}
+
+test("the same Last-Modified with a different Content-Length is new bytes (#13722)", async () => {
+  let len = "10";
+  const { fetchPack, packPuts } = packPutHarness(() => ({ "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT", "content-length": len }));
+  await fetchPack();
+  len = "11";
+  await fetchPack();
+  assert.equal(packPuts().length, 2, "Last-Modified is only to the second");
+});
+
+test("a changed pack ETag still updates the cache (#13722)", async () => {
+  let tag = '"p1"';
+  const { h, fetchPack, packPuts } = packPutHarness(() => ({ etag: tag }));
+  await fetchPack();
+  tag = '"p2"';
+  await fetchPack();
+  assert.equal(packPuts().length, 2, "a new ETag is new bytes");
+  assert.equal(h.stores.get("apex26-321").get(`${ORIGIN}/assets/pack/manifest.json`).headers.get("etag"), '"p2"');
+});
+
+test("a pack response with no validator, or a forced reload, is always written (#13722)", async () => {
+  const bare = packPutHarness(() => ({}));
+  await bare.fetchPack();
+  await bare.fetchPack();
+  assert.equal(bare.packPuts().length, 2, "no ETag or Last-Modified: assume changed");
+  const reload = packPutHarness(() => ({ etag: '"p1"' }));
+  await reload.fetchPack();
+  await reload.fetchPack({ cache: "reload" });
+  assert.equal(reload.packPuts().length, 2, "cache:reload replaces a copy that shares the ETag");
+});
+
+test("an older generation's matching pack copy does not skip this build's put (#13722)", async () => {
+  const { h, fetchPack, packPuts } = packPutHarness(() => ({ etag: '"p1"' }));
+  h.stores.set("apex26-320", new Map([[`${ORIGIN}/assets/pack/manifest.json`, new Response("pack-bytes", { headers: { etag: '"p1"' } })]]));
+  await fetchPack();
+  assert.deepEqual(packPuts(), [`apex26-321 ${ORIGIN}/assets/pack/manifest.json`], "the sweep would take the old copy with it");
+});
+
 for (const cached of [false, true]) {
   test(`a fresh pack response bypasses a stalled generation read (cached=${cached})`, async () => {
     const version = deferred();

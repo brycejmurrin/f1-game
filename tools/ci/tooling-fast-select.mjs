@@ -2,7 +2,7 @@
 // sync-merge shortcut, the narrowable-infra classifiers and CI's guards scope. Pure over (paths, git, the tree's
 // files); runs nothing. tooling-fast.mjs re-exports every name here, so `import … from "./tooling-fast.mjs"` callers
 // (merge-gate's retest, verify-change, run-group, select-recall, sync-pr) are unchanged.
-// @doc tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index.
+// @doc tooling-fast --changed: selectToolingFastChanged, selectAlwaysForChanged, guardsScope, pin index.
 // @section runner
 //
 // Carved out of tooling-fast.mjs (#7935 m6, Bryce's `decision:` c7320610047): the runner and the selection had
@@ -162,6 +162,9 @@ function pinIndex() {
   if (!_pinIndex) _pinIndex = buildToolingFastPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
   return _pinIndex;
 }
+
+/** The floor and topical tests that name exactly `file` (its own pin-index key, no parent directory). */
+export const testsPinning = (file) => [...(pinIndex().get(String(file).replace(/\\/g, "/")) || [])];
 
 /** The tooling-fast files ci.yml's four Structural guards shards ran for this diff: the whole floor when
  *  guardsScope says full, else exactly the `--changed` selection (sync-merge shortcut included). run-group.mjs
@@ -569,6 +572,22 @@ function readPackagePair(opts = {}) {
   }
 }
 
+/** Source directories a VM-build test reads through a builder it imports, never by name, so no path pin links them
+ *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
+ *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
+ *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
+const VM_BUILD_ROUTES = Object.freeze({
+  "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
+});
+
+/** The VM_BUILD_ROUTES tests one changed path selects. */
+function vmBuildRouteTests(file, routes = VM_BUILD_ROUTES) {
+  const norm = String(file).replace(/\\/g, "/");
+  const out = [];
+  for (const [dir, tests] of Object.entries(routes)) if (norm.startsWith(dir)) out.push(...tests);
+  return out;
+}
+
 /** tests/groups.json, the one RUN_ALL path most PRs touch: every new unit test registers there (46 of 237 merged
  *  PRs ran the whole floor for it, lens 11 N7). */
 export const GROUPS_JSON = "tests/groups.json";
@@ -915,6 +934,76 @@ export function groupsRowDelta(beforeText, afterText) {
 /** The tests that read tests/groups.json: its pinners and the pinners of its loader and generator. */
 export const GROUPS_READER_KEYS = Object.freeze([GROUPS_JSON, "tools/gen/gen-test-groups.mjs", "tools/ci/lib/node-floor.mjs"]);
 
+/** Structural tests the local guards-seed and a narrow `--changed` selection gate on the diff (not the whole test:guards roster). */
+export const TOOLING_FAST_ALWAYS_TESTS = Object.freeze([
+  "tests/unit/ratchets.test.mjs",
+  "tests/unit/docs-integrity.test.mjs",
+  "tests/unit/generated-docs.test.mjs",
+  "tests/unit/output-surface.test.mjs",
+  "tests/unit/merge-hygiene.test.mjs",
+]);
+
+const RATCHETS_ALWAYS_RE = /^(?:js|css)\/|^tools\/|^tests\/(?:unit\/|data\/ratchets(?:\.d\/|\.json$))|^index\.html$|^sw\.js$/;
+const DOCS_ALWAYS_RE = /^(?:docs\/|tools\/gen\/)/;
+const README_ALWAYS = new Set(["README.md", "AGENTS.md", "CLAUDE.md"]);
+const GEN_INDEX_ALWAYS = new Set(Object.keys(GENERATED_FILES));
+
+/** True when `norm` should keep docs-integrity / generated-docs in a narrowed always set. */
+function alwaysDocsPath(norm) {
+  return DOCS_ALWAYS_RE.test(norm) || README_ALWAYS.has(norm) || GEN_INDEX_ALWAYS.has(norm);
+}
+
+/** Which always-on structural tests a diff still needs; fail-safe full list on `--all` or `widened`. Pure. */
+export function selectAlwaysForChanged(changed, alwaysList, opts = {}) {
+  const list = alwaysList || [];
+  if (opts.all || opts.widened) return [...list];
+  if (!changed?.length) return [];
+  const paths = changed.map((f) => String(f).replace(/\\/g, "/"));
+  const any = (pred) => paths.some((p) => pred(p));
+  const keep = [];
+  for (const t of list) {
+    if (t === "tests/unit/merge-hygiene.test.mjs") { keep.push(t); continue; }
+    if (t === "tests/unit/ratchets.test.mjs") {
+      if (any((p) => RATCHETS_ALWAYS_RE.test(p))) keep.push(t);
+      continue;
+    }
+    if (t === "tests/unit/docs-integrity.test.mjs" || t === "tests/unit/generated-docs.test.mjs") {
+      if (any(alwaysDocsPath)) keep.push(t);
+      continue;
+    }
+    if (t === "tests/unit/output-surface.test.mjs") {
+      if (any((p) => /^tools\//.test(p) || /^docs\/agent-output\//.test(p))) keep.push(t);
+      continue;
+    }
+    keep.push(t);
+  }
+  return keep;
+}
+
+/** Drop gated always tests the diff does not need (narrow `--changed` only). Pure. */
+export function filterAlwaysFiles(files, changed, opts = {}) {
+  if (opts.all || opts.widened || !files?.length) return files;
+  const gated = new Set(TOOLING_FAST_ALWAYS_TESTS);
+  const keep = new Set(selectAlwaysForChanged(changed, TOOLING_FAST_ALWAYS_TESTS, opts));
+  const norm = changed.map((f) => String(f).replace(/\\/g, "/"));
+  for (const t of generatorSourceTests(norm)) keep.add(t);
+  const index = opts.pinIndex || pinIndex();
+  for (const p of norm) for (const t of index.get(p) || []) if (gated.has(t)) keep.add(t);
+  return files.filter((f) => !gated.has(f) || keep.has(f));
+}
+
+/** test:guards roster for guards-seed: every file except path-gated always tests. Pure. */
+export function guardsSeedRoster(roster, changed, meta, opts = {}) {
+  if (!Array.isArray(roster) || !roster.length) return [];
+  const gated = new Set(TOOLING_FAST_ALWAYS_TESTS);
+  const rest = roster.filter((f) => !gated.has(f));
+  const alwaysPart = selectAlwaysForChanged(changed, roster.filter((f) => gated.has(f)), {
+    widened: Boolean(meta?.widened),
+    ...opts,
+  });
+  return [...rest, ...alwaysPart];
+}
+
 /** Candidate unit tests for coupledTests: the floor, the topical pool and the gate VM pool, read lazily. */
 function coupledSources(opts) {
   if (opts.coupledSources) return opts.coupledSources;
@@ -926,8 +1015,16 @@ function coupledSources(opts) {
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
  *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
  *  gets none unless it passes `vmFiles` too. */
+function withAlwaysGate(sel, changed, opts) {
+  if (!sel.files?.length || sel.widened) return sel;
+  const files = filterAlwaysFiles(sel.files, changed, { widened: sel.widened, all: opts.all });
+  if (files.length === sel.files.length) return sel;
+  const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
+  return { ...sel, files, shards: shardsCoveringFiles(files, allFiles) };
+}
+
 export function selectToolingFastChanged(changed, opts = {}) {
-  const sel0 = selectFloorChanged(changed, opts);
+  const sel0 = withAlwaysGate(selectFloorChanged(changed, opts), changed, opts);
   const sel = withCoupled(sel0, changed, opts);
   if (!changed.length || (opts.allFiles && !opts.vmFiles)) return sel;
   const vm = new Set([...gateVmMatches(changed, { vmFiles: opts.vmFiles }), ...(sel.routedVm || [])]);
@@ -947,6 +1044,17 @@ function withCoupled(sel, changed, opts) {
   if (!add.length && !rows.skipped?.length) return sel;
   return { ...sel, files: [...sel.files, ...add], coupled: rows.filter((r) => add.includes(r.file)),
     ...(rows.skipped?.length ? { coupledSkipped: rows.skipped } : {}) };
+}
+
+/** The test files (of `files`) whose source quotes `name` exactly ("AGENTS.md", 'README.md'). `texts` caches the
+ *  reads across calls; an unreadable file is skipped. */
+function quotedReaders(name, files, root, texts = new Map()) {
+  const lit = new RegExp(`["'\`]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`);
+  const text = (f) => {
+    if (!texts.has(f)) { try { texts.set(f, fs.readFileSync(path.join(root, f), "utf8")); } catch { texts.set(f, ""); } }
+    return texts.get(f);
+  };
+  return files.filter((f) => lit.test(text(f)));
 }
 
 function selectFloorChanged(changed, opts = {}) {
@@ -1032,7 +1140,21 @@ function selectFloorChanged(changed, opts = {}) {
 
   if (isDocsOnly(changed)) {
     const docsTests = allFiles.filter((f) => DOCS_FAST_TESTS.has(f));
-    const files = docsTests.length ? docsTests : allFiles;
+    // Plus every test that names a changed prose path (x-test-selection F1): the list holds the tests that read ALL
+    // prose; a test pinned to AGENTS.md or docs/PHYSICS.md is found by its pin, its own key first (a top-level file
+    // has no directory for walkPins), then each parent directory.
+    const index = opts.pinIndex || pinIndex();
+    const pinned = new Set();
+    const universe = [...allFiles, ...pool], texts = new Map();
+    for (const f of changed) {
+      const norm = String(f).replace(/\\/g, "/");
+      for (const t of index.get(norm) || []) pinned.add(t);
+      walkPins(norm, index, (t) => pinned.add(t));
+      // PATH_PIN_RE needs a character after AGENTS.md / README.md and knows no assets/ root, so a test reading such a
+      // file is in no index key: find it by the quoted literal too.
+      for (const t of quotedReaders(norm, universe, opts.root || ROOT, texts)) pinned.add(t);
+    }
+    const files = docsTests.length ? [...allFiles, ...pool].filter((f) => DOCS_FAST_TESTS.has(f) || pinned.has(f)) : allFiles;
     return { files, reason: "docs-only", shards: shardsCoveringFiles(files, allFiles), changed: changed.length };
   }
 
@@ -1158,6 +1280,7 @@ function selectFloorChanged(changed, opts = {}) {
     walkPins(norm, index, (t) => selected.add(t));
     for (const t of impactUnitPins([norm], opts.impactPins)) selected.add(t);
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
+    for (const t of vmBuildRouteTests(norm)) selected.add(t);
   }
 
   if (!selected.size) return full("no-pin-match");

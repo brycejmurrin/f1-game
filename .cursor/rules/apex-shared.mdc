@@ -6,8 +6,8 @@ alwaysApply: true
 # Apex 26 — Cursor entry
 
 - **Rules:** root `AGENTS.md` (canonical); `CLAUDE.md` only imports it. Coordination: AGENTS.md §Coordination. Path rules: edit `.claude/rules/*.md`, then `npm run gen` (never hand-edit generated `.mdc` twins).
-- **Skills:** `.claude/skills/*/SKILL.md` only (Cursor loads this tree). Never fork into `.cursor/skills/`. Codex mirror: `.agents/skills/<name>` via `bash tools/env/mirror-skills.sh` — lockstep.
-- **Subagents:** `.claude/agents/*.md` — spawn by `subagent_type` matching the card `name` (Claude Code: Task; Cursor Cloud: `CreateAgent`, steward `vendors.md`). Never fork into `.cursor/agents/` unless Cursor-only. Roster: `.claude/agents/README.md`.
+- **Skills:** `.claude/skills/*/SKILL.md` only (Cursor loads this tree). The one `.cursor/skills/` fork is steward's fast path. Codex mirror: `.agents/skills/<name>` via `bash tools/env/mirror-skills.sh` — lockstep.
+- **Subagents:** `.claude/agents/*.md` — spawn by `subagent_type` matching the card `name` (Claude Code: Task; Cursor Cloud: `CreateAgent`, steward `vendors.md`). `.cursor/agents/` forks: `.claude/rules/claude-config.md`. Roster: `.claude/agents/README.md`.
 - **Route:** deploy/`version.json` → `deploy-research`; pre-push → `verify-agent` (`--base <ref>`); live canvas → `mcp-probe`; host browser → `playwright-official`; bloat → `slim-bloat` / `code-hunter` (focus dead-code). No `mcp-probe` for version.json.
 - **MCP:** servers `apex-tools`, `playwright-official`, `chrome-devtools`, `js-debugger`, `apex-lsp` (`.mcp.json`). The Cloud catalog does not auto-load them; CLI fallbacks (`tools/mcp/apex-tools-mcp.sh call`, `tools/mcp/probe-mcp.py chrome-start`), the healthy-session check and Dashboard setup: `docs/AGENT-SURFACE.md` §Bootstrap.
 - **Cursor Cloud** (launch model, environment, subscriptions, PR lifecycle, native PR tools): `.claude/skills/steward/references/vendors.md` and `docs/AGENT-SURFACE.md` §Bootstrap. Discover the actual host tools before calling them.

@@ -15,7 +15,8 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   it). The model allows more (a session outside the repo reports 380k / 367k), so the pin, not the model, binds;
   raising it is a PROTECTED settings edit (#13836). The numbers move together in `tests/data/fleet-roles.json`
   `context`: `windowK`, `reserveK`, `autocompactPct` and `autocompactK` = (window − reserve) × pct, which a unit test
-  checks. `context-cap.py` reads `start+<N>k` as the first turn's context plus N and clamps it under autocompact.
+  checks. `context-cap.py` reads `start+<N>k` as the first turn's context plus N and (#11904) clamps it to 20k under the
+  autocompact point, so a cap always fires before autocompact.
 - **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the
   newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
   compaction, the 6th compaction in place (`orch-restore.mjs`, run by `compact-resume.mjs`, counts them in `state.json` and

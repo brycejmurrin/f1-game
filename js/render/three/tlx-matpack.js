@@ -11,7 +11,7 @@ const TLXMatPack = (function () {
   function create(env) {
     const THREE = env.THREE, _arrayNearest = env.arrayNearest, materialArrayAnisotropy = env.anisotropy, litOf = env.lit;
     // Baked PBR material arrays (js/render/shared/assets.js)
-    // Created as 1×1×17 mid-grey PLACEHOLDERS before the lit factory runs,
+    // Created as 1×1×N mid-grey PLACEHOLDERS (N = Assets.MAT_SLOTS, 14: #13669) before the lit factory runs,
     // because tsl-lit.js binds its texture nodes once at factory time and the
     // asset pack loads asynchronously long after. setMaterialMaps() below
     // swaps the real DataArrayTextures onto those same nodes — the identical
@@ -21,14 +21,16 @@ const TLXMatPack = (function () {
     // matPlace* are NEVER disposed (nodes always have a complete texture);
     // matOwned* are the pack textures Assets handed over — freed on replace
     // or unload so a tier swap cannot leak a full pack (GLX parity).
+    // One layer per baked MAT slot (#13669), not per MAT id.
+    const SLOTS = 14;   // = Assets.MAT_SLOTS
     let matMaps = null;
     let matPlaceAlbedo = null, matPlaceNormal = null;
     let matOwnedAlbedo = null, matOwnedNormal = null;
     try {
       const grey = (v) => {
-        const d = new Uint8Array(17 * 4);
-        for (let i = 0; i < 17; i++) { d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = 255; }
-        const t = new THREE.DataArrayTexture(d, 1, 1, 17);
+        const d = new Uint8Array(SLOTS * 4);
+        for (let i = 0; i < SLOTS; i++) { d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = 255; }
+        const t = new THREE.DataArrayTexture(d, 1, 1, SLOTS);
         t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
         t.colorSpace = THREE.NoColorSpace;   // no-sRGB calibration invariant
         // SAMPLING STATE IS COMPILED IN. three r185's WGSLNodeBuilder
@@ -119,7 +121,7 @@ const TLXMatPack = (function () {
     return {
       maps: matMaps,   // the placeholders tsl-lit binds at factory time (null: the baked path compiles out)
       // Baked material arrays — the GLX.createTextureArray counterpart
-      // `images` is sparse, indexed by MAT id. three needs RAW pixels for a
+      // `images` is sparse, indexed by array slot (Assets.MAT_SLOT, #13669). three needs RAW pixels for a
       // DataArrayTexture, so each ImageBitmap is read back once through a
       // scratch WebGL2 context; GLX can hand the bitmap straight to
       // texSubImage3D, which is why this readback lives here and not in
@@ -139,10 +141,10 @@ const TLXMatPack = (function () {
       createTextureArray(size, images, layers) {
         if (!size || !images) return null;
         try {
-          const n = layers || 17;
+          const n = layers || SLOTS;
           const page = size * size * 4;
-          // #7885 m3: the page-thread byte decode (Assets) is one contiguous buffer with layer i at page i (packPix).
-          // Take it as the array's data rather than allocating and copying 17 pages (~4.4 MB a strip at 256 px).
+          // #7885 m3: the page-thread byte decode (Assets) is one contiguous buffer with slot i at page i (packPix).
+          // Take it as the array's data rather than allocating and copying every page (~4.4 MB a strip at 256 px).
           const pp = images.packPix;
           const packed = !!(pp && ArrayBuffer.isView(pp) && pp.BYTES_PER_ELEMENT === 1 && pp.length >= page * n &&
             images.every((img, i) => !img || (img.buffer === pp.buffer && img.byteOffset === pp.byteOffset + i * page && img.length >= page)));

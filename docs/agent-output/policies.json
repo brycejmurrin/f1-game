@@ -826,6 +826,11 @@
       "presentation": "shared-levels",
       "preserve": "Running versus terminal; gate-only/plan/PR receipts; exact SHA; child exits"
     },
+    "tools/ci/decisions-fold.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c4"
+    },
     "tools/ci/docs-fast-tests.mjs": {
       "action": "keep-native",
       "presentation": "native",

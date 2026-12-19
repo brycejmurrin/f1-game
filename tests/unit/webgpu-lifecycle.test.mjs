@@ -1936,7 +1936,7 @@ test("WGX LIT keeps high-severity GLX parity sites", () => {
   assert.match(CHUNKS_SOURCE, /crAA = max\(0\.075, 0\.015 \+ max\(fwWpos\.x, fwWpos\.z\) \* 0\.9\)/);
   // Baked MAT samples use footprint LOD — locked LOD 0 made distant tarmac bare.
   assert.match(CHUNKS_SOURCE, /fn matTexLod\(/);
-  assert.match(CHUNKS_SOURCE, /textureSampleLevel\(matAlbedoTex, matSamp, tuv, mid, matTexLod/);
+  assert.match(CHUNKS_SOURCE, /textureSampleLevel\(matAlbedoTex, matSamp, tuv, matTexSlot\(mid\), matTexLod/);
   // max(ddx,ddy) LOD is the grazing smear; GLX aniso needs a geometric mean.
   assert.match(CHUNKS_SOURCE, /log2\(sqrt\(sx \* sy\)\)/);
   assert.doesNotMatch(
@@ -1951,13 +1951,13 @@ test("WGX LIT keeps high-severity GLX parity sites", () => {
   // hoist was collapsed — WGSL allows non-uniform layer/UV expressions, only
   // the CALL must sit in uniform CF) keeps implicit LOD + anisotropy — GLX
   // texture() parity. Must sit BEFORE the front_facing branch (non-uniform).
-  const packSample = CHUNKS_SOURCE.indexOf("textureSample(matAlbedoTex, matSamp, uvSel, midClamp)");
+  const packSample = CHUNKS_SOURCE.indexOf("textureSample(matAlbedoTex, matSamp, uvSel, matTexSlot(midClamp))");
   const ffBranch = CHUNKS_SOURCE.indexOf("if (!ff && !isRoadDraw) { N = -N; }");
   assert.ok(packSample > 0 && ffBranch > packSample,
     "MAT pack textureSample must be hoisted before the front_facing branch");
   assert.match(CHUNKS_SOURCE, /albedo \* litPack\.rgb \* 2\.0/);
   // The normal-pack sample rides the same UV/layer selection (walls included).
-  const packNrmSample = CHUNKS_SOURCE.indexOf("textureSample(matNormalTex, matSamp, uvSel, midClamp)");
+  const packNrmSample = CHUNKS_SOURCE.indexOf("textureSample(matNormalTex, matSamp, uvSel, matTexSlot(midClamp))");
   assert.ok(packNrmSample > 0 && ffBranch > packNrmSample,
     "normal pack textureSample must be hoisted before the front_facing branch");
   assert.doesNotMatch(

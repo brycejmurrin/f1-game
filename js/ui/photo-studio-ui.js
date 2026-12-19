@@ -358,7 +358,7 @@ function create(G, deps) {
         attrs: { role: "tab", "data-group": g, "aria-controls": "ps-lt-panel-" + slug } });
       t.addEventListener("click", () => setLtTab(g));
       t.addEventListener("keydown", (e) => {
-        const next = Dom.rovingStep(e.key, i, groups.length);
+        const next = Dom.rovingStep(e, i, groups.length);
         if (next == null) return;
         e.preventDefault(); setLtTab(groups[next], true);
       });
@@ -627,6 +627,7 @@ function create(G, deps) {
   function guides() { root.dataset.aspect = st.aspect; root.dataset.grid = st.grid; }
   function camera() { return deps.freeCam || (typeof FreeCam !== "undefined" ? FreeCam : null); }
   function isGarage() { return st.source === "home" || st.source === "garage"; }
+  function trackName() { const d = G.track && G.track.def; return d && (d.name || d.id) || ""; }   // the built track has no name or id of its own
   function hasCar() { return st.open && !!releaseCar; }
   // Sliders moved since open(); an untouched one keeps the exact value, not its rounded copy (#6272).
   const placed = new Set();
@@ -759,7 +760,7 @@ function create(G, deps) {
     if (st.subject) SettingRow.paint(subjectRow, subjectValue());
     document.body.classList.add("photo-studio-open");
     showCamera(false);
-    E["ps-context"].textContent = PhotoStudio.text(st.metadata.title || (isGarage() ? "Your garage" : G.track && (G.track.name || G.track.id)) || "Race photo");
+    E["ps-context"].textContent = PhotoStudio.text(st.metadata.title || (isGarage() ? "Your garage" : trackName()) || "Race photo");
     E["ps-help"].textContent = isGarage() ? "Choose a shot or drag the scene to orbit. Guides stay out of the exported photo." : (coarse() ? "Left stick moves · right stick looks · ▲ ▼ set height. Guides and HUD stay out of the photo." : "WASD move · drag to look · R/F height · Shift boost. Guides and HUD stay out of the photo.");
     shots.replaceChildren();
     const list = isGarage() ? [["hero", "HERO"], ["front", "FRONT"], ["side", "SIDE"], ["rear", "REAR"], ["top", "TOP"]] : [["car", "CHASE"], ["wide", "WIDE"], ["detail", "DETAIL"], ["corner", "CORNER"], ["helmet", "HELMET"], ["cockpit", "COCKPIT"]];
@@ -931,7 +932,7 @@ function create(G, deps) {
     const soft = pending && document.getElementById("game-soft");
     return PhotoLibrary.captureCanvas(pixels, soft || G.canvas || G.$("game"));
   }
-  function options() { return { visor: visorOptions(isGarage(), povNow(), photoVisor), maxEdge: st.highRes ? 3840 : 2048, aspect: st.aspect, postcard: st.postcard, metadata: { title: st.metadata.title || G.track && G.track.name || "GARAGE", subtitle: st.metadata.subtitle || (isGarage() ? "PERSONAL PHOTO" : "RACE MOMENT") } }; }
+  function options() { return { visor: visorOptions(isGarage(), povNow(), photoVisor), maxEdge: st.highRes ? 3840 : 2048, aspect: st.aspect, postcard: st.postcard, metadata: { title: st.metadata.title || trackName() || "GARAGE", subtitle: st.metadata.subtitle || (isGarage() ? "PERSONAL PHOTO" : "RACE MOMENT") } }; }
   function recompose(announce = false, source = raw, opts = capturedOptions) {
     if (!source || !opts) return;
     const next = PhotoLibrary.compose(source, { ...opts, aspect: st.aspect, postcard: st.postcard });

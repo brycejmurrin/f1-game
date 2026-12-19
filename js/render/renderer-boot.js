@@ -5,6 +5,17 @@ const RendererBoot = (function () {
 // THE saved 2D renderer key (#11765): "webgl2" opts out | "webgpu" = WGX | "three" = TLX; unset = TLX.
 // gfx.js keeps a twin literal for its RendererBoot-less fallback (it evaluates first; render-small-dedupes pins both).
 const BACKEND_KEY = "apex26.gfxBackend";
+const DEFAULT_BACKEND = "three";
+let _unknownBackendWarned = false;
+function repairUnknownBackendPref(pref) {
+  if (pref == null || pref === "webgl2" || pref === "three" || pref === "webgpu") return pref == null ? null : pref;
+  try { localStorage.setItem(BACKEND_KEY, DEFAULT_BACKEND); } catch (_) { /* blocked storage */ }
+  if (!_unknownBackendWarned) {
+    _unknownBackendWarned = true;
+    try { Log.warn("gfx", "Invalid apex26.gfxBackend " + pref + " — using " + DEFAULT_BACKEND); } catch (_) { /* harness */ }
+  }
+  return DEFAULT_BACKEND;
+}
 // Warm the vendored three island once start() has committed to THREE, so TLX is not
 // waiting on a cold module fetch after the roster injects it. Idle-scheduled so the
 // ~735 KB modulepreload hints do not fight the last FULL scripts / title CSS for
@@ -57,12 +68,11 @@ function strikesFor(raw, backend) {
 function storedBackendPreference() {
   try {
     const pref = readBackendPref();
-    if (pref == null) return { pref: "three", unset: true };
+    if (pref == null) return { pref: DEFAULT_BACKEND, unset: true };
     if (pref === "webgl2" || pref === "three" || pref === "webgpu") return { pref, unset: false };
-    localStorage.setItem(BACKEND_KEY, "webgl2");
-    return { pref: "webgl2", unset: false };
+    return { pref: repairUnknownBackendPref(pref), unset: false };
   } catch (_) {
-    return { pref: "three", unset: true };
+    return { pref: DEFAULT_BACKEND, unset: true };
   }
 }
 function backendPreference() {
@@ -562,6 +572,6 @@ function readBackendPref() {
 }
 preloadLikelyBackend();
 kickEarlyAdapter();
-  return { create, guessBackend, readBackendPref, BACKEND_KEY };
+  return { create, guessBackend, readBackendPref, repairUnknownBackendPref, BACKEND_KEY, DEFAULT_BACKEND };
 })();
 Object.freeze(RendererBoot);
