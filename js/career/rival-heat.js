@@ -14,7 +14,7 @@ const RivalHeat = (function () {
   const DEFEND_MAX = 0.25; // defendPull magnitude ×1..1.25 at full heat
   const ATTACK_MAX = 0.2;  // otWant margin ×1..0.8 at full heat (attacks sooner)
 
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const clamp = M4.clamp;
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
   function rivalId(career) {
