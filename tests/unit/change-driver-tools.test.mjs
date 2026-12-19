@@ -16,6 +16,8 @@ import path from "node:path";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
 import { formatRunGroupHelp, parseRunGroupArgs, runGroup, USAGE, wantsRunGroupHelp } from "../../tools/ci/run-group.mjs";
 import { loadGroups } from "../../tools/gen/gen-test-groups.mjs";
+import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
+import { testsPinning } from "../../tools/ci/tooling-fast-select.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -149,7 +151,10 @@ test("verify-change --plan on a docs-only change selects no browser batches", ()
   const plan = JSON.parse(run(["tools/ci/verify-change.mjs", "--plan", "docs/TESTING.md"]).out);
   assert.equal(plan.fast.toolingFast, true, "docs integrity is a real test");
   assert.equal(plan.fast.toolingFastReason, "docs-only");
-  assert.equal(plan.fast.toolingFastFiles, 11, "docs-only edits run the shared docs set, tools/ci/docs-fast-tests.mjs (11 since #5461 added knowledge-retention, rulebook-guards, skill-descriptions and changelog-fragments; 7 before)");
+  // The shared docs set (tools/ci/docs-fast-tests.mjs) plus every test that names the edited file (x-test-selection
+  // F1: a test reading one doc runs when that doc changes), counted from the two sources, not the selector.
+  const expected = new Set([...DOCS_FAST_TEST_FILES, ...testsPinning("docs/TESTING.md")]);
+  assert.equal(plan.fast.toolingFastFiles, expected.size, "docs-only edits run the shared docs set plus the tests pinned to docs/TESTING.md");
   assert.ok(plan.fast.toolingFastEstimatedMs > 0, "the plan should expose a measured timing estimate");
   assert.ok(plan.fast.toolingFastCriticalPathMs > 0);
   assert.ok(plan.fast.toolingFastCriticalPathMs <= plan.fast.toolingFastEstimatedMs);
