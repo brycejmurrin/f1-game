@@ -18,6 +18,24 @@ cd "$ROOT" || exit 0
 mkdir -p artifacts/logs
 [ "${APEX_SKIP_SESSION_INSTALL:-}" = "1" ] && exit 0
 
+# A SUBAGENT'S COMPACTION (#13314): this hook has no matcher, so it also fires on `source: "compact"` inside a
+# subagent, whose parent already set the container up. Same predicate as session-ctx.mjs isSubagent (agent_id, else
+# a transcript under subagents/): one line, no install, environment, ladder or loadavg dump. Unparsable stdin is "no".
+payload=""
+[ -t 0 ] || payload=$(timeout 5 cat 2>/dev/null || true)
+if [ -n "$payload" ]; then
+  sub=$(printf '%s' "$payload" | python3 -c 'import json,re,sys
+try:
+  d = json.load(sys.stdin); a = d.get("agent_id")
+  s = d.get("source") == "compact" and ((isinstance(a, str) and a.strip() != "") or bool(re.search(r"[\\/]subagents[\\/]", str(d.get("transcript_path") or ""))))
+  print("yes" if s else "no")
+except Exception: print("no")' 2>/dev/null)
+  if [ "$sub" = yes ]; then
+    printf 'apex26 session-start: subagent compaction; setup skipped (the parent session owns it)\n'
+    exit 0
+  fi
+fi
+
 status=()
 DRY="${APEX_SESSION_START_DRY:-}"
 
@@ -124,8 +142,8 @@ fi
 dirty=$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo "?")
 status+=("branch $branch (ahead/behind deploy tip $ab, dirty $dirty)" "loadavg $load")
-# orchestrator: a TWIN of the github-mcp-guard.sh actions_run_trigger predicate (`orch = …`) minus agent_id (no
-# payload at SessionStart) and of session-ctx.mjs isOrchestrator (compact-resume, session-report, orch-restore);
+# orchestrator: a TWIN of the github-mcp-guard.sh actions_run_trigger predicate (`orch = …`) minus agent_id (a
+# subagent's compaction exits above) and of session-ctx.mjs isOrchestrator (compact-resume, session-report, orch-restore);
 # change all of them together:
 # APEX_ROLE=orchestrator in this process env, not as a child session unless APEX_ORCH_ENV has the env_ shape, and
 # neither key planted in a settings `env` (#5819). Anything unreadable prints "no" (#6458 item 2).

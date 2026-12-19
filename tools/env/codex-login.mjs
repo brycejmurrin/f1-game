@@ -9,7 +9,13 @@
  *   node tools/env/codex-login.mjs            # install CLI if missing, start device auth, print URL + code
  *   node tools/env/codex-login.mjs --force    # same, even when `codex login status` already says signed in
  *   node tools/env/codex-login.mjs --status   # `codex login status` (emails masked), its exit code
+ *   node tools/env/codex-login.mjs --restore  # write the saved sign-in (APEX_CODEX_AUTH_JSON_B64) to its home, then --status
  *   node tools/env/codex-login.mjs --deps     # ensure websockets>=15,<17 for tools/env/codex-cloud-history.py
+ *
+ * A cloud environment may hold a saved sign-in: base64 of auth.json in APEX_CODEX_AUTH_JSON_B64, its home
+ * APEX_CODEX_HOME (default ~/.codex-apex; vendor-doctor.mjs codexHome). Nothing else writes that file, so a fresh
+ * container read as signed out (2026-12-18). `--restore` and the default mode write it once (0600, never over an
+ * existing file: the CLI refreshes its tokens in place), and every `codex` call here runs with CODEX_HOME set to it.
  *
  * Default mode does nothing when `codex login status` already exits 0. Else it
  * starts `codex login --device-auth` detached (the CLI keeps polling until the
@@ -31,16 +37,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { codexHome } from "../ci/vendor-doctor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const LOG = path.join(ROOT, "artifacts/logs/codex-login.log");
 export const WEBSOCKETS_SPEC = "websockets>=15,<17";
 
-const USAGE = `usage: node tools/env/codex-login.mjs [--force] [--timeout=<s>] | --status | --deps
+const USAGE = `usage: node tools/env/codex-login.mjs [--force] [--timeout=<s>] | --status | --restore | --deps
   default   install @openai/codex if missing, start \`codex login --device-auth\` in the
             background (log: artifacts/logs/codex-login.log), print the URL and one-time code
   --force   start device auth even when already signed in
   --status  run \`codex login status\` (emails masked)
+  --restore write the saved sign-in (APEX_CODEX_AUTH_JSON_B64) to its home if absent, then --status
   --deps    ensure python ${WEBSOCKETS_SPEC} for tools/env/codex-cloud-history.py`;
 
 // eslint-disable-next-line no-control-regex
@@ -97,6 +105,7 @@ export function parseArgs(argv) {
   const opts = { mode: "login", force: false, timeout: 60 };
   for (const a of argv) {
     if (a === "--status") opts.mode = "status";
+    else if (a === "--restore") opts.mode = "restore";
     else if (a === "--deps") opts.mode = "deps";
     else if (a === "--force") opts.force = true;
     else if (a === "--help" || a === "-h") opts.mode = "help";
@@ -112,6 +121,28 @@ export function websocketsOk(version) {
   return Number.isInteger(major) && major >= 15 && major < 17;
 }
 
+/**
+ * Write the saved sign-in to `<home>/auth.json` when it is absent. Returns `{ ok, reason, home }` with a fixed
+ * reason (`restored`, `kept`, `no_saved_login`, `saved_login_not_json`); never the value. `io` is injected for tests.
+ */
+export function restoreSavedLogin(env = process.env, io = fs) {
+  const home = codexHome(env), b64 = env.APEX_CODEX_AUTH_JSON_B64;
+  if (!home || !b64) return { ok: false, reason: "no_saved_login", home: null };
+  const file = path.join(home, "auth.json");
+  if (io.existsSync(file)) return { ok: true, reason: "kept", home };
+  const text = Buffer.from(b64, "base64").toString("utf8");
+  try { JSON.parse(text); } catch { return { ok: false, reason: "saved_login_not_json", home }; }
+  io.mkdirSync(home, { recursive: true, mode: 0o700 });
+  io.writeFileSync(file, text, { mode: 0o600 });
+  return { ok: true, reason: "restored", home };
+}
+
+/** The env every `codex` child here runs with: CODEX_HOME names the saved home when the environment has one. */
+export function codexEnv(env = process.env) {
+  const home = codexHome(env);
+  return home ? { ...env, CODEX_HOME: home } : env;
+}
+
 const err = (msg) => process.stderr.write(`codex-login: ${msg}\n`);
 const has = (cmd) => spawnSync("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" }).status === 0;
 
@@ -125,10 +156,16 @@ function ensureCli() {
 
 function status() {
   if (!ensureCli()) return 1;
-  const r = spawnSync("codex", ["login", "status"], { encoding: "utf8" });
+  const r = spawnSync("codex", ["login", "status"], { encoding: "utf8", env: codexEnv() });
   const out = maskEmails(stripAnsi(`${r.stdout ?? ""}${r.stderr ?? ""}`)).trim();
   if (out) process.stdout.write(out + "\n");
   return r.status ?? 1;
+}
+
+function restore() {
+  const r = restoreSavedLogin();
+  err(`saved sign-in: ${r.reason}`);
+  return r.ok ? status() : 1;
 }
 
 function deps() {
@@ -146,13 +183,14 @@ function deps() {
 
 async function login(opts) {
   if (!ensureCli()) return 1;
-  if (!opts.force && spawnSync("codex", ["login", "status"], { stdio: "ignore" }).status === 0) {
+  if (!opts.force && restoreSavedLogin().reason === "restored") err("saved sign-in: restored");
+  if (!opts.force && spawnSync("codex", ["login", "status"], { stdio: "ignore", env: codexEnv() }).status === 0) {
     err("already signed in (codex login status exits 0); --force starts a new device auth");
     return 0;
   }
   fs.mkdirSync(path.dirname(LOG), { recursive: true });
   const fd = fs.openSync(LOG, "w", 0o600);
-  const child = spawn("codex", ["login", "--device-auth"], { detached: true, stdio: ["ignore", fd, fd] });
+  const child = spawn("codex", ["login", "--device-auth"], { detached: true, stdio: ["ignore", fd, fd], env: codexEnv() });
   fs.closeSync(fd);
   let exited = null;
   child.on("exit", (c) => { exited = c ?? 1; });
@@ -178,6 +216,7 @@ async function main() {
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { err(e.message); process.stderr.write(USAGE + "\n"); return 2; }
   if (opts.mode === "help") { process.stdout.write(USAGE + "\n"); return 0; }
   if (opts.mode === "status") return status();
+  if (opts.mode === "restore") return restore();
   if (opts.mode === "deps") return deps();
   return login(opts);
 }

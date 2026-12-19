@@ -6,6 +6,23 @@ Kind: how-to · Re-measure-by: 2027-03-01
 
 Asked by Bryce 2026-12-01 ~05:10Z: record the environment setup in the repo so later sessions know it exists.
 
+## Update 2026-12-18: account h-2026-12-12 (H and Full Access)
+
+Asked by Bryce 2026-12-18 ~20:30Z ("check out environment setup and make sure this account is properly setup",
+then "fix all"). Read from an orchestrator session in H; `tests/data/fleet-roles.json` `h-2026-12-12` matches
+`list_environments` (H orchestrator, Full Access worker).
+
+- **Cursor:** the legacy `CURSOR_API_KEY` answered 401 while `CURSOR_API_TOKEN_A` and `CURSOR_API_TOKEN_B` answered
+  200, and `vendor-doctor.mjs` probed only the legacy name, so it read "Cursor is broken". The doctor now probes
+  every bound Cursor key (`keys` in its row). On H, on Bryce's approval cards: `CURSOR_API_KEY` removed and
+  `APEX_CURSOR_ACCOUNT=a` set, so a `cursor-agents.mjs` call with no `--account` uses account A.
+- **Codex:** H holds a saved sign-in (`APEX_CODEX_AUTH_JSON_B64`), but nothing wrote it to its home, so every fresh
+  container read as signed out. `node tools/env/codex-login.mjs --restore` writes it (the default mode does too);
+  `codex-launch.mjs` and the doctor run `codex` with `CODEX_HOME` set to that home. H now sets
+  `APEX_CODEX_HOME=/root/.codex-apex`. The setup script cannot do the restore: it cannot read environment variables.
+- **Not changed:** Full Access is editable only from a session running in it; its repository list names
+  `brycejmurrin/f1-game` only.
+
 ## Update 2026-12-07: both accounts in one file
 
 The two tables below belong to two different Claude accounts, and each account's ids are "not found" on the

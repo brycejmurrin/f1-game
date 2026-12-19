@@ -3,7 +3,7 @@
  * One registry. Crowd, ERS and rivals register hooks. Crowd no longer
  * replaces GameAudio.startEngine or stopEngine. Start/stop hooks run after
  * the engine's own work; a throwing hook does not skip the next layer.
- * Idle order stays rivals, crowd, ers, and an unregistered layer still
+ * Idle order stays rivals, crowd, ers, kerb, and an unregistered layer still
  * falls through to its global idle().
  *
  * Run: node --test tests/unit/audio-register-layer.test.mjs
@@ -255,4 +255,68 @@ test("AudioHost: radio-voice takes the engine's one record through registerLayer
   assert.equal(bound[0][0], "radio-voice");
   assert.equal(bound[0][1], seen.GameAudioSignal, "the record the factories share");
   for (const k of ["context", "sfxBus", "ctxGen", "now", "lowTier"]) assert.equal(typeof bound[0][1][k], "function", k);
+});
+
+test("the engine idle reaches the kerb layer after rivals, crowd and ers (#13713)", () => {
+  const { A, calls, flush } = boot();
+  A.init();
+  A.registerLayer("kerb", { idle(on) { calls.idle.push("kerb:" + on); } });
+  A.startEngine();
+  calls.idle.length = 0;
+  A.stopEngine();
+  flush();
+  assert.deepEqual(calls.idle, ["rivals:true", "crowd:true", "ers:true", "kerb:true"]);
+});
+
+// KerbRumble on a fake context (#13713): the rattle loop, square mod and bias only reach the bus while a kerb sounds.
+function bootKerb() {
+  const mk = (kind) => {
+    const n = {
+      kind, output: null, connect(t) { n.output = t; return t; }, disconnect() { n.output = null; },
+      start() {}, stop() {}, gain: param(1), frequency: param(440), Q: param(1), offset: param(0),
+    };
+    return n;
+  };
+  const ctx = {
+    currentTime: 0, createGain: () => mk("gain"), createBiquadFilter: () => mk("biquad"),
+    createOscillator: () => mk("osc"), createBufferSource: () => mk("src"), createConstantSource: () => mk("const"),
+  };
+  const sb = {
+    Math, Object, Number,
+    GameAudioSignal: {
+      clamp01: (x) => Math.max(0, Math.min(1, +x || 0)),
+      aim(node, target) { const p = node && node.gain ? node.gain : node; if (p) p.value = target; },
+      audio: () => null,
+    },
+  };
+  const v = vm.createContext(sb);
+  vm.runInContext(read("js/audio/kerb-rumble.js"), v, { filename: absSrc("js/audio/kerb-rumble.js") });
+  const K = vm.runInContext("KerbRumble", v);
+  const bus = mk("bus");
+  const hook = K.attach(ctx, bus, { loopNoise: () => ({}), noise() {} });
+  return { K, ctx, bus, out: hook.gain };
+}
+
+test("KerbRumble: outGain joins the bus on kerb contact, leaves it once faded, and idle(on) unplugs it", () => {
+  const { K, ctx, bus, out } = bootKerb();
+  const frame = (dt, onKerb) => { ctx.currentTime += dt; K.update({ t: ctx.currentTime, dt, onKerb, speed01: 0.6, sfxOn: true }); };
+  assert.equal(out.output, bus, "attach wires outGain to the bus (the critical-bus routing)");
+  frame(0.02, false);
+  assert.equal(out.output, null, "the first off-kerb frame unplugs it");
+  frame(0.02, true);
+  assert.equal(out.output, bus, "kerb contact plugs it before the gain opens");
+  assert.equal(K.inspect().plugged, true);
+  K.idle(true);
+  assert.equal(out.output, null, "idle(true) disconnects outGain from the bus");
+  assert.equal(K.inspect().plugged, false);
+  K.idle(false);
+  assert.equal(out.output, bus, "idle(false) reconnects it");
+  frame(0.2, false);
+  assert.equal(out.output, bus, "the fade tail stays on the bus");
+  frame(0.4, false);
+  assert.equal(out.output, null, "0.5 s after the last contact it unplugs");
+  K.idle(true); K.idle(false);
+  assert.equal(out.output, null, "a wake does not plug a kerb layer that was off");
+  frame(0.02, true);
+  assert.equal(out.output, bus, "the next kerb plugs it again");
 });

@@ -64,6 +64,26 @@ var KerbRumble = (function () {
   let lastUpdateT = 0;
   let lastThumpHz = 0;
   let lastLevel = 0;
+  // Off the bus from the first quiet frame until a kerb contact, and again once faded (#13713):
+  // the rattle loop, square mod and bias otherwise render silence all race. `plugged` is
+  // the wanted state; idle(true) (engine.js idleLayers) owns the wire while idled.
+  const UNPLUG_AFTER = 0.5;   // 10 time constants of the 0.05 s fade
+  let plugged = false, idled = false, quietAt = 0;
+
+  function wire(on) {
+    if (!outGain || !bus) return;
+    try { if (on) outGain.connect(bus); else outGain.disconnect(); } catch (e) { /* torn down */ }
+  }
+  function plug(on) {
+    if (!!on === plugged) return;
+    plugged = !!on;
+    if (!idled) wire(plugged);
+  }
+  function idle(on) {
+    if (!outGain || !!on === idled) return;
+    idled = !!on;
+    if (plugged) wire(!idled);
+  }
 
   // update() runs every frame (engine.js setEngine): the aim opts and the layerGain
   // record are module consts, never per-call literals (#12602 R2). GameAudioSignal.aim
@@ -128,7 +148,7 @@ var KerbRumble = (function () {
       modBias.connect(outGain.gain);
       modBias.start();
     } else modBias = null;
-    rattleSrc.connect(rattleFilter).connect(outGain).connect(bus);
+    rattleSrc.connect(rattleFilter).connect(outGain).connect(bus);   // the first quiet update unplugs it: plug()
     modOsc.connect(modDepth);
     modDepth.connect(outGain.gain);
     modOsc.start();
@@ -139,6 +159,8 @@ var KerbRumble = (function () {
     lastUpdateT = 0;
     lastThumpHz = 0;
     lastLevel = 0;
+    plugged = true; idled = false;
+    quietAt = 0;
     return {
       src: rattleSrc, filter: rattleFilter, gain: outGain,
     };
@@ -154,6 +176,8 @@ var KerbRumble = (function () {
     const dead = [rattleFilter, outGain, modDepth, modBias];
     rattleSrc = rattleFilter = outGain = modOsc = modDepth = modBias = null;
     ctx = bus = loopNoiseFn = noiseFn = null;
+    plugged = idled = false;
+    quietAt = 0;
     wasOnKerb = false;
     holdRemain = 0;
     lastSpeed01 = 0;
@@ -192,6 +216,8 @@ var KerbRumble = (function () {
       lastSpeed01 = speed01;
     } else holdRemain = Math.max(0, holdRemain - dt);
     const kerbActive = sfxOn && (onKerb || holdRemain > 0);
+    if (kerbActive) { plug(true); quietAt = t + UNPLUG_AFTER; }
+    else if (plugged && t >= quietAt) plug(false);
     const speedForLayer = onKerb ? speed01 : (kerbActive ? lastSpeed01 : 0);
     // Allow a louder low-speed rumble without exceeding the full-speed modulation budget.
     layerArg.onKerb = kerbActive; layerArg.speed01 = speedForLayer; layerArg.sfxOn = sfxOn;
@@ -230,13 +256,14 @@ var KerbRumble = (function () {
       thumpRate: +lastThumpHz.toFixed(3),
       brightnessHz: rattleFilter ? Math.round(rattleFilter.frequency._apexHz ?? rattleFilter.frequency.value) : 0,
       kerbLive: wasOnKerb,
+      plugged: plugged && !idled,
       gainPeakBudget: KERB_GAIN_PEAK,
       contactReferencePeak: CONTACT_NOISE_PEAK,
     };
   }
 
   const api = {
-    attach, detach, silence, update, inspect, live,
+    attach, detach, silence, update, inspect, live, idle,
     _test: Object.freeze({ CONTACT_NOISE_PEAK, thumpRateFromSpeed01, outputLevel, kerbSummedPeakLevel }),
   };
   return api;
