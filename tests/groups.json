@@ -1261,6 +1261,8 @@
     "tests/unit/orch-launch.test.mjs",
     "// #8019 D1/D2: orch-restore rebuilds scratch/orch from #1780/#7148 (offline fixture), lint --routine, playbook size; < 1 s.",
     "tests/unit/orch-restore.test.mjs",
+    "// #13328: tools/ci/orch-successor.mjs builds the /new-orch successor prompt from the Board block (offline fixture); < 0.1 s.",
+    "tests/unit/orch-successor.test.mjs",
     "tests/unit/ot-ahead-scan-gate.test.mjs",
     "tests/unit/output-level-mcp.test.mjs",
     "tests/unit/output-surface.test.mjs",
