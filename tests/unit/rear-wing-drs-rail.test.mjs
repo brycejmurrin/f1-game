@@ -166,3 +166,34 @@ test("outwash_max rearAssembly rail verts stay under the closed flap skin", () =
   assert.ok(maxY < minFlapBot - CLEAR,
     `rail mesh maxY ${maxY.toFixed(3)} is not under closed flap bot ${minFlapBot.toFixed(3)} (Δ ${((minFlapBot - maxY) * 1000).toFixed(1)} mm)`);
 });
+
+// The pod test above re-types car-body-geom's anchors (podFloor = crownY + 0.022), so a revert of the pod half of #3413
+// (`flapTop = crownY`) left it green. Mesh witness, like the rail's: the baked pod is a loft between two end sections
+// (|x| <= 0.08, above crownY - 0.03); its belly line between them must clear the closed flap skin wherever they overlap.
+test("the baked DRS pod's belly sits above the closed top rear flap skin (#3413 mesh witness)", () => {
+  for (const id of DRS_AEROS) {
+    const { tiers, top, style } = recipe(id);
+    if ((style.rwPlanes | 0) === 1) continue;
+    const crownY = top.te[1], pts = chord(top);
+    const mesh = Car3D.build([1, 0.55, 0.1], [0.1, 0.1, 0.1], { livery: {}, num: 4, parts: tiers, teamId: "mclaren", measure: true });
+    const ends = new Map();   // section z -> lowest pod vert
+    for (let i = 0; i < mesh.pos.length; i += 3) {
+      const x = mesh.pos[i], y = mesh.pos[i + 1], z = mesh.pos[i + 2];
+      if (Math.abs(x) > 0.1 || z < -2.625 || z > -2.395 || y < crownY - 0.03 || y > crownY + 0.2) continue;
+      const k = z.toFixed(2);
+      ends.set(k, Math.min(ends.has(k) ? ends.get(k) : Infinity, y));
+    }
+    const secs = [...ends].map(([z, y]) => ({ z: +z, y })).sort((a, b) => b.z - a.z);
+    assert.ok(secs.length >= 2 && secs[0].z >= -2.41 && secs.at(-1).z <= -2.48, `${id}: pod sections ${JSON.stringify(secs)}`);
+    const a = secs[0], b = secs.at(-1);
+    let worst = Infinity, n = 0;
+    for (let i = 0; i <= 40; i++) {
+      const z = a.z + (b.z - a.z) * (i / 40), fy = yAt(pts, z);
+      if (fy == null) continue;
+      n++;
+      worst = Math.min(worst, a.y + (b.y - a.y) * (i / 40) - (fy + top.thick / 2));
+    }
+    assert.ok(n >= 10, `${id}: the pod and the flap overlap in z`);
+    assert.ok(worst >= CLEAR, `${id}: the pod belly is ${(worst * 1000).toFixed(1)} mm above closed ${top.id} (want ≥ ${CLEAR * 1000} mm)`);
+  }
+});

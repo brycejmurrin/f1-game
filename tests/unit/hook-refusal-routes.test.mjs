@@ -35,11 +35,10 @@ test("vendors.md §Hook refusals: every shape is pinned to text its hook source 
   assert.equal(new Set(table.map((r) => r.shape)).size, table.length, "one row per shape");
 });
 
-// The anchor half is a guard-path edit (D-084): it skips with that reason until the patch lands, then holds.
+// The anchor half was a guard-path edit (D-084, PR #13438); it has landed, so a hook that loses it is a red, not a skip.
 const ANCHOR = "vendors.md §Hook refusals";
-for (const hook of [".claude/hooks/bash-guard.py", ".cursor/hooks/stop-gate.py"]) {
-  test(`${hook} names the route table in its refusal`, (t) => {
-    if (!read(hook).includes(ANCHOR)) { t.skip(`awaiting GUARD-PATCH: ${hook} anchor (R10 E6, PR #13438)`); return; }
-    assert.ok(rows().some((r) => r.hook === hook), `${hook} points at the table, so the table has a row for it`);
-  });
-}
+const ANCHORED = [".claude/hooks/bash-guard.py", ".cursor/hooks/stop-gate.py"];
+test("bash-guard and the Cursor stop-gate name the route table in their refusals", () => {
+  assert.deepEqual(ANCHORED.filter((hook) => !read(hook).includes(ANCHOR)), [], `these hooks no longer name "${ANCHOR}" in their refusal (R10 E6)`);
+  assert.deepEqual(ANCHORED.filter((hook) => !rows().some((r) => r.hook === hook)), [], "a hook that points at the table has a row in it");
+});

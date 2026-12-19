@@ -8,7 +8,7 @@ description: "Use when open-pr, gh-body, ready-gate, ship-pr, or a stop-gate nag
 ## PR body (Cursor)
 
 Line 1 (above `## Goal`): `SKILLS: load skill steward before the first edit.`  
-Line 2: `OWNED: <comma paths> (green: <unit test basenames you ran>)`.  
+Line 2: `OWNED: <comma paths>, tests/unit/<x>.test.mjs` — full test paths, no `(green: …)` parenthetical (stop-gate drops it and nags "no tests/unit file").  
 Write the full body to an absolute file; PATCH with `gh api … -F body=@/abs/path` or `node tools/ci/gh-body.mjs` / `gh-post.mjs` — never a write loop.
 
 ## Commands (copy; do not read --help in session)

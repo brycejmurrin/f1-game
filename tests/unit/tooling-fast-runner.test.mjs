@@ -795,6 +795,24 @@ test("docs-only mode runs the shared docs list, knowledge-retention included, on
   // ("a 41 KB note is refused", and the hook's own file count equals the list's length), not by a pin on its text.
 });
 
+// x-test-selection F1: the list holds the tests that read ALL prose; a test that reads one doc (AGENTS.md rule text,
+// docs/PHYSICS.md's channel table, docs/TESTING.md) is found by its pin or its quoted path, so a prose PR runs it.
+test("docs-only mode adds every floor or topical test that names the edited prose file", () => {
+  for (const [doc, readers] of [
+    ["AGENTS.md", ["tests/unit/ci-pages-train.test.mjs", "tests/unit/queue-depth.test.mjs", "tests/unit/bash-guard-hardening.test.mjs"]],
+    ["docs/PHYSICS.md", ["tests/unit/curvature-channels.test.mjs"]],
+    ["docs/TESTING.md", ["tests/unit/test-groups.test.mjs"]],
+    ["docs/GFX-CONTRACT.md", ["tests/unit/gfx-backend-canary.test.mjs"]],
+  ]) {
+    const sel = selectToolingFastChanged([doc]);
+    assert.equal(sel.reason, "docs-only", doc);
+    assert.deepEqual([...DOCS_FAST_TEST_FILES, ...readers].filter((t) => !sel.files.includes(t)), [], `${doc}: tests not selected`);
+  }
+  const all = ["tests/unit/" + "a.test.mjs", "tests/unit/docs-integrity.test.mjs", "tests/unit/" + "b.test.mjs"];
+  const pinned = selectToolingFastChanged(["docs/" + "X.md"], { allFiles: all, pinIndex: new Map([["docs/" + "X.md", new Set(["tests/unit/" + "b.test.mjs"])]]) });
+  assert.deepEqual(pinned.files, ["tests/unit/docs-integrity.test.mjs", "tests/unit/" + "b.test.mjs"], "the pin adds b, not a");
+});
+
 test("--changed selector: one case per branch (empty, docs-only, tracked, unmatched, no-pin-match, matched)", () => {
   const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
   const all = ["tests/unit/" + "a.test.mjs", "tests/unit/docs-integrity.test.mjs", "tests/unit/" + "b.test.mjs"];

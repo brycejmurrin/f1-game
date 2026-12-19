@@ -55,7 +55,7 @@ parkland, woods and most spectator banking share that outside. Infield
 - The Craner drop must read as a genuine fall in the terrain, not a flat curve.
 - Mature broadleaf parkland trees, well spaced, not forest.
 - Buildings are small and low — this is not a Grand Prix facility (except the Hollywood stand, which is the one large permanent structure).
-- Frame debt: `startFrac` 0.9072 with residual `_sceneryShift` ≈ 0.10. Pit/S-F rows use `sl()`; corner landmarks stay in the authored frame. Do not edit `startFrac` / `sceneryStartFrac` without a full probe.
+- Frame debt: `startFrac` ≠ `sceneryStartFrac` (read both in the def) leaves a residual `_sceneryShift`. Pit/S-F rows use `sl()`; corner landmarks stay in the authored frame. Do not edit `startFrac` / `sceneryStartFrac` without a full probe.
 
 ## 7. Sourced vs uncertain
 

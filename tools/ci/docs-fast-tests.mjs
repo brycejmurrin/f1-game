@@ -7,6 +7,8 @@
 // docs-integrity alone and tooling-fast ran seven files without knowledge-retention, so a 43 KB note reached the
 // deploy tip and turned test:guards red there. A file belongs here when a prose-only edit (a `.md` anywhere, a
 // docs/ image) can turn it red: it reads markdown, a skill or agent card, docs/notes or a changelog fragment.
+// tooling-fast's docs-only mode also adds every test that names an edited prose file (its pin or quoted path), so a
+// test reading ONE doc needs no row here (x-test-selection F1); the pre-commit hook runs this list alone.
 //
 //   node tools/ci/docs-fast-tests.mjs   # space-separated paths, for the hook's `node --test`
 export const DOCS_FAST_TEST_FILES = Object.freeze([

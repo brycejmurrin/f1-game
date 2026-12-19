@@ -7,7 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
 import {
-  scopeOf, actFor, planRows, newestMark, syncMatrix, syncOutcome, conflictPaths, checkSynced, commentBody,
+  scopeOf, actFor, planRows, newestMark, issueComments, syncMatrix, syncOutcome, conflictPaths, checkSynced, commentBody,
   summaryLine, parseArgs, resolvePlanPath, LABEL, MARK, AUTO_SYNC_NAME, MAX_SYNCS, MAX_SYNC_COMMITS,
 } from "../../tools/ci/auto-sync.mjs";
 
@@ -79,6 +79,24 @@ test("planRows: land PRs only, sweep verdicts joined by PR, comments read only f
   assert.deepEqual(rows.map((r) => [r.pr, r.act]), [[7, "sync"], [9, "clear"], [10, "skip"]]);
   assert.equal(reads, 1);
   assert.equal(planRows({ pulls: [pull()], sweep: [], now: NOW })[0].act, "unknown");
+});
+
+// tools-ci-01 F5: page 1 of issue comments is the OLDEST 100, so a long PR's newest hand-back marker is on a later page.
+test("issueComments pages until a short page; an unreadable list reads as unknown, never as no marker", () => {
+  const filler = Array.from({ length: 100 }, (_, i) => ({ body: `log ${i}`, created_at: "2026-12-17T01:00:00Z" }));
+  const pages = { "issues/7/comments?per_page=100&page=1": filler, "issues/7/comments?per_page=100&page=2": [{ body: MARK(H), created_at: "2026-12-17T03:00:00Z" }] };
+  const seen = [];
+  const request = (p) => (seen.push(p), p in pages ? { json: pages[p] } : { error: `HTTP 404 ${p}` });
+  const list = issueComments(7, request);
+  assert.equal(list.length, 101);
+  assert.deepEqual(seen, Object.keys(pages));
+  assert.equal(newestMark(list), H, "the page-2 marker is seen");
+  const labelled = pull({ labels: [{ name: "land" }, { name: LABEL }] });
+  const sweep = [{ ok: true, pr: 7, verdict: "conflict", why: "merge-tree" }];
+  assert.equal(planRows({ pulls: [labelled], sweep, now: NOW, comments: (n) => issueComments(n, request) })[0].act, "handed");
+  assert.equal(issueComments(7, () => ({ error: "HTTP 502" })), null);
+  const row = planRows({ pulls: [labelled], sweep, now: NOW, comments: () => null })[0];
+  assert.equal(row.act, "unknown", "an unreadable comment list must not re-sync and re-post");
 });
 
 test("syncMatrix: sync rows only, capped", () => {

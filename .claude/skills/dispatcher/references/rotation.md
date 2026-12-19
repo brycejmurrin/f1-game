@@ -12,7 +12,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
 - **The window is 300k.** `.claude/settings.json` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` for every session in
   the repo, so autocompact fires near 224–257k (`get_session` prints the threshold). A threshold above that never
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
-  turn's context (~100k for an orchestrator) plus N. With #11904 (PROTECTED, awaiting Bryce's tap) it clamps that sum
+  turn's context (~100k for an orchestrator) plus N. It (#11904) clamps that sum
   to 20k under the autocompact point (204k on this window), so a cap always fires before autocompact.
 - **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the
   newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a

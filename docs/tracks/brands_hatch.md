@@ -19,13 +19,12 @@ The bowl is everything. Paddock Hill drops hard off the start line, the track cl
 ## 4. Landmarks & surroundings by lap position
 
 The GP loop runs clockwise, so the infield (pits, paddock, Kentagon) is the
-`+1` side and the public banks are mostly `-1`. Turn fractions from the def:
-`0.0143` Paddock Hill, `0.0762` Druids, `0.1903` Graham Hill, `0.3782` Surtees,
-`0.4612`/`0.4748` Hawthorns, `0.5323` Westfield, `0.6362` Dingle Dell,
-`0.8323`/`0.8448` Sheene/Stirlings, `0.9137` Clark Curve.
+`+1` side and the public banks are mostly `-1`. Corners in lap order: Paddock
+Hill, Druids, Graham Hill, Surtees, Hawthorns, Westfield, Dingle Dell,
+Sheene/Stirlings, Clark Curve (fractions: `turns` in the def).
 
-**Frame debt:** `startFrac` 0.1226 with `sceneryStartFrac: 0` leaves residual
-`_sceneryShift` ≈ 0.836. Brabham / pit / stand / Kentagon props use `sl()` so
+**Frame debt:** `startFrac` ≠ `sceneryStartFrac` (read both in the def) leaves a
+residual `_sceneryShift`. Brabham / pit / stand / Kentagon props use `sl()` so
 they travel with the line; bowl banking stays in the authoring frame. Probe
 before moving any `K()`.
 

@@ -84,7 +84,7 @@ test("main --apply: reads the Board since 24 h, posts once, then skips the ident
   const run = () => main(["--apply"], { env, gh, now: () => NOW, scanFn: () => scanResult, log: () => {} });
   assert.equal(run(), 0);
   assert.equal(posted.length, 1);
-  assert.equal(calls[0], "api repos/o/r/issues/1780/comments?since=2026-12-17T07:23:00.000Z&per_page=100", "reads only the last 24 h");
+  assert.equal(calls[0], "api repos/o/r/issues/1780/comments?since=2026-12-17T07:23:00.000Z&per_page=100&page=1", "reads only the last 24 h");
   assert.equal(run(), 0);
   assert.equal(posted.length, 1, "the second run skips");
   assert.equal(main(["--apply"], { env, gh, now: () => NOW, scanFn: () => ({}), log: () => {} }), 0);
@@ -93,6 +93,23 @@ test("main --apply: reads the Board since 24 h, posts once, then skips the ident
   const failing = () => { throw new Error("HTTP 502"); };
   assert.equal(main(["--apply"], { env, gh: failing, now: () => NOW, scanFn: () => scanResult, log: () => {} }), 1, "a failed read is red");
   assert.equal(main([], { env: {}, gh: failing, now: () => NOW, scanFn: () => scanResult, log: () => {} }), 0, "dry run: no gh call");
+});
+
+// tools-gen-docs-01 F7: comments come oldest-first, so on a busy Board the bot's earlier post sits on page 2+.
+test("main --apply pages the Board comments until a short page: a duplicate on page 2 still skips", () => {
+  const body = renderBody(dueList(scanResult, TODAY), { today: TODAY });
+  const chatter = Array.from({ length: 100 }, (_, i) => ({ user: { login: "someone" }, created_at: new Date(NOW - 7200_000).toISOString(), body: `c${i}` }));
+  const page2 = [{ user: { login: POST_AUTHOR }, created_at: new Date(NOW - 3600_000).toISOString(), body, html_url: "u" }];
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args.join(" "));
+    if (args.includes("POST")) return "{}";
+    const page = Number(/&page=(\d+)$/.exec(args.at(-1))?.[1]);
+    return JSON.stringify(page === 1 ? chatter : page === 2 ? page2 : []);
+  };
+  const env = { GITHUB_REPOSITORY: "o/r", BOARD_ISSUE: "1780" };
+  assert.equal(main(["--apply"], { env, gh, now: () => NOW, scanFn: () => scanResult, log: () => {} }), 0);
+  assert.deepEqual(calls, [1, 2].map((n) => `api repos/o/r/issues/1780/comments?since=2026-12-17T07:23:00.000Z&per_page=100&page=${n}`), "two reads, no POST");
 });
 
 test("knowledge-gc.yml expiry-alert: nightly on the deploy branch, independent of the gc PR, posts with issues: write", () => {

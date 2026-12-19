@@ -77,3 +77,23 @@ test("a null shader or program allocation releases the failed GLX batch", () => 
     }
   }
 });
+
+// tests-infra-01 F1: glx-mock once minted `1 << (n % 30)`, so after 30 names TEXTURE_2D == R8, LINEAR == RGBA16F,
+// UNSIGNED_INT == UNPACK_FLIP_Y_WEBGL, and GLX's own `x === gl.UNSIGNED_INT` branches and every enum-keyed call filter
+// could not tell two enums apart. Every enum is now its real WebGL2 value, or a unique one past the GL range.
+test("the mock's GL enums are the real WebGL2 values and never alias after a boot and a frame", () => {
+  const h = bootGlx();
+  h.GLX.begin(h.frame());
+  const { gl, enums } = h;
+  assert.deepEqual([gl.TEXTURE_2D, gl.R8, gl.LINEAR, gl.RGBA16F, gl.UNSIGNED_INT, gl.UNPACK_FLIP_Y_WEBGL, gl.HALF_FLOAT],
+    [0x0DE1, 0x8229, 0x2601, 0x881A, 0x1405, 0x9240, 0x140B]);
+  assert.deepEqual([gl.COLOR_BUFFER_BIT, gl.DEPTH_BUFFER_BIT, gl.STENCIL_BUFFER_BIT], [0x4000, 0x100, 0x400], "the bits GLX ORs into clear()");
+  // A real WebGL2 context shares a value only between these names (0 and 1 are reused by the spec itself).
+  const SPEC_SHARED = new Set(["NONE", "ZERO", "POINTS", "NO_ERROR", "FALSE", "ONE", "LINES", "TRUE"]);
+  const names = Object.keys(enums).filter((k) => !SPEC_SHARED.has(k));
+  assert.ok(names.length > 60, `a boot and a frame mint ${names.length} enums`);
+  const byVal = new Map();
+  for (const k of names) byVal.set(enums[k], [...(byVal.get(enums[k]) || []), k]);
+  assert.deepEqual([...byVal.values()].filter((a) => a.length > 1), [], "no two GL enums share a value");
+  assert.notEqual(gl.SOME_ENUM_THE_TABLE_LACKS, gl.ANOTHER_ENUM_THE_TABLE_LACKS, "a name outside the table still mints a unique value");
+});

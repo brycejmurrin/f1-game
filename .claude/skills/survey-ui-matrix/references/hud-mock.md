@@ -10,8 +10,7 @@ hudbuttons, hudmanual, then `--diff`);
 use the hud-survey reference (SKILL.md §References) when the 3D frame behind matters (occlusion).
 
 ```sh
-node tools/shot/hud-mock.mjs --devices bryce-852x393                     # FIRST: Bryce's iPhone 15 window, 5 cams x shipped/all-on
-node tools/shot/hud-mock.mjs                                              # default: the generic 844x390 phone, NOT his
+node tools/shot/hud-mock.mjs                                              # FIRST: default = Bryce's iPhone 15 window (bryce-852x393), 5 cams x shipped/all-on
 node tools/shot/hud-mock.mjs --devices phone-se-667x375,phone-max-932x430 --cams cockpit,chase --hud-scale 70,200
 node tools/shot/hud-mock.mjs --matrix scratch/cells.json                  # hud-survey cell schema
 ```

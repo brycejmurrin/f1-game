@@ -77,21 +77,21 @@ frozen frame (DOM menus stay usable; RENDERER re-pick is the way out):
 - visible otherwise -> writes `envProbeOff` + `perChunkOff`, `_wgxEscalate`
   : rung < 2 reloads one rung up, but ONLY if `gfxWgxLevel` reads back
   (blocked storage falls through); rung 2 / unpersistable -> `_markGlxBound`,
-  `sessionStorage gfxClaimFail`, reload into GLX. Skip unarmable (blocked
-  sessionStorage) -> no reload, `_lost` stays: freeze by design, the boot
-  canary `gfxBackendProbe` is re-armed for the next cold start.
+  `sessionStorage gfxClaimFail`, reload into GLX (`_surrenderTab`). Blocked
+  sessionStorage -> arms the boot canary in localStorage and still reloads into
+  GLX (#9038); only with BOTH stores blocked: no reload, `_lost` stays.
 - hidden -> `_lost`, reload deferred to the next `visibilitychange`, rung kept.
 - Not device.lost: `GPU_ERR_ESCALATE_CAP` uncaptured GPU errors over `GPU_ERR_ESCALATE_FRAMES`
   frames also call `_wgxEscalate`; `_jsStrike` (begin/present throw) drops the
-  frame until `JS_STRIKE_CAP`, then GLX skip (no skip armable -> re-arms
-  the canary, no reload, frozen until next boot).
+  frame until `JS_STRIKE_CAP`, then the same `_surrenderTab` exit to GLX (frozen only with both
+  stores blocked).
 
 Constants: `HEAL_SESSIONS`, `JS_STRIKE_CAP`, `GPU_ERR_ESCALATE_*`, all in
 `wgx.js` only (read the values there). Pinned by `tests/unit/webgpu-lifecycle.test.mjs` ("device.lost
 climbs the ladder", "...climbs to minimal", "minimal rung: ... exits to GLX",
 "a JS throw in begin() strikes out...", "a minimal loss with blocked
-sessionStorage re-arms the boot canary instead of freezing", "clean sessions
-heal the ladder") and, as source-text only, `gfx-backend-canary.test.mjs` (a comment pointing back at the lifecycle tests; no constant is asserted). A visible-loss freeze that is NOT
-blocked storage is a real bug: run the lifecycle test first.
+sessionStorage arms the boot canary and reloads into WebGL2 (#9038)", "clean sessions
+heal the ladder") and, as source-text only, `gfx-backend-canary.test.mjs` (a comment pointing back at the lifecycle tests; no constant is asserted). A visible-loss freeze with either
+store writable is a real bug: run the lifecycle test first.
 Verdict to record: which branch ran (read `apex26.gfxWgxFail`, `gfxWgxLevel`,
 sessionStorage `gfxClaimFail`, `gfxBackendProbe`) and whether reload fired.

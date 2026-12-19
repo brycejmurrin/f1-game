@@ -1,8 +1,7 @@
 # WebGPU (WGX) screenshot gallery
 
-Committed captures from `node tools/gfx/wgx-shot.mjs --gallery --lite` (or
-`npm run wgx:gallery`) on the software WebGPU compositor path
-WebGPU compositor path (`apex26.gfxWgxAllowSoftware=1`). Every frame:
+A 2026-08 snapshot from `node tools/gfx/wgx-shot.mjs --gallery --lite` on the
+software WebGPU compositor path (`apex26.gfxWgxAllowSoftware=1`). Every frame:
 `backend: webgpu`, `gpuErrors: 0`.
 
 | File | Track | Camera |
@@ -16,4 +15,5 @@ WebGPU compositor path (`apex26.gfxWgxAllowSoftware=1`). Every frame:
 | `bahrain.png` | Bahrain | orbit |
 
 Manifest: [`../wgx-gallery-manifest.json`](../wgx-gallery-manifest.json).
-Regenerate: `npm run wgx:gallery` or `node tools/gfx/wgx-shot.mjs --gallery --lite`.
+A rerun (`npm run wgx:gallery`) writes new PNGs to `artifacts/tmp/wgx-gallery/<stamp>/` (gitignored) and
+rewrites only the manifest; these files are not refreshed.

@@ -1,6 +1,6 @@
 # Korea International Circuit — Visual Design Brief
 
-**Setting:** DAY, modern theme (reclaimed tidal flats). 5.615 km, 18 turns,
+**Setting:** DAY, green theme (reclaimed tidal flats). 5.615 km, 18 turns,
 anti-clockwise. Tilke; Yeongam, South Jeolla, near Mokpo. Capacity 135,000.
 Korean Grand Prix 2010–2013; pit exit lengthened around T1 for 2013
 ([Wikipedia](https://en.wikipedia.org/wiki/Korea_International_Circuit)).

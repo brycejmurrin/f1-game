@@ -33,6 +33,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { handoffLease, ownerLiveness } from "./lib/lease.mjs";
+import { getAll } from "./lib/gh-rows.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const LABEL = "needs-sync";
@@ -85,8 +86,8 @@ export function actFor({ verdict = null, ok = true, error = "" } = {}, { inScope
 }
 
 /** The plan rows from the open pulls and a needs-sync sweep. `comments(n)` → the PR's issue comments (read only for a
- *  labelled PR). Pure given its inputs. */
-export function planRows({ pulls = [], sweep = [], trainCarIds = new Set(), comments = () => [], now = Date.now() }) {
+ *  labelled PR; null when unreadable, which makes the row `unknown`). Pure given its inputs. */
+export function planRows({ pulls = [], sweep = [], trainCarIds = new Set(), comments = (_n) => [], now = Date.now() }) {
   const byPr = new Map(sweep.map((v) => [v.pr, v]));
   const rows = [];
   for (const p of pulls) {
@@ -95,8 +96,9 @@ export function planRows({ pulls = [], sweep = [], trainCarIds = new Set(), comm
     const v = byPr.get(p.number) || { ok: false, error: "not in the sweep" };
     const labelled = names(p.labels).includes(LABEL);
     const head = String(p.head?.sha || "").toLowerCase();
-    const handedAt = labelled && s.ok ? newestMark(comments(p.number)) : null;
-    const a = actFor(v, { inScope: s.ok, why: s.why, labelled, head, handedAt });
+    const list = labelled && s.ok ? comments(p.number) : [];
+    const handedAt = list ? newestMark(list) : null;
+    const a = list ? actFor(v, { inScope: s.ok, why: s.why, labelled, head, handedAt }) : { act: "unknown", why: "its comments were unreadable: the hand-back marker is unknown" };
     rows.push({ pr: p.number, branch: p.head?.ref || "", head, verdict: v.ok ? v.verdict : "unknown", vwhy: v.ok ? v.why : v.error, labelled, ...a });
   }
   return rows.sort((a, b) => a.pr - b.pr);
@@ -189,9 +191,9 @@ function openPulls() {
   }
   throw new Error("more than 5 pages of open PRs");
 }
-const issueComments = (n) => {
-  const r = api(`issues/${n}/comments?per_page=100`);
-  return r.error ? [] : r.json;
+/** Every issue comment of PR n, page by page (page 1 is the OLDEST 100: tools-ci-01 F5); null when unreadable. */
+export const issueComments = (n, request = api) => {
+  try { return getAll(request, `issues/${n}/comments`); } catch { return null; }
 };
 
 async function cmdPlan(flags) {

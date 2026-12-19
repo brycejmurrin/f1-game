@@ -1,6 +1,6 @@
 # Circuit de Barcelona-Catalunya — Visual Design Brief
 
-**Setting:** DAY, modern theme (dry Catalan hillside at Montmeló). ~4.657 km, 14 turns (no chicane since 2023), clockwise.
+**Setting:** DAY, green theme (dry Catalan hillside at Montmeló). ~4.657 km, 14 turns (no chicane since 2023), clockwise.
 
 ## 1. Setting
 Cut into open farmland hillside ~25 km north of Barcelona (Montmeló). Long clean sightlines, enormous run-off, sparse planting, and a low white pit terrace whose horizontal louvred facade reads as Mediterranean from a hundred metres away. The outfield is dry terraced farmland cut into pale rock, not woodland. Far hills close the horizon as **generic hazy ridges** — a named Montseny massif backdrop is **UNCERTAIN** (repo brief vs conflicting notes); do not label it.

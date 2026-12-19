@@ -10,33 +10,16 @@ Load from traps.md when debugging this class of failure.
 ## Measured cost: never render in the MCP browser while Playwright is running
 
 A live game page in the MCP browser holds ~20% CPU (survey-ui-matrix measured
-21.7%). On this 4-core box that is enough to starve a concurrently-running
-Playwright render and produce **false failures**, not just timeouts. Measured
-2026-08-12: rendering one Portimão frame here while `test:gfx` ran turned two
-passing specs red — a 120 s timeout AND an assertion miss (`dynamic player shadow`
-read a stale-frame transform, delta 694 vs `< 5`). Both passed clean solo. So:
+21.7%). On this 4-core box that starved concurrent Playwright renders into
+**false failures** (measured 2026-08-12/13: a timeout and a stale-frame assertion,
+both clean solo). Agents no longer run browser groups locally (AGENTS.md rule 5;
+`test-bg.mjs` keeps only a Bryce-attended single `--spec`, verdict `= bg exit N`). So:
 
-- **Check `node tools/ci/test-bg.mjs --status` before you render here.** If a group
-  is running, wait for its `= run` line — a red it produced beside your page is suspect.
-- **Park to `about:blank` (`navigate_page`) the moment you're done**, so the warm
-  page doesn't tax the next Playwright run.
-- **"The moment you're done" is a promise you WILL break once you get absorbed in
-  something else — make parking a precondition of starting a Playwright run, not
-  a thing you remember to do first.** MEASURED 2026-08-13: after a multi-shot MCP
-  session proving out a shadow-acne fix, the very last verification screenshot's
-  `navigate_page(about:blank)` call got skipped — attention had moved to writing
-  up the finding — and the live game page sat there actively rendering (frozen
-  car, but the render loop keeps running) through a `test-bg.mjs gfx`
-  launch. Load average climbed to 8–12 (guidance: < 3) and produced a real
-  `page.screenshot: Timeout 60000ms exceeded` failure plus several more in the
-  second group — a genuine false failure that took a `ps -eo pid,etimes,args`
-  audit to trace back to 4+ lingering Chromium renderer processes from the MCP
-  session, not to orphans from a killed run (the first, wrong hypothesis — those
-  look identical in `pgrep -cf pw-browsers` and only `ps` with full args
-  distinguishes `chrome-devtools-mcp`'s own tree from Playwright's). **Before
-  every `test-bg.mjs` invocation, `navigate_page(about:blank)` unconditionally**
-  — even (especially) when you're confident you already parked. It's one call;
-  the cost of skipping it once is a full contaminated test run.
+- **Check `node tools/ci/test-bg.mjs --status` before you render here**; a red a
+  spec produced beside your page is suspect.
+- **Park to `about:blank` (`navigate_page`) the moment you're done**, and make
+  parking a precondition of anything else that uses the browser: the one skipped
+  park measured on 2026-08-13 left a rendering page that pushed load to 8–12.
 - **Parking can leave a busy GPU process — close the owned browser before tests.**
   The bullet above reads as though `about:blank` ends the problem. It does not.
   MEASURED 2026-08-14: after a mobile-emulation session, `navigate_page` to

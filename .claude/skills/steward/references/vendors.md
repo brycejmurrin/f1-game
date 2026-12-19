@@ -42,7 +42,7 @@ to the orchestrator and never calls `AskUserQuestion` or `PushNotification`: onl
 
 **PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
 flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
-(used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
+(used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never
 `priority` or `ratchet-raise` by `gh api` (`bash-guard.sh` refuses them from any session but the orchestrator; #7854 G1); `land` only once `ready-gate` exits 0 (AGENTS.md §Coordination worker grant). Call them directly; never search
 `GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no built-in issue-write tool; claim, comment
 on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.md`](labels.md) (#8087), under the
@@ -72,7 +72,7 @@ A CI notification is not a new task. A red on its own head: fix it, at most
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
-Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`, or to a car of
+Many PRs carry `land` at once; the train batches up to `TRAIN_MAX` ([`labels.md`](labels.md)); never push to `train/**` or `train-next/**`, or to a car of
 an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll or shell-loop, and no timer beyond AGENTS.md rule 13's one backstop per push, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
 `owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id> until <ISO UTC>`,

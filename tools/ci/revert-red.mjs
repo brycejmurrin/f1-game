@@ -42,6 +42,7 @@ import { fileURLToPath } from "node:url";
 import { api, quotaWaiter } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { tipRun, tipState, codeRedJobs } from "./lib/deploy-tip.mjs";
+import { getAll } from "./lib/gh-rows.mjs";
 
 export const FIXER_LABEL = "deploy:red";   // merge-gate.mjs FIXER_LABEL (tests/unit/revert-red.test.mjs pins it)
 /** Labels the revert PR carries (open-bot-pr adds them with the PR's token). `land` asks GitHub to land it. */
@@ -384,6 +385,9 @@ export function earliestBaseRed({ red, since, get, maxCompares = 8 }) {
   return null;
 }
 
+/** Every row of a list, page by page until a short page (tools-ci-03 F1/F2: page 1 is the OLDEST 100). Throws on a failed read. */
+const everyRow = (get, p) => getAll((q) => ({ json: get(q) }), p);
+
 /** Gather every input decide() needs over REST. Throws on a failed read. */
 export function gather({ runId, deployBranch, repo, owner, callback = null, get = read }) {
   const run = get(`actions/runs/${runId}`);
@@ -400,8 +404,8 @@ export function gather({ runId, deployBranch, repo, owner, callback = null, get 
   const tipSha = run.head_sha;
   const pauseIssues = get(`issues?state=open&labels=${encodeURIComponent(PAUSE_LABEL)}&per_page=50`) || [];
   const dispatch = pauseIssues.find((i) => i?.title === "Dispatch" && !i.pull_request);
-  const paused = dispatch ? mergePaused(pauseIssues, get(`issues/${dispatch.number}/events?per_page=100`) || [], owner) : false;
-  const openReverts = (get(`pulls?state=open&base=${encodeURIComponent(deployBranch)}&per_page=100`) || []).filter((p) => String(p?.head?.ref || "").startsWith(REVERT_PREFIX));
+  const paused = dispatch ? mergePaused(pauseIssues, everyRow(get, `issues/${dispatch.number}/events`), owner) : false;
+  const openReverts = everyRow(get, `pulls?state=open&base=${encodeURIComponent(deployBranch)}`).filter((p) => String(p?.head?.ref || "").startsWith(REVERT_PREFIX));
   const commit = get(`commits/${run.head_sha}`);
   const pull = mergedPullOf(run.head_sha, get(`commits/${run.head_sha}/pulls`), deployBranch);
   const full = pull ? get(`pulls/${pull.number}`) : null;
@@ -499,7 +503,7 @@ function notify(deployBranch, repo, selectedPr) {
     notifyRollback(read(`pulls/${selectedPr}`), { deployBranch, repo });
     return;
   }
-  const prs = read(`pulls?state=open&base=${encodeURIComponent(deployBranch)}&per_page=100`);
+  const prs = everyRow(read, `pulls?state=open&base=${encodeURIComponent(deployBranch)}`);
   for (const rp of prs.filter((p) => String(p?.head?.ref || "").startsWith(REVERT_PREFIX))) {
     notifyRollback(rp, { deployBranch, repo });
   }

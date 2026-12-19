@@ -29,6 +29,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ADVISORY = new Set();
+/** Needed jobs whose success checks nothing (ci-freeze always succeeds); they never satisfy the nothing-succeeded guard. */
+export const BOOKKEEPING = new Set(["ci-freeze"]);
 
 /**
  * @param {Record<string, { result?: string }>} needs
@@ -101,7 +103,8 @@ export function verdict(needs, opts = {}) {
   // workflow whose gates all hung off one input) nothing was actually checked.
   // (A named core set is deliberately NOT required: a called run may skip
   // jobs by its inputs, and the jobs list is ci.yml's to shape.)
-  if (bad.length === 0 && passed.length === 0) {
+  // ci-freeze is bookkeeping that succeeds on every run reaching this step (tools-ci-01 F1): its success verifies nothing.
+  if (bad.length === 0 && passed.every((n) => BOOKKEEPING.has(n))) {
     bad.push("no needed job succeeded — every result was skipped or advisory, so nothing was verified");
   }
   return { ok: bad.length === 0, bad, skipped, passed };

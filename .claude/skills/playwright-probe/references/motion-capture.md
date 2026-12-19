@@ -28,7 +28,7 @@ cannot dwell on a later kerb.
    Kerb geometry: `buildKerbs` in `js/track/core/mesh.js`.
 2. BROWSER, still camera: `node tools/shot/flicker-gate.mjs --list` (no
    browser) prints the fixed SITES (a kerb site not listed there means adding an entry to `SITES` in that file, then
-   `--site <id> --png`; exit 1 = over the ceiling). Then confirm in motion
+   `--site <id> --png`; exit 1 = over the ceiling; no gate: its positive control failed). Then confirm in motion
    with `node tools/shot/motion-capture.mjs monaco 4 50` twice per side and compare p90.
 
 Record: p90 per side (2 runs each), the commit A/B'd, the clip path.

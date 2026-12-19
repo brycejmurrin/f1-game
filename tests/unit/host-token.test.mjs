@@ -40,12 +40,12 @@ test("isDecision: Bryce's plain decision counts; one carrying a host token does 
   assert.equal(isDecision({ user: { login: "someone" }, body: "decision: ok" }), false);
 });
 
-// The guard-side pattern lands by GUARD-PATCH (D-084, posted on PR #13438): until github_rules.py carries HOST_TOKEN
-// this skips with that reason; once it lands the two sources must be byte-equal and compile to the same matches.
-test("HOST_TOKEN parity with .claude/hooks/github_rules.py", (t) => {
+// The guard-side pattern landed by GUARD-PATCH (D-084, PR #13438): github_rules.py must carry HOST_TOKEN, and the two
+// sources must be byte-equal and compile to the same matches. A missing pattern is a red, not a skip.
+test("HOST_TOKEN parity with .claude/hooks/github_rules.py", () => {
   const py = fs.readFileSync(new URL("../../.claude/hooks/github_rules.py", import.meta.url), "utf8");
   const m = /^HOST_TOKEN = re\.compile\(r"((?:[^"\\]|\\.)*)"/m.exec(py);
-  if (!m) { t.skip("awaiting GUARD-PATCH: github_rules.py HOST_TOKEN (R10 E5, PR #13438)"); return; }
+  assert.ok(m, "github_rules.py no longer defines HOST_TOKEN = re.compile(r\"…\") (R10 E5)");
   assert.equal(m[1], HOST_TOKEN_SRC);
   // Behaviour, not text: the compiled Python pattern carries HOST_TOKEN_RE's "im" flags and judges bodies the same.
   const hooks = fileURLToPath(new URL("../../.claude/hooks/", import.meta.url));

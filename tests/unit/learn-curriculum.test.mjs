@@ -411,9 +411,7 @@ test("Button Trainer's arrow challenge is reachable and its saved-BRAKE preset r
 // SHRINK-ONLY: it was seeded with the 13 lessons #6559 §2 plans a drill for, and each drill PR deletes its lesson's row
 // (the test fails while a drilled lesson keeps one). TRAINERS are lessons that are already a hands-on trainer outside
 // DrillRegistry (the Button Trainer lab, the Vegas thumb trainer and its on-track drill, js/learn-drills/thumb-drill.js).
-const PENDING = Object.freeze([
-  "pit-duel",
-]);
+const PENDING = Object.freeze([]);
 const PENDING_SEED = 13;
 const TRAINERS = Object.freeze(["buttons", "thumbs", "thumbs-drive"]);
 
@@ -425,6 +423,9 @@ function coverage() {
   for (const f of readdirSync(dir).filter(f => f.endsWith(".js") && f !== "registry.js" && f !== "aero.js" && f !== "drill-card.js").sort()) {
     vm.runInNewContext(readFileSync(new URL(f, dir), "utf8"), context, { filename: fileURLToPath(new URL(f, dir)) });
   }
+  // define()-only drills (Aero, Undercut's three pit duels) register only through ensureDefined(), as LearnDoor.open() and
+  // __apex call it; reading ids() without it once filed pit-duel as undrilled and kept a stale PENDING row green.
+  vm.runInNewContext("DrillRegistry.ensureDefined()", context);
   const drilled = new Set(vm.runInNewContext("DrillRegistry.ids().map(id => DrillRegistry.get(id).lesson)", context));
   return { ids: [...context.LearnDoor.lessonIds()], drilled };
 }
@@ -445,9 +446,13 @@ test("lesson coverage: every curriculum lesson has a registered drill, a PENDING
 
 test("lesson coverage fails on an undrilled lesson with no row (positive control)", () => {
   const { ids, drilled } = coverage();
-  const pending = PENDING.filter(id => id !== "pit-duel");
-  const missing = ids.filter(id => !drilled.has(id) && !pending.includes(id) && !TRAINERS.includes(id));
-  assert.deepEqual(missing, ["pit-duel"]);
+  assert.ok(drilled.has("pit-duel"), "Undercut's define() registers the pit-duel drills (via ensureDefined)");
+  // take a REAL drill away, the way a deleted drill file would, and the guard names its lesson
+  for (const victim of ["pit-duel", "stint"]) {
+    const less = new Set([...drilled].filter(id => id !== victim));
+    const missing = ids.filter(id => !less.has(id) && !PENDING.includes(id) && !TRAINERS.includes(id));
+    assert.deepEqual(missing, [victim]);
+  }
 });
 
 /* #13004: every Learn lab uses the shared shell (learn/lab-shell.{css,js}), and TRY IT IN THE CAR says why when the

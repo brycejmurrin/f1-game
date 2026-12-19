@@ -34,7 +34,7 @@ issue per call (Bryce 2026-12-08, #9570 N5 "Allow one POST"):
 | `needs-decision` | issue, PR | waits on Bryce; the options are in a comment; his own label click or `decision:` comment answers |
 | `priority` | issue, PR | Bryce's one steering word (the orchestrator may add it as its own logged act; any other session's `gh api` add is refused, #7854 G1): launched or landed first; his own click, newer than the red run, also lets a PR land over a red deploy tip (`base` row, #5425); merge tier 1 (below) |
 | `land` | PR | the owner asks GitHub to land it: `land.yml` posts the `gate` status, then arms auto-merge (`references/land.md`) |
-| `train` | PR | a merge train (`tools/ci/merge-train.mjs`, docs/notes/MERGE-TRAIN-2026-11-18.md): land.yml's `train` job folds up to 20 green `land` PRs (`TRAIN_MAX` in `tools/ci/merge-train.mjs`) onto the tip and opens this PR with `land`; nobody pushes to it or adopts it; it closes itself red or stale and the cars stay at `land` |
+| `train` | PR | a merge train (`tools/ci/merge-train.mjs`, docs/notes/MERGE-TRAIN-2026-11-18.md): land.yml's `train` job folds up to `TRAIN_MAX` (8, `tools/ci/merge-train.mjs`) green `land` PRs onto the tip and opens this PR with `land`; nobody pushes to it or adopts it; it closes itself red or stale and the cars stay at `land` |
 | `hold` | PR | the only veto: do not land; once Bryce has set it, only a later click of his own lifts it, whatever anyone does in between (merge-gate's hold row walks the label events in order); a hold only an agent set is lifted by any removal; adding it turns an existing `gate` red and disables auto-merge |
 | `needs-owner` | PR | no live owner (silent past its window, or the cap); the orchestrator launches a takeover |
 | `lane:claude` / `lane:cursor` / `lane:codex` / `lane:grok` | issue, PR | on a PR: which host owns it (`references/vendors.md`; `lane:grok` is a PR DAD owns itself, `owner: grok:DAD`); on an issue: a host reservation, so `ready-sweep.mjs` lists `lane:cursor`/`lane:codex`/`lane:grok` issues `RESERVED`, never `LAUNCHABLE` for Claude (#10803) |
@@ -43,7 +43,7 @@ issue per call (Bryce 2026-12-08, #9570 N5 "Allow one POST"):
 | `ratchet-raise` | PR | Bryce's own click, or the orchestrator's (Claude app, D-042; his own removal voids agent re-adds until he adds it again), on a PR whose diff raises a tree-wide ceiling (`tests/data/ratchets.json` `tree` plus the `ratchets.d` deltas, head vs merge base; a lower or per-file ceiling needs none); merge-gate's `raise` row, bound to the PR's own raise: a later push that raises a tree ceiling further (or removes one) needs it removed and re-added, a sync that only brings other PRs' fragments does not; push the fragment AND its `docs/notes/CEILING-HISTORY.md` entry (`--update --fragment` prints it) together, then the click |
 | `dispatch:pause` | Dispatch issue | retired with the dispatch Action (2026-11-25, #6536): nothing reads it; the orchestrator launches by hand |
 | `dispatch:merge-pause` | Dispatch issue | `land.yml` arms nothing; removing the label takes effect on each PR's next event |
-| `deploy:red` | Board issue, PR | Board issue: the latest Pages train failed; one fixer is launched. PR: the fixer's claim. While the tip is red on code, merge-gate's `base` row holds every merge except the fixer's: `deploy:red` (anyone's) on a head that contains the red commit (`sync-pr --onto-red-tip`), whose green CI is the proof, or Bryce's own click of `deploy:red` / `priority` after the red started (#5425); on a PR, merge tier 0 (§Merge tiers) |
+| `deploy:red` | Board issue, PR | Board issue: the latest Pages train failed; one fixer is launched. PR: the fixer's claim. While the tip is red on code, merge-gate's `base` row holds every merge except the fixer's: `deploy:red` (anyone's) on a head that contains the red commit (`sync-pr --onto-red-tip`), whose green CI is the proof, or Bryce's own click of `deploy:red` / `priority` after the red started (#5425) |
 | `fleet-board` | Board issue | the Board issue itself (#1780); the orchestrator posts its `tip-red:` bulletins there, tip-alarm.yml its red/green notes |
 | `bug` / `enhancement` / `perf` / `refactor` / `flaky` / `tracking` / `epic` / `documentation` | issue | the TYPE, exactly one (§Issue scheme) |
 | `base-red` | issue | a red on the base (advisory; the auto issue is typed `tracking`) |
@@ -53,7 +53,8 @@ issue per call (Bryce 2026-12-08, #9570 N5 "Allow one POST"):
 
 ## Merge tiers (D-086)
 
-Train boarding order (`tools/ci/merge-priority.mjs` `tierOf` / `boardOrder`, #13306), best first; within a tier a
+NOT WIRED: today merge-train.mjs orders `priority` first, then oldest; nothing imports `merge-priority.mjs` until the attended
+D-086 wiring lands, so a `redFix:` line or a docs lane changes nothing yet. The planned boarding order (`tools/ci/merge-priority.mjs` `tierOf` / `boardOrder`, #13306), best first; within a tier a
 STARVED car, then the stable fold order, then the oldest:
 
 | tier | a PR is in it when | who sets it |
@@ -64,8 +65,7 @@ STARVED car, then the stable fold order, then the oldest:
 | 3 docs | every changed path is prose to pages.yml's `paths-ignore` AND to CI's `isCiDocs` (hooks, settings and skill scripts never are) | nobody: read from the diff |
 
 The first match wins, so a prose-only red fix is tier 0. Lane is separate (`laneOf`): a prose-only PR rides a `docs`
-train, never mixed with `code` cars. Until the attended wiring lands, merge-train.mjs still orders `priority` first,
-then oldest.
+train, never mixed with `code` cars.
 
 ## Issue scheme
 

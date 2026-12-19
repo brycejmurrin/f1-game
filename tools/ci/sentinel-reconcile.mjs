@@ -17,7 +17,8 @@
 // CI (`ci=-`). Failed jobs' annotations and logs are NOT read here: a red goes to ci-red-triage (skill fleet references/sentinel.md HOW 2b).
 // Cadence (2026-12-08: reconciling on every wake took a sentinel to 188k of 300k tokens in 67 min): a --watch-file
 // run stamps `last-reconcile` beside the watch file and, within 20 min of the last stamp, prints `skip: last <ISO> …`
-// and reads nothing; --force (a WATCH/UNWATCH or the safety-net wake) reads anyway. The stamp is its one write.
+// and reads nothing; --force (a WATCH/UNWATCH or the safety-net wake) reads anyway. The stamp is its one write, made
+// only when every read succeeded.
 // R10 C9 (#13426): a merged or closed row also prints its ready-to-send `SENTINEL #<n> merged|closed — <url>` report
 // line (merged_at and any Hand-off `after-merge:` task included), and --merged-since reads pr-board's ONE closed-PR
 // list for several merges: sentinel 2 still made 8 hand `gh api pulls/<n> --jq .merged_at` GETs for HOW 3. A --board
@@ -245,7 +246,8 @@ export async function main(argv, { log = console.log, request = api, readFile = 
     rows.push(r);
     if (!F.has("--json")) log(text);
   }
-  if (stamp) {
+  // A read that failed stamps nothing (tools-ci-04 F3): the next wake retries instead of skipping 20 min.
+  if (stamp && !errors.length) {
     try { writeFile(stamp, `${new Date(now()).toISOString()}\n`); } catch (e) {
       errors.push(`${stamp}: ${e.code || e.message}`); if (!F.has("--json")) log(`= stamp ${stamp} not written — ${e.code || e.message}`);
     }

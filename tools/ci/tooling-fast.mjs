@@ -88,7 +88,7 @@ export { buildToolingFastPinIndex, guardsRanFiles, NARROWABLE_INFRA, NARROW_INFR
   unifiedDiffContentLines, isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff,
   GROUPS_JSON, groupsMembershipDelta, classifyNarrowableInfra, GATE_VM_GROUP, gateVmPool, gateVmMatches,
   CSS_SCAN_TEST_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  buildDataDirReaders, selectToolingFastChanged, HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope } from "./tooling-fast-select.mjs";
+  buildDataDirReaders, selectToolingFastChanged, HELPER_ROUTE_MAX, helperRoute, groupsRowDelta, GROUPS_READER_KEYS, GUARDS_FULL_PATHS, GUARDS_HARD_FULL, TRAIN_HEAD_RE, guardsScope, testsPinning } from "./tooling-fast-select.mjs";
 import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
