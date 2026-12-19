@@ -2676,15 +2676,17 @@ export function stackPlan({ stack, running, onTip, cars, bad = new Map(), extra 
   return { act: "rebase", keep, why: onTip ? `the train under it merged, but ${out.join(", ")}` : `the train under it closed unmerged (red, stale or by hand)${out.length ? `; ${out.join(", ")}` : ""}` };
 }
 
-/** carCandidates' "alone in a red train" skip, or a screen/gate drop whose reason is the plan row. */
+/** carCandidates' "alone in a red train" skip, a screen/gate drop whose reason is the plan row, or a car the screen
+ *  found red alone on the fold (screenAccept): its own red, so it hears it on the PR (#13630). */
 export function isExcludeWhy(why) {
   const w = String(why || "");
-  return w === "alone in a red train at this head" || /(^|;\s*)plan:/.test(w);
+  return w === "alone in a red train at this head" || /(^|;\s*)plan:/.test(w) || w.startsWith("red alone on the fold");
 }
 /** What the left-out PR does next. Pure. */
 export function excludeStep(why) {
   if (String(why || "") === "alone in a red train at this head") return "push a new head; this head stays off the train";
   if (/(^|;\s*)plan:/.test(String(why || ""))) return "close the open Plan item other than land:";
+  if (String(why || "").startsWith("red alone on the fold")) return "fix the red at this head; a new head re-boards it";
   return "a new head re-boards it";
 }
 /** Pending `gate` description for a left-out car (land.yml posts the same text). Pure. */
