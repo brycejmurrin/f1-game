@@ -206,21 +206,21 @@ test("the commit hook's auto-raise absorbs small growth and blocks big growth", 
   // The bound is the whole contract: ≤ maxRaise lines over → raised (and the
   // raise is in the diff the hook stages); more → blocked, exactly as before.
   const { autoRaise } = await import("../../tools/check/ratchets.mjs");
-  const rows = await measure();
-  const worst = Math.max(0, ...rows.map((r) => r.over));
+  // Synthetic data throughout: a real file whose line ceiling is set relative to its measured count. The live
+  // tree's own ceilings are "every ratcheted metric is at or under its ceiling" (above); reading them here made
+  // this test red whenever any branch grew a tree metric it had not booked yet.
+  const file = "tools/check/ratchets.mjs";
+  const lines = (await measure({ files: { [file]: { lines: 1 } }, tree: {} }))[0].value;
   // On a green tree nothing moves.
   // dryRun: this test must NOT write tests/data/ratchets.json. Without it the
   // suite raised a ceiling as a side effect — red on the first run, green on
   // the second, and a raise nobody reviewed riding into the next commit.
-  const quiet = await autoRaise({ maxRaise: 40, dryRun: true });
+  const quiet = await autoRaise({ maxRaise: 40, dryRun: true, data: { files: { [file]: { lines } }, tree: {} } });
   assert.equal(quiet.ok, true);
   assert.deepEqual(quiet.blocked, []);
-  if (worst === 0) assert.deepEqual(quiet.raised, [], "a green tree is not raised");
-  // A ceiling that is over by more than the bound is refused, never written.
-  // Synthetic data, so this runs on a green tree too: a real file whose line
-  // ceiling sits 1 below its measured count.
-  const file = "tools/check/ratchets.mjs";
-  const lines = (await measure({ files: { [file]: { lines: 1 } }, tree: {} }))[0].value;
+  assert.deepEqual(quiet.raised, [], "a green tree is not raised");
+  // A ceiling that is over by more than the bound is refused, never written:
+  // the same file with its line ceiling 1 below its measured count.
   const data = { files: { [file]: { lines: lines - 1 } }, tree: {} };
   const tight = await autoRaise({ maxRaise: 0, dryRun: true, data });
   assert.equal(tight.ok, false, "1 line over a 0-line bound is refused");
