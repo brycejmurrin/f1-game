@@ -1573,7 +1573,8 @@ const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-b
 // GARAGE SETUP sheet (#13680, ~95 KB): SetupUI (#carsetup) and the livery design editor. game.js creates
 // SetupUI on first need behind forwarding stubs; LazyBundles.ensureGarageSetup loads it with the garage
 // tables (idle, garage door, SETTINGS, RACE!) and the agent surface, and openGarage awaits it when cold.
-// Their FULL eval-time deps (livery-design.js, setup-experiments.js) are evaluated before any lazy file.
+// Their FULL eval-time deps (livery-design.js, setup-experiments.js) are evaluated before any lazy file, so the
+// three HARD_EDGES pairs that named these files are dropped; the editor -> sheet order is the _EDGES pair below.
 // setup-trials.js stays FULL: driving-coach.js and setup-experiments.js read SetupTrials during a run.
 const LAZY_GARAGE_SETUP = [
   "js/garage/livery-design-editor.js", // GarageLiveryDesignEditor: reads LiveryDesign at eval

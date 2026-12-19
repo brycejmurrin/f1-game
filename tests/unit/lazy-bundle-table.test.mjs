@@ -139,8 +139,9 @@ test("need(): a door that rejects or throws reads false", async () => {
 // #13680: the GARAGE SETUP door. setup-sheet.js and livery-design-editor.js left FULL; openGarage awaits this on a cold tap.
 test("ensureGarageSetup: the roster files in edge order, true once SetupUI is real, a miss retried, warmed by ensureGarageData", async () => {
   const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
-  for (const f of manifest.LAZY_GARAGE_SETUP) assert.ok(!manifest.FULL.includes(f), `${f} left FULL`);
-  assert.ok(manifest.FULL.includes("js/garage/setup-trials.js"), "driving-coach and setup-experiments read SetupTrials");
+  const full = new Set(manifest.FULL);
+  assert.deepEqual(manifest.LAZY_GARAGE_SETUP.filter((f) => full.has(f)), [], "both files left FULL");
+  assert.equal(full.has("js/garage/setup-trials.js"), true, "driving-coach and setup-experiments read SetupTrials");
   const seen = [];
   const w = world({ roster, load: async (c, files, _e, o) => {
     seen.push([...files]);
@@ -158,4 +159,30 @@ test("ensureGarageSetup: the roster files in edge order, true once SetupUI is re
   const cold = world({ roster, load: async (_c, files) => { seen.push([...files]); return false; } });
   await cold.lb.ensureGarageData();
   assert.equal(seen.length, 3, "the garage-tables door asks for the sheet too");
+});
+
+// #13680 review: the cold GARAGE tap. One load and one open however many taps land while it loads (the last tap's
+// `from` wins); a failed load calls fail once, opens nothing, and the next tap retries.
+test("awaitGarageSetup: taps while cold dedupe to one open; a miss notifies, then a tap retries", async () => {
+  const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
+  let loads = 0, release;
+  const w = world({ roster, load: (c, files, _e, o) => {
+    loads++;
+    if (loads === 1) return Promise.resolve(false);
+    return new Promise((r) => { release = () => { c.GarageLiveryDesignEditor = {}; c.SetupUI = {}; for (const f of files) o.loaded.add(f); r(true); }; });
+  } });
+  const opened = [], fails = [];
+  const tap = (from) => w.lb.awaitGarageSetup(from, (f) => opened.push(f), () => fails.push(from));
+  assert.equal(w.lb.garageSetupReady(), false, "an unbound bare ref reads not-ready, never throws");
+  assert.equal(tap("menu"), true, "the first cold tap primes");
+  assert.equal(tap("menu"), false, "a second tap only retargets");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([opened, fails.length, loads], [[], 1, 1], "a miss opens nothing and notifies once");
+  assert.equal(tap("select"), true, "after a miss the next tap starts a fresh wait");
+  assert.equal(tap("career"), false);
+  assert.equal(tap("share"), false);
+  release();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([opened, fails.length, loads], [["share"], 1, 2], "one load, one open, the latest from");
+  assert.equal(w.lb.garageSetupReady(), true);
 });

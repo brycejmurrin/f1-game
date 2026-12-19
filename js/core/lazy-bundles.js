@@ -146,8 +146,8 @@ const BUNDLES = {
   // game.js creates SetupUI on first need; ensureGarageData (idle, garage door, SETTINGS, RACE!) and the agent
   // surface warm it, and openGarage awaits it on a cold first tap.
   garageSetup: bundle("LAZY_GARAGE_SETUP", "game", "the garage setup sheet", {
-    "js/garage/livery-design-editor.js": () => typeof GarageLiveryDesignEditor !== "undefined",
-    "js/garage/setup-sheet.js": () => typeof SetupUI !== "undefined",
+    "js/garage/livery-design-editor.js": () => !!GarageLiveryDesignEditor,   // bare refs: fileReady reads an unbound one as false
+    "js/garage/setup-sheet.js": () => !!SetupUI,
   }),
   debrisPools: bundle("LAZY_DEBRIS", "game", "debris pools", {
     "js/physics/debris-pools.js": () => typeof DebrisPools !== "undefined",
@@ -257,7 +257,13 @@ const BUNDLES = {
 };
 const rs = BUNDLES.raceSession, tb = BUNDLES.trackBuild, nt = BUNDLES.net, au = BUNDLES.audio, ag = BUNDLES.agent, pf = BUNDLES.perf;
 const AUDIO_FILES = au.files, AGENT_FILES = ag.files, agentScriptsLoaded = ag.loaded;
-const fileReady = (b, src) => !!b.ready[src]?.();
+// A bare-ref check (`() => SetupUI`) throws ReferenceError until its script evaluates: that is "not ready".
+const fileReady = (b, src) => {
+  try { return !!b.ready[src]?.(); } catch (e) {
+    if (!(e instanceof ReferenceError)) Log.warn(b.log || "game", src + ": its ready check threw: " + (e && e.message));
+    return false;
+  }
+};
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
 /** One load attempt of a table bundle (no memo); `opts` adds onSlow / cacheBust, or narrows `files`. */
 function loadBundle(b, opts, files) {
@@ -283,6 +289,17 @@ function ensureBundle(id) {
 const ensureCareerBody = () => ensureBundle("career");
 const ensureRealRace = () => ensureBundle("realRace");
 const ensureGarageSetup = () => ensureBundle("garageSetup");
+const garageSetupReady = () => bundleResident(BUNDLES.garageSetup);
+// The cold GARAGE tap (#13680): the first call starts ONE wait and returns true (the caller primes its tap once); a
+// tap while it waits only retargets it and returns false. On landing open(from) runs once with the latest `from`;
+// a miss runs fail(), and the next tap retries the load (ensureBundle cleared its memo).
+let garageWait = null;
+function awaitGarageSetup(from, open, fail) {
+  if (garageWait) { garageWait.from = from; return false; }
+  const w = garageWait = { from };
+  ensureGarageSetup().then((ok) => { garageWait = null; if (ok) open(w.from); else fail(); });
+  return true;
+}
 // Optional garage exterior; its absence never blocks race-session preparation.
 let garageExteriorLoad = null;
 const gxReal = () => typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined";
@@ -1266,7 +1283,7 @@ function need(names, opts) {
     return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
   })).then((all) => all.every(Boolean));
 }
-return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, ensureGarageSetup, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, idle };
+return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, ensureGarageSetup, garageSetupReady, awaitGarageSetup, wantAgentSurface, loadAgentSurface, bootAgentSurface, bootDevPanels, idle };
 }
   // The instance game.js made, for modules that load outside it (#5555): the global is only this factory.
   let live = null;

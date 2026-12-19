@@ -3525,9 +3525,10 @@ const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js, LAZY_GARAGE_SETUP #13680): created on first need, so these
-// five stubs forward. Before the bundle lands no sheet is on screen: a refresh is a no-op, lookRowSpecs is [].
+// five stubs forward. Before the bundle lands no sheet is on screen: a refresh is a no-op, lookRowSpecs is [],
+// and setModelPaint reads false (refused): only the open sheet's own model panes call it, so nothing is dropped.
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
-const setupSheet = ((ui = null) => () => ui || (typeof SetupUI === "undefined" ? null : (ui = SetupUI.create(G, customLiv, {
+const setupSheet = ((ui = null) => () => ui || (!lazyBundles.garageSetupReady() ? null : (ui = SetupUI.create(G, customLiv, {
   modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
   teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
   openCustomize: () => customTeam.openCustomize() }))))();
@@ -9250,9 +9251,19 @@ let garageReturn = "select";
 // The one way in. Everything that opens the garage goes through here so the
 // return path can never be left stale — including js/career/career-ui.js, via G.openGarage.
 function openGarage(from) {
+  // A cold first tap (before idle warmed LAZY_GARAGE_SETUP, #13680) primes once and opens when the sheet lands; a tap
+  // meanwhile only retargets that one open, and a failed load says so (the next tap retries it).
+  // In a race the pit doors refuse while cold (garageWarm), so a deferred open is a menu one: it lands only if the
+  // screen state still holds (never after a race started); its first tap's markOpen times the whole wait.
+  const cold = !setupSheet(), at = state;
+  if (cold && !lazyBundles.awaitGarageSetup(from, (f) => { if (state === at) showGarage(f); },
+    () => announce("GARAGE FAILED TO LOAD — TAP TO RETRY", 3, "info"))) return;
   loadingScreen.stop(); garagePre.markOpen(from); ensureGarageData(); if (Career.inCareer()) ensureCareerBody();   // stale busy/prep plate (and the arrival's Blender tables) (z 36) must not cover #carsetup
-  // A cold first tap (before idle warmed LAZY_GARAGE_SETUP, #13680) waits for the sheet, then opens as normal.
-  if (!setupSheet()) { lazyBundles.ensureGarageSetup().then((ok) => { if (ok) openGarage(from); }); return; }
+  if (!cold) showGarage(from);
+}
+// The in-race garage doors (pit work, the TT box) open synchronously: cold, they warm the sheet and refuse this press.
+const garageWarm = () => !!setupSheet() || (lazyBundles.ensureGarageSetup(), announce("GARAGE LOADING — TRY AGAIN", 2, "info"), false);
+function showGarage(from) {
   _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
@@ -9299,7 +9310,7 @@ function carSpecKey() {
   try { return JSON.stringify([getTeamParts(team.id), SetupTune.get(team.id)]); } catch (e) { return null; }
 }
 function openPitWork() {
-  if (state !== "race" || paused || netPlay.active() || !pits.canWork(player)) return;
+  if (state !== "race" || paused || netPlay.active() || !pits.canWork(player) || !garageWarm()) return;
   pitWorkSpec = carSpecKey();
   paused = true;
   GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();   // no pause card here, so RadioVoice's #pausemenu halt never fires (radio-voice.js halt)
@@ -9495,7 +9506,7 @@ $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
 function endTimeTrialFromBox() {
-  if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active()) return;
+  if (state !== "race" || !isTimeTrial() || !pits.canWork(player) || paused || netPlay.active() || !garageWarm()) return;
   paused = true;
   GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt();
   openGarage("pit"); $("cs-done").textContent = "SKIP TO GARAGE";   // DONE/BACK/Escape skip the drive-in here, not return to the run (#6390)
