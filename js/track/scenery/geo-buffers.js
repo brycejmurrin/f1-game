@@ -35,10 +35,17 @@ const TrackGeoBuffers = (function () {
     return {
       get length() { return n; },
       get _data() { return data; },
+      // The fixed-arity fast path for the hot emitters (TrackGeom addBox/emit, #13676): no arity chain, and grow()
+      // only when the capacity is actually short. Same values, same order as push().
+      push3(a, b, c) {
+        if (n + 3 > data.length) grow(3);
+        data[n] = a; data[n + 1] = b; data[n + 2] = c;
+        n += 3;
+      },
       push(a, b, c, d, e, f) {
         const add = f !== undefined ? 6 : e !== undefined ? 5 : d !== undefined ? 4
                   : c !== undefined ? 3 : b !== undefined ? 2 : 1;
-        grow(add);
+        if (n + add > data.length) grow(add);
         data[n++] = a;
         if (add > 1) data[n++] = b;
         if (add > 2) data[n++] = c;
@@ -261,7 +268,11 @@ const TrackGeoBuffers = (function () {
     return false;
   }
 
+  // A verdict stamped on the geo (`_valid`, set only by detail.js X.xz on glass/water before tracks.js safe() checks
+  // them again) is consumed once in place of a second full pass (#13676), and never left on the geo.
   function validateGeometry(geo) {
+    const stamped = geo && geo._valid;
+    if (stamped) { delete geo._valid; return stamped; }
     if (!geo || !isNumList(geo.pos) || geo.pos.length % 3)
       return { ok: false, reason: "invalid position layout" };
     if (firstNonFinite(geo.pos))
