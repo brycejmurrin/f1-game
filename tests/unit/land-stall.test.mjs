@@ -6,6 +6,11 @@ import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoa
 import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, tipReds, tipRedAct, boardPath, isCiApp, printLine, cliResult, codexHeartbeat, codexSilent, busPath, landAgeMinutes, redRides, CONFLICT_STALL_MIN, RED_FOLD_MIN, LAND_AGE_MIN, CODEX_SILENT_MIN, BUS_HOURS, BULLETIN_HOURS, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { STUCK_RUNS_FILE, stuckRunIds, dropStuckRuns } from "../../tools/ci/lib/gh-rows.mjs";
+import { runsForSha } from "../../tools/ci/ci-watch.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const NOW = Date.parse("2026-12-01T00:50:00Z");
 const ago = (min) => new Date(NOW - min * 60000).toISOString();
@@ -442,4 +447,73 @@ test("RED-FOLD and LAND-AGE helpers: red rides per car (merged and stale trains 
   assert.equal(landAgeMinutes(undefined, NOW), null);
   // A car of an open train is boarded: no LAND-AGE.
   assert.deepEqual(stalls({ open: [land(1), trainOf(8500, [1])], statuses: { 1: [st("pending", PARK, 420)] }, now: NOW }).filter((x) => x.kind === "land-age"), []);
+});
+
+// #13805: six Actions runs stay queued and answer 409 on cancel. tests/data/stuck-runs.json lists them, and pr-board,
+// land-stall and ci-watch skip a listed run (tools/ci/lib/gh-rows.mjs dropStuckRuns), so the fleet stops reporting them.
+const STUCK = [...stuckRunIds()][0];
+
+test("stuck-runs.json: every row has an id, an ISO firstSeen and a reason; the six #13805 runs are listed", () => {
+  assert.equal(path.relative(ROOT, STUCK_RUNS_FILE), path.join("tests", "data", "stuck-runs.json"));
+  const { runs } = JSON.parse(fs.readFileSync(STUCK_RUNS_FILE, "utf8"));
+  for (const r of runs) {
+    assert.ok(Number.isSafeInteger(r.id) && r.id > 0, JSON.stringify(r));
+    assert.ok(!Number.isNaN(Date.parse(r.firstSeen)) && /Z$/.test(r.firstSeen), JSON.stringify(r));
+    assert.ok(typeof r.reason === "string" && r.reason.length > 0, JSON.stringify(r));
+  }
+  assert.equal(new Set(runs.map((r) => r.id)).size, runs.length, "no duplicate id");
+  for (const id of [47587260652, 47899978600, 47900321427, 47900716196, 47900797736, 47900874781]) assert.ok(stuckRunIds().has(id), String(id));
+});
+
+test("dropStuckRuns: drops listed ids only; a missing file or a non-array skips nothing", () => {
+  const ids = new Set([5]);
+  assert.deepEqual(dropStuckRuns([{ id: 4 }, { id: 5 }, { id: 6 }], ids).map((r) => r.id), [4, 6]);
+  assert.equal(dropStuckRuns(undefined, ids), undefined);
+  assert.equal(stuckRunIds(path.join(ROOT, "tests", "data", "no-such-stuck-runs.json")).size, 0);
+  const runs = [{ id: 5 }];
+  assert.equal(dropStuckRuns(runs, new Set()), runs);
+});
+
+test("land-stall measure: a deny-listed queued land.yml run raises no LAND-QUEUE; an unlisted one still does", () => {
+  const request = (p) => {
+    if (p === RECENT_PULLS) return { json: [] };
+    if (p.startsWith("pulls?")) return { json: [] };
+    if (p.startsWith("branches/")) return { json: { commit: { sha: "f".repeat(40) } } };
+    if (p.includes("land.yml/runs?status=queued")) return { json: { workflow_runs: [{ id: STUCK, status: "queued" }, { id: 11, status: "queued" }] } };
+    if (p.includes("land.yml/runs?status=in_progress")) return { json: { workflow_runs: [] } };
+    const m = p.match(/^actions\/runs\/(\d+)\/jobs/);
+    if (m) return { json: { jobs: [{ name: `post ${m[1]}`, status: "queued", created_at: ago(QUEUE_MIN + 60) }] } };
+    return { json: [] };
+  };
+  const v = measure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(v.ok, true, v.error);
+  const queue = v.stalls.filter((s) => s.kind === "queue").map((s) => s.line);
+  assert.equal(queue.length, 1, JSON.stringify(queue));
+  assert.match(queue[0], /^LAND-QUEUE run 11 /);
+});
+
+test("ci-watch runsForSha: a deny-listed run on the head is dropped", () => {
+  const r = runsForSha(() => ({ json: { total_count: 2, workflow_runs: [{ id: STUCK, status: "queued" }, { id: 12, status: "completed" }] } }), "abc");
+  assert.deepEqual(r.json.workflow_runs.map((x) => x.id), [12]);
+});
+
+test("pr-board measure: a head whose only ci.yml run is deny-listed reads no queued CI", () => {
+  const SHA = "a".repeat(40);
+  const pull = { number: 1, title: "pr 1", draft: true, state: "open", labels: [], base: { ref: "claude/f1-game-project-26h3ng" }, head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null, created_at: ago(900), updated_at: ago(5) };
+  const board = (runs) => {
+    const request = (p) => {
+      if (p.startsWith("pulls?")) return { json: [pull] };
+      if (/^pulls\/\d+$/.test(p)) return { json: pull };
+      if (p.startsWith("branches/")) return { json: { commit: { sha: "f".repeat(40) } } };
+      if (p.includes("/check-runs")) return { json: { check_runs: [] } };
+      if (p.includes("/runs")) return { json: { total_count: runs.length, workflow_runs: runs } };
+      return { json: [] };
+    };
+    const v = boardMeasure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" }, only: 1 });
+    assert.equal(v.ok, true, v.error);
+    return v.rows[0].ci;
+  };
+  const run = (id) => ({ id, name: "CI", path: ".github/workflows/ci.yml", status: "queued", conclusion: null, head_sha: SHA, created_at: ago(30), run_attempt: 1 });
+  assert.equal(board([run(13)]), "queued", "control: an unlisted queued run is live CI");
+  assert.notEqual(board([run(STUCK)]), "queued");
 });

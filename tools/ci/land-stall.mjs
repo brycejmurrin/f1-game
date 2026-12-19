@@ -86,6 +86,7 @@ import { judge, gateVoidsConfig, lineFor } from "./config-carry.mjs";
 import { listAll } from "./merge-gate.mjs";
 import { handoffLease, leaseState, leaseWord } from "./lib/lease.mjs";
 import { openBulletins, bulletinAuthors, LABEL as DEPLOY_RED_LABEL } from "./tip-alarm.mjs";
+import { dropStuckRuns } from "./lib/gh-rows.mjs";
 
 export const UNMOVED_MIN = 60;
 export const TRAIN_IDLE_MIN = 45;
@@ -480,7 +481,8 @@ export function measure(opts = {}) {
   for (const rp of runPaths) {
     const r = snap.get(rp);
     if (r.error) return { ok: false, error: `land.yml runs: ${r.error}` };
-    runs.push(...(r.json?.workflow_runs || []));
+    // A deny-listed run (tests/data/stuck-runs.json, #13805) never leaves queued and cannot be cancelled: no LAND-QUEUE.
+    runs.push(...dropStuckRuns(r.json?.workflow_runs || []));
   }
   const landJobs = [];
   for (const run of runs.slice(0, 30)) {
