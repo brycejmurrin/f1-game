@@ -1,5 +1,8 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
 ## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): AI restart punch-it uses the 15 s cue window; AI weave heat does not grain
 
 `(tree) eagerCodeBytes` 4141240 → **4141298** (+58). Deliberate raise past the absorb: AI punch-it is a fraction of the live 15 s cue at SC pace, and AI weave heat no longer feeds graining.
