@@ -820,3 +820,32 @@ test("mergeVisible reuses its pooled range objects across updates and three's cl
   assert.ok(ur.length >= 1);
   for (let i = 0; i < Math.min(objs.length, ur.length); i++) assert.equal(ur[i], objs[i], "slot " + i + " reused");
 });
+
+// #13902 m2: tlx.js freeInstancedBatch, verbatim, with its drop queue. A track free during a compileAsync warm
+// leaves the scene at once but disposes nothing until the warm settles; flushDropped then disposes exactly once.
+test("freeInstancedBatch during a warm queues the dispose until flushDropped (#13902 m2)", () => {
+  const TLX = fs.readFileSync(new URL("../../js/render/three/tlx.js", import.meta.url), "utf8");
+  const cut = (from, to) => { const a = TLX.indexOf(from), b = TLX.indexOf(to, a); assert.ok(a > 0 && b > a, `tlx.js block "${from.trim()}" moved`); return TLX.slice(a, b); };
+  const disposed = [], removed = [];
+  const sb = { disposed, removed, TLXUtil: { releaseObject: (o) => disposed.push(o), safeDispose: (g) => g && disposed.push(g) } };
+  vm.createContext(sb);
+  vm.runInContext(`let _warmPending = null; const shadowSys = null, cullInstances = {}, _instRegistry = [];
+    function _instRemove(im) { removed.push(im); }
+    ${cut("      function disposeInstancedObject(mesh) {", "      function castShadowInstanced(")}
+    ${cut("      const _dropQueue = [];", "      // Track switch while a program/mirror warm")}
+    this.R = { freeInstancedBatch, flushDropped, reg: _instRegistry, warm: (p) => { _warmPending = p; } };`, sb, { filename: absSrc("js/render/three/tlx.js") });
+  const { R } = sb, imesh = { tag: "imesh" }, geo = { tag: "geo" }, batch = { imesh, geo };
+  R.reg.push(imesh);
+  R.warm(Promise.resolve());
+  R.freeInstancedBatch(batch);
+  R.freeInstancedBatch(batch);   // a second free while queued queues nothing more
+  assert.deepEqual(disposed, [], "no dispose while the warm is pending");
+  assert.deepEqual([R.reg.length, removed[0]], [0, imesh], "the batch left the registry and the scene at once");
+  R.flushDropped();
+  assert.deepEqual(disposed, [], "flushDropped is a no-op until the warm settles");
+  R.warm(null); R.flushDropped();
+  assert.deepEqual(disposed, [imesh, geo], "exactly one dispose of the mesh and its geometry after the warm");
+  assert.deepEqual([batch.imesh, batch.geo], [null, null]);
+  R.flushDropped();
+  assert.equal(disposed.length, 2);
+});
