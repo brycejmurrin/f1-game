@@ -61,7 +61,10 @@ export function installPickerReceipt(id) {
   const gfx = typeof GLX === "undefined" ? null : GLX;
   const recs = Log.records();
   const receipt = window.__pickerPresentation = { id, after: recs.at(-1)?.id ?? -1,
-    built: null, warm: null, target: null, mode: null, error: null };
+    built: null, warm: null, target: null, mode: null, error: null,
+    // A final warm draw that submits nothing (software-GL readback deferral, backpressure) waits this long for the
+    // same build's next submission; train #12737 went red with base and every probe green on the instant verdict.
+    awaitSince: null, awaitMs: 15000 };
   if (!gfx?.present || !gfx.softPresentState) { receipt.error = "missing presentation observer API"; return; }
   const present = gfx.present;
   const first = gfx.softPresentState();
@@ -116,7 +119,7 @@ export function installPickerReceipt(id) {
       else if (Number.isFinite(before.gen) && after.gen > before.gen)
         observed = { mode: "synchronous-generation", target: after.gen };
       if (observed) receipt.candidate = { ...observed, built: built.id,
-        phase: warm ? "final-warm" : "earlier-warm", epoch: after.epoch ?? null,
+        phase: receipt.awaitSince != null ? "after-final-warm" : warm ? "final-warm" : "earlier-warm", epoch: after.epoch ?? null,
         display: after.display ? [...after.display] : null };
     }
     if (native) {
@@ -141,7 +144,11 @@ export function installPickerReceipt(id) {
       } else if (!gfx.softPresent?.() && result === true) {
         receipt.mode = "native-return"; receipt.target = 1;
         receipt.epoch = after.epoch ?? null; receipt.display = after.display ? [...after.display] : null;
-      } else receipt.error = "final warm present has no proven submission; presentation incomplete";
+      } else if (receipt.awaitSince == null) {
+        // No submission observed after THIS build yet: never adopt an older read, but wait (bounded, see
+        // pickerReceiptStatus) for this build's next submission rather than failing the visit at once.
+        receipt.awaitSince = Date.now(); receipt.phase = "awaiting-submission";
+      }
     }
     return result;
   };
@@ -164,6 +171,8 @@ export function pickerReceiptStatus(id) {
   if (gfx !== r.renderer || gfx?.present !== r.present || gfx?.__tlx !== r.tlx
       || gfx?.__tlx?.renderer !== r.tlxRenderer || gfx?.backendState !== r.backendState
       || gfx?.__tlx?.backendState !== r.tlxBackendState) error = "renderer replaced";
+  if (!error && r.target == null && r.awaitSince != null && Date.now() - r.awaitSince > r.awaitMs)
+    error = `final warm present has no proven submission; presentation incomplete (none within ${r.awaitMs} ms)`;
   if (s.hold) error = "presentation held";
   if (r.target != null && r.epoch != null && s.epoch !== r.epoch) error = "display epoch changed";
   if (r.target != null && r.display && JSON.stringify(r.display) !== JSON.stringify(s.display)) error = "display resized";
@@ -173,7 +182,7 @@ export function pickerReceiptStatus(id) {
   const ok = !error && r.target != null && Number.isFinite(shown) && shown >= r.target
     && (r.mode !== "scene-generation" || (Number.isFinite(s.shown) && s.shown >= r.requiredSeq));
   return { ok, error, id, built: r.built, warm: r.warm, mode: r.mode, target: r.target, requiredSeq: r.requiredSeq ?? null, shown,
-    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, candidate: r.candidate ?? null, finalPresent: r.finalPresent ?? null,
+    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, awaitSince: r.awaitSince ?? null, candidate: r.candidate ?? null, finalPresent: r.finalPresent ?? null,
     boundary: "renderer display completion; not physical scanout",
     backend: gfx?.__tlx?.backendState?.() || gfx?.backendState?.() || null, state: s };
 }
