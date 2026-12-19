@@ -54,8 +54,22 @@ export async function enterMonza(p, timeout = 40000) {
 // Screens. Un-hiding the sheet by hand drew the archive's pause → HUD edge
 // backwards. Clicked in-page: the game loop is running, and Playwright's
 // actionability checks on a rendering page outlast the cell budget.
+//
+// A reused live race (enterMonza) can still show SETTINGS from the previous
+// step: closing a tuner (#ct-close) returns to the settings sheet, which covers
+// the pause card, so a #pausebtn tap paused nothing new and #pausemenu stayed
+// hidden (ui-scale "UI inspector maps camera and lighting tuner inputs", train
+// #13949). Leave the sheet by its own BACK door first, as a player would, and
+// tap #pausebtn only when the pause card is not already up.
 export async function openPause(p, timeout = 15000) {
-  await p.evaluate(() => document.getElementById("pausebtn").click());
+  await p.evaluate(async () => {
+    const sheet = document.getElementById("pmsettings");
+    for (let i = 0; i < 8 && sheet && !sheet.hidden; i++) {
+      document.getElementById("pm-settings-close").click();
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    if (document.getElementById("pausemenu").hidden) document.getElementById("pausebtn").click();
+  });
   await p.waitForFunction(() => !document.getElementById("pausemenu").hidden, null, { polling: 100, timeout });
 }
 
