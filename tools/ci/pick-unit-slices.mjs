@@ -46,28 +46,30 @@ export const NODE_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a
 
 /**
  * Measured / expected p50 job durations (seconds). Used only for --costs /
- * savings estimates — never for selection. Re-measured 2026-11-11 (audit F4,
- * #3117) from job start→end times (setup included) of the full-plan nightly
- * ci.yml runs on the deploy branch, 2026-11-07..11-10 (4 green samples per
- * node slice, median of the middle two). guards is the slowest of the four
- * Structural guards shards, median over 36 non-skipped runs 2026-11-07..11-11.
- * The 2026-10-16 table had page-a/page-b swapped and slow at a third of
- * today's. vm-b1/vm-b2/slow (~600 s) now set the wall against vm-a2/page-b
- * (~185 s); moving that work means repartitioning the game-vm-b / node-slow
- * groups in tests/groups.json, not this table. Keep this table current when a
- * full deploy train changes runner images or test composition; queue and setup
- * time still need to be measured separately before moving ownership.
+ * savings estimates — never for selection. Re-measured 2026-12-19 (#13678)
+ * from job start→end times (setup included) of the 40 newest green ci.yml
+ * runs (12-24 samples per node row; a row that ran under 40 s was an
+ * unneeded or reused row and is left out). guards is the slowest p50 of the
+ * four Structural guards shards (tooling A). The vm-b rows are the projection
+ * for the #13678 re-cut of tests/groups.json game-vm-b1/b2/b3: measured
+ * 546 / 347 / 339 s before it, with ~150 s of vm-b1's per-file TAP medians
+ * (pit-wall-trace-vm to b3; race-flow-fixes-vm, real-replay-broadcast,
+ * episode-transients to b2) moved. Moving work means repartitioning the
+ * game-vm-b / node-slow groups in tests/groups.json, not this table. Keep this
+ * table current when a full deploy train changes runner images or test
+ * composition; queue and setup time still need to be measured separately
+ * before moving ownership.
  */
 export const SLICE_COST_P50_SEC = {
-  guards: 321,
-  "vm-a1": 259,
-  "vm-a2": 190,
-  "vm-b1": 599,
-  "vm-b2": 540, // 2026-12-08 (#9340 row H): the old vm-b2 halved, ~9 min each in the slow-runner mode
-  "vm-b3": 540,
-  "page-a": 301,
-  "page-b": 181,
-  slow: 592,
+  guards: 338,
+  "vm-a1": 286,
+  "vm-a2": 141,
+  "vm-b1": 400,
+  "vm-b2": 415,
+  "vm-b3": 420,
+  "page-a": 196,
+  "page-b": 80,
+  slow: 377,
   "driving-model": 125,
 };
 
