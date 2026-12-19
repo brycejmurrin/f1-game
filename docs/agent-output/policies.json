@@ -3806,6 +3806,11 @@
       "presentation": "native",
       "preserve": "@c2"
     },
+    "tools/ui/menu-screen-ids.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c2"
+    },
     "tools/ui/menu-screens.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
