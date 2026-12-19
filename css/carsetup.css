@@ -2044,10 +2044,10 @@ body[data-ga-bars]::after { bottom: 0; }
   max-height: max(calc(100% * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 5)));
 }
 @media (orientation: portrait) {
-  #carsetup #cs-inner { --cs-list-floor: calc(var(--tap-paint, var(--tap)) * 3.5); }
   :root[data-look-garage-ph] #carsetup #cs-inner {
     max-height: max(calc(min(70vh, 100%) * var(--look-garage-ph, 1)), min(100%, calc(var(--tap) * 6 + var(--cs-list-floor))));
   }
+  #carsetup #cs-inner { --cs-list-floor: calc(var(--tap-paint, var(--tap)) * 3.5); }
   /* PANEL WIDTH in portrait: the sheet is full width there (min(100%) above),
      so only a value under 100 % changes it; it hugs the PANEL SIDE edge. */
   :root[data-look-garage-pw] #carsetup #cs-inner {
