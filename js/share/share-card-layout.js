@@ -77,27 +77,39 @@ const ShareCardLayout = (function () {
       c.d[c.d.length - 1] <= 0 ? PALETTE.faster : PALETTE.accent, 3));
   }
 
-  // Design card (#13596): a flat side-on car and a helmet in the livery's colours,
-  // drawn from rects only (the painter's ops) inside `box`, ids "car-*" / "helmet-*".
+  // Design card (#13596): a side-on car and a helmet in the livery's colours on a light
+  // studio plate, drawn from rects only (the painter's ops). Each part sits on a dark
+  // edge rect so a dark or a pale paint both read; the art keeps a 3.4:1 frame, centred,
+  // whatever the card's shape. Ids "art-plate", "car-*" and "helmet-*".
   function livery(ops, v, box) {
-    const rect = (id, fx, fy, fw, fh, color) => ops.push({ op: "rect", id, color,
-      x: Math.round(box.x + box.width * fx), y: Math.round(box.y + box.height * fy),
-      width: Math.max(1, Math.round(box.width * fw)), height: Math.max(1, Math.round(box.height * fh)) });
-    const tyre = "#121418", visor = "#1a1d26";
-    // The car takes the left 70 % of the box, the helmet a square-ish cell on the right.
-    rect("car-rear-wing", 0.02, 0.18, 0.05, 0.34, v.accent);
-    rect("car-engine", 0.05, 0.36, 0.2, 0.2, v.body);
-    rect("car-body", 0.07, 0.46, 0.5, 0.2, v.body);
-    rect("car-stripe", 0.1, 0.52, 0.44, 0.06, v.design);
-    rect("car-cockpit", 0.3, 0.4, 0.08, 0.06, visor);
-    rect("car-nose", 0.55, 0.52, 0.11, 0.1, v.body);
-    rect("car-front-wing", 0.6, 0.66, 0.09, 0.05, v.accent);
-    rect("car-wheel-rear", 0.08, 0.52, 0.12, 0.3, tyre);
-    rect("car-wheel-front", 0.46, 0.55, 0.1, 0.27, tyre);
-    rect("helmet-shell", 0.76, 0.2, 0.2, 0.6, v.helmetBase);
-    rect("helmet-stripe", 0.76, 0.28, 0.2, 0.08, v.helmetAccent);
-    rect("helmet-visor", 0.8, 0.42, 0.16, 0.14, visor);
-    rect("helmet-chin", 0.76, 0.68, 0.2, 0.06, v.helmetAccent);
+    const ink = "#0b0d14", tyre = "#121418", visor = "#1a1d26";
+    ops.push({ op: "rect", id: "art-plate", x: box.x, y: box.y, width: box.width, height: box.height, color: "#dfe3ea" });
+    const fw = Math.min(box.width * 0.94, box.height * 0.88 * 3.4), fh = fw / 3.4;
+    const f = { x: box.x + (box.width - fw) / 2, y: box.y + (box.height - fh) / 2, width: fw, height: fh };
+    const edge = Math.max(2, Math.round(fh * 0.025));
+    const rect = (id, fx, fy, w, h, color) => {
+      const x = Math.round(f.x + f.width * fx), y = Math.round(f.y + f.height * fy);
+      const rw = Math.max(1, Math.round(f.width * w)), rh = Math.max(1, Math.round(f.height * h));
+      ops.push({ op: "rect", id: id + "-edge", x: x - edge, y: y - edge, width: rw + edge * 2, height: rh + edge * 2, color: ink },
+        { op: "rect", id, x, y, width: rw, height: rh, color });
+    };
+    // Car: 0..0.7 of the frame, nose to the right.
+    rect("car-rear-wing", 0.01, 0.16, 0.05, 0.36, v.accent);
+    rect("car-engine", 0.05, 0.3, 0.22, 0.2, v.body);
+    rect("car-airbox", 0.22, 0.22, 0.06, 0.12, v.accent);
+    rect("car-body", 0.06, 0.46, 0.52, 0.2, v.body);
+    rect("car-stripe", 0.1, 0.52, 0.44, 0.07, v.design);
+    rect("car-halo", 0.3, 0.38, 0.09, 0.04, visor);
+    rect("car-nose", 0.57, 0.55, 0.1, 0.09, v.body);
+    rect("car-front-wing", 0.6, 0.68, 0.09, 0.05, v.accent);
+    rect("car-wheel-rear", 0.07, 0.5, 0.13, 0.4, tyre);
+    rect("car-wheel-front", 0.47, 0.54, 0.11, 0.36, tyre);
+    // Helmet: a stepped dome over 0.76..0.97, the visor facing the car's nose.
+    rect("helmet-crown", 0.8, 0.12, 0.13, 0.08, v.helmetBase);
+    rect("helmet-shell", 0.77, 0.2, 0.19, 0.6, v.helmetBase);
+    rect("helmet-stripe", 0.77, 0.26, 0.19, 0.07, v.helmetAccent);
+    rect("helmet-visor", 0.84, 0.4, 0.12, 0.14, visor);
+    rect("helmet-chin", 0.79, 0.7, 0.17, 0.08, v.helmetAccent);
   }
 
   function layout(model, specName, measure) {
