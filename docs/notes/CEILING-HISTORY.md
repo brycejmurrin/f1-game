@@ -7,6 +7,11 @@
 `(tree) eagerCodeBytes` 4137326 → **4138030** (+704). Deliberate raise past the absorb: shared `repairUnknownBackendPref` in `renderer-boot.js` and picker wiring.
 `(tree) typeofGuards` 2322 → **2323** (+1). Deliberate raise past the absorb: `typeof RendererBoot.repairUnknownBackendPref` guard in `renderer-picker.js`.
 Fragment: `ratchets.d/cursor--unknown-backend-fallback-7874.json`.
+## 2026-12-18 — PR #<n> (cursor/retro-13754-fix3-490a): decisions-fold unit tests (4 assert pins)
+
+`(tree) assertPins` 8916 → **8917** (+1). Deliberate raise past the absorb: four strict asserts in `tests/unit/decisions-fold.test.mjs` for fragment parse, collect, fold, and committed-tree hygiene.
+`(tree) assertPinsAll` 11562 → **11563** (+1). Deliberate raise past the absorb: same new unit file.
+Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
 
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
