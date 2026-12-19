@@ -145,7 +145,9 @@ export const RULES = [
   [/^\.github\/actions\//, SLICES, "reusable action edit: run the whole node gate"],
 
   [/^js\/circuits\//, ["guards", ...VM_A], "circuit/scenery data: structural + elevation twin"],
-  [/^js\/track\//, ["guards", ...VM_A], "track engine: structural + elevation twin"],
+  // The engine writes car state too (surface grip, kerb mesh), so the car-fields twin (vm-b3) is owed: train #13799
+  // went red on car-fields-lifetimes-vm from a surface.js/mesh.js car whose PR never ran vm-b3.
+  [/^js\/track\//, ["guards", ...VM_A, ...VM_B], "track engine: structural + elevation twin + car-fields twins"],
   [/^tools\/track\/.*\.json$/, ["guards", ...VM_A], "sweep baselines: structural + elevation twin"],
   [/^tools\/track\/.*\.(mjs|cjs|js|sh)$/, ["guards", ...VM_A, ...VM_B], "track CLI / builders: both VM slices"],
   [/^tools\/track\//, ["guards", ...VM_A], "other tools/track/ paths: structural + elevation"],
