@@ -4,7 +4,7 @@
 const ShareCardData = (function () {
   const MODEL_KEYS = Object.freeze([
     "v", "kind", "title", "subtitle", "trackId", "trackName", "dayKey",
-    "weather", "rows", "hero", "chart", "display", "link",
+    "weather", "rows", "hero", "chart", "visual", "display", "link",
   ]);
   const MEDALS = ["gold", "silver", "bronze"];
   const MAX_ROWS = 10;
@@ -23,11 +23,15 @@ const ShareCardData = (function () {
     // ShareCode.clock at call time: this file can load before the menu bundle.
     return ShareCode.clock(value);
   }
-  function freezeModel(model) {
-    for (const key of Object.keys(model)) {
+  // Every model leaves here in MODEL_KEYS order, an absent key as null (#13596: a
+  // builder's literal order never decides the card's key order).
+  function freezeModel(input) {
+    for (const key of Object.keys(input)) {
       if (!MODEL_KEYS.includes(key)) throw new Error("share-card model has unexpected key: " + key);
     }
-    for (const key of ["rows", "hero", "chart", "display"]) {
+    const model = {};
+    for (const key of MODEL_KEYS) model[key] = input[key] === undefined ? null : input[key];
+    for (const key of ["rows", "hero", "chart", "visual", "display"]) {
       const value = model[key];
       if (Array.isArray(value)) {
         for (const item of value) if (item && typeof item === "object") Object.freeze(item);
@@ -266,6 +270,52 @@ const ShareCardData = (function () {
     };
     return freezeModel(Object.assign(model, common(opts)));
   }
+  // A livery design card (#13596): the paint's colours for the car and helmet
+  // silhouette, the design name, a short code fingerprint and the remix note.
+  // `design` = { name, teamName, colors: { body, accent, design, helmetBase, helmetAccent }, code, finish }.
+  function fromDesign(design, opts) {
+    design = obj(design); opts = obj(opts);
+    const c = obj(design.colors);
+    const body = colour(c.body) || "#d0d4dc";
+    const visual = {
+      body, accent: colour(c.accent) || body, design: colour(c.design) || colour(c.accent) || body,
+      helmetBase: colour(c.helmetBase) || body, helmetAccent: colour(c.helmetAccent) || colour(c.accent) || body,
+      finish: text(design.finish, 16).toUpperCase() || null,
+    };
+    const code = /^APXL1\.[A-Za-z0-9_.~-]+$/.test(String(design.code || "")) ? design.code : "";
+    const short = code ? "APXL1·" + codeTag(code) : "";
+    const rows = [row(null, "", "TEAM", null, text(design.teamName, 24).toUpperCase() || "—")];
+    if (visual.finish) rows.push(row(null, "", "FINISH", null, visual.finish));
+    if (short) rows.push(row(null, "", "CODE", null, short));
+    rows.push(row(null, "", short ? "REMIX: OPEN THE CODE, EDIT IN GARAGE" : "REMIX IN GARAGE › LIVERY", null, ""));
+    return freezeModel(Object.assign({
+      v: 1, kind: "design",
+      title: "LIVERY DESIGN",
+      subtitle: text(opts.subtitle || "CAR + HELMET", 48).toUpperCase(),
+      trackId: "", trackName: text(design.name, 40).toUpperCase() || "CUSTOM LIVERY",
+      dayKey: null, weather: null, rows, hero: null, chart: null, visual,
+    }, common(opts)));
+  }
+  // A garage livery as fromDesign's `design`: colours are rgb triples 0..1 (stored) or
+  // #hex (an editor input); the helmet falls back to the body and accent.
+  function designOf(team, liv, code) {
+    liv = obj(liv);
+    const css = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
+      ? "#" + v.map((n) => Math.round(Math.max(0, Math.min(1, n)) * 255).toString(16).padStart(2, "0")).join("")
+      : typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toLowerCase() : null;
+    const body = css(liv.cover) || css(liv.c1), accent = css(liv.c2) || body;
+    return {
+      name: typeof liv.name === "string" ? liv.name : "", teamName: obj(team).name, finish: liv.finish, code,
+      colors: { body, accent, design: css(liv.patternTint) || accent,
+        helmetBase: css(liv.helmetBase) || body, helmetAccent: css(liv.helmetAccent) || accent },
+    };
+  }
+  // Six hex digits of FNV-1a over the code: a tag a friend can match to the pasted code.
+  function codeTag(code) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < code.length; i++) { h ^= code.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return (h >>> 8).toString(16).toUpperCase().padStart(6, "0");
+  }
   function clampRating(n) {
     const v = Number(n);
     return Number.isFinite(v) ? Math.max(0, Math.min(99, Math.round(v))) : 0;
@@ -273,7 +323,7 @@ const ShareCardData = (function () {
 
   // MAX_ROWS / CHART_POINTS / MODEL_KEYS are internal caps; tests read them through _test (#13507 m1).
   return Object.freeze({
-    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet,
+    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet, fromDesign, designOf, codeTag,
     _test: Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS }),
   });
 })();

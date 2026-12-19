@@ -431,3 +431,38 @@ const SPEC = PB_SPECS[0];
 test("cleanFailedTests drops ids that name no spec file", () => {
   assert.deepEqual(cleanFailedTests([`${SPEC} › t`, "no-spec › t", `${SPEC.replace("career", "../career")} › t`, 3, `${SPEC} › t`]), [`${SPEC} › t`]);
 });
+
+// #13960: a SUSPECT PROBE red only on a spec the train's own base run also failed frames no car. Train #13949 failed
+// menu-baseline and ui-scale; its base run (50495677399) was red on menu-baseline (a tip-wide golden) and green on
+// ui-scale. All seven probes failed menu-baseline and seven innocent cars were held; only #13934 (ui-scale) was the culprit.
+const T13949 = { base: "c".repeat(40), at: "2026-12-19T14:00:00Z", now: Date.parse("2026-12-19T14:40:00Z") };
+const redRun = (id) => ({ id, status: "completed", conclusion: "failure" });
+
+test("probeVerdict: a probe red only on base-red specs is unknown; red on a base-green spec is still the culprit", () => {
+  const specs = [MENU_BASELINE, UI_SCALE], at = T13949.at, now = T13949.now;
+  const onlyA = probeVerdict({ specs, at, run: redRun(1), failed: [MENU_BASELINE], baseFailed: [MENU_BASELINE], now });
+  assert.equal(onlyA.state, "unknown", onlyA.why);
+  const both = probeVerdict({ specs, at, run: redRun(2), failed: [MENU_BASELINE, UI_SCALE], baseFailed: [MENU_BASELINE], now });
+  assert.deepEqual([both.state, both.why.includes(UI_SCALE), both.why.includes(MENU_BASELINE)], ["culprit", true, false]);
+  assert.equal(probeVerdict({ specs, at, run: redRun(3), failed: [MENU_BASELINE], baseFailed: null, now }).state, "culprit", "an unread base run keeps the old verdict");
+  // test level: the base-red spec's tests overlap the train head's, but the car's ui-scale test is not the head's
+  const tests = [`${MENU_BASELINE} › menu`, `${UI_SCALE} › scale 115`], failedTests = [`${MENU_BASELINE} › menu`, `${UI_SCALE} › scale 90`];
+  assert.equal(probeVerdict({ specs, at, run: redRun(4), failed: [MENU_BASELINE, UI_SCALE], tests, failedTests, baseFailed: [MENU_BASELINE], now }).state, "unknown", "a base-red spec's test frames no car");
+});
+
+test("train #13949 replay: readProbes reads the base run and names only #13934", () => {
+  const cars = [13919, 13933, 13934, 13937, 13941, 13942, 13944, 13945].map((pr, i) => ({ pr, head: String(i + 1).repeat(40) }));
+  const specs = [MENU_BASELINE, UI_SCALE], made = "2026-12-19T14:00:30Z";
+  const runs = [{ id: 50495677399, status: "completed", conclusion: "failure", created_at: made, display_title: baseRunTitle(T13949.base, 13949) },
+    ...cars.map((c, i) => ({ id: 50495679000 + i, status: "completed", conclusion: "failure", created_at: made, display_title: probeTitle(T13949.base, 13949, c.pr) }))];
+  const culpritRun = 50495679000 + cars.findIndex((c) => c.pr === 13934);
+  const runFailed = (id) => (id === 50495677399 ? [MENU_BASELINE] : id === culpritRun ? specs : [MENU_BASELINE]);
+  const out = readProbes({ red: { number: 13949, probe: { base: T13949.base, specs, at: T13949.at, cars } }, request: () => ({ json: { workflow_runs: runs } }), runFailed, now: T13949.now });
+  assert.equal(out.state, "culprit");
+  assert.deepEqual(out.culprits.map((c) => c.pr), [13934]);
+  for (const c of cars) if (c.pr !== 13934) assert.equal(out.verdicts.get(c.pr).state, "unknown", `#${c.pr}`);
+  // the base run green on both (or not listed): no filter, as before
+  const green = runs.map((r) => (r.id === 50495677399 ? { ...r, conclusion: "success" } : r));
+  const before = readProbes({ red: { number: 13949, probe: { base: T13949.base, specs, at: T13949.at, cars } }, request: () => ({ json: { workflow_runs: green } }), runFailed, now: T13949.now });
+  assert.equal(before.culprits.length, cars.length);
+});

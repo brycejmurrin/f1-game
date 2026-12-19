@@ -5504,22 +5504,25 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // and it flattened skill and difficulty most in the slow corners where the
     // constraint should bite hardest (docs/notes/AI-FIELD-RESEARCH.md).
     const node0 = Math.ceil(c.s / dsN), ss0 = node0 * dsN;
-    // THE WINDOW IS CACHED PER CAR (PERF-HUNT-2 S6): ~77 % of steps a car is still
-    // in the same node window, and every sample's curvature / line / bank is a
-    // pure function of its `ss`, which is a pure function of (node0, index) on one
-    // track — only `d` moves. One object per car (c._lk: never restored by the
-    // coach's primitive rewind, so key and samples cannot be split), filled
-    // contiguously; a different node, line choice or track refills from 0.
+    // CACHED PER CAR (PERF-HUNT-2 S6; c._lk, never split by the coach's rewind): a sample is a pure function of its
+    // absolute node, ss = (node0+i)*dsN, so a forward step of k < n nodes shifts the window and computes only the
+    // tail, bit-identical to a refill (#13900, brake-lookahead-shift.test.mjs); a line or track change refills.
     const lk = c._lk || (c._lk = { node: -1, on: false, track: null, n: 0, v: new Float64Array(AI_LOOK_CAP), a: new Float64Array(AI_LOOK_CAP), b: new Float64Array(AI_LOOK_CAP), m: new Float64Array(AI_LOOK_CAP) });   // m: AiDrive.bankGrip(b), cached (PERF-HUNT-4 B-F4)
-    if (lk.node !== node0 || lk.on !== onLine || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.track = track; lk.n = 0; }
+    if (lk.on !== onLine || lk.track !== track) { lk.node = node0; lk.on = onLine; lk.track = track; lk.n = 0; }
+    else if (lk.node !== node0) {
+      const k = node0 - lk.node, n = lk.n;
+      if (k > 0 && k < n) { lk.v.copyWithin(0, k, n); lk.a.copyWithin(0, k, n); lk.b.copyWithin(0, k, n); lk.m.copyWithin(0, k, n); lk.n = n - k; } else lk.n = 0;
+      lk.node = node0;
+    }
     let lkI = 0;
-    for (let ss = ss0, d = ss0 - c.s; d < look; ss += dsN, d += dsN, lkI++) {
+    for (let d = ss0 - c.s; d < look; d += dsN, lkI++) {
       if (lkI < lk.n) {
         if (lk.a[lkI] > kMax) kMax = lk.a[lkI];
         if (!directLook) AiDrive.pushLook(d, lk.v[lkI], lk.b[lkI], lk.m[lkI]);
         continue;
       }
       // Tracks.curvature / pathK / bankAngle all wrap s themselves.
+      const ss = (node0 + lkI) * dsN;
       const kk = Tracks.curvature(track, ss);
       const ak = Math.abs(kk);
       if (ak > kMax) kMax = ak;
@@ -6967,8 +6970,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera-pass terrain chunking — same tier gate as the road ribbon. The env
-    // probe skips chunked terrain (!envProbe below). Shadow path reuses the handle.
+    // Camera-pass terrain chunking, the road's tier gate; the env probe skips it (!envProbe below). A non-empty
+    // chunked copy owns the draw: the fused sibling is freed then, not at Tracks.free (#13902 m1; road likewise).
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
       if (track.meshes.terrainChunked === undefined) {
@@ -6980,7 +6983,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _tc = track.meshes.terrainChunked;
-      if (_tc && _tc.chunks) { _tMesh = _tc; _tChunked = true; }
+      if (_tc && _tc.chunks && _tc.chunks.length) { _tMesh = _tc; _tChunked = true; if (track.meshes.terrain) { gfx.freeMesh(track.meshes.terrain); track.meshes.terrain = null; } }
     }
     if (_tChunked) { if (!envProbe) gfx.drawChunked(_tMesh, MAT_IDENT, m); }
     else gfx.draw(_tMesh, MAT_IDENT, m);
@@ -7027,7 +7030,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _rc = track.meshes.roadChunked;
-      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; }
+      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; if (track.meshes.road) { gfx.freeMesh(track.meshes.road); track.meshes.road = null; } }
     }
     if (_roadChunked) { if (!envProbe) gfx.drawChunked(_roadMesh, MAT_IDENT, m); }
     else gfx.draw(_roadMesh, MAT_IDENT, m);

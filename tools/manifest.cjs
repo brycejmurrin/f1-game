@@ -1258,6 +1258,7 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-lane.js",
   "js/race/engineer.js",
   "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
+  "js/career/rival-heat.js",  // RivalHeat (#13592): contract-rival heat; AiDrive and Career.settleRound read it at call time (typeof-guarded)
   "js/race/radio-lines.js",
   "js/race/race-facts.js",
   "js/race/spotter.js",

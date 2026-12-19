@@ -279,9 +279,10 @@ const SaveMigrate = (function () {
     return { year: yearIn(t.year) || 0, choice: t.choice, teamId };
   }
 
+  // Teams.LIST or null: VM harnesses may load this without js/data/teams.js.
+  const teamList = () => (typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST) ? Teams.LIST : null);
   function clampSeat(seat, teamId) {
-    const team = typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST)
-      ? Teams.LIST.find((t) => t && t.id === teamId) : null;
+    const L = teamList(), team = L ? L.find((t) => t && t.id === teamId) : null;
     const n = team && Array.isArray(team.drivers) && team.drivers.length ? team.drivers.length : 2;
     const i = Math.trunc(scalarNumber(seat)) || 0;
     return Math.max(0, Math.min(n - 1, i));
@@ -401,7 +402,7 @@ const SaveMigrate = (function () {
     // A missing team defaults as Career.start does: a null here threw on the title
     // screen's `.toUpperCase()` at boot, from an imported row like {"money":100}
     // (slotPayloadOk does not look at the team).
-    const teamKnown = (id) => typeof Teams === "undefined" || !Teams || !Array.isArray(Teams.LIST) || Teams.LIST.some((t) => t && t.id === id);
+    const teamKnown = (id) => !teamList() || teamList().some((t) => t && t.id === id);
     career.team = typeof career.team === "string" && career.team && teamKnown(career.team) ? career.team : (career.flavour === "myteam" ? "custom" : "haas");
     // THE SEAT IS AN INDEX INTO THE TEAM'S GRID ROW. game.js copies it straight
     // into driverIdx, and makeCars marks the player by `di === driverIdx`, so a
@@ -444,7 +445,7 @@ const SaveMigrate = (function () {
     career.tdev = numMap(career.tdev, -TDEV_LIMIT, TDEV_LIMIT);
     career.seats = seatMap(career.seats);
     career.offers = rows(career.offers).map(cleanOffer);
-    if (typeof Teams !== "undefined" && Teams && Array.isArray(Teams.LIST)) career.offers = career.offers.filter((o) => teamKnown(o.teamId));
+    if (teamList()) career.offers = career.offers.filter((o) => teamKnown(o.teamId));
     career.obj = career.obj && typeof career.obj === "object" ? career.obj : null;
     // Which of the round's three briefs was chosen, {round, i}. No CAREER_V rung:
     // absent reads as index 0, which is the kind the single dealt brief always
@@ -457,6 +458,10 @@ const SaveMigrate = (function () {
       const mr = Math.trunc(finiteNumber(career.mediaRound));
       career.mediaRound = Number.isFinite(mr) && mr >= 0 ? mr : null;
     }
+    // #13592, CareerMedia's ±50. No CAREER_V rung: absent is 0, so an older build still opens the save.
+    // Present keys only: a legacy save keeps its exact bytes (save-file-golden round-trips).
+    for (const k of ["rivalHeat", "mateRel"]) if (k in career) career[k] = clampTo(finiteNumber(career[k]), -50, 50);
+    if ("rivalHeatId" in career && !(typeof career.rivalHeatId === "string" && career.rivalHeatId)) career.rivalHeatId = null;
     career.budgetLvl = clampTo(Math.trunc(finiteNumber(career.budgetLvl)), 0, BUDGET_LVL_MAX);
     career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
