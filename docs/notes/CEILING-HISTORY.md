@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
+
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
 `css/hud.css codeLines` 2378 → **2399** (+21). Deliberate raise past the absorb: RELATIVE row energy pip column, colour bands and colour-blind letter shapes (#13574).

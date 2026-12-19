@@ -215,30 +215,40 @@ async function waitTouchSectorsClearBoost(page, timeoutMs = 30_000) {
 async function race(page, steer, manual, ins, opts) {
   const o = opts || {};
   await page.addInitScript(PIN_PREVIOUS_LOOK);
+  // BOOT keys before the first navigation (#13679): goto+reload was two cold boots
+  // (11-33 s each on SwiftShader); seed storage from an init script instead.
+  await page.addInitScript(([s, m, prof, lay]) => {
+    try {
+      localStorage.setItem("apex26.steerMode", JSON.stringify(s));
+      localStorage.setItem("apex26.manual", JSON.stringify(m));
+      // Race-radio card life grew with #1802; silence chatter so fitHud is not
+      // still chasing a live banner while this spec measures static geometry.
+      localStorage.setItem("apex26.radioChat", JSON.stringify("off"));
+      localStorage.setItem("apex26.commentary", JSON.stringify("off"));
+      // THE PROFILE IS A BOOT KEY. Every case below used the DEFAULT profile on a
+      // chase camera, so the whole broadcast layout — which re-anchors `.hud-top`
+      // from centre to the top-LEFT corner, into #minimap's own slot — was never
+      // once measured here. It shipped painting the tower over the POS tile.
+      if (prof) localStorage.setItem("apex26.hudProfile", JSON.stringify(prof));
+      // LAYOUT is a boot key too, and until 2026-09-04 it was the only HUD control
+      // with no stylesheet behind it at all — three names that set a body class
+      // and changed nothing on screen.
+      if (lay) localStorage.setItem("apex26.hudMetricsLayout", JSON.stringify(lay));
+      // hudScale / hudBtnScale are NOT init-script keys: cases below reload to
+      // sweep HUD SIZE after race(); init scripts re-run on every navigation.
+    } catch (_) { /* file:// or detached */ }
+  }, [steer, manual, o.profile || null, o.layout || null]);
   await page.goto("/");
   // BOOT_MS, not a hand-rolled 15 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
   await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
-  await page.evaluate(([s, m, prof, lay, hudSc, btnSc]) => {
-    localStorage.setItem("apex26.steerMode", JSON.stringify(s));
-    localStorage.setItem("apex26.manual", JSON.stringify(m));
-    // Race-radio card life grew with #1802; silence chatter so fitHud is not
-    // still chasing a live banner while this spec measures static geometry.
-    localStorage.setItem("apex26.radioChat", JSON.stringify("off"));
-    localStorage.setItem("apex26.commentary", JSON.stringify("off"));
-    // THE PROFILE IS A BOOT KEY. Every case below used the DEFAULT profile on a
-    // chase camera, so the whole broadcast layout — which re-anchors `.hud-top`
-    // from centre to the top-LEFT corner, into #minimap's own slot — was never
-    // once measured here. It shipped painting the tower over the POS tile.
-    if (prof) localStorage.setItem("apex26.hudProfile", JSON.stringify(prof));
-    // LAYOUT is a boot key too, and until 2026-09-04 it was the only HUD control
-    // with no stylesheet behind it at all — three names that set a body class
-    // and changed nothing on screen.
-    if (lay) localStorage.setItem("apex26.hudMetricsLayout", JSON.stringify(lay));
-    if (hudSc != null) localStorage.setItem("apex26.hudScale", JSON.stringify(hudSc));
-    if (btnSc != null) localStorage.setItem("apex26.hudBtnScale", JSON.stringify(btnSc));
-  }, [steer, manual, o.profile || null, o.layout || null, o.hudScale ?? null, o.btnScale ?? null]);
-  await page.reload();
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  if (o.hudScale != null || o.btnScale != null) {
+    await page.evaluate(([hudSc, btnSc]) => {
+      if (hudSc != null) localStorage.setItem("apex26.hudScale", JSON.stringify(hudSc));
+      if (btnSc != null) localStorage.setItem("apex26.hudBtnScale", JSON.stringify(btnSc));
+    }, [o.hudScale ?? null, o.btnScale ?? null]);
+    await page.reload();
+    await waitApex(page, () => window.__apex != null, { polling: 100, timeout: BOOT_MS });
+  }
   await page.addStyleTag({ content:
     `:root{--sal:${ins.sal}px;--sar:${ins.sar}px;--sat:${ins.sat}px;--sab:${ins.sab}px;}` });
   await page.evaluate(() => window.__apex.race("monza"));

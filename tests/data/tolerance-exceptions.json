@@ -594,6 +594,12 @@
       "line": "assert.doesNotMatch(code(read(\"js/net/transport-rtc.js\")), /\\bNetTransport\\b|\\bNetIce\\b/,",
       "removed": true,
       "reason": "#13494 R14: replaced by NetRtc.create with injected deps while globalThis.NetTransport/NetIce are poisoned (same file)"
+    },
+    {
+      "file": "tests/specs/career-season.spec.js",
+      "line": "expect(kinds.length).toBeGreaterThanOrEqual(3);",
+      "removed": true,
+      "reason": "#13679: duplicate brief-spread guard removed; the 40-seed Career.rnd finalizer test in the same file still pins objective-kind diversity"
     }
   ]
 }

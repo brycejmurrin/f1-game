@@ -4,8 +4,9 @@
 // and quick start (warm race-settings). Card must never overlap the animation.
 // Isolated `test` (not sharedTest): Start Race leaves async intro / track build
 // that poisons the worker-scoped shared page for the next file on the shard
-// (parts-ers track-build STALLED on CI). Own page per test avoids that.
-import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
+// (parts-ers track-build STALLED on CI). One boot per file (#13679): afterEach
+// returns to menu, so the cases below share a serial page within this file only.
+import { test, expect, BOOT_MS, bootApex, installMocks } from "../helpers/fixtures.js";
 import { toMenu } from "../helpers/shared-page.js";
 
 async function clickId(page, id) {
@@ -194,22 +195,33 @@ async function setMotion(page, on) {
 }
 
 test.describe("garage-out before race/session card", () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
+  test.describe.configure({ mode: "serial" });
 
-  // PLAYER PACE UNDER THE HARNESS: navigator.webdriver skips the garage drive-out
-  // and the flyby (LoadingScreen.isAutomation) so other specs reach the grid inside
-  // BOOT_MS. This file is what proves the player's sequence (7.6 s drive-out, then
-  // card), so it opts back in through the gate's own flag, before and after any
-  // navigation, and keeps its >6 s assertion.
-  test.beforeEach(async ({ page }) => {
+  /** @type {import("@playwright/test").BrowserContext | undefined} */
+  let context;
+  /** @type {import("@playwright/test").Page | undefined} */
+  let page;
+
+  test.beforeAll(async ({ browser, baseURL }) => {
+    context = await browser.newContext({
+      baseURL,
+      viewport: { width: 1280, height: 720 },
+      bypassCSP: true,
+      reducedMotion: "reduce",
+    });
+    await installMocks(context);
+    page = await context.newPage();
     await page.addInitScript(() => { window.__apexFullIntro = true; });
+    await bootApex(page);
   });
+  test.afterAll(async () => { await context?.close().catch(() => {}); });
 
   // Start Race leaves state === "menu" under the loading/garage plate, so
   // shared-page toMenu() only hides .screen nodes and never runs quitToMenu /
   // cancelIntro — the next sharedTest on the worker (parts-ers) then hits a
   // wedged track build. Always click #pm-quit after each path.
-  test.afterEach(async ({ page }) => {
+  test.afterEach(async () => {
+    if (!page) return;
     await page.evaluate(() => {
       if (window.__garageOutPoll) clearInterval(window.__garageOutPoll);
       if (window.__garageOutRaf) cancelAnimationFrame(window.__garageOutRaf);
@@ -225,7 +237,7 @@ test.describe("garage-out before race/session card", () => {
   // Keep the existing 45 s boot + 240 s sequence budget as a literal so the
   // CI selector can account for these rendered cases instead of packing them
   // as cheap tests. The runtime limit is unchanged.
-  test("reduce-motion: short garage-out completes before session card", async ({ page }) => {
+  test("reduce-motion: short garage-out completes before session card", async () => {
     test.setTimeout(285_000);
     await setMotion(page, false);
     await openRaceSettings(page);
@@ -244,7 +256,7 @@ test.describe("garage-out before race/session card", () => {
     expect(["run", "card", "handoff"], "reduce: the card + flyby follow the garage").toContain(after && after.phase);
   });
 
-  test("view-transition / Home vt race: garage-out before flyby card", async ({ page }) => {
+  test("view-transition / Home vt race: garage-out before flyby card", async () => {
     test.setTimeout(285_000);
     await setMotion(page, true);
     await openRaceSettings(page);
@@ -252,7 +264,7 @@ test.describe("garage-out before race/session card", () => {
     assertGarageThenCard(tl, "vt-home");
   });
 
-  test("quick start (warm race-settings): garage-out before card", async ({ page }) => {
+  test("quick start (warm race-settings): garage-out before card", async () => {
     test.setTimeout(285_000);
     await setMotion(page, true);
     await openRaceSettings(page);
@@ -268,7 +280,7 @@ test.describe("garage-out before race/session card", () => {
   // Bug-hunt 3.14: three routes used to call startRaceCovered (the card only, "no flyby") — qualifying's
   // TO THE GRID and DRIVE and a championship NEXT RACE with qualifying off. They now go through the same
   // pre-race screen as RACE SETTINGS' GO (startRaceFromSheet): garage-out, then the card.
-  test("after qualifying: TO THE GRID plays garage-out before the card", async ({ page }) => {
+  test("after qualifying: TO THE GRID plays garage-out before the card", async () => {
     test.setTimeout(BOOT_MS + 240_000);
     await setMotion(page, true);
     await openRaceSettings(page);
@@ -296,16 +308,13 @@ test.describe("garage-out before race/session card", () => {
     assertGarageThenCard(tl, "quali-grid");
   });
 
-  test("season NEXT RACE with qualifying off: garage-out before the card", async ({ page }) => {
+  test("season NEXT RACE with qualifying off: garage-out before the card", async () => {
     test.setTimeout(BOOT_MS + 480_000);
     // Round 1 starts from RACE SETTINGS (already covered); the route under test is the results screen's NEXT ROUND.
-    // The fixture page starts on about:blank, so seed storage with an init script and NAVIGATE (a reload of
-    // about:blank never loads the game).
-    await page.addInitScript(() => {
-      localStorage.setItem("apex26.seasonCfg", JSON.stringify({ quali: false }));
+    await page.evaluate(() => {
       localStorage.setItem("apex26.reliability", JSON.stringify("off"));
+      SeasonCal.setConfig({ quali: false });
     });
-    await bootApex(page);
     await setMotion(page, true);
     await clickId(page, "mb-season");
     await clickId(page, "sel-go");
@@ -357,7 +366,7 @@ test.describe("garage-out before race/session card", () => {
   }
 
   for (const [label, daily] of [["time trial", false], ["DAILY", true]]) {
-    test(`${label} from the menu: garage-out before the session card`, async ({ page }) => {
+    test(`${label} from the menu: garage-out before the session card`, async () => {
       test.setTimeout(BOOT_MS + 240_000);
       await setMotion(page, true);
       await openTrialSettings(page, daily);
@@ -366,7 +375,7 @@ test.describe("garage-out before race/session card", () => {
     });
   }
 
-  test("Data Hub JUMP IN: garage-out before the race card", async ({ page }) => {
+  test("Data Hub JUMP IN: garage-out before the race card", async () => {
     test.setTimeout(BOOT_MS + 240_000);
     await setMotion(page, true);
     await toMenu(page);

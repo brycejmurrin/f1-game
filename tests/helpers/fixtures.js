@@ -608,4 +608,4 @@ export async function ensureLive(page) {
 export const test = VM_PAGE ? makeVmTest({ shared: false }) : pwTest;
 export const sharedTest = VM_PAGE ? makeVmTest({ shared: true }) : pwSharedTest;
 
-export { expect };
+export { expect, installMocks };
