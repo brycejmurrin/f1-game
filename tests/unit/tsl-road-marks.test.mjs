@@ -27,8 +27,9 @@ for (const f of LOAD) vm.runInThisContext(read(f), { filename: absSrc(f) });
 // nodeVar / nodeUniform ids stripped, the text from the "// codes" marker on.
 const PIN = {
   // #10215: +1e-5 half-vector / pow clamp moved both pins (a5abf9bc → 08ee4201, ac5984a7 → 21e0c301).
-  wgsl: "08ee4201b05f7179e8eab908299180d55e02c70160eb72d0091f8d39ae4738e0",
-  glsl: "21e0c301b7996a953c68bb03c4f5cb4becb8ada042198bb89636a1c92a3bd2c3",
+  // #13588: the rubber rescale in tsl-lit.js changed the non-chunked road fragment (08ee4201 → 207bea20, 21e0c301 → bef26cf7).
+  wgsl: "207bea204ecc9d6ff560ba2c99e15cc7a197fd15c1c2e2158afb3f9537ee1890",
+  glsl: "bef26cf77490716949791471f0034bd5a6dbb964e218188c80a558f429363de1",
 };
 
 const norm = (src, marker) => {
