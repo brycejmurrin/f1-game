@@ -2,13 +2,15 @@
  * split out of ai-field-spread-vm.test.mjs (#8353 row 7): beside the four 5-lap races that file
  * ran past the merge gate's 300 s per-file retest bound and was SIGKILLed (land run 47069978209,
  * job 144127448002, duration=300.1s). Same race, same assertions, its own process: measured
- * 189.7 s alone on a quiet 4-core box (its timing entry in tests/data/tooling-fast-timings.json).
+ * 189.7 s alone on a quiet 4-core box then, 58.4 s alone on 2026-12-18 (#13901).
  * The declared timeout stays 600 s: in CI's vm-b2 job, beside the rest of the group, the race
  * ran past 300 s (PR #8390 run 47080656805, job 144164350206), so a 300 s timeout fails a green race.
  * It then ran past 600 s there too (train #8408, run 47116540805, job 144289362472) on a vm-b2 that
- * measured 600-800 s green and 1013-1330 s on a slow runner, against vm-b1's ~350 s. So it RUNS ALONE:
- * it sits in test:game-vm-b1 (ci.yml vm-b1) and in tests/groups.json isolatedFiles, which runs it in
- * its own phase before the pool (tools/ci/run-node-group.mjs nodeGroupPhases), never beside a sibling.
+ * measured 600-800 s green and 1013-1330 s on a slow runner, against vm-b1's ~350 s. So it sits in
+ * test:game-vm-b1 (ci.yml vm-b1). It ran in its own serial phase (isolatedFiles) until #13901: at 58 s
+ * that phase left three cores idle, so it is now tests/groups.json poolHeadFiles — the FIRST file of the
+ * pool (tools/ci/run-node-group.mjs nodeGroupPhases): it holds one slot from t=0 and the pool runs at
+ * concurrency − 1 beside it, never more siblings beside it than that.
  *
  * Run: node --test tests/unit/ai-field-spread-full-vm.test.mjs
  */

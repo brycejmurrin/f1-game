@@ -69,14 +69,25 @@ export function checkPhase(files, dest, { root = ROOT, log = console.error } = {
 /** The test files of one phase's argv (everything after the flags). */
 export function phaseFiles(args) { return args.filter((a, i) => i > 0 && !a.startsWith("--")); }
 
-export function nodeGroupPhases(def, isolatedFiles = [], extraArgs = []) {
+/** tests/groups.json `poolHeadFiles`, read when a caller passes none (run-group.mjs passes only isolatedFiles). */
+function rosterPoolHead() {
+  try { return loadGroups().poolHeadFiles || []; } catch (_) { return []; }
+}
+
+/** One group's `node --test` argvs, in order: each ISOLATED file alone, then the pool.
+ *  POOL HEAD (#13901 m2): a long single-file race listed in `poolHeadFiles` leads the pool's file list instead
+ *  of taking a serial phase of its own. `node --test` starts files in argv order, so it holds ONE slot from
+ *  t=0 while the rest of the pool shares the others (the pool at concurrency − 1 beside it), and its slot
+ *  rejoins the pool when it ends: no phase where one file runs with the other cores idle. */
+export function nodeGroupPhases(def, isolatedFiles = [], extraArgs = [], poolHeadFiles = rosterPoolHead()) {
   if (!def || def.kind !== "node" || !def.files?.length) throw new Error("expected a nonempty Node test group");
   if (extraArgs.some(arg => !arg.startsWith("--") || arg === "--")) {
     throw new Error("extra test paths and separate option values unsupported; use --option=value");
   }
-  const isolated = new Set(isolatedFiles);
+  const isolated = new Set(isolatedFiles), head = new Set(poolHeadFiles);
   const phases = def.files.filter(file => isolated.has(file)).map(file => [file]);
-  const ordinary = def.files.filter(file => !isolated.has(file));
+  const rest = def.files.filter(file => !isolated.has(file));
+  const ordinary = [...rest.filter(file => head.has(file)), ...rest.filter(file => !head.has(file))];
   if (ordinary.length) phases.push(ordinary);
   return phases.map(files => ["--test", ...nodeFlags(def), ...extraArgs, ...files]);
 }

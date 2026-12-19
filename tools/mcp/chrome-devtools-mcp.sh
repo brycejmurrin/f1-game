@@ -192,17 +192,24 @@ run_mcp() {
     # https://docs.npmjs.com/cli/v11/using-npm/config#prefer-offline
     # Cold downloads at session start are what make Cursor's tools/list time out
     # (host stderr 2026-11-18). Bound them so we exit clearly instead of hanging.
-    local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
-    local npm_cmd=(npm exec --yes --prefer-offline --package="$MCP_NPM_PACKAGE" -- bash -c 'command -v chrome-devtools-mcp')
-    if ! compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/${MCP_NPM_PACKAGE%@*}" >/dev/null 2>&1 \
-      && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
-      echo "chrome-devtools-mcp: $MCP_NPM_PACKAGE not in npx cache; resolve bounded to ${timeout_s}s" >&2
-      npx_bin="$(timeout "$timeout_s" "${npm_cmd[@]}" || true)"
-    else
-      npx_bin="$("${npm_cmd[@]}")"
+    # Warm cache (#13910): npx-pin.sh's npx_pin_bin finds the cached dir whose package.json is exactly the pin,
+    # as a real path, in bash alone; `npm exec … command -v` cost ~260 ms and the realpath node call ~25 ms on
+    # every session start. A miss, a version mismatch or no usable bin takes the npm exec path below.
+    . "$ROOT/tools/mcp/npx-pin.sh"
+    npx_bin="$(npx_pin_bin "$MCP_NPM_PACKAGE")"
+    if [[ -z "$npx_bin" ]]; then
+      local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
+      local npm_cmd=(npm exec --yes --prefer-offline --package="$MCP_NPM_PACKAGE" -- bash -c 'command -v chrome-devtools-mcp')
+      if ! compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/${MCP_NPM_PACKAGE%@*}" >/dev/null 2>&1 \
+        && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
+        echo "chrome-devtools-mcp: $MCP_NPM_PACKAGE not in npx cache; resolve bounded to ${timeout_s}s" >&2
+        npx_bin="$(timeout "$timeout_s" "${npm_cmd[@]}" || true)"
+      else
+        npx_bin="$("${npm_cmd[@]}")"
+      fi
+      [[ -n "$npx_bin" ]] || { echo "Could not resolve pinned $MCP_NPM_PACKAGE (credentials? network? cold cache timeout ${timeout_s}s)" >&2; exit 1; }
+      npx_bin="$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$npx_bin")"
     fi
-    [[ -n "$npx_bin" ]] || { echo "Could not resolve pinned $MCP_NPM_PACKAGE (credentials? network? cold cache timeout ${timeout_s}s)" >&2; exit 1; }
-    npx_bin="$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$npx_bin")"
     source_root="$(cd "$(dirname "$npx_bin")/../../.." && pwd)"
   fi
   # Both the optional clone and pinned npm fallback take the same gated path;

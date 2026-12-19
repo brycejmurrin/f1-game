@@ -159,3 +159,108 @@ test("a no-row linked card keeps the QR tile clear of the panel (#10657 S4)", ()
     assert.ok(!(overlapX && overlapY), `${name}: panel ends ${panel.y + panel.height}, QR starts ${qr.y}`);
   }
 });
+
+// ── #13596 the livery DESIGN CARD: model data (name, colours, code tag, remix note,
+// no-code fallback), key order and layout at every size. The APXL1 round-trip through
+// the real ShareCode lives in share-code.test.mjs.
+const jd = (v) => JSON.parse(JSON.stringify(v));
+const DESIGN_CODE = "APXL1.p.eyJ2IjoxLCJraW5kIjoibGl2ZXJ5In0";
+
+function loadDesign(shareCode) {
+  const ctx = vm.createContext({ ShareCode: shareCode || { clock: (s) => String(s), encode: () => ({ ok: true, code: DESIGN_CODE, url: "https://example.test/#share=" + DESIGN_CODE }) } });
+  for (const f of ["js/share/share-card-data.js", "js/share/share-card-layout.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  const out = vm.runInContext("({ ShareCardData, ShareCardLayout })", ctx);
+  const enc = (shareCode || ctx.ShareCode).encode();
+  // The editor's chip build: designOf + fromDesign over one ShareCode.encode result.
+  out.DesignCard = { model: (team, liv) => out.ShareCardData.fromDesign(out.ShareCardData.designOf(team, liv, enc.ok ? enc.code : ""), { link: enc.ok ? enc.url : null }) };
+  return out;
+}
+
+const TEAM = { id: "ferrari", name: "Scuderia Rosso" };
+const LIV = { id: "mine", name: "Night Sweep", c1: [0, 0, 0.5], c2: [1, 0.5, 0], patternTint: "#00FF88",
+  helmetBase: [1, 1, 1], helmetAccent: "#ff0000", finish: "satin" };
+
+test("the design model carries the name, team, finish, code tag and remix note in MODEL_KEYS order", () => {
+  const { ShareCardData, DesignCard } = loadDesign();
+  const m = DesignCard.model(TEAM, LIV);
+  assert.deepEqual(Object.keys(m), Array.from(ShareCardData._test.MODEL_KEYS));
+  assert.equal(m.kind, "design");
+  assert.equal(m.title, "LIVERY DESIGN");
+  assert.equal(m.trackName, "NIGHT SWEEP");
+  assert.equal(m.link, "https://example.test/#share=" + DESIGN_CODE);
+  assert.deepEqual(jd(m.rows.map((r) => r.name)), ["TEAM", "FINISH", "CODE", "REMIX: OPEN THE CODE, EDIT IN GARAGE"]);
+  assert.equal(m.rows[0].value, "SCUDERIA ROSSO");
+  assert.equal(m.rows[1].value, "SATIN");
+  assert.equal(m.rows[2].value, "APXL1·" + ShareCardData.codeTag(DESIGN_CODE));
+  assert.deepEqual(jd(m.visual), { body: "#000080", accent: "#ff8000", design: "#00ff88",
+    helmetBase: "#ffffff", helmetAccent: "#ff0000", finish: "SATIN" });
+  assert.ok(Object.isFrozen(m) && Object.isFrozen(m.visual) && Object.isFrozen(m.rows));
+});
+
+test("every other card kind gains visual: null and keeps MODEL_KEYS order", () => {
+  const { ShareCardData } = loadDesign();
+  const models = [ShareCardData.fromDaily({ day: "2026-12-19" }, { best: 80 }, "gold", 2),
+    ShareCardData.fromSeason([{ code: "YOU", you: true }]), ShareCardData.fromCareerYear({ year: 2026 }),
+    ShareCardData.fromCabinet({ rating: 50 }, []), ShareCardData.fromRace([]), ShareCardData.fromGhost(null, null)];
+  for (const m of models) {
+    assert.deepEqual(Object.keys(m), Array.from(ShareCardData._test.MODEL_KEYS), m.kind);
+    assert.equal(m.visual, null, m.kind);
+  }
+});
+
+test("no code (encode refused) still makes a card: no link, no code row, the garage remix note", () => {
+  const { DesignCard } = loadDesign({ clock: String, encode: () => ({ ok: false, reason: "too-large" }) });
+  const m = DesignCard.model(TEAM, { c1: [1, 0, 0], c2: [0, 0, 1] });
+  assert.equal(m.link, null);
+  const { ShareCardLayout } = loadDesign();
+  const measure = (text, size) => String(text).length * size * 0.62;
+  for (const [name, spec] of Object.entries(ShareCardLayout.SPECS)) {
+    const ops = ShareCardLayout.layout(m, name, measure);
+    assert.ok(!ops.some((o) => o.id === "qr") && ops.some((o) => o.id === "car-body") && ops.some((o) => o.id === "row-1-name"), name);
+    for (const op of ops) if (op.width != null) assert.ok(op.x + op.width <= spec.width + 0.001, `${name} ${op.id} width`);
+  }
+  assert.equal(m.trackName, "CUSTOM LIVERY");
+  assert.deepEqual(jd(m.rows.map((r) => r.name)), ["TEAM", "REMIX IN GARAGE › LIVERY"]);
+  assert.equal(m.visual.helmetBase, "#ff0000", "an unpainted helmet takes the body colour");
+});
+
+test("fromDesign sanitises hostile input: bad colours fall back, a non-APXL1 code is dropped", () => {
+  const { ShareCardData } = loadDesign();
+  const m = ShareCardData.fromDesign({ name: "x".repeat(90) + "\u0007", colors: { body: "red; url(evil)", accent: 5 },
+    code: "javascript:alert(1)", teamName: "Formula 1 Team" }, { link: "javascript:alert(1)" });
+  assert.equal(m.visual.body, "#d0d4dc");
+  assert.equal(m.visual.accent, "#d0d4dc");
+  assert.equal(m.link, null);
+  assert.ok(!m.rows.some((r) => r.name === "CODE"));
+  assert.ok(Array.from(m.trackName).length <= 40);
+  assert.equal(JSON.stringify(m).toUpperCase().includes("FORMULA"), false);
+});
+
+test("design card layout: car + helmet art and rows fit every card size, clear of the QR", () => {
+  const { ShareCardLayout, DesignCard } = loadDesign();
+  const m = DesignCard.model(TEAM, LIV);
+  const measure = (text, size) => String(text).length * size * 0.62;
+  for (const [name, spec] of Object.entries(ShareCardLayout.SPECS)) {
+    const ops = ShareCardLayout.layout(m, name, measure);
+    const ids = new Set(ops.map((o) => o.id));
+    for (const id of ["car-body", "car-stripe", "car-rear-wing", "car-front-wing", "helmet-shell", "helmet-visor", "qr", "footer", "row-0-name", "row-2-value"]) {
+      assert.ok(ids.has(id), `${name} has ${id}`);
+    }
+    assert.equal(ops.find((o) => o.id === "car-body").color, "#000080");
+    assert.equal(ops.find((o) => o.id === "helmet-shell").color, "#ffffff");
+    const panel = ops.find((o) => o.id === "panel"), qr = ops.find((o) => o.id === "qr");
+    for (const op of ops) {
+      assert.ok(op.x >= 0 && op.y >= 0, `${name} ${op.id} in bounds`);
+      if (op.width != null) assert.ok(op.x + op.width <= spec.width + 0.001, `${name} ${op.id} width`);
+      if (op.height != null) assert.ok(op.y + op.height <= spec.height + 0.001, `${name} ${op.id} height`);
+      if (op.op === "text") assert.ok(measure(op.text, op.size) <= op.maxWidth + 0.001, `${name} ${op.id} text fit`);
+      if (/^(car|helmet)-/.test(op.id)) {
+        assert.ok(op.y >= panel.y && op.y + op.height <= panel.y + panel.height, `${name} ${op.id} inside the panel`);
+        assert.ok(op.y + op.height <= qr.y, `${name} ${op.id} above the QR`);
+      }
+      if (/^row-\d+-(name|value)$/.test(op.id)) assert.ok(op.x + (op.align === "right" ? 0 : op.maxWidth) <= qr.x + 0.001, `${name} ${op.id} left of the QR`);
+    }
+  }
+});

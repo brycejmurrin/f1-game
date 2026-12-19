@@ -270,6 +270,15 @@
      focused last row scrolls clear of the bottom edge, not flush to it (#8977). */
   scroll-padding-bottom: calc(var(--tap) + var(--pad));
 }
+/* #13927: a grid item's automatic minimum is its min-content, so on Bryce's
+   desktop profile the index painted 9px (1280x800) / 23.5px (1728x1117) past
+   the body's content box. Cap the index and its doors at the track. */
+#pm-settings-body > #pm-settings-index {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+#pm-settings-index > * { max-width: 100%; }
 /* The dialog already hides overflow (dialog-platform.css). Nested groups
    must not become a second scroller — at 500x385 the pane AND the page
    both showed a bar, and the last fold sat under BACK. */

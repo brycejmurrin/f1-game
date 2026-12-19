@@ -821,6 +821,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1008,6 +1009,7 @@
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
@@ -1174,6 +1176,7 @@
         "tests/unit/apex-hook-guards-vm.test.mjs",
         "tests/unit/apex-reset-rival-laps-vm.test.mjs",
         "tests/unit/apex-surface-pin-vm.test.mjs",
+        "tests/unit/brake-lookahead-shift.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
         "tests/unit/collisions-deep-vm.test.mjs",
         "tests/unit/collisions-vm.test.mjs",
@@ -3175,6 +3178,11 @@
       "path": "js/career/restore-points.js",
       "global": "CareerRestorePoints",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/rival-heat.js",
+      "global": "RivalHeat",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/career/save-file.js",
