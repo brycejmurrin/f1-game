@@ -1264,6 +1264,7 @@ async function precacheAssetLists() {
     "js/race/real-replay.js",
     "js/race/real-race-pace.js",
     "js/race/real-race.js",
+    "js/race/real-weekend.js",
     // LEARN — the Learn modal and bare lesson assets
     "js/learn-drills/registry.js",
     "js/learn-drills/drill-card.js",

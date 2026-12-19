@@ -5092,6 +5092,11 @@
       "roster": "LAZY_REAL_RACE"
     },
     {
+      "path": "js/race/real-weekend.js",
+      "global": "RealWeekend",
+      "roster": "LAZY_REAL_RACE"
+    },
+    {
       "path": "js/race/reliability.js",
       "global": "Reliability",
       "roster": "LAZY_RACE_SESSION"

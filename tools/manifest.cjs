@@ -1161,6 +1161,7 @@ const LAZY_REAL_RACE = [
   "js/race/real-replay.js",    // RealReplay.create(G): the field posed from OpenF1 positions — WATCH / HIGHLIGHTS (the director starts it)
   "js/race/real-race-pace.js", // RealRacePace: pure timing-script helpers RealRace drives (lap maps, tables, pace multiplier)
   "js/race/real-race.js",      // RealRaceBody.create(G): a real Grand Prix replayed from its timing script (the stub creates it)
+  "js/race/real-weekend.js",   // RealWeekend: pure THIS WEEKEND detection + per-day challenge from the real calendar (#13594)
 ];
 const LAZY_REAL_RACE_EDGES = [
   ["js/race/tv-graphics.js", "js/race/replay-broadcast.js"],
