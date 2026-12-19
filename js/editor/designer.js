@@ -281,19 +281,25 @@ const TrackDesigner = (function () {
   function applyStamp(i0, i1, kind) {
     const k = kind || tool;
     if (!TrackStamps.KINDS[k]) { message("Pick a shape tool first (STRAIGHT, CORNER, HAIRPIN, CHICANE, S-BEND)", true); return false; }
-    let base = design.pts;
-    if (!base.length || base.length < 3) {
-      // A first stamp on an empty sheet: a loop from the shape itself, closed by the
-      // splice. Splice the seed first and commit once, so a refused splice leaves nothing.
-      base = TrackRandom.generate(design.seed, { targetL: 3800 }).pts;
-      i0 = 0; i1 = 0;
-    }
-    if (!(i0 >= 0)) i0 = Math.max(0, sel);
     const p = kind ? Object.assign({}, TrackStamps.KINDS[k].params, params) : stampParams();
-    const r = TrackStamps.splice(base, i0, i1 == null ? i0 : i1, k, p);
+    let r, seed = design.seed;
+    if (design.pts.length < 3) {
+      // A first stamp on an empty sheet: a loop from the seed, closed by the splice. Splice
+      // first and commit once, so a refused splice leaves nothing; an unlucky clock seed
+      // falls through to a few derived seeds, and the one that took is stored (#13815).
+      for (let j = 0; j < 8; j++) {
+        const s = j ? Hash32.mix((design.seed + j) >>> 0) >>> 0 : design.seed;
+        const t = TrackStamps.splice(TrackRandom.generate(s, { targetL: 3800 }).pts, 0, 0, k, p);
+        if (!r || t.ok) { r = t; seed = s; }
+        if (t.ok) break;
+      }
+    } else {
+      if (!(i0 >= 0)) i0 = Math.max(0, sel);
+      r = TrackStamps.splice(design.pts, i0, i1 == null ? i0 : i1, k, p);
+    }
     if (!r.ok) { message(r.reason, true); return false; }
     sel = r.sel[1]; span = -1;
-    commit(Object.assign({}, design, { pts: r.pts }), "stamp:" + k);
+    commit(Object.assign({}, design, { pts: r.pts, seed }), "stamp:" + k);
     message(TrackStamps.KINDS[k].label + " stamped" + (r.word ? " (rejoin " + r.word + ")" : ""));
     return true;
   }
