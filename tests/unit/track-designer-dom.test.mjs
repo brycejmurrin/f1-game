@@ -3933,7 +3933,7 @@ test("a first stamp on an unlucky wall-clock seed retries derived seeds and stor
   const after = b.D.state();
   assert.ok(after.design.pts.length >= 3);
   const derived = [1, 2, 3, 4, 5, 6, 7].map((j) => b.ctx.Hash32.mix((2344970379 + j) >>> 0) >>> 0);
-  assert.ok(derived.includes(after.design.seed), "the accepted derived seed is stored on the design");
+  assert.ok(derived.some((s) => s === after.design.seed),"the accepted derived seed is stored on the design");
   assert.equal(after.undo, before.undo + 1, "seed and stamp are one undo entry");
 });
 
