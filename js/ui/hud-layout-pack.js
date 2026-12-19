@@ -188,9 +188,47 @@ const HudLayoutPack = (function () {
       el.setAttribute("data-hl-pack", "");
     }
   }
+  /* #13822: one full fit fanned out into ~5 clearance passes (two follow-up packs, fitPass, the size
+     observer, REL fitRows), each a reset → measure → write cycle forcing layout. A pass is a function of
+     the painted boxes it reads, the viewport and a few placement flags, so when all of them match what
+     the last pass left (an echo of its own writes, or a beat where nothing moved) re-running changes
+     nothing. Every reset outside a pass drops the memo; a fresh pass (fit's own) never skips. */
+  const SIG_ATTRS = ["data-hl-user", "data-hl-seed", "data-hl-edge", "data-hl-v4", "data-lane-collapsed", "data-col-compact", "data-col-drop", "data-hl-pack", "data-hl-portrait-fit"];
+  // The nodes are queried once per real pass (a document-wide querySelectorAll cost more than the pass it
+  // saved, probe 2026-12-19); a live element count catches a node added or removed between passes.
+  let _sig = null, _sigSel = "", _sigEls = null, _all = null;
+  function placementSig(W, H) {
+    try {
+      const b = doc.body, de = doc.documentElement;
+      if (!_sigSel) _sigSel = deps.clearObst() + ", " + ELEMENTS.map((e) => e[2]).join(", ");
+      if (!_all) _all = doc.getElementsByTagName("*");
+      if (!_sigEls) _sigEls = Array.from(doc.querySelectorAll(_sigSel));
+      let s = W + "x" + H + "|" + _all.length + "|" + b.className + "|" + de.getAttribute("data-hud-island");
+      const sb = screenBounds(W, H);   // safe-area insets and the visual viewport (a notch swap keeps W and H)
+      s += "|" + sb.left + "," + sb.top + "," + sb.right + "," + sb.bottom;
+      s += "|" + (deps.shownKey ? deps.shownKey() : "");   // camera / preview layout: a pass branches on it with no DOM change
+      for (const a of ["data-radio-placed", "data-hl-set", "data-hud-arrange"]) s += "|" + b.getAttribute(a);
+      for (let i = 0; i < _sigEls.length; i++) {
+        const el = _sigEls[i];
+        if (el.hidden || !el.isConnected) { s += "|h"; continue; }
+        const r = el.getBoundingClientRect();
+        s += "|" + r.left.toFixed(1) + "," + r.top.toFixed(1) + "," + r.width.toFixed(1) + "," + r.height.toFixed(1);
+        if (r.width && getComputedStyle(el).visibility === "hidden") s += "v";
+        for (let k = 0; k < SIG_ATTRS.length; k++) if (el.hasAttribute(SIG_ATTRS[k])) s += k;
+      }
+      return s;
+    } catch (_) { return null; }   // harness stubs: never skip
+  }
+  const clearMemo = {
+    same(W, H) { if (_sig === null) return false; const s = placementSig(W, H); return s !== null && s === _sig; },
+    mark(W, H) { _sigEls = null; _sig = placementSig(W, H); },
+    drop() { _sig = null; },
+  };
   function packNow() {
     if (!doc || typeof window === "undefined" || !vp()[0]) return;
-    packPhone(...vp());
+    const [W, H] = vp();
+    if (clearMemo.same(W, H)) return;
+    packPhone(W, H);
   }
   let _packFollow = 0, _packT = 0;
   function schedulePackFollowUp() {
@@ -230,7 +268,7 @@ const HudLayoutPack = (function () {
       });
     } catch (_) { _packMo = null; }
   }
-    return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide };
+    return { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo };
   }
 
   return { create };

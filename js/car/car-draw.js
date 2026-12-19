@@ -1577,6 +1577,15 @@ const CarDraw = (function () {
         if (CockpitOpts.wheelHasScreen(ws)) V.gfx.draw(getLedStrip(0, ws), _rigWarmBase, _rigFx);
       });
     }
+    // XR HUD: wheel plate only when this frame rolled a wheel (_rigWhl); model path, NONE: null.
+    let _rigWhl = false;
+    function drawCockpitRigHud(c, base, dt, paint) {
+      _rigWhl = false;
+      const out = drawCockpitRig(c, base, dt, paint);
+      if (typeof XrHud !== "undefined" && typeof XrBoot !== "undefined" && XrBoot.comfort())
+        XrHud.drawCockpit(V.gfx, c, base, _rigWhl ? _rigB : null, dt, G);
+      return out;
+    }
     function drawCockpitRig(c, base, dt, paint) {
       const model = c.isPlayer && deps.raceModel?.();
       // Match game.js sessionDarkFor / skyNight: an explicit night, or a night
@@ -1646,6 +1655,7 @@ const CarDraw = (function () {
       _rigR[0] = ca; _rigR[1] = sa; _rigR[4] = -sa; _rigR[5] = ca;
       M4.mulTo(_rigA, base, _rigT);
       M4.mulTo(_rigB, _rigA, _rigR);
+      _rigWhl = true;
       // ONE formatter with #hud-speed-n (HudReadouts.spdDigits): dash km/h → units → 0..999. Digits by arithmetic (#5057).
       const dash = G.dashKph(c.speed || 0);
       const kmh = (typeof HudReadouts !== "undefined" && HudReadouts.spdDigits)
@@ -1955,7 +1965,7 @@ const CarDraw = (function () {
       teamMesh, teamBodyMesh, sharedRivalBodyMesh, farRivalBodyReady, playerBodyMesh, cockpitBodyMesh, cockpitShadowMesh, cockpitCaster,
       teamDecalState, carDecalNum, getCarDecalTexture, paintTeam, livOf, invalidateDecalTextures, sweepStaleDecals, decalBytes,
       drawCarDecals, queueCarDecals, beginDecals, flushDecals,
-      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, drawExhaustFx, glassState, drawMirrorCar,
+      advanceWheelPhases, drawPlayerWheels, drawPitCrew, pitCrewDrawn, drawCockpitRig: drawCockpitRigHud, warmCockpitRig, warmCockpitTelemetry, primeRace, drainDeferredCarWarm, drawExhaustFx, glassState, drawMirrorCar,
       warmCarAssets, warmCarAssetsAsync, loadCarModel, buildCarData,
       // __apex.menuPrep().cars: the last menu car prep that ran to its end.
       prepareMenuCarAssets: (current) => prepareMenuCarAssets(current).then((r) => { if (r) _menuCarPrep = r; return r; }),

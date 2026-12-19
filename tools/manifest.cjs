@@ -1476,6 +1476,7 @@ const LAZY_XR = [
   "js/xr/xr-session.js", // XrSession: immersive-vr owner
   "js/xr/apex-xr.js",    // ApexXR: bootPick / detect (renderer-boot typeof-guards)
   "js/xr/xr-ui.js",      // XrUi: ENTER VR button
+  "js/xr/xr-hud.js",     // XrHud: cockpit HUD texture + comfort vignette
 ];
 // Call-time only (mapFrame / start / bootPick); order is the inject order.
 const LAZY_XR_EDGES = [
@@ -1485,6 +1486,7 @@ const LAZY_XR_EDGES = [
   ["js/xr/xr-input.js", "js/xr/xr-session.js"],
   ["js/xr/xr-session.js", "js/xr/xr-ui.js"],
   ["js/xr/apex-xr.js", "js/xr/xr-ui.js"],
+  ["js/xr/xr-ui.js", "js/xr/xr-hud.js"],
 ];
 
 // CAMERA TUNER + FLYBY SHOT EDITOR panels (~48 KB). Pause-menu authoring
@@ -1522,6 +1524,7 @@ const LAZY_CAREER = [
   "js/career/ai-dev.js",
   "js/career/experience.js",
   "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
+  "js/career/licence.js", // DriverLicence: rating, Super Licence tiers, trophy cabinet (#13595)
 ];
 const LAZY_CAREER_EDGES = [];
 
@@ -1583,12 +1586,17 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card-chips.js",
   "js/race/stewards-report.js",    // StewardsReport: journal → steward rows, season clean tally (#13575)
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
+  "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
+  "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
 const LAZY_RESULTS_SHEET_EDGES = [
   ["js/share/share-card-layout.js", "js/share/share-card.js"],
   ["js/ui/results-coach.js", "js/ui/results-sheet.js"],
+  ["js/career/career-media.js", "js/career/career-media-ui.js"],
+  ["js/career/career-media-ui.js", "js/ui/results-sheet.js"],
+  ["js/career/career.js", "js/career/career-media.js"],
 ];
 
 // DESKTOP DETAIL ABOVE ULTRA (EXTREME / CINEMA, docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md; Bryce's B for

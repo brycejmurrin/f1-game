@@ -42,6 +42,8 @@ const STRAIGHT_BITMAP = { premultiplyAlpha: "none", colorSpaceConversion: "none"
 const TOOL_SRC = fs.readFileSync(path.join(ROOT, "tools", "gen", "assets.mjs"), "utf8");
 // One source of truth for the MAT layer count: the runtime constant itself (R1-09).
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(fs.readFileSync(path.join(ROOT, "js", "render", "shared", "assets.js"), "utf8"))[1];
+// #13669: the GPU arrays hold one slot per baked MAT id (FLAT, GLASS and FLAG have none).
+const MAT_SLOTS = MAT_N - 3;
 const hasPack = fs.existsSync(MANIFEST);
 const manifest = hasPack ? JSON.parse(fs.readFileSync(MANIFEST, "utf8")) : null;
 
@@ -193,7 +195,7 @@ test("material strips download together, then preserve sequential decode and upl
     async fetch(url) {
       if (url.endsWith("manifest.json")) return { ok: true, json: async () => ({ materials: {
         size: 4, albedo: "a.png", normal: "n.png",
-        layers: [{ mat: 1, scale: 2 }, { mat: 3, scale: 5 }],
+        layers: [{ mat: 1, scale: 2 }, { mat: 4, scale: 5 }],
       } }) };
       requests.push(url);
       return downloads[url.split("/").pop()].promise;
@@ -209,17 +211,19 @@ test("material strips download together, then preserve sequential decode and upl
   });
   assets.init({
     createTextureArray(size, images, layers) {
-      const kind = images[1].kind;
+      // #13669: the strip is cropped by MAT id, the array is uploaded by slot
+      // (MAT 1 → slot 0, MAT 4 → slot 2: GLASS 3 holds no slot).
+      const kind = images[0].kind;
       events.push(`upload:${kind}`);
       assert.equal(size, 4);
-      assert.equal(layers, MAT_N);
-      assert.equal(images.length, MAT_N);
-      assert.deepEqual(Object.keys(images), ["1", "3"]);
-      for (const id of [1, 3]) {
-        assert.equal(images[id].closed, 0, "upload must precede bitmap release");
-        assert.deepEqual(images[id].crop.slice(0, 4), [0, id * 4, 4, 4]);
-        assert.deepEqual({ ...images[id].crop[4] }, STRAIGHT_BITMAP);
-        assert.strictEqual(images[id].pixels, kind === "albedo" ? albedo.pixels : normal.pixels);
+      assert.equal(layers, MAT_SLOTS);
+      assert.equal(images.length, MAT_SLOTS);
+      assert.deepEqual(Object.keys(images), ["0", "2"]);
+      for (const [id, slot] of [[1, 0], [4, 2]]) {
+        assert.equal(images[slot].closed, 0, "upload must precede bitmap release");
+        assert.deepEqual(images[slot].crop.slice(0, 4), [0, id * 4, 4, 4]);
+        assert.deepEqual({ ...images[slot].crop[4] }, STRAIGHT_BITMAP);
+        assert.strictEqual(images[slot].pixels, kind === "albedo" ? albedo.pixels : normal.pixels);
       }
       return { kind };
     },
@@ -241,8 +245,54 @@ test("material strips download together, then preserve sequential decode and upl
   assert.equal(installed[0].albedo.kind, "albedo");
   assert.equal(installed[0].normal.kind, "normal");
   assert.equal(installed[0].scales[1], 2);
-  assert.equal(installed[0].scales[3], 5);
+  assert.equal(installed[0].scales[4], 5, "scales stay indexed by MAT id");
+  assert.equal(installed[0].scales.length, MAT_N);
   assert.equal(assets.state().bytes, albedo.size + normal.size);
+});
+
+test("#13669 _toSlots: an owned packPix strip compacts in place to slots; a caller's strip is never moved", () => {
+  const assets = assetLoader();
+  const size = 2, page = size * size * 4;
+  const strip = () => {
+    const pp = new Uint8Array(MAT_N * page);
+    const imgs = new Array(MAT_N);
+    for (let m = 1; m < MAT_N; m++) { pp.fill(m, m * page, m * page + page); imgs[m] = pp.subarray(m * page, m * page + page); }
+    imgs.packPix = pp;
+    return imgs;
+  };
+  const own = strip(), pp = own.packPix;
+  const out = assets._toSlots(own, size, true);
+  assert.equal(out.length, MAT_SLOTS);
+  assert.strictEqual(out.packPix, pp, "the packPix buffer survives, so TLX keeps its zero-copy path");
+  for (let m = 1; m < MAT_N; m++) {
+    const slot = assets.MAT_SLOT[m];
+    if (slot < 0) continue;
+    assert.equal(slot, m - 1 - (m > 3) - (m > 15));
+    assert.equal(out[slot].byteOffset, pp.byteOffset + slot * page, `slot ${slot} sits at page ${slot}`);
+    assert.ok(out[slot].every((b) => b === m), `slot ${slot} holds MAT ${m}'s bytes`);
+  }
+  assert.deepEqual([3, 15].map((m) => assets.MAT_SLOT[m]), [-1, -1], "GLASS and FLAG hold no slot");
+  // adopt() passes the caller's arrays: twice over one strip gives the same slots.
+  const theirs = strip(), before = theirs.packPix.slice();
+  for (let pass = 0; pass < 2; pass++) {
+    const o = assets._toSlots(theirs, size);
+    assert.equal(o.packPix, undefined, "a caller's strip is not handed on as packed");
+    for (let m = 1; m < MAT_N; m++) if (assets.MAT_SLOT[m] >= 0) assert.ok(o[assets.MAT_SLOT[m]].every((b) => b === m));
+  }
+  assert.deepEqual(theirs.packPix, before, "the caller's by-id strip is untouched");
+});
+
+test("#13669 adopt(): GLASS and FLAG scales stay 0 though the caller names them", () => {
+  let installed = null, layers = null;
+  const assets = assetLoader();
+  assets.init({ createTextureArray(size, imgs, n) { layers = n; return {}; }, setMaterialMaps(v) { installed = v; } });
+  const imgs = new Array(MAT_N).fill(null).map((_, m) => (m ? { m } : null));
+  const scales = new Array(MAT_N).fill(4);
+  assets.adopt(2, imgs, null, scales);
+  assert.equal(layers, MAT_SLOTS);
+  assert.equal(installed.scales.length, MAT_N, "scales stay indexed by MAT id");
+  assert.deepEqual([0, 3, 15].map((m) => installed.scales[m]), [0, 0, 0]);
+  assert.equal(installed.scales[16], 4);
 });
 
 test("an albedo-only material variant never requests or decodes a normal strip", async () => {
@@ -1732,7 +1782,7 @@ test("bake-atlas slices a 4x4 sheet onto the named MAT layer", async () => {
             blob: async () => new Blob([fs.readFileSync(file)]) };
         } });
       assets.init({ isMobile: true, createTextureArray(size, images) {
-        uploads.push({ size, brick: [...images[2]] }); return {};
+        uploads.push({ size, brick: [...images[1]] }); return {}; // BRICK: MAT 2 → slot 1 (#13669)
       }, setMaterialMaps() {} });
       assert.equal(await assets.load(), true);
       return { state: assets.state(), uploads, requests };

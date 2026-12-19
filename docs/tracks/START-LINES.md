@@ -1,6 +1,7 @@
 # Start/finish lines — the derivation, the values, and what moving them touches
 
-Campaign closed — this doc is the live reference for `startFrac`. It positions the
+Campaign closed — this doc is the campaign record; each `js/circuits/<id>.js` def is the truth for `startFrac`
+(vegas and kyalami have moved since the table below). It positions the
 start/finish line, and 22 of the 40 circuits of that campaign put it inside a corner. This is the fix and the evidence.
 
 ---

@@ -29,7 +29,7 @@
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally skills,cache-breaks   # Skill calls by name; turns whose cache read fell > 50 %
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally agents   # per thread (main / subagent type): lsp · grep · read · browser shares
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally tools,bash,denials   # calls per tool; Bash calls per command head; every denied call
-//   node tools/ci/session-transcript.mjs <page.txt>... --tally waits   # main-thread gaps ≥ 3 min by cause: pr-wake, floor, needs-decision, sleep, timer, message, background, tool, user
+//   node tools/ci/session-transcript.mjs <page.txt>... --tally waits   # main-thread gaps ≥ 3 min by cause: pr-wake, rerun, backstop, floor, needs-decision, sleep, timer, message, background, tool, user
 //   node tools/ci/session-transcript.mjs <page.txt>... --tally bash-shapes [--top 30] [--json]   # Bash calls by whole-command SHAPE (ids, shas, heredocs folded): calls, sessions, failed/refused/retried, median s; pages of MANY sessions in one call
 //   node tools/ci/session-transcript.mjs <page.txt>... --created <iso> --updated <iso> [--cost <usd>]   # the get_session fields inline: refuse another session's page, no saved file needed
 //
@@ -538,10 +538,13 @@ export function renderCacheBreaks(ctx) {
 // verify-change, verify-track, the commit hook's test:guards) or `tool`. A gap between turns is `needs-decision` when
 // the turn before it set that label, else by the wake: `pr-wake` (a GitHub event: CI, review, label), `floor` or
 // `background` (a task notification), `timer` (send_later, a scheduled task, a safety net), `message` (another
-// session), `user` (typed) or `other`. A wake reaches the page as a catchall `queued_notification` (its `origin`:
+// session), `user` (typed) or `other`. Retro #13753 R5 (`other` was 243 of 340 min, 71%: workers parked on an infra
+// re-run or a backstop): `rerun` when the turn before the gap asked for or made a re-run (an infra line to the
+// orchestrator, ci-rerun.mjs, rerun-failed-jobs) or the wake names one (run_attempt ≥ 2, "re-run"), and `backstop`
+// when a send_later or scheduled check-in ended it (its origin, or the words backstop / check-in / send_later). A wake reaches the page as a catchall `queued_notification` (its `origin`:
 // github_webhook, mcp_send_message), not a user turn; one queued while a tool call is open does not end a gap. Pure.
 export const WAIT_MIN_S = 180;
-export const WAIT_CAUSES = Object.freeze(["pr-wake", "floor", "needs-decision", "sleep", "timer", "message", "background", "tool", "user", "other"]);
+export const WAIT_CAUSES = Object.freeze(["pr-wake", "rerun", "backstop", "floor", "needs-decision", "sleep", "timer", "message", "background", "tool", "user", "other"]);
 const WAIT_FLOOR_RE = /tooling-fast|verify-change|verify-track|test:guards|\bgit commit\b|\bfloor\b/;
 const WAIT_SLEEP_RE = /(?:^|[;&|(\s])sleep\s+\d|wait-for\.mjs/;
 const WAIT_PR_RE = /<event source="github"|reason="external-event"|subscription\.created|\bcheck_run\b|\bcheck_suite\b|pull_request_review|\bworkflow_run\b/;
@@ -549,6 +552,10 @@ const WAIT_TASK_RE = /<task-notification|<task-id>/;
 const WAIT_TIMER_RE = /send_later|scheduled (?:task|trigger|message)|<scheduled|safety net|SHEPHERD cycle|ScheduleWakeup|<<autonomous-loop/i;
 const WAIT_MESSAGE_RE = /<agent-message|<peer-message|<cross-session-message|sent by (?:another|this|a peer) (?:Claude )?session|from session_[A-Za-z0-9]|send_message/i;
 const WAIT_DECISION_RE = /needs-decision/;
+const WAIT_RERUN_ASK_RE = /ci-rerun\.mjs|rerun-failed-jobs|\/rerun\b|brief\.mjs send\b[^\n]*\b(?:infra|re-?run)|"message":"[^"]*\b(?:infra|re-?run)/i;
+const WAIT_RERUN_RE = /run_attempt["'\s:=]+[2-9]|\bre-?runs?\b|\breran\b|attempt [2-9]\b/i;
+const WAIT_BACKSTOP_RE = /send_later|\bbackstop\b|\bcheck-?in\b/i;
+const WAIT_BACKSTOP_ORIGIN_RE = /schedul|trigger|send_later/i;
 
 /** Main-thread events in time order: { ms, at, kind, text, uses: [{ id, name, cmd }], results: Set<id> }. Pure. */
 function mainTimeline(rawEvents) {
@@ -592,6 +599,8 @@ export function waitCause(a, b, turnCmds = []) {
   }
   if (turnCmds.some((c) => WAIT_DECISION_RE.test(c))) return "needs-decision";
   const t = b.text || "";
+  if (turnCmds.some((c) => WAIT_RERUN_ASK_RE.test(c)) || ((b.origin === "github_webhook" || WAIT_PR_RE.test(t)) && WAIT_RERUN_RE.test(t))) return "rerun";
+  if (WAIT_BACKSTOP_ORIGIN_RE.test(b.origin || "") || WAIT_BACKSTOP_RE.test(t)) return "backstop";
   if (b.origin === "github_webhook" || WAIT_PR_RE.test(t)) return "pr-wake";
   if (b.origin === "mcp_send_message") return "message";
   if (b.kind === "task" || WAIT_TASK_RE.test(t)) return WAIT_FLOOR_RE.test(t) ? "floor" : "background";

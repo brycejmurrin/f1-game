@@ -93,7 +93,28 @@ test("each ladder rung keeps populated history, tally, results, parts and dev", 
       }
       if (v === 3) assert.equal(c.splitGrant, true, `${name}: v2->v3 sets splitGrant`);
       if (v === 4) assert.equal(c.talks, null, `${name}: v3->v4 seeds talks`);
+      if (v === 5) assert.equal(c.mediaRound, null, `${name}: v4->v5 sets mediaRound`);
     }
+  }
+});
+
+// The test above walks CAREER_MIGRATION_STEPS, a hand copy tied to the real ladder only by its rung count, and the v0
+// climb is the only real-code run with player data. A rung that wipes data only for a save that STARTS higher (verify-
+// tests: `if (c.splitGrant && c.v === 3) c.history = []`) passed them all. Run the REAL migrateCareer from every start.
+test("the real ladder keeps populated player data from every start version", () => {
+  const SM = load();
+  const starts = {
+    ...RUNG_INPUTS,
+    v2: () => populatedCareerBody({ v: 2, briefStake: null, sponsorPicks: {} }),
+    v4: () => populatedCareerBody({ v: 4, splitGrant: true, talks: null }),
+  };
+  assert.ok(Object.keys(starts).length >= SM.CAREER_V, "one populated save per start version below CAREER_V");
+  for (const [name, mk] of Object.entries(starts)) {
+    const start = mk();
+    const c = SM.migrateCareer(structuredClone(start));
+    assert.equal(c.v, SM.CAREER_V, `${name}: lands on CAREER_V`);
+    assert.deepEqual(playerLadderSnapshot(c), playerLadderSnapshot(start), `${name}: player history, tally, results, parts and dev survive`);
+    assert.ok(c.history.length > 0, `${name}: the fixture has history to lose`);
   }
 });
 

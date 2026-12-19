@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, restoreBus, main, ALL_KINDS_SINCE,
-  compactionCountFromBlock, compactionCountFromEvents, compactionsLabel,
+  compactionCountFromBlock, compactionCountFromEvents, compactionsLabel, busHistory, startBoard,
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
@@ -377,4 +377,72 @@ test("orch-restore main --host codex: the bus reader is the Board's Codex block;
   assert.equal(main(["--needs-only", "--offline", needsFile, needsFile], { log: (m) => n.push(m), warn: () => {} }), 0);
   assert.deepEqual(n, ["NEEDS #1 pick A or B https://github.com/brycejmurrin/f1-game/issues/1 — comment `decision: A`",
     `= orch-restore needs: 1 item(s) (${url(9)})`]);
+});
+
+// #13328: Bryce's /needs — the joined, deduped, oldest-first asks list.
+import { asksList, askLine, blockAsks } from "../../tools/ci/orch-restore.mjs";
+test("blockAsks splits on top-level , and ; and reads none as empty", () => {
+  const c = (asks) => [{ user: { login: "brycejmurrin" }, body: "```orchestrator\nsession: session_01X\naccount: brycejmurrin\nasks: " + asks + "\nat: 2026-12-17T10:00:00Z\n```" }];
+  assert.deepEqual(blockAsks(c("#1 config-ok (PROTECTED, Bryce); #2 decision, env secrets")).map((x) => [x.n, x.what]),
+    [[1, "#1 config-ok (PROTECTED, Bryce)"], [2, "#2 decision"], [null, "env secrets"]]);
+  assert.deepEqual(blockAsks(c("none")), []);
+});
+test("asksList: dedupes by number, oldest first, exact act per kind", () => {
+  const rows = asksList({
+    needsRows: [{ what: "pick", link: "https://github.com/brycejmurrin/f1-game/issues/5", decision: "decision: A" }], needsAt: "2026-12-17T10:00:00Z",
+    block: [{ what: "#5 decision", n: 5, link: "x", at: "2026-12-17T09:00:00Z" }, { what: "#9 config-ok", n: 9, link: "https://github.com/brycejmurrin/f1-game/issues/9", at: "2026-12-17T08:00:00Z" }],
+    taps: "TAP #7 config-ok + ratchet-raise — Foo (refused 2 h)\n= taps: 1 due",
+    carry: "#8 carry protected abcd1234\n#3 carry routine 11112222",
+  });
+  assert.deepEqual(rows.map((r) => [r.kind, r.n]), [["ask", 9], ["decision", 5], ["tap", 7], ["protected", 8]]);
+  assert.equal(rows[2].act, "add labels config-ok, ratchet-raise");
+  assert.match(askLine(rows[1]), /^ASK decision https:\/\/github.com\/brycejmurrin\/f1-game\/issues\/5 — pick → decision: A$/);
+  assert.deepEqual(asksList({}), []);
+});
+
+test("#13685 3: busHistory reads every bus page in one round with its ETag store; a gap or a race reads serially", () => {
+  const rows = (from, n) => Array.from({ length: n }, (_, i) => ({ id: from + i, body: "x" }));
+  const pages = [rows(1, 100), rows(101, 100), rows(201, 44)];
+  const store = new Map(), saved = [], serial = [];
+  const get = (p) => { if (/issues\/8679$/.test(p)) return { comments: 244 }; serial.push(p); return pages[Number(/&page=(\d+)/.exec(p)[1]) - 1] || []; };
+  const pageOf = (u) => Number(/page=(\d+)$/.exec(u)[1]);
+  const batch = (urls, o) => { assert.equal(o.store, store); return new Map(urls.map((u) => [u, { json: pages[pageOf(u) - 1] }])); };
+  const opts = { get, batch, load: () => store, save: (s) => saved.push(s) };
+  assert.equal(busHistory(opts).length, 244);
+  assert.deepEqual([serial, saved.length], [[], 1], "one round, no serial page, the store saved");
+  const gap = busHistory({ ...opts, batch: (urls) => new Map(urls.filter((u) => pageOf(u) !== 2).map((u) => [u, { json: pages[pageOf(u) - 1] }])) });
+  assert.deepEqual([gap.length, serial.length], [244, 3], "a missed page: the whole history read serially");
+  serial.length = 0;
+  const grown = busHistory({ ...opts, batch: (urls) => new Map(urls.map((u) => [u, { json: pageOf(u) === 3 ? rows(201, 100) : pages[pageOf(u) - 1] }])) });
+  assert.deepEqual([grown.length, serial.length], [244, 3], "a full last page (a post raced the count): serial");
+});
+
+test("#13685 3: main starts pr-board before the GitHub reads, waits on it after, and cancels it on a read failure", () => {
+  const dir = mkTmpDir("orch-bg-");
+  const order = [];
+  const bgBoard = () => { order.push("start"); return { wait: () => { order.push("wait"); return "{\"rows\":[]}\n"; }, cancel: () => order.push("cancel") }; };
+  const get = (p) => { order.push(p.includes("/8679") ? "bus" : "read"); return []; };
+  assert.equal(main(["--dir", dir], { log: () => {}, warn: () => {}, get, bgBoard, busRead: null, env: {} }), 0);
+  assert.equal(order[0], "start", order.join(" "));
+  assert.equal(order.at(-1), "wait");
+  assert.equal(order.some((o) => o === "bus"), true, "the bus read ran between start and wait");
+  assert.equal(fs.readFileSync(path.join(dir, "pr-board.json"), "utf8"), "{\"rows\":[]}\n");
+  order.length = 0;
+  assert.equal(main(["--dir", dir], { log: () => {}, warn: () => {}, get: () => { throw new Error("HTTP 502"); }, bgBoard, busRead: null, env: {} }), 3);
+  assert.deepEqual(order, ["start", "cancel"]);
+  order.length = 0;
+  main(["--dir", dir, "--no-board"], { log: () => {}, warn: () => {}, get, bgBoard, busRead: null, env: {} });
+  assert.equal(order.some((o) => o === "start"), false, "--no-board starts nothing");
+});
+
+test("#13685 3: startBoard returns the child's stdout, or throws with it on a non-zero exit", () => {
+  const dir = mkTmpDir("orch-start-");
+  const script = path.join(dir, "fake-board.mjs");
+  fs.writeFileSync(script, "process.stdout.write('{\"rows\":[1]}'); process.exitCode = Number(process.env.FAKE_EXIT || 0);\n");
+  assert.equal(startBoard(dir, { script }).wait(), '{"rows":[1]}');
+  process.env.FAKE_EXIT = "4";
+  try {
+    assert.throws(() => startBoard(dir, { script }).wait(), (e) => e.status === 4 && e.stdout === '{"rows":[1]}');
+  } finally { delete process.env.FAKE_EXIT; }
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith(".pr-board.")), [], "no temp files left");
 });

@@ -490,12 +490,16 @@ const F1API = (function () {
     });
   }
 
+  // One session-wide /laps body shared by every driver (#13720): a URL per driver never joined the
+  // transport's in-flight dedupe, so a 4-lane COMPARE paid 4 paced requests. Rows are filtered
+  // client-side; a race body (~480 KB) is past the localStorage cap and stays in memory only.
   function sessionLaps(sessionKey, driverNumber) {
-    const url = OPENF1 + "/laps?session_key=" + encodeURIComponent(sessionKey) +
-      "&driver_number=" + encodeURIComponent(driverNumber);
+    const url = OPENF1 + "/laps?session_key=" + encodeURIComponent(sessionKey);
+    const want = String(driverNumber);
     return request(url, sessionTtl(sessionKey)).then(function (list) {
-      return arr(list).map(function (l) {
-        l = l || {};
+      return arr(list).filter(function (l) {
+        return l && String(l.driver_number) === want;
+      }).map(function (l) {
         return {
           lapNumber: num(l.lap_number),
           lapDuration: num(l.lap_duration),

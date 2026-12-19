@@ -19,6 +19,28 @@ export function observeErrors(page) {
   return { errors, requests };
 }
 
+// One import per settings export per process (#13768). The first session boots, applies the export and boots
+// again. Every later session seeds that session's post-import localStorage before any page script, boots once,
+// and carries the first import's report. Keyed by the export object: explore() hands every session the same one.
+const settingsBaselines = new WeakMap();
+const SEEDED = "__explorer-settings-seeded";
+
+/** In page. Whole localStorage as entries: the state the original second boot started from. */
+export function readLocalStorage() {
+  const out = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); out[k] = localStorage.getItem(k); }
+  return out;
+}
+
+/** In page, as an init script. Seeds once per tab: a reload (settings-persistence) keeps what the player changed. */
+export function seedSettingsInPage({ entries, mark }) {
+  try {
+    if (sessionStorage.getItem(mark)) return;
+    for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+    sessionStorage.setItem(mark, "1");
+  } catch (_) { /* storage refused: the page boots on shipped defaults */ }
+}
+
 /** Each scenario gets a fresh context. Replays never inherit a prior candidate's storage. */
 export async function openSession(browser, url, { touch = false, background = false, timeout = 90000, repro = null, backend = "three", viewport = null, device = null, deviceScaleFactor = null, settings = null } = {}) {
   const { contextOptions, profile } = resolveUIProfile({ touch, viewport: viewport || (touch || device ? null : { width: 1280, height: 800 }), device, deviceScaleFactor });
@@ -35,13 +57,17 @@ export async function openSession(browser, url, { touch = false, background = fa
       if (b.teamIdx != null) localStorage.setItem("apex26.team", String(b.teamIdx));
       if (b.halo != null) localStorage.setItem("apex26.cockpitHalo", b.halo ? "1" : "0");
     }, repro);
+    const baseline = settings ? settingsBaselines.get(settings) : null;
+    if (baseline) await page.addInitScript(seedSettingsInPage, { entries: baseline.storage, mark: SEEDED });
     await gotoGame(page, url, timeout);
     const help = await page.evaluate(() => window.__apex.agentHelp());
-    let settingsImport = null;
-    if (settings) {
+    let settingsImport = baseline ? baseline.report : null;
+    if (settings && !baseline) {
       settingsImport = await page.evaluate(data => SettingsExport.applySettings(data, {}), settings);
       if (!settingsImport.ok || settingsImport.failed || settingsImport.skipped) throw new Error(`Settings baseline import incomplete: ${JSON.stringify(settingsImport)}`);
+      const storage = await page.evaluate(readLocalStorage);
       await gotoGame(page, url, timeout);
+      settingsBaselines.set(settings, { report: settingsImport, storage });
     }
     if (!background) await page.evaluate(() => window.__apex.headless(true));
     await page.locator("#mb-race").waitFor({ state: "visible", timeout });

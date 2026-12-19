@@ -64,9 +64,9 @@ async function boot(seed = {}) {
 }
 
 // Six careers from the legacy career-v1 fixture, stored as the game stores them.
-// #8421: the fixture's slots are v2; a v2 slot climbs the v2->v3 rung and, with no Parts catalog in this
-// VM, keeps the owed split grant pending. CAREERS is the same slots as CURRENT (v4) saves, which round-trip as-is.
-const lift = (s, extra) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 4, ...extra, talks: null } : s);
+// #8421: the fixture's slots are v2; a v2 slot climbs to CAREER_V and, with no Parts catalog in this
+// VM, keeps the owed split grant pending. CAREERS is the same slots as CURRENT saves, which round-trip as-is.
+const lift = (s, extra) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 5, ...extra, talks: null, mediaRound: null } : s);
 const liftAll = (o, extra) => Object.fromEntries(Object.entries(o).map(([k, s]) => [k, lift(s, extra)]));
 const CAREERS = liftAll(fixture("career-v1.json").careers, {});
 const SHEET = { arbF: 6, arbR: 5, ride: 3, rake: 2, bias: 56, seed: 110 };

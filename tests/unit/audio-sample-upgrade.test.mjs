@@ -454,3 +454,53 @@ test("a throw during the mid-race sample upgrade stays out of setEngine and keep
   A.setEngine(0.7, 0, false, 0.7, 5, {}); A.setEngine(0.8, 0, false, 0.8, 6, {});
   assert.equal(counts.src, src, "the failed upgrade is not retried every frame");
 });
+
+// #13716 row 1: f1_engine.mp3's period and loop window ship as constants keyed by the decoded shape; any other
+// shape scans once, and a rebuilt context reuses that scan instead of paying ~14 ms on the gesture again.
+test("the engine scan comes from shipped constants on a matching decode and is cached across a rebuild", async () => {
+  let clock = 1000, template, shape = { sr: 44100, len: 1323000 };
+  const contexts = [], held = [];
+  const { GameAudio: A, ctx, Signal, vctx } = boot({
+    Date: { now: () => clock },
+    fetch: () => new Promise((res) => held.push(() => res({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))),
+    AudioContext: function () {
+      const c = { ...template, state: "running", close() { this.state = "closed"; return Promise.resolve(); } };
+      contexts.push(c); return c;
+    },
+  });
+  template = { ...ctx, decodeAudioData: (ab, res) => res(sampleBuf(shape.len / shape.sr, shape.sr)) };
+  const calls = { period: 0, loop: 0 };
+  // GameAudioSignal is frozen: spy through a replacement global, which the scan reads at call time.
+  vctx.spy = { detectPeriod: (b) => { calls.period++; return Signal.detectPeriod(b); },
+    findStableLoop: (b) => { calls.loop++; return Signal.findStableLoop(b); } };
+  vm.runInContext("GameAudioSignal = Object.assign({}, GameAudioSignal, spy);", vctx);
+  const settle = async () => { for (const r of held.splice(0)) r(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  A.setMusicEnabled(false); A.init(); await settle();
+  assert.equal(A.debug().samplesReady, true, "precondition: decoded");
+  assert.deepEqual(calls, { period: 0, loop: 0 }, "a matching decode runs no scan");
+  A.startEngine();
+  assert.deepEqual(JSON.parse(JSON.stringify(A.debug().loop.win)), [2.1, 4.1], "the shipped loop window");
+  A.stopEngine();
+  // Another decoder's shape: scanned once, then the rebuilt context reuses it.
+  shape = { sr: 8000, len: 32000 };
+  contexts[contexts.length - 1].state = "interrupted";
+  A.init(); clock += 1000; A.init(); await settle();
+  assert.ok(contexts.length >= 2, "precondition: the context was rebuilt");
+  assert.equal(A.debug().samplesReady, true);
+  assert.deepEqual(calls, { period: 1, loop: 1 }, "an unknown shape scans once");
+  clock += 1000; contexts[contexts.length - 1].state = "interrupted";
+  A.init(); clock += 1000; A.init(); await settle();
+  assert.equal(A.debug().samplesReady, true);
+  assert.deepEqual(calls, { period: 1, loop: 1 }, "the rebuild reuses the cached scan");
+});
+
+// #13716 row 2: the gear-shift crack is a pooled voice, not three new nodes per shift.
+test("20 gear shifts create at most the crack pool's oscillators", async () => {
+  const { GameAudio: A, counts } = boot();
+  A.setMusicEnabled(false); A.init();
+  const before = counts.osc || 0;
+  for (let i = 0; i < 20; i++) A.shift(i % 3 !== 0);
+  const made = (counts.osc || 0) - before;
+  assert.ok(made > 0, "precondition: the shift crack sounded");
+  assert.ok(made <= 2, `20 shifts built ${made} oscillators (pool of 2)`);
+});

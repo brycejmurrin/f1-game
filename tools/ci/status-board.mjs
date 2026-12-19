@@ -15,6 +15,10 @@
  *   node tools/ci/status-board.mjs --since scratch/orch/board-rows.json    # the same, printing only rows changed since
  *                                                       # that snapshot (then rewritten), plus the admit line
  *
+ * Every run first prints the status card (#13328, statusCard): `TRAIN …`, `BLOCKER …`, `NEXT … · asks N` (plus
+ * `STALE <input>` past 40 min), the same three lines at the top of the page; with --since and nothing moved it adds
+ * `unchanged since <time> Pacific` (the previous snapshot's time), which answers a repeat `/train`.
+ *
  * Then publish the file with the Artifact tool (same file path, so the same URL; a successor passes `url`).
  *
  * Inputs in --dir (default scratch/orch): state.json (the orchestrator's: needs[], screens, orchestrator, rotation,
@@ -62,11 +66,12 @@ import { staleClaims } from "./ready-sweep.mjs";
 import { handoffLease } from "./lib/lease.mjs";
 import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { POOL, batchGet } from "../lib/pr-snapshot.mjs";
-import { urlFor } from "./github-api.mjs";
 import { ownerSession, sessionDeath, sessionKey } from "./child-health.mjs";
 
-/** Parallel pull prefetch size for collect()'s try-cache (#13117 m2; pr-snapshot POOL). */
-export const TRY_CACHE_FETCH_CONCURRENCY = POOL;
+/** Parallel GETs per collect() round (#13117 m2; #13684: twice pr-snapshot POOL, far under GitHub's 100 concurrent). */
+export const TRY_CACHE_FETCH_CONCURRENCY = 2 * POOL;
+/** Merged-search pages read in the first round (#13684: a 200-merge day is 3 pages; a page past the end is empty). */
+export const MERGED_PREFETCH_PAGES = 3;
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = DEPLOY_BRANCH;
@@ -171,21 +176,26 @@ export function pruneTryCache(cache, mergedNumbers) {
   for (const key of Object.keys(cache || {})) if (!keep.has(Number(key))) delete cache[key];
 }
 
-/** One merged PR's try-cache row (`ok` false when a read failed; not written). Pure. */
+/** A docs/changelog.d fragment (not its README). */
+const CHANGELOG_RE = /^docs\/changelog\.d\/(?!README).+\.md$/;
+/** The contents read of a fragment at the PR's merge sha (the deploy branch when unknown). */
+const fragmentPath = (f, mergeSha) => `repos/${REPO}/contents/${f}?ref=${mergeSha || BRANCH}`;
+/** One merged PR's try-cache row (`ok` false when a read failed; not written). `base` is the branch it merged into
+ *  (collect()'s one-compare live test). Pure. */
 export function readTryCacheEntry(n, gh, pages, prjPrefetch = null) {
   const prj = prjPrefetch ?? gh(`repos/${REPO}/pulls/${n}`);
   const read = pages(`repos/${REPO}/pulls/${n}/files?per_page=100`, 30); // GitHub lists at most 3000 files
   let ok = prj != null && read.complete;
   const files = read.rows.filter((f) => f.status !== "removed").map((f) => f.filename);
   const entries = [];
-  for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
-    const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
+  for (const f of files.filter((x) => CHANGELOG_RE.test(x))) {
+    const raw = gh(fragmentPath(f, prj?.merge_commit_sha));
     if (raw == null) ok = false;
     entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
   }
   return {
     ok,
-    entry: { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" },
+    entry: { mergeSha: prj?.merge_commit_sha || null, base: prj?.base?.ref || null, files, entries, live: false, owner: handoffLease(prj?.body).owner || "" },
   };
 }
 
@@ -335,6 +345,32 @@ export function labelStackTables(html) {
  * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
  * tries, quietMerges, tipRun, deployedSha, since, now}.
  */
+/**
+ * The status card (#13328): TRAIN · BLOCKER · NEXT plus the open-asks count, the three lines Bryce's `/train` reads
+ * first and the top of the page. `board`: pr-board rows (a `train/` branch is the train); `inputs`: collect()'s, any
+ * input older than CARD_STALE_MIN (or missing) marks the card stale. Pure: returns
+ * { train, blocker, next, asks, stale: [names], text }.
+ */
+export const CARD_STALE_MIN = 40;
+export function statusCard({ state = {}, board = [], tipRun = null, inputs = [], now = Date.now() } = {}) {
+  const tipState = tipStateOf(tipRun);
+  const train = board.find((r) => String(r.branch || "").startsWith("train/"));
+  const landQ = board.filter((r) => !r.draft && r.land && !String(r.branch || "").startsWith("train/"));
+  const reds = board.filter((r) => isRed(r) && !String(r.branch || "").startsWith("train/"));
+  const asks = (state.needs || []).length;
+  const trainLine = train ? `train #${train.number} ci=${train.ci || "?"}${isRed(train) ? " RED" : ""}, ${landQ.length} land PR(s) queued`
+    : `no open train, ${landQ.length} land PR(s) queued`;
+  const blocker = tipState !== "success" && tipState !== "running" ? `deploy tip ${tipState}: landings paused (DEPLOY-RED fixer)`
+    : train && isRed(train) ? `train #${train.number} red (node tools/ci/train-status.mjs names the car)`
+      : reds.length ? `${reds.length} red PR(s), first #${reds[0].number}` : "none";
+  const next = asks ? `${asks} ask(s) wait for you: /needs`
+    : blocker !== "none" ? "orchestrator acts on the blocker; nothing for you"
+      : landQ.length && !train ? "the next train forms from the land queue" : "nothing for you";
+  const stale = inputs.filter((x) => x.name !== "GitHub" && (!x.at || now - (typeof x.at === "number" ? x.at : Date.parse(x.at)) > CARD_STALE_MIN * 60000)).map((x) => x.name);
+  const text = [`TRAIN ${trainLine}`, `BLOCKER ${blocker}`, `NEXT ${next} · asks ${asks}${stale.length ? ` · STALE ${stale.join(",")}` : ""}`];
+  return { train: trainLine, blocker, next, asks, stale, text };
+}
+
 export function renderBoard({ state = {}, board = [], sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
@@ -354,6 +390,7 @@ export function renderBoard({ state = {}, board = [], sessions = [], costs = [],
   const adm = admitOf({ board, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
+  const card = statusCard({ state, board, tipRun, inputs, now });
 
   const headline = !tipRun ? "Deploy tip state unknown"
     : !tipOk ? (tipState === "running" ? "Deploy tip is building; landings wait for it" : "Deploy tip is red: landings paused, a fixer owns it")
@@ -435,6 +472,7 @@ th{text-align:left;font-weight:600;color:var(--mute);border-bottom:1px solid var
 td{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;vertical-align:top;white-space:nowrap}
 td.t{white-space:normal}
 span.is-red{color:var(--hot);font-weight:600}
+.card{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px}.card p{margin:2px 0;font-weight:600}.card p.is-red{color:var(--hot)}
 tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
 .mono{font-family:ui-monospace,monospace;font-size:13px}
 .cells{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:0 0 14px;max-width:520px}
@@ -477,6 +515,7 @@ tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
 </style>
 
 <header class="band top"><div class="wrap">
+<div class="card" id="card">${card.text.map((l, i) => `<p${(i === 1 && card.blocker !== "none") || (i === 2 && card.stale.length) ? ' class="is-red"' : ""}>${esc(l)}</p>`).join("")}</div>
 <h1>${esc(headline)}</h1>
 <p class="sub">Updated ${upd} Pacific · deploy tip ${tipLine} · GitHub is the record; this page is a view of it.</p>
 <div class="figs">${figs.map(([l, v, s]) => `<div class="fig"><b>${v}</b><span>${esc(l)}</span><small>${esc(s)}</small></div>`).join("")}</div>
@@ -623,16 +662,71 @@ const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(f
 /** A saved list: a bare array, or the `{data: [...]}` / `{sessions: [...]}` wrapper list_sessions returns (#9072; brief.mjs unwraps the same). */
 export const rowsOf = (j) => Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.sessions) ? j.sessions : [];
 
-/** Everything the page shows, from --dir and GitHub GETs (`gh` is injectable). Rewrites try-cache.json. */
-export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
+/** The ahead-set compare's page cap (100 commits a page); a deploy lagging further falls back to per-PR compares. */
+export const COMPARE_PAGES = 10;
+/** The pages.yml runs read once for both the tip and the deployed sha (#13684 P5). */
+export const RUNS_PER_PAGE = 20;
+/** The default round reader: batchGet over api.github.com, Map(path → json) of the 200s only, or null (no token or curl). */
+export function batchPaths(paths, { pool = TRY_CACHE_FETCH_CONCURRENCY, get = batchGet } = {}) {
+  const urlOf = (p) => `https://api.github.com/${p}`;
+  const got = get(paths.map(urlOf), { pool });
+  if (!got) return null;
+  const out = new Map();
+  for (const p of paths) { const hit = got.get(urlOf(p)); if (hit && hit.json != null) out.set(p, hit.json); }
+  return out;
+}
+
+/**
+ * Whether each merged PR is live from ONE `compare/<deployedSha>...<deploy branch>` (#13684 P1): read after the merged
+ * search, the tip holds every PR merged into the deploy branch, so such a PR is live unless its merge sha is among the
+ * commits ahead of the deployed sha. `ahead`: Set of those shas, or null when the list was not read whole. A PR merged
+ * into another base (a train member) or a cache row without `base` returns null: only a per-PR compare can tell. Pure.
+ */
+export function liveFromAhead(entry, ahead, deployedSha, branch = BRANCH) {
+  if (!entry?.mergeSha || !deployedSha) return false;
+  if (entry.mergeSha === deployedSha) return true;
+  if (!ahead || entry.base !== branch) return null;
+  return !ahead.has(entry.mergeSha);
+}
+
+/**
+ * Everything the page shows, from --dir and GitHub GETs (`gh` is injectable). Rewrites try-cache.json.
+ * #13684: the GETs go in rounds through `batch(paths)` (default batchPaths, only when `gh` is the real ghGet; an injected
+ * `gh` alone reads one by one); a path a round missed falls back to `gh`, which records the error. Round 1: pages.yml
+ * runs, the merged search's first MERGED_PREFETCH_PAGES pages and the batch search, open pulls, the playbook comment. Round 2: claimed-batch comments, the ahead-set
+ * compare, and per try-cache miss its pull and first files page. Round 3: changelog fragments, compare pages past the
+ * first, per-PR compares for rows the ahead set cannot decide.
+ */
+export function collect(dir, { gh: rawGh = ghGet, batch = rawGh === ghGet ? batchPaths : null, now = Date.now() } = {}) {
   const errors = [];
-  const gh = (p) => { const r = rawGh(p); if (!failed(r)) return r; errors.push(`${p.split("?")[0]}: ${r?.error || "no response"}`); return null; };
+  const memo = new Map();
+  const gh = (p) => {
+    const r = memo.has(p) ? memo.get(p) : rawGh(p);
+    memo.delete(p);
+    if (!failed(r)) return r;
+    errors.push(`${p.split("?")[0]}: ${r?.error || "no response"}`); return null;
+  };
+  /** One parallel round: fills the memo gh() reads first; a miss is read again by gh() alone. */
+  const round = (paths) => {
+    const want = [...new Set(paths.filter(Boolean))].filter((p) => !memo.has(p));
+    if (!want.length || !batch) return;
+    const got = batch(want);
+    if (got) for (const [p, json] of got) if (!failed(json)) memo.set(p, json);
+  };
   const state = readJson(path.join(dir, "state.json"), {}) || {};
   const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
   const sessions = rowsOf(readJson(path.join(dir, "sessions.json"), []));
   const costs = rowsOf(readJson(path.join(dir, "costs.json"), []));
-  const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
+  const runsPath = `repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=${RUNS_PER_PAGE}`;
+  const mergedPath = `search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`;
+  const batchPath = `search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`;
+  const openPath = `repos/${REPO}/pulls?state=open&per_page=100`;
+  const playPath = state.playbook?.comment ? `repos/${REPO}/issues/comments/${Number(state.playbook.comment)}` : null;
+  round([runsPath, ...Array.from({ length: MERGED_PREFETCH_PAGES }, (_, i) => `${mergedPath}&page=${i + 1}`), `${batchPath}&page=1`, openPath, playPath]);
+
+  const runs = gh(runsPath)?.workflow_runs || [];
+  const tipRun = runs[0] || null;
   // #11419 m2: every list read pages until a short page or total_count, so a 100+ day drops no row silently.
   const pages = (p, max = 10) => {
     const rows = [];
@@ -646,57 +740,84 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
     errors.push(`${p.split("?")[0]}: truncated at ${rows.length} rows (${max} pages)`);
     return { rows, complete: false };
   };
-  const merged = pages(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`).rows
+  const merged = pages(mergedPath).rows
     .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const batchesRaw = pages(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`).rows
+  const batchesRaw = pages(batchPath).rows
     .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
-  // #8022 m-b: read each claimed batch's claim comments (ready-sweep --claims grammar) and free the stale ones.
   const claimedRaw = batchesRaw.filter((b) => b.claimed);
-  let batches = batchesRaw;
-  if (claimedRaw.length) {
-    const prs = gh(`repos/${REPO}/pulls?state=open&per_page=100`);
-    if (Array.isArray(prs) && prs.length < 100) { // a full page may hide the PR that names a batch: free nothing
-      const issues = claimedRaw.map((b) => ({ number: b.n, title: b.title, comments: gh(`repos/${REPO}/issues/${b.n}/comments?per_page=100`) }))
-        .filter((i) => Array.isArray(i.comments) && i.comments.length < 100); // a full page (oldest first) may hide a newer claim: such a batch stays claimed here; read it with ready-sweep --claims
-      batches = freeStaleClaims(batchesRaw, staleClaims({ issues, prs: prs.map((p) => ({ number: p.number, body: p.body || "" })), now }).rows);
-    }
-  }
-
-  if (state.playbook?.comment) {
-    const c = gh(`repos/${REPO}/issues/comments/${Number(state.playbook.comment)}`);
-    if (c?.body != null) state.playbook = { ...state.playbook, bytes: Buffer.byteLength(String(c.body)) };
-  }
+  // The deployed sha: the newest successful run of the 20; past them (or a failed read) its own status=success read.
+  const deployedSha = runs.find((r) => r.status === "completed" && r.conclusion === "success")?.head_sha
+    || gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&status=success&per_page=1`)?.workflow_runs?.[0]?.head_sha || null;
+  const prs = claimedRaw.length ? gh(openPath) : null;
   const cachePath = path.join(dir, "try-cache.json");
   const cache = readJson(cachePath, {});
   pruneTryCache(cache, merged.map((m) => m.n));
-  const deployedSha = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&status=success&per_page=1`)?.workflow_runs?.[0]?.head_sha || null;
-  const needFetch = merged.filter((m) => !cache[m.n]).map((m) => m.n);
-  const pullByN = new Map();
-  if (needFetch.length && rawGh === ghGet) {
-    const batch = batchGet(needFetch.map((n) => urlFor(`pulls/${n}`)), { pool: TRY_CACHE_FETCH_CONCURRENCY });
-    if (batch) {
-      for (const [url, { json }] of batch) {
-        const n = Number(/\/pulls\/(\d+)(?:\?|$)/.exec(url)?.[1]);
-        if (n) pullByN.set(n, json);
-      }
-    }
+  const misses = merged.filter((m) => !cache[m.n]).map((m) => m.n);
+  const needLive = deployedSha && merged.some((m) => !cache[m.n] || (!cache[m.n].live && cache[m.n].mergeSha));
+  const cmpPath = (page) => `repos/${REPO}/compare/${deployedSha}...${BRANCH}?per_page=100&page=${page}`;
+  const freeable = Array.isArray(prs) && prs.length < 100; // a full page may hide the PR that names a batch: free nothing
+  const commentsPath = (n) => `repos/${REPO}/issues/${n}/comments?per_page=100`;
+  round([...(freeable ? claimedRaw.map((b) => commentsPath(b.n)) : []), needLive ? cmpPath(1) : null,
+    ...misses.flatMap((n) => [`repos/${REPO}/pulls/${n}`, `repos/${REPO}/pulls/${n}/files?per_page=100&page=1`])]);
+
+  // #8022 m-b: read each claimed batch's claim comments (ready-sweep --claims grammar) and free the stale ones.
+  let batches = batchesRaw;
+  if (freeable) {
+    const issues = claimedRaw.map((b) => ({ number: b.n, title: b.title, comments: gh(commentsPath(b.n)) }))
+      .filter((i) => Array.isArray(i.comments) && i.comments.length < 100); // a full page (oldest first) may hide a newer claim: such a batch stays claimed here; read it with ready-sweep --claims
+    batches = freeStaleClaims(batchesRaw, staleClaims({ issues, prs: prs.map((p) => ({ number: p.number, body: p.body || "" })), now }).rows);
   }
+  if (playPath) {
+    const c = gh(playPath);
+    if (c?.body != null) state.playbook = { ...state.playbook, bytes: Buffer.byteLength(String(c.body)) };
+  }
+
+  // Round 3: compare pages past the first, and each miss's changelog fragments (its first files page is read).
+  const cmp1 = needLive ? gh(cmpPath(1)) : null;
+  const cmpTotal = Number(cmp1?.total_commits ?? cmp1?.ahead_by) || 0;
+  const cmpLast = Math.min(COMPARE_PAGES, Math.ceil(cmpTotal / 100));
+  const pulls = new Map(misses.map((n) => [n, memo.get(`repos/${REPO}/pulls/${n}`)]).filter(([, j]) => j && !failed(j)));
+  const fragPaths = misses.flatMap((n) => {
+    const f = memo.get(`repos/${REPO}/pulls/${n}/files?per_page=100&page=1`);
+    return Array.isArray(f) ? f.filter((x) => x.status !== "removed" && CHANGELOG_RE.test(x.filename))
+      .map((x) => fragmentPath(x.filename, pulls.get(n)?.merge_commit_sha)) : [];
+  });
+  round([...Array.from({ length: Math.max(0, cmpLast - 1) }, (_, i) => cmpPath(i + 2)), ...fragPaths]);
+  let ahead = null;
+  if (cmp1) {
+    const shas = (cmp1.commits || []).map((c) => c.sha);
+    let whole = cmpTotal <= COMPARE_PAGES * 100;
+    for (let page = 2; whole && page <= cmpLast; page++) {
+      const r = gh(cmpPath(page));
+      if (!r) whole = false; else shas.push(...(r.commits || []).map((c) => c.sha));
+    }
+    if (whole && shas.length >= cmpTotal) ahead = new Set(shas);
+  }
+
   const tries = [];
   let quietMerges = 0;
+  const rows = [];
   for (const m of merged) {
     let c = cache[m.n];
     if (!c) {
-      const read = readTryCacheEntry(m.n, gh, pages, pullByN.get(m.n) ?? null);
+      const read = readTryCacheEntry(m.n, gh, pages, pulls.get(m.n) ?? null);
       c = read.entry;
       // #11419 m1: a failed read is this run's row only; caching it would count the PR quiet forever.
       if (read.ok) cache[m.n] = c;
     }
     if (c.owner) m.owner = c.owner;
+    rows.push([m, c]);
+  }
+  // A row the ahead set cannot decide keeps its per-PR compare, pooled in one round (per_page=1: #9072's buffer).
+  const prCmp = (c) => `repos/${REPO}/compare/${c.mergeSha}...${deployedSha}?per_page=1`;
+  const undecided = rows.filter(([, c]) => !c.live && c.mergeSha && deployedSha && liveFromAhead(c, ahead, deployedSha) == null);
+  round(undecided.map(([, c]) => prCmp(c)));
+  for (const [m, c] of rows) {
     if (!c.live && c.mergeSha && deployedSha) {
-      // per_page=1: only `status` is read; the full commit list is what overflowed the buffer (#9072).
-      const cmp = gh(`repos/${REPO}/compare/${c.mergeSha}...${deployedSha}?per_page=1`);
-      c.live = !!cmp && (cmp.status === "ahead" || cmp.status === "identical");
+      const v = liveFromAhead(c, ahead, deployedSha);
+      if (v != null) c.live = v;
+      else { const cmp = gh(prCmp(c)); c.live = !!cmp && (cmp.status === "ahead" || cmp.status === "identical"); }
     }
     if (c.entries.length) tries.push({ ...m, ...c, where: whereOf(c.files) }); else quietMerges++;
   }
@@ -712,8 +833,9 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
  * with this run's, so each call prints only what moved since the last one. */
 const prState = (r) => `${r.draft ? "draft" : r.land ? "land" : "ready"} ci=${r.ci || "?"}${isRed(r) ? " red" : ""}`;
 /** model → {"#<n>": state, "batch #<n>": state, "session <id>": state}. Pure. */
-export function boardSnapshot({ board = [], batches = [], sessions = [] } = {}) {
+export function boardSnapshot({ board = [], batches = [], sessions = [], card = null } = {}) {
   const snap = {};
+  if (card) snap.card = card.text.join(" | ");
   for (const r of board) snap[`#${r.number}`] = `${prState(r)} · ${String(r.title || "").slice(0, 60)}`;
   for (const b of batches) snap[`batch #${b.n}`] = `${b.claimed ? "claimed" : "open"} · ${String(b.title || "").slice(0, 60)}`;
   for (const x of sessions) if (x?.id) snap[`session ${x.id}`] = `${bucketOf(x)} · ${String(x.title || "").slice(0, 60)}`;
@@ -756,8 +878,12 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
   const admitLine = `admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`;
   if (since) {
     const prev = readJson(since, {}) || {};
-    const next = boardSnapshot(model);
+    const card = statusCard(model);
+    const next = boardSnapshot({ ...model, card });
     const rows = changedRows(prev, next);
+    const prevAt = mtimeOf(since);
+    for (const l of card.text) log(l);
+    if (!rows.length && prevAt) log(`unchanged since ${pt(new Date(prevAt).toISOString())} Pacific`);
     log(`${out}: ${rows.length} changed row${rows.length === 1 ? "" : "s"} since ${since}, tip ${tipStateOf(model.tipRun)}`);
     for (const r of rows) log(r);
     log(admitLine);
@@ -765,6 +891,7 @@ export function main(argv, { gh, now, log = console.log, warn = console.error } 
     fs.writeFileSync(since, JSON.stringify(next, null, 1));
     return 0;
   }
+  for (const l of statusCard(model).text) log(l);
   log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   log(admitLine);
   log(archiveLine(archiveRows(model)));

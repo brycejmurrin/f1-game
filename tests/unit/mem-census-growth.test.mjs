@@ -164,7 +164,31 @@ test('warm log with failed/no submission is incomplete, even if an old read comp
   logs.push({ id: 3, msg: 'build done monza new' }, { id: 4, msg: 'menu warm drawn monza' });
   gfx.present(); state.shownGen = 99;
   assert.equal(pickerReceiptStatus('monza').ok, false);
+  assert.equal(pickerReceiptStatus('monza').phase, 'awaiting-submission');
+  window.__pickerPresentation.awaitSince -= window.__pickerPresentation.awaitMs + 1; // the bounded wait ran out
+  assert.equal(pickerReceiptStatus('monza').ok, false);
   assert.match(pickerReceiptStatus('monza').error, /no proven submission/);
+}));
+test('a final warm draw that submits nothing adopts the same build\'s next submission (train #12737)', () => pickerControl(({ logs, state, gfx }) => {
+  const submit = gfx.present;
+  let deferred = true;
+  gfx.present = () => { if (!deferred) submit(); };
+  installPickerReceipt('monza');
+  logs.push({ id: 3, msg: 'build done monza new' }, { id: 4, msg: 'menu warm drawn monza' });
+  gfx.present(); // the final warm draw: readback deferred, nothing submitted
+  state.shownGen = 10; // the OLD in-flight read completes: never adopted
+  assert.equal(pickerReceiptStatus('monza').error, null);
+  assert.equal(pickerReceiptStatus('monza').ok, false);
+  deferred = false;
+  gfx.present(); // the same build's next submission
+  assert.equal(pickerReceiptStatus('monza').target, 11);
+  assert.equal(pickerReceiptStatus('monza').phase, 'after-final-warm');
+  assert.equal(pickerReceiptStatus('monza').ok, false);
+  state.shownGen = 11;
+  assert.equal(pickerReceiptStatus('monza').ok, true);
+  // a newer build before it lands is still a conflicting identity, never an adoption
+  logs.push({ id: 5, msg: 'build done monza newer' });
+  assert.equal(pickerReceiptStatus('monza').error, 'conflicting build identity');
 }));
 test('WGX invalidates once and excludes an old-generation read while preserving pending', () => pickerControl(({ logs, state, gfx }) => {
   delete state.submittedGen;
@@ -429,6 +453,8 @@ test('pre-build pending submission cannot satisfy a later final warm no-op', () 
   logs.push({ id: 3, msg: 'build done monza new' }, { id: 4, msg: 'menu warm drawn monza' });
   gfx.present(); state.shownGen = 11;
   assert.equal(pickerReceiptStatus('monza').ok, false);
+  assert.equal(pickerReceiptStatus('monza').target, null, 'the older submission is never adopted');
+  window.__pickerPresentation.awaitSince -= window.__pickerPresentation.awaitMs + 1; // no new submission in the wait
   assert.match(pickerReceiptStatus('monza').error, /no proven submission/);
 }));
 test('repeated same-track builds cannot reuse an earlier build submission receipt', () => pickerControl(({ logs, state, gfx }) => {
@@ -440,6 +466,8 @@ test('repeated same-track builds cannot reuse an earlier build submission receip
   logs.push({ id: 4, msg: 'build done monza newest' }, { id: 5, msg: 'menu warm drawn monza' });
   gfx.present(); state.shownGen = 11;
   assert.equal(pickerReceiptStatus('monza').ok, false);
+  assert.equal(pickerReceiptStatus('monza').target, null, 'the older submission is never adopted');
+  window.__pickerPresentation.awaitSince -= window.__pickerPresentation.awaitMs + 1; // no new submission in the wait
   assert.match(pickerReceiptStatus('monza').error, /no proven submission/);
 }));
 

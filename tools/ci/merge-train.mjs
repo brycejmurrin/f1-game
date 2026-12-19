@@ -573,18 +573,20 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
     if (prev && tipWideSpecRed(reds[i], prev)) { skip.add(reds[i]); skip.add(prev); }
   }
   for (const t of recent) if (carRed(t) && t.cars.length === 1 && !skip.has(t)) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
-  // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A MERGED train ends it only
-  // when it carried one of the red train's cars (the bisect half went green: the rest ride at full size, as before). A
-  // merged train with none of them (a stacked train rebuilt on the tip, `rebased`, or one promoted from a stack) proves
-  // nothing about the suspects: the train after it still takes half the red train's cars. 2026-12-03: #8488 (2 cars,
-  // neither a suspect, not `rebased`) merged, ended red #8484's bisect, and #8500 took all 11 suspects un-halved.
-  const at = recent.findIndex((t) => ["red", "stale"].includes(t.outcome));
-  const last = at < 0 ? null : recent[at];
-  const sus = new Set(last && carRed(last) ? last.cars.map((c) => c.pr) : []);
+  // BISECT MEMORY (2026-12-19, merge-train analysis P1). The suspects are the cars of the newest CAR red. A stale close
+  // (owner push, tip red, cause-red) proves nothing about them, so it no longer ends the bisect (#13743 wiped one). A
+  // merged train clears only the suspects it carried; the rest stay suspects at half their number. Before this, the
+  // innocent half merging set the culprit loose at full size (#13781 → #13792 merged → #13799 and #13800 red again).
+  // A merged train with none of them proves nothing (2026-12-03: #8488 → #8500). Exclusions stay tied to proven red
+  // lone-car heads.
+  const last = recent.find(carRed) || null;
+  const at = last ? recent.indexOf(last) : -1;
+  const cleared = new Set(recent.slice(0, Math.max(at, 0)).filter((t) => t.outcome === "merged").flatMap((t) => t.cars.map((c) => c.pr)));
+  const left = last ? last.cars.filter((c) => !cleared.has(c.pr)) : [];
+  const sus = new Set(left.map((c) => c.pr));
   const moved = (c) => { const h = heads?.get(c.pr); return Boolean(h && c.head) && String(h).toLowerCase() !== String(c.head).toLowerCase(); };
-  const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)))
-    && !last.cars.every(moved); // #12736: every suspect pushed a new head since the red train
-  const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
+  const red = sus.size > 0 && !left.every(moved); // #12736: every remaining suspect pushed a new head since the red train
+  const cap = red ? Math.max(1, Math.floor(Math.min(left.length, last.cars.length) / 2)) : max;
   return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
 }
 
@@ -606,9 +608,10 @@ export const MATCH_TIERS = Object.freeze([
   ["touches a tools/ file the test names", (f, t, text) => f.startsWith("tools/") && text.includes(f)],
   ["touches a js/ file the test names", (f, t, text) => f.startsWith("js/") && text.includes(f)],
 ]);
-/** The newest red or stale close in the window, as trainHistory picks it: the train whose cars are the suspects. Pure. */
+/** The newest car red (red, no `cause`) in the window, as trainHistory picks it: the train whose cars are the
+ *  suspects (BISECT MEMORY: a stale close no longer replaces it). Pure. */
 export function lastClose(closed, { now = Date.now(), hours = HISTORY_H } = {}) {
-  return (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000 && ["red", "stale"].includes(t.outcome))
+  return (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000 && t.outcome === "red" && !t.cause)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
 }
 /** A car's diff (`files`) against the failing tests (`texts`: Map test → source) → the strongest hit
@@ -1475,6 +1478,13 @@ export const FOLD_GUARDS = Object.freeze([
   // Train #10778 (2026-12-11, 20 cars): #10762 added an OS-temp-dir test that its own PR CI never ran; < 0.3 s each.
   { test: "tests/unit/tmpdir-ratchet.test.mjs", scope: /^tests\/(?:unit|helpers)\/|^tests\/data\/tmpdir-offenders\.json$/ },
   { test: "tests/unit/root-const-count.test.mjs", scope: /^tests\/(?:unit|helpers)\// },
+  // #13182 R1 (O1b: 7 of 12 attributed train reds COMBINE): shared byte caps held in unit tests, not ratchets.json, that
+  // two cars each fit alone and overflow together. agent-config holds AGENTS.md ≤ agentsMdBytes and every root-to-nested
+  // AGENTS.md chain ≤ agentsChainBytes (Codex's project-doc cap; nested AGENTS.md are symlinks to CLAUDE.md), ~3.6 s;
+  // storage-key-prefix holds RAW_CEILING (raw localStorage lines under js/), ~0.2 s. The cumulative fold runs each, so
+  // the car that overflows the shared cap is dropped before boarding instead of sinking the train.
+  { test: "tests/unit/agent-config.test.mjs", scope: /^(?:.*\/)?(?:AGENTS|CLAUDE)\.md$|^\.(?:claude|agents|codex)\/|^tests\/data\/agent-config-budgets\.json$/ },
+  { test: "tests/unit/storage-key-prefix.test.mjs", scope: /^js\/|^tests\/helpers\/store-key-scan\.mjs$/ },
 ]);
 /* A CAR'S OWN TESTS (train #10776, 2026-12-11, 20 cars): #10751's own test was green on its PR and red on the fold,
  * because #10717 merged first and removed the code path the test primed. The fold now also runs the unit test files
@@ -1818,7 +1828,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
     const probed = past.filter((t) => t.probe && t.outcome === "red" && now - Date.parse(t.closed) <= HISTORY_H * 3600_000)
       .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed)).slice(0, PROBE_REDS);
     for (const red of probed) {
-      const live = red === current && red.cars.every((c) => hist.suspects.has(c.pr));
+      const live = red === current && red.cars.some((c) => hist.suspects.has(c.pr)); // BISECT MEMORY: a merged half leaves a subset
       const po = readProbes({ red, request, runFailed, now });
       if (po.state === "culprit") {
         for (const c of po.culprits) if (!held.has(c.pr)) held.set(c.pr, { head: c.head, why: `probe: ${c.why}: the culprit of red train #${red.number}, left out until its head changes` });
@@ -2313,6 +2323,15 @@ export function baselineRow(line) {
   if (m) return Number(m[2]) < Number(m[1]) ? "stale" : Number(m[2]) > Number(m[1]) ? "growth" : "";
   return /\bstale baseline\b|\blower (?:it|the (?:ceiling|baseline|cap))\b/i.test(line) ? "stale" : "";
 }
+/* PROMISOR TIMEOUT (#13838 part B). CI checks out with `filter: blob:none`, so a test that reads an old blob fetches
+ * it lazily; train #13823 (run 50427323337) went red on ratchets.test.mjs with "Connection timed out after 300014
+ * milliseconds … could not fetch <sha> from promisor remote" and nothing else, and #13761's lone car was excluded 24 h
+ * for the same network drop. A failed file whose detail lines carry at least one such fetch failure per failed test
+ * (and no growth row) is no car's red: `infra`, closed stale, no bisect, no exclusion. */
+const FETCH_FAIL = [/\bfrom promisor remote\b/i, /\bConnection timed out after \d+ milliseconds\b/i];
+/** A tooling block failed only on a lazy git fetch: its fetch-failure lines cover every `not ok` name. Pure. */
+export const fetchFailOnly = (r) => !r.lines.some((l) => baselineRow(l) === "growth")
+  && Math.max(...FETCH_FAIL.map((re) => r.lines.filter((l) => re.test(l)).length)) >= Math.max(1, r.names.length);
 /** → { cause, sig, why } when no car caused the red, else null. `fails`: toolingFails of every failed job (null: a
  *  failed job had none, unknown); `specs`: the run's failed spec files; `prev`: the newest closed train before it;
  *  `tipNames(files)`: the failing test names of `files` on the train's base (null: unread). Pure but for tipNames. */
@@ -2321,6 +2340,7 @@ export function classifyRed({ fails, specs = [], prev = null, tipNames = () => n
   const sig = cleanSig([...fails.keys()]);
   if (sig.length !== fails.size) return null;
   const rows = [...fails.values()];
+  if (rows.every(fetchFailOnly)) return { cause: "infra", sig, why: `every failure is a git promisor fetch timeout (${sig.join(", ")}): no car's code failed` };
   const stale = rows.every((r) => { const k = r.lines.map(baselineRow); return !k.includes("growth") && k.filter((x) => x === "stale").length >= Math.max(1, r.names.length); });
   const repeat = prev?.cause === "stale-baseline" && JSON.stringify(prev.sig || []) === JSON.stringify(sig);
   if (stale && !repeat) return { cause: "stale-baseline", sig, why: `every failure is a stale baseline row to lower (${sig.join(", ")})` };

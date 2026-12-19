@@ -28,6 +28,8 @@ import { GEOMETRY_PATHS } from "./geometry-paths.mjs";
 import { DEPLOY_BRANCH } from "./pick-tests.mjs";
 import { circuitsOf, circuitsTouched, select } from "./select-specs.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED, adaptedPageGroupFor, isAdapted } from "./twinned-specs.mjs";
+import { guardsScope, testsPinning } from "./tooling-fast-select.mjs";
+import { TOOLING_FAST_FILES } from "./lib/node-floor.mjs";
 import { changedPaths, changedWithUntracked, resolveDeployBase, noDeployBaseMessage } from "../lib/changed-files.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -46,28 +48,30 @@ export const NODE_SLICES = ["vm-a1", "vm-a2", "vm-b1", "vm-b2", "vm-b3", "page-a
 
 /**
  * Measured / expected p50 job durations (seconds). Used only for --costs /
- * savings estimates — never for selection. Re-measured 2026-11-11 (audit F4,
- * #3117) from job start→end times (setup included) of the full-plan nightly
- * ci.yml runs on the deploy branch, 2026-11-07..11-10 (4 green samples per
- * node slice, median of the middle two). guards is the slowest of the four
- * Structural guards shards, median over 36 non-skipped runs 2026-11-07..11-11.
- * The 2026-10-16 table had page-a/page-b swapped and slow at a third of
- * today's. vm-b1/vm-b2/slow (~600 s) now set the wall against vm-a2/page-b
- * (~185 s); moving that work means repartitioning the game-vm-b / node-slow
- * groups in tests/groups.json, not this table. Keep this table current when a
- * full deploy train changes runner images or test composition; queue and setup
- * time still need to be measured separately before moving ownership.
+ * savings estimates — never for selection. Re-measured 2026-12-19 (#13678)
+ * from job start→end times (setup included) of the 40 newest green ci.yml
+ * runs (12-24 samples per node row; a row that ran under 40 s was an
+ * unneeded or reused row and is left out). guards is the slowest p50 of the
+ * four Structural guards shards (tooling A). The vm-b rows are the projection
+ * for the #13678 re-cut of tests/groups.json game-vm-b1/b2/b3: measured
+ * 546 / 347 / 339 s before it, with ~150 s of vm-b1's per-file TAP medians
+ * (pit-wall-trace-vm to b3; race-flow-fixes-vm, real-replay-broadcast,
+ * episode-transients to b2) moved. Moving work means repartitioning the
+ * game-vm-b / node-slow groups in tests/groups.json, not this table. Keep this
+ * table current when a full deploy train changes runner images or test
+ * composition; queue and setup time still need to be measured separately
+ * before moving ownership.
  */
 export const SLICE_COST_P50_SEC = {
-  guards: 321,
-  "vm-a1": 259,
-  "vm-a2": 190,
-  "vm-b1": 599,
-  "vm-b2": 540, // 2026-12-08 (#9340 row H): the old vm-b2 halved, ~9 min each in the slow-runner mode
-  "vm-b3": 540,
-  "page-a": 301,
-  "page-b": 181,
-  slow: 592,
+  guards: 338,
+  "vm-a1": 286,
+  "vm-a2": 141,
+  "vm-b1": 400,
+  "vm-b2": 415,
+  "vm-b3": 420,
+  "page-a": 196,
+  "page-b": 80,
+  slow: 377,
   "driving-model": 125,
 };
 
@@ -143,7 +147,9 @@ export const RULES = [
   [/^\.github\/actions\//, SLICES, "reusable action edit: run the whole node gate"],
 
   [/^js\/circuits\//, ["guards", ...VM_A], "circuit/scenery data: structural + elevation twin"],
-  [/^js\/track\//, ["guards", ...VM_A], "track engine: structural + elevation twin"],
+  // The engine writes car state too (surface grip, kerb mesh), so the car-fields twin (vm-b3) is owed: train #13799
+  // went red on car-fields-lifetimes-vm from a surface.js/mesh.js car whose PR never ran vm-b3.
+  [/^js\/track\//, ["guards", ...VM_A, ...VM_B], "track engine: structural + elevation twin + car-fields twins"],
   [/^tools\/track\/.*\.json$/, ["guards", ...VM_A], "sweep baselines: structural + elevation twin"],
   [/^tools\/track\/.*\.(mjs|cjs|js|sh)$/, ["guards", ...VM_A, ...VM_B], "track CLI / builders: both VM slices"],
   [/^tools\/track\//, ["guards", ...VM_A], "other tools/track/ paths: structural + elevation"],
@@ -377,6 +383,15 @@ export function twinHosts(specs, owners = testFileOwners(), groupsJson = null) {
   });
 }
 
+/** The tests naming a changed path exactly that a FULL guards run drops (gap-ci-scripts F1): full scope runs the
+ *  floor only, so a topical test naming an edited generator, CI tool or fixture ran on no PR job. [] when guards
+ *  stays `changed` (its `--changed` selection runs them itself). */
+export function guardsFullDropped(files) {
+  if (!files.length || guardsScope(files, "pull_request").mode !== "full") return [];
+  const floor = new Set(TOOLING_FAST_FILES);
+  return [...new Set(files.flatMap(testsPinning))].filter((f) => !floor.has(f)).sort();
+}
+
 function pickAll(why = "--all") {
   const slices = new Map();
   for (const s of SLICES) slices.set(s, new Set([why]));
@@ -446,6 +461,12 @@ export function pick(files, opts = {}) {
     }
 
     if (!hit) unmatched.push(f);
+  }
+
+  // Guards in FULL scope run the floor only: the slice owning each dropped pinned test runs it instead. A test no slice
+  // owns has no other home, so it stays guards' (none today; pick-unit-slices.test.mjs counts the holes).
+  for (const t of opts.guardsDropped ?? guardsFullDropped(files)) {
+    for (const s of owners.get(t) || []) add(s, `runs ${t}, which pins a changed path; guards runs only the floor on this diff`);
   }
 
   // A twin the browser plan dropped must have its host slice on the matrix (twinHosts above). `opts.dropped` is the

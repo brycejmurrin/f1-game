@@ -150,6 +150,34 @@ test("the pod clamp never binds on a grid car (team stations clear every floor)"
   assert.deepEqual(bad.slice(0, 12), [], `${bad.length} team stations the clamp would move`);
 });
 
+// The test above reads stations clampPodStation has already floored, so it holds whatever the clamp's tables say.
+// Behaviour: build the same cars in a realm whose clamp is removed, and require every team x engine station to be
+// bit-identical, so a floor raised above a grid car (POD_MIN_W 0.22: 0.12 -> 0.25 binds at 0.209) is red here.
+test("the pod clamp is a no-op on every grid car: team stations equal the unclamped build", () => {
+  const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String, Boolean, isFinite, isNaN, Map, Set, WeakMap };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/car-geometry.js", "js/car/car-wheels.js",
+    "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-body-geom.js", "js/car/car3d.js"]) {
+    let src = fs.readFileSync(f, "utf8");
+    if (f === "js/car/car-body-geom.js") {
+      // a moved call site leaves the clamp in, and the "no concept body moved" check below goes red
+      src = src.replace(".map(podShaped(style && style.podShape)).map(clampPodStation);", ".map(podShaped(style && style.podShape));");
+    }
+    vm.runInContext(src, ctx, { filename: absSrc(f) });
+  }
+  const Raw = vm.runInContext("Car3D", ctx);
+  const bad = [];
+  for (const st of [undefined, ...TEAMS]) for (const e of ENGINES) {
+    const want = JSON.stringify(Raw.bodyAnchors(e.T, st, undefined, false).podStations);
+    if (JSON.stringify(Car3D.bodyAnchors(e.T, st, undefined, false).podStations) !== want) bad.push(`${st || "default"}/${e.id}`);
+  }
+  assert.deepEqual(bad.slice(0, 12), [], `${bad.length} grid cars the clamp moved`);
+  // and the realm really lacks the clamp: a concept body it exists for differs
+  assert.ok(BODIES.some((b) => JSON.stringify(Raw.bodyAnchors(ENGINES[0].T, b, undefined, false).podStations)
+    !== JSON.stringify(Car3D.bodyAnchors(ENGINES[0].T, b, undefined, false).podStations)), "no concept body moved: the clamp was not removed");
+});
+
 test("every body x engine: the pod shoulder stays under the mirror housings", () => {
   const bad = [];
   for (const st of BODIES) {
