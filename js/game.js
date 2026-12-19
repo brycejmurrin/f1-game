@@ -6964,8 +6964,8 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
   const _rr = LT.roadRough, _sd = LT.surfDetail;
   if (!hideMeshes.terrain) {
     const m = night ? _wmTerrainN : _wmTerrainD; m.detail = 0.42 * _sd;
-    // Camera-pass terrain chunking — same tier gate as the road ribbon. The env
-    // probe skips chunked terrain (!envProbe below). Shadow path reuses the handle.
+    // Camera-pass terrain chunking, the road's tier gate; the env probe skips it (!envProbe below). A non-empty
+    // chunked copy owns the draw: the fused sibling is freed then, not at Tracks.free (#13902 m1; road likewise).
     let _tMesh = track.meshes.terrain || track.meshes.terrainChunked, _tChunked = !!(_tMesh && _tMesh.chunks && _tMesh.chunks.length);
     if (PerfGov.tier() < 3) {
       if (track.meshes.terrainChunked === undefined) {
@@ -6977,7 +6977,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _tc = track.meshes.terrainChunked;
-      if (_tc && _tc.chunks) { _tMesh = _tc; _tChunked = true; }
+      if (_tc && _tc.chunks && _tc.chunks.length) { _tMesh = _tc; _tChunked = true; if (track.meshes.terrain) { gfx.freeMesh(track.meshes.terrain); track.meshes.terrain = null; } }
     }
     if (_tChunked) { if (!envProbe) gfx.drawChunked(_tMesh, MAT_IDENT, m); }
     else gfx.draw(_tMesh, MAT_IDENT, m);
@@ -7024,7 +7024,7 @@ function drawWorldMeshes(frame, night, wet, floodEmit, envProbe, viewPlanes) {
         }
       }
       const _rc = track.meshes.roadChunked;
-      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; }
+      if (_rc && _rc.chunks && _rc.chunks.length) { _roadMesh = _rc; _roadChunked = true; if (track.meshes.road) { gfx.freeMesh(track.meshes.road); track.meshes.road = null; } }
     }
     if (_roadChunked) { if (!envProbe) gfx.drawChunked(_roadMesh, MAT_IDENT, m); }
     else gfx.draw(_roadMesh, MAT_IDENT, m);
