@@ -1,0 +1,1 @@
+New: Driver rating (0–99) and Super Licence tiers appear on the title screen, the garage trophy cabinet opens a shareable cabinet of earned badges and cosmetic rewards, and nothing gameplay-critical is locked (#13595).
