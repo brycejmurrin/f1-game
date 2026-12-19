@@ -21,6 +21,8 @@
  *   node tools/ci/orch-restore.mjs --offline <board comments.json> <needs comments.json> [--bus <bus comments.json>] ...
  *   node tools/ci/orch-restore.mjs --bus-only [--bus <bus comments.json>] [--host codex]
  *   node tools/ci/orch-restore.mjs --needs-only [--offline <board> <needs comments.json>]                # print the Needs list
+ *   node tools/ci/orch-restore.mjs --asks [--offline <board> <needs comments.json>] [--taps <file>] [--carry <file>]
+ *                                  # Bryce's /needs (#13328): every open ask, oldest first, one line each; writes nothing
  *   node tools/ci/orch-restore.mjs --list                                                       # the paths it writes (ORCH_WRITES)
  *
  * --host codex (D-083, #12917): the bus reader is the newest Codex orchestrator block's `session: codex:<id>` (or
@@ -279,6 +281,12 @@ export function restoreBus(comments, session, now = Date.now()) {
     pending: [...pending.values()] };
 }
 
+/** A read-only tool's stdout; a non-zero exit with output (pr-board/config-carry exit 1 = "lines to act on") still
+ *  counts as read. */
+const runTool = (args) => {
+  try { return execFileSync(process.execPath, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300000, maxBuffer: 64 << 20 }); }
+  catch (e) { if (e.status === 1 && e.stdout) return String(e.stdout); throw e; }
+};
 const ghGet = (p) => JSON.parse(ghExec(["api", p], { stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }));
 /** Every comment updated in the last `days` days (`per_page=100&page=N`, never --paginate). Pass null for the full
  *  history (the bus needs prior ACKs). */
@@ -306,13 +314,58 @@ function busReader(host, { env, boardComments, get, now }) {
   return env.CLAUDE_CODE_REMOTE_SESSION_ID || newestRotation(boardComments, blockScope({ env }))?.block.session;
 }
 
+/** The newest Board block's `asks:` items (`asks: #11148 config-ok, #12001 decision`; `none` → []). Pure. */
+export function blockAsks(boardComments, scope = null) {
+  const r = newestRotation(boardComments, scope);
+  const line = /^\s*asks\s*:\s*(.*?)\s*$/m.exec(newestBlockText(r?.comment?.body))?.[1] || "";
+  if (!line || /^none\b/i.test(line)) return [];
+  // Split on top-level `,` and `;` only: `#1 config-ok (PROTECTED, Bryce); #2 decision` is two items.
+  const items = [];
+  let depth = 0, cur = "";
+  for (const ch of line) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if ((ch === "," || ch === ";") && !depth) { items.push(cur); cur = ""; } else cur += ch;
+  }
+  items.push(cur);
+  return items.map((x) => x.trim()).filter(Boolean).map((x) => {
+    const n = /#(\d+)/.exec(x)?.[1];
+    return { what: x, link: n ? `https://github.com/${REPO}/issues/${n}` : "", n: n ? Number(n) : null, at: r.block.at || "" };
+  });
+}
+
+/**
+ * Bryce's /needs list (#13328): the Needs comment's rows, the newest Board block's `asks:`, pr-board --taps' `TAP #n`
+ * lines and config-carry's protected rows, joined and deduped by PR/issue number, oldest first (a row with no time
+ * sorts last). Each row: { kind: decision|ask|tap|protected, n, what, link, act } where `act` is the exact label to tap
+ * or the text to paste. Never applies anything. Pure.
+ */
+export function asksList({ needsRows = [], needsAt = "", block = [], taps = "", carry = "" } = {}) {
+  const out = [], seen = new Set();
+  const numOf = (link) => Number(/\/(?:issues|pull)\/(\d+)/.exec(String(link || ""))?.[1]) || null;
+  const add = (r) => { const k = r.n ? `#${r.n}` : r.what; if (seen.has(k)) return; seen.add(k); out.push(r); };
+  for (const x of needsRows) add({ kind: "decision", n: numOf(x.link), what: x.what, link: x.link, act: x.decision || "reply on the link", at: needsAt });
+  for (const line of String(taps).split("\n")) {
+    const m = /^TAP #(\d+) (.+?) — (.*?)(?: \(refused (.*)\))?$/.exec(line.trim());
+    if (m) add({ kind: "tap", n: Number(m[1]), what: m[3], link: `https://github.com/${REPO}/pull/${m[1]}`, act: `add label${m[2].includes("+") ? "s" : ""} ${m[2].replace(/ \+ /g, ", ")}`, at: "" });
+  }
+  for (const line of String(carry).split("\n")) {
+    const m = /^#(\d+) (?:carry protected|re-read .* protected)\b/.exec(line.trim());
+    if (m) add({ kind: "protected", n: Number(m[1]), what: line.trim(), link: `https://github.com/${REPO}/pull/${m[1]}`, act: "add label config-ok (PROTECTED: yours alone)", at: "" });
+  }
+  for (const x of block) add({ kind: "ask", n: x.n, what: x.what, link: x.link, act: "see the link", at: x.at });
+  return out.map((r, i) => ({ r, i })).sort((a, b) => (Date.parse(a.r.at) || Infinity) - (Date.parse(b.r.at) || Infinity) || a.i - b.i).map((x) => x.r);
+}
+/** One /needs row. Pure. */
+export const askLine = (r) => `ASK ${r.kind} ${r.link || "(no link)"} — ${r.what} → ${r.act}`;
+
 /** One Needs row as an act line. Pure. */
 export const needsLine = (n) => `NEEDS ${n.what} ${n.link}${n.decision ? ` — ${n.decision}` : ""}`;
 /** One unmatched bus request as an act line (the ACK names its id). Pure. */
 export const busPendingLine = (m) => `BUS-PENDING ${m.id} ${m.kind || "?"} ${m.from} → ${m.to} ${m.url}`;
 
 const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; } };
-const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex] [--needs-only] [--list]
+const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex] [--needs-only] [--asks [--taps <file>] [--carry <file>]] [--list]
 Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
 
 export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env } = {}) {
@@ -328,12 +381,31 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     else if (a === "--offline") opt.offline = [argv[++i], argv[++i]];
     else if (a === "--bus-only") opt.busOnly = true;
     else if (a === "--needs-only") opt.needsOnly = true;
+    else if (a === "--asks") opt.asks = true;
+    else if (a === "--taps" || a === "--carry") { opt[a.slice(2)] = argv[++i]; if (!opt[a.slice(2)]) { warn(USAGE); return 2; } }
     else if (a === "--host") { opt.host = argv[++i]; if (!["claude", "codex"].includes(opt.host)) { warn(`orch-restore: --host claude|codex\n${USAGE}`); return 2; } }
     else if (a === "--bus") { opt.bus = argv[++i]; if (!opt.bus) { warn(USAGE); return 2; } }
     else { warn(`orch-restore: unknown arg ${a}\n${USAGE}`); return 2; }
   }
   if (!opt.dir || opt.sessions.some((f) => !f) || (opt.offline && opt.offline.some((f) => !f))) { warn(USAGE); return 2; }
 
+  if (opt.asks) {
+    // #13328: Bryce's /needs. Reads #7148, #1780, pr-board --taps and config-carry (or the saved --taps/--carry
+    // outputs); writes nothing and applies nothing.
+    let needsComments, boardComments, taps, carry;
+    try {
+      if (opt.offline) [boardComments, needsComments] = opt.offline.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+      else { needsComments = issueComments(NEEDS_ISSUE, { get, now }); boardComments = issueComments(BOARD_ISSUE, { get, now }); }
+      taps = opt.taps ? fs.readFileSync(opt.taps, "utf8") : opt.offline ? "" : runTool(["tools/ci/pr-board.mjs", "--taps"]);
+      carry = opt.carry ? fs.readFileSync(opt.carry, "utf8") : opt.offline ? "" : runTool(["tools/ci/config-carry.mjs"]);
+    } catch (e) { warn(`orch-restore: ${String(e.message).split("\n")[0]}`); return opt.offline ? 2 : 3; }
+    const needs = findNeeds(needsComments);
+    const rows = asksList({ needsRows: needs ? parseNeeds(needs.body) : [], needsAt: needs?.updated_at || needs?.created_at || "",
+      block: blockAsks(boardComments, blockScope({ env })), taps, carry });
+    rows.forEach((r) => log(askLine(r)));
+    log(`= orch-restore asks: ${rows.length ? `${rows.length} item(s), oldest first` : "nothing waits for you"}`);
+    return 0;
+  }
   if (opt.needsOnly) {
     // D-083 (#12917): orch-cycle --host codex's Needs step; reads #7148 only, writes nothing.
     let comments;

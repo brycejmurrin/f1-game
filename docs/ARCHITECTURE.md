@@ -241,6 +241,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
 | `career-objectives.js` | `CareerObjectives` | LAZY_CAREER | CareerObjectives: the round brief (#9277 m2, out of career.js). |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
+| `career-media.js` | `CareerMedia` | LAZY_RESULTS_SHEET | CareerMedia: post-race press — one question, three answers (#13577). |
+| `career-media-ui.js` | `CareerMediaUi` | LAZY_RESULTS_SHEET | CareerMediaUi: post-race press card on the results sheet (#13577). |
 
 **`js/ui/`**
 
@@ -751,6 +753,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `xr-session.js` | `XrSession` | LAZY_XR | WebXR immersive-vr session owner. |
 | `apex-xr.js` | `ApexXR` | LAZY_XR | ApexXR: thin façade over XRPlan + XrSession for boot / settings. |
 | `xr-ui.js` | `XrUi` | LAZY_XR | ENTER VR button. |
+| `xr-hud.js` | `XrHud` | LAZY_XR | XR cockpit HUD texture + comfort vignette. |
 
 **`js/render/glx/shaders/`**
 

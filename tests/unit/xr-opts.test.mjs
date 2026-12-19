@@ -44,17 +44,18 @@ function bootOpts(lsSeed, ssSeed) {
   return { ctx, ls, ss };
 }
 
-test("XROpts defaults: xr off, xrBackend webgl2", () => {
+test("XROpts defaults: xr off, xrBackend webgl2, comfort vignette off", () => {
   const { ctx } = bootOpts({});
   assert.equal(ctx.XROpts.xr(), false);
   assert.equal(ctx.XROpts.xrBackend(), "webgl2");
+  assert.equal(ctx.XROpts.comfortVignette(), false);
 });
 
 test("XROpts runtime surface: readers and onCaps; setters, initUI and capsVr sit under _test (#11790 B3)", () => {
   const { ctx } = bootOpts({});
-  assert.deepEqual(Object.keys(ctx.XROpts).sort(), ["_test", "onCaps", "xr", "xrBackend", "xrInput"]);
+  assert.deepEqual(Object.keys(ctx.XROpts).sort(), ["_test", "comfortVignette", "onCaps", "xr", "xrBackend", "xrInput"]);
   assert.deepEqual(Object.keys(ctx.XROpts._test).sort(),
-    ["capsVr", "initUI", "onXrPrefWrite", "requestReload", "setXr", "setXrBackend", "setXrInput", "showHint"]);
+    ["capsVr", "initUI", "onXrPrefWrite", "requestReload", "setComfortVignette", "setXr", "setXrBackend", "setXrInput", "showHint"]);
   assert.ok(Object.isFrozen(ctx.XROpts) && Object.isFrozen(ctx.XROpts._test));
 });
 
@@ -231,4 +232,16 @@ test("VR driving input applies live and releases only XR-owned samples", () => {
   assert.equal(h.ctx.XROpts.xrInput(), "controllers", "storage import is visible without a reload");
   h.ls.setItem("apex26.xrInput", "invalid");
   assert.equal(h.ctx.XROpts.xrInput(), "controllers");
+});
+
+test("VR COMFORT VIGNETTE defaults off and applies without a reload", () => {
+  const h = bootOpts({});
+  assert.equal(h.ctx.XROpts.comfortVignette(), false);
+  assert.equal(h.ctx.XROpts._test.setComfortVignette(true), true);
+  assert.equal(h.ls.getItem("apex26.xrComfortVignette"), "1");
+  assert.equal(h.ctx.XROpts.comfortVignette(), true);
+  h.ctx.XROpts._test.setComfortVignette(false);
+  assert.equal(h.ctx.XROpts.comfortVignette(), false);
+  h.ls.setItem("apex26.xrComfortVignette", "yes");
+  assert.equal(h.ctx.XROpts.comfortVignette(), false, "garbage stays off");
 });

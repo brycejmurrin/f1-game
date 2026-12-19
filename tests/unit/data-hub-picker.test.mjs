@@ -669,6 +669,8 @@ for (const via of ["manual", "auto"]) test(`LIVE ${via} refresh ages phase and t
   clock.now += 4 * 3600e3; await run();
   assert.equal(badge().getAttribute("data-state"), "completed");
   assert.equal(badge().textContent, "COMPLETED");
+  // #13719: a finished session's AUTO does not re-arm (3 OpenF1 deltas per 30 s for nothing).
+  if (via === "auto") assert.equal(timers.size, 0, "no AUTO re-arm once the session is COMPLETED");
   h.DataHub.close();
   assert.equal(timers.size, 0);
 });

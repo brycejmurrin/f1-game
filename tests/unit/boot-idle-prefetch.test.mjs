@@ -245,7 +245,7 @@ test("Assets strip decode gives a future task a turn between successive layers",
       ...(schedulerAvailable ? { scheduler: { yield: () => defer("scheduler") } } : {}),
       fetch: async (url) => url.endsWith("manifest.json")
         ? { ok: true, json: async () => ({ materials: { size: 1, albedo: "albedo.png",
-          layers: [{ mat: 1, scale: 1 }, { mat: 2, scale: 1 }, { mat: 3, scale: 1 }] } }) }
+          layers: [{ mat: 1, scale: 1 }, { mat: 2, scale: 1 }, { mat: 4, scale: 1 }] } }) }  // GLASS 3 has no slot (#13669)
         : { ok: true, blob: async () => ({ size: 3 }) },
       createImageBitmap: async (_, x, y) => { decoded.push(y); return { close() { closed.push(y); } }; },
     });
@@ -256,18 +256,19 @@ test("Assets strip decode gives a future task a turn between successive layers",
     await settle();
     assert.deepEqual(decoded, [1], "only the first layer may decode before another task runs");
     assert.equal(uploads, 0);
+    const ys = [1, 2, 4];
     for (const layer of [2, 3]) {
       assert.equal(turns.length, 1, "one continuation awaits a real task boundary");
       const turn = turns.shift();
       assert.equal(turn.kind, schedulerAvailable ? "scheduler" : "timer", "prefer scheduler; timer fallback must beat a microtask");
       turn.run(); await settle();
-      assert.deepEqual(decoded, Array.from({ length: layer }, (_, i) => i + 1));
+      assert.deepEqual(decoded, ys.slice(0, layer));
       if (layer === 2) assert.equal(uploads, 0, "do not upload a partially decoded strip");
     }
     assert.equal(await pending, true);
     assert.equal(microtasks, 0, "microtask-only continuation would drain all layers before the next task");
     assert.equal(uploads, 1); assert.equal(installed, 1);
-    assert.deepEqual(closed, [1, 2, 3], "decoded owners close exactly once after the completed upload");
+    assert.deepEqual(closed, ys, "decoded owners close exactly once after the completed upload");
     assert.equal(turns.length, 0);
   }
 });

@@ -111,7 +111,7 @@ const SettingDeps = (function () {
       when: () => typeof Input === "undefined" ? null : Input.physicalPadAvailable?.() ?? Input.padPresent?.() ?? null },
     { key: "metrics-off", ids: ["pm-metrics-page", "pm-metrics-pos", "pm-metrics-size"], runtime: true,
       parent: "pm-metrics", reason: "OVERLAY is OFF" },
-    { key: "xr-off", ids: ["pm-xr-backend", "pm-xr-input"], runtime: true, parent: "pm-xr-mode", reason: "VR MODE is OFF" },
+    { key: "xr-off", ids: ["pm-xr-backend", "pm-xr-input", "pm-xr-vignette"], runtime: true, parent: "pm-xr-mode", reason: "VR MODE is OFF" },
     { key: "vignette-motion", ids: ["pm-speedvig"], runtime: true, reason: "Off under REDUCE MOTION",
       when: motionAllowed },
     // The intro never plays under REDUCE MOTION (title-fx.js); the effective mode folds in the OS setting.

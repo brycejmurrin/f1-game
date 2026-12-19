@@ -1,8 +1,9 @@
 /* Apex 26 — XROpts: SETTINGS › DISPLAY rows for VR MODE + VR RENDERER.
  *
  * Keys (raw lane via GameStore.store / localStorage):
- *   apex26.xr         "0"|"1"            default "0"
- *   apex26.xrBackend  "webgl2"|"webgpu"  default "webgl2"
+ *   apex26.xr                 "0"|"1"            default "0"
+ *   apex26.xrBackend          "webgl2"|"webgpu"  default "webgl2"
+ *   apex26.xrComfortVignette  "0"|"1"            default "0"
  *
  * Rows stay hidden unless immersive-vr is capable (ApexXR caps.vr). Changing
  * either shows "Reload to apply" and reloads outside a race — same pattern as
@@ -15,6 +16,7 @@ const XROpts = (function () {
   const KEY_XR = "apex26.xr";
   const KEY_BACKEND = "apex26.xrBackend";
   const KEY_INPUT = "apex26.xrInput";
+  const KEY_VIGNETTE = "apex26.xrComfortVignette";
   const DEF_XR = "0";
   const DEF_BACKEND = "webgl2";
 
@@ -85,6 +87,9 @@ const XROpts = (function () {
     if (mode === "existing" && typeof Input !== "undefined" && Input.remoteLost) Input.remoteLost("xr");
     return mode;
   }
+
+  function comfortVignette() { const v = rawGet(KEY_VIGNETTE); return v === "1" || v === "on"; }
+  function setComfortVignette(on) { const val = !!on; rawSet(KEY_VIGNETTE, val ? "1" : "0"); return val; }
 
   function inRace() {
     try {
@@ -180,6 +185,11 @@ const XROpts = (function () {
     SettingRow.wire(inputRow.row, { read: xrInput, write: setXrInput });
     wrap.appendChild(inputRow.row);
 
+    const vigRow = SettingRow.build("pm-xr-vignette", "VR COMFORT VIGNETTE", [["off", "OFF"], ["on", "ON"]]);
+    vigRow.row.title = "Edge darkening in VR under braking and yaw. Off by default. Applies immediately.";
+    SettingRow.wire(vigRow.row, { read: () => (comfortVignette() ? "on" : "off"), write: (v) => setComfortVignette(v === "on") });
+    wrap.appendChild(vigRow.row);
+
     const hint = document.createElement("p");
     hint.id = "pm-xr-reload";
     hint.className = "tune-label";
@@ -209,9 +219,9 @@ const XROpts = (function () {
   // (ApexXR). The setters, initUI and capsVr are called only inside this module;
   // unit tests reach them through _test (#11790 B3; key set pinned in xr-opts.test).
   return {
-    xrInput, xr, xrBackend, onCaps,
+    xrInput, xr, xrBackend, comfortVignette, onCaps,
     _test: Object.freeze({
-      setXrInput, setXr, setXrBackend, initUI, capsVr, onXrPrefWrite, showHint, requestReload,
+      setXrInput, setXr, setXrBackend, setComfortVignette, initUI, capsVr, onXrPrefWrite, showHint, requestReload,
     }),
   };
 })();

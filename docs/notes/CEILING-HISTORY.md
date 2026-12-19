@@ -5,6 +5,27 @@
 `js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
 `(tree) eagerCodeBytes` 4137326 → **4137892** (+566). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
 Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
+## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): AI restart punch-it uses the 15 s cue window; AI weave heat does not grain
+
+`(tree) eagerCodeBytes` 4141240 → **4141298** (+58). Deliberate raise past the absorb: AI punch-it is a fraction of the live 15 s cue at SC pace, and AI weave heat no longer feeds graining.
+Fragment: `ratchets.d/cursor--sc-restart-skill-13593.json`.
+
+## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): guest SC restart/unlap sync: endCued and wxR on the CAUTION snapshot
+
+`(tree) eagerCodeBytes` 4134188 → **4134441** (+253). Deliberate raise past the absorb: guests arm restart, unlap and weave from the host CAUTION snapshot (`endCued`/`wxR`), and the cue publishes immediately.
+Fragment: `ratchets.d/cursor--sc-restart-skill-13593.json`.
+## 2026-12-18 — PR #<n> (cursor/unknown-backend-fallback-7874): 13531 repair unknown gfx backend to default three (#13531)
+
+`(tree) assertPins` 8916 → **8918** (+2). Deliberate raise past the absorb: boot/picker unit coverage for invalid `apex26.gfxBackend` repair and warn-once.
+`(tree) assertPinsAll` 11562 → **11564** (+2). Deliberate raise past the absorb: same behavioural tests.
+`(tree) eagerCodeBytes` 4137326 → **4138030** (+704). Deliberate raise past the absorb: shared `repairUnknownBackendPref` in `renderer-boot.js` and picker wiring.
+`(tree) typeofGuards` 2322 → **2323** (+1). Deliberate raise past the absorb: `typeof RendererBoot.repairUnknownBackendPref` guard in `renderer-picker.js`.
+Fragment: `ratchets.d/cursor--unknown-backend-fallback-7874.json`.
+## 2026-12-18 — PR #<n> (cursor/retro-13754-fix3-490a): decisions-fold unit tests (4 assert pins)
+
+`(tree) assertPins` 8916 → **8917** (+1). Deliberate raise past the absorb: four strict asserts in `tests/unit/decisions-fold.test.mjs` for fragment parse, collect, fold, and committed-tree hygiene.
+`(tree) assertPinsAll` 11562 → **11563** (+1). Deliberate raise past the absorb: same new unit file.
+Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
 
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
@@ -4735,6 +4756,9 @@ Fragment: `ratchets.d/codex--class-studio.json`.
 ## 2026-12-16 — PR #12767 (cursor/hunt-12620-quit-stall-96e9): Refs #12620 Q1–Q2 quit guard and stallWatch(null)
 
 `(tree) eagerCodeBytes` 4095912 → **4096215** (+303). Inside the 5000-byte absorb: the 180 s `MenuTeardown` guard clears `quitInProgress` and carried quit tails after `performance.now()` reaches the deadline (re-arms for the remaining delay when the host clock lags); `LoopHealth.stallWatch(null)` removes the storage key so auto default is restored. Fragment: `ratchets.d/cursor--hunt-12620-quit-stall-96e9.json`.
+## 2026-12-17 — PR #13334 (claude/phone-commands-13328): #13328 Bryce's phone commands
+
+`(tree) assertPins` 8794 → **8806** (+12) and `(tree) assertPinsAll` 11408 → **11421** (+13). The new tests for `orch-successor.mjs` (+5), `status-board.mjs` statusCard (+4), `orch-cycle.mjs` trainCard (+2) and `orch-restore.mjs` asks (+1) pin the printed card and prompt lines: those lines ARE the output Bryce reads on his phone, so the text is the behaviour. Fragment: `ratchets.d/claude--phone-commands-13328.json`.
 
 ## 2026-12-17 — PR #13397 (cursor/queue-depth-serial-gets-13118): Refs #13118 — parallel queue-depth job GETs and --interval guard
 
