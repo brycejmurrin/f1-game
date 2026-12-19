@@ -423,7 +423,7 @@ function flLoad(opts = {}) {
 
 function flG(store, extra = {}) {
   const G = {
-    store, state: "menu", player: null, trackIdx: 0, started: 0, quit: 0, said: [],
+    store, state: "menu", player: null, trackIdx: 0,
     daily: { stop() { G.dailyStopped = true; }, select() {} },
     buildSelect(o) { G.staged = o && o.stagedTrackId; },
     startRace() { G.started++; },
@@ -433,6 +433,8 @@ function flG(store, extra = {}) {
     announcer: { talking: true, speaking() { return this.talking; }, stop() { this.talking = false; } },
     ...extra,
   };
+  // Test recorders live outside the literal: game-ctx-closed pins the fake to GameCtx's members.
+  Object.assign(G, { started: 0, quit: 0, said: [] });
   return G;
 }
 
