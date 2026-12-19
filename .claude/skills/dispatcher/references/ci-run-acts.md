@@ -26,6 +26,9 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   train, schedule or dispatch. Remove the label to resume: `ci-resume.yml` re-runs each paused head's newest run (capped
   per pass; dispatch it with `dry_run` to preview). The orchestrator or Bryce flips it, never a worker. Tip-red drafts
   pause and resume on their own. A paused run reads `paused` on pr-board (not green, nothing to fix).
+- **409 on cancel** (#13805): a run whose cancel answers 409 and stays `queued` is stuck on GitHub's side. Add it to
+  `tests/data/stuck-runs.json` (id, firstSeen, reason), so pr-board, land-stall and ci-watch skip it; Bryce asks
+  GitHub Support to purge it. Never force-cancel, and never retry the cancel in a loop.
 - **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
 
 How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce

@@ -99,7 +99,7 @@ import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
-import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues } from "./lib/gh-rows.mjs";
+import { ADOPT_RE, RELEASE_RE, closingIssues, linkedIssues, dropStuckRuns } from "./lib/gh-rows.mjs";
 import { handoffField, handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived, fleetRole, trustedAuthor } from "./lib/roles.mjs";
@@ -453,7 +453,7 @@ function prefetchFollowUps(snap, details, byHead) {
     if (!known) {
       const runsR = snap.ciRuns(sha);
       if (runsR?.error) unread = true;
-      else runList = runsR?.json?.workflow_runs || [];
+      else runList = dropStuckRuns(runsR?.json?.workflow_runs || []);
     }
     if (unread) continue;
     const ci = ciState(runList || []);
@@ -506,7 +506,8 @@ export function measure(opts = {}) {
   // or empty page only means every head is read on its own). A single --pr
   // read skips it: one per-head call is cheaper than a 100-run page.
   const recent = opts.only == null && nums.length > 1 ? snap.recentCiRuns() : { json: null };
-  const byHead = runsByHead(recent.error ? [] : recent.json?.workflow_runs);
+  // Deny-listed stuck runs (tests/data/stuck-runs.json, #13805) never count as a head's CI.
+  const byHead = runsByHead(recent.error ? [] : dropStuckRuns(recent.json?.workflow_runs));
   // Two parallel rounds instead of 3N sequential GETs (#6501 row 11): every PR, then every
   // head's check-runs, comment pages and (when the recent page missed it) ci.yml runs.
   // prefetchFollowUps pools later check-run pages and the jobs pages. A failure is not
@@ -554,7 +555,7 @@ export function measure(opts = {}) {
     if (sha && !runs) {
       const runsR = snap.ciRuns(sha);
       if (runsR.error) { errs.push(`runs: ${runsR.error}`); unread.runs = true; }
-      runs = runsR.json?.workflow_runs || [];
+      runs = dropStuckRuns(runsR.json?.workflow_runs || []);
     }
     const checks = sha ? snap.checkRuns(sha) : { json: null };
     if (checks.error) { errs.push(`check-runs: ${checks.error}`); unread.checks = true; }
