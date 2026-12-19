@@ -1864,7 +1864,7 @@
         if (cs) CSN.applyAO(cs, albedo);   // carSurf panel-line occlusion
         // #13588: mesh.js bakes colour x (1 - 0.14 band), band in the id fraction (16 + 0.4 band). Level 1 = the bake.
         if (trkA) {
-          If(surfaceId.equal(16.0).and(trkA.z.greaterThan(0.5)), () => {
+          If(floor(matA.add(0.5)).equal(16.0).and(trkA.z.greaterThan(0.5)), () => {   // ground id, not a car surfaceId
             const band = clamp(matA.sub(16.0).div(0.4), 0.0, 1.0).toVar();
             const baked = band.mul(0.14).oneMinus();
             albedo.mulAssign(band.mul(U.rubberLevel).mul(0.14).oneMinus().div(baked));
