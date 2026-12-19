@@ -396,10 +396,18 @@
         }, dressPitBlocks, { required: true });
       }
       {
-        const a = anchor(K(0.992), 1, 28);
+        // 39 m out, not 28: the engine's garage row + race-control tail keep
+        // ~37.6 m from the centreline here; the tower stands just behind it.
+        const a = anchor(K(0.992), 1, 39);
         const foot = a.c.slice();
-        const gy = groundAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
+        // Seat on the LOWEST of centre + shaft corners: the ridge falls away
+        // behind the lane, and a centre-only seat floated the track side.
+        let gy = null;
+        for (const [dr, dt] of [[0, 0], [2.75, 2.75], [-2.75, 2.75], [2.75, -2.75], [-2.75, -2.75]]) {
+          const p = vadd(vadd(foot, a.r, dr), a.t, dt), g = groundAt(p[0], p[2]);
+          if (g != null) gy = gy == null ? g : Math.min(gy, g);
+        }
+        if (gy != null) foot[1] = gy - 0.15;
         const b = [a.r, a.u, a.t];
         modelGroup("portimao-race-control", {
           center: vadd(foot, a.u, 13), size: [14, 32, 14], basis: b,
@@ -412,10 +420,11 @@
           stage._mat = MAT.METAL;
           addBox(stage, vadd(vadd(foot, a.r, -2.2), a.u, 24.2), [12, 0.6, 12],
             [0.94, 0.94, 0.92], b);
-          // Portuguese green/red band under the cab.
-          addBox(stage, vadd(vadd(foot, a.r, -2.2), a.u, 18.9), [11.4, 0.7, 5.4],
+          // Portuguese green/red band under the cab: two halves that abut at
+          // t 0 (they overlapped 2.4 m, coplanar top and bottom faces).
+          addBox(stage, vadd(vadd(vadd(foot, a.r, -2.2), a.t, -2.7), a.u, 18.9), [11.4, 0.7, 5.4],
             [0.16, 0.44, 0.26], b);
-          addBox(stage, vadd(vadd(vadd(foot, a.r, -2.2), a.t, 3.0), a.u, 18.9),
+          addBox(stage, vadd(vadd(vadd(foot, a.r, -2.2), a.t, 2.7), a.u, 18.9),
             [11.4, 0.7, 5.4], [0.76, 0.16, 0.16], b);
           addCyl(stage, vadd(foot, a.u, 24.4), 0.12, 8, [0.88, 0.88, 0.90], 5, b);
           stage._mat = 0;

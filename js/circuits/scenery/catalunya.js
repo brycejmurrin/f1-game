@@ -111,7 +111,11 @@
             stage._mat = 0;
           }, { required: true });
         }
-        const a = anchor(K(0.985), 1, 13);
+        // Race control stands on the paddock side of the pit lane. At 13 m it
+        // stood inside the engine's pit complex (lane + garage line reach
+        // 14.3 m past the edge here) and was superseded; 21 m puts its
+        // lane-facing glass (5.7 m in from the anchor) just behind that line.
+        const a = anchor(K(0.985), 1, 21);
         const b = [a.r, a.u, a.t];
         modelGroup("catalunya-race-control", {
           center: vadd(a.c, a.u, 18), size: [10, 44, 12], basis: b,
@@ -121,15 +125,20 @@
           stage._mat = MAT.GLASS;
           addBox(stage, vadd(vadd(a.c, a.r, -2.2), a.u, 24.5), [5.4, 4.6, 9.0],
             [0.16, 0.24, 0.30], b);
-          addBox(stage, vadd(vadd(a.c, a.r, -2.4), a.u, 24.5), [5.0, 3.6, 8.0],
+          addBox(stage, vadd(vadd(a.c, a.r, -2.3), a.u, 24.5), [5.0, 3.6, 8.0],
             [0.92, 0.86, 0.60], b);
           stage._mat = MAT.CONCRETE;
-          addBox(stage, vadd(vadd(a.c, a.r, -2.2), a.u, 27.3), [7.0, 0.6, 10.5], WHITE, b);
+          // The roof slab sits ON the cab (cab top 24.5 + 2.3 = 26.8). At 27.3 its
+          // underside (27.0) hung 0.2 m clear of the glass with nothing between,
+          // so the slab and the mast on it were unsupported (ground-audit).
+          addBox(stage, vadd(vadd(a.c, a.r, -2.2), a.u, 27.1), [7.0, 0.6, 10.5], WHITE, b);
           stage._mat = MAT.METAL;
           for (let d = 0; d < 4; d++)
             addBox(stage, vadd(vadd(a.c, a.r, -2.4), a.u, 20.0 + d * 0.7),
               [5.6, 0.35, 8.4], d & 1 ? [0.86, 0.16, 0.14] : [0.92, 0.78, 0.14], b);
-          addCyl(stage, vadd(a.c, a.u, 27.6), 0.14, 12, [0.42, 0.43, 0.46], 4, b);
+          // addCyl's position is its BASE: rooted inside the slab (26.8-27.4),
+          // tip unchanged at 39.6.
+          addCyl(stage, vadd(a.c, a.u, 27.1), 0.14, 12.5, [0.42, 0.43, 0.46], 4, b);
           stage._mat = 0;
         }, { required: true });
       }
