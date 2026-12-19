@@ -1,0 +1,498 @@
+/* Paddock: no-login mini-league via #paddock= links and compact APXP1 daily result codes. Local honour-system tables only. */
+"use strict";
+
+const Paddock = (function () {
+  const STORE_KEY = "paddock.v1";
+  const LINK_MAGIC = "APXP0";
+  const RESULT_MAGIC = "APXP1";
+  const MAX_NAME = 32;
+  const MAX_TAG = 8;
+  const CORRUPT = Object.freeze({ ok: false, reason: "corrupt" });
+  const NOT_JOINED = Object.freeze({ ok: false, reason: "not-joined" });
+
+  const MEDAL_TO = Object.freeze({ gold: "g", silver: "s", bronze: "b", platinum: "p" });
+  const MEDAL_FROM = Object.freeze({ g: "gold", s: "silver", b: "bronze", p: "platinum" });
+
+  function cleanName(text) {
+    const s = String(text || "").trim().replace(/\s+/g, " ");
+    return s.slice(0, MAX_NAME);
+  }
+  function nameTag(name) {
+    return cleanName(name).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, MAX_TAG) || "DRV";
+  }
+  function validDay(day) {
+    return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day);
+  }
+  function dayToCompact(day) {
+    return validDay(day) ? day.replace(/-/g, "") : null;
+  }
+  function dayFromCompact(compact) {
+    return typeof compact === "string" && /^\d{8}$/.test(compact)
+      ? compact.slice(0, 4) + "-" + compact.slice(4, 6) + "-" + compact.slice(6) : null;
+  }
+  function leagueId(leagueName) {
+    const raw = Hash32.fnv1a("paddock:id:" + cleanName(leagueName) + ":" + (Date.now() & 0xfffffff)).toString(36);
+    const id = raw.replace(/[^a-z0-9]/gi, "").toLowerCase();
+    return (id.slice(0, 8) || "pad1").padEnd(6, "0");
+  }
+  function memberIdFor(league, displayName) {
+    // padStart: a small hash is 1-3 base-36 chars, and decodeResult needs 4-8; ids of 4+ chars stay as they were.
+    return Hash32.fnv1a(league + ":member:" + cleanName(displayName).toUpperCase()).toString(36).slice(0, 6).padStart(4, "0");
+  }
+  function medalChar(medal) {
+    return medal && MEDAL_TO[medal] ? MEDAL_TO[medal] : "-";
+  }
+  function medalFromChar(c) {
+    return MEDAL_FROM[c] || null;
+  }
+  function ghostShort(hash) {
+    const s = String(hash || "");
+    return /^[a-z0-9]+$/i.test(s) ? s.slice(0, 6).toLowerCase() : "0";
+  }
+  function shareBase() {
+    try {
+      return (typeof Native !== "undefined" && Native.shareBase ? Native.shareBase() : location.origin + location.pathname);
+    } catch (_) { return ""; }
+  }
+  function paddockUrl(code) {
+    const base = shareBase();
+    return base ? base + "#paddock=" + encodeURIComponent(code) : null;
+  }
+
+  function emptyRoot() {
+    return { v: 1, leagues: {}, active: null };
+  }
+  function read(store) {
+    const raw = store && store.get ? store.get(STORE_KEY, null) : null;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyRoot();
+    const leagues = raw.leagues && typeof raw.leagues === "object" && !Array.isArray(raw.leagues) ? raw.leagues : {};
+    return { v: 1, leagues, active: typeof raw.active === "string" ? raw.active : null };
+  }
+  function write(store, data) {
+    if (!store || !store.set) return false;
+    store.set(STORE_KEY, data);
+    return true;
+  }
+
+  function normalizeLeague(row, id, fallbackName) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) row = {};
+    const name = cleanName(row.name || fallbackName || id);
+    const members = row.members && typeof row.members === "object" && !Array.isArray(row.members) ? row.members : {};
+    const posts = row.posts && typeof row.posts === "object" && !Array.isArray(row.posts) ? row.posts : {};
+    const selfId = typeof row.selfId === "string" ? row.selfId : null;
+    const selfName = cleanName(row.selfName || "");
+    return { id, name, members, posts, selfId, selfName };
+  }
+
+  function encodeLink(leagueId, leagueName) {
+    const id = String(leagueId || "").trim().toLowerCase();
+    const name = cleanName(leagueName);
+    if (!id || id.length > 12 || !name) return CORRUPT;
+    const code = LINK_MAGIC + ".l." + id + "~" + nameTag(name);
+    return { ok: true, kind: "link", code, url: paddockUrl(code), leagueId: id, name };
+  }
+  function decodeLink(code) {
+    const raw = String(code || "").trim();
+    const m = new RegExp("^" + LINK_MAGIC + "\\.l\\.([a-z0-9]{4,12})~([A-Z0-9]{1," + MAX_TAG + "})$").exec(raw);
+    if (!m) return CORRUPT;
+    return { ok: true, kind: "link", code: raw, leagueId: m[1], nameTag: m[2] };
+  }
+
+  function encodeResult(payload) {
+    const day = payload && payload.day;
+    const league = payload && payload.leagueId;
+    const member = payload && payload.memberId;
+    const time = payload && payload.time;
+    if (!validDay(day) || !league || !member || !(time > 0) || !Number.isFinite(time)) return CORRUPT;
+    const ms = Math.round(time * 1000);
+    if (ms <= 0 || ms >= 3600000) return CORRUPT;
+    const compact = RESULT_MAGIC + ".r." + [
+      dayToCompact(day), league, member, String(ms),
+      medalChar(payload.medal), ghostShort(payload.ghostHash), nameTag(payload.memberName || ""),
+    ].join("~");
+    return { ok: true, kind: "result", code: compact, leagueId: league, memberId: member, day };
+  }
+
+  function decodeResult(code) {
+    const raw = String(code || "").trim().replace(/\s+/g, "");
+    const m = new RegExp("^" + RESULT_MAGIC + "\\.r\\.(\\d{8})~([a-z0-9]{4,12})~([a-z0-9]{4,8})~(\\d{1,7})~([gsbp-])~([a-z0-9]{1,6})~?([A-Z0-9]{0," + MAX_TAG + "})?$").exec(raw);
+    if (!m) return CORRUPT;
+    const day = dayFromCompact(m[1]);
+    const ms = Number(m[4]);
+    if (!day || !(ms > 0) || ms >= 3600000) return CORRUPT;
+    return {
+      ok: true, kind: "result", day, leagueId: m[2], memberId: m[3],
+      time: ms / 1000, medal: medalFromChar(m[5]), ghostHash: m[6], nameTag: m[7] || "",
+    };
+  }
+
+  function codeFromInput(value) {
+    let input = String(value || "").trim();
+    if (!input) return null;
+    const hash = input.match(/(?:^|[#&])paddock=([^&]+)/);
+    if (hash) {
+      try { input = decodeURIComponent(hash[1]); }
+      catch (_) { return null; }
+    }
+    input = input.replace(/\s+/g, "");
+    if (input.startsWith(LINK_MAGIC) || input.startsWith(RESULT_MAGIC)) return input;
+    return null;
+  }
+
+  function decode(value) {
+    const code = codeFromInput(value);
+    if (!code) return CORRUPT;
+    if (code.startsWith(LINK_MAGIC)) return decodeLink(code);
+    if (code.startsWith(RESULT_MAGIC)) return decodeResult(code);
+    return CORRUPT;
+  }
+
+  function ensureMember(league, memberId, displayName) {
+    if (!league.members[memberId]) {
+      league.members[memberId] = { name: cleanName(displayName || league.members[memberId]?.name || "Driver"), joined: Date.now() };
+    } else if (displayName) league.members[memberId].name = cleanName(displayName);
+  }
+
+  function createLeague(store, leagueName, selfDisplayName) {
+    const name = cleanName(leagueName);
+    const selfName = cleanName(selfDisplayName);
+    if (!name || !selfName) return CORRUPT;
+    const id = leagueId(name);
+    const root = read(store);
+    const selfId = memberIdFor(id, selfName);
+    root.leagues[id] = normalizeLeague({
+      name, selfId, selfName,
+      members: { [selfId]: { name: selfName, joined: Date.now() } },
+      posts: {},
+    }, id, name);
+    root.active = id;
+    write(store, root);
+    const link = encodeLink(id, name);
+    return link.ok ? { ok: true, league: root.leagues[id], link } : CORRUPT;
+  }
+
+  function joinLeague(store, linkDecoded, selfDisplayName) {
+    if (!linkDecoded || !linkDecoded.ok || linkDecoded.kind !== "link") return CORRUPT;
+    const selfName = cleanName(selfDisplayName);
+    if (!selfName) return CORRUPT;
+    const root = read(store);
+    const row = normalizeLeague(root.leagues[linkDecoded.leagueId], linkDecoded.leagueId, linkDecoded.nameTag);
+    row.name = cleanName(row.name || linkDecoded.nameTag);
+    const selfId = memberIdFor(row.id, selfName);
+    ensureMember(row, selfId, selfName);
+    row.selfId = selfId;
+    row.selfName = selfName;
+    root.leagues[row.id] = row;
+    root.active = row.id;
+    write(store, root);
+    return { ok: true, league: row };
+  }
+
+  function applyResult(store, resultDecoded) {
+    if (!resultDecoded || !resultDecoded.ok || resultDecoded.kind !== "result") return resultDecoded || CORRUPT;
+    const root = read(store);
+    const league = root.leagues[resultDecoded.leagueId];
+    // Only a league this player joined takes results: a stranger's code must not add a stub league
+    // (selfId null) or replace the active one (#13763 review).
+    if (!league || !league.selfId) return NOT_JOINED;
+    if (!league.members[resultDecoded.memberId]) {
+      ensureMember(league, resultDecoded.memberId, resultDecoded.nameTag || "Driver");
+    }
+    const day = resultDecoded.day;
+    const dayPosts = league.posts[day] || (league.posts[day] = {});
+    const prev = dayPosts[resultDecoded.memberId];
+    if (prev && prev.time <= resultDecoded.time) {
+      return { ok: true, kind: "result", skipped: "slower-or-tie", league };
+    }
+    dayPosts[resultDecoded.memberId] = {
+      time: resultDecoded.time,
+      medal: resultDecoded.medal,
+      gh: resultDecoded.ghostHash,
+      at: Date.now(),
+    };
+    root.active = league.id;
+    write(store, root);
+    return { ok: true, kind: "result", league };
+  }
+
+  function importCode(store, value) {
+    const decoded = decode(value);
+    if (!decoded.ok) return decoded;
+    if (decoded.kind === "link") return { ok: false, reason: "needs-display-name", link: decoded };
+    return applyResult(store, decoded);
+  }
+
+  function pointsForDay(dayPosts) {
+    const entries = Object.entries(dayPosts || {}).filter(([, row]) => row && row.time > 0);
+    entries.sort((a, b) => a[1].time - b[1].time);
+    const n = entries.length;
+    const out = {};
+    entries.forEach(([mid, row], i) => { out[mid] = { time: row.time, points: n - i }; });
+    return out;
+  }
+
+  function weekOf(day) {
+    return typeof DailyChallenge !== "undefined" && DailyChallenge.weekKey
+      ? DailyChallenge.weekKey(new Date(day + "T12:00:00"))
+      : day.slice(0, 7);
+  }
+  function seasonOf(day) {
+    return day.slice(0, 4);
+  }
+
+  function standings(league, scope, refDay) {
+    const day = validDay(refDay) ? refDay : (typeof DailyChallenge !== "undefined" ? DailyChallenge.dayKey() : "1970-01-01");
+    const targetWeek = weekOf(day);
+    const targetSeason = seasonOf(day);
+    const totals = {};
+    for (const [d, posts] of Object.entries(league.posts || {})) {
+      if (!validDay(d)) continue;
+      if (scope === "week" && weekOf(d) !== targetWeek) continue;
+      if (scope === "season" && seasonOf(d) !== targetSeason) continue;
+      const pts = pointsForDay(posts);
+      for (const [mid, row] of Object.entries(pts)) {
+        totals[mid] = (totals[mid] || 0) + row.points;
+      }
+    }
+    return Object.entries(totals)
+      .map(([memberId, points]) => ({
+        memberId,
+        name: league.members[memberId]?.name || memberId,
+        points,
+      }))
+      .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  }
+
+  function postedTodayNudge(league, day) {
+    const members = Object.keys(league.members || {}).length;
+    const posted = Object.keys((league.posts && league.posts[day]) || {}).length;
+    return { posted, members, label: posted + " of " + members + " posted today" };
+  }
+
+  function activeLeague(store) {
+    const root = read(store);
+    if (!root.active || !root.leagues[root.active]) return null;
+    return root.leagues[root.active];
+  }
+
+  function buildDailyResult(store, G, ghost) {
+    const league = activeLeague(store);
+    if (!league || !league.selfId || !G?.daily?.shareResult) return CORRUPT;
+    const result = G.daily.shareResult();
+    if (!result || !(result.best > 0)) return { ok: false, reason: "no-lap" };
+    const gh = ghost && ghost.time > 0
+      ? Hash32.fnv1a(result.day + ":" + result.track + ":" + ghost.time).toString(36).slice(0, 6)
+      : Hash32.fnv1a(result.day + ":" + result.best).toString(36).slice(0, 6);
+    return encodeResult({
+      day: result.day,
+      leagueId: league.id,
+      memberId: league.selfId,
+      memberName: league.selfName,
+      time: result.best,
+      medal: result.medal,
+      ghostHash: gh,
+    });
+  }
+
+  function hashFromLocation(hash) {
+    const m = String(hash || "").match(/(?:^#|&)paddock=([^&]+)/);
+    return m ? m[1] : null;
+  }
+
+  async function consumeHash(store, hooks) {
+    const raw = hashFromLocation(typeof location !== "undefined" ? location.hash : "");
+    if (!raw) return null;
+    const valid = hooks && hooks.valid ? hooks.valid : () => true;
+    if (!valid()) return null;
+    const decoded = decode(raw);
+    const applied = decoded.kind === "link"
+      ? (hooks && hooks.onLink ? hooks.onLink(decoded) : joinLeague(store, decoded, hooks?.defaultName || "Friend"))
+      : applyResult(store, decoded);
+    if (hooks && hooks.notify) hooks.notify(applied);
+    try {
+      const url = new URL(location.href);
+      const next = String(url.hash || "").replace(/&?paddock=[^&]*/g, "").replace(/^#&/, "#").replace(/^#$/, "");
+      url.hash = next === "#" ? "" : next;
+      if (typeof history !== "undefined" && history.replaceState) history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    } catch (_) { /* opaque */ }
+    return applied;
+  }
+
+  function create(store) {
+    return {
+      read: () => read(store),
+      createLeague: (n, d) => createLeague(store, n, d),
+      joinLeague: (link, d) => joinLeague(store, link, d),
+      applyResult: (r) => applyResult(store, r),
+      importCode: (v) => importCode(store, v),
+      activeLeague: () => activeLeague(store),
+      buildDailyResult: (G, ghost) => buildDailyResult(store, G, ghost),
+      standings: (league, scope, day) => standings(league, scope, day),
+      postedTodayNudge: (league, day) => postedTodayNudge(league, day),
+      consumeHash: (h) => consumeHash(store, h),
+    };
+  }
+
+  const Ui = (function () {
+  let dialog = null;
+
+  function ensureDialog() {
+    if (dialog) return dialog;
+    dialog = Dom.el("dialog", "screen dim");
+    dialog.id = "paddock-sheet";
+    dialog.hidden = true;
+    dialog.setAttribute("aria-labelledby", "paddock-sheet-title");
+    dialog.setAttribute("data-esc-close", "paddock-close");
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  function row(label, value) {
+    const wrap = Dom.el("div", "res-row");
+    wrap.append(Dom.el("strong", "", label), Dom.el("span", "", value));
+    return wrap;
+  }
+
+  function paint(G, paddock) {
+    const dlg = ensureDialog();
+    dlg.replaceChildren();
+    const title = Dom.el("h2", "", "PADDOCK MINI-LEAGUE");
+    title.id = "paddock-sheet-title";
+    dlg.appendChild(title);
+    const note = Dom.el("p", "adv-help", "No account and no server: your table updates only when someone shares a link or pastes a daily result code. Points are by finishing order among members who posted that day (honour system).");
+    note.setAttribute("data-help", "keep");
+    dlg.appendChild(note);
+
+    const league = paddock.activeLeague();
+    const day = G.daily?.dayKey ? G.daily.dayKey() : "1970-01-01";
+
+    if (!league) {
+      const createName = Dom.el("input", "sel-chip");
+      createName.id = "paddock-create-name";
+      createName.placeholder = "League name";
+      createName.setAttribute("aria-label", "League name");
+      const displayName = Dom.el("input", "sel-chip");
+      displayName.id = "paddock-display-name";
+      displayName.placeholder = "Your display name";
+      displayName.setAttribute("aria-label", "Your display name");
+      dlg.append(createName, displayName);
+      dlg.appendChild(Dom.el("p", "adv-help", "Or paste an invite link / code to join:"));
+      const joinIn = Dom.el("textarea", "sel-chip");
+      joinIn.id = "paddock-join-in";
+      joinIn.rows = 2;
+      joinIn.placeholder = "#paddock=… or APXP0…";
+      dlg.appendChild(joinIn);
+      const status = Dom.el("p", "adv-help");
+      status.id = "paddock-status";
+      status.setAttribute("role", "status");
+      dlg.appendChild(status);
+      const btnCreate = Dom.el("button", "sel-chip", "CREATE PADDOCK");
+      btnCreate.type = "button";
+      btnCreate.onclick = () => {
+        const made = paddock.createLeague(createName.value, displayName.value);
+        if (!made.ok) { status.textContent = "Enter a league name and display name."; return; }
+        ApexClipboard.write(made.link.url || made.link.code).then(() => {
+          status.textContent = "Invite link copied — share it with friends.";
+        }, () => { status.textContent = made.link.url || made.link.code; });
+        paint(G, paddock);
+      };
+      const btnJoin = Dom.el("button", "sel-chip", "JOIN FROM LINK");
+      btnJoin.type = "button";
+      btnJoin.onclick = () => {
+        const decoded = Paddock.decode(joinIn.value);
+        if (!decoded.ok || decoded.kind !== "link") { status.textContent = "That invite is incomplete or invalid."; return; }
+        if (!displayName.value.trim()) { status.textContent = "Enter your display name to join."; return; }
+        const joined = paddock.joinLeague(decoded, displayName.value);
+        status.textContent = joined.ok ? "Joined " + joined.league.name + "." : "Could not join.";
+        if (joined.ok) paint(G, paddock);
+      };
+      dlg.append(btnCreate, btnJoin);
+    } else {
+      dlg.appendChild(row("League", league.name));
+      dlg.appendChild(row("You", league.selfName || "—"));
+      dlg.appendChild(row("Today", paddock.postedTodayNudge(league, day).label));
+      const link = Paddock.encodeLink(league.id, league.name);
+      if (link.ok) {
+        const copyBtn = Dom.el("button", "sel-chip", "COPY INVITE LINK");
+        copyBtn.type = "button";
+        copyBtn.onclick = () => {
+          ApexClipboard.write(link.url || link.code).then((ok) => {
+            copyBtn.textContent = ok ? "COPIED" : (link.url || link.code);
+          }, () => { copyBtn.textContent = link.url || link.code; });
+        };
+        dlg.appendChild(copyBtn);
+      }
+      const importIn = Dom.el("textarea", "sel-chip");
+      importIn.rows = 2;
+      importIn.placeholder = "Paste a friend's daily result code";
+      const importBtn = Dom.el("button", "sel-chip", "IMPORT RESULT CODE");
+      importBtn.type = "button";
+      const importStatus = Dom.el("p", "adv-help");
+      importStatus.setAttribute("role", "status");
+      importBtn.onclick = () => {
+        const res = paddock.importCode(importIn.value);
+        importStatus.textContent = res.ok ? "Table updated."
+          : res.reason === "not-joined" ? "Join that league first: open its invite link." : "That code is incomplete or invalid.";
+        if (res.ok) paint(G, paddock);
+      };
+      dlg.append(importIn, importBtn, importStatus);
+      dlg.appendChild(Dom.el("div", "sel-label", "THIS WEEK"));
+      paddock.standings(league, "week", day).forEach((e, i) => {
+        dlg.appendChild(row(String(i + 1), e.name + " · " + e.points + " pts"));
+      });
+      dlg.appendChild(Dom.el("div", "sel-label", "THIS SEASON"));
+      paddock.standings(league, "season", day).forEach((e, i) => {
+        dlg.appendChild(row(String(i + 1), e.name + " · " + e.points + " pts"));
+      });
+    }
+    const close = Dom.el("button", "sel-chip", "CLOSE");
+    close.type = "button";
+    close.id = "paddock-close";
+    close.onclick = () => { dialog.hidden = true; if (typeof dialog.close === "function") dialog.close(); };
+    dlg.appendChild(close);
+  }
+
+  function open(G, opts) {
+    const paddock = G.paddock || Paddock.create(G.store);
+    paint(G, paddock);
+    const stage = opts && opts.stageInvite;
+    if (stage && stage.ok && stage.kind === "link") {
+      const joinIn = document.getElementById("paddock-join-in");
+      const status = document.getElementById("paddock-status");
+      if (joinIn) {
+        const enc = stage.code ? null : Paddock.encodeLink(stage.leagueId, stage.nameTag || stage.leagueId);
+        joinIn.value = stage.code || (enc && enc.ok ? (enc.url || enc.code) : "");
+      }
+      if (status) status.textContent = "Enter your display name, then tap JOIN FROM LINK.";
+    }
+    const dlg = ensureDialog();
+    dlg.hidden = false;
+    if (typeof dlg.showModal === "function") dlg.showModal();
+  }
+
+  return { open };
+  })();
+
+  return {
+    create,
+    STORE_KEY,
+    encodeLink,
+    decodeLink,
+    encodeResult,
+    decodeResult,
+    decode,
+    codeFromInput,
+    createLeague,
+    joinLeague,
+    applyResult,
+    importCode,
+    standings,
+    postedTodayNudge,
+    pointsForDay,
+    memberIdFor,
+    paddockUrl,
+    Ui,
+  };
+})();
+Object.freeze(Paddock);
+if (typeof module !== "undefined" && module.exports) module.exports = Paddock;

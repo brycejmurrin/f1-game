@@ -3433,6 +3433,7 @@ const G = {
   referencePole: (kind) => quali.referencePole(kind),
   redFlagRestart,
   get daily() { return daily; },
+  get paddock() { return typeof Paddock !== "undefined" ? Paddock.create(store) : null; },   // LAZY_RESULTS_SHEET; a stateless view over the store (#13585)
   holdCaution: (level, cause) => raceCtl.hold(level, cause),   // a scripted flag (js/race/real-race.js); 0 releases it
   resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); },   // the sim-state registrant: SimState.clear (#7931 m2)
   paceRef: () => paceRef(),   // SimState "pace" (#6860)
