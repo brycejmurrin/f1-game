@@ -145,8 +145,10 @@ test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone
     { cars: [1, 2].map(car), outcome: "red", closed: "2026-11-18T11:00:00Z" },
     { cars: [car(9)], outcome: "red", closed: "2026-11-16T11:00:00Z" },
   ], { now });
-  assert.deepEqual(h, { cap: TRAIN_MAX, exclude: new Set([`1@${sha("1")}`]), suspects: new Set() }, "a newer stale train resets capacity but keeps an unexpired single-head failure excluded");
-  assert.equal(trainHistory([{ cars: [car(1)], outcome: "merged", closed: "2026-11-18T11:55:00Z" }, { cars: [1, 2].map(car), outcome: "red", closed: "2026-11-18T11:00:00Z" }], { now }).cap, TRAIN_MAX, "a merged train resets the cap");
+  // BISECT MEMORY (2026-12-19): a newer stale close no longer ends the bisect; the newest CAR red ([1] at 11:30) decides.
+  assert.deepEqual(h, { cap: 1, exclude: new Set([`1@${sha("1")}`]), suspects: new Set([1]) }, "a newer stale train keeps the bisect and the unexpired single-head failure excluded");
+  const cleared = trainHistory([{ cars: [car(1)], outcome: "merged", closed: "2026-11-18T11:55:00Z" }, { cars: [1, 2].map(car), outcome: "red", closed: "2026-11-18T11:00:00Z" }], { now });
+  assert.deepEqual([cleared.cap, [...cleared.suspects]], [1, [2]], "a merged train clears only the suspects it carried");
 });
 
 test("trainDisposition: stale when a car moved, red on CI or gate failure, else keep running", () => {
@@ -918,8 +920,9 @@ test("#6584: a rebased train's merge keeps the red train's bisect for the train 
   const rebased = { outcome: "merged", rebased: true, closed: "2026-11-25T11:00:00Z", cars: [{ pr: 7, head: sha("7") }] };
   assert.equal(trainHistory([red, rebased], { now }).cap, 3, "the rebased train's cars were never suspects");
   // 2026-12-03 (#8488): a merge ends the bisect by carrying a suspect, not by lacking the `rebased` mark.
-  assert.equal(trainHistory([red, { ...rebased, rebased: false, cars: [red.cars[0]] }], { now }).cap, TRAIN_MAX, "a merge that carried a suspect ends the bisect, as before");
-  assert.equal(trainHistory([red, { ...rebased, cars: [red.cars[0]] }], { now }).cap, TRAIN_MAX, "so does a rebased one that carried a suspect");
+  // BISECT MEMORY (2026-12-19): a merge clears the suspects it carried; the other 5 stay suspects, halved.
+  assert.equal(trainHistory([red, { ...rebased, rebased: false, cars: [red.cars[0]] }], { now }).cap, 2, "a merge that carried a suspect clears only that car");
+  assert.equal(trainHistory([red, { ...rebased, cars: [red.cars[0]] }], { now }).cap, 2, "so does a rebased one");
   assert.equal(trainHistory([red, { ...rebased, rebased: false }], { now }).cap, 3, "a promoted train with no suspect keeps it");
   assert.equal(trainManifest(renderManifest({ base: sha("a"), cars: rebased.cars, rebased: true })).rebased, true);
   assert.equal("rebased" in trainManifest(renderManifest({ base: sha("a"), cars: rebased.cars })), false);
@@ -2808,14 +2811,29 @@ test("stacked trains: trainHistory ends a bisect on a merge only when that train
   const merged = (prs, closed, rebased = false) => ({ cars: prs.map(car), outcome: "merged", rebased, closed });
   const none = merged([7, 8], "2026-12-03T21:00:00Z"), half = merged([1, 2, 3], "2026-12-03T22:00:00Z");
   assert.deepEqual(trainHistory([none, red], { now }), { cap: 3, exclude: new Set(), suspects: new Set([1, 2, 3, 4, 5, 6]) });
-  assert.deepEqual(trainHistory([half, none, red], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() }, "the bisect half went green: the rest ride at full size");
-  assert.equal(trainHistory([merged([9], "2026-12-03T23:00:00Z"), half, none, red], { now }).cap, TRAIN_MAX, "and a later merge without one does not revive it");
-  assert.equal(trainHistory([merged([7, 1], "2026-12-03T21:00:00Z", true), red], { now }).cap, TRAIN_MAX, "a rebased train that carried a suspect ends it too");
+  // BISECT MEMORY (2026-12-19): the bisect half went green, so the culprit is in the other half: it stays the suspects.
+  assert.deepEqual(trainHistory([half, none, red], { now }), { cap: 1, exclude: new Set(), suspects: new Set([4, 5, 6]) }, "the bisect half went green: the rest stay suspects");
+  assert.equal(trainHistory([merged([9], "2026-12-03T23:00:00Z"), half, none, red], { now }).cap, 1, "and a later merge without one changes nothing");
+  assert.equal(trainHistory([merged([4, 5, 6], "2026-12-03T23:10:00Z"), half, none, red], { now }).cap, TRAIN_MAX, "both halves merged: the red was no car's, the bisect ends");
+  assert.equal(trainHistory([merged([7, 1], "2026-12-03T21:00:00Z", true), red], { now }).cap, 2, "a rebased train that carried a suspect clears that car");
   assert.equal(trainHistory([none, { ...red, outcome: "stale" }], { now }).cap, TRAIN_MAX, "a stale close under the merges: no bisect");
   assert.equal(trainHistory([none, { ...red, cause: "tip" }], { now }).cap, TRAIN_MAX, "a red no car caused: no bisect");
   const newer = { cars: [7, 8, 9, 10].map(car), outcome: "red", closed: "2026-12-03T21:30:00Z" };
   assert.deepEqual([...trainHistory([newer, none, red], { now }).suspects], [7, 8, 9, 10], "a newer red is the one bisected");
   assert.equal(trainHistory([none], { now }).cap, TRAIN_MAX);
+});
+
+test("bisect memory: the #13781 chain and a stale close over a red keep the culprit a suspect", () => {
+  const now = Date.parse("2026-12-18T23:00:00Z"), car = (pr) => ({ pr, head: sha(String(pr % 10)) });
+  // #13781 (8 cars) went red; #13792 (4 of them) merged; #13799 then took all 8 cars' culprit at full size and went red.
+  const red = { number: 13781, cars: [1, 2, 3, 4, 5, 6, 7, 8].map(car), outcome: "red", closed: "2026-12-18T19:00:00Z" };
+  const innocent = { number: 13792, cars: [1, 2, 3, 4].map(car), outcome: "merged", closed: "2026-12-18T20:00:00Z" };
+  const h = trainHistory([innocent, red], { now });
+  assert.deepEqual([h.cap, [...h.suspects]], [2, [5, 6, 7, 8]], "the other half stays suspect, halved");
+  const stale = { number: 13743, cars: [5, 9].map(car), outcome: "stale", closed: "2026-12-18T21:00:00Z" };
+  assert.deepEqual([...trainHistory([stale, innocent, red], { now }).suspects], [5, 6, 7, 8], "an owner push's stale close wipes nothing");
+  assert.equal(lastClose([stale, innocent, red], { now }), red, "lastClose names the car red the suspects come from");
+  assert.equal(trainHistory([{ ...red, cause: "tip" }], { now }).cap, TRAIN_MAX, "a cause red is no car red");
 });
 
 test("#12736: a lone suspect that pushed a new head ends the bisect, through any number of innocent folds", async () => {
@@ -3053,7 +3071,7 @@ test("the red close's units round-trip: result mark → pastTrains redTests → 
   assert.equal(lastClose(past, { now }), past[0]);
   const merged = pastTrains([{ head: { ref: "train/t-1", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: "2026-12-04T04:30:00Z", merged_at: "2026-12-04T04:30:00Z", body }]);
   assert.equal(merged[0].redTests, undefined, "a merged train records no red tests");
-  assert.equal(lastClose([...merged, ...past], { now }), past[0], "the newest red or stale close, as trainHistory picks it");
+  assert.equal(lastClose([...merged, ...past], { now }), past[0], "the newest car red, as trainHistory picks it");
 });
 
 // #8583 A2, Bryce 2026-12-04 07:21Z "Fix them" (option A, 07:24Z): #8496 (~900 s alone, 110 unit files) and #8572
