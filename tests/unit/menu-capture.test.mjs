@@ -97,7 +97,7 @@ test("race screens sort after every menu screen, and the race-starters carry the
   assert.ok(firstRace > 0);
   assert.ok(ordered.slice(firstRace).every((s) => s.race), "no menu screen after a race screen");
   for (const id of ["pause", "standings", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
-    "hudtouch", "hudbuttons", "hudmanual"]) {
+    "hudtouch", "hudbuttons", "hudmanual", "settingspractice", "settingsstrategy", "settingsreview"]) {
     assert.equal(SCREENS.find((s) => s.id === id)?.race, "live", id);
   }
   for (const id of ["results", "resultsseason"]) assert.equal(SCREENS.find((s) => s.id === id)?.race, "tail", id);
@@ -106,6 +106,26 @@ test("race screens sort after every menu screen, and the race-starters carry the
     assert.ok(!String(s.open).includes("__apex.race("), `${s.id} calls __apex.race directly: use enterMonza`);
     if (String(s.open).includes("enterMonza(")) assert.ok(s.race === "live" || s.race === "tail", `${s.id} enters Monza`);
   }
+});
+
+test("catalog cells open by the player's taps, not test hooks (#13925)", () => {
+  const src = (id) => String(SCREENS.find((s) => s.id === id)?.open);
+  // m1: pause through the HUD's #pausebtn, never by un-hiding the sheet.
+  for (const s of SCREENS) {
+    const open = String(s.open);
+    assert.ok(!open.includes('pausemenu").hidden = false'), `${s.id} un-hides #pausemenu: use openPause`);
+    // A tap on a pause-card or SETTINGS button (`pm-…").click()`); a setting row picked in-page is not one.
+    if (s.race === "live" && /pm-[\w-]+"\)\??\.click\(\)/.test(open)) assert.ok(open.includes("openPause("), `${s.id} reaches #pm-* without openPause`);
+  }
+  // m2: the session pages through the pause card's buttons, not SettingsNav.showDirect.
+  for (const page of ["practice", "strategy", "review"]) {
+    const open = src("settings" + page);
+    assert.ok(!open.includes("showDirect"), `settings${page} uses showDirect`);
+    assert.ok(open.includes("openPause(") && open.includes(`pm-${page}`), `settings${page} skips the pause door`);
+  }
+  // m3: the season hub through START CAREER, not __apex.career().
+  assert.ok(src("careerhub").includes("#cr-go"), "careerhub clicks #cr-go");
+  assert.ok(!src("careerhub").includes("__apex.career("), "careerhub calls __apex.career");
 });
 
 test("orderScreens groups the live race cells and runs the results tail last (#13769)", () => {
