@@ -84,16 +84,55 @@ function stripJsComments(src) {
   return out;
 }
 
+/** Program-level globals each js/ file assigns (the IIFE idiom: `const TrackSurface = (function () {` at column 0, or
+ *  `window.PhysicsConsts = …`), as Map name → [file]. A test that reaches a module through a VM context
+ *  (`ctx.TrackSurface`, `Tracks._vmContext.TrackSurface`) names no path, so without this an edit to
+ *  js/track/core/surface.js selected none of kerb-by-corner, terrain-falloff or terrain-normals. */
+const GLOBAL_DEF_RE = /^(?:(?:const|let|var)\s+|window\.)([A-Z][\w$]*)\s*=/gm;
+function moduleGlobals(root = ROOT) {
+  const out = new Map();
+  const walk = (rel) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) { walk(r); continue; }
+      if (!e.name.endsWith(".js")) continue;
+      let src = "";
+      try { src = fs.readFileSync(path.join(root, r), "utf8"); } catch (_) { continue; }
+      GLOBAL_DEF_RE.lastIndex = 0;
+      for (let m; (m = GLOBAL_DEF_RE.exec(src));) {
+        // PascalCase only: an ALL_CAPS or one-letter name at column 0 is a file constant (game.js's FLAG, GAME_LAPS,
+        // G) that tests spell for their own reasons; matching those took a game.js selection from 229 to 548 files.
+        if (!/[a-z]/.test(m[1])) continue;
+        if (!out.has(m[1])) out.set(m[1], []);
+        if (!out.get(m[1]).includes(r)) out.get(m[1]).push(r);
+      }
+    }
+  };
+  walk("js");
+  return out;
+}
+
 /** One source file's pins: its path literals and its relative imports resolved against its own directory.
- *  `code`: scan with comments stripped (helpers reached through a test's imports). */
-function sourcePins(f, root, cache, code = false) {
+ *  `code`: scan with comments stripped (helpers reached through a test's imports). `globals` (moduleGlobals):
+ *  each module global the code names adds its defining js/ file to `globalPaths`. */
+function sourcePins(f, root, cache, code = false, globals = null) {
   const norm = f.replace(/\\/g, "/");
   const key = (code ? "code:" : "") + norm;
   if (cache.has(key)) return cache.get(key);
-  const out = { paths: [], rels: [] };
+  const out = { paths: [], rels: [], globalPaths: [] };
   cache.set(key, out);
   let src = "";
   try { src = fs.readFileSync(path.join(root, norm), "utf8"); } catch (_) { return out; }
+  if (globals?.size) {
+    const seen = new Set();
+    for (const m of stripJsComments(src).matchAll(/\b[A-Z][\w$]*\b/g)) {
+      if (seen.has(m[0])) continue;
+      seen.add(m[0]);
+      for (const file of globals.get(m[0]) || []) out.globalPaths.push(file);
+    }
+  }
   if (code) src = stripJsComments(src);
   PATH_PIN_RE.lastIndex = 0;
   let m;
@@ -113,13 +152,15 @@ const TEST_HELPER_RE = /^tests\/helpers\/.+\.(m?js|cjs)$/;
  *  tests/helpers/editor-vm.mjs, so #9546's generate() change selected 84 tests and not the one pinning its hashes
  *  (train #9558, run 48180948854). Helper paths are indexed exactly, like any relative import; a helper's own pins
  *  are read from its code, not its comments, and indexed exactly too. */
-export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT) {
+export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT, { globals = moduleGlobals(root) } = {}) {
   const map = new Map();
   const cache = new Map();
   for (const f of files) {
     if (f.startsWith("//")) continue;
-    const own = sourcePins(f, root, cache);
+    const own = sourcePins(f, root, cache, false, globals);
     for (const p of own.paths) indexPathKey(map, p, f);
+    // Exact, like a helper's load: naming `TrackSurface` is a use of js/track/core/surface.js, not of js/track/.
+    for (const p of own.globalPaths) indexPathKey(map, p, f, true);
     const seen = new Set();
     for (const queue = [...own.rels]; queue.length;) {
       const rel = queue.shift();
