@@ -74,7 +74,7 @@ export { ALWAYS_ON_TOPICAL };
 /** The planned VM slices that thin the same way (ci.yml vm-b1 / vm-b2 / vm-b3, inside
  *  `planned`). Some game-vm-b files sit in tooling-fast too — real-replay-vm
  *  alone is ~121 s on a runner — and Structural guards shares node-suites'
- *  `if:` (test audit T5, 2026-10-05). Same contract: only a matched plan sets
+ *  `if:` (test audit T5, 2026-10-05). Same contract: only a PR plan sets
  *  NODE_PLAN_SKIP_TF. But guards runs the WHOLE floor only when guardsScope
  *  says full; on a js/-only PR it runs a `--changed` selection, so run-group
  *  `--skip-tf` subtracts what guards ran (tooling-fast guardsRanFiles), not
@@ -185,11 +185,16 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
     const runner = `test:vm-page-${group}`;
     if (runner in scoped) scoped[runner] = needs;
   }
-  // skipTf / skipTfFiles: PR matched plans drop tooling-fast overlap from the
-  // always-on topical riders (see ALWAYS_ON_TOPICAL). Fail-safe `all` plans
-  // and --all keep every file — deploy / Pages / nightly must not thin out.
+  // skipTf / skipTfFiles: PR plans drop tooling-fast overlap from the always-on
+  // topical riders (see ALWAYS_ON_TOPICAL). A fail-safe `all` plan on a pull
+  // request thins the same way: run-group `--skip-tf` subtracts only what the
+  // guards shards ran for this event and diff (guardsRanFiles: the whole floor
+  // when guardsScope is full), so nothing is dropped that ran nowhere — before,
+  // a TRACKED-path PR re-ran 12 tooling-fast files in test:game-vm-b1. Deploy /
+  // Pages / nightly (any other event) and --all / no diff keep every file.
+  const prThin = opts.event === "pull_request" && changed.length > 0;
   const all = (reason) => ({ reason, all: true, groups: [], circuits: [],
-    run: Object.keys(scoped), skip: [], skipTf: false, skipTfFiles: [] });
+    run: Object.keys(scoped), skip: [], skipTf: prThin, skipTfFiles: prThin ? topicalTfOverlap() : [] });
   if (!changed.length) return all("no diff — no base to plan against");
   const circ = circuitsTouched(changed, ref);
   // A ratchet fragment or the generated impact map is TRACKED for the browser selector (tests/data/), but no script
@@ -297,8 +302,8 @@ export function toShell(p) {
     `NODE_PLAN_REASON=${q(p.reason)}`,
     `NODE_PLAN_RUN=${q(" " + p.run.join(" ") + " ")}`,
     `NODE_PLAN_SKIP=${q(p.skip.join(" "))}`,
-    // Matched PR plans set this so ci.yml's always-on riders call run-group
-    // --skip-tf; --all / fail-safe leave it unset so npm run stays whole.
+    // PR plans (matched or fail-safe `all`) set this so ci.yml's always-on riders
+    // call run-group --skip-tf; --all and non-PR events leave it unset.
     p.skipTf ? "export NODE_PLAN_SKIP_TF=1" : "unset NODE_PLAN_SKIP_TF",
     `planned() { case "$NODE_PLAN_RUN" in *" $1 "*) return 0 ;; esac; echo "SKIPPED $1 ($NODE_PLAN_REASON; groups: ${p.groups.join(", ") || "none"})"; return 1; }`,
     p.circuits.length ? `export APEX_CIRCUITS=${q(p.circuits.join(","))}` : "unset APEX_CIRCUITS",
@@ -312,7 +317,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const si = argv.indexOf("--since");
   let p;
   if (argv.includes("--all")) p = plan([]);
-  else if (si >= 0 && argv[si + 1]) p = plan(changedSince(argv[si + 1]), argv[si + 1]);
+  else if (si >= 0 && argv[si + 1]) p = plan(changedSince(argv[si + 1]), argv[si + 1], undefined, { event: process.env.GITHUB_EVENT_NAME });
   else { console.error("usage: node tools/ci/node-plan.mjs (--since <ref> | --all) [--sh|--json]"); process.exit(2); }
   if (argv.includes("--json")) console.log(JSON.stringify(p, null, 2));
   else if (argv.includes("--sh")) process.stdout.write(toShell(p));
