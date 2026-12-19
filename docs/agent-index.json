@@ -2747,6 +2747,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/tunnel-send.js",
+      "global": "GameAudioTunnel",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/venue.js",
       "global": "GameAudioVenue",
       "roster": "LAZY_AUDIO"

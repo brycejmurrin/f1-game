@@ -36,12 +36,20 @@ console text: a scraped message ties the spec to its exact wording and misses
 anything below the print threshold.
 
 ### UI screenshots: use the archive before shooting
-Every screen of the live game is already captured after each UI-changing deploy (default + Bryce's settings x portrait / landscape / desktop, plus the race HUD mock). Before you boot the game to take a screenshot, fetch it:
-- Manifest: https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json — `screens[]` / `hud[]` -> `cells["<profile>/<form>"].url` (WebP, full res), `thumb_url`, `width`, `height`. Profiles default|bryce; forms portrait|landscape|desktop. Bryce plays on bryce/landscape.
-- One screen: https://brycejmurrin.github.io/f1-game-ui-archive/latest/screens/<screen-id>.json (ids are the gallery ids in tools/ui/menu-screens.mjs).
-- Usage and fields: https://brycejmurrin.github.io/f1-game-ui-archive/latest/AGENTS.md
-  curl -s https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json | jq -r '.screens[] | select(.id=="settings") | .cells["bryce/landscape"].url'
-Freshness: the images show f1-game at `sha.full`. If your change is newer and touches UI (not deployed or not captured yet), or the screen or cell is missing (`not_captured`, `skipped`, or not listed), shoot it yourself or ask for a candidate capture in f1-game-ui-archive.
+2a. **Archive first (no browser).** Every live screen is already shot after each UI-changing deploy (default + Bryce's settings × portrait / landscape / desktop, plus the race HUD mock), with a DOM/a11y outline per cell where available. One command, no dependencies:
+
+    curl -sO https://brycejmurrin.github.io/f1-game-ui-archive/latest/apex-shot.mjs
+    node apex-shot.mjs <screen> [bryce/landscape] [--sha <your commit>] [--dom] [--out artifacts/apex-shot]
+
+It saves the WebP (and with `--dom` the outline JSON; prefer it for text, visibility and tap-size questions) and prints JSON with `state`: `fresh` (use it), `stale` (UI files changed since the archived commit; the reason lists them), `pending` (a capture of that commit is running; retry in a few minutes) or `missing` (not archived). Screen ids are `tools/ui/menu-screens.mjs` SCREENS ids. Send Bryce the `review_url` (a gallery URL), never a local path.
+
+**Need an unshipped commit?** File a capture request:
+
+    gh api repos/brycejmurrin/f1-game-ui-archive/issues -f title='Capture <short sha>' \
+      -f body='ref: <full sha or branch>' -f 'labels[]=capture-request'
+
+The archive captures it (~5-15 min), comments `candidates/<id>/compare/` on the issue and closes it; `apex-shot.mjs --sha <sha>` says `pending` meanwhile. Pipeline status: `latest/status.json`. If an f1-game agent's request is refused (issue-create rights), route it through the orchestrator.
+Manifest: https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json (`screens[]` / `hud[]` -> `cells["<profile>/<form>"].url`). Docs: https://brycejmurrin.github.io/f1-game-ui-archive/latest/AGENTS.md
 
 #### Archive capture inputs
 These paths feed the f1-game-ui-archive captures: `tools/ui/menu-screens.mjs`, `tools/ui/layout-audit.mjs`, `tools/ui/ui-reset.mjs`, `tools/lib/bryce-phone.mjs`, `tools/lib/harness.mjs`, `tools/shot/hud-mock.mjs`, `tests/data/settings-live-export-*.json`. A rename or reshape can break captures, and any change forces a full capture, so comment on https://github.com/brycejmurrin/f1-game-ui-archive/issues/66 before changing one. Captures are triggered by pages.yml's `f1-game-pages-deployed` repository_dispatch (full sha in the payload).
