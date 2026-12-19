@@ -142,7 +142,7 @@ for (const sz of [...PHONES, TABLET]) {
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
           const fit = await page.evaluate(() => {
             const mb = document.getElementById("menu-buttons");
-            const play = ["mb-race", "mb-tt", "mb-vs", "mb-paddock", "mb-season", "mb-practice", "mb-garage"].map(id => {
+            const play = ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice", "mb-garage"].map(id => {
               const el = document.getElementById(id), r = el.getBoundingClientRect();
               const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
               return { id, hit: !!hit && (hit === el || el.contains(hit)) };
@@ -430,7 +430,7 @@ function homeFit(page) {
       }
     }
     // The 2-column play grid: RACE..GARAGE tiles share one height inside a row (and, at default size, across rows).
-    const grid = ["mb-race", "mb-tt", "mb-vs", "mb-paddock", "mb-season", "mb-practice", "mb-garage"]
+    const grid = ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice", "mb-garage"]
       .map((id) => Math.round(document.getElementById(id)?.getBoundingClientRect().height ?? 0));
     const rowSpread = [0, 2, 4].map((i) => Math.abs(grid[i] - grid[i + 1]));
     const settings = document.getElementById("mb-settings").getBoundingClientRect();

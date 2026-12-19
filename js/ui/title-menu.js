@@ -4,11 +4,11 @@ const TitleMenu = (function () {
 
   // Destination rows after organize() — repairDestinations() re-mounts from this.
   const DESTINATION_GROUPS = [
-    ["menu-primary", "Play", ["mb-race", "mb-tt", "mb-vs", "mb-paddock", "mb-season", "mb-practice"]],
+    ["menu-primary", "Play", ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice"]],
     ["menu-garage", "Garage", ["mb-garage"]],
     ["menu-explore", "Watch & Explore", ["mb-watch", "mb-data", "mb-learn"]],
     ["menu-create", "Create", ["mb-photo", "mb-designer", "mb-visual"]],
-    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves"]],
+    ["menu-secondary", "Utilities", ["mb-standings", "mb-settings", "mb-phonepad", "mb-steerphone", "mb-help", "mb-saves", "mb-paddock"]],
   ];
   const CORE_PLAY_DOORS = ["mb-race", "mb-tt", "mb-watch", "mb-data", "mb-learn"];
 
