@@ -130,6 +130,7 @@ test("runResume: dry run writes nothing; apply re-runs the selection; a failed r
     "runs/11/jobs": { jobs: [freezeJob(true)] },
     "runs/22/jobs": { jobs: [freezeJob(false)] },
     "runs/11/rerun": {},
+    "pulls/1": { head: { sha: sha("a") } },
   };
   const dryCalls = [], lines = [];
   assert.equal(runResume(["--resume", "--dry-run"], { env: { GITHUB_REPOSITORY: "o/r" }, gh: fakeGh(routes, dryCalls), log: (l) => lines.push(l) }), 0);
@@ -143,6 +144,20 @@ test("runResume: dry run writes nothing; apply re-runs the selection; a failed r
   runResume(["--resume", "--dry-run", "--pr", "2"], { env: { GITHUB_REPOSITORY: "o/r" }, gh: fakeGh(routes, only), log: () => {} });
   assert.ok(!only.some((c) => c.includes("runs/11/jobs")));
   assert.equal(runResume(["--resume"], { env: { GITHUB_REPOSITORY: "o/r" }, gh: fakeGh({ ...routes, "labels=deploy:red": new Error("HTTP 502") }), log: () => {} }), 1);
+  // runs are read per PR head (a paused draft older than the newest 100 PR runs is still found)
+  assert.deepEqual(calls.filter((c) => c.includes("workflows/ci.yml/runs")), [
+    `repos/o/r/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha("a")}&per_page=20`,
+    `repos/o/r/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha("b")}&per_page=20`,
+  ]);
+  // a PR the freeze still holds needs no runs read
+  const held = [];
+  runResume(["--resume", "--dry-run"], { env: { GITHUB_REPOSITORY: "o/r" }, gh: fakeGh({ ...routes, "labels=deploy:red": [{ number: 1780 }] }, held), log: () => {} });
+  assert.ok(!held.some((c) => c.includes("workflows/ci.yml/runs")), "drafts stay paused while the tip is red");
+  // the head moved after the PR list was read: never re-run the stale-head run (it would cancel the live one)
+  const moved = [], movedLines = [];
+  assert.equal(runResume(["--resume"], { env: { GITHUB_REPOSITORY: "o/r" }, gh: fakeGh({ ...routes, "pulls/1": { head: { sha: sha("n") } } }, moved), log: (l) => movedLines.push(l) }), 0);
+  assert.deepEqual(moved.filter((c) => c.includes("-X POST")), []);
+  assert.equal(movedLines.filter((l) => l.includes("#1: head moved")).length, 1);
 });
 
 test("pr-board: a paused run reads `paused` with no failing jobs and WAIT, never FIX or READY", () => {
