@@ -2,7 +2,7 @@
 /**
  * @doc Informational queue gauge, never a push hold: queued + running JOBS by OS vs 40 Linux / 5 macOS slots.
  * @section runner
- * @skill steward
+ * @skill dispatcher
  *
  * AGENTS.md rule 4's informational gauge (nothing holds a push on it). It replaced
  * a push hold that counted queued RUNS (">15"), but a

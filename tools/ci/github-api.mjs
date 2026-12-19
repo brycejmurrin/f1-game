@@ -2,7 +2,6 @@
 /**
  * @doc The one GitHub REST client: token on curl stdin, 5xx/429 backoff, ETag/304 GETs, JSON bodies; repo constants.
  * @section runner
- * @skill steward
  *
  * Extracted from the retired ready-full-cap.mjs (#3013). Since 2026-10-26
  * (docs/notes/TOOLING-CONSOLIDATION-2026-10-26.md) it is the ONLY client:

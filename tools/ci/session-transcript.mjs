@@ -5,7 +5,7 @@
 // token cap lands in `tool-results/*.txt`), dedupes and orders the events, and prints one line per thing that
 // happened — what the user asked, what the session said, every Bash/MCP/Agent call with its outcome, permission
 // denials, hook failures, background tasks, turn results — plus a tally and the cursor for the next page.
-// @skill steward
+// @skill fleet
 //
 // Why a script: a transcript is mostly noise for a reader — each 100-event page is ~640k characters,
 // three quarters of it `control_response` init blobs, the rest thinking signatures, usage blocks and every

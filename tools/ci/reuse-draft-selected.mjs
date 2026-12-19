@@ -2,7 +2,6 @@
 /**
  * @doc Reuse a passed run's selected-spec legs when it tested the same merge tree and base (the deploy tip) and plan.
  * @section runner
- * @skill steward
  *
  *   reuse-draft-selected.mjs --record --sel sel.json   # every run's select job: record this plan (annotation + plan_key output)
  *   reuse-draft-selected.mjs --sel sel.json            # the reuse question on a non-draft PR run (stdout: GITHUB_OUTPUT lines)

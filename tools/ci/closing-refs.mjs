@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // closing-refs.mjs — find GitHub closing keywords in a PR body that would close another OPEN pull request on merge.
 // @doc Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929).
-// @skill ship
+// @skill steward
 //
 // GitHub closes the referenced issue OR PULL REQUEST when a PR whose body says `<keyword> #N` merges into the default
 // branch. Keywords (docs "Linking a pull request to an issue", read 2026-11-20): close, closes, closed, fix, fixes,
