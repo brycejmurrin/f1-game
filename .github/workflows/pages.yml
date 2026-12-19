@@ -608,6 +608,48 @@ jobs:
               "Opened automatically by pages.yml verify-live.")" \
             --label area:tooling || echo "::warning::could not open the issue (label missing or token scope); the failure above still stands"
 
+  # TELL THE UI ARCHIVE A BUILD WENT OUT (#13732 row 1, 2026-12-18). brycejmurrin/f1-game-ui-archive runs its
+  # detect-ui-changes workflow only on `repository_dispatch` type f1-game-pages-deployed (it dropped its cron),
+  # and nothing sent one. Keyed on verify-live SUCCEEDING after a deploy that succeeded (#13747 ruling, option 2):
+  # the archive may shoot the live site, so it hears only once the CDN serves the build. A refusal, a failed
+  # publish, a verify-only run, or a verify-live that failed or was skipped sends nothing. A cross-repo dispatch needs more than GITHUB_TOKEN: the repo secret
+  # UI_ARCHIVE_DISPATCH_TOKEN (fine-grained PAT, Contents read/write on the archive; Bryce, 2026-12-18). This job
+  # is NEVER RED and never blocks the deploy: it runs after it and verify-live, an empty secret is a ::notice skip, a failed POST
+  # is a ::warning, and continue-on-error backs both. No checkout, no GITHUB_TOKEN scope (`permissions: {}`): the
+  # job runs no repository code. client_payload: `sha` is the published commit; `previous_sha` is the verdict's
+  # `since`, the last byte-verified publication at or before the commit live when this run started (empty when
+  # none was found); `build` and `run_id` name the deploy.
+  notify-ui-archive:
+    name: Tell the UI archive a build went out
+    needs: [verdict, deploy, verify-live]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.verify-live.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - name: Send repository_dispatch f1-game-pages-deployed to the archive
+        continue-on-error: true
+        env:
+          DISPATCH_TOKEN: ${{ secrets.UI_ARCHIVE_DISPATCH_TOKEN }}
+          ARCHIVE_REPO: brycejmurrin/f1-game-ui-archive
+          PREVIOUS_SHA: ${{ needs.verdict.outputs.since }}
+          BUILD: ${{ needs.deploy.outputs.build }}
+        run: |
+          set -u
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            echo "::notice::UI_ARCHIVE_DISPATCH_TOKEN is not set; skipping the f1-game-pages-deployed dispatch to $ARCHIVE_REPO"
+            exit 0
+          fi
+          payload="$(jq -cn --arg sha "$GITHUB_SHA" --arg prev "$PREVIOUS_SHA" --arg build "$BUILD" --arg run "$GITHUB_RUN_ID" \
+            '{event_type: "f1-game-pages-deployed", client_payload: {sha: $sha, previous_sha: $prev, build: $build, run_id: $run}}')"
+          echo "dispatch to $ARCHIVE_REPO: $payload"
+          if printf '%s' "$payload" | GH_TOKEN="$DISPATCH_TOKEN" gh api --method POST "repos/$ARCHIVE_REPO/dispatches" --input - >/dev/null; then
+            echo "::notice::sent f1-game-pages-deployed for ${GITHUB_SHA:0:8} to $ARCHIVE_REPO"
+          else
+            echo "::warning::the f1-game-pages-deployed dispatch to $ARCHIVE_REPO failed (token scope or expiry?); the deploy itself stands"
+          fi
+
   # THE TIP NEVER LOSES ITS TRAIN (#5530, 2026-11-16). The `pages-train-<ref>` group admits runs in the order
   # GitHub evaluates them, not the order of their commits: two merges three seconds apart on 2026-11-11 entered
   # in reverse, so the TIP's run (#5109, 240426c6) took the pending slot and its parent's run (#5108, 1c1ac46c)

@@ -778,11 +778,14 @@ test("--handoff: ONE PATCH carries the land tick, the landing lease and head:", 
 test("--handoff prints the exact UNOWNED send line and the trig_ id to delete", () => {
   const f = handoffFixture();
   ship(H_ARGV, f.deps);
-  assert.deepEqual(f.out.slice(-3), [
+  // Retro R10 D3: the paste-ready `= handoff steps` block now follows these three lines.
+  const at = f.out.findIndex((l) => l.startsWith("send: UNOWNED #7"));
+  assert.deepEqual(f.out.slice(at, at + 3), [
     "send: UNOWNED #7 abcdef1   (send_message to the session `node tools/ci/brief.mjs send orchestrator \"UNOWNED #7 abcdef1\"` prints)",
     "delete: trig_01ABC   (delete_trigger: the check-in this body names)",
     "then end the turn; GitHub merges it, not you.",
   ]);
+  assert.equal(f.out[at + 3], "= handoff steps #7 (paste in order):");
   assert.equal(handoffSends(7, H_HEAD, "no trigger")[1], "delete: no trig_ id in the body (delete_trigger any send_later you armed)");
 });
 
@@ -828,13 +831,14 @@ test("--handoff confirms an ambiguous PATCH only with matching live authorizatio
 test("--handoff re-run is idempotent: no flip, no label, no PATCH, the same send line", () => {
   const f = handoffFixture();
   assert.equal(ship(H_ARGV, f.deps), 0);
-  const first = f.out.slice(-3);
+  const tail = (out) => out.slice(out.findIndex((l) => l.startsWith("send: UNOWNED #7")));
+  const first = tail(f.out);
   f.out.length = 0;
   assert.equal(ship(H_ARGV, f.deps), 0);
   assert.deepEqual(f.acts, ["flip", "land"], "the second run writes no flip or label");
   assert.equal(f.patches.length, 1, "the second run writes no body");
-  assert.equal(f.out.at(-4), "ship --handoff: #7 hand-off already written (no PATCH)");
-  assert.deepEqual(f.out.slice(-3), first);
+  assert.equal(f.out[f.out.findIndex((l) => l.startsWith("send: UNOWNED #7")) - 1], "ship --handoff: #7 hand-off already written (no PATCH)");
+  assert.deepEqual(tail(f.out), first, "the same send lines and hand-off block");
   const e = handoffEdit(H_LANDED, { me: "cloud:session_01ME", head: H_HEAD, now: H_NOW });
   assert.deepEqual([e.body, e.ops.length], [H_LANDED, 0]);
   const lapsed = handoffEdit(H_LANDED, { me: "cloud:session_01ME", head: H_HEAD, now: Date.parse("2026-12-09T06:00:00Z") });

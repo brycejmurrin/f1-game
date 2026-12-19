@@ -25,7 +25,7 @@ Routes: failed CI → agent `ci-red-triage`; pre-push checks → skill `check-ch
 ## Lane — a launched session
 
 A launched session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `SYNC <n>` (the wave's standing
-sync worker: [`references/sync-worker.md`](references/sync-worker.md)). A read-only TASK session is skill `fleet`'s,
+sync worker: skill `fleet` [`references/sync.md`](../fleet/references/sync.md)). A read-only TASK session is skill `fleet`'s,
 not this skill's.
 
 Start or resume with `node tools/ci/session-status.mjs --summary --pr [<n>]`: one call instead of many hand-rolled
@@ -34,7 +34,8 @@ body, claim line, last 5 comments; not a chained `gh api … | head`, nor the Gi
 with `node tools/ci/pr-line.mjs <n>`.
 The Plan and the Hand-off block are your whole brief. Cursor, Codex or Grok: [`references/vendors.md`](references/vendors.md).
 Report with `node tools/ci/brief.mjs send orchestrator "<msg>"`, which resolves the target at send time; never
-reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2).
+reuse an id from a brief or from earlier, because the orchestrator rotates (#8019, #8584 D2). Its `[source: fallback]`
+is the one fallback (no complete Board record): check the id with `get_session` first; never improvise a send.
 
 1. **Claim first, before any edit** (#12321), and load each skill the brief's `SKILLS:` line names before that edit:
    not fixed on the tip (§Lane 4), then `node tools/ci/claim.mjs <n>` (§Forms), never a hand comment + label pair.
@@ -45,7 +46,7 @@ reuse an id from a brief or from earlier, because the orchestrator rotates (#801
    else just set ([`references/labels.md`](references/labels.md)).
 2. **Open a draft PR at the first commit** (§Open) with the lane label and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`, before any push so nobody adopts the PR under you. You boot on the deploy
-   tip; STATE names the branch to fetch (lease.md §Start): `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
+   tip; STATE names the branch: `git fetch origin <branch>` then `git switch <branch>` (lease.md §Start). Then `node tools/ci/gh-body.mjs --adopt --pr <n> --lease 4h`
    (`--owner <host>:<id>` off Claude). It writes your lease, then the `adopts` comment, and refuses a live owner, a
    green `land` car (the sentinel's: report, write nothing), `hold` or a park label; a plain `--lease --owner` checks
    none. Run the `needs-owner` DELETE it prints. Then work from the Hand-off block and the Plan. `owner:` already names THIS session (resumed): skip `--adopt`, renew with `gh-body.mjs --pr <n>
@@ -123,7 +124,8 @@ Commands and the why: [`references/push.md`](references/push.md).
 1. On a wake or a named run, re-read the current tip, not that run's commit (an old head's red is history: compare
    `gh api repos/brycejmurrin/f1-game/actions/runs/<id> --jq .head_sha` with the PR head):
    `node tools/ci/ci-watch.mjs --pr <n> --once` (the PR line, then the `= ci` line with the tally `(N jobs, F failed, S skipped)`; add `--failures-only --tests`
-   for a red's failing tests and log tail), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
+   for a red's failing tests and log tail; read a red only so, never `sed`/`grep` re-reads of a job log or a large test
+   file: those spent the 4 capped workers' room, retro #13753 R1), then `node tools/ci/needs-sync.mjs <branch> --no-merge-check` (cached
    refs, <1 s, verdict first, exit 0 = no sync; it cannot see `tip-crossed`; exit 3 "cannot resolve origin/…" = not
    fetched or the branch is gone (`--fetch` can still exit 3): `--prs <n>` (falls back to `refs/pull/<n>/head`). The default call adds a ~110 s local merge (gen + ratchets) that finds
    `tip-crossed`, and `--fetch` re-reads the remote: background either (AGENTS.md rule 4). `running (0 failed)` is
@@ -140,7 +142,11 @@ Commands and the why: [`references/push.md`](references/push.md).
 4. Fix on the branch, verify at the floor (§Push), push once. A flake: AGENTS.md rule 9. Never re-run a job that
    failed (infra, setup, timeout) on a PR that must land: merge-gate refuses a green whose earlier attempt had a red
    job ([`references/land.md`](references/land.md)), so push a fresh commit. Only a run cancelled with zero failed
-   jobs is re-run, once (§CI); an orchestrator infra re-run gives a verdict only.
+   jobs is re-run, once (§CI); an orchestrator infra re-run gives a verdict only. **An infra red** (checkout, runner
+   lost, setup: `exit 128`, `503`) is the orchestrator's re-run, never a park (retro #13753 R3: 7 sessions sat ~20-25
+   min on one): within 5 min send ONE `INFRA #<n> <run id> <cause>` line, then hand off: `gh-body.mjs --release --pr
+   <n> --why "infra red <run id>: re-run pending"`, add `needs-owner`, unsubscribe and end the turn. A re-run that goes
+   red again launches a fresh `CONTINUE PR #<n>`; a green one is shipped by the shepherd or that CONTINUE.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
    and only when `needs-sync` says so (`conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
    never to "refresh" a cancelled run and never for clean-behind. `retest-refused` is the gate's `retest` row

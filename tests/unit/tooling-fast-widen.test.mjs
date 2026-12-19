@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
-  selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
+  selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
@@ -319,6 +319,71 @@ test("#13401 C1 fetchDeployBase moves a stale origin/<deploy> ref; a still-stale
   }
 });
 
+const ALWAYS = [...TOOLING_FAST_ALWAYS_TESTS];
+
+test("selectAlwaysForChanged: js-only diff keeps ratchets and merge-hygiene, not docs or output-surface", () => {
+  const ch = ["js/ui/hud.js"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: docs-only diff keeps docs tests, not ratchets or output-surface", () => {
+  const ch = ["docs/ARCHITECTURE.md"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/docs-integrity.test.mjs",
+    "tests/unit/generated-docs.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: tools-only diff keeps output-surface and ratchets", () => {
+  const ch = [TCI + "pick-tests.mjs"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/output-surface.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: widened and --all restore the full always list", () => {
+  assert.deepEqual(selectAlwaysForChanged(["docs/VERIFICATION.md"], ALWAYS, { widened: true }), ALWAYS);
+  assert.deepEqual(selectAlwaysForChanged(["docs/VERIFICATION.md"], ALWAYS, { all: true }), ALWAYS);
+});
+
+test("guardsSeedRoster gates always tests but keeps the rest of test:guards", () => {
+  const roster = ["tests/unit/ci-verdict.test.mjs", ...ALWAYS];
+  assert.deepEqual(guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { reason: "matched" }), [
+    "tests/unit/ci-verdict.test.mjs",
+    "tests/unit/docs-integrity.test.mjs",
+    "tests/unit/generated-docs.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+  const wide = guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { widened: true });
+  assert.deepEqual(wide.sort(), roster.slice().sort());
+});
+
+test("selectToolingFastChanged keeps docs tests that pin an edited js file", () => {
+  const knobs = "js/lighting/knobs.js";
+  const docs = ["tests/unit/docs-integrity.test.mjs", "tests/unit/generated-docs.test.mjs"];
+  const sel = selectToolingFastChanged([knobs]);
+  assert.deepEqual(docs.filter((f) => sel.files.includes(f)), docs, JSON.stringify(sel.files.slice(0, 20)));
+});
+
+test("selectAlwaysForChanged: tests/unit edits keep ratchets", () => {
+  assert.deepEqual(selectAlwaysForChanged([U + "tooling-fast-widen.test.mjs"], ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("filterAlwaysFiles strips gated always tests the diff does not need", () => {
+  const js = "js/core/log.js";
+  const files = [U + "a.test.mjs", "tests/unit/ratchets.test.mjs", "tests/unit/docs-integrity.test.mjs"];
+  assert.deepEqual(filterAlwaysFiles(files, [js]), [U + "a.test.mjs", "tests/unit/ratchets.test.mjs"]);
+});
+
 // #13401 D2: 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the behaviour tests ran.
 test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing else", () => {
   assert.equal(parseToolingFastArgv(["--changed", "--mutation"]).mutation, true);
@@ -336,4 +401,13 @@ test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing els
   assert.ok(mutationSelection(live, live).skipped.includes(U + "ratchets.test.mjs"), "the live roster's byte-size ratchet is skipped");
   const doc = fs.readFileSync(path.join(ROOT, "docs/TESTING.md"), "utf8");
   assert.match(doc, /^### Mutation audits/m, "the recipe the usage line points to exists");
+});
+
+test("retro R10 A5: a tests/data file only a tools/ reader names selects that reader's tests, not the floor", () => {
+  // tools/check/tolerance-diff.mjs is the one reader of tolerance-exceptions.json; no test names the file itself.
+  const TD = "tests/data/";
+  const r = selectToolingFastChanged([`${TD}tolerance-exceptions.json`]);
+  assert.notEqual(r.reason, "tests-data-unpinned", "no longer the whole floor");
+  assert.ok(r.files.includes(`${U}tolerance-diff.test.mjs`), "the reader's own test runs");
+  assert.ok(r.files.length < 60, `a narrow selection, got ${r.files.length}`);
 });

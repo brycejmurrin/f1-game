@@ -7,13 +7,14 @@
  *
  * Run: node --test tests/unit/drill-rain-vm.test.mjs
  */
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { repWatch } from "../helpers/drill-reps.mjs";
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
@@ -52,7 +53,9 @@ test("held-wetness hook: G.weatherArc holds the road, its groove reaches grip, q
 
 /* 2. THE DRILL, through game.js's own host (__apex.drillLaunch): a solo Monza sector 3 on a held 0.18 road. A
  *    test-side pure-pursuit driver aims at the centreline a speed-scaled distance ahead, plus a lateral term toward
- *    a target offset (the groove, or the centreline). RETRY between runs, one boot, one seed.
+ *    a target offset (the groove, or the centreline). RETRY between runs, one boot, one seed. A run is a set of 3
+ *    sector runs scored by the median (reps {n: 3, pick: "median"}): the calibration drives one rep each (drive()'s
+ *    default), and the suite's one set (#13601 ruling 7844563241) pins RETRY at rep 1, the median and the medal.
  *    Writer: WRITE_REFS=1 node --test tests/unit/drill-rain-vm.test.mjs re-runs the calibration into
  *    tests/data/learn-drill-refs.json ("rain"); without it the test pins the refs and the drill's MEDALS. */
 const REFS = fileURLToPath(new URL("../data/learn-drill-refs.json", import.meta.url));
@@ -80,12 +83,17 @@ async function rainDrill() {
     return { steer: Math.max(-1, Math.min(1, -err * 2.5 + 0.08 * (tx - p.x))), throttle: p.speed < 34, brake: p.speed > 37 };
   };
   const host = G.drills();
-  function drive(mode, off) {
-    const before = host.lastResult();
-    for (let i = 0; i < 60 * 120; i++) {
-      g.apex.act(pursue(mode, off), 1 / 60, 1);
-      const r = host.lastResult();
-      if (r && r !== before) return r;
+  /** One rep (until "rep") or the settled set (until "set"); an array of [mode, off] gives each rep its own driver. */
+  function drive(mode, off, { until = "rep", maxS = 120 } = {}) {
+    const before = host.lastResult(), watch = repWatch(host, until);
+    let k = 0, rep = host.state()?.rep?.i;
+    for (let i = 0; i < 60 * maxS; i++) {
+      const [m, o] = Array.isArray(mode) ? mode[k] : [mode, off];
+      g.apex.act(pursue(m, o), 1 / 60, 1);   // game.js ticks its host inside act()
+      const last = host.lastResult();
+      const r = watch(last && last !== before ? last : null);
+      if (r) return r;
+      if (host.state()?.rep?.i !== rep) { rep = host.state()?.rep?.i; k++; }
     }
     return null;
   }
@@ -93,6 +101,11 @@ async function rainDrill() {
 }
 
 const round2 = (v) => Math.round(v * 100) / 100;
+/** A share's tier by the shipped table (gold needs a clean run); what the set's host medal would read. */
+function medalOf(v, clean) {
+  const t = JSON.parse(readFileSync(REFS, "utf8")).rain.tiers;
+  return v >= t.gold && clean ? "gold" : v >= t.silver ? "silver" : v >= t.bronze ? "bronze" : null;
+}
 /** The documented rule: bronze = the centreline driver's share (just driving the middle of the road), gold = the
  *  on-groove driver's share less 5 points (a thumb cannot track a hashed wander as a script does), silver = halfway.
  *  Whole percent, floored. */
@@ -102,9 +115,11 @@ function deriveRainTiers(runs) {
   return { bronze, silver: Math.floor((bronze + gold) / 2), gold, goldClean: true };
 }
 
-test("Wet Weather Lines: deterministic score and medal over two runs on one seed, tiers from the VM rollouts", { timeout: 600000 }, async () => {
-  const run = await rainDrill();
-  try {
+let run = null;
+after(() => run?.g.close());
+test("Wet Weather Lines: a deterministic score over two reps on one seed, tiers from the VM rollouts", { timeout: 600000 }, async () => {
+  run = await rainDrill();
+  {
     const { G } = run;
     assert.equal(G.cars.length, 2, "a solo run: the rival is half a lap away");
     assert.ok(Math.abs(G.trackWetness() - 0.18) < 1e-6, "begin() held the road at 0.18: " + G.trackWetness());
@@ -115,13 +130,14 @@ test("Wet Weather Lines: deterministic score and medal over two runs on one seed
       if (k) run.retry();
       const r = run.drive(mode, off);
       assert.ok(r, `no finish for ${mode} ${off}`);
-      runs.push({ mode, off, share: round2(r.value), seconds: +r.metrics[1][1], clean: r.clean, medal: r.medal });
+      assert.equal(r.rep, 1, "RETRY starts the set at rep 1");
+      runs.push({ mode, off, share: round2(r.value), seconds: +r.metrics[1][1], clean: r.clean, medal: medalOf(r.value, r.clean) });
     }
-    // Two runs on one seed: RETRY to the begin() checkpoint and drive the groove again, the same score and medal.
+    // Two reps on one seed: RETRY to the begin() checkpoint and drive the groove again, the same score.
     run.retry();
     const again = run.drive("groove", 0);
     assert.equal(round2(again.value), runs[0].share, "the same driver on the same seed scores the same share");
-    assert.equal(again.medal, runs[0].medal);
+    assert.equal(again.medal, undefined, "a rep carries no medal: the set settles it");
     assert.ok(runs[0].clean && runs[0].share > runs[1].share, "the groove driver beats the centreline driver: " + JSON.stringify(runs));
     const medals = plain(vm.runInContext("RainDrill.MEDALS", run.g.ctx));
     if (process.env.WRITE_REFS) {
@@ -143,7 +159,32 @@ test("Wet Weather Lines: deterministic score and medal over two runs on one seed
     }
     assert.deepEqual(deriveRainTiers(ref.runs), ref.tiers, "the ref tiers follow the documented rule");
     assert.deepEqual(medals, ref.tiers, "RainDrill.MEDALS are the ref tiers");
-  } finally { run.g.close(); }
+  }
+});
+
+test("Wet Weather Lines: RETRY restarts the set at rep 1; 3 reps settle on the median rep's medal, saved under learnMedals.v1", { timeout: 600000 }, () => {
+  assert.ok(run, "the first test booted");
+  if (process.env.WRITE_REFS) return;
+  const ref = JSON.parse(readFileSync(REFS, "utf8")).rain, share = (mode, off) => ref.runs.find((x) => x.mode === mode && x.off === off).share;
+  assert.equal(run.host.state().rep.i, 2, "the calibration's last rep is banked");
+  run.retry();
+  assert.deepEqual(plain(run.host.state().rep), { i: 1, n: 3, best: null }, "RETRY restarts the set at rep 1");
+  // On the groove (gold), the centreline (bronze), 2 m left of it (silver): the median is the silver rep, the best gold.
+  const drivers = [["groove", 0], ["centre", 0], ["groove", -2]];
+  const r = run.drive(drivers, null, { until: "set", maxS: 3 * 120 });
+  assert.ok(r, "the set settled");
+  assert.equal(r.reps, 3, "the set settles after 3 reps");
+  assert.equal(round2(r.value), share("groove", -2), "the median rep is scored, not the best");
+  assert.equal(r.medal, "silver");
+  assert.equal(r.medal, medalOf(r.value, r.clean));
+  const row = (label) => plain(r.metrics.find((m) => m[0] === label));
+  assert.deepEqual(row("Clean reps"), ["Clean reps", "3 of 3", ""]);
+  const mean = drivers.reduce((t, [m, o]) => t + share(m, o), 0) / 3;
+  assert.ok(Math.abs(+row("Rep average")[1] - mean) < 0.06, `Rep average ${row("Rep average")[1]} vs ${mean.toFixed(2)}`);
+  const rows = run.G.store.get("learnMedals.v1", null), key = Object.keys(rows).find((k) => k.startsWith("rain|"));
+  const saved = rows[key];
+  assert.equal(saved.medal, "silver");
+  assert.equal(saved.best, round2(r.value), "the store keeps the best to 0.01");
 });
 
 test("a failed run (clean:false) scores value 0 and earns no medal, a clean one scores its share (#7713)", () => {

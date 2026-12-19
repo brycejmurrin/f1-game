@@ -55,8 +55,8 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
   for (const g of FOLD_GUARDS) assert.ok(fs.existsSync(g.test), g.test);
   const names = (c) => foldGuardsFor(c).map((g) => g.test.split("/").pop());
   assert.deepEqual(names(null), FOLD_GUARDS.map((g) => g.test.split("/").pop()));
-  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs"]);
-  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs", "test-helper-ratchets.test.mjs", "tmpdir-ratchet.test.mjs", "root-const-count.test.mjs"]);
+  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs", "storage-key-prefix.test.mjs"]);
+  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs", "test-helper-ratchets.test.mjs", "tmpdir-ratchet.test.mjs", "root-const-count.test.mjs", "agent-config.test.mjs"]);
   // train #10778: #10762's diff (a tool and its unit test) reaches the whole-tree tests/unit count guards
   assert.deepEqual(names(["tests/unit/evaluate-scope-lint.test.mjs", "tools/check/evaluate-scope-lint.mjs"]), ["wait-polling.test.mjs", "test-helper-ratchets.test.mjs", "tmpdir-ratchet.test.mjs", "root-const-count.test.mjs"]);
   // #9340 row F: each red train's lone red car touched its guard's scope (#9182's learn-drill-refs.json included)
@@ -65,7 +65,12 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
   assert.deepEqual(names(["index.html"]), ["dom-ownership.test.mjs"]);
   assert.deepEqual(names(["tools/manifest.cjs"]), ["wait-polling.test.mjs", "frozen-globals.test.mjs"]);
   assert.deepEqual(names(["docs/VERIFICATION.md"]), []);
-  assert.deepEqual(names([".claude/agents/worker.md"]), ["skill-progressive.test.mjs"], "skill-progressive also walks .claude/agents");
+  assert.deepEqual(names([".claude/agents/worker.md"]), ["skill-progressive.test.mjs", "agent-config.test.mjs"], "skill-progressive also walks .claude/agents");
+  // #13182 R1: the shared byte caps two cars overflow together (AGENTS.md / Codex chain, RAW_CEILING)
+  assert.deepEqual(names(["AGENTS.md"]), ["agent-config.test.mjs"]);
+  assert.deepEqual(names(["js/track/CLAUDE.md"]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs", "agent-config.test.mjs", "storage-key-prefix.test.mjs"], "a nested AGENTS.md is a symlink to its CLAUDE.md");
+  assert.deepEqual(names(["tests/data/agent-config-budgets.json"]), ["wait-polling.test.mjs", "agent-config.test.mjs"]);
+  assert.deepEqual(names([["js", "x.js"].join("/")]), ["transition-direct-calls.test.mjs", "dom-ownership.test.mjs", "frozen-globals.test.mjs", "storage-key-prefix.test.mjs"]);
   // every must-shrink baseline the fold re-derives is also screened (its test is a never-grow count)
   const reg = JSON.parse(fs.readFileSync(SHRINK_REGISTRY, "utf8")).baselines.map((b) => b.test);
   for (const t of reg) assert.ok(FOLD_GUARDS.some((g) => g.test === t), `${t} is a FOLD_GUARDS row`);
@@ -75,7 +80,7 @@ test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scr
   const calls = [];
   const run = (exe, argv, o) => { calls.push({ argv, env: o.env, cwd: o.cwd }); return argv.includes("--base") ? { status: 1, stdout: "eagerCodeBytes: raised past its absorb\nratchets: 1 raise refused\n" } : { status: 0, stdout: "" }; };
   const v = foldGuards({ write: noWrite, cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
-  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js"], ["tools/check/tolerance-diff.mjs", "--diff-file", "/wt.tolerance.diff"], ["--test", "tests/unit/transition-direct-calls.test.mjs"], ["--test", "tests/unit/dom-ownership.test.mjs"], ["--test", "tests/unit/frozen-globals.test.mjs"]]);
+  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["diff", "--cached", "-U0", "--no-color", "HEAD", "--", "tests", "js", "css", "index.html", "sw.js"], ["tools/check/tolerance-diff.mjs", "--diff-file", "/wt.tolerance.diff"], ["--test", "tests/unit/transition-direct-calls.test.mjs"], ["--test", "tests/unit/dom-ownership.test.mjs"], ["--test", "tests/unit/frozen-globals.test.mjs"], ["--test", "tests/unit/storage-key-prefix.test.mjs"]]);
   for (const c of calls.filter((x) => x.argv[0] !== "diff")) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
   assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
   assert.deepEqual(foldGuards({ write: noWrite, cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" }, "no tolerance-diff for a car outside its paths");
@@ -194,4 +199,27 @@ test("fix 4: a moved car drops only that car — a red train keeps its red, a ga
   assert.equal(trainDisposition({ manifest: m, cars: lost, ciConclusion: "failure", gate: "" }).outcome, "red", "lost land after a red: the red stands");
   assert.equal(trainDisposition({ manifest: m, cars: new Map([[7, pull(sha("c"))]]), ciConclusion: "failure", gate: "" }).outcome, "stale", "an unknown car pull never reads as red");
   assert.equal(trainDisposition({ manifest: m, cars: new Map([[5, pull(sha("b"))], [7, pull(sha("c"))]]), ciConclusion: "failure", gate: "" }).moved, undefined, "no car moved: no moved list");
+});
+
+test("#13182 R1 O1b COMBINE replayed: two cars each under the AGENTS.md cap alone overflow it on the cumulative fold; the second is refused", () => {
+  // Each car grows AGENTS.md: alone each fits agentsMdBytes, folded together the file is over it. agent-config runs on
+  // every cumulative fold whose car touches AGENTS.md, so the overflowing car is dropped before the train boards.
+  let size = 9300; const CAP = 9400, GROW = 80;
+  let atTip = false;
+  const run = (exe, argv) => {
+    if (exe === "git") return { status: 0, stdout: "tip1\n" };
+    if (argv[0] === "--test" && argv[1].endsWith("agent-config.test.mjs")) {
+      const n = atTip ? 9300 : size;
+      return n <= CAP ? { status: 0, stdout: "" } : { status: 1, stdout: `not ok 1 - AGENTS.md is ${n} B (cap ${CAP})\n` };
+    }
+    return { status: 0, stdout: "" };
+  };
+  const tip = { reds: new Map(), reset: () => { atTip = true; } };
+  const fold = () => { atTip = false; return foldGuards({ write: noWrite, cwd: "/wt", changed: ["AGENTS.md"], run, tip }); };
+  size += GROW; // car A on the tip: 9380 B
+  assert.deepEqual(fold(), { ok: true, evidence: "ratchets.mjs --base, agent-config hold on the fold" }, "car A alone fits");
+  size += GROW; // car B folded onto A: 9460 B, though B alone on the tip is 9380 B
+  const v = fold();
+  assert.equal(v.ok, false);
+  assert.match(v.evidence, /^red on the fold: agent-config: not ok 1 - AGENTS\.md is 9460 B \(cap 9400\)/);
 });

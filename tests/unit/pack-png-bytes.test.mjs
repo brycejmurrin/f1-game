@@ -31,6 +31,8 @@ const sharp = require("sharp");
 const PACK = path.join(ROOT, "assets", "pack");
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8");
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(SRC)[1];
+// #13669: arrays upload by slot; FLAT 0, GLASS 3 and FLAG 15 hold none.
+const MAT_SLOTS = MAT_N - 3, slotOf = (m) => (m === 0 || m === 3 || m === 15) ? -1 : m - 1 - (m > 3) - (m > 15);
 const manifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
 
 // A loader over the real assets.js: fetch serves the shipped pack from disk, createImageBitmap counts calls
@@ -83,10 +85,12 @@ for (const tier of ["high", "low"]) {
     for (let k = 0; k < files.length; k++) {
       const ref = await sharpLayers(files[k], v.size), up = calls.uploads[k];
       assert.equal(up.size, v.size);
-      assert.equal(up.layers, MAT_N);
+      assert.equal(up.layers, MAT_SLOTS);
+      assert.equal(up.images.length, MAT_SLOTS);
       for (let i = 0; i < MAT_N; i++) {
-        if (!present.has(i)) { assert.equal(up.images[i], undefined, `${files[k]} layer ${i}: absent stays absent`); continue; }
-        const got = up.images[i];
+        const s = slotOf(i);
+        if (!present.has(i) || s < 0) { if (s >= 0) assert.equal(up.images[s], undefined, `${files[k]} layer ${i}: absent stays absent`); continue; }
+        const got = up.images[s];
         assert.ok(ArrayBuffer.isView(got) && got.BYTES_PER_ELEMENT === 1, `${files[k]} layer ${i}: a byte layer`);
         assert.equal(got.length, v.size * v.size * 4);
         assert.ok(Buffer.from(got.buffer, got.byteOffset, got.length).equals(ref(i)), `${files[k]} layer ${i}: byte-identical to sharp`);
@@ -129,7 +133,7 @@ function makePng(size, layers, { filter = (r) => r % 5, extra = [], colorType = 
     chunk("IDAT", z.subarray(0, half)), chunk("IDAT", z.subarray(half)), chunk("IEND", Buffer.alloc(0))]), img, raw };
 }
 function syntheticManifest(size) {
-  return { materials: { size, albedo: "a.png", layers: [{ mat: 1, scale: 1 }, { mat: 3, scale: 2 }] } };
+  return { materials: { size, albedo: "a.png", layers: [{ mat: 1, scale: 1 }, { mat: 4, scale: 2 }] } };
 }
 
 test("every PNG filter type (none/sub/up/average/paeth), split IDATs and an ancillary text chunk decode exactly", async () => {
@@ -142,10 +146,10 @@ test("every PNG filter type (none/sub/up/average/paeth), split IDATs and an anci
     assert.equal(await A.load(), true);
     assert.equal(calls.bitmaps, 0);
     const page = size * size * 4;
-    for (const i of [1, 3]) {
-      assert.ok(Buffer.from(calls.uploads[0].images[i]).equals(img.subarray(i * page, (i + 1) * page)), `layer ${i}`);
+    for (const i of [1, 4]) {
+      assert.ok(Buffer.from(calls.uploads[0].images[slotOf(i)]).equals(img.subarray(i * page, (i + 1) * page)), `layer ${i}`);
     }
-    assert.equal(calls.uploads[0].images[2], undefined);
+    assert.equal(calls.uploads[0].images[1], undefined, "MAT 2 (slot 1) is absent");
   } finally { manifest.materials = saved; }
 });
 
@@ -159,15 +163,15 @@ test("an RGB strip decodes to RGBA with alpha 255 through every filter type, as 
     assert.equal(await A.load(), true);
     assert.equal(calls.bitmaps, 0, "the bytes path takes RGB, no ImageBitmap decode");
     const page = size * size * 4, imgs = calls.uploads[0].images;
-    for (const i of [1, 3]) {
-      const want = Buffer.alloc(page);
+    for (const i of [1, 4]) {
+      const want = Buffer.alloc(page), s = slotOf(i);
       for (let p = 0; p < size * size; p++) {
         img.copy(want, p * 4, (i * size * size + p) * 3, (i * size * size + p) * 3 + 3);
         want[p * 4 + 3] = 255;
       }
-      assert.ok(Buffer.from(imgs[i]).equals(want), `layer ${i}: RGB widened to RGBA`);
-      assert.equal(imgs[i].buffer, imgs.packPix.buffer, `layer ${i} views the contiguous decode`);
-      assert.equal(imgs[i].byteOffset, imgs.packPix.byteOffset + i * page, `layer ${i} sits at page ${i}`);
+      assert.ok(Buffer.from(imgs[s]).equals(want), `layer ${i}: RGB widened to RGBA`);
+      assert.equal(imgs[s].buffer, imgs.packPix.buffer, `layer ${i} views the contiguous decode`);
+      assert.equal(imgs[s].byteOffset, imgs.packPix.byteOffset + s * page, `MAT ${i} moved in place to page ${s} (#13669)`);
     }
   } finally { manifest.materials = saved; }
 });
@@ -204,9 +208,9 @@ test("sparse PNG decode bounds its raw destination to needed rows and drains unu
     const { A, calls } = loader({ files: { "a.png": png }, byteArray: ByteArray });
     assert.equal(await A.load(), true);
     assert.equal(calls.bitmaps, 0);
-    const page = size * size * 4, neededRows = 4 * size;
+    const page = size * size * 4, neededRows = 5 * size;   // rows through MAT 4, the last layer named
     assert.ok(Math.max(...allocations) <= neededRows * (size * 4 + 1), "unused rows cannot require a full inflated image destination");
-    for (const i of [1, 3]) assert.ok(Buffer.from(calls.uploads[0].images[i]).equals(img.subarray(i * page, (i + 1) * page)));
+    for (const i of [1, 4]) assert.ok(Buffer.from(calls.uploads[0].images[slotOf(i)]).equals(img.subarray(i * page, (i + 1) * page)));
   } finally { manifest.materials = saved; }
 });
 
@@ -218,7 +222,7 @@ test("fragmented PNG output keeps exact layer bytes and consumes the whole strea
       const stats = { writes: 0, reads: 0 }, { A, calls } = loader({ files: { "a.png": png }, stream: scriptedStream(raw, stats, { chunkSize }) });
       assert.equal(await A.load(), true);
       assert.equal(calls.bitmaps, 0);
-      for (const i of [1, 3]) assert.ok(Buffer.from(calls.uploads[0].images[i]).equals(img.subarray(i * size * size * 4, (i + 1) * size * size * 4)));
+      for (const i of [1, 4]) assert.ok(Buffer.from(calls.uploads[0].images[slotOf(i)]).equals(img.subarray(i * size * size * 4, (i + 1) * size * size * 4)));
       assert.equal(stats.reads, Math.ceil(raw.length / chunkSize) + 1, "the decoder drains even unused trailing rows");
       assert.equal(stats.drained, true); assert.equal(stats.closed, true); assert.equal(stats.writes, 2);
     }
@@ -227,7 +231,7 @@ test("fragmented PNG output keeps exact layer bytes and consumes the whole strea
 
 test("raw destination allocation failure falls back before starting a decompression stream", async () => {
   const size = 8, { png, raw } = makePng(size, MAT_N), saved = manifest.materials;
-  const needed = 4 * size * (size * 4 + 1), stats = { constructed: 0, writes: 0, reads: 0 };
+  const needed = 5 * size * (size * 4 + 1), stats = { constructed: 0, writes: 0, reads: 0 };
   class ByteArray extends Uint8Array {
     constructor(value, ...args) {
       if (value === needed) throw new RangeError("injected raw destination allocation failure");
@@ -242,7 +246,7 @@ test("raw destination allocation failure falls back before starting a decompress
     const { A, calls } = loader({ files: { "a.png": png }, stream: Stream, byteArray: ByteArray });
     assert.equal(await A.load(), true);
     assert.equal(calls.bitmaps, 2, "recoverable raw allocation failure keeps bitmap fallback");
-    assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[1]));
+    assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[0]));
     assert.equal(stats.constructed, 0, "no stream can be left backpressured by allocation failure");
     assert.equal(stats.writes, 0);
   } finally { manifest.materials = saved; }
@@ -253,11 +257,11 @@ test("short or late-failing PNG streams keep the ImageBitmap fallback", async ()
   manifest.materials = syntheticManifest(size).materials;
   try {
     for (const tailError of [false, true]) {
-      const stats = { writes: 0, reads: 0 }, input = tailError ? raw : raw.subarray(0, 4 * size * (size * 4 + 1) - 1);
+      const stats = { writes: 0, reads: 0 }, input = tailError ? raw : raw.subarray(0, 5 * size * (size * 4 + 1) - 1);
       const { A, calls } = loader({ files: { "a.png": png }, stream: scriptedStream(input, stats, { tailError }) });
       assert.equal(await A.load(), true);
       assert.equal(calls.bitmaps, 2, "a short prefix or error beyond it cannot publish byte layers");
-      assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[1]));
+      assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[0]));
     }
   } finally { manifest.materials = saved; }
 });
@@ -289,7 +293,7 @@ for (const [why, opts, mkPng] of [
       const { A, calls } = loader({ ...opts, files: { "a.png": mkPng() } });
       assert.equal(await A.load(), true, "the pack still loads");
       assert.ok(calls.bitmaps > 0, "through createImageBitmap, as before");
-      assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[1]), "bitmap layers, not bytes");
+      assert.ok(!ArrayBuffer.isView(calls.uploads[0].images[0]), "bitmap layers, not bytes");
     } finally { manifest.materials = saved; }
   });
 }
@@ -330,8 +334,8 @@ for (const tier of ["high", "low"]) {
     const up = calls.uploads[1], page = v.size * v.size * 4;
     let checked = 0;
     for (let i = 0; i < MAT_N; i++) {
-      if (!up.images[i]) continue;
-      const got = up.images[i];
+      if (slotOf(i) < 0 || !up.images[slotOf(i)]) continue;
+      const got = up.images[slotOf(i)];
       assert.ok(Buffer.from(got.buffer, got.byteOffset, got.length).equals(data.subarray(i * page, (i + 1) * page)), `layer ${i}: byte-identical to sharp`);
       checked++;
     }

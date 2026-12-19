@@ -2016,8 +2016,9 @@ test("recorded radio voice: clips play back to back through the radio band; a li
   assert.equal(GameAudio.radioVoicesLive(), 0, "the transmission is released");
   // What stays is the SOUND, not the line: one filter pair, soft-clip and
   // compressor per voice sound, built once and shared by every line after it.
+  // The compressor parks off master until the next line (#13715), so three stay wired.
   const chain = liveNodes() - before;
-  assert.equal(chain, 4, "only the shared band (highpass, lowpass, shaper, compressor) outlives the line");
+  assert.equal(chain, 3, "only the shared band (highpass, lowpass, shaper) stays wired; the compressor parks off master until the next line");
   const joined = GameAudio.radioVoice([clip(0.5), clip(0.3)], 10, {});
   assert.ok(Math.abs(joined.end - 10.75) < 1e-9, `back-to-back clips overlap by 50 ms: ${joined.end}`);
   joined.stop();
@@ -2084,7 +2085,7 @@ test("M8: radio voice chains prune on preset switch and never outgrow the live s
     // A preset switch drops the previous radio/spotter pair; the live set is
     // this preset's radio+spotter plus the three broadcast chains.
     assert.equal(A.voiceChainsLive(), 5, `after ${p}: only the live preset's chains`);
-    assert.equal(liveNodes() - base, 20, `after ${p}: 5 × 4 chain nodes`);
+    assert.equal(liveNodes() - base, 15, `after ${p}: 5 × 3 chain nodes (each compressor parks off master until the next line)`);
   }
   for (let i = 0; i < 30; i++) {
     A.setRadioPreset(["modern", "clean", "vintage"][i % 3]);

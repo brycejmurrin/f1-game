@@ -339,6 +339,14 @@ var GameAudioRadioFx = (function () {
       if (ent && ent.users > 0) ent.orphan = true;
       else dropVoiceChain(ent);
     }
+    /** An idle cached chain (no line playing through it) parks its compressor off
+     *  master so the audio thread stops running it; the next line plugs it back.
+     *  Same nodes, same ctx: nothing is rebuilt (#13715). */
+    function plugVoiceChain(ent, on) {
+      if (!ent || !ent.comp || ent.plugged === on) return;
+      try { if (on) ent.comp.connect(host.master()); else ent.comp.disconnect(); } catch (e) { return; /* closed ctx */ }
+      ent.plugged = on;
+    }
     /** Drop radio/spotter chains that belong to a preset other than `id`. */
     function pruneForeignVoiceChains(id) {
       for (const [k, ent] of [..._voiceChains]) {
@@ -354,6 +362,7 @@ var GameAudioRadioFx = (function () {
         // Touch for LRU: Map insertion order is the eviction order.
         _voiceChains.delete(fx);
         _voiceChains.set(fx, have);
+        plugVoiceChain(have, true);
         return have;
       }
       if (have) { retireVoiceChain(have); _voiceChains.delete(fx); }
@@ -363,7 +372,7 @@ var GameAudioRadioFx = (function () {
       const comp = host.context().createDynamicsCompressor();
       comp.threshold.value = -26; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.12;
       hp.connect(lp).connect(ws).connect(comp).connect(host.master());
-      const ent = { ctx: host.context(), input: hp, nodes: [hp, lp, ws, comp], users: 0, orphan: false };
+      const ent = { ctx: host.context(), input: hp, nodes: [hp, lp, ws, comp], comp, plugged: true, users: 0, orphan: false };
       _voiceChains.set(fx, ent);
       while (_voiceChains.size > VOICE_CHAIN_MAX) {
         const oldest = _voiceChains.keys().next().value;
@@ -454,9 +463,13 @@ var GameAudioRadioFx = (function () {
         for (const s of srcs) { try { s.disconnect(); } catch (e) { /* gone */ } }
         for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } }
         chain.users--;
-        if (chain.orphan && chain.users <= 0) dropVoiceChain(chain);
+        if (chain.users <= 0) { if (chain.orphan) dropVoiceChain(chain); else plugVoiceChain(chain, false); }
       };
-      if (!srcs.length) { dead = true; for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } } return null; }
+      if (!srcs.length) {
+        dead = true; for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } }
+        if (chain.users <= 0) plugVoiceChain(chain, false);
+        return null;
+      }
       voicesLive++; chain.users++; _liveTeardowns.add(teardown);
       // Audio-clock automation shares the BufferSource schedule, including
       // suspended contexts. No wall timer can promote a future voice early.

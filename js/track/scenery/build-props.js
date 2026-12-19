@@ -2091,7 +2091,9 @@ const TrackBuildProps = (function () {
       // than a pack mesh would (#7686 m2). _mat is restored inside foldSmall.
       const roundN = raw.roundNormals;
       const emits = [GUARDED, UNGUARDED, { ...GUARDED, roundNormals: roundN }, { ...UNGUARDED, roundNormals: roundN }];
-      graph.foldSmall((node, kind) => emits[kind & 3], out, SceneryBakedModels.MODEL_INST_MIN_SAVED);
+      // FOLD_KEEP (pine / marshalPost short runs stay batches) is for designer tracks only (#13714).
+      graph.foldSmall((node, kind) => emits[kind & 3], out, SceneryBakedModels.MODEL_INST_MIN_SAVED,
+        { keep: !!(track.def && track.def.custom) });
     }
     yield; // Finish the pit complex before copying the visor boxes.
     // The visor's occluder boxes; binned on first need (TrackGeom.lightIndexReady;

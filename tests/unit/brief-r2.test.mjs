@@ -3,7 +3,7 @@
 // headroom. No network: the tip run and the Board are stand-ins; every check is an exact equality.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned,
+import { renderBrief, lintBrief, splitLaunch, specProblems, main, WRITE_PROBE_LINE, SHIP_LINE, isCarve, carveTests, carveOwned, ownedTests,
   carveRatchetProblem, liveTip, withLiveTip, agentsHeadroom, HEADROOM_RE, handoverList, HANDOVER_FILE, GUARD_LINE } from "../../tools/ci/brief.mjs";
 import { parseSentinelBlock } from "../../tools/ci/pr-line.mjs";
 
@@ -45,7 +45,16 @@ test("R1-6: a carve's OWNED gains its branch's ratchet fragment and the tests na
   const owned = lineOf(out, "OWNED:").split(", ");
   assert.deepEqual(owned.slice(0, 3), [`OWNED: ${J}hud.js`, `${J}hud-gauges.js`, `${RD}claude--carve-hud.json`]);
   assert.equal(owned.at(-1).endsWith(" (a carve: its ratchet fragment and the tests that name a moved file)"), true, owned.at(-1));
-  assert.equal(lineOf(renderBrief(SPEC), "OWNED:"), "OWNED: tools/ci/brief.mjs");
+  const DOC = "docs/", CI = "tools/ci/";
+  // Retro R10 A8: a plain PR worker's OWNED gains the tests that name an owned file by path (not a carve's fragment).
+  const plain = lineOf(renderBrief(SPEC), "OWNED:");
+  assert.ok(plain.startsWith("OWNED: tools/ci/brief.mjs, ") && plain.includes("tests/unit/brief.test.mjs"), plain);
+  assert.ok(plain.includes("tests/unit/brief-r2.test.mjs") && plain.endsWith(" (with the tests that name an owned file)"), plain);
+  assert.ok(!plain.includes("ratchets.d"), "no carve fragment on a plain worker");
+  assert.equal(lineOf(renderBrief({ ...SPEC, owned: [`${DOC}X.md`] }), "OWNED:"), `OWNED: ${DOC}X.md`, "prose names no test");
+  const X = `${CI}x.mjs`;
+  const fx = [{ file: `${T}a.test.mjs`, text: `import "../../${X}"` }, { file: `${T}b.test.mjs`, text: "x.mjs" }];
+  assert.deepEqual(ownedTests({ owned: [X] }, fx), [`${T}a.test.mjs`], "by path, not basename");
 });
 
 test("R1-6: a carve that adds a js/ file may not assert a bare \"No ratchet raise\"", () => {

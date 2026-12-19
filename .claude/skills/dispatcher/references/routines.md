@@ -6,7 +6,7 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 `Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT, §REQUESTS), so the steps live
 here, in the repo, and never drift in a trigger (#9173 S6). A successor re-creates all four and disables the old ones
 (`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :07/:37 and its screen takes ~12 min, so a
-check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
+check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Train sizing (#13308): `tools/ci/train-size.mjs` decides, `tools/ci/train-replay.mjs` measures and replays a window. Before `create_trigger`, read your lineage depth with `get_session`
 (`lineage.depth` against its `limit`): at the limit the platform refuses, so re-root through the anchor
 (rotation.md §Orchestrator rotation step 3, D-089) instead of retrying; a paste-in prompt for Bryce only when anchor and backup are both gone. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
@@ -159,6 +159,9 @@ step's stderr is its own `<step>.err.log`.
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
+6. State-change push (D-#13328): when this cycle saw the deploy tip flip red↔green, a train land, a worker stalled over
+   60 min or a new ask, ONE PushNotification batching them (under 200 chars), at most one per 30 min and none
+   23:00–07:00 Pacific ([`commands.md`](commands.md) §State-change pushes).
 
 ## REQUESTS `19 * * * *` and `49 * * * *`
 

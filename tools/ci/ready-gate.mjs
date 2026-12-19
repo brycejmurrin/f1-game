@@ -18,6 +18,8 @@
 //   node tools/ci/ready-gate.mjs --local         # local stamp only (no API)
 //
 // With --pr it also prints one `advisory:` line from the pre-flip probe (preflip-probe.mjs): never a block.
+// And one `flag: ratchet-raise` line when the diff adds or grows a tests/data/ratchets.d value with no `ratchet-raise`
+// label (ratchetRaiseFlag, #13182 R3): never a block, never a label.
 //
 // With --pr the body's `## Plan` checklist (AGENTS.md rule 12) must be closed: an item neither ticked nor struck is
 // work the PR says is not done, so a green tip still reads `plan-open`. An item starting `land:` (or the older
@@ -211,7 +213,7 @@ export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
     if (!head || !/^[0-9a-f]{40}$/i.test(head)) return { sha: null, error: `PR #${n}: no head sha` };
     // File list for the memory gate (paginate; a big PR can exceed 100). A failed fetch must NOT look like an
     // empty diff (#2901 review): fail closed.
-    const files = [];
+    const files = [], ratchetRows = [];
     let fileRows = 0, filesError = null, page = 1;
     for (;;) {
       const batch = request(`pulls/${n}/files?per_page=100${page > 1 ? `&page=${page}` : ""}`);
@@ -222,6 +224,7 @@ export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
       for (const row of rows) {
         if (row?.filename) files.push(row.filename);
         if (row?.previous_filename) files.push(row.previous_filename);   // a rename out of the store still removes memory
+        if (RATCHET_FRAGMENT.test(row?.filename || "")) ratchetRows.push(row);   // #13182 R3: ratchetRaiseFlag
       }
       if (rows.length < 100) break;
       page++;
@@ -236,7 +239,7 @@ export function resolveSha({ sha, pr, git = spawnSync, request = api } = {}) {
       state: one.json?.state || "open", draft: one.json?.draft !== false, merged: !!one.json?.merged,
       mergeableState: one.json?.mergeable_state ?? null,
       branch: one.json?.head?.ref || "", body: one.json?.body || "", title: one.json?.title || "",
-      labels, files: filesError ? null : files, filesError, author: one.json?.user?.login || "",
+      labels, files: filesError ? null : files, ratchetRows: filesError ? null : ratchetRows, filesError, author: one.json?.user?.login || "",
     };
   }
   const r = git("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" });
@@ -448,6 +451,41 @@ export function withMemory(v, files, meta = {}) {
   return { ...v, memory: m };
 }
 
+/** merge-gate.mjs RAISE_LABEL, inlined (merge-gate imports this module; ready-gate-ratchet-raise.test.mjs pins the copy). */
+export const RAISE_LABEL = "ratchet-raise";
+export const RATCHET_FRAGMENT = /^tests\/data\/ratchets\.d\/[^/]+\.json$/;
+
+/**
+ * #13182 R3: a FLAG, never a block and never a label. A PR whose diff adds or grows a tests/data/ratchets.d value
+ * (the commit hook's auto-raise included: 153 of 336 merged PRs in 2026-12-15..17 raised one, 4 carried the label)
+ * without `ratchet-raise` is named, so the raise is a decision, not a silent ride. merge-gate's raise row still
+ * decides the landing (absorb-inside growth lands unlabelled there, B+D 2026-11-20). `rows`: pulls/<n>/files rows
+ * of fragments ({ filename, status, patch }); a value grows when its `+` line exceeds its `-` line (0 when new);
+ * a fragment with no patch (too large) counts as raised. → { flagged, raised: string[], evidence }. Pure.
+ */
+export function ratchetRaiseFlag(rows, labels = []) {
+  const raised = [];
+  for (const r of rows || []) {
+    if (!RATCHET_FRAGMENT.test(r?.filename || "") || r.status === "removed") continue;
+    const file = r.filename.split("/").pop();
+    if (typeof r.patch !== "string") { raised.push(`${file} (no patch to read)`); continue; }
+    const side = { "+": new Map(), "-": new Map() };
+    for (const line of r.patch.split("\n")) {
+      const m = /^([+-])\s*"([^"]+)"\s*:\s*(-?\d+(?:\.\d+)?)\s*,?\s*$/.exec(line);
+      if (m) side[m[1]].set(m[2], Number(m[3]));
+    }
+    for (const [k, v] of side["+"]) {
+      const was = side["-"].get(k) ?? 0;
+      if (v > was) raised.push(`${k} +${+(v - was).toFixed(6)} (${file})`);
+    }
+  }
+  const names = (labels || []).map((l) => (typeof l === "string" ? l : l?.name));
+  if (!raised.length) return { flagged: false, raised, evidence: "no tests/data/ratchets.d value added or grown" };
+  const shown = raised.slice(0, 4).join(", ") + (raised.length > 4 ? `, … (${raised.length})` : "");
+  if (names.includes(RAISE_LABEL)) return { flagged: false, raised, evidence: `${RAISE_LABEL} labelled: ${shown}` };
+  return { flagged: true, raised, evidence: `the diff raises ratchets.d ${shown} without \`${RAISE_LABEL}\`: lower the count, or add \`needs-decision\` + one comment naming the raise and why (never add the label yourself)` };
+}
+
 /** Write LOCAL_STAMP after a green full suite (called from tooling-fast): the head the run STARTED on, plus `tree`. */
 export function stampReadySha(sha, { tree = "", stampPath = LOCAL_STAMP, write = fs.writeFileSync, mkdir = fs.mkdirSync } = {}) {
   if (!sha || !/^[0-9a-f]{7,40}$/i.test(sha)) return false;
@@ -562,14 +600,17 @@ export function main(argv, { request = api, resolve = resolveSha, judge = evalua
   }
   const v = withMemory(withPlan(judged, resolved.body, resolved.author), resolved.files,
     { body: resolved.body || "", labels: resolved.labels || [], filesError: resolved.filesError || null });
+  // #13182 R3: printed and in --json, never a change to the exit code.
+  const raise = resolved.pr && resolved.ratchetRows ? ratchetRaiseFlag(resolved.ratchetRows, resolved.labels) : null;
   if (resolved.pr) record(resolved.pr, v.sha, v.code === 0, v.code === 0 ? "" : `${v.state}: ${v.evidence}`);
-  if (asJson) log(JSON.stringify({ ...v, pr: resolved.pr || null, next: resolved.pr ? nextAction(v.code === 0 ? "passed" : v.state, resolved.pr, undefined, { labels: resolved.labels }) : null }, null, 2));
+  if (asJson) log(JSON.stringify({ ...v, pr: resolved.pr || null, ratchetRaise: raise, next: resolved.pr ? nextAction(v.code === 0 ? "passed" : v.state, resolved.pr, undefined, { labels: resolved.labels }) : null }, null, 2));
   else {
     if (resolved.pr && v.code === 0) say("note: this receipt is good for 10 min; flip ready and add `land` in one step (next: lines); if it ages out, re-run ready-gate");
     // ADVISORY, never a block: the probe merges the deploy tip and runs the ratchets (preflip-probe.mjs). The CLI
     // passes it in: merge-gate imports this module, and preflip-probe (with pick-tests) stays out of the gate's
     // import closure, so both are ROUTINE config paths (D-034).
     if (resolved.pr && advisory) say(advisory(resolved.pr, v.sha));
+    if (raise?.flagged) say(`flag: ratchet-raise — ${raise.evidence}`);
     // next: before the `= ready-gate` verdict so the verdict stays the final line (ready-gate.test.mjs).
     if (resolved.pr && v.code === 0) for (const line of nextAction("passed", resolved.pr, undefined, { labels: resolved.labels }) || []) say(line);
     say(verdictLine(v));

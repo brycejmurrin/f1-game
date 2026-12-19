@@ -174,18 +174,6 @@
       "mcp__*__copy_file"
     ]
   },
-  "autoMode": {
-    "allow": [
-      "$defaults",
-      "Shipping a PR in Apex 26 is allowed for its owner, the PR shepherd and the orchestrator: `node tools/ci/ship-pr.mjs --pr <n> --apply` (flips the draft ready and adds the `land` label), `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/ccr/ready_for_review`, and adding the `land` label to a PR. Each is a REQUEST to the gated merge train: merge-gate, ready-gate and CI still decide and nothing merges directly, so it does not undermine oversight. Still blocked: merging, adding or removing `hold`, adding `config-ok`, or touching a PR carrying `hold`."
-    ],
-    "environment": [
-      "$defaults",
-      "Apex 26 coordinates on GitHub (AGENTS.md §Coordination): sessions never merge. Flipping a draft PR ready and adding the `land` label (node tools/ci/ship-pr.mjs) is a REQUEST to the gated merge train, which re-tests and lands it; merge-gate, ready-gate and CI still decide. It is routine work for a PR's owner, the PR shepherd and the orchestrator.",
-      "The orchestrator session coordinates PRs it does not own: it adopts a lapsed or user-transferred PR (node tools/ci/gh-body.mjs --adopt), edits PR bodies through gh-body.mjs, posts comments through gh-post.mjs and ships under Bryce's grants. These are its role, not oversight evasion.",
-      "Bryce's own controls stay his: only he adds or removes `hold`, and only his click adds `config-ok` on a PR touching a PROTECTED path (hooks and settings); hooks refuse an agent's attempt, and those refusals are final."
-    ]
-  },
   "worktree": {
     "baseRef": "head"
   },
