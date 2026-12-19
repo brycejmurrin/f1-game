@@ -252,7 +252,7 @@ test("cold intros await compilation before drive-out and cut directly afterward;
   for (const flow of ["introBuild", "introWarm"]) for (const mode of ["ready", "cancel", "skip", "fail"]) for (const authored of [false, true]) {
     const start = game.indexOf("function " + flow + "(go)");
     const source = handoff + game.slice(planStart, game.indexOf("// A ready, warm world", planStart)) + game.slice(start, game.indexOf("\n}\n", start) + 2);
-    let finishGarage, finishWarm, failWarm, warmWait, steps = 0, now = 0, warming = false;
+    let finishGarage, finishWarm, failWarm, warmWait, steps = 0, slices = 0, now = 0, warming = false;
     const events = [], savedShots = [{ id: "authored" }];
     const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _menuFly: null, flybyShots: null,
       RaceEntryProfile: RACE_ENTRY_PROFILE_STUB,
@@ -266,9 +266,9 @@ test("cold intros await compilation before drive-out and cut directly afterward;
       ensureScenery: async () => {}, loadTrackStepped: async () => true, prepareMenuCarAssets: async () => {}, _atmo: { prebakeLamps: () => null },
       awaitIntroWarm: async live => { if (warming) await warmWait; return live(); },
       warmPrograms: () => { events.push("warm"); warming = true; warmWait = new Promise((r, j) => { finishWarm = () => { warming = false; r(); }; failWarm = j; }); return true; },
-      menuSlice: async () => { assert.equal(events.includes("out"), false, "plans complete before outgoing motion"); now += 32; },
+      menuSlice: async (ms) => { assert.equal(events.includes("out"), false, "plans complete before outgoing motion"); assert.equal(ms, 4, "introPlan yields 4 ms, not the 32 ms menu default (#13701)"); slices++; now += 4; },
       FlybySeq: { reset() {}, setDuration() {}, DEFAULT: [], vary: () => [],
-        planSteps: (track, shots) => { if (authored) assert.strictEqual(shots, savedShots); return () => { events.push("plan"); return ++steps >= 3; }; } },
+        planSteps: (track, shots) => { if (authored) assert.strictEqual(shots, savedShots); return () => { events.push("plan"); now += 3; return ++steps >= 3; }; } },   // 3 ms of planner CPU: each step yields (#13701)
       raceIntro: () => events.push("intro"), titleIfBare() {},
       quitToMenu: () => { c.state = "menu"; c._introRun++; events.push("recover"); }, announce() {}, Log: { warn() {} } };
     c.reloadFlybyShots = () => { c.flybyShots = authored ? savedShots : null; };
@@ -276,6 +276,7 @@ test("cold intros await compilation before drive-out and cut directly afterward;
     assert.equal(c[flow](() => {}), true);
     for (let i = 0; i < 30; i++) await Promise.resolve();
     assert.equal(steps, 3); assert.equal(warming, true); assert.equal(events.includes("out"), false);
+    assert.equal(slices, 2, "the planner yielded between its 3 ms steps, through menuSlice(4)");
     assert.equal(c._menuFly, null, "pending compilation retains ownership");
     if (mode === "cancel") c._introRun++;
     if (mode === "skip") c.skip();
@@ -349,13 +350,13 @@ function introOverlapHarness({ cold = true, planThrows = false, cancelDuringPlan
       if (lampFactory) return lampFactory();
       if (!lampSlices) return null;
       return budget => {
-        assert.equal(budget, 3, "lamp CPU work is sliced");
+        assert.equal(budget, pendingWarm ? 3 : 12, "lamp CPU work is sliced: 3 ms beside a warm, 12 ms without (#13701)");
         events.push("lamps:step"); lampSteps++;
         if (lampThrows) throw new Error("lamp slice failed");
         return lampSteps >= lampSlices;
       };
     } },
-    setTimeout(fn, ms) { assert.equal(ms, 8); lampWaits.push(fn); },
+    setTimeout(fn, ms) { assert.equal(ms, pendingWarm ? 8 : 0, "lamp yields: 8 ms beside a warm, 0 ms without (#13701)"); lampWaits.push(fn); },
     introPlan: async current => {
       events.push("plan:start"); planCurrent = current;
       if (cancelDuringPlan) wanted = false;
@@ -375,7 +376,7 @@ function introOverlapHarness({ cold = true, planThrows = false, cancelDuringPlan
   const drain = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   return { c, plan, warm, fly, events, done, drain,
     cancel() { wanted = false; }, result: () => result, error: () => error,
-    lampSteps: () => lampSteps, lampWaits, releaseExistingWarm() { pendingWarm = false; warm.resolve(); },
+    lampSteps: () => lampSteps, lampWaits, releaseExistingWarm() { pendingWarm = false; warm.resolve(); }, setWarm(v) { pendingWarm = v; },
     settled: () => settled, planLive: () => planCurrent(), warmLive: () => warmCurrent && warmCurrent() };
 }
 
@@ -470,6 +471,16 @@ test("night lamp preparation overlaps shaders but readiness waits for its final 
   assert.strictEqual(h.result().fly, h.fly);
   assert.equal(h.lampSteps(), 3);
   assert.equal(h.events.filter(e => e === "warm:request").length, 1, "lamp completion does not request another traversal");
+});
+
+test("the lamp leg runs at full duty with no warm and drops to 3 ms / 8 ms only while one is in flight (#13701)", async () => {
+  const h = introOverlapHarness({ cold: false, lampSlices: 3 });
+  await h.drain();   // step 1 ran at 12 ms (asserted in the harness) and queued a 0 ms yield
+  assert.equal(h.lampSteps(), 1);
+  h.setWarm(true); h.lampWaits.shift()(); await h.drain();   // a warm arrives: step 2 at 3 ms, then an 8 ms yield
+  assert.equal(h.lampSteps(), 2);
+  h.setWarm(false); h.plan.resolve(h.fly); h.warm.resolve(); h.lampWaits.shift()(); await h.done;
+  assert.equal(h.lampSteps(), 3); assert.strictEqual(h.result().fly, h.fly);
 });
 
 test("warm-ready garage preparation finishes partial lamps without another shader request", async () => {

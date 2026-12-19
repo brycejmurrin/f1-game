@@ -721,6 +721,11 @@
       "presentation": "native",
       "preserve": "One = orch-restore line naming every file written; each warning (no --sessions, missing comment, mirror over 8 KB); read-only on GitHub"
     },
+    "tools/ci/orch-successor.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One ```text paste block (ROLE, HAND-OFF, LINEAGE, CARRY, GRANTS, NEVER) or --json; read-only on GitHub; exit 3 when no block"
+    },
     "tools/ci/status-board.mjs": {
       "action": "keep-native",
       "presentation": "native",

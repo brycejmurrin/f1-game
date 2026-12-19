@@ -353,8 +353,9 @@ const BUILTIN_AGENTS = new Set(["general-purpose", "Explore", "Plan"]);
 const FORKED_SKILLS = ["challenge"];
 // A cost-bearing user-level skill that Claude may fire on its own is the trigger layer's main risk
 // (docs/notes/ORCHESTRATION-ROLES-2026-10-30.md): exactly these set disable-model-invocation: true.
-const USER_ONLY_SKILLS = ["challenge", "handoff", "round", "ship"];
+const USER_ONLY_SKILLS = ["challenge", "handoff", "needs", "new-orch", "round", "seat", "ship", "train"];
 // challenge/ship: user slash-table; handoff/round: explicit brief only (#13524 PR3). fleet/dispatcher must stay model-invokable (fleetLoadLine / launches).
+// #13328: /needs /new-orch /seat /train are Bryce's phone commands.
 const LAUNCH_SKILL_NO_DISABLE = ["dispatcher", "fleet"];
 test("every skill with agent: names an existing subagent or a builtin, and forks", () => {
   const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
