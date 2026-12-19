@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 
 const SPEC = /[\\/]tests[\\/]specs[\\/]/;
@@ -43,7 +43,7 @@ test("repeated select() and perGroupPlan() read each spec at most once per proce
 
 test("the memo re-reads a file rewritten in place and keeps unreadable as null", async (t) => {
   const { declaredTests, specAst } = await import("../../tools/ci/select-budget.mjs");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "parse-memo-"));
+  const dir = mkTmpDir("parse-memo-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const f = path.join(dir, "a.spec.js");
   fs.writeFileSync(f, 'test("one", () => {});\n');
