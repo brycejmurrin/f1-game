@@ -1115,14 +1115,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     let _gpuSamples = 0, _gpuSampleAt = -1;
     let identInstanceBuf = null, zeroAttrBG = null, _roadLutBG = null, _roadLutReady = false;
     let pParticle = null, pParticleAdd = null, particleBGL = null;
-    // Dual particle UBO/VBO/BG — smoke then sparks both writeBuffer before
-    // submit; one shared buffer left both draws seeing sparks only.
-    let particleUBO = [null, null], particleVBO = [null, null], _particleCap = [0, 0];
-    let _particleBG = [null, null], _particleFlip = 0;
+    // Per-call particle UBO/VBO/BG — smoke, rain (#13905), sparks all writeBuffer
+    // before submit; one shared buffer left both draws seeing sparks only.
+    let particleUBO = [null, null, null], particleVBO = [null, null, null], _particleCap = [0, 0, 0];
+    let _particleBG = [null, null, null];
     // Per-slot record of the batch last uploaded: { data, add, n }. A
     // dirty=false draw that lands on a slot still holding the same batch skips
     // the VBO upload (GLX _partLastAdd/_partLastN parity, keyed per ping-pong slot).
-    const _particleLast = [null, null];
+    const _particleLast = [null, null, null];
     const _retiredBufs = [];   // buffers replaced MID-FRAME; destroyed after the frame's submit
     let skyPipelineMS = null;
 
@@ -1762,17 +1762,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             depthStencil: pDepth,
             ..._fxMS,
           });
-          particleUBO[0] = device.createBuffer({ size: _Fx.PARTICLE_UNIFORM_BYTES, usage: _UCD });
-          particleUBO[1] = device.createBuffer({ size: _Fx.PARTICLE_UNIFORM_BYTES, usage: _UCD });
+          for (let k = 0; k < 3; k++) {
+            particleUBO[k] = device.createBuffer({ size: _Fx.PARTICLE_UNIFORM_BYTES, usage: _UCD });
+            _particleBG[k] = device.createBindGroup({ layout: particleBGL, entries: [{ binding: 0, resource: { buffer: particleUBO[k] } }] });
+          }
           // Static layout — valid for BOTH pipelines (explicit shared layout).
-          _particleBG[0] = device.createBindGroup({
-            layout: particleBGL,
-            entries: [{ binding: 0, resource: { buffer: particleUBO[0] } }],
-          });
-          _particleBG[1] = device.createBindGroup({
-            layout: particleBGL,
-            entries: [{ binding: 0, resource: { buffer: particleUBO[1] } }],
-          });
         }
         const commit = (r) => {
           if (_lost || device !== dev) return;   // the device died or was replaced while it compiled
@@ -4498,7 +4492,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       SHD.carArmed = false;
       SHD.lampArmed = false;
       _blurWriteSlot = 0;
-      _particleFlip = 0;
       // A device lost MID-FRAME returns here with litPass/encoder still set,
       // and begin() bails before it can clear them — so every later draw()
       // would pass its `if (!litPass)` guard and recorded into a pass belonging to a
@@ -5393,12 +5386,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // batch.visible — that is the MAIN-camera cull from the prior lit pass and
     // would drop casters behind the eye that still hit the light frustum.
 
-    function drawParticles(data, floatCount, additive, dirty) {
+    function drawParticles(data, floatCount, additive, dirty, stream) {
       if (!litPass || !pParticle || !data || !(floatCount > 0)) return;
       const nVert = (floatCount / 10) | 0;
       if (nVert <= 0) return;
-      // Ping-pong slot so smoke + sparks each own a VBO/UBO before submit.
-      const i = _particleFlip++ & 1;
+      // Slot per stream (GLX/TLX parity) so smoke, rain + sparks each own a VBO/UBO before submit.
+      const i = stream === 2 ? 2 : additive ? 1 : 0;
       if (!_particleCap[i] || _particleCap[i] < floatCount) {
         // NEVER destroy the old VBO here: this frame's litPass may have already
         // recorded a setVertexBuffer on it. Retire; present() destroys after submit.
@@ -5410,8 +5403,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         });
         _particleLast[i] = null;
       }
-      // Slots follow call order, so a clean frame that draws only one blend
-      // group lands it on slot 0 — the key holds the batch, not just a flag.
+      // The key holds the batch, not just a flag (a slot's payload can be replaced).
       const last = _particleLast[i], add = additive ? 1 : 0;
       if (dirty !== false || !last || last.data !== data || last.add !== add || last.n !== floatCount) {
         device.queue.writeBuffer(particleVBO[i], 0, data, 0, floatCount);
