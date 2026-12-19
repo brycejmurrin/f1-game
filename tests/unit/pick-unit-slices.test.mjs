@@ -223,7 +223,8 @@ test("N4: every script node-plan runs has its runner on the matrix (the invarian
   // And the CLI wires it: a js/render/ edit spins the row hosting node-slow, which the path rule alone never did.
   const out = runJson("js/render/gfx.js");
   const why = Object.fromEntries(out.slices.map((x) => [x.slice, x.because]));
-  assert.match(why.slow || "", /node-plan runs test:node-slow/, JSON.stringify(why));
+  // The plan's reason is appended last: an exact value, not a pattern.
+  assert.equal((why.slow || "").split("; ").at(-1), "node-plan runs test:node-slow", JSON.stringify(why));
 });
 
 test("lens 11 N5: what was left unrouted still spins every slice, alone or beside a routed path", () => {
