@@ -1587,6 +1587,8 @@
     "tests/unit/save-migrate.test.mjs",
     "tests/unit/save-schema-registry.test.mjs",
     "tests/unit/save-sections-6602.test.mjs",
+    "// Safety-car restart skill: leader pace band, seeded AI restart, SC cooling/weave, unlap (#13593).",
+    "tests/unit/sc-restart-skill.test.mjs",
     "tests/unit/scale-defaults.test.mjs",
     "// The garage LIVE atlas on a LAZY_CIRCUIT stub: paintLive skips the map instead of",
     "// throwing, and ctxKey re-keys on hydration. VM, ~0.3 s.",
