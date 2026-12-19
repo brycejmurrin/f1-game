@@ -45,6 +45,10 @@ test("every measured timing key names a suite test:sweeps still runs", () => {
   assert.ok(sweeps.length > 10, "test:sweeps roster read");
   const stale = keys.filter((k) => !sweeps.includes(k));
   assert.deepEqual(stale, [], "a timing key for a suite that left test:sweeps is dead weight");
+  // #13906: an untimed suite is charged UNKNOWN_SWEEP_SEC, and 19 of them skewed the shards (1of4 423-620 s
+  // vs 3of4 362-417 s). A new suite fails here until its solo wall time joins SWEEP_TIMINGS_SEC.
+  const untimed = sweeps.filter((f) => !keys.includes(f));
+  assert.deepEqual(untimed, [], "every test:sweeps suite needs a measured SWEEP_TIMINGS_SEC entry");
 });
 
 test("the CLI prints one shard's files as JSON for --shard/--json", async () => {
