@@ -697,3 +697,17 @@ test("#13401 C8: a head that moves right after the adopt comment releases the PR
   const still = fixture("none");
   assert.equal(main(["--adopt", "--pr", "7"], still.deps), 0, "an unmoved head adopts as before");
 });
+
+// #13628: a lease written as `claude:<id>` (no session_) refused every --owner-archived form: the id check wanted
+// `session_…` and sameOwner never matched `claude:<id>`. Both spellings now name the one session.
+test("#13628: --adopt --owner-archived voids an unprefixed claude:<id> lease, named with or without session_", () => {
+  const ID = "01BEw9UKbU7ELPtMss1hYom2";
+  for (const named of [ID, `session_${ID}`, `claude:${ID}`, `cloud:session_${ID}`]) {
+    const f = fixture(`claude:${ID} until 2026-12-09T03:00Z`);
+    assert.equal(main(["--adopt", "--pr", "7", "--owner-archived", named], f.deps), 0, `${named}: ${f.out.join("\n")}`);
+    assert.equal(handoffLease(f.deps.get("pulls", 7).json.body).owner, ME);
+  }
+  const other = fixture(`claude:${ID} until 2026-12-09T03:00Z`);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner-archived", "01BEw9UFCNBCPZyGk9PrDEhK"], other.deps), 1, "another session voids nothing");
+  assert.deepEqual(other.writes, []);
+});

@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/track/scenery/build-props.js": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 78,
+    "typeofGuards": 1
+  }
+}

@@ -1,0 +1,9 @@
+# Codex reads this file (agents/openai.yaml); Claude Code ignores it. It mirrors
+# `disable-model-invocation: true` in ../SKILL.md: Codex leaves the skill out of
+# the implicit list and an explicit `$needs` still works. Parity test:
+# tests/unit/f1-dev-tools-codex.test.mjs.
+interface:
+  display_name: "Needs"
+  short_description: "List what waits for Bryce, oldest first"
+policy:
+  allow_implicit_invocation: false

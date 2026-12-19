@@ -97,6 +97,11 @@ fn paintPeelN(N: vec3<f32>, objPos: vec3<f32>, vDist: f32, amt: f32) -> vec3<f32
   let pB = cross(N, pT);
   return normalize(N + (pT * pbx + pB * pby) * (0.28 * amt * pFade));
 }
+// Array slot of a pack MAT id (#13669): FLAT 0, GLASS 3, FLAG 15 hold no layer,
+// so the arrays are 14 deep. Assets.MAT_SLOT is the table; matScale gates the rest.
+fn matTexSlot(mid: i32) -> i32 {
+  return max(mid - 1 - select(0, 1, mid > 3) - select(0, 1, mid > 15), 0);
+}
 fn matScale(mid: i32) -> f32 {
   if (mid < 0 || mid > 16) { return 0.0; }
   return MatS.s[mid / 4][mid % 4];
@@ -196,7 +201,7 @@ fn applyMaterialTexNormal(mid: i32, N_ptr: ptr<function, vec3<f32>>, vd: f32, wp
   // textureSampleLevel (explicit LOD) is legal in non-uniform control flow.
   var nrmSample = litNrm;
   if (!hoisted) {
-    nrmSample = textureSampleLevel(matNormalTex, matSamp, uv, mid, matTexLod(fwUv));
+    nrmSample = textureSampleLevel(matNormalTex, matSamp, uv, matTexSlot(mid), matTexLod(fwUv));
   }
   let dxy = (nrmSample.xy - 0.5) * 2.0;
   // Tangent frame = the world axes the tile coordinate maps to (GLX
@@ -394,7 +399,7 @@ fn applyMaterial(mid: i32, albedo_ptr: ptr<function, vec3<f32>>, rough_ptr: ptr<
   } else if (matTexUV(mid, nrm, wpos, &tuv)) {
     let scT = matScale(mid);
     let fwUvT = select(fwWpos.xz, vec2<f32>(select(fwWpos.x, fwWpos.z, an.x > an.z), fwWpos.y), matWallLike(mid)) / max(scT, 1e-4);
-    let t = textureSampleLevel(matAlbedoTex, matSamp, tuv, mid, matTexLod(fwUvT));
+    let t = textureSampleLevel(matAlbedoTex, matSamp, tuv, matTexSlot(mid), matTexLod(fwUvT));
     let k = F.params8.w * far;
     albedo = mix(albedo, albedo * t.rgb * 2.0, k);
     rough = clamp(mix(rough, t.a, k * 0.8), 0.04, 1.0);
@@ -1104,8 +1109,8 @@ fn fs_main(in : VSOut, @builtin(front_facing) ff : bool) -> @location(0) vec4<f3
   var sampAlbedo = identPack;
   var sampNormal = identPack;
   if (packOn && D.lampRange.w > 0.5) {
-    sampAlbedo = textureSample(matAlbedoTex, matSamp, uvSel, midClamp);
-    sampNormal = textureSample(matNormalTex, matSamp, uvSel, midClamp);
+    sampAlbedo = textureSample(matAlbedoTex, matSamp, uvSel, matTexSlot(midClamp));
+    sampNormal = textureSample(matNormalTex, matSamp, uvSel, matTexSlot(midClamp));
   }
   let litPack = select(sampAlbedo, identPack, isIdentMat);
   let litNrm = select(sampNormal, identPack, isIdentMat);

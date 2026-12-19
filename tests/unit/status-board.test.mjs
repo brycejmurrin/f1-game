@@ -374,33 +374,35 @@ test("--since <file> prints only rows whose state changed, plus admit; the plain
   const expected = () => {
     const m = collect(dir, { gh: offline, now: NOW }), a = admitOf(m);
     return { admit: `admit ${a.admit} (${a.rate} merges/h over 6 h, ${a.landQ} landing, ${a.activeDrafts} active drafts)`,
-      archive: archiveLine(archiveRows(m)) };
+      archive: archiveLine(archiveRows(m)), card: statusCard(m).text };
   };
 
   // Plain call: the same three lines as before the flag existed, and no snapshot written.
   board([pr(1), pr(2)]);
   const plain = run(["--dir", dir, "--out", out]);
   const e1 = expected();
-  assert.deepEqual(plain, [`${out}: 2 PRs, 0 batches, 0 merged 24h, tip unknown`, e1.admit, e1.archive]);
+  assert.deepEqual(plain, [...e1.card, `${out}: 2 PRs, 0 batches, 0 merged 24h, tip unknown`, e1.admit, e1.archive]);
   assert.equal(fs.existsSync(snap), false);
 
   // First --since: no file, every row is new; the file is written (both flag spellings parse).
   const first = run([`--dir=${dir}`, "--out", out, "--since", snap]);
-  assert.deepEqual(first, [`${out}: 3 changed rows since ${snap}, tip unknown`,
+  assert.deepEqual(first, [...e1.card, `${out}: 4 changed rows since ${snap}, tip unknown`, `+ card ${e1.card.join(" | ")}`,
     "+ #1 draft ci=running · pr 1", "+ #2 draft ci=running · pr 2", "+ session session_a working · worker a", e1.admit]);
 
   // Second snapshot: #1 went green and ready, #2 closed, #3 opened; the session did not move.
   board([pr(1, { draft: false, ci: "success" }), pr(3)]);
   const second = run(["--dir", dir, "--out", out, `--since=${snap}`]);
   const e2 = expected();
-  assert.deepEqual(second, [`${out}: 3 changed rows since ${snap}, tip unknown`,
+  assert.deepEqual(second, [...e2.card, `${out}: 3 changed rows since ${snap}, tip unknown`,
     "~ #1 draft ci=running · pr 1 -> ready ci=success · pr 1",
     "+ #3 draft ci=running · pr 3",
     "- #2 draft ci=running · pr 2",
     e2.admit,
   ]);
   // Nothing moved: only the header and admit.
-  assert.deepEqual(run(["--dir", dir, "--out", out, "--since", snap]), [`${out}: 0 changed rows since ${snap}, tip unknown`, e2.admit]);
+  const third = run(["--dir", dir, "--out", out, "--since", snap]);
+  assert.deepEqual([...third.slice(0, 3), ...third.slice(4)], [...e2.card, `${out}: 0 changed rows since ${snap}, tip unknown`, e2.admit]);
+  assert.match(third[3], /^unchanged since .+ Pacific$/);
   assert.deepEqual(changedRows(boardSnapshot({ board: [pr(9)] }), boardSnapshot({ board: [pr(9)] })), []);
   // A typo is a usage error, not a silent full board.
   assert.throws(() => main(["--sinse", snap], { gh: offline, now: NOW, log: () => {} }), (e) => e.exitCode === 2);
@@ -461,4 +463,28 @@ test("#11419 m2: 100 items with total_count 130 reads page 2; a page that fails 
     collect(dir, { gh: files, now: NOW });
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))["1"].files.length, 101, "pulls/N/files pages past 100");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #13328: the status card (TRAIN · BLOCKER · NEXT, asks, stale inputs).
+import { statusCard, CARD_STALE_MIN } from "../../tools/ci/status-board.mjs";
+test("statusCard: the train row, the blocker order and the stale inputs", () => {
+  const now = Date.parse("2026-12-17T20:00:00Z");
+  const green = { status: "completed", conclusion: "success" };
+  const quiet = statusCard({ board: [], tipRun: green, now });
+  assert.deepEqual(quiet.text, ["TRAIN no open train, 0 land PR(s) queued", "BLOCKER none", "NEXT nothing for you · asks 0"]);
+  const red = statusCard({ board: [{ number: 9, branch: "train/x", ci: "failure", land: true }, { number: 4, land: true, ci: "success" }], tipRun: { status: "completed", conclusion: "failure" }, now,
+    state: { needs: [{ what: "a" }] }, inputs: [{ name: "state.json", at: now - (CARD_STALE_MIN + 1) * 60000 }, { name: "sessions.json" }, { name: "pr-board.json", at: now }, { name: "GitHub", at: now - 9e9 }] });
+  assert.equal(red.train, "train #9 ci=failure RED, 1 land PR(s) queued");
+  assert.match(red.blocker, /^deploy tip failure/);
+  assert.equal(red.next, "1 ask(s) wait for you: /needs");
+  assert.deepEqual(red.stale, ["state.json", "sessions.json"]);
+  const trainRed = statusCard({ board: [{ number: 9, branch: "train/x", ci: "failure" }], tipRun: green, now });
+  assert.match(trainRed.blocker, /^train #9 red/);
+});
+test("renderBoard puts the card at the top and boardSnapshot carries it", () => {
+  const html = renderBoard({ state: {}, board: [], tipRun: { status: "completed", conclusion: "success" } });
+  assert.ok(html.indexOf('id="card"') > 0 && html.indexOf('id="card"') < html.indexOf("<h1>"));
+  assert.match(html, /TRAIN no open train/);
+  const snap = boardSnapshot({ board: [], card: { text: ["TRAIN a", "BLOCKER b", "NEXT c"] } });
+  assert.equal(snap.card, "TRAIN a | BLOCKER b | NEXT c");
 });

@@ -48,7 +48,8 @@ node tools/ci/retro-stats.mjs store need|add|list|pack|pull --window <w> …   #
   1. `store pull --window <w> --issue <n>` first, when an earlier retro on the window posted a pack.
   2. `store need --window <w> <session_…>...` names the sessions with no digest. Spawn readers for those only, and
      each reader saves its digest with `store add --window <w> --session <s> <pages> --created … --updated … --cost …`
-     (a misattributed session is stored UNREAD, so nobody reads it again).
+     (a misattributed session is stored UNREAD, so nobody reads it again); a page that came back inline is written to
+     `scratch/pages/` first and stored with the rest (agent `session-reader` step 3; retro #13753 R6).
   3. `store list --window <w>` prints the digests the report quotes.
   4. `store pack --window <w>` writes ONE comment body; post it on the retro issue with `gh-post.mjs --issue <n>
      --body-file <file>`, so the next lens retro on the window pulls it instead of reading again.

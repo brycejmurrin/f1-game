@@ -325,3 +325,41 @@ test("ERS reuses pitch and gain tolerances while tracking deploy pitch through m
   assert.ok(pitch[149] > pitch[120] && pitch[150] > pitch[149]);
   assert.equal(options.size, 2);
 });
+
+test("silent harvest, sustain and cue gains leave the bus and rejoin before their first live aim (#13713)", () => {
+  const { ErsLayer: E, ctx, dest, live } = layer();
+  const oscs = [...live].filter((n) => n.kind === "osc");
+  const out = (hz, hops) => { let n = oscs.find((o) => o.frequency.value === hz); for (let i = 0; i < hops; i++) n = n.connections[0]; return n; };
+  const deployG = out(720, 2), harvestG = out(380, 2), sustainG = out(440, 1), cueG = out(660, 1);
+  const lateAims = [];
+  for (const g of [deployG, harvestG, sustainG, cueG]) {
+    g.wired = g.connections.includes(dest);
+    const con = g.connect, dis = g.disconnect, set = g.gain.setTargetAtTime;
+    g.connect = (t) => { if (t === dest) g.wired = true; return con(t); };
+    g.disconnect = () => { g.wired = false; return dis(); };
+    g.gain.setTargetAtTime = (x, ...rest) => { if (x > 0 && !g.wired) lateAims.push(g); return set(x, ...rest); };
+  }
+  const frame = (dt, st) => { ctx.currentTime += dt; E.update({ t: ctx.currentTime, energy: 1, ...st }); };
+  assert.equal(deployG.wired, true, "deploy stays wired: it tracks the throttle");
+  assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "attach leaves the silent gains off the bus");
+  frame(0.02, { deploy: 0, brake: 0 });
+  assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "a coasting frame keeps them off");
+  frame(0.02, { deploy: 0, brake: 0.8 });
+  assert.equal(harvestG.wired, true, "braking plugs harvest");
+  assert.ok(E.inspect().harvest > 0);
+  frame(0.5, { deploy: 1, brake: 0 });
+  assert.equal(E.inspect().cueFired, 1);
+  assert.deepEqual([sustainG.wired, cueG.wired], [true, true], "the boost onset plugs sustain and cue");
+  frame(0.35, { deploy: 1, brake: 0 });
+  assert.equal(harvestG.wired, false, "harvest unplugs 0.8 s after it went silent");
+  frame(0.05, { deploy: 0, brake: 0 });
+  frame(1, { deploy: 0, brake: 0 });
+  assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "all three unplug once faded");
+  assert.equal(deployG.wired, true);
+  assert.deepEqual(lateAims, [], "no gain is aimed above 0 while unplugged");
+  E.idle(true);
+  E.idle(false);
+  assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [true, true, true], "wake plugs all four back (the idle contract)");
+  frame(0.02, { deploy: 0, brake: 0 });
+  assert.deepEqual([harvestG.wired, sustainG.wired, cueG.wired], [false, false, false], "…and the next frame re-unplugs the silent ones");
+});

@@ -905,6 +905,26 @@ test("a LIVE (running) session never reads the cached snapshot", async () => {
   assert.equal(h.calls[2], "https://api.openf1.org/v1/weather?session_key=8");
 });
 
+// #13719: a running session's first interval read is the last 90 s, not the whole
+// session; positions post only on a change, so their first read stays whole.
+test("#13719 a LIVE session's first interval read carries a 90 s date cursor", async () => {
+  const h = dataApiHarness([[], [], [], [], [], []]);
+  const live = liveMergeHelpers();
+  const now = Date.parse("2026-07-26T14:44:00Z");
+  const feed = live._liveFeedRequests(h.api, 8, { positionCursor: null, intervalCursor: null }, "LIVE", now);
+  await feed.position; await feed.interval; await feed.weather;
+  assert.equal(h.calls[1], "https://api.openf1.org/v1/intervals?session_key=8&date%3E=2026-07-26T14%3A42%3A30.000Z");
+  assert.equal(h.calls[0], "https://api.openf1.org/v1/position?session_key=8", "positions are change-only: whole first read");
+  // A re-entry 30 min after the last batch re-seeds the window, never replays the backlog.
+  const old = "2026-07-26T14:10:00Z";
+  const later = live._liveFeedRequests(h.api, 8, { positionCursor: old, intervalCursor: old,
+    okAt: Date.parse(old) }, "LIVE", now);
+  await later.position; await later.interval; await later.weather;
+  assert.equal(h.calls[4], "https://api.openf1.org/v1/intervals?session_key=8&date%3E=2026-07-26T14%3A42%3A30.000Z");
+  assert.equal(h.calls[3], "https://api.openf1.org/v1/position?session_key=8&date%3E=2026-07-26T14%3A10%3A00Z",
+    "positions keep their cursor: change rows since it are few and needed");
+});
+
 // #6835 (#6544 r10): without date_end the LIVE badge missed OpenF1's 30 min pre-start window.
 test("#6835 sessionStatus without date_end opens LIVE 30 min before the start", () => {
   const live = liveMergeHelpers();

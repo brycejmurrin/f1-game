@@ -1763,8 +1763,25 @@
       return _disc.depthBegin(opts, F);
     }
 
+    // #13708: warm()'s deadline-dropped jobs, one per idle `gap`, state put back at once (as compileCanvas).
+    let _lateJobs = null, _lateGen = 0;
+    function dropLate() { _lateJobs = null; _lateGen++; return _warmCompiles; }
+    function finishWarm(gap) {
+      const late = _lateJobs, gen = _lateGen, live = () => !disposed && gen === _lateGen; let n = 0;
+      _lateJobs = null; if (!late || disposed) return Promise.resolve(0);
+      for (const job of late.jobs) {
+        _warmCompiles = _warmCompiles.then(() => (gap && live() ? gap() : null)).then(() => {
+          if (!live()) throw new Error("dropped");
+          const rt = renderer.getRenderTarget(), mrt0 = renderer.getMRT();
+          setQuadMat(job.mat); renderer.setRenderTarget(job.target); renderer.setMRT(late.mrt);
+          try { return renderer.compileAsync(quad, quad.camera); } finally { renderer.setRenderTarget(rt); renderer.setMRT(mrt0); }
+        }).then(() => { n++; if (late.report && live()) late.report.late = n; }).catch(() => { /* the live draw builds it */ });
+      }
+      return _warmCompiles.then(() => n);
+    }
     async function warm(opts, frame, report = { total: 0, completed: 0, deadlineJob: null }) {
       if (disposed) return;
+      _lateJobs = null;   // a new warm re-collects every job
       // Collect enabled passes first, then compile serially with stable targets.
       const jobs = [], target = renderer.getRenderTarget(), mrt = renderer.getMRT();
       const last = { ..._last }, lastRT = _lastPresentRT, vizDest = _vizDest;
@@ -1794,7 +1811,9 @@
             if (performance.now() >= deadline) report.deadlineJob = report.completed + 1;
           }
           report.completed++;
-          if (report.deadlineJob !== null) break;
+          if (report.deadlineJob === null) continue;
+          if (report.completed < jobs.length) _lateJobs = { jobs: jobs.slice(report.completed), mrt, report };   // #13708
+          break;
         }
       } finally {
         // Disposal clears our binding. A replacement chain can own the renderer
@@ -1883,6 +1902,7 @@
       resize,
       warm,
       drawWarm,   // A-W1
+      dropLate, finishWarm,   // #13708
       warmSettled: () => _warmCompiles,   // the draw warm's canvas compiles have landed
       warmMirror,
       needsDepth, depthBegin, depthEnd,   // A-P1

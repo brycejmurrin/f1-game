@@ -313,9 +313,11 @@ test("TV graphics frame carries the race-control flag and the player's lap", () 
   const Tv = loadTv(dom.document);
   let level = 1;
   const G = { hudPrefs: { hudProfile: "broadcast" }, ranked: cars(.4), state: "race", raceT: 4,
-    player: { lap: 3 }, lapsTarget: 12, cautionLevel: () => level };
+    player: { lap: 3 }, lapsTarget: 12, cautionLevel: () => level,
+    track: { total: 5793, def: { id: "monza" } } };   // the built track has no id of its own: the circuit's is on def
   const graphics = Tv.create(G, dom.document.body);
   const yellow = graphics.tick(.25, true).frame;
+  assert.equal(yellow.track, "monza", "the frame names the circuit");
   assert.equal(yellow.flag, "yellow", "a yellow under race control reaches the overlay frame");
   assert.equal(yellow.lap, 3);
   assert.equal(yellow.laps, 12);

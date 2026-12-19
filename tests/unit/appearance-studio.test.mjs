@@ -1097,6 +1097,20 @@ test("#11332 a snapshot round trip keeps a \"4\" HUD layout as v4 and a newer on
   }
 });
 
+// The iPhone island banks (HudLayout.save writes `byIsland`) ride in the same row: a Studio
+// snapshot, profile or UNDO that rewrites the main layout must carry them, not erase them.
+test("a HUD layout snapshot keeps the per-island byIsland banks through UNDO", () => {
+  const HudLayout = { migrate: (v) => ({ standard: plain(v.standard) }), apply() {} };
+  const byIsland = { left: { standard: { helmet: { tower: { x: 9, y: 3, s: 90 } } } }, right: {} };
+  const before = { v: 4, standard: { helmet: { tower: { x: 1, y: 2, s: 80 } } }, byIsland };
+  const s = load({ hudLayout: structuredClone(before) }, true, false, undefined, { HudLayout });
+  const snap = s.studio.snapshot();
+  assert.deepEqual(plain(snap.hudLayout).byIsland, byIsland, "the snapshot carries the island banks");
+  s.values.hudLayout = { v: 4, standard: { helmet: { tower: { x: 5, y: 5, s: 100 } } }, byIsland };
+  s.studio.applySnapshot(snap);
+  assert.deepEqual(plain(s.values.hudLayout), before, "UNDO restores the main layout and keeps the island banks");
+});
+
 // #11332 F1: the HUD editor's phone preset is the other writer of hudLayout this issue covers.
 const EDITOR = fs.readFileSync(new URL("../../js/ui/hud-layout-editor.js", import.meta.url), "utf8");
 // The real module with the four globals applyPhonePreset reads; SettingsExport applies every row it is given.

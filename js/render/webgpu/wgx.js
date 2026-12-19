@@ -1213,6 +1213,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         SHADOW_SLOTS,
         mul4: _mul4,
         onBlockerFallback() { _rebuildFrameBG(); },   // async blocker refusal: rebind binding 7
+        onPipeRejected(what, e) { _pipeRejected(what, e); },
         get setVB0() { return _setVB0; },
         get setVB1() { return _setVB1; },
         get drawGeom() { return _drawGeom; },
@@ -1551,9 +1552,25 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     }
 
     //    failure leaves _fxReady false and the FX methods no-op. ──
+    // A non-gate pipeline the device refused through createRenderPipelineAsync:
+    // the rejection never reaches uncapturederror, so count it here, the way
+    // the sync call's validation error used to be counted (wgx-validate reads it).
+    function _pipeRejected(what, e) {
+      const msg = "WGX " + what + " pipeline rejected: " + ((e && e.message) || e);
+      _gpuErrors++;
+      if (!_gpuFirstMsg) _gpuFirstMsg = msg;
+      try { Log.warn("gfx", msg); } catch (_) { /* Log absent (node VM harness) */ }
+    }
+    // The FX pipelines are not boot gates: they compile through
+    // createRenderPipelineAsync where the device has it (off the main thread)
+    // and commit together on resolve; _fxReady stays false until then, and
+    // stays false on any refusal (fail closed, the FX methods no-op).
     function _buildFx() {
       if (!_Fx) return;
       try {
+        const dev = device;
+        const asyncP = typeof dev.createRenderPipelineAsync === "function";
+        const mk = (desc) => asyncP ? dev.createRenderPipelineAsync(desc) : dev.createRenderPipeline(desc);
         // Shared unit quad (BLOB_SHADOW + MARK), aPos in -0.5..0.5 (x,z).
         const quad = new Float32Array([-0.5,-0.5, 0.5,-0.5, 0.5,0.5, -0.5,-0.5, 0.5,0.5, -0.5,0.5]);
         quadFxVBO = _mkBuffer(quad, GPUBufferUsage.VERTEX);
@@ -1570,7 +1587,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const _fxMS = MSAA_COUNT > 1 ? { multisample: { count: MSAA_COUNT } } : {};
         const stampPipe = (code) => {
           const mod = device.createShaderModule({ code });
-          return device.createRenderPipeline({
+          return mk({
             layout: device.createPipelineLayout({ bindGroupLayouts: [fxQuadLayout] }),
             vertex: { module: mod, entryPoint: "vs_main", buffers: [quadVL] },
             fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: SCENE_FORMAT, blend: ALPHA_BLEND }] },
@@ -1581,12 +1598,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             ..._fxMS,
           });
         };
-        pBlob = stampPipe(_Fx.BLOB_SHADOW);
-        pMark = stampPipe(_Fx.MARK);
+        const qBlob = stampPipe(_Fx.BLOB_SHADOW);
+        const qMark = stampPipe(_Fx.MARK);
 
         // Skid: single batched draw, prebuilt world-space vertex buffer (stride 36).
         const skidMod = device.createShaderModule({ code: _Fx.SKID });
-        pSkid = device.createRenderPipeline({
+        const qSkid = mk({
           layout: "auto",
           vertex: { module: skidMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.SKID_VERTEX_BYTES,
             attributes: [
@@ -1601,14 +1618,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           ..._fxMS,
         });
         skidUBO = device.createBuffer({ size: _Fx.SKID_UNIFORM_BYTES, usage: _UCD });
-        skidFxBG = device.createBindGroup({ layout: pSkid.getBindGroupLayout(0),
-          entries: [{ binding: 0, resource: { buffer: skidUBO } }] });
 
         // Driving line: one triangle-strip over a per-circuit world-space
         // buffer (stride 28, DrivingLine.STRIDE = 7 floats). Same depth/blend
         // state as the skid trail — it sits on the road and never writes depth.
         const lineMod = device.createShaderModule({ code: _Fx.LINE });
-        pLine = device.createRenderPipeline({
+        const qLine = mk({
           layout: "auto",
           vertex: { module: lineMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.LINE_VERTEX_BYTES,
             attributes: [
@@ -1625,12 +1640,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           ..._fxMS,
         });
         lineUBO = device.createBuffer({ size: _Fx.LINE_UNIFORM_BYTES, usage: _UCD });
-        lineFxBG = device.createBindGroup({ layout: pLine.getBindGroupLayout(0),
-          entries: [{ binding: 0, resource: { buffer: lineUBO } }] });
 
         // Glow: additive camera-facing halos, rebuilt each frame (stride 36).
         const glowMod = device.createShaderModule({ code: _Fx.GLOW });
-        pGlow = device.createRenderPipeline({
+        const qGlow = mk({
           layout: "auto",
           vertex: { module: glowMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.GLOW_VERTEX_BYTES,
             attributes: [
@@ -1650,8 +1663,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           ..._fxMS,
         });
         glowUBO = device.createBuffer({ size: _Fx.GLOW_UNIFORM_BYTES, usage: _UCD });
-        glowFxBG = device.createBindGroup({ layout: pGlow.getBindGroupLayout(0),
-          entries: [{ binding: 0, resource: { buffer: glowUBO } }] });
 
         // Decal: textured atlas quad; dynamic-offset uniform ring + per-texture BG.
         fxDecalLayout = device.createBindGroupLayout({
@@ -1665,7 +1676,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         const decalMod = device.createShaderModule({ code: _Fx.DECAL });
         // Group 1 = the lit pass's frame group (g0Layout): the decal's sun-map
         // shadow and lamp-pool terms read the same FrameU and textures.
-        pDecal = device.createRenderPipeline({
+        const qDecal = mk({
           layout: device.createPipelineLayout({ bindGroupLayouts: [fxDecalLayout, g0Layout] }),
           vertex: { module: decalMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.DECAL_VERTEX_BYTES,
             attributes: [
@@ -1685,9 +1696,11 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // buffer, fs_glass OPAQUE — no blend, all four channels (alpha 1 is
         // the SSR "not car paint" tag), depth written under the lit pass's
         // less-equal. Built eagerly so wgx-validate's Dawn pass sees it; its
-        // own try, so a refusal costs the glass (fallback) and never the FX.
+        // own try (and own catch on the async path), so a refusal costs the
+        // glass (fallback) and never the FX.
+        let qGlass = null;
         try {
-          pGlass = device.createRenderPipeline({
+          qGlass = mk({
             layout: device.createPipelineLayout({ bindGroupLayouts: [fxDecalLayout] }),
             vertex: { module: decalMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.DECAL_VERTEX_BYTES,
               attributes: [
@@ -1700,8 +1713,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: "less-equal" },
             ..._fxMS,
           });
-        } catch (_) { pGlass = null; }
+          if (asyncP) qGlass = qGlass.catch((e) => { _pipeRejected("glass", e); return null; });
+        } catch (_) { qGlass = null; }
         decalUBO = device.createBuffer({ size: FX_DECAL_SLOTS * FX_STRIDE, usage: _UCD });
+        let qParticle = null, qParticleAdd = null;
         if (_Fx.PARTICLE) {
           const pMod = device.createShaderModule({ code: _Fx.PARTICLE });
           const pVert = { module: pMod, entryPoint: "vs_main", buffers: [{ arrayStride: _Fx.PARTICLE_VERTEX_BYTES,
@@ -1728,7 +1743,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // can't drag the scene-alpha SSR paint tag off its value (pDecal
           // above carries the same mask).
           const pMask = GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE;
-          pParticle = device.createRenderPipeline({
+          qParticle = mk({
             layout: pLayout,
             vertex: pVert,
             fragment: { module: pMod, entryPoint: "fs_main", targets: [{ format: SCENE_FORMAT, blend: ALPHA_BLEND, writeMask: pMask }] },
@@ -1739,7 +1754,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           // GLX drawParticles switches to ONE/ONE for sparks. The shader already
           // premultiplies when U.eyeAdd.w=1; alpha-blend + alpha=1 would REPLACE
           // the HDR scene instead of adding.
-          pParticleAdd = device.createRenderPipeline({
+          qParticleAdd = mk({
             layout: pLayout,
             vertex: pVert,
             fragment: { module: pMod, entryPoint: "fs_main", targets: [{ format: SCENE_FORMAT, blend: ADD_BLEND, writeMask: pMask }] },
@@ -1759,7 +1774,23 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             entries: [{ binding: 0, resource: { buffer: particleUBO[1] } }],
           });
         }
-        _fxReady = true;
+        const commit = (r) => {
+          if (_lost || device !== dev) return;   // the device died or was replaced while it compiled
+          [pBlob, pMark, pSkid, pLine, pGlow, pDecal, pGlass] = r;
+          if (_Fx.PARTICLE) { pParticle = r[7]; pParticleAdd = r[8]; }
+          skidFxBG = device.createBindGroup({ layout: pSkid.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: skidUBO } }] });
+          lineFxBG = device.createBindGroup({ layout: pLine.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: lineUBO } }] });
+          glowFxBG = device.createBindGroup({ layout: pGlow.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: glowUBO } }] });
+          _fxReady = true;
+        };
+        const qs = [qBlob, qMark, qSkid, qLine, qGlow, qDecal, qGlass, qParticle, qParticleAdd];
+        if (!asyncP) { commit(qs); return; }
+        Promise.all(qs).then((r) => {
+          try { commit(r); } catch (_) { _fxReady = false; }
+        }, (e) => { _fxReady = false; _pipeRejected("FX", e); });
       } catch (_) { _fxReady = false; /* FX stay no-ops; lit/sky/shadow still run */ }
     }
     // Minimal rung: leave the post chain unbuilt. pComposite stays null, so
@@ -1803,6 +1834,12 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // An SGSR variant passed its error scope after setSpatialUpscale already
       // sized the canvas without it: re-split render/present size now.
       onSpatialReady() { if (!_lost && spatialUpscale) { resize(); _syncSpatialAa(); } },
+      // The async post chain landed after the first target set was built
+      // without its aux targets: the next ensureTargets rebuilds at the same
+      // size (transactionally) with them.
+      get lost() { return _lost; },
+      onPostReady() { if (!_lost) _texW = 0; },
+      onPipeRejected(what, e) { _pipeRejected(what, e); },
     });
 
     if (!WGX_MINIMAL) {
@@ -4977,7 +5014,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // superseded load) nulls the view and the remaining writes are dropped.
     function createTextureArray(size, images, layers) {
       if (!size || !images) return null;
-      const n = layers || MAT_TEX_LAYERS;
+      const n = layers || Assets.MAT_SLOTS;
       let tex = null;
       try {
         const mips = Assets.mipCount(size);

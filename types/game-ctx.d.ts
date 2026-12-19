@@ -646,6 +646,8 @@ interface GameCtx {
   // ── Menus: selection state + the screens game.js still owns ───────────────
   driverIdx: number;
   difficulty: string;
+  /** RELATIVE HUD rival energy pip: off | coarse | exact (#13574). */
+  rivalEnergyIntel: "off" | "coarse" | "exact";
   /** AI pace mode: scripted (fixed car/driver pace) or catchup (legacy rubber band). */
   aiPace: "scripted" | "catchup";
   readonly store: StoreApi;
@@ -1001,6 +1003,7 @@ declare const CarSfx: GameModuleFactory;
 declare const VoicePack: GameModuleFactory;
 declare const Spotter: GameModuleFactory;
 declare const SteerTuning: GameModuleFactory;
+declare const AdaptiveAssists: GameModuleFactory;
 declare const LightingTunerDoor: GameModuleFactory;
 declare const TunerPanel: GameModuleFactory;
 declare const UiScale: GameModuleFactory;

@@ -318,7 +318,7 @@ test("every custom subagent declares name, description, and model", () => {
   const files = fs.readdirSync(AGENTS).filter((f) => f.endsWith(".md") && f !== "README.md");
   assert.deepEqual(files.sort(), [
     "Explore.md",
-    "ci-red-triage.md", "code-hunter.md", "deploy-research.md", "finding-verifier.md", "gardener.md",
+    "ci-red-triage.md", "code-hunter.md", "conflict-resolver.md", "deploy-research.md", "finding-verifier.md", "gardener.md",
     "physics-contract-auditor.md", "pr-reviewer.md", "prior-art-scout.md", "sentinel-pass.md", "session-reader.md", "shepherd-pass.md", "surface-reviewer.md", "track-surveyor.md", "verify-agent.md", "worker.md",
   ], "sixteen agents since 2026-12-12 (sentinel-pass and shepherd-pass: the one-shot twins of the PR sentinel and PR shepherd, skill fleet references/sentinel.md and shepherd.md); fourteen since 2026-11-25 (gardener: Bryce's Gardener role, PR #6451; session-reader: docs/notes/AGENT-ROLES-2026-11-25.md); twelve since 2026-11-24 (pr-reviewer: Bryce's decision A1 on PR #6377); eleven since 2026-11-03 (plan §4.6: bloat-auditor folded into code-hunter, agent-surface-reviewer re-specced as the cross-file surface-reviewer; Explore overrides the built-in; ci-watcher and merge-desk deleted 2026-10-26; release-auditor → deploy-research; worker 2026-10-15; code-hunter, finding-verifier, prior-art-scout 2026-10-14; ci-red-triage 2026-09-22; worktree-regression-check → verify-agent --base; doc-drift-auditor → total-audit)");
   // Model tiering (2026-09-22; table in plan §4.6, 2026-11-03): a scan-and-report agent runs on a cheaper
@@ -342,6 +342,8 @@ test("every custom subagent declares name, description, and model", () => {
     // 2026-10-15: the all-tools implementation worker runs on the session's
     // model, like track-surveyor — it writes code, so no cheaper tier.
     "worker.md": "inherit",
+    // 2026-12-18 (Retro J1, #13548): the sync worker's conflict-resolver edits a merge in its worktree on sonnet.
+    "conflict-resolver.md": "sonnet",
     // 2026-10-28: a project agent named Explore overrides Claude Code's built-in,
     // which runs on the session's model (Opus in an Opus session); this one is
     // pinned to the cheap tier (https://code.claude.com/docs/en/sub-agents).
@@ -460,7 +462,7 @@ test("readonly review agents stay --fast and never start Playwright", () => {
   // its card restates what it relies on. The two cards that edit code keep the rules.
   for (const file of fs.readdirSync(AGENTS).filter((f) => f.endsWith(".md") && f !== "README.md")) {
     const fm = frontmatter(fs.readFileSync(path.join(AGENTS, file), "utf8"));
-    const writer = file === "worker.md" || file === "track-surveyor.md";
+    const writer = file === "worker.md" || file === "track-surveyor.md" || file === "conflict-resolver.md";
     assert.equal(fm.omitClaudeMd === true, !writer, `${file}: omitClaudeMd ${writer ? "must stay off a card that edits code" : "belongs on a read-only reporter"}`);
   }
   const phys = fs.readFileSync(path.join(AGENTS, "physics-contract-auditor.md"), "utf8");
@@ -548,6 +550,8 @@ test("do not grow a parallel Cursor skills or agents tree", () => {
       "finding-verifier.md",
       "ci-red-triage.md",
       "Explore.md",
+      "plan-architect.md",
+      "test-hardener.md",
     ]);
     const extra = fs.readdirSync(cursorAgents).filter((f) => f.endsWith(".md") && !allow.has(f));
     assert.deepEqual(extra, [],

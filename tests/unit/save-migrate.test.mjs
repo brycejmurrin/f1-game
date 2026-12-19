@@ -93,6 +93,7 @@ test("each ladder rung keeps populated history, tally, results, parts and dev", 
       }
       if (v === 3) assert.equal(c.splitGrant, true, `${name}: v2->v3 sets splitGrant`);
       if (v === 4) assert.equal(c.talks, null, `${name}: v3->v4 seeds talks`);
+      if (v === 5) assert.equal(c.mediaRound, null, `${name}: v4->v5 sets mediaRound`);
     }
   }
 });

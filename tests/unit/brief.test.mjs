@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -1261,14 +1261,17 @@ const SYNC_SPEC = { kind: "SYNC", number: 9336, head: "abcdef1234", role: "sync"
 const missing = (text, subs) => subs.filter((x) => !String(text).includes(x));
 const runSync = (argv, live = { error: "no live read in this test" }) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null, readSync: () => live }); return [rc, out.join("\n")]; };
 
-test("fleet roles: every account has a `sync` role in the worker environment on sonnet, escalating to Opus only for a hand-written conflict", () => {
+test("fleet roles: every account has a `sync` role in the worker environment on sonnet, escalating to Sonnet first and Opus only after a Sonnet hand-back (Retro J2)", () => {
   const j = JSON.parse(read("tests/data/fleet-roles.json"));
   for (const [k, a] of Object.entries(j.accounts)) {
     const sync = a.roles.sync;
     assert.ok(sync, `${k}: sync role`);
     assert.equal(sync.env, "worker", `${k}: the sync worker runs where workers run, never the orchestrator's environment`);
     assert.equal(sync.model, "sonnet", `${k}: B1 addendum`);
-    assert.equal(String(sync.escalate).slice(0, 38), "opus: only for a hand-written conflict", k);
+    const esc = String(sync.escalate);
+    assert.equal(esc.slice(0, 12), "sonnet first", `${k}: a hand-back goes to a Sonnet CONTINUE PR first (#13548)`);
+    assert.ok(esc.indexOf("Sonnet CONTINUE PR") < esc.indexOf("opus"), `${k}: sonnet is named before opus`);
+    assert.deepEqual(missing(esc, ["only if that Sonnet session hands back", "never re-enters the sync queue"]), [], k);
     assert.equal(sync.id, undefined, `${k}: one id per environment: sync borrows the worker's`);
     assert.deepEqual(findEnvLiterals(JSON.stringify(sync)), [], k);
     const r = roleEnv("sync", a.roles);
@@ -1294,7 +1297,7 @@ test("render SYNC: steward line, ADOPT, STANDING and ESCALATE lines; sync-worker
   assert.equal(ADOPT_RE.exec(/`(adopts PR [^`]+)`/.exec(adopt)[1].replace("<owner>", "cloud:s1")) != null, true, "the adoption line is the shape ADOPT_RE reads");
   assert.equal(lineOf(brief, "STANDING:"), STANDING_LINE);
   assert.deepEqual(missing(STANDING_LINE, ["SYNC #<n>", "references/sync-worker.md"]), []);
-  assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["opus: only for a hand-written conflict"]), []);
+  assert.deepEqual(missing(lineOf(brief, "ESCALATE:"), ["sonnet first", "Sonnet CONTINUE PR"]), []);
   assert.deepEqual(lintBrief(brief), []);
   const roles = loadRoles();
   assert.equal(launch.split("\n")[1], `  env: sync ("${roles.worker.name}") · permission_mode auto · tags ["${SYNC_TAG}"]`);
@@ -1338,11 +1341,15 @@ test("sync message: only a needs-sync sync verdict; the first line is `SYNC #<n>
   assert.deepEqual(missing(out, ["model sonnet"]), []);
 });
 
-test("docs: the orchestrator brief names the sync role and its message; steward's sync-worker reference covers between messages", () => {
+test("docs: the orchestrator brief names the sync role and its message; fleet references/sync.md is the protocol's one home (Retro I3)", () => {
   const ob = read(".claude/skills/dispatcher/references/orchestrator-brief.md");
   assert.deepEqual(missing(ob, ["**Sync**", "`SYNC #<n>`", "brief.mjs sync"]), []);
-  assert.deepEqual(missing(read(".claude/skills/steward/references/sync-worker.md"), ["## Per PR", "## Between messages", "## Hand back"]), []);
-  assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["references/sync-worker.md"]), []);
+  const sync = read(".claude/skills/fleet/references/sync.md");
+  assert.deepEqual(missing(sync, ["## Per PR", "## Between messages", "## Hand back", "sync-step.mjs --pr <n> --all", "`conflict-resolver`"]), []);
+  const pointer = read(".claude/skills/steward/references/sync-worker.md");
+  const shape = { links: pointer.includes("(../../fleet/references/sync.md)"), copy: pointer.includes("## Per PR"), short: pointer.trim().split("\n").length <= 3 };
+  assert.deepEqual(shape, { links: true, copy: false, short: true }, "steward keeps a one-line pointer, not a second copy");
+  assert.deepEqual(missing(read(".claude/skills/steward/SKILL.md"), ["(../fleet/references/sync.md)"]), []);
 });
 
 test("#9552 m1: `brief.mjs sync <n>` re-reads needs-sync on the live head and refuses what sync-pr would refuse", () => {
@@ -2219,4 +2226,23 @@ test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it
   const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
   assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
   assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
+});
+
+// #13288 R10 (issue #13611): `dup` reports a session on the address that never ran a turn; it stays information.
+test("dup: a zero-turn session on the address prints ZERO-TURN beside the verdict", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const sessions = [
+    { id: "session_zero1", title: "ISSUE 6400 for orchestrator", tags: [], status_bucket: "completed", created_at: "2026-12-17T11:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+    { id: "session_ran01", title: "ISSUE 6400", tags: [], status_bucket: "completed", created_at: "2026-12-17T10:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+    { id: "session_zero2", title: "ISSUE 64001", tags: [], status_bucket: "completed", created_at: "2026-12-17T11:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+  ];
+  assert.deepEqual(zeroTurnLines({ kind: "ISSUE", number: 6400, sessions, now }),
+    ["ZERO-TURN session_zero1 (completed; updated_at 0 s after created_at) on ISSUE 6400: a launch that never ran a turn → relaunch (it did no work) or drop the address"]);
+  const fresh = new Date(Date.now() - 30 * 60e3).toISOString();
+  const file = path.resolve("artifacts/tmp/brief-zero-turn-sessions.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([{ id: "session_zero3", title: "TASK plan-ui", tags: [], status_bucket: "completed", created_at: fresh, updated_at: fresh }]));
+  const out = [];
+  assert.equal(main(["dup", "--task", "plan-ui", "--sessions", file], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null }), 0);
+  assert.ok(out.some((l) => l.startsWith("ZERO-TURN session_zero3 ")), out.join("\n"));
 });

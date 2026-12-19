@@ -46,6 +46,20 @@ test("ci-rerun: a run with a failed job is refused and names ci-pr-<n>; a zero-f
   assert.equal(prNumberOf(run({ pull_requests: [] })), null);
 });
 
+test("ci-rerun: a runner-setup timeout and the aggregators that restate it are infra, not failed jobs (#13780)", () => {
+  const step = (name, conclusion) => ({ name, conclusion });
+  const freeze = { name: "ci-freeze", conclusion: "cancelled", started_at: "2026-12-18T21:23:23Z", completed_at: "2026-12-18T21:26:24Z",
+    steps: [step("Set up job", "success"), step("Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "cancelled"), step("Complete job", "success")] };
+  const jobs = [freeze,
+    { name: "Structural guards", conclusion: "failure", steps: [step("Tooling halves must be green", "failure")] },
+    { name: "Structural guards (tooling A)", conclusion: "skipped", steps: [] },
+    { name: "Selected specs (verdict)", conclusion: "failure", steps: [step("One answer for the change-aware gate", "failure")] },
+    { name: "CI (draft fast tier)", conclusion: "failure", steps: [step("Aggregate job results", "failure")] }];
+  assert.equal(decide(run(), "aaaa1111", { latestRunId: 1, jobs }).ok, true);
+  const v = decide(run(), "aaaa1111", { latestRunId: 1, jobs: [...jobs, { name: "gate", conclusion: "failure", steps: [step("Run tests", "failure")] }] });
+  assert.deepEqual([v.ok, v.failed], [false, ["gate"]], "a real failed job beside it still refuses");
+});
+
 test("ci-rerun: a newer run of the same workflow on the same PR head supersedes the failed run (#6081)", () => {
   const first = run({ id: 44831538329, workflow_id: 42, run_number: 10, head_branch: "topic",
     created_at: "2026-11-20T22:45:30Z", head_repository: { id: 5 }, pull_requests: [{ number: 5296 }] });

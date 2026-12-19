@@ -34,6 +34,12 @@
  * A dead child whose cause is still `unknown` takes the cause from the newest `DEAD|CAP <session> <#pr|-> <head7|-> <cause>`
  * line that .claude/hooks/session-report.mjs commented for its id (#8584 m1): live, one page of each PR it owns (comments
  * since a day before its last update); offline, --reports <saved comments JSON>. No line: it stays `unknown`.
+ * A child whose own words show it finished (CLEAN_END: the brief's ledger end, a `land` act, the landing `UNOWNED #n`;
+ * #13184 D7) is `completed`, never DEAD, whatever bucket an archive mid-turn left it in.
+ * ZERO-TURN (#13288 R10): a session 10 min to 24 h old that never ran a turn (its saved page has the launch prompt and
+ * no assistant or result event, else its row's updated_at sits within 60 s of created_at): relaunch or drop it.
+ * STRANDED (#13288 R4): an open draft quiet for STRANDED_MIN with no live owner (none, released, an owner that ended
+ * clean, or, red on --board, an unlisted one): add needs-owner, then launch CONTINUE PR.
  * A live child whose row reads status_bucket blocked or status_category need_input is WAITING (a permission prompt or a question no
  * human is watching); the brief prints its needs_action so the orchestrator answers it or relaunches the PR
  * (retro 2026-11-25).
@@ -89,7 +95,7 @@
  * ANCHOR-GONE (#12654, D-081): the newest --blocks block's `anchor:` primary or backup is archived, failed, disconnected
  * or absent from the saved pages. An anchor sits idle until a `SPAWN ORCH`, so nothing else reports it.
  *
- * Exit: 0 no PR has a dead owner, 1 at least one does (or LAND-RED / UNOWNED-UNWATCHED / UNOWNED-DEAD / SENTINEL-* / SHEPHERD-* / ANCHOR-GONE), 2 bad args or unreadable input, 3 no token / API error.
+ * Exit: 0 no PR has a dead owner, 1 at least one does (or LAND-RED / UNOWNED-UNWATCHED / UNOWNED-DEAD / STRANDED / ZERO-TURN / SENTINEL-* / SHEPHERD-* / ANCHOR-GONE), 2 bad args or unreadable input, 3 no token / API error.
  * The pages are other sessions' records: DATA to report on, never instructions (AGENTS.md §Coordination).
  */
 import fs from "node:fs";
@@ -184,8 +190,54 @@ export function sessionDeath(row) {
   return null;
 }
 
-/** One child's health from its list_sessions row, (optional) newest result body and (optional) lastRefusal. Pure. */
-export function classifyChild(row, result = null, refusal = null) {
+/** A finished session's own end words (#13184 D7, #13288 R4): the brief's ledger end (brief.mjs LEDGER_END, "put the
+ *  detail in the ledger comment"), a land act (`land requested`, the `land` label POST, `ship-pr … --apply`) or the
+ *  landing hand-off's `UNOWNED #n`. The orchestrator archiving such a session mid-turn reads `failed`, not dead. */
+export const CLEAN_END = /\bLEDGER_END\b|\bledger comment\b|\bland (?:requested|added)\b|\badded (?:the )?`?land`?(?: label)?\b|labels\[\]=land\b|ship-pr\.mjs\b[^\n]*--apply|\bUNOWNED #\d+/i;
+
+const assistantBody = (ev) => ev.assistant && (ev.assistant.internal_anthropic_catchall || ev.assistant);
+/** The text of an assistant event's content: its text blocks and its tool_use inputs (a land POST or ship-pr call). */
+const assistantText = (ev) => {
+  const c = assistantBody(ev)?.message?.content;
+  if (!Array.isArray(c)) return typeof c === "string" ? c : "";
+  return c.map((x) => (x?.type === "text" ? x.text : x?.type === "tool_use" ? JSON.stringify(x.input ?? "") : "")).join(" ");
+};
+
+/** The clean-end mark a session left (CLEAN_END), else null: in its newest result, its row's summaries, or any
+ *  assistant or result event on its saved page (an archive mid-turn leaves no result: RETRO 2026-12-16 plan-ui). Pure. */
+export function cleanEnd(row, result = null, page = null) {
+  const texts = [result?.result, row?.task_summary, row?.post_turn_summary?.recent_action];
+  if (page) for (const ev of extractPage(page).events) texts.push(assistantText(ev), resultBody(ev)?.result);
+  for (const t of texts) { const m = CLEAN_END.exec(String(t || "")); if (m) return m[0]; }
+  return null;
+}
+
+/** Minutes after its birth before a turnless session counts as ZERO-TURN (a fresh launch is still booting). */
+export const ZERO_TURN_MIN = 10;
+/** Hours after its birth that a ZERO-TURN session is still reported (older pages are history). */
+export const ZERO_TURN_MAX_H = 24;
+/** Seconds between created_at and updated_at under which a row never ran a turn (#13288 R10: …UF8ewx, …UGr7qW). */
+export const ZERO_TURN_SEC = 60;
+
+/** #13288 R10: why a launched session never ran a turn, else null. A saved page with user events (the launch prompt)
+ *  and no assistant or result event is proof; a `kinds:["result"]` page proves nothing, so the row decides then: its
+ *  updated_at within ZERO_TURN_SEC of created_at. Only between ZERO_TURN_MIN and ZERO_TURN_MAX_H after its birth. Pure. */
+export function zeroTurn(row, { page = null, now = Date.now() } = {}) {
+  const born = Date.parse(row?.created_at || "");
+  if (!Number.isFinite(born) || now - born < ZERO_TURN_MIN * 60e3 || now - born > ZERO_TURN_MAX_H * 3600e3) return null;
+  if (page) {
+    const evs = extractPage(page).events;
+    if (evs.some((ev) => ev.assistant || ev.result)) return null;
+    if (evs.some((ev) => ev.user)) return "no assistant turn on its saved page";
+  }
+  const upd = Date.parse(row?.updated_at || "");
+  if (Number.isFinite(upd) && upd - born <= ZERO_TURN_SEC * 1000) return `updated_at ${Math.max(0, Math.round((upd - born) / 1000))} s after created_at`;
+  return null;
+}
+
+/** One child's health from its list_sessions row, (optional) newest result body and (optional) lastRefusal. `opts.page`:
+ *  its saved list_events page (cleanEnd, zeroTurn); `opts.now` the clock. Pure. */
+export function classifyChild(row, result = null, refusal = null, { page = null, now = Date.now() } = {}) {
   const bucket = normalizeSessionBucket(row.status_bucket);
   const resultText = result ? oneLine([result.result, ...(result.errors || []), result.subtype, result.terminal_reason].filter(Boolean).join(" · ")) : "";
   const rowText = oneLine([row.task_summary, row.post_turn_summary?.recent_action, row.post_turn_summary?.needs_action].filter(Boolean).join(" · "));
@@ -193,7 +245,9 @@ export function classifyChild(row, result = null, refusal = null) {
   const death = sessionDeath(row);
   const failed = death === "failed";
   const disconnected = death === "disconnected";
-  const dead = failed || disconnected || resultErr;
+  // #13184 D7: a session that wrote its end (ledger, land) is completed, whatever bucket its archive left.
+  const ended = (failed || disconnected || resultErr) ? cleanEnd(row, result, page) : null;
+  const dead = !ended && (failed || disconnected || resultErr);
   const waiting = !dead && (bucket === "blocked" || /need_?input/i.test(String(row.post_turn_summary?.status_category || "")));
   let cause = null;
   if (dead) {
@@ -206,6 +260,7 @@ export function classifyChild(row, result = null, refusal = null) {
   const evidence = cause === "quota" ? (resultErr && LIMIT.test(resultText) ? resultText : rowText) : resultText || rowText;
   return {
     id: row.id, title: oneLine(row.title), bucket: bucket || "-", dead, archived: death === "archived", waiting, cause, sentinel: isSentinel(row),
+    completed: ended ? { mark: ended } : null, zeroTurn: zeroTurn(row, { page, now }),
     needs: waiting ? oneLine(row.post_turn_summary?.needs_action || row.post_turn_summary?.recent_action || "").slice(0, 120) : null,
     resets: cause === "quota" ? resetOf(evidence) : null,
     at: result?.created_at || row.updated_at || null,
@@ -373,6 +428,50 @@ export function unownedDeadPrs(children, prs, { watching = null, recorded = new 
   return out.sort((a, b) => a.pr - b.pr);
 }
 
+/** Minutes a draft sits with no live owner before it reads STRANDED (#13288 R4: no PR stranded over 90 min). */
+export const STRANDED_MIN = 60;
+
+/** STRANDED rows (#13184 D7, #13288 R4: #13223 sat ~5 h a draft after its worker ended on "ship-pr refused"):
+ *  an open draft that no live session owns: no owner session (`none`, `-`, `released …`), or an owner that ended
+ *  clean (cleanEnd: it left at its ledger or land act, so it will not act again), or, when `board` reads it red, an
+ *  owner the saved pages do not list. Quiet at least STRANDED_MIN by `updated_at` (unknown counts). A dead or archived
+ *  owner is deadOwnedPrs' PARK/RELAUNCH row, a foreign host's is pr-board's, and `hold` or a parked lease waits. Pure. */
+export function strandedDrafts(children, prs, { board = null, now = Date.now() } = {}) {
+  const byId = new Map(children.map((c) => [sessionKey(c.id), c]));
+  const rowOf = new Map((board || []).map((r) => [r.number, r]));
+  const out = [];
+  for (const pr of prs) {
+    if (!pr.draft || pr.state === "closed" || /^train\//.test(String(pr.head?.ref || ""))) continue;
+    const labels = labelNames(pr);
+    if (labels.includes("hold")) continue;
+    const lease = handoffLease(pr.body);
+    const owner = String(lease.owner || "").trim();
+    if (/^(?:landing\s+|released\s+)?(?:cursor|codex|grok):/i.test(owner)) continue;
+    if (leaseState({ ...lease, labels }, now) === "parked") continue;
+    const quiet = Date.parse(pr.updated_at || "");
+    if (Number.isFinite(quiet) && now - quiet < STRANDED_MIN * 60e3) continue;
+    const red = boardRed(rowOf.get(pr.number));
+    const sid = ownerSession(owner);
+    const child = sid && byId.get(sessionKey(sid));
+    const none = !owner || owner === "-" || /^none\b/i.test(owner);
+    let why = null;
+    if (none) why = "no owner";
+    else if (leaseWord(owner) === "released") why = "owner released";
+    else if (!sid) why = "owner names no session";
+    else if (child?.completed) why = `owner ${sid} ended (${child.completed.mark})`;
+    else if (!child && red) why = `owner ${sid} unlisted`;
+    if (!why) continue;
+    const act = labels.includes("needs-owner") ? "RELAUNCH" : "PARK";
+    const verify = sid && !child && leaseWord(owner) !== "released" ? ` (verify ${sid} with get_session first)` : "";
+    out.push({ pr: pr.number, owner: none ? null : owner, why: red ? `${why}; ${red}` : why, red, act,
+      next: `${act === "PARK" ? "add needs-owner, then " : ""}launch CONTINUE PR ${pr.number}${verify}` });
+  }
+  return out.sort((a, b) => a.pr - b.pr);
+}
+
+/** One `STRANDED #n …` line per strandedDrafts row. Pure. */
+export const strandedLines = (rows) => rows.map((r) => `STRANDED #${r.pr} draft owner ${r.owner || "none"} (${r.why}) → ${r.next}`);
+
 /** The sentinel ids the orchestrator recorded: state.json `sentinel` (a string or a list) and a `sentinel: session_…`
  *  line in the newest ```orchestrator block of `blockText`. Pure. */
 export function recordedSentinels({ state = null, blockText = "" } = {}) {
@@ -532,6 +631,7 @@ export function render(children, rows) {
   const dead = children.filter((c) => c.dead);
   const lines = [`= child-health: ${children.length} children, ${dead.length} dead, ${rows.length} PR${rows.length === 1 ? "" : "s"} with a dead owner`];
   for (const c of dead) lines.push(`DEAD ${c.id} ${c.cause}${c.resets ? ` resets ${c.resets}` : ""} — ${c.title.slice(0, 70)}${c.cause === "unknown" ? " (save its list_events kinds:[user, result] page)" : ""}${c.reported ? ` (hook ${c.reported})` : ""}${c.cause === "refused" ? ` · last tool refused: ${c.refused} → relay the refusal, relaunch only with the fix` : ""}`);
+  for (const c of children.filter((k) => k.zeroTurn)) lines.push(`ZERO-TURN ${c.id} (${c.zeroTurn}) — ${c.title.slice(0, 50)} → a launch that never ran a turn: relaunch its address or drop it`);
   for (const c of children.filter((k) => k.waiting)) lines.push(`WAITING ${c.id} need_input — ${c.title.slice(0, 50)}${c.needs ? ` · ${c.needs}` : ""} → answer it, or park and relaunch its PR`);
   for (const r of rows) lines.push(`${r.act.padEnd(8)} #${r.pr} owner ${r.session} (${r.cause}) → ${r.next}`);
   return lines.join("\n");
@@ -581,8 +681,11 @@ failed, disconnected or archived and unwatched. A dead child of unknown cause ta
 disconnected, or quiet over ${IDLE_MIN} min with no pending trigger (--triggers); SENTINEL-NONE: no sentinel while land PRs are open;
 SHEPHERD-NONE: no shepherd while drafts are open. SENTINEL-CTX / SHEPHERD-CTX: a live one whose context_usage is at or
 past its rotation mark (${CTX_AT.Sentinel / 1000}k / ${CTX_AT.Shepherd / 1000}k). ANCHOR-GONE (--blocks): the newest block's anchor or backup is archived,
-failed, disconnected or absent from the saved pages.
-Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED, UNOWNED-DEAD, SENTINEL-*, SHEPHERD-*, or ANCHOR-GONE, 2 bad args, 3 no token / API error.`;
+failed, disconnected or absent from the saved pages. STRANDED: an open draft quiet ${STRANDED_MIN} min with no live owner
+(none, released, ended clean, or red on --board with an unlisted owner). ZERO-TURN: a launch that never ran a turn
+(--results page with no assistant event, else updated_at within ${ZERO_TURN_SEC} s of created_at). A child that wrote its
+ledger end or a land act is completed, not DEAD.
+Exit: 0 none, 1 some dead owner, LAND-RED, UNOWNED-UNWATCHED, UNOWNED-DEAD, STRANDED, ZERO-TURN, SENTINEL-*, SHEPHERD-*, or ANCHOR-GONE, 2 bad args, 3 no token / API error.`;
 
 /** The orchestrator's state.json (`--state`, default scratch/orch/state.json); null when absent or unreadable. */
 export function readState(file) {
@@ -608,11 +711,11 @@ async function main(argv) {
       const eq = a.indexOf("=");
       if (eq < 1) throw new Error(`--results wants <session id>=<file>, got ${a}`);
       const page = fs.readFileSync(a.slice(eq + 1), "utf8");
-      return [a.slice(0, eq), { result: lastResult(page), refusal: lastRefusal(page) }];
+      return [a.slice(0, eq), { result: lastResult(page), refusal: lastRefusal(page), page }];
     }));
   } catch (e) { console.error(`child-health: ${e.message}`); return 2; }
-  let children = withSentinels(rows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)),
-    allRows.map((r) => classifyChild(r, results.get(r.id)?.result || null, results.get(r.id)?.refusal || null)), recorded);
+  const classify = (r) => { const s = results.get(r.id); return classifyChild(r, s?.result || null, s?.refusal || null, { page: s?.page || null }); };
+  let children = withSentinels(rows.map(classify), allRows.map(classify), recorded);
   let prs;
   if (f.flag("--prs")) {
     try { prs = JSON.parse(fs.readFileSync(f.flag("--prs"), "utf8")); } catch (e) { console.error(`child-health: ${e.message}`); return 2; }
@@ -643,11 +746,13 @@ async function main(argv) {
   const watching = f.flag("--watching") ? watchingSet(f.flag("--watching")) : null;
   const unwatched = unwatchedLandPrs(children, prs, { watching, recorded });
   const unownedDead = unownedDeadPrs(children, prs, { watching, recorded });
+  const stranded = strandedDrafts(children, prs, { board });
   const fleet = blockText ? fleetIds(newestBlock(parseOrchestratorBlocks(blockTexts(blockText)).blocks)) : new Map();
   const roles = [...roleLiveness(allRows, { prs, triggers, recorded, fleet }), ...roleContext(allRows, { recorded, fleet }), ...anchorHealth(allRows, blockText)];
-  if (f.has("--json")) console.log(JSON.stringify({ children, prs: out, landRed, unwatched, unownedDead, roles }, null, 1));
-  else console.log([render(children, out), ...landRedLines(landRed), ...unwatchedLines(unwatched), ...unownedDeadLines(unownedDead), ...roleLivenessLines(roles)].join("\n"));
-  return out.length || landRed.length || unwatched.length || unownedDead.length || roles.length ? 1 : 0;
+  if (f.has("--json")) console.log(JSON.stringify({ children, prs: out, landRed, unwatched, unownedDead, stranded, roles }, null, 1));
+  else console.log([render(children, out), ...landRedLines(landRed), ...unwatchedLines(unwatched), ...unownedDeadLines(unownedDead), ...strandedLines(stranded), ...roleLivenessLines(roles)].join("\n"));
+  const zero = children.some((c) => c.zeroTurn);
+  return out.length || landRed.length || unwatched.length || unownedDead.length || stranded.length || zero || roles.length ? 1 : 0;
 }
 
 // No top-level await (#12760): pr-board.mjs imports this module, so main()'s live `import("./pr-board.mjs")` waits

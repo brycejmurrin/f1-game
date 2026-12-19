@@ -30,7 +30,7 @@ function harness({ warmMs, stageEvery, shownAt = Infinity, driveMs = 3000 }) {
     gfx: { warming: () => t < warmMs, warmQueued: () => false, warmStage: () => "compile:" + Math.floor(Math.min(t, warmMs) / stageEvery) },
     RaceEntryProfile: { progressN: () => 0, spanAsync: (_n, fn) => fn() },
     setupCam: { driveOutLeft: () => (c._studio && !c._studio.cardUp ? Math.max(0, driveMs - (t - c._studio.at)) : 0) },
-    menuSlice: async () => { t += 100; if (c._studio && c._studio.cardUp && t >= shownAt) { c._studio.cardUp = false; c._studio.at = t; c._studio.prepMs = t; } },
+    menuSlice: async (ms) => { assert.equal(ms, 4, "intro polls yield 4 ms, not the 32 ms menu default (#13701)"); t += 100; if (c._studio && c._studio.cardUp && t >= shownAt) { c._studio.cardUp = false; c._studio.at = t; c._studio.prepMs = t; } },
   };
   vm.createContext(c);
   vm.runInContext(consts + "\n" + optional("prepStall") + body("awaitIntroWarm") + body("studioDone") +

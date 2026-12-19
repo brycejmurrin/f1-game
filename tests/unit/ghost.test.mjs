@@ -409,13 +409,15 @@ test("circuit browsing checks the ghost store byte budget once per loaded store"
   class CountingEncoder extends TextEncoder {
     encode(value) { checks++; return super.encode(value); }
   }
-  const h = createHarness({ TextEncoder: CountingEncoder });
+  // One stored entry: each budget check encodes it once (empty punctuation needs no encoder).
+  const one = (time) => JSON.stringify({ imola: { time, t: [0, 1, 2, 3, 4, 5, 6, 7], s: [0, 1, 2, 3, 4, 5, 6, 7], x: [0, 0, 0, 0, 0, 0, 0, 0] } });
+  const h = createHarness({ TextEncoder: CountingEncoder, disk: { "apex26.ghost.v1": one(80) } });
   for (const circuit of ["spa", "monza", "silverstone"]) {
     h.Ghost.setTrack(circuit);
     h.flushMicrotasks();
   }
   assert.equal(checks, 1);
-  h.store.setItem("apex26.ghost.v1", "{}");
+  h.store.setItem("apex26.ghost.v1", one(79));
   h.GameStore.store.onForeignWrite({ key: "apex26.ghost.v1" });
   h.Ghost.setTrack("spa");
   h.flushMicrotasks();
@@ -449,6 +451,39 @@ test("loading an inherited over-budget store trims it before other saves compete
     assert.ok(Buffer.byteLength(raw, "utf8") <= 512 * 1024);
     assert.ok(JSON.parse(raw)["v2:track-0:setup-0"], "the active rival survives local and foreign budget repair");
   }
+});
+
+// #13695 R1: the budget repair sized the whole store with JSON.stringify up to
+// three times plus once per thinning pass. Per-entry sizes are cached, so one
+// over-budget repair encodes each entry about once, and the result is unchanged.
+test("an over-budget repair encodes each stored entry about once (#13695)", () => {
+  let encoded = 0;
+  class ByteCountingEncoder extends TextEncoder {
+    encode(value) { const out = super.encode(value); encoded += out.byteLength; return out; }
+  }
+  const inherited = {};
+  for (let n = 0; n < 100; n++) {
+    inherited["v2:track-" + n + ":setup-" + n] = {
+      time: 100 + n,
+      t: Array.from({ length: 500 }, (_, i) => i * 0.1),
+      s: Array.from({ length: 500 }, (_, i) => i * 10),
+      x: Array(500).fill(n),
+      _used: n,
+    };
+  }
+  const json = JSON.stringify(inherited);
+  assert.ok(Buffer.byteLength(json) > 512 * 1024, "the fixture starts over budget");
+  const key = "apex26.ghost.v1";
+  const { Ghost, store, flushMicrotasks } = createHarness({ TextEncoder: ByteCountingEncoder, disk: { [key]: json } });
+  Ghost.setTrack("track-99", "setup-99");
+  encoded = 0;
+  flushMicrotasks();
+  const raw = store.getItem(key);
+  assert.ok(Buffer.byteLength(raw) <= 512 * 1024, "the repaired blob fits the budget");
+  const saved = JSON.parse(raw);
+  assert.ok(saved["v2:track-99:setup-99"], "the most recently used entry survives");
+  assert.equal(saved["v2:track-0:setup-0"], undefined, "the least recently used entry is evicted");
+  assert.ok(encoded < 1.2 * Buffer.byteLength(json), `encoded ${encoded} bytes for a ${Buffer.byteLength(json)}-byte store; a full-store stringify per step would be >= 2x`);
 });
 
 test("one oversized valid trace is thinned to fit instead of evicting its own personal best", () => {
