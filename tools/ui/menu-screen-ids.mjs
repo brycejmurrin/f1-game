@@ -1,0 +1,23 @@
+// menu-screen-ids.mjs — the menu-screens.mjs screen-id enum, with no playwright import.
+// @doc `SCREEN_IDS` + `listScreenIds` (library): the catalog ids for MCP schemas (#13910).
+// @skill survey-ui-matrix
+// menu-screens.mjs builds VIEWPORTS from playwright device descriptors (~290 ms to load);
+// a schema that only needs the id enum imports this file instead. menu-screens.mjs
+// throws at import when its SCREENS ids drift from this list, so a screen added
+// there without a row here fails every reader at once.
+export const SCREEN_IDS = Object.freeze([
+  "photostudio", "photostudiocircuit", "title", "select", "garage", "season-setup", "career", "datahub",
+  "trackdesigner", "howtoplay", "settings", "settingscontrols", "settingsdriving", "settingsdisplay",
+  "settingsgraphics", "settingsvisual", "settingsprogress", "settingscredits", "settingsfiles",
+  "settingspractice", "settingsstrategy", "settingsreview", "settingsappearance", "settingsa11y", "vsfriend",
+  "teampicker", "racesettings", "duelpicker", "results", "pause", "hud", "hudpause", "trackdetail", "quali",
+  "standings", "customize", "advanced", "audioset", "spotify", "loading", "careerguide", "bench",
+  "careerhub", "careerhistory", "careeroffers", "garagelivery", "garageteam", "datatelemetry",
+  "dataschedule", "lightingtuner", "cameratuner", "flybyeditor", "lightingtunerfly", "photocontrols",
+  "datastandings", "dataresults", "datalive", "dataexport", "resultsseason", "hudtouch", "hudbuttons",
+  "garagewheels", "hudmanual",
+]);
+
+export function listScreenIds() {
+  return [...SCREEN_IDS];
+}
