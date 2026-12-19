@@ -89,3 +89,37 @@ test("a cached pin, or APEX_MCP_NPX_TIMEOUT_S=0, execs the server with no warm-u
     assert.deepEqual(calls(fx), [`--yes --prefer-offline ${PKG} --flag`]);
   }
 });
+
+// #13910: npx costs ~550-650 ms to resolve a pin already on disk, so a cached dir whose package.json carries the
+// pinned version is exec'd with node directly. A version mismatch, or a cached dir with no usable bin, still runs npx.
+function cachePkg(fx, { version, bin = { "fake-mcp": "./cli.js" } }) {
+  const dir = path.join(fx.cache, "_npx", "abc", "node_modules", "@scope", "fake-mcp");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@scope/fake-mcp", version, bin }, null, 2));
+  fs.writeFileSync(path.join(dir, "cli.js"),
+    `console.log("NODE " + process.argv.slice(2).join(" ")); process.stdin.resume(); process.stdin.on("end", () => process.exit(0));\n`);
+}
+
+test("a cached pin with the pinned version execs its bin with node, never npx", async () => {
+  for (const bin of [{ "fake-mcp": "./cli.js" }, "cli.js", { other: "./x.js", "fake-mcp": "cli.js" }]) {
+    const fx = setup();
+    cachePkg(fx, { version: "1.2.3", bin });
+    const run = launch(fx);
+    run.child.stdin.end();
+    assert.equal(await run.exited, 0, run.out.stderr);
+    assert.equal(run.out.stdout, "NODE --flag\n", JSON.stringify(bin));
+    assert.deepEqual(calls(fx), [], "npx must not run on a warm hit");
+  }
+});
+
+test("a cached dir at another version, or with no bin npx would pick, falls back to npx", async () => {
+  for (const opts of [{ version: "1.2.2" }, { version: "1.2.3", bin: { a: "./cli.js", b: "./cli.js" } }]) {
+    const fx = setup();
+    cachePkg(fx, opts);
+    const run = launch(fx);
+    run.child.stdin.end();
+    assert.equal(await run.exited, 0);
+    assert.equal(run.out.stdout, "SERVER\n", JSON.stringify(opts));
+    assert.deepEqual(calls(fx), [`--yes --prefer-offline ${PKG} --flag`]);
+  }
+});

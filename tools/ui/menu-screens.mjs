@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { pickCircuit } from "./circuit-axis.mjs";
 import { menuDoor } from "./menu-readiness.mjs";
 import { brycePhone, seedStoreInPage } from "../lib/bryce-phone.mjs";
+import { SCREEN_IDS, listScreenIds } from "./menu-screen-ids.mjs";
 const comparisonPhone = brycePhone({ window: "w844", profile: false });
 const ins = (w) => ({ t: w.insets.top, r: w.insets.right, b: w.insets.bottom, l: w.insets.left });
 
@@ -744,9 +745,16 @@ export const OVERLAY_IDS = [
   "trophy-cabinet",
 ];
 
-export function listScreenIds() {
-  return SCREENS.map((s) => s.id);
+// The id enum lives in menu-screen-ids.mjs so an MCP schema reads it without
+// loading playwright (#13910). A screen added above needs its id there too.
+{
+  const ids = SCREENS.map((s) => s.id);
+  if (ids.join() !== SCREEN_IDS.join()) {
+    const add = ids.filter((id) => !SCREEN_IDS.includes(id)), drop = SCREEN_IDS.filter((id) => !ids.includes(id));
+    throw new Error(`menu-screens: SCREENS ids drifted from tools/ui/menu-screen-ids.mjs (add ${add.join(",") || "-"}; drop ${drop.join(",") || "-"}; else order)`);
+  }
 }
+export { listScreenIds };
 
 export function getScreen(id) {
   return SCREENS.find((s) => s.id === id) || null;
