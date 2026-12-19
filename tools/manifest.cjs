@@ -314,8 +314,7 @@ const FULL = [
   "js/race/setup-trial-session.js", // fresh solo trial sessions through normal race entry
   "js/garage/setup-presets.js",
   "js/garage/setup-experiments.js", // reversible tune experiments and aero bench
-  "js/garage/livery-design-editor.js",
-  "js/garage/setup-sheet.js",
+  // js/garage/livery-design-editor.js and js/garage/setup-sheet.js: LAZY_GARAGE_SETUP (#13680)
   "js/career/career-ui-boot.js", // CareerUI stub; #career body is LAZY_CAREER_UI
   "js/career/season-ui.js",
   "js/ui/flags.js",
@@ -702,8 +701,6 @@ const HARD_EDGES = [
   ["js/car/car-materials.js", "js/car/car3d.js"],
   ["js/car/car-geometry.js", "js/car/car-body-geom.js"],
   ["js/car/car-body-geom.js", "js/car/car3d.js"],
-  ["js/car/livery-design.js", "js/garage/livery-design-editor.js"],
-  ["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"],
   ["js/car/livery-design.js", "js/car/liverytex.js"],
   ["js/car/livery-graphics.js", "js/car/liverytex.js"],
   ["js/input/bindings.js", "js/input/input.js"],
@@ -892,7 +889,6 @@ const HARD_EDGES = [
   ["js/career/season-ui.js", "js/game.js"],      // game.js calls SeasonUI.create(G) at eval
   ["js/career/career-planning.js", "js/career/career.js"], // save protection runs during Career evaluation
   ["js/career/career-market.js", "js/career/career.js"], // Career builds its market (CareerMarket.create) at eval
-  ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], // creates the tune experiment controller at evaluation
   ["js/car/parts.js", "js/career/career.js"],     // Career.start seeds owned/fitted from Parts (call time, keep ordered)
   ["js/data/driver-ratings.js", "js/game.js"],   // makeCars reads DriverRatings for every car's skill
   ["js/career/career.js", "js/race/quali-model.js"],    // quali reads Career.rnd/devFor for its spread
@@ -1574,6 +1570,17 @@ const LAZY_SAVES_DATA = [
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];
 
+// GARAGE SETUP sheet (#13680, ~95 KB): SetupUI (#carsetup) and the livery design editor. game.js creates
+// SetupUI on first need behind forwarding stubs; LazyBundles.ensureGarageSetup loads it with the garage
+// tables (idle, garage door, SETTINGS, RACE!) and the agent surface, and openGarage awaits it when cold.
+// Their FULL eval-time deps (livery-design.js, setup-experiments.js) are evaluated before any lazy file.
+// setup-trials.js stays FULL: driving-coach.js and setup-experiments.js read SetupTrials during a run.
+const LAZY_GARAGE_SETUP = [
+  "js/garage/livery-design-editor.js", // GarageLiveryDesignEditor: reads LiveryDesign at eval
+  "js/garage/setup-sheet.js",          // SetupUI: the sheet reads the editor's attrIf/propIf at create
+];
+const LAZY_GARAGE_SETUP_EDGES = [["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"]];
+
 // RESULTS / TT / STANDINGS / CHAMPION DOM builders + the share-card stack (~92 KB). endRace and the
 // pause STANDINGS door call GameResults on game.js; startRace awaits
 // ensureResultsSheet so buildResults stays synchronous at the flag. The SHARE
@@ -2206,6 +2213,7 @@ const GROUP_TIERS = {
   LAZY_CAREER: { tier: "career", where: "page" },
   LAZY_UI_PRESETS: { tier: "menu", where: "page" },
   LAZY_SAVES_DATA: { tier: "menu", where: "page" },
+  LAZY_GARAGE_SETUP: { tier: "garage", where: "page" },
   LAZY_RESULTS_SHEET: { tier: "race", where: "page" },
   LAZY_GFX_HI: { tier: "home", where: "page" },
   LAZY_PACK_DECODE: { tier: "home", where: "page" },
@@ -2369,8 +2377,6 @@ const FULL_TIERS = {
     "js/race/setup-trial-session.js": "race",
     "js/garage/setup-presets.js": "garage",
     "js/garage/setup-experiments.js": "garage",
-    "js/garage/livery-design-editor.js": "garage",
-    "js/garage/setup-sheet.js": "garage",
     "js/career/career-ui-boot.js": "career",
     "js/career/season-ui.js": "menu",
     "js/ui/flags.js": "menu",
@@ -2530,6 +2536,7 @@ module.exports = {
   LAZY_XR, LAZY_XR_EDGES, LAZY_CAM_EDITOR, LAZY_CAM_EDITOR_EDGES,
   LAZY_CAREER_UI, LAZY_CAREER_UI_EDGES, LAZY_CAREER, LAZY_CAREER_EDGES,
   LAZY_UI_PRESETS, LAZY_UI_PRESETS_EDGES, LAZY_SAVES_DATA, LAZY_SAVES_DATA_EDGES,
+  LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES,
   LAZY_RESULTS_SHEET, LAZY_RESULTS_SHEET_EDGES,
   LAZY_GFX_HI, LAZY_GFX_HI_EDGES,
   LAZY_PACK_DECODE, LAZY_PACK_DECODE_EDGES,

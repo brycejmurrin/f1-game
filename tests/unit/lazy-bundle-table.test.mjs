@@ -64,7 +64,7 @@ test("every manifest LAZY_* group is on the BUNDLES table or the shrink-only han
   assert.deepEqual([...claimed, ...HAND_WRITTEN].sort(), groups, "each group claimed exactly once, none stale");
   assert.ok(HAND_WRITTEN.length <= HAND_WRITTEN_MAX, "HAND_WRITTEN only shrinks");
   assert.deepEqual(Object.keys(lb.BUNDLES).sort(), [
-    "agent", "audio", "career", "data", "debrisPools", "decalCache", "net", "packDecode", "perf", "raceSession", "realRace", "trackBuild",
+    "agent", "audio", "career", "data", "debrisPools", "decalCache", "garageSetup", "net", "packDecode", "perf", "raceSession", "realRace", "trackBuild",
   ], "#7492 P7, packDecode, decalCache, debris, plus the six hand rows (#6482 row 7)");
   assert.deepEqual(Object.keys(lb.BUNDLES).filter((id) => !lb.BUNDLES[id].log).sort(),
     ["agent", "audio", "net", "perf", "raceSession", "trackBuild"], "hand rows carry loaded/ready only");
@@ -134,4 +134,28 @@ test("need(): a door that rejects or throws reads false", async () => {
   w.ctx.Tracks.LIST = [{ id: "monza" }];
   w.ctx.Tracks.circuitPayloadResident = () => false;   // load "succeeds" but the payload never lands: ensureCircuit rejects
   assert.equal(await w.lb.need(["circuit"], { circuit: 0 }), false);
+});
+
+// #13680: the GARAGE SETUP door. setup-sheet.js and livery-design-editor.js left FULL; openGarage awaits this on a cold tap.
+test("ensureGarageSetup: the roster files in edge order, true once SetupUI is real, a miss retried, warmed by ensureGarageData", async () => {
+  const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
+  for (const f of manifest.LAZY_GARAGE_SETUP) assert.ok(!manifest.FULL.includes(f), `${f} left FULL`);
+  assert.ok(manifest.FULL.includes("js/garage/setup-trials.js"), "driving-coach and setup-experiments read SetupTrials");
+  const seen = [];
+  const w = world({ roster, load: async (c, files, _e, o) => {
+    seen.push([...files]);
+    if (seen.length === 1) return false;
+    c.GarageLiveryDesignEditor = {}; c.SetupUI = { create() { return {}; } };
+    for (const f of files) o.loaded.add(f);
+    return true;
+  } });
+  assert.equal(await w.lb.ensureGarageSetup(), false);
+  assert.ok(w.warns.some((m) => /garage setup sheet did not load/.test(m)));
+  assert.equal(await w.lb.need(["garageSetup"]), true);
+  assert.equal(await w.lb.ensureGarageSetup(), true, "memoised");
+  assert.deepEqual(seen[1], [...manifest.LAZY_GARAGE_SETUP]);
+  assert.equal(seen.length, 2);
+  const cold = world({ roster, load: async (_c, files) => { seen.push([...files]); return false; } });
+  await cold.lb.ensureGarageData();
+  assert.equal(seen.length, 3, "the garage-tables door asks for the sheet too");
 });

@@ -3524,12 +3524,16 @@ const hud = GameHud.create(G, garageBuild);
 const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
-// CAR SETUP panel UI (js/garage/setup-sheet.js).
+// CAR SETUP panel UI (js/garage/setup-sheet.js, LAZY_GARAGE_SETUP #13680): created on first need, so these
+// five stubs forward. Before the bundle lands no sheet is on screen: a refresh is a no-op, lookRowSpecs is [].
 // Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
-const { buildSetup, openSetup, lookRowSpecs, setModelPaint, openPaint } = SetupUI.create(G, customLiv, {
+const setupSheet = ((ui = null) => () => ui || (typeof SetupUI === "undefined" ? null : (ui = SetupUI.create(G, customLiv, {
   modelChanged(id) { garageBuild.model = id; setupCam.spMeshBust(); },
   teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open, dirty) => setTeamPicker(open, dirty),
-  openCustomize: () => customTeam.openCustomize() });
+  openCustomize: () => customTeam.openCustomize() }))))();
+const buildSetup = (...a) => setupSheet()?.buildSetup(...a), openSetup = (...a) => setupSheet()?.openSetup(...a);
+const lookRowSpecs = () => setupSheet()?.lookRowSpecs() || [], openPaint = () => setupSheet()?.openPaint();
+const setModelPaint = (...a) => setupSheet()?.setModelPaint(...a) ?? false;
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
 const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
@@ -9247,6 +9251,8 @@ let garageReturn = "select";
 // return path can never be left stale — including js/career/career-ui.js, via G.openGarage.
 function openGarage(from) {
   loadingScreen.stop(); garagePre.markOpen(from); ensureGarageData(); if (Career.inCareer()) ensureCareerBody();   // stale busy/prep plate (and the arrival's Blender tables) (z 36) must not cover #carsetup
+  // A cold first tap (before idle warmed LAZY_GARAGE_SETUP, #13680) waits for the sheet, then opens as normal.
+  if (!setupSheet()) { lazyBundles.ensureGarageSetup().then((ok) => { if (ok) openGarage(from); }); return; }
   _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
