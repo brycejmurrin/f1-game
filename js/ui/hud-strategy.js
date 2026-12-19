@@ -137,7 +137,7 @@ const HudStrategy = (function () {
     const strip = doc.createElement("div");
     strip.setAttribute("data-k", "reply");
     strip.setAttribute("role", "group");
-    strip.setAttribute("aria-label", "Radio reply");
+    strip.setAttribute("aria-label", I18n.t("hud.strategy.reply", null, "Radio reply"));
     strip.hidden = true;
     for (const [act, label, aria] of REPLIES) {
       const btn = doc.createElement("button");

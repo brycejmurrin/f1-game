@@ -645,7 +645,8 @@ test("STRATEGY + PitDelta: signed deltas ahead/behind, updated at most once per 
   assert.equal(val("ocd"), P.fmt(oc.s) + " · 3 L NOR");
   assert.equal(row("ucd").hidden, false);
   assert.equal(row("ocd").hidden, false);
-  assert.match(root.attrs["aria-label"], /undercut .*VER, overcut .*NOR/);
+  const lbl = root.attrs["aria-label"];
+  assert.equal(lbl.slice(lbl.lastIndexOf(", undercut ")), ", undercut " + val("ucd") + ", overcut " + val("ocd"));
   const before = val("ucd");
   a.prog = 1100;   // 2 s up the road now
   for (let i = 0; i < 10; i++) S.tick(G, p);
