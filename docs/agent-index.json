@@ -4990,6 +4990,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/pit-delta.js",
+      "global": "PitDelta",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/pit-geom.js",
       "global": "PitGeom",
       "roster": "LAZY_RACE_SESSION"

@@ -458,3 +458,254 @@ test("STRATEGY hidden by HUD ELEMENTS, or no tyre wear: the panel stays hidden a
   tick();
   assert.equal(strat.hidden, true, "no wear, no strategy");
 });
+
+// ---------------------------------------------------------------------------
+// #13582 PIT-WALL DELTA — js/race/pit-delta.js (pure) and its STRATEGY panel strip.
+const PD_SRC = fs.readFileSync(path.join(ROOT, "js/race/pit-delta.js"), "utf8");
+const confirmed = [];
+function loadPD() {
+  const ctx = { console, RaceEngineer: { confirm: (G, act, o) => { confirmed.push(o.refused ? [act, "refused"] : [act, o.who, o.laps]); return true; } } };
+  vm.createContext(ctx);
+  vm.runInContext(PD_SRC, ctx, { filename: absSrc("js/race/pit-delta.js") });
+  return vm.runInContext("PitDelta", ctx);
+}
+const P = loadPD();
+const W = P.PACE_PER_WEAR_S;
+
+test("undercut vs the car ahead: positive when fresh tyres beat the gap, negative when not", () => {
+  const base = { hasRival: true, stopLeft: true, gapS: 1.0, lossS: 21, rivalWear: 0.6, rivalLapsLeft: 2.2 };
+  const up = P.undercutDelta(base);
+  assert.equal(up.laps, 2);
+  assert.equal(up.s, Math.round((0.6 * W * 2 - 1.0) * 10) / 10);
+  assert.ok(up.s > 0, "worn rival, small gap: the undercut works");
+  const down = P.undercutDelta({ ...base, gapS: 8, rivalWear: 0.2, rivalLapsLeft: 1 });
+  assert.ok(down.s < 0, "fresh rival, big gap: it does not");
+  assert.equal(P.undercutDelta({ ...base, rivalLapsLeft: 40 }).laps, P.MAX_LAPS, "looks at most MAX_LAPS ahead");
+  assert.equal(P.undercutDelta({ ...base, rivalLapsLeft: NaN }).laps, 1, "unknown laps left: one lap");
+});
+
+test("undercut is null outside the fight", () => {
+  const base = { hasRival: true, stopLeft: true, gapS: 1.0, lossS: 21, rivalWear: 0.6 };
+  assert.equal(P.undercutDelta({ ...base, hasRival: false }), null);
+  assert.equal(P.undercutDelta({ ...base, rivalInPit: true }), null);
+  assert.equal(P.undercutDelta({ ...base, rivalLapped: true }), null);
+  assert.equal(P.undercutDelta({ ...base, stopLeft: false }), null, "never invents a stop");
+  assert.equal(P.undercutDelta({ ...base, gapS: 22 }), null, "outside one pit loss");
+  assert.equal(P.undercutDelta({ ...base, gapS: 0 }), null);
+  assert.equal(P.undercutDelta(null), null);
+});
+
+test("overcut vs the car behind: positive holds the place, negative loses it", () => {
+  const base = { hasBehind: true, stopLeft: true, gapS: 2.0, lossS: 21, myWear: 0.2, myLapsLeft: 5 };
+  const hold = P.overcutDelta(base);
+  assert.equal(hold.laps, P.MAX_LAPS);
+  assert.equal(hold.s, Math.round((2.0 + P.COLD_OUTLAP_S - 0.2 * W * 3) * 10) / 10);
+  assert.ok(hold.s > 0);
+  const lose = P.overcutDelta({ ...base, gapS: 0.5, myWear: 0.9, myLapsLeft: 2 });
+  assert.equal(lose.laps, 2);
+  assert.ok(lose.s < 0, "worn set, close rival: staying out loses the place");
+  assert.equal(P.overcutDelta({ ...base, behindInPit: true }), null);
+  assert.equal(P.overcutDelta({ ...base, hasBehind: false }), null);
+  assert.equal(P.overcutDelta({ ...base, stopLeft: false }), null);
+  assert.equal(P.overcutDelta({ ...base, gapS: 30 }), null);
+});
+
+test("fmt: signed, one decimal, a true minus, never -0.0", () => {
+  assert.equal(P.fmt(1.84), "+1.8 s");
+  assert.equal(P.fmt(-0.4), "\u22120.4 s");
+  assert.equal(P.fmt(0), "+0.0 s");
+  assert.equal(P.fmt(NaN), "--");
+  assert.equal(P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 1.5, lossS: 21, rivalWear: 0.6, rivalLapsLeft: 1 }).s, 0);
+});
+
+test("gate: due once per sector key, again after reset", () => {
+  const g = P.createGate();
+  assert.equal(P.sectorKey(12, 1), 37);
+  assert.equal(P.sectorKey(12, 9), 38, "sector index clamps to 0-2");
+  assert.equal(g.due(P.sectorKey(12, 0)), true);
+  assert.equal(g.due(P.sectorKey(12, 0)), false);
+  assert.equal(g.due(P.sectorKey(12, 0)), false);
+  assert.equal(g.due(P.sectorKey(12, 1)), true, "next sector");
+  assert.equal(g.due(P.sectorKey(13, 0)), true, "next lap");
+  g.reset();
+  assert.equal(g.due(P.sectorKey(13, 0)), true);
+});
+
+test("live: the strip shows only while a delta is live", () => {
+  assert.equal(P.live(null, null), false);
+  assert.equal(P.live({ s: 1, laps: 1 }, null), true);
+  assert.equal(P.live(null, { s: -1, laps: 2 }), true);
+});
+
+function stubG() {
+  const calls = [];
+  const G = { pits: {
+    arm(c, on) { calls.push(["arm", on]); c.pitArmed = !!on; return c.pitArmed; },
+    setPinnedStops(v) { calls.push(["pin", v]); },
+    pinnedStops: () => 1,
+  } };
+  return { G, calls };
+}
+
+test("apply BOX arms the pit entry and pins nothing", () => {
+  const { G, calls } = stubG(); const p = {};
+  assert.deepEqual({ ...P.apply("box", G, p, { plan: { stops: 2 } }) }, { ok: true, action: "box" });
+  assert.deepEqual(calls, [["arm", true]]);
+  assert.equal(p.pitArmed, true);
+});
+
+test("apply STAY OUT disarms an armed stop and re-pins the plan's stop count", () => {
+  const { G, calls } = stubG(); const p = { pitArmed: true };
+  assert.equal(P.apply("stay", G, p, { plan: { stops: 2 } }).ok, true);
+  assert.deepEqual(calls, [["arm", false], ["pin", 2]]);
+  const s2 = stubG();
+  P.apply("stay", s2.G, {}, { plan: { stops: 0 } });
+  assert.deepEqual(s2.calls, [], "nothing armed, no stop to pin: no write");
+});
+
+test("apply COVER re-pins the plan and arms the stop", () => {
+  const { G, calls } = stubG(); const p = {};
+  assert.equal(P.apply("cover", G, p, { plan: { stops: 1 } }).ok, true);
+  assert.deepEqual(calls, [["pin", 1], ["arm", true]]);
+});
+
+test("apply never creates a persistent pin: AUTO (no pin) stays AUTO", () => {
+  const { G, calls } = stubG(); G.pits.pinnedStops = () => null;
+  P.apply("stay", G, { pitArmed: true }, { plan: { stops: 2 } });
+  P.apply("cover", G, {}, { plan: { stops: 2 } });
+  assert.deepEqual(calls, [["arm", false], ["arm", true]]);
+});
+
+test("apply refuses an unknown action or a missing lane", () => {
+  const { G, calls } = stubG();
+  assert.equal(P.apply("dive", G, {}, null).ok, false);
+  assert.equal(P.apply("box", {}, {}, null).ok, false);
+  assert.equal(P.apply("box", G, null, null).ok, false);
+  assert.deepEqual(calls, []);
+  const closed = { pits: { arm: () => false } };
+  assert.equal(P.apply("box", closed, {}, null).ok, false, "a closed lane is not a confirmed call");
+});
+
+
+const ENG_SRC = fs.readFileSync(path.join(ROOT, "js/race/engineer.js"), "utf8");
+function loadEngineer() {
+  const ctx = { console };
+  vm.createContext(ctx);
+  vm.runInContext(ENG_SRC, ctx, { filename: absSrc("js/race/engineer.js") });
+  return vm.runInContext("RaceEngineer", ctx);
+}
+
+test("RaceEngineer.confirm: one COPY line per reply, at box priority", () => {
+  const E = loadEngineer();
+  assert.equal(E.confirmLine("box"), "COPY, BOX THIS LAP");
+  assert.equal(E.confirmLine("stay", { laps: 2 }), "COPY, STAY OUT 2 LAPS");
+  assert.equal(E.confirmLine("stay", { laps: 1 }), "COPY, STAY OUT 1 LAP");
+  assert.equal(E.confirmLine("cover", { who: "NOR" }), "COPY, COVERING NOR · BOX THIS LAP");
+  assert.equal(E.confirmLine("dive"), "");
+  assert.equal(E.confirmLine("box", { refused: true }), "NEGATIVE, PIT LANE CLOSED");
+  const said = [];
+  const G = { announce: (m, d, k) => { said.push([m, d, k]); return true; } };
+  assert.equal(E.confirm(G, "box"), true);
+  assert.deepEqual(said, [["COPY, BOX THIS LAP", 2.2, "box"]]);
+  assert.equal(E.confirm(G, "dive"), false);
+});
+
+function stratRig() {
+  const { root, doc } = fakeDom();
+  const said = confirmed; said.length = 0;
+  const S = load({ document: doc, HudElements: { isOn: () => true }, PitDelta: P });
+  const p = { rank: 2, prog: 1000, speed: 50, tyre: { code: "M" }, tyreWear: 0.4, lap: 12, pitState: "none" };
+  const a = { rank: 1, prog: 1300, speed: 50, code: "VER", pitState: "none", tyreWear: 0.7 };
+  const b = { rank: 3, prog: 700, speed: 50, code: "NOR", pitState: "none", tyreWear: 0.25, lap: 12 };
+  const calls = [];
+  const G = {
+    state: "race", session: "race", cars: [a, p, b], ranked: [a, p, b], track: { total: 5000 }, vTop: () => 90, sectorIdx: 0,
+    tyres: { on: () => true, spent: (c) => c.tyreWear, lapsLeft: () => 9.6 },
+    pits: {
+      estimate: () => ({ lossS: 21 }),
+      planInfo: () => ({ next: 14, code: "H", stops: 1, lapsToStop: 2 }),
+      windowOf: () => "",
+      arm(c, on) { calls.push(["arm", on]); c.pitArmed = !!on; return c.pitArmed; },
+      setPinnedStops(v) { calls.push(["pin", v]); },
+      pinnedStops: () => 1,
+    },
+  };
+  const row = (k) => root.children.find((r) => r.attrs["data-k"] === k);
+  const val = (k) => row(k).children[1].textContent;
+  const btn = (act) => row("reply").children.find((c) => c.attrs["data-act"] === act);
+  return { S, root, p, a, b, G, calls, said, row, val, btn };
+}
+
+test("STRATEGY + PitDelta: signed deltas ahead/behind, updated at most once per sector", () => {
+  const { S, root, p, a, G, row, val } = stratRig();
+  S.tick(G, p);
+  const uc = P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 6, lossS: 21, rivalWear: 0.7, rivalLapsLeft: 9.6 });
+  const oc = P.overcutDelta({ hasBehind: true, stopLeft: true, gapS: 6, lossS: 21, myWear: 0.4, myLapsLeft: 9.6 });
+  assert.equal(val("ucd"), P.fmt(uc.s) + " VER");
+  assert.equal(val("ocd"), P.fmt(oc.s) + " · 3 L NOR");
+  assert.equal(row("ucd").hidden, false);
+  assert.equal(row("ocd").hidden, false);
+  assert.match(root.attrs["aria-label"], /undercut .*VER, overcut .*NOR/);
+  const before = val("ucd");
+  a.prog = 1100;   // 2 s up the road now
+  for (let i = 0; i < 10; i++) S.tick(G, p);
+  assert.equal(val("ucd"), before, "same sector: no recompute");
+  G.sectorIdx = 1; S.tick(G, p);
+  assert.notEqual(val("ucd"), before, "next sector: recomputed");
+  assert.equal(val("ucd"), P.fmt(P.undercutDelta({ hasRival: true, stopLeft: true, gapS: 2, lossS: 21, rivalWear: 0.7, rivalLapsLeft: 9.6 }).s) + " VER");
+});
+
+test("STRATEGY + PitDelta: the reply strip shows only while a delta is live, 3 buttons", () => {
+  const { S, p, a, b, G, row } = stratRig();
+  S.tick(G, p);
+  const strip = row("reply");
+  assert.equal(strip.hidden, false);
+  assert.deepEqual(strip.children.map((c) => c.textContent), ["BOX", "STAY OUT", "COVER"]);
+  assert.ok(strip.children.every((c) => c.tag === "button" && c.attrs.type === "button" && c.attrs["aria-label"]));
+  a.prog = 4000; b.prog = -3000;   // both far outside one pit loss
+  G.sectorIdx = 1; S.tick(G, p);
+  assert.equal(row("ucd").hidden, true);
+  assert.equal(row("ocd").hidden, true);
+  assert.equal(strip.hidden, true, "no live delta: no strip");
+  a.prog = 1300; b.prog = 700; G.sectorIdx = 2; S.tick(G, p);
+  assert.equal(strip.hidden, false, "live again next sector");
+  p.pitState = "lane"; S.tick(G, p);
+  assert.equal(strip.hidden, true, "a stop under way: nothing to answer");
+});
+
+test("STRATEGY + PitDelta: BOX / STAY OUT / COVER apply the pit/plan act and the engineer confirms", () => {
+  const r = stratRig();
+  r.S.tick(r.G, r.p);
+  r.btn("box").onclick();
+  assert.deepEqual(r.calls, [["arm", true]]);
+  assert.deepEqual(r.said, [["box", "", 0]]);
+  r.calls.length = 0; r.said.length = 0;
+  r.btn("stay").onclick();
+  assert.deepEqual(r.calls, [["arm", false], ["pin", 1]]);
+  assert.deepEqual(r.said, [["stay", "", 3]], "STAY OUT says the overcut's laps");
+  r.calls.length = 0; r.said.length = 0;
+  r.btn("cover").onclick();
+  assert.deepEqual(r.calls, [["pin", 1], ["arm", true]]);
+  assert.deepEqual(r.said, [["cover", "NOR", 0]]);
+  r.p.pitArmed = false; r.p.pitState = "none";
+  r.a.prog = 4000; r.b.prog = -3000; r.G.sectorIdx = 1; r.S.tick(r.G, r.p);
+  r.calls.length = 0; r.said.length = 0;
+  assert.equal(r.S.reply("box"), null, "a hidden strip does nothing");
+  assert.deepEqual(r.calls, []);
+});
+
+test("STRATEGY + PitDelta: a closed lane is said, not silent", () => {
+  const r = stratRig();
+  r.G.pits.arm = () => false;
+  r.S.tick(r.G, r.p);
+  r.btn("box").onclick();
+  assert.deepEqual(r.said, [["box", "refused"]]);
+});
+
+test("STRATEGY without PitDelta keeps its five rows (no strip)", () => {
+  const { root, doc } = fakeDom();
+  const S = load({ document: doc, HudElements: { isOn: () => true } });
+  const p = { rank: 1, prog: 100, speed: 50, tyre: { code: "M" } };
+  S.tick({ state: "race", session: "race", cars: [p], ranked: [p], tyres: { on: () => true, spent: () => 0.2, lapsLeft: () => 10 }, pits: { lossS: () => 21 } }, p);
+  assert.equal(root.children.length, 5);
+});

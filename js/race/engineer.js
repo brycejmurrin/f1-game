@@ -553,6 +553,25 @@ var RaceEngineer = (function () {
     return { update, reset, callFor, senseOf, forecast };
   }
 
-  return { create, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
+  /** The one-line reply to the STRATEGY panel's BOX / STAY OUT / COVER (#13582,
+   *  js/race/pit-delta.js): the engineer confirms the call the driver made. */
+  function confirmLine(action, o) {
+    const who = o && o.who ? " " + o.who : "";
+    if (o && o.refused) return "NEGATIVE, PIT LANE CLOSED";
+    if (action === "box") return "COPY, BOX THIS LAP";
+    if (action === "cover") return "COPY, COVERING" + who + " · BOX THIS LAP";
+    if (action === "stay") {
+      const n = o && o.laps > 0 ? Math.round(o.laps) : 0;
+      return "COPY, STAY OUT" + (n ? " " + n + (n === 1 ? " LAP" : " LAPS") : "");
+    }
+    return "";
+  }
+  /** Say it at "box" priority: an instruction with a lap to act on, like BOX_CALLS. */
+  function confirm(G, action, o) {
+    const line = confirmLine(action, o);
+    return !!(line && G && G.announce && G.announce(line, 2.2, "box"));
+  }
+
+  return { create, confirmLine, confirm, WEAR_STEPS, AXLE_SPLIT, COLD_CALL, QUIET_S, DIRECTIONAL, BOX_CALLS };
 })();
 Object.freeze(RaceEngineer);
