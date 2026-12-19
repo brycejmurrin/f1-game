@@ -97,6 +97,9 @@ weaker than `run` rows.
 The verdict cell is exactly one of four words: CONFIRMED, STALE, REFUTED, NEEDS-BROWSER (UNREAD only for a
 denied or unreadable item). No PARTIAL or other word: a partly true claim is REFUTED, with the true part in
 `evidence:`. Every cite is repo-relative (`js/ui/dom.js:149`), never an absolute or home-dir path.
+Judge the claim against the function's stated contract: a claim that is literally true but outside
+it (an input type or clamp the function never promised) is REFUTED as a defect, with
+`evidence: … — true but out of contract: <why>` (#13789 E75).
 N is the number of rows you decided. If the parent asks for a report file,
 return the full table inline in your final message instead: you have no Write
 tool, and the parent saves it. When the caller also passes a structured-output

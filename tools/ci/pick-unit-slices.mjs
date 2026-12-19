@@ -149,7 +149,7 @@ export const RULES = [
   [/^js\/circuits\//, ["guards", ...VM_A], "circuit/scenery data: structural + elevation twin"],
   // The engine writes car state too (surface grip, kerb mesh), so the car-fields twin (vm-b3) is owed: train #13799
   // went red on car-fields-lifetimes-vm from a surface.js/mesh.js car whose PR never ran vm-b3.
-  [/^js\/track\//, ["guards", ...VM_A, ...VM_B], "track engine: structural + elevation twin + car-fields twins"],
+  [/^js\/track\//, ["guards", ...VM_A, ...VM_B, STEERING_MCP_SW], "track engine: structural + elevation twin + car-fields twins + agent-contract / sw riders (slow)"],
   [/^tools\/track\/.*\.json$/, ["guards", ...VM_A], "sweep baselines: structural + elevation twin"],
   [/^tools\/track\/.*\.(mjs|cjs|js|sh)$/, ["guards", ...VM_A, ...VM_B], "track CLI / builders: both VM slices"],
   [/^tools\/track\//, ["guards", ...VM_A], "other tools/track/ paths: structural + elevation"],
@@ -157,27 +157,27 @@ export const RULES = [
   [/^tools\/manifest\.cjs$/, ["guards", ...VM_A, ...VM_B], "TRACK_VM load list"],
 
   [/^js\/game\.js$/, ["guards", ...VM_A, ...VM_B, ...PAGE_SLOW, "driving-model"], "the loop: every VM twin and rider boots it"],
-  [/^js\/physics\//, ["guards", ...VM_B, "driving-model"], "driving model numbers"],
-  [/^js\/race\//, ["guards", ...VM_B], "session / pit / race-control"],
+  [/^js\/physics\//, ["guards", ...VM_B, "driving-model", ...VM_A, STEERING_MCP_SW], "driving model numbers; riders reading js/physics/ (vm-a, slow)"],
+  [/^js\/race\//, ["guards", ...VM_B, ...VM_A, STEERING_MCP_SW], "session / pit / race-control; riders reading js/race/ (vm-a, slow)"],
 
-  [/^js\/car\//, ["guards", ...PAGE_SLOW, ...VM_B, GARAGE], "car mesh (car-fields twin) + garage-unit rasters (vm-a2)"],
-  [/^js\/garage\//, ["guards", ...VM_B, ...VM_A], "garage-unit (vm-a2) + pit complex in fleet + session twins"],
-  [/^js\/audio\//, ["guards", NET_AUDIO_STATE], "audio-unit (vm-a1)"],
-  [/^js\/input\//, ["guards", ...VM_B, STEERING_MCP_SW], "steering-unit (slow) + phone-pad / input-ghost twins"],
-  [/^js\/net\//, ["guards", ...VM_B, NET_AUDIO_STATE], "net-unit (vm-a1) + netplay / seed-sync twins"],
+  [/^js\/car\//, ["guards", ...PAGE_SLOW, ...VM_B, ...VM_A], "car mesh (car-fields twin) + garage-unit rasters (vm-a2) + state / audio riders (vm-a1)"],
+  [/^js\/garage\//, ["guards", ...VM_B, ...VM_A, STEERING_MCP_SW], "garage-unit (vm-a2) + pit complex in fleet + session twins + steering / backup riders (slow)"],
+  [/^js\/audio\//, ["guards", NET_AUDIO_STATE, STEERING_MCP_SW], "audio-unit (vm-a1) + lifecycle / steering riders (slow)"],
+  [/^js\/input\//, ["guards", ...VM_B, STEERING_MCP_SW, NET_AUDIO_STATE], "steering-unit (slow) + phone-pad / input-ghost twins + net / state riders (vm-a1)"],
+  [/^js\/net\//, ["guards", ...VM_B, NET_AUDIO_STATE, STEERING_MCP_SW], "net-unit (vm-a1) + netplay / seed-sync twins + lifecycle / phone-input riders (slow)"],
   [/^sw\.js$|^manifest\.json$/, ["guards", STEERING_MCP_SW], "service-worker (slow)"],
   [/^worker\//, ["guards", NET_AUDIO_STATE], "rendezvous Durable Object: net-unit's rendezvous-worker (vm-a1)"],
 
-  [/^js\/render\//, ["guards"], "renderer: node gate is structural; gfx is macos"],
-  [/^js\/lighting\//, ["guards"], "lighting: structural + targeted sweeps (elsewhere)"],
-  [/^js\/ui\//, ["guards", ...VM_B, NET_AUDIO_STATE, STEERING_MCP_SW], "state-unit (vm-a1), steering opts (slow), agent-view / hud twins (vm-b)"],
-  [/^js\/camera\//, ["guards", ...PAGE_SLOW, ...VM_B], "flyby fleet in node-slow + cam-avoid twin"],
-  [/^js\/agent\//, ["guards", ...VM_B, STEERING_MCP_SW], "agent-contract (slow) + agent-view-vm"],
+  [/^js\/render\//, ["guards", ...VM_A, STEERING_MCP_SW], "renderer: gfx is macos; riders reading js/render/ (vm-a, slow)"],
+  [/^js\/lighting\//, ["guards", GARAGE, STEERING_MCP_SW], "lighting: targeted sweeps elsewhere; garage-unit (vm-a2) + xr rider (slow) read it"],
+  [/^js\/ui\//, ["guards", ...VM_B, ...VM_A, STEERING_MCP_SW], "state-unit (vm-a1), steering opts (slow), agent-view / hud twins (vm-b)"],
+  [/^js\/camera\//, ["guards", ...PAGE_SLOW, ...VM_B, ...VM_A], "flyby fleet in node-slow + cam-avoid twin + state / garage riders (vm-a)"],
+  [/^js\/agent\//, ["guards", ...VM_B, STEERING_MCP_SW, NET_AUDIO_STATE], "agent-contract (slow) + agent-view-vm + state riders (vm-a1)"],
   [/^js\/core\//, ["guards", ...VM_A, ...VM_B, ...PAGE_SLOW], "shared floor every VM and rider boots"],
-  [/^js\/data\//, ["guards", ...VM_B, NET_AUDIO_STATE, STEERING_MCP_SW], "hub / legends (state-unit) / settings-defaults (steering-unit)"],
-  [/^js\/perf\//, ["guards", ...VM_B, NET_AUDIO_STATE], "quality / overlays (state-unit)"],
-  [/^js\/fx\//, ["guards"], "visual-only"],
-  [/^js\/career\//, ["guards", ...VM_B, NET_AUDIO_STATE], "career state (state-unit, vm-a1) + session twins"],
+  [/^js\/data\//, ["guards", ...VM_B, ...VM_A, STEERING_MCP_SW], "hub / legends (state-unit) / settings-defaults (steering-unit)"],
+  [/^js\/perf\//, ["guards", ...VM_B, ...VM_A, STEERING_MCP_SW], "quality / overlays (state-unit) + garage / fire-tv riders (vm-a2, slow)"],
+  [/^js\/fx\//, ["guards", NET_AUDIO_STATE], "visual-only; a state rider reads it (vm-a1)"],
+  [/^js\/career\//, ["guards", ...VM_B, NET_AUDIO_STATE, STEERING_MCP_SW], "career state (state-unit, vm-a1) + session twins + backup / key-bind riders (slow)"],
   [/^js\/xr\//, ["guards", STEERING_MCP_SW], "xr-phase0 / xr-opts in steering-unit (slow)"],
 
   // ROUTED 2026-12-04 (lens 11 N5): these had no row, so one of them sent the whole matrix to every slice (30 of 237
@@ -392,6 +392,19 @@ export function guardsFullDropped(files) {
   return [...new Set(files.flatMap(testsPinning))].filter((f) => !floor.has(f)).sort();
 }
 
+/** The slices that host each script node-plan runs (SLICE_SCRIPTS inverted). node-plan only SKIPS scripts inside a
+ *  spun runner, so a script it runs whose runner this tool did not spin ran nowhere on the PR. Measured 2026-12-19 on
+ *  the deploy tip: 278 of 765 js/ files (every js/render/ file: node-slow and the game-vm-b partitions; most of
+ *  js/circuits/ and js/track/: node-slow and vm-page). Unknown script → every node slice (fail safe). */
+export function planHosts(run) {
+  const out = new Map();
+  for (const script of run || []) {
+    const hosts = Object.keys(SLICE_SCRIPTS).filter((s) => SLICE_SCRIPTS[s].includes(script));
+    out.set(script, hosts.length ? hosts : NODE_SLICES);
+  }
+  return out;
+}
+
 function pickAll(why = "--all") {
   const slices = new Map();
   for (const s of SLICES) slices.set(s, new Set([why]));
@@ -477,6 +490,14 @@ export function pick(files, opts = {}) {
     for (const s of h.slices || SLICES) add(s, h.slices ? why : `${why} (twin ${h.twin || "unknown"} is in no known slice: fail safe)`);
   }
 
+  // THE INVARIANT (N4, 2026-12-19): every script node-plan runs has its runner on the matrix. `opts.planRun` is
+  // node-plan's `run` for the same diff; main() computes it (a dynamic import: node-plan imports this module, and the
+  // static graph stays acyclic, tooling-fast-runner.test.mjs). The draft tier still drops page-a/page-b/slow by design
+  // (lib/draft-node-slices.mjs); the ready run and the train carry them.
+  for (const [script, hosts] of planHosts(opts.planRun)) {
+    for (const s of hosts) add(s, `node-plan runs ${script}`);
+  }
+
   if (unmatched.length) {
     for (const s of SLICES) add(s, `unmatched: ${unmatched.join(", ")}`);
   }
@@ -542,7 +563,7 @@ const USAGE = `usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF
   Which Pure-node CI matrix slices a diff needs; fail-safe: an unclaimed path selects every slice.
   no paths: the diff against the deploy merge-base.   --help: this text, nothing is computed.`;
 
-function main(argv = process.argv.slice(2)) {
+async function main(argv = process.argv.slice(2)) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); return; }
   let result;
   let files = ["--all"];
@@ -552,7 +573,13 @@ function main(argv = process.argv.slice(2)) {
     } else {
       files = changedFiles(argv);
       const si = argv.indexOf("--since");
-      result = pick(files, { ref: si >= 0 ? argv[si + 1] : undefined });
+      const ref = si >= 0 ? argv[si + 1] : undefined;
+      const { plan } = await import("./node-plan.mjs");
+      // Only a MATCHED plan is a claim about this diff: an `all` plan is node-plan's own fail-safe (a TRACKED tool, an
+      // unowned unit file), which this tool already answers path by path, so it adds nothing here (a pick-unit-slices.mjs
+      // edit would otherwise spin all eight node rows).
+      const p = plan(files, ref || "");
+      result = pick(files, { ref, planRun: p.all ? [] : p.run });
     }
   } catch (e) {
     console.error(`pick-unit-slices: fail-safe all (${e.message})`);
@@ -620,5 +647,6 @@ function main(argv = process.argv.slice(2)) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  // Not a top-level await: node-plan imports this module, so awaiting here would deadlock its dynamic import.
+  main().catch((e) => { console.error(e?.stack || e); process.exitCode = 1; });
 }

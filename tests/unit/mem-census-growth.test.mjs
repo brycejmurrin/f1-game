@@ -169,6 +169,40 @@ test('warm log with failed/no submission is incomplete, even if an old read comp
   assert.equal(pickerReceiptStatus('monza').ok, false);
   assert.match(pickerReceiptStatus('monza').error, /no proven submission/);
 }));
+test('#13813: a visit stuck before its warm present fails with a measured stage, not the wall deadline', () => pickerControl(({ logs }) => {
+  installPickerReceipt('monza');
+  logs.push({ id: 3, msg: 'build done monza new' });
+  const first = pickerReceiptStatus('monza');
+  assert.equal(first.error, null);
+  assert.equal(first.timing.stage, 'awaiting-warm');
+  assert.equal(first.timing.presents, 0);
+  assert.ok(window.__pickerPresentation.budgetMs < 180000, 'the receipt budget must fire under waitUntilDrawn\'s 180 s wall deadline');
+  window.__pickerPresentation.firstPolledAt -= window.__pickerPresentation.budgetMs + 1;
+  const stuck = pickerReceiptStatus('monza');
+  assert.equal(stuck.ok, false);
+  assert.match(stuck.error, /^picker presentation incomplete after \d+ ms in stage awaiting-warm: 0 present\(\) calls, last never ms ago; rAF never ran/);
+  logs.push({ id: 4, msg: 'menu warm drawn monza' });
+  assert.match(pickerReceiptStatus('monza').error, /stage warm-logged-no-present/);
+}));
+test('#13813: a completed visit is never failed by the budget, and restore stops the rAF probe', () => pickerControl(({ logs, state, gfx }) => {
+  const frames = new Map(); let next = 0;
+  globalThis.requestAnimationFrame = (fn) => { frames.set(++next, fn); return next; };
+  globalThis.cancelAnimationFrame = (h) => frames.delete(h);
+  try {
+    installPickerReceipt('monza');
+    for (const [h, fn] of [...frames]) { frames.delete(h); fn(); }
+    assert.equal(window.__pickerPresentation.rafTicks, 1);
+    logs.push({ id: 3, msg: 'build done monza new' }, { id: 4, msg: 'menu warm drawn monza' });
+    gfx.present(); state.shownGen = 99;
+    window.__pickerPresentation.firstPolledAt = Date.now() - 1e6;
+    const done = pickerReceiptStatus('monza');
+    assert.equal(done.ok, true);
+    assert.equal(done.timing.stage, 'complete');
+    assert.equal(done.timing.presents, 1);
+    window.__pickerPresentation.restore();
+    assert.equal(frames.size, 0, 'restore cancels the pending rAF tick');
+  } finally { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; }
+}));
 test('a final warm draw that submits nothing adopts the same build\'s next submission (train #12737)', () => pickerControl(({ logs, state, gfx }) => {
   const submit = gfx.present;
   let deferred = true;

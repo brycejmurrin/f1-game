@@ -20,7 +20,9 @@ A merged or closed PR for the branch (the same pulls read, state=all) makes
 stop_main return {} and delete .cursor/state/ready-claim.
 
 Ledger: .cursor/state/test-ledger.jsonl (gitignored). shell-guard.sh appends one
-row per test file after a node --test command. Three fails of the same file deny
+row per test file after a node --test or tooling-fast.mjs command, and edit-guard.sh
+one `edit` row per allowed edit. Three consecutive fails of the same file (no pass
+or allowed edit of that file between them) deny
 later Edit and Shell calls that name that file or a production path it imports
 or quotes. agent_message starts with
 "stop BLOCKED; paste the failing assertion into not-run".
@@ -53,6 +55,7 @@ OWNED_TESTS_REST = re.compile(r"\s+tests\s*(?::\s*(.*)|\s*)$", re.I)
 ATX = re.compile(r"^#{1,6}\s")
 FAIL_SUM = re.compile(r"(?m)^[ℹ#]\s*fail\s+(\d+)")
 MARK_LINE = re.compile(r"^\s*([✔✓✖✘×])\s+(\S+)")
+TF_LINE = re.compile(r"^(?:\[tooling-fast\]\s+)?(PASS|FAIL)\s+\d+/\d+\s+(\S+)")
 TAP_LINE = re.compile(r"^(not ok|ok)\s+\d+\s+-\s+(\S+)")
 FILE_EXT = re.compile(r"\.(?:mjs|cjs|js)$")
 NODE_BIN = re.compile(r"(?:^|[\s;&|`(/])node(?:\s|$)")
@@ -358,7 +361,7 @@ def load_rows():
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(row, dict) and row.get("file") and row.get("result") in ("pass", "fail"):
+        if isinstance(row, dict) and row.get("file") and row.get("result") in ("pass", "fail", "edit"):
             rows.append(row)
     return rows
 
@@ -424,9 +427,9 @@ def command_test_files(command):
             while i < len(parts) and parts[i] not in ("&&", "||", ";", "|"):
                 argv.append(parts[i])
                 i += 1
-            if "--test" in argv:
+            if "--test" in argv or any(os.path.basename(a) == "tooling-fast.mjs" for a in argv):
                 for arg in argv:
-                    if arg.startswith("-"):
+                    if arg.startswith("-") or os.path.basename(arg) == "tooling-fast.mjs":
                         continue
                     if FILE_EXT.search(arg) or arg.startswith("tests/") or "/tests/" in arg:
                         files.append(canonical_rel(arg))
@@ -436,7 +439,8 @@ def command_test_files(command):
 
 
 def is_node_test(command):
-    return "--test" in (command or "") and NODE_BIN.search(command or "") is not None
+    cmd = command or ""
+    return ("--test" in cmd or "tooling-fast.mjs" in cmd) and NODE_BIN.search(cmd) is not None
 
 
 def _marked_path(token, failed):
@@ -452,6 +456,12 @@ def parse_results(command, output):
     files = command_test_files(command)
     marks = {}
     for line in text.splitlines():
+        runner = TF_LINE.match(line.strip())
+        if runner:
+            marked = _marked_path(runner.group(2), runner.group(1) == "FAIL")
+            if marked:
+                marks[marked[0]] = marked[1]
+            continue
         match = MARK_LINE.match(line)
         if match:
             marked = _marked_path(match.group(2), match.group(1) in "✖✘×")
@@ -473,7 +483,9 @@ def parse_results(command, output):
         return {path: "pass" for path in files}
     if len(files) == 1:
         return {files[0]: "fail"}
-    return {}
+    # Several files and no per-file marks: a failing test's stack names its own file.
+    # Record a fail for each file the output names; the others get no row (unknown).
+    return {path: "fail" for path in files if path in text}
 
 
 def record(raw):
@@ -490,6 +502,8 @@ def record(raw):
     for path, result in parse_results(command, payload.get("output") or "").items():
         rows.append({"file": path, "result": result, "targets": production_targets(path)})
     append_rows(rows)
+    if rows:
+        clear_parent_block_if_free()
     return 0
 
 
@@ -512,14 +526,47 @@ def path_hit(path, blob):
     return False
 
 
-def fail_counts(rows):
-    counts = {}
+def fail_streak_counts(rows):
+    """Consecutive fail rows per file; a pass or an allowed-edit row of that file resets it."""
+    streaks = {}
     for row in rows:
-        if row.get("result") != "fail":
-            continue
         path = canonical_rel(row["file"])
-        counts[path] = counts.get(path, 0) + 1
-    return counts
+        result = row.get("result")
+        if result in ("pass", "edit"):
+            streaks[path] = 0
+        elif result == "fail":
+            streaks[path] = streaks.get(path, 0) + 1
+    return streaks
+
+
+PARENT_BLOCK = "cursor-parent-guard-block"
+
+
+def set_parent_block(on):
+    """shell-guard.sh subagentStart refuses a writing child while this file exists."""
+    path = os.path.join(state_dir(), PARENT_BLOCK)
+    try:
+        if on:
+            os.makedirs(state_dir(), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("blocked\n")
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def clear_parent_block_if_free():
+    if all(count < 3 for count in fail_streak_counts(load_rows()).values()):
+        set_parent_block(False)
+
+
+def note_edit(path):
+    rel = canonical_rel(path)
+    if rel:
+        append_rows([{"file": rel, "result": "edit"}])
+        clear_parent_block_if_free()
+    return 0
 
 
 def block_reason(paths, command):
@@ -530,10 +577,11 @@ def block_reason(paths, command):
     stored = {}
     for row in rows:
         path = canonical_rel(row["file"])
-        latest[path] = row["result"]
+        if row.get("result") in ("pass", "fail"):
+            latest[path] = row["result"]
         for target in row.get("targets") or []:
             stored.setdefault(path, set()).add(canonical_rel(target))
-    counts = fail_counts(rows)
+    counts = fail_streak_counts(rows)
     touched = [canonical_rel(p) for p in paths if p]
     for path, count in counts.items():
         if count < 3:
@@ -881,9 +929,9 @@ def collect_misses(snapshot=None):
     if body and (not text or body not in text):
         text = body if not text else text + "\n" + body
     misses.extend(owned_misses(text, rows))
-    for path, count in sorted(fail_counts(rows).items()):
+    for path, count in sorted(fail_streak_counts(rows).items()):
         if count >= 3:
-            misses.append("repeated failure: %s failed %d times in the session ledger" % (path, count))
+            misses.append("repeated failure: %s failed %d times in a row in the session ledger" % (path, count))
     misses.extend(ci_miss(snapshot))
     return misses
 
@@ -948,6 +996,7 @@ def stop_main(raw):
 
 def emit_block(message):
     if message:
+        set_parent_block(True)
         print(message)
         return 2
     return 0
@@ -975,7 +1024,10 @@ def main(argv):
     if "--block-path" in argv:
         index = argv.index("--block-path")
         path = argv[index + 1] if index + 1 < len(argv) else ""
-        return emit_block(block_reason([path], ""))
+        rc = emit_block(block_reason([path], ""))
+        if rc == 0 and "--note-edit" in argv:
+            note_edit(path)
+        return rc
     if "--note-command" in argv:
         return note_command(raw)
     if "--note-tool" in argv:

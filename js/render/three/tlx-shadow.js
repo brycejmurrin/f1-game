@@ -1296,15 +1296,14 @@
           const shown = showAllCasters(); hold.shown = shown;
           const probes = probeCasters(sources, hold.probes); hold.probes = probes;
           for (const m of probes.meshes) { m.visible = true; castScene.add(m); }
-          if (sunRT) { renderer.setRenderTarget(sunRT); await renderer.compileAsync(castScene, shadowCam); }
-          // The lamp maps carry depth32float when L1 is on and the car map its own
-          // target: a different pipeline key per target, so warming only the sun's
-          // left the first night lamp / car pass compiling mid-race.
-          for (const rt of [lampRT, lampStaticRT, carRT]) {
-            if (!rt || rt === sunRT) continue;
-            renderer.setRenderTarget(rt); await renderer.compileAsync(castScene, shadowCam);
+          // Lamp maps (depth32float with L1) and the car map key their own WebGPU pipelines, so warming only the sun's left the
+          // first night lamp / car pass compiling mid-race. A WebGL2 program keys only on the colour attachments (#13704).
+          const glKey = isWebGPU ? null : (rt) => (rt.textures || []).map((t) => t.format + "/" + t.type).join(), seenRT = new Set();
+          for (const rt of [sunRT, lampRT, lampStaticRT, carRT].concat(csmRT, lampXRT, csmStaticRT, lampXStaticRT)) {   // + EXTREME extras
+            const k = rt && (glKey ? glKey(rt) : rt);
+            if (!rt || seenRT.has(k)) continue;
+            seenRT.add(k); renderer.setRenderTarget(rt); await renderer.compileAsync(castScene, shadowCam);
           }
-          for (const rt of csmRT.concat(lampXRT, csmStaticRT, lampXStaticRT)) { renderer.setRenderTarget(rt); await renderer.compileAsync(castScene, shadowCam); }   // EXTREME extras
           if (blockerQuad && blockerRT) { renderer.setRenderTarget(blockerRT); await renderer.compileAsync(blockerQuad, blockerQuad.camera); }
           compiled = true;
         } finally {

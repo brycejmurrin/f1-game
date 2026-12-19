@@ -1936,6 +1936,7 @@
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
+        "tests/unit/licence.test.mjs",
         "tests/unit/overlay-feed.test.mjs",
         "tests/unit/overlay-publisher.test.mjs",
         "tests/unit/overlay-render.test.mjs",
@@ -2089,6 +2090,7 @@
         "tests/unit/grid-boxes.test.mjs",
         "tests/unit/ground-fallback-baseline.test.mjs",
         "tests/unit/kerb-berm-surface.test.mjs",
+        "tests/unit/kerb-coverage.test.mjs",
         "tests/unit/kerb-stripes.test.mjs",
         "tests/unit/lamp-fixture-anchor.test.mjs",
         "tests/unit/lamp-mast-placement.test.mjs",
@@ -3150,6 +3152,11 @@
     {
       "path": "js/career/experience.js",
       "global": "CareerExperience",
+      "roster": "LAZY_CAREER"
+    },
+    {
+      "path": "js/career/licence.js",
+      "global": "DriverLicence",
       "roster": "LAZY_CAREER"
     },
     {

@@ -86,6 +86,7 @@ window.UiLayers = (function () {
     { id: "photo-studio" },
     { id: "datahub" },
     { id: "learn", transient: true }, // LearnDoor builds and wires the dialog on first open.
+    { id: "trophy-cabinet", transient: true },
     /* The TRACK DESIGNER (js/editor/designer.js): a <dialog> like #datahub,
        built on first open behind #mb-designer. */
     { id: "trackdesigner" },

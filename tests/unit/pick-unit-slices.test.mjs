@@ -8,7 +8,9 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import {
   SLICES, NODE_SLICES, SLICE_COST_P50_SEC, SLICE_SCRIPTS, pick, costs, testFileOwners, ciOutputs, characterizationCircuits,
+  planHosts,
 } from "../../tools/ci/pick-unit-slices.mjs";
+import { ALWAYS_ON_TOPICAL } from "../../tools/ci/lib/node-floor.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 function runJson(...args) {
@@ -151,6 +153,80 @@ test("lens 11 N5: the newly routed paths no longer fail-safe, and each route cov
   }
 });
 
+// N4 (2026-12-19): the lens 11 N5 method above, over every js/ directory, for the always-on riders (ALWAYS_ON_TOPICAL:
+// they run whenever their row is on the matrix, so the row IS their route). The scoped scripts are node-plan's call,
+// held by the invariant test below. Before, 18 js/ directories had a rider reading them on a row their rule did not
+// spin (js/race/ alone: 63 vm-a1 readers). EXEMPT: a reader that names the path only as a URL string, never its source.
+const READER_EXEMPT = {
+  // boot-script-repair-overlay / boot-trail / service-worker / settings-open-perf use circuit URLs as fixtures.
+  "js/circuits/": ["slow"],
+};
+test("N4: every js/ directory's route carries each rider row whose files read it", () => {
+  const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
+  const riderRows = new Map();
+  for (const script of ALWAYS_ON_TOPICAL) {
+    for (const f of groups[script]?.files || []) {
+      const rows = Object.keys(SLICE_SCRIPTS).filter((s) => SLICE_SCRIPTS[s].includes(script));
+      riderRows.set(f, [...new Set([...(riderRows.get(f) || []), ...rows])]);
+    }
+  }
+  assert.ok(riderRows.size > 100, `premise: the riders own ${riderRows.size} files`);
+  const helperDir = path.join(ROOT, "tests/helpers");
+  const helpers = fs.readdirSync(helperDir).filter((f) => /\.(mjs|cjs|js)$/.test(f));
+  const dirs = fs.readdirSync(path.join(ROOT, "js"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  const missing = [];
+  let probed = 0;
+  for (const d of dirs) {
+    const literal = `js/${d}/`;
+    const first = fs.readdirSync(path.join(ROOT, "js", d), { recursive: true }).find((f) => String(f).endsWith(".js"));
+    if (!first) continue;
+    probed++;
+    const routed = new Set(pick([`${literal}${first}`], { dropped: [], guardsDropped: [] }).slices.keys());
+    const viaHelper = helpers.filter((h) => fs.readFileSync(path.join(helperDir, h), "utf8").includes(literal));
+    for (const [f, rows] of riderRows) {
+      const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+      if (!src.includes(literal) && !viaHelper.some((h) => src.includes(h))) continue;
+      for (const row of rows) {
+        if (routed.has(row) || (READER_EXEMPT[literal] || []).includes(row)) continue;
+        missing.push(`${literal} → ${row} (${f})`);
+      }
+    }
+  }
+  assert.ok(probed >= 20, `premise: ${probed} js/ directories probed`);
+  assert.deepEqual(missing, [], "a rider row reads a js/ directory its rule does not spin");
+});
+
+test("N4: every script node-plan runs has its runner on the matrix (the invariant)", async () => {
+  const { plan } = await import("../../tools/ci/node-plan.mjs");
+  // planHosts: SLICE_SCRIPTS inverted; an unknown script fails safe to every node row.
+  assert.deepEqual(planHosts(["test:game-vm-a", "test:node-slow"]).get("test:game-vm-a"), ["vm-a1", "vm-a2"]);
+  assert.deepEqual(planHosts(["test:node-slow"]).get("test:node-slow"), ["slow"]);
+  assert.deepEqual(planHosts(["test:no-such-script"]).get("test:no-such-script"), NODE_SLICES);
+  const hostOf = (script) => planHosts([script]).get(script);
+  // One file per js/ directory, plus the measured holes (2026-12-19: 278 of 765 js/ files; js/render/ ran node-slow's
+  // and game-vm-b's scripts nowhere, dijon scenery its vm-b2 builder, js/physics/ game-vm-a).
+  const probes = ["js/render/gfx.js", "js/circuits/scenery/dijon.js", "js/circuits/monza.js", "js/physics/aero-zones.js",
+    "js/lighting/presets.js", "js/data/hub.js"].filter((f) => fs.existsSync(path.join(ROOT, f)));
+  for (const d of fs.readdirSync(path.join(ROOT, "js"), { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const first = fs.readdirSync(path.join(ROOT, "js", d.name), { recursive: true }).find((f) => String(f).endsWith(".js"));
+    if (first) probes.push(`js/${d.name}/${first}`);
+  }
+  assert.ok(probes.length >= 25, `premise: ${probes.length} probes`);
+  const holes = [];
+  for (const f of probes) {
+    const p = plan([f], "", undefined, { dropped: [], diffs: {} });
+    if (p.all) continue;   // node-plan's own fail-safe: main() leaves it to the path rules
+    const sel = new Set(pick([f], { dropped: [], guardsDropped: [], planRun: p.run }).slices.keys());
+    for (const script of p.run) if (!hostOf(script).some((s) => sel.has(s))) holes.push(`${f}: ${script}`);
+  }
+  assert.deepEqual(holes, []);
+  // And the CLI wires it: a js/render/ edit spins the row hosting node-slow, which the path rule alone never did.
+  const out = runJson("js/render/gfx.js");
+  const why = Object.fromEntries(out.slices.map((x) => [x.slice, x.because]));
+  // The plan's reason is appended last: an exact value, not a pattern.
+  assert.equal((why.slow || "").split("; ").at(-1), "node-plan runs test:node-slow", JSON.stringify(why));
+});
+
 test("lens 11 N5: what was left unrouted still spins every slice, alone or beside a routed path", () => {
   // package.json decides what every slice runs (the generated scripts); vendor/, the standalone page trees and an
   // unknown .github file have readers on several slices or none this tool can see: they keep the fail-safe.
@@ -234,8 +310,10 @@ test("a guards-full edit schedules the slice owning each test that pins the edit
     const sel = new Set(pick([file], { dropped: [] }).slices.keys());
     assert.ok(want.some((s) => sel.has(s)), `${file}: ${test} runs on ${want.join("/")}, scheduled ${[...sel].join(",")}`);
   }
-  // A changed-scope diff is unchanged: guards runs its pins itself, so no slice is added for them.
-  assert.deepEqual([...pick(["js/render/three/tlx.js"], { dropped: [] }).slices.keys()], ["guards"]);
+  // A changed-scope diff is unchanged: guards runs its pins itself, so no slice is added for them (the js/render/
+  // reader routes, N4, are the only slices beside guards).
+  const tlx = ["js/render/three/tlx.js"];
+  assert.deepEqual([...pick(tlx, { dropped: [] }).slices.keys()], [...pick(tlx, { dropped: [], guardsDropped: [] }).slices.keys()]);
 });
 
 test("SLICE_COST_P50_SEC covers every slice", () => {
@@ -275,7 +353,8 @@ test("--github-output writes any_node / driving / slices", () => {
   // Without --needed-only (a deploy push / the train) every NODE_SLICE is
   // listed so the Pages reuse check saw expanded rows (and, until
   // 2026-10-15, so the six then-required names reported); scenery needs
-  // only vm-a1/vm-a2 (needed=true), the rest needed=false (a circuit no ADAPTED spec builds, #5241).
+  // only vm-a1/vm-a2 (needed=true), the rest needed=false (a circuit no ADAPTED spec builds, #5241), except vm-b2:
+  // node-plan runs test:game-vm-b2 for dijon (race-settings-vm builds it), and the CLI spins every script's runner (N4).
   const slicesLine = text.split("\n").find((l) => l.startsWith("slices="));
   assert.ok(slicesLine, "slices= line");
   const matrix = JSON.parse(slicesLine.slice("slices=".length));
@@ -284,7 +363,7 @@ test("--github-output writes any_node / driving / slices", () => {
     Object.fromEntries(matrix.map((x) => [x.slice, x.needed])),
     {
       "vm-a1": "true", "vm-a2": "true",
-      "vm-b1": "false", "vm-b2": "false", "vm-b3": "false",
+      "vm-b1": "false", "vm-b2": "true", "vm-b3": "false",
       "page-a": "false", "page-b": "false", slow: "false",
     },
   );

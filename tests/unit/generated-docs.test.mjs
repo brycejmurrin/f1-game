@@ -350,3 +350,13 @@ test("gen-ladder-figures: the report is three real rows and the figures form a l
   assert.equal(read("docs/VERIFICATION.md").includes("GENERATED: ladder"), false,
     "the ladder's home (docs/VERIFICATION.md since 2026-11-03) holds no generated block");
 });
+
+test("#13690: targets() reads TARGET statically and equals the import form; a computed TARGET falls back", async () => {
+  const { targets, importedTargets, staticTargets } = await import("../../tools/gen/targets.mjs");
+  assert.deepEqual(await targets(), await importedTargets());
+  assert.deepEqual(staticTargets('export const TARGET = "gen-out/A.md";'), ["gen-out/A.md"]);
+  assert.deepEqual(staticTargets('export const A = "a.json";\nconst B = "b.md";\nexport const TARGETS = [A, B, "c.md"];'), ["a.json", "b.md", "c.md"]);
+  assert.equal(staticTargets('export const TARGET = path.join("docs", "A.md");'), null, "computed: import fallback");
+  assert.equal(staticTargets('export const TARGETS = [A];'), null, "an unknown name: import fallback");
+  assert.equal(staticTargets("export const OTHER = 1;"), null);
+});

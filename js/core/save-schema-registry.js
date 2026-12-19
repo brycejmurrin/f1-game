@@ -139,6 +139,7 @@ const SaveSchemaRegistry = (function () {
     "grLite": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "homeVisit": entry("js/ui/experience.js", "json", 1, "json"),
     "lang": entry("js/core/i18n.js (active locale; picker/export deferred until shipped languages land)", "json", 1, "string"),
+    "licence.v1": entry("js/career/licence.js", "json", 1, "json"),
     "iceRelayOnly": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "inputDebug": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "instCellCache": entry(DEV_FLAG, "raw", 1, "rawScalar"),
@@ -272,7 +273,7 @@ const SaveSchemaRegistry = (function () {
   // today-behaviour differs from its section default (pinned, see SECTIONS).
   const EXACT_SECTIONS = {
     garage: ["customTeam", "customLogo", "team", "driver"],
-    career: ["career", "career.freeMoney", "careerSlot", "season", "badges", "daily.v1", "records"],
+    career: ["career", "career.freeMoney", "careerSlot", "season", "badges", "daily.v1", "records", "licence.v1"],
     // inputGhost.v1 is the one progress row the settings file does NOT carry: ProgressBackup.EXCLUDED says why
     // (#13123); every other row here is in ProgressBackup.CARRIED (tests/unit/progress-backup.test.mjs pins both).
     progress: ["inputGhost.v1", "circuitMastery", "learnMedals.v1", "ttMedals.v1", "onboarded", "onboardRaces", "pitTaught", "seasonCfg", "customTracks"],
@@ -280,7 +281,7 @@ const SaveSchemaRegistry = (function () {
   const EXACT_FAM = {
     team: { health: OTHER, mirror: null }, driver: { health: OTHER, mirror: null },
     season: { health: "Season saves", writerLock: false },
-    badges: CAREER_META, "daily.v1": CAREER_META, records: CAREER_META,
+    badges: CAREER_META, "daily.v1": CAREER_META, records: CAREER_META, "licence.v1": CAREER_META,
     circuitMastery: { health: OTHER }, "learnMedals.v1": { health: OTHER }, "ttMedals.v1": { health: OTHER }, onboarded: { health: OTHER }, onboardRaces: { health: OTHER }, pitTaught: { health: OTHER },
     seasonCfg: { health: "Season saves", mirror: "career" },
     customTracks: { health: "Authored circuits" },
