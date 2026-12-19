@@ -117,6 +117,9 @@ export const TREE_METRICS = {
   sourceSliceTests: async () => (await import("./tree-counts.mjs")).sourceSliceTests(),
   typeofGuards: async () => (await import("./tree-counts.mjs")).typeofGuards(),
   gWrites: async () => (await import("./tree-counts.mjs")).gWrites(),
+  // Subject, not shape (#13547, Retro H5): pure js/css scans and pins on js/ text; shrink-only, slack 0.
+  pureScanFiles: async () => (await import("./tree-counts.mjs")).pureScanFiles(),
+  jsSourcePins: async () => (await import("./tree-counts.mjs")).jsSourcePins(),
   // The boot wall (tools/check/boot-wall.mjs; tests/unit/boot-load-budget.test.mjs asserts it): every visit parses
   // these before the title. They left that test's hand-written MAX_EAGER_* constants (2026-11-19,
   // docs/notes/BUDGET-RATCHETS-2026-11-19.md): each PR re-measured them on its own old tip, so two fixers'

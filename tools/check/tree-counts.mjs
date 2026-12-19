@@ -276,6 +276,8 @@ export const AT_REF = {
   gWrites: (ref) => gWritesAt(ref),   // a G carve books its own write drop on a topic branch (#9281 m2)
   // Per-file additive test counts (friction r2 row 1): measured at the ref through the branch's own changed files.
   sourceSliceTests: (ref) => sourceSliceTestsAt(ref),
+  pureScanFiles: (ref) => pureScanFilesAt(ref),
+  jsSourcePins: (ref) => jsSourcePinsAt(ref),
   implicitAsserts: (ref) => implicitAssertsAt(ref),
   shellNodes: (ref) => shellNodesAt(ref),   // one file: its blob at the ref
 };
@@ -441,6 +443,103 @@ export function sourceSliceTestsReport(files = testFiles()) {
 }
 export const sourceSliceTests = () => sourceSliceTestsReport().length;
 
+/* ---- pure source scans and js-source pins (#13547, Retro H5): count the SUBJECT, not the shape ----
+ * pureScanFiles: tests/unit files that read js/ or css/ text (a read call naming a js/ or css/ path on one line, or a
+ *   source helper) and execute none of it: no vm, no `new Function(`, no eval, no import of a js/ module, and no
+ *   relative import (followed through tests/ and tools/) that does.
+ * jsSourcePins: pin-shaped asserts (match/doesNotMatch, ok(x.includes|indexOf|startsWith|endsWith), ok(re.test(x)),
+ *   equal(x.includes(…))) whose subject is a js/ read: a direct read call, or a name bound from one (or from a slice
+ *   of one). A static scan, not data flow: shadowing and reassignment are ignored. Both are shrink-only, slack 0. */
+const SRC_PATH = /(?:readFileSync|\bread\w*\s*\(|\bnew URL\(|\bpath\.(?:join|resolve)\(|\b(?:src|source|absSrc)\s*\()[^\n]*["'`/](?:js|css)\/[\w./-]/;
+const JS_READ_CALL = /\b(?:gameSource|symbolSource|carvedFromGame|readCssSource)\s*\(|\breadFileSync\s*\([^)\n]*["'`/]js\/|\b(?:read|src|source|readSrc|readJs|readRepo|readText)\s*\(\s*["'`][^"'`\n]*\bjs\//;
+const READS_SRC = new RegExp(`${SRC_PATH.source}|${JS_READ_CALL.source}|\\bCSS_SOURCES\\b`);
+const EXEC_SELF = /\bvm\.\w|from\s+["'](?:node:)?vm["']|require\(\s*["'](?:node:)?vm["']\s*\)|\brunIn(?:New|This)?Context\b|\bnew\s+Function\(|(?<![\w$.])eval\(|(?:\bimport\(|\brequire\(|\bfrom)\s*["'`][^"'`\n]*\/js\/[^"'`\n]*\.m?js["'`]/;
+const REL_IMPORT = /(?:\bfrom|\bimport\(|\brequire\()\s*["'](\.{1,2}\/[^"'\n]+)["']/g;
+const execMemo = new Map();
+/** Does the module at abs (or anything it imports relatively, inside tests/ or tools/) execute code? */
+function execModule(abs, seen = new Set()) {
+  if (execMemo.has(abs)) return execMemo.get(abs);
+  if (seen.has(abs)) return false;
+  seen.add(abs);
+  let text;
+  try { text = fs.readFileSync(abs, "utf8"); } catch { return false; }
+  const hit = execText(text, abs, seen);
+  execMemo.set(abs, hit);
+  return hit;
+}
+function execText(text, abs, seen = new Set()) {
+  if (EXEC_SELF.test(text)) return true;
+  for (const m of text.matchAll(REL_IMPORT)) {
+    const dep = path.resolve(path.dirname(abs), m[1]), r = rel(dep);
+    if ((r.startsWith("tests/") || r.startsWith("tools/")) && execModule(dep, seen)) return true;
+  }
+  return false;
+}
+/** tests/unit files that read js/ or css/ text and run none of it. Rows {file}. */
+export function pureScanFilesReport(files = testFiles().filter((f) => f.file.startsWith("tests/unit/"))) {
+  return files.filter(({ file, text }) => READS_SRC.test(text) && !execText(text, path.join(ROOT, file)))
+    .map(({ file }) => ({ file })).sort((a, b) => a.file.localeCompare(b.file));
+}
+export const pureScanFiles = () => pureScanFilesReport().length;
+
+/** The first argument of a call whose `(` ends at `open`: text to the top-level `,` or `)`. */
+function firstArg(t, open) {
+  let depth = 0;
+  for (let i = open; i < t.length; i++) {
+    const c = t[i];
+    if (c === '"' || c === "'" || c === "`") { let j = i + 1; while (j < t.length && t[j] !== c) j += t[j] === "\\" ? 2 : 1; i = j; continue; }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") { if (!depth) return t.slice(open, i); depth--; }
+    else if (c === "," && !depth) return t.slice(open, i);
+  }
+  return t.slice(open);
+}
+const PIN_CALL = /\bassert\.(match|doesNotMatch|ok|equal|strictEqual|notEqual|notStrictEqual)\s*\(/g;
+const DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g;
+/** Per file: the count of pin-shaped asserts whose subject came from a js/ read. */
+export function jsSourcePinsIn(text) {
+  const names = new Set(), readers = new Set();   // names bound to js/ text; names of functions that read it
+  const isJs = (expr) => {
+    const e = expr.trim().replace(/^!\s*/, "");
+    if (JS_READ_CALL.test(e)) return true;
+    const head = /^([A-Za-z_$][\w$]*)(?![\w$])/.exec(e);
+    if (!head) return false;
+    const called = /^\s*\(/.test(e.slice(head[1].length));
+    return called ? readers.has(head[1]) : names.has(head[1]);
+  };
+  for (const m of text.matchAll(DECL)) {
+    const rhs = m[2], fnArg = /\bfnSource\(\s*([A-Za-z_$][\w$]*)/.exec(rhs);
+    if (/^\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/.test(rhs)) {
+      if (JS_READ_CALL.test(rhs)) readers.add(m[1]);
+    } else if (isJs(rhs) || (fnArg && names.has(fnArg[1]))) names.add(m[1]);
+  }
+  let n = 0;
+  for (const m of text.matchAll(PIN_CALL)) {
+    const arg = firstArg(text, m.index + m[0].length).trim();
+    let subject = null;
+    if (m[1] === "match" || m[1] === "doesNotMatch") subject = arg;
+    else {
+      const meth = /^!?\s*([\s\S]+?)\.(?:includes|indexOf|startsWith|endsWith)\(/.exec(arg);
+      const re = /^!?\s*(?:\/(?:[^/\\\n]|\\.)+\/[a-z]*|[\w$.]+)\.test\(([\s\S]*)\)\s*$/.exec(arg);
+      if (meth && (m[1] === "ok" || /\.includes\(/.test(arg))) subject = meth[1];
+      else if (re && m[1] === "ok") subject = re[1];
+    }
+    if (subject != null && isJs(subject)) n++;
+  }
+  return n;
+}
+export function jsSourcePinsReport(files = testFiles().filter((f) => f.file.startsWith("tests/unit/"))) {
+  return files.map(({ file, text }) => ({ file, count: jsSourcePinsIn(text) })).filter((r) => r.count)
+    .sort((a, b) => b.count - a.count || a.file.localeCompare(b.file));
+}
+export const jsSourcePins = () => jsSourcePinsReport().reduce((n, r) => n + r.count, 0);
+const isUnitTest = (file) => isScannedTest(file) && file.startsWith("tests/unit/");
+/** Both at a git ref, by the branch's own changed tests/unit files (perFileAt); helpers are read as they are now. */
+export const pureScanFilesAt = (ref) => perFileAt(ref, { prefix: "tests/unit/", total: pureScanFiles(),
+  count: (file, text) => (text == null || !isUnitTest(file) ? 0 : pureScanFilesReport([{ file, text }]).length) });
+export const jsSourcePinsAt = (ref) => perFileAt(ref, { prefix: "tests/unit/", total: jsSourcePins(),
+  count: (file, text) => (text == null || !isUnitTest(file) ? 0 : jsSourcePinsIn(text)) });
+
 const jsFiles = () => walkJs(path.join(ROOT, "js")).sort()
   .map((p) => ({ file: rel(p), text: fs.readFileSync(p, "utf8") }));
 function jsFilesAt(ref) {
@@ -567,6 +666,8 @@ if (isMain(import.meta.url)) {
       colourForks: forks.slice(0, 12).map(([n, s]) => `${n} <- ${[...s].join(" | ")}`),
       zeroSpacingSheets: zeroSpacingSheets(),
       sourceSliceTests: Object.fromEntries(sourceSliceTestsReport().map((r) => [r.file, r.count])),
+      pureScanFiles: pureScanFilesReport().map((r) => r.file),
+      jsSourcePins: Object.fromEntries(jsSourcePinsReport().map((r) => [r.file, r.count])),
       typeofGuards: Object.fromEntries(typeofGuardsReport().map((r) => [r.file, r.count])),
       zeroRefModules: zeroRefModulesReport().map((r) => `${r.file} (${r.global || "no global"})`),
       gWrites: byFile(await gWriteReport()),
@@ -585,6 +686,8 @@ if (isMain(import.meta.url)) {
     rawColorDistinct: rawColorDistinct(),
     zeroRefModules: zeroRefModules(),
     sourceSliceTests: sourceSliceTests(),
+    pureScanFiles: pureScanFiles(),
+    jsSourcePins: jsSourcePins(),
     typeofGuards: typeofGuards(),
 
     gWrites: await gWrites(),
