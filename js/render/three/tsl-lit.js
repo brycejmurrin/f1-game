@@ -362,6 +362,7 @@
     U.grooveKn = uniformArray(grooveKn4);
     U.grooveK = uniform(0.0);
     let grooveFilled = false;
+    const LSB = typeof LampStreak !== "undefined" ? LampStreak.tslBind(THREE, TSL, U, ctx && ctx.isMobile !== undefined ? !!ctx.isMobile : !!(window.GLX && window.GLX.isMobile)) : null;   // #13587 lamp streaks
     if (ctx.brakeSpill) U.brakeSpillCount = uniform(0.0);
     if (envCubeNode && ctx.garageProbeRequested) {
       U.garageBoxOn = uniform(0.0);
@@ -445,6 +446,7 @@
     }
     function updateFrame(frame, mirror) {
       updateFrameShared(frame);
+      if (LSB && !mirror) LSB.sync(frame);   // the main view's lights only: a mirror frame has its own cull
       updateView(frame, mirror);
     }
     function updateFrameShared(frame) {
@@ -2186,6 +2188,8 @@
           color.mulAssign(mix(vec3(1.0), vec3(0.90, 0.96, 1.12),
             U.shadowTintAmt.mul(clamp(litNoL.oneMinus(), 0.0, 1.0))));
         });
+
+        if (LSB) color.addAssign(LSB.node({ wetSheen, puddle, rough, NoV, V, N, wp }));   // WET-NIGHT LAMP STREAKS (#13587)
 
         // the 32-lamp spot loop (js/render/glx/shaders/glsl-lit.js)
         // Windowed inverse-square + aimed cone + bleed + bounce fill + GGX and
