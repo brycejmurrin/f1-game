@@ -211,7 +211,7 @@ function refreshCareerButton() {
 // mask lacks its bit (Onboard.FIRST_LAP), so a returning player never loads it; FirstLap.create decides the rest.
 // A harness-driven page (navigator.webdriver) keeps the normal title, as LoadingCard.isAutomation skips the flyby:
 // browser specs boot a fresh store and drive #menu-buttons (FirstLap's own logic is VM-tested: onboard.test.mjs).
-const firstLapBit = Onboard.FIRST_LAP;
+const firstLapBit = 16;   // Onboard.FIRST_LAP (= FirstLap.FIRST_LAP, pinned in tests/unit/onboard.test.mjs); a literal: no eval-time read
 const firstLapHarness = globalThis.navigator?.webdriver === true;
 if (!firstLapHarness && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
