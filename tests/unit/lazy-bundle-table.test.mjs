@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 
 const require = createRequire(import.meta.url);
 const manifest = require("../../tools/manifest.cjs");
@@ -64,7 +65,7 @@ test("every manifest LAZY_* group is on the BUNDLES table or the shrink-only han
   assert.deepEqual([...claimed, ...HAND_WRITTEN].sort(), groups, "each group claimed exactly once, none stale");
   assert.ok(HAND_WRITTEN.length <= HAND_WRITTEN_MAX, "HAND_WRITTEN only shrinks");
   assert.deepEqual(Object.keys(lb.BUNDLES).sort(), [
-    "agent", "audio", "career", "data", "debrisPools", "decalCache", "net", "packDecode", "perf", "raceSession", "realRace", "trackBuild",
+    "agent", "audio", "career", "data", "debrisPools", "decalCache", "garageSetup", "net", "packDecode", "perf", "raceSession", "realRace", "trackBuild",
   ], "#7492 P7, packDecode, decalCache, debris, plus the six hand rows (#6482 row 7)");
   assert.deepEqual(Object.keys(lb.BUNDLES).filter((id) => !lb.BUNDLES[id].log).sort(),
     ["agent", "audio", "net", "perf", "raceSession", "trackBuild"], "hand rows carry loaded/ready only");
@@ -134,4 +135,73 @@ test("need(): a door that rejects or throws reads false", async () => {
   w.ctx.Tracks.LIST = [{ id: "monza" }];
   w.ctx.Tracks.circuitPayloadResident = () => false;   // load "succeeds" but the payload never lands: ensureCircuit rejects
   assert.equal(await w.lb.need(["circuit"], { circuit: 0 }), false);
+});
+
+// #13680: the GARAGE SETUP door. setup-sheet.js and livery-design-editor.js left FULL; openGarage awaits this on a cold tap.
+test("ensureGarageSetup: the roster files in edge order, true once SetupUI is real, a miss retried, warmed by ensureGarageData", async () => {
+  const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
+  const full = new Set(manifest.FULL);
+  assert.deepEqual(manifest.LAZY_GARAGE_SETUP.filter((f) => full.has(f)), [], "both files left FULL");
+  assert.equal(full.has("js/race/driving-coach.js"), false, "the coach's SetupTrials reads stay typeof-guarded (lazy both sides)");
+  const seen = [];
+  const w = world({ roster, load: async (c, files, _e, o) => {
+    seen.push([...files]);
+    if (seen.length === 1) return false;
+    c.SetupTrials = c.SetupExperiments = c.GarageLiveryDesignEditor = {}; c.SetupUI = { create() { return {}; } };
+    for (const f of files) o.loaded.add(f);
+    return true;
+  } });
+  assert.equal(await w.lb.ensureGarageSetup(), false);
+  assert.ok(w.warns.some((m) => /garage setup sheet did not load/.test(m)));
+  assert.equal(await w.lb.need(["garageSetup"]), true);
+  assert.equal(await w.lb.ensureGarageSetup(), true, "memoised");
+  assert.deepEqual(seen[1], [...manifest.LAZY_GARAGE_SETUP]);
+  assert.equal(seen.length, 2);
+  const cold = world({ roster, load: async (_c, files) => { seen.push([...files]); return false; } });
+  await cold.lb.ensureGarageData();
+  assert.equal(seen.length, 3, "the garage-tables door asks for the sheet too");
+});
+
+// #13680 review: the cold GARAGE tap. One load and one open however many taps land while it loads (the last tap's
+// `from` wins); a failed load calls fail once, opens nothing, and the next tap retries.
+test("awaitGarageSetup: taps while cold dedupe to one open; a miss notifies, then a tap retries", async () => {
+  const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
+  let loads = 0, release;
+  const w = world({ roster, load: (c, files, _e, o) => {
+    loads++;
+    if (loads === 1) return Promise.resolve(false);
+    return new Promise((r) => { release = () => { c.SetupTrials = c.SetupExperiments = c.GarageLiveryDesignEditor = {}; c.SetupUI = {}; for (const f of files) o.loaded.add(f); r(true); }; });
+  } });
+  const opened = [], fails = [];
+  const tap = (from) => w.lb.awaitGarageSetup(from, (f) => opened.push(f), () => fails.push(from));
+  assert.equal(w.lb.garageSetupReady(), false, "an unbound bare ref reads not-ready, never throws");
+  assert.equal(tap("menu"), true, "the first cold tap primes");
+  assert.equal(tap("menu"), false, "a second tap only retargets");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([opened, fails.length, loads], [[], 1, 1], "a miss opens nothing and notifies once");
+  assert.equal(tap("select"), true, "after a miss the next tap starts a fresh wait");
+  assert.equal(tap("career"), false);
+  assert.equal(tap("share"), false);
+  release();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([opened, fails.length, loads], [["share"], 1, 2], "one load, one open, the latest from");
+  assert.equal(w.lb.garageSetupReady(), true);
+});
+
+test("a cold RACE! tap survives an unloaded setup bundle, and the race start mounts the pause comparison box (#13894)", async () => {
+  const start = symbolSource("function startRace() {"), head = start.slice(0, start.indexOf("  const rs = $(\"race-settings\");"));
+  const kick = symbolSource("function kickRaceBundles(audio) {").split("\nfunction startRace() {")[0];   // a one-line body: the helper reads on to the next top-level close
+  let cancelled = 0, mounted = 0, resolve;
+  const landed = new Promise((r) => { resolve = r; });
+  const c = vm.createContext({ titleVisit: 0, pendingFinishQuit: true, ttGarageDoor() {}, G: {},
+    setupTrialSession: { pending: () => false, cancel: () => { cancelled++; } },
+    setupCam: null, ensureRaceSession() {}, ensureLightPresets() {}, ensureGarageData() {}, ensureAudio() {},
+    lazyBundles: { ensureResultsSheet() {}, ensureGarageSetup: () => landed } });
+  vm.runInContext(head + "}\n" + kick + "\nthis.startRace = startRace; this.kick = kickRaceBundles;", c, { filename: absSrc(GAME_REL) });
+  assert.doesNotThrow(() => c.startRace(), "SetupTrials is unbound until the setup bundle lands");
+  assert.equal(cancelled, 1);
+  c.kick(false);
+  c.SetupTrials = { mountPause: (g) => { assert.equal(g, c.G); mounted++; } };
+  resolve(true); await landed; await null;
+  assert.equal(mounted, 1, "the landed bundle mounts the pause box without the sheet ever opening");
 });

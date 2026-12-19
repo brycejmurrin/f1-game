@@ -9,8 +9,12 @@
    the def carries undulate:false (SRTM measures 0.00 m of relief) — so no
    relief is added anywhere. Deliberately NO tree line: bare fill reads correct.
 
-   SIDE CONVENTION IS INVERTED: Korea runs ANTI-CLOCKWISE, so -1 is the INFIELD
-   (pits, marina towers) and +1 is the OUTFIELD (seawall, open water).
+   SIDE CONVENTION IS INVERTED: Korea runs ANTI-CLOCKWISE, so -1 (left) is the
+   INFIELD (main grandstand, marina towers) and +1 (right) is the OUTFIELD (pits
+   and paddock, seawall, open water). The pit straight follows OpenStreetMap
+   (fetched 2026-12-19; the oneway raceway ways are drawn in race direction):
+   pit lane, garages, control centre and team buildings on the RIGHT, the main
+   grandstand on the LEFT (def `pit.side` comment in js/circuits/korea.js).
 
    GEOMETRY NOTE (measured with tools/track/verify-track.cjs, not guessed): the
    layout folds back on itself hard enough that two lateral bands are OCCUPIED
@@ -28,8 +32,8 @@
    Block -> brief §4 row:
      1 palette/base fill    (§2, §6 salt-bleached reclaimed ground)
      2 lap barrier line     (§4 general, §6 wide asphalt run-off)
-     3 s=0.005 -1  pit and paddock complex
-     4 s=0.020 +1  main grandstand, hoarding, estuary behind
+     3 the bay row +1  pit and paddock complex (def.pit.building)
+     4 s=0.020 -1  main grandstand, hoarding (estuary stays on +1)
      5 s=0.065 +1  Turn 1 exit run-off apron
      6 s=0.083 -1  Turn 1-2 infield, bare fill
      7 s=0.190 +1  mid back straight — the emptiest view on the lap
@@ -52,7 +56,7 @@
         bush, guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
         grandstandEx, sponsorHoarding, billboard, building, motorhome, tower,
         groundPatch, runoffApron, waterBand, fence,
-        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT } = api;
+        place, prop, backdrop, modelGroup, overheadSpan, vadd, seat, MAT, track, ds, addBox } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
 
@@ -106,84 +110,133 @@
       guardrail(0.000, 0.291,  1, 15, RAIL);
       guardrail(0.308, 1.000,  1, 15, RAIL);
 
-      // 3. s=0.005 / -1 / 12 — PIT AND PADDOCK COMPLEX.
-      //    F1-standard permanent pit/paddock on the harbour-side half
-      //    (RacingCircuits.info; Wikipedia). Pale fascia garage run, motorhome
+      // 3. PIT AND PADDOCK COMPLEX, on the engine's bay row.
+      //    F1-standard permanent pit/paddock on the RIGHT (+1) of the main
+      //    straight (OSM: pit lane, Paddock/Garage, GP Control Centre, Team
+      //    Buildings; RacingCircuits.info; Wikipedia). Pale fascia garage run, motorhome
       //    row, camera tower. Four ranks: pit wall, garages, paddock, freight.
       //    Named hotels / yacht clubs are UNCERTAIN — not modelled.
-      guardrail(0.000, 0.040, -1, 5.5, RAIL);          // pit wall, start->exit
-      guardrail(0.962, 1.000, -1, 5.5, RAIL);
+      //    The garage run IS the pit building (`def.pit.building`): the engine
+      //    keeps the lane, the twelve team bays and their door frames and drops
+      //    its own garage shell, so the run stands ON the row, read off
+      //    `track.pit` — side included, never assumed. Eight 22 m modules as
+      //    before: six over the row (two bays each, hollow so the rooms show
+      //    through the engine's doors) and two closed ones before it, where
+      //    the lane has no working lane yet. The exit end stops at the last
+      //    bay: the engine's race control stands 3 m past it.
+      // Everything in the complex below stands on PS, the side the def puts the
+      // pits on (track.pit.side, +1), so the two can never disagree again.
+      const PS = track.pit.side;
+      guardrail(0.000, 0.040, PS, 5.5, RAIL);          // pit wall, start->exit
+      guardrail(0.962, 1.000, PS, 5.5, RAIL);
       {
-        // Segmented bays — one 190 m slab self-coplanared and reached the road.
-        const a = anchor(K(0.005), -1, 12);
-        const b = [a.r, a.u, a.t];
-        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.12, a.c[2]];
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        // F: the fascia, behind the garage line (the lane's keep-out is 0.3 m
+        // plus the footprint's skew; shutters and the roof lip stand 0.1 m
+        // proud of it). ROOM: the bay rooms end 12.9 m back. F was 0.7 on the
+        // left; on the right the straight's 0.2 deg seam wobble (nodes
+        // ~1360-1377) skews the 178 m footprint 0.25 m INTO the lane guard,
+        // and 0.9 still failed (measured 2026-12-19); 1.0 ships.
+        const F = 1.0, D = 16, TOP = 7.0, ROOM = 13.2, CLOSED = 2, PITCH = 2 * row.pitch;
+        const MODS = CLOSED + row.boxes.length / 2, TAIL = 0.85;
+        const s0 = row.s0 - CLOSED * PITCH, LEN = MODS * PITCH + TAIL;
+        // A frame ON the garage line at arc s: x runs back from the line
+        // (S * right, so it is outboard on either side), y up from the pit
+        // floor, z along. The def is flat (undulate:false) and this straight
+        // carries no bank, so the pit floor is the road's own height.
+        const frame = (s) => {
+          const kf = arc(s) / ds, k = Math.floor(kf) % n, a = anchor(k, S, G);
+          const y = track.py[k] + (track.py[(k + 1) % n] - track.py[k]) * (kf - Math.floor(kf));
+          const o = vadd([a.c[0], y, a.c[2]], a.t, (kf - Math.floor(kf)) * ds), b = [a.r, a.u, a.t];
+          return { b, at: (x, y2, z) => vadd(vadd(vadd(o, a.r, S * x), a.u, y2), a.t, z) };
+        };
+        const mid = frame(s0 + LEN / 2);
         const emitPit = (stage) => {
-          const BAYS = 8, PITCH = 22, LEN = BAYS * PITCH;
-          stage._mat = MAT.CONCRETE;
-          seat.box(stage, pad, [18, 0.45, LEN + 4], LOT, b);
-          for (let i = 0; i < BAYS; i++) {
-            const foot = vadd(pad, a.t, (i - (BAYS - 1) / 2) * PITCH);
-            // Garage sits ON the pad (foot at 0.45) so bottoms are not coplanar.
+          const slab = (f, x0, x1, y0, y1, z0, z1, col) =>
+            addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+          for (let m = 0; m < MODS; m++) {
+            // One frame a module, a 6 cm joint between neighbours: the run
+            // follows the straight instead of chording it, and no two
+            // modules share a plane.
+            const f = frame(s0 + (m + 0.5) * PITCH), h = PITCH / 2 - 0.03;
+            const end = m === MODS - 1 ? h + TAIL : h;   // the last one runs on to its end wall
             stage._mat = MAT.CONCRETE;
-            seat.box(stage, vadd(foot, a.u, 0.45), [16, 6.4, PITCH - 1.2], PALE, b);
+            if (m < CLOSED) {
+              // Closed module: one mass footed below the fill that falls
+              // away behind the lane, 0.2 m clear of the first bay's room,
+              // a dark shutter at each bay position.
+              slab(f, F, F + D, -1.2, TOP, -h, m === CLOSED - 1 ? h - 0.1 : h, PALE);
+              stage._mat = MAT.METAL;
+              for (const z of [-row.pitch / 2, row.pitch / 2])
+                slab(f, F - 0.1, F + 0.2, 0, 4.8, z - 2.7, z + 2.7, [0.28, 0.30, 0.32]);
+            } else {
+              // Over two engine bays: the fascia band above their lintels
+              // and a back wall behind their rooms, nothing in the rooms.
+              slab(f, F, F + D, 5.3, TOP, -h, end, PALE);
+              slab(f, ROOM, F + D, -1.2, 5.3, -h, end, PALE);
+              if (m === MODS - 1) slab(f, F, ROOM, -0.3, 5.3, h + TAIL - 0.55, end, PALE);
+            }
+            // Flat steel roof, a module long, 0.4 m shadow joint to the next.
             stage._mat = MAT.METAL;
-            seat.box(stage, vadd(foot, a.u, 6.95), [17.2, 0.35, PITCH - 0.4], STEEL, b);
-            // Dark shutter face toward the lane (proud — avoids flatCoplanar).
-            seat.box(stage, vadd(vadd(foot, a.r, 8.4), a.u, 1.0),
-              [0.28, 5.0, PITCH - 3.0], [0.28, 0.30, 0.32], b);
+            slab(f, F - 0.1, F + D + 0.6, TOP, TOP + 0.35, 0.2 - h, end - (m === MODS - 1 ? 0 : 0.2), STEEL);
           }
           stage._mat = 0;
         };
         modelGroup("korea-pit-complex", {
-          center: vadd(pad, a.u, 5), size: [22, 14, 190], basis: b,
+          center: mid.at(F + D / 2 + 0.25, 3.1, 0), size: [D + 0.8, 8.8, LEN + 1], basis: mid.b,
         }, emitPit, { required: true });
       }
       // Pit-exit block, split in two 30 m halves: one 60 m block's flat cap
       // (radius = half its length) reached the road, was culled whole, and
       // left its roof plant hanging 8 m up (float-audit, 2026-09-23).
       // Nudge heights apart so the two caps do not share a plane.
-      building(K(0.0524), -1, 12, 16, 7.0, 28, { wall: PALE });
-      building(K(0.0577), -1, 14, 15, 6.4, 28, { wall: STEEL });
-      groundPatch(K(0.010), -1, 44, [56, 0.28, 230], LOT, { samples: 4 });
-      for (let i = 0; i < 6; i++) motorhome(K(0.968 + i * 0.011), -1, 40, 9, 4.2, 16);
-      building(K(0.020), -1, 68, 18, 6.0, 74, { wall: STEEL });  // team units, 2nd rank
-      building(K(0.985), -1, 66, 16, 5.5, 52, { wall: STEEL });
+      building(K(0.0524), PS, 12, 16, 7.0, 28, { wall: PALE });
+      building(K(0.0577), PS, 14, 15, 6.4, 28, { wall: STEEL });
+      groundPatch(K(0.010), PS, 44, [56, 0.28, 230], LOT, { samples: 4 });
+      for (let i = 0; i < 6; i++) motorhome(K(0.968 + i * 0.011), PS, 40, 9, 4.2, 16);
+      building(K(0.020), PS, 68, 18, 6.0, 74, { wall: STEEL });  // team units, 2nd rank
+      building(K(0.985), PS, 66, 16, 5.5, 52, { wall: STEEL });
       for (let i = 0; i < 7; i++) {                     // freight containers, 3rd rank
         const h = hash(i * 37 + 11);
-        place(K(0.972 + i * 0.010), -1, 84 + h * 10, [12, 2.6 + (h < 0.4 ? 2.6 : 0), 6],
+        place(K(0.972 + i * 0.010), PS, 84 + h * 10, [12, 2.6 + (h < 0.4 ? 2.6 : 0), 6],
           h < 0.5 ? STEEL : SEAWALL);
       }
-      fence(0.955, 1.000, -1, 98, 3.4, MESH);           // paddock perimeter
-      fence(0.000, 0.052, -1, 98, 3.4, MESH);
-      cameraTower(K(0.0), -1, 15);
-      marshalPost(K(0.012), -1, 16);
+      fence(0.955, 1.000, PS, 98, 3.4, MESH);           // paddock perimeter
+      fence(0.000, 0.052, PS, 98, 3.4, MESH);
+      cameraTower(K(0.0), PS, 15);
+      marshalPost(K(0.012), PS, 16);
 
-      // 4. s=0.020 / +1 / 22 — MAIN GRANDSTAND facing the pit straight.
+      // 4. s=0.020 / -1 / 22 — MAIN GRANDSTAND facing the pit straight from
+      //    the LEFT (infield), opposite the pits (OSM "Main Grandstand", way
+      //    234773685, ~39 m left of the straight).
       //    Permanent covered stand (RacingCircuits.info permanent facilities;
       //    venue capacity 135k — Wikipedia). Pale grey steel canopy + sparse
-      //    seating; estuary water behind the roofline. Named harbour hotels
-      //    are UNCERTAIN and omitted.
+      //    seating. Named harbour hotels are UNCERTAIN and omitted.
+      //    GS: the grandstand side, opposite the pits.
+      const GS = -PS;
       {
-        const a = anchor(K(0.020), 1, 22);
+        const a = anchor(K(0.020), GS, 22);
         const b = [a.r, a.u, a.t];
+        // `out`: away from the track on side GS (a.r is the track's right).
+        const out = [GS * a.r[0], GS * a.r[1], GS * a.r[2]];
         const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.12, a.c[2]];
         const LEN = 160, ROWS = 5;
         const emitStand = (stage) => {
           stage._mat = MAT.CONCRETE;
           seat.box(stage, pad, [14, 0.4, LEN + 4], LOT, b);
           for (let t = 0; t < ROWS; t++) {
-            // Rows rise AWAY from the track (+r on side +1 = outboard).
+            // Rows rise AWAY from the track (along `out`).
             const lat = 1.2 + t * 1.55;
             const y = 0.55 + t * 1.15;
             stage._mat = MAT.CONCRETE;
-            seat.box(stage, vadd(vadd(pad, a.r, lat), a.u, y),
+            seat.box(stage, vadd(vadd(pad, out, lat), a.u, y),
               [1.4, 0.18, LEN - t * 1.2], STEEL, b);
             stage._mat = MAT.FABRIC;
             for (let j = 0; j < 14; j++) {
               const hj = hash(t * 41 + j * 13 + 7);
               if (hj < 0.55) continue;
-              seat.box(stage, vadd(vadd(vadd(pad, a.r, lat), a.t,
+              seat.box(stage, vadd(vadd(vadd(pad, out, lat), a.t,
                 (j / 13 - 0.5) * (LEN - 10)), a.u, y + 0.2),
                 [0.5, 0.9, 1.2],
                 hj < 0.7 ? PALE : [0.22, 0.28, 0.40], b);
@@ -191,11 +244,11 @@
           }
           // Cantilever steel roof — Tilke permanent canopy.
           stage._mat = MAT.METAL;
-          seat.box(stage, vadd(vadd(pad, a.r, 5.5), a.u, 8.2),
+          seat.box(stage, vadd(vadd(pad, out, 5.5), a.u, 8.2),
             [12, 0.45, LEN + 2], STEEL, b);
           for (let i = 0; i <= 8; i++) {
             const p = vadd(pad, a.t, (i / 8 - 0.5) * LEN);
-            seat.cyl(stage, vadd(p, a.r, 10.5), 0.22, 8.2, STEEL, 6, b);
+            seat.cyl(stage, vadd(p, out, 10.5), 0.22, 8.2, STEEL, 6, b);
           }
           stage._mat = 0;
         };
@@ -203,16 +256,17 @@
           center: vadd(pad, a.u, 5), size: [18, 14, LEN + 8], basis: b,
         }, emitStand, { required: true });
       }
-      sponsorHoarding(0.002, 0.050, 1, 18);
+      sponsorHoarding(0.002, 0.050, GS, 18);
+      // The estuary stays on the outfield (+1), now behind the paddock.
       waterBand(0.0, 0.10, 1, 300, 640, 26, ESTUARY);
-      place(K(0.020), 1, 70, [40, 6, 14], STEEL);   // low support shed behind
+      place(K(0.020), GS, 70, [40, 6, 14], STEEL);   // low support shed behind
       for (let i = 0; i < 5; i++) {                 // concourse kiosks / WC units
         const h = hash(i * 29 + 5);
-        place(K(0.002 + i * 0.012), 1, 82 + h * 8, [7, 3.2, 9], h < 0.5 ? PALE : STEEL);
+        place(K(0.002 + i * 0.012), GS, 82 + h * 8, [7, 3.2, 9], h < 0.5 ? PALE : STEEL);
       }
-      fence(0.000, 0.058, 1, 96, 3.0, MESH);        // spectator boundary
-      groundPatch(K(0.026), 1, 132, [150, 0.28, 190], LOT, { samples: 4 });
-      groundPatch(K(0.026), 1, 210, [110, 0.28, 160], FILL, { samples: 4 });
+      fence(0.000, 0.058, GS, 96, 3.0, MESH);        // spectator boundary
+      groundPatch(K(0.026), GS, 132, [150, 0.28, 190], LOT, { samples: 4 });
+      groundPatch(K(0.026), GS, 210, [110, 0.28, 160], FILL, { samples: 4 });
 
       // 5. s=0.065 / +1 / 30 — TURN 1 EXIT. A wide grey asphalt apron rather
       //    than gravel, closed by tyres then armco at the far edge, with a

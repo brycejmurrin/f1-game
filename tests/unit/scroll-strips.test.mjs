@@ -158,3 +158,12 @@ test("the strips are found at all — anti-vacuity", () => {
     `expected at least the four known horizontal strips, found ${found} — the ` +
     "block parser or the declaration spelling has drifted and this guard is now vacuous");
 });
+
+test("#13930: the data hub tab strip is one of the horizontal strips this guards", () => {
+  // The hub strip used to wrap (overflow-x: hidden), so the first test never saw it.
+  // It scrolls sideways now and must carry the whole pattern; hub.js tags it
+  // [data-sf-strip] (data-hub-picker.test.mjs checks the built node).
+  const data = blocks(fs.readFileSync(path.join(CSS, "data.css"), "utf8"));
+  const hub = data.filter((b) => /(^|,\s*)\.dh-tabs$/.test(b.prelude) && /overflow-x:\s*auto/.test(b.body));
+  assert.equal(hub.length, 1, "the base .dh-tabs rule is a horizontal scroller");
+});

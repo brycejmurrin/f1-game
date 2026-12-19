@@ -95,6 +95,10 @@ function harness(opts = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/ghost-share.js"), "utf8"), ctx, {
     filename: absSrc("js/car/ghost-share.js"),
   });
+  // contextNotice moved to the lazy card module (#13569); GhostShare delegates once it is resident.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/ghost-challenge-card.js"), "utf8") + ";globalThis.GhostChallengeCard = GhostChallengeCard;", ctx, {
+    filename: absSrc("js/ui/ghost-challenge-card.js"),
+  });
   const GhostShare = sandbox.module.exports || vm.runInContext("GhostShare", ctx);
   return { GhostShare, location, history, writes, notices, notify: (message) => notices.push(message) };
 }
@@ -674,7 +678,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     URL: { createObjectURL: () => "blob:ghost", revokeObjectURL() {} },
     Blob,
     Math, JSON, Object, Array, String, Number, Set, Map, isFinite,
-    Ghost, GhostShare,
+    Ghost, GhostShare, GhostChallengeCard: { strip: () => null },
     Teams: { POINTS: [], LIST: [] },
     SeasonCal: { scored: () => "race" },
     Quali: { MEDALS: [], MEDAL_RANK: {} },

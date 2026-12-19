@@ -29,7 +29,7 @@ function boot({ cars = [], netPlay, globals = {} } = {}) {
     GameStore: { store: { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v), subscribe: () => () => {} } },
     Tracks: { LIST: tracks, SEASON: tracks },
     Teams: { POINTS, LIST: [team] },
-    GhostShare: { hasGuest: () => false },
+    GhostShare: { hasGuest: () => false }, GhostChallengeCard: { strip: () => null },
     Ghost: { snapshot: () => null, hasGhost: () => false, bestTime: () => Infinity, clear() {}, context: () => ({}), medal: () => null },
     Career: { objectiveLabel: () => "", OBJ_BONUS: 0 },
     GameAudio: { finish() {} },
@@ -66,6 +66,7 @@ function ttRig(encodeImpl) {
   const writes = [];
   const h = boot({ globals: {
     Ghost: { snapshot: () => ({ time: 90, samples: [] }), hasGhost: () => true, bestTime: () => 90, clear() {}, context: () => ({}), medal: () => null },
+    GhostChallengeCard: { strip: () => null },
     GhostShare: {
       hasGuest: () => false,
       encode: (...a) => { calls++; return encodeImpl(...a); },

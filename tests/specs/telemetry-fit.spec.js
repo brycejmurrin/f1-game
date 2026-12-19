@@ -154,11 +154,12 @@ test.describe("portrait 390x844", () => {
 /* ── THE DATA HUB HEAD on a phone held sideways (UI contract gap 15, PR #5156) ──
  * The contract's windows: A an iPhone 15 (notch left, home indicator), C the
  * measured 283 px Safari tab, D a notch-less 844x390. At
- * every cell the head is ONE row — title, the tab strip, ⋯, ✕ — the ✕ is the
- * LAST thing on it, and the strip is the row's scroller (nowrap, overflow-x
- * auto, pan-x) instead of wrapping under the title or pushing ✕ off the card.
- * Measured 2026-11-07 (probe at the export): ✕ right 775 of 793 safe (A), card
- * bottom 275 of 283 (C), one row in all 15 cells. */
+ * every cell the head is TWO fixed rows (#13930; ONE row until then): title, ⋯
+ * and ✕ on row 1 with ✕ LAST, then the tab strip, which is the head's scroller
+ * (nowrap, overflow-x auto, manipulation) instead of wrapping the title under
+ * the tabs or pushing ✕ off the card.
+ * Measured 2026-11-07 (one-row probe at the export): ✕ right 775 of 793 safe (A),
+ * card bottom 275 of 283 (C). */
 const HEAD_WINDOWS = [
   { name: "A 852x393 notch", ...ownerLandscape },
   { name: "C 852x283 Safari toolbar", w: 852, h: 283, sal: 59, sar: 59, sat: 0, sab: BRYCE_WINDOWS["safari-short"].insets.bottom },
@@ -204,9 +205,12 @@ const HEAD = () => {
   const strip = head.querySelector(".dh-tabs"), close = head.querySelector(".dh-close");
   const cs = getComputedStyle(strip);
   const tabs = [...strip.querySelectorAll(".dh-tab")].filter(vis);
-  const last = kids.reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a));
+  const title = head.querySelector("h2");
+  const row1 = kids.filter((el) => el !== strip);
+  const last = row1.reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a));
   const card = document.querySelector("#datahub .dh-card").getBoundingClientRect(), cr = close.getBoundingClientRect();
-  return { rows: new Set(kids.map(mid)).size, tabRows: new Set(tabs.map(mid)).size, tabs: tabs.length, lastIsClose: last === close,
+  return { rows: new Set(kids.map(mid)).size, row1: new Set(row1.map(mid)).size,
+    titleAbove: title.getBoundingClientRect().bottom <= strip.getBoundingClientRect().top + 1, tabRows: new Set(tabs.map(mid)).size, tabs: tabs.length, lastIsClose: last === close,
     wrap: cs.flexWrap, overflowX: cs.overflowX, touch: cs.touchAction, stripFits: strip.scrollWidth <= strip.clientWidth + 1,
     closeRight: cr.right, cardLeft: card.left, cardRight: card.right, cardTop: card.top, cardBottom: card.bottom, vw: innerWidth, vh: innerHeight,
     ui: getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim(), text: document.documentElement.dataset.textSize || "normal" };
@@ -215,7 +219,7 @@ const HEAD = () => {
 for (const v of HEAD_WINDOWS) {
   test.describe(`data hub head · ${v.name}`, () => {
     test.use({ viewport: { width: v.w, height: v.h }, hasTouch: true });
-    test("one row, ✕ last, the tab strip scrolls — at the owner's export and across TEXT SIZE x UI SIZE", async ({ page }) => {
+    test("two rows (title, ⋯, ✕ — then the strip), ✕ last, the tab strip scrolls — at the owner's export and across TEXT SIZE x UI SIZE", async ({ page }) => {
       test.setTimeout(120000);
       await openHubAtExport(page, v);
       for (const [text, ui] of HEAD_KNOBS) {
@@ -223,9 +227,11 @@ for (const v of HEAD_WINDOWS) {
         const h = await page.evaluate(HEAD);
         const cell = `${v.name} · text ${text} · UI ${ui ?? "export"} (${h.ui}/${h.text})`;
         expect(h.tabs, cell + ": tabs present").toBeGreaterThan(3);
-        expect(h.rows, cell + ": the head is ONE row (title, strip, ⋯, ✕)").toBe(1);
+        expect(h.rows, cell + ": the head is TWO rows (#13930: [title … ⋯ ✕], then the strip)").toBe(2);
+        expect(h.row1, cell + ": title, ⋯ and ✕ share one row").toBe(1);
+        expect(h.titleAbove, cell + ": the title precedes the tabs").toBe(true);
         expect(h.tabRows, cell + ": no tab wrapped to a second line").toBe(1);
-        expect(h.lastIsClose, cell + ": ✕ is the last thing on the row").toBe(true);
+        expect(h.lastIsClose, cell + ": ✕ is the last thing on row 1").toBe(true);
         expect(h.wrap, cell + ": the strip does not wrap").toBe("nowrap");
         expect(h.overflowX, cell + ": the strip is the scroller").toBe("auto");
         expect(h.touch, cell + ": a finger pans the strip sideways (manipulation: no double-tap zoom)").toBe("manipulation");

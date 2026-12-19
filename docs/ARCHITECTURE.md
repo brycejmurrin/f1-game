@@ -326,6 +326,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `screen-arranger.js` | `ScreenArranger` | LAZY_UI_PRESETS | A transparent native modal owns input while the actual screen renders each draft. |
 | `circuit-details-panel.js` | `CircuitDetailsPanel` | LAZY_UI_PRESETS | Circuit Details dialog, loaded from the circuit picker or Appearance. |
 | `select-daily.js` | `SelectDaily` | LAZY_UI_PRESETS | the Daily Challenge chip in the Time Trial circuit picker. |
+| `first-lap.js` | `FirstLap` | LAZY_UI_PRESETS | FIRST LAP (#13579): the cold-start path. |
 | `hud-layout-editor.js` | `HudLayoutEditor` | LAZY_UI_PRESETS | HUD customization controls and color stylesheet, loaded on demand. |
 | `arrange-number.js` | `ArrangeNumber` | LAZY_UI_PRESETS | ArrangeNumber: the typed value both arrange toolbars share (touch controls, HUD). |
 | `dock-toolbar.js` | `DockToolbar` | LAZY_UI_PRESETS | Live touch layout toolbar, loaded on the first edit. |
@@ -344,6 +345,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
 | `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: stewards report, incidents timeline and coach insight on the results sheet (#7923 m9b, #13575). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
+| `ghost-challenge-card.js` | `GhostChallengeCard` | LAZY_RESULTS_SHEET | GhostChallengeCard (#13569): the BEAT THIS GHOST start card a #ghost= link opens over the staged time trial, and the result strip + CHALLENGE BACK after the… |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |
 | `learn-door.js` | `LearnDoor` | LAZY_LEARN | Learn title door and the lesson modal. |
@@ -450,6 +452,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): the race state the stint planner reads and the weather call. rivalsOf, wetLapsToStop, replan and think are AiPitWall (#7930 m6);… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
+| `pit-delta.js` | `PitDelta` | LAZY_RACE_SESSION | PIT-WALL DELTA (#13582): the signed seconds behind the STRATEGY panel's UNDERCUT and COVER cues, and the three radio replies that answer them. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |
 | `race-facts.js` | `RaceFacts` | LAZY_RACE_SESSION | RACE FACTS: what is happening in the race, as numbers and events a radio can talk about (js/race/race-radio.js is the only reader). |
 | `spotter.js` | `Spotter` | LAZY_RACE_SESSION | Spotter — "car left", "car right", "clear": the call a driver gets when a car is alongside, which a mirror at 300 km/h does not give you. |
@@ -470,6 +473,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
 | `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
+| `daily-grid.js` | `DailyGrid` | LAZY_RESULTS_SHEET | DAILY RESULT GRID (#13568): a spoiler-light, Wordle-style text result for the Daily. |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |
@@ -578,6 +582,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
 | `audio-session-policy.js` | `AudioSessionPolicy` | LAZY_AUDIO | AudioSessionPolicy — which iOS navigator.audioSession.type the game uses. |
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
+| `tunnel-send.js` | `GameAudioTunnel` | LAZY_AUDIO | GameAudioTunnel: the enclosed-tunnel send (#13572). |
 | `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine-ctx.js` | `GameAudioCtx` | LAZY_AUDIO | GameAudioCtx: the AudioContext lifecycle carved out of engine.js (#9575 m1) — create (live or offline), the iOS interruption handler, init and its gesture… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
@@ -666,11 +671,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `prebuild.js` | `GaragePrebuild` | tag | the GARAGE pre-built while the title or race settings sits idle. |
 | `pit-signs.js` | `PitSigns` | tag | PitSigns: each team's identity on the OUTSIDE of its pit garage. |
 | `setup-tune.js` | `SetupTune` | tag | the SETUP SHEET: the car's mechanical set-up — anti-roll bars, ride height / rake, brake bias — per team, persisted, folded into the parts contract… |
-| `setup-trials.js` | `SetupTrials` | tag | Deliberate unscored launch comparisons. |
 | `setup-presets.js` | `SetupPresets` | tag | Named, bounded mechanical sheets. |
-| `setup-experiments.js` | `SetupExperiments` | tag | reversible garage setup experiments and the active-aero bench. |
-| `livery-design-editor.js` | `GarageLiveryDesignEditor` | tag | Livery editing tools. |
-| `setup-sheet.js` | `SetupUI` | tag | the GARAGE screen UI for js/game.js (#carsetup): everything about WHO you are and WHAT you drive. |
 | `entrance-motion.js` | `GarageEntranceMotion` | LAZY_RACE | Blender-authored entrance motion. |
 | `garage-data.js` | `GarageData` | LAZY_RACE | GarageData: the garage's Blender-authored tables, loaded LAZY. |
 | `scene-moods.js` | `GarageSceneMoods` | LAZY_RACE | GarageSceneMoods: the garage's Blender LIGHT CUES, loaded LAZY (#8015 m2). |
@@ -679,6 +680,10 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `departure-wheels.js` | `GarageDepartureWheels` | LAZY_RACE_SESSION | Cached garage-departure wheel layers; spin is path distance / WHEEL_RADIUS. |
 | `exterior-geometry.js` | `GarageExteriorGeometry` | LAZY_GARAGE_EXTERIOR | Detached circuit pit exterior: build once on selection, never on the render clock. |
 | `exterior.js` | `GarageExterior` | LAZY_GARAGE_EXTERIOR | Selected-world garage exterior. |
+| `setup-trials.js` | `SetupTrials` | LAZY_GARAGE_SETUP | Deliberate unscored launch comparisons. |
+| `setup-experiments.js` | `SetupExperiments` | LAZY_GARAGE_SETUP | reversible garage setup experiments and the active-aero bench. |
+| `livery-design-editor.js` | `GarageLiveryDesignEditor` | LAZY_GARAGE_SETUP | Livery editing tools. |
+| `setup-sheet.js` | `SetupUI` | LAZY_GARAGE_SETUP | the GARAGE screen UI for js/game.js (#carsetup): everything about WHO you are and WHAT you drive. |
 
 **`js/fx/`**
 

@@ -13,11 +13,22 @@
   (window.TrackDefs = window.TrackDefs || []).push(
   {
     id: "korea",
-    // The pit complex (TrackPit) on the LEFT of the main straight, the side
-    // scenery/korea.js builds its pit wall, garages and paddock on (harbour
-    // side; the main grandstand faces it from the right). Without this the
-    // engine built lane and garages on the default right, under the stand.
-    pit: { side: -1 },
+    // The pit complex (TrackPit) on the RIGHT of the main straight (+1, the
+    // outfield side of this anticlockwise lap), where scenery/korea.js builds
+    // its pit wall, garages and paddock; the main grandstand faces it from the
+    // left (infield). Evidence: OpenStreetMap (ODbL, fetched 2026-12-19), with
+    // the oneway raceway ways drawn in race direction: "GP Pit Lane" (way
+    // 234767156) ~10 m, "Paddock/Garage" ~37 m, "GP Control Centre" ~36 m and
+    // the 16 "Team Building" blocks ~83 m RIGHT of the straight; "Main
+    // Grandstand" (way 234773685) ~39 m and Stand K ~29 m LEFT. The previous
+    // `side: -1` had them mirrored. Entry and exit stay engine-placed: the
+    // real exit road runs on round the outside of Turns 1-2 (OSM way
+    // 1291666918) and rejoins near built frac 0.09; the game's lane exits
+    // before Turn 1.
+    // The pale garage run is the pit building (scenery/korea.js): it stands on
+    // the bay row and the engine builds no generic garage shell there
+    // (docs/SCENERY-API.md, `pit.building`). The engine's race control stays.
+    pit: { side: 1, building: "korea-pit-complex" },
     classic: true,
     // Yeongam runs ANTICLOCKWISE, and so does the built lap with reverse:false:
     // the built centreline integrates to +2π of curvature (+k = LEFT, so net

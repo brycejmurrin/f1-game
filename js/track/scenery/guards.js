@@ -43,6 +43,12 @@ const SceneryGuards = (function () {
     // gantry leg or a marshal post can still stand between the track and the
     // wall exactly as it does on a real pit straight.
     const pitFastIn = track.pit ? track.pit.off.fastIn : 0;
+    // def.pit.building: while build-props places the circuit's OWN pit building (`pitOwn(id, emit)` around every
+    // modelGroup, true for that one id) the garage row behind the lane is its to stand on. The lane itself — the
+    // bands plus their kerb, `keep` before TrackPit.build adds the row's depth — refuses it like anything else.
+    let _own = false;
+    const pitOwnId = (track.pit && track.pit.hasBays && track.def && track.def.pit && track.def.pit.building) || null;
+    const pitLane = (k) => Math.min(pitKeep[k], track.pit.off.outer * track.pit.w[k] + 0.3);
     const inPitFootprint = (k, lat, halfLat, outerMargin) => {
       if (!pitKeep || !(pitKeep[k] > 0)) return false;
       // The verge AND the platform stay placeable (a gantry leg, a post, a
@@ -53,7 +59,7 @@ const SceneryGuards = (function () {
       // standing at the line with its crown through the roofs. Nobody else
       // asks: a lake's or a backdrop's road clearance is not a pit clearance
       // (Shanghai's required lake was superseded the moment it was).
-      const a0 = hw[k] + Math.max(pitVerge, pitFastIn * pitV[k]) + 0.3, a1 = hw[k] + pitKeep[k];
+      const a0 = hw[k] + Math.max(pitVerge, pitFastIn * pitV[k]) + 0.3, a1 = hw[k] + (_own ? pitLane(k) : pitKeep[k]);
       const c = lat * side;
       return c + halfLat > a0 && c - halfLat - (outerMargin || 0) < a1;
     };
@@ -183,7 +189,8 @@ const SceneryGuards = (function () {
       return false;
     };
 
-    return { pitKeep, pitSide: side, inPitFootprint, onRoadHit, rejBox, rejRad, onTrack, pitRejected: () => _pitReject };
+    return { pitKeep, pitSide: side, inPitFootprint, onRoadHit, rejBox, rejRad, onTrack, pitRejected: () => _pitReject, pitOwnId,
+             pitOwn: (id, emit) => { const prev = _own; _own = !!pitOwnId && id === pitOwnId; try { return emit(); } finally { _own = prev; } } };
   }
 
   // A prop whose footprint hits the road is dropped and counted by kind; msg is a thunk (a pass builds no string). ctx = the scenery api.

@@ -5,7 +5,7 @@ const GameResultsSheet = (function () {
 // DEPS (#7923 m8): one call-time bag (null = a sibling that has not landed; VM harnesses drop stubs between cases).
 // The assignment sits inside the translator so a source slice of that function still builds the bag. English fallback when I18n is absent.
 const tr = (dep = Object.freeze({
-  get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
+  get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get DailyGrid() { return typeof DailyGrid !== "undefined" ? DailyGrid : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
   get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
   get ShareCardChips() { return typeof ShareCardChips !== "undefined" ? ShareCardChips : null; }, get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get SheetShape() { return typeof SheetShape !== "undefined" ? SheetShape : null; },
   get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
@@ -683,6 +683,7 @@ function buildTTResults() {
   if (els.results) els.results.dataset.resultsView = "tt";
   const track = G.track;
   els.resultsTable.textContent = "";
+  const ghostStrip = GhostChallengeCard.strip(G); if (ghostStrip) els.resultsTable.appendChild(ghostStrip);   // #13569: a #ghost= link's verdict leads
   els.resultsTitle.style.color = "";
   if (els.resMenu) { els.resMenu.textContent = tr("results.menu", null, "MENU"); els.resMenu.dataset.friend = ""; }   // a friend race's NEW FRIEND ROOM label (and action) must not outlive it
   const daily = G.daily?.current?.();
@@ -798,6 +799,7 @@ function buildTTResults() {
       }, () => { btn.textContent = text; });
     };
     els.resultsTable.appendChild(btn);
+    if (dep.DailyGrid) dep.DailyGrid.mount(els.resultsTable, G, tr, { medals: Quali.MEDALS, clipboard: ApexClipboard });   // COPY RESULT GRID + SHOW TIME (#13568)
     const dailyChips = dep.ShareCardChips; if (typeof G.daily.card === "function" && dailyChips) {
       let daily = null;   // one card() per tap: the builder and the share text read the same result
       dailyChips.append(els.resultsTable, "res-card-share", () => (daily = G.daily.card()).model,

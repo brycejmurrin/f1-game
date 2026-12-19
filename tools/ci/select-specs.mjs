@@ -1752,7 +1752,7 @@ export const CSS_LAYOUT_SPECS = [
   [/^css\/(hud|touch-controls|responsive|menu-destinations)\.css$/, BRYCE_PHONE_PAINT],
 ];
 /** Sheets whose surface no phone-shape layout spec measures yet: the smoke (and menu-baseline where listed) only. */
-export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
+export const CSS_SMOKE_ONLY = /^css\/(appearance-studio|career-experience|career|cockpit-preview|data|editor|experience|ghost-challenge|loading|photo-studio|player-tools|race-setup|save-health|select|track-detail|tuner|watch-transport)\.css$/;
 
 /** The revision list `changedPaths` already used for this change, without the trailing `--`.
  *  Explicit file lists have no base: the caller passes fixture diffs or the path rules answer. */

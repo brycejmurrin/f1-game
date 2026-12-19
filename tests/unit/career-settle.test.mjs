@@ -27,8 +27,9 @@ import { ROOT } from "../helpers/root.mjs";
 // object — read it back by evaluating its name (same shape as race-control).
 function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, extra = {}) {
   const stored = new Map();
+  const { storeWrite, ...globals } = extra;   // storeWrite(stored, k, v, options): a store.write() result
   const ctx = vm.createContext({
-    ...extra,
+    ...globals,
     Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
     GameStore: {
       CAREER_V: 3,
@@ -36,6 +37,7 @@ function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, 
         get: (k, d) => (stored.has(k) ? stored.get(k) : d),
         // durable=false plays a quota-refused store: the write is session-only.
         set: (k, v) => { onWrite(k); stored.set(k, v); return durable; },
+        ...(storeWrite ? { write: (k, v, o) => { onWrite(k); return storeWrite(stored, k, v, o); } } : {}),
       },
       seasonDriverId: (teamId, i) => teamId + ":" + i,
       migrateCareer: (c) => c,
@@ -1127,6 +1129,68 @@ test("a SIMULATED quali or a started race locks the pick too, for that round onl
   career.season.round = 1;                  // the next round
   assert.equal(Career.objectiveLocked(), false, "keyed on the round: the next weekend starts unlocked");
   assert.equal(Career.chooseObjective(2), true);
+});
+
+// #13904: the lock was saved with a plain save(), so a quota-refused store kept it
+// session-only: locked in memory, unlocked after a reload (a save-scum hole). The
+// store here is durable only for requireDurable writes, or for none (`refuse`).
+function lockFixture() {
+  const disk = new Map(), gate = { refuse: false };
+  const storeWrite = (stored, k, v, o) => {
+    stored.set(k, v);
+    if (gate.refuse || !(o && o.requireDurable)) return { ok: true, durable: false, reason: "QuotaExceededError" };
+    disk.set(k, JSON.stringify(v));
+    return { ok: true, durable: true, reason: null };
+  };
+  const Career = load(4, false, () => {}, true, { storeWrite });
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
+  Career.engage(true);
+  const onDisk = () => {
+    const raw = [...disk.entries()].find(([k]) => k.indexOf("career.") === 0);
+    return raw && JSON.parse(raw[1]);
+  };
+  return { Career, gate, onDisk };
+}
+const lockOf = (c) => c.season.startedRound === c.season.round;
+
+test("the weekend lock in memory matches what a disk reload reads (#13904)", () => {
+  const { Career, onDisk } = lockFixture();
+  assert.equal(Career.markWeekendStarted(), true);
+  assert.equal(Career.objectiveLocked(), true);
+  assert.equal(lockOf(onDisk()), true, "the stamp reached durable storage");
+});
+
+test("a committed stake escrowed at weekend start is kept on disk with the lock (#13904)", () => {
+  const { Career, onDisk } = lockFixture();
+  const p = Career.planning();
+  assert.equal(p.chooseStake(true), true);
+  const before = Career.data().money;
+  assert.equal(Career.markWeekendStarted(), true);
+  const disk = onDisk();
+  assert.equal(lockOf(disk), true);
+  assert.equal(disk.money, before - 50);
+  assert.equal(disk.money, Career.data().money);
+  assert.equal(disk.briefStake.escrow, 50);
+  assert.equal(p.chooseStake(false), false, "locked: the stake cannot be withdrawn");
+});
+
+test("a refused lock write rolls back the stamp and the escrow in memory too (#13904)", () => {
+  const { Career, gate, onDisk } = lockFixture();
+  const p = Career.planning();
+  assert.equal(p.chooseStake(true), true);
+  const before = Career.data().money;
+  gate.refuse = true;
+  assert.equal(Career.markWeekendStarted(), false);
+  const disk = onDisk();
+  assert.equal(Career.objectiveLocked(), false, "no locked-in-memory/unlocked-on-disk split");
+  assert.equal(lockOf(Career.data()), lockOf(disk));
+  assert.equal(Career.data().money, before, "the escrow went back with the stamp");
+  assert.equal(disk.money, before);
+  assert.equal(Career.data().briefStake.escrow, 0);
+  gate.refuse = false;
+  assert.equal(Career.markWeekendStarted(), true, "a later kept write locks the round");
+  assert.equal(lockOf(onDisk()), true);
+  assert.equal(onDisk().money, before - 50);
 });
 
 test("the choices are drawn from the seed, so reloading cannot reroll them", () => {
