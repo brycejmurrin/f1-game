@@ -3900,8 +3900,14 @@ test("a first stamp on an empty sheet whose splice is refused leaves no seed loo
   // The sheet stays empty when open's RANDOMISE finds no clean loop in 12 tries.
   const b = bootScreen(), rand = b.ctx.TrackRandom;
   b.ctx.TrackRandom = Object.assign({}, rand, { generateValid: () => ({ ok: false, pts: [] }) });
-  b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open();
+  // The empty sheet's seed is the wall clock (blank()), and the real splice refuses
+  // ~1 in 2000 seed loops (seed 2344970379, #13796). Pin the VM clock so the
+  // accepted first stamp below seeds a known loop.
+  const VmDate = vm.runInContext("Date", b.ctx), realNow = VmDate.now;
+  VmDate.now = () => 12345;
+  try { b.D.init(b.G, { custom: b.C, root: b.root }); b.D.open(); } finally { VmDate.now = realNow; }
   b.ctx.TrackRandom = rand;
+  assert.equal(b.D.state().design.seed, 12345, "the empty sheet carries the pinned seed");
   const before = b.D.state();
   assert.ok(before.design.pts.length < 3, "a fresh screen starts on an empty sheet");
   const orig = b.ctx.TrackStamps, seen = [];
