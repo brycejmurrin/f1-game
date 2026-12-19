@@ -1906,8 +1906,8 @@ if (typeof MutationObserver === "function") {
 // ESCAPE IS ONE LEVEL. With the paint editor open, Escape pressed the garage's
 // door (data-esc-close="cs-back"): the GARAGE closed and discardLivDraft() threw
 // the unsaved design away. The editor claims the key first, as the camera panel
-// does. This listener registers BEFORE setup-camera.js's (game.js creates SetupUI
-// first), so it stands down while that panel is open: one key, one layer (#5045).
+// does. It registers after setup-camera.js's (SetupUI is lazy, #13680); order is moot:
+// it stands down while that panel is open, the only time that one acts (#5045).
 // Escape is the editor's CANCEL, which arms before discarding edits. Leave repeats to TopModal's guard.
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !csLivCreating || e.repeat || !G.setupPreviewOn || $("cs-cam-panel")?.hidden === false

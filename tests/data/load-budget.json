@@ -167,6 +167,7 @@
     "LAZY_CAREER": "door: career save in play, career screen, career garage, career race (SW required pool)",
     "LAZY_UI_PRESETS": "door: first APPEARANCE enter",
     "LAZY_SAVES_DATA": "P1: idle, garage door, career screen",
+    "LAZY_GARAGE_SETUP": "P1: idle, garage door, SETTINGS, RACE!; a cold GARAGE tap awaits it (SW required pool)",
     "LAZY_RESULTS_SHEET": "door: results sheet / share card"
   }
 }
