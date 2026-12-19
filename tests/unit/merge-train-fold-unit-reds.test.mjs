@@ -12,6 +12,12 @@ import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { foldCars, foldGuards, gitIn, looseLines, looseRun, measureFold, screenFold } from "../../tools/ci/merge-train.mjs";
 import { ratchetsOnMerge } from "../../tools/ci/merge-gate.mjs";
+import {
+  toolingFails, guardFails, probeTargets, unitProbeCar, unitProbeOutcome, runUnitProbes, cleanUnitProbe, screenUnitVerdict, screenUnitProbes,
+  readScreen, trainResult, pastTrains, renderManifest, junitPending, JUNIT_WAIT_MS, GUARD_PROBES, UNIT_PROBE_NEXT, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL,
+  readTrainState,
+} from "../../tools/ci/merge-train.mjs";
+import { REPO } from "../../tools/ci/github-api.mjs";
 
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 const pin = { GIT_AUTHOR_DATE: "2026-12-18T00:00:00Z", GIT_COMMITTER_DATE: "2026-12-18T00:00:00Z" };
@@ -183,4 +189,288 @@ test("looseRun: only ratchets.mjs check mode is re-judged; an OVER row stays the
   assert.equal(looseRun([], fake(loose, 1))("node", ["tools/check/ratchets.mjs", "--base", "HEAD"], { env: { GITHUB_EVENT_NAME: "schedule" } }).status, 1);
   assert.equal(calls[0].ev, "schedule", "--base and the --test steps are untouched");
   assert.deepEqual(looseLines("x\nLOOSE  a — b\n::warning::LOOSE no\n"), ["a"]);
+});
+
+// ---- UNIT PROBES (#13839, 2026-12-19) ---------------------------------------------------------------------------------
+// A red train with failing unit tests or guards and no failed spec used to halve blindly (about 26 of the 55 trains
+// closed Dec 16-19). The screen job now probes each car alone on the train's base with the red's own failing files, and
+// the build holds a lone culprit. Fixtures follow the real logs: #13450 / #13453 (Structural guards (tooling A),
+// tooling-fast FAIL knowledge-retention), #13398 and #13362 (tooling B, tolerance-diff REMOVED), and node 22's TAP for
+// the Pure-node unit suites.
+
+const DEPLOY = "claude/f1-game-project-26h3ng";
+const sha = (c) => c.repeat(40);
+/** A fixture path built so the source-path lint does not read it as a reference. */
+const UT = (n) => ["tests", "unit", `${n}.test.mjs`].join("/");
+const STAMP = "2026-12-18T01:48:38.2634162Z ";
+const LOG = (lines) => lines.map((l) => `${STAMP}${l}`).join("\n");
+const RUNNER = "/home/runner/work/f1-game/f1-game/";
+const AT = "2026-12-19T03:30:00.000Z";
+
+// ---- 1. the failing files, both formats -------------------------------------------------------------------------------
+
+test("toolingFails: the #13450 tooling-fast block names its file (prefixed, stamped)", () => {
+  const f = toolingFails(LOG([
+    `[tooling-fast] PASS  160/351 ${UT("a")} duration=1s`,
+    `[tooling-fast] FAIL  161/351 ${UT("knowledge-retention")} duration=13.0s exit=1 loadavg=7.64 5.01 2.22`,
+    "[tooling-fast]   | failed 1 subtest(s):",
+    "[tooling-fast]   | not ok 5 - a Re-measure-by date in the past fails: re-measure, or archive the note",
+    "[tooling-fast]   |   error: |-",
+    "[tooling-fast]   |     the measured fact is older than its own expiry",
+    "[tooling-fast] FAIL 1 of 351",
+  ]));
+  assert.deepEqual([...f.keys()], [UT("knowledge-retention")]);
+  assert.deepEqual(f.get(UT("knowledge-retention")).names, ["a Re-measure-by date in the past fails: re-measure, or archive the note"]);
+});
+
+// node 22's own TAP (a bare `node --test` / run-group): a failing test, a suite whose nested subtest failed (indented:
+// not a top-level failure), a TODO, a pass, and a file that threw at load (its path is the test's name).
+const TAP = LOG([
+  "TAP version 13",
+  "# Subtest: a fails",
+  "not ok 2 - a fails",
+  "  ---",
+  "  duration_ms: 0.402577",
+  "  type: 'test'",
+  `  location: '${RUNNER}${UT("hud-status-stack")}:3:1'`,
+  "  failureType: 'testCodeFailure'",
+  "  error: '1 == 2'",
+  "  code: 'ERR_ASSERTION'",
+  "  stack: |-",
+  `    TestContext.<anonymous> (file://${RUNNER}${UT("hud-status-stack")}:3:32)`,
+  "  ...",
+  "# Subtest: suite",
+  "    # Subtest: inner fails",
+  "    not ok 1 - inner fails",
+  "      ---",
+  `      location: '${RUNNER}${UT("steer-presets")}:4:38'`,
+  "      error: |-",
+  "        The expression evaluated to a falsy value:",
+  "      ...",
+  "    1..1",
+  "not ok 3 - suite",
+  "  ---",
+  `  location: '${RUNNER}${UT("steer-presets")}:4:1'`,
+  "  failureType: 'subtestsFailed'",
+  "  error: |-",
+  "    1 subtest failed",
+  "    in the suite",
+  "  code: 'ERR_TEST_FAILURE'",
+  "  ...",
+  "not ok 4 - later # TODO",
+  "  ---",
+  `  location: '${RUNNER}${UT("todo-only")}:9:1'`,
+  "  ...",
+  "ok 5 - b passes",
+  "# Error [ERR_MODULE_NOT_FOUND]: Cannot find module",
+  `# Subtest: ${UT("load-throws")}`,
+  `not ok 6 - ${UT("load-throws")}`,
+  "  ---",
+  `  location: '${RUNNER}${UT("load-throws")}:1:1'`,
+  "  error: 'test failed'",
+  "  ...",
+  "not ok 7 - outside the tree",
+  "  ---",
+  `  location: '${RUNNER}${["tests", "unit", "..", "..", "etc", "x.test.mjs"].join("/")}:1:1'`,
+  "  ...",
+  "1..7",
+  "# fail 4",
+]);
+
+test("toolingFails: node --test TAP names each top-level failure's file from its location; nested, TODO and `..` are not", () => {
+  const f = toolingFails(TAP);
+  assert.deepEqual([...f.keys()].sort(), [UT("hud-status-stack"), UT("load-throws"), UT("steer-presets")]);
+  assert.deepEqual(f.get(UT("hud-status-stack")), { names: ["a fails"], lines: ["1 == 2"] });
+  assert.deepEqual(f.get(UT("steer-presets")), { names: ["suite"], lines: ["1 subtest failed", "in the suite"] }, "the suite, not its indented subtest");
+  assert.deepEqual(f.get(UT("load-throws")).names, [UT("load-throws")], "a load failure names its own file");
+  assert.equal(toolingFails(LOG(["ok 1 - fine", "# fail 0"])).size, 0);
+});
+
+test("guardFails: tolerance-diff's REMOVED / LOOSENED lines (#13398, #13362) name the guard and its files", () => {
+  const g = guardFails(LOG([
+    `REMOVED ${UT("hud-status-stack")}: assertion removed   expect(HUD_JS, /--hud-cluster-y/,`,
+    `REMOVED ${UT("hud-status-stack")}: assertion removed   expect(HUD_JS, /colBot/,`,
+    `REMOVED ${UT("steer-presets")}: assertion removed   expect(SRC, /return "custom"/);`,
+    "tolerance-diff: 3 loosened, 0 excepted, 0 stale, 0 idle exception row(s), 2 production file(s) changed",
+  ]));
+  assert.deepEqual([...g.keys()], ["tolerance-diff"]);
+  assert.deepEqual(g.get("tolerance-diff").files, [UT("hud-status-stack"), UT("steer-presets")]);
+  const spec = ["tests", "specs", "multiplayer-scan-cancel.spec.js"].join("/");
+  assert.deepEqual(guardFails(LOG([`REMOVED ${spec}: assertion removed   expect(await liveTracks(page)).toBe(0);`])).get("tolerance-diff").files, [spec], "#13362: a spec's assertion is the guard's too");
+  assert.equal(guardFails(LOG([`excepted ${UT("x")}: toBeLessThan 3 -> 4 (ok)`])).size, 0);
+  assert.deepEqual(GUARD_PROBES["tolerance-diff"].argv(sha("a")), ["tools/check/tolerance-diff.mjs", "--base", sha("a")]);
+  // The probe's targets: unit files from both formats, guards by name.
+  assert.deepEqual(probeTargets([TAP, LOG([`REMOVED ${UT("steer-presets")}: assertion removed   x`])]),
+    { units: [UT("hud-status-stack"), UT("load-throws"), UT("steer-presets")], guards: ["tolerance-diff"] });
+});
+
+// ---- 2. the probes ------------------------------------------------------------------------------------------------------
+
+const CARS = [{ pr: 13440, head: sha("b"), ref: "claude/a" }, { pr: 13450, head: sha("c"), ref: "claude/b" }, { pr: 13453, head: sha("d"), ref: "claude/c" }];
+const M = { base: sha("a"), cars: CARS };
+const TRAIN = { number: 13460, head: { sha: sha("e"), ref: "train/t-13460" } };
+const FOLD = { 13440: sha("1"), 13450: sha("2"), 13453: sha("3") };
+const fold = (car) => ({ head: FOLD[car.pr] });
+const quiet = { git: () => ({ status: 0 }), now: Date.parse(AT), log: () => {} };
+/** A probe that is red on `red` (fold shas), recording every call. */
+const prober = (red, calls = []) => (o) => (calls.push(o), red.includes(o.sha) ? { state: "code-red", jobs: ["a Re-measure-by date in the past fails"] } : { state: "green", jobs: [] });
+
+test("3-car red whose unit file fails only with car 2: the probe names #13450 alone, the others ride", () => {
+  const calls = [];
+  const row = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober([FOLD[13450]], calls), fold, ...quiet });
+  assert.deepEqual(row.cars.map((c) => [c.pr, c.state]), [[13440, "clear"], [13450, "culprit"], [13453, "clear"]]);
+  assert.deepEqual(calls.map((c) => [c.sha, c.fresh]), [[sha("a"), false], [FOLD[13440], false], [FOLD[13450], false], [FOLD[13450], true], [FOLD[13453], false]],
+    "the base first (control), each car once, the red one retried fresh");
+  assert.deepEqual([row.train, row.head, row.base, row.at, row.units, row.guards], [13460, sha("e"), sha("a"), AT, [UT("knowledge-retention")], []]);
+  const o = unitProbeOutcome(row);
+  assert.deepEqual([o.state, o.culprits.map((c) => [c.pr, c.head])], ["culprit", [[13450, sha("c")]]]);
+});
+
+test("an interaction red (every car green alone) falls back to halving; so does every car red, and no verdict", () => {
+  const all = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober([]), fold, ...quiet });
+  const o = unitProbeOutcome(all);
+  assert.deepEqual(o, { state: "fallback", why: "every car is green alone (an interaction red: two cars that fail only together, or a flake): the bisect halves" });
+  const every = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober(Object.values(FOLD)), fold, ...quiet });
+  assert.equal(unitProbeOutcome(every).state, "fallback", "every car red alone: not one car's red");
+  const noFold = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober([]), fold: () => ({ error: "conflicts in a.js" }), ...quiet });
+  assert.deepEqual(noFold.cars.map((c) => c.state), ["unknown", "unknown", "unknown"]);
+  assert.equal(unitProbeOutcome(noFold).state, "fallback");
+});
+
+test("a red probe is retried once before it frames a car: red then green is no verdict", () => {
+  let n = 0;
+  const flaky = ({ sha: s }) => (s === FOLD[13450] && n++ === 0 ? { state: "code-red", jobs: ["x"] } : { state: "green", jobs: [] });
+  const v = unitProbeCar({ car: CARS[1], fold, probe: flaky });
+  assert.deepEqual(v, { state: "unknown", why: "red, then green on its retry: a flake frames no car" });
+  assert.equal(unitProbeCar({ car: CARS[1], fold, probe: () => ({ error: "tip gate: worktree add failed" }) }).state, "unknown");
+  let k = 0;
+  assert.equal(unitProbeCar({ car: CARS[1], fold, probe: () => (k++ ? { error: "boom" } : { state: "code-red", jobs: [] }) }).state, "unknown", "a retry that cannot run frames nobody");
+  // With the flake on car 2, a 3-car red has no culprit: it halves.
+  n = 0;
+  const row = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: flaky, fold, ...quiet });
+  assert.equal(unitProbeOutcome(row).state, "fallback");
+});
+
+test("a base red on the same tests is no car's red; nothing to probe returns null; the budget leaves the rest unknown", () => {
+  const baseRed = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober([sha("a"), FOLD[13450]]), fold, ...quiet });
+  assert.deepEqual(baseRed.cars.map((c) => c.state), ["unknown", "unknown", "unknown"]);
+  assert.equal(unitProbeOutcome(baseRed).state, "fallback");
+  assert.equal(runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [], guards: [] }, probe: prober([]), fold, ...quiet }), null, "no target");
+  assert.equal(runUnitProbes({ train: TRAIN, manifest: { base: sha("a"), cars: [CARS[0]] }, targets: { units: [UT("x")], guards: [] }, probe: prober([]), fold, ...quiet }), null, "a lone car is already the culprit");
+  assert.equal(runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("x")], guards: [] }, moved: [13440, 13453], probe: prober([]), fold, ...quiet }), null, "moved cars are left off");
+  let t = 0;
+  const slow = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("x")], guards: [] }, probe: prober([]), fold, clock: () => (t += 4 * 60_000), budgetMs: 10 * 60_000, ...quiet });
+  assert.deepEqual(slow.cars.map((c) => c.state), ["clear", "clear", "unknown"]);
+  assert.equal(slow.cars[2].why, "not probed: the 10 min probe budget is spent");
+  assert.equal(runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("x")], guards: [] }, probe: () => { throw new Error("boom"); }, fold, ...quiet }), null, "never throws");
+});
+
+test("a guard red (#13398 tolerance-diff): the default probe runs the guard on each fold with --base the train's base", () => {
+  // The default probe is runTipGate; here only its arguments are pinned through an injected probe on the same path.
+  const calls = [];
+  const row = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [], guards: ["tolerance-diff", "not-a-guard"] }, probe: prober([FOLD[13453]], calls), fold, ...quiet });
+  assert.deepEqual(row.guards, ["tolerance-diff"], "an unknown guard name is dropped");
+  assert.deepEqual(unitProbeOutcome(row).culprits.map((c) => c.pr), [13453]);
+});
+
+// ---- 3. screen.json → the build → the close mark → planTrain ---------------------------------------------------------
+
+test("cleanUnitProbe / readScreen / screenUnitVerdict: the screen's row reaches the build only for that train, head and base", () => {
+  const row = runUnitProbes({ train: TRAIN, manifest: M, targets: { units: [UT("knowledge-retention")], guards: [] }, probe: prober([FOLD[13450]]), fold, ...quiet });
+  const sc = readScreen(JSON.stringify({ tip: sha("a"), cars: [], unitProbe: row }));
+  assert.deepEqual(sc.unitProbe, row);
+  assert.deepEqual(readScreen(JSON.stringify({ skip: "train #13460 is open", unitProbe: row })).unitProbe, row, "beside a skip too");
+  assert.equal(readScreen(JSON.stringify({ tip: sha("a"), cars: [] })).unitProbe, undefined);
+  for (const bad of [{ ...row, head: "x" }, { ...row, cars: [] }, { ...row, units: ["../x"], guards: [] }, { ...row, cars: [{ ...row.cars[0], state: "maybe" }] }, { ...row, cars: [row.cars[0], row.cars[0]] }, { ...row, at: "never" }]) {
+    assert.equal(cleanUnitProbe(bad), null, JSON.stringify(bad).slice(0, 80));
+  }
+  const v = screenUnitVerdict(sc, { train: 13460, head: sha("e"), base: sha("a") });
+  assert.deepEqual([v.state, v.culprits.map((c) => c.pr)], ["culprit", [13450]]);
+  assert.equal(screenUnitVerdict(sc, { train: 13461, head: sha("e"), base: sha("a") }), null, "another train");
+  assert.equal(screenUnitVerdict(sc, { train: 13460, head: sha("f"), base: sha("a") }), null, "a new head");
+  assert.equal(screenUnitVerdict(sc, { train: 13460, head: sha("e"), base: sha("9") }), null, "another base");
+  assert.equal(screenUnitVerdict(null, { train: 13460, head: sha("e"), base: sha("a") }), null, "no screen file");
+});
+
+test("the close mark's unitProbe round-trips through trainResult and pastTrains; a merged train drops it", () => {
+  const unitProbe = { base: sha("a"), at: AT, culprits: [{ pr: 13450, head: sha("c") }] };
+  const body = `${renderManifest(M)}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure on the train head", unitProbe })} -->`;
+  assert.deepEqual(trainResult(body).unitProbe, unitProbe);
+  const pr = { number: 13460, head: { ref: "train/t-13460", repo: { full_name: REPO } }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], base: { ref: DEPLOY }, closed_at: AT, merged_at: null, body };
+  assert.deepEqual(pastTrains([pr])[0].unitProbe, unitProbe);
+  assert.equal(pastTrains([{ ...pr, merged_at: AT }])[0].unitProbe, undefined);
+  const junk = `${renderManifest(M)}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", unitProbe: { base: "x", at: AT, culprits: [] } })} -->`;
+  assert.equal(trainResult(junk).unitProbe, undefined);
+  assert.notEqual(UNIT_PROBE_NEXT, PROBE_NEXT);
+  assert.notEqual(UNIT_PROBE_NEXT, BISECT_NEXT);
+});
+
+test("screenUnitProbes probes only a red whose every failed job names a unit file or guard and no failed spec", () => {
+  const unitJob = { id: 101, name: "Structural guards (tooling A)", conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] };
+  const guardJob = { id: 102, name: "Structural guards (tooling B)", conclusion: "failure", steps: [{ name: "Test tolerances are not loosened (draft pair)", conclusion: "failure" }] };
+  const lintJob = { id: 103, name: "Workflow and shader lints", conclusion: "failure", steps: [{ name: "Lint", conclusion: "failure" }] };
+  const logs = { 101: LOG([`[tooling-fast] FAIL  161/351 ${UT("knowledge-retention")} duration=13.0s exit=1`, "[tooling-fast]   | not ok 5 - a"]),
+    102: LOG([`REMOVED ${UT("steer-presets")}: assertion removed   x`]), 103: LOG(["Error: lint failed"]) };
+  const state = (o = {}) => ({ m: M, d: { close: true, outcome: "red", why: "w", early: true }, ciRun: { id: 7, status: "in_progress" }, ...o });
+  const go = (jobs, o = {}) => {
+    let probed = null;
+    const r = screenUnitProbes({ train: TRAIN, state: state(o.state), request: (p) => (p.startsWith("actions/runs/7/jobs") ? { json: { jobs } } : { error: `unexpected ${p}` }), jobLog: (id) => logs[id] || "",
+      runFailed: () => o.specs || [], ...quiet, probe: (x) => { probed ??= []; probed.push(x); return { state: "green", jobs: [] }; }, fold });
+    return { r, probed };
+  };
+  const both = go([unitJob, guardJob, { id: 9, name: "ok", conclusion: "success" }]);
+  assert.deepEqual([both.r.units, both.r.guards, both.r.cars.length], [[UT("knowledge-retention")], ["tolerance-diff"], 3]);
+  assert.equal(go([unitJob, lintJob]).r, null, "a job no unit file or guard explains: halving as before");
+  assert.equal(go([unitJob], { specs: ["tests/specs/smoke.spec.js"] }).r, null, "a failed spec: the SUSPECT PROBES' red");
+  assert.equal(go([unitJob], { state: { d: { outcome: "stale" } } }).r, null, "not red");
+  assert.equal(go([]).r, null, "no failed job");
+  assert.equal(go([unitJob], { state: { m: null } }).probed, null, "no manifest: nothing runs");
+});
+
+// ---- 4. fail-fast waits for its junit ---------------------------------------------------------------------------------
+
+test("junitPending: a failed spec leg waits for its junit artifact (up to JUNIT_WAIT_MS); other jobs close at once", () => {
+  const done = Date.parse("2026-12-19T03:00:00Z");
+  const leg = { name: "Selected specs (change-aware gate) (menus-1)", started_at: "2026-12-19T02:50:00Z", completed_at: "2026-12-19T03:00:00Z",
+    steps: [{ name: "Run specs", conclusion: "failure" }, { name: "Spec timings (junit — a green run's durations are the point)", conclusion: "success" }] };
+  const art = (name, created_at) => ({ name, created_at, expired: false });
+  const wait = (what) => `${leg.name}: its junit artifact is ${what} yet (30 s after it failed; the close waits up to 5 min)`;
+  assert.equal(junitPending({ job: leg, artifacts: [], now: done + 30_000 }), wait("not listed"));
+  assert.equal(junitPending({ job: leg, artifacts: null, now: done + 30_000 }), wait("unread"));
+  assert.equal(junitPending({ job: leg, artifacts: [art("spec-timings-junit-selected-menus-1-0", "2026-12-19T02:59:58Z")], now: done + 30_000 }), null, "listed: close");
+  assert.equal(junitPending({ job: leg, artifacts: [art("spec-timings-junit-selected-menus-1-0", "2026-12-19T01:00:00Z")], now: done + 30_000 }), wait("not listed"), "an older run attempt's artifact is not this job's");
+  assert.equal(junitPending({ job: leg, artifacts: [], now: done + JUNIT_WAIT_MS + 1 }), null, "past the cap: close anyway");
+  const skipped = { ...leg, steps: [leg.steps[0], { ...leg.steps[1], conclusion: "skipped" }] };
+  assert.equal(junitPending({ job: skipped, artifacts: [], now: done + 30_000 }), null, "no upload ran: nothing is coming");
+  assert.equal(junitPending({ job: { ...leg, steps: [{ name: "Run tests", conclusion: "failure" }] }, artifacts: [], now: done + 30_000 }), null, "a unit job uploads no junit");
+});
+
+test("readTrainState: a fail-fast spec leg is held while its junit is not listed, then closes once it is", async () => {
+  const now = Date.parse("2026-12-19T03:00:30Z");
+  const train = { number: 13460, head: { sha: sha("e"), ref: "train/t-13460" }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], created_at: "2026-12-19T02:00:00Z", body: renderManifest(M) };
+  const leg = { id: 55, name: "Selected specs (change-aware gate) (menus-1)", conclusion: "failure", started_at: "2026-12-19T02:50:00Z", completed_at: "2026-12-19T03:00:00Z",
+    steps: [{ name: "Run specs", conclusion: "failure" }, { name: "Spec timings (junit — a green run's durations are the point)", conclusion: "success" }] };
+  const reads = (artifacts) => {
+    const seen = [];
+    const request = (p) => {
+      seen.push(p.replace(/\?.*$/, ""));
+      if (p.startsWith("pulls/")) { const c = CARS.find((x) => p === `pulls/${x.pr}`); return { json: { number: c.pr, state: "open", head: { sha: c.head }, base: { ref: DEPLOY, repo: { full_name: REPO } }, labels: [{ name: "land" }] } }; }
+      if (p.includes("check-runs")) return { json: { check_runs: [] } };
+      if (p.startsWith("actions/workflows/ci.yml/runs")) return { json: { workflow_runs: [{ id: 7, status: "in_progress", head_sha: sha("e"), created_at: "2026-12-19T02:40:00Z" }] } };
+      if (p.startsWith("actions/runs/7/jobs")) return { json: { jobs: [leg] } };
+      if (p.startsWith("actions/runs/7/artifacts")) return { json: { artifacts } };
+      if (p.includes("/statuses") || p.includes("/status")) return { json: { state: "pending", statuses: [] } };
+      return { json: {} };
+    };
+    return { request, seen };
+  };
+  const said = [];
+  const held = reads([]);
+  const a = await readTrainState(train, { request: held.request, now, jobLog: () => "Error: expect(received).toBe(expected)", log: (s) => said.push(s) });
+  assert.deepEqual(a.d, { close: false }, "held: the run is still in progress and nothing else closes it");
+  assert.equal(held.seen.filter((p) => p === "actions/runs/7/artifacts").length, 1);
+  assert.deepEqual(said.filter((s) => s.startsWith("  fail-fast held")), [`  fail-fast held: ${leg.name}: its junit artifact is not listed yet (30 s after it failed; the close waits up to 5 min)`]);
+  const ready = reads([{ name: "spec-timings-junit-selected-menus-1-0", created_at: "2026-12-19T02:59:59Z", expired: false }]);
+  const b = await readTrainState(train, { request: ready.request, now, jobLog: () => "Error: expect(received).toBe(expected)" });
+  assert.deepEqual([b.d.close, b.d.outcome, b.d.early], [true, "red", true]);
 });
