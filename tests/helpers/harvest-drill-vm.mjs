@@ -2,7 +2,8 @@
  * own host, as tests/helpers/taper-drill-vm.mjs drives the Taper Hunt (#6559 step 11, #6550 D3a).
  *
  *   const run = await harvestDrill();   // boot, launch, begin
- *   const r = run.drive(brakeAt);       // flat out, then the brake held from brakeAt s after the start (null: never)
+ *   const r = run.drive(brakeAt);       // one rep: flat out, then the brake held from frame brakeAt (null: never)
+ *   const s = run.drive(brakeAt, { until: "set" });   // on to the settled set: medal, store, card (drill-reps.mjs)
  *   run.retry();                        // RETRY: back to the begin() checkpoint
  *
  * Writer: `node tests/helpers/harvest-drill-vm.mjs --write` sweeps the brake point frame by frame, finds the run that
@@ -11,6 +12,7 @@
 import vm from "node:vm";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
+import { repWatch } from "./drill-reps.mjs";
 
 export { REFS };
 /** Timing slips (frames at 60 Hz) the tiers are measured at: gold a tenth of a second, silver a quarter, bronze half. */
@@ -39,13 +41,19 @@ export async function harvestDrill() {
   if (!G.practice && !G.coach.armPractice()) throw new Error("harvest-drill-vm: practice refused");   // a Time Trial is practice already
   if (!host.begin()) throw new Error("harvest-drill-vm: begin() could not place the car");
   g.apex.headless(true);
-  /** One run: full throttle, no steering, then the brake held from frame brakeAt (null: never). The host's result. */
-  function drive(brakeAt, maxS = 30) {
-    for (let i = 0; i < 60 * maxS; i++) {
-      const braking = brakeAt != null && i >= brakeAt;
+  /** One rep (or set: `until`): full throttle, no steering, then the brake held from frame brakeAt (null: never).
+   *  A rep's frames count from the rep's own start (the checkpoint); an array gives the k-th rep of this drive its
+   *  own brake frame. Null: no finish in maxS. */
+  function drive(brakeAt, { until = "rep", maxS = 30 } = {}) {
+    const watch = repWatch(host, until);
+    for (let i = 0, f = 0, k = 0; i < 60 * maxS; i++, f++) {
+      const at = Array.isArray(brakeAt) ? brakeAt[k] : brakeAt;
+      const braking = at != null && f >= at;
       g.apex.act({ throttle: !braking, brake: braking, steer: 0 }, 1 / 60, 1);
-      const r = host.tick();
+      const rep = host.state()?.rep?.i;
+      const r = watch(host.tick());
       if (r) return r;
+      if (host.state()?.rep?.i !== rep) { f = -1; k++; }   // the next rep starts from the checkpoint: its brake frame restarts
     }
     return null;
   }

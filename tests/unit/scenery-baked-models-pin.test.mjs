@@ -25,9 +25,13 @@
 // height lattice, pits.js shell/end caps one MIN_SEP under the roof move verts and models on all six keys (inst and
 // lamps unchanged); reverting those three hunks alone restores the old pins (7/7).
 //
-// Re-pinned 2026-12-18: cota verts and models only. The required `cota-main-grandstand` fascia now ships: its own
-// outer onTrack guard asked 16 m of a point anchored 10 m off the edge, so it had skipped the model on every build
-// (inst, lamps unchanged; monza and singapore untouched).
+// Re-pinned 2026-12-18 #13714 (PR #13742): build-props passes foldSmall keep:false for a shipped circuit, so short
+// pine / marshalPost runs (FOLD_KEEP, designer builds only now) fold into the soup: verts on the four |inst keys
+// (inst, models, lamps unchanged; |copy never instances); restoring keep:true alone restores the old pins (7/7).
+//
+// Re-pinned 2026-12-18 (audit landmarks, on top of #13714): cota verts and models only. The required
+// `cota-main-grandstand` fascia now ships: its own outer onTrack guard asked 16 m of a point anchored 10 m off the
+// edge, so it had skipped the model on every build (inst, lamps unchanged; monza and singapore untouched).
 //
 // Run: node --test tests/unit/scenery-baked-models-pin.test.mjs   (~9 s: six builds)
 
@@ -44,13 +48,13 @@ const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm
 const PINS = {
   // #12290 (PR #12813): one pit-side panel at s 0.03 moves 36 -> 35.9 m off the road to clear a 19 mm z-fight
   // with a build-props slab; verts and models only (inst, lamps unchanged).
-  "monza|inst": { verts: "ba83c635c8f467e2", inst: "b8d3d4fe9035f9e0", models: "6fc1d1824640bbb0", lamps: "d8da1f66a7daf57b" },
+  "monza|inst": { verts: "c773022c3d7da45f", inst: "b8d3d4fe9035f9e0", models: "6fc1d1824640bbb0", lamps: "d8da1f66a7daf57b" },
   "monza|copy": { verts: "e24249c8d6b4052c", inst: "d1a8464274c6afe4", models: "d1c24b95326e48d5", lamps: "d8da1f66a7daf57b" },
-  "cota|inst": { verts: "7bf7b75bd250f03c", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
+  "cota|inst": { verts: "3098a48fd2d4921a", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   "cota|copy": { verts: "331bf0df473a3ed3", inst: "1fc467cddca1f93d", models: "ba27cd753175c619", lamps: "19531eed7326e25e" },
   // #9722: relocating the tents and wave roof changes the soup and model transforms.
-  "singapore|inst|night": { verts: "9d2bf2a27571630f", inst: "eae3d6e2789fe977", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
-  "singapore|inst|day": { verts: "6ec17cb126443ae1", inst: "8344236be2d03869", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
+  "singapore|inst|night": { verts: "f0770f8ba0ee204e", inst: "eae3d6e2789fe977", models: "a5cf1f82c7f1e4bf", lamps: "3abdd2648860e169" },
+  "singapore|inst|day": { verts: "7a6b5b84ff0a6d6b", inst: "8344236be2d03869", models: "bedeb6290544bb0c", lamps: "3abdd2648860e169" },
 };
 
 const ctx = buildContext();

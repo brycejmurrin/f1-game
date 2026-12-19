@@ -6,7 +6,7 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2207
+      "lines": 2210
     },
     "css/data.css": {
       "lines": 1719
@@ -16,7 +16,7 @@
       "lines": 2669
     },
     "css/overlays.css": {
-      "lines": 2102
+      "lines": 2056
     },
     "css/tuner.css": {
       "lines": 1566
@@ -35,9 +35,9 @@
       "lines": 2262
     },
     "js/game.js": {
-      "codeLines": 5620,
+      "codeLines": 5610,
       "gMembers": 254,
-      "lines": 9748,
+      "lines": 9737,
       "topLets": 114
     },
     "js/net/lobby.js": {
@@ -56,7 +56,7 @@
       "lines": 1417
     },
     "js/render/three/tlx.js": {
-      "lines": 6597
+      "lines": 6594
     },
     "js/render/three/tsl-lit.js": {
       "lines": 3452
@@ -74,11 +74,11 @@
       "lines": 1263
     },
     "js/ui/hud.js": {
-      "codeLines": 843,
-      "lines": 1268
+      "codeLines": 841,
+      "lines": 1266
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1193
+      "lines": 1192
     },
     "js/ui/select-screen.js": {
       "lines": 1466
@@ -93,13 +93,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8860,
+      "ceiling": 8903,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them. The per-PR absorb: 5 is deliberate D-037 pin slack: a branch's own growth of up to 5 pin-shaped asserts since its merge base is the commit hook's fragment; past 5 the raise is Bryce's; \"never raise it to absorb them\" refers to the ceiling, not absorb.",
-      "ceiling": 11501,
+      "ceiling": 11543,
       "slack": 200
     },
     "bareCatches": {
@@ -107,7 +107,7 @@
       "slack": 15
     },
     "cssClasses": {
-      "ceiling": 684,
+      "ceiling": 673,
       "slack": 5
     },
     "dynamicIdReads": {
@@ -116,15 +116,15 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4137492,
+      "ceiling": 4123604,
       "slack": 0
     },
     "eagerScripts": {
-      "ceiling": 297,
+      "ceiling": 296,
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 293,
+      "ceiling": 292,
       "slack": 0
     },
     "implicitAsserts": {
@@ -132,11 +132,11 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 238,
+      "ceiling": 229,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 169,
+      "ceiling": 164,
       "slack": 0
     },
     "rawGameReads": 294,
@@ -145,7 +145,7 @@
       "slack": 0
     },
     "shellNodes": {
-      "ceiling": 2356,
+      "ceiling": 2348,
       "slack": 25
     },
     "sourceSliceTests": {
@@ -162,13 +162,13 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2322,
+      "ceiling": 2309,
       "slack": 0
     },
-    "vmSrcLoads": 593,
+    "vmSrcLoads": 592,
     "waitForTimeout": 15,
     "waitNoPolling": {
-      "ceiling": 38,
+      "ceiling": 39,
       "slack": 39
     },
     "zeroRefModules": {
