@@ -421,6 +421,7 @@ export async function runMenuGallery(opts = {}) {
       dom: r.dom || null,
       skipped: r.skipped || null,
       resumed: r.resumed || false,
+      raceReused: r.raceReused || false,   // opened on the previous cell's live Monza race (#13769)
     })),
   };
   fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2));
