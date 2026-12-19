@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { VENDORS, checkVendor, checkSecondClaude, main, scrub, savedSignIns, secondAccountEnv } from "../../tools/ci/vendor-doctor.mjs";
+import { VENDORS, keyNames, checkVendor, checkSecondClaude, main, scrub, savedSignIns, secondAccountEnv } from "../../tools/ci/vendor-doctor.mjs";
 
 const SECRET = "xai-ABCDEFGHIJKLMNOPQRSTUVWX";
 const fakeRun = (table) => async (bin, argv) => table[`${bin} ${argv.join(" ")}`] ?? { code: 127, out: "" };
@@ -181,4 +181,39 @@ test("the second-account env drops the host session's identity and carries the s
   assert.equal(byToken.CLAUDE_CONFIG_DIR, path.join("/t", "claude-b-config"));
   const byDir = secondAccountEnv({ ...host, APEX_CLAUDE_CONFIG_DIR: "/b" }, { tmpDir: "/t" });
   assert.deepEqual([byDir.CLAUDE_CONFIG_DIR, byDir.CLAUDE_CODE_OAUTH_TOKEN], ["/b", undefined]);
+});
+
+test("Cursor probes the legacy key and every per-account key, and reports the one that answers 200", async () => {
+  const env = { CURSOR_API_KEY: "crsr_deadDEADdeadDEAD", CURSOR_API_TOKEN_A: "crsr_goodAAAAAAAAAAAA", CURSOR_API_TOKEN_B: "crsr_goodBBBBBBBBBBBB" };
+  assert.deepEqual(keyNames("cursor", env), ["CURSOR_API_KEY", "CURSOR_API_TOKEN_A", "CURSOR_API_TOKEN_B"]);
+  assert.deepEqual(keyNames("grok", { XAI_API_KEY: "x", GROK_API_KEY: "y" }), ["XAI_API_KEY"], "other vendors probe their first bound name only");
+  const row = await checkVendor("cursor", {
+    env, run: fakeRun({ "cursor-agent --version": { code: 0, out: "2026.12.15" }, "cursor-agent status": { code: 0, out: "Not logged in" } }),
+    fetchImpl: async (url, init) => ({ status: init.headers.Authorization.includes("dead") ? 401 : 200 }),
+  });
+  assert.equal(row.key, "CURSOR_API_TOKEN_A");
+  assert.equal(row.api, 200);
+  assert.deepEqual(row.keys, { CURSOR_API_KEY: 401, CURSOR_API_TOKEN_A: 200, CURSOR_API_TOKEN_B: 200 });
+  assert.deepEqual(row.next.filter((n) => n.includes("did not answer")), ["CURSOR_API_KEY did not answer 200 at api.cursor.com"],
+    "only the dead key earns a next step");
+  assert.ok(!JSON.stringify(row).includes("crsr_"), "no key value in the row");
+});
+
+test("Cursor with only per-account keys has no keys map for one key and no dead-key line", async () => {
+  const row = await checkVendor("cursor", {
+    env: { CURSOR_API_TOKEN_A: "crsr_goodAAAAAAAAAAAA" }, run: fakeRun({}), fetchImpl: async () => ({ status: 200 }),
+  });
+  assert.equal(row.key, "CURSOR_API_TOKEN_A");
+  assert.equal(row.keys, undefined);
+  assert.ok(!row.next.some((n) => /did not answer/.test(n)));
+});
+
+test("a saved Codex sign-in that was never written to its home names the restore, not a device auth", async () => {
+  const env = { APEX_CODEX_AUTH_JSON_B64: Buffer.from("{}").toString("base64"), HOME: "/h" };
+  const run = fakeRun({ "codex --version": { code: 0, out: "codex-cli 0.179.0" }, "codex login status": { code: 1, out: "Not logged in" } });
+  const missing = await checkVendor("codex", { env, run, fetchImpl: null, exists: () => false });
+  assert.ok(missing.next[0].startsWith("restore: node tools/env/codex-login.mjs --restore"));
+  assert.ok(!missing.next.some((n) => n.startsWith("sign in:")));
+  const present = await checkVendor("codex", { env, run, fetchImpl: null, exists: (f) => f === "/h/.codex-apex/auth.json" });
+  assert.ok(present.next[0].startsWith("sign in:"), "a written but rejected sign-in needs a new device auth");
 });

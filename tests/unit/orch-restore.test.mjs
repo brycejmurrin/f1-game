@@ -379,6 +379,27 @@ test("orch-restore main --host codex: the bus reader is the Board's Codex block;
     `= orch-restore needs: 1 item(s) (${url(9)})`]);
 });
 
+// #13328: Bryce's /needs — the joined, deduped, oldest-first asks list.
+import { asksList, askLine, blockAsks } from "../../tools/ci/orch-restore.mjs";
+test("blockAsks splits on top-level , and ; and reads none as empty", () => {
+  const c = (asks) => [{ user: { login: "brycejmurrin" }, body: "```orchestrator\nsession: session_01X\naccount: brycejmurrin\nasks: " + asks + "\nat: 2026-12-17T10:00:00Z\n```" }];
+  assert.deepEqual(blockAsks(c("#1 config-ok (PROTECTED, Bryce); #2 decision, env secrets")).map((x) => [x.n, x.what]),
+    [[1, "#1 config-ok (PROTECTED, Bryce)"], [2, "#2 decision"], [null, "env secrets"]]);
+  assert.deepEqual(blockAsks(c("none")), []);
+});
+test("asksList: dedupes by number, oldest first, exact act per kind", () => {
+  const rows = asksList({
+    needsRows: [{ what: "pick", link: "https://github.com/brycejmurrin/f1-game/issues/5", decision: "decision: A" }], needsAt: "2026-12-17T10:00:00Z",
+    block: [{ what: "#5 decision", n: 5, link: "x", at: "2026-12-17T09:00:00Z" }, { what: "#9 config-ok", n: 9, link: "https://github.com/brycejmurrin/f1-game/issues/9", at: "2026-12-17T08:00:00Z" }],
+    taps: "TAP #7 config-ok + ratchet-raise — Foo (refused 2 h)\n= taps: 1 due",
+    carry: "#8 carry protected abcd1234\n#3 carry routine 11112222",
+  });
+  assert.deepEqual(rows.map((r) => [r.kind, r.n]), [["ask", 9], ["decision", 5], ["tap", 7], ["protected", 8]]);
+  assert.equal(rows[2].act, "add labels config-ok, ratchet-raise");
+  assert.match(askLine(rows[1]), /^ASK decision https:\/\/github.com\/brycejmurrin\/f1-game\/issues\/5 — pick → decision: A$/);
+  assert.deepEqual(asksList({}), []);
+});
+
 test("#13685 3: busHistory reads every bus page in one round with its ETag store; a gap or a race reads serially", () => {
   const rows = (from, n) => Array.from({ length: n }, (_, i) => ({ id: from + i, body: "x" }));
   const pages = [rows(1, 100), rows(101, 100), rows(201, 44)];
@@ -404,14 +425,14 @@ test("#13685 3: main starts pr-board before the GitHub reads, waits on it after,
   assert.equal(main(["--dir", dir], { log: () => {}, warn: () => {}, get, bgBoard, busRead: null, env: {} }), 0);
   assert.equal(order[0], "start", order.join(" "));
   assert.equal(order.at(-1), "wait");
-  assert.ok(order.includes("bus"));
+  assert.equal(order.some((o) => o === "bus"), true, "the bus read ran between start and wait");
   assert.equal(fs.readFileSync(path.join(dir, "pr-board.json"), "utf8"), "{\"rows\":[]}\n");
   order.length = 0;
   assert.equal(main(["--dir", dir], { log: () => {}, warn: () => {}, get: () => { throw new Error("HTTP 502"); }, bgBoard, busRead: null, env: {} }), 3);
   assert.deepEqual(order, ["start", "cancel"]);
   order.length = 0;
   main(["--dir", dir, "--no-board"], { log: () => {}, warn: () => {}, get, bgBoard, busRead: null, env: {} });
-  assert.ok(!order.includes("start"), "--no-board starts nothing");
+  assert.equal(order.some((o) => o === "start"), false, "--no-board starts nothing");
 });
 
 test("#13685 3: startBoard returns the child's stdout, or throws with it on a non-zero exit", () => {

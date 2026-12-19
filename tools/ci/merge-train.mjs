@@ -1475,6 +1475,13 @@ export const FOLD_GUARDS = Object.freeze([
   // Train #10778 (2026-12-11, 20 cars): #10762 added an OS-temp-dir test that its own PR CI never ran; < 0.3 s each.
   { test: "tests/unit/tmpdir-ratchet.test.mjs", scope: /^tests\/(?:unit|helpers)\/|^tests\/data\/tmpdir-offenders\.json$/ },
   { test: "tests/unit/root-const-count.test.mjs", scope: /^tests\/(?:unit|helpers)\// },
+  // #13182 R1 (O1b: 7 of 12 attributed train reds COMBINE): shared byte caps held in unit tests, not ratchets.json, that
+  // two cars each fit alone and overflow together. agent-config holds AGENTS.md ≤ agentsMdBytes and every root-to-nested
+  // AGENTS.md chain ≤ agentsChainBytes (Codex's project-doc cap; nested AGENTS.md are symlinks to CLAUDE.md), ~3.6 s;
+  // storage-key-prefix holds RAW_CEILING (raw localStorage lines under js/), ~0.2 s. The cumulative fold runs each, so
+  // the car that overflows the shared cap is dropped before boarding instead of sinking the train.
+  { test: "tests/unit/agent-config.test.mjs", scope: /^(?:.*\/)?(?:AGENTS|CLAUDE)\.md$|^\.(?:claude|agents|codex)\/|^tests\/data\/agent-config-budgets\.json$/ },
+  { test: "tests/unit/storage-key-prefix.test.mjs", scope: /^js\/|^tests\/helpers\/store-key-scan\.mjs$/ },
 ]);
 /* A CAR'S OWN TESTS (train #10776, 2026-12-11, 20 cars): #10751's own test was green on its PR and red on the fold,
  * because #10717 merged first and removed the code path the test primed. The fold now also runs the unit test files

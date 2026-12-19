@@ -628,3 +628,31 @@ test("crowd aim allocates no opts object per call", () => {
   assert.equal(r.gcInside, false, "a GC landed inside the window: the measurement is void");
   assert.equal(r.bytesPerCall, 0, `silence allocates ${r.bytes} B over 20000 calls`);
 });
+
+test("cheer voices are unplugged between cheers and fireCheer plugs one back (#13713)", () => {
+  const { CrowdAudio, ctx, nodes } = boot({ player: { s: 2300, pos: 5 } });   // mid-lap: no ambient cheer
+  const voices = nodes.filter((n) => n.kind === "gain" && n.gain.value === 1e-4);
+  assert.equal(voices.length, CrowdAudio._cheerPool(), "precondition: one gain per cheer voice");
+  const trim = CrowdAudio.inspect().bedGain.output.output || CrowdAudio.inspect().bedGain.output;
+  const plugged = () => voices.filter((v) => v.output != null);
+  assert.equal(plugged().length, 0, "attach leaves the pool off trim");
+  ctx.currentTime = 10;
+  CrowdAudio.update();
+  assert.equal(plugged().length, 0, "a live frame with no cheer keeps it off");
+  assert.equal(CrowdAudio.fireCheer(0.05, 1), true);
+  assert.equal(plugged().length, 1, "the fired voice joins");
+  assert.equal(plugged()[0].output, trim, "…on trim");
+  ctx.currentTime = 10.5;
+  CrowdAudio.update();
+  assert.equal(plugged().length, 1, "a sounding cheer stays plugged");
+  ctx.currentTime = 11.1;   // the envelope reached EMPTY at 11.0; freeAt 11.05
+  CrowdAudio.update();
+  assert.equal(plugged().length, 0, "the voice unplugs once its envelope is done");
+  CrowdAudio.idle(true);
+  CrowdAudio.idle(false);
+  assert.equal(plugged().length, voices.length, "wake plugs every voice back (the idle contract)");
+  CrowdAudio.update();
+  assert.equal(plugged().length, 0, "…and the next frame re-unplugs the quiet ones");
+  assert.equal(CrowdAudio.fireCheer(0.05, 0.5, true), true);
+  assert.equal(plugged().length, 1, "a later cheer plugs a voice again");
+});

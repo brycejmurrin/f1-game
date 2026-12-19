@@ -362,7 +362,11 @@ const XrBoot = (function () {
    */
   const _cullVP = new Float32Array(16), _cullEyes = [];
   const _forward = [0, 0, 1], _up = [0, 1, 0];
+  // The first drawn eye's world view (a live eye bag, refreshed each XR frame): XrHud
+  // head-locks the comfort vignette to it. applyEyes nulls it on every flat frame.
+  let _headView = null;
   function applyEyes(frame, camEye, camTgt, camUp) {
+    _headView = null;
     if (!comfort() || typeof XrSession === "undefined" || typeof XrRig === "undefined") return null;
     for (let i = 0; i < 3; i++) _forward[i] = camTgt[i] - camEye[i];
     XrSession.setAnchor(camEye, _forward, camUp || _up);
@@ -390,6 +394,7 @@ const XrBoot = (function () {
       if (src.invProj) frame.invProj = src.invProj;
       if (src.invViewProj) frame.invViewProj = src.invViewProj;
       if (src.view) frame.view = src.view;
+      _headView = src.view;
       if (src.eye) frame.eye = src.eye;
     }
     return eyes;
@@ -435,7 +440,7 @@ const XrBoot = (function () {
   }
 
   return {
-    bind, mountUi, recheck, storeVrCaps, cachedVr, probeCaps, ensureXr, comfort, camComfort, loopByXr, isBound, canAttach,
+    bind, mountUi, recheck, storeVrCaps, cachedVr, probeCaps, ensureXr, comfort, headView: () => _headView, camComfort, loopByXr, isBound, canAttach,
     ensureXrBackend, restorePinnedBackend, applyEyes, present, afterTick, chainWindowRaf,
     diag, setFoveation,
     // Test seams: tests/unit/xr-phase0.test.mjs drives these through XrBoot.

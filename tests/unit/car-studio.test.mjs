@@ -426,3 +426,35 @@ test('Formula trim changes the padded liner and column without moving the driver
     }
   }
 });
+
+// occupy() is the first-person entry js/car/car-draw.js calls every cockpit / helmet frame for a class car.
+// It read a `transform` binding that did not exist, so every class car (F2 / F3 / GT) threw ReferenceError there.
+for (const id of Object.keys(cars)) {
+  test(`${id} first-person occupy seals the fitted cabin and hands the lens its matrix`,()=>{
+    const model = raceModel(id,api);
+    const drawn = [], lens = [], kinds = [], cabinMesh = {cabin:true};
+    const gfx = {createMesh:data=>data, freeMesh() {}, draw(mesh,mat) { drawn.push({mesh,mat:[...mat]}); }};
+    const car = {speed:0,gear:1,num:16,team:{color:[1,0,0]}};
+    const base = Float32Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+    const had = Object.hasOwn(globalThis,'CockpitOpts'), prev = globalThis.CockpitOpts;
+    globalThis.CockpitOpts = {interior:()=>'classic'};
+    try {
+      model.occupy(gfx,car,base,1/60,{},{},{},kind=>{ kinds.push(kind); return cabinMesh; },(fit,mirror)=>lens.push({fit:[...fit],mirror}));
+    } finally {
+      if (had) globalThis.CockpitOpts = prev; else delete globalThis.CockpitOpts;
+    }
+    const fitted = model.transform ? [...model.transform(base)] : [...base];
+    assert.equal(lens.length,1,'the mirror lens is drawn once');
+    assert.deepEqual(lens[0].fit,fitted,'the lens rides the fitted cabin');
+    assert.equal(lens[0].mirror,model.mirror);
+    if (model.transform) {
+      assert.deepEqual(kinds,['team'],'the classic interior uses the team cabin');
+      assert.equal(drawn[0].mesh,cabinMesh,'the F1 tub seals the footwell first');
+      assert.deepEqual(drawn[0].mat,fitted);
+      assert.ok(drawn.length>1,"then the class car's own draw");
+    } else {
+      assert.deepEqual(kinds,[],'an unfitted car draws no F1 cabin');
+      assert.ok(drawn.length>0);
+    }
+  });
+}

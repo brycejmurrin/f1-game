@@ -161,3 +161,21 @@ test("#11317 H1: Dom.rovingStep takes the event and lets Alt/Ctrl/Meta+Arrow pas
   }
   assert.equal(rovingStep({ key: "ArrowLeft", shiftKey: true }, 1, 4), 0, "Shift is not a browser shortcut");
 });
+
+// A source rule over the callers, not a behaviour test. A caller that hands rovingStep `e.key` skips the modifier
+// check above, then preventDefaults the browser's own Alt+ArrowLeft (Back). Four tab rows still did. A caller that
+// passes a bare key has to test the modifiers itself first (appearance-opts remaps Up/Down, so it does).
+test("source rule: each Dom.rovingStep caller hands over the event or checks the modifiers itself", () => {
+  const files = fs.readdirSync(path.join(ROOT, "js"), { recursive: true })
+    .map((f) => path.join("js", String(f))).filter((f) => f.endsWith(".js") && f !== path.join("js", "ui", "dom.js"));
+  const calls = [];
+  for (const f of files) {
+    const text = fs.readFileSync(path.join(ROOT, f), "utf8");
+    for (const m of text.matchAll(/Dom\.rovingStep\(\s*([^,]+),/g)) {
+      calls.push({ at: f + ": " + m[0], arg: m[1].trim(), guarded: /altKey/.test(text.slice(Math.max(0, m.index - 600), m.index)) });
+    }
+  }
+  assert.ok(calls.length >= 6, "the scan finds the callers (" + calls.length + ")");
+  const bare = calls.filter((c) => !/^(e|ev|event)$/.test(c.arg) && !c.guarded).map((c) => c.at);
+  assert.deepEqual(bare, [], "a bare key reaches rovingStep with no modifier check");
+});

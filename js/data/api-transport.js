@@ -83,7 +83,8 @@ const F1Transport = (function () {
     const CACHE_MAX_CHARS = 256 * 1024;
     const MIN_GAP_MS = 400;
     const MAX_RETRY = 2;         // retries on 429 / 5xx before giving up
-    const RETRY_BASE_MS = 10000; // 10 s first retry — OpenF1 rate-limits hard; short
+    const RETRY_BASE_OPENF1_MS = 10000; // OpenF1's 28/min cap: short retries burn quota
+    const RETRY_BASE_OTHER_MS = 2000;   // Jolpica/historic: fail faster behind the spinner
     const RETRY_CAP_MS = 25000;  //   delays only eat more quota, so wait longer
     // Retry-After is honoured AS SENT up to this ceiling. OpenF1 commonly asks
     // for 60 s, and a 25 s clamp fires both retries INSIDE that window —
@@ -117,6 +118,9 @@ const F1Transport = (function () {
     // localStorage; a few are kept here so a revisit inside the TTL is no refetch.
     const MEM_MAX = 4;
     const memCache = new Map();           // URL -> {t, data}, insertion order = LRU order
+    const memPinned = new Set();          // writeMemory bodies must survive disk-hit promotion LRU
+    /** @type {Map<string, {t:number,size:number,telem:boolean}>|null} */
+    let diskMeta = null;                  // storage key -> sweep metadata; built on first purge
     // Each stale-cache serve (refetch failed, older copy returned) is logged as
     // {born, t} so a tab can stamp its footnote with the copy's age (#2190).
     // `born` is the newest request() call that awaited that answer, so a serve
@@ -139,21 +143,58 @@ const F1Transport = (function () {
       } catch (e) { return null; }
     }
 
+    function diskMetaUrl(key) {
+      return key.slice(CACHE_PREFIX.length);
+    }
+
+    function noteDiskWrite(key, payload) {
+      if (!diskMeta) diskMeta = new Map();
+      const url = diskMetaUrl(key);
+      diskMeta.set(key, {
+        t: cacheEntryT(payload) || effects.now(),
+        size: typeof payload === "string" ? payload.length : 0,
+        telem: /\/(car_data|location)\?/.test(url)
+      });
+    }
+
+    function noteDiskRemove(key) {
+      if (diskMeta) diskMeta.delete(key);
+    }
+
+    function ensureDiskMeta() {
+      if (diskMeta) return diskMeta;
+      diskMeta = new Map();
+      try {
+        const keys = effects.keys();
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i];
+          if (!key || key.indexOf(CACHE_PREFIX) !== 0) continue;
+          const raw = effects.read(key);
+          const t = cacheEntryT(raw);
+          const url = diskMetaUrl(key);
+          diskMeta.set(key, {
+            t: t || 0,
+            size: typeof raw === "string" ? raw.length : 0,
+            telem: /\/(car_data|location)\?/.test(url)
+          });
+        }
+      } catch (e) { /* no storage */ }
+      return diskMeta;
+    }
+
     function purgeExpiredCache(maxAge) {
       if (maxAge == null) maxAge = TTL_HISTORIC;
       let removed = 0;
       try {
-        const keys = effects.keys();
         const now = effects.now();
         const doomed = [];
-        for (let i = 0; i < keys.length; i++) {
-          const key = keys[i];
-          if (!key || key.indexOf(CACHE_PREFIX) !== 0) continue;
-          const t = cacheEntryT(effects.read(key));
+        const meta = ensureDiskMeta();
+        for (const entry of meta) {
+          const key = entry[0], t = entry[1].t;
           if (t == null || (now - t) > maxAge || t > now) doomed.push(key);   // future-stamped = clock skew, not fresh
         }
         for (let i = 0; i < doomed.length; i++) {
-          try { effects.remove(doomed[i]); removed++; } catch (e) { /* ignore */ }
+          try { effects.remove(doomed[i]); noteDiskRemove(doomed[i]); removed++; } catch (e) { /* ignore */ }
         }
       } catch (e) { /* no storage */ }
       return removed;
@@ -168,17 +209,9 @@ const F1Transport = (function () {
       let removed = 0;
       try {
         const entries = [];
-        const keys = effects.keys();
-        for (let i = 0; i < keys.length; i++) {
-          const key = keys[i];
-          if (!key || key.indexOf(CACHE_PREFIX) !== 0) continue;
-          const raw = effects.read(key);
-          const t = cacheEntryT(raw);   // null (corrupt) → oldest
-          entries.push({
-            key, t: t || 0,
-            size: typeof raw === "string" ? raw.length : 0,
-            telem: /\/(car_data|location)\?/.test(key)
-          });
+        const meta = ensureDiskMeta();
+        for (const row of meta) {
+          entries.push({ key: row[0], t: row[1].t, size: row[1].size, telem: row[1].telem });
         }
         entries.sort(function (a, b) {
           if (a.telem !== b.telem) return a.telem ? -1 : 1;
@@ -187,10 +220,35 @@ const F1Transport = (function () {
         });
         const n = Math.min(count || 8, entries.length);
         for (let i = 0; i < n; i++) {
-          try { effects.remove(entries[i].key); removed++; } catch (e) { /* ignore */ }
+          try { effects.remove(entries[i].key); noteDiskRemove(entries[i].key); removed++; } catch (e) { /* ignore */ }
         }
       } catch (e) { /* no storage */ }
       return removed;
+    }
+
+    function trimMemCache() {
+      while (memCache.size > MEM_MAX) {
+        let dropped = false;
+        for (const key of memCache.keys()) {
+          if (!memPinned.has(key)) { memCache.delete(key); dropped = true; break; }
+        }
+        if (!dropped) {
+          const victim = memCache.keys().next().value;
+          memCache.delete(victim);
+          memPinned.delete(victim);
+        }
+      }
+    }
+
+    function promoteMemory(url, entry) {
+      const existing = memCache.get(url);
+      if (existing) { memCache.delete(url); memCache.set(url, existing); return; }
+      for (const key of memCache.keys()) {
+        if (memCache.size < MEM_MAX) break;
+        if (!memPinned.has(key)) { memCache.delete(key); break; }
+      }
+      if (memCache.size >= MEM_MAX) return;
+      memCache.set(url, entry);
     }
 
     function readCache(url) {
@@ -200,7 +258,10 @@ const F1Transport = (function () {
         const raw = effects.read(CACHE_PREFIX + url);
         if (!raw) return null;
         const obj = JSON.parse(raw);
-        if (obj && typeof obj.t === "number" && Object.prototype.hasOwnProperty.call(obj, "data")) return obj;
+        if (obj && typeof obj.t === "number" && Object.prototype.hasOwnProperty.call(obj, "data")) {
+          promoteMemory(url, obj);
+          return obj;
+        }
       } catch (e) { /* corrupt entry / no storage: ignore */ }
       return null;
     }
@@ -212,9 +273,12 @@ const F1Transport = (function () {
 
     function writeMemory(url, data, exp) {
       memCache.delete(url);
+      memPinned.add(url);
       memCache.set(url, cacheEntry(data, exp));
-      while (memCache.size > MEM_MAX) memCache.delete(memCache.keys().next().value);
-      try { effects.remove(CACHE_PREFIX + url); } catch (e) { /* no storage */ }
+      trimMemCache();
+      const key = CACHE_PREFIX + url;
+      noteDiskRemove(key);
+      try { effects.remove(key); } catch (e) { /* no storage */ }
     }
 
     function writeCache(url, data, memoryOnly, exp) {
@@ -231,6 +295,7 @@ const F1Transport = (function () {
         return;
       }
       memCache.delete(url);
+      memPinned.delete(url);
       const now = effects.now();
       let swept = false;
       if (now - lastCacheSweepAt >= CACHE_SWEEP_MS) {
@@ -240,6 +305,7 @@ const F1Transport = (function () {
       }
       try {
         effects.write(key, payload);
+        noteDiskWrite(key, payload);
         return;
       } catch (e) {
         effects.warn("apex26: api cache write failed (quota?)", e);
@@ -248,9 +314,14 @@ const F1Transport = (function () {
       purgeOldestCache(16);
       try {
         effects.write(key, payload);
+        noteDiskWrite(key, payload);
       } catch (e2) {
         effects.warn("apex26: api cache write still failing after purge", e2);
       }
+    }
+
+    function retryBaseMs(lane) {
+      return lane === openF1Lane ? RETRY_BASE_OPENF1_MS : RETRY_BASE_OTHER_MS;
     }
 
     function endpointName(url) {
@@ -294,7 +365,7 @@ const F1Transport = (function () {
           // A browser 429 usually hides Retry-After (not CORS-safelisted): pause the lane by the first
           // backoff step anyway, or its other requests keep firing into the quota window (#11563).
           if (myGen === netGen && responseError.status === 429) {
-            lane.pauseUntil = Math.max(lane.pauseUntil, effects.now() + (responseError.retryAfterMs || RETRY_BASE_MS));
+            lane.pauseUntil = Math.max(lane.pauseUntil, effects.now() + (responseError.retryAfterMs || retryBaseMs(lane)));
           }
         }
         return consume(res, responseError);
@@ -465,7 +536,7 @@ const F1Transport = (function () {
           if ((status === 429 || (status >= 500 && status < 600)) && n < MAX_RETRY) {
             const ra = (err && err.retryAfterMs) || 0;
             if (ra > RETRY_AFTER_MAX_MS) throw err;   // server wants longer than a tab will wait: fail fast, same error shape
-            const back = ra || Math.min(RETRY_BASE_MS * Math.pow(2, n), RETRY_CAP_MS);
+            const back = ra || Math.min(retryBaseMs(lane) * Math.pow(2, n), RETRY_CAP_MS);
             return waitForRequest(back, url).then(function () { return attempt(n + 1); });
           }
           throw err;
@@ -541,7 +612,10 @@ const F1Transport = (function () {
      *  localStorage alone leaves it served until the page reloads (an unfinished race's /position grid). */
     function forget(url) {
       memCache.delete(url);
-      try { effects.remove(CACHE_PREFIX + url); } catch (e) { /* no storage */ }
+      memPinned.delete(url);
+      const key = CACHE_PREFIX + url;
+      noteDiskRemove(key);
+      try { effects.remove(key); } catch (e) { /* no storage */ }
     }
 
     return { request, cancelAll, staleMark, staleSince, forget };
