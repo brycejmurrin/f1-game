@@ -24,7 +24,7 @@ import { ROOT } from "../helpers/root.mjs";
 const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
 
-// Korea: pits on the LEFT (side -1), a flat row with 2 cm of sagitta, so one straight box can stand along it.
+// Korea: pits on the RIGHT (side 1, per OpenStreetMap), a flat row with 2 cm of sagitta, so one straight box can stand along it.
 const BASE = "korea", OWN = "test-pit-building";
 const env = (() => { let c = null; return () => (c || (c = buildContext())); })();
 const wrap = (v, L) => ((v % L) + L) % L;
