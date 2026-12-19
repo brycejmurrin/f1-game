@@ -25,7 +25,6 @@
     "js/garage/crew-draw.js",
     "js/garage/crew-motion.js",
     "js/garage/crew-service.js",
-    "js/garage/livery-design-editor.js",
     "js/garage/pit-crew.js",
     "js/garage/pit-signs.js",
     "js/garage/scene-dress.js",

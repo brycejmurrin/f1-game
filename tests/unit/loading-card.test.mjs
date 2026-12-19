@@ -411,8 +411,8 @@ test("busy(): the card over the scrim without a circuit, no timer, no skip, not 
     "startRaceBody yields after the plate is up and before ensureAudio");
   assert.match(game, /Screens\.go\("overlay"\); loadingScreen\.stop\(\); \}   \/\/ no vt: snapshot after hiding #carsetup is a black hold/,
     "title return skips the view-transition snapshot and drops the Returning plate");
-  assert.ok(/function openGarage\(from\) \{\s*loadingScreen\.stop\(\); garagePre\.markOpen\(from\);/.test(game),
-    "opening the garage clears a stale busy plate that would sit above #carsetup");
+  // openGarage clearing a stale busy plate (it would sit above #carsetup) is pinned in garage-prebuild.test.mjs,
+  // beside markOpen: one line, one pin (#13680).
 });
 
 test("building(): the card over the scrim, no timer, no skip, not active — then run() takes over", () => {

@@ -602,6 +602,12 @@
       "reason": "#13679: duplicate brief-spread guard removed; the 40-seed Career.rnd finalizer test in the same file still pins objective-kind diversity"
     },
     {
+      "file": "tests/unit/loading-card.test.mjs",
+      "line": "assert.ok(/function openGarage\\(from\\) \\{\\s*loadingScreen\\.stop\\(\\); garagePre\\.markOpen\\(from\\);/.test(game),",
+      "removed": true,
+      "reason": "#13894: the same openGarage-source regex as garage-prebuild.test.mjs's markOpen pin; folded there (one line, one pin, jsSourcePins flat) with both reasons, the clock at the tap and the stale busy plate dropped"
+    },
+    {
       "file": "tests/unit/meeting-picker-labels.test.mjs",
       "line": "assert.doesNotMatch(css, /^\\.dh-tabs\\s*\\{[^}]*flex-wrap:\\s*nowrap/m, \"a nowrap strip clips EXPORT on the 760px card\");",
       "removed": true,
