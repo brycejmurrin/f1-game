@@ -19,10 +19,10 @@ function setup() {
   const doc = { body, documentElement: { getAttribute: () => "shared" }, querySelectorAll: () => els, getElementsByTagName: () => all };
   const sb = { getComputedStyle: (e) => ({ visibility: e.vis }) };
   vm.runInNewContext(SRC, sb, { filename: absSrc("js/ui/hud-layout-pack.js") });
-  const inset = { l: 0 };
+  const inset = { l: 0 }, view = { key: "helmet/broadcast" };
   const screenBounds = (W, H) => ({ left: 8 + inset.l, top: 8, right: W - 8, bottom: H - 8 });
-  const api = sb.HudLayoutPack.create({ doc, vp: () => [852, 393], screenBounds, ELEMENTS: [["rel", 0, "#hud-rel"]], clearObst: () => ".touchbtn" });
-  return { memo: api.clearMemo, els, body, all, inset };
+  const api = sb.HudLayoutPack.create({ doc, vp: () => [852, 393], screenBounds, shownKey: () => view.key, ELEMENTS: [["rel", 0, "#hud-rel"]], clearObst: () => ".touchbtn" });
+  return { memo: api.clearMemo, els, body, all, inset, view, doc };
 }
 
 test("clearMemo: no mark means no skip; an unchanged layout after a mark skips", () => {
@@ -76,5 +76,19 @@ test("clearMemo: a safe-area or visual-viewport change at the same W and H force
   memo.mark(852, 393);
   assert.equal(memo.same(852, 393), true);
   inset.l = 47;   // notch swaps sides: landscape-left to landscape-right
+  assert.equal(memo.same(852, 393), false);
+});
+
+test("clearMemo: a camera or preview switch with no DOM change forces a pass", () => {
+  const { memo, view } = setup();
+  memo.mark(852, 393);
+  view.key = "chase/broadcast";
+  assert.equal(memo.same(852, 393), false);
+});
+
+test("clearMemo: a node swapped for another at an equal element count forces a pass", () => {
+  const { memo, els } = setup();
+  memo.mark(852, 393);
+  els[1].isConnected = false;   // removed; its replacement keeps the live count equal
   assert.equal(memo.same(852, 393), false);
 });

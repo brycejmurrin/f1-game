@@ -206,6 +206,7 @@ const HudLayoutPack = (function () {
       let s = W + "x" + H + "|" + _all.length + "|" + b.className + "|" + de.getAttribute("data-hud-island");
       const sb = screenBounds(W, H);   // safe-area insets and the visual viewport (a notch swap keeps W and H)
       s += "|" + sb.left + "," + sb.top + "," + sb.right + "," + sb.bottom;
+      s += "|" + (deps.shownKey ? deps.shownKey() : "");   // camera / preview layout: a pass branches on it with no DOM change
       for (const a of ["data-radio-placed", "data-hl-set", "data-hud-arrange"]) s += "|" + b.getAttribute(a);
       for (let i = 0; i < _sigEls.length; i++) {
         const el = _sigEls[i];

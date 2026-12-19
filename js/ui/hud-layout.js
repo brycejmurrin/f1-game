@@ -592,7 +592,7 @@ const HudLayout = (function () {
   }
 
   const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo } = HudLayoutPack.create({
-    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts, clearObst: () => CLEAR_OBST,
+    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts, clearObst: () => CLEAR_OBST, shownKey: () => shown() + "/" + shownProf(),
   });
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));
