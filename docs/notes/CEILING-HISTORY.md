@@ -21,6 +21,9 @@ Fragment: `ratchets.d/cursor--unknown-backend-fallback-7874.json`.
 `(tree) assertPins` 8916 → **8917** (+1). Deliberate raise past the absorb: four strict asserts in `tests/unit/decisions-fold.test.mjs` for fragment parse, collect, fold, and committed-tree hygiene.
 `(tree) assertPinsAll` 11562 → **11563** (+1). Deliberate raise past the absorb: same new unit file.
 Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
 
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
