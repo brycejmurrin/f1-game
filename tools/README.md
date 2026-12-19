@@ -140,6 +140,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/stats.mjs** | One owner for the copied median/quantile/mean helpers; an empty input answers null (tools/perf/lib keeps NaN). | — |
 | **lib/stuck-census.mjs** | Per-car AI stuck / rescue event tracker (pure; the VM loop lives in tools/check/ai-stuck.mjs). | ai-racecraft |
 | **lib/survey-scenarios.mjs** | Named survey locations, camera recipes and bounded reproducible scenario plans. | — |
+| **lib/sw-stamped.mjs** | Parse sw.js's `const STAMPED_LAZY = [...]` JSON block, LF or CRLF line endings; throws when it is missing. | — |
 | **lib/track-build-vm.cjs** | The shared "run the REAL track build headless in a Node VM" harness the audits and VM tests load the engine through. | agent-view |
 | **lib/track-shot-survey.mjs** | Shot-survey plans: presets, resume filters, findings/progress JSON, HTML galleries (apex-extras / shot-survey). | survey-track |
 | **lib/tumftm.mjs** | Pure TUMFTM racetrack-database CSV parse/decimate → track-designer design + LGPL attribution envelope. | new-track |
