@@ -3,8 +3,9 @@
  * one-frame FLARES (flare: a far car's brake glow, the start gantry's lamps,
  * the marshal panels) appended to the additive batch outside the pool, plus the
  * RAIN STREAK FIELD (rain*): falling drops in a box around the camera, each one a
- * pre-expanded world-space quad appended to the alpha batch — the same shader on
- * every backend draws it as a soft streak (see rainFill). */
+ * pre-expanded world-space quad in the RAIN STREAM (drawParticles stream 2: alpha
+ * blend, own latch, #13905) — the same shader on every backend draws it as a soft
+ * streak (see rainFill). */
 const Particles = (function () {
   "use strict";
 
@@ -50,6 +51,9 @@ const Particles = (function () {
   // (not every falling step) so a parked wet session stops re-uploading.
   let _flareDirty = false, _lastRainLive = false;
   let _dirty = true, _lastPa = 0, _lastPb = 0;
+  // Rain stream (#13905 m1): the curtain + shower ride their own third stream with their own
+  // latch, so a live pool (spray, sparks) re-uploads only the pool, not every streak.
+  let _rainDirty = true, _lastPr = 0, _vertR = new Float32Array(0);
   let _rainAcc = 0;   // seconds since the last forced re-expand (parked-eye staleness cap)
   let _rainCellX = 0x7fffffff, _rainCellY = 0x7fffffff, _rainCellZ = 0x7fffffff;
   // Knob identity is scratch slots, not a string built every rainUpdate (the
@@ -58,7 +62,7 @@ const Particles = (function () {
   let _kTone = -1, _kShown = -1, _kSpdQ = -1, _kSpdS = NaN, _kLenS = NaN;
   let _kWind = NaN, _kRainSpd = NaN, _kOp = NaN, _kShW = NaN, _kShL = NaN, _kDir = NaN;
   const RAIN_CELL_M = 2;
-  let _statUpload = 0, _statExpand = 0, _statSkip = 0, _statAlphaExpand = 0, _statAddExpand = 0;
+  let _statUpload = 0, _statExpand = 0, _statSkip = 0, _statAlphaExpand = 0, _statAddExpand = 0, _statRx = 0;
   // #5387 primeRace: idle groups draw one empty particle so TLX wraps its buffer.
   let _prime = false;
   const CURTAIN_SAMPLES = 9;
@@ -86,10 +90,10 @@ const Particles = (function () {
     _drg = new Float32Array(MAX); _grv = new Float32Array(MAX);
     _add = new Uint8Array(MAX); _spr = new Uint8Array(MAX); _flut = new Uint8Array(MAX);
     _stoneFloor = null;
-    // Pool only at init — rainSeed grows _vertA to MAX + wetCap once a shower arms.
+    // Pool only at init — rainSeed sizes the rain stream _vertR once a shower arms.
     // A second init (tests, a future gfx-recreate path) must DROP any armed
-    // shower: rainFill writes wetCap quads into _vertA, and reallocating only
-    // MAX*FLOATS_PER under a live _rainN silently overflowed the TypedArray
+    // shower: rainFill writes wetCap quads into _vertR, and keeping a stale count
+    // under a smaller buffer silently overflowed the TypedArray
     // (OOB stores are no-ops — streaks vanished / corrupted). rainSeed re-arms.
     _rainN = 0; _rainOn = false; _rainLastShown = 0; _rainFed = false;
     _lastRainLive = false; _rainEyeOk = false; _rainAcc = 0;
@@ -100,7 +104,7 @@ const Particles = (function () {
     _vertA = new Float32Array(MAX * FLOATS_PER);
     _vertB = new Float32Array((MAX + FLARE_MAX) * FLOATS_PER);
     _n = 0;
-    _dirty = true; _flareDirty = false; _lastPa = _lastPb = 0;
+    _dirty = _rainDirty = true; _flareDirty = false; _lastPa = _lastPb = _lastPr = 0;
     _prime = false;
     _curtainFloats = 0; _curtainPrevN = 0;
   }
@@ -112,14 +116,14 @@ const Particles = (function () {
   function clear() {
     _sprK = 0; _sprThr = Infinity; _sprStale = false; _n = 0; _flN = 0;
     _curtainFloats = 0; _curtainPrevN = 0;
-    _dirty = true; _flareDirty = false; _lastPa = _lastPb = 0;
+    _dirty = _rainDirty = true; _flareDirty = false; _lastPa = _lastPb = _lastPr = 0;
     _rainFed = false; _lastRainLive = false; _rainAcc = 0;
     _prime = false;   // startRace clear must not leave a pending idle prime
   }
   function count() { return _n; }
   function capacity() { return MAX; }
-  function stats() { return { uploadFloats: _statUpload, expands: _statExpand, alphaExpands: _statAlphaExpand, additiveExpands: _statAddExpand, skips: _statSkip }; }
-  function resetStats() { _statUpload = 0; _statExpand = 0; _statSkip = 0; _statAlphaExpand = _statAddExpand = 0; }
+  function stats() { return { uploadFloats: _statUpload, expands: _statExpand, alphaExpands: _statAlphaExpand, additiveExpands: _statAddExpand, rainExpands: _statRx, skips: _statSkip }; }
+  function resetStats() { _statUpload = 0; _statExpand = 0; _statSkip = 0; _statAlphaExpand = _statAddExpand = _statRx = 0; }
 
   function mul() {
     if (typeof LightTune !== "undefined" && LightTune.LT && LightTune.LT.particleMul !== undefined)
@@ -407,6 +411,17 @@ const Particles = (function () {
     }
   }
 
+  // One camera-facing billboard: 6 vertices x [corner xy, centre xyz, rgb, size, alpha].
+  function quad(out, p, x, y, z, r, g, b, size, alpha) {
+    for (let v = 0; v < 12; v += 2) {
+      out[p++] = _CORNERS[v]; out[p++] = _CORNERS[v + 1];
+      out[p++] = x; out[p++] = y; out[p++] = z;
+      out[p++] = r; out[p++] = g; out[p++] = b;
+      out[p++] = size; out[p++] = alpha;
+    }
+    return p;
+  }
+
   // Sample the moving shower along the actual circuit, including elevation and lap wrap.
   // Soft world-space quads share the existing depth-tested alpha draw with local rain.
   function rainCurtain(track, weather, eye, fog) {
@@ -477,24 +492,24 @@ const Particles = (function () {
     // hanging for the rest of the race until 2026-10-04.
     const rainLive = _rainFed; _rainFed = false;
     const hasRain = !!(rainLive && _rainN && _rainOn);
-    if (hasRain !== _lastRainLive) _dirty = true;
+    if (hasRain !== _lastRainLive) _rainDirty = true;
     _lastRainLive = hasRain;
     if (!_gfx || !_gfx.drawParticles) { _flN = 0; return; }
-    const curtainFloats = _curtainFloats;
+    const cf = _curtainFloats;
     _curtainFloats = 0;
     // Dirty only when the curtain's floats change (#7885 m6). An unchanged
     // shower, including the frames between the rain field's 30 Hz latch,
     // keeps the clean-reuse path below.
-    if (curtainChanged(curtainFloats)) {
-      _dirty = true;
-      if (curtainFloats > 0 && (!_curtainPrev || _curtainPrev.length < curtainFloats)) {
+    if (curtainChanged(cf)) {
+      _rainDirty = true;
+      if (cf > 0 && (!_curtainPrev || _curtainPrev.length < cf)) {
         _curtainPrev = new Float32Array(_curtain.length);
       }
-      if (curtainFloats > 0) _curtainPrev.set(_curtain.subarray(0, curtainFloats));
-      _curtainPrevN = curtainFloats;
+      if (cf > 0) _curtainPrev.set(_curtain.subarray(0, cf));
+      _curtainPrevN = cf;
     }
-    if (!_n && !_flN && !hasRain && !curtainFloats) {
-      _lastPa = _lastPb = 0;
+    if (!_n && !_flN && !hasRain && !cf) {
+      _lastPa = _lastPb = _lastPr = 0;
       return;
     }
     // Live particles survive a camera cut or look-back. An unchanged pool may
@@ -506,73 +521,59 @@ const Particles = (function () {
         lastPlane[i] = plane[i];
       }
     }
-    // Clean: re-issue the last upload without expanding (rain-cell / idle pool).
-    if (!_dirty && !_flareDirty && (_lastPa || _lastPb)) {
-      _statSkip++;
-      if (_lastPa) _gfx.drawParticles(_vertA, _lastPa, false, false);
-      if (_lastPb) _gfx.drawParticles(_vertB, _lastPb, true, false);
-      _flN = 0;
-      return;
-    }
-    _statExpand++;
-    const alphaDirty = _dirty;
-    if (alphaDirty) _statAlphaExpand++;
-    _statAddExpand++;
-    let pa = alphaDirty ? 0 : _lastPa, pb = 0;
-    // A flare forces this expand with the alpha batch unchanged (#7885). Writing
-    // the prefix then would shrink the count to the curtain and drop the rain.
-    if (curtainFloats && alphaDirty) {
-      const need = (MAX + _rainN + CURTAIN_SAMPLES) * FLOATS_PER;
-      if (_vertA.length < need) _vertA = new Float32Array(need);
-      _vertA.set(_curtain);
-      pa = curtainFloats;
-    }
-    const hadFlare = _flN > 0;
-    for (let i = 0; i < _n; i++) {
-      if (!alphaDirty && !_add[i]) continue;
-      const t = _age[i] / _life[i];
-      // quick fade-in (kills the "pop"), long fade-out
-      const fade = t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88;
-      let alpha = _a0[i] * fade;
-      if (_spr[i]) { const k = lensFade(nearPlane, _px[i], _py[i], _pz[i]); if (k < 1) alpha *= k; }
-      if (alpha <= 0.004) continue;
-      const size = _sz[i] + _grw[i] * _age[i];
-      if (behindNear(nearPlane, _px[i], _py[i], _pz[i], size)) continue;
-      const out = _add[i] ? _vertB : _vertA;
-      let p = _add[i] ? pb : pa;
-      const x = _px[i], y = _py[i], z = _pz[i], r = _cr[i], g = _cg[i], b = _cb[i];
-      for (let v = 0; v < 12; v += 2) {
-        out[p++] = _CORNERS[v]; out[p++] = _CORNERS[v + 1];
-        out[p++] = x; out[p++] = y; out[p++] = z;
-        out[p++] = r; out[p++] = g; out[p++] = b;
-        out[p++] = size; out[p++] = alpha;
+    // Clean pool: re-issue the last upload without expanding (idle pool; an empty
+    // pool under a live shower has nothing to expand either).
+    const clean = !_dirty && !_flareDirty && (_lastPa || _lastPb || (!_n && !_flN));
+    const alphaDirty = !clean && _dirty;
+    if (clean) _statSkip++;
+    else {
+      _statExpand++;
+      if (alphaDirty) _statAlphaExpand++;
+      _statAddExpand++;
+      let pa = alphaDirty ? 0 : _lastPa, pb = 0;
+      const hadFlare = _flN > 0;
+      for (let i = 0; i < _n; i++) {
+        if (!alphaDirty && !_add[i]) continue;
+        const t = _age[i] / _life[i];
+        // quick fade-in (kills the "pop"), long fade-out
+        const fade = t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88;
+        let alpha = _a0[i] * fade;
+        if (_spr[i]) { const k = lensFade(nearPlane, _px[i], _py[i], _pz[i]); if (k < 1) alpha *= k; }
+        if (alpha <= 0.004) continue;
+        const size = _sz[i] + _grw[i] * _age[i];
+        if (behindNear(nearPlane, _px[i], _py[i], _pz[i], size)) continue;
+        if (_add[i]) pb = quad(_vertB, pb, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
+        else pa = quad(_vertA, pa, _px[i], _py[i], _pz[i], _cr[i], _cg[i], _cb[i], size, alpha);
       }
-      if (_add[i]) pb = p; else pa = p;
-    }
-    for (let f = 0; f < _flN; f++) {
-      const o = f * 8;
-      const x = _fl[o], y = _fl[o + 1], z = _fl[o + 2], size = _fl[o + 3];
-      if (behindNear(nearPlane, x, y, z, size)) continue;
-      const r = _fl[o + 4], g = _fl[o + 5], b = _fl[o + 6], alpha = _fl[o + 7];
-      for (let v = 0; v < 12; v += 2) {
-        _vertB[pb++] = _CORNERS[v]; _vertB[pb++] = _CORNERS[v + 1];
-        _vertB[pb++] = x; _vertB[pb++] = y; _vertB[pb++] = z;
-        _vertB[pb++] = r; _vertB[pb++] = g; _vertB[pb++] = b;
-        _vertB[pb++] = size; _vertB[pb++] = alpha;
+      for (let f = 0; f < _flN; f++) {
+        const o = f * 8;
+        const x = _fl[o], y = _fl[o + 1], z = _fl[o + 2], size = _fl[o + 3];
+        if (behindNear(nearPlane, x, y, z, size)) continue;
+        pb = quad(_vertB, pb, x, y, z, _fl[o + 4], _fl[o + 5], _fl[o + 6], size, _fl[o + 7]);
       }
+      _lastPa = pa; _lastPb = pb;
+      _statUpload += (alphaDirty ? pa : 0) + pb;
+      // Flares are one-frame: force a rebuild next draw so they do not stick.
+      _dirty = false;
+      _flareDirty = hadFlare;
     }
     _flN = 0;                    // one frame: drawn once, then gone
-    // The shower rides in the SAME alpha call: TLX keeps one vertex stream per
-    // blend group and a second drawParticles() in a frame overwrites the first.
-    if (rainLive && alphaDirty) pa = rainFill(_vertA, pa);
-    _lastPa = pa; _lastPb = pb;
-    _statUpload += (alphaDirty ? pa : 0) + pb;
-    if (pa) _gfx.drawParticles(_vertA, pa, false, alphaDirty);
-    if (pb) _gfx.drawParticles(_vertB, pb, true, true);
-    // Flares are one-frame: force a rebuild next draw so they do not stick.
-    _dirty = false;
-    _flareDirty = hadFlare;
+    if (_lastPa) _gfx.drawParticles(_vertA, _lastPa, false, alphaDirty);
+    // The rain stream (#13905 m1): curtain prefix + shower streaks, alpha blend, stream 2 of
+    // drawParticles. It re-expands only on its own latch (2 m cell / 30 Hz / knobs / show /
+    // curtain), never because the pool is live; between latch ticks it re-issues its upload.
+    const rd = _rainDirty;
+    if (rd) {
+      _rainDirty = false; _statRx++;
+      if (_vertR.length < cf + _rainN * FLOATS_PER) _vertR = new Float32Array(cf + _rainN * FLOATS_PER);
+      if (cf) _vertR.set(_curtain.subarray(0, cf));
+      _lastPr = rainLive ? rainFill(_vertR, cf) : cf;
+      _statUpload += _lastPr;
+    }
+    if (_lastPr) _gfx.drawParticles(_vertR, _lastPr, false, rd, 2);
+    if (_lastPb) _gfx.drawParticles(_vertB, _lastPb, true, !clean);
   }
+
 
   // ── RAIN: a falling-streak field around the camera ──────────────────────────
   // Until 2026-10-01 rain was a second full-screen Canvas2D stroked over #game:
@@ -618,7 +619,7 @@ const Particles = (function () {
   // Show/hide without dropping the seed (menus, results sheet, quit).
   function rainShow(on) {
     const next = !!on;
-    if (next !== _rainOn) _dirty = true;
+    if (next !== _rainOn) _rainDirty = true;
     _rainOn = next;
     if (!on) _rainEyeOk = false;
   }
@@ -661,7 +662,7 @@ const Particles = (function () {
       _kSpdS = _rainSpeedScale; _kLenS = _rainLenScale;
       _kWind = wind; _kRainSpd = rainSpeed; _kOp = opacity;
       _kShW = shearW; _kShL = shearL; _kDir = dir;
-      _dirty = true;
+      _rainDirty = true;
     }
   }
 
@@ -706,16 +707,16 @@ const Particles = (function () {
     }
     _rainLastShown = count;
     _rainEyeOk = false;
-    _dirty = true;
+    _rainDirty = true;
     _rainCellX = _rainCellY = _rainCellZ = 0x7fffffff;
     _rainAcc = 0;
     _kTone = -1; _kShown = -1; _kSpdQ = -1;
     _kSpdS = NaN; _kLenS = NaN; _kWind = NaN; _kRainSpd = NaN; _kOp = NaN;
     _kShW = NaN; _kShL = NaN; _kDir = NaN;
-    // The alpha batch must hold the pool AND the shower in ONE call (see draw()).
-    // Size it for the cap, not this seed's count, so the heavier tier reuses it.
-    const need = (MAX + wetCap) * FLOATS_PER;
-    if (!_vertA || _vertA.length < need) _vertA = new Float32Array(need);
+    // The rain stream holds the curtain AND the shower (see draw()). Size it for
+    // the cap, not this seed's count, so the heavier tier reuses it.
+    const need = (wetCap + CURTAIN_SAMPLES) * FLOATS_PER;
+    if (_vertR.length < need) _vertR = new Float32Array(need);
   }
 
   // How many of the seeded drops this frame may draw: the shower sheds WITH the
@@ -748,7 +749,7 @@ const Particles = (function () {
     const dzSpeed = LT.drizzleSpeed ?? 0.6, dzLen = LT.drizzleLen ?? 0.5;
     _rainSpeedScale = dzSpeed + (1 - dzSpeed) * shape; _rainLenScale = dzLen + (1 - dzLen) * shape;
     _rainFed = true;
-    if (cut || camera !== _rainCamera) { _rainEyeOk = false; _dirty = true; }
+    if (cut || camera !== _rainCamera) { _rainEyeOk = false; _rainDirty = true; }
     _rainCamera = camera;
     if (_rainEyeOk && dt > 0) {
       const dx = eye[0] - _rainEye[0], dy = eye[1] - _rainEye[1], dz = eye[2] - _rainEye[2];
@@ -761,7 +762,7 @@ const Particles = (function () {
     // car on the TV cam) must still re-expand: cap the staleness at ~30 Hz
     // instead of freezing the streaks until the eye leaves its 2 m cell.
     _rainAcc += dt;
-    if (_rainAcc >= 1 / 30) { _rainAcc -= 1 / 30; if (_rainAcc > 1 / 30) _rainAcc = 0; _dirty = true; }
+    if (_rainAcc >= 1 / 30) { _rainAcc -= 1 / 30; if (_rainAcc > 1 / 30) _rainAcc = 0; _rainDirty = true; }
     // Horizontal drift along WIND DIRECTION, as a fraction of the fall speed
     // (RAIN WIND 0.18 = a ~10° slant); the trees lean the same way.
     const wd = (LT.windDir ?? 35) * (Math.PI / 180);

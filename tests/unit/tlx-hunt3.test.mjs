@@ -374,7 +374,7 @@ test("R7: the dry-day SSR gate zeroes po.reflect only on a dry day below the 1/6
 // three core classes; pushRec and the FX materials are stubs.
 function bootParticles(wrapOn = true) {
   const fnText = (decl) => fnSource(TLX, decl);
-  const dpAt = TLX.indexOf("        drawParticles(data, floatCount, additive, dirty) {");
+  const dpAt = TLX.indexOf("        drawParticles(data, floatCount, additive, dirty, stream) {");
   const dpEnd = TLX.indexOf("\n        },", dpAt);
   assert.ok(dpAt > 0 && dpEnd > dpAt, "drawParticles moved — check this test, not the code");
   const disposed = [], recs = [];
