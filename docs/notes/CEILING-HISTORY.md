@@ -23,6 +23,9 @@ Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
 `(tree) shellNodes` 2356 → **2361** (+5). Deliberate raise past the absorb: PADDOCK title door and paddock CSS/JS tags.
 `(tree) typeofGuards` 2318 → **2324** (+6). Deliberate raise past the absorb: guarded `Paddock` / `Paddock.Ui` reads.
 Fragment: `ratchets.d/cursor--paddock-mini-league-13585.json`.
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
 ## 2026-12-18 — PR #13739 (cursor/sc-restart-skill-13593): AI restart punch-it uses the 15 s cue window; AI weave heat does not grain
 
 `(tree) eagerCodeBytes` 4141240 → **4141298** (+58). Deliberate raise past the absorb: AI punch-it is a fraction of the live 15 s cue at SC pace, and AI weave heat no longer feeds graining.
