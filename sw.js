@@ -892,6 +892,7 @@ async function precacheAssetLists() {
     "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
+    "js/race/rubber-level.js",
     "js/race/pit-delta.js",
     "js/race/radio-lines.js",
     "js/race/race-facts.js",
