@@ -54,7 +54,7 @@ test("render: every required line, the predicted config-ok, the tip state and th
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
-  assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+100k", "#13310: start+150k (~250k) is fitted to the worker cap");
+  assert.equal(lineOf(b, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`, "#13310: start+150k (~255k) is fitted to the worker cap");
   assert.equal(lineOf(b, "ENV:"), undefined, "create_session metadata is not part of the sent text (#7472)");
   assert.equal(lineOf(b, "  env:"), `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:issue-6400"]`, "the role and its name, never the id");
   assert.equal(splitLaunch(b).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)");
@@ -181,7 +181,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
-  assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+100k");
+  assert.equal(lineOf(out, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`);
   [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
   assert.equal(out.split("\n").at(-1), "= brief duplicate — ISSUE 6400: 1 already on it; do not launch");
@@ -1636,20 +1636,24 @@ test("#10211: the fleet sentinel and shepherd §Launch specs render and lint cle
   }
 });
 
-// #12757 + R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap under autocompact (130k–204k; a relative
+// #12757 + R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap under autocompact (SENTINEL_STOP_MIN_K–MAX_K,
+// read from fleet-roles.json context since D-#13836; a relative
 // start+120k cap fired 3 min into a launch), and its reconcile reads sentinel-reconcile's act lines, never the board JSON.
 test("#12757: the sentinel brief carries an absolute STOP AT above autocompact and a lean reconcile; a relative cap is refused", () => {
   const spec = launchSpec("sentinel"), now = Date.parse("2026-12-16T23:30:00Z");
   const { brief } = splitLaunch(renderBrief(spec));
-  assert.equal(lineOf(brief, "STOP AT:"), `STOP AT: ${SENTINEL_STOP_AT}`);
-  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K && Number.parseInt(SENTINEL_STOP_AT, 10) <= SENTINEL_STOP_MAX_K, "R10 C2: absolute, under autocompact's low end minus the margin (204k)");
-  assert.equal(SENTINEL_STOP_AT, "140k", "R10 C2 (#13426): the sentinel rotates at ~140k");
+  const ctx = contextCaps();
+  assert.equal(sentinelStopProblem({ role: "pr-sentinel", stopAt: lineOf(brief, "STOP AT:").slice("STOP AT: ".length) }), null, "the shipped spec's absolute cap is in bounds");
+  assert.ok(Number.parseInt(SENTINEL_STOP_AT, 10) >= SENTINEL_STOP_MIN_K && Number.parseInt(SENTINEL_STOP_AT, 10) <= SENTINEL_STOP_MAX_K, "R10 C2: absolute, under autocompact minus the margin");
+  assert.equal(SENTINEL_STOP_AT, ctx.caps.sentinel, "D-#13836: brief.mjs reads the sentinel cap from fleet-roles.json");
+  assert.equal(SENTINEL_STOP_MAX_K, ctx.autocompactK - ctx.marginK, "D-#13836: the ceiling moves with the window");
+  assert.equal(SENTINEL_STOP_MIN_K, ctx.firstTurnK.sentinel + 30, "D-#13836: a first reconcile's room above the first turn");
   assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "270k" }), /rotates at an absolute cap/, "the old compact-in-place 270k is refused");
   assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "start+40k" }), /absolute/);
   assert.deepEqual(specProblems(spec, loadRoles(), { now }), [], "the shipped spec passes both sentinel checks");
   const piped = { ...spec, scope: "every SUBSCRIBE row of the board reconcile (pr-board --json --sessions | sentinel-reconcile --board)" };
   assert.ok(specProblems(piped, loadRoles(), { now }).some((p) => /never the pr-board JSON whole/.test(p)), "a scope piping the full board JSON is refused");
-  for (const stopAt of ["start+120k", "start+200k", "205k", "100k"]) {
+  for (const stopAt of ["start+120k", "start+200k", `${SENTINEL_STOP_MAX_K + 1}k`, "100k"]) {
     assert.ok(specProblems({ ...spec, stopAt }, loadRoles(), { now }).some((p) => /rotates at an absolute cap/.test(p)), stopAt);
   }
   assert.equal(sentinelStopProblem({ role: "hunter", stopAt: "start+150k" }), null, "a worker's relative cap stands");
@@ -1793,7 +1797,7 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(rc, 0, text);
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
-  assert.equal(lineOf(text, "STOP AT:"), "STOP AT: start+100k", "#13310: --stop-at start+120k (~220k) is fitted under autocompact");
+  assert.equal(lineOf(text, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`, "#13310: --stop-at start+120k (~225k) is fitted under autocompact");
   assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
@@ -2175,9 +2179,23 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
   assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
-  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: start+100k fits (start+150k resolves to ~250k, past the worker cap 204k = autocompact 224k − 20k; tests/data/fleet-roles.json context, #13310)`);
-  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n", ctx), null);
-  assert.equal(stopAtAdvice("TASK s\nROLE: pr-sentinel\nSTOP AT: 140k\n", ctx), null);
+  const fw = ctx.firstTurnK.worker;
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: ${ctx.caps.worker} fits (start+150k resolves to ~${fw + 150}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\nSTOP AT: ${ctx.caps.worker}\n`, ctx), null);
+  assert.equal(stopAtAdvice(`TASK s\nROLE: pr-sentinel\nSTOP AT: ${SENTINEL_STOP_AT}\n`, ctx), null);
+});
+
+// D-#13836 (#13836, 2026-12-19): the window numbers move together. autocompactK is the threshold a session reports
+// (autocompact_state: effective_window = window − reserve, threshold = effective × pct), measured 210k on the 300k pin;
+// a new pin re-derives it here, and the cap test above then names every cap that no longer fits.
+test("D-#13836: fleet-roles autocompactK is (windowK − reserveK) × autocompactPct, and the sentinel sits a margin under the ceiling", () => {
+  const ctx = contextCaps();
+  assert.equal(ctx.autocompactK, Math.floor((ctx.windowK - ctx.reserveK) * ctx.autocompactPct / 100), "autocompactK derives from the window pin");
+  assert.equal(stopAtK(ctx.caps.sentinel, 0), ctx.autocompactK - 2 * ctx.marginK, "sentinel = autocompact − 2 × margin");
+  for (const [role, cap] of Object.entries(ctx.caps)) {
+    if (cap == null || role === "sentinel") continue;
+    assert.ok(ctx.autocompactK - ctx.marginK - stopAtK(cap, ctx.firstTurnK[role]) < 5, `${role} cap ${cap} uses the room (within 5k of the ceiling)`);
+  }
 });
 
 // R10 C4/C5 (#13426): a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.

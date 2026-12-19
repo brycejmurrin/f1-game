@@ -29,7 +29,7 @@
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
-//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+100k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+85k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
 //   rows: [ids] (else the `(X1)` tags in task; #13441 B2: render refuses firstTurnK + rows × context.rowK past the role's
 //   budget, the k its fitted STOP AT resolves to, printing the split into specs that fit; --oversize "<why>" overrides),
 //   dependsOn: [<pr>] (#13441 B3: render prints WAIT #<pr> and exits 2 while a named PR is open and unmerged, --no-wait
@@ -247,14 +247,18 @@ export const isSurvey = (s) => !isShepherd(s) && ((s.kind === "TASK" && s.readOn
  *  WRITE_PROBE_LINE, no ESCALATE line (it pushes nothing and owns no test) and no count-first step (it reads no code)
  *  (#10479 m1). Pure. */
 export const isSentinel = (s) => /sentinel/i.test(String(s.role || ""));
-/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute ~140k instead of compacting in place at 270k (D-068, #12757):
- *  its cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
+/** R10 C2 (#13426): the PR sentinel ROTATES at an absolute cap instead of compacting in place (D-068, #12757): its
+ *  cost tracked context, not events (125.6M and 90.2M cache-read tokens bought ~8 lines), and the handover list
  *  (#13081 A-R9) makes a rotation cheap. Still absolute, never `start+<N>k` (start+120k fired 3 min into a launch,
- *  #12757), and under autocompact's low end minus the margin (204k on the 300k window) so it fires before a compaction.
- *  The floor leaves a first reconcile room above the ~100k first turn. */
-export const SENTINEL_STOP_AT = "140k";
-export const SENTINEL_STOP_MIN_K = 130;
-export const SENTINEL_STOP_MAX_K = 204;
+ *  #12757). D-#13836: the cap and its bounds move with the window: SENTINEL_STOP_AT is fleet-roles.json
+ *  `context.caps.sentinel` (170k on the 300k pin: autocompactK 210k − 2 × marginK), the ceiling is autocompactK −
+ *  marginK so it fires before a compaction, and the floor leaves a first reconcile room (30k) above the first turn. */
+const SENTINEL_CTX = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("../../tests/data/fleet-roles.json", import.meta.url), "utf8")).context || {}; } catch { return {}; }
+})();
+export const SENTINEL_STOP_AT = SENTINEL_CTX.caps?.sentinel || "170k";
+export const SENTINEL_STOP_MIN_K = (SENTINEL_CTX.firstTurnK?.sentinel ?? 100) + 30;
+export const SENTINEL_STOP_MAX_K = Number.isFinite(SENTINEL_CTX.autocompactK) ? SENTINEL_CTX.autocompactK - (SENTINEL_CTX.marginK ?? 20) : 190;
 /** #12757: a sentinel's SCOPE reads the board through `sentinel-reconcile --board`'s act lines; a scope that pipes the
  *  full `pr-board --json` into the session (the first reconcile of ~20 PRs spent its whole cap) is refused. Pure. */
 /** R10 C4 (#13426): a groomer launches only on drift, and its SCOPE is that list: the issues `ready-sweep.mjs --json`
