@@ -57,11 +57,37 @@ test("schedule/standings meta ink uses --dim (WCAG AA on hub panel)", () => {
   }
 });
 
-test("tall-narrow hub tabs are a 3-column grid (not one full-width column)", () => {
-  assert.match(
-    DATA_CSS,
-    /body\[data-shape="tall"\]\[data-width="narrow"\]\s+\.dh-tabs\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/,
-  );
+test("#13930: the tab strip is one nowrap sideways scroller in every density and shape", () => {
+  const base = ruleFor(rules, /^\.dh-tabs$/);
+  assert.ok(base, "the base strip rule");
+  assert.equal(base.decls.get("flex-wrap"), "nowrap", "destinations never wrap to a second line");
+  assert.equal(base.decls.get("overflow-x"), "auto", "…the strip scrolls sideways instead");
+  assert.equal(base.decls.get("overscroll-behavior-x"), "contain", "a flick past the last tab does not chain out");
+  assert.equal(base.decls.get("touch-action"), "manipulation");
+  // No density, width or shape variant turns it back into a wrap row or a grid.
+  const strip = rules.filter((r) => /\.dh-tabs$/.test(r.selector.trim()));
+  for (const r of strip) {
+    const sel = r.selector.trim();
+    assert.ok(!["wrap", "wrap-reverse"].includes(r.decls.get("flex-wrap")), sel + " wraps the strip");
+    assert.ok(!/hidden|visible/.test(r.decls.get("overflow-x") || ""), sel + " stops the strip scrolling");
+    assert.notEqual(r.decls.get("display"), "grid", sel + " makes the strip a grid");
+  }
+  assert.ok(!rules.some((r) => /\.dh-tab$/.test(r.selector.trim()) && r.decls.get("white-space") === "normal"),
+    "no variant wraps a tab label inside its chip");
+});
+
+test("#13930: the head is two fixed rows — title first, then the strip — in every density", () => {
+  const head = ruleFor(rules, ".dh-card > .sheet-head > .dh-tabs");
+  assert.equal(head.decls.get("flex"), "1 0 100%", "the strip takes a whole row of the head");
+  assert.equal(head.decls.get("order"), "3", "…after the title, ⋯ and ✕ (row 1)");
+  // Nothing re-orders the title, or shrinks the strip back onto row 1, in any density.
+  const ordered = rules.filter((r) => /\.dh-tabs$/.test(r.selector.trim()) && r.decls.has("order"));
+  assert.deepEqual(ordered.map((r) => r.selector.trim()), [".dh-card > .sheet-head > .dh-tabs"], "one order rule for the strip");
+  const grows = rules.filter((r) => /\.dh-tabs$/.test(r.selector.trim()) && (r.decls.has("flex") || r.decls.has("flex-basis")));
+  assert.deepEqual(grows.map((r) => r.selector.trim()), [".dh-tabs", ".dh-card > .sheet-head > .dh-tabs"],
+    "no density rule puts the strip back beside the title");
+  assert.ok(!rules.some((r) => /sheet-head > h2$/.test(r.selector.trim()) && r.decls.has("order")), "the title is never re-ordered");
+  assert.equal(decl(rules, ".sheet-head > .dh-developer-tools", "margin-inline-start"), "auto", "⋯ and ✕ sit at the right end of row 1");
 });
 
 test(".dh-content cancels sf-thumb width (no dead horizontal scroll)", () => {
@@ -118,23 +144,13 @@ test("modal Data Hub over #nogl uses opaque scrim/card and stacks above recovery
 
 /* ── UI scaling contract (docs/notes, PR #5154 §4.11, §7 gaps 15, 21, 23; PR #5156) ── */
 
-test("gap 15: the compact landscape hub head is ONE row and the tab strip is its scroller", () => {
+test("gap 15 (revised #13930): the compact landscape head has no one-row override of its own", () => {
   // The coarse `order: 1` "bottom bar" predated the tabs' move into .sheet-head: it put the
   // strip AFTER the ✕ (close button mid-row at x 268 of 852, measured 2026-11-06). Gone.
-  const ordered = rules.filter((r) => /\.dh-tabs$/.test(r.selector.trim()) && r.decls.has("order"));
-  assert.deepEqual(ordered.map((r) => r.selector.trim()), ['body[data-width="narrow"] .dh-card > .sheet-head > .dh-tabs'],
-    "the only reordered strip is the narrow (portrait) one that drops under the title");
   assert.ok(!rules.some((r) => r.context.some((c) => /pointer:\s*coarse/.test(c)) && /\.dh-tabs/.test(r.selector) && r.decls.has("order")),
     "no coarse-pointer rule reorders the tab strip");
-  const strip = ruleFor(rules, 'body[data-density="compact"]:not([data-shape="tall"]) #datahub .dh-tabs');
-  assert.ok(strip, "the compact landscape strip rule exists");
-  assert.equal(strip.decls.get("flex"), "1 1 0", "the strip takes the room the title, ⋯ and ✕ leave");
-  assert.equal(strip.decls.get("min-width"), "0");
-  assert.equal(strip.decls.get("flex-wrap"), "nowrap", "one row: the strip never wraps into a second head row");
-  assert.equal(strip.decls.get("overflow-x"), "auto", "…it scrolls sideways instead");
-  assert.equal(strip.decls.get("touch-action"), "manipulation", "manipulation pans the strip and refuses iOS double-tap zoom (scroll-strips contract)");
-  assert.equal(strip.decls.get("overscroll-behavior-x"), "contain");
-  assert.equal(decl(rules, ".dh-card > .sheet-head > .dh-tabs", "flex"), "1 1 0", "the head-row strip grows between the title and the buttons");
+  assert.equal(ruleFor(rules, 'body[data-density="compact"]:not([data-shape="tall"]) #datahub .dh-tabs'), null,
+    "the ONE CHROME ROW strip (flex 1 1 0 beside the title) is gone: compact uses the two-row head");
 });
 
 test("gap 21: the desktop hub card is unreachable from a phone-sized window", () => {
