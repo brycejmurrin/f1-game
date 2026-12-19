@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { helperRoute, groupsRowDelta, VM_BUILD_ROUTES, vmBuildRouteTests, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
+import { helperRoute, groupsRowDelta, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
   selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -353,12 +353,11 @@ test("#13782: a js/track/scenery/ engine edit selects the baked-models pin in --
   const pin = U + "scenery-baked-models-pin.test.mjs";
   const sc = "js/track/" + "scenery/";
   const changed = [sc + "build-props.js", sc + "graph.js"];
-  assert.deepEqual(VM_BUILD_ROUTES[sc], [pin]);
-  assert.deepEqual(vmBuildRouteTests(sc + "graph.js"), [pin]);
-  assert.deepEqual(vmBuildRouteTests("js/track/" + "kerbs.js"), []);
   const sel = selectToolingFastChanged(changed);
   assert.equal(sel.reason, "matched");
   assert.deepEqual(sel.files.filter((f) => f === pin), [pin], "tooling-fast --changed selects the pin");
   const ran = guardsRanFiles(changed, "pull_request");
   assert.deepEqual(ran.files.filter((f) => f === pin), [pin], `guards (${ran.mode}) run the pin`);
+  // A track-engine file outside scenery/ takes no such route.
+  assert.deepEqual(selectToolingFastChanged(["js/track/" + "kerbs.js"]).files.filter((f) => f === pin), []);
 });

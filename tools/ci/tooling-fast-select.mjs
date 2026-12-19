@@ -575,12 +575,12 @@ function readPackagePair(opts = {}) {
  *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
  *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
  *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
-export const VM_BUILD_ROUTES = Object.freeze({
+const VM_BUILD_ROUTES = Object.freeze({
   "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
 });
 
 /** The VM_BUILD_ROUTES tests one changed path selects. */
-export function vmBuildRouteTests(file, routes = VM_BUILD_ROUTES) {
+function vmBuildRouteTests(file, routes = VM_BUILD_ROUTES) {
   const norm = String(file).replace(/\\/g, "/");
   const out = [];
   for (const [dir, tests] of Object.entries(routes)) if (norm.startsWith(dir)) out.push(...tests);
