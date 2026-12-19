@@ -1581,6 +1581,22 @@ test("a browser that decodes Ogg Opus fetches the Opus twin and never the MP3", 
   assert.equal(J(P.plan("george", "hello")).secs.toFixed(2), "0.48", "the twin's own clip table plans the line");
 });
 
+// #13716 row 3: create() runs no probe; only an Opus pack's ensure() pays the three OfflineAudioContext decodes.
+test("VoicePack.create() makes no OfflineAudioContext until ensure() of an Opus pack", async () => {
+  let made = 0;
+  const mp3Only = { binary: integrity(8), clips: { hello: [0, 8, 0.5] } };
+  for (const [man, want] of [[mp3Only, 0], [null, 3]]) {
+    made = 0;
+    const { sb } = opusSandbox({ decodes: ["ogg"], opusBytes: new Uint8Array([79, 103, 103, 83]), man });
+    const Real = sb.OfflineAudioContext;
+    sb.OfflineAudioContext = class extends Real { constructor(...a) { super(...a); made++; } };
+    const P = sb.VoicePack.create({});
+    assert.equal(made, 0, "create() alone probes nothing");
+    assert.equal(await P.load("george"), true);
+    assert.equal(made, want, man ? "an MP3-only pack never probes" : "an Opus pack probes each container once");
+  }
+});
+
 test("a browser that cannot decode Opus keeps today's parallel MP3 fetch", async () => {
   const { sb, urls } = opusSandbox({ decodes: [], opusBytes: new Uint8Array([79, 103, 103, 83]) });
   assert.deepEqual(J(await sb.VoicePack.codecs()), { ogg: false, webm: false, caf: false });

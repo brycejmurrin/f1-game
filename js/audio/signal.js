@@ -234,6 +234,30 @@ var GameAudioSignal = (function () {
       if (!shotOk()) return;
       noiseBurst(peak, decay, NOISE_LOWPASS, filterFreq, null, when);
     }
+    /* Gear-shift crack (#13716): sawtooth -> bandpass -> gain, a fixed pool
+       started once and re-enveloped like the blip voices, so a shift allocates
+       no nodes. o: { f0, f1, bp0, bp1, q, peak, attack, dur } (Hz, s). */
+    const CRACK_POOL = 2;
+    const crackVoices = []; // { osc, f, g, freeAt }
+    function crack(o) {
+      const t0 = host.now();
+      let v = null;
+      for (let i = 0; i < crackVoices.length; i++) if (crackVoices[i].freeAt <= t0) { v = crackVoices[i]; break; }
+      if (!v && crackVoices.length < CRACK_POOL) {
+        const c = host.context(), osc = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+        osc.type = "sawtooth"; f.type = "bandpass"; g.gain.value = 0;
+        osc.connect(f).connect(g).connect(host.bus());
+        osc.start(0);
+        crackVoices.push(v = { osc, f, g, freeAt: 0 });
+      }
+      if (!v) { v = crackVoices[0]; for (let i = 1; i < crackVoices.length; i++) if (crackVoices[i].freeAt < v.freeAt) v = crackVoices[i]; }
+      v.freeAt = t0 + o.dur + 0.05;
+      const fr = v.osc.frequency, bp = v.f.frequency;
+      fr.cancelScheduledValues(t0); fr.setValueAtTime(o.f0, t0); fr.exponentialRampToValueAtTime(o.f1, t0 + o.dur);
+      v.f.Q.value = o.q;
+      bp.cancelScheduledValues(t0); bp.setValueAtTime(o.bp0, t0); bp.exponentialRampToValueAtTime(o.bp1, t0 + o.dur);
+      env(v.g, t0, o.peak, o.attack, o.dur);
+    }
     // A falling band-passed hiss: a wastegate rounds off as its pressure goes.
     function hiss(peak, decay, f0, f1) {
       if (!shotOk() || !(peak > 0)) return;
@@ -244,7 +268,7 @@ var GameAudioSignal = (function () {
       noiseBurst(peak, decay, NOISE_SCRAPE, 2600, null, 0);
     }
 
-    return { env, blip, blipStats, noiseBuf, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise,
+    return { env, blip, crack, crackPool: () => crackVoices.length, blipStats, noiseBuf, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise,
       noisePoolSeconds: NOISE_POOL_S,
       resetContext() {
         noisePoolBuf = null;
@@ -255,6 +279,10 @@ var GameAudioSignal = (function () {
           try { v.g.disconnect(); } catch (e) { /* closed ctx */ }
         }
         blipVoices.length = 0;
+        for (let i = 0; i < crackVoices.length; i++) {
+          for (const n of [crackVoices[i].osc, crackVoices[i].f, crackVoices[i].g]) { try { n.disconnect(); } catch (e) { /* closed ctx */ } }
+        }
+        crackVoices.length = 0;
         for (let i = 0; i < noiseVoices.length; i++) {
           const v = noiseVoices[i];
           for (const n of [v.src, v.f, v.g]) { try { if (n) n.disconnect(); } catch (e) { /* closed ctx */ } }
