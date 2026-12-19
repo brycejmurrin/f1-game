@@ -387,6 +387,28 @@ test("DoF sliders reach TLX through dbgCam.dof only with Depth focus On; otherwi
   }
 });
 
+// The built track carries no id or name of its own (js/track/tracks.js): the circuit's id is on its def. The
+// bookmark calls read G.track.id, so every circuit shared one list under the fallback key "track".
+test("camera bookmarks are kept per circuit, keyed by the circuit's own id", () => {
+  const { dom, api, G } = boot();
+  const mem = {};
+  G.store = { get: (k, d) => (k in mem ? mem[k] : d), set: (k, v) => { mem[k] = JSON.parse(JSON.stringify(v)); return true; } };
+  G.track = { total: 1000, def: { id: "monza" } };
+  api.open();
+  const picker = dom.byId("fc-mark-picker");
+  assert.equal(picker.children.length, 0, "a fresh circuit starts with no bookmarks");
+  dom.byId("fc-mark-name").value = "Parabolica"; dom.byId("fc-mark-save").click();
+  assert.deepEqual(Object.keys(Object.values(mem)[0]), ["monza"], "stored under the circuit's id");
+  assert.equal(picker.children.length, 1);
+  G.track = { total: 1000, def: { id: "spa" } };
+  dom.byId("fc-mark-name").value = "Eau Rouge"; dom.byId("fc-mark-save").click();
+  assert.equal(picker.children.length, 1, "Spa lists only its own bookmark");
+  assert.equal(picker.children[0].textContent, "Eau Rouge");
+  dom.byId("fc-mark-delete").click();
+  assert.deepEqual(Object.values(mem)[0].monza.map((m) => m.name), ["Parabolica"], "deleting at Spa leaves Monza's");
+  assert.equal(picker.disabled, true);
+});
+
 // ---- one corner snap through the REAL planner on a BUILT circuit (R1-12) ----
 // Everything above plans against a stub FlybySeq, so the corner-snap framing
 // (outside of the bend, a little before the apex, looking at it) was only ever
