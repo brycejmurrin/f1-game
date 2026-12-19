@@ -520,7 +520,14 @@ test("flushTexPool disposes every pooled texture now, with its decal materials (
 });
 
 test("dropTrackWorld flushes the gfx texture pool", () => {
-  assert.match(symbolSource("function dropTrackWorld() {"), /gfx\.flushTexPool\(\)/);
+  assert.match(symbolSource("function dropTrackWorld() {"), /gfx\??\.flushTexPool\??\.?\(\)/);
+});
+
+test("#13699: the direct rebuild in _loadTrackBody flushes the pool after freeing the old world, before Tracks.build", () => {
+  const src = symbolSource("function _loadTrackBody(");
+  const free = src.indexOf("freeTrackMeshes(track)"), flush = src.search(/gfx\??\.flushTexPool\??\.?\(\)/), build = src.indexOf("Tracks.build");
+  assert.ok(free >= 0 && build > free, "rebuild branch frees then builds");
+  assert.ok(flush > free && flush < build, "flushTexPool sits between freeTrackMeshes and Tracks.build");
 });
 
 test("#10301 m1: a subrect refill behind a queued full refill refills in full; once three uploads, the copy path is back", () => {
