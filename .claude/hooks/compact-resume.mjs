@@ -44,8 +44,10 @@ export function render({ role, orch = null, branch = "", pr = null, note = "" })
       "next: re-read the rotation comment's ```orchestrator block and scratch/orch/ before acting; re-arm any Monitor you held.",
       note].filter(Boolean).join("\n");
   }
-  const lines = [head, `branch: ${branch || "? (detached or unreadable)"}`];
-  if (!pr) lines.push("PR: none open for this branch");
+  // No PR means no GitHub state to resume from: the summary's Plan and ledger are the only record (#13794).
+  const lines = [pr ? head : `[compact-resume] context was compacted in place (role: ${role}).`,
+    `branch: ${branch || "? (detached or unreadable)"}`];
+  if (!pr) lines.push("PR: none open for this branch; no PR: trust the summary's Plan and ledger");
   else {
     lines.push(`PR: #${pr.number} head ${String(pr.head || "").slice(0, 8)} — ${pr.title || ""}`);
     if (pr.now) lines.push(`plan: ${pr.now}`);
