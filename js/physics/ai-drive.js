@@ -69,6 +69,9 @@ const AiDrive = (function () {
     return 1;
   }
 
+  // #13592: the contract rival vs the PLAYER only (RivalHeat.mul bounds it); else 1.
+  function rivalMul(ctx, kind) { return typeof RivalHeat !== "undefined" ? RivalHeat.vs(ctx, kind) : 1; }
+
   const _look = [];
   const _lookPool = [];
   // _lookSorted: every pushLook so far had d >= the one before (the game's node walk always does). A NaN or
@@ -503,10 +506,11 @@ const AiDrive = (function () {
   // player has ~2x the lateral grip at 60 m/s. Planner (cornerSpeed inverts this) and actuator (game.js
   // gripScale / yaw cap) share this one curve: aero on the planner alone outruns the actuator
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
-  const AI_DF = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.DOWNFORCE) || 1.3;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
+  const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};   // unit VMs load this file alone
+  const AI_DF = PC.DOWNFORCE || 1.3;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
-  const AERO_GRIP_K = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.AI_WING_GRIP) || 0.055;   // the literal: unit VMs (as AI_DF)
+  const AERO_GRIP_K = PC.AI_WING_GRIP || 0.055;   // the literal: unit VMs (as AI_DF)
   // THE AI aero-grip rule, one home (#7258; decision 7248-P2c A): setup-only (the wing's aeroLoad), no speed term —
   // the AI's speed term is AI_DF in lateralScale. The player's rule is speed-dependent (player-forces.js); the two
   // differ on purpose (docs/PHYSICS.md §AI aero grip). Bit-identical to the inline copies it replaced for a numeric load.
@@ -825,7 +829,7 @@ const AiDrive = (function () {
     const softN = street ? 0
       : softPairEdgeN(ctx.ourVmax, ctx.blockerVmax, ctx.ourPace, ctx.blockerPace, ref);
     let margin = (street ? 0.055 : 0.07) * ref * lerp(1, 0.3, queuePress(ctx))
-      * lerp(1.10, 0.88, (aggr + 1) * 0.5);
+      * lerp(1.10, 0.88, (aggr + 1) * 0.5) * rivalMul(ctx, "attack");
     if (edgeN) margin *= lerp(1, 0.42, edgeN);
     margin *= lerp(1, 0.25, trailN(ctx.trailT, street));   // a pushing trail wants the move (trailPush)
     // A car under ~12 % of the top speed is an OBSTACLE whatever its pace: the
@@ -1449,7 +1453,7 @@ const AiDrive = (function () {
     let mag = lerp(0.2, 1.1, traitOf(ctx.traits, "craft"))
       * clamp(1 - gT / winT, 0, 1) * clamp(coverRoom / 2, 0, 1)
       * houseMulCtx(ctx, 0.90, 1.12, "hold")
-      * ordersMul(ctx.team, ctx.seat, ctx.other, "defend");
+      * ordersMul(ctx.team, ctx.seat, ctx.other, "defend") * rivalMul(ctx, "defend");
     // A straight cover is a lane move, not a chop: three fifths of the corner
     // pull, and defendOnce still spends it once per straight.
     // COVER CONCEDE: against a clearly faster attacker the defender yields —
@@ -1659,7 +1663,7 @@ const AiDrive = (function () {
     lodLab,
     // Internals pinned only by the unit tests (ai-drive, ai-pass-complete) — no js/ reader outside this file
     // (audit4 P4/F8, #11719). Not API; ai-drive.test pins that every public key above has a js/ reader.
-    _t: Object.freeze({ isMate, ordersMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
+    _t: Object.freeze({ isMate, ordersMul, rivalMul, followTime, followBase, streetOtScale, defendWindowT, queuePatience, AERO_GRIP_K, AI_ERS_SPAN, SLOW_V_FRAC, STALL_RETIRE_S, PULL_REACH, PULL_EDGE,
       PACE_GAIN, PACE_REF, passHunger, coverConcede, softPairEdgeN, pullReachM, lapperReach, otSide, passReach,
       yawScale, otFireRate, PASS_EDGE, digOutBudget, queuePress }),
   };

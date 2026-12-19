@@ -16,7 +16,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { analyzeClearance, analyzeOverlap, CLEARANCE_GAP_PX, controlClash, pairGapPx, probeHudElements, rectHit } from "../../tools/lib/hud-geometry.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import * as M from "../../tools/lib/hud-survey-matrix.mjs";
-import { applyCell, bootStore, chromiumArgs, hudFitState, parseArgs, probeWithTransients, runExtras, runHudShotCell, shotTimeoutMs, waitForHudShotFrame } from "../../tools/shot/hud-survey.mjs";
+import { applyCell, bootGroupPage, bootStore, cdpShot, chromiumArgs, groupSeed, hudFitState, parseArgs, probeWithTransients, runExtras, runHudShotCell, shotTimeoutMs, waitForHudShotFrame } from "../../tools/shot/hud-survey.mjs";
 import { mutateCaptureScene } from "../../tools/shot/probe-page.mjs";
 import { analyzeSamples, parseArgs as parseLive, summarize } from "../../tools/shot/hud-live-sample.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -1122,4 +1122,40 @@ test("hud-survey: classifyFindings flags text below WCAG 1.4.3 (4.5:1 small, 3:1
   assert.equal(f(ink(mid[0], mid[1], 14)).length, 1);
   assert.equal(f(ink(mid[0], mid[1], 24)).length, 0);
   assert.equal(f(undefined).length, 0, "records without ink samples add nothing");
+});
+
+// #13907 m2/m3: an owner boot group boots once (seed in the init script, no reload) and a page opens one CDP session.
+test("an owner boot group seeds his export with the cell keys on top and boots once, never a reload (#13907)", async () => {
+  const { importSeed } = await import("../../tools/lib/bryce-phone.mjs");
+  const owner = Object.entries(M.DEVICES).find(([, d]) => d.owner);
+  assert.ok(owner, "an owner device exists");
+  const c0 = M.normalizeCell({ device: owner[0], steer: "tilt" });
+  const { seed, entries } = groupSeed({}, owner[1], c0, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)");
+  const phone = importSeed({ desktop: false });
+  assert.deepEqual(Object.keys(seed.entries).sort(), Object.keys(phone.entries).sort(), "the same key set as the phone import");
+  assert.equal(entries["apex26.steerMode"], '"tilt"', "the cell's boot key wins over the file's");
+  assert.equal(entries["apex26.hudProfile"], JSON.stringify(c0.profile));
+  assert.equal(groupSeed({}, { touch: false }, M.normalizeCell({})).seed, null, "a plain device seeds only its boot keys");
+  const calls = [];
+  const page = { addInitScript: async (fn, arg) => calls.push(["init", arg]), goto: async (u) => calls.push(["goto", u]),
+    waitForFunction: async () => calls.push(["wait"]), reload: async () => calls.push(["reload"]) };
+  await bootGroupPage(page, { url: "http://x/", waitMs: 1000 }, entries);
+  assert.deepEqual(calls.map((c) => c[0]), ["init", "goto", "wait"]);
+  assert.equal(calls[0][1], entries);
+});
+
+test("cdpShot opens one CDP session per page across flushes and the shot, detached when the page closes (#13907)", async () => {
+  let opened = 0, detached = 0, onClose = null;
+  const session = { send: async () => ({ data: "" }), detach: async () => { detached++; } };
+  const page = { context: () => ({ newCDPSession: async () => { opened++; return session; } }), once: (ev, fn) => { if (ev === "close") onClose = fn; },
+    viewportSize: () => ({ width: 1, height: 1 }) };
+  const remaining = () => 1000;
+  await cdpShot(page, null, 1, remaining);
+  await cdpShot(page, null, 1, remaining);
+  await cdpShot(page, null, 1, remaining);
+  assert.equal(opened, 1);
+  assert.equal(detached, 0);
+  onClose();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(detached, 1);
 });
