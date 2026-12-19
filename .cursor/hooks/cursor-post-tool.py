@@ -125,6 +125,9 @@ def cap_payload(data):
 
 def post_tool(data):
     bits = []
+    resumed = take_compact()  # folded --reinject-after-compact: saves one Python spawn per tool
+    if resumed:
+        bits.append(resumed)
     if is_grep(data) and hint_allowed():
         hint = claude_context(run_hook(os.path.join(ROOT, ".claude/hooks/lsp-hint.py"), lsp_payload(data)))
         if hint:
@@ -145,7 +148,94 @@ def failure_text(data):
     return "\n".join(parts)
 
 
+ENOENT = re.compile(r"ENOENT|no such file|file not found|not found in the workspace", re.I)
+STR_REPLACE_FAIL = re.compile(
+    r"string to replace was not found|old_string.*not found|match failure|did not match|multiple occurrences",
+    re.I,
+)
+NODE_TEST_FAIL = re.compile(r"tests failed|#\s*fail(?:ures)?\s+[1-9]|not ok\b", re.I)
+RATCHET_FAIL = re.compile(r"ratchets\.mjs|\b(?:UNBOOKED|OVER)\s+\S+.*ceiling", re.I)
+GUARD_BLOCK = re.compile(
+    r"shell-guard|bash-guard|blocked by a hook|Hooks are read-only|permission.*deny|edit-guard|protect-files",
+    re.I,
+)
+LINE_NUM = re.compile(r"line\s+(\d+)", re.I)
+
+
+def glob_stem(path):
+    base = os.path.basename(str(path or "").strip())
+    if not base:
+        return ""
+    stem, _ext = os.path.splitext(base)
+    return stem or base
+
+
+def recovery_hint(data):
+    text = failure_text(data)
+    tool = str(data.get("tool_name") or "")
+    tin = data.get("tool_input") or {}
+
+    if tool == "Read" and ENOENT.search(text):
+        stem = glob_stem(tin.get("path"))
+        if stem:
+            return 'Recovery: Read ENOENT — try Glob("**/' + stem + '*") to find the real path.'
+        return "Recovery: Read ENOENT — try Glob with the filename stem instead of guessing the path."
+
+    if tool in ("StrReplace", "Write", "Edit", "MultiEdit") and STR_REPLACE_FAIL.search(text):
+        path = str(tin.get("path") or tin.get("file_path") or "")
+        m = LINE_NUM.search(text) or LINE_NUM.search(str(tin.get("old_string") or ""))
+        if m:
+            line = max(1, int(m.group(1)))
+            off = max(1, line - 10)
+            return (
+                "Recovery: StrReplace/Write mismatch — Read "
+                + (path or "<file>")
+                + f" offset={off} limit=40, then patch the exact lines."
+            )
+        return (
+            "Recovery: StrReplace/Write mismatch — Read "
+            + (path or "the target file")
+            + " with a small offset/limit=40 around your edit, then retry."
+        )
+
+    cmd_in = str(tin.get("command") or "")
+    is_test_cmd = tool in ("Shell", "Bash") and re.search(
+        r"\bnode\b.*--test\b|tooling-fast\.mjs", cmd_in
+    )
+    if is_test_cmd or (tool in ("Shell", "Bash") and NODE_TEST_FAIL.search(text)):
+        cmd = cmd_in or text
+        m = re.search(r"node --test\s+(\S+\.mjs)", cmd)
+        if m:
+            return (
+                "Recovery: node --test failed — rerun one file: `node --test "
+                + m.group(1)
+                + " --test-name-pattern=<name>`."
+            )
+        return (
+            "Recovery: node --test failed — rerun a single test file with "
+            "`--test-name-pattern` on the failing subtest."
+        )
+
+    if RATCHET_FAIL.search(text):
+        return (
+            "Recovery: ratchet UNBOOKED/OVER — run `node tools/ci/ratchet-explain.mjs --changed` "
+            "or inspect `tests/data/ratchets.d/` for the booked ceiling."
+        )
+
+    if tool in ("Shell", "Bash") and GUARD_BLOCK.search(text):
+        return (
+            "Recovery: shell-guard/hook blocked this command — read the denial reason "
+            "in tool_output (do not rerun the same command)."
+        )
+
+    return ""
+
+
 def failure(data):
+    hint = recovery_hint(data)
+    if hint:
+        emit(hint)
+        return
     text = failure_text(data)
     if not UNKNOWN.search(text):
         return
@@ -157,11 +247,16 @@ def failure(data):
 
 def brief_text():
     chunks = []
+    seen = set()
     for path in (
         os.path.join(state_dir(), "brief.txt"),
         os.path.join(ROOT, ".cursor", "state", "brief.txt"),
         os.path.join(state_dir(), "pr-body.txt"),
     ):
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
         try:
             chunks.append(open(path, encoding="utf-8").read())
         except OSError:
@@ -177,6 +272,8 @@ def section_paths(text, name):
     mode = None
     out = []
     header = re.compile(r"^(?:#{1,6}\s*)?(OWNED|FORBIDDEN)\b(.*)$", re.I)
+    # A section ends at the next brief label ("Plan:", "ISSUE 123", "TASK ..."), not only at # or ```.
+    section_end = re.compile(r"^(?:[-*]\s*)?(?:[A-Z][A-Za-z0-9_-]*(?:\s+[A-Za-z0-9_-]+){0,3}\s*:(?:\s|$)|(?:ISSUE|PR)\s+#?\d)")
     for line in (text or "").splitlines():
         stripped = line.strip()
         m = header.match(stripped)
@@ -186,11 +283,17 @@ def section_paths(text, name):
             if mode == want and rest:
                 out.extend(rest.replace(",", " ").split())
             continue
-        if mode != want or not stripped or stripped.startswith("```") or stripped.startswith("#"):
-            if stripped.startswith("```") or stripped.startswith("#"):
-                mode = None
+        if stripped.startswith("```") or stripped.startswith("#") or section_end.match(stripped):
+            mode = None
             continue
-        out.extend(stripped.lstrip("-* ").replace(",", " ").split())
+        if mode != want or not stripped:
+            continue
+        item = stripped.lstrip("-* ")
+        for tok in item.replace(",", " ").split():
+            tok = tok.strip("`")
+            if "/" in tok or "." in tok or "*" in tok:
+                out.append(tok)
+        continue
     seen, uniq = set(), []
     for item in out:
         item = item.strip("`")
@@ -219,7 +322,7 @@ def ledger_passes():
                 row = json.loads(line)
             except Exception:
                 continue
-            if row.get("result") == "pass" and row.get("file"):
+            if row.get("result") == "pass" and row.get("file") and row["file"] not in passed:
                 passed.append(row["file"])
     except OSError:
         pass
@@ -260,23 +363,44 @@ def pre_compact():
             json.dump(blob, fh, indent=2)
             fh.write("\n")
     except Exception:
-        pass
+        emit(user="compact-state NOT saved")
+        return
     emit(user="compact-state saved")
 
 
-def reinject():
+CONSUMED = "compact-state.consumed"
+
+
+def take_compact():
+    """Return the saved compact state once, or "" when there is none (or it was already delivered)."""
     path = compact_path()
     if not os.path.isfile(path):
-        return
+        return ""
     try:
         blob = open(path, encoding="utf-8").read()
     except OSError:
-        return
+        return ""
+    if not blob.strip():
+        return ""  # emptied by an earlier delivery that could not delete the file
     try:
         os.remove(path)
     except OSError:
-        pass
-    emit("compact-resume:\n" + blob.strip())
+        # Cannot delete (e.g. read-only dir): rename aside so the state is still single-shot.
+        try:
+            os.replace(path, os.path.join(os.path.dirname(path), CONSUMED))
+        except OSError:
+            # Rename needs a writable dir; truncating needs only a writable file.
+            try:
+                open(path, "w", encoding="utf-8").close()
+            except OSError:
+                return ""  # cannot mark it consumed: stay silent rather than repeat it on every tool
+    return "compact-resume:\n" + blob.strip()
+
+
+def reinject():
+    ctx = take_compact()
+    if ctx:
+        emit(ctx)
 
 
 def main():

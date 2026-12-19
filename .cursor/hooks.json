@@ -21,8 +21,7 @@
       { "command": "bash .cursor/hooks/stop-gate.sh --note-claim", "timeout": 10, "failClosed": false }
     ],
     "postToolUse": [
-      { "command": "python3 .cursor/hooks/cursor-post-tool.py", "timeout": 10, "failClosed": false },
-      { "command": "python3 .cursor/hooks/cursor-post-tool.py --reinject-after-compact", "timeout": 10, "failClosed": false }
+      { "command": "python3 .cursor/hooks/cursor-post-tool.py", "timeout": 10, "failClosed": false }
     ],
     "postToolUseFailure": [
       { "command": "python3 .cursor/hooks/cursor-post-tool.py --failure", "timeout": 10, "failClosed": false }

@@ -395,7 +395,12 @@ test("a real worktree commit isolates guard fixtures while preserving its branch
 });
 
 test("Cursor's preToolUse routes MCP:<tool> (the cloud-agent spelling) through the GitHub table; Codex guards apply_patch edits", () => {
-  const cur = (payload) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/edit-guard.sh")], { input: JSON.stringify(payload), encoding: "utf8", env: HOOK_ENV });
+  // mcp-guard.sh alone judges MCP:<tool> (hooks.json matcher ^MCP:); edit-guard.sh allows it without a second run (#13790 B1).
+  const pre = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/hooks.json"), "utf8")).hooks.preToolUse;
+  assert.ok(pre.some((h) => h.matcher === "^MCP:" && /mcp-guard\.sh/.test(h.command) && h.failClosed), "mcp-guard.sh wired on ^MCP:, fail closed");
+  const editMcp = spawnSync("bash", [path.join(ROOT, ".cursor/hooks/edit-guard.sh")], { input: JSON.stringify({ tool_name: "MCP:merge_pull_request", tool_input: { pullNumber: 1 } }), encoding: "utf8", env: HOOK_ENV });
+  assert.equal(editMcp.status, 0, "edit-guard leaves MCP:<tool> to mcp-guard");
+  const cur = (payload) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/mcp-guard.sh")], { input: JSON.stringify(payload), encoding: "utf8", env: HOOK_ENV });
   const merge = cur({ tool_name: "MCP:merge_pull_request", tool_input: { pullNumber: 1 } });
   assert.equal(merge.status, 2); assert.equal(JSON.parse(merge.stdout).permission, "deny");
   assert.equal(JSON.parse(cur({ tool_name: "MCP:update_pull_request", tool_input: { pullNumber: 1, state: "closed" } }).stdout).permission, "ask");

@@ -12,9 +12,9 @@
 #     shell-guard.sh) pass untouched;
 #   - EditPullRequestLabels is judged by label_change_refusal (add_labels / remove_labels) before that skip;
 #   - an MCP call (`MCP:<tool>`: cloud agents do not run beforeMCPExecution, so
-#     mcp-guard.sh is registered on preToolUse; this script still forwards
-#     `MCP:<tool>` to it) goes to the GitHub table,
-#     .claude/hooks/github-mcp-guard.sh, through mcp-guard.sh;
+#     mcp-guard.sh is registered on preToolUse with matcher ^MCP:, so it alone judges
+#     `MCP:<tool>` against the GitHub table, .claude/hooks/github-mcp-guard.sh; this
+#     script allows the call without a second run (Wave 20 E71a, #13790);
 #   - Delete is judged by path alone (a generated file is refused);
 #   - any other tool whose input carries a path, a body or a write shape (code_edit,
 #     diff, patch, replacement...) is a write. Its path is read from file_path / path /
@@ -100,9 +100,7 @@ case "$NORM" in *'"label_deny":'*)
   answer deny "$MSG"; exit 2 ;;
 esac
 case "$NORM" in '{"skip": 1}') answer allow; exit 0 ;; esac
-case "$NORM" in '{"mcp": 1,'*)
-  printf '%s' "$NORM" | bash "$DIR/.cursor/hooks/mcp-guard.sh"; exit $? ;;
-esac
+case "$NORM" in '{"mcp": 1,'*) answer allow; exit 0 ;; esac
 FILE=$(printf '%s' "$NORM" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tool_input"]["file_path"])')
 TOOL=$(printf '%s' "$NORM" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tool_name"])')
 if [ -z "$FILE" ]; then
@@ -126,7 +124,8 @@ if [ -f "$LEDGER_PY" ]; then
     LEDGER_FILE="${APEX_LEDGER_PATH:-$DIR/.cursor/state/test-ledger.jsonl}"
   fi
   if [ -s "$LEDGER_FILE" ]; then
-    BLOCK=$(python3 "$LEDGER_PY" --block-path "$FILE")
+    # One spawn: judge the path, and on an allow record an `edit` row that resets its fail streak.
+    BLOCK=$(python3 "$LEDGER_PY" --block-path "$FILE" --note-edit)
     BRC=$?
     if [ "$BRC" != 0 ]; then
       [ -n "$(printf '%s' "$BLOCK" | tr -d '[:space:]')" ] || BLOCK="stop BLOCKED; paste the failing assertion into not-run"
