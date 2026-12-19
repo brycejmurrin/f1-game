@@ -3313,6 +3313,25 @@ test("postExclusions: a left-out car gets one pending gate and one comment per h
   assert.deepEqual(again.filter((m) => m === "POST"), ["POST"], "the status is refreshed; the comment for this head is not posted again");
 });
 
+test("postExclusions: a car the screen found red alone on the fold gets the pending gate and an excluded-head comment (#13630)", () => {
+  const head = sha("f");
+  const why = "red alone on the fold (screen on f07011d8): red on the fold: own knowledge-retention";
+  assert.equal(isExcludeWhy(why), true);
+  assert.equal(excludeStep(why), "fix the red at this head; a new head re-boards it");
+  const posts = [];
+  const request = (p, opts = {}) => {
+    if (opts.method === "POST") posts.push([p, opts.body]);
+    if (String(p).startsWith("issues/13439/comments") && !opts.method) return { json: [] };
+    return { json: {} };
+  };
+  postExclusions({ request, train: 13620, dropped: [{ pr: 13439, head, why }] });
+  assert.deepEqual(posts.map((x) => x[0]), [`statuses/${head}`, "issues/13439/comments"]);
+  assert.equal(posts[0][1].state, "pending");
+  assert.equal(posts[0][1].context, "gate");
+  assert.equal(posts[1][1].body.split("\n")[0], excludeComment(13439, 13620, why));
+  assert.ok(posts[1][1].body.includes(`<!-- excluded-head ${head} -->`));
+});
+
 // --- #9503 rec 2: the build's reads ride TRAIN_READ_TOKEN (the job's GITHUB_TOKEN); writes keep LAND_TOKEN.
 import { main as trainMain, splitRequest } from "../../tools/ci/merge-train.mjs";
 import { quotaWaiter } from "../../tools/ci/github-api.mjs";
