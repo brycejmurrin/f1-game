@@ -196,6 +196,7 @@ const SPEC = [
   { k: "xr", lane: "raw", group: "display", def: "0", src: "js/xr/xr-opts.js", oneOf: ["0", "1"] },
   { k: "xrBackend", lane: "raw", group: "display", def: "webgl2", src: "js/xr/xr-opts.js", oneOf: ["webgl2", "webgpu"], deviceBound: true },
   { k: "xrInput", lane: "raw", group: "display", def: "controllers", src: "js/xr/xr-opts.js", oneOf: ["controllers", "existing"] },
+  { k: "xrComfortVignette", lane: "raw", group: "display", def: "0", src: "js/xr/xr-opts.js", oneOf: ["0", "1"] },
   // HUD (hud.js)
   { k: "hudProfile", lane: "json", group: "hud", def: "standard", oneOf: ["minimal", "standard", "broadcast"], src: "js/ui/hud.js", search: ["hud", "HUD style", "display", "broadcast minimal"] },
   { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/ui/hud.js", search: ["hud-layout", "HUD readout layout", "display", "timing driver compact"] },

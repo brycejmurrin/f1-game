@@ -10,6 +10,27 @@ const TrackTerrainQuery = (function () {
   // edge (a barycentric slack scales with the triangle and bridged a 1 m gap
   // between two 100 m rects). Covers float cracks at shared edges and no more.
   const TRI_EPS = 0.01;
+  // MEMO-2. A circuit switch drops the built world but the same id / night /
+  // gridSlots / detail rebuilds the same terrain CSR — ~474 ms over four cold
+  // builds in the race-entry hunt. Only the compact typed arrays are kept (not
+  // a second terrain mesh); a hit re-binds geo to this track's terrainGeo.
+  const MEMO_MAX = 2;
+  const _gridMemo = [];
+  const detachGrid = (G) => ({
+    mnx: G.mnx, mnz: G.mnz, mxx: G.mxx, mxz: G.mxz, nx: G.nx, nz: G.nz, cell: G.cell,
+    start: new Int32Array(G.start), list: new Uint32Array(G.list), lo: new Float64Array(G.lo),
+    terrPos: G.geo.pos.length, terrIdx: G.geo.idx.length,
+  });
+  const attachGrid = (m, g) => {
+    if (m.terrPos !== g.pos.length || m.terrIdx !== g.idx.length) return null;
+    // Fresh typed copies on a hit (line.js copyOut): the worker posts _terrGrid
+    // with transferables — sharing the memo row's buffers would neuter the cache.
+    return {
+      mnx: m.mnx, mnz: m.mnz, mxx: m.mxx, mxz: m.mxz, nx: m.nx, nz: m.nz, cell: m.cell,
+      start: new Int32Array(m.start), list: new Uint32Array(m.list), lo: new Float64Array(m.lo),
+      geo: g,
+    };
+  };
   // 8 m cells (~14 triangles each, 50 at 24 m) as a flat, transferable CSR
   // (start/list; build-worker.js posts it). lo[k]: a floor under every height
   // terrainY can return in cell k (_triLo of each listed triangle).
@@ -17,6 +38,16 @@ const TrackTerrainQuery = (function () {
     const g = track.terrainGeo;
     if (!g || !g.pos || !g.idx) return null;
     if (track._terrGrid && track._terrGrid.geo === g) return track._terrGrid;
+    const key = track._buildMemoKey;
+    if (key && track._buildMemoCache) {
+      const hit = _gridMemo.findIndex((m) => m.key === key);
+      if (hit >= 0) {
+        const row = _gridMemo.splice(hit, 1)[0];
+        _gridMemo.unshift(row);
+        const grid = attachGrid(row.grid, g);
+        if (grid) { track._terrGrid = grid; return grid; }
+      }
+    }
     const pos = g.pos, idx = g.idx, CELL = 8;
     let mnx = Infinity, mnz = Infinity, mxx = -Infinity, mxz = -Infinity;
     for (let i = 0; i < pos.length; i += 3) {
@@ -40,6 +71,10 @@ const TrackTerrainQuery = (function () {
     }
     const list = TrackSpline.packRectBuckets(nx, start, rng, Uint32Array, 3);
     track._terrGrid = { geo: g, mnx, mnz, mxx, mxz, nx, nz, cell: CELL, start, list, lo };
+    if (key) {
+      _gridMemo.unshift({ key, grid: detachGrid(track._terrGrid) });
+      _gridMemo.length = Math.min(_gridMemo.length, MEMO_MAX);
+    }
     return track._terrGrid;
   }
   // The lowest height _triY can return: the lowest vertex, less the dip of each

@@ -615,3 +615,26 @@ test("a missing transcript, a missing or malformed session id: digest: none (no 
 test("projectSlug matches Claude Code's project directory naming", () => {
   assert.equal(projectSlug("/home/user/f1-game"), "-home-user-f1-game");
 });
+
+// Retro #13753 R5: `other` was 243 of 340 min (71%): workers parked on an infra re-run or a send_later backstop.
+test("--tally waits: rerun (an infra hand-off or a re-run's wake) and backstop (a send_later fire) leave `other`", () => {
+  const idle = (cmd) => ({ kind: "assistant", uses: cmd ? [{ id: "x", name: "Bash", cmd }] : [], results: new Set() });
+  const wake = (text, origin = "") => ({ kind: "wake", origin, text, results: new Set() });
+  // The turn before the gap sent the orchestrator an infra line: whatever wakes it, the park was a re-run wait.
+  assert.equal(waitCause(idle(), wake("anything"), ['node tools/ci/brief.mjs send orchestrator "INFRA #13708 checkout 503, re-run please"']), "rerun");
+  assert.equal(waitCause(idle(), wake("x"), ['{"session_id":"session_a","message":"infra red on #13713: checkout exit 128"}']), "rerun");
+  assert.equal(waitCause(idle(), wake("x"), ["node tools/ci/ci-rerun.mjs 50375705952"]), "rerun");
+  // A GitHub wake that names a re-run attempt.
+  assert.equal(waitCause(idle(), wake('<event source="github" type="check_run">run_attempt: 2 success</event>', "github_webhook")), "rerun");
+  assert.equal(waitCause(idle(), wake('<event source="github" type="check_run">success</event>', "github_webhook")), "pr-wake", "a first-attempt check stays pr-wake");
+  // A send_later fire, by origin or by its words.
+  assert.equal(waitCause(idle(), wake("check PR #13708", "scheduled_trigger")), "backstop");
+  assert.equal(waitCause(idle(), wake("Backstop: re-read PR #13708's CI")), "backstop");
+  assert.equal(waitCause(idle(), wake("SHEPHERD cycle")), "timer", "a fleet cycle stays timer");
+  // needs-decision still wins over an infra line in the same turn.
+  assert.equal(waitCause(idle(), wake("x"), ["gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=needs-decision'", "node tools/ci/brief.mjs send orchestrator INFRA"]), "needs-decision");
+  assert.deepEqual(WAIT_CAUSES.slice(1, 3), ["rerun", "backstop"]);
+  assert.equal(WAIT_CAUSES.at(-1), "other");
+  assert.equal(renderWaits([{ at: "2026-12-18T20:00:00Z", secs: 1380, cause: "rerun", wake: "" }, { at: "2026-12-18T20:30:00Z", secs: 600, cause: "backstop", wake: "" }]).split("\n").at(-1),
+    "= waits 2 gaps ≥ 3m · total 33m · rerun 1 (23m) · backstop 1 (10m)");
+});

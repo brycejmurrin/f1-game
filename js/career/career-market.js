@@ -153,10 +153,11 @@ function create(ctx) {
     const rumours = drawRumours();
     const era = ctx.era();
     const talks = career.talks && typeof career.talks === "object" ? career.talks : null;
+    const expiring = !career.deal || !(career.deal.left > 1);   // OPEN TALKS only in the contract's last winter
     return { rumours, moves: career.moves || [], sponsor: lastSponsor(), talks,
       era: era ? { name: era.name, left: ctx.eraSeasonsLeft(), cats: era.cats || [] } : null,
       canChoose: career.flavour !== "myteam" && !talks,
-      interested: rumours.filter((r) => r.teamId).map((r) => ({ teamId: r.teamId, teamName: r.teamName })) };
+      interested: rumours.filter((r) => expiring && r.teamId).map((r) => ({ teamId: r.teamId, teamName: r.teamName })) };
   }
 
   function chooseTalks(choice, teamId) {
@@ -185,7 +186,7 @@ function create(ctx) {
     const career = C();
     const t = career && career.talks;
     if (!t || t.choice !== "open" || !t.teamId) return;
-    if (!career.offers || !career.offers.length) return;
+    if (!career.offers || !career.offers.length) { career.talks = null; return; }   // no market: the talk lapses
     if (career.offers.some((o) => o.teamId === t.teamId)) return;
     const team = ctx.teamOf(t.teamId);
     if (!team || !Teams.isReal(team)) { career.talks = null; return; }

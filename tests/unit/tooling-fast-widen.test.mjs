@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
-  selectToolingFastChanged } from "../../tools/ci/tooling-fast-select.mjs";
+import { helperRoute, groupsRowDelta, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
+  selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
@@ -140,6 +140,27 @@ test("a test pins what its imported helpers load, transitively, from their code 
   assert.equal(idx.get(J + "doc-only.js"), undefined, "a helper's comment is not a load");
   assert.equal(idx.get(J + "core/log.js"), undefined, "nor a line comment");
   assert.equal(idx.get(J + "editor"), undefined, "a helper load gives no parent-directory key");
+});
+
+test("a test that names a module global pins the js/ file that defines it, exactly", () => {
+  // kerb-by-corner and terrain-falloff reach js/track/core/surface.js only as `ctx.TrackSurface`: no path literal,
+  // so a surface.js edit selected neither.
+  const root = mkTmpDir("tf-widen-");
+  const J = "js/";
+  fs.mkdirSync(path.join(root, "tests/unit"), { recursive: true });
+  fs.mkdirSync(path.join(root, J + "track/core"), { recursive: true });
+  fs.writeFileSync(path.join(root, J + "track/core/surface.js"), "const TrackSurface = (function () {\n  const Inner = 1;\n})();\n");
+  fs.writeFileSync(path.join(root, J + "track/flags.js"), "const FLAG_LEVELS = 3;\nwindow.TrackFlags = {};\n");
+  fs.writeFileSync(path.join(root, U + "kerb.test.mjs"), "const c = ctx.TrackSurface.findCorners(t); window.TrackFlags;\n");
+  fs.writeFileSync(path.join(root, U + "other.test.mjs"), "// TrackSurface is only named in this comment\nInner; FLAG_LEVELS;\n");
+  const t = U + "kerb.test.mjs";
+  const idx = buildToolingFastPinIndex([t, U + "other.test.mjs"], root);
+  assert.deepEqual([...idx.get(J + "track/core/surface.js")], [t], "ctx.TrackSurface pins surface.js; a comment does not");
+  assert.deepEqual([...idx.get(J + "track/flags.js")], [t], "a window.X global pins its file; an ALL_CAPS constant does not");
+  assert.equal(idx.get(J + "track/core"), undefined, "a global gives no parent-directory key");
+  const sel = selectToolingFastChanged([J + "track/core/surface.js"], { allFiles: [t, U + "other.test.mjs"], pinIndex: idx,
+    topicalFiles: [], rosterReaders: [], cssScanners: [] });
+  assert.deepEqual(sel.files, [t]);
 });
 
 test("#9546's file list selects m4-repoint-pins, which loads js/editor/randomise.js only through editor-vm", () => {
@@ -319,6 +340,71 @@ test("#13401 C1 fetchDeployBase moves a stale origin/<deploy> ref; a still-stale
   }
 });
 
+const ALWAYS = [...TOOLING_FAST_ALWAYS_TESTS];
+
+test("selectAlwaysForChanged: js-only diff keeps ratchets and merge-hygiene, not docs or output-surface", () => {
+  const ch = ["js/ui/hud.js"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: docs-only diff keeps docs tests, not ratchets or output-surface", () => {
+  const ch = ["docs/ARCHITECTURE.md"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/docs-integrity.test.mjs",
+    "tests/unit/generated-docs.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: tools-only diff keeps output-surface and ratchets", () => {
+  const ch = [TCI + "pick-tests.mjs"];
+  assert.deepEqual(selectAlwaysForChanged(ch, ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/output-surface.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("selectAlwaysForChanged: widened and --all restore the full always list", () => {
+  assert.deepEqual(selectAlwaysForChanged(["docs/VERIFICATION.md"], ALWAYS, { widened: true }), ALWAYS);
+  assert.deepEqual(selectAlwaysForChanged(["docs/VERIFICATION.md"], ALWAYS, { all: true }), ALWAYS);
+});
+
+test("guardsSeedRoster gates always tests but keeps the rest of test:guards", () => {
+  const roster = ["tests/unit/ci-verdict.test.mjs", ...ALWAYS];
+  assert.deepEqual(guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { reason: "matched" }), [
+    "tests/unit/ci-verdict.test.mjs",
+    "tests/unit/docs-integrity.test.mjs",
+    "tests/unit/generated-docs.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+  const wide = guardsSeedRoster(roster, ["docs/VERIFICATION.md"], { widened: true });
+  assert.deepEqual(wide.sort(), roster.slice().sort());
+});
+
+test("selectToolingFastChanged keeps docs tests that pin an edited js file", () => {
+  const knobs = "js/lighting/knobs.js";
+  const docs = ["tests/unit/docs-integrity.test.mjs", "tests/unit/generated-docs.test.mjs"];
+  const sel = selectToolingFastChanged([knobs]);
+  assert.deepEqual(docs.filter((f) => sel.files.includes(f)), docs, JSON.stringify(sel.files.slice(0, 20)));
+});
+
+test("selectAlwaysForChanged: tests/unit edits keep ratchets", () => {
+  assert.deepEqual(selectAlwaysForChanged([U + "tooling-fast-widen.test.mjs"], ALWAYS), [
+    "tests/unit/ratchets.test.mjs",
+    "tests/unit/merge-hygiene.test.mjs",
+  ]);
+});
+
+test("filterAlwaysFiles strips gated always tests the diff does not need", () => {
+  const js = "js/core/log.js";
+  const files = [U + "a.test.mjs", "tests/unit/ratchets.test.mjs", "tests/unit/docs-integrity.test.mjs"];
+  assert.deepEqual(filterAlwaysFiles(files, [js]), [U + "a.test.mjs", "tests/unit/ratchets.test.mjs"]);
+});
+
 // #13401 D2: 3 of 6 planted-break or mutation audits stopped on a byte-size ratchet before the behaviour tests ran.
 test("#13401 D2 --mutation drops the guards-roster ratchet files and nothing else", () => {
   assert.equal(parseToolingFastArgv(["--changed", "--mutation"]).mutation, true);
@@ -345,4 +431,19 @@ test("retro R10 A5: a tests/data file only a tools/ reader names selects that re
   assert.notEqual(r.reason, "tests-data-unpinned", "no longer the whole floor");
   assert.ok(r.files.includes(`${U}tolerance-diff.test.mjs`), "the reader's own test runs");
   assert.ok(r.files.length < 60, `a narrow selection, got ${r.files.length}`);
+});
+
+test("#13782: a js/track/scenery/ engine edit selects the baked-models pin in --changed and the guards shards", () => {
+  // The pin builds circuits through tools/lib/track-build-vm.cjs and names no scenery path: PR #13742 edited
+  // build-props.js + graph.js, its shards skipped the pin, and train #13773 went red on it.
+  const pin = U + "scenery-baked-models-pin.test.mjs";
+  const sc = "js/track/" + "scenery/";
+  const changed = [sc + "build-props.js", sc + "graph.js"];
+  const sel = selectToolingFastChanged(changed);
+  assert.equal(sel.reason, "matched");
+  assert.deepEqual(sel.files.filter((f) => f === pin), [pin], "tooling-fast --changed selects the pin");
+  const ran = guardsRanFiles(changed, "pull_request");
+  assert.deepEqual(ran.files.filter((f) => f === pin), [pin], `guards (${ran.mode}) run the pin`);
+  // A track-engine file outside scenery/ takes no such route.
+  assert.deepEqual(selectToolingFastChanged(["js/track/" + "kerbs.js"]).files.filter((f) => f === pin), []);
 });

@@ -86,6 +86,23 @@ var ErsLayer = (function () {
     return t < node._ersMuteUntil;
   }
 
+  // Harvest, sustain and cue sit at gain 0 for most of a race: their gains leave the bus
+  // while silent and rejoin before the first live aim (#13713). `_ersPlugged` is the wire
+  // outside idle; idle(true) unplugs all four, idle(false) plugs all four back and the next
+  // update re-unplugs the silent ones. Deploy stays wired (it tracks the throttle).
+  function plug(g, on) {
+    if (!g || !!on === !!g._ersPlugged) return;
+    g._ersPlugged = !!on;
+    if (idled || !dest) return;
+    try { if (on) g.connect(dest); else g.disconnect(); } catch (e) { /* torn down */ }
+  }
+  // Plug while `live`; unplug `hold` s after it went silent (10 time constants of its fade).
+  function gate(g, live, t, hold) {
+    if (!g) return;
+    if (live) { g._ersQuietAt = t + hold; plug(g, true); }
+    else if (g._ersPlugged && !(t < g._ersQuietAt)) plug(g, false);
+  }
+
   let ctx = null, dest = null;
   let deployOsc = null, deployHp = null, deployG = null;
   let harvestOsc = null, harvestBp = null, harvestG = null;
@@ -120,7 +137,11 @@ var ErsLayer = (function () {
     if (!ctx || !dest || !deployG || !!on === idled) return;
     const outs = [deployG, harvestG, sustainG, cueG];
     for (let i = 0; i < outs.length; i++) {
-      try { if (outs[i]) { if (on) outs[i].disconnect(); else outs[i].connect(dest); } } catch (e) { /* torn down */ }
+      const g = outs[i];
+      if (!g) continue;
+      // Wake plugs every output back; update()'s gate() re-unplugs a silent one on its next frame.
+      if (!on && g !== deployG) g._ersPlugged = true;
+      try { if (on) g.disconnect(); else g.connect(dest); } catch (e) { /* torn down */ }
     }
     idled = !!on;
   }
@@ -151,21 +172,21 @@ var ErsLayer = (function () {
     harvestBp.Q.value = 5;
     harvestG = ctx.createGain();
     harvestG.gain.value = 0;
-    harvestOsc.connect(harvestBp).connect(harvestG).connect(dest);
+    harvestOsc.connect(harvestBp).connect(harvestG);   // joins dest on the first live aim: gate()
 
     sustainOsc = ctx.createOscillator();
     sustainOsc.type = "sine";
     sustainOsc.frequency.value = SUSTAIN_HZ;
     sustainG = ctx.createGain();
     sustainG.gain.value = 0;
-    sustainOsc.connect(sustainG).connect(dest);
+    sustainOsc.connect(sustainG);
 
     cueOsc = ctx.createOscillator();
     cueOsc.type = "sine";
     cueOsc.frequency.value = CUE_HZ;
     cueG = ctx.createGain();
     cueG.gain.value = 0;
-    cueOsc.connect(cueG).connect(dest);
+    cueOsc.connect(cueG);
 
     try { deployOsc.start(); } catch (e) { /* started */ }
     try { harvestOsc.start(); } catch (e) { /* started */ }
@@ -199,6 +220,7 @@ var ErsLayer = (function () {
     if (at - lastCueT < CUE_REARM) return;
     lastCueT = at;
     cueFired++;
+    gate(cueG, true, at, 0.6);   // the envelope ends ~0.04 + 10 × 0.05 s after the onset
     const g = cueG.gain;
     if (g.cancelScheduledValues) g.cancelScheduledValues(at);
     g.setTargetAtTime(peak, at, 0.015);
@@ -226,6 +248,9 @@ var ErsLayer = (function () {
     if ((!on || s.boostTune === 0) && wasBoost) silenceGraph(t);
     wasBoost = boostActive;
     const sGain = sustainGain(boostActive, energy, s);
+    gate(harvestG, hGain > 0, t, 0.8);
+    gate(sustainG, sGain > 0, t, 0.7);
+    gate(cueG, false, t, 0);
     if (moving(deployG, on, t, 0.10) && deployOsc) aim(deployOsc.frequency, deployHz(deploy, energy), t, 0.06, pitchAim);
     if (moving(harvestG, on && hGain > 0, t, 0.08)) {   // audible, not just switched on (#5052)
       if (harvestOsc) aim(harvestOsc.frequency, harvestHz(brake), t, 0.08, pitchAim);

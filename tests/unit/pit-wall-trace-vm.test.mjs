@@ -81,7 +81,9 @@ const GOLDEN = {
   // #11720 T1 (digest-only): the AI inter/wet class records lost their dead `mods`, and snap() hashes
   // c.pitPlan.seq (class records), so 703d1c310b715947 moved; no js/ code read those mods during the race.
   wet: "f543d1ac637fd9c6",
-  "safety car": "2a7f8d6c13fa8a03",
+  // #13593 SC restart skill (PIT_TRACE_PRINT=1): 2a7f8d6c13fa8a03 → 09139de5becf868b.
+  // At 240 s ALO is on lap 3 instead of 2 (unlap / restart pace); compounds, stops and plans hold.
+  "safety car": "09139de5becf868b",
   "red flag": "87bf8f7337af4aac",
 };
 

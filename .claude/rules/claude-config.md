@@ -15,8 +15,8 @@ paths:
   to it belong in a memory-focused PR unless Bryce grants a combined one (`ready-gate` flags them on other PRs).
 - Skills and agents live under `.claude/skills` / `.claude/agents`; keep the Codex mirror with
   `bash tools/env/mirror-skills.sh`. Cursor-only overrides: `.cursor/skills/steward/SKILL.md` (fast path, #13524) and
-  `.cursor/agents/{Explore,ci-red-triage,code-hunter,finding-verifier,pr-reviewer,pre-push-checker,test-triage}.md`
-  (#13789) — no other forks under `.cursor/skills/` or `.cursor/agents/`.
+  `.cursor/agents/{Explore,ci-red-triage,code-hunter,finding-verifier,plan-architect,pr-reviewer,pre-push-checker,test-hardener,test-triage}.md`
+  (#13789; `cursor-agents.test.mjs` pins the set and their bodies) — no other forks under `.cursor/skills/` or `.cursor/agents/`.
 - One home per rule: a rule sentence lives in one file and others link to it
   (`tests/unit/rulebook-guards.test.mjs`; map in `docs/notes/RULEBOOK-REWRITE-2026-10-26.md`).
 - `.claude/allow-protected` is runtime-only (untracked hatch); it is not in git.

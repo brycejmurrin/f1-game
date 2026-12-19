@@ -6,7 +6,22 @@ import { explainChanged, main } from "../../tools/ci/ratchet-explain.mjs";
 const has = (text, needle) => String(text).split(needle).length > 1;
 
 test("explainChanged reports deltas, historyNeed and carve arrays without writing", async () => {
-  const doc = await explainChanged({ changedOnly: true });
+  // Injected rows: the live tree (measure + git base) made this a ~60 s whole-tree walk whose verdict moved with
+  // every unrelated PR; the live ceilings are ratchets.test.mjs "every ratcheted metric is at or under its ceiling".
+  const file = ["tools/ci/example-green", "mjs"].join(".");
+  const rows = [{ file, metric: "lines", value: 90, ceiling: 100, over: 0, slack: 10, slackMax: 60 }];
+  const doc = await explainChanged({
+    changedOnly: true,
+    measureFn: async () => rows,
+    relativizeFn: async (r) => r,
+    changedFn: () => new Set([file]),
+    base: null,
+    data: { files: {}, tree: {} },
+  });
+  assert.equal(doc.ok, true);
+  assert.deepEqual(doc.deltas, []);
+  assert.deepEqual(doc.carve, []);
+  assert.deepEqual(doc.rows.map((r) => r.file), [file]);
   assert.equal(typeof doc.ok, "boolean");
   assert.equal(Array.isArray(doc.deltas), true);
   assert.equal(Array.isArray(doc.historyNeed), true);

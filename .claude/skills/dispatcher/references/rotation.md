@@ -12,7 +12,7 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
 - **The window is 300k.** `.claude/settings.json` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` for every session in
   the repo, so autocompact fires near 224–257k (`get_session` prints the threshold). A threshold above that never
   runs: the 700k rotation of D-060 never fired (#9173 F2), and `context-cap.py` reads `start+<N>k` as the first
-  turn's context (~100k for an orchestrator) plus N. With #11904 (PROTECTED, awaiting Bryce's tap) it clamps that sum
+  turn's context (~100k for an orchestrator) plus N. It (#11904) clamps that sum
   to 20k under the autocompact point (204k on this window), so a cap always fires before autocompact.
 - **Orchestrator: compact in place.** `compact-resume.mjs` re-injects the restore (`orch-restore.mjs`, the
   newest ```orchestrator block). Rotate (below) only on a lineage need: depth at 6+ (step 3), a failed restore after a
@@ -24,6 +24,11 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
+- **Working room** (retro #13753 R1: 4 of 10 perf workers capped before ship at `soft 200k/200k (start 100k+100k)`):
+  the cap's start is the first turn, and the skills a brief loads after it spend the same budget. `brief.mjs render`
+  prints a `ROOM:` line under STOP AT (the fitted cap less the launch: `firstTurnK` + each loaded SKILL.md at
+  `charsPerToken`, fleet-roles.json `context.launchSkills`) and sizes rows against that room; `brief.mjs fit` prints
+  every role's launch and room.
 - **Worker** (and sync, planner, groomer, retro): `STOP AT: start+100k` and $10 soft cost. A role that needs another
   budget says so in its own brief, inside the cap.
 - **PR sentinel:** rotate at an absolute `STOP AT: 140k` (`SENTINEL_STOP_AT`, R10 C2 #13426: it no longer compacts in

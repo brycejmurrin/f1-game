@@ -180,7 +180,7 @@ function unavailableDiagnostics() {
   try { stored = localStorage.getItem("apex26.gfxBackend"); } catch (_) { stored = "storage-blocked"; }
   const valid = stored === "webgl2" || stored === "three" || stored === "webgpu";
   return JSON.stringify({
-    renderer: { stored, requested: valid ? stored : (stored == null ? RendererPicker.defaultBackend() : "webgl2") },
+    renderer: { stored, requested: valid ? stored : RendererPicker.defaultBackend() },
     browser: {
       webgl2API: typeof WebGL2RenderingContext !== "undefined",
       webgpuAPI: typeof navigator !== "undefined" && !!navigator.gpu,

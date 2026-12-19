@@ -312,7 +312,8 @@ test("#7940 m2: gravel relief reuses the POM march's selected normal RG; relief 
   assert.ok(init, "the RG sentinel");
   const steps = on.match(new RegExp(`${init[1]} = nodeVar\\d+\\.xy;`, "g")) || [];
   assert.equal(steps.length, 6, "each of the 6 POM steps keeps its RG");
-  const reuse = on.match(/(nodeVar\d+) = nodeVar\d+\.zw;\s*\n\s*if \( \( \1\.x < 0\.0 \) \) \{\s*\n[^\n]*\n\s*nodeVar\d+ = textureSampleGrad\(/);
+  // #13669: the layer clamp, then its array slot (matTexSlot), then the tap.
+  const reuse = on.match(/(nodeVar\d+) = nodeVar\d+\.zw;\s*\n\s*if \( \( \1\.x < 0\.0 \) \) \{\s*\n[^\n]*clamp\([^\n]*\n[^\n]*step\( 3\.5, [^\n]*step\( 15\.5, [^\n]*\n\s*nodeVar\d+ = textureSampleGrad\(/);
   assert.ok(reuse, "the base normal's tap sits behind the no-RG branch");
   // Relief off: no sentinel, so no reuse branch (its program is byte-identical to the base tree's, checked at build).
   assert.doesNotMatch(off, /vec2<f32>\( -1\.0, -1\.0 \)/);

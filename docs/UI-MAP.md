@@ -384,6 +384,12 @@ definition explicitly sets `gate: false`. "Element" is the shell tag in
 |---|---|---:|---|
 | `#overlay` | div | no | Title/main menu |
 | `#hud-arrange-bar` | JS (`js/ui/hud-arrange.js`) | yes | HUD move-and-size bar |
+| `#dock-edit-bar` | JS (`js/ui/dock-toolbar.js`) | yes | Touch-dock layout edit bar |
+| `#thumb-trainer` | JS (`js/ui/thumb-trainer.js`) | yes | LEARN's thumb trainer over the race dock |
+| `#ceremony-cooldown` | JS (`js/race/ceremony.js`) | no | Cooldown lap (the driver still has the car) |
+| `#ceremony-parc` | JS (`js/race/parc-ferme.js`) | yes | Parc fermé |
+| `#ceremony-podium` | JS (`js/ui/podium-beat.js`) | yes | Podium |
+| `#screen-arranger` | JS (`js/ui/screen-arranger.js`) | yes | Screen arranger |
 | `#rotate-device` | div | no | Portrait-orientation race blocker |
 | `#loading` | div | yes | Pre-race plate (`js/ui/loading-screen.js`) |
 | `#pausemenu` | dialog | yes | Pause dialog |
@@ -416,6 +422,7 @@ definition explicitly sets `gate: false`. "Element" is the shell tag in
 | `#photo-controls` | div | yes | Free-camera controls |
 | `#photo-studio` | div | yes | Photo Studio |
 | `#datahub` | dialog | yes | Data and telemetry hub |
+| `#learn` | JS (`js/ui/learn-door.js`) | yes | LEARN |
 | `#trackdesigner` | dialog | yes | Track designer (custom circuits) |
 
 `#overlay` is non-gating because no car is being driven while the title is

@@ -28,8 +28,14 @@ function readBackend() {
   const v = GameStore.store.raw("apex26.gfxBackend");
   if (v == null) return defaultBackend();
   if (v === "webgl2" || v === "webgpu" || v === "three") return v;
-  GameStore.store.rawSet("apex26.gfxBackend", "webgl2");
-  return "webgl2";
+  const def = defaultBackend();
+  GameStore.store.rawSet("apex26.gfxBackend", def);
+  if (typeof RendererBoot !== "undefined" && typeof RendererBoot.repairUnknownBackendPref === "function") {
+    RendererBoot.repairUnknownBackendPref(v);
+  } else {
+    try { Log.warn("gfx", "Invalid apex26.gfxBackend " + v + " — using " + def); } catch (_) { /* harness */ }
+  }
+  return def;
 }
 function backendLabel(v) { return v === "three" ? "THREE.JS" : String(v).toUpperCase(); }
 // What is actually DRAWING, as opposed to what is stored. readBackend() is the
