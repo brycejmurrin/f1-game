@@ -501,6 +501,15 @@ function create(G) {
     pane.appendChild(guide);
   }
 
+  // RATING · LICENCE chip beside the CAREER MODES title (#13892; it left the title
+  // screen). DriverLicence is LAZY_CAREER: paint once its bundle lands, and only
+  // while the modes state (its #cr-mode-switch) is still up.
+  function paintLicence() {
+    const paint = () => { if ($("cr-mode-switch") && typeof DriverLicence !== "undefined") DriverLicence.paintChip(document, $("cr-titlebar")); };
+    paint();
+    try { LazyBundles.live().ensureCareerBody().then(paint); } catch (_) { /* no bundle yet */ }
+  }
+
   function buildSlotPanes() {
     const left = $("cr-left"), right = $("cr-right");
     left.textContent = ""; right.textContent = "";
@@ -535,6 +544,7 @@ function create(G) {
       nav.appendChild(button);
     }
     $("cr-header").appendChild(nav);
+    paintLicence();
     $("cr-inner").dataset.pickerMode = pickerMode;
     // One block, so css/career.css #cr-backup-span (the ruled-off column) has its element (#11118).
     const backup = el("div");
@@ -1483,6 +1493,7 @@ function create(G) {
     if (typeof CareerExperience !== "undefined") CareerExperience.clear(G);
     keep(() => {
       $("cr-mode-switch")?.remove();
+      $("cr-licence")?.remove();
       delete $("cr-inner").dataset.pickerMode;
       if (picking) { draft = null; buildSlotPanes(); }
       else if (draft) buildSetupPanesNow();   // already inside keep(): no nested keepFocus (#10294 C16)

@@ -65,6 +65,19 @@ body:has(> #results:is(:not([hidden]), [open])) #career {
    so a screen reader still reads words rather than spelling capitals. */
 #cr-header [data-career-nav] > .sel-chip { text-transform: uppercase; letter-spacing: var(--ls-2); }
 #cr-mode-switch { grid-column: 1 / -1; }
+/* RATING · LICENCE chip (#13595), CAREER MODES only (#13892 moved it off the
+   title). One row beside the title at every density: it owns the auto column,
+   so the empty #cr-meters steps aside instead of opening a second row. */
+#cr-licence {
+  grid-column: 2; grid-row: 1; justify-self: end;
+  min-height: var(--tap, 44px); letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+#cr-licence[data-tier="club"],
+#cr-licence[data-tier="national"],
+#cr-licence[data-tier="super"],
+#cr-licence[data-tier="legend"] { outline: 1px solid var(--plate-line); outline-offset: 2px; }
+#cr-header:has(#cr-licence) #cr-meters:empty { display: none; }
 /* The switch exists only where it decides something: a TALL stacked sheet
    hides the other mode's column. Wide (paired, or stacked at 844x390) shows
    both columns, so the switch would be a redundant third control (#11130). */
@@ -1164,4 +1177,7 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 :root[data-look-career-side="swapped"] #cr-inner[data-pair="on"] #cr-right {
   padding-bottom: calc(var(--tap) + var(--pad));
 }
+/* The chip keeps its column in the stacked (<480 px) and compact headers too,
+   so the modes header stays one row (#13892). */
+#cr-inner #cr-header:has(#cr-licence) { grid-template-columns: minmax(0, 1fr) auto; }
 } /* @layer components */
