@@ -13,6 +13,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
+import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 
 function loadPuddles() {
   const ctx = {};
@@ -299,4 +301,140 @@ test("wet porous verge keeps no analytic sky mirror; the wet road keeps its 0.55
   assert.equal(envBlend(0, 1), clamp((0.40 - r0) / 0.30, 0, 1) * spec, "dry: the gate is wet-only");
   assert.match(glx, /wetSheen = wet \* \(1\.0 - porous\);\s*porousWet = porous;/, "GLX sets porousWet in the wet world block only");
   assert.ok(read("js/render/three/tsl-lit.js").includes(".mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0)))"), "TLX gate");
+});
+
+// ── WET-NIGHT LAMP STREAKS (#13587) ─────────────────────────────────────────
+// js/render/shared/lamp-streak.js is the reference, TLX tsl-lit.js draws it; fed by frame-lights and these puddles.
+// Pins: the fade against SSR strength (0 at a full march, so desktop ULTRA is unchanged), the light selection
+// limit, the wetness / puddle modulation, a dry road unaffected, and the lit program's streak uniform NODES (TSL
+// renames uniforms when it compiles, so the contract is checked on lit().uniforms, not by grepping the shader).
+installThreeGlobals();
+globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
+for (const f of ["js/core/mat4.js", "js/render/shared/lamp-streak.js",
+  "js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-chunks.js",
+  "js/render/three/tsl-carsurf.js", "js/render/three/tsl-road-marks.js", "js/render/three/tsl-pbr.js", "js/render/three/tsl-lit.js"])
+  vm.runInThisContext(read(f), { filename: absSrc(f) });
+const LS = vm.runInThisContext("LampStreak");
+const LSK = LS.K;
+
+// A stride-15 light record (js/lighting/frame-lights.js): pos, rgb, radius, then aim/cone fields.
+const rec = (x, y, z, r, g, b, rad = 40) => [x, y, z, r, g, b, rad, 0, -1, 0, 0.8, 0.5, 0, 0, 0];
+const gov = (tier, autoTier = tier, floor = 0) => ({ tier: () => tier, autoTier: () => autoTier, tierFloor: () => floor });
+
+test("fade vs SSR strength: full wet march → 0 (desktop ULTRA unchanged); shed budgets → streaks", () => {
+  const full = LS.ssrStrength({ wetness: 1, tier: 0 });
+  assert.equal(LS.fade(full), 0, "tier 0 desktop: no streak");
+  const med = LS.ssrStrength({ wetness: 1, tier: 2 }), low = LS.ssrStrength({ wetness: 1, tier: 3 });
+  assert.ok(LS.fade(med) > 0 && LS.fade(low) > LS.fade(med), "the streak grows as the march is shed");
+  assert.equal(LS.ssrStrength({ wetness: 1, tier: 0, mobile: true }), low, "the phone LOW road budget = the tier-3 budget");
+  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, autoTier: 4 })), 1, "overload drop: SSR off, full streak");
+  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 1, emergency: true })), 1);
+  assert.equal(LS.fade(LS.ssrStrength({ wetness: 1, tier: 0, knob: 0 })), 1, "WET MIRROR 0: no SSR, streak instead");
+  let prev = -1;
+  for (let s = 1; s >= 0; s -= 0.05) { const f = LS.fade(s); assert.ok(f >= prev - 1e-12); prev = f; }
+});
+
+test("streak term: exact 0 at full SSR, on a dry road and with no water film or pool", () => {
+  const base = { lat: 0, vert: 0, rough: 0.1, nov: 0.1, dist: 20 };
+  assert.equal(LS.streak({ ...base, wetSheen: 1, puddle: 0, ssr: 1 }), 0, "full SSR");
+  assert.equal(LS.streak({ ...base, wetSheen: 0, puddle: 0, ssr: 0 }), 0, "dry road");
+  assert.ok(LS.streak({ ...base, wetSheen: 1, puddle: 0, ssr: 0 }) > 0, "wet film, SSR shed");
+});
+
+test("wetness / puddle modulation: the mask is max(film, pool) and the pools follow Puddles growth", () => {
+  const base = { lat: 0, vert: 0, rough: 0.05, nov: 0.15, dist: 10, ssr: 0 };
+  const film = LS.streak({ ...base, wetSheen: 0.4, puddle: 0 });
+  assert.ok(LS.streak({ ...base, wetSheen: 0.4, puddle: 0.9 }) > film, "a pool brightens the streak over the film alone");
+  assert.ok(Math.abs(LS.streak({ ...base, wetSheen: 0.8, puddle: 0 }) / film - 2) < 1e-9, "linear in the film");
+  for (let x = 0; x < 40; x += 3.1) assert.equal(P.mask(x, x * 0.7, { wetness: 0.5 }), 0, "a damp road has no pool term");
+  assert.equal(LS.wetMask(0, 0), 0);
+});
+
+test("shape: tight across the view, long along it; roughness widens both", () => {
+  assert.ok(LS.lobe(0, 0.08, 0.1) > LS.lobe(0.08, 0, 0.1) * 5, "the vertical stretch");
+  assert.ok(LS.lobe(0.05, 0, 0.6) > LS.lobe(0.05, 0, 0.05), "rough water smears wider");
+  assert.equal(LS.lobe(0, 0, 0.1), 1);
+});
+
+const lampSet = () => { const a = []; for (let i = 0; i < 12; i++) a.push(...rec(i * 5, 8, 30, 0.5 + i * 0.1, 0.5, 0.4)); return a; };
+const tailRecs = (k) => { const a = []; for (let i = 0; i < k; i++) a.push(...rec(0, 0.6, 5 + i * 10, 2, 0.1, 0.1, 6)); return a; };
+const spillRecs = () => [...rec(0, 0.3, 1, 4, 0.8, 0.1, 2.6), ...rec(0.5, 0.3, 1, 4, 0.8, 0.1, 2.6)];
+
+test("selection: at most LAMPS brightest lamps plus TAILS nearest tail-lights (emit mode), MAX slots", () => {
+  const L = [...lampSet(), ...tailRecs(5)];
+  const out = new Float32Array(LSK.MAX * 8);
+  const n = LS.select({ lights: L, glowLights: L, tailStart: 12, tailCount: 5 }, [0, 1, 0], LSK.LAMPS_MOBILE, LSK.TAILS, out);
+  assert.equal(LSK.LAMPS_MOBILE, 4, "N = 4 on phone (the issue's v1 scope)");
+  assert.equal(n, LSK.LAMPS_MOBILE + LSK.TAILS);
+  assert.ok(n <= LSK.MAX);
+  assert.deepEqual([out[(n - 2) * 8 + 2], out[(n - 1) * 8 + 2]], [5, 15], "the two nearest tails, after the lamps");
+  for (let k = 0; k < LSK.LAMPS_MOBILE; k++) assert.equal(out[k * 8 + 1], 8, "lamps come from before tailStart");
+  assert.equal(LS.select({ lights: rec(0, 8, 0, 0.001, 0.001, 0.001) }, [0, 0, 0], 4, 2, out), 0, "dim records skipped");
+});
+
+test("selection: the player's brake spill is never a tail streak; paint-mode tails still streak", () => {
+  const out = new Float32Array(LSK.MAX * 8);
+  const L = [...lampSet(), ...tailRecs(1), ...spillRecs()];
+  const n = LS.select({ lights: L, glowLights: L, tailStart: 12, tailCount: 3, brakeSpillCount: 2 }, [0, 1, 0], 4, 2, out);
+  assert.equal(n, 5, "4 lamps + the one real tail; the two spill records are skipped");
+  assert.equal(out[4 * 8 + 2], 5);
+  // paint mode: tailCount 0, the tails live in the glow copy, the spill went to lights
+  const lamps = lampSet(), lights = [...lamps, ...spillRecs()], glow = [...lamps, ...tailRecs(3)];
+  const m = LS.select({ lights, glowLights: glow, tailStart: 12, tailCount: 0, brakeSpillCount: 2 }, [0, 1, 0], 4, 2, out);
+  assert.equal(m, 6);
+  assert.deepEqual([out[4 * 8 + 2], out[5 * 8 + 2]], [5, 15]);
+  for (let k = 0; k < 4; k++) assert.equal(out[k * 8 + 1], 8, "no spill record among the lamps");
+});
+
+test("update: a dry or day frame packs nothing; a wet night on a phone fades in; a wet sector counts", () => {
+  const st = LS.state();
+  const lights = rec(0, 8, 20, 1, 0.9, 0.7);
+  const wet = { lights, glowLights: lights, tailStart: 1, tailCount: 0, eye: [0, 1, 0], wetness: 0.9, time: 0 };
+  LS.update(st, { ...wet, wetness: 0 }, true, gov(0));
+  assert.equal(st.n, 0); assert.equal(st.fade, 0);
+  LS.update(st, { ...wet, lights: null }, true, gov(0));
+  assert.equal(st.n, 0, "no frame lights (day): nothing");
+  for (let t = 0; t <= 1; t += 0.05) LS.update(st, { ...wet, time: t }, true, gov(0));
+  assert.equal(st.n, 1);
+  assert.ok(Math.abs(st.fade - LS.fade(LSK.SSR_Q[2])) < 1e-9, "phone settles at the LOW budget's fade");
+  const desk = LS.state();
+  for (let t = 0; t <= 1; t += 0.05) LS.update(desk, { ...wet, time: t }, false, gov(0));
+  assert.equal(desk.fade, 0, "desktop tier 0: full SSR, no streak");
+  assert.equal(desk.n, 0);
+  const seg = LS.state();
+  for (let t = 0; t <= 1; t += 0.05) LS.update(seg, { ...wet, wetness: 0, wetnessSegs: [0, 0.8, 0], time: t }, true, gov(0));
+  assert.ok(seg.fade > 0 && seg.n === 1, "dry global, wet sector ahead: streaks on (tsl-lit's wetMax)");
+});
+
+test("TLX lit: the streak uniform nodes are registered, follow the wet-night input, skip a mirror frame, and the program builds", async () => {
+  const fg = makeFakeGL();
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true });
+  await renderer.init();
+  const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, isMobile: true });
+  const U = lit.uniforms;
+  assert.ok(U.streakL && U.streakN && U.streakW, "streak uniforms on the material's node set");
+  assert.equal(U.streakL.array.length, LSK.MAX * 2);
+  const lights = [...rec(0, 8, 20, 1, 0.9, 0.7), ...rec(10, 8, 40, 0.8, 0.8, 0.8)];
+  const frame = { lights, glowLights: lights, tailStart: 2, tailCount: 0, eye: [0, 1, 0], wetness: 0.9, time: 0,
+    sunDir: [0, 1, 0], sunColor: [0.1, 0.1, 0.1] };
+  for (let t = 0; t <= 1; t += 0.05) { frame.time = t; lit.updateFrame(frame); }
+  assert.equal(U.streakN.value, 2);
+  assert.ok(U.streakW.value > 0.5, "phone wet night: streaks on");
+  assert.equal(U.streakL.array[0].z, 20);
+  lit.updateFrame({ ...frame, lights: rec(99, 8, 99, 5, 5, 5), glowLights: null, tailStart: 1, time: 1.05 }, true);
+  assert.equal(U.streakN.value, 2, "a mirror frame leaves the main view's streaks alone");
+  assert.equal(U.streakL.array[0].z, 20);
+  frame.wetness = 0;
+  for (let t = 1; t <= 2; t += 0.05) { frame.time = t; lit.updateFrame(frame); }
+  assert.equal(U.streakN.value, 0); assert.equal(U.streakW.value, 0, "dry: the block's uniform gate is shut");
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3], ["instanceTint", 3]])
+    g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const m = new THREE.Mesh(g, lit.makeMaterial({})); m.frustumCulled = false; scene.add(m);
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const b = new THREE.WGSLNodeBuilder(m, renderer);
+  b.scene = scene; b.camera = cam; b.build();
+  assert.ok(b.fragmentShader.length > 0);
+  g.dispose(); m.material.dispose(); renderer.dispose();
 });
