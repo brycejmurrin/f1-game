@@ -184,7 +184,7 @@ async function openPhotoStudio(p, source) {
 //   true   — the survey HUD fakes a race (no build);
 //   "live" — a real Monza race through `enterMonza`; consecutive live cells share ONE
 //            build, menu-capture closing only the in-race layers between them (#13769);
-//   "tail" — finishes the race (results): swept after every live cell.
+//   "tail" — finishes a fresh race (results): swept after every live cell, never reusing it.
 export const SCREENS = [
   { id: "photostudio", name: "Photo Studio", root: "#photo-studio", open: (p) => openPhotoStudio(p, "home") },
   // The circuit subject: PLACE YOUR CAR (◀ circuit position ▶, #6397) shows only with a car on the track.

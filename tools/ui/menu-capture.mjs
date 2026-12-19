@@ -205,7 +205,10 @@ export async function closeRaceLayers() {
  * a layer would not close, the full reset to the title. Returns true on a reuse.
  */
 export async function prepareCell(page, screen, { raceUp = false, base, hideGame = true, lang = null } = {}) {
-  if (raceUp && (screen.race === "live" || screen.race === "tail")) {
+  // Only a `live` cell reuses: a `tail` cell finishes the race, and one finished after
+  // ten cells of running paints a different classification (lap times, HIGHLIGHTS)
+  // than the fresh race its baseline was captured on — so it builds its own.
+  if (raceUp && screen.race === "live") {
     const r = await page.evaluate(closeRaceLayers).catch(() => ({ ok: false }));
     if (r && r.ok && await page.evaluate(monzaLive).catch(() => false)) return true;
   }

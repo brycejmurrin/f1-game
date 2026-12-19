@@ -145,7 +145,7 @@ function stubRacePage() {
   return page;
 }
 
-test("a sweep builds Monza once for the live group and results; resultsseason's career round is the second (#13769)", async () => {
+test("a sweep builds Monza once for the live group, then once per results tail cell (#13769)", async () => {
   const page = stubRacePage();
   let raceUp = false;
   const reused = [];
@@ -155,9 +155,9 @@ test("a sweep builds Monza once for the live group and results; resultsseason's 
     raceUp = screen.race === "live";
   }
   // Before #13769: 11 builds (every live cell, results and resultsseason).
-  assert.equal(page.st.builds, 2, "one shared build, plus resultsseason after results finished the race");
+  assert.equal(page.st.builds, 3, "one shared live build, plus results and resultsseason each on a fresh race");
   const live = orderScreens(SCREENS).filter((s) => s.race === "live").map((s) => s.id);
-  assert.deepEqual(reused, [...live.slice(1), "results"], "every live cell after the first, and results, reuse the race");
+  assert.deepEqual(reused, live.slice(1), "every live cell after the first reuses the race; no tail cell does");
 });
 
 test("prepareCell falls back to the title reset when a layer will not close (#13769)", async () => {
