@@ -34,7 +34,7 @@ Use Bryce’s saved settings and standard iPhone 15 landscape window (852×393 C
 `--list` is browser-free and gives the screen ids, e.g. `settings` for `#pmsettings`).
 Then test shipped settings and label stress cases separately. See
 **survey-ui-matrix** `references/verification.md` §Default-first visual verification (one copy).
-Live deployed UI baselines and screen-flow maps per build:
+Screenshots and screen-flow maps of the **current** live UI:
 https://brycejmurrin.github.io/f1-game-ui-archive/.
 
 ## Quick Reference

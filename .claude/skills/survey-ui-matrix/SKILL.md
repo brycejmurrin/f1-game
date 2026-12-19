@@ -11,7 +11,7 @@ One CLI owns the menu matrix: `tools/ui/layout-audit.mjs`. The race HUD has its 
 `apex_hud_survey` / `apex_hud_shot` / `apex_hud_mock` still run by name; References).
 The phone-landscape contract (the ONE layout per screen, the windows to test, the ranked gaps) is
 `docs/notes/UI-CONTRACT-2026-11-06.md`; how the scaling system got here is `docs/notes/UI-HISTORY-2026-11-06.md`.
-Deployed Default vs Bryce screenshot baselines of past live builds are archived in
+Deployed Default vs Bryce screenshots of the **current** live UI are archived in
 `brycejmurrin/f1-game-ui-archive` (https://brycejmurrin.github.io/f1-game-ui-archive/); check them before capturing from scratch.
 
 ## Gotchas
