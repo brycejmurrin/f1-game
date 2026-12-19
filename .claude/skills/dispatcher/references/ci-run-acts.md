@@ -15,6 +15,10 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
   the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt
   had a red job ([`land.md`](../../steward/references/land.md)).
+  **Canary first** (retro #13753 R2: 8 re-runs fired into a live checkout outage and 6 re-failed): before a wave of
+  infra re-runs, re-run ONE run (the oldest red) and fan out to the rest only after its re-run is green; while the
+  canary re-fails at the same step, the outage is on: re-run nothing else and try one canary again after ~10 min.
+  One `INFRA #<n>` line per PR is the worker's whole ask (skill `steward` §Red 4); the worker has handed off by then.
 - **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
   (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
 - **Pause** (#13305, Bryce 2026-12-17): add `dispatch:ci-pause` to the open `Dispatch` issue (one-label call) to pause

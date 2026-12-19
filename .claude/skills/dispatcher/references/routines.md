@@ -159,6 +159,9 @@ step's stderr is its own `<step>.err.log`.
    (`node tools/ci/brief.mjs sync <n> --head <sha> --verdict <v>`) to the live sync worker, else launch one
    (orchestrator-brief §Sync); a hand-written conflict's `HANDBACK #<n>` → owner `sync-pr.mjs --leave-conflict`.
 5. Rebuild the status page.
+6. State-change push (D-#13328): when this cycle saw the deploy tip flip red↔green, a train land, a worker stalled over
+   60 min or a new ask, ONE PushNotification batching them (under 200 chars), at most one per 30 min and none
+   23:00–07:00 Pacific ([`commands.md`](commands.md) §State-change pushes).
 
 ## REQUESTS `19 * * * *` and `49 * * * *`
 

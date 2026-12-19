@@ -16,11 +16,11 @@ import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
-  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
+  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestExcerpt, RETEST_EXCERPT_BYTES, RETEST_EXCERPT_LINES, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   memoryRow, baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, LOCAL_CACHE_KIND, localCacheHit, localCacheRecord, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral, DRAFT_PROOF, draftProofVerdict, quickDeps, QUICK_NO_GIT,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
-import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
+import { landCiEvidence, draftRunEvidence, DRAFT_CHECK, ciJobTimeouts, ciTimeouts, jobTimeoutMin, cancelledAtTimeout, infraTimeout, isRedJob, RED_CONCLUSIONS, DEFAULT_JOB_TIMEOUT_MIN } from "../../tools/ci/lib/land-ci-evidence.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 /** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
 const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
@@ -715,6 +715,61 @@ test("evaluate: a gen:check or conflict refusal refuses on its own row, never ma
   const noTip = evaluate({ pr: 7, ...f.deps, localMerge: () => ({ ok: false, evidence: "conflicts with the current tip", tip: "" }) });
   assert.equal(noTip.error, undefined, noTip.error);
   assert.deepEqual([ROWS.filter((k) => !noTip.rows[k].ok), noTip.tip], [["gen", "ratchets", "retest"], ""]);
+});
+
+test("#13193 retestExcerpt: per failing file its FAIL line and detail, no passing file, ~40 lines per file, ~4 KB in all", () => {
+  const log = [
+    "[tooling-fast] START 1/3 tests/unit/needs-sync.test.mjs",
+    "[tooling-fast] PASS  1/3 tests/unit/needs-sync.test.mjs duration=1s exit=0",
+    "[tooling-fast] FAIL  2/3 tests/unit/tools-runnable.test.mjs duration=4.3s exit=1 loadavg=5.16 3.25 1.49",
+    "[tooling-fast]   | failed 1 subtest(s):",
+    "[tooling-fast]   | not ok 3 - names the culprit",
+    "[tooling-fast]   |   error: 'Expected values to be strictly equal'",
+    "[tooling-fast]   |   expected: 108",
+    "[tooling-fast] PASS  3/3 tests/unit/train-size.test.mjs duration=1s exit=0",
+    "[tooling-fast] failing files: tests/unit/tools-runnable.test.mjs",
+    "[tooling-fast] = run failed (2 passed, 1 failed)",
+  ].join("\n");
+  assert.equal(retestExcerpt(log), [
+    "FAIL  2/3 tests/unit/tools-runnable.test.mjs duration=4.3s exit=1 loadavg=5.16 3.25 1.49",
+    "  | failed 1 subtest(s):",
+    "  | not ok 3 - names the culprit",
+    "  |   error: 'Expected values to be strictly equal'",
+    "  |   expected: 108", ""].join("\n"));
+  assert.equal(retestExcerpt("[tooling-fast] = run passed (3 passed, 0 failed)\n"), "");
+  assert.equal(retestExcerpt(""), "");
+  // A raw TAP log (no tooling-fast FAIL line) keeps its `not ok` blocks.
+  assert.equal(retestExcerpt("ok 1 - fine\nnot ok 2 - broke\n  ---\n  error: 'boom'\n  ...\nok 3 - fine\n"), "not ok 2 - broke\n  ---\n  error: 'boom'\n  ...\n");
+  const long = (f) => [`[tooling-fast] FAIL  1/9 tests/unit/${f}.test.mjs exit=1`, ...Array.from({ length: 80 }, (_, i) => `[tooling-fast]   | line ${i} ${"x".repeat(60)}`)];
+  const one = retestExcerpt(long("needs-sync").join("\n"), { maxBytes: 1 << 20 });
+  assert.equal(one.trim().split("\n").length, RETEST_EXCERPT_LINES, "the FAIL line and 39 detail lines per file");
+  const many = retestExcerpt(["needs-sync", "train-size", "tools-runnable", "merge-gate"].flatMap(long).join("\n"));
+  const kept = many.split("\n");
+  assert.equal(Buffer.byteLength(many) <= RETEST_EXCERPT_BYTES + 40, true, `${Buffer.byteLength(many)} bytes`);
+  assert.equal(kept.at(-2), `… (cut at ${RETEST_EXCERPT_BYTES} bytes)`);
+  assert.deepEqual(kept.filter((l) => l.startsWith("FAIL")), ["FAIL  1/9 tests/unit/needs-sync.test.mjs exit=1", "FAIL  1/9 tests/unit/train-size.test.mjs exit=1"], "the second file still shows inside the cap");
+});
+
+test("#13193 main: a refused retest's excerpt goes to --retest-out, and the row's one-line evidence names the file and artifact", () => {
+  const f = fakes();
+  const excerpt = "FAIL  1/1 tests/unit/tools-runnable.test.mjs exit=1\n  | not ok 3 - names the culprit\n";
+  const localMerge = () => ({ ok: true, evidence: "merges clean", tip: TIP, ratchets: { ok: true, evidence: "hold" }, retest: { ok: false, evidence: "1 tip merge(s) since the CI run; the re-test failed: FAIL b", excerpt } });
+  const logs = [], written = {}, dirs = [];
+  const deps = { ...f.deps, localMerge, log: (l) => logs.push(l), write: (p, text) => { written[p] = text; }, mkdir: (d) => dirs.push(d) };
+  assert.equal(main(["--pr", "7", "--sha", HEAD, "--check", "--retest-out", "verdict/7-retest.txt", "--retest-artifact", "land-verdict-7", "--json", "g.json"], deps), 2);
+  assert.equal(written["/nowhere/verdict/7-retest.txt"], excerpt);
+  assert.deepEqual(dirs, ["/nowhere/verdict"]);
+  const line = logs.find((l) => l.startsWith("= gate retest: FAIL"));
+  assert.equal(line, "= gate retest: FAIL 1 tip merge(s) since the CI run; the re-test failed: FAIL b; failing assertions: verdict/7-retest.txt in artifact land-verdict-7");
+  assert.equal(JSON.parse(written["/nowhere/g.json"]).rows.retest.excerpt, undefined, "the --json summary carries the pointer, not the text");
+  // No --retest-out: the default path under artifacts/; a write that fails says so and still refuses.
+  logs.length = 0;
+  assert.equal(main(["--pr", "7", "--sha", HEAD, "--check"], { ...deps, write: () => { throw Object.assign(new Error("ro"), { code: "EROFS" }); } }), 2);
+  assert.equal(logs.find((l) => l.startsWith("= gate retest:")), "= gate retest: FAIL 1 tip merge(s) since the CI run; the re-test failed: FAIL b; failing assertions not kept (artifacts/merge-gate/retest-7.txt: EROFS)");
+  // A passing retest writes nothing.
+  logs.length = 0; for (const k of Object.keys(written)) delete written[k];
+  assert.equal(main(["--pr", "7", "--sha", HEAD, "--check", "--retest-out", "verdict/7-retest.txt"], { ...deps, localMerge: f.deps.localMerge }), 0);
+  assert.deepEqual(Object.keys(written), []);
 });
 
 test("main: one `= gate <row>:` line per row and a summary; exit 0 all ok, 2 a row failed, 1 usage/API error; --json writes the summary", () => {
@@ -3799,6 +3854,31 @@ test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit te
     const slow = retestOnMerge({ cwd: W, tip, head, ciAt, select, estimate, run: () => ({ status: null, error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) }) });
     assert.equal(slow.ok, false);
     assert.equal(slow.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test of 1 unit file(s) on the merge onto ${tip.slice(0, 8)} failed: timed out after 420 s — the PR and the newer tip cross; sync-pr.mjs, fix, and push (a fresh CI run)`);
+    assert.equal(red.excerpt, "FAIL  1/1 tests/unit/tools-runnable.test.mjs exit=1\n", "a FAIL with no detail keeps its line");
+    // #13193: the real runner writes the log to the fd, not a pipe; the excerpt is read from it before the worktree's
+    // cleanup, so it survives the log's removal, and names the subtest and its assertion while the evidence stays one line.
+    const tapRun = (_cmd, _argv, opts) => {
+      fs.writeSync(opts.stdio[1], [
+        "[tooling-fast] FAIL  1/1 tests/unit/tools-runnable.test.mjs duration=4.3s exit=1 loadavg=5.16",
+        "[tooling-fast]   | failed 1 subtest(s):",
+        "[tooling-fast]   | not ok 3 - names the culprit",
+        "[tooling-fast]   |   error: 'Expected values to be strictly equal:\\n\\n107 !== 108\\n'",
+        "[tooling-fast] failing files: tests/unit/tools-runnable.test.mjs",
+        "[tooling-fast] = run failed (0 passed, 1 failed)", ""].join("\n"));
+      return { status: 1, stdout: null, stderr: null };
+    };
+    const kept = retestOnMerge({ cwd: W, tip, head, ciAt, select, estimate, run: tapRun });
+    fs.rmSync(path.join(W, "artifacts"), { recursive: true, force: true });
+    assert.equal(kept.ok, false);
+    // The subtest and its assertion, not the verdict lines; the evidence stays one line, the untrusted detail out of it.
+    assert.equal(kept.excerpt, [
+      "FAIL  1/1 tests/unit/tools-runnable.test.mjs duration=4.3s exit=1 loadavg=5.16",
+      "  | failed 1 subtest(s):",
+      "  | not ok 3 - names the culprit",
+      "  |   error: 'Expected values to be strictly equal:\\n\\n107 !== 108\\n'", ""].join("\n"));
+    assert.equal(kept.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test of 1 unit file(s) on the merge onto ${tip.slice(0, 8)} failed: [tooling-fast] FAIL  1/1 tests/unit/tools-runnable.test.mjs duration=4.3s exit=1 loadavg=5.16 — the PR and the newer tip cross; sync-pr.mjs, fix, and push (a fresh CI run)`);
+    const partial = retestOnMerge({ cwd: W, tip, head, ciAt, select, estimate, run: (c, a, o) => { tapRun(c, a, o); return { status: null, stdout: null, error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) }; } });
+    assert.equal(partial.excerpt, kept.excerpt, "a timeout keeps the partial log's failures");
     // Un-runnable never passes: no CI time, a selection that cannot run, a git error.
     assert.equal(retestOnMerge({ cwd: W, tip, head, ciAt: "", run, select, estimate }).ok, false);
     assert.equal(retestOnMerge({ cwd: W, tip, head, ciAt: "", run, select, estimate }).evidence, 're-test not runnable: the CI run\'s creation time is unreadable ("")');
@@ -5832,4 +5912,36 @@ test("cancelled at its timeout (#10589): red in merge-gate and in land-ci-eviden
   assert.deepEqual([landCiEvidence(f.pull, HEAD, f.deps.request).run.id, landCiEvidence(f.pull, HEAD, f.deps.request).check.id], [own.id, 2], "the timeout cancel is red");
   Object.assign(f.checks[1], at(1));
   assert.equal(landCiEvidence(f.pull, HEAD, f.deps.request).check.id, 3, "a superseded cancel leaves the newer run pending");
+});
+
+test("a runner-setup timeout is infra, not a red (#13780): run 50391251735 attempt 1", () => {
+  const table = ciJobTimeouts(ciWorkflow);
+  const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const step = (name, conclusion) => ({ name, conclusion });
+  const freeze = (stuck = step(`Run actions/checkout@${sha}`, "cancelled")) => ({ name: "ci-freeze", conclusion: "cancelled", started_at: "2026-12-18T21:23:23Z", completed_at: "2026-12-18T21:26:24Z",
+    steps: [step("Set up job", "success"), stuck, step("Decide (run, paused-tip-red or paused-switch)", "skipped"), step("Paused: CI held (resumes automatically)", "skipped"), step(`Post Run actions/checkout@${sha}`, "success"), step("Complete job", "success")] });
+  const derivedRows = [
+    { name: "Structural guards", conclusion: "failure", steps: [step("Set up job", "success"), step("Tooling halves must be green", "failure"), step("Complete job", "success")] },
+    ...["A", "B", "C", "D"].map((h) => ({ name: `Structural guards (tooling ${h})`, conclusion: "skipped", steps: [] })),
+    { name: "Selected specs (verdict)", conclusion: "failure", steps: [step("Set up job", "success"), step("One answer for the change-aware gate", "failure")] },
+    { name: "CI (draft fast tier)", conclusion: "failure", steps: [step("Set up job", "success"), step("Aggregate job results", "failure")] },
+  ];
+  assert.equal(jobTimeoutMin("ci-freeze", table), 3, "ci.yml pins ci-freeze at 3 min");
+  assert.equal(infraTimeout(freeze(), table), true);
+  assert.equal(cancelledAtTimeout(freeze(), table), 0);
+  assert.equal(isRedJob(freeze(), table), false);
+  assert.deepEqual(rootFailures([freeze(), ...derivedRows], table), { red: [], derived: 3 }, "the aggregators restate the set-up kill");
+  // Negatives: a timeout that stuck in a real step, or a check-run without steps, stays red.
+  const stuckInTest = freeze(step("Decide (run, paused-tip-red or paused-switch)", "cancelled"));
+  assert.equal(infraTimeout(stuckInTest, table), false);
+  assert.equal(cancelledAtTimeout(stuckInTest, table), 3);
+  assert.deepEqual(rootFailures([stuckInTest, ...derivedRows], table).red[0], { name: "ci-freeze", conclusion: "cancelled at its 3-min timeout" }, "a real timeout stays a root red");
+  const noSteps = { ...freeze(), steps: undefined };
+  assert.equal(infraTimeout(noSteps, table), false);
+  assert.equal(isRedJob(noSteps, table), true);
+  const short = { ...freeze(), completed_at: "2026-12-18T21:24:00Z" };
+  assert.equal(infraTimeout(short, table), false, "a short cancel is a supersede, not a timeout");
+  // A real red beside the infra kill still blocks the derived restatement of that red.
+  const real = [freeze(), { name: "Structural guards (tooling B)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, ...derivedRows.filter((r) => r.name !== "Structural guards (tooling B)")];
+  assert.deepEqual(rootFailures(real, table).red.map((r) => r.name), ["Structural guards (tooling B)"]);
 });

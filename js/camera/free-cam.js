@@ -509,9 +509,11 @@ on(E["fc-grid"], "click", () => {
   PhotoKit.setGrid(kitOverlays.grid, st.grid);
   paint();
 });
+// Bookmarks are per circuit. The built track carries no id of its own: the circuit's is on its def.
+const markKey = () => G.track && G.track.def && G.track.def.id || "track";
 function paintMarks(selected) {
   const picker = E["fc-mark-picker"]; if (!picker || typeof PhotoKit === "undefined") return;
-  const list = PhotoKit.marksFor(G.store, G.track && (G.track.id || G.track.name) || "track");
+  const list = PhotoKit.marksFor(G.store, markKey());
   picker.replaceChildren();
   list.forEach((m, i) => picker.appendChild(mk("option", { value: String(i), textContent: m.name })));
   picker.value = String(selected == null ? list.length - 1 : Math.min(selected, list.length - 1));
@@ -521,13 +523,13 @@ function paintMarks(selected) {
 on(E["fc-mark-delete"], "click", () => {
   if (typeof PhotoKit === "undefined" || !G.track || !G.store) return;
   const index = +E["fc-mark-picker"].value;
-  PhotoKit.deleteMark(G.store, G.track.id || G.track.name || "track", index); paintMarks(index); say("Bookmark deleted.");
+  PhotoKit.deleteMark(G.store, markKey(), index); paintMarks(index); say("Bookmark deleted.");
 });
 on(E["fc-mark-save"], "click", () => {
   tick();
   if (typeof PhotoKit === "undefined" || !G.track || !G.store) { say("No circuit to bookmark."); return; }
   const c = cam();
-  const list = PhotoKit.saveMark(G.store, G.track.id || G.track.name || "track", {
+  const list = PhotoKit.saveMark(G.store, markKey(), {
     eye: c.eye, target: c.target, fov: c.fov, roll: st.roll, name: E["fc-mark-name"].value,
   });
   paintMarks();
@@ -536,7 +538,7 @@ on(E["fc-mark-save"], "click", () => {
 on(E["fc-mark-load"], "click", () => {
   tick();
   if (typeof PhotoKit === "undefined" || !G.track || !G.store) { say("No bookmarks."); return; }
-  const list = PhotoKit.marksFor(G.store, G.track.id || G.track.name || "track");
+  const list = PhotoKit.marksFor(G.store, markKey());
   if (!list.length) { say("No bookmarks on this circuit."); return; }
   const m = list[+E["fc-mark-picker"].value] || list[list.length - 1];
   st.roll = clampRoll(m.roll || 0);
