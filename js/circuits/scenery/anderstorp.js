@@ -143,7 +143,11 @@
       const spanPts = FOOT_SPAN.map(([s0, s1, side, g0, g1]) => {
         const pts = [], k0 = K(s0), k1 = K(s1);
         for (let k = k0; k <= k1; k++) pts.push(anchor(k, side, (g0 + g1) / 2).c);
-        return { pts, half: (g1 - g0) / 2 };
+        // The run's XZ box (padded 1 cm for rounding) pre-rejects a far tree
+        // before any segDist (#13717); a hit inside half+rad is always inside it.
+        const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[2]);
+        return { pts, half: (g1 - g0) / 2, x0: Math.min(...xs) - 0.01, x1: Math.max(...xs) + 0.01,
+          z0: Math.min(...zs) - 0.01, z1: Math.max(...zs) + 0.01 };
       });
       const boxFr = FOOT_BOX.map(([s, side, g, w, l]) => {
         const a = anchor(K(s), side, g);
@@ -162,6 +166,8 @@
               Math.abs(ox * f.t[0] + oz * f.t[2]) < f.hl + rad) return true;
         }
         for (const f of spanPts) {
+          const r = f.half + rad;
+          if (c[0] < f.x0 - r || c[0] > f.x1 + r || c[2] < f.z0 - r || c[2] > f.z1 + r) continue;
           for (let i = 0; i + 1 < f.pts.length; i++)
             if (segDist(c[0], c[2], f.pts[i], f.pts[i + 1]) < f.half + rad) return true;
         }
