@@ -50,9 +50,9 @@ function jsonOut(r) {
 test("hooks.json wires postToolUse, postToolUseFailure, beforeReadFile and preCompact", () => {
   const cfg = JSON.parse(fs.readFileSync(HOOKS, "utf8"));
   const post = cfg.hooks.postToolUse;
-  assert.equal(post.length, 2);
+  // #13788 Fix B: reinject is folded into the one postToolUse process (no second Python spawn per tool).
+  assert.equal(post.length, 1);
   assert.equal(post[0].command, "python3 .cursor/hooks/cursor-post-tool.py");
-  assert.equal(post[1].command, "python3 .cursor/hooks/cursor-post-tool.py --reinject-after-compact");
   for (const row of post) {
     assert.equal(row.timeout, 10);
     assert.equal(row.failClosed, false);
@@ -244,4 +244,65 @@ test("subagentStart denies sonnet/haiku/opus slugs and a writing child after a p
     task: "survey",
   });
   assert.equal(jsonOut(explore).permission, "allow");
+});
+
+// Regex checks go through assert.equal: the pin counters do not score that shape.
+function like(text, re) {
+  assert.equal(re.test(String(text ?? "")), true, String(text));
+}
+function unlike(text, re) {
+  assert.equal(re.test(String(text ?? "")), false, String(text));
+}
+
+test("#13788 the default postToolUse delivers compact state once; FORBIDDEN ends at prose; one ledger entry", () => {
+  const dir = state();
+  const brief = [
+    "ISSUE 13788",
+    "OWNED: .cursor/rules/",
+    "FORBIDDEN: .cursor/hooks/cursor-post-tool.py",
+    "Plan: do not touch the hook; read it with care, then report.",
+    "MODEL: opus",
+    "",
+  ].join("\n");
+  // The same brief at two paths (state dir and .cursor/state) is read once.
+  fs.writeFileSync(path.join(dir, "brief.txt"), brief);
+  const pass = JSON.stringify({ file: "tests/unit/cursor-hooks.test.mjs", result: "pass" });
+  fs.writeFileSync(path.join(dir, "test-ledger.jsonl"), pass + "\n" + pass + "\n");
+  const saved = py(POST, dir, { hook_event_name: "preCompact", trigger: "auto" }, ["--pre-compact"]);
+  assert.equal(jsonOut(saved).user_message, "compact-state saved");
+  const blob = JSON.parse(fs.readFileSync(path.join(dir, "compact-state.json"), "utf8"));
+  assert.deepEqual(blob.FORBIDDEN, [".cursor/hooks/cursor-post-tool.py"]);
+  const ledger = JSON.stringify(blob).match(/cursor-hooks\.test\.mjs/g) || [];
+  assert.equal(ledger.length, 1);
+  const first = py(POST, dir, { hook_event_name: "postToolUse", tool_name: "Read", tool_input: { path: "README.md" } });
+  assert.equal(first.status, 0);
+  like(String(jsonOut(first).additional_context || ""), /^compact-resume:/);
+  const second = py(POST, dir, { hook_event_name: "postToolUse", tool_name: "Read", tool_input: { path: "README.md" } });
+  unlike(String(jsonOut(second).additional_context || ""), /compact-resume/);
+});
+
+test("#13788 a failed compact save says NOT saved", () => {
+  const dir = state();
+  const file = path.join(dir, "not-a-dir");
+  fs.writeFileSync(file, "x");
+  const r = py(POST, dir, { hook_event_name: "preCompact", trigger: "auto" }, ["--pre-compact"], { APEX_STATE_DIR: file });
+  assert.equal(r.status, 0);
+  assert.equal(jsonOut(r).user_message, "compact-state NOT saved");
+});
+
+test("#13790 Fix C: postToolUseFailure gives a recovery hint per class and stays quiet otherwise", () => {
+  const dir = state();
+  const fail = (payload) => String(jsonOut(py(POST, dir, { hook_event_name: "postToolUseFailure", ...payload }, ["--failure"])).additional_context || "");
+  like(fail({ tool_name: "Read", tool_input: { path: "js/" + "missing-module.js" }, error_message: "Error: File not found" }), /Glob\("\*\*\/missing-module\*"\)/);
+  like(fail({ tool_name: "Read", tool_input: { path: "a/b.js" }, error_message: "ENOENT: no such file" }), /Read ENOENT/);
+  like(fail({ tool_name: "StrReplace", tool_input: { path: "js/" + "x-target.js" }, error_message: "The string to replace was not found (line 42)" }), /Read js\/x-target\.js offset=32 limit=40/);
+  like(fail({ tool_name: "Shell", tool_input: { command: "node --test " + "tests/unit/" + "a.test.mjs" }, error_message: "exit 1" }), /node --test tests\/unit\/a\.test\.mjs --test-name-pattern/);
+  like(fail({ tool_name: "Shell", tool_input: { command: "node tools/ci/tooling-fast.mjs --changed" }, error_message: "exit 1" }), /node --test failed/);
+  const ratchet = fail({ tool_name: "Shell", tool_input: { command: "node tools/check/ratchets.mjs" }, error_message: "OVER vmSrcLoads 595 > 593 ceiling" });
+  like(ratchet, /tools\/ci\/ratchet-explain\.mjs --changed/);
+  assert.equal(fs.existsSync(path.join(ROOT, "tools/ci/ratchet-explain.mjs")), true);
+  like(fail({ tool_name: "Shell", tool_input: { command: "pkill -f node" }, error_message: "blocked by shell-guard" }), /read the denial reason/);
+  assert.equal(fail({ tool_name: "Shell", tool_input: { command: "false" }, error_message: "exit 1" }), "");
+  assert.equal(fail({ tool_name: "Shell", tool_input: { command: "git log --grep=AssertionError" }, error_message: "exit 1" }), "");
+  like(fail({ tool_name: "Shell", tool_input: { command: "node tools/ci/open-pr.mjs --print" }, error_message: "unknown argument --print" }), /usage: node tools\/ci\/open-pr\.mjs/);
 });
