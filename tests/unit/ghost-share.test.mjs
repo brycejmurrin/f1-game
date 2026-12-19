@@ -678,7 +678,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     URL: { createObjectURL: () => "blob:ghost", revokeObjectURL() {} },
     Blob,
     Math, JSON, Object, Array, String, Number, Set, Map, isFinite,
-    Ghost, GhostShare,
+    Ghost, GhostShare, GhostChallengeCard: { strip: () => null },
     Teams: { POINTS: [], LIST: [] },
     SeasonCal: { scored: () => "race" },
     Quali: { MEDALS: [], MEDAL_RANK: {} },

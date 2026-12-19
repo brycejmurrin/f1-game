@@ -3,12 +3,12 @@
 @layer components {
 #ghost-challenge-card {
   position: absolute; inset: 0; z-index: 5; margin: auto;
-  inline-size: min(560px, calc(100% - 2 * var(--pad))); block-size: fit-content; max-block-size: calc(100% - 2 * var(--pad));
-  overflow: auto; display: grid; gap: var(--gap); padding: var(--pad);
-  background: var(--panel); border: 1px solid color-mix(in oklab, var(--accent) 60%, transparent); border-radius: 12px;
+  inline-size: min(560px, calc(100% - 2 * var(--pad))); block-size: fit-content;
+  display: grid; gap: var(--gap); padding: var(--pad);
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 12px;
   box-shadow: var(--lift-2); backdrop-filter: blur(8px);
 }
-#gc-title { margin: 0; font-size: var(--fs-6); letter-spacing: 0.08em; color: var(--accent); }
+#gc-title { margin: 0; font-size: var(--fs-6); letter-spacing: 0.08em; color: var(--gold); }
 #ghost-challenge-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25em 1em; margin: 0; }
 #ghost-challenge-card dl > div { display: contents; }
 #ghost-challenge-card dt { font-size: var(--fs-2); opacity: 0.75; align-self: baseline; }

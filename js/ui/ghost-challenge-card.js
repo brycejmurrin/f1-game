@@ -1,7 +1,7 @@
 /* Apex 26 — GhostChallengeCard (#13569): the BEAT THIS GHOST start card a #ghost= link opens over the staged time
    trial, and the result strip + CHALLENGE BACK after the lap. Rides LAZY_RESULTS_SHEET: DeepLink.stageChallenge
    loads that bundle before show(), and the strip lives on the results sheet the same bundle paints.
-   Pure helpers (cardData, stripData, fmt) carry the numbers; show/bindResults only assemble DOM. */
+   Pure helpers (cardData, stripData, fmt) carry the numbers; show/strip only assemble DOM. */
 const GhostChallengeCard = (function () {
 "use strict";
 const CARD_ID = "ghost-challenge-card", STRIP_ID = "res-challenge-strip";
@@ -102,14 +102,15 @@ function el(tag, cls, text) {
   if (text != null) n.textContent = text;
   return n;
 }
-let cardEl = null, stripEl = null;   // held nodes, not id lookups: both are built here, never in the shell
+let cardEl = null, armed = false;   // the held card node (built here, never in the shell); armed = a link opened it
 function close() { if (cardEl) cardEl.remove(); cardEl = null; }
-// The card sits inside #select (the staged picker), so it needs no layer of its own: BACK leaves the picker as
-// before, and an observer drops the card the moment #select hides, so a later picker visit never shows it stale. START presses the picker's own RACE SETUP → START RACE path, so the staged
-// draft, conditions and haptics prime exactly as a player's two taps would.
+// The card sits inside the staged picker (G.els.select), so it needs no layer of its own: BACK leaves the picker as
+// before, and an observer drops the card the moment the picker hides, so a later visit never shows it stale. START
+// taps RACE SETUP (G.els.selGo), then RaceSettings.startStaged taps START RACE, so the staged draft, conditions and
+// haptics prime exactly as a player's two taps would. The picker's ids stay their owners' (dom-ownership).
 function show(G, decoded) {
   const data = cardData(decoded);
-  const host = document.getElementById("select");
+  const host = G && G.els && G.els.select;
   if (!data || !host) return null;
   close();
   const card = el("section");
@@ -129,15 +130,9 @@ function show(G, decoded) {
   go.setAttribute("aria-label", "Start the time trial against " + data.senderText + ", target " + data.targetText);
   const later = el("button", "bigbtn alt", "NOT NOW");
   later.type = "button"; later.id = "gc-later";
-  later.onclick = () => { close(); const s = document.getElementById("sel-go"); if (s && !s.hidden && !s.disabled && s.focus) s.focus(); };
-  go.onclick = () => {
-    close();
-    const selGo = document.getElementById("sel-go");
-    if (!selGo || selGo.hidden || selGo.disabled) return;
-    selGo.click();
-    const rsGo = document.getElementById("rs-go");
-    if (rsGo && !rsGo.disabled) rsGo.click();   // else the player stands on RACE SETTINGS, one START RACE away
-  };
+  const selGo = () => { const b = G.els.selGo; return b && !b.hidden && !b.disabled ? b : null; };
+  later.onclick = () => { close(); const b = selGo(); if (b) b.focus(); };
+  go.onclick = () => { close(); const b = selGo(); if (b) { b.click(); RaceSettings.startStaged(); } };
   const foot = el("div");
   foot.append(later, go);
   card.append(title, rows, foot);
@@ -147,7 +142,7 @@ function show(G, decoded) {
     const gone = new MutationObserver(() => { if (host.hidden || !card.isConnected) { gone.disconnect(); if (cardEl === card) close(); else card.remove(); } });
     gone.observe(host, { attributes: true, attributeFilter: ["hidden"] });
   }
-  bindResults(G);   // an opened link only: a pasted code stays stage-only (no card, no strip), as #13569 scopes it
+  armed = true;   // an opened link only: a pasted code stays stage-only (no card, no strip), as #13569 scopes it
   try { go.focus({ preventScroll: true }); } catch (_) { /* detached */ }
   return data;
 }
@@ -166,16 +161,17 @@ function copy(url, btn) {
   return Promise.resolve().then(() => ApexClipboard.write(url)).then((wrote) => { btn.textContent = wrote ? "LINK COPIED" : url; btn.disabled = false; },
     () => { btn.textContent = url; btn.disabled = false; });
 }
-function buildStrip(G) {
-  if (!G || !G.timeTrial || !GhostShare.hasGuest()) return null;
+// The results strip: results-sheet.js calls this while it builds a time trial's table and leads the table with it.
+function strip(G) {
+  if (!armed || !G || !G.timeTrial || !GhostShare.hasGuest()) return null;
   const best = G.records && G.records.acceptedBest ? G.records.acceptedBest() : G.player && G.player.best;
   const data = stripData(best, GhostShare.bestTime());
   if (!data) return null;
-  const strip = el("div");
-  strip.dataset.sign = data.sign;
-  strip.id = STRIP_ID;
-  strip.setAttribute("role", "status");
-  strip.append(el("strong", null, data.verdict), el("span", null, data.text));
+  const box = el("div");
+  box.dataset.sign = data.sign;
+  box.id = STRIP_ID;
+  box.setAttribute("role", "status");
+  box.append(el("strong", null, data.verdict), el("span", null, data.text));
   const snap = Ghost.snapshot();
   if (snap && G.track && G.track.def) {
     const btn = el("button", "bigbtn", "CHALLENGE BACK");
@@ -191,24 +187,10 @@ function buildStrip(G) {
         return share(r.url, btn);
       });
     };
-    strip.appendChild(btn);
+    box.appendChild(btn);
   }
-  return strip;
+  return box;
 }
-// One observer: each time #results opens on a time trial with a guest rival, the strip leads the table.
-let watching = false;
-function bindResults(G) {
-  const sheet = document.getElementById("results");
-  if (watching || !sheet) return;
-  watching = true;
-  new MutationObserver(() => {
-    const table = G.els && G.els.resultsTable;
-    if (sheet.hidden || !table || (stripEl && stripEl.isConnected)) return;
-    const strip = stripEl = buildStrip(G);
-    if (strip) table.insertBefore(strip, table.firstChild);
-  }).observe(sheet, { attributes: true, attributeFilter: ["hidden", "open"] });
-}
-
-return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, bindResults, CARD_ID, STRIP_ID };
+return { cardData, stripData, challengeBack, contextNotice, fmt, show, close, strip, CARD_ID, STRIP_ID };
 })();
 Object.freeze(GhostChallengeCard);
