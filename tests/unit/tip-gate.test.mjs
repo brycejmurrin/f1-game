@@ -139,3 +139,36 @@ test("ownWorktreePath: this run's own path; a dead run's leftover is swept, a li
     assert.deepEqual(fs.readdirSync(T).sort(), ["wt-abc", "wt-abc-222-bb", "wt-other-111-aa"], "only the dead pid 111's tree for this prefix goes");
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
+
+// UNIT PROBES (#13839): merge-train's screen runs a red's failing unit files and guards on a car folded onto the base.
+test("runTipGate commands, emptyOk and cache:false: guards run after the tests; exit 1 is a red, another exit no verdict", () => {
+  const T = scratch("tip-gate-probe-");
+  const git = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  try {
+    const W = path.join(T, "w");
+    fs.mkdirSync(path.join(W, "tests/unit"), { recursive: true });
+    git(W, "init", "-q", "-b", "deploy-x");
+    fs.writeFileSync(path.join(W, U("a")), "// a\n");
+    git(W, "add", "-A"); git(W, "commit", "-q", "-m", "tip");
+    const sha = git(W, "rev-parse", "HEAD"), s8 = sha.slice(0, 8);
+    const seen = [];
+    const fake = (guard, test = { status: 0, stdout: "ok 1 - a\n" }) => (cmd, args, opts) => {
+      if (cmd === "git") return spawnSync(cmd, args, opts);
+      seen.push(args.join(" "));
+      return args[0] === "--test" ? test : args[0] === "g.mjs" ? guard : { status: 0, stdout: "", stderr: "" };
+    };
+    const commands = [{ name: "tolerance-diff", argv: ["g.mjs", "--base", "b"] }];
+    const red = runTipGate({ sha, base: "deploy-x", root: W, tests: [U("a")], commands, run: fake({ status: 1, stdout: "REMOVED x" }) });
+    assert.deepEqual([red.state, red.jobs], ["code-red", ["guard tolerance-diff"]]);
+    assert.deepEqual(seen, ["tools/gen/ensure-built.mjs --quiet", `--test ${U("a")}`, "g.mjs --base b"], "the tests, then the guard, in the sha's worktree");
+    seen.length = 0;
+    assert.equal(runTipGate({ sha, base: "deploy-x", root: W, tests: [U("a")], commands, run: fake({ status: 0 }) }).cached, true, "a cached verdict per sha, tests and commands");
+    const fresh = runTipGate({ sha, base: "deploy-x", root: W, tests: [U("a")], commands, cache: false, run: fake({ status: 0 }) });
+    assert.deepEqual([fresh.state, fresh.cached, seen.length], ["green", undefined, 3], "cache:false runs again (a red probe's retry)");
+    assert.equal(runTipGate({ sha, base: "deploy-x", root: W, tests: [U("a")], commands, cache: false, run: fake({ status: 2, stderr: "tolerance-diff: cannot read the diff\n" }) }).error,
+      `tip gate on ${s8}: guard tolerance-diff: exit 2: tolerance-diff: cannot read the diff`);
+    seen.length = 0;
+    const none = runTipGate({ sha, base: "deploy-x", root: W, tests: [U("absent")], emptyOk: true, run: fake({ status: 0 }) });
+    assert.deepEqual([none.state, seen], ["green", ["tools/gen/ensure-built.mjs --quiet"]], "emptyOk: a file the sha lacks runs no bare `node --test` (which would discover every test)");
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
