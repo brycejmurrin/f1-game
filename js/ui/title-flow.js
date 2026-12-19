@@ -213,7 +213,7 @@ function refreshCareerButton() {
 // browser specs boot a fresh store and drive #menu-buttons (FirstLap's own logic is VM-tested: onboard.test.mjs).
 const firstLapBit = 16;   // Onboard.FIRST_LAP (= FirstLap.FIRST_LAP, pinned in tests/unit/onboard.test.mjs); a literal: no eval-time read
 const firstLapHarness = globalThis.navigator?.webdriver === true;
-if (!firstLapHarness && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
+if (!firstLapHarness && typeof ScriptLoader !== "undefined" && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
     .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink }); else if (ok) Log.info("ui", "first-lap: title not live"); })
     .catch((e) => Log.warn("ui", "first-lap did not load", e));

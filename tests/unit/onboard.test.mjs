@@ -539,7 +539,7 @@ test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full
   assert.deepEqual({ ...h.api.result() }, { lap: 84.5, medal: "bronze", throttleS: 12.345 });
   assert.equal(h.doc.getElementById("first-lap-title").textContent, "FIRST LAP");
   const panel = h.doc.getElementById("first-lap");
-  const lines = panel.children.filter((c) => c.className === "first-lap-line").map((c) => c.textContent);
+  const lines = panel.children.filter((c) => c.tagName === "P").map((c) => c.textContent);
   assert.deepEqual(lines, ["LAP 1:24.500", "BRONZE MEDAL"]);
   const next = h.doc.getElementById("fl-next");
   assert.equal(next.textContent, "PLAY TODAY'S DAILY");

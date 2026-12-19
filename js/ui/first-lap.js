@@ -121,11 +121,11 @@ function create(G, deps) {
     const host = (menu && menu.parentNode) || (doc && doc.getElementById ? doc.getElementById("overlay") : null);
     if (!host) return null;
     const el = doc.createElement("section");
-    el.id = "first-lap"; el.className = "first-lap";
+    el.id = "first-lap";
     el.setAttribute("role", "group"); el.setAttribute("aria-labelledby", "first-lap-title");
     const h = doc.createElement("h2"); h.id = "first-lap-title"; h.textContent = title; el.appendChild(h);
-    for (const t of lines) { const p = doc.createElement("p"); p.className = "first-lap-line"; p.textContent = t; el.appendChild(p); }
-    const row = doc.createElement("div"); row.className = "first-lap-actions";
+    for (const t of lines) { const p = doc.createElement("p"); p.textContent = t; el.appendChild(p); }
+    const row = doc.createElement("div");
     for (const b of buttons) row.appendChild(b);
     el.appendChild(row);
     if (menu) { menu.hidden = true; host.insertBefore(el, menu); } else host.appendChild(el);
