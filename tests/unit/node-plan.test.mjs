@@ -108,6 +108,25 @@ test("PR matched plans skip only tooling-fast ∩ always-on topical; --all and f
     assert.deepEqual(filesFor(script, { skipTf: false }), groups[script].files);
 });
 
+test("a fail-safe all plan on a pull request thins like a matched one; other events keep every file", () => {
+  // run-group --skip-tf drops only what guards ran for this event (guardsRanFiles), so an `all` PR plan may thin:
+  // before, a TRACKED-path PR re-ran the tooling-fast members of test:game-vm-b1 the guards shards had just run.
+  const changed = ["package.json"];
+  const pr = plan(changed, "", undefined, { event: "pull_request" });
+  assert.equal(pr.all, true);
+  assert.equal(pr.skipTf, true);
+  assert.deepEqual(pr.skipTfFiles, topicalTfOverlap());
+  assert.equal(toShell(pr).split("\n").filter((l) => l === "export NODE_PLAN_SKIP_TF=1").length, 1);
+  for (const event of ["push", "schedule", "workflow_dispatch", undefined]) {
+    const p = plan(changed, "", undefined, { event });
+    assert.equal(p.all, true);
+    assert.equal(p.skipTf, false, `${event}: deploy / Pages / nightly never thin`);
+    assert.deepEqual(p.skipTfFiles, []);
+  }
+  // No diff on a PR: no base, nothing is known to have run, so nothing thins.
+  assert.equal(plan([], "", undefined, { event: "pull_request" }).skipTf, false);
+});
+
 test("matched PR runners preserve generated flags, exact remaining rosters and isolation", () => {
   for (const script of [...ALWAYS_ON_TOPICAL, ...THINNED_VM]) {
     const calls = [];
