@@ -578,6 +578,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
 | `audio-session-policy.js` | `AudioSessionPolicy` | LAZY_AUDIO | AudioSessionPolicy — which iOS navigator.audioSession.type the game uses. |
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
+| `tunnel-send.js` | `GameAudioTunnel` | LAZY_AUDIO | GameAudioTunnel: the enclosed-tunnel send (#13572). |
 | `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine-ctx.js` | `GameAudioCtx` | LAZY_AUDIO | GameAudioCtx: the AudioContext lifecycle carved out of engine.js (#9575 m1) — create (live or offline), the iOS interruption handler, init and its gesture… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |

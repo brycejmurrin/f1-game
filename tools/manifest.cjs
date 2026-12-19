@@ -1318,6 +1318,7 @@ const LAZY_AUDIO = [
   "js/audio/mix-duck.js",
   "js/audio/audio-session-policy.js",
   "js/audio/cues.js",
+  "js/audio/tunnel-send.js",  // GameAudioTunnel: the tunnel send venue.js feeds (#13572); queues its layer before engine eval
   "js/audio/venue.js",
   "js/audio/engine-ctx.js",   // GameAudioCtx: the AudioContext lifecycle engine.js builds at eval (#9575 m1)
   "js/audio/engine.js",
@@ -1353,6 +1354,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/audio-session-policy.js", "js/audio/panel.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
+  ["js/audio/tunnel-send.js", "js/audio/engine.js"], // its layer row must be queued before engine.js adopts the queue
   ["js/audio/engine-ctx.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
   ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
