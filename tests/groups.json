@@ -1967,6 +1967,8 @@
     "// TLX phone post at half scene resolution (D·IP3 / BrowserStack GPU-bound fill).",
     "tests/unit/tlx-post-phone-res.test.mjs",
     "tests/unit/tlx-post-rt-lifetimes.test.mjs",
+    "// #13908: post warm() also queues the lo twins a governor shed swaps in, and prebuilds the photo-focus graph (real warm source, mocked renderer).",
+    "tests/unit/tlx-post-warm-twins.test.mjs",
     "// TLX's mesh-pool prune keeps a gfx.pinMesh geometry's wrappers (the deploy-only ERS bar,",
     "// OT lamp and ERS strip): an idle unpinned wrapper still goes. Lifts the real prunePool (#3677).",
     "tests/unit/tlx-prune-pin.test.mjs",
