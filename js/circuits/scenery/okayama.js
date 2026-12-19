@@ -68,8 +68,8 @@
         tree: rawTree, bush, hedge, forestEdge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower, billboard,
         sponsorHoarding, place, ridge,
-        modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addCyl,
-        bakedModel } = api;
+        modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addCyl, addBox,
+        track, ds, bakedModel } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised, as this copy was)
 
@@ -272,44 +272,126 @@
       forestEdge(0.372, 0.442, -1, 29, { col: LEAF_M, col2: LEAF_M, hMin: 13, hMax: 18, pineFrac: 0.12 });
 
       // 4. START/FINISH, PIT WALL (+1) — official OIC pit building (1F garages /
-      //    2F media) + 4-storey control tower (OIRC office / briefing / control /
-      //    stewards). Sources: okayama-international-circuit.jp/guide/facilities01
-      //    and facilities06; GTWC paddock layout PDF 9-Aug-2023.
+      //    2F media + hospitality) + 4-storey control tower (OIRC office /
+      //    briefing / race control / stewards). Sources: okayama-international-
+      //    circuit.jp/guide/facilities01 and facilities06; GTWC "Pit garage"
+      //    drawing (W 4,220 / D 9,520 / H 2,470 mm a third, three thirds to a
+      //    numbered pit) and "Paddock & Pit garage Layout" 21-Aug-2025: pits 1-18
+      //    in one two-storey block, then the podium block, then the tower.
       sponsorHoarding(0.982, 0.062, 1, 6, { h: 1.15 });
       marshalPost(K(0.060), 1, 7);
-      indexSolid(0.985, 0.070, 1, 8, 28);
+      indexSolid(0.979, 0.070, 1, 8, 28);
       {
-        // Pit garage run: ~4.2 m bay pitch (official pit-garage PDF W=4220 mm).
-        // seat.box takes the UNDERSIDE foot (build-props seat helper).
-        const BAYS = 14, PITCH = 4.4, LEN = BAYS * PITCH;
-        const a = anchor(K(0.018), 1, 11);
-        const foot = a.c.slice();
-        foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }) - 0.12);
-        const b = [a.r, a.u, a.t];
-        modelGroup("okayama-pit-garages", {
-          center: vadd(foot, a.u, 4.2), size: [18, 14, LEN + 8], basis: b,
-        }, (stage) => {
-          stage._mat = MAT.CONCRETE;
-          // Two-storey mass: 1F garages, 2F viewing / press (official facilities06).
-          seat.box(stage, foot, [11, 7.2, LEN], CLUB_WALL, b);
-          stage._mat = MAT.GLASS;
-          seat.box(stage, vadd(vadd(foot, a.r, -5.6), a.u, 4.4),
-            [0.3, 2.2, LEN - 4], [0.22, 0.30, 0.40], b);
-          stage._mat = MAT.METAL;
-          for (let i = 0; i < BAYS; i++) {
-            const p = vadd(vadd(foot, a.t, (i - (BAYS - 1) / 2) * PITCH), a.r, -5.55);
-            seat.box(stage, vadd(p, a.u, 0.25), [0.28, 3.8, 3.6],
-              SHUTTER[i % SHUTTER.length], b);
+        // It IS the pit building (`def.pit.building`): the engine keeps the
+        // lane, its twelve team bays and their door frames and drops its own
+        // shell, so the block stands ON the bay row, read off `track.pit`.
+        // One numbered pit = three 4.4 m thirds = 13.2 m, and the row's 132 m
+        // is ten of them exactly. They stay OPEN (the engine's rooms show
+        // through its doors): only a paddock wall, the 2F and the roof there.
+        // Two more toward the pit entry and six toward the tower are the
+        // block's own shut thirds, a coloured shutter each — 18 pits, 237.6 m.
+        // x runs back from the garage line, y up from the pit floor, z along.
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        const MOD = 4.4, PIT = 3 * MOD, H = PIT / 2, ROWN = Math.round(arc(row.s1 - row.s0) / PIT);
+        // FR: the frontmost face. The lane's keep-out is 0.3 m and the guard
+        // tests a long group with its skew (this straight swings 0.8 deg).
+        const FR = 0.8, FW = 0.95, XI = 13.0, XB = 13.6, XP = 13.9, Y1 = 5.3, Y2 = 8.5, YR = 8.9, SEAM = 0.06;
+        const PANE = [0.22, 0.30, 0.40];
+        const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+        const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+        const unit = (p) => { const l = Math.hypot(p[0], p[1], p[2]) || 1; return [p[0] / l, p[1] / l, p[2] / l]; };
+        // A frame ON the garage line at arc s, pitched with the straight (it
+        // climbs 1 %): each pit takes its own, so the block follows the ground.
+        const frame = (s, half) => {
+          const kf = arc(s) / ds, k = Math.round(kf), a = anchor(k, S, G);
+          const o = vadd(vadd(a.c, a.t, (kf - k) * ds), a.u, 0.33);
+          const f = { r: a.r, b: [a.r, a.u, a.t], h: half, at: (x, y, z) => vadd(vadd(vadd(o, a.r, S * x), a.u, y), a.t, z) };
+          // The ground falls ~10 m to the return leg right behind the garage
+          // line: foot every mass below the lowest terrain under this pit.
+          f.yb = 0;
+          for (const x of [FW, 7, XP]) for (const z of [-half, 0, half]) {
+            const q = f.at(x, 0, z);
+            f.yb = Math.min(f.yb, groundAt(q[0], q[2], { fallback: q[1] }) - q[1]);
           }
-          seat.box(stage, vadd(foot, a.u, 7.2), [12.2, 0.4, LEN + 1.5], CLUB_ROOF, b);
-          // Timing annex at the pit-exit end (was a free-standing 3-floor box).
-          const annex = vadd(foot, a.t, LEN * 0.48);
+          f.yb -= 0.6;
+          return f;
+        };
+        const slab = (stage, f, x0, x1, y0, y1, z0, z1, col) =>
+          addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+        const pit = (stage, f, open, tone, last) => {
+          const z0 = SEAM - H, z1 = H - SEAM;
           stage._mat = MAT.CONCRETE;
-          seat.box(stage, annex, [8.0, 9.6, 6.0], WALL_GREY, b);
+          if (open) {
+            slab(stage, f, FW, XB, Y1, Y2, z0, z1, CLUB_WALL);            // 2F media / hospitality rooms
+            slab(stage, f, XI, XB, -0.2, Y1, z0, z1, CLUB_WALL);          // paddock wall behind the bays
+          } else slab(stage, f, FW, XB, f.yb, Y2, z0, z1, CLUB_WALL);     // a shut pit is one solid mass
+          slab(stage, f, open ? XI : XB, XP, f.yb, -0.2, z0, z1, CONC);   // retaining plinth down the bank
+          for (let j = 0; j <= (last ? 3 : 2); j++)                       // a pier on every third's line
+            slab(stage, f, FR, FW, Y1, Y2, j * MOD - H - 0.2, j * MOD - H + 0.2, WALL_GREY);
+          stage._mat = MAT.GLASS;
+          for (let j = 0; j < 3; j++)                                     // the 2F window band
+            slab(stage, f, FW - 0.07, FW + 0.04, 6.25, 7.95, j * MOD - H + 0.2, (j + 1) * MOD - H - 0.2, PANE);
+          slab(stage, f, XB - 0.04, XB + 0.07, 6.25, 7.95, z0 + 0.6, z1 - 0.6, PANE);   // 2F aisle, paddock side
           stage._mat = MAT.METAL;
-          seat.box(stage, vadd(annex, a.u, 9.6), [8.6, 0.35, 6.5], ROOF_BLUE, b);
-          stage._mat = 0;
-        }, { required: true });
+          if (!open) for (let j = 0; j < 3; j++)                          // 3.6 x 3.8 m roller shutters
+            slab(stage, f, FR, FW + 0.04, 0.25, 4.05, (j + 0.5) * MOD - H - 1.8, (j + 0.5) * MOD - H + 1.8,
+              SHUTTER[(tone + j) % SHUTTER.length]);
+          slab(stage, f, FR, XB + 0.6, Y2, YR, z0, z1, CLUB_ROOF);
+        };
+        // `count` pits from arc sA; the first `shutA` and every one from
+        // `shutB` on are shut. `annex` metres of podium / timing block close
+        // the exit end (0: none); `cap` adds the pier on the last pit's far
+        // line. Bounds: the emitted corners, boxed on the wing's own CHORD so
+        // the guard's skew term stays small.
+        const wing = (sA, count, shutA, shutB, annex, cap) => {
+          const runs = [];
+          for (let i = 0; i < count; i++) runs.push(frame(sA + (i + 0.5) * PIT, H));
+          const fa = annex > 0 ? frame(sA + count * PIT + 0.3 + annex / 2, annex / 2) : null;
+          const A = runs[0].at(0, 0, -H), mid = runs[count >> 1];
+          const t = unit(sub(runs[count - 1].at(0, 0, H), A));
+          const d = dot(mid.r, t), r = unit([mid.r[0] - t[0] * d, mid.r[1] - t[1] * d, mid.r[2] - t[2] * d]);
+          const u = [r[1] * t[2] - r[2] * t[1], r[2] * t[0] - r[0] * t[2], r[0] * t[1] - r[1] * t[0]];
+          const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+          const grow = (f, x1, y1, e) => {
+            for (const x of [FR, x1]) for (const y of [f.yb, y1]) for (const z of [-f.h - e, f.h + e]) {
+              const q = sub(f.at(x, y, z), A), c = [S * dot(q, r), dot(q, u), dot(q, t)];
+              for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], c[i]); hi[i] = Math.max(hi[i], c[i]); }
+            }
+          };
+          for (const f of runs) grow(f, XB + 0.6, YR, 0.2);
+          if (fa) grow(fa, FW + 8.3, 10.95, 0.1);
+          const m = (i) => (lo[i] + hi[i]) / 2;
+          return {
+            bounds: { center: vadd(vadd(vadd(A, r, S * m(0)), u, m(1)), t, m(2)),
+              size: [hi[0] - lo[0] + 0.04, hi[1] - lo[1] + 0.04, hi[2] - lo[2] + 0.04], basis: [r, u, t] },
+            emit: (stage) => {
+              runs.forEach((f, i) => pit(stage, f, i >= shutA && i < shutB, i * 3, cap && i === count - 1));
+              if (fa) {
+                // Podium / timing block between pit 18 and the tower (was a
+                // free-standing 3-floor box, then the annex on the old row).
+                stage._mat = MAT.CONCRETE;
+                slab(stage, fa, FW, FW + 8, fa.yb, 10.6, -fa.h, fa.h, WALL_GREY);
+                stage._mat = MAT.METAL;
+                slab(stage, fa, FR, FW + 8.3, 10.6, 10.95, -fa.h - 0.1, fa.h + 0.1, ROOF_BLUE);
+              }
+              stage._mat = 0;
+            },
+          };
+        };
+        // The pit building proper: pits 1-2 shut, the row's ten open, and two
+        // more shut where the engine's generic race control stood
+        // (`pit.raceControl: false` — the tower below is this circuit's own).
+        const PRE = 2, POST = 2, EXIT = 4;
+        const main = wing(row.s0 - PRE * PIT, PRE + ROWN + POST, PRE, PRE + ROWN, 0, false);
+        modelGroup("okayama-pit-garages", main.bounds, main.emit, { required: true });
+        // Pits 15-18 and the podium block, a group of their own: boxed whole,
+        // 238 m of this straight tests 1.2 m into the lane's keep-out and is
+        // refused. Past the row's tail the ground is any model's to stand on.
+        // It stops 0.6 m short of the control tower's wall (10 m square).
+        const sX = row.s0 + (ROWN + POST) * PIT, towerS = K(0.048) * ds - 5;
+        const exit = wing(sX, EXIT, 0, 0, towerS - 0.6 - (arc(sX) + EXIT * PIT + 0.3), true);
+        modelGroup("okayama-pit-garages-exit", exit.bounds, exit.emit, { required: true });
       }
       {
         // Control tower — 4 floors: OIRC / briefing+VIP / control / stewards.
@@ -364,8 +446,13 @@
       for (let i = 0; i < 5; i++)                     // tool carts on the pit wall
         safeBox(0.020 + i * 0.0085, 1, 6.8, [1.6, 1.1, 0.9],
           i & 1 ? [0.82, 0.82, 0.84] : [0.30, 0.32, 0.36]);
-      for (let i = 0; i < 4; i++)                     // tyre pallets on the apron
-        safeBox(0.0240 + i * 0.0095, 1, 19.5, [2.2, 1.3, 2.2], [0.12, 0.12, 0.13]);
+      // Tyre pallets on the apron. The pit building runs to the tower now, so
+      // the row from 0.024 is a stack of three past it. THREE place() calls, as
+      // before (the first of the old four failed clear() on the pit lane):
+      // place() cycles a 4-slot lateral jitter per call, and one more or fewer
+      // re-seats every later box (the scoreboard met its billboard at 15 mm).
+      for (const [s, dist] of [[0.0525, 19.5], [0.0555, 19.5], [0.0540, 23.5]])
+        safeBox(s, 1, dist, [2.2, 1.3, 2.2], [0.12, 0.12, 0.13]);
       for (let i = 0; i < 6; i++)                     // paddock car park
         safeBox(0.0180 + i * 0.0090, 1, 34, [4.3, 1.4, 1.9], CAR[i % CAR.length]);
       billboard(K(0.0300), 1, 12, 7, 2.4, [0.86, 0.20, 0.18]);

@@ -8,7 +8,7 @@
   function (api) {
       const { K, groundAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, landmarkKit, mountain, grandstandEx, spectatorHill, sponsorHoarding,
         broadcastCompound, billboard, gantry, marshalPost,
-        fence, guardrail, tyreWall, groundPatch, modelGroup,
+        fence, guardrail, tyreWall, groundPatch, modelGroup, track, ds,
         addBox, addCyl, addFrustum, cameraTower, acacia, circuitKit } = api;
 
       const LIME = [0.95, 0.94, 0.90], LIME_D = [0.86, 0.85, 0.80];
@@ -69,42 +69,70 @@
       // 2. PIT TERRACE — official Autódromo Fernanda Pires da Silva pit
       //    building: 30 boxes 17×6.70 m with a terrace roof (three stair
       //    accesses). Limewash + pantile + azulejo band; no glazed modern
-      //    paddock. Dist 34 seats the mass behind the engine pit complex so
-      //    a required modelGroup actually emits.
-      //    https://www.circuito-estoril.pt/en/technical-data/
+      //    paddock. https://www.circuito-estoril.pt/en/technical-data/
+      //    It IS the pit building (`def.pit.building`): the engine keeps the
+      //    lane, the twelve team bays and their door frames and drops its own
+      //    garage shell, so the terrace stands ON the bay row, read off
+      //    `track.pit` — its front 0.6 m behind the garage line (the lane's
+      //    keep-out is 0.3 m), hollow over the bays (their rooms show
+      //    through the engine's doors), 17 m deep. The row's 132 m takes the
+      //    place of ~20 official boxes; five more, shut, run on at 6.70 m
+      //    toward the timing tower and stop 5 m short of it. The exit end
+      //    stops at the last bay: the engine's race control stands 3 m past it.
       {
-        const BAYS = 30, PITCH = 6.7, LEN = BAYS * PITCH;
-        const a = anchor(K(0.978), 1, 34), b = [a.r, a.u, a.t];
-        modelGroup("estoril-pit-terrace", {
-          center: vadd(a.c, a.u, 7), size: [22, 16, LEN + 6], basis: b,
-        }, (stage) => {
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        const F = 0.6, D = 17, PITCH = 6.7, SHUT = 5, ROOM = 13.2, DOOR = [0.19, 0.21, 0.23];
+        const s0 = row.s0 - SHUT * PITCH, s1 = s0 + SHUT * PITCH + arc(row.s1 - row.s0) + 0.85, LEN = s1 - s0;
+        // A frame ON the garage line at arc s: origin on the pit floor, pitched
+        // with the straight (it steepens 0.6 % along the building, so each run
+        // below takes its own). x runs back from the garage line, y up, z along.
+        const frame = (s) => {
+          const kf = arc(s) / ds, k = Math.round(kf), a = anchor(k, S, G);
+          const o = vadd(vadd(a.c, a.t, (kf - k) * ds), a.u, 0.33), b = [a.r, a.u, a.t];
+          return { b, at: (x, y, z) => vadd(vadd(vadd(o, a.r, S * x), a.u, y), a.t, z) };
+        };
+        const mid = frame(s0 + LEN / 2);
+        const terrace = (stage) => {
           stage._mat = 0;   // plain: limewash must not be greyed by the concrete layer
-          // 17 m deep garage mass (official box depth), open to the pit lane.
-          seat.box(stage, a.c, [17, 7.0, LEN], LIME, b);
-          for (let i = 0; i < BAYS; i++) {
-            const p = vadd(vadd(a.c, a.t, (i - (BAYS - 1) / 2) * PITCH), a.r, -8.2);
-            seat.box(stage, p, [0.35, 4.4, 5.2], [0.19, 0.21, 0.23], b);
+          const slab = (f, x0, x1, y0, y1, z0, z1, col) =>
+            addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+          const run = (a0, a1, ground) => {
+            const f = frame((a0 + a1) / 2), h = (a1 - a0) / 2;
+            ground(f, h);
+            slab(f, F, F + D, 5.3, 7.0, -h, h, LIME);                    // first floor, over the bays
+            // Azulejo band at first-floor level — the one piece of colour on it.
+            slab(f, F - 0.1, F + 0.2, 5.7, 6.4, -h, h, AZUL);
+            // Terrace deck (official roof terrace), balustrade, posts, pantile.
+            slab(f, F - 0.1, F + D + 0.75, 7.0, 7.4, -h, h, LIME_D);
+            slab(f, F - 0.05, F + 0.25, 7.4, 8.45, -h, h, LIME);
+            for (let z = PITCH / 2 - h; z < h; z += PITCH)
+              seat.cyl(stage, f.at(F + 0.6, 7.4, z), 0.15, 3.4, LIME, 6, f.b);
+            stage._mat = MAT.ROOF;
+            seat.prism(stage, f.at(F + D / 2 + 0.35, 10.8, 0), [D + 0.9, 2.1, a1 - a0], TILE, f.b);
+            stage._mat = 0;
+          };
+          // The shut boxes: one mass footed below the slope behind the apron, a dark door a box.
+          run(s0, row.s0, (f, h) => {
+            slab(f, F, F + D, -3.6, 5.3, -h, h - 0.3, LIME);   // 0.4 m clear of the first bay's room
+            for (let i = 0; i < SHUT; i++)
+              slab(f, F - 0.1, F + 0.25, 0, 4.4, (i + 0.5) * PITCH - h - 2.6, (i + 0.5) * PITCH - h + 2.6, DOOR);
+          });
+          // Over the engine's bays, in two runs: only a back wall behind their
+          // rooms (12.8 m deep), and the end wall past the last one.
+          const half = (row.s0 + s1) / 2, back = (f, h) => slab(f, ROOM, F + D, -1.6, 5.3, -h, h, LIME);
+          run(row.s0, half, back);
+          run(half, s1, (f, h) => { back(f, h); slab(f, F, ROOM, -0.3, 5.3, h - 0.55, h, LIME); });
+          // Three stair towers on the Paddock face, a gap clear of the back
+          // wall so their track-facing side is not coplanar with it.
+          for (const t of [1 / 6, 1 / 2, 5 / 6]) {
+            const f = frame(s0 + LEN * t);
+            slab(f, F + D + 0.6, F + D + 2.8, -3.6, 7.2, -1.6, 1.6, LIME_D);
           }
-          // Azulejo band at first-floor level — the one piece of colour on it.
-          seat.box(stage, vadd(vadd(a.c, a.u, 4.6), a.r, -8.55), [0.3, 0.7, LEN], AZUL, b);
-          // Terrace deck (official roof terrace), balustrade, posts, pantile.
-          seat.box(stage, vadd(a.c, a.u, 7.0), [18.5, 0.4, LEN], LIME_D, b);
-          seat.box(stage, vadd(vadd(a.c, a.u, 7.4), a.r, -9.0), [0.3, 1.05, LEN], LIME, b);
-          for (let i = 0; i <= BAYS; i++) {
-            const p = vadd(vadd(vadd(a.c, a.t, (i - BAYS / 2) * PITCH), a.r, -8.4), a.u, 7.4);
-            seat.cyl(stage, p, 0.15, 3.4, LIME, 6, b);
-          }
-          // Three stair towers on the Paddock (+r) face — inset so their
-          // track-facing wall is not coplanar with the garage mass face
-          // (flatCoplanar flagged stair×body at 9 m² when flush at r+7.5).
-          for (const ti of [-12, 0, 12]) {
-            const st = vadd(vadd(a.c, a.t, ti * PITCH), a.r, 10.2);
-            seat.box(stage, st, [2.2, 7.2, 3.2], LIME_D, b);
-          }
-          stage._mat = MAT.ROOF;
-          seat.prism(stage, vadd(a.c, a.u, 10.8), [19.2, 2.1, LEN + 2], TILE, b);
-          stage._mat = 0;
-        }, { required: true });
+        };
+        modelGroup("estoril-pit-terrace", {
+          center: mid.at(10.5, 4.7, 0), size: [20.16, 17.4, LEN + 1], basis: mid.b,
+        }, terrace, { required: true });
       }
       {
         const a = anchor(K(0.978), 1, 22), b = [a.r, a.u, a.t];

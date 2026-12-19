@@ -33,7 +33,7 @@ Esses and Whites are projected onto this centreline rather than guessed
 
 | s | Side | Distance | Box description |
 |---|---|---|---|
-| 0.005 | +1 | 13 | Pit block: `modelGroup("mosport-pit-garages")` — ONE long, low, flat-roofed garage run, club scale, no tower stack. `broadcastCompound`, `cameraTower` at the gantry line (motorhome row omitted — verge bury). Highest point of the lap. |
+| 0.970–0.004 | +1 | on the bay row | Pit block: `modelGroup("mosport-pit-garages")` (required, `pit.building`) — ONE long, low, flat-roofed garage run, club scale, no tower stack. It is the pit building itself: 132 m over the engine's twelve bays (their rooms and door frames show under it), straight in plan and pitched in six runs down the row's 3.2 m fall, 14 m deep, roof 6 m above the lane. Pale cladding, dark flat roof, two-tone doors on the paddock face, a short annex behind its north end. `broadcastCompound`, `cameraTower` at the gantry line (motorhome row omitted — verge bury). Highest point of the lap. |
 | 0.010 | -1 | 18 | Start/finish `grandstandEx`, modest steel, two shallow banks. `sponsorHoarding` along the debris fence, `gantry` over the line. |
 | 0.0183 | -1 | 11 | **Turn One.** The straight turns into a rapid downhill charge: `guardrail` hard on the outside with `tyreWall` at the apex, `marshalPost`, and mature `forestEdge` tight behind the barrier so the corner reads as enclosed. |
 | 0.0467 | +1 | 16 | Turn 1 infield — open mown grass falling away, a `ridge` running with the slope, a scatter of specimen `tree`. Keep it open: this is where the drop first shows. |
@@ -75,6 +75,7 @@ Esses and Whites are projected onto this centreline rather than guessed
 
 **UNCERTAIN / not built as fact:**
 
+- The pit garage run itself. The pit lane is on this straight (OSM's named "Pit Lane" way set the start line), but no source found describes a garage building along it (a search summary of a Porsche club guide says the park has no garages; the page itself could not be read to confirm). It is built as this brief's club-scale flat-roofed run, not as a surveyed building; its annex is representative.
 - Turn numbering labels: some club maps call Moss "Turn 2" or "Turn 5" alone —
   this repo follows `def.turns` (Moss = T5a/5b at frac ~0.4817).
 - Mosport Speedway (0.5 mi oval, two 8,500-seat stands at the NW corner) is
@@ -99,6 +100,8 @@ Esses and Whites are projected onto this centreline rather than guessed
 - Buildings are few and small. One pit block, one Event Centre, two modest
   stands. Nothing else is built.
 - The paddock is club scale. Do not dress this as a Grand Prix facility.
+- The pit block is the def's `pit.building`: it reads the bay row off `track.pit` and replaces the engine's generic garage shell (`docs/SCENERY-API.md` §Collision and shared dressing). The row bows 0.63 m toward the lane and the engine tests the group as one straight box, so its front may sit only 0.334–0.370 m behind the chord through the row's two ends (0.35 m behind the garage line at the end bays, 0.98 m at the middle ones); keep the ground floor open over the twelve bays and do not run it past either end of the row — the lane turns into Turn One there, which is why the annex stands behind the north end. It was a 128 m box centred on the start line, 4 m onto the lane and 52 m short of the first bays, so it never shipped.
+- `pit.raceControl: false`: no generic race-control block stands past the last bay. §4 allows no tower on the pit block, and CTMP's race control is in the Event Centre ([CTMP history](https://canadiantiremotorsportpark.com/pages/history), 2013), which ships here as `mosport-event-centre`.
 - Keep real hills; no knife-edge elevation jolts. Do not flatten terrain to seat props.
 
 ## 7. Reference

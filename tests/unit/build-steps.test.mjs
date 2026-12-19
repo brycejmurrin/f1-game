@@ -259,10 +259,33 @@ test("prop batches are owned as each lands, so a batch that throws part-way free
 
 // Perf hunt 7 (#4219): the pit complex and the hidden-face classify pass were each ONE step of the paced
 // build (60-380 VM ms). They yield inside now (per wall run and bay; per 4096 triangles), so no single step that runs
-// either may cost more than PIECE_BUDGET_MS of CPU. CPU time, not wall, so a busy box cannot fail it; the
-// first build warms the JIT and the better of the next two counts. (The circuit's own scenery closure is
-// still one step: it is a plain function of the frozen scenery(api) contract.)
+// either may cost more than PIECE_BUDGET_MS of CPU. CPU time, not wall, still rises when a runner's cores are
+// contended (#13817: one step at 45.7-47.5 ms, normal 11-22), so the first build warms the JIT and each STEP
+// counts its cheapest of the next STEP_REPS builds: a step that is truly slow is slow every time, a preempted
+// sample is not. (The circuit's own scenery closure is still one step: it is a plain function of the frozen
+// scenery(api) contract.)
 const PIECE_BUDGET_MS = 45;   // ~3x the after-value (11.6-22.4 CPU ms on a loaded 4-core box; the one-step code measured 77-104)
+const STEP_REPS = 3;
+// runs: one array per measured build of {tag, ms} per step, in step order. Returns, per tag, the max over
+// steps of that step's min over runs. Builds are deterministic, so step i is the same work in every run.
+function steadyStepMax(runs) {
+  const n = runs[0].length, out = {};
+  for (const r of runs) assert.equal(r.length, n, "every build yields the same steps");
+  for (let i = 0; i < n; i++) {
+    const tag = runs[0][i].tag;
+    if (!tag) continue;
+    for (const r of runs) assert.equal(r[i].tag, tag, "step " + i + " runs the same piece in every build");
+    out[tag] = Math.max(out[tag] || 0, Math.min(...runs.map((r) => r[i].ms)));
+  }
+  return out;
+}
+test("steadyStepMax: a one-off spike on a step does not count, a step slow in every build does (#13817)", () => {
+  const run = (pits) => [{ tag: null, ms: 90 }, { tag: "pits", ms: pits[0] }, { tag: "classify", ms: 12 }, { tag: "pits", ms: pits[1] }];
+  // the spike lands on a different step in each build: the old per-build worst would read 47.5
+  assert.deepEqual(steadyStepMax([run([47.5, 15]), run([14, 46]), run([13, 16])]), { pits: 15, classify: 12 });
+  assert.deepEqual(steadyStepMax([run([60, 15]), run([61, 14]), run([62, 16])]), { pits: 60, classify: 12 });
+  assert.throws(() => steadyStepMax([run([1, 1]), run([1, 1]).slice(1)]), /same steps/);
+});
 test("montreal: no single build step running the pit complex or the hidden-face classify exceeds the budget", () => {
   const T = buildContext(null, { quiet: true }), ctx = T._vmContext;
   const HF = ctx.TrackHiddenFaces, SP = ctx.SceneryPits;
@@ -280,23 +303,23 @@ test("montreal: no single build step running the pit complex or the hidden-face 
     }),
   });
   const def = T.LIST.find((d) => d.id === "montreal");
-  const worst = [];
-  for (let rep = 0; rep < 3; rep++) {
+  const runs = [];
+  for (let rep = 0; rep <= STEP_REPS; rep++) {
     const it = T.buildSteps(def, { gfx: recorder().gfx });
-    const max = { classify: 0, pits: 0 };
+    const steps = [];
     for (;;) {
       tag = null;
-      const c0 = process.cpuUsage(), r = it.next(), d = process.cpuUsage(c0), ms = (d.user + d.system) / 1000;
-      if (tag) max[tag] = Math.max(max[tag], ms);
+      const c0 = process.cpuUsage(), r = it.next(), d = process.cpuUsage(c0);
+      steps.push({ tag, ms: (d.user + d.system) / 1000 });
       if (r.done) break;
     }
-    assert.ok(max.classify > 0 && max.pits > 0, "both pieces ran: " + JSON.stringify(max));
-    if (rep) worst.push(max);
+    if (rep) runs.push(steps);
   }
-  const best = (k) => Math.min(worst[0][k], worst[1][k]);
-  const seen = JSON.stringify({ classify: +best("classify").toFixed(1), pits: +best("pits").toFixed(1) });
-  assert.ok(best("classify") < PIECE_BUDGET_MS, "longest classify step (CPU ms) " + seen);
-  assert.ok(best("pits") < PIECE_BUDGET_MS, "longest pit-complex step (CPU ms) " + seen);
+  const best = steadyStepMax(runs);
+  assert.ok(best.classify > 0 && best.pits > 0, "both pieces ran: " + JSON.stringify(best));
+  const seen = JSON.stringify({ classify: +best.classify.toFixed(1), pits: +best.pits.toFixed(1) });
+  assert.ok(best.classify < PIECE_BUDGET_MS, "longest classify step (CPU ms) " + seen);
+  assert.ok(best.pits < PIECE_BUDGET_MS, "longest pit-complex step (CPU ms) " + seen);
 });
 
 test("a props/glass chunked upload that comes back empty (chunks:[]) falls back to createMesh (#9056)", () => {

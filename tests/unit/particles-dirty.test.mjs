@@ -28,8 +28,8 @@ function make(uploads, wind, opts = {}) {
   const P = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/fx/particles.js"), "utf8") + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
   P.init({
     mobileTier: !!opts.mobile,
-    drawParticles: (data, floats, additive, dirty) => {
-      uploads.push({ floats, additive: !!additive, dirty: dirty !== false, data: data || null });
+    drawParticles: (data, floats, additive, dirty, stream) => {
+      uploads.push({ floats, additive: !!additive, dirty: dirty !== false, data: data || null, stream: stream | 0 });
     },
   });
   return P;
@@ -164,7 +164,7 @@ test("parked rain expands at most ~30x/s (not every frame, not frozen) until the
   const eye = [100, 5, -30];
   P.rainUpdate(0.016, eye, true);
   P.draw();
-  assert.equal(P.stats().expands, 1, "first wet frame expands");
+  assert.equal(P.stats().rainExpands, 1, "first wet frame rainExpands");
   assert.ok(P.stats().uploadFloats > 0, "first wet frame uploads floats");
   const firstFloats = uploads[0].floats;
   assert.equal(uploads[0].dirty, true);
@@ -178,7 +178,7 @@ test("parked rain expands at most ~30x/s (not every frame, not frozen) until the
   // falling (the old "expand once" froze them) but never re-expand per frame.
   const st = P.stats();
   assert.ok(st.skips >= 15, `most parked frames still skip expand (skips=${st.skips})`);
-  assert.ok(st.expands >= 8 && st.expands <= 16, `parked rain re-expands ~30 Hz: ${st.expands} expands in 0.48 s`);
+  assert.ok(st.rainExpands >= 8 && st.rainExpands <= 16, `parked rain re-expands ~30 Hz: ${st.rainExpands} expands in 0.48 s`);
   assert.ok(uploads.some((u) => u.dirty === false), "skipped frames pass dirty=false");
   assert.ok(uploads.every((u) => u.floats === firstFloats), "re-issue keeps the last float count");
 
@@ -186,8 +186,33 @@ test("parked rain expands at most ~30x/s (not every frame, not frozen) until the
   P.resetStats();
   P.rainUpdate(0.016, [eye[0] + 3, eye[1], eye[2]], true);   // leave 2 m rain cell
   P.draw();
-  assert.equal(P.stats().expands, 1, "eye cell change expands again");
+  assert.equal(P.stats().rainExpands, 1, "eye cell change rainExpands again");
   assert.equal(uploads[0].dirty, true);
+});
+
+test("#13905 m1: a live spray emitter re-expands the pool, never the rain stream, between latch ticks", () => {
+  const uploads = [];
+  const P = make(uploads);
+  P.rainSeed(false); P.rainShow(true);
+  const eye = [100, 5, -30];
+  P.rainUpdate(0.016, eye, true); P.draw();         // the shower's first latch
+  P.resetStats(); uploads.length = 0;
+  for (let i = 0; i < 4; i++) {                     // 4 ms of a wet race: spray live, eye parked
+    P.spray(0, 0, 0, 1, 0, 1, 4);
+    P.rainUpdate(0.001, eye, true);
+    P.update(0.016);
+    P.draw();
+  }
+  const st = P.stats();
+  assert.ok(st.alphaExpands >= 4, `the live pool re-expands every frame (alphaExpands=${st.alphaExpands})`);
+  assert.equal(st.rainExpands, 0, "the rain stream stays latched while the pool churns");
+  const rain = uploads.filter((u) => u.stream === 2);
+  assert.equal(rain.length, 4, "the rain stream is drawn every frame");
+  assert.ok(rain.every((u) => u.dirty === false && u.additive === false), "re-issued, alpha blend");
+  assert.ok(uploads.some((u) => u.stream !== 2 && !u.additive && u.dirty), "the pool rides its own alpha stream");
+  P.rainUpdate(1 / 30, eye, true); P.draw();
+  assert.equal(P.stats().rainExpands, 1, "the 30 Hz latch still re-expands the shower");
+  assert.ok(uploads.slice(-3).some((u) => u.stream === 2 && u.dirty), "the latch frame uploads the rain stream");
 });
 
 test("pool update dirties so moving smoke keeps uploading", () => {
@@ -287,11 +312,11 @@ test("#11210 f1: a paused rainUpdate(0) holds the streak offsets and leaves the 
   P.resetStats(); uploads.length = 0;
   // 30 paused frames would cross the 1/30 s re-expand cap many times over with a live dt.
   for (let i = 0; i < 30; i++) { P.rainUpdate(0, eye, 1); P.draw(); }
-  assert.equal(P.stats().expands, 0, "dt 0 never trips the 30 Hz latch");
+  assert.equal(P.stats().rainExpands, 0, "dt 0 never trips the 30 Hz latch");
   assert.ok(uploads.length > 0 && uploads.every((u) => u.dirty === false), "every paused frame re-submits the clean buffer");
   // A forced re-expand (camera cut, still dt 0) rebuilds from the held offsets: byte-identical quads.
   P.rainUpdate(0, eye, 1, null, true); P.draw();
-  assert.equal(P.stats().expands, 1);
+  assert.equal(P.stats().rainExpands, 1);
   const after = uploads.at(-1);
   assert.deepEqual(Array.from(after.data.subarray(0, after.floats)), Array.from(before), "the streaks did not fall under pause");
 });
@@ -311,25 +336,25 @@ test("a parked sub-30 Hz frame stays clean until a rain knob or speed bucket cha
   P.rainUpdate(0.016, eye, true); P.draw();
   P.resetStats(); uploads.length = 0;
   P.rainUpdate(0.001, eye, true); P.draw();
-  assert.equal(P.stats().expands, 0, "under the 30 Hz cap a still eye does not expand");
+  assert.equal(P.stats().rainExpands, 0, "under the 30 Hz cap a still eye does not expand");
   assert.equal(uploads[0].dirty, false);
   lt.rainWind = 0.4;
   P.rainUpdate(0.001, eye, true); P.draw();
-  assert.equal(P.stats().expands, 1, "rainWind is a scratch slot, so a change expands");
+  assert.equal(P.stats().rainExpands, 1, "rainWind is a scratch slot, so a change rainExpands");
   assert.equal(uploads.at(-1).dirty, true);
   P.resetStats();
   // 0.5 m stays inside the 2 m cell; 0.5/0.001 = 500 m/s crosses a 4 m/s bucket.
   const slid = [eye[0] + 0.5, eye[1], eye[2]];
   P.rainUpdate(0.001, slid, true); P.draw();
-  assert.equal(P.stats().expands, 1, "camera-speed bucket changes expand without leaving the cell");
+  assert.equal(P.stats().rainExpands, 1, "camera-speed bucket changes expand without leaving the cell");
   P.resetStats();
   lt.windDir = 90;
   P.rainUpdate(0.001, slid, true); P.draw();
-  assert.equal(P.stats().expands, 1, "windDir is a scratch slot, so a change expands");
+  assert.equal(P.stats().rainExpands, 1, "windDir is a scratch slot, so a change rainExpands");
   P.resetStats();
   // Boolean rain pins tone at 1; a numeric rate moves tone and the speed/len scales.
   P.rainUpdate(0.001, slid, 0.25); P.draw();
-  assert.equal(P.stats().expands, 1, "a rainfall rate change expands without leaving the cell");
+  assert.equal(P.stats().rainExpands, 1, "a rainfall rate change rainExpands without leaving the cell");
 });
 
 test("drizzle, rain and storm reseeds reuse one tier-cap buffer", () => {
@@ -401,10 +426,12 @@ test("seeded smoke, flares and rain keep the same upload bytes", () => {
   };
   const hash = run();
   assert.equal(run(), hash, "two runs of the seeded harness match");
-  // Copied upload bytes, not the live buffer. Same digest as the pre-fix pool
-  // (scratch compare, seed 0xd117): scratch slots and the tier-cap reseed
-  // do not move a streak, a flare or a smoke quad.
-  assert.equal(hash, 2712992901);
+  // Copied upload bytes, not the live buffer. Scratch slots and the tier-cap
+  // reseed do not move a streak, a flare or a smoke quad. #13905 m1 moved the
+  // shower to its own stream: every smoke and flare quad of all 24 frames is
+  // byte-identical to the shared-stream digest 2712992901 (scratch compare,
+  // seed 0xd117), and the streaks match on latch frames and hold between them.
+  assert.equal(hash, 2226776056);
 });
 
 test("armPrime: each blend group with nothing to draw submits one zero-size, zero-alpha particle from its own buffer, once (#5387)", () => {
@@ -504,7 +531,7 @@ test("an unchanged rain curtain skips the re-upload; the 30 Hz rain latch still 
   assert.equal(uploads[0].dirty, true, "the first curtain uploads");
   curtain(); P.draw();
   assert.equal(uploads[1].dirty, false, "an unchanged curtain reuses the upload");
-  assert.equal(P.stats().expands, 1);
+  assert.equal(P.stats().rainExpands, 1);
   assert.equal(P.stats().skips, 1);
   weather.arc.t = 10;
   curtain(); P.draw();
@@ -516,10 +543,10 @@ test("an unchanged rain curtain skips the re-upload; the 30 Hz rain latch still 
   P.rainUpdate(0.016, parked, true); curtain(); P.draw();
   P.resetStats(); uploads.length = 0;
   P.rainUpdate(0.001, parked, true); curtain(); P.draw();
-  assert.equal(P.stats().expands, 0, "under 30 Hz an unchanged curtain stays clean");
+  assert.equal(P.stats().rainExpands, 0, "under 30 Hz an unchanged curtain stays clean");
   assert.equal(uploads[0].dirty, false);
   P.rainUpdate(1 / 30, parked, true); curtain(); P.draw();
-  assert.equal(P.stats().expands, 1, "the 30 Hz rain latch still expands");
+  assert.equal(P.stats().rainExpands, 1, "the 30 Hz rain latch still rainExpands");
   assert.equal(uploads.at(-1).dirty, true);
 });
 

@@ -342,6 +342,9 @@ const TrackBuildProps = (function () {
     const grid = nodeGrid(track);              // shared node grid (built in buildRoad)
     const guards = SceneryGuards.create({ track, n, px, py, pz, hw, ds, grid });
     const { pitKeep, pitSide, inPitFootprint, onRoadHit, onTrack } = guards;
+    // def.pit.building on a circuit with no garage row (bays: false, or a row that does not fit) would be a silent no-op.
+    if (!guards.pitOwnId && track.def && track.def.pit && track.def.pit.building) diagnostics.invalid.push({ id: track.def.pit.building,
+      required: true, reason: "pit.building set but this circuit builds no garage row" });
     const rejBox = region ? (c, size, basis) => guards.rejBox(c, size, basis) || !region.box(c, size, basis) : guards.rejBox;
     const rejRad = region ? (c, radius, height, basis, base) => guards.rejRad(c, radius, height, basis, base) || !region.radial(c, radius, height, basis) : guards.rejRad;
     const badPrimitive = (kind, c, size) => {
@@ -582,7 +585,7 @@ const TrackBuildProps = (function () {
     modelsOpts.onEmitted = (id, box) => {
       const b = box.basis, r = [b[0][0], b[0][2]], f = [b[2][0], b[2][2]];
       const rl = Math.hypot(r[0], r[1]) || 1, fl = Math.hypot(f[0], f[1]) || 1;
-      modelFoots.push({ x: box.center[0], z: box.center[2], r: [r[0] / rl, r[1] / rl], f: [f[0] / fl, f[1] / fl],
+      modelFoots.push({ id, x: box.center[0], z: box.center[2], r: [r[0] / rl, r[1] / rl], f: [f[0] / fl, f[1] / fl],
                         hr: box.size[0] / 2, hf: box.size[2] / 2 });
     };
     const inModelFoot = (x, z, m) => modelFoots.some((q) => {
@@ -642,7 +645,7 @@ const TrackBuildProps = (function () {
       sceneryTheme = landmarkKit = circuitKit = null;
       Log.warn("scenery", `${def && def.id}: theme/kit setup threw (${err && err.message}) — building without themed kits`);
     }
-    const modelGroup = (id, bounds, emit, opts) => models.modelGroup(id, bounds, emit, opts);
+    const modelGroup = (id, bounds, emit, opts) => guards.pitOwn(id, () => models.modelGroup(id, bounds, emit, opts));   // def.pit.building alone may stand on the garage row
 
     // Every guard in this file is HORIZONTAL (onTrack/rejBox/blockAt keep props
     // off the racing line); nothing asserted that a prop meets the ground, and
@@ -2071,7 +2074,7 @@ const TrackBuildProps = (function () {
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     if (!(buildOptions && buildOptions.skipPits) && typeof SceneryPits !== "undefined" && track.pit) {
       const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, terrainYAt, curvature: (s) => curvature(track, s),
-                       night: NIGHT, lensAlbedo, registerLamp: registerPitLamp };
+                       night: NIGHT, lensAlbedo, registerLamp: registerPitLamp, diagnostics, own: guards.pitOwnId, building: modelFoots.find((q) => q.id === guards.pitOwnId) };
       // Stepped (perf hunt 7: the complex was one 100-380 VM ms step); build() is the same generator drained.
       // The build's own tier empties a phone's bay cache (#12437 M2: no Tracks.build wrap); pits.js's own
       // no-argument clear still runs first, on the game's backend.

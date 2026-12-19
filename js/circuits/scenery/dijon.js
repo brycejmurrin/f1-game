@@ -35,7 +35,7 @@
         tree, bush, hedge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower,
         billboard, sponsorHoarding, groundPatch, ridge,
-        modelGroup, seat, vadd, MAT, floodMast, landmarkKit } = api;
+        modelGroup, seat, vadd, MAT, floodMast, landmarkKit, track, ds, addBox } = api;
 
       // 1. PALETTE — dry summer Burgundy. Pale limestone, bleached grass,
       //    hedgerow much darker than the open slope. Nothing here is glossy:
@@ -198,32 +198,78 @@
         bushAt(s + 0.002, side, dist - 8, FOL_D);
       };
 
-      // 2. PIT LANE INFIELD (s 0.005, +1, 14) — long low open-front garage
-      //    row under one flat roof. Official circuit history: new pitbuilding
-      //    phases 2015–16 (video control, medical, boxes / reception).
-      //    Docs §4: spartan permanent facility, no grandstand above it.
-      //    Wave-6: required modelGroup seated on terrain (building() bays
-      //    buried into the pit-straight fold).
+      // 2. PIT BUILDING (the engine's garage row, +1) — the long low flat-roofed
+      //    box row of the official 2015–16 pitbuilding (phase 2: "boxes and new
+      //    reception areas"); 44 numbered boxes in one line from pit exit to
+      //    pit entry (PCCF 2024 pit allocation sheet). Docs §4: spartan, no
+      //    grandstand above it.
+      //    It IS the pit building (`def.pit.building`): the engine keeps the
+      //    lane, the twelve team bays and their door frames and drops its own
+      //    garage shell, so this stands ON the bay row, read off `track.pit`
+      //    — its lane face 0.6 m behind the garage line (the lane's keep-out
+      //    is 0.3 m), hollow over the bays (their rooms show through the
+      //    engine's doors). One module a bay: roof slab, back wall, paddock
+      //    door; each takes the straight's own pitch (the row climbs 2.8 m).
+      //    Past the last bay it runs on as six shut boxes on its own 10 m
+      //    module (the row's 132 m is not the real 44 boxes), ending within
+      //    5 m of where its exit end stood before, 24 m short of race control
+      //    — so `pit.raceControl: false`: the generic block's ground is its.
       {
-        const a = anchor(K(0.028), 1, 14);
-        const foot = a.c.slice();
-        const gy = groundAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
-        const b = [a.r, a.u, a.t];
-        modelGroup("dijon-pit-garages", {
-          center: vadd(foot, a.u, 3.0), size: [16, 10, 100], basis: b,
-        }, (stage) => {
-          // Continuous flat-roofed garage mass — nine bays as one run.
-          seat.box(stage, foot, [13, 4.8, 92], WALL, b);
-          seat.box(stage, vadd(foot, a.u, 4.95), [14.2, 0.32, 94],
-            [0.55, 0.56, 0.58], b);
-          // Door panels inset 0.35 m so they are not coplanar with the mass face.
-          for (let i = 0; i < 9; i++) {
-            const p = vadd(vadd(foot, a.t, (i - 4) * 10), a.r, -6.15);
-            seat.box(stage, vadd(p, a.u, 2.0), [0.28, 3.8, 7.2],
-              i & 1 ? STONE : [0.22, 0.23, 0.24], b);
+        const P = track.pit, row = P.row, L = track.total, S = P.side, G = P.off.workOut;
+        const arc = (s) => ((s % L) + L) % L;
+        const F = 0.6, BACK = 13.0, WALL_T = 0.3, EAVE = 0.6, TOP = 5.3, SLAB = 0.32;
+        const MOD = 10, SHUT = 6, DOOR_W = 7.2, DOOR_H = 3.8, SEP = 0.03;
+        const ROOF = [0.55, 0.56, 0.58], DOORS = [[0.22, 0.23, 0.24], STONE];
+        const sA = row.s0 - WALL_T - EAVE, sShut = row.s1 + 0.1;
+        const LEN = arc(sShut - sA) + SHUT * MOD + EAVE;
+        // A frame ON the garage line at arc s: origin on the pit floor, pitched
+        // with the straight. x runs back from the garage line, y up, z along.
+        const frame = (s) => {
+          const kf = arc(s) / ds, k = Math.round(kf), a = anchor(k, S, G);
+          const o = vadd(vadd(a.c, a.t, (kf - k) * ds), a.u, 0.33), b = [a.r, a.u, a.t];
+          return { b, at: (x, y, z) => vadd(vadd(vadd(o, a.r, S * x), a.u, y), a.t, z) };
+        };
+        const mid = frame(sA + LEN / 2);
+        const garages = (stage) => {
+          const slab = (f, x0, x1, y0, y1, z0, z1, col) =>
+            addBox(stage, f.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), [x1 - x0, y1 - y0, z1 - z0], col, f.b);
+          // How far the ground lies under the floor along a wall line: the
+          // pad is level under the bays and falls 2 m behind the shut boxes.
+          const footing = (f, x, z0, z1) => {
+            let drop = 0;
+            for (let z = z0; z <= z1 + 0.01; z += (z1 - z0) / 6) {
+              const p = f.at(x, 0, z), g = groundAt(p[0], p[2]);
+              if (g != null) drop = Math.max(drop, p[1] - g);
+            }
+            return -(drop + 0.4);
+          };
+          // Over the engine's bays: every other module steps 3 cm up and back
+          // so no two roofs or back walls share a plane (the engine's own rule).
+          const boxes = row.boxes, half = row.pitch / 2;
+          for (let i = 0; i < boxes.length; i++) {
+            const f = frame(boxes[i].s), lift = (i & 1) * SEP, z0 = i ? -half : -half - WALL_T;
+            slab(f, F, BACK + WALL_T + EAVE, TOP + lift, TOP + SLAB + lift, i ? z0 : z0 - EAVE, half, ROOF);
+            slab(f, BACK + lift, BACK + WALL_T + lift, footing(f, BACK + WALL_T, z0, half), TOP + lift, z0, half, WALL);
+            slab(f, BACK + 0.15, BACK + WALL_T + 0.12 + lift, 0, DOOR_H, -DOOR_W / 2, DOOR_W / 2, DOORS[i & 1]);
+            // The entry end wall, 0.1 m clear of the first bay's room.
+            if (!i) slab(f, F, BACK, footing(f, BACK, z0, -half), TOP, z0, -half, WALL);
           }
-        }, { required: true });
+          // The shut boxes: one mass footed below the falling ground, a pier
+          // closing the last bay's flank, a door a box on the lane face (the
+          // paddock falls 2 m behind them, so no door on that one).
+          const run = SHUT * MOD, f = frame(sShut + run / 2), h = run / 2;
+          const base = footing(f, BACK + WALL_T, -h, h);
+          slab(f, F + EAVE, BACK + WALL_T - 2 * SEP, base, TOP - SEP, -h, h, WALL);
+          slab(f, F, F + EAVE, base, TOP - SEP, -h, 0.4 - h, WALL);
+          slab(f, F, BACK + WALL_T + EAVE, TOP - SEP, TOP + SLAB - SEP, -h, h + EAVE, ROOF);
+          for (let i = 0; i < SHUT; i++) {
+            const z = (i + 0.5) * MOD - h;
+            slab(f, F + EAVE - 0.12, F + EAVE + 0.15, 0, DOOR_H, z - DOOR_W / 2, z + DOOR_W / 2, DOORS[i & 1]);
+          }
+        };
+        modelGroup("dijon-pit-garages", {
+          center: mid.at(7.3, 1.2, 0), size: [13.5, 13, LEN + 0.6], basis: mid.b,
+        }, garages, { required: true });
       }
       {
         // Race control / video-control annex at the pit-exit end (official
@@ -265,10 +311,11 @@
       guardrail(0.000, 0.064, 1, 8.5, ARMCO);
       marshalPost(K(0.060), 1, 12);                                // exit end
       groundPatch(K(0.028), 1, 22, [12, 0.14, 62], ASPH);          // service lane
-      for (let i = 0; i < 3; i++) {                                // stores
-        buildAt(0.010 + i * 0.012, 1, 25, 6, 3.4, 7,
-          { kind: "hall", wall: STONE, window: GLASS, floor: 1 });
-      }
+      // Store: the one of the old three that ever shipped (s 0.034; the two
+      // beside the bays were always inside the pit complex) stood where the
+      // shut boxes now are, so it moves into the gap before race control.
+      buildAt(0.0425, 1, 25, 6, 3.4, 7,
+        { kind: "hall", wall: STONE, window: GLASS, floor: 1 });
 
       // 3. MAIN GRANDSTAND (s 0.020, -1, 12) — one open tier on a steel frame
       //    opposite the pits, half-full. shell/crowd are COLOURS: null lets
