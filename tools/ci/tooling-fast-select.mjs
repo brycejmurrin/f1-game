@@ -163,6 +163,9 @@ function pinIndex() {
   return _pinIndex;
 }
 
+/** The floor and topical tests that name exactly `file` (its own pin-index key, no parent directory). */
+export const testsPinning = (file) => [...(pinIndex().get(String(file).replace(/\\/g, "/")) || [])];
+
 /** The tooling-fast files ci.yml's four Structural guards shards ran for this diff: the whole floor when
  *  guardsScope says full, else exactly the `--changed` selection (sync-merge shortcut included). run-group.mjs
  *  `--skip-tf` subtracts THIS, not the whole floor: subtracting every tooling-fast member while guards ran a
@@ -1027,6 +1030,17 @@ function withCoupled(sel, changed, opts) {
     ...(rows.skipped?.length ? { coupledSkipped: rows.skipped } : {}) };
 }
 
+/** The test files (of `files`) whose source quotes `name` exactly ("AGENTS.md", 'README.md'). `texts` caches the
+ *  reads across calls; an unreadable file is skipped. */
+function quotedReaders(name, files, root, texts = new Map()) {
+  const lit = new RegExp(`["'\`]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`);
+  const text = (f) => {
+    if (!texts.has(f)) { try { texts.set(f, fs.readFileSync(path.join(root, f), "utf8")); } catch { texts.set(f, ""); } }
+    return texts.get(f);
+  };
+  return files.filter((f) => lit.test(text(f)));
+}
+
 function selectFloorChanged(changed, opts = {}) {
   const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   const tfSet = new Set(allFiles);
@@ -1110,7 +1124,21 @@ function selectFloorChanged(changed, opts = {}) {
 
   if (isDocsOnly(changed)) {
     const docsTests = allFiles.filter((f) => DOCS_FAST_TESTS.has(f));
-    const files = docsTests.length ? docsTests : allFiles;
+    // Plus every test that names a changed prose path (x-test-selection F1): the list holds the tests that read ALL
+    // prose; a test pinned to AGENTS.md or docs/PHYSICS.md is found by its pin, its own key first (a top-level file
+    // has no directory for walkPins), then each parent directory.
+    const index = opts.pinIndex || pinIndex();
+    const pinned = new Set();
+    const universe = [...allFiles, ...pool], texts = new Map();
+    for (const f of changed) {
+      const norm = String(f).replace(/\\/g, "/");
+      for (const t of index.get(norm) || []) pinned.add(t);
+      walkPins(norm, index, (t) => pinned.add(t));
+      // PATH_PIN_RE needs a character after AGENTS.md / README.md and knows no assets/ root, so a test reading such a
+      // file is in no index key: find it by the quoted literal too.
+      for (const t of quotedReaders(norm, universe, opts.root || ROOT, texts)) pinned.add(t);
+    }
+    const files = docsTests.length ? [...allFiles, ...pool].filter((f) => DOCS_FAST_TESTS.has(f) || pinned.has(f)) : allFiles;
     return { files, reason: "docs-only", shards: shardsCoveringFiles(files, allFiles), changed: changed.length };
   }
 

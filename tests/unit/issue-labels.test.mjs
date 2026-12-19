@@ -90,6 +90,33 @@ test("write: refuses hold and config-ok either way, priority and ratchet-raise a
   assert.equal(writePlan({ remove: ["priority", "ratchet-raise"], issues: ["5"] }).error, undefined, "removing an orchestrator label is not a hook refusal");
 });
 
+test("write: refuses removing Bryce's brakes and adding the orchestrator-only pauses; worker labels still write", () => {
+  // tools-ci-02 F1: these writes go through curl, so bash-guard never sees them; the tool must refuse them itself.
+  const brake = (l) => `refused: '${l}' is removed only by Bryce's own click or its workflow (a token write reads as his act; github_rules.py BRAKE_LABELS parity).`;
+  const pause = (l) => `refused: '${l}' is Bryce's pause; only he or the orchestrator adds it (github_rules.py ORCH_ONLY_LABELS parity).`;
+  for (const [what, plan, error] of [
+    ["remove deploy:red", { remove: ["deploy:red"] }, brake("deploy:red")],
+    ["remove dispatch:merge-pause", { remove: ["Dispatch:Merge-Pause"] }, brake("dispatch:merge-pause")],
+    ["add dispatch:merge-pause", { add: ["dispatch:merge-pause"] }, pause("dispatch:merge-pause")],
+    ["add dispatch:ci-pause", { add: ["bug", "dispatch:ci-pause"] }, pause("dispatch:ci-pause")],
+  ]) {
+    const r = writePlan({ ...plan, issues: ["5"] });
+    assert.equal(r.error, error, what);
+    assert.equal(r.calls, undefined, `${what}: no call planned`);
+  }
+  const seen = [];
+  assert.equal(main(["--remove", "deploy:red", "--issues", "5"], { api: (p) => (seen.push(p), { json: [] }), log: () => {} }), 1);
+  assert.deepEqual(seen, [], "refused before any call");
+  for (const [what, plan] of [
+    ["worker labels", { add: ["claimed", "lane:claude", "needs-owner", "needs-decision", "land"] }],
+    ["unclaim", { remove: ["claimed", "lane:claude", "needs-decision"] }],
+  ]) {
+    const r = writePlan({ ...plan, issues: ["5"] });
+    assert.equal(r.error, undefined, what);
+    assert.ok(r.calls.length > 0, what);
+  }
+});
+
 test("write: stops at the first failure and names what it did not do; --dry-run calls nothing", () => {
   const seen = [], out = [];
   const api = (p, o = {}) => (seen.push(p), p === "issues/5/labels/ready" ? { error: "HTTP 404", message: "Label does not exist" } : { json: [] });

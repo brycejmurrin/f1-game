@@ -22,23 +22,25 @@ family table (every family, its owner, every other file that defines it), the
 "Defined in more than one file" list (every shared class, with its exact file
 set) and the dead-class list, so none of them can drift without a red test. The
 total class count is the `cssClasses` ratchet in `tests/data/ratchets.json`
-(`node tools/check/tree-counts.mjs --offenders`), not a number here.
+(`node tools/check/tree-counts.mjs`), not a number here.
 
 ---
 
 ## Stylesheet source families
 
-Three logical stylesheets are split into contiguous physical files. Their order
-and loading mode are asserted by `tests/unit/css-layers.test.mjs`; the source
-map is `CSS_SOURCES` in `tools/lib/css-source.mjs`. Historical reuse notes below
-use `components`, `menus`, and `overlays` for these logical families. The
-ownership table lists the physical files that contain the rules now.
+`CSS_SOURCES` in `tools/lib/css-source.mjs` groups the physical files into six contiguous
+families of one loading mode each (`tests/unit/css-layers.test.mjs`). `readCssSource` also
+aliases `components` + `dialogs` and `menus` + `select` for older source audits. The ownership
+table lists the physical files that contain the rules now.
 
-| logical family | physical files, in cascade order |
-|---|---|
-| components | `components.css` → `dialogs.css` → `settings.css` → `settings-controls.css` → `dialog-platform.css` |
-| menus | `title.css` → `menus.css` → `select.css` → `race-setup.css` |
-| overlays | `touch-controls.css` → `overlays.css` → `loading.css` |
+| family | physical files, in cascade order | loading |
+|---|---|---|
+| components | `components.css` | blocking |
+| dialogs | `dialogs.css` → `settings.css` → `settings-controls.css` → `dialog-platform.css` | deferred |
+| hud | `hud.css` → `hud-formats.css` | deferred |
+| menus | `title.css` → `menus.css` | blocking |
+| select | `select.css` → `race-setup.css` | deferred |
+| overlays | `touch-controls.css` → `overlays.css` → `loading.css` | deferred |
 
 ## Shared layout primitives
 
@@ -63,13 +65,13 @@ button that cycled on tap with the value word painted gold / red / green / cyan
 with no ring where only the chosen word was coloured (MUSIC, SOUND). The ringed
 chip itself lit two ways — a red side bar plus halo (`--plate-on-glow`) in nine
 files, switched off again inside Settings. Now there are two controls, chosen
-by what the screen is FOR, and both are checkable:
+by what the screen is FOR:
 
 | what | rule | where it is held |
 |---|---|---|
 | **a preference on a settings sheet, or a property of the race about to start** (Settings pages, RACE SETTINGS, the Spotify panel, the injected RENDERER / GRAPHICS / METRICS rows, and SEASON SETUP's six weekend-rule rows: QUALIFYING, SPRINT RACE, RACE DISTANCE, POINTS, FASTEST LAP POINT, DROPPED SCORES, in that order) | the **setting row**: `LABEL  ‹ VALUE ›` — `.set-row` holding a `.tune-label`, then a `div` with `button[data-step=-1]`, a native `<select>`, `button[data-step=1]`. One line at every UI SIZE; the ‹ select › cluster drops to its own line, right-aligned, only when the label cannot share it. The value NEVER opens a dropdown (Bryce, 2026-11-24): a tap, click, Space or Enter cycles it to the next option, wrapping (`noPicker`; the select stays the model and a real combo box for a screen reader); the chevrons step for a finger or a mouse and are pointer-only (out of the focus order, `aria-hidden`) — on a keyboard or a pad the select itself answers Left/Right and Up/Down move to the next row; a disabled option (CUSTOM, SPOTIFY unconnected) is shown but skipped. Booleans are the same row, ‹ ON \| OFF › | `js/ui/setting-row.js` (`wire` / `paint` / `disable` / `optionDisabled` / `build` / `noPicker`); most rows are static DOM in `index.html`; SEASON SETUP builds its six with `SettingRow.build` in `js/career/season-ui.js`. The options come from the owning module's own value list; CSS in `css/settings-controls.css` |
 | **a pick that is the screen's content** (garage tabs and parts, team and track lists, data-hub pills, steering PRESETS, the circuit filter, SEASON SETUP presets, its calendar move/remove controls, and the CALENDAR / WEEKEND RULES switch) and **multi-select toggles** (engine layers) | chips — `.opt-btn` / `.sel-chip` / `.cs-tab` / `.dh-*` etc., one `.active` (or several for toggles), wrapping through `.balanced-row` | their owning files |
-| the chosen chip look | `background: var(--plate-on); border-color: var(--red)` and nothing else — no glow, no side bar, no coloured word inside the control | `css/tokens.css` "THE ONE SELECTED LOOK"; every `.active` chip / tab / pill rule uses exactly those two declarations |
+| the chosen chip look | `background: var(--plate-on); border-color: var(--red)` and nothing else — no glow, no side bar, no coloured word inside the control | `css/tokens.css` "THE ONE SELECTED LOOK" — the target, not test-enforced: some `.active` rules still add a text colour or a bar (`.cs-opt.active` in `css/carsetup.css`) |
 | a full-card tile | the STRONG tier: `--plate-on-strong` + `--lift-sel` (team tile, career flavour / seat / slot) | `css/tokens.css` |
 | a small square control (a row's ‹ ›, the NOW PLAYING ⏮ ⏸ ⏭ transport on the MUSIC page and in the pause menu) | one shape: a `--chip-h` plate square, `--r-sm` corners; play/pause is the same square, filled | `css/settings-controls.css` `.set-row > div > button`, `css/tuner.css` `.as-tbtn` |
 | a status word | gold ON / red OFF via `[data-fold]` — on READOUTS only: the closed fold summaries (`MUSIC · ON · ALL`) and the title-screen sound button. `AriaState.paintOnOff` skips `.opt-btn` | `css/settings-controls.css`, `js/ui/aria-state.js` |
