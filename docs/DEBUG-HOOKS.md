@@ -35,6 +35,14 @@ against hooks. Read `__apex.logs({ns})` rather than scraping
 console text: a scraped message ties the spec to its exact wording and misses
 anything below the print threshold.
 
+### UI screenshots: use the archive before shooting
+Every screen of the live game is already captured after each UI-changing deploy (default + Bryce's settings x portrait / landscape / desktop, plus the race HUD mock). Before you boot the game to take a screenshot, fetch it:
+- Manifest: https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json — `screens[]` / `hud[]` -> `cells["<profile>/<form>"].url` (WebP, full res), `thumb_url`, `width`, `height`. Profiles default|bryce; forms portrait|landscape|desktop. Bryce plays on bryce/landscape.
+- One screen: https://brycejmurrin.github.io/f1-game-ui-archive/latest/screens/<screen-id>.json (ids are the gallery ids in tools/ui/menu-screens.mjs).
+- Usage and fields: https://brycejmurrin.github.io/f1-game-ui-archive/latest/AGENTS.md
+  curl -s https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json | jq -r '.screens[] | select(.id=="settings") | .cells["bryce/landscape"].url'
+Freshness: the images show f1-game at `sha.full`. If your change is newer and touches UI (not deployed or not captured yet), or the screen or cell is missing (`not_captured`, `skipped`, or not listed), shoot it yourself or ask for a candidate capture in f1-game-ui-archive.
+
 <!-- GENERATED: hooks-table -->
 ## Hook index
 
