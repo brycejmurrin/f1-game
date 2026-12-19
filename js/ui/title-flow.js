@@ -210,9 +210,9 @@ function refreshCareerButton() {
 // FIRST LAP (#13579): a first visit's START DRIVING choice. Lazy and fetched only while the exported `onboarded`
 // mask lacks its bit (Onboard.FIRST_LAP), so a returning player never loads it; FirstLap.create decides the rest.
 // A harness-driven page (navigator.webdriver) keeps the normal title, as LoadingCard.isAutomation skips the flyby:
-// browser specs boot a fresh store and drive #menu-buttons. A spec opts in with ?firstLap=1.
+// browser specs boot a fresh store and drive #menu-buttons (FirstLap's own logic is VM-tested: onboard.test.mjs).
 const firstLapBit = Onboard.FIRST_LAP;
-const firstLapHarness = globalThis.navigator?.webdriver === true && !/[?&]firstLap=1\b/.test(bootLink?.search || "");
+const firstLapHarness = globalThis.navigator?.webdriver === true;
 if (!firstLapHarness && G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
   ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
     .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink }); else if (ok) Log.info("ui", "first-lap: title not live"); })
