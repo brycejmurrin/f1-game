@@ -3735,6 +3735,7 @@
         "tests/unit/touch-drag-anchor.test.mjs",
         "tests/unit/touch-drag-speed.test.mjs",
         "tests/unit/visual-shift-cues.test.mjs",
+        "tests/unit/xr-hud.test.mjs",
         "tests/unit/xr-opts.test.mjs",
         "tests/unit/xr-phase0.test.mjs",
         "tests/unit/xr-plan.test.mjs"
