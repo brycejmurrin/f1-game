@@ -867,7 +867,13 @@ export function measureKey({ env = process.env, root = ROOT, dir = MEASURE_CACHE
     const real = env.GIT_INDEX_FILE ? path.resolve(root, env.GIT_INDEX_FILE) : path.resolve(root, run(["rev-parse", "--git-path", "index"]));
     fs.mkdirSync(dir, { recursive: true });
     tmp = path.join(dir, `.index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    if (fs.existsSync(real)) fs.copyFileSync(real, tmp);   // the real index's stat cache: add -A re-hashes only changed files
+    if (fs.existsSync(real)) {
+      fs.copyFileSync(real, tmp);   // the real index's stat cache: add -A re-hashes only changed files
+      // ...and its mtime: git judges an entry "racy" (re-hashes it) when the file is not older than the INDEX FILE.
+      // A fresh copy's mtime is now, so a same-size edit in the index's second kept its stale blob (CI run 50475847716).
+      const st = fs.statSync(real);
+      fs.utimesSync(tmp, st.atime, st.mtime);
+    }
     const tenv = { ...env, GIT_INDEX_FILE: tmp };
     run(["add", "-A", "--", "."], tenv);
     const tree = run(["write-tree"], tenv);

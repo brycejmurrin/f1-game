@@ -835,6 +835,28 @@ test("#13688: measureKey keys the working tree — an unchanged tree hits; a sta
   put("artifacts/log.txt", "noise\n"); assert.equal(key(), [...seen].pop(), "an ignored log outside the scanned roots never misses");
 });
 
+test("#13688: measureKey re-hashes a racy entry — a same-size edit that keeps the indexed mtime still misses", (t) => {
+  const dir = mkTmpDir("apex-mkey-racy-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = initRepo(dir, { branch: "main" });
+  // A coarse-stat box (whole-second mtime, no ctime): what made the CI runner differ from a local one.
+  git("config", "core.checkStat", "minimal");
+  git("config", "core.trustctime", "false");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "/artifacts/\n");
+  fs.mkdirSync(path.join(dir, "js"));
+  const file = path.join(dir, "js/a.js");
+  fs.writeFileSync(file, "var A = 1;\n");
+  commitAll(dir, "base");
+  // The racy case git guards: the index was written no later than the file it stats (same second, or a clock step).
+  const st = fs.statSync(file);
+  fs.utimesSync(path.join(dir, ".git/index"), st.atime, new Date(st.mtimeMs - 5000));
+  const key = () => measureKey({ env: { ...cleanEnv(), GITHUB_ACTIONS: "", CI: "" }, root: dir, dir: path.join(dir, "artifacts/m") });
+  const k0 = key();
+  fs.writeFileSync(file, "var A = 2;\n");   // same size ...
+  fs.utimesSync(file, st.atime, st.mtime);   // ... same mtime: only the bytes say it changed
+  assert.notEqual(key(), k0, "the edit misses the key although its stat matches the index entry");
+});
+
 test("#13688: measure() serves a metric from the tree-keyed cache, applies the CALLER's ceilings, and { cache: false } measures live", async (t) => {
   const cacheDir = mkTmpDir("apex-mcache-");
   t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
