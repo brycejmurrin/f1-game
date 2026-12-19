@@ -103,7 +103,11 @@ test("each ladder rung keeps populated history, tally, results, parts and dev", 
 // tests: `if (c.splitGrant && c.v === 3) c.history = []`) passed them all. Run the REAL migrateCareer from every start.
 test("the real ladder keeps populated player data from every start version", () => {
   const SM = load();
-  const starts = { ...RUNG_INPUTS, v2: () => populatedCareerBody({ v: 2, briefStake: null, sponsorPicks: {} }) };
+  const starts = {
+    ...RUNG_INPUTS,
+    v2: () => populatedCareerBody({ v: 2, briefStake: null, sponsorPicks: {} }),
+    v4: () => populatedCareerBody({ v: 4, splitGrant: true, talks: null }),
+  };
   assert.ok(Object.keys(starts).length >= SM.CAREER_V, "one populated save per start version below CAREER_V");
   for (const [name, mk] of Object.entries(starts)) {
     const start = mk();
