@@ -53,6 +53,7 @@ import fs from "node:fs";
 import cp from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DATA = path.join(ROOT, "tests/data/ratchets.json");
@@ -845,6 +846,67 @@ export async function foldIfDue(min = 1) {
   return fold();
 }
 
+// MEASURE CACHE (#13688). The commit hook's `--auto-raise` and the guards' ratchets.test.mjs measured the
+// same tree twice per commit (17-42 s each), and autoRaise measures twice in one process. A metric's value is
+// a function of the working tree alone (ceilings come from `data`, applied per call), so values are kept in
+// artifacts/ratchets-measure/<key>.json, keyed by measureKey(): the `git write-tree` of a TEMP index after
+// `git add -A` (every tracked and untracked, non-ignored file: a staged or unstaged edit, ratchets.json, a
+// ratchets.d fragment and tools/check/*.mjs all change it), plus the content of the ignored .js/.mjs/.cjs/
+// .css/.html files the metrics' fs walks can read (the BUILT_PATHS), plus pinIndexOnly(env). A metric not
+// yet in the file is measured live and added. APEX_RATCHETS_NO_CACHE=1 or `{ cache: false }` measures live.
+export const MEASURE_CACHE_DIR = path.join(ROOT, "artifacts/ratchets-measure");
+const MEASURE_CACHE_V = 1;
+const MEASURE_CACHE_KEEP = 8;
+const valueKey = (file, metric) => `${file}\u0000${metric}`;
+
+/** The content key of the working tree as measure() sees it, or null when git cannot give one. */
+export function measureKey({ env = process.env, root = ROOT, dir = MEASURE_CACHE_DIR } = {}) {
+  const run = (args, e = env) => cp.execFileSync("git", args, { cwd: root, env: e, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }).trim();
+  let tmp = null;
+  try {
+    const real = env.GIT_INDEX_FILE ? path.resolve(root, env.GIT_INDEX_FILE) : path.resolve(root, run(["rev-parse", "--git-path", "index"]));
+    fs.mkdirSync(dir, { recursive: true });
+    tmp = path.join(dir, `.index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    if (fs.existsSync(real)) {
+      fs.copyFileSync(real, tmp);   // the real index's stat cache: add -A re-hashes only changed files
+      // ...and its mtime: git judges an entry "racy" (re-hashes it) when the file is not older than the INDEX FILE.
+      // A fresh copy's mtime is now, so a same-size edit in the index's second kept its stale blob (CI run 50475847716).
+      const st = fs.statSync(real);
+      fs.utimesSync(tmp, st.atime, st.mtime);
+    }
+    const tenv = { ...env, GIT_INDEX_FILE: tmp };
+    run(["add", "-A", "--", "."], tenv);
+    const tree = run(["write-tree"], tenv);
+    const ignored = run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", "js", "css", "tests", "index.html"])
+      .split("\0").filter((f) => /\.(m?js|cjs|css|html)$/.test(f)).sort();
+    const hash = createHash("sha256").update(`v${MEASURE_CACHE_V}\n${tree}\nindexOnly=${pinIndexOnly(env)}\n`);
+    for (const f of ignored) { try { hash.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))); } catch { hash.update(`${f}\0gone`); } }
+    return hash.digest("hex").slice(0, 40);
+  } catch { return null; }
+  finally { if (tmp) for (const f of [tmp, `${tmp}.lock`]) fs.rmSync(f, { force: true }); }
+}
+
+function readMeasureCache(key, dir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, `${key}.json`), "utf8"));
+    return j && j.v === MEASURE_CACHE_V && j.key === key && j.values && typeof j.values === "object" ? new Map(Object.entries(j.values)) : new Map();
+  } catch { return new Map(); }
+}
+
+function writeMeasureCache(key, values, dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${key}.json`);
+    const tmp = `${file}.${process.pid}.tmp`;   // write-then-rename: a parallel reader never sees half a file
+    fs.writeFileSync(tmp, `${JSON.stringify({ v: MEASURE_CACHE_V, key, values: Object.fromEntries(values) })}\n`);
+    fs.renameSync(tmp, file);
+    const old = fs.readdirSync(dir).filter((f) => /^[0-9a-f]{40}\.json$/.test(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t).slice(MEASURE_CACHE_KEEP);
+    for (const { f } of old) fs.rmSync(path.join(dir, f), { force: true });
+  } catch { /* a cache that cannot be written only costs the next run its time */ }
+}
+
+
 /* ---- the measure session (#13689) ----
  * One measure() reads ~9.7 k distinct files ~71 k times across its metric modules (most not in this file), counts
  * each pin metric twice (measure, then relativize's pinVerdict) and walks the boot wall twice. Inside
@@ -874,19 +936,28 @@ async function sessionWall() {
   return (session.wall ??= wallNow());
 }
 
-export async function measure(data = load()) {
-  return withMeasureCache(() => measureRows(data));
+export async function measure(data = load(), opts = {}) {
+  return withMeasureCache(() => measureRows(data, opts));
 }
-async function measureRows(data) {
+async function measureRows(data, { cache = process.env.APEX_RATCHETS_NO_CACHE !== "1", env = process.env, cacheDir = MEASURE_CACHE_DIR } = {}) {
+  const key = cache ? measureKey({ env, dir: cacheDir }) : null;
+  const values = key ? readMeasureCache(key, cacheDir) : new Map();
+  let added = 0;
+  const cached = async (k, live) => {
+    if (values.has(k)) return values.get(k);
+    const v = await live();
+    if (typeof v === "number" && Number.isFinite(v)) { values.set(k, v); added++; }
+    return v;
+  };
   const rows = [];
   for (const [file, metrics] of Object.entries(data.files)) {
     const abs = path.join(ROOT, file);
     if (!fs.existsSync(abs)) { rows.push({ file, metric: "exists", value: 0, ceiling: 1, over: 1, slack: 0, missing: true }); continue; }
-    const text = fs.readFileSync(abs, "utf8");
+    let text = null;
     for (const [metric, raw] of Object.entries(metrics)) {
       const fn = Object.hasOwn(METRICS, metric) ? METRICS[metric] : null;
       if (!fn) throw new Error(`${file}: unknown metric "${metric}" (known: ${Object.keys(METRICS).join(", ")})`);
-      const value = await fn(file, text);
+      const value = await cached(valueKey(file, metric), () => fn(file, text ??= fs.readFileSync(abs, "utf8")));
       const { ceiling, slackMax, slackRule } = entry(raw, `${file} ${metric}`);
       rows.push({ file, metric, value, ceiling, over: Math.max(0, value - ceiling), slack: ceiling - value, slackMax, slackRule });
     }
@@ -894,10 +965,11 @@ async function measureRows(data) {
   for (const [metric, raw] of Object.entries(data.tree || {})) {
     const fn = Object.hasOwn(TREE_METRICS, metric) ? TREE_METRICS[metric] : null;
     if (!fn) throw new Error(`tree: unknown metric "${metric}" (known: ${Object.keys(TREE_METRICS).join(", ")})`);
-    const value = await fn();
+    const value = await cached(valueKey("(tree)", metric), fn);
     const { ceiling, slackMax, slackRule, absorb } = entry(raw, `tree ${metric}`);
     rows.push({ file: "(tree)", metric, value, ceiling, over: Math.max(0, value - ceiling), slack: ceiling - value, slackMax, slackRule, tree: true, ...(absorb ? { absorb } : {}) });
   }
+  if (key && added) writeMeasureCache(key, values, cacheDir);
   return rows;
 }
 
