@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines, compactStopLive, COMPACT_STOP_MARK, COMPACT_STOP_HOOKS } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -30,6 +30,8 @@ const SPEC = {
   stopAt: "start+150k", model: "inherited", tip: { state: "paused", sha: "c1e4f9590000", note: "commit locally; open the PR after my tip-green: message" },
 };
 
+/** The worker STOP AT render writes on this tree: the compaction form once the #13441 hooks read it, else start+100k. */
+const WORKER_STOP = () => fitStopAt({ role: "worker", stopAt: "start+150k" }).stopAt;
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
 
 // #7432 U3: a hunt or review brief opens with a count-shaped step (caller counts first); a worker brief does not.
@@ -54,7 +56,7 @@ test("render: every required line, the predicted config-ok, the tip state and th
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
-  assert.equal(lineOf(b, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`, "#13310: start+150k (~255k) is fitted to the worker cap");
+  assert.equal(lineOf(b, "STOP AT:"), `STOP AT: ${WORKER_STOP()}`, "#13310: start+150k (~255k) is fitted to the worker cap");
   assert.equal(lineOf(b, "ENV:"), undefined, "create_session metadata is not part of the sent text (#7472)");
   assert.equal(lineOf(b, "  env:"), `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:issue-6400"]`, "the role and its name, never the id");
   assert.equal(splitLaunch(b).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)");
@@ -104,9 +106,9 @@ test("predictSteps: a directory in OWNED is judged by its files (#12576)", () =>
 test("lint: a brief without STOP AT or the tip state is refused, line by line", () => {
   const b = renderBrief(SPEC);
   const strip = (re) => b.split("\n").filter((l) => !re.test(l)).join("\n");
-  assert.deepEqual(lintBrief(strip(/^STOP AT:/)), ["STOP AT: start+<N>k (context-cap.py reads this form)"]);
+  assert.deepEqual(lintBrief(strip(/^STOP AT:/)), ["STOP AT: start+<N>k or compaction <N> (context-cap.py reads these forms)"]);
   assert.deepEqual(lintBrief(strip(/^TIP:/)), ["TIP: green|red|paused (the deploy tip's state at launch)"]);
-  assert.deepEqual(lintBrief(b.replace(/^STOP AT:.*$/m, "STOP AT: when done")), ["STOP AT: start+<N>k (context-cap.py reads this form)"], "the cap must be a number");
+  assert.deepEqual(lintBrief(b.replace(/^STOP AT:.*$/m, "STOP AT: when done")), ["STOP AT: start+<N>k or compaction <N> (context-cap.py reads these forms)"], "the cap must be a number");
   assert.deepEqual(lintBrief(b.replace(/^TIP:.*$/m, "TIP: red")), ["TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)"]);
   assert.deepEqual(lintBrief(b.replace(/^TIP:.*$/m, "TIP: green")), [], "a green tip needs no note");
   assert.equal(lintBrief("ISSUE 5 do the thing").length, 8);
@@ -115,7 +117,7 @@ test("lint: a brief without STOP AT or the tip state is refused, line by line", 
 test("spec problems are named before anything is printed", () => {
   assert.deepEqual(specProblems(SPEC), []);
   const p = specProblems({ ...SPEC, kind: "PR", stopAt: "150", tip: { state: "red" }, owned: [] });
-  assert.deepEqual(p, ["kind must be one of ISSUE | CONTINUE PR | DEPLOY-RED | TASK | SYNC", 'stopAt must read "start+<N>k" (or "<N>k")',
+  assert.deepEqual(p, ["kind must be one of ISSUE | CONTINUE PR | DEPLOY-RED | TASK | SYNC", 'stopAt must read "start+<N>k" (or "<N>k", or "compaction <N>")',
     "tip.note is required when the tip is not green (what to do until it is)", "owned must list the paths the worker may edit (owned: [] only with readOnly: true)"]);
 });
 
@@ -181,7 +183,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
-  assert.equal(lineOf(out, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`);
+  assert.equal(lineOf(out, "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
   [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
   assert.equal(out.split("\n").at(-1), "= brief duplicate — ISSUE 6400: 1 already on it; do not launch");
@@ -191,7 +193,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   files["bad.txt"] = files["brief.txt"].replace(/^STOP AT:.*\n/m, "");
   [rc, out] = run(["lint", "bad.txt"]);
   assert.equal(rc, 1);
-  assert.equal(out.split("\n")[0], "missing: STOP AT: start+<N>k (context-cap.py reads this form)");
+  assert.equal(out.split("\n")[0], "missing: STOP AT: start+<N>k or compaction <N> (context-cap.py reads these forms)");
   assert.equal(run(["dup", "--issue", "6400"])[0], 0);
   assert.equal(run(["dup", "--pr", "x"])[0], 2);
   assert.equal(main(["dup", "--issue", "1"], { log: () => {}, listOpen: () => ({ error: "HTTP 401" }) }), 3);
@@ -1797,7 +1799,7 @@ test("render --grant/--grant-at writes the ASK line; --stop, --stop-at and --rep
   assert.equal(rc, 0, text);
   assert.equal(lineOf(text, "ASK"), `ASK (Bryce's grant, 2026-12-03 12:00Z): "launch workers on everything ready"`);
   assert.equal(lineOf(text, "STOP AND TELL ME:"), "STOP AND TELL ME: a ratchet blocks you: send the numbers");
-  assert.equal(lineOf(text, "STOP AT:"), `STOP AT: ${contextCaps().caps.worker}`, "#13310: --stop-at start+120k (~225k) is fitted under autocompact");
+  assert.equal(lineOf(text, "STOP AT:"), `STOP AT: ${WORKER_STOP()}`, "#13310: --stop-at start+120k (~225k) is fitted under autocompact");
   assert.equal(lineOf(text, "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: blocked, land added (PR open; GitHub merges) (send_message to ${messageTarget("w-i")}; ${NO_PARENT})`, "--account names the launching account (#11418 m2)");
   assert.equal(splitLaunch(text).brief.match(/\bsession_[A-Za-z0-9]{6,}/), null, "the sent text names no literal session: the MESSAGE line needs no hand patch");
   assert.deepEqual(lintBrief(splitLaunch(text).brief, { now: NOW }), [], "render's output is final: it passes lint as is");
@@ -2172,16 +2174,16 @@ test("#13310: per-role caps fit the window; render fits an over-window stopAt, a
   assert.equal(stopAtK("later", 100), null);
   assert.deepEqual(["worker", "shepherd", "sentinel", "sync", "planner"].map((r) => capRole({ role: r === "worker" ? "worker" : r === "shepherd" ? "pr-shepherd" : r === "sentinel" ? "pr-sentinel" : r })), ["worker", "shepherd", "sentinel", "sync", "planner"]);
   assert.equal(capRole({ kind: "SYNC", role: "x" }), "sync");
-  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx).stopAt, ctx.caps.worker);
-  assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx).fitted, false, "a cap that fits stands");
-  assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx).stopAt, "190k");
-  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
+  assert.deepEqual(fitStopAt({ role: "worker", stopAt: "start+150k" }, ctx, false).stopAt, ctx.caps.worker);
+  assert.equal(fitStopAt({ role: "worker", stopAt: "start+80k" }, ctx, false).fitted, false, "a cap that fits stands");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "190k" }, ctx, false).stopAt, "190k");
+  assert.equal(fitStopAt({ role: "worker", stopAt: "250k" }, ctx, false).stopAt, ctx.caps.worker, "an absolute past the ceiling is fitted too");
   assert.equal(fitStopAt({ role: "pr-sentinel", stopAt: SENTINEL_STOP_AT }, ctx).stopAt, SENTINEL_STOP_AT);
   assert.equal(fitStopAt({ role: "worker", stopAt: "start+150k" }, null).stopAt, "start+150k", "no context block: unchanged");
-  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${ctx.caps.worker}`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, stopAt: "start+150k" }), "STOP AT:"), `STOP AT: ${WORKER_STOP()}`);
   const fw = ctx.firstTurnK.worker;
-  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx), `STOP AT: ${ctx.caps.worker} fits (start+150k resolves to ~${fw + 150}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
-  assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\nSTOP AT: ${ctx.caps.worker}\n`, ctx), null);
+  assert.equal(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+150k\n", ctx, false), `STOP AT: ${ctx.caps.worker} fits (start+150k resolves to ~${fw + 150}k, past the worker cap ${ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)`);
+  assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\nSTOP AT: ${ctx.caps.worker}\n`, ctx, false), null);
   assert.equal(stopAtAdvice(`TASK s\nROLE: pr-sentinel\nSTOP AT: ${SENTINEL_STOP_AT}\n`, ctx), null);
 });
 
@@ -2196,6 +2198,50 @@ test("D-#13836: fleet-roles autocompactK is (windowK − reserveK) × autocompac
     if (cap == null || role === "sentinel") continue;
     assert.ok(ctx.autocompactK - ctx.marginK - stopAtK(cap, ctx.firstTurnK[role]) < 5, `${role} cap ${cap} uses the room (within 5k of the ceiling)`);
   }
+});
+
+// #13441 (D-#13441, amends D-087; Bryce 2026-12-18 ~01:35Z picked "Both"): workers compact in place and stop at their
+// 2nd compaction. fleet-roles.json context.compactStop holds the count; render writes the compaction form only while
+// both hooks read it (compactStopLive), else the start+<N>k fallback.
+test("#13441: compactStop roles stop at compaction N once the hooks read it; start+<N>k is the fallback", () => {
+  const ctx = contextCaps();
+  assert.deepEqual(ctx.compactStop, { worker: 2, sync: 2, planner: 2, groomer: 2, retro: 2 });
+  for (const role of Object.keys(ctx.compactStop)) assert.ok(ctx.caps[role], `${role} keeps a start+<N>k fallback`);
+  for (const role of ["shepherd", "sentinel", "orchestrator"]) assert.equal(ctx.compactStop[role], undefined, `${role} is unchanged`);
+  const w = (stopAt, live, role = "worker") => fitStopAt({ role, stopAt }, ctx, live);
+  assert.deepEqual(w("start+85k", true), { stopAt: "compaction 2 (fallback start+85k)", fitted: true, role: "worker", compactStop: 2, fallback: "start+85k", from: "start+85k" });
+  assert.equal(w("compaction 1", true).stopAt, "compaction 1 (fallback start+85k)", "a tighter count stands");
+  assert.equal(w("compaction 5", true).stopAt, "compaction 2 (fallback start+85k)", "a looser count is fitted");
+  assert.equal(w("compaction 2 (fallback start+85k)", true).fitted, false);
+  assert.equal(w("start+85k", true, "groomer").stopAt, "compaction 2 (fallback start+85k)");
+  assert.equal(fitStopAt({ kind: "SYNC", role: "sync worker", stopAt: "start+85k" }, ctx, true).stopAt, "compaction 2 (fallback start+85k)");
+  assert.equal(w("start+85k", false).stopAt, "start+85k", "hooks not live: the fallback");
+  assert.equal(w("compaction 2", false).stopAt, "start+85k", "a compaction spec without the hooks falls back to the cap");
+  assert.equal(w("start+85k", true, "pr-shepherd").stopAt, "start+85k", "the shepherd keeps its cap");
+  assert.equal(w("140k", true, "pr-sentinel").stopAt, "140k", "the sentinel keeps its own");
+  // the brief line is one context-cap.py and lint read
+  const line = "STOP AT: compaction 2 (fallback start+85k)";
+  assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^STOP AT:.*$/m, line)), [], "lint accepts the compaction form");
+  assert.equal(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, true), null);
+  assert.match(stopAtAdvice("ISSUE 1\nROLE: worker\nSTOP AT: start+85k\n", ctx, true), /^STOP AT: compaction 2 \(fallback start\+85k\) fits \(a worker compacts in place/);
+  assert.match(stopAtAdvice(`ISSUE 1\nROLE: worker\n${line}\n`, ctx, false), /^STOP AT: start\+85k fits \(compaction 2 needs the compact-stop hooks live/);
+  // spec shape: the compaction form is a valid stopAt; a sentinel may not carry it (it rotates at an absolute cap)
+  assert.ok(!specProblems({ ...SPEC, stopAt: "compaction 2" }).some((p) => /stopAt/.test(p)));
+  assert.ok(specProblems({ ...SPEC, stopAt: "compaction 0" }).some((p) => /stopAt must read/.test(p)));
+  assert.match(sentinelStopProblem({ role: "pr-sentinel", stopAt: "compaction 2" }) || "", /must be absolute/);
+  assert.equal(sentinelStopProblem({ role: "pr-sentinel", stopAt: "140k" }), null);
+  // compactStopLive: both hooks must carry the mark
+  fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "compact-live-test-"));
+  try {
+    for (const f of COMPACT_STOP_HOOKS) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), "old hook"); }
+    assert.equal(compactStopLive(dir), false);
+    fs.writeFileSync(path.join(dir, COMPACT_STOP_HOOKS[0]), `// ${COMPACT_STOP_MARK} <N>`);
+    assert.equal(compactStopLive(dir), false, "one hook alone is not live");
+    fs.writeFileSync(path.join(dir, COMPACT_STOP_HOOKS[1]), `# ${COMPACT_STOP_MARK} <N>`);
+    assert.equal(compactStopLive(dir), true);
+    assert.equal(compactStopLive(path.join(dir, "nope")), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // R10 C4/C5 (#13426): a groomer's scope is the drift list, a retro's STOP AT never exceeds its cap.

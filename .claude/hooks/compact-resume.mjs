@@ -8,7 +8,9 @@
  *
  *   orchestrator (APEX_ROLE=orchestrator) or PR sentinel (launch brief opens `TASK pr-sentinel`): runs `node tools/ci/orch-restore.mjs --no-board` and prints the newest ```orchestrator block
  *   summary from scratch/orch/state.json (session, rotation and hand-off links, routines, needs).
- *   any other session: the branch, its open PR, the Plan's `**now:**` line and the ```handoff block.
+ *   any other session: the branch, its open PR, the Plan's `**now:**` line and the ```handoff block. A worker whose
+ *   brief reads `STOP AT: compaction <N>` (D-#13441, #13441; tools/ci/brief.mjs COMPACT_STOP_MARK) has its compactions
+ *   counted in scratch/compact-stop/<session> and gets the STOP line from the Nth on.
  *   a subagent (payload agent_id or a subagents/ transcript; it inherits APEX_ROLE): SUBAGENT_LINE only (#13314).
  *
  * Advisory: never blocks, a failure becomes one line, always exits 0.
@@ -16,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { firstUserText, gitHead, isSubagent, openPr, readHead, roleOf, run, ghBin } from "./session-ctx.mjs";
+import { firstUserText, gitHead, isSubagent, openPr, readHead, roleOf, run, ghBin, sessionId } from "./session-ctx.mjs";
 
 const TOOL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 /** The whole message inside a subagent (session-ctx isSubagent): one line, no role, no rotation, no hand-off. */
@@ -36,8 +38,34 @@ export function orchLines(state, restoreLine) {
   return out;
 }
 
+/** The N of a brief's first `STOP AT: compaction <N>` (D-#13441, #13441), else null. Pure. */
+export function compactStopOf(brief) {
+  const m = /^STOP AT:\s*(?:compaction\s+(\d+)|(?:start\s*\+\s*)?\d+\s*k)/im.exec(String(brief || ""));
+  return m && m[1] && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+
+/** Count one more compaction for `session` under `<proj>/scratch/compact-stop/`; returns the new count (1 on the first). */
+export function bumpCompactions(proj, session) {
+  const dir = path.join(proj, "scratch", "compact-stop");
+  const file = path.join(dir, String(session || "unknown").replace(/[^\w.-]/g, "_"));
+  let n = 0;
+  try { n = Number.parseInt(fs.readFileSync(file, "utf8"), 10) || 0; } catch { /* first compaction */ }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, `${n + 1}\n`);
+  return n + 1;
+}
+
+/** The STOP line at or past the brief's compaction N (null before it). Pure. */
+export function stopLine(count, of, pr = null) {
+  if (!of || !count || count < of) return null;
+  const n = pr?.number ? `#${pr.number}` : "<your PR>";
+  return `STOP AT: compaction ${count} of ${of} (D-#13441): stop now, start no new unit. Push what is verified, refresh the PR body ` +
+    `(node tools/ci/gh-body.mjs --pr ${pr?.number || "<n>"} --set "next: <step>"), add needs-owner to ${n} unless only ship is left, ` +
+    "message the orchestrator (node tools/ci/brief.mjs send orchestrator \"CAP " + n + " compaction " + count + "\"), end the turn (skill steward §Lane 5).";
+}
+
 /** The whole message. Pure. */
-export function render({ role, orch = null, branch = "", pr = null, note = "" }) {
+export function render({ role, orch = null, branch = "", pr = null, note = "", stop = null }) {
   const head = `[compact-resume] context was compacted in place; resume from GitHub state, not the summary (role: ${role}).`;
   if (role !== "worker") {
     return [head, ...(orch || []),
@@ -53,6 +81,7 @@ export function render({ role, orch = null, branch = "", pr = null, note = "" })
     lines.push(`next: node tools/ci/session-status.mjs --summary --pr ${pr.number}`);
   }
   if (note) lines.push(note);
+  if (stop) lines.push(stop);
   return lines.join("\n");
 }
 
@@ -63,7 +92,8 @@ function main(env = process.env) {
   // ROTATE) and never the hand-off orders, which belong to its parent session (#13314).
   if (isSubagent(payload)) return SUBAGENT_LINE;
   const proj = env.CLAUDE_PROJECT_DIR || process.cwd();
-  const role = roleOf(env, firstUserText(readHead(payload.transcript_path || "")));
+  const brief = firstUserText(readHead(payload.transcript_path || ""));
+  const role = roleOf(env, brief);
   if (role !== "worker") {
     const dir = path.join(proj, "scratch", "orch");
     let restoreLine = "";
@@ -83,7 +113,13 @@ function main(env = process.env) {
   const { branch } = gitHead(proj);
   const pr = openPr(branch, { cwd: proj, env });
   const note = branch && !pr && !ghBin(env) ? "gh: skipped under the test runner" : "";
-  return render({ role, branch, pr, note });
+  const of = compactStopOf(brief);
+  let stop = null;
+  if (of) {
+    const count = bumpCompactions(proj, sessionId(env, payload));
+    stop = stopLine(count, of, pr) || `compaction ${count} of ${of}: carry on; push and refresh next: before the next one.`;
+  }
+  return render({ role, branch, pr, note, stop });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

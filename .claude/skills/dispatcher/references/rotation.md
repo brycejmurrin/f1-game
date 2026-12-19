@@ -33,8 +33,13 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   prints a `ROOM:` line under STOP AT (the fitted cap less the launch: `firstTurnK` + each loaded SKILL.md at
   `charsPerToken`, fleet-roles.json `context.launchSkills`) and sizes rows against that room; `brief.mjs fit` prints
   every role's launch and room.
-- **Worker** (and sync, planner, groomer, retro): the fleet-roles cap (`start+85k` on the 300k pin) and $10 soft cost. A role that needs another
-  budget says so in its own brief, inside the cap.
+- **Worker** (and sync, planner, groomer, retro): compact in place, stop at the **2nd compaction** (D-#13441, #13441;
+  amends D-087): `STOP AT: compaction 2 (fallback <cap>)` (the fleet-roles cap, `start+85k` on the 300k pin), from `context.compactStop`, and $10 soft cost.
+  Before each compaction the worker has pushed and refreshed `next:`; `compact-resume.mjs` re-injects the branch, PR,
+  `**now:**` line and Hand-off, counts the session's compactions (a file under `scratch/`) and at the 2nd prints the
+  STOP line: push, refresh `next:`, `needs-owner`, message the orchestrator. `context-cap.py` lets the form through.
+  Until both hooks read it (the GUARD-PATCH, D-084), `brief.mjs render` writes the cap fallback. A role that
+  needs another budget says so in its own brief, inside the cap.
 - **PR sentinel:** rotate at an absolute `STOP AT` one margin under the ceiling (`SENTINEL_STOP_AT`, read from
   fleet-roles.json `caps.sentinel`: 170k on the 300k pin, D-#13836; was 140k, which sentinels 1 and 2 hit during
   start-up; R10 C2 #13426: it no longer compacts in place at 270k, D-068's cost grew with context, not events; a relative cap is refused, #12757) on `model: sonnet`
