@@ -193,13 +193,40 @@ export function foreignGreenCheck({ owner, state, labels = [], draft, checkRuns 
   return { ok: true, host };
 }
 
+/** A `Claude-Session:` commit trailer: the session id it names (group 1); global, so matchAll only. */
+const SESSION_TRAILER_RE = /^Claude-Session:[ \t]*\S*?\b(session_\w+)[ \t]*$/gim;
+
+/** #13797 part 2: whether every commit a compare (`GET compare/<adopted>...<head>`, its json) lists after the adopted
+ *  head is the adopter's own push: the adopted head is an ancestor (`status` "ahead", nothing behind), the list is whole
+ *  (`ahead_by` rows) and each commit carries at least one `Claude-Session:` trailer, all naming `owner`'s session.
+ *  Only a cloud: adopter can prove it (no other host writes the trailer). → { ok: true, count } or { error }. Pure. */
+export function ownPushOnly(compare, owner) {
+  const key = leaseOwnerKey(owner);
+  if (!/^cloud:session_\w+$/i.test(key)) return { error: `the adopter ${key || "-"} is not a cloud: session, so no Claude-Session trailer can prove its push` };
+  const rows = Array.isArray(compare?.commits) ? compare.commits : null;
+  if (compare?.status !== "ahead" || compare?.behind_by) return { error: `the adopted head is not an ancestor of the new head (compare ${compare?.status ?? "unread"})` };
+  if (!rows?.length || rows.length !== compare.ahead_by) return { error: `the compare lists ${rows?.length ?? 0} of ${compare?.ahead_by ?? "?"} new commits` };
+  const foreign = rows.filter((c) => {
+    const ids = [...String(c?.commit?.message ?? "").matchAll(SESSION_TRAILER_RE)].map((m) => leaseOwnerKey(m[1]));
+    return !ids.length || ids.some((id) => id !== key);
+  });
+  if (foreign.length) return { error: `${foreign.length} of ${rows.length} new commit(s) lack ${key}'s Claude-Session trailer (${foreign.map((c) => String(c?.sha || "?").slice(0, 7)).join(", ")}): another writer pushed` };
+  return { ok: true, count: rows.length };
+}
+
 /** The stand-down test before a flip under the grant: the body's adoption marker pins the head the adopter judged; a
- *  head that moved since (the owner pushed) stands the adopter down. → { ok: true, sha } or { error }. Pure. */
-export function standDown(body, headSha) {
+ *  head that moved since (the owner pushed) stands the adopter down. `compare` (#13797), the compare json from the
+ *  marked head to `headSha`, keeps a head the adopter itself pushed adopted (ownPushOnly, the lease owner's trailer
+ *  on every new commit); a foreign commit still stands it down. → { ok: true, sha, ownPush? } or { error }. Pure. */
+export function standDown(body, headSha, { compare = null } = {}) {
   const m = ADOPTION_MARKER_RE.exec(String(body || ""));
   if (!m) return { error: "no adoption marker in the body: adopt first (gh-body.mjs --adopt)" };
   const head = String(headSha || "");
   if (!/^[a-f0-9]{7,40}$/.test(head)) return { error: `no head sha (${JSON.stringify(headSha)})` };
-  if (head !== m[1]) return { error: `stand down: the head moved since the adopt (${m[1].slice(0, 7)} → ${head.slice(0, 7)}); the owner pushed, flip nothing` };
-  return { ok: true, sha: head };
+  if (head === m[1]) return { ok: true, sha: head };
+  const moved = `stand down: the head moved since the adopt (${m[1].slice(0, 7)} → ${head.slice(0, 7)})`;
+  if (!compare) return { error: `${moved}; the owner pushed, flip nothing` };
+  const own = ownPushOnly(compare, handoffLease(body).owner);
+  if (own.error) return { error: `${moved}: ${own.error}; flip nothing` };
+  return { ok: true, sha: head, ownPush: own.count };
 }

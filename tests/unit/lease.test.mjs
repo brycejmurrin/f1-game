@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
+import { handoffLease, leaseOwnerKey, leaseState, leaseWord, ownerEvents, adoptedUnleased, ownerLiveness, LEASE_STATES, OWNER_LEASE_QUIET_MIN, foreignGreenCheck, standDown, ownPushOnly, ADOPTION_MARKER_RE, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
 import { evaluate, brief, leaseLabel } from "../../tools/ci/pr-board.mjs";
 import { classifyChild, deadOwnedPrs } from "../../tools/ci/child-health.mjs";
 import { main as ship, leaseRefusal } from "../../tools/ci/ship-pr.mjs";
@@ -268,7 +268,7 @@ const fgBody = (owner) => ["## Plan", "- [x] a", "- [ ] land: y", "```handoff", 
 const GREEN = [{ name: "fast", status: "completed", conclusion: "success" }, { name: "lint", status: "completed", conclusion: "skipped" }];
 function fgFixture(owner, { labels = [], draft = true, runs = GREEN, gate = 0, moveOnGate = false, headAt = "2026-12-16T07:55:00Z" } = {}) {
   let saved = fgBody(owner), head = FG_HEAD;
-  const writes = [], out = [], cs = [], gates = [];
+  const writes = [], out = [], cs = [], gates = [], pushed = [];
   const deps = {
     get: (kind, n) => ({ json: { number: Number(n), state: "open", draft, body: saved, labels: labels.map((name) => ({ name })), head: { sha: head } } }),
     checks: () => ({ json: runs }), statuses: () => ({ json: [] }),
@@ -277,9 +277,12 @@ function fgFixture(owner, { labels = [], draft = true, runs = GREEN, gate = 0, m
     patch: (kind, n, b) => { writes.push(["PATCH", b]); saved = b; return { json: {} }; },
     comments: () => ({ json: cs }),
     post: (n, b) => { writes.push(["POST", b]); cs.push({ body: b, created_at: "2026-12-16T08:00:30Z" }); return { json: {} }; },
+    // #13797: the commits since the first push's base, as GitHub's compare lists them (the base is the adopted head).
+    compare: (base, h) => ({ json: { status: "ahead", ahead_by: pushed.length, behind_by: 0, commits: pushed.filter(() => h === head) } }),
     log: (l) => out.push(l), now: () => FG_NOW, self: () => "cloud:session_shepherd",
   };
-  return { deps, writes, out, gates, push: (sha) => { head = sha; } };
+  // A push without a message is the owner's (no trailer); pass the adopter's own message to push as the adopter.
+  return { deps, writes, out, gates, cs, pushed, push: (sha, message = "cursor fix") => { pushed.push({ sha, commit: { message } }); head = sha; } };
 }
 const LIVE = (host) => `${host}:th_1 until 2026-12-16T10:00:00Z`;
 
@@ -361,7 +364,7 @@ test("stand-down: a head moved during ready-gate refuses the adopt; a push after
   assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 0, "the adopted head: go on");
   f.push("0123456789ab");
   assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 1, "the owner pushed: stand down");
-  assert.equal(f.out.at(-1), "gh-body: #7 stand down: the head moved since the adopt (feedc0d → 0123456); the owner pushed, flip nothing");
+  assert.equal(f.out.at(-1), "gh-body: #7 stand down: the head moved since the adopt (feedc0d → 0123456): 1 of 1 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (0123456): another writer pushed; flip nothing");
   const none = fgFixture(LIVE("cursor"));
   assert.equal(ghBody(["--stand-down", "--pr", "7"], none.deps), 1, "no adoption marker refuses");
   assert.equal(standDown(fgBody("x"), FG_HEAD).error, "no adoption marker in the body: adopt first (gh-body.mjs --adopt)");
@@ -449,4 +452,70 @@ test("#13628: --release --owner-archived refuses when the caller does not hold t
   const none = relFixture("none", { comments: [...adopt] });
   assert.equal(ghBody(["--release", "--pr", "7", "--owner-archived", A_ID], none.deps), 1, "no lease to keep");
   assert.equal(other.writes.length + none.writes.length, 0);
+});
+
+// #13797 part 2: a --foreign-green adopter's own push (its Claude-Session trailer on every new commit) stays adopted.
+const OWN_MSG = "review fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_shepherd";
+const cmpOf = (...msgs) => ({ status: "ahead", ahead_by: msgs.length, behind_by: 0, commits: msgs.map((message, i) => ({ sha: `c0ffee${i}0000`, commit: { message } })) });
+
+test("#13797: ownPushOnly / standDown pass a head moved only by the adopter's trailered commits; a foreign or untrailered commit refuses", () => {
+  assert.deepEqual(ownPushOnly(cmpOf(OWN_MSG, OWN_MSG), "cloud:session_shepherd until 2026-12-16T12:00Z"), { ok: true, count: 2 });
+  assert.deepEqual(ownPushOnly(cmpOf(OWN_MSG.replace("session_shepherd", "shepherd")), "cloud:session_shepherd"), { error: "1 of 1 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (c0ffee0): another writer pushed" }, "a trailer must name session_<id>");
+  for (const [why, cmp, owner, err] of [
+    ["an untrailered commit", cmpOf(OWN_MSG, "cursor fix"), "cloud:session_shepherd", "1 of 2 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (c0ffee1): another writer pushed"],
+    ["another session's trailer", cmpOf(OWN_MSG.replace("shepherd", "other")), "cloud:session_shepherd", "1 of 1 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (c0ffee0): another writer pushed"],
+    ["two trailers, one foreign", cmpOf(`${OWN_MSG}\nClaude-Session: https://claude.ai/code/session_other`), "cloud:session_shepherd", "1 of 1 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (c0ffee0): another writer pushed"],
+    ["a non-cloud adopter", cmpOf(OWN_MSG), "cursor:th_1", "the adopter cursor:th_1 is not a cloud: session, so no Claude-Session trailer can prove its push"],
+    ["a diverged head", { ...cmpOf(OWN_MSG), status: "diverged", behind_by: 2 }, "cloud:session_shepherd", "the adopted head is not an ancestor of the new head (compare diverged)"],
+    ["a truncated list", { ...cmpOf(OWN_MSG), ahead_by: 300 }, "cloud:session_shepherd", "the compare lists 1 of 300 new commits"],
+    ["no compare", null, "cloud:session_shepherd", "the adopted head is not an ancestor of the new head (compare unread)"],
+  ]) assert.deepEqual(ownPushOnly(cmp, owner), { error: err }, why);
+  const f = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  const body = f.writes[0][1];
+  assert.deepEqual(standDown(body, "c0ffee000000", { compare: cmpOf(OWN_MSG) }), { ok: true, sha: "c0ffee000000", ownPush: 1 });
+  assert.equal(standDown(body, "c0ffee000000").error, "stand down: the head moved since the adopt (feedc0d → c0ffee0); the owner pushed, flip nothing", "no compare: the old refusal");
+  assert.equal(standDown(body, "c0ffee000000", { compare: cmpOf("cursor fix") }).error, "stand down: the head moved since the adopt (feedc0d → c0ffee0): 1 of 1 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (c0ffee0): another writer pushed; flip nothing");
+});
+
+test("#13797: --stand-down exits 0 on the adopter's own push and names the re-pin; --adopt --head re-pins the marker so ship-pr's stand-down passes", () => {
+  const f = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  f.push("a2f4dda00000", OWN_MSG);
+  assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.equal(f.out.at(-1), "gh-body: #7 head a2f4dda moved by 1 commit(s) of the adopter's own: still adopted. ship-pr reads the marker: re-pin it first: node tools/ci/gh-body.mjs --adopt --pr 7 --head");
+  const before = f.writes.length;
+  assert.equal(ghBody(["--adopt", "--pr", "7"], f.deps), 0, "a plain --adopt: already yours");
+  assert.equal(f.out.at(-1), "gh-body: PR #7 is already yours (live); renew with --pr 7 --lease 4h --head");
+  assert.equal(f.writes.length, before, "a plain --adopt writes nothing and leaves the marker on the old head");
+  assert.equal(ghBody(["--adopt", "--pr", "7", "--head"], f.deps), 0, f.out.join("\n"));
+  const [patch, post] = f.writes.slice(before);
+  assert.equal(patch[0], "PATCH");
+  assert.deepEqual(standDown(patch[1], "a2f4dda00000"), { ok: true, sha: "a2f4dda00000" }, "the marker pins the pushed head");
+  assert.deepEqual(handoffLease(patch[1]), { owner: "cloud:session_shepherd", until: "2026-12-16T12:00Z" }, "the lease renewed");
+  const lines = post[1].split("\n");
+  const marker = ADOPTION_MARKER_RE.exec(patch[1]);
+  assert.equal(lines[0], `adopts PR #7 — cloud:session_shepherd head a2f4dda (receipt ${marker[3]})`, "the receipt names the new marker's id");
+  assert.equal(lines[1], `reason: ${FOREIGN_GREEN_REASON}`, "the grant line carries over (ship-pr reads it)");
+  assert.equal(lines[2], "re-pin: own push feedc0d → a2f4dda (1 commit(s), each with this session's Claude-Session trailer; #13797)");
+  assert.equal(ghBody(["--adopt", "--pr", "7", "--head"], f.deps), 0, "a second re-pin at the same head writes nothing");
+  assert.equal(f.writes.length, before + 2);
+});
+
+test("#13797: --adopt --head refuses a foreign push, another owner's lease and misuse, writing nothing", () => {
+  const f = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  f.push("a2f4dda00000", OWN_MSG);
+  f.push("0123456789ab");
+  const before = f.writes.length;
+  assert.equal(ghBody(["--stand-down", "--pr", "7"], f.deps), 1, "one owner commit on top stands the adopter down");
+  assert.equal(ghBody(["--adopt", "--pr", "7", "--head"], f.deps), 1);
+  assert.equal(f.out.at(-1), "gh-body: #7 --adopt --head refused: the head moved feedc0d → 0123456: 1 of 2 new commit(s) lack cloud:session_shepherd's Claude-Session trailer (0123456): another writer pushed. Nothing written.");
+  const other = fgFixture(LIVE("cursor"));
+  assert.equal(ghBody(["--adopt", "--pr", "7", "--head"], other.deps), 1);
+  assert.equal(other.out.at(-1), "gh-body refused: PR #7 lease is live (owner: cursor:th_1 until 2026-12-16T10:00:00Z); the lease runs until 2026-12-16T10:00:00Z and the owner is quiet 5 min, under 60 (non-cloud). Nothing written.", "another owner's live lease refuses first");
+  assert.equal(ghBody(["--adopt", "--foreign-green", "--pr", "7", "--head"], other.deps), 1);
+  assert.equal(other.out.at(-1), "gh-body: --adopt --head re-pins your own adoption; it takes no --foreign-green");
+  assert.equal(f.writes.length, before);
+  assert.deepEqual(other.writes, []);
 });
