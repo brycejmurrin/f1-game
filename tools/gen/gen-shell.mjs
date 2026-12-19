@@ -294,6 +294,7 @@ function swOptionalBlock() {
     ["LAZY_CAREER — ai-dev, regulations, experience behind ensureCareerBody", MANIFEST.LAZY_CAREER || []],
     ["LAZY_UI_PRESETS — APPEARANCE LAYOUT PRESET row behind the first APPEARANCE enter", MANIFEST.LAZY_UI_PRESETS || []],
     ["LAZY_SAVES_DATA — SAVES & DATA body (collect / apply / files UI) behind the SettingsExport façade", MANIFEST.LAZY_SAVES_DATA || []],
+    ["LAZY_GARAGE_SETUP — the GARAGE SETUP sheet (SetupUI) behind the garage door", MANIFEST.LAZY_GARAGE_SETUP || []],
     ["LAZY_RESULTS_SHEET — results / TT / standings DOM behind startRace", MANIFEST.LAZY_RESULTS_SHEET || []],
     ["LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2", MANIFEST.LAZY_GFX_HI || []],
     ["LAZY_PACK_DECODE — the material strips' PNG inflate / unfilter, awaited by Assets before its first strip", MANIFEST.LAZY_PACK_DECODE || []],
@@ -324,7 +325,7 @@ function swOptionalBlock() {
  *  that adds a career file no longer hand-edits a regex line in sw.js (it re-conflicted on every sync). */
 function swRequiredLazyBlock() {
   // The stills/sfx content table rides in this top-level block (#7076): both are install-time constants of sw.js.
-  return `const REQUIRED_LAZY = ${JSON.stringify([...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || [])])};\n`
+  return `const REQUIRED_LAZY = ${JSON.stringify([...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []), ...(MANIFEST.LAZY_GARAGE_SETUP || [])])};\n`
     + `const REQUIRED_RENDER = ${JSON.stringify(swRequiredRender())};\n` + swAssetHashBlock();
 }
 
