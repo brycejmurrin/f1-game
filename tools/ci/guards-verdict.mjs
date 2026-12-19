@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
  * @doc Commit-gate verdict cache for test:guards (#2889 slice 1).
- * @skill check-changes
  *
  *   node tools/ci/guards-verdict.mjs check
  *   node tools/ci/guards-verdict.mjs run [-- file.mjs…]

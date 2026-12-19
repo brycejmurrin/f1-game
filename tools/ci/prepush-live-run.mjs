@@ -2,7 +2,6 @@
 /**
  * @doc Warn-only pre-push notice: a live ci.yml run this push cancels, a HOLD ALL on the Board, or a train car's branch.
  * @section runner
- * @skill steward
  *
  * A push to a ready PR cancels its in-flight ci.yml run (`cancel-in-progress`
  * on the `ci-pr-<n>` group, which is right; #6536 R1). The browser review

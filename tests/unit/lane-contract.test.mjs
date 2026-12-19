@@ -59,23 +59,10 @@ test("A6: every steward §Forms and brief ADOPT/WRITES/SHIP command exists, read
   assert.deepEqual(problems, []);
 });
 
-// Retro R10 D2: 35 of 73 tags missed on 2026-12-18; push.mjs (steward push.md) and ship-pr.mjs (retagged steward)
-// were fixed with this test. Shrink only: fix a miss by naming the tool in its skill or retagging it, then delete it here.
-const KNOWN_MISS = new Set([
-  "behind-ship.mjs -> check-changes", "bless-artifacts.mjs -> check-changes", "branch-audit.mjs -> check-changes",
-  "closing-refs.mjs -> ship", "config-paths.mjs -> steward", "cursor-agents.mjs -> steward",
-  "debug-unit.mjs -> check-changes", "dropped-group-runs.mjs -> steward", "flake-tally.mjs -> check-changes",
-  "github-api.mjs -> steward", "github-token.mjs -> check-changes", "grok-bot.mjs -> steward",
-  "guards-verdict.mjs -> check-changes", "issue-labels.mjs -> dispatcher", "land-stall.mjs -> steward",
-  "leg-early-exit.mjs -> steward", "live-run-check.mjs -> check-changes", "path-overlap.mjs -> steward",
-  "playwright-occupancy.mjs -> check-changes", "pool-share.mjs -> steward", "pr-ci-relay.mjs -> steward",
-  "pr-wait.mjs -> steward", "prepush-live-run.mjs -> steward", "process-dashboard.mjs -> check-changes",
-  "prune-branches.mjs -> check-changes", "queue-depth.mjs -> steward", "rate-limit.mjs -> dispatcher",
-  "reuse-draft-selected.mjs -> steward", "session-transcript.mjs -> steward", "tooling-timings.mjs -> check-changes",
-  "train-status.mjs -> steward", "transcript-digest.mjs -> dispatcher", "unowned-check.mjs -> dispatcher",
-]);
+// Retro R10 D2: 35 of 73 tags missed on 2026-12-18; push.mjs and ship-pr.mjs were fixed with this test, the rest by
+// #13640 (retagged to the skill that names the tool, or the tag dropped). No exemption list: name the tool or retag it.
 
-test("D2: every tools/ci `@skill X` tag's script is named in skill X (known misses may only shrink)", () => {
+test("D2: every tools/ci `@skill X` tag's script is named in skill X (no known misses)", () => {
   const skillText = new Map();
   const textOf = (sk) => {
     if (!skillText.has(sk)) {
@@ -95,9 +82,6 @@ test("D2: every tools/ci `@skill X` tag's script is named in skill X (known miss
       if (!t.includes(f)) misses.push(`${f} -> ${m[1]}`);
     }
   }
-  const fresh = misses.filter((x) => !KNOWN_MISS.has(x));
-  const fixed = [...KNOWN_MISS].filter((x) => !misses.includes(x));
-  assert.deepEqual(fresh, [], "a new @skill tag whose skill never names the script: name it there or retag it");
-  assert.deepEqual(fixed, [], "a known miss is fixed: delete it from KNOWN_MISS");
+  assert.deepEqual(misses, [], "a new @skill tag whose skill never names the script: name it there or retag it");
   assert.deepEqual(misses.filter((x) => x === "push.mjs -> steward" || x === "ship-pr.mjs -> steward"), [], "the ship and push scripts are named");
 });

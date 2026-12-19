@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // @doc Wrapper: npm run debug:unit -- <file> loads vm-debug-preload so vm-loaded js/ is file://-debuggable.
-// @skill check-changes
 // @section runner
 //
 // Forwards argv to `node --test` with NODE_OPTIONS=--require=<vm-debug-preload.cjs>.
