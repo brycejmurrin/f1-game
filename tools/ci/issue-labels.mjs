@@ -4,7 +4,7 @@
 // Audit mode is READ-ONLY: GETs only, no label, comment or close.
 // @doc Issue label audit (no type, two types, no area:*); --add/--remove --issues writes labels per steward labels.md.
 // @section runner
-// @skill dispatcher
+// @skill steward
 //
 // Why (Bryce, 2026-11-25 ~02:44Z, relayed by the orchestrator): every issue carries one type, one or more areas and,
 // where it applies, a `source:*`. The backfill that day left 69 of 69 open issues on the scheme; this is the check
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { api as githubApi } from "./github-api.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { OWNER_ONLY_LABELS, parseArgs } from "./lib/write-guard.mjs";
+import { OWNER_ONLY_LABELS, labelRefusal, parseArgs } from "./lib/write-guard.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -73,6 +73,9 @@ export function writePlan({ add = [], remove = [], issues = [] }) {
   if (both.length) return { error: `${both.join(", ")} is both added and removed` };
   const ownerOnly = norm([...add, ...remove]).filter((x) => OWNER_ONLY_LABELS.has(x));
   if (ownerOnly.length) return { error: `refused: ${ownerOnly.join(", ")} is added or removed only by Bryce's own click (github_rules.py OWNER_ONLY_LABELS)` };
+  // Bryce's brakes (removal) and the orchestrator-only pauses (adding): these writes go through curl, so no hook sees them.
+  const guard = norm(remove).map((x) => labelRefusal(x, { remove: true })).concat(norm(add).map((x) => labelRefusal(x))).find(Boolean);
+  if (guard) return { error: guard };
   const orch = norm(add).filter((x) => ORCH_ADD_LABELS.has(x));
   if (orch.length) return { error: `refused: adding ${orch.join(", ")} reads as Bryce's own click; only he or the orchestrator adds it (github_rules.py ORCH_ADD_LABELS)` };
   const calls = [];
@@ -104,8 +107,9 @@ const USAGE = `usage: node tools/ci/issue-labels.mjs [--json]
   reads the open issues (GETs only) and prints one OFF line per issue with no type label, two or more type labels,
   or no area:* label, then a "= issue-labels:" verdict line. Types: ${TYPES.join(" | ")}.
   Write mode: per issue ONE POST carrying every --add, then one DELETE per --remove (skill steward
-  references/labels.md); stops at the first failure. Refuses hold and config-ok (added or removed) and adding
-  priority or ratchet-raise, as the hooks do. --dry-run prints the calls.
+  references/labels.md); stops at the first failure. Refuses hold and config-ok (added or removed), removing a
+  brake (deploy:red, dispatch:merge-pause), and adding dispatch:merge-pause, dispatch:ci-pause, priority or
+  ratchet-raise, as the hooks do. --dry-run prints the calls.
   exit 0 = on the scheme / written; 2 = some are off; 1 = usage or refused; 3 = a GitHub call failed.`;
 
 export function main(argv, { api = githubApi, log = console.log } = {}) {

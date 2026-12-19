@@ -2316,6 +2316,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/sw-stamped.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/track-build-vm.cjs": {
       "action": "no-direct-output",
       "presentation": "native",

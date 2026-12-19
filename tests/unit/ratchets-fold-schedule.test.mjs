@@ -74,6 +74,17 @@ test("the workflow is daily + dispatch, starts its own CI, pushes a bot branch t
   assert.doesNotMatch(w, /run:[^\n]*\$\{\{ inputs\./);
 });
 
+test("the fold job snaps ceilings down with --update --lower-only after --fold, on the deploy branch (#13547)", () => {
+  const steps = createRequire(import.meta.url)("yaml").parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ratchets-fold.yml"), "utf8")).jobs.fold.steps;
+  const run = steps.find((x) => x.id === "fold").run;
+  const at = (s) => run.indexOf(s);
+  const [fold, lower, branch, diff] = ["ratchets.mjs --fold", "ratchets.mjs --update --lower-only", 'git checkout -b "$FOLD_BRANCH"', "git diff --quiet"].map(at);
+  assert.ok(fold >= 0 && lower > fold, "the lower-only snap runs after the fold");
+  assert.ok(lower < branch, "before the bot branch, so it writes ratchets.json, not a fragment");
+  assert.ok(lower < diff, "a lowering alone still opens a PR, with no fragments to fold");
+  assert.equal(/--auto-raise|--update(?! --lower-only)/.test(run), false, "the scheduled job never raises");
+});
+
 test("the gh-only skip check runs FIRST and gates the checkout and npm ci (#9370)", () => {
   const steps = createRequire(import.meta.url)("yaml").parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ratchets-fold.yml"), "utf8")).jobs.fold.steps;
   assert.equal(steps[0].id, "open", "the open-fold-PR check is step one: it needs only gh");

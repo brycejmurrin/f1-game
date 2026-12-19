@@ -5945,3 +5945,22 @@ test("a runner-setup timeout is infra, not a red (#13780): run 50391251735 attem
   const real = [freeze(), { name: "Structural guards (tooling B)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, ...derivedRows.filter((r) => r.name !== "Structural guards (tooling B)")];
   assert.deepEqual(rootFailures(real, table).red.map((r) => r.name), ["Structural guards (tooling B)"]);
 });
+
+test("a 0-behind PR whose attempt 1 only lost a leg in checkout passes on attempt 2 (#13804): run 50414170314, #13798", () => {
+  const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const step = (name, conclusion) => ({ name, conclusion });
+  // Attempt 1 verbatim (jobs API): census cancelled at its 10-min cap inside checkout, the CI aggregator restating it.
+  const census = (stuck = step(`Run actions/checkout@${sha}`, "cancelled")) => ({ name: "Parts option-resolution census", conclusion: "cancelled", started_at: "2026-12-18T23:57:14Z", completed_at: "2026-12-19T00:07:15Z",
+    steps: [step("Set up job", "success"), stuck, step("Was this head already green as a draft?", "skipped"), step("Does this diff touch the car parts?", "skipped"), step("Run ./.github/actions/setup-apex", "skipped"),
+      step("Run npm run test:sweeps-parts", "skipped"), step("Reused draft", "skipped"), step(`Post Run actions/checkout@${sha}`, "success"), step("Complete job", "success")] });
+  const aggregator = { name: "CI", conclusion: "failure", steps: [step("Set up job", "success"), step("Aggregate job results", "failure")] };
+  const verdict = (rows) => ciRetryVerdict({ id: 50414170314, run_attempt: 2 }, (p) => (/^actions\/runs\/50414170314\/attempts\/1\/jobs/.test(p) ? { json: { jobs: rows } } : { json: { jobs: [] } }));
+  assert.equal(jobTimeoutMin("Parts option-resolution census"), 10, "ci.yml pins the census at 10 min");
+  const ok = verdict([census(), aggregator]);
+  assert.equal(ok.ok, true, "the re-run is the fresh attempt 1 a 0-behind PR cannot push for: a set-up kill is no red");
+  // Rule 9 holds: the same cap reached inside the test step, or a real test failure beside the set-up kill, refuses.
+  const inTest = verdict([census(step("Run npm run test:sweeps-parts", "cancelled")), aggregator]);
+  assert.equal(inTest.ok, false);
+  const realRed = verdict([census(), { name: "Structural guards (tooling A)", conclusion: "failure", steps: [step("Run unit slice", "failure")] }, aggregator]);
+  assert.equal(realRed.ok, false);
+});

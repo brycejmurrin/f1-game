@@ -13,6 +13,8 @@ first; a later quote of another session's cap is not this session's); hard = sof
 `STOP AT: start+<N>k` is a budget above the session's start (orchestration review 2026-11-11, decision 4: a fresh
 worker starts near 100k, so an absolute cap spends most of itself before the first edit): soft = the first
 main-thread assistant entry's context + N; with no such entry yet, soft = N (the stricter reading).
+`STOP AT: compaction <N>` (D-#13441, #13441: workers, sync, planner, groomer, retro) is no context cap: the session
+compacts in place and compact-resume.mjs stops it at its Nth compaction, so this hook lets it through (no cap).
 A session with no brief (one Bryce opened) has no cap and gets nothing; a worker brief states its own STOP AT
 (.claude/agents/README.md §Parent and child).
 
@@ -134,6 +136,9 @@ def caps(root, brief, env, start=None):
     if (env.get("APEX_CTX_SOFT") or "").isdigit():
         soft, src = int(env["APEX_CTX_SOFT"]), "APEX_CTX_SOFT"
     if soft is None:
+        first = re.search(r"STOP AT:?\s*(compaction\s+\d+|(?:start\s*\+\s*)?\d+\s*k)", brief, re.I)
+        if first and first.group(1).lower().startswith("compaction"):
+            return None  # D-#13441: compacts in place; compact-resume.mjs stops it at compaction N
         stops = re.findall(r"STOP AT:?\s*(start\s*\+\s*)?(\d+)\s*k", brief, re.I)
         if stops:
             rel, n = stops[0][0], int(stops[0][1])

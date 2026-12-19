@@ -207,7 +207,7 @@ function routes(extra = {}) {
     [completedOnTip]: runsResult([run()]),
     [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: RED } },
     [`issues?state=open&labels=${encodeURIComponent(PAUSE_LABEL)}&per_page=50`]: [],
-    [`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100`]: [{ number: 3, head: { ref: "claude/x" } }],
+    [`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100&page=1`]: [{ number: 3, head: { ref: "claude/x" } }],
     [`commits/${RED}`]: commit, [`commits/${RED}/pulls`]: [pull()], "pulls/4242": pull({ body: "full" }),
     [`actions/workflows/pages.yml/runs?head_sha=${PARENT}&status=completed&per_page=20`]: { workflow_runs: [run({ id: 899, head_sha: PARENT, conclusion: "success" })] },
     "actions/runs/899/jobs?filter=latest&per_page=100": { jobs: PARENT_JOBS },
@@ -229,6 +229,24 @@ test("gather reads a complete current failure attempt and preserves genuine code
   assert.equal(decide(gatherFrom(routes({
     [`branches/${encodeURIComponent(DEPLOY)}`]: { commit: { sha: PARENT } },
   }))).code, "tip-moved");
+});
+
+// tools-ci-03 F1/F2: the open-PR list and the Dispatch issue's events are read page by page until a short page.
+test("gather pages the open PRs and the Dispatch events: a revert PR or the owner's pause on page 2 still stands down", () => {
+  const openPrs = (page) => `pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100&page=${page}`;
+  const fullPage = Array.from({ length: 100 }, (_, i) => ({ number: 100 + i, head: { ref: `claude/x${i}` } }));
+  const reverts = gatherFrom(routes({ [openPrs(1)]: fullPage, [openPrs(2)]: [{ number: 77, head: { ref: "revert/aaaaaaaaaaaa" } }] }));
+  assert.deepEqual(reverts.openReverts.map((p) => p.number), [77]);
+  assert.deepEqual([decide(reverts).act, decide(reverts).code], ["none", "revert-open"]);
+  const ev = (login) => ({ event: "labeled", label: { name: PAUSE_LABEL }, actor: { login }, performed_via_github_app: null });
+  const unlabel = { event: "unlabeled", label: { name: PAUSE_LABEL }, actor: { login: "o" } };
+  const paused = gatherFrom(routes({
+    [`issues?state=open&labels=${encodeURIComponent(PAUSE_LABEL)}&per_page=50`]: [{ number: 7, title: "Dispatch" }],
+    "issues/7/events?per_page=100&page=1": [ev("someone"), ...Array.from({ length: 99 }, () => unlabel)],
+    "issues/7/events?per_page=100&page=2": [ev("o")],
+  }));
+  assert.equal(paused.paused, true, "the owner's newest pause is on page 2");
+  assert.equal(decide(paused).code, "paused");
 });
 
 test("parent red on ci.yml base-run only, pages.yml green or absent -> red-on-red", () => {

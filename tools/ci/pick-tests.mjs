@@ -870,8 +870,42 @@ function changedFiles(argv) {
  *  the name-only diff (`git diff <diffArgs> -- <file>`), with no trailing `--`. Explicit paths and a
  *  selector with no base pass no args: nothing is built, and the path rules answer. A path git gives no
  *  diff for (untracked, gone, clean) is left out: it stays on the code path. Shared by this CLI,
- *  node-plan, select-recall's callers and select-specs. */
+ *  node-plan, select-recall's callers and select-specs.
+ *  One `git diff` per JS_DIFF_CHUNK paths, split on `diff --git` (#13690: one spawn per file was 522 spawns,
+ *  4.2 s, on a stale base); `--no-renames` keeps each file's section what a one-path diff prints. A path whose
+ *  header the split cannot match (git quotes odd names) falls back to its own one-path diff. */
 export function jsDiffs(files, diffArgs) {
+  const out = {};
+  if (!diffArgs) return out;
+  const js = [...new Set(files.filter((f) => JS_FILE_RE.test(f)))];
+  const want = new Set(js);
+  let unmatched = false;
+  for (let i = 0; i < js.length; i += JS_DIFF_CHUNK) {
+    const lines = gitLines(["diff", "--no-ext-diff", "--no-color", "--no-renames", "-U3", ...diffArgs, "--", ...js.slice(i, i + JS_DIFF_CHUNK)]);
+    let cur = null;
+    for (const l of lines) {
+      if (l.startsWith("diff --git ")) {
+        const m = /^diff --git a\/(.+) b\/(.+)$/.exec(l);
+        cur = m && m[1] === m[2] && want.has(m[1]) && !out[m[1]] ? m[1] : null;
+        if (!cur) unmatched = true;
+        if (cur) out[cur] = [];
+      }
+      if (cur) out[cur].push(l);
+    }
+  }
+  // gitOut trims a one-path diff's whole output (a last " " context line goes): trim each section the same way.
+  for (const f of Object.keys(out)) out[f] = out[f].join("\n").trim().split("\n").filter(Boolean).join("\n");
+  if (unmatched) for (const f of js) {
+    if (out[f]) continue;
+    const d = gitLines(["diff", "--no-ext-diff", "--no-color", "-U3", ...diffArgs, "--", f]).join("\n");
+    if (d) out[f] = d;
+  }
+  return Object.fromEntries(js.filter((f) => out[f]).map((f) => [f, out[f]]));
+}
+const JS_DIFF_CHUNK = 200;
+
+/** Each changed JS path → its diff, one spawn per path: the reference form `jsDiffs` must equal (pick-tests.test.mjs). */
+export function jsDiffsPerFile(files, diffArgs) {
   const out = {};
   if (!diffArgs) return out;
   for (const f of files) {
@@ -962,7 +996,7 @@ An unknown option prints this usage and exits 2.`;
     const pkgJ = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
     const named = [...g.keys()].filter((n) => pkgJ.scripts[`test:${n}`]).sort();
     const specs = extraSpecs(files).map((r) => ({ spec: r.spec, kind: r.kind, because: r.module }));
-    console.log(JSON.stringify({
+    const json = JSON.stringify({
       // "none" — nothing changed, run nothing. "unmatched" — files changed but
       // no rule claimed them, so the selection is NOT trustworthy and the
       // caller must fall back to a full run. "matched" — groups is the answer.
@@ -975,43 +1009,45 @@ An unknown option prints this usage and exits 2.`;
       specs,
       // An empty list read as "no spec needed" to a cold agent (MCP-REFINE-2026-10-30): name where the spec comes from.
       ...(specs.length || !files.length ? {} : { specsNote: `groups, not specs: the browser specs CI routes for these files: select-specs --files ${files.slice(0, 3).join(",")}${files.length > 3 ? ",…" : ""} (its floor field is the cheapest; agents never run it locally, AGENTS.md rule 5)` }),
-    }));
-    process.exit(0);
-  }
+    });
+    // No process.exit after a big write: a piped stdout is async and exit() cut it at 64 KiB (#4943, #13690).
+    process.stdout.write(json + "\n");
+    process.exitCode = 0;
+  } else {
+    if (!files.length) {
+      console.log(`no changed files${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)})` : ""} — nothing to run`);
+      process.exit(0);
+    }
+    const groups = pick(files, { diffs });
+    console.log(`${files.length} changed file(s)${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)}, untracked included)` : ""}:`);
+    for (const f of files.slice(0, 20)) console.log(`    ${f}`);
+    if (files.length > 20) console.log(`    … and ${files.length - 20} more`);
 
-  if (!files.length) {
-    console.log(`no changed files${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)})` : ""} — nothing to run`);
-    process.exit(0);
-  }
-  const groups = pick(files, { diffs });
-  console.log(`${files.length} changed file(s)${base ? ` vs ${base.ref} (merge-base ${base.sha.slice(0, 12)}, untracked included)` : ""}:`);
-  for (const f of files.slice(0, 20)) console.log(`    ${f}`);
-  if (files.length > 20) console.log(`    … and ${files.length - 20} more`);
+    if (!groups.size) {
+      console.log("\nno rule matched — run `npm run test:tiny` and use your judgement");
+      printExtras(files, argv);
+      process.exit(0);
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    const names = [...groups.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort();
 
-  if (!groups.size) {
-    console.log("\nno rule matched — run `npm run test:tiny` and use your judgement");
-    printExtras(files, argv);
-    process.exit(0);
-  }
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  const names = [...groups.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort();
+    const receipt = selectionReceipt(files, pkg.scripts, diffs);
+    if (receipt.unclaimed.length) console.error(`Unclaimed paths: ${receipt.unclaimed.join(", ")} — selection is ${receipt.reason}; additional verification required.`);
+    console.log(`\n${names.length} group(s) to run:`);
+    for (const g of names) console.log(`    test:${g.padEnd(14)} ${[...groups.get(g)][0]}`);
 
-  const receipt = selectionReceipt(files, pkg.scripts, diffs);
-  if (receipt.unclaimed.length) console.error(`Unclaimed paths: ${receipt.unclaimed.join(", ")} — selection is ${receipt.reason}; additional verification required.`);
-  console.log(`\n${names.length} group(s) to run:`);
-  for (const g of names) console.log(`    test:${g.padEnd(14)} ${[...groups.get(g)][0]}`);
-
-  // Browser groups run on GitHub's runners, never on this box (AGENTS.md rule 5,
-  // 2026-11-03): the PR's tiers run what these rules name on every push, and
-  // `remote-group.mjs <group>` answers "is this whole group green on my pushed
-  // branch?" on four llvmpipe shards, but dispatches only with Bryce's own
-  // APEX_GH_OWNER_WRITE=1 (#5524). The local floor stays `tooling-fast --changed`.
-  const cmds = names.filter((g) => groupsJson()[`test:${g}`]?.kind === "browser").map((g) => `node tools/ci/remote-group.mjs ${g}`);
-  if (argv.includes("--bg")) {
-    console.log("\n" + cmds.join("\n"));
-  } else if (cmds.length) {
-    console.log(`\nthe PR run covers them (never locally); a whole group on the pushed branch is Bryce's opt-in (APEX_GH_OWNER_WRITE=1, his alone):`);
-    for (const c of cmds) console.log(`    ${c}`);
+    // Browser groups run on GitHub's runners, never on this box (AGENTS.md rule 5,
+    // 2026-11-03): the PR's tiers run what these rules name on every push, and
+    // `remote-group.mjs <group>` answers "is this whole group green on my pushed
+    // branch?" on four llvmpipe shards, but dispatches only with Bryce's own
+    // APEX_GH_OWNER_WRITE=1 (#5524). The local floor stays `tooling-fast --changed`.
+    const cmds = names.filter((g) => groupsJson()[`test:${g}`]?.kind === "browser").map((g) => `node tools/ci/remote-group.mjs ${g}`);
+    if (argv.includes("--bg")) {
+      console.log("\n" + cmds.join("\n"));
+    } else if (cmds.length) {
+      console.log(`\nthe PR run covers them (never locally); a whole group on the pushed branch is Bryce's opt-in (APEX_GH_OWNER_WRITE=1, his alone):`);
+      for (const c of cmds) console.log(`    ${c}`);
+    }
+    printExtras(files, argv, names);
   }
-  printExtras(files, argv, names);
 }

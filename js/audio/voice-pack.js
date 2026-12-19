@@ -157,7 +157,9 @@ var VoicePack = (() => {
   }
 
   function create(G, opts) {
-    codecs();   // start the probe now: it settles long before the first pack is asked for
+    // No decoder to probe: settle the answer ({}) now, so MP3 packs keep their
+    // parallel fetch. A real probe waits for an Opus pack's ensure() (#13716).
+    if (typeof OfflineAudioContext !== "function" || typeof atob !== "function") codecs();
     const base = (opts && opts.base) || "assets/voice/";
     // AudioHost (#7407 item 1 c): RadioVoice passes the engine's record as a thunk (`opts.host`);
     // the clock and context generation read it, else the GameAudio global (a harness fake).
@@ -262,13 +264,16 @@ var VoicePack = (() => {
         return o && o.clips && typeof o.file === "string" && /^[\w.-]+$/.test(o.file) &&
           Object.prototype.hasOwnProperty.call(OPUS_PROBE, o.container) ? o : null;
       };
-      // A browser the probe has already ruled out keeps today's parallel
-      // fetch; one that may decode Opus reads the .json first to pick its .bin.
+      // A browser the probe has already ruled out (or one with no decoder to
+      // probe) keeps the parallel fetch; else the .json goes first to pick its .bin.
       const known = codecKnown;
       const noOpus = !!known && !Object.keys(OPUS_PROBE).some((k) => known[k] === true);
       const mp3Early = noOpus ? get(id + ".bin", "arrayBuffer") : null;
       if (mp3Early) mp3Early.catch(() => {});   // reported through `pair` below
-      const pair = Promise.all([get(id + ".json", "json"), codecs()])
+      // The probe (3 OfflineAudioContext decodes) runs only once a pack's .json
+      // names an Opus twin (#13716): most packs are MP3-only and never pay it.
+      const pair = get(id + ".json", "json")
+        .then((man) => (opusOf(man) ? codecs().then((can) => [man, can]) : [man, {}]))
         .then(async ([man, can]) => {
           const o = opusOf(man);
           if (o && can[o.container] === true) {

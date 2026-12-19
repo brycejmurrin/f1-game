@@ -10,7 +10,7 @@ import YAML from "yaml";
 import {
   baseRunVerdict, baseRunRequest, baseRunTitle, baseRedBulletin, baseRunInputs, BASE_RUN_MAX_MIN, BASE_RUN_WORKFLOW, BOARD_ISSUE,
   main, renderManifest, trainResult, trainHistory, pastTrains, redOnRedTip,
-  PROBE_MAX, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL, probeTitle, cleanProbeCars, probeCarsOf, probeVerdict, probeOutcome, readProbes,
+  PROBE_MAX, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL, probeTitle, cleanProbeCars, probeCarsOf, probeVerdict, probeOutcome, readProbes, failedTestsOf, cleanFailedTests,
   baseRunStep, bisectMode, bisectAccept, PARALLEL,
 } from "../../tools/ci/merge-train.mjs";
 import { BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
@@ -369,4 +369,65 @@ test("fix 2: tipBaseRed holds non-fixers only while the tip is the base a base r
   // fix 5: a stale base-red close halves nothing; a car's red still halves the cap (unchanged).
   assert.equal(hist([row()], { now }).cap, 8, "a base red is no car's red: full size");
   assert.ok(hist([row({ outcome: "red", cause: undefined, tipRed: undefined, cars: [1, 2, 3, 4].map((pr) => ({ pr, head: "b".repeat(40) })) })], { now }).cap < 8, "a car's red still halves");
+});
+
+// #13662: a SUSPECT PROBE red only on a test the train head passed frames no car. Train #13659 failed career.spec.js on
+// one test (a real culprit); four innocent cars' probes failed the same spec on another test (the race-start hang,
+// #13643) that passed on the train head, and each was held as a culprit.
+const PB_AT = "2026-12-18T17:00:00Z", PB_NOW = Date.parse("2026-12-18T17:40:00Z");
+const PB_SPECS = ["tests/specs/career.spec.js"];
+const PB_HEAD_FAILED = ["tests/specs/career.spec.js › Career — saves › writes save version 3"];
+const PB_HANG = ["tests/specs/career.spec.js › Career — isolation › …but it DOES reach the career itself"];
+const pbRed = (id) => ({ id, status: "completed", conclusion: "failure" });
+
+test("a probe red only on a test the train head passed names no culprit", () => {
+  const v = probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(50351922073), failed: PB_SPECS, tests: PB_HEAD_FAILED, failedTests: PB_HANG, now: PB_NOW });
+  assert.equal(v.state, "unknown");
+});
+
+test("a probe red on a test the train head failed is still the culprit", () => {
+  const v = probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(1), failed: PB_SPECS, tests: PB_HEAD_FAILED, failedTests: [...PB_HEAD_FAILED, ...PB_HANG], now: PB_NOW });
+  assert.equal(v.state, "culprit");
+});
+
+test("no test-level read (old marks, unread junit) keeps the spec-level verdict", () => {
+  assert.equal(probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(1), failed: PB_SPECS, now: PB_NOW }).state, "culprit");
+  assert.equal(probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(1), failed: PB_SPECS, tests: PB_HEAD_FAILED, failedTests: [], now: PB_NOW }).state, "culprit");
+  assert.equal(probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(1), failed: PB_SPECS, tests: [], failedTests: PB_HANG, now: PB_NOW }).state, "culprit");
+});
+
+test("train #13659 replay: the four innocents with the hang are not held; the real culprit is", () => {
+  const base = "a".repeat(40), cars = [13621, 13624, 13627, 13636, 13648].map((pr, i) => ({ pr, head: String(i + 1).repeat(40) }));
+  const runs = cars.map((c, i) => ({ id: 100 + i, status: "completed", conclusion: "failure", created_at: "2026-12-18T17:10:00Z", display_title: probeTitle(base, 13659, c.pr) }));
+  const testsOf = (id) => (id === 101 ? PB_HEAD_FAILED : PB_HANG);
+  const out = readProbes({
+    red: { number: 13659, probe: { base, specs: PB_SPECS, at: PB_AT, cars, tests: PB_HEAD_FAILED } },
+    request: () => ({ json: { workflow_runs: runs } }),
+    runFailed: () => PB_SPECS, runFailedTests: testsOf, now: PB_NOW,
+  });
+  assert.equal(out.state, "culprit");
+  assert.deepEqual(out.culprits.map((c) => c.pr), [13624]);
+  for (const pr of [13621, 13627, 13636, 13648]) assert.equal(out.verdicts.get(pr).state, "unknown", `#${pr}`);
+});
+
+test("every probe red only on a test the head passed falls back (no culprit held)", () => {
+  const cars = [{ pr: 1, head: "1".repeat(40) }, { pr: 2, head: "2".repeat(40) }];
+  const v = () => probeVerdict({ specs: PB_SPECS, at: PB_AT, run: pbRed(9), failed: PB_SPECS, tests: PB_HEAD_FAILED, failedTests: PB_HANG, now: PB_NOW });
+  const out = probeOutcome({ cars, verdicts: new Map([[1, v()], [2, v()]]) });
+  assert.equal(out.state, "fallback");
+});
+
+test("failedTestsOf reads failed/errored testcases from a Playwright junit, skipping CDATA and passes", () => {
+  const xml = `<testsuites><testsuite>
+<testcase name="Career — isolation › …but it DOES reach the career itself" classname="specs/career.spec.js"><system-out><![CDATA[<testcase name="fake" classname="specs/x.spec.js"><failure/></testcase>]]></system-out><failure message="track build STALLED"/></testcase>
+<testcase name="passes" classname="specs/career.spec.js"/>
+<testcase name="A &amp; B" classname="specs/career.spec.js"><error/></testcase>
+<testcase name="skipped" classname="specs/career.spec.js"><skipped/></testcase>
+</testsuite></testsuites>`;
+  assert.deepEqual(failedTestsOf(xml), ["tests/specs/career.spec.js › A & B", PB_HANG[0]]);
+});
+
+const SPEC = PB_SPECS[0];
+test("cleanFailedTests drops ids that name no spec file", () => {
+  assert.deepEqual(cleanFailedTests([`${SPEC} › t`, "no-spec › t", `${SPEC.replace("career", "../career")} › t`, 3, `${SPEC} › t`]), [`${SPEC} › t`]);
 });

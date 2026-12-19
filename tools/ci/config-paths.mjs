@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // config-paths.mjs — which files of a PR (or a list) are config paths, and which label the PR needs (#8055 S6).
 // @doc Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs.
-// @skill steward
 //
 //   node tools/ci/config-paths.mjs <file>…            # classify these paths
 //   node tools/ci/config-paths.mjs --pr <n>           # classify the PR's changed files (renames: both names)

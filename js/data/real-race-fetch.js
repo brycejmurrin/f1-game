@@ -42,18 +42,24 @@ const DataRealRaceFetch = (function () {
       q("/sessions?"), q("/drivers?"), q("/laps?", { cache: false }), q("/stints?"), q("/pit?"), q("/overtakes?"),
       q("/race_control?"), q("/weather?"), q("/session_result?"), q("/position?", { cache: "memory" }), q("/team_radio?"),
     ];
+    // The weekend's NAME lives on the meeting, not the session (F1API.meetings is the picker's cached list).
+    // Its year is known once /sessions answers, so the lookup overlaps the rest of the batch (#13720);
+    // null is a miss (no year, or the lookup failed), never a rejection.
+    const meetingsP = requests[0].then((rows) => {
+      const s = arr(rows)[0];
+      return s && s.meeting_key != null && s.year ? F1API.meetings(s.year).then((ms) => ({ ms })) : null;
+    }).catch(() => null);
     const rawResult = Promise.all(requests).then((r) => {
       const session = arr(r[0])[0] || { session_key: sessionKey };
       const raw = { session, drivers: r[1], laps: r[2], stints: r[3], pits: r[4], overtakes: r[5], raceControl: r[6], weather: r[7], result: r[8], positions: r[9], teamRadio: r[10] };
-      // The weekend's NAME lives on the meeting, not the session (F1API.meetings is the picker's cached list).
       if (session.meeting_key == null || !session.year) { nameless.delete(String(sessionKey)); return raw; }
-      return F1API.meetings(session.year).then((ms) => {
+      return meetingsP.then((got) => {
         // A list without this meeting (a stale cached year) or without its name is a miss too.
-        const m = arr(ms).find((x) => x.meetingKey === session.meeting_key);
+        const m = got && arr(got.ms).find((x) => x.meetingKey === session.meeting_key);
         if (m && m.name) { session.meeting_name = m.name; nameless.delete(String(sessionKey)); }
         else nameless.add(String(sessionKey));
         return raw;
-      }, () => { nameless.add(String(sessionKey)); return raw; });
+      });
     });
     // Keep cancellation ownership while siblings drain, including on a fail-fast result.
     if (options?.trackRequests) options.trackRequests(Promise.allSettled([...requests, rawResult]));
@@ -159,8 +165,13 @@ const DataRealRaceFetch = (function () {
     const out = [];
     let last = -Infinity;
     const gap = 1000 / TRACE_HZ - 50;
-    for (const r of arr(rows).filter((r) => r && r.date != null && isFinite(+r.date) &&
-      typeof r.x === "number" && typeof r.y === "number" && isFinite(r.x) && isFinite(r.y)).sort((a, b) => a.date - b.date)) {
+    const kept = arr(rows).filter((r) => r && r.date != null && isFinite(+r.date) &&
+      typeof r.x === "number" && typeof r.y === "number" && isFinite(r.x) && isFinite(r.y));
+    // OpenF1 answers in date order: sort only when a row is out of order (#13720).
+    let ordered = true;
+    for (let i = 1; i < kept.length && ordered; i++) if (kept[i].date < kept[i - 1].date) ordered = false;
+    if (!ordered) kept.sort((a, b) => a.date - b.date);
+    for (const r of kept) {
       const t = +r.date;   // the filter above kept only finite date/x/y rows
       if (t - last < gap) continue;
       last = t;
@@ -206,7 +217,8 @@ const DataRealRaceFetch = (function () {
     // race is not full coverage. Retirements use their own last timed lap.
     return car[0] <= start + 5 && car[car.length - 3] >= end - 5;
   }
-  const TRACE_CONCURRENCY = 3;
+  // = the OpenF1 lane's MAX_ACTIVE (api-transport.js): a third worker only held a queued body (#13720).
+  const TRACE_CONCURRENCY = 2;
   /** The field's positions for a script: cached, else fetched car by car (onProgress(done, total)).
    *  options.refresh skips IndexedDB and the in-memory recording and downloads every car again. */
   function fetchTraces(script, onProgress, previous, options) {

@@ -8,7 +8,7 @@
  * tlx-hunt4, gfx-backend-canary) follow it here. */
 const TLXWarmProbe = (function () {
   function create(env) {
-    const THREE = env.THREE, camera = env.camera, scene = env.scene;
+    const THREE = env.THREE, camera = env.camera, scene = env.scene, capMs = env.capMs || 8000;
     // The helpers call renderer.compileAsync(m, camera, scene) only; this forwards to the renderer TLX.create holds
     // at call time, standing in for its late-bound `let renderer`.
     const renderer = { compileAsync: (m, c, s) => env.renderer().compileAsync(m, c, s) };
@@ -67,7 +67,25 @@ const TLXWarmProbe = (function () {
       }
       return k;
     }
-    return { compileWarmProbe, lineIndex, _layoutKey };
+    // A probe compile is awaited inside warmFxPrograms, so one compileAsync that never settles (a material whose
+    // WGSL fails to build) held the whole warm — and warming() — open. The bound returns the warm to its next probe
+    // after capMs (env.capMs, default 8 s), resolving false so a caller does not record the probe as warm, and
+    // logs the first cap only; the probe's `pending` stays held until the compile
+    // itself settles, so a release still waits for the compiler (the note on _warmProbes).
+    let capped = 0;
+    function boundedWarmProbe(geo, mat, sx = 1) {
+      const compile = compileWarmProbe(geo, mat, sx);
+      compile.catch(() => {});   // a rejection after the cap has no awaiter left; before it, the race rethrows it
+      let timer = 0;
+      const cap = new Promise((res) => {
+        timer = setTimeout(() => {
+          if (capped++ === 0) Log.warn("gfx", `warm probe compile still pending after ${capMs} ms (${mat && (mat.name || mat.type)}); warm continues without it`);
+          res(false);
+        }, capMs);
+      });
+      return Promise.race([compile.then(() => true), cap]).finally(() => clearTimeout(timer));
+    }
+    return { compileWarmProbe: boundedWarmProbe, lineIndex, _layoutKey };
   }
   return { create };
 })();

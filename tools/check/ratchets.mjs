@@ -117,6 +117,9 @@ export const TREE_METRICS = {
   sourceSliceTests: async () => (await import("./tree-counts.mjs")).sourceSliceTests(),
   typeofGuards: async () => (await import("./tree-counts.mjs")).typeofGuards(),
   gWrites: async () => (await import("./tree-counts.mjs")).gWrites(),
+  // Subject, not shape (#13547, Retro H5): pure js/css scans and pins on js/ text; shrink-only, slack 0.
+  pureScanFiles: async () => (await import("./tree-counts.mjs")).pureScanFiles(),
+  jsSourcePins: async () => (await import("./tree-counts.mjs")).jsSourcePins(),
   // The boot wall (tools/check/boot-wall.mjs; tests/unit/boot-load-budget.test.mjs asserts it): every visit parses
   // these before the title. They left that test's hand-written MAX_EAGER_* constants (2026-11-19,
   // docs/notes/BUDGET-RATCHETS-2026-11-19.md): each PR re-measured them on its own old tip, so two fixers'
@@ -126,9 +129,9 @@ export const TREE_METRICS = {
   // wall with comments and spare whitespace stripped (tools/lib/js-strip.mjs), because Pages ships minified code and
   // a comment trim saved a player nothing. Its entry carries `absorb`: a branch's own growth up to that many bytes is
   // the commit hook's fragment, no label; past it the raise is Bryce's `ratchet-raise` as before.
-  eagerScripts: async () => (await import("./boot-wall.mjs")).wallNow().scripts,
-  eagerCodeBytes: async () => (await import("./boot-wall.mjs")).wallNow().codeBytes,
-  eagerBytes: async () => (await import("./boot-wall.mjs")).wallNow().bytes,   // retired (RETIRED_TREE)
+  eagerScripts: async () => (await sessionWall()).scripts,
+  eagerCodeBytes: async () => (await sessionWall()).codeBytes,
+  eagerBytes: async () => (await sessionWall()).bytes,   // retired (RETIRED_TREE)
   implicitAsserts: async () => (await import("./tree-counts.mjs")).implicitAssertsNow(),
   twinDebt: async () => (await (await import("../ci/twinned-specs.mjs")).twinDebt()).length,
   assertPins: async () => pinCount("assertPins"),
@@ -320,6 +323,13 @@ export async function pinSnapshot(name, { env = process.env } = {}) {
   const m = PIN_METRICS[name];
   if (!m) throw new Error(`ratchets: unknown pin metric "${name}"`);
   const indexOnly = pinIndexOnly(env);
+  if (!session) return takePinSnapshot(m, name, indexOnly);
+  // One measure session counts each pin metric once (#13689): measure() and relativize()'s pinVerdict share it.
+  const key = `${name}\0${indexOnly}`;
+  if (!session.snaps.has(key)) session.snaps.set(key, takePinSnapshot(m, name, indexOnly));
+  return session.snaps.get(key);
+}
+async function takePinSnapshot(m, name, indexOnly) {
   const counts = new Map();
   if (indexOnly) {
     const rels = [...new Set(pinGit("ls-files", "-z", "--cached", "--", ...m.dirs).split("\0").filter((f) => f && pinFile(m, f)))];
@@ -835,7 +845,39 @@ export async function foldIfDue(min = 1) {
   return fold();
 }
 
+/* ---- the measure session (#13689) ----
+ * One measure() reads ~9.7 k distinct files ~71 k times across its metric modules (most not in this file), counts
+ * each pin metric twice (measure, then relativize's pinVerdict) and walks the boot wall twice. Inside
+ * withMeasureCache() a utf8 fs.readFileSync of the same path returns the first read, each pin snapshot and the boot
+ * wall are taken once, and any fs.writeFileSync drops the cache. Values are byte-identical; the session ends with
+ * the call, so nothing outlives it (a later run, or a test that edits a file, reads fresh). */
+let session = null;
+const utf8Of = (opt) => (typeof opt === "string" ? opt : opt && typeof opt === "object" && !opt.flag ? opt.encoding : undefined);
+export async function withMeasureCache(fn) {
+  if (session) return fn();
+  const s = session = { reads: new Map(), snaps: new Map(), wall: null };
+  const { readFileSync, writeFileSync } = fs;
+  fs.readFileSync = function cachedRead(p, opt) {
+    const enc = utf8Of(opt);
+    if (session !== s || typeof p !== "string" || (enc !== "utf8" && enc !== "utf-8")) return readFileSync.apply(fs, arguments);
+    const key = path.resolve(p);
+    let text = s.reads.get(key);
+    if (text === undefined) { text = readFileSync.call(fs, p, opt); s.reads.set(key, text); }
+    return text;
+  };
+  fs.writeFileSync = function invalidatingWrite() { s.reads.clear(); s.snaps.clear(); s.wall = null; return writeFileSync.apply(fs, arguments); };
+  try { return await fn(); } finally { fs.readFileSync = readFileSync; fs.writeFileSync = writeFileSync; session = null; }
+}
+async function sessionWall() {
+  const { wallNow } = await import("./boot-wall.mjs");
+  if (!session) return wallNow();
+  return (session.wall ??= wallNow());
+}
+
 export async function measure(data = load()) {
+  return withMeasureCache(() => measureRows(data));
+}
+async function measureRows(data) {
   const rows = [];
   for (const [file, metrics] of Object.entries(data.files)) {
     const abs = path.join(ROOT, file);
@@ -987,7 +1029,7 @@ export async function updateCli({ dryRun = false, lowerOnly = false, absolute = 
   if (!name || dryRun) return { rows: await update(load(), { dryRun, lowerOnly }), fragment: null };
   const attributed = await attributeTree(await measure(load()), { name });
   // BOOK-OWN (#6819): a plain --update books the branch's pins like the hook does; --lower-only never raises.
-  const rows = lowerOnly ? attributed : bookPins(attributed, await relativize(await measure(load()), { data: load() }));
+  const rows = lowerOnly ? attributed : bookPins(attributed, await withMeasureCache(async () => relativize(await measure(load()), { data: load() })));
   const scoped = scopeToBranch(updateReceipt(rows, { lowerOnly }).changes);
   await writeFragment(name, scoped);
   return { rows, fragment: `${FRAG_REL}/${name}`, scoped };
@@ -1000,7 +1042,7 @@ export async function updateCli({ dryRun = false, lowerOnly = false, absolute = 
 export async function updateFragment(data = load(), { branch } = {}) {
   const name = fragmentName(branch === undefined ? currentBranch() : branch);
   if (!name) throw new Error("--fragment needs a topic branch (not the deploy branch or a detached HEAD)");
-  const rows = bookPins(await attributeTree(await measure(data), { name }), await relativize(await measure(data), { data }));
+  const rows = bookPins(await attributeTree(await measure(data), { name }), await withMeasureCache(async () => relativize(await measure(data), { data })));
   await writeFragment(name, scopeToBranch(updateReceipt(rows).changes));
   return rows;
 }
@@ -1081,7 +1123,7 @@ export async function autoRaise({ maxRaise = 40, dryRun = false, data = load(), 
   // On a topic branch the fragment (FRAG_DIR) takes the change; the deploy
   // branch or a detached HEAD snaps the absolutes as before.
   const name = fragmentName(branch === undefined ? currentBranch() : branch);
-  const v = verdict(await attributeTree(await relativize(await measure(data), { data }), { name }));
+  const v = verdict(await attributeTree(await withMeasureCache(async () => relativize(await measure(data), { data })), { name }));
   await ownGrowth(v.over);
   const big = v.over.map((r) => ({ ...r, reason: autoRaiseBlockReason(r, maxRaise) })).filter((r) => r.reason);
   if (big.length) return { ok: false, raised: [], lowered: [], blocked: big };
@@ -1461,7 +1503,7 @@ async function main() {
     return;
   }
   let v;
-  try { v = verdict(await relativize(await measure()), { looseAdvisory: looseAdvisory() }); }
+  try { v = verdict(await withMeasureCache(async () => relativize(await measure())), { looseAdvisory: looseAdvisory() }); }
   catch (e) { console.error(`ratchets: ${e.message}`); process.exitCode = 2; return; }
   if (argv.includes("--explain")) {
     console.log(explain(v, { branch: currentBranch(), frags: readFragments() }).join("\n"));

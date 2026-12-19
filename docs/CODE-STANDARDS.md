@@ -241,5 +241,5 @@ There is no formatter in the build: match the surrounding file.
 5. Structure (§3–5) — early returns, `const`, helpers. No behaviour change.
 6. Verify: the module's own `node --test` files, `node tools/check/scan-globals.mjs --check`,
    `npm run test:guards`. Lower any ratchet you freed
-   (`node tools/check/ratchets.mjs --update`); never raise one.
+   (`node tools/check/ratchets.mjs --update --lower-only`); never raise one.
 7. Report what you renamed and what you left alone and why.

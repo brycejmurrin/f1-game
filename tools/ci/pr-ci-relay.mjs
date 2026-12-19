@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // @doc Relay exact-head PR CI failures and cancellations to #7854, with a bounded catch-up sweep.
 // @section runner
-// @skill steward
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, quotaWaiter, REPO } from "./github-api.mjs";

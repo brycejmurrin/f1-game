@@ -9,6 +9,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bootGlx } from "../helpers/glx-mock.mjs";
+import fs from "node:fs";
+import vm from "node:vm";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -354,3 +358,119 @@ for (const failure of ["vao", "matrix", "color", "upload"]) {
     g.freeInstancedBatch(b);
   });
 }
+
+// ── #13706: every GLX program link in post.js (mirror, glass, SGSR and the post
+// chain) and shadow.js (sun depth, PCSS blocker) is issued inside a
+// beginLinks()/resolveLinks() window, so KHR_parallel_shader_compile batches it
+// and no link reads LINK_STATUS on its own. A stubbed GL and a counting core:
+// the count of link() calls made outside a window must be 0. Wall-time gain is
+// needs-browser (a perf trace over the first mirror frame), not asserted here.
+const readSrc = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
+
+function stubGl() {
+  return new Proxy({
+    createTexture: () => ({}), createFramebuffer: () => ({}), createRenderbuffer: () => ({}),
+    createSampler: () => ({}), createBuffer: () => ({}), createVertexArray: () => ({}),
+    checkFramebufferStatus: () => 0x8cd5, FRAMEBUFFER_COMPLETE: 0x8cd5,
+    getExtension: () => null, getInternalformatParameter: () => null,
+  }, { get: (t, k) => (k in t ? t[k] : (typeof k === "string" && /^[A-Z]/.test(k) ? 1 : () => {})) });
+}
+
+// A core whose link() records whether a window was open, and whose
+// resolveLinks() can name failed programs (by fragment source) as GLX's does.
+function countingCore({ mobile = false, spatial = false, fail = [] } = {}) {
+  const log = { inside: [], outside: [], deleted: [] };
+  let pending = null;
+  const noop = () => {};
+  const gl = stubGl();
+  const core = {
+    gl: new Proxy(gl, { get: (t, k) => (k === "deleteProgram" ? (p) => log.deleted.push(p) : t[k]) }),
+    IS_MOBILE: mobile, frame: {},
+    useProg: noop, bindVAO: noop, setBlend: noop, setDepthMask: noop, setCull: noop,
+    locs: (_p, names) => Object.fromEntries(names.map((n) => [n, {}])),
+    ctxGone: () => false,
+    spatialRequested: () => spatial,
+    beginLinks: () => { pending = []; },
+    resolveLinks: () => {
+      const bad = new Set((pending || []).filter((p) => fail.includes(p.fs)));
+      pending = null;
+      return bad;
+    },
+    link: (vs, fs) => {
+      const p = { vs, fs };
+      (pending ? log.inside : log.outside).push(fs);
+      if (pending) pending.push(p);
+      return p;
+    },
+  };
+  return { core, log };
+}
+
+function load(file, name, shaders) {
+  const ctx = vm.createContext({ console, Float32Array, Uint8Array, Math, Object, Set, Map, WeakMap, localStorage: { getItem: () => null } });
+  seedLog(ctx);
+  ctx.GLXShaders = shaders;
+  vm.runInContext(readSrc(file) + `\n;globalThis.__M = ${name};`, ctx, { filename: absSrc(file) });
+  return ctx.__M;
+}
+
+const POST_SHADERS = Object.fromEntries(["POST_VS", "BRIGHT_FS", "BLUR_FS", "DOWN_FS", "UP_FS", "SSAO_FS", "GODRAY_FS", "SSR_FS",
+  "COMPOSITE_FS", "FXAA_FS", "SGSR_FS", "MIRROR_FS", "DECAL_VS", "MIRROR_GLASS_FS"].map((k) => [k, k]));
+const SHADOW_SHADERS = { DEPTH_VS: "DEPTH_VS", DEPTH_FS: "DEPTH_FS", POST_VS: "POST_VS", BLOCKER_FS: "BLOCKER_FS" };
+
+test("GLX post setup links the mirror and glass programs in its batch, none outside (#13706)", () => {
+  const { core, log } = countingCore();
+  const post = load("js/render/glx/post.js", "GLXPost", POST_SHADERS).init(core);
+  assert.deepEqual(log.outside, [], "no post link outside a beginLinks/resolveLinks window");
+  const n = (fs) => log.inside.filter((f) => f === fs).length;
+  assert.deepEqual([n("MIRROR_FS"), n("MIRROR_GLASS_FS"), n("SGSR_FS")], [1, 1, 0],
+    "mirror + glass join the setup batch; SGSR still links only on request");
+  assert.equal(post.ensureSpatial(), true);
+  assert.deepEqual(log.outside, [], "the settings-toggle SGSR link opens its own window");
+  assert.equal(log.inside.filter((f) => f === "SGSR_FS").length, 1);
+  assert.equal(post.ensureSpatial(), true, "a second request links nothing");
+  assert.equal(log.inside.filter((f) => f === "SGSR_FS").length, 1);
+});
+
+test("GLX post setup batches SGSR when upscaling is requested at boot (#13706)", () => {
+  const { core, log } = countingCore({ spatial: true });
+  const post = load("js/render/glx/post.js", "GLXPost", POST_SHADERS).init(core);
+  assert.deepEqual(log.outside, []);
+  assert.equal(log.inside.filter((f) => f === "SGSR_FS").length, 1, "SGSR rides the setup batch");
+  assert.equal(post.ensureSpatial(), true, "already linked: no second link");
+  assert.equal(log.inside.filter((f) => f === "SGSR_FS").length, 1);
+});
+
+test("a failed batched mirror or SGSR link turns that feature off, not the post chain (#13706)", () => {
+  const { core } = countingCore({ spatial: true, fail: ["MIRROR_FS", "SGSR_FS"] });
+  const post = load("js/render/glx/post.js", "GLXPost", POST_SHADERS).init(core);
+  assert.equal(post.enabled(), true);
+  assert.equal(post.spatialOk(), false);
+  assert.equal(post.ensureSpatial(), false, "a failed SGSR is not relinked");
+});
+
+for (const mobile of [false, true]) {
+  test(`GLX shadow setup links depth${mobile ? "" : " + blocker"} in one batch (${mobile ? "mobile" : "desktop"}, #13706)`, () => {
+    const { core, log } = countingCore({ mobile });
+    const S = load("js/render/glx/shadow.js", "GLXShadow", SHADOW_SHADERS).init(core);
+    assert.deepEqual(log.outside, [], "no shadow link outside a beginLinks/resolveLinks window");
+    assert.deepEqual(log.inside, mobile ? ["DEPTH_FS"] : ["DEPTH_FS", "BLOCKER_FS"]);
+    assert.equal(S.enabled, true);
+    assert.equal(S.pcssEnabled, !mobile);
+  });
+}
+
+test("a failed batched depth link releases the blocker program and disables shadows (#13706)", () => {
+  const { core, log } = countingCore({ fail: ["DEPTH_FS"] });
+  const S = load("js/render/glx/shadow.js", "GLXShadow", SHADOW_SHADERS).init(core);
+  assert.equal(S.enabled, false);
+  assert.deepEqual(log.deleted.map((p) => p.fs), ["BLOCKER_FS"]);
+});
+
+test("a failed core post link frees the batched mirror, glass and SGSR programs (#13706)", () => {
+  const { core, log } = countingCore({ spatial: true, fail: ["BRIGHT_FS"] });
+  const post = load("js/render/glx/post.js", "GLXPost", POST_SHADERS).init(core);
+  assert.equal(post.enabled(), false);
+  assert.deepEqual(log.deleted.map((p) => p.fs).sort(), ["MIRROR_FS", "MIRROR_GLASS_FS", "SGSR_FS"]);
+  assert.equal(post.spatialOk(), false);
+});
