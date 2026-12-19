@@ -142,7 +142,7 @@ function walk(node, visit, parent = null) {
   if (!node || typeof node !== "object") return;
   if (node.type) visit(node, parent);
   for (const key in node) {
-    if (key === "parent") continue;
+    if (key === "parent" || key === "loc" || key === "range") continue; // never hold a node (#13689)
     const v = node[key];
     if (Array.isArray(v)) { for (const c of v) walk(c, visit, node.type ? node : parent); }
     else if (v && typeof v === "object" && v.type) walk(v, visit, node.type ? node : parent);
@@ -870,12 +870,18 @@ function moduleGlobal(rel) {
  * bespoke bag `{G, fail, resolveCamera, …}` and session.js takes `{transport}` —
  * and typing either bag as a GameCtx would invent drift that is not there.
  */
+let ctxModuleCache = null;
 export function ctxModuleFiles() {
-  const factories = scanRealFactories();
-  return moduleFiles().filter((rel) => {
-    const g = moduleGlobal(rel);
-    return Boolean(g && factories.has(g));
-  });
+  // Memoised per process like factoryCache (#13689 item 1): usageOptions() asks once per usage file, and each
+  // uncached call re-read every module file. A copy is returned so no caller can edit the cache.
+  if (!ctxModuleCache) {
+    const factories = scanRealFactories();
+    ctxModuleCache = moduleFiles().filter((rel) => {
+      const g = moduleGlobal(rel);
+      return Boolean(g && factories.has(g));
+    });
+  }
+  return [...ctxModuleCache];
 }
 
 /**
