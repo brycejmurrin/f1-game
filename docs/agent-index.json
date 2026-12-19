@@ -3177,6 +3177,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/rival-heat.js",
+      "global": "RivalHeat",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/career/save-file.js",
       "global": "SaveFile",
       "roster": "LAZY_SAVES_DATA"

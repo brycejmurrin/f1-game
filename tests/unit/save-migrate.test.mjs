@@ -720,3 +720,21 @@ test("aiParts: unknown ids, a non-array owned and junk bags migrate to clean bag
   assert.deepEqual(JSON.parse(JSON.stringify(SM.migrateCareer(JSON.parse(JSON.stringify(c))).aiParts)),
     JSON.parse(JSON.stringify(c.aiParts)), "idempotent");
 });
+
+test("#13592 rivalHeat/mateRel/rivalHeatId: absent reads neutral, junk clamps, no CAREER_V rung, idempotent", () => {
+  const SM = load();
+  const old = SM.migrateCareer(populatedCareerBody({ v: 5 }));
+  assert.equal(old.v, SM.CAREER_V, "no rung: an older build still opens the save");
+  assert.equal(old.rivalHeat, 0);
+  assert.equal(old.mateRel, 0);
+  assert.equal(old.rivalHeatId, null);
+  const junk = SM.migrateCareer(populatedCareerBody({ v: 5, rivalHeat: 900, mateRel: "-7", rivalHeatId: 4 }));
+  assert.equal(junk.rivalHeat, 50, "clamped to CareerMedia's +50");
+  assert.equal(junk.mateRel, -7, "a digit string coerces");
+  assert.equal(junk.rivalHeatId, null);
+  const kept = SM.migrateCareer(populatedCareerBody({ v: 5, rivalHeat: -12, rivalHeatId: "ferrari:0" }));
+  assert.equal(kept.rivalHeat, -12);
+  assert.equal(kept.rivalHeatId, "ferrari:0");
+  const again = SM.migrateCareer(JSON.parse(JSON.stringify(kept)));
+  assert.deepEqual([again.rivalHeat, again.mateRel, again.rivalHeatId], [-12, 0, "ferrari:0"], "idempotent");
+});
