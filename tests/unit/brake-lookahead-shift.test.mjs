@@ -34,7 +34,7 @@ for (const track of ["bahrain", "monza"]) {
     try {
       const total = A.g.G.track.total;
       assert.equal(A.ai.length, B.ai.length);
-      const n = A.ai.length, run = new Float64Array(n), prevS = A.ai.map((c) => c.s), prevNode = new Array(n).fill(-1);
+      const n = A.ai.length, run = new Float64Array(n), prevS = A.ai.map((c) => c.s), prevNode = new Array(n).fill(-1), prevN = new Array(n).fill(0), prevOn = new Array(n).fill(null);
       let shifts = 0, samples = 0, frames = 0;
       for (; frames < MAX_FRAMES; frames++) {
         for (const c of B.ai) if (c._lk) c._lk.n = 0;   // B: every step a full refill
@@ -50,14 +50,14 @@ for (const track of ["bahrain", "monza"]) {
             if (!Object.is(la[k][j], lb[k][j])) assert.fail(`${track} car ${i} frame ${frames} node ${la.node} ${k}[${j}]: ${la[k][j]} vs refill ${lb[k][j]}`);
           }
           samples += lb.n;
-          const step = la.node - prevNode[i];
-          if (prevNode[i] >= 0 && step > 0) shifts++;
-          prevNode[i] = la.node;
+          const step = la.node - prevNode[i];   // a true shift: a forward step of k < n on the same line choice
+          if (prevNode[i] >= 0 && step > 0 && step < prevN[i] && la.on === prevOn[i]) shifts++;
+          prevNode[i] = la.node; prevN[i] = la.n; prevOn[i] = la.on;
         }
         if (Math.min(...run) >= total) break;
       }
       assert.ok(Math.min(...run) >= total, `every AI car covers a lap (${(Math.min(...run) / total).toFixed(2)} laps in ${frames} frames)`);
-      assert.ok(shifts > 1000, `node advances exercised (${shifts})`);
+      assert.ok(shifts > 1000, `shifted windows exercised (${shifts})`);
       assert.ok(samples > 100000, `samples compared (${samples})`);
     } finally { A.g.close(); B.g.close(); }
   });
