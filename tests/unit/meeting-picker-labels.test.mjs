@@ -62,12 +62,11 @@ test("duplicate meeting names get a date; unique names stay short", () => {
   assert.ok(labels[3].includes("Bahrain") && labels[4].includes("Sakhir"));
 });
 
-test("data hub tabs can shrink to scroll and wrap when height allows", () => {
+test("data hub tabs shrink inside the card and scroll sideways instead of clipping", () => {
   const css = fs.readFileSync(path.join(ROOT, "css/data.css"), "utf8");
-  // Anchored to the BASE rule (line start): the compact landscape strip is a nowrap
-  // scroller by design (UI scaling contract gap 15, data-hub-layout.test.mjs).
+  // Anchored to the BASE rule (line start): one nowrap scroller everywhere (#13930,
+  // data-hub-layout.test.mjs); a tab past the card edge is a pan, never a clip.
   assert.match(css, /^\.dh-tabs\s*\{[^}]*min-width:\s*0/m, "tab strip shrinks inside the overflow-hidden card");
-  assert.match(css, /^\.dh-tabs\s*\{[^}]*flex-wrap:\s*wrap/m, "tabs wrap so EXPORT stays a destination");
-  assert.doesNotMatch(css, /^\.dh-tabs\s*\{[^}]*flex-wrap:\s*nowrap/m, "a nowrap strip clips EXPORT on the 760px card");
+  assert.match(css, /^\.dh-tabs\s*\{[^}]*overflow-x:\s*auto/m, "the strip scrolls, so no tab is clipped");
   assert.match(css, /\.dh-pick-fields\s*\{[^}]*flex-direction:\s*column/, "GP + session stack so the meeting label is not clipped");
 });

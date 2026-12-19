@@ -489,6 +489,7 @@ const CSS = [
   "css/garage-experience.css", "css/photo-studio.css", "css/experience.css",
   "css/editor.css",         // the TRACK DESIGNER screen (td-*); deferred like data.css
   "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
+  "css/ghost-challenge.css",   // #13569 BEAT THIS GHOST card + results strip
 ];
 // Title-critical sheets are also <link rel="preload">ed above the stylesheet
 // block. Dialogs/settings load print→all without a competing high-priority
@@ -510,7 +511,7 @@ const CSS_DEFERRED = [
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
   "css/career-experience.css", "css/garage-experience.css",
-  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
+  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css", "css/ghost-challenge.css",
   "css/dialogs.css", "css/settings.css", "css/settings-controls.css",
   "css/dialog-platform.css", "css/save-health.css", "css/select.css", "css/race-setup.css",
 ];
@@ -1593,6 +1594,7 @@ const LAZY_RESULTS_SHEET = [
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
   "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)
   "js/ui/results-sheet.js",
+  "js/ui/ghost-challenge-card.js", // GhostChallengeCard: #ghost= BEAT THIS GHOST card + results strip (#13569); DeepLink loads this group first
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
 const LAZY_RESULTS_SHEET_EDGES = [
