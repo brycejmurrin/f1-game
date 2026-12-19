@@ -844,7 +844,6 @@ const RaceSettings = (function () {
         // Every route closes the sheet now except the race intro's, which is handed
         // it: the sheet stays up while the renderer finishes a shader warm.
         const sheet = $("race-settings");
-        const netLobby = G.netLobby;
         // Sync-dismiss :modal. TopModal's MutationObserver close is a later task;
         // without this, #loading stays under the dialog for the whole long task.
         const dismissSheet = () => {
@@ -855,7 +854,7 @@ const RaceSettings = (function () {
         if (netRoom) {
           dismissSheet();
           Screens.go("vsfriend");
-          netLobby.roomChanged("race");
+          G.netLobby.roomChanged("race");
           return;
         }
         if (soloGp()) store.set("raceDraft", draftOf(G.raceLaps, fullLaps(), G.raceWeather, G.raceTimeOfDay, G.raceChangeable, store.get("raceDraft", DEFAULT_DRAFT)));
@@ -864,12 +863,11 @@ const RaceSettings = (function () {
         // navigator.vibrate will fire and no longer accepts touchstart as one,
         // so arm it from this click or the first in-race brake cue is dropped.
         if ((typeof Input !== "undefined") && Input.primeHaptics) Input.primeHaptics();
-        const season = G.season;
         // QUALIFYING goes straight through: that path opens another SHEET, and a
         // cinematic between two menus is a wait, not an arrival. Only the route
         // that ends on a grid earns the loading screen — and it is the route that
         // pays ~1.1 s of synchronous track build, which the screen covers.
-        if ((isChampionship() && SeasonCal.quali(season) && !qualiResults()) ||
+        if ((isChampionship() && SeasonCal.quali(G.season) && !qualiResults()) ||
             (!isChampionship() && gridFromQuali() && !qualiResults())) { dismissSheet(); openQuali(); }
         else if (raceIntro) {
           // As every other raceIntro caller does: it hides the title first, so a throw here left no screen at all.
@@ -900,6 +898,8 @@ const RaceSettings = (function () {
   /* duelOpts/duelValue are EXPORTED, not private, so the DUEL row's rules can be
    * tested without a DOM: the inert VM DOM does not build SettingRow children,
    * so painting the row asserts nothing (tests/unit/duel-row.test.mjs). */
-  return { create, DEFAULT_DRAFT, RS_FORMAT, LAST_OUT_FIELD, LAST_OUT_S, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts };
+  // GhostChallengeCard's START (#13569), after its RACE SETUP tap: START RACE, as the player's second tap. Its id stays here.
+  function startStaged() { const b = document.getElementById("rs-go"); if (b && !b.disabled) b.click(); }
+  return { create, startStaged, DEFAULT_DRAFT, RS_FORMAT, LAST_OUT_FIELD, LAST_OUT_S, duelOpts, duelValue, presetValues, matchPreset, isPocket, pocketApply, pocketRestore, sheetTitle, draftOf, draftFor, weatherOpts };
 })();
 Object.freeze(RaceSettings);

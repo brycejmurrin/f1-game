@@ -85,7 +85,7 @@ test("the results sheet rounds the PB delta before choosing a tie, sign or colou
   const ctx = vm.createContext({
     document: dom.document,
     Ghost: { hasGhost: () => false, snapshot: () => null },
-    GhostShare: { hasGuest: () => false },
+    GhostShare: { hasGuest: () => false }, GhostChallengeCard: { strip: () => null },
   });
   seedLog(ctx);
   vm.runInContext(read("js/race/stewards-report.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/stewards-report.js") });

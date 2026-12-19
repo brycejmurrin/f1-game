@@ -683,6 +683,7 @@ function buildTTResults() {
   if (els.results) els.results.dataset.resultsView = "tt";
   const track = G.track;
   els.resultsTable.textContent = "";
+  const ghostStrip = GhostChallengeCard.strip(G); if (ghostStrip) els.resultsTable.appendChild(ghostStrip);   // #13569: a #ghost= link's verdict leads
   els.resultsTitle.style.color = "";
   if (els.resMenu) { els.resMenu.textContent = tr("results.menu", null, "MENU"); els.resMenu.dataset.friend = ""; }   // a friend race's NEW FRIEND ROOM label (and action) must not outlive it
   const daily = G.daily?.current?.();
