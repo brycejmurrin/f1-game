@@ -324,9 +324,16 @@ const DriverLicence = (function () {
     chip.setAttribute("aria-label", "Driver rating " + snap.rating + ", " + snap.tierLabel + ". Open trophy cabinet.");
   }
 
-  function paintGarage(doc, stack) {
+  // `reset` is the garage's own RESET button (js/garage/setup-camera.js picks
+  // it): TROPHIES joins its row in the camera panel, never a new #cs-stack row —
+  // the stack is bottom-anchored, so an extra row lifted the camera drawer 30 px
+  // past the top of a short phone (garage-aero drawer spec, run 50431596489).
+  function paintGarage(doc, reset) {
     doc = doc || (typeof document !== "undefined" ? document : null);
-    if (!doc || !stack || doc.getElementById("cs-cabinet")) return;
+    const grp = reset && reset.parentNode;
+    if (!doc || !grp || !grp.parentNode || doc.getElementById("cs-cabinet")) return;
+    const wrap = doc.createElement("span");
+    wrap.className = "cs-view-grp";
     const btn = doc.createElement("button");
     btn.id = "cs-cabinet";
     btn.type = "button";
@@ -334,7 +341,8 @@ const DriverLicence = (function () {
     btn.textContent = "TROPHIES";
     btn.setAttribute("aria-label", "Open trophy cabinet");
     btn.addEventListener("click", () => openCabinet(doc));
-    stack.appendChild(btn);
+    wrap.appendChild(btn);
+    grp.parentNode.insertBefore(wrap, grp.nextSibling);
   }
 
   function fillCabinet(doc, body) {
