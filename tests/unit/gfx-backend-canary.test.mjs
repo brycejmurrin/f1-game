@@ -6502,6 +6502,7 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   const performance = { now: () => now };
   const _last = { pass: "live" }; let _lastPresentRT = "liveRT", _vizDest = "viz";
   let _lateJobs = null;   // #13708: the jobs past the cutoff, kept for finishWarm
+  const queueLoTwins = () => {}, warmPhotoFocus = () => {};   // #13908: no hi pass / photo focus here (tlx-post-warm-twins)
   const THREE = { QuadMesh: class { constructor(mat) { this.material = mat; this.camera = {}; } } };
   // Fix C: warm() compiles the module's own `quad` with each job's material rather
   // than a snapshot per job, so the sandbox owns one — the pairing assertion below
