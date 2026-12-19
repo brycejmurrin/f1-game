@@ -7,6 +7,8 @@ const { $, els } = G;
 const { restoreFreePlaySelection, careerUi, refreshTitle, ensureNet } = deps;
 let titleTransition = 0, titleTransitionSerial = 0;
 let lobbyRequest = 0;
+// FIRST LAP (#13579) reads the link this page opened with: consumeGhostHash() below clears it before FirstLap lands.
+const bootLink = typeof location !== "undefined" ? { hash: location.hash || "", search: location.search || "" } : null;
 // Settings/Help and other title doors live outside this module and may leave
 // the title visible. Capture their activation before their handlers run: BACK
 // must not revive a pending lobby request. The downloaded bundle stays cached.
@@ -204,6 +206,14 @@ function openCareerSlots() {
 }
 function refreshCareerButton() {
   refreshTitle();
+}
+// FIRST LAP (#13579): a first visit's START DRIVING choice. Lazy and fetched only while the exported `onboarded`
+// mask lacks its bit (Onboard.FIRST_LAP), so a returning player never loads it; FirstLap.create decides the rest.
+const firstLapBit = Onboard.FIRST_LAP;
+if (G.store && G.store.get && !((G.store.get("onboarded", 0) | 0) & firstLapBit)) {
+  ScriptLoader.create().load(["js/ui/first-lap.js"], [], { strict: true, ready: () => typeof FirstLap !== "undefined" })
+    .then((ok) => { if (ok && titleIsLive()) FirstLap.create(G, { openTimeTrial, loc: bootLink }); else if (ok) Log.info("ui", "first-lap: title not live"); })
+    .catch((e) => Log.warn("ui", "first-lap did not load", e));
 }
 
 return { openTimeTrial, consumeGhostHash, openCareer, openCareerSlots, refreshCareerButton };

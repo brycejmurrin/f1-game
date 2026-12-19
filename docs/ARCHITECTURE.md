@@ -326,6 +326,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `screen-arranger.js` | `ScreenArranger` | LAZY_UI_PRESETS | A transparent native modal owns input while the actual screen renders each draft. |
 | `circuit-details-panel.js` | `CircuitDetailsPanel` | LAZY_UI_PRESETS | Circuit Details dialog, loaded from the circuit picker or Appearance. |
 | `select-daily.js` | `SelectDaily` | LAZY_UI_PRESETS | the Daily Challenge chip in the Time Trial circuit picker. |
+| `first-lap.js` | `FirstLap` | LAZY_UI_PRESETS | FIRST LAP (#13579): the cold-start path. |
 | `hud-layout-editor.js` | `HudLayoutEditor` | LAZY_UI_PRESETS | HUD customization controls and color stylesheet, loaded on demand. |
 | `arrange-number.js` | `ArrangeNumber` | LAZY_UI_PRESETS | ArrangeNumber: the typed value both arrange toolbars share (touch controls, HUD). |
 | `dock-toolbar.js` | `DockToolbar` | LAZY_UI_PRESETS | Live touch layout toolbar, loaded on the first edit. |

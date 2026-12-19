@@ -16,6 +16,9 @@ const Onboard = (function () {
   const MARKS = ["brake", "ot", "aero", "harvest"];
   const BIT = { brake: 1, ot: 2, aero: 4, harvest: 8 };
   const ALL = 15;
+  // #13579 FIRST LAP: bit 16 of the same exported mask says the cold-start START DRIVING choice is settled
+  // (js/ui/first-lap.js). It is no coach mark: done() masks it out, and both resets keep it.
+  const FIRST_LAP = 16;
   const PACK_FULL = 0.97;
   const GAP = 8;                // s between marks — never two at once
   const RETRY = 1;              // s before a mark the banner refused is offered again
@@ -115,7 +118,7 @@ const Onboard = (function () {
     }
     function done() {
       load();
-      return shown >= ALL || races - raceBase > RACES_MAX;
+      return (shown & ALL) === ALL || races - raceBase > RACES_MAX;
     }
 
     function fire(key) {
@@ -174,19 +177,21 @@ const Onboard = (function () {
     }
 
     function reset() {
-      shown = 0;
+      const keep = store.get(KEY, 0);
+      shown = Number.isInteger(keep) ? keep & FIRST_LAP : 0;
       races = 0;
       cool = 0;
       raceBase = 0;
       loaded = true;
-      store.set(KEY, 0);
+      store.set(KEY, shown);
       store.set(RACES_KEY, 0);
       store.set(RACES_BASE_KEY, 0);
     }
     /** REPEAT CONTROL REMINDERS: re-arm brake/ot/aero only; keep harvest and races. */
     function resetControls() {
       load();
-      shown &= ~CONTROLS;
+      const cur = store.get(KEY, shown);   // re-read: FirstLap may have set its bit since load()
+      shown = (Number.isInteger(cur) ? cur : shown) & ~CONTROLS;
       raceBase = races;
       cool = 0;
       store.set(KEY, shown);
@@ -200,6 +205,6 @@ const Onboard = (function () {
     return { tick, reset, resetControls, state, MARKS };
   }
 
-  return { create, resetControlsRefresher, harvestClipCue, prompt: verb, MARKS, BIT, ALL };
+  return { create, resetControlsRefresher, harvestClipCue, prompt: verb, MARKS, BIT, ALL, FIRST_LAP };
 })();
 Object.freeze(Onboard);

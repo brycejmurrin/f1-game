@@ -1,0 +1,212 @@
+/* Apex 26 — FIRST LAP (#13579): the cold-start path. A first-time visitor gets ONE choice over the title —
+   QUICK LAP (a flying-start time trial on a forgiving dry circuit, straight from the tap) or SHOW ME EVERYTHING —
+   and, after that first lap, its time, a medal and one next step before the full menu shows.
+   LAZY (LAZY_UI_PRESETS): js/ui/title-flow.js loads this file alone, and only while the `onboarded` mask lacks
+   FIRST_LAP, so a returning player never fetches it. Nothing here runs at load: the DOM is touched in create().
+   The settled bit rides the exported `onboarded` mask (ProgressBackup merges it by OR), so no new save key.
+   It reads the player's REPORTS (lap, lastLap, throttleDemand) and never touches the car. */
+const FirstLap = (function () {
+"use strict";
+const KEY = "onboarded";                 // the coach marks' mask (js/ui/onboard.js); the store adds apex26.
+const FIRST_LAP = 16;                    // Onboard.FIRST_LAP
+// Forgiving dry circuits, best first: long straights and few walls (Monza, then the Red Bull Ring).
+const QUICK_TRACKS = ["monza", "spielberg", "red_bull_ring", "austria"];
+// Rows that only a player who has played before can have: any one makes this a returning visit.
+// The registry's progress and career rows (js/core/save-schema-registry.js EXACT_SECTIONS) plus the last session.
+const RETURNING_KEYS = ["onboarded", "onboardRaces", "pitTaught", "circuitMastery", "learnMedals.v1", "ttMedals.v1", "seasonCfg",
+  "customTracks", "career", "season", "badges", "daily.v1", "records", "lastSession"];
+const MEDAL_LABEL = { platinum: "PLATINUM", gold: "GOLD", silver: "SILVER", bronze: "BRONZE", finisher: "FINISHER" };
+const TICK_MS = 200;
+const BAIL_TICKS = 50;                   // ~10 s back on the title with no race seen: startRace bailed or was quit
+const THROTTLE_ON = 0.1;
+
+function maskOf(store) {
+  let v = 0;
+  try { v = store && store.get ? store.get(KEY, 0) : 0; } catch (_) { v = 0; }
+  return Number.isInteger(v) && v > 0 ? v : 0;
+}
+/** True once START DRIVING was answered, bypassed or played: the bit FirstLap writes. */
+function settled(store) { return (maskOf(store) & FIRST_LAP) !== 0; }
+function settle(store) {
+  try { if (store && store.set) store.set(KEY, maskOf(store) | FIRST_LAP); } catch (_) { /* storage refused: offered again next visit */ }
+}
+/** A challenge or share link (#ghost= / #share=) or an installed-icon shortcut (?go=) opens its own screen. */
+function isChallengeLink(loc) {
+  const hash = (loc && loc.hash) || "", search = (loc && loc.search) || "";
+  return /(?:^#|&)(?:ghost|share)=/.test(hash) || /[?&]go=/.test(search);
+}
+function isReturning(store) {
+  for (const k of RETURNING_KEYS) {
+    let v = null;
+    try { v = store && store.get ? store.get(k, null) : null; } catch (_) { v = null; }
+    if (v != null && v !== 0 && v !== "" && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length)) return true;
+  }
+  return false;
+}
+/** What this visit gets: "offer" (START DRIVING), "challenge" (the link's own screen), "returning" or "settled"
+ *  (the normal title). Only "offer" shows anything; the rest settle for good. */
+function decide(store, loc) {
+  if (settled(store)) return "settled";
+  if (isChallengeLink(loc)) return "challenge";
+  if (isReturning(store)) return "returning";
+  return "offer";
+}
+/** The quick-lap preset: a time trial (flying start) on the first forgiving circuit this build has. */
+function quickLapPreset(list) {
+  const ids = Array.isArray(list) ? list.map((t) => t && t.id) : [];
+  for (const id of QUICK_TRACKS) {
+    const idx = ids.indexOf(id);
+    if (idx >= 0) return { mode: "tt", trackId: id, trackIdx: idx };
+  }
+  return ids.length ? { mode: "tt", trackId: ids[0], trackIdx: 0 } : null;
+}
+/** The first lap's medal: the time-trial ladder against the medal pole, else FINISHER for any timed lap. */
+function medalOf(lapS, poleS) {
+  if (!(lapS > 0)) return null;
+  return Quali.medalFor(lapS, poleS) || "finisher";
+}
+/** ONE next step after the first lap: today's Daily when the build has one, else share this lap. */
+function nextStep(opts) {
+  if (opts && opts.dailyAvailable) return { id: "daily", label: "PLAY TODAY'S DAILY" };
+  return { id: "share", label: "SHARE THIS LAP" };
+}
+function fmtLap(s) {
+  if (!(s > 0)) return "—";
+  const m = Math.floor(s / 60), r = s - m * 60;
+  return m + ":" + (r < 10 ? "0" : "") + r.toFixed(3);
+}
+
+function create(G, deps) {
+  const d = deps || {};
+  const doc = d.doc || (typeof document !== "undefined" ? document : null);
+  const loc = d.loc || (typeof location !== "undefined" ? location : null);
+  const store = G && G.store;
+  const now = d.now || (() => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()));
+  const every = d.setInterval || ((fn, ms) => setInterval(fn, ms));
+  const unevery = d.clearInterval || ((id) => clearInterval(id));
+  const verdict = decide(store, loc);
+  const api = { verdict, quickLap, showAll, state: () => phase, result: () => result };
+  let phase = verdict === "offer" ? "offered" : "off", panel = null, timer = 0, result = null;
+  let lap0 = null, last0 = null, seenRace = false, throttleS = null, menuTicks = 0;
+  Log.info("ui", "FirstLap " + verdict);
+  if (verdict === "challenge" || verdict === "returning") settle(store);
+  if (verdict !== "offer") return api;
+  mount();
+  return api;
+
+  function menuEl() { return doc && doc.getElementById ? doc.getElementById("menu-buttons") : null; }
+  function unmount(showMenu) {
+    if (panel && panel.remove) panel.remove();
+    panel = null;
+    const menu = menuEl();
+    if (menu && showMenu) {
+      menu.hidden = false;
+      // Focus returns to the menu, not <body>: the button it was on is gone.
+      const first = menu.querySelector ? menu.querySelector("button:not([hidden])") : null;
+      try { if (first && first.focus) first.focus(); } catch (_) { /* focus is best effort */ }
+    }
+  }
+  function button(id, label, sub, onClick, primary) {
+    const b = doc.createElement("button");
+    b.id = id; b.type = "button"; b.className = primary ? "bigbtn" : "bigbtn alt";
+    b.textContent = label;
+    if (sub) { const s = doc.createElement("span"); s.className = "mb-sub"; s.textContent = sub; b.appendChild(s); }
+    b.onclick = onClick;
+    return b;
+  }
+  /** One section in #overlay in place of #menu-buttons: the title stays the top layer (no new dialog). */
+  function card(title, lines, buttons) {
+    unmount(false);
+    const menu = menuEl();
+    const host = (menu && menu.parentNode) || (doc && doc.getElementById ? doc.getElementById("overlay") : null);
+    if (!host) return null;
+    const el = doc.createElement("section");
+    el.id = "first-lap"; el.className = "first-lap";
+    el.setAttribute("role", "group"); el.setAttribute("aria-labelledby", "first-lap-title");
+    const h = doc.createElement("h2"); h.id = "first-lap-title"; h.textContent = title; el.appendChild(h);
+    for (const t of lines) { const p = doc.createElement("p"); p.className = "first-lap-line"; p.textContent = t; el.appendChild(p); }
+    const row = doc.createElement("div"); row.className = "first-lap-actions";
+    for (const b of buttons) row.appendChild(b);
+    el.appendChild(row);
+    if (menu) { menu.hidden = true; host.insertBefore(el, menu); } else host.appendChild(el);
+    panel = el;
+    try { if (buttons[0] && buttons[0].focus) buttons[0].focus(); } catch (_) { /* focus is best effort */ }
+    return el;
+  }
+  function mount() {
+    const preset = quickLapPreset(Tracks.LIST);
+    const where = preset ? preset.trackId.replace(/_/g, " ").toUpperCase() : "";
+    card("START DRIVING", ["One flying lap, straight away. Everything else waits on the menu."], [
+      button("fl-quick", "QUICK LAP", "FLYING START" + (where ? " · " + where : ""), quickLap, true),
+      button("fl-all", "SHOW ME EVERYTHING", "THE FULL MENU", showAll, false),
+    ]);
+  }
+  function showAll() {
+    settle(store);
+    phase = "off";
+    unmount(true);
+    if (G.soundOn) GameAudio.uiSelect();
+  }
+  function quickLap() {
+    const preset = quickLapPreset(Tracks.LIST);
+    if (!preset || !d.openTimeTrial) { showAll(); return; }
+    unmount(true);   // the title under the race is the normal one again; the result card hides it later
+    settle(store);   // one offer: a reload mid-lap lands on the normal title
+    phase = "driving";
+    // The real TIME TRIAL entry (title-flow openTimeTrial: mode, free-play selection, circuit), then GO at once.
+    d.openTimeTrial(false, { track: preset.trackId });
+    G.startRace();
+    timer = every(tick, TICK_MS);
+    Log.info("ui", "FirstLap quick lap " + preset.trackId);
+  }
+  function stop() { if (timer) unevery(timer); timer = 0; }
+  function tick() {
+    const p = G.player, st = G.state;
+    // The WELCOME waits: a first visit is here to drive, so the pre-race read is cut (one tap skips it anyway).
+    if (!seenRace && G.announcer && G.announcer.speaking && G.announcer.speaking() && G.announcer.stop) G.announcer.stop();
+    if (st === "race" && p) {
+      if (!seenRace) { seenRace = true; lap0 = p.lap; last0 = p.lastLap; }
+      if (throttleS == null && (p.throttleDemand || 0) > THROTTLE_ON) {
+        throttleS = Math.round(now()) / 1000;   // performance.now(): seconds since the page's navigation
+        try { if (typeof performance !== "undefined" && performance.mark) performance.mark("firstLap:throttle"); } catch (_) { /* marks are optional */ }
+        Log.info("ui", "FirstLap first throttle " + throttleS.toFixed(1) + " s after load");
+      }
+      const timed = p.lastLap > 0 && p.lastLap !== last0;
+      if (timed || p.lap >= lap0 + 2) finish(timed ? p.lastLap : null);
+      return;
+    }
+    // Quit before the lap, or startRace bailed (a failed load quits to the menu before "race"): stop watching.
+    if (st === "menu" && (seenRace || ++menuTicks > BAIL_TICKS)) { stop(); phase = "off"; }
+  }
+  function finish(lapS) {
+    stop();
+    let pole = 0;
+    try { pole = G.referencePole ? G.referencePole("medal") : 0; } catch (_) { pole = 0; }
+    const medal = medalOf(lapS, pole);
+    result = { lap: lapS, medal, throttleS };
+    phase = "result";
+    Log.info("ui", "FirstLap lap " + fmtLap(lapS) + " " + (medal || "untimed"));
+    if (G.quitToMenu) G.quitToMenu(showResult); else showResult();
+  }
+  function showResult() {
+    const daily = !!(G.daily && G.daily.select);
+    const step = nextStep({ dailyAvailable: daily });
+    const lines = [result && result.lap > 0 ? "LAP " + fmtLap(result.lap) : "LAP NOT TIMED — CUT THE TRACK?"];
+    if (result && result.medal) lines.push(MEDAL_LABEL[result.medal] + " MEDAL");
+    card("FIRST LAP", lines, [
+      button("fl-next", step.label, null, () => { phase = "off"; unmount(true); runStep(step); }, true),
+      button("fl-menu", "MAIN MENU", null, () => { phase = "off"; unmount(true); }, false),
+    ]);
+  }
+  function runStep(step) {
+    if (step.id === "daily" && d.openTimeTrial) { d.openTimeTrial(true); return; }
+    const text = "My first Apex 26 lap: " + fmtLap(result && result.lap) + (result && result.medal ? " (" + MEDAL_LABEL[result.medal] + ")" : "");
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) navigator.share({ text }).catch(() => {});
+      else if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(text).then(() => G.announce && G.announce("LAP COPIED", 2, "info"), () => {});
+    } catch (e) { Log.info("ui", "FirstLap share failed", e); }
+  }
+}
+
+return Object.freeze({ create, decide, settled, isChallengeLink, isReturning, quickLapPreset, medalOf, nextStep, fmtLap, FIRST_LAP, QUICK_TRACKS });
+})();
