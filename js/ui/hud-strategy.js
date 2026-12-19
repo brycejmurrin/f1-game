@@ -28,7 +28,11 @@
 
    Pure core unit-tested in tests/unit/hud-strategy.test.mjs. tick(G, player)
    is the one js/ui/hud.js call, at the 10 Hz HUD tick; the rows are built at
-   runtime inside the static #hud-strat (index.html). Reads only. */
+   runtime inside the static #hud-strat (index.html). Reads only — except the
+   PIT-WALL reply (#13582): with js/race/pit-delta.js loaded it adds UNDERCUT /
+   OVERCUT ±x.x s rows (once per sector) and a BOX / STAY OUT / COVER strip,
+   shown only while a delta is live, whose tap is PitDelta.apply (the player's
+   own pit arm / plan pin) and the engineer's COPY (RaceEngineer.confirm). */
 const HudStrategy = (function () {
   "use strict";
   /** HudReadouts.inPit (loads first, tools/manifest.cjs); false in a bare unit load without it. */
@@ -116,6 +120,69 @@ const HudStrategy = (function () {
     row("uc", "▲ UNDERCUT"); row("cov", "▼ COVER");
     nodes.ucRow.hidden = true;
     nodes.covRow.hidden = true;
+    if (pd()) buildReply(row);
+    return true;
+  }
+  // ---- PIT-WALL DELTA + RADIO REPLY (#13582, js/race/pit-delta.js) ----
+  // Built only beside PitDelta (a bare unit load keeps the five rows). The two
+  // delta rows and the BOX / STAY OUT / COVER strip recompute at most once per
+  // sector; the strip shows only while a delta is live.
+  const pd = () => (typeof PitDelta !== "undefined" ? PitDelta : null);
+  const REPLIES = [["box", "BOX", "Box this lap"], ["stay", "STAY OUT", "Stay out"], ["cover", "COVER", "Cover the car behind"]];
+  const dl = { G: null, player: null, plan: null, uc: null, oc: null, ucWho: null, ocWho: null };
+  let gate = null;
+  function buildReply(row) {
+    row("ucd", "UNDERCUT"); row("ocd", "OVERCUT");
+    nodes.ucdRow.hidden = nodes.ocdRow.hidden = true;
+    const strip = doc.createElement("div");
+    strip.setAttribute("data-k", "reply");
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", I18n.t("hud.strategy.reply", null, "Radio reply"));
+    strip.hidden = true;
+    for (const [act, label, aria] of REPLIES) {
+      const btn = doc.createElement("button");
+      btn.setAttribute("type", "button");
+      btn.setAttribute("data-act", act);
+      btn.setAttribute("aria-label", aria);
+      btn.textContent = label;
+      const on = () => reply(act);
+      if (btn.addEventListener) btn.addEventListener("click", on); else btn.onclick = on;
+      strip.appendChild(btn);
+      nodes["btn_" + act] = btn;
+    }
+    root.appendChild(strip);
+    nodes.replyRow = strip;
+  }
+  /** A tap on the strip: the pit/plan act (PitDelta.apply), then the engineer's one-line COPY. */
+  function reply(act) {
+    const P = pd(), G = dl.G, player = dl.player;
+    if (!P || !G || !player || !nodes || nodes.replyRow.hidden) return null;
+    return P.answer(act, G, player, { plan: dl.plan,
+      who: act === "cover" && dl.ocWho ? dl.ocWho.code : "", laps: act === "stay" && dl.oc ? dl.oc.laps : 0 });
+  }
+  /** Once per sector: the signed deltas, their rows and the strip. Returns true when it painted. */
+  function paintDelta(G, player, a, behind, left, pl, tyres) {
+    const P = pd();
+    if (!P || !nodes.ucd) return false;
+    dl.G = G; dl.plan = pl;
+    const mid = !!player.pitState && player.pitState !== "none";   // in the lane: nothing to answer (armed only: STAY OUT can still cancel)
+    if (!gate) gate = P.createGate();
+    if (player !== dl.player) { dl.player = player; gate.reset(); }
+    if (!gate.due(P.sectorKey(player.lap, G.sectorIdx))) {
+      const hide = mid || !P.live(dl.uc, dl.oc);
+      if (nodes.replyRow.hidden !== hide) nodes.replyRow.hidden = hide;
+      return false;
+    }
+    const uc = P.undercutDelta({ hasRival: ctx.hasRival, rivalInPit: ctx.rivalInPit, rivalLapped: ctx.rivalLapped, stopLeft: ctx.stopLeft,
+      gapS: ctx.gapS, lossS: ctx.lossS, rivalWear: ctx.rivalWear, rivalLapsLeft: ctx.hasRival && tyres.lapsLeft ? tyres.lapsLeft(a) : null });
+    const oc = P.overcutDelta({ hasBehind: bctx.hasBehind, behindInPit: bctx.behindInPit, stopLeft: bctx.stopLeft,
+      gapS: bctx.gapS, lossS: bctx.lossS, myWear: bctx.myWear, myLapsLeft: left });
+    dl.uc = uc; dl.oc = oc; dl.ucWho = uc ? a : null; dl.ocWho = oc ? behind : null;
+    nodes.ucdRow.hidden = !uc;
+    nodes.ucd.textContent = uc ? P.fmt(uc.s) + (a.code ? " " + a.code : "") : "";
+    nodes.ocdRow.hidden = !oc;
+    nodes.ocd.textContent = oc ? P.fmt(oc.s) + " · " + oc.laps + " L" + (behind.code ? " " + behind.code : "") : "";
+    nodes.replyRow.hidden = mid || !P.live(uc, oc);
     return true;
   }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("strat");
@@ -127,7 +194,7 @@ const HudStrategy = (function () {
     const tyres = G.tyres, pit = G.pits;
     const race = G.state === "race" && !G.timeTrial && !G.practice && G.session !== "quali";   // PRACTICE is the G.practice flag on a race session, never G.session
     // Gate first: an off panel builds no rows (#13112).
-    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if ((root = root || doc.getElementById("hud-strat")) && !root.hidden) root.hidden = true; return; }
+    if (!isOn() || !race || !tyres || !tyres.on() || player.retired) { short = false; shortPlayer = null; if (gate) gate.reset(); if ((root = root || doc.getElementById("hud-strat")) && !root.hidden) root.hidden = true; return; }
     const b = doc.body;
     if (b && (b.classList.contains("hud-prof-minimal") || b.classList.contains("hud-bcam") || b.classList.contains("bc-on"))) return;
     if (!nodes && !build()) return;
@@ -195,12 +262,14 @@ const HudStrategy = (function () {
       nodes.covRow.hidden = !cov;
       nodes.cov.textContent = cov ? (behind.code || "") : "";
     }
+    dirty = paintDelta(G, player, a, behind, left, pl, tyres) || dirty;
     if (dirty) {
+      const d = dl.uc || dl.oc ? ", " + [dl.uc ? "undercut " + nodes.ucd.textContent : "", dl.oc ? "overcut " + nodes.ocd.textContent : ""].filter(Boolean).join(", ") : "";
       root.setAttribute("aria-label", I18n.t("hud.strategy.label", { tyre: last.tyre, loss: last.loss, next: last.next }, "Strategy: tyres {tyre}, pit loss {loss}, next stop {next}")
         + (uc ? ", " + I18n.t("hud.strategy.undercut", { who: a.code || I18n.t("hud.strategy.carAhead", null, "the car ahead") }, "undercut on {who}") : "")
-        + (cov ? ", " + I18n.t("hud.strategy.cover", { who: behind.code || I18n.t("hud.strategy.carBehind", null, "the car behind") }, "cover from {who}") : ""));
+        + (cov ? ", " + I18n.t("hud.strategy.cover", { who: behind.code || I18n.t("hud.strategy.carBehind", null, "the car behind") }, "cover from {who}") : "") + d);
     }
   }
 
-  return Object.freeze({ UNDERCUT_WEAR, THREAT_REACH, COVER_MIN_WEAR, fmtLaps, fmtLoss, fmtNext, fmtWindow, tyresShort, undercut, behindThreat, tick });
+  return Object.freeze({ UNDERCUT_WEAR, THREAT_REACH, COVER_MIN_WEAR, fmtLaps, fmtLoss, fmtNext, fmtWindow, tyresShort, undercut, behindThreat, tick, reply });
 })();

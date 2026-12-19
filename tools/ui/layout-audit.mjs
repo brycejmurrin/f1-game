@@ -63,6 +63,8 @@ import {
   runMenuShot,
   reportMenuGallery,
   printMenuCatalog,
+  printArchivePlan,
+  archiveViewports,
   urlWithLang,
   waitScreenReady,
 } from "./menu-capture.mjs";
@@ -98,6 +100,9 @@ export const LAYOUT_AUDIT_HELP = `layout-audit — menu geometry + screenshot/DO
   --viewport=NAME                viewport for --screen= (default ios-iphone-landscape)
   --survey                       title-path recipe (6 screens @ landscape + --shots)
   --force                        recapture gallery cells (skip resume)
+  --archive                      with --gallery: the UI archive matrix, every screen x {default, bryce}
+                                 x {portrait, landscape, desktop}; manifest cells carry archive names
+  --dry-run                      with --gallery --archive: print the matrix plan, launch no browser
   --out=DIR                      gallery output (default artifacts/layout-audit/gallery)
 
 Legacy: --capture-only is an alias for --gallery.
@@ -108,7 +113,7 @@ function printHelp() { console.log(LAYOUT_AUDIT_HELP); }
 // (`--plan`, `--scales=`) fell through to the FULL 63-screen x 17-viewport browser run (~1 h).
 export const LAYOUT_AUDIT_FLAGS = ["--help", "--list", "--report", "--diff", "--after", "--gallery", "--capture-only",
   "--screen", "--screens", "--viewport", "--viewports", "--survey", "--force", "--shots", "--dom", "--json", "--jobs",
-  "--scale", "--circuits", "--theme", "--lang", "--safe", "--out"];
+  "--scale", "--circuits", "--theme", "--lang", "--safe", "--out", "--archive", "--dry-run"];
 
 /** `--safe=L,T,R,B` → {l,t,r,b} CSS px, or null. Four finite non-negative numbers, else a CliArgError. */
 export function parseSafe(v) {
@@ -152,6 +157,10 @@ export function parseArgv(argv) {
   };
   const gallery = has("--gallery") || has("--capture-only");
   const screen = arg("--screen=");
+  const archive = has("--archive");
+  if (archive && (!gallery || screen)) throw new CliArgError("--archive needs --gallery (and no --screen=)");
+  if (has("--dry-run") && !archive) throw new CliArgError("--dry-run applies to --gallery --archive only");
+  if (archive && arg("--viewports=")) throw new CliArgError("--archive fixes the viewports; drop --viewports=");
   const survey = has("--survey");
   let screenPat = arg("--screens=");
   let viewportPat = arg("--viewports=");
@@ -176,7 +185,10 @@ export function parseArgv(argv) {
     json: has("--json"),
     jobs: Number(arg("--jobs=") || String(jobsDefault)) || jobsDefault,
     screens: pickScreens(SCREENS, screenPat),
-    viewports: pickViewports(VIEWPORTS, viewportPat || (gallery && !screen ? "ios-iphone-landscape,ios-iphone-portrait" : null)),
+    archive,
+    dryRun: has("--dry-run"),
+    viewports: archive ? archiveViewports()
+      : pickViewports(VIEWPORTS, viewportPat || (gallery && !screen ? "ios-iphone-landscape,ios-iphone-portrait" : null)),
     viewport: arg("--viewport=") || "ios-iphone-landscape",
     scales: parseScales(argv),
     circuits: parseCircuits(argv),
@@ -742,8 +754,13 @@ if (opts.screen) {
   console.log(JSON.stringify(result, null, 2));
   process.exit(result.ok ? 0 : 1);
 }
+if (opts.dryRun) {
+  printArchivePlan(opts.screens);
+  return;   // never process.exit here: it truncates a piped 380-line plan mid-flush
+}
 if (opts.gallery) {
   const result = await runMenuGallery({
+    archive: opts.archive,
     screens: opts.screens,
     viewports: opts.viewports,
     scales: opts.scales,

@@ -127,9 +127,9 @@
       // left and the main stand, fence and boards on the right, so the stand
       // stood in the complex and the hand-built bays faced it across the road.
       // Here `side: -1` lands on the right and `side: 1` on the left (reversed
-      // def: transformSceneryApi negates side). The bays and race control now
-      // stand where the complex stands and are superseded by it, which is the
-      // intent: they are the fallback for a build without one.
+      // def: transformSceneryApi negates side). The bays now stand where the
+      // complex stands and are superseded by it, which is the intent: they are
+      // the fallback for a build without one. Race control stands beside it.
       // docs/notes/DEFECT-LEDGER.md § paul_ricard.
       for (const [i, s] of [0.950, 0.970, 0.990, 0.010].entries()) {
         const a = anchor(K(s), -1, 20);
@@ -162,7 +162,11 @@
         }, { required: true });
       }
       {
-        const a = anchor(K(0.992), -1, 26);
+        // Race control ships beside the complex, not in it: at 0.992 its 18 m
+        // glazed box reached along into the garage row (keep-out 30.1 m past
+        // the edge) and was superseded. 0.989 (~13 m back toward the pit
+        // entry) leaves it behind the lane's 14.3 m keep-out at the same 26 m.
+        const a = anchor(K(0.989), -1, 26);
         const b = [a.r, a.u, a.t];
         modelGroup("paul-ricard-race-control", {
           center: vadd(a.c, a.u, 10), size: [16, 22, 20], basis: b,
@@ -173,11 +177,16 @@
           addBox(stage, vadd(vadd(a.c, a.r, -3), a.u, 15.6), [13, 4.2, 17],
             [0.18, 0.24, 0.34], b);
           stage._mat = MAT.METAL;
-          addBox(stage, vadd(vadd(a.c, a.r, -3), a.u, 18.2), [14, 0.5, 18],
+          // The roof plate sits ON the glazing (glass top 15.6 + 2.1 = 17.7). At
+          // 18.2 its underside (17.95) hung 0.25 m clear of the glass with nothing
+          // between, so the plate and its mast were unsupported (ground-audit).
+          addBox(stage, vadd(vadd(a.c, a.r, -3), a.u, 17.95), [14, 0.5, 18],
             [0.90, 0.91, 0.92], b);
           addBox(stage, vadd(vadd(a.c, a.r, -3), a.u, 13.2), [13.4, 0.5, 17.4],
             [0.20, 0.34, 0.62], b);
-          addCyl(stage, vadd(a.c, a.u, 18.4), 0.14, 9, [0.86, 0.86, 0.88], 5, b);
+          // addCyl's position is its BASE: rooted inside the plate (17.7-18.2),
+          // tip unchanged at 27.4.
+          addCyl(stage, vadd(a.c, a.u, 17.95), 0.14, 9.45, [0.86, 0.86, 0.88], 5, b);
           stage._mat = 0;
         }, { required: true });
       }

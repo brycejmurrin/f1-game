@@ -140,6 +140,9 @@ const DataHub = (function () {
     // tabs
     const tabs = el("div", "dh-tabs");
     tabs.setAttribute("role", "tablist");
+    // #13930: a sideways strip (row 2 of the head, css/data.css): ScrollFade's
+    // strip fade and snap read this flag; revealTab below pans to the active tab.
+    tabs.setAttribute("data-sf-strip", "");
     tabs.setAttribute("aria-label", I18n.t("hub.sections", null, "Data hub sections"));
     developerTools = el("details", "dh-developer-tools");
     const developerLabel = el("summary", "", "⋯");
@@ -157,9 +160,11 @@ const DataHub = (function () {
       tabButtons[t.id] = b;
       (t.developer ? developerTools : tabs).appendChild(b);
     });
-    header.appendChild(tabs);
+    // #13930: the strip is row 2 of the head, so it follows ✕ in the DOM too:
+    // focus order matches the screen (title, ⋯, ✕, then the destinations).
     header.appendChild(developerTools);
     header.appendChild(closeBtn);
+    header.appendChild(tabs);
 
     // content
     contentEl = el("div", "dh-content");
@@ -297,6 +302,7 @@ const DataHub = (function () {
     // keep F1API's serialized queue busy, so reopening a tab waited behind
     // work nobody would ever render.
     for (const k in gen) gen[k] = (gen[k] || 0) + 1;
+    setBusy(false);   // the bumped loads above never reach their own clear
     F1API.cancelAll();
     // Every picker-driven tab, for the reason above: cancelAll() rejects
     // whatever loadGPs/loadSessions had in flight, which leaves "error" in
@@ -395,8 +401,10 @@ const DataHub = (function () {
     const fl = inflight[id];
     if (fl && fl.gen === gen[id] && Date.now() - fl.at < INFLIGHT_REUSE_MS) {
       paintLoading(id, st);
+      setBusy(true);
       return;
     }
+    setBusy(false);   // every branch below paints a settled tab or starts loadTab (busy again)
     if (st && st.status === "failed") {
       clear(contentEl);
       contentEl.appendChild(errorBlock(id, st.error, !!st.node && st.hasData !== false));
@@ -431,9 +439,16 @@ const DataHub = (function () {
     }
   }
 
+  // #13930: the panel's done signal for tests and screen readers. Set while the
+  // ACTIVE tab's load is in flight; only that load's own generation clears it.
+  function setBusy(on) {
+    if (contentEl) contentEl.setAttribute("aria-busy", on ? "true" : "false");
+  }
+
   function loadTab(id, retry) {
     const myGen = (gen[id] = (gen[id] || 0) + 1);
     inflight[id] = { gen: myGen, at: Date.now() };
+    if (active === id) setBusy(true);
     lastEmpty = "";
     Log.info("data", "tab " + id + " load");
     const cached = state[id];
@@ -450,6 +465,7 @@ const DataHub = (function () {
         if (node && typeof node.dispose === "function") node.dispose();
         return;
       }
+      if (active === id) setBusy(false);
       const previous = state[id] && state[id].node;
       if (previous && previous !== node && typeof previous.dispose === "function") previous.dispose();
       Log.info("data", "tab " + id + " done");
@@ -477,6 +493,7 @@ const DataHub = (function () {
     function onErr(err) {
       if (inflight[id]?.gen === myGen) delete inflight[id];
       if (gen[id] !== myGen) return;
+      if (active === id) setBusy(false);
       Log.warn("data", "tab " + id + " fail");
       // KEEP the stale node. Dropping it (state[id] = null) leaves a tab that
       // loaded a minute ago and then lost the network with nothing but an

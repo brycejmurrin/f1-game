@@ -573,7 +573,8 @@ test("TLX direct soft present matches the overlay during garage and post recover
     _soft.setEnabled(true);
     const _displayCanvas = _soft.mount({ parentNode: { insertBefore() {} } });
     const nullMirrorSkip = () => false, persistFail = (e) => errors.push(e.message), postFailure = () => {};
-    let _blitRT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0;
+    let _blitRT, _gpuLastOperation, _captureSource, _postRetryAt, _postRebuild, _postStrikes = 0, _postCleanN = 0;
+    const postClean = () => {};   // the strike reset (gap-tlx F4): render-final-contracts runs the real one
     let _softBlit = true, _captureDraw = false, post = null;
     ${TLX.slice(blitSize, blitEnd)}
     ${TLX.slice(paint, paintEnd)}

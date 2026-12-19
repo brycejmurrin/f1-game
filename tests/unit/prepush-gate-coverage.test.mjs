@@ -74,6 +74,7 @@ const SWEEPS_ONLY = new Map([
   ["lamp-fixture-anchor.test.mjs", "test:sweeps — per-circuit geometry"],
   ["lamp-mast-placement.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-complex.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["pit-own-building.test.mjs", "test:sweeps — per-circuit geometry (def.pit.building: estoril, korea and stub-def builds)"],
   ["street-edge-wraps.test.mjs", "test:sweeps — per-circuit geometry (Monaco/Baku builds, #7704)"],
   ["pit-signs.test.mjs", "test:sweeps — per-circuit geometry"],
   ["prop-clipping.test.mjs", "test:sweeps — per-circuit geometry"],

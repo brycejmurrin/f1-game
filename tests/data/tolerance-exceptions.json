@@ -606,6 +606,18 @@
       "line": "assert.ok(/function openGarage\\(from\\) \\{\\s*loadingScreen\\.stop\\(\\); garagePre\\.markOpen\\(from\\);/.test(game),",
       "removed": true,
       "reason": "#13894: the same openGarage-source regex as garage-prebuild.test.mjs's markOpen pin; folded there (one line, one pin, jsSourcePins flat) with both reasons, the clock at the tap and the stale busy plate dropped"
+    },
+    {
+      "file": "tests/unit/meeting-picker-labels.test.mjs",
+      "line": "assert.doesNotMatch(css, /^\\.dh-tabs\\s*\\{[^}]*flex-wrap:\\s*nowrap/m, \"a nowrap strip clips EXPORT on the 760px card\");",
+      "removed": true,
+      "reason": "#13930: the hub tab strip is a nowrap overflow-x:auto scroller by design (EXPORT is in the ⋯ menu); the same test pins overflow-x:auto and data-hub-layout.test.mjs pins no variant wraps or stops it scrolling"
+    },
+    {
+      "file": "tests/unit/ui-improve-pass.test.mjs",
+      "line": "assert.match(tallTabs.decls.get(\"grid-template-columns\") || \"\", /repeat\\(3,\\s*minmax\\(0,\\s*1fr\\)\\)/,",
+      "removed": true,
+      "reason": "#13930: the portrait 3-column tab grid is replaced by the one-row strip; the same test asserts no portrait .dh-tabs grid rule and the --tap-paint floor on portrait tabs"
     }
   ]
 }

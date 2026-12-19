@@ -30,6 +30,10 @@
     lengthKm: 3.704,
     tyreSeverity: 0.84,  // Smooth Japanese permanent; low band
     baseHW: 7,
+    // The pit complex's building is the circuit's own two-storey pit block (scenery/okayama.js), so the
+    // engine builds no generic garage shell (docs/SCENERY-API.md, `pit.building`). No generic race
+    // control either: the block's shut pits stand on that ground and `okayama-control-tower` is the tower.
+    pit: { building: "okayama-pit-garages", raceControl: false },
     sceneryCoordinates: "racing",
     terrainOuter: 120,
     pal: {

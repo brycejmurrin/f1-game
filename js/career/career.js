@@ -1270,13 +1270,12 @@ const objectiveLocked = viaObj("objectiveLocked", false);
 // A SIMULATED qualifying is never persisted (qualiOrder stays empty) and a career
 // has no sprint stage, so simulating quali — or starting the race and quitting —
 // unlocked the briefs again with the grid already known. Stamp the round as under
-// way at either; keyed on the round, so the next round starts unlocked.
+// way at either; keyed on the round, so the next round starts unlocked. Durable
+// or rolled back with its escrow (#13904); refused, the weekend still runs.
 function markWeekendStarted() {
   const s = career && career.season;
   if (!s || blocked() || s.startedRound === s.round) return;
-  if (planning()) planning().escrow(s.round);
-  s.startedRound = s.round;
-  save();
+  return commit(() => { planning()?.escrow(s.round); s.startedRound = s.round; });
 }
 function chooseObjective(i) {
   if (!career || blocked() || seasonDone() || !objectives() || objectiveLocked()) return false;

@@ -1314,11 +1314,11 @@ void main() {
     // Lens ghost circles along sun-to-center axis
     vec2 toCenter = vec2(0.5) - uSunUV;
     float d0 = length(vLogUV - (uSunUV + toCenter * 0.5));
-    flare += vec3(1.0, 0.88, 0.65) * smoothstep(0.055, 0.020, d0) * 0.35;
+    flare += vec3(1.0, 0.88, 0.65) * (1.0 - smoothstep(0.020, 0.055, d0)) * 0.35;
     float d1 = length(vLogUV - (uSunUV + toCenter * 1.3));
-    flare += vec3(0.70, 0.60, 1.00) * smoothstep(0.038, 0.012, d1) * 0.25;
+    flare += vec3(0.70, 0.60, 1.00) * (1.0 - smoothstep(0.012, 0.038, d1)) * 0.25;
     float d2 = length(vLogUV - (uSunUV + toCenter * 1.8));
-    flare += vec3(0.50, 1.00, 0.70) * smoothstep(0.028, 0.008, d2) * 0.18;
+    flare += vec3(0.50, 1.00, 0.70) * (1.0 - smoothstep(0.008, 0.028, d2)) * 0.18;
 
     // Soft-clip (was a hard clamp to 1.2 — a flat ceiling still let a wide,
     // near-uniform band sit at 1.2 across the whole streak). Compressing keeps

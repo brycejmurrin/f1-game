@@ -826,8 +826,8 @@
       // Red/white rumble strips at the two signature high-speed corners; safer
       // walls off so the apron stays open airfield runoff.
       if (typeof bankedKerbStrip === "function") {
-        bankedKerbStrip(0.025, 0.055,  1, { safer: false, step: 3.0 }); // Copse outer
-        bankedKerbStrip(0.028, 0.052, -1, { safer: false, step: 3.0 }); // Copse inner
+        bankedKerbStrip(0.990, 0.020, -1, { safer: false, step: 3.0 }); // Copse outer (left; right-hander, apex 0.000)
+        bankedKerbStrip(0.988, 0.012,  1, { safer: false, step: 3.0 }); // Copse inner (right)
         bankedKerbStrip(0.095, 0.145,  1, { safer: false, step: 3.0 }); // Maggotts–Becketts outer
         bankedKerbStrip(0.100, 0.155, -1, { safer: false, step: 3.0 }); // Maggotts–Becketts inner
       }
@@ -999,8 +999,9 @@
         out._mat = MAT.METAL;
         addCyl(out, L.c, 0.4, H, [0.20, 0.21, 0.24], 6, bL);
         addCyl(out, R.c, 0.4, H, [0.20, 0.21, 0.24], 6, [R.r, R.u, R.t]);
-        const beam = vadd(L.c, L.u, H + 0.35);
-        TrackGeom.addBox(out, vadd(beam, L.u, -0.75), [50, 2.0, 1.2],
+        // Beam and lights centre on the road, between the posts (not on the left post).
+        const LR = [R.c[0] - L.c[0], R.c[1] - L.c[1], R.c[2] - L.c[2]], beam = vadd(vadd(L.c, LR, 0.5), L.u, H + 0.35);
+        TrackGeom.addBox(out, vadd(beam, L.u, -0.75), [Math.hypot(LR[0], LR[2]) + 1, 2.0, 1.2],
                          [0.20, 0.21, 0.24], bL);
         for (let i = 0; i < 5; i++)
           TrackGeom.addBox(out, vadd(vadd(beam, L.u, -1.2), L.r, (i - 2) * 1.6),

@@ -486,6 +486,7 @@ const CSS = [
   "css/garage-experience.css", "css/photo-studio.css", "css/experience.css",
   "css/editor.css",         // the TRACK DESIGNER screen (td-*); deferred like data.css
   "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
+  "css/ghost-challenge.css",   // #13569 BEAT THIS GHOST card + results strip
 ];
 // Title-critical sheets are also <link rel="preload">ed above the stylesheet
 // block. Dialogs/settings load print→all without a competing high-priority
@@ -507,7 +508,7 @@ const CSS_DEFERRED = [
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
   "css/career-experience.css", "css/garage-experience.css",
-  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css",
+  "css/photo-studio.css", "css/experience.css", "css/cockpit-preview.css", "css/player-tools.css", "css/helmet-visor.css", "css/ghost-challenge.css",
   "css/dialogs.css", "css/settings.css", "css/settings-controls.css",
   "css/dialog-platform.css", "css/save-health.css", "css/select.css", "css/race-setup.css",
 ];
@@ -1256,6 +1257,7 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
+  "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
   "js/race/radio-lines.js",
   "js/race/race-facts.js",
   "js/race/spotter.js",
@@ -1311,6 +1313,7 @@ const LAZY_AUDIO = [
   "js/audio/mix-duck.js",
   "js/audio/audio-session-policy.js",
   "js/audio/cues.js",
+  "js/audio/tunnel-send.js",  // GameAudioTunnel: the tunnel send venue.js feeds (#13572); queues its layer before engine eval
   "js/audio/venue.js",
   "js/audio/engine-ctx.js",   // GameAudioCtx: the AudioContext lifecycle engine.js builds at eval (#9575 m1)
   "js/audio/engine.js",
@@ -1346,6 +1349,7 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/audio-session-policy.js", "js/audio/panel.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
   ["js/audio/venue.js", "js/audio/engine.js"],
+  ["js/audio/tunnel-send.js", "js/audio/engine.js"], // its layer row must be queued before engine.js adopts the queue
   ["js/audio/engine-ctx.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
   ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
@@ -1598,7 +1602,9 @@ const LAZY_RESULTS_SHEET = [
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
+  "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)
   "js/ui/results-sheet.js",
+  "js/ui/ghost-challenge-card.js", // GhostChallengeCard: #ghost= BEAT THIS GHOST card + results strip (#13569); DeepLink loads this group first
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
 const LAZY_RESULTS_SHEET_EDGES = [

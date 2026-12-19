@@ -6,9 +6,10 @@ const VisualShiftCues = (function () {
   const UPSHIFT_MS = 80;
   const CUE_MS = { kerb: 90, lockup: 90, wall: 100 };
 
-  function motionReduced() {
-    const m = typeof window !== "undefined" && window.matchMedia
-      ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const SIDES = ["left", "right", "top", "bottom"];
+  const REDUCE_MQ = "(prefers-reduced-motion: reduce)";
+
+  function motionReduced(m = typeof window !== "undefined" && window.matchMedia ? window.matchMedia(REDUCE_MQ) : null) {
     if (typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" && TitleFx.mode() === "reduce") return true;
     if (m && m.matches) return true;
     const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -36,8 +37,10 @@ const VisualShiftCues = (function () {
 
   let root = null;
   let edges = null;
+  let mql = null;
   let reduced = false;
   let shiftPointOn = false;
+  let painted = {};   // last painted cue per edge: an unchanged frame writes nothing (#13899)
   const until = { upshiftL: 0, upshiftR: 0, kerb: 0, lockup: 0, wall: 0 };
 
   function hapticsOk() {
@@ -69,24 +72,27 @@ const VisualShiftCues = (function () {
     root.id = "visual-shift-cues";
     root.setAttribute("aria-hidden", "true");
     edges = {};
-    for (const n of ["left", "right", "top", "bottom"]) {
+    for (const n of SIDES) {
       const e = document.createElement("i");
       e.className = `vsc-edge vsc-${n}`;
       root.appendChild(e);
       edges[n] = e;
     }
     document.body.appendChild(root);
-    syncReduced();
     if (typeof window !== "undefined" && window.matchMedia) {
-      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      mql = window.matchMedia(REDUCE_MQ);
       const onMq = () => syncReduced();
-      if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
-      else if (typeof mq.addListener === "function") mq.addListener(onMq);
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", onMq);
+      else if (typeof mql.addListener === "function") mql.addListener(onMq);
     }
+    syncReduced();
   }
 
   function syncReduced() {
-    reduced = motionReduced();
+    const r = motionReduced(mql);
+    if (r === reduced) return;
+    reduced = r;
+    painted = {};
     if (root) root.classList.toggle("vsc-reduced", reduced);
   }
 
@@ -125,16 +131,17 @@ const VisualShiftCues = (function () {
     return null;
   }
 
-  function paintEdges(now) {
+  function paintEdges(now, on = enabled()) {
     if (!root || !edges) return;
     syncReduced();
     const pulse = !reduced;
-    for (const side of ["left", "right", "top", "bottom"]) {
+    for (const side of SIDES) {
       const cue = edgeCue(side, now);
-      const shiftPulse = cue === "shift";
-      setEdgeCue(edges[side], cue, !!cue, cue ? (shiftPulse ? pulse : pulse) : false);
+      if (cue === painted[side]) continue;
+      painted[side] = cue;
+      setEdgeCue(edges[side], cue, !!cue, !!cue && pulse);
     }
-    root.hidden = !enabled();
+    root.hidden = !on;
   }
 
   function tick(now) {
@@ -143,9 +150,7 @@ const VisualShiftCues = (function () {
       return;
     }
     ensureDom();
-    const t = (typeof now === "number" && isFinite(now)) ? now
-      : ((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now());
-    paintEdges(t);
+    paintEdges((typeof now === "number" && isFinite(now)) ? now : nowMs(), true);
   }
 
   function onRumble(_intensity, ms, channel) {
@@ -162,11 +167,9 @@ const VisualShiftCues = (function () {
     stampCue("upshift", UPSHIFT_MS);
   }
 
+  // Latch only: hud.js ticks right after, so one paint per frame.
   function setShiftPoint(active) {
     shiftPointOn = !!active;
-    if (!enabled()) return;
-    ensureDom();
-    tick();
   }
 
   return {
