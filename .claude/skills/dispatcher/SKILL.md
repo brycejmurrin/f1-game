@@ -11,6 +11,7 @@ operation; [Scoped orchestration](../../../docs/DECISIONS.md#scoped-orchestratio
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
 - Run acts (cancel, re-run failed jobs, dispatch): [`references/ci-run-acts.md`](references/ci-run-acts.md).
+- Bryce's phone commands (/train, /needs, /seat, /new-orch) and state-change pushes: [`references/commands.md`](references/commands.md).
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (before a wave, roles, launch
   precedence, `brief.mjs render`, deciding `needs-decision` under Bryce's grant, while workers run, status page,
   durable state). The FULL, LIGHT and REQUESTS routines: [`references/routines.md`](references/routines.md)

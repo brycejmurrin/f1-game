@@ -8,7 +8,7 @@ import { cycleSteps, actLines, gateLines, summarize, main, failed, run, sessionP
 
 test("cycleSteps: the routine reads, every sessions page passed to each pr-board read", () => {
   const steps = cycleSteps(["a.json", "b.json"]);
-  assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "stall", "gates", "carry", "sync", "deploy", "status"]);
+  assert.deepEqual(steps.map((s) => s.name), ["tip", "bus", "prboard", "stall", "gates", "carry", "sync", "deploy", "train", "status"]);
   for (const name of ["prboard", "gates"]) {
     assert.deepEqual(steps.find((s) => s.name === name).args.slice(-4), ["--sessions", "a.json", "--sessions", "b.json"], name);
   }
@@ -65,7 +65,7 @@ test("main: --list and usage need no network", async () => {
   console.log = (m) => seen.push(m); console.error = (m) => seen.push(m);
   try {
     assert.equal(await main(["--list"]), 0);
-    assert.equal(seen[0].split("\n").length, 9);
+    assert.equal(seen[0].split("\n").length, 10);
     assert.equal(await main(["--bogus"]), 2);
     assert.equal(await main(["--only", "nope"]), 2);
     assert.equal(await main(["--timeout", "0"]), 2);
@@ -298,4 +298,38 @@ test("--save-sessions: pages merged and deduped by id, saved under artifacts/tmp
     const err = console.error; console.error = () => {};
     try { assert.equal(saveSessions([path.join(dir, "missing.json")], { outDir: dir, log: () => {} }), 2); } finally { console.error = err; }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #13328: Bryce's /train — the train step and the ≤ 6-line card.
+import { trainSteps, trainCard } from "../../tools/ci/orch-cycle.mjs";
+test("trainSteps: tip, train, stall, status with a --since snapshot under the dir", () => {
+  const s = trainSteps("artifacts/logs/x");
+  assert.deepEqual(s.map((x) => x.name), ["tip", "train", "stall", "status"]);
+  assert.deepEqual(s[3].args.slice(-2), ["--since", path.join("artifacts/logs/x", "train-since.json")]);
+  assert.ok(cycleSteps().some((x) => x.name === "train" && x.args[0] === "tools/ci/train-status.mjs"));
+});
+test("trainCard: URL first, ≤ 6 lines, ≤ 3 stalls, unchanged-since wins over NEXT", () => {
+  const r = (name, text) => ({ name, text });
+  const card = trainCard([
+    r("tip", "CI (fast) completed failure\nPages completed failure\nX completed failure"),
+    r("train", "train #900 [open] train/a head 1234567 base 7654321\ncars (2): #1@aaa #2@bbb\nCI on head: 9 check run(s) — 8 success, 1 failed, 0 skipped, 0 running"),
+    r("stall", "LAND-STALL #1 a\nTRAIN-IDLE b\nSTALE-GATE #2 c\nTIP-RED d\n= land-stall 4"),
+    r("status", "TRAIN x\nBLOCKER y\nNEXT nothing for you · asks 0\nunchanged since Dec 17, 1:00 PM Pacific"),
+  ]);
+  assert.equal(card[0], "https://github.com/brycejmurrin/f1-game/pull/900");
+  assert.match(card[1], /^tip RED: CI \(fast\) completed failure; Pages completed failure \(\+1\)$/);
+  assert.match(card[2], /^train #900 .* · ci 9 check run/);
+  assert.equal(card.length, 6);
+  assert.equal(card.at(-1), "LAND-STALL #1 a".length && card.at(-1)); // stalls fill to the cap
+  const quiet = trainCard([r("tip", ""), r("train", "no train/ PR found"), r("stall", ""), r("status", "NEXT nothing for you · asks 0")]);
+  assert.deepEqual(quiet, ["https://github.com/brycejmurrin/f1-game/commits/claude/f1-game-project-26h3ng", "tip green", "no train/ PR found", "NEXT nothing for you · asks 0"]);
+  const same = trainCard([r("tip", ""), r("train", ""), r("stall", ""), r("status", "NEXT a\nunchanged since 1 PM Pacific")]);
+  assert.equal(same.at(-1), "unchanged since 1 PM Pacific");
+});
+test("--train refuses --only, --sessions and --host codex (exit 2)", async () => {
+  assert.equal(await main(["--train", "--only", "tip"]), 2);
+  assert.equal(await main(["--train", "--host", "codex"]), 2);
+});
+test("actLines keeps the train status lines", () => {
+  assert.deepEqual(actLines("train", "train #5 [open] x\nnoise\ncars (1): #1@a\nCI on head: 1\ngate: success"), ["train #5 [open] x", "cars (1): #1@a", "CI on head: 1", "gate: success"]);
 });
