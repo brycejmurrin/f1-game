@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, reportedCause, withReportedCauses, lastRefusal, REFUSAL, sessionKey, deadOwnedPrs, isSentinel, recordedSentinels, sentinelTarget, withSentinels, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines, roleLiveness, roleLivenessLines, IDLE_MIN, roleContext, anchorHealth, contextOf, CTX_AT, cleanEnd, zeroTurn, strandedDrafts, strandedLines, STRANDED_MIN } from "../../tools/ci/child-health.mjs";
 import { fleetRole, SHEPHERD_RE } from "../../tools/ci/lib/roles.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
@@ -611,4 +611,54 @@ test("roleLiveness: the block's shepherd: line names an untagged session as the 
   const row = { id: "session_01SHEP", title: "untitled", status_bucket: "working", updated_at: "2026-12-18T00:59:00Z" };
   assert.deepEqual(roleLiveness([row], { prs, now, triggers: [] }).map((r) => r.kind), ["SHEPHERD-NONE"]);
   assert.deepEqual(roleLiveness([row], { prs, now, triggers: [], fleet: new Map([["session_01SHEP", "shepherd"]]) }), []);
+});
+
+// #13184 D7 / #13288 R4 R10 (issue #13611): a clean end is not DEAD; an ownerless or red-alone draft is STRANDED; a
+// launch that never ran a turn is ZERO-TURN.
+const NOW = Date.parse("2026-12-17T12:00:00Z");
+const assistantPage = (...texts) => envelope({ data: texts.map((t, i) => ({ created_at: `2026-12-17T11:0${i}:00Z`, assistant: { message: { content: [{ type: "text", text: t }] } } })), has_more: false });
+
+test("D7: a failed bucket whose session wrote its ledger end or a land act is completed, not DEAD", () => {
+  const failed = row("session_ledgerAAAA", "FAILED");
+  const page = assistantPage("LEDGER_END: report sent; detail in the ledger comment.");
+  const c = classifyChild(failed, null, null, { page, now: NOW });
+  assert.equal(c.dead, false, "the archive mid-turn read failed, but the work finished");
+  assert.ok(c.completed?.mark, JSON.stringify(c));
+  assert.equal(render([c], []).split("\n").some((l) => l.startsWith("DEAD")), false);
+  const landed = classifyChild(row("session_landBBBB", "FAILED", { post_turn_summary: { recent_action: "land requested on #13223" } }), null, null, { now: NOW });
+  assert.equal(landed.dead, false);
+  const land = { type: "tool_use", name: "Bash", input: { command: "gh api -X POST repos/o/r/issues/7/labels -f 'labels[]=land'" } };
+  assert.equal(cleanEnd({}, null, envelope({ data: [{ created_at: "x", assistant: { message: { content: [land] } } }], has_more: false })), "labels[]=land");
+  assert.equal(classifyChild(failed, null, null, { page: assistantPage("still editing"), now: NOW }).dead, true, "no end mark: still DEAD");
+});
+
+test("R4: an ownerless or red-alone draft prints STRANDED; a live, dead, held or young draft does not", () => {
+  const old = "2026-12-17T09:00:00Z";
+  const draft = (number, owner, extra = {}) => ({ ...pr(number, owner), draft: true, updated_at: old, ...extra });
+  const live = classifyChild(row("session_aliveCCCC", "WORKING"), null, null, { now: NOW });
+  const ended = classifyChild(row("session_endDDDD", "FAILED", { post_turn_summary: { recent_action: "land requested" } }), null, null, { now: NOW });
+  const prs = [draft(1, "none"), draft(2, "cloud:session_aliveCCCC until 2026-12-17T16:00Z"), draft(3, "released cloud:session_x1 at 2026-12-17T10:00Z"),
+    draft(4, "cloud:session_endDDDD until 2026-12-17T16:00Z"), draft(5, "cloud:session_unlistedEEEE until 2026-12-17T16:00Z"),
+    draft(6, "cloud:session_unlisted2FFF until 2026-12-17T16:00Z"), draft(7, "none", { labels: [{ name: "hold" }] }),
+    draft(8, "none", { updated_at: new Date(NOW - (STRANDED_MIN - 5) * 60e3).toISOString() }), { ...pr(9, "none"), draft: false, updated_at: old }];
+  const board = [{ number: 1, ci: "failure" }, { number: 5, ci: "failure" }];
+  const rows = strandedDrafts([live, ended], prs, { board, now: NOW });
+  assert.deepEqual(rows.map((r) => r.pr), [1, 3, 4, 5], JSON.stringify(rows));
+  const lines = strandedLines(rows);
+  assert.equal(lines[0], "STRANDED #1 draft owner none (no owner; ci failure) → add needs-owner, then launch CONTINUE PR 1");
+  assert.equal(lines[3], "STRANDED #5 draft owner cloud:session_unlistedEEEE (owner session_unlistedEEEE unlisted; ci failure) → add needs-owner, then launch CONTINUE PR 5 (verify session_unlistedEEEE with get_session first)");
+  assert.equal(strandedDrafts([], [draft(1, "none", { labels: [{ name: "needs-owner" }] })], { now: NOW })[0].act, "RELAUNCH");
+});
+
+test("R10: a session with zero assistant rows, or updated_at at created_at, prints ZERO-TURN", () => {
+  const born = "2026-12-17T11:00:00Z";
+  const userOnly = envelope({ data: [{ created_at: born, user: { message: { content: "ISSUE 1" } } }], has_more: false });
+  const z = classifyChild(row("session_zeroAAAA", "COMPLETED", { created_at: born, updated_at: "2026-12-17T11:30:00Z" }), null, null, { page: userOnly, now: NOW });
+  assert.equal(z.zeroTurn, "no assistant turn on its saved page");
+  assert.ok(render([z], []).split("\n").some((l) => l.startsWith("ZERO-TURN session_zeroAAAA (no assistant turn on its saved page)")), render([z], []));
+  assert.equal(zeroTurn({ created_at: born, updated_at: "2026-12-17T11:00:20Z" }, { now: NOW }), "updated_at 20 s after created_at");
+  assert.equal(zeroTurn({ created_at: born, updated_at: "2026-12-17T11:00:20Z" }, { page: assistantPage("hi"), now: NOW }), null, "an assistant row is a turn");
+  assert.equal(zeroTurn({ created_at: born, updated_at: "2026-12-17T11:40:00Z" }, { page: resultPage(), now: NOW }), null, "a result-only page proves nothing");
+  assert.equal(zeroTurn({ created_at: "2026-12-17T11:55:00Z", updated_at: "2026-12-17T11:55:00Z" }, { now: NOW }), null, "a fresh launch is still booting");
+  assert.equal(zeroTurn({ created_at: "2026-12-15T11:00:00Z", updated_at: "2026-12-15T11:00:00Z" }, { now: NOW }), null, "older than a day is history");
 });

@@ -105,7 +105,7 @@ import { exitIfHelp, prArg } from "../lib/cli-args.mjs";
 import { AGENT_APP_SLUG, BUS_ISSUE, OWNER, byAgent, byCodex, codexOrchestratorLive, byOwner, describeActor, holdLiftShadow, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
-import { ciEvidenceKey, draftRunEvidence, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
+import { ciEvidenceKey, draftRunEvidence, infraTimeout, isRedJob, landCiEvidence, redLabel } from "./lib/land-ci-evidence.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD, treeDiffPaths } from "./merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -875,8 +875,9 @@ const OK_JOB = new Set(["success", "skipped", "neutral"]);
  *  - it is a leg stopped by the early exit: `failure`, at least one failed step, every failed step the early-exit
  *    step (a leg whose spec failed has another failed step and stays red); or
  *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
- *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
- *    aggregator failed for a reason of its own and stays red.
+ *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped, OR an infraTimeout job
+ *    (#13780: a set-up kill in `ci-freeze` skips every job downstream, so `Structural guards` fails over skipped
+ *    halves). With neither the aggregator failed for a reason of its own and stays red.
  * `timed_out`, `startup_failure` and a cancel at its timeout are never derived. Rule 9 is unchanged: any other red job
  * refuses. `timeouts`: the ci.yml timeout table (land-ci-evidence ciJobTimeouts; default the checkout's ci.yml). Pure
  * given `timeouts`.
@@ -892,7 +893,7 @@ export function rootFailures(jobs, timeouts) {
     const d = j.conclusion === "failure" ? spec(name) : undefined;
     const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
     const restates = !!d && steps.every((s) => s === d.step)
-      && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
+      && rows.some((o) => o.j !== j && ((!OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p)))) || infraTimeout(o.j, timeouts)));
     if (stopped || restates) derived++;
     else red.push({ name: j.name, conclusion: redLabel(j, timeouts) });
   }

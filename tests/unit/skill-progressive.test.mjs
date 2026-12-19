@@ -550,6 +550,8 @@ test("do not grow a parallel Cursor skills or agents tree", () => {
       "finding-verifier.md",
       "ci-red-triage.md",
       "Explore.md",
+      "plan-architect.md",
+      "test-hardener.md",
     ]);
     const extra = fs.readdirSync(cursorAgents).filter((f) => f.endsWith(".md") && !allow.has(f));
     assert.deepEqual(extra, [],

@@ -108,6 +108,9 @@ const TrackGeom = (function () {
     -1, -1, 1, -1, -1, -1,  1, -1, -1,  1, -1, 1,  1, -1,   // -u
   ]);
   const BOX_STRIDE = 14;
+  // A typed accumulator (TrackGeoBuffers makeAccum) has a fixed-arity push3; a plain-array stage keeps
+  // Array.push. Same values, same order (#13676: the arity chain + grow call were the build's top self time).
+  const P3 = (a, x, y, z) => a.push3 ? a.push3(x, y, z) : a.push(x, y, z);
 
   // oriented box; basis optional [right,up,fwd]
   function addBox(out, c, sz, col, basis) {
@@ -132,7 +135,7 @@ const TrackGeom = (function () {
     // winding flips. (addCyl/addCone/etc. avoid this via emit()'s ref-based
     // auto-orient; addBox is the only fixed-winding primitive.)
     const cr = cross(r, u);
-    const flip = (cr[0] * f[0] + cr[1] * f[1] + cr[2] * f[2]) < 0;
+    const q = +((cr[0] * f[0] + cr[1] * f[1] + cr[2] * f[2]) < 0);   // 1 = flip the winding
     const m = out._mat || 0, mm = out.mat, mAt = out._matAt || null;
     const col0 = col[0], col1 = col[1], col2 = col[2];
     const pos = out.pos, nrm = out.nrm, cols = out.col, idx = out.idx;
@@ -148,13 +151,12 @@ const TrackGeom = (function () {
         const px = c0 + rx * sx + ux * sy + fx * sz2,
               py = c1 + ry * sx + uy * sy + fy * sz2,
               pz = c2 + rz * sx + uz * sy + fz * sz2;
-        pos.push(px, py, pz);
-        nrm.push(nx, ny, nz);
-        cols.push(col0, col1, col2);
+        P3(pos, px, py, pz);
+        P3(nrm, nx, ny, nz);
+        P3(cols, col0, col1, col2);
         if (mm) mm.push(mAt ? mAt(px, py, pz) : m);
       }
-      if (flip) idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-      else idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      P3(idx, base, base + 1 + q, base + 2 - q); P3(idx, base, base + 2 + q, base + 3 - q);
     }
   }
 
@@ -194,10 +196,10 @@ const TrackGeom = (function () {
     const m = out._mat || 0, mm = out.mat, mAt = out._matAt || null;
     for (let i = 0; i < verts.length; i++) {
       const v = verts[reverse ? verts.length - 1 - i : i];
-      out.pos.push(v[0], v[1], v[2]); out.nrm.push(nx, ny, nz); out.col.push(col[0], col[1], col[2]);
+      P3(out.pos, v[0], v[1], v[2]); P3(out.nrm, nx, ny, nz); P3(out.col, col[0], col[1], col[2]);
       if (mm) mm.push(mAt ? mAt(v[0], v[1], v[2]) : m);
     }
-    for (let i = 1; i < verts.length - 1; i++) out.idx.push(base, base + i, base + i + 1);
+    for (let i = 1; i < verts.length - 1; i++) P3(out.idx, base, base + i, base + i + 1);
   }
   const vadd = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s, p[2] + v[2] * s];
 

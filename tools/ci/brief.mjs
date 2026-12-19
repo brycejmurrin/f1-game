@@ -112,7 +112,8 @@
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
+// sees this launch. Every check also prints a `ZERO-TURN <id>` line per session on the address, live or not, that
+// never ran a turn (#13288 R10; child-health zeroTurn): information beside the verdict. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
 // umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
@@ -167,6 +168,7 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
+import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
@@ -1151,6 +1153,26 @@ export const isLive = (s) => s && !s.archived && (s.status_bucket
   ? LIVE_BUCKETS.has(normalizeSessionBucket(s.status_bucket))
   : !/archived|completed|failed/i.test(String(s.status || "")));
 
+/** The launch tag, the address and a session-row matcher (its tag, else its title) for an address. Pure. */
+function addressMatch(kind, n) {
+  const tag = sessionTag(kind, n), addr = address(kind, n);
+  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
+  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  return { tag, addr, on: (s) => (s.tags || []).includes(tag) || titleRe.test(String(s.title || "")) };
+}
+
+/** #13288 R10 (launch waste: a `PLACEHOLDER` archived at birth, rows whose updated_at equals created_at): the
+ *  sessions on an address, live or not, that never ran a turn (child-health zeroTurn). Information, not a verdict: a
+ *  live one still counts in duplicates(). Pure. @returns {string[]} `ZERO-TURN <id> …` lines */
+export function zeroTurnLines({ kind, number, sessions = [], now = Date.now() }) {
+  const { addr, on } = addressMatch(kind, kind === "TASK" ? String(number) : Number(number));
+  return sessions.filter((s) => s && on(s)).flatMap((s) => {
+    const why = zeroTurn(s, { now });
+    if (!why) return [];
+    return [`ZERO-TURN ${s.id} (${s.status_bucket || s.status || "?"}; ${why}) on ${addr}: a launch that never ran a turn → ${isLive(s) ? "archive it, then relaunch" : "relaunch (it did no work)"} or drop the address`];
+  });
+}
+
 /** Duplicate launches for an address. `pulls`: open PR rows (number, body, draft); `sessions`: list_sessions rows. Pure.
  *  @returns {string[]} one line per duplicate */
 export function duplicates({ kind, number, pulls = [], sessions = [], self = "" }) {
@@ -1161,12 +1183,10 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
       if (closingIssues(p.body).includes(n)) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
     }
   }
-  const tag = sessionTag(kind, n), addr = address(kind, n);
-  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
-  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  const { tag, addr, on } = addressMatch(kind, n);
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
+    if (on(s)) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -1371,6 +1391,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)`);
   const l = listOpen();
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
+  zeroTurnLines({ kind, number, sessions }).forEach((x) => log(x));
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
   if (d.length) { d.forEach((x) => log(x)); log(`= brief duplicate — ${address(kind, number)}: ${d.length} already on it; do not launch`); return 1; }
   let merged = [];
