@@ -366,3 +366,245 @@ test("no first-race tip once the player has finished or retired", () => {
     assert.deepEqual(a.said, [], "no tip after the player's race is over (" + flag + ")");
   }
 });
+
+/* ── FIRST LAP (#13579): the cold-start START DRIVING path (js/ui/first-lap.js), whose settled bit rides this mask.
+ * A first visit (no `onboarded` bit, no progress rows, no link) gets ONE choice; QUICK LAP starts a flying-start time
+ * trial from that one tap; the first timed lap ends at a card with time, medal and ONE next step, then the full menu;
+ * a returning player and a challenge link never see it, and both settle the bit for good. */
+const FL_SRC = readFileSync(join(ROOT, "js/ui/first-lap.js"), "utf8");
+const FL_LOG = { info() {}, warn() {}, error() {} };
+
+// The few DOM calls FirstLap makes: getElementById, createElement, insertBefore/appendChild, remove, focus.
+function flDoc() {
+  const byId = new Map();
+  const node = (tag) => {
+    const n = {
+      tagName: tag.toUpperCase(), children: [], attrs: {}, hidden: false, parentNode: null, textContent: "",
+      _id: "", className: "",
+      get id() { return this._id; },
+      set id(v) { this._id = v; byId.set(v, this); },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+      insertBefore(c, ref) { c.parentNode = this; const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, c); return c; },
+      remove() { const p = this.parentNode; if (p) p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; forget(this); },
+      focus() { doc.focused = this; },
+      click() { if (this.onclick) this.onclick(); },
+    };
+    return n;
+  };
+  const forget = (n) => { if (byId.get(n.id) === n) byId.delete(n.id); for (const c of n.children) forget(c); };
+  const doc = {
+    focused: null,
+    createElement: node,
+    getElementById: (id) => byId.get(id) || null,
+  };
+  const overlay = node("main"); overlay.id = "overlay";
+  const menu = node("div"); menu.id = "menu-buttons"; overlay.appendChild(menu);
+  return doc;
+}
+
+function flStore(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => { m.set(k, v); }, map: m };
+}
+
+function flLoad(opts = {}) {
+  const ctx = vm.createContext({
+    Math, Object, Array, Number, JSON, Date, Log: FL_LOG,
+    Tracks: { LIST: opts.tracks || [{ id: "bahrain" }, { id: "monza" }, { id: "spielberg" }] },
+    Quali: { medalFor: (t, pole) => (t <= pole ? "gold" : t <= pole * 1.07 ? "bronze" : null) },
+    GameModes: { enter: (G, m) => { G.mode = m; } },
+  });
+  Object.assign(ctx, { PaceMath: {} });
+  vm.runInContext(SRC + "\nthis.Onboard = Onboard;", ctx, { filename: absSrc("js/ui/onboard.js") });
+  vm.runInContext(FL_SRC + "\nthis.FirstLap = FirstLap;", ctx, { filename: absSrc("js/ui/first-lap.js") });
+  return ctx;
+}
+
+function flG(store, extra = {}) {
+  const G = {
+    store, state: "menu", player: null, trackIdx: 0,
+    daily: { stop() { G.dailyStopped = true; }, select() {} },
+    buildSelect(o) { G.staged = o && o.stagedTrackId; },
+    startRace() { G.started++; },
+    quitToMenu(then) { G.quit++; G.state = "menu"; if (then) then(); },
+    referencePole: () => 80,
+    announce(m) { G.said.push(m); return true; },
+    announcer: { talking: true, speaking() { return this.talking; }, stop() { this.talking = false; } },
+    ...extra,
+  };
+  // Test recorders live outside the literal: game-ctx-closed pins the fake to GameCtx's members.
+  Object.assign(G, { started: 0, quit: 0, said: [] });
+  return G;
+}
+
+function flHarness(storeInit, loc, gExtra) {
+  const ctx = flLoad();
+  const doc = flDoc();
+  const store = flStore(storeInit);
+  const G = flG(store, gExtra);
+  let tickFn = null;
+  const api = ctx.FirstLap.create(G, {
+    doc, menu: () => doc.getElementById("menu-buttons"), loc: loc || { hash: "", search: "" },
+    setInterval: (fn) => { tickFn = fn; return 1; }, clearInterval: () => { tickFn = null; },
+    now: () => 12345,
+    openTimeTrial: (daily, staged) => { G.openedTT = daily; G.mode = "tt"; if (staged) G.staged = staged.track; },
+  });
+  return { ctx, doc, store, G, api, tick: () => tickFn && tickFn(), ticking: () => !!tickFn };
+}
+
+test("FirstLap #13579: FIRST_LAP is the same bit in FirstLap and Onboard, outside the coach marks' ALL", () => {
+  const ctx = flLoad();
+  assert.equal(ctx.FirstLap.FIRST_LAP, ctx.Onboard.FIRST_LAP);
+  assert.equal(ctx.FirstLap.FIRST_LAP & ctx.Onboard.ALL, 0);
+});
+
+test("FirstLap #13579: first-visit detection: an empty store with no link is offered START DRIVING", () => {
+  const ctx = flLoad();
+  assert.equal(ctx.FirstLap.decide(flStore(), { hash: "", search: "" }), "offer");
+  const h = flHarness();
+  assert.equal(h.api.verdict, "offer");
+  assert.equal(h.api.state(), "offered");
+  const panel = h.doc.getElementById("first-lap");
+  assert.ok(panel, "the START DRIVING section is mounted");
+  assert.equal(h.doc.getElementById("first-lap-title").textContent, "START DRIVING");
+  assert.equal(h.doc.getElementById("menu-buttons").hidden, true, "the full menu waits behind the choice");
+  assert.ok(h.doc.getElementById("fl-quick") && h.doc.getElementById("fl-all"), "exactly the two choices");
+  assert.equal(h.doc.focused, h.doc.getElementById("fl-quick"), "focus lands on QUICK LAP");
+  assert.equal(h.store.get("onboarded", 0), 0, "offering alone settles nothing");
+});
+
+test("FirstLap #13579: returning-player bypass: any progress row or the settled bit shows the normal title", () => {
+  for (const init of [{ onboarded: 3 }, { onboardRaces: 1 }, { pitTaught: 1 }, { "learnMedals.v1": { a: { medal: "gold" } } }, { career: { team: "x" } }, { records: { a: 1 } }, { "ttMedals.v1": { monza: { k: "gold" } } }]) {
+    const h = flHarness(init);
+    assert.equal(h.api.verdict, "returning", JSON.stringify(init));
+    assert.equal(h.doc.getElementById("first-lap"), null);
+    assert.equal(h.doc.getElementById("menu-buttons").hidden, false);
+    assert.ok(h.store.get("onboarded", 0) & 16, "a returning player is settled, so the file is never fetched again");
+  }
+  const s = flHarness({ onboarded: 16 });
+  assert.equal(s.api.verdict, "settled");
+  assert.equal(s.doc.getElementById("first-lap"), null);
+  // An empty object is no progress.
+  assert.equal(flLoad().FirstLap.isReturning(flStore({ records: {} })), false);
+});
+
+test("FirstLap #13579: challenge-link skip: #ghost= / #share= / ?go= never see START DRIVING", () => {
+  const ctx = flLoad();
+  for (const loc of [{ hash: "#ghost=abc", search: "" }, { hash: "#x=1&share=APXC1", search: "" }, { hash: "", search: "?go=daily" }]) {
+    assert.equal(ctx.FirstLap.isChallengeLink(loc), true, JSON.stringify(loc));
+    const h = flHarness({}, loc);
+    assert.equal(h.api.verdict, "challenge");
+    assert.equal(h.doc.getElementById("first-lap"), null);
+    assert.ok(h.store.get("onboarded", 0) & 16);
+  }
+  assert.equal(ctx.FirstLap.isChallengeLink({ hash: "#htp-controls", search: "" }), false);
+});
+
+test("FirstLap #13579: quick-lap preset: a time trial on the first forgiving circuit the build has", () => {
+  const ctx = flLoad();
+  assert.deepEqual({ ...ctx.FirstLap.quickLapPreset([{ id: "bahrain" }, { id: "spielberg" }, { id: "monza" }]) }, { mode: "tt", trackId: "monza", trackIdx: 2 });
+  assert.deepEqual({ ...ctx.FirstLap.quickLapPreset([{ id: "bahrain" }, { id: "spielberg" }]) }, { mode: "tt", trackId: "spielberg", trackIdx: 1 });
+  assert.equal(ctx.FirstLap.quickLapPreset([{ id: "bahrain" }]).trackId, "bahrain", "no forgiving circuit: the first one");
+  assert.equal(ctx.FirstLap.quickLapPreset([]), null);
+});
+
+test("FirstLap #13579: one START DRIVING tap reaches driving: QUICK LAP stages Monza TT and starts", () => {
+  const h = flHarness();
+  h.doc.getElementById("fl-quick").click();
+  assert.equal(h.G.mode, "tt");
+  assert.equal(h.G.openedTT, false, "free-play time trial, not the Daily");
+  assert.equal(h.G.staged, "monza");
+  assert.equal(h.G.started, 1, "startRace ran from the one tap");
+  assert.equal(h.doc.getElementById("first-lap"), null);
+  assert.equal(h.doc.getElementById("menu-buttons").hidden, false, "no path leaves the title menu hidden under the race");
+  assert.ok(h.store.get("onboarded", 0) & 16, "one offer: a reload mid-lap lands on the normal title");
+  assert.equal(h.api.state(), "driving");
+  h.tick();
+  assert.equal(h.G.announcer.talking, false, "the welcome read is cut on the quick lap");
+});
+
+test("FirstLap #13579: post-first-lap: time, medal, ONE next step, then the full menu", () => {
+  const h = flHarness();
+  h.doc.getElementById("fl-quick").click();
+  h.G.state = "race";
+  h.G.player = { lap: 1, lastLap: undefined, throttleDemand: 0 };   // a flying start: lastLap unset until lap 1 ends
+  h.tick();
+  h.G.player.throttleDemand = 1;
+  h.tick();
+  h.G.player.lap = 2; h.G.player.lastLap = 84.5;
+  h.tick();
+  assert.equal(h.ticking(), false, "the watcher stops at the first lap");
+  assert.equal(h.G.quit, 1, "back to the title for the card");
+  assert.deepEqual({ ...h.api.result() }, { lap: 84.5, medal: "bronze", throttleS: 12.345 });
+  assert.equal(h.doc.getElementById("first-lap-title").textContent, "FIRST LAP");
+  const panel = h.doc.getElementById("first-lap");
+  const lines = panel.children.filter((c) => c.tagName === "P").map((c) => c.textContent);
+  assert.deepEqual(lines, ["LAP 1:24.500", "BRONZE MEDAL"]);
+  const next = h.doc.getElementById("fl-next");
+  assert.equal(next.textContent, "PLAY TODAY'S DAILY");
+  assert.equal(h.doc.getElementById("menu-buttons").hidden, true);
+  next.click();
+  assert.equal(h.G.openedTT, true, "the next step opens today's Daily");
+  assert.equal(h.doc.getElementById("menu-buttons").hidden, false, "the full menu is revealed");
+  assert.equal(h.doc.getElementById("first-lap"), null);
+});
+
+test("FirstLap #13579: next step and medal rules", () => {
+  const ctx = flLoad();
+  assert.equal(ctx.FirstLap.nextStep({ dailyAvailable: true }).id, "daily");
+  assert.equal(ctx.FirstLap.nextStep({ dailyAvailable: false }).id, "share");
+  assert.equal(ctx.FirstLap.medalOf(79, 80), "gold");
+  assert.equal(ctx.FirstLap.medalOf(200, 80), "finisher", "any timed first lap earns a medal");
+  assert.equal(ctx.FirstLap.medalOf(null, 80), null);
+  assert.equal(ctx.FirstLap.fmtLap(65.25), "1:05.250");
+});
+
+test("FirstLap #13579: SHOW ME EVERYTHING settles and reveals the menu; quitting mid-lap reveals it too", () => {
+  const a = flHarness();
+  a.doc.getElementById("fl-all").click();
+  assert.equal(a.doc.getElementById("first-lap"), null);
+  assert.equal(a.doc.getElementById("menu-buttons").hidden, false);
+  assert.ok(a.store.get("onboarded", 0) & 16);
+  assert.equal(a.G.started, 0);
+  const b = flHarness();
+  b.doc.getElementById("fl-quick").click();
+  b.G.state = "race"; b.G.player = { lap: 0, lastLap: 0 };
+  b.tick();
+  b.G.state = "menu";
+  b.tick();
+  assert.equal(b.ticking(), false);
+  assert.equal(b.api.state(), "off");
+  assert.equal(b.doc.getElementById("menu-buttons").hidden, false);
+  // startRace bailed (a failed load quits to the menu before "race"): the watcher gives up, the menu is visible.
+  const c = flHarness();
+  c.doc.getElementById("fl-quick").click();
+  for (let i = 0; i < 60; i++) c.tick();
+  assert.equal(c.ticking(), false);
+  assert.equal(c.doc.getElementById("menu-buttons").hidden, false);
+});
+
+test("FirstLap #13579: an invalid first lap still ends at the card, untimed", () => {
+  const h = flHarness();
+  h.doc.getElementById("fl-quick").click();
+  h.G.state = "race"; h.G.player = { lap: 1 };
+  h.tick();
+  h.G.player.lap = 3;
+  h.tick();
+  assert.equal(h.api.result().lap, null);
+  assert.equal(h.api.result().medal, null);
+  assert.equal(h.doc.getElementById("first-lap").children[1].textContent, "LAP NOT TIMED — CUT THE TRACK?");
+});
+
+test("FirstLap #13579: Onboard: the FIRST_LAP bit is no coach mark, and both resets keep it", () => {
+  const ctx = flLoad();
+  const store = flStore({ onboarded: 16 });
+  const G = { store, state: "menu", announce: () => true };
+  const ob = ctx.Onboard.create(G);
+  assert.equal(ob.state().done, false, "bit 16 alone must not count as every mark seen");
+  ob.resetControls();
+  assert.equal(store.get("onboarded", 0), 16);
+  store.set("onboarded", 16 | 15);
+  ob.reset();
+  assert.equal(store.get("onboarded", 0), 16, "RESET keeps the first-lap choice");
+});

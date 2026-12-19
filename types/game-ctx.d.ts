@@ -990,6 +990,8 @@ declare const PhotoStudioBody: GameModuleFactory;
 declare const PhotoFrameEditor: { open(opts?: { opener?: Element | null; onClose?: (result: string) => void }): boolean; isOpen(): boolean; close(result?: string): void; [k: string]: any };
 declare const WatchTransport: GameModuleFactory;
 declare const Onboard: GameModuleFactory;
+// js/ui/first-lap.js (#13579, LAZY_UI_PRESETS): the first visit's START DRIVING choice; title-flow.js loads it.
+declare const FirstLap: GameModuleFactory;
 declare const Director: GameModuleFactory;
 declare const SetupCamera: GameModuleFactory;
 declare const SetupUI: GameModuleFactory;
