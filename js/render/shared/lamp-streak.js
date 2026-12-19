@@ -42,7 +42,7 @@ const LampStreak = (function () {
     MIN_LUM: 0.02,           // a record dimmer than this (max channel) is skipped
   });
   const STRIDE = 15;         // frame.lights record (js/lighting/frame-lights.js)
-  const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+  const clamp = M4.clamp;   // js/core/mat4.js (eager, loads first)
 
   /** SSR strength 0..1 the wet road march has this frame, from the inputs
    *  PostCommon.roadReflection reads (game.js): dry → 0 (no march; the mask is 0
