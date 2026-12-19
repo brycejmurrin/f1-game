@@ -1898,6 +1898,7 @@
         "tests/unit/career-used-count.test.mjs",
         "tests/unit/daily-challenge-history-weeks.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
+        "tests/unit/daily-grid.test.mjs",
         "tests/unit/damage.test.mjs",
         "tests/unit/debris-opts.test.mjs",
         "tests/unit/driving-coach-lazy.test.mjs",
@@ -4889,6 +4890,11 @@
       "path": "js/race/daily-challenge.js",
       "global": "DailyChallenge",
       "roster": "tag"
+    },
+    {
+      "path": "js/race/daily-grid.js",
+      "global": "DailyGrid",
+      "roster": "LAZY_RESULTS_SHEET"
     },
     {
       "path": "js/race/damage-handling.js",
