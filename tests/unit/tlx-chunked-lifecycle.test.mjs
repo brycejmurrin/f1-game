@@ -829,7 +829,7 @@ test("freeInstancedBatch during a warm queues the dispose until flushDropped (#1
   const disposed = [], removed = [];
   const sb = { disposed, removed, TLXUtil: { releaseObject: (o) => disposed.push(o), safeDispose: (g) => g && disposed.push(g) } };
   vm.createContext(sb);
-  vm.runInContext(`let _warmPending = null; const shadowSys = null, cullInstances = {}, _instRegistry = [];
+  vm.runInContext(`let _warmPending = null; const shadowSys = { freeInstanced: (b) => disposed.push("shadow") }, cullInstances = {}, _instRegistry = [];
     function _instRemove(im) { removed.push(im); }
     ${cut("      function disposeInstancedObject(mesh) {", "      function castShadowInstanced(")}
     ${cut("      const _dropQueue = [];", "      // Track switch while a program/mirror warm")}
@@ -844,8 +844,15 @@ test("freeInstancedBatch during a warm queues the dispose until flushDropped (#1
   R.flushDropped();
   assert.deepEqual(disposed, [], "flushDropped is a no-op until the warm settles");
   R.warm(null); R.flushDropped();
-  assert.deepEqual(disposed, [imesh, geo], "exactly one dispose of the mesh and its geometry after the warm");
+  assert.deepEqual(disposed, ["shadow", imesh, geo], "exactly one dispose of the caster, mesh and geometry after the warm");
   assert.deepEqual([batch.imesh, batch.geo], [null, null]);
   R.flushDropped();
-  assert.equal(disposed.length, 2);
+  assert.equal(disposed.length, 3);
+  // An ownership release (flushDropped(true)) drains a batch queued under a still-pending warm, once.
+  const im2 = { tag: "imesh2" }, geo2 = { tag: "geo2" }, b2 = { imesh: im2, geo: geo2 };
+  disposed.length = 0; R.warm(Promise.resolve());
+  R.freeInstancedBatch(b2);
+  assert.deepEqual(disposed, []);
+  R.flushDropped(true); R.flushDropped(true);
+  assert.deepEqual(disposed, ["shadow", im2, geo2]);
 });

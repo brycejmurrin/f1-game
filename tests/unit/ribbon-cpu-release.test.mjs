@@ -76,7 +76,7 @@ test("tier shed after a fused build frees the fused road and terrain once chunke
   const road = tr.meshes.road, terrain = tr.meshes.terrain;
   assert.ok(road && terrain && tr.meshes.roadChunked === undefined && tr.meshes.terrainChunked === undefined);
   const { freed, drawn } = drawOnce(tr, gfx.createChunkedMesh);
-  assert.deepEqual(freed.sort((a, b) => (a === road) - (b === road)), [terrain, road].sort((a, b) => (a === road) - (b === road)));
+  assert.deepEqual(freed, [terrain, road]);   // drawWorldMeshes draws terrain, then road
   assert.equal(tr.meshes.road, null);
   assert.equal(tr.meshes.terrain, null);
   assert.ok(tr.meshes.roadChunked.chunks.length && tr.meshes.terrainChunked.chunks.length);
