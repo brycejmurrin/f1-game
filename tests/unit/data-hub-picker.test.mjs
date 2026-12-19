@@ -1112,11 +1112,13 @@ test("LIVE: a batch served from a stale cache copy keeps the old stamp and says 
   h.DataHub.close();
 });
 
-test("the standings header ends with Close", async () => {
+test("the standings header's first row ends with Close (the tab strip is row 2, #13930)", async () => {
   const h = harness();
   h.DataHub.open("standings"); await h.drain();
   const close = h.root.find(el => el.id === "dh-close-btn");
-  assert.equal(close.parentNode.lastChild, close);
+  const kids = close.parentNode.children;
+  assert.equal(kids[kids.length - 1].className, "dh-tabs", "only the row-2 strip follows ✕");
+  assert.equal(kids[kids.length - 2], close, "✕ ends row 1");
   assert.equal(h.root.find(el => el.id === "dh-tab-standings").getAttribute("aria-selected"), "true");
 });
 
@@ -1219,4 +1221,64 @@ test("the offline card does not flex-grow and a selected tab has one indicator",
   const under = arranger.filter((r) => /aria-selected="true"\]/.test(r.selector) && r.decls.has("text-decoration"));
   assert.ok(under.length, "the high-contrast tab underline rule exists");
   for (const r of under) assert.match(r.selector, /:not\(#datahub \*\)/, "the hub's tabs keep their own single rule");
+});
+
+// #13930: the tab panel says when its load is done. aria-busy is "true" while the
+// active tab's load is in flight and "false" once that load paints (success or
+// failure) — the done signal the ui-archive recipes wait on instead of sleeps.
+const busy = (h) => h.content().getAttribute("aria-busy");
+
+test("the tab panel is aria-busy while a load is pending and clears on success", async () => {
+  const h = harness();
+  h.DataHub.open("results"); await h.flush();
+  assert.equal(busy(h), "true", "a pending RESULTS load marks the panel busy");
+  await h.drain();
+  assert.equal(busy(h), "false", "the painted tab clears the flag");
+  h.tab("schedule"); await h.drain();
+  assert.equal(busy(h), "false", "a settled tab is not busy");
+  h.DataHub.close();
+});
+
+test("the tab panel clears aria-busy when the load fails", async () => {
+  const h = harness();
+  h.DataHub.open("results"); await h.flush();
+  assert.equal(busy(h), "true");
+  const p = h.pending.shift(); p.reject(new Error("offline")); await h.drain();
+  assert.ok(h.content().querySelector(".dh-retry"), "the failure arm painted RETRY");
+  assert.equal(busy(h), "false", "a failed load clears the flag too");
+  h.DataHub.close();
+});
+
+test("a stale generation's callback does not clear a newer load's aria-busy", async () => {
+  const h = harness();
+  h.DataHub.open("results"); await h.flush();
+  const stale = h.pending.shift();                 // the first load's latestSession
+  h.DataHub.close();                               // bumps every generation
+  h.DataHub.open("results"); await h.flush();      // a newer load, still pending
+  assert.equal(busy(h), "true");
+  stale.reject(new Error("cancelled")); await h.flush(); await h.flush();
+  assert.equal(busy(h), "true", "the cancelled first load leaves the newer load's flag alone");
+  assert.equal(h.content().querySelector(".dh-retry"), null, "…and paints nothing");
+  await h.drain();
+  assert.equal(busy(h), "false", "the newer load clears it when it lands");
+  h.DataHub.close();
+});
+
+test("closing the hub mid-load does not leave the panel aria-busy", async () => {
+  const h = harness();
+  h.DataHub.open("results"); await h.flush();
+  assert.equal(busy(h), "true");
+  h.DataHub.close(); await h.drain();
+  assert.equal(busy(h), "false", "close() clears the flag its cancelled load can no longer clear");
+});
+
+test("the head's DOM order is the screen order: title, ⋯, ✕, then the tab strip (#13930)", () => {
+  const h = harness();
+  const head = h.root.find((n) => n.classList.contains("sheet-head"));
+  const cls = head.children.map((n) => n.id || n.className);
+  assert.equal(cls[0], "dh-title");
+  assert.equal(cls[cls.length - 1], "dh-tabs", "the strip is the head's last child (row 2)");
+  const strip = head.children[head.children.length - 1];
+  assert.equal(strip.getAttribute("data-sf-strip"), "", "tagged for ScrollFade's strip fade and snap");
+  assert.ok(cls.indexOf("dh-developer-tools") >= 0 && cls.indexOf("dh-developer-tools") < cls.length - 2, "⋯ comes before ✕ on row 1");
 });
