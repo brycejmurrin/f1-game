@@ -130,3 +130,50 @@ test("a missing Chromium warns after 0s by default", async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// #13910: the unpinned (no scratch clone) default resolved the npm package through `npm exec … command -v`
+// (~260 ms) plus a node realpath on every start. A warm cache whose package.json is exactly the pin now goes
+// straight to the patcher with the cached package as --source-root; a version mismatch still asks npm.
+function runResolve(t, version) {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "cdmcp-pin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // A copy of the launcher under dir: its ROOT is dir, so a scratch clone in the checkout never picks the pinned path.
+  const bin = path.join(dir, "bin"), log = path.join(dir, "calls.log"), mcp = path.join(dir, "tools", "mcp");
+  fs.mkdirSync(mcp, { recursive: true });
+  fs.mkdirSync(path.join(dir, "tests", "data"), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "tests/data/phone-windows.json"), path.join(dir, "tests/data/phone-windows.json"));
+  for (const name of ["chrome-devtools-mcp.sh", "npx-pin.sh", "mcp-preflight.sh"]) fs.copyFileSync(path.join(ROOT, "tools/mcp", name), path.join(mcp, name));
+  const pkg = path.join(dir, "cache", "_npx", "abc", "node_modules", "chrome-devtools-mcp");
+  fs.mkdirSync(path.join(pkg, "build", "src", "bin"), { recursive: true });
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(pkg, "build", "src", "bin", "chrome-devtools-mcp.js"), "");
+  const pin = fs.readFileSync(SH, "utf8").match(/^MCP_NPM_PACKAGE="chrome-devtools-mcp@([^"]+)"/m)[1];
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "chrome-devtools-mcp", version: version ?? pin,
+    bin: { "chrome-devtools-mcp": "./build/src/bin/chrome-devtools-mcp.js", "chrome-devtools": "./build/src/bin/x.js" } }, null, 2));
+  // node: the viewport and Chromium reads run for real; the patcher call is logged and stops the launch.
+  fs.writeFileSync(path.join(bin, "node"), [
+    "#!/bin/bash",
+    'case "$*" in *phone-windows.json*|*chromium-path.mjs*) exec "' + process.execPath + '" "$@";; esac',
+    'echo "node $*" >> "' + log + '"; exit 9',
+  ].join("\n") + "\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "npm"), '#!/bin/bash\necho "npm $*" >> "' + log + '"\nexit 3\n', { mode: 0o755 });
+  const r = spawnSync("bash", [path.join(mcp, "chrome-devtools-mcp.sh"), "run"], {
+    encoding: "utf8", cwd: dir, timeout: 30000,
+    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, npm_config_cache: path.join(dir, "cache"), CHROMIUM_PATH: "/bin/true",
+      APEX_CDT_BROWSER_URL: "", APEX_CDT_WEBGPU: "", APEX_MCP_PREFLIGHT_SECS: "0", APEX_CHROME_WAIT_S: "0", APEX_MCP_NPX_TIMEOUT_S: "0" },
+  });
+  return { r, pkg, dir, calls: fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [] };
+}
+
+test("a warm pinned npx cache reaches the patcher with no npm exec and no realpath node call", (t) => {
+  const { pkg, dir, calls } = runResolve(t);
+  assert.equal(calls.length, 1, calls.join(" / "));
+  const argv = calls[0].split(" ");
+  assert.deepEqual(argv.slice(0, 4), ["node", path.join(dir, "tools/mcp/chrome-devtools-runtime.mjs"), "--source-root", pkg], calls[0]);
+});
+
+test("a cached chrome-devtools-mcp at another version still resolves through npm exec", (t) => {
+  const { r, calls } = runResolve(t, "0.0.1");
+  assert.deepEqual((calls[0] || "").split(" ").slice(0, 4), ["npm", "exec", "--yes", "--prefer-offline"], calls.join(" / "));
+  assert.notEqual(r.status, 0, "the stub npm fails, so the launch stops before any server");
+});
