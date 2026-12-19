@@ -46,6 +46,7 @@ function createHarness(opts = {}) {
     queueMicrotask: (fn) => { microtasks.push(fn); },
     console,
   };
+  if (opts.json) sandbox.JSON = opts.json;
   if (opts.deferWrites) sandbox.setTimeout = (fn, ms) => { timers.push(fn); timerMs.push(ms); return timers.length; };
   const idles = [], listeners = {};
   if (opts.clock) sandbox.Date = { now: () => opts.clock.t };
@@ -365,7 +366,7 @@ test("a ghost store that is not a plain object starts empty and still saves", ()
 });
 
 test("ghost persistence is capped by UTF-8 bytes and evicts the least-recently-used context", () => {
-  const { Ghost, store } = createHarness();
+  const { Ghost, store, GameStore } = createHarness();
   const save = (id, context, marker) => {
     Ghost.setTrack(id, context);
     Ghost.startLap();
@@ -390,6 +391,8 @@ test("ghost persistence is capped by UTF-8 bytes and evicts the least-recently-u
   assert.ok(saved[touched], "reading an old context refreshes its LRU position");
   assert.equal(saved[nextOldest], undefined, "the untouched least-recently-used context is evicted first");
   assert.ok(saved["v2:track-149:setup-149"], "the newest context remains");
+  // #13723: the write reuses trimStore's JSON; after eviction it must still be the cached store's bytes.
+  assert.equal(JSON.stringify(GameStore.store.get("ghost.v1")), raw, "disk holds exactly the evicted store");
 });
 
 test("ghost quota failures flow through GameStore persistence health", () => {
@@ -406,13 +409,15 @@ test("circuit browsing checks the ghost store byte budget once per loaded store"
   class CountingEncoder extends TextEncoder {
     encode(value) { checks++; return super.encode(value); }
   }
-  const h = createHarness({ TextEncoder: CountingEncoder });
+  // One stored entry: each budget check encodes it once (empty punctuation needs no encoder).
+  const one = (time) => JSON.stringify({ imola: { time, t: [0, 1, 2, 3, 4, 5, 6, 7], s: [0, 1, 2, 3, 4, 5, 6, 7], x: [0, 0, 0, 0, 0, 0, 0, 0] } });
+  const h = createHarness({ TextEncoder: CountingEncoder, disk: { "apex26.ghost.v1": one(80) } });
   for (const circuit of ["spa", "monza", "silverstone"]) {
     h.Ghost.setTrack(circuit);
     h.flushMicrotasks();
   }
   assert.equal(checks, 1);
-  h.store.setItem("apex26.ghost.v1", "{}");
+  h.store.setItem("apex26.ghost.v1", one(79));
   h.GameStore.store.onForeignWrite({ key: "apex26.ghost.v1" });
   h.Ghost.setTrack("spa");
   h.flushMicrotasks();
@@ -448,12 +453,45 @@ test("loading an inherited over-budget store trims it before other saves compete
   }
 });
 
+// #13695 R1: the budget repair sized the whole store with JSON.stringify up to
+// three times plus once per thinning pass. Per-entry sizes are cached, so one
+// over-budget repair encodes each entry about once, and the result is unchanged.
+test("an over-budget repair encodes each stored entry about once (#13695)", () => {
+  let encoded = 0;
+  class ByteCountingEncoder extends TextEncoder {
+    encode(value) { const out = super.encode(value); encoded += out.byteLength; return out; }
+  }
+  const inherited = {};
+  for (let n = 0; n < 100; n++) {
+    inherited["v2:track-" + n + ":setup-" + n] = {
+      time: 100 + n,
+      t: Array.from({ length: 500 }, (_, i) => i * 0.1),
+      s: Array.from({ length: 500 }, (_, i) => i * 10),
+      x: Array(500).fill(n),
+      _used: n,
+    };
+  }
+  const json = JSON.stringify(inherited);
+  assert.ok(Buffer.byteLength(json) > 512 * 1024, "the fixture starts over budget");
+  const key = "apex26.ghost.v1";
+  const { Ghost, store, flushMicrotasks } = createHarness({ TextEncoder: ByteCountingEncoder, disk: { [key]: json } });
+  Ghost.setTrack("track-99", "setup-99");
+  encoded = 0;
+  flushMicrotasks();
+  const raw = store.getItem(key);
+  assert.ok(Buffer.byteLength(raw) <= 512 * 1024, "the repaired blob fits the budget");
+  const saved = JSON.parse(raw);
+  assert.ok(saved["v2:track-99:setup-99"], "the most recently used entry survives");
+  assert.equal(saved["v2:track-0:setup-0"], undefined, "the least recently used entry is evicted");
+  assert.ok(encoded < 1.2 * Buffer.byteLength(json), `encoded ${encoded} bytes for a ${Buffer.byteLength(json)}-byte store; a full-store stringify per step would be >= 2x`);
+});
+
 test("one oversized valid trace is thinned to fit instead of evicting its own personal best", () => {
   // A 4000 s trace can no longer be RECORDED (MAX_LAP_S drops it), but one saved
   // before that cap still sits on disk: the budget repair thins it, never evicts it.
   const n = 40_000, big = { time: 5000, t: [], s: [], x: [], _used: 1 };
   for (let i = 0; i < n; i++) { big.t.push(Math.round(i * 0.1 * 1000) / 1000); big.s.push(i * 10); big.x.push(i % 7); }
-  const { Ghost, store, flushMicrotasks } = createHarness({ disk: { "apex26.ghost.v1": JSON.stringify({ endurance: big }) } });
+  const { Ghost, store, flushMicrotasks, GameStore } = createHarness({ disk: { "apex26.ghost.v1": JSON.stringify({ endurance: big }) } });
   Ghost.setTrack("endurance");
   flushMicrotasks();
   assert.equal(Ghost.bestTime(), 5000);
@@ -467,6 +505,7 @@ test("one oversized valid trace is thinned to fit instead of evicting its own pe
   assert.equal(saved.t.at(-1), 3999.9, "the finish sample survives thinning");
   assert.equal(saved.t.length, saved.s.length);
   assert.equal(saved.t.length, saved.x.length);
+  assert.equal(JSON.stringify(GameStore.store.get("ghost.v1")), raw, "the thinned JSON handed to the write matches the store (#13723)");
 });
 
 test("an invalid selected entry is discarded before valid ghosts during budget repair", () => {
@@ -858,4 +897,19 @@ test("a layout revision segregates saved laps: a revision-1 ghost is not the rev
   assert.equal(Ghost.hasGhost(), false, "the clockwise lap is not offered on the anticlockwise layout");
   Ghost.setTrack("kyalami", old);
   assert.equal(Ghost.hasGhost(), true, "and it is still stored, untouched");
+});
+
+// #13723: trimStore already serialised the store; the write reuses that JSON instead of a second full stringify.
+test("saving a PB lap under budget serialises the ghost store once (#13723)", () => {
+  const seen = [];
+  const json = { parse: JSON.parse, stringify: (...a) => { const out = JSON.stringify(...a); seen.push(out); return out; } };
+  const h = createHarness({ json });
+  h.Ghost.setTrack("monza");
+  seen.length = 0;
+  assert.equal(recordLap(h.Ghost, 1.0), true);
+  h.flushMicrotasks();
+  const key = [...h.disk.keys()].find((k) => /ghost/i.test(k));
+  assert.ok(key, "the PB reached disk");
+  const full = seen.filter((s) => s === h.disk.get(key)).length;
+  assert.equal(full, 1, "one full serialisation of the stored ghost blob per saved lap");
 });

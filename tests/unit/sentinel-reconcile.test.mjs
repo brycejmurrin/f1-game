@@ -129,6 +129,15 @@ test("--watch-file inside 20 min of the stamp skips with no GET; --force reads a
   assert.deepEqual(JSON.parse(json.out.join("\n")), { skip: "2026-12-14T17:50:00.000Z", rows: [], errors: [] });
 });
 
+test("tools-ci-04 F3: a --watch-file run whose reads failed writes no stamp, so the next wake retries", async () => {
+  const down = await run(["--watch-file", "scratch/sentinel/watch.txt"], {}, files(null), { now: () => T0 });
+  assert.equal(down.code, 3, down.out.join("\n"));
+  assert.deepEqual(down.writes, [], "every read failed: no last-reconcile stamp");
+  const part = await run(["10198,4242", "--watch-file", "scratch/sentinel/watch.txt"], FIXTURES, files(null), { now: () => T0 });
+  assert.equal(part.code, 3);
+  assert.deepEqual(part.writes, [], "one read failed: no stamp either");
+});
+
 test("PR numbers alone (an event read, HOW 2) neither stamp nor skip", async () => {
   const r = await run(["10200"], FIXTURES, files("2026-12-14T17:50:00.000Z"), { now: () => T0 });
   assert.deepEqual([r.code, r.calls, r.writes], [0, ["pulls/10200"], []]);

@@ -37,6 +37,8 @@ Descriptions route; this table is a pointer, not a second router. Rules for addi
 | **lighting-tuner** | night/dawn/floodlights, exposure, baking presets |
 | **mcp-probe** | poking the live game through the DevTools MCP |
 | **multiplayer-debug** | VS FRIEND, pairing, WebRTC, lobby |
+| **needs** | `/needs`: every open ask waiting on Bryce, oldest first, link + label or paste (user-only) |
+| **new-orch** | `/new-orch`: hand off and start the successor orchestrator seat (user-only) |
 | **new-track** | adding a circuit or changing its layout; the TRACK DESIGNER |
 | **phone-bridge** | the game on Bryce's phone: live iPhone measurement, or the working tree in phone Chromium |
 | **playwright-probe** | batch headless screenshots, evals, profiles, CAR STUDIO; measuring camera lag |
@@ -51,11 +53,13 @@ Descriptions route; this table is a pointer, not a second router. Rules for addi
 | **run-f1-game** | run the game locally and drive it like a player: serve, menu-to-race REPL driver, screenshots |
 | **runtime-hunt** | a full session hunting bugs by RUNNING the game: perf/leak loops or scripted play, ranked findings filed as an issue |
 | **scenery-dress** | track scenery: props, grandstands, barriers, `scenery(api)` |
+| **seat** | `/seat`: set up a new orchestrator seat in order, one line out (user-only) |
 | **ship** | `/ship`: push, draft PR, ready, land — a pointer at steward §Open / §Push / §Red / §Land (user-only) |
 | **slim-bloat** | files or docs too big: ratchets, dead code in one slice, unused CSS |
 | **steward** | you own a PR at any stage: lane, open, push, red, land, after land |
 | **survey-track** | a circuit that does not match the real place |
 | **survey-ui-matrix** | every screen across sizes, orientations, touch vs mouse |
+| **train** | `/train`: the merge train and its blocker in ≤ 6 lines, URL first (user-only) |
 | **tune-physics** | the car handles wrong |
 | **ui-menu-a11y** | menus, focus, keyboard, screen readers, a cramped phone screen |
 

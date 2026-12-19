@@ -24,8 +24,16 @@
 //                                             moved the way that comparison loosens
 //   `<` -> `<=`, `>` -> `>=`, toBeLessThan -> toBeLessThanOrEqual …   a strict comparison made inclusive
 //   expect(…)/assert…(…) lines removed as a NET drop: one with a masked twin added anywhere in the file moved,
-//   each other added assertion in the file partners one (a rewrite), and the excess is "assertion removed" (a deleted
-//   test file is not scanned)
+//   each other added assertion in the file partners one (a rewrite), and the excess is "assertion removed". A VACUOUS
+//   added assertion (assert.ok(true), expect(true).toBe(true), anything `|| true`) partners nothing.
+//   `timeout: N`, `.setTimeout(N)` on any test line                      N raised
+//   a constant product `0.01 * 50` is folded to 0.5 first, so `< 0.01` -> `< 0.01 * 50` is a raised bound
+//   a line INSIDE a multi-line assert(…)/expect(…) call (its args, not a nested function body) is an asserting line,
+//   from the hunk itself or, for a -U0 hunk holding only the bound line, from the file at HEAD
+//   NET-added skips: test/it/describe .skip/.todo/.fixme, test.fail, xit(, t.skip(/t.todo(, a { skip:/todo: } option
+//   NET-added `|| true` inside an assertion: "assertion short-circuited"
+//   a deleted test file whose assertions are not matched by assertions added in other test files (and that names no
+//   deleted subject): "test file deleted"; excused by a row {file, deletedFile: true, reason}
 // DELETED SUBJECT (retro #13401 A4). A removed assertion whose subject was deleted in the same diff is a deletion,
 // not a widening: listed as `deletedWithSubject`, never a finding. A subject is dead when it is a deleted file, or a
 // name a removed non-test line declared (function/class/const/let/var) that no added line re-declares and the file
@@ -42,7 +50,8 @@
 // fold applies this same check to every finding type, so no type is test-only safe. `production` is still reported.
 // EXCEPTIONS. tests/data/tolerance-exceptions.json rows {file, line, to, reason}: `line` is the WHOLE added line
 // (trimmed; a trailing `//` note and `,`/`;` ignored) and `to` the excused new value, so a later edit of the same line
-// is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`. A row
+// is a new finding (#10271). An "assertion removed" row has `removed: true` and the removed line instead of `to`; a
+// "test skipped"/"assertion short-circuited" row has `marker: true` and the whole added line. A row
 // with no reason, no `to`, or a ROTTEN one (its file is gone, or no longer holds `line` with `to` in it) FAILS the run
 // whatever else changed: delete it. A row that is merely idle in this diff (it excused an earlier PR) is listed.
 import fs from "node:fs";
@@ -98,6 +107,46 @@ const isStrict = (t) => !/=|OrEqual/.test(t);
 /** An asserting call whose removal drops a check (a comment or JSDoc line is not one). */
 const ASSERT_CALL = /\b(?:expect|assert)(?:\s*\.\s*\w+)?\s*\(/;
 const isAssertion = (line) => !/^\s*(?:\*|\/\*)/.test(line) && ASSERT_CALL.test(code(line));
+/** `|| true` (or `|| !0`): a condition that can no longer fail. */
+const SHORT = /\|\|\s*(?:true|!0)\b/;
+const stripShort = (line) => String(line).replace(/\s*\|\|\s*(?:true|!0)\b/g, "");
+/** An assertion that cannot fail: it never stands in for a removed one. */
+const VACUOUS = /\bassert(?:\.ok)?\(\s*(?:true|1|!0)\s*[,)]|\bexpect\(\s*(?:true|1)\s*\)\s*\.\s*(?:toBe\(\s*(?:true|1)\s*\)|toBeTruthy\(\s*\))/;
+const isVacuous = (line) => VACUOUS.test(code(line)) || SHORT.test(code(line));
+/** A skip, todo, fixme or expected-fail marker on a test line: added net, a test stopped guarding. */
+const SKIP_MARK = new RegExp([
+  String.raw`\b(?:test|it|describe|suite|context)\s*\.\s*(?:describe\s*\.\s*)?(?:skip|todo|fixme)\s*\(`,
+  String.raw`\btest\s*\.\s*fail\s*\(`, String.raw`(?<![\w$.])x(?:it|test|describe)\s*\(`,
+  String.raw`(?<![\w$])t\s*\.\s*(?:skip|todo)\s*\(`,
+  String.raw`\b(?:test|it|describe)\s*\([^)]*\{[^}]*\b(?:skip|todo)\s*:\s*(?!false\b|undefined\b|null\b)`,
+].join("|"));
+const isSkip = (line) => SKIP_MARK.test(code(line));
+/** `a * b` / `a / b` of numeric literals folded to one literal (not after another * / %, which binds first). */
+const PRODUCT = new RegExp(String.raw`(?<![*/%]\s*)(${NUM})((?:\s*[*/]\s*${NUM})+)(?!\s*\*)`, "g");
+const fold = (line) => code(line).replace(PRODUCT, (all, a, rest) => {
+  let v = toNum(a);
+  for (const m of rest.matchAll(new RegExp(String.raw`([*/])\s*(${NUM})`, "g"))) v = m[1] === "*" ? v * toNum(m[2]) : v / toNum(m[2]);
+  return Number.isFinite(v) ? String(+v.toPrecision(12)) : all;
+});
+/** Indices of `lines` inside an assert(…)/expect(…) call's own argument list (not a nested { function body }). */
+export function assertSpan(lines) {
+  const out = new Set();
+  let depth = 0, braces = 0;
+  lines.forEach((raw, i) => {
+    const c = code(raw);
+    let from = 0;
+    if (depth <= 0) {
+      const m = /^\s*(?:\*|\/\*)/.test(raw) ? null : ASSERT_CALL.exec(c);
+      if (!m) return;
+      depth = 0; braces = 0; from = m.index;
+    } else if (braces === 0) out.add(i);
+    for (const ch of c.slice(from)) {
+      if (ch === "(") depth++; else if (ch === ")") depth--; else if (ch === "{") braces++; else if (ch === "}") braces--;
+      if (depth <= 0) { depth = 0; braces = 0; }
+    }
+  });
+  return out;
+}
 /** Exception-row line form: trimmed, a trailing `//` note (no quotes in it) and a trailing `,`/`;` dropped. */
 export const normLine = (line) => String(line).trim().replace(/\s*\/\/[^"'`]*$/, "").replace(/[,;]\s*$/, "").trim();
 const numbers = (re, line) => [...code(line).matchAll(re)].map((m) => toNum(m[1]));
@@ -116,16 +165,23 @@ export function boundUse(source, name) {
   return c && !f ? "up" : f && !c ? "down" : null;
 }
 
-/** Compare one removed line to one added line; every loosened number is one finding. */
-export function loosenings(oldLine, newLine, { source = "" } = {}) {
+/** A raised timeout on any test line: the test now waits longer for what it checks. */
+const TIMEOUT = { name: "timeout raised", re: new RegExp(String.raw`(?:\btimeout\s*:\s*|\.setTimeout\(\s*)(${NUM})`, "gi"), looser: up };
+
+/** Compare one removed line to one added line; every loosened number is one finding. `inAssert`: the added line sits
+ *  inside a multi-line assertion call, so it asserts with no assert/expect word of its own. */
+export function loosenings(oldLine, newLine, { source = "", inAssert = false } = {}) {
+  oldLine = fold(oldLine); newLine = fold(newLine);
   if (cmpMask(oldLine) !== cmpMask(newLine)) return [];
   const out = [];
+  const ta = numbers(TIMEOUT.re, oldLine), tb = numbers(TIMEOUT.re, newLine);
+  if (ta.length === tb.length) ta.forEach((o, i) => { if (up(o, tb[i])) out.push({ rule: TIMEOUT.name, from: o, to: tb[i] }); });
   const d = DECL.exec(code(newLine)), od = DECL.exec(code(oldLine));
   if (d && od && !TOLNAME_RE.test(d[1])) {
     const use = boundUse(source, d[1]), o = toNum(od[2]), v = toNum(d[2]);
     if (use && o !== v && (use === "up" ? up : down)(o, v)) out.push({ rule: `bound constant ${d[1]}`, from: o, to: v });
   }
-  if (!ASSERTISH.test(newLine)) return out;
+  if (!inAssert && !ASSERTISH.test(newLine)) return out;
   const co = comparators(oldLine), cn = comparators(newLine);
   if (co.length === cn.length) co.forEach((t, i) => { if (isStrict(t) && !isStrict(cn[i])) out.push({ rule: "comparator made inclusive", from: t, to: cn[i] }); });
   for (const rule of RULES) {
@@ -167,7 +223,7 @@ export function parseDiff(text) {
     if (f) { cur = { file: f[2], hunks: [], deleted: false }; files.push(cur); hunk = null; continue; }
     if (!cur) continue;
     if (!hunk && raw.startsWith("deleted file mode")) { cur.deleted = true; continue; }
-    if (raw.startsWith("@@")) { hunk = { removed: [], added: [] }; cur.hunks.push(hunk); continue; }
+    if (raw.startsWith("@@")) { hunk = { removed: [], added: [], newStart: Number(/\+(\d+)/.exec(raw)?.[1] || 0) }; cur.hunks.push(hunk); continue; }
     if (!hunk || raw.startsWith("---") || raw.startsWith("+++")) continue;
     if (raw.startsWith("-")) hunk.removed.push(raw.slice(1));
     else if (raw.startsWith("+")) hunk.added.push(raw.slice(1));
@@ -247,16 +303,20 @@ export function diskSource(file) {
 
 /** Does exception row `e` excuse finding `r`? The whole line and the excused value, never a substring (#10271). */
 export function rowMatches(e, r) {
+  if (r.deletedFile || e?.deletedFile) return !!(e?.reason && r.deletedFile && e.deletedFile === true && e.file === r.file);
   if (!e || e.file !== r.file || !e.reason || typeof e.line !== "string") return false;
   if (normLine(e.line) !== normLine(r.line)) return false;
+  if (r.marker || e.marker) return r.marker === true && e.marker === true;
   return r.removed ? e.removed === true : e.removed !== true && e.to === r.to;
 }
 
 /** A row FAILS the run when it has no reason, names no excused value, or the tree no longer holds what it excused:
  *  the whole line with `to` among its numbers (a `removed` row only needs its file). */
 export function rowRotten(e, text) {
+  if (e?.deletedFile === true) return !e.reason || text != null; // the file came back: the row excuses nothing now
   if (!e?.reason || typeof e.line !== "string" || !e.line.trim() || text == null) return true;
   if (e.removed === true) return false;
+  if (e.marker === true) return !String(text).split("\n").some((l) => normLine(l) === normLine(e.line));
   if (e.to === undefined || e.to === null) return true;
   const want = normLine(e.line);
   const line = String(text).split("\n").find((l) => normLine(l) === want);
@@ -274,7 +334,8 @@ export function check(diffText, { exceptions = [], readSource = diskSource } = {
   const cache = new Map();
   const src = (file) => { if (!cache.has(file)) cache.set(file, readSource(file)); return cache.get(file); };
   const dead = deadSubjects(files, src);
-  const deletedWithSubject = [];
+  const deletedWithSubject = [], gone = [];
+  let surplus = 0; // assertions the kept test files gained net: a deleted file's checks may have moved there
   for (const f of files) {
     if (isDataFile(f.file)) {
       for (const h of f.hunks) {
@@ -291,19 +352,25 @@ export function check(diffText, { exceptions = [], readSource = diskSource } = {
       continue;
     }
     if (!isTestFile(f.file)) continue;
-    const orphans = [], spare = [];
+    const orphans = [], spare = [], skips = [0, []], shorts = [0, []];
+    const head = f.deleted ? null : src(f.file);
+    const headSpan = head ? assertSpan(head.split("\n")) : new Set();
     for (const h of f.hunks) {
+      const span = assertSpan(h.added), inSpan = (a) => span.has(a) || (h.newStart > 0 && headSpan.has(h.newStart - 1 + a));
+      // skips and `|| true` count net per file: a moved skip is not a new one
+      for (const r of h.removed) { if (isSkip(r)) skips[0]++; if (SHORT.test(code(r))) shorts[0]++; }
+      h.added.forEach((a, i) => { if (isSkip(a)) skips[1].push(a); if (SHORT.test(code(a)) && (isAssertion(a) || inSpan(i))) shorts[1].push(a); });
       // Pair by masked form, not index: an inserted comment or line above the edit must not shift the pairing.
       // Exact masks pair first, then comparator-folded ones (`<` edited to `<=`).
       const used = new Set(), paired = new Set();
-      for (const form of [mask, cmpMask]) {
+      for (const form of [mask, cmpMask, (l) => cmpMask(fold(stripShort(l)))]) {
         h.added.forEach((add, a) => {
           if (paired.has(a)) return;
           const k = form(add);
           const j = h.removed.findIndex((r, i) => !used.has(i) && form(r) === k);
           if (j < 0) return;
           used.add(j); paired.add(a);
-          for (const l of loosenings(h.removed[j], add, { source: src(f.file) })) raw.push({ file: f.file, line: add.trim(), ...l });
+          for (const l of loosenings(h.removed[j], add, { source: src(f.file), inAssert: inSpan(a) })) raw.push({ file: f.file, line: add.trim(), ...l });
         });
       }
       const blockOf = new Map();
@@ -316,6 +383,14 @@ export function check(diffText, { exceptions = [], readSource = diskSource } = {
       });
       spare.push(...h.added.filter((a, i) => !paired.has(i)));
     }
+    for (const [rule, [was, now]] of [["test skipped", skips], ["assertion short-circuited", shorts]]) {
+      for (const a of now.slice(was)) raw.push({ file: f.file, line: a.trim(), rule, from: null, to: null, marker: true });
+    }
+    if (f.deleted) {
+      const lines = f.hunks.flatMap((h) => h.removed), n = lines.filter(isAssertion).length;
+      if (n && !dead.mentions(lines.join("\n"))) gone.push({ file: f.file, n });
+      continue;
+    }
     // An orphan whose masked twin was added elsewhere in the file moved. The rest count only as a NET drop: each
     // unpaired added assertion in the file partners one (a rewrite, a merge into one deepEqual), so a file that
     // ends with fewer assertions than it had reports that many removed lines, the last ones in diff order.
@@ -324,10 +399,16 @@ export function check(diffText, { exceptions = [], readSource = diskSource } = {
       if (j >= 0) spare[j] = null;
       return j < 0;
     });
-    const drop = left.length - spare.filter((a) => a != null && isAssertion(a)).length;
+    const drop = left.length - spare.filter((a) => a != null && isAssertion(a) && !isVacuous(a)).length;
+    surplus += Math.max(0, -drop);
     for (const r of drop > 0 ? left.slice(-drop) : []) {
       raw.push({ file: f.file, line: r.trim(), rule: "assertion removed", from: null, to: null, removed: true });
     }
+  }
+  for (const g of gone) {
+    const moved = Math.min(surplus, g.n);
+    surplus -= moved;
+    if (moved < g.n) raw.push({ file: g.file, line: `(deleted) ${g.n - moved} of ${g.n} assertions not re-added`, rule: "test file deleted", from: null, to: null, removed: true, deletedFile: true });
   }
   const used = new Set();
   const findings = [], excepted = [];
@@ -394,7 +475,8 @@ function main() {
   try { text = cli.has("--diff-file") ? fs.readFileSync(cli.flag("--diff-file"), "utf8") : gitDiff(cli.flag("--base")); }
   catch (e) { console.error(`tolerance-diff: cannot read the diff (${String(e.message).split("\n")[0]}); a shallow clone needs the base fetched`); process.exit(2); }
   const r = check(text, { exceptions: loadExceptions() });
-  for (const f of r.findings) console.log(f.removed ? `REMOVED ${f.file}: assertion removed   ${f.line}` : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
+  for (const f of r.findings) console.log(f.removed ? `REMOVED ${f.file}: ${f.rule}   ${f.line}` : f.marker ? `LOOSENED ${f.file}: ${f.rule}   ${f.line}`
+    : `LOOSENED ${f.file}: ${f.rule} ${f.from} -> ${f.to}   ${f.line}`);
   for (const d of r.deletedWithSubject) console.log(`deleted with its subject ${d.file}: ${d.line}`);
   for (const e of r.excepted) console.log(`excepted ${e.file}: ${e.rule} ${e.from} -> ${e.to} (${e.reason})`);
   for (const e of r.staleExceptions) console.log(`STALE exception ${e.file} ${JSON.stringify(e.line)}: no reason or \`to\`, or its file no longer holds that whole line with that value (fix or delete the row)`);
@@ -403,7 +485,8 @@ function main() {
   if (r.fail && !cli.has("--advisory")) {
     if (r.staleExceptions.length) console.log("Delete the stale rows from tests/data/tolerance-exceptions.json.");
     console.log("Fix the code, not the assertion. If the looser bound is the right new truth, add a row {file, line (the whole line), to, reason}"
-      + " (an assertion removed on purpose: {file, line, removed: true, reason}) to tests/data/tolerance-exceptions.json.");
+      + " (an assertion removed on purpose: {file, line, removed: true, reason}; a skip or `|| true`: {file, line, marker: true, reason};"
+      + " a test file deleted: {file, deletedFile: true, reason}) to tests/data/tolerance-exceptions.json.");
     process.exit(1);
   }
 }

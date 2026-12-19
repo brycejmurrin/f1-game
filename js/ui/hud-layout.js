@@ -591,8 +591,8 @@ const HudLayout = (function () {
     }
   }
 
-  const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide } = HudLayoutPack.create({
-    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts,
+  const { PACK_AIR, packPhoneRects, packPhone, clearPackMarks, schedulePackFollowUp, watchPackUnhide, clearMemo } = HudLayoutPack.create({
+    doc, store, vp, screenBounds, ELEMENTS, manuallyPlaced, resetClearance, clearReadouts, clampAxis, visitPackReadouts, clearObst: () => CLEAR_OBST, shownKey: () => shown() + "/" + shownProf(),
   });
 
   const CLEAR_CTRL = Object.freeze(Object.fromEntries(byFlag("clearCtrl").map((w) => [w.id, 1])));
@@ -686,6 +686,7 @@ const HudLayout = (function () {
     return { left: Math.min(r.left, w.left), top: Math.min(r.top, w.top), right: Math.max(r.right, w.right), bottom: Math.max(r.bottom, w.bottom) };
   }
   const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam, #hud-pit, #hud-pit-actions > button";   // + #pausebtn by id
+  const CLEAR_OBST = KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics";
   /** The painted rects keepUser keeps a saved piece off (ARRANGE's Bring Into View uses the same list). */
   const ctrlRects = () => visibleRects(KEEP_CTRL, doc.getElementById && doc.getElementById("pausebtn"));
   function keepUser(W = vp()[0], H = vp()[1], only) {
@@ -746,6 +747,7 @@ const HudLayout = (function () {
   const fixedReadout = (el) => manuallyPlaced(el) && !seedReadout(el);
   function resetClearance() {
     if (!doc || !doc.querySelector) return;
+    clearMemo.drop();
     for (const [id, , sel] of ELEMENTS) {
       const el = doc.querySelector(sel);
       if (fixedReadout(el)) { releaseAutomatic(el); continue; }
@@ -796,7 +798,7 @@ const HudLayout = (function () {
 
   let _blkBounds = new Float64Array(128);
   function clearReadouts(W = vp()[0], H = vp()[1], fresh = false) {
-    if (!doc.querySelectorAll) return;
+    if (!doc.querySelectorAll || (!fresh && clearMemo.same(W, H))) return;   // #13822: nothing moved since the last pass
     if (!fresh) resetClearance();
     const rows = ELEMENTS.filter((e) => CLEAR_READOUTS.indexOf(e[0]) >= 0);
     const box = (el) => {
@@ -817,7 +819,7 @@ const HudLayout = (function () {
       return r && hits(mapBox, r);
     });
     const blocks = [];
-    for (const el of doc.querySelectorAll(KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
+    for (const el of doc.querySelectorAll(CLEAR_OBST)) {
       if (autoMap && el === mapEl) continue;
       if ((el.id === "hud-tyre" || el.id === "hud-gearbox") && seedReadout(el)) continue;
       const r = box(el); if (r) blocks.push(r);
@@ -952,6 +954,7 @@ const HudLayout = (function () {
         if (painted) blocks.push(painted);
       } else blocks.push(r);
     }
+    clearMemo.mark(W, H);
   }
 
   let clearanceObserver = null;

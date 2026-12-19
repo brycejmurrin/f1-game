@@ -1,8 +1,8 @@
 # Apex 26 custom subagents
 
 Markdown agents with YAML frontmatter under `.claude/agents/`. Claude Code and
-Cursor both load this path (Cursor also accepts `.cursor/agents/`; we keep the
-single Claude tree to avoid drift). Seventeen agents: **conflict-resolver** joined 2026-12-18 (Retro J1, #13548: the sync
+Cursor both load this path (the `.cursor/agents/` copies are listed in
+`.claude/rules/claude-config.md`). Seventeen agents: **conflict-resolver** joined 2026-12-18 (Retro J1, #13548: the sync
 worker's hand conflicts, skill `fleet` `references/sync.md` §Hand back); **sentinel-pass** and **shepherd-pass** joined 2026-12-12 (the
 one-shot twins of the PR sentinel and PR shepherd roles, skill `fleet` `references/sentinel.md` and `references/shepherd.md`; session or subagent: skill `dispatcher` §Session or
 subagent); **gardener** and **session-reader** joined
@@ -88,7 +88,10 @@ one of them.
   tee outside `scratch/` and `artifacts/`, `sed -i`, mv/cp/rm, `bash <script>`,
   `curl -o`, index- or branch-moving git verbs (`git fetch` passes), interpreter
   file writes, the generators; verify-agent's ONE exception is its
-  `scratch/verify-base-*` worktree); track-surveyor wires
+  `scratch/verify-base-*` worktree). It passes any other `node tools/…` script
+  without a listed write flag, including ones that push, post, label or PATCH
+  (`push.mjs`, `gh-post.mjs`, `claim.mjs`, `gh-body.mjs`), so "read-only" in a
+  reporter card is by instruction, not hook-enforced, for those; track-surveyor wires
   `tools/hooks/surveyor-scope.sh` (Write/Edit to the circuit pair, `scratch/`,
   `artifacts/`); surface-reviewer wires `tools/hooks/scratch-md-only.sh`
   (Write/Edit to `scratch/**.md`). The project hooks run inside subagents too:
@@ -103,8 +106,7 @@ The accepted residual: a deliberately obfuscated write (a verb built from
 variables inside `bash -c`, an absolute interpreter path writing a file,
 `curl -o` outside `scratch/`) passes the text hooks. The parent's diff and the
 pre-commit `gen:check` are the backstops, and no card pretends otherwise.
-`readonly:` and `is_background:` were Cursor-only keys Claude Code ignored;
-they are gone. "Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no
+`readonly:` and `is_background:` are Cursor-only keys, kept only on the `.cursor/agents/` copies. "Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no
 Playwright/test-bg/chrome-start, no --wait); what a card may write
 is its `tools:` list, not a hook." stays as every card's last line: no hook
 refuses a subagent's js/ or css/ write (protect-files guards generated files

@@ -112,7 +112,8 @@
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
+// sees this launch. Every check also prints a `ZERO-TURN <id>` line per session on the address, live or not, that
+// never ran a turn (#13288 R10; child-health zeroTurn): information beside the verdict. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
 // `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
 // `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
 // umbrella issue has merged member PRs, and the rows let the orchestrator check the member. It also refuses (exit 1,
@@ -167,9 +168,10 @@ import { SYNC_VERDICTS, needsSync } from "./needs-sync.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { dependsOnIn } from "./ready-sweep.mjs";
+import { zeroTurn } from "./child-health.mjs";
 import { specFromIssue, plannerSpecFromIssue, plannerTask, launchTitle, PLANNER_LABELS, INTAKE_PAUSE_AT, PLANNER_CAP, DUP_SEARCH_RULE, DEFAULT_STOP } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK | --planner [--wave <k>] [--admit-override <words> --admit-override-at <time>] [--sessions <file>] [--no-dup]] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> --comment <issue> [--dry-run] [render's flags] | render --spec <spec.json> [--grant <words> --grant-at <time|now>] [--stop <text>] [--stop-at start+<N>k] [--report \"<a> | <b>\"] [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] [--prompt-out <file>] [--account <key>] [--oversize <why>] [--no-wait] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | watch <pr> | lint <brief.txt> | lint --routine <prompt.txt> | lint --block <block.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> [--head <sha> --verdict <v> --branch <b>] | fit [--role <r>] [--skills a,b] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] [--account <key>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--account <key>] [--json] | lineage --next [--blocks <file>] [--account <key>] | send <orchestrator|sentinel|shepherd|anchor|session_…> <message…> [--backup] [--blocks <file>] [--account <key>] [--json] | handover [--poll-only <n,n>] [--out <file>]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -286,6 +288,7 @@ export function contextCaps(file = CONTEXT_FILE) {
 }
 /** The cap role of a spec (or a brief's ROLE/address words): sentinel, shepherd, sync, planner, groomer, retro or worker. Pure. */
 export function capRole(s) {
+  if (s.capRole) return s.capRole; // `brief.mjs fit --role <r>` names the cap role outright
   if (isShepherd(s)) return "shepherd";
   if (isSentinel(s)) return "sentinel";
   if (s.kind === "SYNC" || /^sync\b/i.test(String(s.role || ""))) return "sync";
@@ -311,6 +314,41 @@ export function fitStopAt(s, ctx = contextCaps()) {
   if (k != null && k <= limit) return { stopAt: s.stopAt, fitted: false, role, k, ceiling };
   return { stopAt: cap, fitted: true, role, k, ceiling, from: s.stopAt };
 }
+/** Retro #13753 R1: a launch is more than the first turn. 4 of 10 perf workers capped before ship at
+ *  `soft 200k/200k (start 100k+100k)`: the first turn (~100k: system prompt, tool schemas, AGENTS.md, the brief) is
+ *  the cap's start, and the skills the brief loads after it (steward alone ~5.5k) spend the start+N budget before any
+ *  work. A role's launch is its measured firstTurnK plus each SKILL.md it loads (context.launchSkills[role] and the
+ *  spec's `skills`), at context.charsPerToken; the working room is the fitted STOP AT less that launch. */
+export const SKILLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.claude/skills");
+const round1 = (x) => Math.round(x * 10) / 10;
+/** k of context one skill's SKILL.md costs when loaded (0 with no charsPerToken or an unreadable file). */
+export function skillK(name, ctx = contextCaps(), read = (p) => fs.readFileSync(p, "utf8")) {
+  const cpt = Number(ctx?.charsPerToken);
+  if (!(cpt > 0)) return 0;
+  try { return round1(read(path.join(SKILLS_DIR, name, "SKILL.md")).length / cpt / 1000); } catch { return 0; }
+}
+/** The launch of a spec: { role, firstK, skills: [{ name, k }], skillsK, launchK }. Pure given `read`. */
+export function launchK(s, ctx = contextCaps(), read) {
+  const role = capRole(s), firstK = ctx?.firstTurnK?.[role] ?? 100;
+  const names = [...new Set([...(ctx?.launchSkills?.[role] || []), ...(s?.skills || [])])];
+  const skills = names.map((name) => ({ name, k: skillK(name, ctx, read) }));
+  const skillsK = round1(skills.reduce((n, x) => n + x.k, 0));
+  return { role, firstK, skills, skillsK, launchK: round1(firstK + skillsK) };
+}
+/** The working room under a spec's fitted STOP AT: budgetK − launchK, and the context.rowK rows it holds; null with
+ *  no parsable cap (an orchestrator compacts in place). Pure given `read`. */
+export function roomK(s, ctx = contextCaps(), read) {
+  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
+  if (budgetK == null) return null;
+  const room = Math.max(0, Math.floor(budgetK - L.launchK)), rowK = Number(ctx?.rowK);
+  return { ...L, stopAt, budgetK, roomK: room, rowK: rowK > 0 ? rowK : null, rows: rowK > 0 ? Math.floor(room / rowK) : null };
+}
+/** The brief's ROOM: line (null without a room). It counts the work budget, not start+N, and names the cheap CI read. */
+export function roomLine(r) {
+  if (!r) return null;
+  const sk = r.skills.length ? ` + skills ${r.skillsK}k (${r.skills.map((x) => x.name).join(", ")})` : "";
+  return `ROOM: ~${r.roomK}k of work before STOP AT (${r.stopAt} ≈ ${r.budgetK}k less the launch ~${r.launchK}k = first turn ${r.firstK}k${sk})${r.rows != null ? `, ~${r.rows} Plan rows at ${r.rowK}k` : ""}; read a red with ci-watch.mjs --failures-only --tests, never sed/grep re-reads of a log or a big file`;
+}
 /** #13441 B2: a spec's rows: its `rows: []`, else the distinct `(X1)` tags of its `task` (`(B1)`, `(E10)`, `(m2)`). Pure. */
 export const ROW_TAG_RE = /\(([A-Za-z]{1,2}\d{1,2}[a-z]?)\)/g;
 export function specRows(s) {
@@ -320,11 +358,13 @@ export function specRows(s) {
 /** The context a spec's rows cost against its role's budget (#13441 B2): firstTurnK + rows × rowK (fleet-roles.json
  *  `context.rowK`) against the k its fitted STOP AT resolves to (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
  *  null, not judged). `fits` is how many rows one spec of this role holds; `split` the rows chunked to fit. Pure. */
-export function sizeSpec(s, ctx = contextCaps()) {
+export function sizeSpec(s, ctx = contextCaps(), read) {
   const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
   if (!rows.length || !(rowK > 0)) return null;
-  const firstK = ctx.firstTurnK?.[role] ?? 100, stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, firstK);
+  // R1 (#13753): the rows fit the working room, so the launch's skill loads count against the budget too.
+  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
   if (budgetK == null) return null;
+  const firstK = L.launchK;
   const needK = firstK + rows.length * rowK, fits = Math.max(1, Math.floor((budgetK - firstK) / rowK));
   const split = [];
   for (let i = 0; i < rows.length; i += fits) split.push(rows.slice(i, i + fits));
@@ -333,7 +373,7 @@ export function sizeSpec(s, ctx = contextCaps()) {
 /** The refusal line for an over-budget spec, else null. Pure. */
 export function oversizeRefusal(z) {
   if (!z?.over) return null;
-  return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k first turn = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
+  return `= brief oversize — ${z.rows.length} rows × ${z.rowK}k + ${z.firstK}k launch = ${z.needK}k, past the ${z.role} budget ${z.budgetK}k (STOP AT ${z.stopAt}; tests/data/fleet-roles.json context.rowK, #13441): split into ${z.split.length} specs of ≤ ${z.fits} rows: ${z.split.map((g) => `[${g.join(", ")}]`).join(" | ")} (spec rows: […] each), or --oversize "<why>" launches it whole`;
 }
 /** #13441 B3: a spec's `dependsOn` PR numbers (numbers or "#n"). Pure. */
 export const specDeps = (s) => (Array.isArray(s?.dependsOn) ? s.dependsOn.map((x) => Number(String(x).replace(/^#/, ""))) : []);
@@ -960,6 +1000,7 @@ export function renderBrief(s, roles = loadRoles(), { attended = false } = {}) {
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${fitStopAt(s).stopAt}`,
+    ...(roomLine(roomK(s)) ? [roomLine(roomK(s))] : []),
     ...(isSentinel(s) ? [] : [WRITE_PROBE_LINE]),
     ...(isSurvey(s) || isShepherd(s) ? [] : [SHIP_LINE]),
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${messageTarget(s.account)}; ${NO_PARENT})`,
@@ -1114,6 +1155,26 @@ export const isLive = (s) => s && !s.archived && (s.status_bucket
   ? LIVE_BUCKETS.has(normalizeSessionBucket(s.status_bucket))
   : !/archived|completed|failed/i.test(String(s.status || "")));
 
+/** The launch tag, the address and a session-row matcher (its tag, else its title) for an address. Pure. */
+function addressMatch(kind, n) {
+  const tag = sessionTag(kind, n), addr = address(kind, n);
+  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
+  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  return { tag, addr, on: (s) => (s.tags || []).includes(tag) || titleRe.test(String(s.title || "")) };
+}
+
+/** #13288 R10 (launch waste: a `PLACEHOLDER` archived at birth, rows whose updated_at equals created_at): the
+ *  sessions on an address, live or not, that never ran a turn (child-health zeroTurn). Information, not a verdict: a
+ *  live one still counts in duplicates(). Pure. @returns {string[]} `ZERO-TURN <id> …` lines */
+export function zeroTurnLines({ kind, number, sessions = [], now = Date.now() }) {
+  const { addr, on } = addressMatch(kind, kind === "TASK" ? String(number) : Number(number));
+  return sessions.filter((s) => s && on(s)).flatMap((s) => {
+    const why = zeroTurn(s, { now });
+    if (!why) return [];
+    return [`ZERO-TURN ${s.id} (${s.status_bucket || s.status || "?"}; ${why}) on ${addr}: a launch that never ran a turn → ${isLive(s) ? "archive it, then relaunch" : "relaunch (it did no work)"} or drop the address`];
+  });
+}
+
 /** Duplicate launches for an address. `pulls`: open PR rows (number, body, draft); `sessions`: list_sessions rows. Pure.
  *  @returns {string[]} one line per duplicate */
 export function duplicates({ kind, number, pulls = [], sessions = [], self = "" }) {
@@ -1124,12 +1185,10 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
       if (closingIssues(p.body).includes(n)) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
     }
   }
-  const tag = sessionTag(kind, n), addr = address(kind, n);
-  const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
-  const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
+  const { tag, addr, on } = addressMatch(kind, n);
   for (const s of sessions) {
     if (!isLive(s) || (self && s.id === self)) continue;
-    if ((s.tags || []).includes(tag) || titleRe.test(String(s.title || ""))) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
+    if (on(s)) out.push(`live session ${s.id} (${s.status_bucket || s.status || "?"}) is already on ${addr}${(s.tags || []).includes(tag) ? ` (tag ${tag})` : " (title)"}: message it instead of launching${kind === "SYNC" ? ` (\`brief.mjs sync ${n}\` prints the \`SYNC #${n}\` message)` : ""}`);
   }
   return out;
 }
@@ -1334,6 +1393,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)`);
   const l = listOpen();
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
+  zeroTurnLines({ kind, number, sessions }).forEach((x) => log(x));
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
   if (d.length) { d.forEach((x) => log(x)); log(`= brief duplicate — ${address(kind, number)}: ${d.length} already on it; do not launch`); return 1; }
   let merged = [];
@@ -1479,6 +1539,19 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     if (m.error) { log(`sync: ${m.error}\n${USAGE}`); return 2; }
     log(m.text);
     log(`= brief sync #${rest[0]} — send_message the text above to the live standing sync worker (\`dup --sync ${rest[0]}\` names it; none live: render a SYNC launch)`);
+    return 0;
+  }
+  if (cmd === "fit") {
+    // R1 (#13753): each role's launch (first turn + the skills it loads) and the working room its STOP AT leaves.
+    const ctx = contextCaps(), role = flag(rest, "--role"), extra = (flag(rest, "--skills") || "").split(",").filter(Boolean);
+    if (!ctx) { log("= brief cannot-judge — tests/data/fleet-roles.json has no context"); return 3; }
+    const roles = role ? [role] : Object.keys(ctx.caps || {});
+    for (const r of roles) {
+      const spec = { capRole: r, role: r, skills: extra, stopAt: ctx.caps?.[r] || undefined };
+      const z = roomK(spec, ctx);
+      const L = z || launchK(spec, ctx);
+      log(`= brief fit ${r} — launch ~${L.launchK}k (first turn ${L.firstK}k + skills ${L.skillsK}k${L.skills.length ? `: ${L.skills.map((x) => `${x.name} ${x.k}k`).join(", ")}` : ""})${z ? ` · STOP AT ${z.stopAt} ≈ ${z.budgetK}k · room ${z.roomK}k${z.rows != null ? ` · ~${z.rows} rows at ${z.rowK}k` : ""}` : " · no STOP AT (compacts in place)"}`);
+    }
     return 0;
   }
   if (cmd === "role") {
