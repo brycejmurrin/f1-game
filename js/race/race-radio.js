@@ -138,6 +138,7 @@ var RaceRadio = (function () {
         charged: new Set(),       // cars already called "on a charge"
         laps: [],                 // the player's recent valid lap times
         defending: null,          // the car the last defend call named
+        energyCallLap: -1,        // last lap an energy-chess engineer call went out (#13574)
         toldPos: null,            // the position the driver was last told
         wasPit: false,            // the player was in the pit lane last tick
         pitLap: -9,               // the lap the player was last in the pit lane (in-lap / out-lap are not pace)
@@ -153,6 +154,7 @@ var RaceRadio = (function () {
       facts.reset();
       lines = RadioLines.create((o.seed || 1) + ((G.raceRound | 0) * 7919));
       queue.eng.clear(); queue.tv.clear();
+      if (typeof HudRelEnergy !== "undefined") HudRelEnergy.reset();
       m = freshMemory(); evalT = 0; t = 0; last = null; live = false; log.length = 0; drops.length = 0;
     }
     reset();
@@ -504,6 +506,26 @@ var RaceRadio = (function () {
           offer({ driving: true, id: "batt", ch: "eng", tier: 2, chat: 2, cd: 100, key: "eng.battLow", vars: {}, ttl: 8, still: () => f2().energy != null && f2().energy < 0.1 });
         } else if (f.energy > 0.97 && a && f.gapA != null && f.gapA < 1.5 && racing) {
           offer({ driving: true, id: "batt", ch: "eng", tier: 1, chat: 3, cd: 120, key: "eng.battFull", vars: { ahead: S(a) }, ttl: 6, still: () => f2().ahead === a && f2().energy > 0.97 && f2().gapA != null && f2().gapA < 1.5 });
+        }
+      }
+      const intel = G.rivalEnergyIntel;
+      if (intel !== "off" && typeof HudRelEnergy !== "undefined" && green && racing
+          && G.cars && G.track && typeof HudRelative !== "undefined") {
+        const nb = HudRelEnergy.roadNeighbours(G.cars, p, G.track.total, HudRelative.relDist);
+        const roadAhead = nb.ahead;
+        if (roadAhead && (p.lap | 0) !== m.energyCallLap) {
+          HudRelEnergy.track(roadAhead);
+          if (HudRelEnergy.classify(roadAhead) === "low") {
+            const lap0 = p.lap | 0;
+            if (offer({ driving: true, id: "rivalE", ch: "eng", tier: 2, chat: 2, cd: 45, key: "eng.rivalEnergyLow",
+              vars: { name: S(roadAhead) }, ttl: 8,
+              still: () => {
+                const g = f2();
+                if ((g.lap | 0) !== lap0) return false;
+                const n2 = HudRelEnergy.roadNeighbours(G.cars, p, G.track.total, HudRelative.relDist);
+                return n2.ahead === roadAhead && HudRelEnergy.classify(roadAhead) === "low";
+              } })) m.energyCallLap = lap0;
+          }
         }
       }
     }

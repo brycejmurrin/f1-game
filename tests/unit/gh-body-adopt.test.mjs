@@ -1,7 +1,7 @@
 // @doc gh-body --adopt (#9591 m3): a lapsed, released or Codex-held lease is adopted with one checked PATCH and one adopt comment; a live lease refuses and writes nothing. Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptCheck, sameBody, storedBody, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
+import { main, adoptCheck, dedupeCursor, sameBody, storedBody, closedRedAtHead, redLandingReason, trainLeftOut, trainProbeRed } from "../../tools/ci/gh-body.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 import { handoffLease, leaseWord, FOREIGN_GREEN_REASON } from "../../tools/ci/lib/lease.mjs";
 import { FOOTER } from "../../tools/ci/lib/write-guard.mjs";
@@ -696,4 +696,70 @@ test("#13401 C8: a head that moves right after the adopt comment releases the PR
   assert.match(land.out.at(-1), /Lease rolled back: the owner line is unchanged; the landing owner's lease stands\.$/);
   const still = fixture("none");
   assert.equal(main(["--adopt", "--pr", "7"], still.deps), 0, "an unmoved head adopts as before");
+});
+
+// #13628: a lease written as `claude:<id>` (no session_) refused every --owner-archived form: the id check wanted
+// `session_…` and sameOwner never matched `claude:<id>`. Both spellings now name the one session.
+test("#13628: --adopt --owner-archived voids an unprefixed claude:<id> lease, named with or without session_", () => {
+  const ID = "01BEw9UKbU7ELPtMss1hYom2";
+  for (const named of [ID, `session_${ID}`, `claude:${ID}`, `cloud:session_${ID}`]) {
+    const f = fixture(`claude:${ID} until 2026-12-09T03:00Z`);
+    assert.equal(main(["--adopt", "--pr", "7", "--owner-archived", named], f.deps), 0, `${named}: ${f.out.join("\n")}`);
+    assert.equal(handoffLease(f.deps.get("pulls", 7).json.body).owner, ME);
+  }
+  const other = fixture(`claude:${ID} until 2026-12-09T03:00Z`);
+  assert.equal(main(["--adopt", "--pr", "7", "--owner-archived", "01BEw9UFCNBCPZyGk9PrDEhK"], other.deps), 1, "another session voids nothing");
+  assert.deepEqual(other.writes, []);
+});
+
+// #13797 part 1: a Cursor body held twice (#13763, #13739): a stale copy above the wrapper and the live one inside it.
+const WRAPPED = (inner) => `<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\n${inner}\n<!-- CURSOR_AGENT_PR_BODY_END -->`;
+const STALE = "cursor:bc-1 until 2026-12-08T22:39Z", LAPSED = "cursor:bc-1 until 2026-12-09T01:00Z";
+const doubled = (outer = body(STALE), inner = body(LAPSED)) => `${outer}\n\n${WRAPPED(inner)}`;
+
+test("#13797: dedupeCursor drops a pre-wrapper copy that repeats the wrapper up to counters; differing copies refuse", () => {
+  assert.deepEqual(dedupeCursor(body(LAPSED)), { body: body(LAPSED), dropped: false }, "no wrapper: untouched");
+  assert.deepEqual(dedupeCursor(WRAPPED(body(LAPSED))), { body: WRAPPED(body(LAPSED)), dropped: false }, "nothing above the wrapper");
+  const preface = `Summary line\n\n${WRAPPED(body(LAPSED))}`;
+  assert.deepEqual(dedupeCursor(preface), { body: preface, dropped: false }, "a preface with no handoff block is not a copy");
+  assert.deepEqual(dedupeCursor(doubled()), { body: WRAPPED(body(LAPSED)), dropped: true });
+  const counters = doubled(body(STALE).replace("head: abc1234", "head: 9f8e7d6").replace("\n", "\n\n"), body(LAPSED));
+  assert.equal(dedupeCursor(counters).dropped, true, "a sha, an until-time and a blank line are counters");
+  const crlf = doubled().replace(/\n/g, "\r\n");
+  assert.equal(dedupeCursor(crlf).dropped, true, "CRLF bodies compare too");
+  const ticked = doubled(body(STALE), body(LAPSED).replace("- [ ] **now:** x", "- [x] **now:** x"));
+  assert.equal(dedupeCursor(ticked).error, 'the copy above CURSOR_AGENT_PR_BODY_BEGIN differs from the wrapper\'s beyond counters at line 2 (above: "- [ ] **now:** x", wrapper: "- [x] **now:** x"); keep one by hand only on an orchestrator ruling');
+  const owner = doubled(body("cursor:bc-1 until 2026-12-08T22:39Z"), body("cloud:session_x until 2026-12-09T01:00Z"));
+  const differ = (rest) => `the copy above CURSOR_AGENT_PR_BODY_BEGIN differs from the wrapper's beyond counters at line ${rest}; keep one by hand only on an orchestrator ruling`;
+  assert.equal(dedupeCursor(owner).error, differ('7 (above: "owner: cursor:bc-# until #-#-#T#:#Z", wrapper: "owner: cloud:session_x until #-#-#T#:#Z")'), "another owner is not a counter");
+  const extra = doubled(`${body(STALE)}\nnote: more`, body(LAPSED));
+  assert.equal(dedupeCursor(extra).error, differ('10 (above: "note: more", wrapper: "<end>")'));
+});
+
+test("#13797: --adopt on a doubled Cursor body drops the stale copy in its lease PATCH; differing copies refuse with nothing written", () => {
+  const f = fixture(LAPSED);
+  const read = doubled();
+  f.setBody(read);
+  const shrinks = [];
+  const patch = f.deps.patch;
+  f.deps.patch = (kind, n, b, allowShrink, expected) => (shrinks.push(allowShrink), patch(kind, n, b, allowShrink, expected));
+  assert.equal(main(["--adopt", "--pr", "7"], f.deps), 0, f.out.join("\n"));
+  assert.deepEqual(f.writes.map((w) => w[0]), ["PATCH", "POST"]);
+  const [, , written, expected] = f.writes[0];
+  assert.equal(expected, read, "the PATCH is checked against the body GitHub holds");
+  assert.deepEqual(shrinks, [true], "the halved body passes the shrink guard only on a dedupe");
+  const want = WRAPPED(body("cloud:session_me until 2026-12-09T06:00Z"));
+  assert.equal(written.slice(0, want.length), want, "the wrapper copy stays, with the new lease");
+  assert.equal(written.match(/^```handoff$/gm).length, 1, "one handoff block left");
+  assert.equal(f.out.filter((l) => l === "gh-body: #7 the stale body copy above CURSOR_AGENT_PR_BODY_BEGIN repeats the wrapper's (counters aside): the lease write drops it").length, 1);
+
+  const g = fixture(LAPSED);
+  g.setBody(doubled(body(STALE), body(LAPSED).replace("next: push", "next: flip ready")));
+  assert.equal(main(["--adopt", "--pr", "7"], g.deps), 1);
+  assert.deepEqual(g.writes, []);
+  assert.equal(g.out.at(-1), 'gh-body: #7 adoption refused: two ```handoff blocks and the copy above CURSOR_AGENT_PR_BODY_BEGIN differs from the wrapper\'s beyond counters at line 8 (above: "next: push", wrapper: "next: flip ready"); keep one by hand only on an orchestrator ruling. Nothing written.');
+
+  const h = fixture(LAPSED);
+  assert.equal(main(["--adopt", "--pr", "7"], h.deps), 0, "a single body is unchanged");
+  assert.equal(h.writes[0][3], body(LAPSED));
 });

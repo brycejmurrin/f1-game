@@ -241,6 +241,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
 | `career-objectives.js` | `CareerObjectives` | LAZY_CAREER | CareerObjectives: the round brief (#9277 m2, out of career.js). |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
+| `career-media.js` | `CareerMedia` | LAZY_RESULTS_SHEET | CareerMedia: post-race press — one question, three answers (#13577). |
+| `career-media-ui.js` | `CareerMediaUi` | LAZY_RESULTS_SHEET | CareerMediaUi: post-race press card on the results sheet (#13577). |
 
 **`js/ui/`**
 
@@ -282,6 +284,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `hud-skin.js` | `HudSkin` | tag | HudSkin: the runtime team accent of the HUD (skinAccent + its WCAG ink pick). |
 | `hud-readouts.js` | `HudReadouts` | tag | the race HUD's derived readouts, kept out of js/ui/hud.js. |
 | `hud-relative.js` | `HudRelative` | tag | Opt-in RELATIVE HUD. |
+| `hud-rel-energy.js` | `HudRelEnergy` | tag | RELATIVE HUD rival energy read (#13574). |
 | `hud-strategy.js` | `HudStrategy` | tag | the opt-in STRATEGY panel for GameHud. |
 | `hud-layout-pack.js` | `HudLayoutPack` | tag | Phone 150% packer: dock boxes become screen-pixel corrections while the map, tower, radio, flag and touch controls stay fixed. |
 | `hud-layout.js` | `HudLayout` | tag | Race HUD storage contract: docs/notes/SCREEN-LOOKS-STORAGE.md. |
@@ -554,6 +557,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `input.js` | `Input` | tag | Input: keyboard / gamepad / tilt / touch for Apex 26. |
 | `steer-tuning.js` | `SteerTuning` | tag | steering-tuning sliders, presets and macro levels for the ADVANCED pause-menu page. |
 | `touch-button-actions.js` | `TouchButtonActions` | LAZY_RACE_SESSION | Touch appearance and action gestures mount with the race HUD or the paired phone. |
+| `adaptive-assists.js` | `AdaptiveAssists` | LAZY_RACE_SESSION | AdaptiveAssists: step DRIVING HELP down after clean laps and back up after incidents. |
 | `phone-pad-codec.js` | `PhonePadCodec` | LAZY_NET | PhonePadCodec — the PHONE AS CONTROLLER wire format, one home. |
 | `phone-pad-page.js` | `PhonePadPage` | LAZY_NET | PhonePadPage — the phone wheel. |
 | `phone-pad.js` | `PhonePad` | LAZY_NET | PhonePad — PHONE AS CONTROLLER: a phone on the sofa steers the game on the screen by tilting, over the multiplayer wire, and shows a steering-wheel dash fed… |
@@ -749,6 +753,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `xr-session.js` | `XrSession` | LAZY_XR | WebXR immersive-vr session owner. |
 | `apex-xr.js` | `ApexXR` | LAZY_XR | ApexXR: thin façade over XRPlan + XrSession for boot / settings. |
 | `xr-ui.js` | `XrUi` | LAZY_XR | ENTER VR button. |
+| `xr-hud.js` | `XrHud` | LAZY_XR | XR cockpit HUD texture + comfort vignette. |
 
 **`js/render/glx/shaders/`**
 
@@ -1816,8 +1821,8 @@ spent as a full-taper-free deploy while toggled on — a full allowance lasts
 from the battery and fires on a flat one; the allowance is the only limiter. Grass (|x| > hw) = heavy drag.
 Walls sit at the per-node barrier limit from `Tracks.wallAt`: a hard per-tick lateral clamp (`WallClamp`, `js/physics/wall-clamp.js`) with slide-along and a speed scrub; `Collide` keeps a soft post-contact barrier clamp after car-to-car resolution.
 Cars collide as ~4.8 × 2.0 m oriented boxes: lateral push + small speed loss.
-AI: follow racing-line offset = -curvatureAhead * k, brake by curvature, tier
-speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`), five red lights
+AI: `AiDrive` (`js/physics/ai-drive.js`) drives the baked `TrackLine`; pace is tier × skill × `DIFF.ai`
+(`AiBand`, scripted by default; the catch-up band is opt-in). Start: the full grid (`gridUp()`), five red lights
 (1 s apart) then out. A one-off race defaults to `raceGrid = "quali"`. A scripted start without a qualifying
 result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
 for the `random` rule so peers agree on the grid. Race =
@@ -2509,11 +2514,11 @@ nothing closer than several metres, so it can afford a much larger near plane
 (`_nearM` in game.js's `render()`):
 
 ```js
-const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
+const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;
 ```
 
-`0.3 → 0.9` is a **3× reduction in depth error** everywhere it is applied, for
-one comparison per frame and no geometry change. Implemented in `render()`.
+`0.3 → 0.9` is a **3× reduction in depth error** for the outside views. The seat views
+now take 0.09 (#11237: probed z-fight-neutral on TLX/GLX/WGX, no clip); the hood keeps 0.3. Implemented in `render()`.
 The debug free camera (`__apex.view`) keeps 0.3 so close-up scenery inspection
 is unaffected.
 

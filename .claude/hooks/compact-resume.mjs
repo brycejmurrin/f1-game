@@ -11,15 +11,18 @@
  *   any other session: the branch, its open PR, the Plan's `**now:**` line and the ```handoff block. A worker whose
  *   brief reads `STOP AT: compaction <N>` (D-#13441, #13441; tools/ci/brief.mjs COMPACT_STOP_MARK) has its compactions
  *   counted in scratch/compact-stop/<session> and gets the STOP line from the Nth on.
+ *   a subagent (payload agent_id or a subagents/ transcript; it inherits APEX_ROLE): SUBAGENT_LINE only (#13314).
  *
  * Advisory: never blocks, a failure becomes one line, always exits 0.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { firstUserText, gitHead, openPr, readHead, roleOf, run, ghBin, sessionId } from "./session-ctx.mjs";
+import { firstUserText, gitHead, isSubagent, openPr, readHead, roleOf, run, ghBin, sessionId } from "./session-ctx.mjs";
 
 const TOOL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** The whole message inside a subagent (session-ctx isSubagent): one line, no role, no rotation, no hand-off. */
+export const SUBAGENT_LINE = "[compact-resume] subagent context was compacted; carry on with your brief (rotation and hand-off are the parent session's).";
 
 /** The orchestrator lines from a state.json object (orch-restore's shape). Pure. */
 export function orchLines(state, restoreLine) {
@@ -85,6 +88,9 @@ export function render({ role, orch = null, branch = "", pr = null, note = "", s
 function main(env = process.env) {
   let payload = {};
   try { payload = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch { /* no payload: still print */ }
+  // A subagent inherits APEX_ROLE: one line, never orch-restore (it counts the orchestrator's compactions and prints
+  // ROTATE) and never the hand-off orders, which belong to its parent session (#13314).
+  if (isSubagent(payload)) return SUBAGENT_LINE;
   const proj = env.CLAUDE_PROJECT_DIR || process.cwd();
   const brief = firstUserText(readHead(payload.transcript_path || ""));
   const role = roleOf(env, brief);

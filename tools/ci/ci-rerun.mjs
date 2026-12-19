@@ -22,8 +22,10 @@
  *   - the run concluded success (nothing to re-run)
  *   - the run is a pull_request run whose head_sha is no longer its PR's head (superseded)
  *   - a newer run of this workflow exists for the same PR and head (#6081)
- *   - any job concluded failure or timed_out, or the jobs could not be read (#10584):
- *     merge-gate and rule 9 refuse a green that took attempt 2, so push a fresh commit
+ *   - any job is red on its own by merge-gate's rootFailures, or the jobs could not be read (#10584):
+ *     merge-gate and rule 9 refuse a green that took attempt 2, so push a fresh commit. Not red (#13780): an
+ *     aggregator restating another job, or a timeout kill during runner set-up (checkout) — the re-run's
+ *     green then clears merge-gate's retry half
  *   - run_attempt ≥ 2 without --again (the one-re-run rule)
  * Exit: 0 posted (or --dry-run ok), 1 refused, 2 bad args, 3 no token / API error.
  *
@@ -39,8 +41,8 @@ import { fileURLToPath } from "node:url";
 import { api, REPO } from "./github-api.mjs";   // import-safe GET (token on stdin, 64 MB buffer)
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { rootFailures } from "./merge-gate.mjs";   // the one red rule: merge-gate's retry half reads attempts the same way
 
-const FAILED_JOB = new Set(["failure", "timed_out"]);
 
 /** Pure verdict. `run` is a GET-a-workflow-run body; `prHead` the PR's current
  *  head sha (null when the run is not a PR run or the PR could not be read);
@@ -59,7 +61,7 @@ export function decide(run, prHead, { again = false, latestRunId, jobs } = {}) {
     if (latestRunId !== run.id) return { ok: false, reason: `superseded by run ${latestRunId} on the same PR head` };
   }
   if (!Array.isArray(jobs)) return { ok: false, reason: "the run's jobs could not be read — refusing rather than re-run a red" };
-  const failed = jobs.filter((j) => FAILED_JOB.has(j?.conclusion)).map((j) => j.name);
+  const failed = rootFailures(jobs).red.map((j) => j.name);
   if (failed.length) {
     return { ok: false, failed, group, reason: `${failed.length} job(s) failed (${failed.slice(0, 3).join(", ")}) — a re-run green is a red (rule 9) and merge-gate refuses it; push a fresh commit, whose run replaces this one in ${group || "its concurrency group"}` };
   }

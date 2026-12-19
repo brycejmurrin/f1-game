@@ -44,6 +44,8 @@ const RaceEntryProfile = (() => {
   let menuEntrySession = false;
   /** RACE!'s own warm (compileVerdict): noted unarmed by an intro that runs before its window opens, adopted by the next begin(). */
   let pendingFallback = null, winFallback = null;
+  /** #13708: post jobs the newest warm dropped at its deadline, sticky like the fallback. */
+  let pendingPostDrop = 0, winPostDrop = 0;
   /** Where each gfx.warm ran (menu / loading / race) — filled by TLX (#3279). */
   const warmHistory = [];
   const MAX_WARMS = 8;
@@ -196,7 +198,7 @@ const RaceEntryProfile = (() => {
     const fallback = (snap && snap.fallback) || null;
     const raceWarms = names.filter((n) => n === "warm:where:loading" || n === "warm:where:race").length;
     const waitMs = stagesFromSnapshot({ marks }).filter((r) => r.n === "awaitIntroWarm" && r.ms != null).reduce((a, r) => a + r.ms, 0);
-    return { fallback, raceWarms, waitMs: +waitMs.toFixed(2), held: !fallback && raceWarms === 0 };
+    return { fallback, raceWarms, waitMs: +waitMs.toFixed(2), postDropped: (snap && snap.postDropped) | 0, held: !fallback && raceWarms === 0 };
   }
 
   function stageTable(snap) {
@@ -251,6 +253,7 @@ const RaceEntryProfile = (() => {
     winT0 = now(); winT1 = winT0;
     lapT0 = winT0;
     winFallback = pendingFallback; pendingFallback = null;
+    winPostDrop = pendingPostDrop; pendingPostDrop = 0;
     armed = true;
     armIntroBudget(tag);
     armObserver();
@@ -408,6 +411,10 @@ const RaceEntryProfile = (() => {
     if (warmHistory.length >= MAX_WARMS) warmHistory.shift();
     warmHistory.push(rec);
     if (armed && rec.where) pushMark("warm:where:" + rec.where);
+    const pj = rec.postJobs, d = pj && pj.deadlineJob != null ? Math.max(0, pj.total - pj.completed) : 0;
+    if (!pj) return;   // the newest warm that ran its post stage decides (finishWarm counts the late builds)
+    if (!armed) pendingPostDrop = d;
+    else if ((winPostDrop = d)) pushMark("warm:post-deadline");
   }
 
   function raiseHandoff(screen) {
@@ -490,6 +497,7 @@ const RaceEntryProfile = (() => {
       budgetLeftMs: introBudgetT0 ? +introBudgetLeft().toFixed(2) : null,
       warmHistory: warmHistory.slice(),
       fallback: winFallback,
+      postDropped: winPostDrop,
     };
   }
 

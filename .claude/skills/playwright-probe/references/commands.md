@@ -87,6 +87,6 @@ node tools/perf/profile.mjs singapore --mode spans --repeat 3 --base HEAD  # A/B
 node tools/shot/profile-gameloop.mjs singapore render        # raw .cpuprofile only (profile.mjs --mode cpu wraps it)
 ```
 
-`node tools/shot/flicker-gate.mjs` (still camera, fixed SITES, `--list` is no-browser) and
-`tools/track/coplanar-audit.cjs <id>` (no browser) are the z-fight pair; motion-capture.md and
+`node tools/shot/flicker-gate.mjs` (still camera, fixed SITES, `--list` is no-browser; a probe, not a CI gate) and
+`tools/track/coplanar-audit.cjs <id>` (no browser) are the z-fight probes; motion-capture.md and
 perf-profile.md say what the numbers mean.

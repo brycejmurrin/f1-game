@@ -9,6 +9,9 @@
     "firstTurnK": { "worker": 100, "sync": 100, "planner": 100, "groomer": 100, "retro": 100, "shepherd": 100, "sentinel": 100, "orchestrator": 100 },
     "rowK": 25,
     "rowKNote": "k of context per finished Plan row (#13441 B1, 2026-12-18): R10 workers r10-orch-cycle (#13437, 8 rows, 100.9k -> 207.6k = 13.3k/row) and r10-ids-sync (#13439, 2 rows, 100.5k -> 206.7k = 53.1k/row), 212.7k / 10 rows = 21.3k, rounded up; brief.mjs render sizes a spec's rows with it (sizeSpec)",
+    "charsPerToken": 3.55,
+    "launchSkills": { "worker": ["steward"], "sync": ["steward"], "planner": ["fleet"], "groomer": ["fleet"], "retro": ["fleet"], "shepherd": ["fleet"], "sentinel": ["fleet"], "orchestrator": ["dispatcher"] },
+    "launchNote": "Retro #13753 R1 (2026-12-18): 4 of 10 perf workers capped before ship at 'soft 200k/200k (start 100k+100k)'. The cap's start is the first turn; the skills a brief loads after it (launchSkills[role] plus the spec's skills, each SKILL.md at charsPerToken, the ratio docs/notes/CONTEXT-BASELINE-2026-12-17.md measured) spend the start+N budget before any work. brief.mjs launchK/roomK count them, render prints the ROOM: line (work left under STOP AT and the rows it holds), sizeSpec sizes rows against that room, and `brief.mjs fit` prints every role's launch and room.",
     "compactStop": { "worker": 2, "sync": 2, "planner": 2, "groomer": 2, "retro": 2 },
     "caps": { "worker": "start+100k", "sync": "start+100k", "planner": "start+100k", "groomer": "start+100k", "retro": "start+100k", "shepherd": "start+100k", "sentinel": "140k", "orchestrator": null }
   },
@@ -31,8 +34,8 @@
         "sync": {
           "env": "worker",
           "model": "sonnet",
-          "escalate": "opus: only for a hand-written conflict (sync-pr hands one back), as a CONTINUE PR on the inherited model",
-          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill steward references/sync-worker.md)"
+          "escalate": "sonnet first: a hand-back (sync-pr and the conflict-resolver subagent could not resolve it, or a red that is not stale-red) becomes a Sonnet CONTINUE PR; opus (the inherited model) only if that Sonnet session hands back too; a PR handed back once never re-enters the sync queue (Retro J2, #13548)",
+          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill fleet references/sync.md)"
         },
         "planner": {
           "env": "worker",
@@ -67,8 +70,8 @@
         "sync": {
           "env": "worker",
           "model": "sonnet",
-          "escalate": "opus: only for a hand-written conflict (sync-pr hands one back), as a CONTINUE PR on the inherited model",
-          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill steward references/sync-worker.md)"
+          "escalate": "sonnet first: a hand-back (sync-pr and the conflict-resolver subagent could not resolve it, or a red that is not stale-red) becomes a Sonnet CONTINUE PR; opus (the inherited model) only if that Sonnet session hands back too; a PR handed back once never re-enters the sync queue (Retro J2, #13548)",
+          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill fleet references/sync.md)"
         },
         "planner": {
           "env": "worker",
@@ -103,8 +106,8 @@
         "sync": {
           "env": "worker",
           "model": "sonnet",
-          "escalate": "opus: only for a hand-written conflict (sync-pr hands one back), as a CONTINUE PR on the inherited model",
-          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill steward references/sync-worker.md)"
+          "escalate": "sonnet first: a hand-back (sync-pr and the conflict-resolver subagent could not resolve it, or a red that is not stale-red) becomes a Sonnet CONTINUE PR; opus (the inherited model) only if that Sonnet session hands back too; a PR handed back once never re-enters the sync queue (Retro J2, #13548)",
+          "purpose": "the ONE standing sync worker per wave (#8584 B1, orchestrator pick 2026-12-08 00:55Z): runs in the worker environment, launched on the first sync need with brief.mjs render (kind SYNC), then fed each next `land` PR by send_message `SYNC #<n>` (brief.mjs sync <n>); retired at start+150k (skill fleet references/sync.md)"
         },
         "planner": {
           "env": "worker",

@@ -189,7 +189,7 @@ test("no stored renderer means Three.js on touch and desktop alike", () => {
 
 test("renderer-picker readBackend is Three.js when unset and preserves explicit picks", () => {
   const src = read("js/perf/renderer-picker.js");
-  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "webgl2"]]) {
+  for (const [stored, expected] of [[null, "three"], ["webgl2", "webgl2"], ["three", "three"], ["webgpu", "webgpu"], ["unknown", "three"]]) {
     const ls = makeStorage(stored == null ? {} : { "apex26.gfxBackend": stored });
     const ctx = vm.createContext({
       window: { matchMedia: () => ({ matches: true }) },
@@ -2545,21 +2545,21 @@ test("the metrics panel reports what is DRAWING, not what is stored", () => {
     "the hint line names the renderer actually bound beside the stored pick");
 });
 
-test("boot and picker normalize invalid renderer preferences to WEBGL2", () => {
+test("boot and picker normalize invalid renderer preferences to THREE", () => {
   const boot = bootRendererBoot({ ls: { "apex26.gfxBackend": "garbage" } });
   const scrubbed = boot.api.storedBackendPreference();
-  assert.equal(scrubbed.pref, "webgl2",
+  assert.equal(scrubbed.pref, "three",
     "boot must scrub invalid persisted values instead of carrying raw garbage");
   assert.equal(scrubbed.unset, false);
-  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "webgl2");
+  assert.equal(boot.ls.getItem("apex26.gfxBackend"), "three");
   for (const ok of ["webgl2", "three", "webgpu"]) {
     const b = bootRendererBoot({ ls: { "apex26.gfxBackend": ok } });
     assert.equal(b.api.storedBackendPreference().pref, ok, `boot keeps explicit ${ok}`);
   }
 
   const picker = bootPicker({ ls: { "apex26.gfxBackend": "garbage" }, gpu: {} });
-  assert.equal(picker.G.readBackend(), "webgl2");
-  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "webgl2",
+  assert.equal(picker.G.readBackend(), "three");
+  assert.equal(picker.ls.getItem("apex26.gfxBackend"), "three",
     "SETTINGS must persist the same normalized preference boot consumes");
 });
 
@@ -3497,8 +3497,8 @@ test("TLX pack sampling skips car surface ids, matching GLX matTexUV", () => {
     "TLX must name the 1..16 pack gate so car ids cannot enable a live sample");
   assert.match(src, /lessThanEqual\(16\.0\)/,
     "the pack gate must refuse mid>16 (car surfaces 20-27)");
-  assert.match(src, /depth\(int\(matTexLayer\(mid\)\)\)/,
-    "the hoisted array sample must clamp the layer, not pass raw mid");
+  assert.match(src, /depth\(int\(matTexSlot\(mid\)\)\)/,
+    "the hoisted array sample must clamp the layer and map it to its slot (#13669), not pass raw mid");
 });
 
 test("TLX pooled meshes write matrixWorld — scene auto-update is off", () => {
@@ -4716,9 +4716,9 @@ test("WGX hoists every pack layer with textureSample so walls match GLX aniso", 
   // non-uniform layer/UV expressions; only the CALL must sit in uniform CF —
   // GLX's texture() path exactly). The invariant that matters is unchanged:
   // implicit-LOD textureSample, never SampleLevel, so walls keep aniso.
-  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack albedo must use implicit-LOD textureSample, not SampleLevel");
-  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack normal must use implicit-LOD textureSample, not SampleLevel");
   assert.match(chunks, /let uvSel = matUvLit\(midClamp, topNgeo, in\.wpos\)/,
     "the tap's UV keeps matUvLit's wall-vs-ground plane selection");
@@ -6501,6 +6501,7 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   let now = 0, delay = 1500, failBlur = true;
   const performance = { now: () => now };
   const _last = { pass: "live" }; let _lastPresentRT = "liveRT", _vizDest = "viz";
+  let _lateJobs = null;   // #13708: the jobs past the cutoff, kept for finishWarm
   const THREE = { QuadMesh: class { constructor(mat) { this.material = mat; this.camera = {}; } } };
   // Fix C: warm() compiles the module's own `quad` with each job's material rather
   // than a snapshot per job, so the sandbox owns one — the pairing assertion below
@@ -6542,12 +6543,60 @@ test("TLX post warm compiles serially and holds each target across awaits", asyn
   await warm({}, {}, cutoff);
   assert.deepEqual(cutoff, { total: 3, completed: 2, deadlineJob: 2 });
   assert.equal(calls, 4);
+  // #13708: the dropped job is kept with the MRT it was collected under, not lost.
+  assert.deepEqual(_lateJobs.jobs, [{ mat: "composite", target: "composite" }]);
+  assert.equal(_lateJobs.mrt, "tag"); assert.equal(_lateJobs.report, cutoff);
 
   delay = 100;
   const complete = { total: 0, completed: 0, deadlineJob: null };
   await warm({}, {}, complete);
   assert.deepEqual(complete, { total: 3, completed: 3, deadlineJob: null });
   assert.equal(calls, 7);
+  assert.equal(_lateJobs, null, "a full warm leaves nothing for finishWarm");
+});
+
+test("TLX post finishWarm compiles the jobs warm() dropped, one per gap, state put back at once (#13708)", async () => {
+  let disposed = false, target = "live", mrt = "liveMrt", active = 0, gaps = 0;
+  const seen = [];
+  const quad = { material: null, camera: {} };
+  const setQuadMat = (m) => { quad.material = m; };
+  const renderer = {
+    getRenderTarget: () => target, getMRT: () => mrt,
+    setRenderTarget: v => { target = v; }, setMRT: v => { mrt = v; },
+    compileAsync: async q => {
+      // r187 reads target and MRT synchronously; record them at the call.
+      seen.push([q.material, target, mrt]); assert.equal(++active, 1);
+      await Promise.resolve(); active--;
+      if (q.material === "bad") throw new Error("compile failed");
+    },
+  };
+  let _warmCompiles = Promise.resolve(), _lateGen = 0;
+  const dropLate = eval("(function(){" + fnBody(code("js/render/three/tlx-post.js"), "dropLate") + "})");
+  const report = { total: 4, completed: 1, deadlineJob: 1 };
+  let _lateJobs = { jobs: [{ mat: "blur", target: "blurRT" }, { mat: "bad", target: "x" }, { mat: "fxaa", target: null }], mrt: "tag", report };
+  const body = fnBody(code("js/render/three/tlx-post.js"), "finishWarm");
+  const finishWarm = eval("(function(gap){" + body + "})");
+  const done = finishWarm(() => { gaps++; return Promise.resolve(); });
+  assert.equal(_lateJobs, null, "consumed once");
+  assert.equal(target, "live", "nothing runs synchronously: the live frame keeps its state");
+  assert.equal(await done, 2, "a failed compile is left to the live draw");
+  assert.equal(gaps, 3);
+  assert.deepEqual(seen, [["blur", "blurRT", "tag"], ["bad", "x", "tag"], ["fxaa", null, "tag"]]);
+  assert.equal(target, "live"); assert.equal(mrt, "liveMrt");
+  assert.equal(report.late, 2);
+  assert.equal(await finishWarm(), 0, "nothing left");
+  // The next warm's dropLate cancels the jobs still queued and drains the queue before its own compiles.
+  seen.length = 0;
+  _lateJobs = { jobs: [{ mat: "a", target: "a" }, { mat: "b", target: "b" }], mrt: "tag", report: null };
+  const cancelled = finishWarm(() => Promise.resolve());
+  await dropLate();
+  assert.equal(await cancelled, 0); assert.deepEqual(seen, []);
+  // A chain disposed mid-queue compiles nothing more.
+  _lateJobs = { jobs: [{ mat: "a", target: "a" }, { mat: "b", target: "b" }], mrt: "tag", report: null };
+  const mid = finishWarm(() => { if (seen.length) disposed = true; return Promise.resolve(); });
+  assert.equal(await mid, 1); assert.deepEqual(seen.map((r) => r[0]), ["a"]);
+  _lateJobs = { jobs: [{ mat: "blur", target: "b" }], mrt: "tag", report: null };
+  assert.equal(await finishWarm(), 0, "a disposed chain compiles nothing");
 });
 
 test("GPU verdict rejects captured compilation errors even with zero uncaptured errors", () => {

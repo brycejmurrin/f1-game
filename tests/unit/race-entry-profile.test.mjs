@@ -732,14 +732,38 @@ test("compileVerdict: a menu-warmed entry holds P2; a warm inside the window doe
   const P = load();
   const v = (names, fallback = null) => ({ ...P.compileVerdict({ fallback, marks: names.map((n, i) => ({ n, t: i * 10 })) }) });   // out of the VM realm
   assert.deepEqual(v(["entry:race", "introGarage:start", "warm:skipped-menu", "introGarage:end"]),
-    { fallback: null, raceWarms: 0, waitMs: 0, held: true });
-  assert.deepEqual(v(["entry:race"], "unbuilt"), { fallback: "unbuilt", raceWarms: 0, waitMs: 0, held: false });
+    { fallback: null, raceWarms: 0, waitMs: 0, postDropped: 0, held: true });
+  assert.deepEqual(v(["entry:race"], "unbuilt"), { fallback: "unbuilt", raceWarms: 0, waitMs: 0, postDropped: 0, held: false });
   const leak = v(["entry:race", "warm:where:loading", "warm:where:race"]);
   assert.equal(leak.raceWarms, 2);
   assert.equal(leak.held, false, "a warm that ran inside the entry window is P3 compile, noted or not");
   // Shaders: the time RACE! spent waiting on a warm (awaitIntroWarm spans, summed).
   assert.equal(v(["awaitIntroWarm:start", "awaitIntroWarm:end", "x", "awaitIntroWarm:start", "awaitIntroWarm:end"]).waitMs, 20);
-  assert.deepEqual({ ...P.compileVerdict(null) }, { fallback: null, raceWarms: 0, waitMs: 0, held: true });
+  assert.deepEqual({ ...P.compileVerdict(null) }, { fallback: null, raceWarms: 0, waitMs: 0, postDropped: 0, held: true });
+});
+
+test("compileVerdict.postDropped: the post jobs the newest warm left at its deadline, sticky into the window (#13708)", () => {
+  const P = load();
+  const pj = (total, completed, deadlineJob) => ({ where: "menu", postJobs: { total, completed, deadlineJob } });
+  // A menu warm drops 3 of 16 jobs before any window opens: the next begin() adopts the note.
+  P.noteWarm(pj(16, 13, 13));
+  P.begin("race");
+  assert.equal(P.snapshot().postDropped, 3);
+  assert.equal(P.compileVerdict(P.snapshot()).postDropped, 3);
+  P.end();
+  // A later full menu warm compiled them: the next window starts clean.
+  P.noteWarm(pj(16, 16, null));
+  P.begin("race");
+  assert.equal(P.compileVerdict(P.snapshot()).postDropped, 0);
+  // A warm inside the window that drops jobs is marked and counted.
+  P.noteWarm({ ...pj(10, 4, 4), where: "race" });
+  const s = P.snapshot();
+  assert.equal(s.postDropped, 6);
+  assert.ok(s.marks.some((m) => m.n === "warm:post-deadline"));
+  // A warm with no post stage (postJobs null) says nothing about the dropped jobs.
+  P.noteWarm({ where: "race", postJobs: null });
+  assert.equal(P.snapshot().postDropped, 6);
+  P.end();
 });
 
 test("noteFallback survives the window opening AFTER the intro (startRaceFromSheet, real race, designer)", () => {

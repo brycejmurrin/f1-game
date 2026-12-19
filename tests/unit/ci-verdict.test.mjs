@@ -92,11 +92,23 @@ test("an empty needs payload, or one with no success at all, fails", () => {
   assert.equal(verdict([]).ok, false);
   const allSkipped = verdict({ guards: { result: "skipped" }, smoke: { result: "skipped" }, "selected-verdict": { result: "skipped" } });
   assert.equal(allSkipped.ok, false);
-  assert.match(allSkipped.bad[0], /no needed job succeeded/);
+  assert.equal(allSkipped.bad[0], "no needed job succeeded — every result was skipped or advisory, so nothing was verified");
   // A baseline success is a real verification now.
   assert.equal(verdict({ "baseline-trial": { result: "success" } }).ok, true);
   // one real success among skips is still fine (path-filtered jobs)
   assert.equal(verdict({ guards: { result: "success" }, smoke: { result: "skipped" } }).ok, true);
+});
+
+// tools-ci-01 F1: ci.yml's needs always carry ci-freeze, which succeeds on every run that reaches the verdict, so its
+// success must not count as "something was verified" — else the guard above can never fire on the real needs shape.
+test("ci-freeze's always-green bookkeeping success does not satisfy the nothing-succeeded guard", () => {
+  const needs = { "ci-freeze": { result: "success", outputs: { verdict: "run" } }, "guards-a": { result: "skipped" }, guards: { result: "skipped" },
+    "node-slices": { result: "skipped" }, select: { result: "skipped" }, "selected-verdict": { result: "skipped" }, smoke: { result: "skipped" } };
+  const v = verdict(needs);
+  assert.equal(v.ok, false);
+  assert.match(v.bad[0], /no needed job succeeded/);
+  assert.equal(verdict({ ...needs, guards: { result: "success" } }).ok, true, "one real gate success alongside ci-freeze is green");
+  assert.equal(verdict({ ...needs, "ci-freeze": { result: "failure" } }).ok, false, "a failed ci-freeze is still red");
 });
 
 test("CLI exits 2 when NEEDS is unset, empty or {} and 1 when everything was skipped", () => {

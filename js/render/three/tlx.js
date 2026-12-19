@@ -3655,6 +3655,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       }
       // garageSceneOnly: stamp present()'s noEnv target (softOutRT, MRT null) after a full post warm — B·H16 on SwiftShader WebGPU.
       async function runProgramWarmStages(usePost, useTag, opts, garageSceneOnly) {
+        if (post && post.dropLate) await post.dropLate();   // #13708: no queued late post compile overlaps this warm
         if (garageSceneOnly) {
           if (lit && lit.setSsrMrt) lit.setSsrMrt(false);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
@@ -3760,6 +3761,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
           }
           _warmStages.draw = Math.round(performance.now() - _tStage);
         }
+        // #13708: what the post cutoff dropped compiles in idle slots, not awaited (the cutoff bounds this warm).
+        const pj = _warmStages.postJobs;
+        if (pj && pj.deadlineJob !== null && usePost && !garageSceneOnly && post && post.finishWarm) post.finishWarm(() => _idleYield(48));
       }
       // Half-res + lowest look rung on a software-GL race. present() reapplies
       // it whenever a world frame may resize: entry soften restores the saved

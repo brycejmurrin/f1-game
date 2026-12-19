@@ -1086,12 +1086,24 @@ racing line would reach the player (§Curvature channels), so the flat cap stays
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
-**Lapped cars do not unlap behind the Safety Car.** Sporting B5.13.4(c) sends
-"LAPPED CARS MAY NOW OVERTAKE" and lights the Safety Car green so cars the
-leader has lapped can pass the field and rejoin at the back of the queue. The
-game does not run that procedure: a lapped car stays a lap down, lead-lap cars
-are not told to hold the racing line, and there is no such message. The queue
-(`scQueueFrac`) is the whole Safety Car model.
+**Lapped cars unlap behind the Safety Car when race control allows it.**
+Sporting B5.13.4(c) sends "LAPPED CARS MAY NOW OVERTAKE" so cars the leader
+has lapped can pass the field and rejoin at the back of the queue. After the
+Safety Car has been out long enough for the train to form, `RaceControl`
+opens that window: a car a lap down is released from `holdCap`, runs
+`UNLAP_PACE` through `scQueueFrac`, and lead-lap cars look past lapped cars
+so the queue stays closed. Classification stays a lap down; the unlap only
+puts the lapped cars at the back. The procedure is seed-reproducible and
+runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
+
+**The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
+sets pace inside a band until the control line (`scQueueFrac` raises the
+leader cap to the top of that band). An AI leader draws the punch-it point
+from the race seed, as a fraction of the ~15 s cue at SC pace. Tyres cool at SC pace through the existing
+`js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
+player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
+Networked races follow the host: the CAUTION snapshot carries `endCued` and
+`wxR`, and every peer arms the same restart, unlap and weave flags from it.
 
 **"SAFETY CAR IN THIS LAP" and "VSC ENDING" go out before the flag drops.**
 A VSC or Safety Car that race control is about to withdraw announces that
@@ -1457,6 +1469,7 @@ into a copy of `player-forces.js` and require red). Files with hits that are not
 - `js/agent/agentview-corners.js` — **broadcast-only** — the corner report calls `Tracks.bankAngle` and names its corners from `def.turns` for the agent help table; nothing writes the driving model. The other hit is the word in that help string.
 - `js/camera/flyby-seq.js` — **broadcast-only** — the Flyby hero car exception (`TrackLine.at`), below.
 - `js/car/car-wheels.js` — **broadcast-only** — the visible steer `steerFrac` (front-wheel angle and cockpit wheel roll, the race drawer `createRaceWheels`) from `c.kCur`, only for an AI or a WATCH & DRIVE replay puppet (`arcSteered`; the `js/game.js` `kCur` row).
+- `js/input/adaptive-assists.js` — **assist-gated** — reads `c.kCur` only to hold a pending DRIVING HELP step until the car is out of the corner; it writes the existing `drivingHelp` setting and never a force.
 - `js/physics/ai-drive.js` — **AI-only** — racecraft rules (`otWant`'s `attackQ`, `sideYieldsA` / `otSide` / `passSideBonus` / cover on `kTurn` and `ctx.toTurnIn`) and the AI corner-speed model `cornerSpeed` it defines and exports. Callers pass the numbers; this file reads no track table.
 - `js/physics/body-attitude.js` — **broadcast-only** — AI body roll from `c.kCur`; drawn only, the human branch reads its own `speed·yawRateCur` (the `js/game.js` `kCur` row).
 - `js/physics/collide.js` — **AI-only** — `sideYieldsA` gets `cornerK(a.kTurn, b.kTurn)` only when both cars are AI, else 0, so a curvature read never picks a player's scrub (the `js/game.js` `kTurn` row).

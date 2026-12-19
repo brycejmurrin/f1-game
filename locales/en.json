@@ -61,6 +61,9 @@
   "hud.overtake.unavailable": "Overtake unavailable",
   "hud.overtake.waitingLeader": "Overtake waiting for the leader",
   "hud.rel.down": "{laps} down",
+  "hud.rel.energy.full": "energy full",
+  "hud.rel.energy.low": "energy low",
+  "hud.rel.energy.ok": "energy OK",
   "hud.rel.gap.ahead": "{s} seconds ahead",
   "hud.rel.gap.behind": "{s} seconds behind",
   "hud.rel.gapUnknown": "gap unknown",
@@ -652,6 +655,11 @@
     "{passed} SORTED. P{pos}",
     "THAT'S PAYBACK. P{pos}"
   ],
+  "radio.eng.rivalEnergyLow": [
+    "{name} IS LOW ON ENERGY. ATTACK ON THE STRAIGHT",
+    "{name} LOW ON ENERGY. PUSH ON THE STRAIGHT",
+    "{name} AHEAD. PUSH ON THE STRAIGHT"
+  ],
   "radio.eng.rivalErr": [
     "{name} AHEAD. PUSH NOW",
     "{name} AHEAD. ATTACK",
@@ -867,6 +875,10 @@
   "results.medal.gold": "GOLD",
   "results.medal.platinum": "PLATINUM",
   "results.medal.silver": "SILVER",
+  "results.mediaDone": "Noted.",
+  "results.mediaHead": "PRESS",
+  "results.mediaSkip": "SKIP",
+  "results.mediaSkipped": "Skipped — no comment.",
   "results.menu": "MENU",
   "results.met": "MET",
   "results.missed": "MISSED",

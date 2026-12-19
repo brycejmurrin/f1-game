@@ -104,6 +104,7 @@ const lazyBundles = LazyBundles.create({ photoState,
     jumpStartPenalty = JumpStartPenalty.create(G, {
       autoThrottle, inputOf, launchT0: () => launchT0, soundOn: () => soundOn, isQuali, isTimeTrial,
     });
+    if (typeof AdaptiveAssists !== "undefined") AdaptiveAssists.create(G);
   },
 });
 const { ensureGarageExterior, SCENERY_DIR, sceneryResident, ensureCircuit, ensureScenery, ensureTrackBuild, ensureDataHub, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, wantAgentSurface, loadAgentSurface, bootAgentSurface } = lazyBundles;
@@ -221,6 +222,9 @@ let raceReliability = store.get("reliability", "off");
 // where it belongs now: tests/helpers/fixtures.js sets this key "off" for every
 // spec, so the baselines measure the DRIVING MODEL, not the current default.
 let raceTyreWear = store.get("tyreWear", "real");
+// Rival energy intel on the RELATIVE HUD (#13574): off | coarse (default) | exact.
+let rivalEnergyIntel = store.get("rivalEnergyIntel", "coarse");
+if (["off", "coarse", "exact"].indexOf(rivalEnergyIntel) < 0) rivalEnergyIntel = "coarse";
 // DIRTY AIR — wake downforce loss on the car behind. CLASSIC is the linear
 // fade + 0.35 loss that every characterization / AI-field measurement was
 // taken on; CFD is the exponential SAE-shaped model (PhysicsConsts.DirtyAir).
@@ -269,6 +273,7 @@ function paintHudDetailsSummary() {
   SettingRow.paint($("pm-hudmetrics"), hudMetricsLayout);
   SettingRow.paint($("pm-hudmap"), hudMapVis);
   SettingRow.paint($("pm-hudgaps"), hudGapsVis);
+  if ($("pm-rivalenergy")) SettingRow.paint($("pm-rivalenergy"), rivalEnergyIntel);
   // HUD > MIRROR is owned by js/render/shared/mirror-pass.js; the fold reads it back from the store.
   const hudMirror = MirrorPass.MODES.indexOf(store.get("hudMirror", "auto")) < 0 ? "auto" : store.get("hudMirror", "auto");
   SettingRow.paint($("pm-hudmirror"), hudMirror);
@@ -1809,6 +1814,7 @@ function gridUp(preOrder) {
   // armed race goes through rather than at each caller. A time trial is a lap
   // against the clock on a set nobody is asked to manage, so it is always off.
   tyres.setLevel(isTimeTrial() ? "off" : raceTyreWear);
+  if (Career.mediaResetSession) Career.mediaResetSession();
   order.forEach((c, i) => {
     // Where this car STARTED — the only record: `order` is discarded here and the
     // flag classification is built from finishing times. Career's "out-qualify
@@ -1971,7 +1977,7 @@ function dropTrackWorld() {
   _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
   photoRaceLens.visit = -1;
-  track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
+  track = null; builtTrackId = null; gfx?.flushTexPool?.();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
 }
 // THE BUILD IN STEPS (Tracks.buildPaced): loadTrack at ~8 ms per frame, so the garage
@@ -2112,7 +2118,7 @@ function _loadTrackBody(idx, def, built, builtPrevId, captured) {
     // null between here and the assignment below.
     const prevTrackId = built ? builtPrevId : builtTrackId;   // read before the reset below: sameCircuit compares against it
     photoRaceLens.visit = -1;
-    track = null; builtTrackId = null;   // a build that throws must not leave the old id claiming a freed world
+    track = null; builtTrackId = null; gfx?.flushTexPool?.();   // no old id on a freed world; pool flushed pre-peak
     if (typeof LampBake !== "undefined") LampBake.reset();   // its cache holds the old track + atlas too
     // Pass the active backend so tracks.js builds its meshes through the façade
     // (opts.gfx) instead of reaching the GLX global directly. On the explicit
@@ -2223,7 +2229,7 @@ for (const ev of ["pointerdown", "keydown"])
 // the main thread for seconds, so they wait for the player's hands to stop.
 // MenuSheetGate: yield while Settings is open so warmPrograms / garage prep
 // do not overlap the sheet (D·IP2). slice/idle live there — keeps game.js flat.
-const menuSlice = () => MenuSheetGate.slice();
+const menuSlice = (ms) => MenuSheetGate.slice(ms);   // no arg: the 32 ms menu yield; the intro passes 4 (#13701)
 async function menuIdle(current) {
   return MenuSheetGate.idle(current, MENU_IDLE_MS, () => _menuInputAt, menuSlice);
 }
@@ -3288,6 +3294,11 @@ const G = {
   // Mutable state + helpers consumed by js/ui/select-screen.js.
   get driverIdx() { return driverIdx; }, set driverIdx(v) { setDriverIdxAt(v); },
   get difficulty() { return difficulty; }, set difficulty(v) { difficulty = v; },
+  get rivalEnergyIntel() { return rivalEnergyIntel; },
+  set rivalEnergyIntel(v) {
+    const m = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");
+    rivalEnergyIntel = m; store.set("rivalEnergyIntel", m);
+  },
   get aiPace() { return AiBand.mode(); },
   set aiPace(v) { store.set("aiPace", AiBand.setMode(v)); },
   store, tickUi, scheduleFlybyTrack,
@@ -3715,7 +3726,7 @@ async function awaitIntroWarm(current) {
     const at = introNow(), p = { f: null, at };
     while (current() && gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) {
       if (prepStall(p) >= PREP_STALL_MS || introNow() - at >= PREP_CEIL_MS) throw new Error("Shader preparation timed out");
-      await menuSlice();
+      await menuSlice(4);
     }
     return current();
   });
@@ -3833,7 +3844,7 @@ async function studioDone(live, n) {
     } else if (elapsed >= driveCap || sinceOpen >= Math.max(PREP_STALL_MS, _studio.prepMs || 0) + driveCap) {
       break;   // only after ≥ animation duration (or intro budget above)
     }
-    await menuSlice();
+    await menuSlice(4);
   }
   // Keep the last pose until this run cuts to the flyby in the same async turn.
   // Preparation is already settled: no shader work follows the outgoing animation.
@@ -3854,7 +3865,7 @@ async function introPlan(live, key, info, n) {
     spent += elapsed; slice += elapsed;
     if (done || spent >= 800) break;
     // Cheap/cache-hit shots share a slice; one expensive shot still yields alone.
-    if (slice >= 3) { await menuSlice(); slice = 0; }
+    if (slice >= 3) { await menuSlice(4); slice = 0; }
   }
   return live() ? fly : null;
 }
@@ -3888,9 +3899,11 @@ async function introPrepare(live, key, info, n, cold) {
         await RaceEntryProfile.spanAsync("lampBake", async () => {
           await Promise.resolve();
           const lampAt = introNow();
-          while (lamps && current() && !lamps(3)) {
+          // #13701: 3 ms / 8 ms only while a warm needs rAF frames; else 12 ms steps, 0 ms yields (≥ 70% duty past the ~4 ms timer clamp).
+          const warm = () => !!(gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued())));
+          while (lamps && current() && !lamps(warm() ? 3 : 12)) {
             if (introNow() - lampAt >= 30000) break;   // never hang the Start Race sequence on a stuck bake (hidden time excluded)
-            await new Promise((r) => setTimeout(r, 8));
+            await new Promise((r) => setTimeout(r, warm() ? 8 : 0));
           }
         });
       })()]);
@@ -4708,6 +4721,7 @@ function update(dt) {
   _windStep.st = null;   // updateCar's Wind.sync, once per step (#3109 row 9)
   if (aiLod) aiLod.step(cars, state === "race" && session === "race" && !isPractice() && !netPlay.active(), raceCtl.level, raceT, player, track ? track.total : 0);
   PerfSpans.begin("ai"); raceCtl.stepGrip(true); try { for (let i = 0; i < cars.length; i++) updateCar(cars[i], dt, ranked); } finally { raceCtl.stepGrip(false); } PerfSpans.end("ai");   // per-car step: AI + player
+  if (typeof AdaptiveAssists !== "undefined") AdaptiveAssists.tick();
   pits.stepEnd();
   if (!drills?.active() && jumpStartPenalty.reactWindowOpen()) { // this drill starts with both cars at speed
     for (let i = 0; i < cars.length; i++) jumpStartPenalty.tickReaction(cars[i]);
@@ -4892,6 +4906,10 @@ function collideFx(a, b, impact) {
   // rather than one per relaxation pass. Nothing in physics reads them back.
   pc.hits = (pc.hits | 0) + 1;
   pc.hitSev = Math.max(pc.hitSev || 0, impact);
+  if (Career.mediaNoteContact) {
+    const other = a.isPlayer ? b : a;
+    if (other && other.driverId) Career.mediaNoteContact(other.driverId);
+  }
   // Visual-only spark cue: render() consumes this flag and fires a Particles
   // burst at the car's world position (collideFx has no world coords here).
   // Never read by physics — headless runs are unaffected.
@@ -6466,6 +6484,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     } else if (c.isPlayer && isTimeTrial()) {
       restartTTRecorders();
     }
+    if (c.isPlayer && typeof AdaptiveAssists !== "undefined") AdaptiveAssists.onLap(c);
     c.incidentInvalidLap = false;   // the new lap starts clean
     // An out-lap that OPENS under the pit limiter stays ineligible for the whole
     // lap (#8162). pitState "out" never re-sets this flag, and Bahrain's line sits
@@ -9595,6 +9614,12 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
   SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
 }
+SettingRow.wire("pm-rivalenergy", { values: SettingRow.labels(["off", "coarse", "exact"]), read: () => rivalEnergyIntel, write: (v) => {
+  rivalEnergyIntel = typeof HudRelEnergy !== "undefined" ? HudRelEnergy.cleanMode(v) : (v === "off" || v === "exact" ? v : "coarse");
+  store.set("rivalEnergyIntel", rivalEnergyIntel);
+  paintHudDetailsSummary();
+  updateHud(true);
+} });
 SettingRow.wire("pm-hudmirror", { values: SettingRow.labels(MirrorPass.MODES), read: () => mirrorPass.mode(), write: (v) => {
   if (MirrorPass.MODES.indexOf(v) < 0) return;
   mirrorPass.setMode(v);

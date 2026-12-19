@@ -973,6 +973,22 @@ test("#13401 R3: lsp-citing cards open with an apex-lsp outline and name the hoo
   for (const [why, text, re] of rows) assert.match(text, re, why);
 });
 
+// Retro J1 (#13548): the sync worker's conflict-resolver card runs on Sonnet in its own worktree, never pushes, and
+// reports one of two line shapes; its filled example is a RESOLVED line.
+test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBACK report shapes", () => {
+  const src = read(".claude/agents/conflict-resolver.md");
+  const meta = parseYAML(stripFrontmatter(src).fm);
+  assert.deepEqual([meta.name, meta.model, meta.isolation, meta.maxTurns], ["conflict-resolver", "sonnet", "worktree", 40]);
+  assert.deepEqual(String(meta.tools).split(/,\s*/), ["mcp__apex-lsp__lsp", "Read", "Edit", "Bash", "Grep", "Glob"]);
+  // One table, not one pin per phrase: the report shapes, the no-push line, the guard hand-back (#13548).
+  const want = ["`RESOLVED #<n> @ <sha> · files <k> · floor <verdict>`", "`HANDBACK #<n> · <file> · <why>`", "Never push", "a guard path is always a hand-back (#13428)"];
+  assert.deepEqual(want.filter((x) => !src.includes(x)), []);
+  const ex = [...src.matchAll(/```\n([\s\S]*?)\n```/g)].at(-1)[1];
+  const exOk = /^RESOLVED #\d+ @ [0-9a-f]{40} · files \d+ · floor \w+\ntools used: lsp \d+ · grep \d+ · read \d+$/.test(ex);
+  const routed = read(".claude/skills/fleet/references/sync.md").includes("`conflict-resolver` subagent");
+  assert.deepEqual({ exOk, routed }, { exOk: true, routed: true }, "the filled example is RESOLVED then tools-used; the sync page routes a hand conflict to it");
+});
+
 // Retro I10 (#13550): `@skill X` in a tools/ci header claims skill X routes to the tool, yet 36 of 76 tagged tools
 // were named nowhere under .claude/skills/X/. A tag says `@skill none`, or the tool's basename appears in X's files.
 // SKILL_TAG_GAPS is the measured backlog (2026-12-18); shrink-only: fix a tag or wire the tool into its skill, then

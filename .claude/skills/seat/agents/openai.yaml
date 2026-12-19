@@ -1,0 +1,9 @@
+# Codex reads this file (agents/openai.yaml); Claude Code ignores it. It mirrors
+# `disable-model-invocation: true` in ../SKILL.md: Codex leaves the skill out of
+# the implicit list and an explicit `$seat` still works. Parity test:
+# tests/unit/f1-dev-tools-codex.test.mjs.
+interface:
+  display_name: "Seat"
+  short_description: "Seat a successor orchestrator from the hand-off"
+policy:
+  allow_implicit_invocation: false

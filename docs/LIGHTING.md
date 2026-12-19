@@ -305,7 +305,7 @@ direction.
 node tools/lighting/ab-lighting.mjs list          # the catalog (marks which knobs are value-sweepable)
 node tools/lighting/ab-lighting.mjs run all       # render A/B for every knob → scratch/captures/ab-lighting/
 node tools/lighting/ab-lighting.mjs run lampFog.base pcss.penScale
-npm test -- tests/specs/lighting-ab.spec.js     # fast invariants + catalog integrity (or test-bg.mjs gfx)
+node --test tests/unit/lighting-ab-catalog.test.mjs   # catalog integrity (the browser spec runs in CI)
 ```
 
 ### Dialling a value in (the tuning loop)
@@ -327,7 +327,7 @@ self-syncs this catalog (the applied value becomes the new `find`, the old
 value becomes the new `b`, edits confined to that knob's own entry — so the
 catalog-integrity test stays green and the knob now A/Bs the reverse). No
 cache bump: the shell reads `?v=dev` and the deploy owns cache busting. After
-applying: re-render the knob to confirm, `npm test -- tests/specs/lighting-ab.spec.js`, commit.
+applying: re-render the knob to confirm, `node --test tests/unit/lighting-ab-catalog.test.mjs`, commit.
 
 The harness serves the repo through an in-memory server and swaps the knob's
 source string for variant B — the working tree is never modified, and the same
@@ -349,7 +349,7 @@ localized, or chromatically neutral for a robust automated whole-frame gate
 These are still rendered, measured, and composited every run for human review —
 they just don't fail the exit code. The `-AB.jpg` side-by-side is the judge.
 
-`tests/specs/lighting-ab.spec.js` additionally fails if any catalog `find` string no
+`tests/unit/lighting-ab-catalog.test.mjs` fails if any catalog `find` string no
 longer matches its file exactly once, so retuning a constant forces the
 catalog to follow.
 
@@ -430,7 +430,7 @@ catalog to follow.
   fine-detail presence.
 
 When you retune a value: run its knob, eyeball the `-AB.jpg`, keep the JSON.
-When you *rename or restructure* code around a value: `npm test -- tests/specs/lighting-ab.spec.js` tells
+When you *rename or restructure* code around a value: `node --test tests/unit/lighting-ab-catalog.test.mjs` tells
 you which catalog entries to update.
 
 ## Per-track lighting presets

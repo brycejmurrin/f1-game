@@ -165,14 +165,17 @@ for (const [name, file, rem, add, tRem, tAdd] of SHAPES) {
   });
 }
 
-test("#10271 removal is a NET drop: a moved assertion, a rewrite, a deleted test file and a comment are not findings", () => {
+test("#10271 removal is a NET drop: a moved assertion, a rewrite, a test file whose checks moved and a comment are not findings", () => {
   const none = (d) => check(d, { readSource: () => "" }).findings;
   const twoHunks = [`diff --git a/${TF} b/${TF}`, `--- a/${TF}`, `+++ b/${TF}`, "@@ -3 +2,0 @@", "-  assert.ok(err < 0.01);",
     "@@ -20,0 +20 @@", "+  assert.ok(err < 0.01);", ...PROD_HUNK].join("\n");
   assert.deepEqual(none(twoHunks), [], "moved to another hunk");
   assert.deepEqual(none(multi(TF, ["assert.equal(a, 1);", "assert.equal(b, 2);"], ["assert.deepEqual([a, b], [1, 2]);", "assert.ok(c);"])), [], "rewritten, none fewer");
   assert.deepEqual(none(multi(TF, ["  // assert.ok(old);", " * expect(x).toBe(1)"], [])), [], "a comment is not an assertion");
-  assert.deepEqual(none(multi(TF, ["assert.ok(x);"], [], ["deleted file mode 100644"])), [], "a deleted test file is not scanned");
+  const NEWF = ["tests/unit", "y.test.mjs"].join("/");
+  const merged = [multi(TF, ["assert.ok(x);"], [], ["deleted file mode 100644"]), `diff --git a/${NEWF} b/${NEWF}`, "new file mode 100644",
+    `--- /dev/null`, `+++ b/${NEWF}`, "@@ -0,0 +1 @@", "+assert.ok(x);"].join("\n");
+  assert.deepEqual(none(merged), [], "a deleted test file whose assertion was re-added in another test file moved");
   const drop = check(multi(TF, ["assert.equal(a, 1);", "assert.equal(b, 2);"], ["assert.deepEqual(a, 1);"]), { readSource: () => "" });
   assert.deepEqual(drop.findings.map((f) => [f.rule, f.line]), [["assertion removed", "assert.equal(b, 2);"]], "two became one");
   const okRow = check(multi(TF, ["  assert.ok(gone());"], []), { exceptions: [{ file: TF, line: "assert.ok(gone());", removed: true, reason: "feature deleted" }], readSource: () => "" });
@@ -363,3 +366,65 @@ test("tools/ is read only for dead subjects: a removed assertion-looking line in
   assert.deepEqual(r.findings, []);
   assert.deepEqual(r.deletedWithSubject, []);
 });
+
+// tools-check-lib-01 F1: the loosening shapes the per-line, same-mask pairing never saw. Each is red on its own; the
+// innocent neighbour of each stays green.
+{
+  const sec = (file, hunks, extra = []) => [`diff --git a/${file} b/${file}`, ...extra, `--- a/${file}`, `+++ b/${file}`,
+    ...hunks.flatMap(([at, rem, add]) => [`@@ ${at} @@`, ...rem.map((l) => `-${l}`), ...add.map((l) => `+${l}`)])].join("\n");
+  const one = (rem, add, at = "-5 +5") => sec(TF, [[at, rem, add]]);
+  const rules = (d, src = "") => check(d, { readSource: () => src }).findings.map((f) => [f.rule, f.from, f.to]);
+  const LOOSE = [
+    ["a multi-line assertion's bound line, whole statement in the hunk",
+      one(["  assert.ok(", "    lapTime < 80.5,", '    "lap too slow");'], ["  assert.ok(", "    lapTime < 95,", '    "lap too slow");']), "", [["upper bound", 80.5, 95]]],
+    ["a multi-line assertion's bound line alone in a -U0 hunk (the call read from HEAD)",
+      one(["    lapTime < 80.5,"], ["    lapTime < 95,"], "-3 +3"), 'test("lap", () => {\n  assert.ok(\n    lapTime < 95,\n    "lap too slow");\n});\n', [["upper bound", 80.5, 95]]],
+    ["an assertion swapped for assert.ok(true)", one(["  assert.equal(grip, 1.25);"], ["  assert.ok(true);"]), "", [["assertion removed", null, null]]],
+    ["an assertion swapped for expect(true).toBe(true)", one(["  expect(grip).toBe(1.25);"], ["  expect(true).toBe(true);"]), "", [["assertion removed", null, null]]],
+    ["test -> test.skip", one(['test("brakes bite", () => {'], ['test.skip("brakes bite", () => {']), "", [["test skipped", null, null]]],
+    ["it -> it.skip", one(['  it("brakes bite", () => {'], ['  it.skip("brakes bite", () => {']), "", [["test skipped", null, null]]],
+    ["describe -> describe.skip", one(['describe("brakes", () => {'], ['describe.skip("brakes", () => {']), "", [["test skipped", null, null]]],
+    ["test.describe -> test.describe.fixme", one(['test.describe("brakes", () => {'], ['test.describe.fixme("brakes", () => {']), "", [["test skipped", null, null]]],
+    ["a { skip: true } option", one(['test("brakes bite", () => {'], ['test("brakes bite", { skip: true }, () => {']), "", [["test skipped", null, null]]],
+    ["a t.skip() added in a body", one(["  run();"], ["  run();", '  if (slow) return t.skip("flaky on CI");']), "", [["test skipped", null, null]]],
+    ["|| true in an assertion", one(['  assert.ok(Math.abs(err) < 0.01, "err");'], ['  assert.ok(Math.abs(err) < 0.01 || true, "err");']), "", [["assertion short-circuited", null, null]]],
+    ["a bound scaled by a literal product", one(['  assert.ok(Math.abs(err) < 0.01, "err");'], ['  assert.ok(Math.abs(err) < 0.01 * 50, "err");']), "", [["upper bound", 0.01, 0.5]]],
+    ["a test timeout raised", one(['test("lap", { timeout: 5000 }, async () => {'], ['test("lap", { timeout: 50_000 }, async () => {']), "", [["timeout raised", 5000, 50000]]],
+    ["a Playwright setTimeout raised", one(["  test.setTimeout(30_000);"], ["  test.setTimeout(120 * 1000);"]), "", [["timeout raised", 30000, 120000]]],
+    ["a whole test file deleted", sec(TF, [["-1,3 +0,0", ['test("grip", () => {', "  assert.equal(grip, 1.25);", "});"], []]], ["deleted file mode 100644"]),
+      "", [["test file deleted", null, null]]],
+  ];
+  for (const [name, d, src, want] of LOOSE) {
+    test(`tools-check-lib-01 F1 shape is red: ${name}`, () => {
+      assert.deepEqual(rules(d, src), want);
+      assert.equal(check(d, { readSource: () => src }).fail, true);
+    });
+  }
+
+  test("tools-check-lib-01 F1 neighbours stay green: moved skips, tighter or new timeouts, new vacuous checks, loop bounds in evaluate bodies", () => {
+    const none = (d, src = "") => assert.deepEqual(rules(d, src), [], d);
+    none(sec(TF, [["-5 +4,0", ['test.skip("a", () => {'], []], ["-20,0 +20", [], ['test.skip("a", () => {']]]), "a moved skip is not a new one");
+    none(one(['test.skip("a", () => {'], ['test.skip("a, renamed", () => {']), "a skip already there");
+    none(one(['test("brakes bite", { skip: false }, () => {'], ['test("brakes bite", { skip: false, timeout: 9000 }, () => {']), "skip: false");
+    none(one(['test("lap", { timeout: 50_000 }, async () => {'], ['test("lap", { timeout: 5000 }, async () => {']), "timeout lowered");
+    none(one([], ['test("new", { timeout: 60_000 }, async () => {'], "-5,0 +6"), "a new test's timeout");
+    none(one([], ['test("boots", () => { boot(); assert.ok(true, "reached"); });'], "-5,0 +6"), "a new vacuous check removes nothing");
+    none(one(["  const t = setTimeout(done, 100);"], ["  const t = setTimeout(done, 900);"]), "a timer is not a test timeout");
+    none(one(["    for (let i = 0; i < 10; i++) step();"], ["    for (let i = 0; i < 99; i++) step();"], "-3 +3"),
+      "expect(await page.evaluate(() => {\n  let n = 0;\n  for (let i = 0; i < 99; i++) step();\n  return n;\n})).toBe(0);\n");
+    none(one(['  assert.ok(Math.abs(err) < 0.5, "err");'], ['  assert.ok(Math.abs(err) < 0.01 * 20, "err");']), "a tighter product");
+    none(one(["  assert.ok(", "    lapTime < 95,", "  );"], ["  assert.ok(", "    lapTime < 80.5,", "  );"]), "a tighter multi-line bound");
+  });
+
+  test("a deleted-test-file row excuses only that file, and rots when the file comes back", () => {
+    const d = sec(TF, [["-1,2 +0,0", ["  assert.equal(grip, 1.25);", "  assert.ok(x);"], []]], ["deleted file mode 100644"]);
+    const row = { file: TF, deletedFile: true, reason: "feature retired by #1" };
+    const ok = check(d, { exceptions: [row], readSource: () => null });
+    assert.deepEqual([ok.fail, ok.excepted.length, ok.staleExceptions.length], [false, 1, 0]);
+    assert.equal(check(d, { exceptions: [{ ...row, file: "tests/unit/docs-integrity.test.mjs" }], readSource: () => null }).fail, true);
+    assert.equal(check("", { exceptions: [row], readSource: () => "test(\"back\", () => {});" }).staleExceptions.length, 1, "the file is back: the row is rotten");
+    const skip = one(['test("a", () => {'], ['test.skip("a", () => {']), mrow = { file: TF, line: 'test.skip("a", () => {', marker: true, reason: "r" };
+    assert.equal(check(skip, { exceptions: [mrow], readSource: () => 'test.skip("a", () => {\n' }).fail, false, "a marker row excuses its skip");
+    assert.equal(check("", { exceptions: [mrow], readSource: () => 'test("a", () => {\n' }).staleExceptions.length, 1, "un-skipped: the row is rotten");
+  });
+}
