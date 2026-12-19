@@ -43,6 +43,9 @@ Every screen of the live game is already captured after each UI-changing deploy 
   curl -s https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json | jq -r '.screens[] | select(.id=="settings") | .cells["bryce/landscape"].url'
 Freshness: the images show f1-game at `sha.full`. If your change is newer and touches UI (not deployed or not captured yet), or the screen or cell is missing (`not_captured`, `skipped`, or not listed), shoot it yourself or ask for a candidate capture in f1-game-ui-archive.
 
+#### Archive capture inputs
+These paths feed the f1-game-ui-archive captures: `tools/ui/menu-screens.mjs`, `tools/ui/layout-audit.mjs`, `tools/ui/ui-reset.mjs`, `tools/lib/bryce-phone.mjs`, `tools/lib/harness.mjs`, `tools/shot/hud-mock.mjs`, `tests/data/settings-live-export-*.json`. A rename or reshape can break captures, and any change forces a full capture, so comment on https://github.com/brycejmurrin/f1-game-ui-archive/issues/66 before changing one. Captures are triggered by pages.yml's `f1-game-pages-deployed` repository_dispatch (full sha in the payload).
+
 <!-- GENERATED: hooks-table -->
 ## Hook index
 
