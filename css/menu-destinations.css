@@ -361,25 +361,25 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
     align-self: start; justify-self: start; align-items: flex-start; text-align: start;
     padding-inline: 0; width: 100%; margin-top: 5svh; background: transparent;
   }
-  :root:not([data-title-layout]) [data-shape="wide"] > #overlay #menu-buttons {
+  :root:not([data-title-btnw]) [data-shape="wide"] > #overlay #menu-buttons {
     --hrow: max(44px, 9svh);
     width: 100%; justify-self: stretch; align-self: center;
   }
-  :root:not([data-title-layout], [data-title-btns]) [data-shape="wide"] #overlay #menu-buttons {
+  :root:not([data-title-btns], [data-title-btnw]) [data-shape="wide"] #overlay #menu-buttons {
     --hg: clamp(8px, 1.25svh, 18px);
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  :root:not([data-title-layout]) #overlay #menu-buttons .bigbtn {
+  :root:not([data-title-btnw]) #overlay #menu-buttons .bigbtn {
     --home-label: clamp(var(--fs-4), calc(1.18 * var(--vwz) * var(--arrange-text-size, 1)), calc(1.6rem * var(--arrange-text-size, 1)));
     font-size: var(--home-label);
   }
-  :root:not([data-title-layout]) #overlay #menu-buttons :is(#menu-secondary, #menu-create, #menu-retention) > .bigbtn {
+  :root:not([data-title-btnw]) #overlay #menu-buttons :is(#menu-secondary, #menu-create, #menu-retention) > .bigbtn {
     font-size: max(var(--fs-micro), calc(var(--home-label) * .86));
   }
-  :root:not([data-title-layout], [data-title-btns]) #overlay #menu-buttons #menu-secondary > .bigbtn {
+  :root:not([data-title-btns], [data-title-btnw]) #overlay #menu-buttons #menu-secondary > .bigbtn {
     flex: 1 1 0; min-width: 0; overflow-wrap: normal; min-height: max(44px, 6svh);
   }
-  :root:not([data-title-layout]) #overlay #menu-buttons #mb-career { min-height: var(--hrow); font-size: calc(var(--home-label) * 1.3); }
+  :root:not([data-title-btnw]) #overlay #menu-buttons #mb-career { min-height: var(--hrow); font-size: calc(var(--home-label) * 1.3); }
   :root:not([data-title-layout]) [data-shape="wide"] > #overlay #title {
     font-size: calc(6.5 * var(--vwz));
   }
@@ -392,6 +392,9 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   body[data-shape="wide"] #overlay[data-home-scene="photo"]:not([style*="data:image"])::before { content: none; }
   body #overlay #menu-buttons :is(#menu-primary, #mb-garage) .mb-sub { display: none; }
   body #overlay #menu-buttons :is(#menu-primary .bigbtn, #mb-garage) { min-height: var(--hrow); }
+  /* One line per subtitle on the three fixed columns: a saved layout or RACING italic ran DAILY to 4 (#13931). */
+  body #overlay #menu-buttons #menu-retention .bigbtn > span { min-width: 0; max-width: 100%; }
+  body #overlay #menu-buttons #menu-retention .mb-sub { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
 }
 #overlay #menu-buttons .bigbtn:focus-visible { border-color: var(--steel); }
 @media (hover: hover) and (pointer: fine) {
