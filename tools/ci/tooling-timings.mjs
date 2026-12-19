@@ -2,7 +2,6 @@
 /**
  * @doc Refresh tests/data/tooling-fast-timings.json from CI: median per-file durations out of green guards-shard logs.
  * @section runner
- * @skill check-changes
  *
  * The CI tooling shards (ci.yml guards-a..d) pack files by that committed
  * table. On 2026-10-24 it held 396 of 855 files, recorded on a local box;

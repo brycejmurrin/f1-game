@@ -2,7 +2,7 @@
 /**
  * @doc Land stall watchdog: unmoved, parked, conflicted, red-folded or long-unboarded land PRs; idle train; queued jobs.
  * @section runner
- * @skill steward
+ * @skill fleet
  *
  * Retro #7837 (F3): on 2026-12-01 ~24 green `land` PRs sat 1–6 h while every view read "fine". Three stalls had no
  * alarm: a merge gate that stopped moving (refused, or waiting on a tip that had moved), a train livelock (each screen

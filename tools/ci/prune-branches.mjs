@@ -2,7 +2,7 @@
 // prune-branches.mjs — delete remote branches that are already merged into the deploy branch.
 // @doc Lists or deletes merged/absorbed branches with no open PR; --also verdicts are archived to refs/archive/* first.
 // Full description: Lists, or with --apply deletes, every remote branch that is merged (an ancestor of the deploy branch, or exactly a merged PR's head) or absorbed (branch-audit.mjs: a dry merge changes nothing), or whose audit verdict is opted into with --also (archived first to refs/archive/<branch>), that has no open pull request and has been quiet for --min-age-days, plus legacy claude/claims/* markers (the claims board, retired 2026-10-27) quiet for a day; the deploy and default branches, gh-pages and --keep patterns are never touched. Writes the branch-audit report. The workflow .github/workflows/prune-branches.yml runs it with the repo token.
-// @skill check-changes
+// @skill steward
 //
 // WHY A WORKFLOW AND NOT AN AGENT. The remote containers' git proxy refuses
 // ref deletion over both git and the REST API (403, measured 2026-09-22 and

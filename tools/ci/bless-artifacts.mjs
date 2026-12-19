@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // bless-artifacts.mjs — what the bless route (browser-group.yml `update_baseline`) publishes (#8188).
 // @doc Bless route output: --stage keeps only the baselines a shard rewrote; --merge makes one blessed-baselines artifact.
-// @skill check-changes
+// @skill steward
 //
 // The route runs a group sharded; only the shard whose spec honours APEX_UPDATE_BASELINE rewrites a baseline. The old
 // "Blessed baselines" step uploaded the named files from EVERY shard, so the shards that ran no writer shipped their

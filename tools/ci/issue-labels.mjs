@@ -4,7 +4,7 @@
 // Audit mode is READ-ONLY: GETs only, no label, comment or close.
 // @doc Issue label audit (no type, two types, no area:*); --add/--remove --issues writes labels per steward labels.md.
 // @section runner
-// @skill dispatcher
+// @skill steward
 //
 // Why (Bryce, 2026-11-25 ~02:44Z, relayed by the orchestrator): every issue carries one type, one or more areas and,
 // where it applies, a `source:*`. The backfill that day left 69 of 69 open issues on the scheme; this is the check

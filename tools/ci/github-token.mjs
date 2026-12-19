@@ -2,7 +2,6 @@
 /**
  * @doc Resolve a GitHub token for read-only Actions tools: env first, then `gh auth token`.
  * @section runner
- * @skill check-changes
  *
  * Cloud agent / Cursor boxes often have `gh` authenticated but no
  * `GH_TOKEN`/`GITHUB_TOKEN` in the environment. ci-watch and remote-group then

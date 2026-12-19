@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // unowned-check.mjs — one line per PR for an UNOWNED hand-back (#10725 F2).
 // @doc One line per PR: head sha, draft, labels, and non-plain config paths. Read-only.
-// @skill dispatcher
+// @skill fleet
 //
 //   node tools/ci/unowned-check.mjs <n> [<n>…]
 //

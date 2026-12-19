@@ -2,7 +2,6 @@
 /**
  * @doc Nightly CI process dashboard: per-job p50/p90, cancel and re-gate rates, push-to-live.
  * @section runner
- * @skill check-changes
  *
  * The reducer is pure. The CLI fetches completed ci.yml and pages.yml runs
  * (Actions REST) and writes process-dashboard.json plus a markdown twin.

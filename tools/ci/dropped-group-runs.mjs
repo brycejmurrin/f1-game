@@ -2,7 +2,6 @@
 /**
  * @doc Ready verdict: a dropped spec counts only when a same-head, same-base browser-group run ran it green on attempt 1.
  * @section runner
- * @skill steward
  *
  *   dropped-group-runs.mjs --sel sel.json --names       # select job: the dropped spec files, space-separated (GITHUB_OUTPUT line)
  *   dropped-group-runs.mjs                              # selected-verdict job: the question (stdout: GITHUB_OUTPUT lines)

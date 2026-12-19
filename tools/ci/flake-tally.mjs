@@ -2,7 +2,6 @@
 /**
  * @doc Nightly flake tally — first-try fails and pass-on-retry by spec+title across recent scheduled CI runs.
  * @section runner
- * @skill check-changes
  *
  * Read-only. Pulls the last N scheduled `ci.yml` runs on the deploy branch,
  * prefers Playwright HTML-report JSON (embedded `report.json`) from
