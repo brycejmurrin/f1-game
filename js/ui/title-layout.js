@@ -156,9 +156,9 @@ const TitleLayout = (function () {
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
   const sizeMin = (part) => (part === "btns" && floored() ? 100 : LIM.size[0]);
   function floorTier(el, availW, availH) {
-    el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor");
-    if (!touchHome()) return;
     const tier = (t) => { if (t) el.setAttribute("data-home-rows", t); else el.removeAttribute("data-home-rows"); };
+    tier(""); el.removeAttribute("data-home-floor");
+    if (!touchHome()) return;
     let slack = 1, needAt = 0;   // availW/H over the need, and its height, from the last fits()
     const fits = (tf, widthOnly) => {
       el.style.setProperty("--tf", tf.toFixed(3));
@@ -203,13 +203,13 @@ const TitleLayout = (function () {
       if (hi > lo) for (let i = 0; i < (lo > floor ? 0 : 5); i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
       if (lo > best) { best = lo; bestT = t; }
     }
-    if (best) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
-    // Under 360 px (852x283, 734x343) hold the floor and scroll. Taller phones shrink (#5150).
     const viewH = win().innerHeight || 0;
+    // Taller phones shrink (#5150); under 300 px never partly (#13585); under 360 hold the floor and scroll.
+    if (best && !(viewH > 0 && viewH < 300)) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
     if (!(viewH > 0 && viewH < 360)) { tier(""); el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); return; }
     let scrollT = null, scrollH = Infinity;
     for (const t of tiers) { tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
-    tier(scrollT === null ? "" : scrollT);
+    tier(scrollT);
     if (floor < 1) el.style.setProperty("--tf", floor.toFixed(3)); else el.style.removeProperty("--tf");
     el.setAttribute("data-home-floor", "scroll");
   }

@@ -7,8 +7,8 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": 1120,
-    "shellNodes": 5,
+    "eagerCodeBytes": 1097,
+    "shellNodes": 3,
     "typeofGuards": 6
   }
 }
