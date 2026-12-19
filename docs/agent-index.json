@@ -5920,6 +5920,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/ghost-challenge-card.js",
+      "global": "GhostChallengeCard",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/ui/home-world.js",
       "global": "HomeWorld",
       "roster": "tag"

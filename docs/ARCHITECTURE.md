@@ -344,6 +344,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
 | `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: stewards report, incidents timeline and coach insight on the results sheet (#7923 m9b, #13575). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
+| `ghost-challenge-card.js` | `GhostChallengeCard` | LAZY_RESULTS_SHEET | GhostChallengeCard (#13569): the BEAT THIS GHOST start card a #ghost= link opens over the staged time trial, and the result strip + CHALLENGE BACK after the… |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |
 | `learn-door.js` | `LearnDoor` | LAZY_LEARN | Learn title door and the lesson modal. |

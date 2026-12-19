@@ -64,6 +64,10 @@ const GhostShare = (function () {
     if (!c || typeof c !== "object" || Array.isArray(c) || !WEATHER.includes(c.weather)) return null;
     return { weather: c.weather, tod: TOD.includes(c.tod) ? c.tod : "default" };
   }
+  // SENDER (#13569): <= 16 chars, outside `h` so old links verify. senderOf: DeepLink's default signer.
+  /** @type {null | (() => any)} */ let senderOf = null;
+  const cleanName = (n) => typeof n === "string" && Array.from(n.replace(/[\0-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ").trim()).slice(0, 16).join("").trim() || null;
   // FNV-1a (32-bit) over [track?, time, t, s, x]; legacy omits track. Hash32 is eager.
   function traceHash(g, track) {
     return Hash32.fnv1a(JSON.stringify(track ? [track, g.time, g.t, g.s, g.x] : [g.time, g.t, g.s, g.x])).toString(36);
@@ -80,6 +84,7 @@ const GhostShare = (function () {
       context: typeof o.context === "string" && o.context ? o.context : null,
       day: typeof o.day === "string" && o.day ? o.day : null,
       cond: cleanCond(o.cond),
+      name: cleanName(o.name !== undefined ? o.name : senderOf?.()),
       time: ghost.time,
       meta: cleanMeta(ghost.meta),
       t: ghost.t,
@@ -91,9 +96,7 @@ const GhostShare = (function () {
 
   const enc = () => new TextEncoder();
   const dec = () => new TextDecoder();
-  // Same codec as ShareCode. Kept here so a boot script does not carry a second copy.
-  function bytesToB64url(bytes) { return ShareCode.bytesToB64url(bytes); }
-  function b64urlToBytes(text) { return ShareCode.b64urlToBytes(text); }
+  // The base64url codec is ShareCode's (one copy on the boot wall).
 
   function canCompress() {
     return typeof CompressionStream === "function" && typeof DecompressionStream === "function" &&
@@ -165,7 +168,7 @@ const GhostShare = (function () {
         try { bytes = await deflate(plain); mode = "z"; }
         catch (_) { bytes = plain; mode = "p"; }
       }
-      const body = bytesToB64url(bytes);
+      const body = ShareCode.bytesToB64url(bytes);
       if (body.length <= MAX_FRAGMENT_CHARS) {
         const code = MAGIC + "." + mode + "." + body;
         return { ok: true, code, url: shareUrl(code), bytes: bytes.byteLength, file, thinned: pass };
@@ -204,7 +207,7 @@ const GhostShare = (function () {
     const parts = code.split(".");
     if (parts.length !== 3 || parts[0] !== MAGIC || (parts[1] !== "z" && parts[1] !== "p")) return CORRUPT;
     try {
-      const packed = b64urlToBytes(parts[2]);
+      const packed = ShareCode.b64urlToBytes(parts[2]);
       if (parts[1] === "p" && packed.byteLength > MAX_DECODED_BYTES) return CORRUPT;
       if (parts[1] === "z" && !canCompress()) return CORRUPT;
       const bytes = parts[1] === "z" ? await inflate(packed) : packed;
@@ -226,6 +229,7 @@ const GhostShare = (function () {
       context: typeof body.context === "string" ? body.context : null,
       day: typeof body.day === "string" ? body.day : null,
       cond: cleanCond(body.cond),
+      name: cleanName(body.name),
       target: body.time,   // the lap to beat
       meta,
     };
@@ -242,6 +246,7 @@ const GhostShare = (function () {
       day: typeof decoded.day === "string" ? decoded.day : null,
       cond: cleanCond(decoded.cond),
       meta: cleanMeta(decoded.meta),
+      name: cleanName(decoded.name),
     };
     return true;
   }
@@ -276,51 +281,9 @@ const GhostShare = (function () {
     return sameVehicle;
   }
 
-  // Context is optional on older links. Compare only recorded values with
-  // settings actually available now; the menu has no built car/layout yet.
-  function contextNotice(recorded, current) {
-    const unavailable = "Rival settings are unavailable to compare.";
-    try {
-      const parse = v => typeof v === "string" ? JSON.parse(v) : v;
-      const a = parse(recorded), b = parse(current);
-      if (!a || !b || typeof a !== "object" || typeof b !== "object") return unavailable;
-      const stable = (v, depth = 0) => {
-        if (depth > 16) throw new Error("context depth");
-        return Array.isArray(v) ? v.map(x => stable(x, depth + 1)) : v && typeof v === "object"
-          ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k], depth + 1)])) : v;
-      };
-      const groups = [
-        ["weather", ["weather", "weatherPlan", "tod", "wind"]],
-        ["car setup", ["car", "vehicle"]],
-        ["driving model", ["physics", "tune", "difficulty", "tyreWear", "damage"]],
-        ["controls", ["controls"]],
-        ["circuit version", ["layout"]],
-      ];
-      const differences = [], unknown = [];
-      let compared = 0;
-      for (const [label, keys] of groups) {
-        let missing = false, differs = false;
-        for (const k of keys) {
-          // SessionRecords omits REAL wind, disabled damage and the default F1 car.
-          if (k === "wind" || k === "damage" || k === "vehicle") {
-            if (a[k] !== b[k]) differs = true;
-            continue;
-          }
-          if (a[k] === undefined || b[k] === undefined || (k !== "weatherPlan" && (a[k] === null || b[k] === null))) {
-            missing = true; continue;
-          }
-          compared++;
-          if (JSON.stringify(stable(a[k])) !== JSON.stringify(stable(b[k]))) differs = true;
-        }
-        if (differs) differences.push(label);
-        else if (missing) unknown.push(label);
-      }
-      if (!compared) return unavailable;
-      const message = differences.length ? "Rival settings differ: " + differences.join(", ") + "."
-        : unknown.length ? "Compared rival settings match." : "Rival settings match this session.";
-      return message + (unknown.length ? " Not yet compared: " + unknown.join(", ") + "." : "");
-    } catch (_) { return unavailable; }
-  }
+  // contextNotice lives in GhostChallengeCard (the results-sheet bundle every race loads before its first lap: #13569
+  // paid the boot wall with it). Its callers (session-records, results-sheet) run only once that bundle is resident.
+  function contextNotice(a, b) { try { return GhostChallengeCard.contextNotice(a, b); } catch (_) { return "Rival settings are unavailable to compare."; } }
 
   function activeGhost() { return hasGuest() ? guestSlot.ghost : null; }
   function bestTime() { const g = activeGhost(); return g ? g.time : Infinity; }
@@ -374,7 +337,7 @@ const GhostShare = (function () {
 
   return {
     encode, decode, fileExport, installGuest, clearGuest, guest, hasGuest,
-    bestTime, at, timeAt, consumeHash, contextNotice, takeCond,
+    bestTime, at, timeAt, consumeHash, contextNotice, takeCond, cleanName, setSender: (fn) => { senderOf = fn; },
   };
 })();
 Object.freeze(GhostShare);

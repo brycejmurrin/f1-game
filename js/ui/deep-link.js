@@ -83,18 +83,23 @@ function stageChallenge(G, d, h) {
     if (G.resetRaceDraft) G.resetRaceDraft();
   }
   try { h.open(); } catch (err) { Object.assign(G, prev); throw err; }
+  if (!h.pasted) showCard(G, d);
   return { ok: true, track: d.track, daily, cond: daily ? null : d.cond, target: d.ghost.time };
 }
+// BEAT THIS GHOST (#13569): an opened link's start card rides the results-sheet bundle; a pasted code stays stage-only.
+const showCard = (G, d) => Promise.resolve().then(() => { try { return GhostChallengeCard; } catch (_) { return GameResults.ensureLoaded(); } })
+  .then(() => UiLayers.inRace() ? null : GhostChallengeCard.show(G, d)).catch(() => null);
 // One tap on a pasted or opened link: decode, install the guest rival, stage. GhostShare.decode never throws.
 async function openChallenge(value, G, h) {
   const d = await GhostShare.decode(value);
   if (!d.ok) return d;
-  try { if (GhostShare.installGuest(d)) { const staged = stageChallenge(G, d, h); if (staged) return staged; } } catch (_) { /* a broken hook: refuse, below */ }
+  try { if (GhostShare.installGuest(d)) { const staged = stageChallenge(G, d, Object.assign({}, h, { pasted: true })); if (staged) return staged; } } catch (_) { /* a broken hook: refuse, below */ }
   GhostShare.clearGuest();
   return { ok: false, reason: Tracks.LIST.some((e) => e && e.id === d.track) ? "corrupt" : "unknown-track" };
 }
 function create(G) {
   const { $, els } = G;
+  try { GhostShare.setSender(() => G.player?.name); } catch (_) { /* a harness without GhostShare */ }   // every ghost link this player builds is signed (#13569)
   const go = parse(location.search);
   if (!go) { guardBack($); return { go: null }; }
   // THUMBS keeps its param: the page URL is what an iPhone's Add to Home Screen saves, so the icon reopens the drill.
@@ -128,6 +133,6 @@ function create(G) {
   setTimeout(() => fire(0), 0);
   return { go };
 }
-return { create, parse, DOORS, onSectionLink, MARK, BASE, stageChallenge, openChallenge };
+return { create, parse, DOORS, onSectionLink, MARK, BASE, stageChallenge, openChallenge, showCard };
 })();
 Object.freeze(DeepLink);

@@ -837,6 +837,7 @@
     "tests/unit/gh-post.test.mjs",
     "// gh-rows: shared GitHub row helpers (closing keywords, batch members, pagination) moved out of the retired dispatch.mjs (#6536). < 0.1 s.",
     "tests/unit/gh-rows.test.mjs",
+    "tests/unit/ghost-challenge-card.test.mjs",
     "tests/unit/ghost-share.test.mjs",
     "tests/unit/ghost.test.mjs",
     "// #1807: a git hook's GIT_DIR / GIT_INDEX_FILE must not reach fixture git (a decoy",

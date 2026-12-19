@@ -174,6 +174,7 @@ const STAMPED_LAZY = [
   "js/ui/companion-return.js",
   "js/ui/desktop-graphics.js",
   "js/ui/dock-toolbar.js",
+  "js/ui/ghost-challenge-card.js",
   "js/ui/hud-arrange.js",
   "js/ui/hud-inputs.js",
   "js/ui/hud-layout-editor.js",
@@ -1222,6 +1223,7 @@ async function precacheAssetLists() {
     "js/career/career-media.js",
     "js/career/career-media-ui.js",
     "js/ui/results-sheet.js",
+    "js/ui/ghost-challenge-card.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
     "js/render/shared/gfx-hi.js",

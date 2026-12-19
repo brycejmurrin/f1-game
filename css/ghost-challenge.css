@@ -1,0 +1,33 @@
+/* BEAT THIS GHOST start card over #select and the results strip with CHALLENGE BACK (#13569;
+   js/ui/ghost-challenge-card.js builds both, so they are styled by id: no new class names). Targets hold 44px. */
+@layer components {
+#ghost-challenge-card {
+  position: absolute; inset: 0; z-index: 5; margin: auto;
+  inline-size: min(560px, calc(100% - 2 * var(--pad))); block-size: fit-content; max-block-size: calc(100% - 2 * var(--pad));
+  overflow: auto; display: grid; gap: var(--gap); padding: var(--pad);
+  background: var(--panel); border: 1px solid color-mix(in oklab, var(--accent) 60%, transparent); border-radius: 12px;
+  box-shadow: var(--lift-2); backdrop-filter: blur(8px);
+}
+#gc-title { margin: 0; font-size: var(--fs-6); letter-spacing: 0.08em; color: var(--accent); }
+#ghost-challenge-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25em 1em; margin: 0; }
+#ghost-challenge-card dl > div { display: contents; }
+#ghost-challenge-card dt { font-size: var(--fs-2); opacity: 0.75; align-self: baseline; }
+#ghost-challenge-card dd { margin: 0; font-size: var(--fs-4); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#ghost-challenge-card dl > div:last-child dd { font-size: var(--fs-6); font-weight: 700; }
+#ghost-challenge-card dl + div { display: flex; gap: var(--gap); justify-content: flex-end; flex-wrap: wrap; }
+#ghost-challenge-card button, #res-challenge-strip button { min-block-size: max(44px, var(--tap)); min-inline-size: 44px; }
+#gc-go { flex: 1 1 60%; }
+#res-challenge-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.35em var(--gap); margin-block-end: var(--gap);
+  padding: var(--pad); border-radius: 10px; background: var(--panel); border-inline-start: 4px solid currentColor;
+  font-variant-numeric: tabular-nums;
+}
+#res-challenge-strip[data-sign="faster"] { color: var(--faster); }
+#res-challenge-strip[data-sign="slower"] { color: var(--slower-ink); }
+#res-challenge-strip strong { flex-basis: 100%; font-size: var(--fs-4); letter-spacing: 0.06em; }
+#res-challenge-strip span { flex: 1 1 auto; color: var(--text); font-size: var(--fs-4); }
+@media (max-height: 430px) {
+  #ghost-challenge-card { gap: 0.4em; padding: calc(var(--pad) * 0.75); }
+  #ghost-challenge-card dl { grid-template-columns: repeat(2, auto 1fr); gap: 0.15em 0.6em; }
+}
+}
