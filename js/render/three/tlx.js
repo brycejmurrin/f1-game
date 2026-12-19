@@ -2607,23 +2607,27 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         TLXUtil.releaseObject(mesh);   // best-effort, the renderer may already be tearing down
       }
 
-      function freeInstancedBatch(batch) {
+      function _unlistInst(im) { const ix = _instRegistry.indexOf(im); if (ix >= 0) _instRegistry.splice(ix, 1); try { _instRemove(im); } catch (_) { /* */ } }
+      // During a warm the batch leaves the scene now but is disposed after it settles (flushDropped passes now), as
+      // dropWrapper queues a mesh: a compile may still hold its geometry (#13902 m2).
+      function freeInstancedBatch(batch, now) {
         if (!batch) return;
+        if (!now && _warmPending && !_ownershipFreeDepth) {
+          for (const m of [batch.imesh, batch._mir && batch._mir.imesh]) if (m) _unlistInst(m);
+          if (!batch.__tlxQueued) { batch.__tlxQueued = true; _batchDropQueue.push(batch); } return;
+        }
+        batch.__tlxQueued = false;
         if (shadowSys && shadowSys.freeInstanced) shadowSys.freeInstanced(batch);   // its keyed shadow caster
         const mv = batch._mir;
         if (mv) {   // the mirror's own mesh (A1): its geometry shares batch.geo's buffers, freed just below
           batch._mir = null;
-          const ix = _instRegistry.indexOf(mv.imesh);
-          if (ix >= 0) _instRegistry.splice(ix, 1);
-          try { _instRemove(mv.imesh); } catch (_) { /* */ }
+          _unlistInst(mv.imesh);
           disposeInstancedObject(mv.imesh);
           TLXUtil.safeDispose(mv.imesh && mv.imesh.geometry);
           mv.imesh = null; mv.cells = null; mv.srcMatrices = mv.srcColors = mv.packMatrices = mv.packColors = null;
         }
         if (batch.imesh) {
-          const ix = _instRegistry.indexOf(batch.imesh);
-          if (ix >= 0) _instRegistry.splice(ix, 1);
-          try { _instRemove(batch.imesh); } catch (_) { /* */ }
+          _unlistInst(batch.imesh);
           disposeInstancedObject(batch.imesh);
           batch.imesh = null;
         }
@@ -4206,6 +4210,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // race→race switch). Queue the drop; flushDropped() finishes it on the
       // first present after the warm settles, when no compile holds the mesh.
       const _dropQueue = [];
+      const _batchDropQueue = [];   // the batches freeInstancedBatch queued during a warm (#13902 m2)
       let _ownershipFreeDepth = 0;
       let _ownershipFreeBatch = null;
       // A FREED GEOMETRY'S RENDER OBJECTS OUTLIVE IT BY ONE SCENE RENDER. three
@@ -4257,7 +4262,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         TLXUtil.safeDispose(ownedGeometry);   // already lost
       }
       function flushDropped(force) {
-        if ((!force && _warmPending) || !_dropQueue.length) return;
+        if ((!force && _warmPending) || !(_dropQueue.length || _batchDropQueue.length)) return;
+        for (const b of _batchDropQueue.splice(0)) freeInstancedBatch(b, true);
         for (const entry of _dropQueue) dropWrapper(entry.mesh, entry.ownedGeometry);
         for (const entry of _dropQueue) entry.mesh.__tlxQueued = false;
         _dropQueue.length = 0;
