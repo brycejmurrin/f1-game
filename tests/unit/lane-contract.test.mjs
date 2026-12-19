@@ -60,9 +60,10 @@ test("A6: every steward §Forms and brief ADOPT/WRITES/SHIP command exists, read
 });
 
 // Retro R10 D2: 35 of 73 tags missed on 2026-12-18; push.mjs and ship-pr.mjs were fixed with this test, the rest by
-// #13640 (retagged to the skill that names the tool, or the tag dropped). No exemption list: name the tool or retag it.
+// #13640 (retagged to the skill that names the tool, or the tag dropped). Never add a row: name the tool or retag it.
+const KNOWN_MISS = new Set([]);
 
-test("D2: every tools/ci `@skill X` tag's script is named in skill X (no known misses)", () => {
+test("D2: every tools/ci `@skill X` tag's script is named in skill X (known misses may only shrink)", () => {
   const skillText = new Map();
   const textOf = (sk) => {
     if (!skillText.has(sk)) {
@@ -82,6 +83,9 @@ test("D2: every tools/ci `@skill X` tag's script is named in skill X (no known m
       if (!t.includes(f)) misses.push(`${f} -> ${m[1]}`);
     }
   }
-  assert.deepEqual(misses, [], "a new @skill tag whose skill never names the script: name it there or retag it");
+  const fresh = misses.filter((x) => !KNOWN_MISS.has(x));
+  const fixed = [...KNOWN_MISS].filter((x) => !misses.includes(x));
+  assert.deepEqual(fresh, [], "a new @skill tag whose skill never names the script: name it there or retag it");
+  assert.deepEqual(fixed, [], "a known miss is fixed: delete it from KNOWN_MISS");
   assert.deepEqual(misses.filter((x) => x === "push.mjs -> steward" || x === "ship-pr.mjs -> steward"), [], "the ship and push scripts are named");
 });

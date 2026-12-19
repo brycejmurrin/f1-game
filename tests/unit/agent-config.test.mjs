@@ -991,8 +991,9 @@ test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBA
 
 // Retro I10 (#13550): `@skill X` in a tools/ci header claims skill X routes to the tool, yet 36 of 76 tagged tools
 // were named nowhere under .claude/skills/X/. A tag says `@skill none`, or the tool's basename appears in X's files.
-// The backlog set is gone (#13640: every gap retagged to the skill that names the tool, or `none`). Never add an
-// exemption: a new tool's tag names a skill that names it.
+// SKILL_TAG_GAPS is empty since #13640 (every gap retagged to the skill that names the tool, or its tag dropped).
+// Never add a row: a new tool's tag names a skill that names it.
+const SKILL_TAG_GAPS = new Set([]);
 
 test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that skill X names", () => {
   const skillText = new Map();
@@ -1018,7 +1019,10 @@ test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that sk
     }
   }
   assert.ok(tagged.length > 50, `the header scan found ${tagged.length} tagged tools: the @skill line form changed?`);
-  assert.deepEqual(gaps, [], `@skill X but .claude/skills/X/ never names the tool: name it there, fix the tag, or tag \`@skill none\``);
+  const fresh = gaps.filter((g) => !SKILL_TAG_GAPS.has(g));
+  assert.deepEqual(fresh, [], `@skill X but .claude/skills/X/ never names the tool: name it there, fix the tag, or tag \`@skill none\``);
+  const stale = [...SKILL_TAG_GAPS].filter((g) => !gaps.includes(g));
+  assert.deepEqual(stale, [], "these SKILL_TAG_GAPS rows now pass: delete them (shrink-only)");
   // #13550 wiring: skill check routes "why is it waiting?" to pr-wait; the sentinel page routes a config-ok FORWARD to unowned-check.
   const unwired = [["pr-wait", "check"], ["unowned-check", "fleet"]].filter(([t, sk]) => !textOf(sk).includes(`tools/ci/${t}.mjs`));
   assert.deepEqual(unwired, [], "a tool the skill must name, by its tools/ci path");
