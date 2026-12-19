@@ -120,7 +120,9 @@ body.lt-open .touchbtn { display: none; }
    black cockpit that is most of what sits behind them, a 0.42 fill just reads
    as a darker flat colour, which is why they looked like the SOLID pair next to
    OT and AERO rather than the transparent one. */
-#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(0, 170, 70, 0.85); background: var(--idle); }
+/* GAS wears DARK ink, as the pale OT/AERO fills do: white on these greens was 2.25:1 lit and ~3.1:1 idle
+   (#13926; pinned >= 4.5:1 over a black backdrop by tests/unit/nontext-contrast.test.mjs). */
+#btn-throttle { left: calc(16px + var(--sal)); bottom: calc(16px + var(--sab)); --idle: rgba(0, 170, 70, 0.85); background: var(--idle); color: var(--hud-ink-dark); }
 #btn-throttle[data-slid="on"], #btn-throttle:active { background: var(--gas-lit); opacity: 1; }
 /* .on is the LATCH (js/input/input.js paintLatch). Same fill as :active and its
    own rule rather than a grouped selector, because :active follows the THUMB and
