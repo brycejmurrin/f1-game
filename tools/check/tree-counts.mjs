@@ -393,8 +393,16 @@ export function zeroRefModulesReport(corpus) {
     })(path.join(ROOT, "tests"));
     corpus = files.map((f) => fs.readFileSync(f, "utf8")).join("\n");
   }
+  // One pass over the corpus for every basename (#13689 item 3: 5.2 s -> 0.6 s). A hit implies
+  // corpus.includes(basename), so the module is named; a miss (an overlapping alternative can hide a hit)
+  // falls back to the exact per-module test below, so the result is identical.
+  const sorted = [...mods].sort();
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const bases = [...new Set(sorted.map((f) => path.basename(f)))].sort((a, b) => b.length - a.length);
+  const seen = new Set(bases.length ? corpus.match(new RegExp(bases.map(esc).join("|"), "g")) || [] : []);
   const out = [];
-  for (const f of [...mods].sort()) {
+  for (const f of sorted) {
+    if (seen.has(path.basename(f))) continue;
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
     const g = (src.match(/^(?:const|var|let)\s+([A-Za-z_$][\w$]*)\s*=/m) || [])[1]
            || (src.match(/window\.([A-Za-z_$][\w$]*)\s*=/) || [])[1] || null;

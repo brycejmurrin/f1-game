@@ -801,3 +801,23 @@ test("#11486 P3: --max-raise=0 / --auto-raise=0 keep 0; a non-number falls back 
   assert.equal(raiseArg("--max-raise=abc"), 40);
   assert.equal(raiseArg("--max-raise="), 40);
 });
+
+test("withMeasureCache: one read per path, a write drops it, fs restored after (#13689)", async () => {
+  const { withMeasureCache } = await import("../../tools/check/ratchets.mjs");
+  const dir = mkTmpDir("ratchet-session-");
+  const f = path.join(dir, "a.txt");
+  fs.writeFileSync(f, "one");
+  const { readFileSync, writeFileSync } = fs;
+  const seen = await withMeasureCache(async () => {
+    const first = fs.readFileSync(f, "utf8");
+    writeFileSync.call(fs, f, "two"); // behind the session's back: the cache still answers
+    const cached = fs.readFileSync(f, "utf8");
+    const buf = fs.readFileSync(f).toString(); // a Buffer read is never cached
+    fs.writeFileSync(f, "three"); // a write through fs drops the cache
+    return [first, cached, buf, fs.readFileSync(f, { encoding: "utf8" })];
+  });
+  assert.deepEqual(seen, ["one", "one", "two", "three"]);
+  assert.equal(fs.readFileSync, readFileSync);
+  assert.equal(fs.writeFileSync, writeFileSync);
+  assert.equal(fs.readFileSync(f, "utf8"), "three");
+});
