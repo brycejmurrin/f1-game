@@ -24,6 +24,11 @@ The one home of every context number a brief, a hand-off or a skill states (D-06
   `docs/notes/CONTEXT-BASELINE-2026-12-17.md`), so `start+100k`. The per-role numbers live in
   `tests/data/fleet-roles.json` `context`; `brief.mjs render` writes a spec's `stopAt` fitted to its role's cap, and
   `brief.mjs lint` advises on a hand-written one past it.
+- **Working room** (retro #13753 R1: 4 of 10 perf workers capped before ship at `soft 200k/200k (start 100k+100k)`):
+  the cap's start is the first turn, and the skills a brief loads after it spend the same budget. `brief.mjs render`
+  prints a `ROOM:` line under STOP AT (the fitted cap less the launch: `firstTurnK` + each loaded SKILL.md at
+  `charsPerToken`, fleet-roles.json `context.launchSkills`) and sizes rows against that room; `brief.mjs fit` prints
+  every role's launch and room.
 - **Worker** (and sync, planner, groomer, retro): `STOP AT: start+100k` and $10 soft cost. A role that needs another
   budget says so in its own brief, inside the cap.
 - **PR sentinel:** rotate at an absolute `STOP AT: 140k` (`SENTINEL_STOP_AT`, R10 C2 #13426: it no longer compacts in

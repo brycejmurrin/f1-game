@@ -74,6 +74,15 @@ export function isOrchestrator(env, root = env?.CLAUDE_PROJECT_DIR || process.cw
   return String(env?.CLAUDE_CODE_CHILD_SESSION || "") !== "1" || /^env_[A-Za-z0-9]{6,}$/.test(String(env?.APEX_ORCH_ENV || ""));
 }
 
+/** A hook payload fired inside a subagent (#13314): a non-blank `agent_id` (the field the guard hooks read), else a
+ *  `transcript_path` under `<session>/subagents/` (Claude Code writes `subagents/agent-<id>.jsonl` there; seen
+ *  2026-12-18, CLI 2.1.352). A subagent inherits APEX_ROLE, so the env alone cannot tell it from its parent. Pure. */
+export function isSubagent(payload) {
+  const aid = payload?.agent_id;
+  if (typeof aid === "string" && aid.trim()) return true;
+  return /[\\/]subagents[\\/]/.test(String(payload?.transcript_path || ""));
+}
+
 /** "orchestrator" | "sentinel" | "worker" from the env (isOrchestrator) and the launch brief. */
 export function roleOf(env, brief) {
   if (isOrchestrator(env)) return "orchestrator";

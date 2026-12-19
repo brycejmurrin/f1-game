@@ -92,34 +92,28 @@ const Ghost = (function () {
     return true;
   }
   function trimStore(store, detachTrace = false) {
-    let json = JSON.stringify(store);
-    if (byteLength(json) <= MAX_STORE_BYTES) return { changed: false };
+    // The result is write()'s options; with no whole-store `json` here, write() serialises once (#13723).
+    // Each entry is stringified once per call, not the whole store per step (#13695).
+    const sizes = new Map(), k = typeof TextEncoder === "function" ? 1 : 2;
+    // byteLength(JSON.stringify(store)): entries, n - 1 commas and the braces (short by one brace when empty).
+    const total = () => Object.keys(store).reduce((size, id) => size + k + (sizes.get(id)
+      ?? sizes.set(id, byteLength(JSON.stringify(id) + ":" + JSON.stringify(store[id]))).get(id)), k);
+    if (total() <= MAX_STORE_BYTES) return { changed: false };
     let changed = false;
     for (const id of Object.keys(store)) {
       if (!valid(store[id])) { delete store[id]; changed = true; }
     }
-    json = JSON.stringify(store);
     const used = (g) => Number.isFinite(g && g._used) ? g._used : 0;
     const oldest = Object.keys(store).sort((a, b) => used(store[a]) - used(store[b]));
-    // Deduct each evicted entry’s serialized size, then verify the final serialized store.
-    let size = byteLength(json);
-    while (oldest.length > 1 && size > MAX_STORE_BYTES) {
-      const id = oldest.shift();
-      // `"id":<value>,` — n object keys imply n−1 separator commas; while n >= 2,
-      // dropping one entry shrinks the JSON by exactly this entry plus one comma.
-      size -= byteLength(JSON.stringify(id) + ":" + JSON.stringify(store[id]) + ",");
-      delete store[id];
+    while (oldest.length > 1 && total() > MAX_STORE_BYTES) {
+      delete store[oldest.shift()];
       changed = true;
     }
-    json = JSON.stringify(store);
     const last = oldest[0];
     // A candidate deletion shares the surviving trace with the live cache until the write commits.
     if (detachTrace && last) store[last] = { ...store[last] };
-    while (last && byteLength(json) > MAX_STORE_BYTES && thinTrace(store[last])) {
-      changed = true;
-      json = JSON.stringify(store);
-    }
-    if (last && byteLength(json) > MAX_STORE_BYTES) {
+    while (last && total() > MAX_STORE_BYTES && thinTrace(store[last])) changed = sizes.delete(last);   // thinned: re-measure
+    if (last && total() > MAX_STORE_BYTES) {
       delete store[last];
       changed = true;
     }
@@ -135,7 +129,7 @@ const Ghost = (function () {
       needsBudgetCheck = false;
       const repaired = trimStore(store);
       if (!repaired.changed) return;
-      const result = GameStore.store.write(STORE_KEY, store);
+      const result = GameStore.store.write(STORE_KEY, store, repaired);
       if (!result.durable) Log.warn("car", "ghost budget repair is session-only");
     };
     // loadTrack selects the plain circuit first; time-trial records.begin()
@@ -192,10 +186,8 @@ const Ghost = (function () {
   if (typeof GameStore.store.subscribe === "function") GameStore.store.subscribe(onStoreChange);
   function saveStore(store) {
     storeCache = store;
-    trimStore(store);
     needsBudgetCheck = false;
-    const result = GameStore.store.write(STORE_KEY, store);
-    return result;
+    return GameStore.store.write(STORE_KEY, store, trimStore(store));
   }
 
   // Canonical JSON is collision-free and stable across object insertion order.
@@ -414,8 +406,7 @@ const Ghost = (function () {
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
     const next = id == null ? {} : { ...storeForWrite() };
     for (const key of Object.keys(next)) if (matches(key)) delete next[key];
-    trimStore(next, true);
-    if (!GameStore.store.write(STORE_KEY, next, { requireDurable: true }).durable) return false;
+    if (!GameStore.store.write(STORE_KEY, next, { ...trimStore(next, true), requireDurable: true }).durable) return false;
     storeCache = next;
     for (const key of pending.keys()) if (matches(key)) pending.delete(key);
     if (id == null || (storageId != null && matches(storageId))) best = null;

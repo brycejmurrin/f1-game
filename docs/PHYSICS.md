@@ -1086,12 +1086,24 @@ racing line would reach the player (§Curvature channels), so the flat cap stays
 alone was only an acceleration ceiling, and the field was still rolling at the
 restart.
 
-**Lapped cars do not unlap behind the Safety Car.** Sporting B5.13.4(c) sends
-"LAPPED CARS MAY NOW OVERTAKE" and lights the Safety Car green so cars the
-leader has lapped can pass the field and rejoin at the back of the queue. The
-game does not run that procedure: a lapped car stays a lap down, lead-lap cars
-are not told to hold the racing line, and there is no such message. The queue
-(`scQueueFrac`) is the whole Safety Car model.
+**Lapped cars unlap behind the Safety Car when race control allows it.**
+Sporting B5.13.4(c) sends "LAPPED CARS MAY NOW OVERTAKE" so cars the leader
+has lapped can pass the field and rejoin at the back of the queue. After the
+Safety Car has been out long enough for the train to form, `RaceControl`
+opens that window: a car a lap down is released from `holdCap`, runs
+`UNLAP_PACE` through `scQueueFrac`, and lead-lap cars look past lapped cars
+so the queue stays closed. Classification stays a lap down; the unlap only
+puts the lapped cars at the back. The procedure is seed-reproducible and
+runs only with CAUTIONS on (`RACE SETTINGS › CAUTIONS`).
+
+**The restart is a skill.** After "SAFETY CAR IN THIS LAP", a leading player
+sets pace inside a band until the control line (`scQueueFrac` raises the
+leader cap to the top of that band). An AI leader draws the punch-it point
+from the race seed, as a fraction of the ~15 s cue at SC pace. Tyres cool at SC pace through the existing
+`js/physics/tyre-model.js` thermal step; weaving adds modest heat for the
+player and the AI, and the engineer calls "TYRES COOLING, WEAVE".
+Networked races follow the host: the CAUTION snapshot carries `endCued` and
+`wxR`, and every peer arms the same restart, unlap and weave flags from it.
 
 **"SAFETY CAR IN THIS LAP" and "VSC ENDING" go out before the flag drops.**
 A VSC or Safety Car that race control is about to withdraw announces that

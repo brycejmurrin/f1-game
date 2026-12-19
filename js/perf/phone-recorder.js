@@ -198,6 +198,8 @@ const PhoneRecorder = (function () {
     let t0 = 0; let lastSampleAt = 0; let framesSince = 0; let totalFrames = 0;
     let lastFrameAt = 0; let deltas = [];
     let lastGateSample = null, lastRate = null;
+    // Halvings the last persist needed; a recording only grows, so start there (#13723).
+    let mirrorShift = 0;
 
     // Per-frame: compare the four raw fields; build the event object only on a change (#12617).
     function observeRate(rate) {
@@ -236,13 +238,16 @@ const PhoneRecorder = (function () {
       return s;
     }
     function persist() {
-      let txt = serialize();
+      const n = rec ? rec.samples.length : 0;
+      let s = rec ? mirrorShift : 0, keep, txt;
       // Over the storage budget: mirror the NEWEST samples. Skipping the write left an older, smaller copy
       // in storage, which adopt() then loaded as the latest after a tab kill. SHARE still carries every sample.
-      for (let keep = rec ? rec.samples.length : 0; txt.length > MAX_SAVE_CHARS && keep > 0;) {
-        keep >>= 1;
-        txt = JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep }));
+      for (;; s++) {
+        keep = n >> s;
+        txt = s ? JSON.stringify(Object.assign({}, rec, { samples: keep ? rec.samples.slice(-keep) : [], truncated: true, mirroredSamples: keep })) : serialize();
+        if (txt.length <= MAX_SAVE_CHARS || !keep) break;
       }
+      mirrorShift = s;
       if (txt.length <= MAX_SAVE_CHARS) env.save(txt);
     }
     function start(opts) {
@@ -251,7 +256,7 @@ const PhoneRecorder = (function () {
       quick = !!(opts && opts.quick);
       if (env.spans) env.spans(true);
       on = true; t0 = env.now(); lastSampleAt = t0; framesSince = 0; totalFrames = 0; lastFrameAt = 0; deltas = [];
-      lastGateSample = null; lastRate = null;
+      lastGateSample = null; lastRate = null; mirrorShift = 0;
       rec = { schema: SCHEMA, startedAt: new Date(env.wall()).toISOString(), endedAt: null,
         facts: env.facts(), cadence: null, samples: [], events: [], truncated: false,
         metrics: { frames: "deprecated alias of rafCallbacks", cadence: "raf-callback", fpsEMA: "deprecated inverse of workIntervalMsEMA; not presented FPS", renderGate: "gate approvals, not successful GPU or display presents" },
@@ -296,7 +301,7 @@ const PhoneRecorder = (function () {
     function adopt(txt) {   // a previous recording read back from storage
       const o = safe(() => JSON.parse(txt), null);
       if (!o || o.schema !== SCHEMA || !Array.isArray(o.samples) || !Array.isArray(o.events) || on) return false;
-      rec = o; return true;
+      rec = o; mirrorShift = 0; return true;
     }
     // A finished sub-run (GPU TEST, gpu-test-run.js) files its result on the record; SHARE carries it.
     function attach(key, val) { if (!rec) return false; rec[key] = val; persist(); return true; }

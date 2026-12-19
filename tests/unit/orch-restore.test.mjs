@@ -378,3 +378,24 @@ test("orch-restore main --host codex: the bus reader is the Board's Codex block;
   assert.deepEqual(n, ["NEEDS #1 pick A or B https://github.com/brycejmurrin/f1-game/issues/1 — comment `decision: A`",
     `= orch-restore needs: 1 item(s) (${url(9)})`]);
 });
+
+// #13328: Bryce's /needs — the joined, deduped, oldest-first asks list.
+import { asksList, askLine, blockAsks } from "../../tools/ci/orch-restore.mjs";
+test("blockAsks splits on top-level , and ; and reads none as empty", () => {
+  const c = (asks) => [{ user: { login: "brycejmurrin" }, body: "```orchestrator\nsession: session_01X\naccount: brycejmurrin\nasks: " + asks + "\nat: 2026-12-17T10:00:00Z\n```" }];
+  assert.deepEqual(blockAsks(c("#1 config-ok (PROTECTED, Bryce); #2 decision, env secrets")).map((x) => [x.n, x.what]),
+    [[1, "#1 config-ok (PROTECTED, Bryce)"], [2, "#2 decision"], [null, "env secrets"]]);
+  assert.deepEqual(blockAsks(c("none")), []);
+});
+test("asksList: dedupes by number, oldest first, exact act per kind", () => {
+  const rows = asksList({
+    needsRows: [{ what: "pick", link: "https://github.com/brycejmurrin/f1-game/issues/5", decision: "decision: A" }], needsAt: "2026-12-17T10:00:00Z",
+    block: [{ what: "#5 decision", n: 5, link: "x", at: "2026-12-17T09:00:00Z" }, { what: "#9 config-ok", n: 9, link: "https://github.com/brycejmurrin/f1-game/issues/9", at: "2026-12-17T08:00:00Z" }],
+    taps: "TAP #7 config-ok + ratchet-raise — Foo (refused 2 h)\n= taps: 1 due",
+    carry: "#8 carry protected abcd1234\n#3 carry routine 11112222",
+  });
+  assert.deepEqual(rows.map((r) => [r.kind, r.n]), [["ask", 9], ["decision", 5], ["tap", 7], ["protected", 8]]);
+  assert.equal(rows[2].act, "add labels config-ok, ratchet-raise");
+  assert.match(askLine(rows[1]), /^ASK decision https:\/\/github.com\/brycejmurrin\/f1-game\/issues\/5 — pick → decision: A$/);
+  assert.deepEqual(asksList({}), []);
+});

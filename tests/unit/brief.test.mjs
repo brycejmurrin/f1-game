@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
-  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice } from "../../tools/ci/brief.mjs";
+  REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
 import { SYNC_VERDICTS } from "../../tools/ci/needs-sync.mjs";
 import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, routableBlocks, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, anchorRows, FRESH_ROOT_AT, FLEET_PAGES, nextDepth, anchorIds, parseAnchor, fleetRef, fleetLoadLine, blockAccount, blockScope, scopeBlocks, blockLint, routinesArmed, ROUTINE_TRIGGERS } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
@@ -2226,4 +2226,23 @@ test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it
   const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
   assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
   assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
+});
+
+// #13288 R10 (issue #13611): `dup` reports a session on the address that never ran a turn; it stays information.
+test("dup: a zero-turn session on the address prints ZERO-TURN beside the verdict", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const sessions = [
+    { id: "session_zero1", title: "ISSUE 6400 for orchestrator", tags: [], status_bucket: "completed", created_at: "2026-12-17T11:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+    { id: "session_ran01", title: "ISSUE 6400", tags: [], status_bucket: "completed", created_at: "2026-12-17T10:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+    { id: "session_zero2", title: "ISSUE 64001", tags: [], status_bucket: "completed", created_at: "2026-12-17T11:00:00Z", updated_at: "2026-12-17T11:00:00Z" },
+  ];
+  assert.deepEqual(zeroTurnLines({ kind: "ISSUE", number: 6400, sessions, now }),
+    ["ZERO-TURN session_zero1 (completed; updated_at 0 s after created_at) on ISSUE 6400: a launch that never ran a turn → relaunch (it did no work) or drop the address"]);
+  const fresh = new Date(Date.now() - 30 * 60e3).toISOString();
+  const file = path.resolve("artifacts/tmp/brief-zero-turn-sessions.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([{ id: "session_zero3", title: "TASK plan-ui", tags: [], status_bucket: "completed", created_at: fresh, updated_at: fresh }]));
+  const out = [];
+  assert.equal(main(["dup", "--task", "plan-ui", "--sessions", file], { log: (l) => out.push(l), listOpen: () => ({ json: [] }), readHold: () => null }), 0);
+  assert.ok(out.some((l) => l.startsWith("ZERO-TURN session_zero3 ")), out.join("\n"));
 });
