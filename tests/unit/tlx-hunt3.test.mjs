@@ -1541,6 +1541,7 @@ test("#7438 row 5: a throw from post.setMirror leaves no MRT bound and the lit/f
     _mirPx: () => [1, 1], presentW: 8, presentH: 8, W: 8, H: 8, THREE: { UnsignedByteType: 1009 }, _mirFlip: true,
     _gpuLastOperation: "", opts: {}, _renderTimed() {}, scene: {}, camera: {}, _captureSource: "",
     _postHealth: { state: "healthy", attempts: 0 }, _postStrikes: 0, _softBlit: false, _queueSoftBlit() {},
+    postClean() {},   // the strike reset after a clean present (gap-tlx F4; render-final-contracts runs the real one)
   };
   // Sloppy-mode `with` so the block's free names (and its assignments) resolve to env, as in present()'s closure.
   const run = new Function("env", `with (env) { ${block} }`);

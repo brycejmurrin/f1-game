@@ -164,18 +164,28 @@
             stage._mat = 0;
           }, { required: true });
         }
-        const a = anchor(K(0.990), 1, 13);
+        // Race control on the paddock side of the pit lane, at the entry end of
+        // the garage row. At 0.990 / 13 m it stood inside the engine's pit
+        // complex and was superseded: 0.988 keeps it ~11 m clear of the garage
+        // row (keep-out 30.1 m) and 22 m puts its lane-facing glass (7.35 m in
+        // from the anchor) behind the lane's 14.3 m keep-out.
+        const a = anchor(K(0.988), 1, 22);
         const b = [a.r, a.u, a.t];
         modelGroup("istanbul-race-control", {
           center: vadd(a.c, a.u, 17), size: [10, 40, 12], basis: b,
         }, (stage) => {
           stage._mat = MAT.STONE;
-          addBox(stage, vadd(a.c, a.u, 12), [6.0, 24, 8.5], STONE, b);
-          addBox(stage, vadd(vadd(a.c, a.r, 3.4), a.u, 12), [1.2, 24, 9.5], STONE_D, b);
+          // The shaft runs up to the roof slab's underside (28.0 - 0.4 = 27.6). At
+          // 24 it stopped 3.6 m short: the slab, the three louvres in front of the
+          // top storey and the flagpoles hung over the cab with nothing carrying
+          // them (ground-audit). The louvres (inner edge 2.0 m in) now bite 1 m
+          // into the shaft's lane face, so each is held by it.
+          addBox(stage, vadd(a.c, a.u, 13.8), [6.0, 27.6, 8.5], STONE, b);
+          addBox(stage, vadd(vadd(a.c, a.r, 3.4), a.u, 13.8), [1.2, 27.6, 9.5], STONE_D, b);
           stage._mat = MAT.GLASS;
           addBox(stage, vadd(vadd(a.c, a.r, -2.6), a.u, 22.5), [5.8, 4.4, 10.0],
             [0.16, 0.20, 0.24], b);
-          addBox(stage, vadd(vadd(a.c, a.r, -2.8), a.u, 22.5), [5.4, 3.4, 9.0],
+          addBox(stage, vadd(vadd(a.c, a.r, -2.7), a.u, 22.5), [5.4, 3.4, 9.0],
             [0.90, 0.84, 0.58], b);
           stage._mat = MAT.STONE;
           for (let l = 0; l < 3; l++)

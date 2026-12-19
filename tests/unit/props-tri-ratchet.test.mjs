@@ -112,6 +112,11 @@ const require = createRequire(import.meta.url);
 // 288081 — its striped street wall is grey concrete with a sponsor band (a second box per panel, one
 // model per stripe colour, fused into the props buffer as well); singapore 310251 / vegas 337204
 // re-measured exact on the merge (wrapped, no band); measured, not widened.
+// 2026-12-18 (landmark audit): registered hero landmarks that the engine had always dropped now ship, so their
+// triangles count for the first time. shanghai 246868 -> 249303 (+0.99 %): `shanghai-circles-stand` moved clear of
+// the pit complex. jacarepagua 177137 -> 178145 (+0.57 %): the pit grandstand, timing box, lagoon shore and shore
+// reeds ship, the grandstand gains columns, rafters and cross walls so it stands on the ground, and the palm rank
+// no longer loses palms to the pit straight. Fourteen other circuits ship a landmark anew and stay in band.
 const BASELINE = JSON.parse(readFileSync(path.join(ROOT, "tools", "track", "props-tris-baseline.json"), "utf8"));
 const GROW = 1.005, STALE = 0.99;
 

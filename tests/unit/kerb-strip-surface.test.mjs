@@ -126,6 +126,18 @@ for (const id of ["silverstone", "miami", "monza", "mexico", "montreal", "interl
   });
 }
 
+// Silverstone's corner kerb strips sit ON their corners: each drawn bankedKerbStrip, and its def.kerbStrips
+// mirror (what physics reads), spans a curated def.turns apex. The "Copse" pair shipped 150-330 m past Copse.
+test("silverstone: every bankedKerbStrip and its kerbStrips mirror span a def.turns apex", () => {
+  const { def, calls, track, ctx } = buildCapturing("silverstone");
+  const n = track.n, apexes = def.turns.map((f) => Math.floor(f * n));
+  const key = (z) => z.slice(0, 3).join(",");
+  assert.deepEqual(calls.map(key).sort(), Array.from(def.kerbStrips, key).sort(), "def.kerbStrips mirrors the scenery calls");
+  const off = calls.filter((c) => !apexes.some((a) => stripNodes(ctx, def, n, c).nodes.includes(a)))
+    .map((c) => `[${c}] engine ${stripNodes(ctx, def, n, c).nodes[0] / n}`);
+  assert.deepEqual(off, [], "strips that cover no corner apex");
+});
+
 test("a kerbStrips entry's own lateral band replaces the default hw+0.8..1.9 (#7703)", () => {
   const id = "zandvoort", base = engine().LIST.find((d) => d.id === id);
   const wide = buildCapturing(id, { kerbStrips: base.kerbStrips.map((z) => [z[0], z[1], z[2], 3, 5]) });

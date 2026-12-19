@@ -1871,7 +1871,7 @@ const TrackDesigner = (function () {
     const turns = group("TURNS"); ui.turnsGroup = turns;
     ui.turns = el("ul", "td-issues"); ui.turns.setAttribute("aria-label", "Corners, in driving order");
     turns.appendChild(ui.turns);
-    pane.appendChild(DesignerFollowup.learningPanel({ el, btn }).root);
+    pane.appendChild(DesignerFollowup.learningPanel({ el, btn, ensure: (def) => (def._metaOnly && G && G.ensureCircuit ? G.ensureCircuit(Tracks.LIST.indexOf(def)) : null) }).root);
     pane.insertBefore(turns, before);
   }
   const fmtTurn = (c) => "T" + c.n + " · " + (c.dir < 0 ? "RIGHT " : "LEFT ") + Math.round(Math.abs(c.angDeg)) + "° · R " + Math.round(c.R) + " m · " + Math.round(c.vApex * 3.6) + " km/h · " + Math.round(c.lenM) + " m" + turnTags(c);
@@ -1986,6 +1986,7 @@ const TrackDesigner = (function () {
     if (open) renderStartFrom();                        // cheap: the outlines are memoised
     return open;
   }
+  const cornerCount = (def) => (def._metaOnly ? "…" : ((def.turns && def.turns.length) || 0)) + " corners";   // a stub has no turns yet
   /** One card per shipped circuit; the outlines draw ONE per frame from a
    *  memoised line-less build (DesignerCanvas.thumb — never TrackMaps' baked line). */
   function renderStartFrom() {
@@ -1995,16 +1996,25 @@ const TrackDesigner = (function () {
       if (def.custom) continue;
       const card = el("div", "td-card");
       const c = el("canvas"); c.width = 160; c.height = 110; c.setAttribute("aria-hidden", "true");
-      const meta = el("div", "td-card-meta", (+def.lengthKm || 0).toFixed(2) + " km · " + ((def.turns && def.turns.length) || 0) + " corners");
+      const meta = el("div", "td-card-meta", (+def.lengthKm || 0).toFixed(2) + " km · " + cornerCount(def));
       const go = btn(def.name, "sel-chip", () => startFrom(def.id));
       go.setAttribute("aria-label", "Start from " + def.name);
       card.append(c, meta, go);
       ui.from.appendChild(card);
-      queue.push([c, def]);
+      queue.push([c, def, meta]);
     }
     const next = () => {
       if (job !== fromJob || !queue.length || ui.from.hidden) return;   // closed: the next open starts over
-      const [c, def] = queue.shift();
+      const [c, def, meta] = queue[0];
+      // A picker stub has no path or turns: hydrate it first (the game boots meta-only).
+      if (def._metaOnly && G && G.ensureCircuit && !thumbTr.has(def.id)) {
+        return void Promise.resolve().then(() => G.ensureCircuit(Tracks.LIST.indexOf(def))).catch(() => {}).then(() => {
+          if (def._metaOnly) queue.shift();             // still a stub (load failed): leave this card blank
+          else meta.textContent = meta.textContent.replace(/\S+ corners$/, cornerCount(def));
+          next();
+        });
+      }
+      queue.shift();
       try {
         let tr = thumbTr.get(def.id);
         if (!tr) { tr = thumbOutline(Tracks.buildCenterline(def, { line: false })); thumbTr.set(def.id, tr); }

@@ -1514,7 +1514,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       return post;
       }
       post = buildPost();
-      let _postStrikes = 0, _postRebuild = false, _postRetryAt = 0;
+      let _postStrikes = 0, _postRebuild = false, _postRetryAt = 0, _postCleanN = 0;
+      // 600 clean post frames in a row (~10 s) clear the strikes: the 3-rebuild cap counts a run of deaths, not a session's (gap-tlx F4).
+      const postClean = () => { if (_postStrikes && ++_postCleanN >= 600) _postStrikes = 0; };
       let _postHealth = { state: post ? "recovering" : "degraded", attempts: 0, maxAttempts: 3, reason: post ? "Waiting for first completed post frame" : "Post-processing unavailable" };
       function postFailure(reason) {
         _postHealth = { state: _postRebuild ? "recovering" : "degraded", attempts: _postStrikes, maxAttempts: 3,
@@ -6326,6 +6328,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
                 if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
                 if (_hadMrt) renderer.setMRT(_prevMrt || null);
               }
+              postClean();   // reached only when present() did not throw
               if (_softBlit && post.presentedTarget) _queueSoftBlit(post.presentedTarget());
             } else {
               paintCanvas(this);
@@ -6344,7 +6347,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             if (opts && opts.visorFolded) opts.visorFolded = false;
             const deadPost = post;
             post = null;
-            _cancelSoftBlits();
+            _cancelSoftBlits(); _postCleanN = 0;
             _postRebuild = ++_postStrikes <= 3;
             postFailure("Post-processing presentation failed");
             _postRetryAt = (typeof performance !== "undefined" ? performance.now() : Date.now()) + 2000;   // begin() retries; a resize is not required
