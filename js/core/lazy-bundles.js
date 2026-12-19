@@ -146,6 +146,8 @@ const BUNDLES = {
   // game.js creates SetupUI on first need; ensureGarageData (idle, garage door, SETTINGS, RACE!) and the agent
   // surface warm it, and openGarage awaits it on a cold first tap.
   garageSetup: bundle("LAZY_GARAGE_SETUP", "game", "the garage setup sheet", {
+    "js/garage/setup-trials.js": () => !!SetupTrials,
+    "js/garage/setup-experiments.js": () => !!SetupExperiments,
     "js/garage/livery-design-editor.js": () => !!GarageLiveryDesignEditor,   // bare refs: fileReady reads an unbound one as false
     "js/garage/setup-sheet.js": () => !!SetupUI,
   }),

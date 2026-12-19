@@ -6,7 +6,8 @@
     }
   },
   "tree": {
-    "eagerCodeBytes": -93588,
-    "eagerScripts": -2
+    "assertPinsAll": -1,
+    "eagerCodeBytes": -115609,
+    "eagerScripts": -4
   }
 }

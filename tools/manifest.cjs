@@ -310,11 +310,9 @@ const FULL = [
   "js/camera/flyby-clear.js",   // FlybyClear: solid props, roof lift, ground floor (before flyby-seq)
   "js/camera/flyby-panel.js",
   "js/garage/setup-tune.js",
-  "js/garage/setup-trials.js", // bounded unscored setup comparison receipts (call-time consumers)
   "js/race/setup-trial-session.js", // fresh solo trial sessions through normal race entry
   "js/garage/setup-presets.js",
-  "js/garage/setup-experiments.js", // reversible tune experiments and aero bench
-  // js/garage/livery-design-editor.js and js/garage/setup-sheet.js: LAZY_GARAGE_SETUP (#13680)
+  // setup-trials.js, setup-experiments.js, livery-design-editor.js and setup-sheet.js: LAZY_GARAGE_SETUP (#13680)
   "js/career/career-ui-boot.js", // CareerUI stub; #career body is LAZY_CAREER_UI
   "js/career/season-ui.js",
   "js/ui/flags.js",
@@ -902,7 +900,6 @@ const HARD_EDGES = [
   ["js/core/hash32.js", "js/race/storm.js"],    // Storm.h01 finalises with Hash32.mix
   ["js/core/hash32.js", "js/race/wind.js"],     // Wind.h01 finalises with Hash32.mix
   ["js/race/rain-cells.js", "js/race/forecast.js"], // Forecast.h01 is RainCells.h01 (the former WxHash.fnv01)
-  ["js/race/session-phys.js", "js/garage/setup-trials.js"], // SetupTrials binds the setup snapshot comparison at eval
   ["js/race/session-phys.js", "js/race/setup-trial-session.js"], // the trial binds the physics keys and snapshot comparison at eval
   ["js/race/real-race-boot.js", "js/game.js"],      // game.js calls RealRace.create(G) at eval time (the stub)
   ["js/race/session-entry.js", "js/game.js"], // game.js creates the shared start/quali entry coordinator
@@ -1573,14 +1570,19 @@ const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-b
 // GARAGE SETUP sheet (#13680, ~95 KB): SetupUI (#carsetup) and the livery design editor. game.js creates
 // SetupUI on first need behind forwarding stubs; LazyBundles.ensureGarageSetup loads it with the garage
 // tables (idle, garage door, SETTINGS, RACE!) and the agent surface, and openGarage awaits it when cold.
-// Their FULL eval-time deps (livery-design.js, setup-experiments.js) are evaluated before any lazy file, so the
-// three HARD_EDGES pairs that named these files are dropped; the editor -> sheet order is the _EDGES pair below.
-// setup-trials.js stays FULL: driving-coach.js and setup-experiments.js read SetupTrials during a run.
+// Their FULL eval-time deps (livery-design.js, session-phys.js) are evaluated before any lazy file, so the
+// HARD_EDGES pairs that named these files are dropped; the in-bundle order is the _EDGES pairs below.
+// setup-trials.js and setup-experiments.js ride along (p0-census: definition-only at the title once SetupUI is
+// lazy): SetupExperiments' only reader is the sheet, and every SetupTrials read outside the bundle is typeof-
+// guarded (driving-coach.js) or needs a trial the sheet started (game.js setupTrialSession).
 const LAZY_GARAGE_SETUP = [
+  "js/garage/setup-trials.js",         // SetupTrials: binds the session-phys snapshot comparison at eval
+  "js/garage/setup-experiments.js",    // SetupExperiments: the sheet creates the tune experiment controller
   "js/garage/livery-design-editor.js", // GarageLiveryDesignEditor: reads LiveryDesign at eval
   "js/garage/setup-sheet.js",          // SetupUI: the sheet reads the editor's attrIf/propIf at create
 ];
-const LAZY_GARAGE_SETUP_EDGES = [["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"]];
+const LAZY_GARAGE_SETUP_EDGES = [["js/garage/setup-trials.js", "js/garage/setup-experiments.js"],
+  ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], ["js/garage/livery-design-editor.js", "js/garage/setup-sheet.js"]];
 
 // RESULTS / TT / STANDINGS / CHAMPION DOM builders + the share-card stack (~92 KB). endRace and the
 // pause STANDINGS door call GameResults on game.js; startRace awaits
@@ -2374,10 +2376,8 @@ const FULL_TIERS = {
     "js/camera/flyby-clear.js": "race",
     "js/camera/flyby-panel.js": "race",
     "js/garage/setup-tune.js": "garage",
-    "js/garage/setup-trials.js": "garage",
     "js/race/setup-trial-session.js": "race",
     "js/garage/setup-presets.js": "garage",
-    "js/garage/setup-experiments.js": "garage",
     "js/career/career-ui-boot.js": "career",
     "js/career/season-ui.js": "menu",
     "js/ui/flags.js": "menu",

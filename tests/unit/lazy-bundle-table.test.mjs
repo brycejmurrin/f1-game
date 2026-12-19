@@ -141,12 +141,12 @@ test("ensureGarageSetup: the roster files in edge order, true once SetupUI is re
   const roster = { LAZY_GARAGE_SETUP: manifest.LAZY_GARAGE_SETUP, LAZY_GARAGE_SETUP_EDGES: manifest.LAZY_GARAGE_SETUP_EDGES };
   const full = new Set(manifest.FULL);
   assert.deepEqual(manifest.LAZY_GARAGE_SETUP.filter((f) => full.has(f)), [], "both files left FULL");
-  assert.equal(full.has("js/garage/setup-trials.js"), true, "driving-coach and setup-experiments read SetupTrials");
+  assert.equal(full.has("js/race/driving-coach.js"), false, "the coach's SetupTrials reads stay typeof-guarded (lazy both sides)");
   const seen = [];
   const w = world({ roster, load: async (c, files, _e, o) => {
     seen.push([...files]);
     if (seen.length === 1) return false;
-    c.GarageLiveryDesignEditor = {}; c.SetupUI = { create() { return {}; } };
+    c.SetupTrials = c.SetupExperiments = c.GarageLiveryDesignEditor = {}; c.SetupUI = { create() { return {}; } };
     for (const f of files) o.loaded.add(f);
     return true;
   } });
@@ -169,7 +169,7 @@ test("awaitGarageSetup: taps while cold dedupe to one open; a miss notifies, the
   const w = world({ roster, load: (c, files, _e, o) => {
     loads++;
     if (loads === 1) return Promise.resolve(false);
-    return new Promise((r) => { release = () => { c.GarageLiveryDesignEditor = {}; c.SetupUI = {}; for (const f of files) o.loaded.add(f); r(true); }; });
+    return new Promise((r) => { release = () => { c.SetupTrials = c.SetupExperiments = c.GarageLiveryDesignEditor = {}; c.SetupUI = {}; for (const f of files) o.loaded.add(f); r(true); }; });
   } });
   const opened = [], fails = [];
   const tap = (from) => w.lb.awaitGarageSetup(from, (f) => opened.push(f), () => fails.push(from));
