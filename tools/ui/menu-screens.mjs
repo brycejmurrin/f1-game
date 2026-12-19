@@ -710,6 +710,7 @@ export const OVERLAY_IDS = [
   "freecam", "garrival", "ceremony-cooldown", "ceremony-parc", "ceremony-podium",
   "tl-editor", "hud-arrange-bar", "dock-edit-bar", "screen-arranger",
   "thumb-trainer",
+  "trophy-cabinet",
 ];
 
 export function listScreenIds() {
