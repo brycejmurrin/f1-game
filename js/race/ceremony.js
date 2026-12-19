@@ -94,10 +94,16 @@ var RaceCeremony = (function () {
     const parc = typeof ParcFerme !== "undefined" ? ParcFerme.create(G) : null;
     const resultsCamera = () => deps?.resultsCam?.();
     const podium = typeof RacePodium !== "undefined" ? RacePodium.create(G, {
-      resultsCam: { startOrbit: () => {
-        const camera = resultsCamera();
-        return !!(camera && (camera.live() || camera.onFlag()) && camera.startOrbit());
-      } },
+      resultsCam: {
+        startPodium: () => {
+          const camera = resultsCamera();
+          return !!(camera && camera.startPodium && camera.startPodium());
+        },
+        startOrbit: () => {
+          const camera = resultsCamera();
+          return !!(camera && (camera.live() || camera.onFlag()) && camera.startOrbit());
+        },
+      },
     }) : null;
     let phase = "idle";
     let age = 0;
@@ -128,7 +134,7 @@ var RaceCeremony = (function () {
       if (G.els && G.els.results) Screens.go("results");
     }
     const cameraPhase = () => phase === "cooldown" || phase === "parcFerme" ? phase : null;
-    const needsWorldFrame = () => phase === "cooldown" || (phase === "parcFerme" && (!parkPainted || (parc && !parc.staticView())));
+    const needsWorldFrame = () => phase === "cooldown" || phase === "podium" || (phase === "parcFerme" && (!parkPainted || (parc && !parc.staticView())));
     const worldPresented = () => { parkPainted = true; };
     const playerDrives = () => phase === "cooldown" && cool?.driveAllowed();
     function stepResultsField(cars, dt, updateCar) {
