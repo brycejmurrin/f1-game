@@ -428,6 +428,9 @@ for (const defect of ["start", "end", "middle"]) {
 
 test("export tries the next driver after a partial trace, independent of coordinate scale", async () => {
   const out = await runExport(openF1Fetch((url) => {
+    // #13720: /laps is one session-wide body filtered by driver_number, so the next driver needs its own rows.
+    if (url.includes("/laps")) return { body: openF1Fixture("https://api.openf1.org/v1/drivers").flatMap((d) =>
+      openF1Fixture(url).map((lap) => ({ ...lap, driver_number: d.driver_number }))) };
     if (!url.includes("/location")) return;
     const rows = openF1Fixture(url);
     return { body: new URL(url).searchParams.get("driver_number") === "1" ? rows.slice(38) :
