@@ -621,7 +621,7 @@ test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts t
   const dirty = (paths) => cp.execFileSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" }).trim();
   const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"]   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
     : metric === "gWrites" ? ["js/", "tools/check/g-owners.json"]   // gWrites: js/ writes and the owner map (#9281 m2)
-    : metric === "sourceSliceTests" || metric === "implicitAsserts" ? ["tests/"]   // the per-file test counters read tests/ (friction r2 row 1)
+    : ["sourceSliceTests", "implicitAsserts", "pureScanFiles", "jsSourcePins"].includes(metric) ? ["tests/", "tools/"]   // per-file test counters (friction r2 row 1); pureScanFiles follows imports into tools/ (#13547)   // the per-file test counters read tests/ (friction r2 row 1)
     : metric === "shellNodes" ? ["index.html"] : ["css/"]);   // shellNodes counts index.html alone (a staged shell node made pre-commit red, #13203)
   let compared = 0;
   for (const [metric, fn] of Object.entries(AT_REF)) {
@@ -647,7 +647,7 @@ test("historyEntry: the CEILING-HISTORY.md entry --update --fragment prints and 
 });
 
 // #6944: the three U0 counters are registered tree ratchets (measure() throws on an unknown tree key).
-for (const m of ["sourceSliceTests", "typeofGuards", "gWrites"]) {
+for (const m of ["sourceSliceTests", "typeofGuards", "gWrites", "pureScanFiles", "jsSourcePins"]) {
   test(`#6944: ${m} is a measurable tree ratchet`, async () => {
     const { measure } = await import("../../tools/check/ratchets.mjs");
     const rows = await measure({ files: {}, tree: { [m]: { ceiling: 0, slack: 0 } } });
