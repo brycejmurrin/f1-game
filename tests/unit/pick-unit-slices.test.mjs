@@ -326,6 +326,18 @@ test("15-F1: every other source an ADAPTED spec reads schedules the page slice (
   assert.ok(slices("js/track/core/mesh.js").has("page-a") && slices("js/track/core/mesh.js").has("page-b"));
 });
 
+test("a track-engine diff runs every vm-b twin, car-fields-lifetimes-vm's shard included (train #13799, 2026-12-18)", () => {
+  // Premise: js/track/ routed to guards + vm-a only, so a surface.js/mesh.js PR never ran the vm-b3 car-fields twin
+  // and the train caught its red instead.
+  const owners = testFileOwners();
+  const carFields = [...(owners.get("tests/unit/car-fields-lifetimes-vm.test.mjs") || [])];
+  assert.ok(carFields.length, "car-fields-lifetimes-vm has a slice");
+  for (const f of ["js/track/core/surface.js", "js/track/core/mesh.js", "js/track/tracks.js"]) {
+    const s = new Set(pick([f], { dropped: [] }).slices.keys());
+    for (const sl of ["vm-b1", "vm-b2", "vm-b3", ...carFields]) assert.ok(s.has(sl), `${f} must schedule ${sl}: ${[...s].join(",")}`);
+  }
+});
+
 test("--needed-only (a pull request) lists only the needed rows; a deploy push keeps every slice name", () => {
   const scenery = pick(["js/circuits/scenery/dijon.js"]);   // #5241: a circuit no ADAPTED spec builds
   const draft = ciOutputs(scenery, { neededOnly: true });
