@@ -1,7 +1,7 @@
 // sync-step.mjs (#9552 m2): the sync worker's adopt / hand-back bookkeeping on a fixture PR body and comment list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main, adoptPlan, leaseLine, OPEN_PULLS, aboardTrain, aboardLine, readAboard, ABOARD_EXIT } from "../../tools/ci/sync-step.mjs";
+import { main, adoptPlan, leaseLine, OPEN_PULLS, aboardTrain, aboardLine, readAboard, ABOARD_EXIT, STOPPED_EXIT } from "../../tools/ci/sync-step.mjs";
 import { trainCheck, ABOARD_EXIT as SYNC_PR_ABOARD, KNOWN_FLAGS } from "../../tools/ci/sync-pr.mjs";
 import { applyOp } from "../../tools/ci/gh-body.mjs";
 import { handoffLease } from "../../tools/ci/lib/lease.mjs";
@@ -67,6 +67,57 @@ test("handback: restores owner: landing and prints the UNOWNED line; usage and o
   assert.equal(run(["--pr", "x", "--adopt", "--owner", ME]), 2);
   assert.equal(run(["--pr", "9336", "--adopt"]), 2, "no owner off a cloud session");
   assert.equal(run(["--help"]), 0);
+  assert.equal(st.out.at(-1).slice(0, 6), "usage:");
+});
+
+// Retro I3 (#13548): --all runs adopt → sync-pr --push → head check → hand-back in order on a mocked client and
+// stops at the first step that fails, the lease held.
+const NEW_HEAD = "1234567aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+function allRun({ verdict = "conflict", syncRc = 0, pushed = true, comments = [], pulls = null } = {}) {
+  const st = { body: BODY, steps: [], out: [], heads: 0 };
+  const request = (p, o = {}) => {
+    if (p === OPEN_PULLS) return { json: pulls || [{ number: 9336, state: "open", head: { ref: "claude/x" }, body: "" }] };
+    if (p === "pulls/9336") { st.heads++; return { json: { head: { sha: st.heads > 1 && pushed ? NEW_HEAD : HEAD, ref: "claude/x" }, body: st.body } }; }
+    if (p.startsWith("issues/9336/comments") && o.method === "POST") { st.steps.push("adopt"); return { json: {} }; }
+    if (p.startsWith("issues/9336/comments")) return { json: /page=1\b/.test(p) ? comments : [] };
+    return { error: `unexpected ${p}` };
+  };
+  const setOwner = (_n, line) => { st.steps.push(/owner: landing/.test(line) ? "handback" : "lease"); st.body = applyOp(st.body, "set", line).body; return 0; };
+  const sync = (branch) => { st.steps.push(`sync ${branch}`); return syncRc; };
+  const code = main(["--pr", "9336", "--all", "--owner", ME], { request, setOwner, sync, log: (l) => st.out.push(l), env: {}, now: () => NOW,
+    check: () => { st.steps.push("check"); return { head: HEAD, branch: "claude/x", verdict }; } });
+  return { code, ...st };
+}
+
+test("--all: adopt, sync, head check and hand-back run in that order; UNOWNED names the pushed head", () => {
+  const r = allRun();
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(r.steps, ["adopt", "lease", "check", "sync claude/x", "handback"]);
+  assert.equal(r.heads, 2, "the head is re-read once after the sync");
+  assert.equal(r.out.at(-1), "UNOWNED #9336 1234567");
+  assert.deepEqual(handoffLease(r.body), { owner: `landing ${ME}`, until: "2026-12-09T03:00:00Z" });
+});
+
+test("--all stops at the first failure: adopt refusals, a failed sync-pr, an unmoved head", () => {
+  const stops = [
+    ["no sync due", allRun({ verdict: "no" }), 1, ["adopt", "lease", "check", "handback"], "UNOWNED #9336 abcdef1"],
+    ["newer adoption", allRun({ comments: [adopt(ME, "2026-12-08T21:00:00Z"), adopt("cloud:session_Other0002", "2026-12-08T22:00:00Z")] }), 4, [], "HANDBACK #9336 adopted"],
+    ["aboard", allRun({ pulls: [{ number: 9336, state: "open", head: { ref: "claude/x" }, body: "" }, { ...TRAIN, body: manifest([{ pr: 9336, head: HEAD, ref: "claude/x" }]) }] }), ABOARD_EXIT, [], "ABOARD #9336 train #13458: wait for it to merge or close"],
+    ["sync-pr failed", allRun({ syncRc: 4 }), STOPPED_EXIT, ["adopt", "lease", "check", "sync claude/x"], "STOPPED #9336 at sync: sync-pr exit 4; lease held"],
+    ["head unmoved", allRun({ pushed: false }), STOPPED_EXIT, ["adopt", "lease", "check", "sync claude/x"], "STOPPED #9336 at the head check: the head is still abcdef1, so the push did not land; lease held"],
+  ];
+  for (const [why, r, code, steps, line] of stops) {
+    assert.equal(r.code, code, `${why}: ${r.out.join("\n")}`);
+    assert.deepEqual(r.steps, steps, why);
+    assert.equal(r.out.at(-1).split(" — ")[0].split("   ")[0], line, why);
+  }
+  assert.equal(STOPPED_EXIT, 6);
+  for (const r of [allRun({ syncRc: 1 }), allRun({ pushed: false })]) assert.equal(handoffLease(r.body).owner, ME, "a stop keeps the lease held");
+});
+
+test("--all is exclusive with --adopt and --handback", () => {
+  const { st, run } = fixture();
+  for (const extra of [["--adopt"], ["--handback"]]) assert.equal(run(["--pr", "9336", "--all", ...extra, "--owner", ME]), 2, extra[0]);
   assert.equal(st.out.at(-1).slice(0, 6), "usage:");
 });
 

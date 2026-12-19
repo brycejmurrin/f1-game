@@ -155,6 +155,20 @@ const WGXShadow = (function () {
       const blockerUBOData = new Float32Array([1.0 / SHADOW_SIZE, 1.0 / SHADOW_SIZE, 0.0, 0.0]);
       core.device.queue.writeBuffer(blockerUBO, 0, blockerUBOData);
 
+      // PCSS downsample off: back to a 1x1 placeholder the frame group binds.
+      const blockerOff = () => {
+        blockerPipeline = null; blockerBG = null;
+        const bad = blockerTex;
+        try {
+          blockerTex = dev.createTexture({ size: [1, 1], format: core.SCENE_FORMAT,
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+          blockerView = blockerTex.createView();
+        } catch (_) { return; /* keep the old view */ }
+        // The frame bind group was built (binding 7) before this settled:
+        // rebuild it on the placeholder, then retire the refused texture.
+        if (core.onBlockerFallback && !core.lost) core.onBlockerFallback();
+        try { if (bad) bad.destroy(); } catch (_) { /* already lost */ }
+      };
       if (scoped) dev.pushErrorScope("validation");
       try {
         blockerG0Layout = core.device.createBindGroupLayout({
@@ -164,12 +178,28 @@ const WGXShadow = (function () {
           ]
         });
         const blockerModule = core.device.createShaderModule({ code: WGSLChunks.BLOCKER });
-        blockerPipeline = core.device.createRenderPipeline({
+        const blockerDesc = {
           layout: core.device.createPipelineLayout({ bindGroupLayouts: [blockerG0Layout] }),
           vertex: { module: blockerModule, entryPoint: "vs_main" },
           fragment: { module: blockerModule, entryPoint: "fs_main", targets: [{ format: "r32float" }] },
           primitive: { topology: "triangle-list" },
-        });
+        };
+        // The PCSS downsample is optional (shadowBegin skips it while
+        // blockerPipeline is null), so it compiles off the main thread where
+        // the device can; the depth-only shadowPipeline above stays sync — the
+        // lit pass samples its map every frame. A rejection keeps PCSS off.
+        if (typeof dev.createRenderPipelineAsync === "function") {
+          blockerPipeline = null;
+          dev.createRenderPipelineAsync(blockerDesc).then((p) => {
+            if (core.device === dev && !core.lost && blockerBG) blockerPipeline = p;
+          }, (e) => {
+            if (core.device !== dev) return;
+            if (core.onPipeRejected) core.onPipeRejected("PCSS blocker", e);
+            blockerOff();
+          });
+        } else {
+          blockerPipeline = core.device.createRenderPipeline(blockerDesc);
+        }
         blockerBG = core.device.createBindGroup({
           layout: blockerG0Layout,
           entries: [
@@ -181,17 +211,7 @@ const WGXShadow = (function () {
       if (scoped) {
         dev.popErrorScope().then((err) => {
           if (!err || core.device !== dev) return;
-          blockerPipeline = null; blockerBG = null;   // PCSS downsample off
-          const bad = blockerTex;
-          try {
-            blockerTex = dev.createTexture({ size: [1, 1], format: core.SCENE_FORMAT,
-              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
-            blockerView = blockerTex.createView();
-          } catch (_) { return; /* keep the old view */ }
-          // The frame bind group was built (binding 7) before this pop resolved:
-          // rebuild it on the placeholder, then retire the refused texture.
-          if (core.onBlockerFallback && !core.lost) core.onBlockerFallback();
-          try { if (bad) bad.destroy(); } catch (_) { /* already lost */ }
+          blockerOff();
         }, () => { /* device lost */ });
       }
     }
