@@ -446,7 +446,7 @@ var GameAudio = (function () {
     if (typeof CrowdAudio === "undefined" || !CrowdAudio.attach) return;
     try { if (CrowdAudio.bindHost) CrowdAudio.bindHost(host); CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
   }
-  const { env, blip, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise } = signal;
+  const { env, blip, crack, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise } = signal;
   // Rival engine notes and field contact: RivalAudio.engineVoices. Bound on each
   // call so a later eval of rivals.js (the tune harness, a lazy load) wins.
   let _poolHost = null;
@@ -468,7 +468,6 @@ var GameAudio = (function () {
     RA.engineVoices.bind(poolHost());
     return RA.engineVoices;
   }
-  const { detectPeriod, findStableLoop } = GameAudioSignal;
   const soundtrack = GameAudioSoundtrack.create(host);
   const cues = GameAudioCues.create({ blip, sfxOk, now });
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
@@ -551,8 +550,9 @@ var GameAudio = (function () {
         // A fetch/decode can finish after recovery replaced its context. Only
         // the current load may allocate a loop copy or publish sample state.
         if (!e || ctx !== owner) return;
-        enginePeriod = detectPeriod(e);   // on the full recording, as before
-        const w = loopWindow(e);          // the scan runs here, never on a race frame
+        const scan = engineScan(e);       // precomputed, else scanned once per decode shape
+        enginePeriod = scan.period;
+        const w = loopWindow(e, scan.loop);
         engBuf = w.buf; engLoop = w.loop; engWin = w.win; samplesReady = true;
         Log.debug("audio", "engine sample decoded, period=" + enginePeriod + ", kept " + engLoop.end.toFixed(2) + " of " + e.duration.toFixed(2) + " s");
       })
@@ -569,8 +569,24 @@ var GameAudio = (function () {
   // over it, so the other ~28 s of the ~30 s decode (11.6 MB of PCM at 48 kHz
   // stereo) was dead weight. Detect on the full buffer, keep a copy of just the
   // window (~0.8 MB): loopStart 0, loopEnd its duration, same samples.
-  function loopWindow(full) {
-    const li = findStableLoop(full), sr = full.sampleRate;
+  // ENGINE SCAN OFF THE GESTURE (#13716): detectPeriod + findStableLoop cost
+  // ~14 ms of main thread (desktop) per AudioContext, right after the first
+  // tap and again after every rebuildCtx. f1_engine.mp3's answers are shipped,
+  // keyed by the decoded "sampleRate:length" (ffmpeg decodes of the file);
+  // any other shape (another decoder's padding, a replaced file) runs the scan
+  // once and caches it here, so a rebuild never scans the same decode again.
+  const ENGINE_SCAN = new Map([
+    ["44100:1323000", { period: 80, loop: { start: 2.1, end: 4.1 } }],
+    ["48000:1440000", { period: 87, loop: { start: 2.1, end: 4.1 } }],
+  ]);
+  function engineScan(e) {
+    const key = e.sampleRate + ":" + e.length;
+    let s = ENGINE_SCAN.get(key);
+    if (!s) ENGINE_SCAN.set(key, (s = { period: GameAudioSignal.detectPeriod(e), loop: GameAudioSignal.findStableLoop(e) }));   // on the full recording
+    return s;
+  }
+  function loopWindow(full, li) {
+    const sr = full.sampleRate;
     const a = Math.max(0, Math.round(li.start * sr)), b = Math.min(full.length, Math.round(li.end * sr));
     if (!(b - a > 1) || !ctx || !ctx.createBuffer) return { buf: full, loop: li, win: li };
     const out = ctx.createBuffer(full.numberOfChannels, b - a, sr);
@@ -2088,30 +2104,14 @@ var GameAudio = (function () {
     shiftPeak = (isUp ? 0.12 : 0.1) * tune.shift;
     if (!(shiftPeak > 0)) return;   // retain the engine transient without creating a gearbox voice
     shiftFired++;
-    const osc = ctx.createOscillator();
-    const f = ctx.createBiquadFilter();
-    const g = ctx.createGain();
-    osc.type = "sawtooth";
-    f.type = "bandpass";
-    f.Q.value = 1.2;
     const dur = isUp ? 0.085 : 0.11;
     // The shift crack carries the manufacturer's voice too: pitch rides
     // rateTrim (Ferrari's blip sits ~3% up, Audi's ~2% down, matching the
     // engine core) and the click's bandpass brightness rides cutTrim.
-    const f0 = (isUp ? 520 : 300) * voice.rateTrim;
-    const f1 = (isUp ? 300 : 360) * voice.rateTrim;     // up: cut down; down: small blip up
-    osc.frequency.setValueAtTime(f0, t0);
-    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
-    f.frequency.setValueAtTime((isUp ? 1400 : 900) * voice.cutTrim, t0);
-    f.frequency.exponentialRampToValueAtTime((isUp ? 600 : 700) * voice.cutTrim, t0 + dur);
     // The SHIFT trim scales the crack and its click together; the rev-cut
-    // (shiftDuck) is left alone, because that is the engine's behaviour and
-    // this is how loud the gearbox is over it.
-    env(g, t0, shiftPeak, 0.004, dur);
-    osc.connect(f).connect(g).connect(sfxBus);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.05);
-    osc.onended = () => { osc.disconnect(); f.disconnect(); g.disconnect(); };
+    // (shiftDuck) is left alone. Pooled voices (signal.crack, #13716).
+    crack({ f0: (isUp ? 520 : 300) * voice.rateTrim, f1: (isUp ? 300 : 360) * voice.rateTrim,   // up: cut down; down: small blip up
+      bp0: (isUp ? 1400 : 900) * voice.cutTrim, bp1: (isUp ? 600 : 700) * voice.cutTrim, q: 1.2, peak: shiftPeak, attack: 0.004, dur });
 
     // a touch of mechanical click via short filtered noise
     noise((isUp ? 0.05 : 0.045) * tune.shift, 0.05, (isUp ? 2600 : 1800) * voice.cutTrim);
