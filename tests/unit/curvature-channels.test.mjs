@@ -155,7 +155,7 @@ const TOKENS = {
   "js/race/driving-coach.js": 2, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 7, "js/race/race-insights.js": 2,
   "js/race/flying-start.js": 2, "js/race/real-race-boot.js": 3, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
   "js/render/three/tlx.js": 1, "js/render/three/tsl-fx.js": 3, "js/render/three/tsl-surface.js": 1, "js/track/build-worker.js": 1,
-  "js/track/core/line.js": 37, "js/track/core/mesh.js": 1, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 9,
+  "js/track/core/line.js": 37, "js/track/core/mesh.js": 1, "js/track/core/pit.js": 13, "js/track/core/spline.js": 3, "js/track/core/surface.js": 10,
   "js/track/scenery/build-props.js": 13, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4,
   "js/track/scenery/structures.js": 3, "js/track/tracks.js": 9,
   "js/ui/circuit-details-panel.js": 1, "js/ui/loading-screen.js": 1, "js/ui/track-maps.js": 11,

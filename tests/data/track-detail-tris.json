@@ -3,28 +3,28 @@
   "circuits": {
     "monza": {
       "detail0": {
-        "road": 51538,
-        "props": 288239,
+        "road": 51742,
+        "props": 287887,
         "glass": 1356,
         "floor": 4
       },
       "detail2": {
-        "road": 56314,
-        "props": 559808,
+        "road": 56926,
+        "props": 559508,
         "glass": 2184,
         "floor": 36864
       }
     },
     "monaco": {
       "detail0": {
-        "road": 31592,
+        "road": 31926,
         "props": 263064,
         "glass": 48,
         "floor": 4
       },
       "detail2": {
-        "road": 38656,
-        "props": 647988,
+        "road": 39658,
+        "props": 647984,
         "glass": 48,
         "floor": 4
       }
