@@ -63,8 +63,9 @@ const SWEEP_TIMINGS_SEC = Object.freeze({
 
 // #13906: the 20 suites added after the first table are local solo wall times (node --test, one file,
 // 2026-12-19; calibration suites ran 0.62-1.41x their CI figure, mean ~0.97, so unscaled).
-// Median of the first table's measured suite totals. New suites are intentionally charged
-// at this cost until the timing branch has a sample for them.
+// Fallback weight: the median of the first table's measured suite totals. sweep-shards.test.mjs fails a
+// committed test:sweeps suite with no entry, so this only weighs a suite between its addition and that
+// test (a local run, or a caller's own `timings`); it keeps one shard from swallowing it meanwhile.
 const UNKNOWN_SWEEP_SEC = 27.821;
 
 export function planSweepShards(files, { shards = 4, timings = SWEEP_TIMINGS_SEC } = {}) {
