@@ -71,3 +71,13 @@ test("settings accordion caret ::before keeps a gap before its label (G537)", ()
 test("cross-page settings shortcuts never advertise an inline dropdown", () => {
   assert.equal(decl(controls, "#pmsettings-inner button[data-settings-jump]::after", "content"), "none");
 });
+
+// #13927: on Bryce's desktop profile the index painted 9px (1280x800) / 23.5px (1728x1117) past the body's content
+// box: a grid item's automatic minimum is its min-content. Probe 2026-12-19: scrollWidth == clientWidth after.
+test("Settings index is capped at the body's content box (Bryce desktop clip, #13927)", () => {
+  const IDX = "#pm-settings-body > #pm-settings-index";
+  assert.equal(decl(controls, IDX, "min-width"), "0", "the grid item's min-content minimum overflowed the track");
+  assert.equal(decl(controls, IDX, "max-width"), "100%");
+  assert.equal(decl(controls, IDX, "box-sizing"), "border-box");
+  assert.equal(decl(controls, "#pm-settings-index > *", "max-width"), "100%");
+});

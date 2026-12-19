@@ -869,18 +869,11 @@
   margin-left: 0;
   pointer-events: none;
   z-index: 1;
-  /* UI Fit r6: do not ellipsis SATIN/CHROME. The card is now ≥ 2× --tap and
-     the swatch is 100% of it, so --fs-micro + --ls-1 fit without a sub-floor
-     font. max-width/ellipsis was the 20-trunc carve (390×844). Padding stays
-     the inherited .cs-opt-tag token-adjacent 1px 5px (no new rawSpacing). */
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: nowrap;
-  /* #3330: CHAMELEON/GOLDPLATE overran the swatch by 2px at 1440x900. Zero
-     tracking buys back ~5px; max-width/overflow stay as above (the r6 test
-     freezes "never ellipsis"). */
-  letter-spacing: 0;
+  /* UI Fit r6: never ellipsis SATIN/CHROME (the 20-trunc carve, 390x844). The swatch clips, so the tag must FIT:
+     #3330 zero tracking, #13927 ~2px inline pad + one ~1px step (floored) took CHAMELEON 88px -> 77px in a 79px swatch. */
+  max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap;
+  letter-spacing: 0; padding-inline: calc(var(--gap) / 6);
+  font-size: max(var(--fs-floor), calc(var(--fs-micro) * 0.93));
 }
 #cs-options.cs-liv-grid .cs-liv-swatch .cs-opt-tag + .cs-opt-tag {
   left: auto;
