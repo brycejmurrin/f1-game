@@ -139,6 +139,7 @@ const BUNDLES = {
     "js/race/real-replay.js": () => typeof RealReplay !== "undefined",
     "js/race/real-race-pace.js": () => typeof RealRacePace !== "undefined",
     "js/race/real-race.js": () => typeof RealRaceBody !== "undefined",
+    "js/race/real-weekend.js": () => typeof RealWeekend !== "undefined",
   }),
   // DEBRIS (LAZY_DEBRIS, #8255): DebrisWorld's pools. DebrisWorld._load ensures it beside the Rapier import; a miss
   // fails that load, so debris stays off (retryable like a Rapier failure).
