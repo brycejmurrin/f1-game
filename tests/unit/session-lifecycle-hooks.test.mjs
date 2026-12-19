@@ -113,9 +113,14 @@ test("compact-resume, worker: prints the branch, the PR, the now line and the ha
   sees(f.calls(), /pulls\?state=open&head=brycejmurrin:claude\/x/);
 });
 
-test("compact-resume, worker with no PR says so", () => {
+test("compact-resume, worker with no PR says so and keeps the summary as its record (#13794)", () => {
   const f = fixture();
-  sees(hook("compact-resume.mjs", { env: f.env }), /PR: none open for this branch/);
+  const out = hook("compact-resume.mjs", { env: f.env });
+  sees(out, /PR: none open for this branch/);
+  // No PR means no GitHub state to resume from: never tell the session to distrust its only record.
+  sees(out, /^(?![\s\S]*not the summary)/, "no 'not the summary' order with no PR");
+  sees(out, /no PR: trust the summary's Plan and ledger/);
+  sees(render({ role: "worker", branch: "b", pr: { number: 1, head: "a", fence: "" } }), /resume from GitHub state, not the summary/);
 });
 
 test("compact-resume, orchestrator and sentinel: runs orch-restore and prints the state summary", () => {
