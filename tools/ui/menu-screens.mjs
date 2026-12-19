@@ -147,6 +147,23 @@ export async function openGarageTab(p, tab) {
   await p.waitForSelector(`#cs-options[aria-labelledby="cs-tab-${tab}"] > *`, { state: "attached", timeout: 15000 });
 }
 
+// DATA HUB on one tab, settled (#13909 m1): the hub's own done signal, not a
+// sleep. #dh-panel names the tab it shows (aria-labelledby) and holds
+// aria-busy="true" while that tab's load is in flight (#13930); a settled
+// panel has content (rows, an error block or the export form). EXPORT is a
+// region, not a tab, so it carries no aria-selected. `tab` null = the tab the
+// door opens on (SCHEDULE).
+export async function openDataTab(p, tab, timeout = 15000) {
+  await p.click(menuDoor("datahub").firstClick); await p.waitForSelector("#datahub:not([hidden])", { timeout });
+  if (tab) await p.evaluate((t) => document.getElementById("dh-tab-" + t)?.click(), tab);
+  await p.waitForFunction((t) => {
+    const panel = document.getElementById("dh-panel"), id = panel?.getAttribute("aria-labelledby") || "";
+    if (!panel || panel.getAttribute("aria-busy") === "true" || !panel.firstElementChild) return false;
+    if (!t) return id.startsWith("dh-tab-");
+    return id === "dh-tab-" + t && (t === "export" || document.getElementById(id)?.getAttribute("aria-selected") === "true");
+  }, tab || null, { polling: 100, timeout });
+}
+
 // Contract offers exist only after a finished season rolls over. Career.rollover
 // refuses a season still in progress (#9049), and a fresh __apex.career() is
 // round 0, so careerRollover() returns null and #cr-go takes GO RACING. Close
@@ -230,8 +247,7 @@ export const SCREENS = [
   { id: "career", name: "Career hub", root: menuDoor("career").root, open: async (p) => {
       await p.click(menuDoor("career").firstClick); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 }); } },
   { id: "datahub", view: "#dh-tab-schedule", name: "F1 data hub", root: menuDoor("datahub").root, open: async (p) => {
-      await p.click(menuDoor("datahub").firstClick); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); /* wait: DataHub fills its feeds after open; no done signal */ } },
+      await openDataTab(p, null); } },
   { id: "trackdesigner", name: "Track designer", root: "#trackdesigner", open: async (p) => {
       await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])", { timeout: 15000 });
       await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100, timeout: 15000 }); } },
@@ -518,16 +534,10 @@ export const SCREENS = [
       await openGarageTab(p, "team"); } },
 
   { id: "datatelemetry", view: "#dh-tab-telemetry", name: "Data hub — telemetry", root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate(() => document.getElementById("dh-tab-telemetry")?.click());
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } },
+      await openDataTab(p, "telemetry"); } },
 
   { id: "dataschedule", view: "#dh-tab-schedule", name: "Data hub — schedule", root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate(() => document.getElementById("dh-tab-schedule")?.click());
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } },
+      await openDataTab(p, "schedule"); } },
 
   { id: "lightingtuner", race: "live", name: "Lighting tuner", root: "#lighting", open: async (p) => {
       await enterMonza(p);
@@ -663,10 +673,7 @@ export const SCREENS = [
   // sheet runs out of width.
   ...["standings", "results", "live", "export"].map((tab) => ({
     id: "data" + tab, view: tab === "export" ? '#dh-panel[aria-labelledby="dh-tab-export"]' : "#dh-tab-" + tab, name: "Data hub — " + tab, root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
-      await p.waitForTimeout(1200); // wait: DataHub fills its feeds after open; no done signal
-      await p.evaluate((t) => document.getElementById("dh-tab-" + t)?.click(), tab);
-      await p.waitForTimeout(1500); /* wait: the tab's feed rows render async; no done signal */ } })),
+      await openDataTab(p, tab); } })),
 
   // RESULTS has two layouts behind one root: a Grand Prix classification, and
   // the same screen carrying a championship table after a season round. The
