@@ -489,15 +489,20 @@ test("the manifest records each cell's hash and build, and the next run reads th
   assert.equal(readPriorCells(path.join(dir, "none")).size, 0);
 });
 
-test("the data-hub openers wait on the hub's done signal, never a sleep (#13909 m1)", () => {
+test("the data-hub openers wait on the hub's done signal, never a sleep (#13909 m1)", async () => {
   const ids = ["datahub", "datatelemetry", "dataschedule", "datastandings", "dataresults", "datalive", "dataexport"];
   for (const id of ids) {
-    const src = String(getScreen(id).open);
-    assert.doesNotMatch(src, /waitForTimeout/, id);
-    assert.match(src, /openDataTab/, id);
+    const calls = [];
+    const page = {
+      click: async (sel) => { calls.push("click " + sel); },
+      waitForSelector: async () => true,
+      waitForTimeout: async (ms) => { calls.push("sleep " + ms); },
+      evaluate: async () => null,
+      waitForFunction: async (fn, arg) => { calls.push(["signal", arg]); return true; },
+    };
+    await getScreen(id).open(page);
+    assert.deepEqual(calls.filter((c) => typeof c === "string" && c.startsWith("sleep")), [], id);
+    const tab = id === "datahub" ? null : id.slice(4);
+    assert.deepEqual(calls.at(-1), ["signal", tab], id + " ends on the hub's settled-panel signal for its own tab");
   }
-  const src = fs.readFileSync(path.join(ROOT, "tools/ui/menu-screens.mjs"), "utf8");
-  const helper = src.slice(src.indexOf("export async function openDataTab"), src.indexOf("\n}\n", src.indexOf("export async function openDataTab")));
-  assert.match(helper, /aria-busy/);
-  assert.doesNotMatch(helper, /waitForTimeout/);
 });
