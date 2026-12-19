@@ -21,6 +21,11 @@ Fragment: `ratchets.d/cursor--unknown-backend-fallback-7874.json`.
 `(tree) assertPins` 8916 → **8917** (+1). Deliberate raise past the absorb: four strict asserts in `tests/unit/decisions-fold.test.mjs` for fragment parse, collect, fold, and committed-tree hygiene.
 `(tree) assertPinsAll` 11562 → **11563** (+1). Deliberate raise past the absorb: same new unit file.
 Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
+## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
+
+`js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
+`(tree) eagerCodeBytes` 4137326 → **4137892** (+566). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
+Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
 
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
