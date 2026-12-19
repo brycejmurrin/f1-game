@@ -29,7 +29,7 @@
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
-//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+85k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310),
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+85k" (render fits it to the role cap in tests/data/fleet-roles.json `context`, #13310; a `compactStop` role gets "compaction <N> (fallback start+<M>k)" once the hooks read it, #13441),
 //   rows: [ids] (else the `(X1)` tags in task; #13441 B2: render refuses firstTurnK + rows × context.rowK past the role's
 //   budget, the k its fitted STOP AT resolves to, printing the split into specs that fit; --oversize "<why>" overrides),
 //   dependsOn: [<pr>] (#13441 B3: render prints WAIT #<pr> and exits 2 while a named PR is open and unmerged, --no-wait
@@ -280,8 +280,9 @@ export function sentinelScopeProblem(s) {
 export function sentinelStopProblem(s) {
   if (!isSentinel(s) || isShepherd(s)) return null;
   const m = /^(start\+)?(\d+)k$/.exec(String(s.stopAt || ""));
-  if (!m) return null;
-  if (!m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
+  // #13441: `compaction <N>` is the worker form; a sentinel rotates at an absolute cap, so it is refused like a relative cap.
+  if (!m && !COMPACT_STOP_RE.test(String(s.stopAt || ""))) return null;
+  if (m && !m[1] && Number(m[2]) >= SENTINEL_STOP_MIN_K && Number(m[2]) <= SENTINEL_STOP_MAX_K) return null;
   return `a PR sentinel rotates at an absolute cap (R10 C2, #13426): stopAt must be absolute, ${SENTINEL_STOP_MIN_K}k–${SENTINEL_STOP_MAX_K}k, under autocompact (skill fleet references/sentinel.md §Launch: "${SENTINEL_STOP_AT}"), not "${s.stopAt}"`;
 }
 /** #13310: per-role caps that fit the window, from fleet-roles.json `context` (Bryce 2026-12-17 ~19:52Z). */
@@ -303,12 +304,33 @@ export function stopAtK(stopAt, firstK) {
   const m = /^(start\+)?(\d+)k$/.exec(String(stopAt || "").trim());
   return m ? Number(m[2]) + (m[1] ? firstK : 0) : null;
 }
-/** The STOP AT a role may carry: the spec's own when it resolves at or under autocompactK − marginK, else the role's
- *  cap (a sentinel keeps its own absolute cap: sentinelStopProblem judges it, R10 C2). Pure given `ctx`. */
-export function fitStopAt(s, ctx = contextCaps()) {
+/** #13441 (D-#13441, amends D-087): a role in fleet-roles.json `context.compactStop` compacts in place and stops at its
+ *  Nth compaction: `STOP AT: compaction <N> (fallback start+<M>k)`. The hooks read it: context-cap.py lets it through
+ *  (no start+<N>k cap), compact-resume.mjs counts the session's compactions and prints the STOP line at the Nth. */
+export const COMPACT_STOP_RE = /^compaction (\d+)\b/;
+/** The text both hooks carry once they read the compaction form (the GUARD-PATCH of #13441, D-084). */
+export const COMPACT_STOP_MARK = "STOP AT: compaction";
+export const COMPACT_STOP_HOOKS = Object.freeze([".claude/hooks/compact-resume.mjs", ".claude/hooks/context-cap.py"]);
+/** True when every hook in COMPACT_STOP_HOOKS under `root` reads the compaction form. Until then render writes the
+ *  start+<N>k fallback: an unpatched compact-resume would never stop the worker. */
+export function compactStopLive(root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")) {
+  try { return COMPACT_STOP_HOOKS.every((f) => fs.readFileSync(path.join(root, f), "utf8").includes(COMPACT_STOP_MARK)); } catch { return false; }
+}
+/** The STOP AT a role may carry. A compactStop role with the hooks live: `compaction <N> (fallback <cap>)`, N the
+ *  spec's own `compaction <M>` when M ≤ the role's N. Otherwise the spec's own when it resolves at or under
+ *  autocompactK − marginK, else the role's cap (a `compaction <N>` spec too: the start+<N>k fallback); a sentinel
+ *  keeps its own absolute cap: sentinelStopProblem judges it (R10 C2). Pure given `ctx` and `live`. */
+export function fitStopAt(s, ctx = contextCaps(), live = compactStopLive()) {
   const role = capRole(s);
-  const cap = ctx?.caps?.[role];
-  if (!ctx || role === "sentinel" || !cap) return { stopAt: s.stopAt, fitted: false, role };
+  const cap = ctx?.caps?.[role], n = ctx?.compactStop?.[role];
+  if (!ctx || role === "sentinel") return { stopAt: s.stopAt, fitted: false, role };
+  const cm = COMPACT_STOP_RE.exec(String(s.stopAt || "").trim());
+  if (Number.isInteger(n) && n > 0 && live) {
+    const want = cm && Number(cm[1]) >= 1 && Number(cm[1]) <= n ? Number(cm[1]) : n;
+    const stopAt = `compaction ${want}${cap ? ` (fallback ${cap})` : ""}`;
+    return { stopAt, fitted: String(s.stopAt || "").trim() !== stopAt, role, compactStop: want, fallback: cap || null, from: s.stopAt };
+  }
+  if (!cap) return { stopAt: s.stopAt, fitted: false, role };
   const ceiling = ctx.autocompactK - ctx.marginK, firstK = ctx.firstTurnK?.[role] ?? 100;
   const k = stopAtK(s.stopAt, firstK);
   // R10 C5 (#13426): a retro's STOP AT never exceeds the retro cap itself (a start+170k retro brief bypassed it); the
@@ -341,7 +363,9 @@ export function launchK(s, ctx = contextCaps(), read) {
 /** The working room under a spec's fitted STOP AT: budgetK − launchK, and the context.rowK rows it holds; null with
  *  no parsable cap (an orchestrator compacts in place). Pure given `read`. */
 export function roomK(s, ctx = contextCaps(), read) {
-  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
+  // A compactStop role (D-#13441) has no k of its own: its room is measured under the fallback cap.
+  const L = launchK(s, ctx, read), fit = fitStopAt(s, ctx), stopAt = fit.stopAt;
+  const budgetK = stopAtK(fit.compactStop ? fit.fallback : stopAt, L.firstK);
   if (budgetK == null) return null;
   const room = Math.max(0, Math.floor(budgetK - L.launchK)), rowK = Number(ctx?.rowK);
   return { ...L, stopAt, budgetK, roomK: room, rowK: rowK > 0 ? rowK : null, rows: rowK > 0 ? Math.floor(room / rowK) : null };
@@ -359,13 +383,15 @@ export function specRows(s) {
   return [...new Set([...String(s?.task || "").matchAll(ROW_TAG_RE)].map((m) => m[1]))];
 }
 /** The context a spec's rows cost against its role's budget (#13441 B2): firstTurnK + rows × rowK (fleet-roles.json
- *  `context.rowK`) against the k its fitted STOP AT resolves to (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
+ *  `context.rowK`) against the k its fitted STOP AT resolves to, a compactStop role's fallback (a cap that is not `start+<N>k`/`<N>k`, or no rowK:
  *  null, not judged). `fits` is how many rows one spec of this role holds; `split` the rows chunked to fit. Pure. */
 export function sizeSpec(s, ctx = contextCaps(), read) {
   const rows = specRows(s), role = capRole(s), rowK = Number(ctx?.rowK);
   if (!rows.length || !(rowK > 0)) return null;
-  // R1 (#13753): the rows fit the working room, so the launch's skill loads count against the budget too.
-  const L = launchK(s, ctx, read), stopAt = fitStopAt(s, ctx).stopAt, budgetK = stopAtK(stopAt, L.firstK);
+  // R1 (#13753): the rows fit the working room, so the launch's skill loads count against the budget too. A
+  // compactStop role (D-#13441) sizes against its fallback cap: the compaction form carries no k of its own.
+  const L = launchK(s, ctx, read), fit = fitStopAt(s, ctx), stopAt = fit.stopAt;
+  const budgetK = stopAtK(fit.compactStop ? fit.fallback : stopAt, L.firstK);
   if (budgetK == null) return null;
   const firstK = L.launchK;
   const needK = firstK + rows.length * rowK, fits = Math.max(1, Math.floor((budgetK - firstK) / rowK));
@@ -442,7 +468,7 @@ export const SLUG_RE = /^[a-z0-9-]+$/;
 /** The default MESSAGE ME ONLY WHEN moments. A worker ends at `land` and never sees the merge (#7409, #7472). */
 export const DEFAULT_REPORT = Object.freeze(["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"]);
 export const TIP_STATES = Object.freeze(["green", "red", "paused"]);
-export const STOP_AT_RE = /^STOP AT:\s*(start\+\d+k|\d+k)\b/m;
+export const STOP_AT_RE = /^STOP AT:\s*(start\+\d+k|\d+k|compaction \d+)\b/m;
 export const TIP_RE = /^TIP:\s*(green|red|paused)\b/m;
 /** The lines a brief must carry, as [label, regex]; order is print order. */
 export const REQUIRED = Object.freeze([
@@ -453,7 +479,7 @@ export const REQUIRED = Object.freeze([
   ["FORBIDDEN:", /^FORBIDDEN:\s*\S/m],
   ["HUMAN STEPS:", /^HUMAN STEPS(?: ARRANGED)?:\s*\S/m],
   ["TIP: green|red|paused (the deploy tip's state at launch)", TIP_RE],
-  ["STOP AT: start+<N>k (context-cap.py reads this form)", STOP_AT_RE],
+  ["STOP AT: start+<N>k or compaction <N> (context-cap.py reads these forms)", STOP_AT_RE],
   ["MESSAGE ME ONLY WHEN:", /^MESSAGE ME ONLY WHEN:\s*\S/m],
 ]);
 
@@ -831,7 +857,7 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   else if (s.kind === "DEPLOY-RED") { if (!/^\d{1,12}$/.test(String(s.number ?? ""))) p.push("number must be the red run's id"); }
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
   for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
-  if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
+  if (!/^(start\+\d+k|\d+k|compaction [1-9]\d*)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k", or "compaction <N>")');
   for (const q of [sentinelStopProblem(s), sentinelScopeProblem(s), groomerScopeProblem(s)]) if (q) p.push(q);
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
@@ -1107,12 +1133,17 @@ export function lintBrief(text, { now = Date.now() } = {}) {
 
 /** #13310: the advisory for a hand-written brief whose STOP AT resolves past its role's cap (null when it fits). Advisory,
  *  not a lint refusal: context-cap.py clamps a start+<N>k cap below autocompact anyway; render writes the fitted cap. Pure. */
-export function stopAtAdvice(text, ctx = contextCaps()) {
+export function stopAtAdvice(text, ctx = contextCaps(), live = compactStopLive()) {
   const t = String(text || ""), stop = STOP_AT_RE.exec(t);
   if (!stop) return null;
   const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
-  const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx);
-  return fit.fitted ? `STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;
+  const fit = fitStopAt({ kind, role: (/^ROLE:\s*(.*)$/m.exec(t) || ["", ""])[1], stopAt: stop[1] }, ctx, live);
+  if (fit.compactStop) {
+    return fit.compactStop === Number((COMPACT_STOP_RE.exec(stop[1]) || [])[1]) ? null
+      : `STOP AT: ${fit.stopAt} fits (a ${fit.role} compacts in place and stops at compaction ${fit.compactStop}; tests/data/fleet-roles.json context.compactStop, D-#13441, #13441)`;
+  }
+  if (COMPACT_STOP_RE.test(stop[1]) && fit.fitted) return `STOP AT: ${fit.stopAt} fits (${stop[1]} needs the compact-stop hooks live and a ${fit.role} compactStop; tests/data/fleet-roles.json context, #13441)`;
+  return fit.fitted ?`STOP AT: ${fit.stopAt} fits (${stop[1]} resolves to ~${fit.k}k, past the ${fit.role} cap ${fit.ceiling}k = autocompact ${ctx.autocompactK}k − ${ctx.marginK}k; tests/data/fleet-roles.json context, #13310)` : null;
 }
 
 /** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */

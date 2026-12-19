@@ -1832,6 +1832,8 @@
     "// Suzuka figure-8 green span must sit flush on the lifted ribbon (clearance ≤ 0.5 m) — a prior overheadSpan at clearance 8.6 hung ~8 m above the SRTM-baked back-straight. Pure verify-track diagnostics, ~2 s.",
     "tests/unit/suzuka-crossover-span.test.mjs",
     "tests/unit/suzuka-trackside.test.mjs",
+    "// bump-cache keys sw.js STAMPED_LAZY on a CRLF checkout too (Windows pack-smoke red from 2026-12-15). Pure, instant.",
+    "tests/unit/sw-stamped-crlf.test.mjs",
     "tests/unit/sweep-shards.test.mjs",
     "tests/unit/sync-pr-local-ahead.test.mjs",
     "tests/unit/sync-pr-robust.test.mjs",

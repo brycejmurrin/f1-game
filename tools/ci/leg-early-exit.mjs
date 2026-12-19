@@ -2,7 +2,6 @@
 /**
  * @doc A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red.
  * @section runner
- * @skill steward
  *
  *   node tools/ci/leg-early-exit.mjs            # in a `selected` leg: exit 1 with a ::error:: when the run is already red
  *   node tools/ci/leg-early-exit.mjs --dry-run  # print the verdict, always exit 0

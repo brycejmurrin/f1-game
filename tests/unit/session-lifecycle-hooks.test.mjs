@@ -113,9 +113,14 @@ test("compact-resume, worker: prints the branch, the PR, the now line and the ha
   sees(f.calls(), /pulls\?state=open&head=brycejmurrin:claude\/x/);
 });
 
-test("compact-resume, worker with no PR says so", () => {
+test("compact-resume, worker with no PR says so and keeps the summary as its record (#13794)", () => {
   const f = fixture();
-  sees(hook("compact-resume.mjs", { env: f.env }), /PR: none open for this branch/);
+  const out = hook("compact-resume.mjs", { env: f.env });
+  sees(out, /PR: none open for this branch/);
+  // No PR means no GitHub state to resume from: never tell the session to distrust its only record.
+  sees(out, /^(?![\s\S]*not the summary)/, "no 'not the summary' order with no PR");
+  sees(out, /no PR: trust the summary's Plan and ledger/);
+  sees(render({ role: "worker", branch: "b", pr: { number: 1, head: "a", fence: "" } }), /resume from GitHub state, not the summary/);
 });
 
 test("compact-resume, orchestrator and sentinel: runs orch-restore and prints the state summary", () => {
@@ -262,4 +267,27 @@ test("session-start.sh, a subagent's compaction: one line, no setup dump; the se
   // A subagent payload on a non-compact source (none is expected) and unparsable stdin keep the full line.
   sees(start(JSON.stringify({ ...SUB_PAYLOADS[0], source: "startup" })), /loadavg /);
   sees(start("{not json"), /loadavg /);
+});
+
+// #13441 (D-#13441): a worker whose brief reads `STOP AT: compaction <N>` has its compactions counted under
+// scratch/compact-stop/ and gets the STOP line at the Nth. FAILS until the GUARD-PATCH on the #13441 PR lands (D-084);
+// the import is dynamic so the rest of this file stays green before then.
+test("#13441: compact-resume counts a worker's compactions and prints the STOP line at the brief's Nth", async () => {
+  const { compactStopOf, stopLine } = await import("../../.claude/hooks/compact-resume.mjs");
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: compaction 2 (fallback start+100k)"), 2);
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: start+100k"), null, "the start+<N>k form is context-cap's, not counted");
+  assert.equal(compactStopOf("ISSUE 1\nSTOP AT: 270k\nSTOP AT: compaction 2"), null, "the first STOP AT is this session's");
+  assert.equal(stopLine(1, 2), null);
+  sees(stopLine(2, 2, { number: 42 }), /^STOP AT: compaction 2 of 2 \(D-#13441\): stop now.*gh-body\.mjs --pr 42 --set "next: <step>".*needs-owner to #42.*brief\.mjs send orchestrator/);
+  const f = fixture({ pulls: [{ number: 42, head: { sha: "abcdef1234567" }, title: "My PR", body: BODY }] });
+  const t = transcript(f.dir, "ISSUE 1\nROLE: worker\nSTOP AT: compaction 2 (fallback start+100k)\n");
+  const input = JSON.stringify({ source: "compact", transcript_path: t, session_id: "s-compact" });
+  const env = { ...f.env, CLAUDE_CODE_REMOTE_SESSION_ID: "" };
+  const one = hook("compact-resume.mjs", { env, input });
+  sees(one, /compaction 1 of 2: carry on/);
+  assert.equal(/STOP AT: compaction/.test(one), false, "no STOP at the first");
+  sees(hook("compact-resume.mjs", { env, input }), /STOP AT: compaction 2 of 2 \(D-#13441\): stop now/);
+  assert.equal(fs.readFileSync(path.join(f.dir, "scratch", "compact-stop", "s-compact"), "utf8").trim(), "2");
+  const plain = transcript(f.dir, "ISSUE 1\nROLE: worker\nSTOP AT: start+100k\n");
+  assert.equal(/compaction \d+ of/.test(hook("compact-resume.mjs", { env, input: JSON.stringify({ transcript_path: plain, session_id: "s-plain" }) })), false, "a start+<N>k brief is not counted");
 });

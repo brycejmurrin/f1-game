@@ -16,8 +16,20 @@ const REGEX_AFTER_WORD = new Set(["return", "typeof", "instanceof", "in", "of", 
 
 /** `src` without comments, with each whitespace run cut to "" / " " / "\n" (a newline is kept wherever the run held
  *  one, so automatic semicolon insertion reads the text exactly as before). Pure. */
+// stripJs is pure, and one ratchet run strips the same file text several times (#13689: 1.0 s of self time), so
+// the result is memoised by its source text. Bounded: the whole map is dropped past STRIP_MEMO_MAX entries.
+const stripMemo = new Map();
+const STRIP_MEMO_MAX = 4096;
 export function stripJs(src) {
   const s = String(src);
+  const hit = stripMemo.get(s);
+  if (hit !== undefined) return hit;
+  const out = stripJsUncached(s);
+  if (stripMemo.size >= STRIP_MEMO_MAX) stripMemo.clear();
+  stripMemo.set(s, out);
+  return out;
+}
+function stripJsUncached(s) {
   const n = s.length;
   // Chunks joined once at the end, and the last char kept apart: indexing a growing concatenated string flattens it
   // on every read, which made a 650 KB file take seconds.

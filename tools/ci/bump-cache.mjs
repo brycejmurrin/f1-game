@@ -41,6 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { makeFlags, strictFlags } from "../lib/cli-args.mjs";
 import { STAGE_ROOT_FILES } from "../desktop/stage-files.mjs";
+import { stampedLazyEntries } from "../lib/sw-stamped.mjs";
 import { fileURLToPath } from "node:url";
 
 const argv = process.argv.slice(2);
@@ -114,9 +115,7 @@ function lazyFiles() {
 // The exact .js entries of sw.js's STAMPED_LAZY block (JSON; the repo copy: a fixture root may hold no sw.js).
 function swStampedFiles() {
   const sw = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../sw.js"), "utf8");
-  const m = sw.match(/\nconst STAMPED_LAZY = (\[\n[^\]]*\n\]);/);
-  if (!m) throw new Error("sw.js: no STAMPED_LAZY block to key");
-  return JSON.parse(m[1]).filter((p) => p.endsWith(".js"));
+  return stampedLazyEntries(sw).filter((p) => p.endsWith(".js"));
 }
 // The map for the files this root actually holds (a fixture shell holds none).
 function lazyMap(integrity = false) {

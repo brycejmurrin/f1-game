@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // @doc Explain one PR's current wait from bounded GET evidence, without polling or changing GitHub.
-// @skill steward
+// @skill check
 // Pending jobs wait on a concurrency group. GitHub does not guarantee start order
 // or expose the time a job entered its group here. Never infer queue position.
 // queued alone does not identify runner availability or another blocking cause.

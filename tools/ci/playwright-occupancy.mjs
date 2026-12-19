@@ -1,6 +1,5 @@
 /**
  * @doc Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy.
- * @skill check-changes
  * Classify process-table lines for Playwright occupancy.
  *
  * Matches a live `playwright test` suite, a host `@playwright/mcp` server, or

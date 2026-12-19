@@ -234,9 +234,9 @@
           }, (stage) => emitSkiff(stage, p.c, p.a, p.b, p.hull, p.sail, p.sc), { required: true });
         }
         {
-          // 110 m, not 124: on the lagoon side (+1) the terrain ribbon ends
-          // short of 124 m here, so the keel read fell back (groundAt baseline 0).
-          const p = placeSkiff(0.478, 110, 23);
+          // 114 m, not 124: on LAGOON_SIDE the ribbon's terrain ends short of
+          // 124 m here, so groundAt fell back (ground-fallback-baseline 0).
+          const p = placeSkiff(0.478, 114, 23);
           if (p) modelGroup("jacarepagua-sail-skiff-a", {
             center: [p.c[0], p.keel + 3.6 * p.sc, p.c[2]], size: [7 * p.sc, 10 * p.sc, 16 * p.sc], basis: p.b,
           }, (stage) => emitSkiff(stage, p.c, p.a, p.b, p.hull, p.sail, p.sc), { required: true });

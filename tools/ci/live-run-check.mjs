@@ -5,7 +5,6 @@
 // (FORBIDDEN here; #2899) will wire this on `git push`; until then agents and tests call
 // it directly. The ONE liveCiRuns: verify-change.mjs imports it (proxyFetch, 3 s cap, ci.yml
 // path filter). Advisory only — never blocks. Refs #1714; bash-guard wiring is a follow-up.
-// @skill check-changes
 //
 //   node tools/ci/live-run-check.mjs           # print WARN line(s) or nothing
 //   node tools/ci/live-run-check.mjs --json    # { branch, runs, warn }

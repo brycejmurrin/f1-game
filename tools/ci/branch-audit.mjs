@@ -2,7 +2,6 @@
 // branch-audit.mjs — is a branch's code already in the deploy branch? One verdict per remote branch, with the evidence.
 // @doc Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch).
 // Full description: Classifies every remote branch against the deploy branch: ancestry, a merge-tree dry merge (absorbed = merging changes nothing), the share of its added lines already present in deploy (same file and anywhere, for code that moved), the PR that carried it and the last CI run on its head. prune-branches.mjs consumes the verdicts; --report writes the markdown table.
-// @skill check-changes
 //
 // WHY. prune-branches.mjs deleted the 220 branches that were provably merged
 // (2026-10-01). The ~290 left needed a person to answer "is this work in the
