@@ -459,9 +459,9 @@ const SaveMigrate = (function () {
       career.mediaRound = Number.isFinite(mr) && mr >= 0 ? mr : null;
     }
     // #13592, CareerMedia's ±50. No CAREER_V rung: absent is 0, so an older build still opens the save.
-    career.rivalHeat = clampTo(finiteNumber(career.rivalHeat), -50, 50);
-    career.mateRel = clampTo(finiteNumber(career.mateRel), -50, 50);
-    career.rivalHeatId = typeof career.rivalHeatId === "string" && career.rivalHeatId ? career.rivalHeatId : null;
+    // Present keys only: a legacy save keeps its exact bytes (save-file-golden round-trips).
+    for (const k of ["rivalHeat", "mateRel"]) if (k in career) career[k] = clampTo(finiteNumber(career[k]), -50, 50);
+    if ("rivalHeatId" in career && !(typeof career.rivalHeatId === "string" && career.rivalHeatId)) career.rivalHeatId = null;
     career.budgetLvl = clampTo(Math.trunc(finiteNumber(career.budgetLvl)), 0, BUDGET_LVL_MAX);
     career.facility = clampTo(Math.trunc(finiteNumber(career.facility)), 0, FACILITY_LIMIT);
     career.moves = rows(career.moves);
