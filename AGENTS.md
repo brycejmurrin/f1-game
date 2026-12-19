@@ -104,7 +104,7 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + commen
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
-(`.claude/agents/`; `.cursor/agents/` `pre-push-checker`/`test-triage`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
+(`.claude/agents/`; Cursor overrides: `ls .cursor/agents`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
 Cursor: `GetDynamicTools`, not `get_mcp_tools`. A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.

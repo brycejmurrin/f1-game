@@ -146,6 +146,12 @@ catch it | <confidence>[ | runtime: needs-browser]`. `<n>` and the line are digi
 `dead-code`, `drift`, `contradiction`, `duplication`, `mess`; sev `high`/`med`/`low`; confidence `CONFIRMED`,
 `CODE-TRACED` or `PLAUSIBLE`.
 
+Scope of a bug row: a defect against the function's stated contract (its name, doc
+comment, guards and callers). Hardening outside that contract (an unstated input type
+such as non-finite numbers, a clamp the function never promised) is not a `bug` row:
+put it on one `hardening:` line under `not covered:`. A second row on the same function
+needs a different mechanism, not a language-semantics retelling of the first (#13789 E75).
+
 A suspect only a RUNNING game can confirm (a leak across restarts, a hitch, a
 black frame after a transition, a race between async loads) keeps its row with
 confidence `PLAUSIBLE` or `CODE-TRACED` and appends ` | runtime: needs-browser`

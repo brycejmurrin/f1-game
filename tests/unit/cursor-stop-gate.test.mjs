@@ -509,3 +509,85 @@ test("a merged or closed PR returns {} and removes the ready claim", () => {
   assert.equal(out.stdout.trim(), "{}", out.stderr);
   assert.equal(fs.existsSync(claim(dir2)), false);
 });
+
+function ledgerRows(dir) {
+  return fs.readFileSync(path.join(dir, "test-ledger.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+}
+
+test("#13790 Fix A: a fail-edit loop stays open; three fails in a row lock; a pass resets", () => {
+  const hot = unit("streak.test.mjs");
+  const hotJs = prod("streak.js");
+  const fail = { file: hot, result: "fail", targets: [hotJs] };
+  const write = (dir, file) => bash(EDIT, dir, { tool_name: "Write", tool_input: { path: file, contents: "x\n" } });
+  const run = (dir) => bash(SHELL, dir, { command: "node --test " + hot, cwd: ROOT });
+
+  const loop = state();
+  writeLedger(loop, [fail]);
+  for (let i = 0; i < 3; i++) {
+    const edited = write(loop, hot);
+    assert.equal(edited.status, 0, edited.stdout + edited.stderr);
+    fs.appendFileSync(path.join(loop, "test-ledger.jsonl"), JSON.stringify(fail) + "\n");
+  }
+  assert.deepEqual(ledgerRows(loop).map((r) => r.result), ["fail", "edit", "fail", "edit", "fail", "edit", "fail"]);
+  assert.equal(run(loop).status, 0, "fail → edit ×3 → fail is a normal TDD loop");
+
+  const straight = state();
+  writeLedger(straight, [fail, fail, fail]);
+  assert.equal(run(straight).status, 2);
+  assert.equal(write(straight, hot).status, 2);
+  assert.equal(ledgerRows(straight).some((r) => r.result === "edit"), false, "a denied edit writes no edit row");
+  has(JSON.parse(run(straight).stdout).agent_message, /failed 3 times/);
+
+  const reset = state();
+  writeLedger(reset, [fail, fail, { file: hot, result: "pass", targets: [hotJs] }, fail, fail]);
+  assert.equal(run(reset).status, 0, "a pass resets the streak");
+});
+
+test("#13787 the ledger records tooling-fast runs and attributes a multi-file node --test fail", () => {
+  const a = unit("tf-a.test.mjs");
+  const b = unit("tf-b.test.mjs");
+  const dir = state();
+  const tf = py(dir, ["--record"], {
+    command: "node tools/ci/tooling-fast.mjs " + a + " " + b + " --quiet",
+    output: "[tooling-fast] FAIL  1/2 " + a + " duration=1.0s exit=1 load=0.1\n[tooling-fast] PASS  2/2 " + b + " duration=0.4s exit=0\n",
+    hook_event_name: "afterShellExecution",
+  });
+  assert.equal(tf.status, 0, tf.stderr);
+  assert.deepEqual(ledgerRows(dir).map((r) => [r.file, r.result]), [[a, "fail"], [b, "pass"]]);
+
+  const multi = state();
+  const spec = "✖ failing tests:\n\ntest at " + a + ":3:1\n✖ adds (1ms)\n  AssertionError\n      at TestContext.<anonymous> (file://" + ROOT + "/" + a + ":5:10)\nℹ tests 2\nℹ fail 1\n";
+  const rec = py(multi, ["--record"], { command: "node --test " + a + " " + b, output: spec, hook_event_name: "afterShellExecution" });
+  assert.equal(rec.status, 0, rec.stderr);
+  assert.deepEqual(ledgerRows(multi).map((r) => [r.file, r.result]), [[a, "fail"]]);
+});
+
+test("#13787 a ledger lock writes cursor-parent-guard-block; a general-purpose child is denied; a pass clears it", () => {
+  const dir = state();
+  const hot = unit("child.test.mjs");
+  const fail = { file: hot, result: "fail", targets: [] };
+  const marker = path.join(dir, "cursor-parent-guard-block");
+  writeLedger(dir, [fail, fail, fail]);
+  assert.equal(bash(SHELL, dir, { command: "node --test " + hot, cwd: ROOT }).status, 2);
+  assert.equal(fs.existsSync(marker), true, "the lock writes the marker subagentStart reads");
+  const child = bash(SHELL, dir, { hook_event_name: "subagentStart", subagent_id: "c1", subagent_type: "general-purpose", subagent_model: "composer-2.5", task: "edit" });
+  assert.equal(child.status, 2);
+  assert.equal(JSON.parse(child.stdout).permission, "deny");
+  const passed = py(dir, ["--record"], {
+    command: "node --test " + hot,
+    output: "TAP version 13\nok 1 - t\n# tests 1\n# pass 1\n# fail 0\n",
+    hook_event_name: "afterShellExecution",
+  });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.equal(fs.existsSync(marker), false, "a pass that frees every file clears the marker");
+});
+
+test("#13790 Fix B1: edit-guard leaves MCP calls to mcp-guard (one GitHub guard run per call)", () => {
+  const dir = state();
+  const viaEdit = bash(EDIT, dir, { tool_name: "MCP:merge_pull_request", tool_input: { pullNumber: 1 } });
+  assert.equal(viaEdit.status, 0, viaEdit.stdout + viaEdit.stderr);
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/hooks.json"), "utf8"));
+  const mcp = cfg.hooks.preToolUse.find((h) => h.command.includes("mcp-guard.sh"));
+  assert.equal(new RegExp(mcp.matcher).test("MCP:merge_pull_request"), true, "mcp-guard still judges every MCP call");
+  assert.equal(bash(MCP, dir, { tool_name: "MCP:merge_pull_request", tool_input: { pullNumber: 1 } }).status, 2);
+});
