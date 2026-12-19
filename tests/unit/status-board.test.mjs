@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { GH_MAX_BUFFER, LAUNCH, ON_REQUEST, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { COMPARE_PAGES, GH_MAX_BUFFER, LAUNCH, batchPaths, liveFromAhead, ON_REQUEST, admitOf, boardSnapshot, changedRows, main, archiveLine, archiveRows, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, ownerMatchesSession, parseChangelog, pruneTryCache, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -227,7 +227,8 @@ test("#9072: collect() unwraps a list_sessions {data} sessions.json and asks com
     assert.deepEqual(m.sessions.map((x) => x.id), ["session_o", "session_w"]);
     assert.deepEqual(m.costs.map((x) => x.id), ["session_old"]);
     assert.doesNotThrow(() => renderBoard(m), "the page renders from the wrapper (was: sessions.map is not a function)");
-    assert.deepEqual(asked.filter((p) => p.includes("/compare/")), ["repos/brycejmurrin/f1-game/compare/m7...dep?per_page=1"]);
+    // #13684: one ahead-set compare; a pull with no base ref cannot be decided by it, so its own one-commit compare.
+    assert.deepEqual(asked.filter((p) => p.includes("/compare/")), ["repos/brycejmurrin/f1-game/compare/dep...claude/f1-game-project-26h3ng?per_page=100&page=1", "repos/brycejmurrin/f1-game/compare/m7...dep?per_page=1"]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -463,6 +464,98 @@ test("#11419 m2: 100 items with total_count 130 reads page 2; a page that fails 
     collect(dir, { gh: files, now: NOW });
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))["1"].files.length, 101, "pulls/N/files pages past 100");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #13684: collect()'s GETs in rounds — one ahead-set compare, pooled try-cache misses, one round for the heads.
+const DEP = "claude/f1-game-project-26h3ng";
+const FRAG = ["docs", "changelog.d", "a.md"].join("/"), RACE = ["js", "race", "x.js"].join("/"), TOOL = ["tools", "x.mjs"].join("/"); // fake paths, built so docs-integrity reads no reference
+const R = "repos/brycejmurrin/f1-game";
+const fleet = ({ ahead = ["m1", "x"], total, train = 3 } = {}) => {
+  const asked = [];
+  const pr = (n, base) => ({ merge_commit_sha: `m${n}`, base: { ref: base }, body: "" });
+  const gh = (p) => { asked.push(p);
+    return p.includes("is%3Amerged") ? { total_count: 3, items: [1, 2, train].map((n) => ({ number: n, title: `pr ${n}`, pull_request: { merged_at: "2026-12-04T08:00:00Z" } })) }
+      : p.includes("label%3Abatch") ? { total_count: 1, items: [{ number: 50, title: "batch: a", labels: [{ name: "claimed" }] }] }
+      : p.startsWith(`${R}/actions/workflows/pages.yml/runs?`) && p.includes("per_page=20") ? { workflow_runs: [{ head_sha: "tip", status: "in_progress" }, { head_sha: "dep", status: "completed", conclusion: "success" }] }
+      : p === `${R}/pulls?state=open&per_page=100` ? [{ number: 90, body: "" }]
+      : p.includes("/issues/50/comments") ? [{ body: "claims #50 — cloud:session_old", created_at: "2026-12-03T10:00:00Z" }]
+      : /\/pulls\/(1|2)$/.test(p) ? pr(Number(p.slice(-1)), DEP)
+      : p.endsWith(`/pulls/${train}`) ? pr(train, "train/t1")
+      : /\/pulls\/1\/files/.test(p) ? [{ filename: FRAG, status: "added" }, { filename: RACE, status: "modified" }]
+      : /\/pulls\/\d+\/files/.test(p) ? [{ filename: TOOL, status: "modified" }]
+      : p.startsWith(`${R}/contents/${FRAG}?ref=m1`) ? { content: Buffer.from("New: pit lane\n").toString("base64") }
+      : p.startsWith(`${R}/compare/dep...${DEP}?per_page=100&page=`) ? (() => { const page = Number(p.split("page=").pop()); const all = ahead; return { total_commits: total ?? all.length, commits: all.slice((page - 1) * 100, page * 100).map((sha) => ({ sha })) }; })()
+      : p.includes("/compare/") ? { status: "ahead" }
+      : { error: "HTTP 404" }; };
+  return { gh, asked };
+};
+const tmp = async () => (await import("../helpers/tmp-dir.mjs")).mkTmpDir("sb-13684-");
+
+test("#13684 P1: one compare decides deploy-branch merges; a train member keeps its own one-commit compare", async () => {
+  const dir = await tmp();
+  try {
+    const { gh, asked } = fleet();
+    const m = collect(dir, { gh, now: NOW });
+    const cmp = asked.filter((p) => p.includes("/compare/"));
+    assert.deepEqual(cmp, [`${R}/compare/dep...${DEP}?per_page=100&page=1`, `${R}/compare/m3...dep?per_page=1`]);
+    const cache = JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"));
+    assert.deepEqual([1, 2, 3].map((n) => [n, cache[n].base, cache[n].live]), [[1, DEP, false], [2, DEP, true], [3, "train/t1", true]], "#1's merge sha is ahead of the deployed sha");
+    assert.equal(m.deployedSha, "dep"); assert.equal(m.tipRun.head_sha, "tip", "one runs read: the newest is the tip, the newest success is deployed");
+    assert.deepEqual(m.tries.map((t) => [t.n, t.live, t.entries[0].text]), [[1, false, "pit lane"]]);
+    asked.length = 0;
+    collect(dir, { gh, now: NOW });
+    assert.deepEqual(asked.filter((p) => p.includes("/compare/")), [`${R}/compare/dep...${DEP}?per_page=100&page=1`], "warm: live rows read nothing; one compare for #1");
+    assert.ok(!asked.some((p) => /\/pulls\/\d/.test(p)), "warm: no pull or files reads");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#13684 P1: the ahead set pages past 100; past COMPARE_PAGES it falls back to per-PR compares", async () => {
+  const many = (k) => [...Array.from({ length: k - 1 }, (_, i) => `c${i}`), "m1"];
+  let dir = await tmp();
+  try {
+    const { gh, asked } = fleet({ ahead: many(150) });
+    collect(dir, { gh, now: NOW });
+    assert.ok(asked.includes(`${R}/compare/dep...${DEP}?per_page=100&page=2`), "page 2 read");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "try-cache.json"), "utf8"))[1].live, false, "m1 on page 2 is not live");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  dir = await tmp();
+  try {
+    const { gh, asked } = fleet({ ahead: ["x"], total: COMPARE_PAGES * 100 + 1 });
+    collect(dir, { gh, now: NOW });
+    assert.ok(asked.includes(`${R}/compare/m1...dep?per_page=1`) && asked.includes(`${R}/compare/m2...dep?per_page=1`), "an incomplete ahead set decides nothing");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(liveFromAhead({ mergeSha: "dep", base: "x" }, null, "dep"), true, "the deployed merge itself is live");
+  assert.equal(liveFromAhead({ mergeSha: "a" }, new Set(), "dep"), null, "an old cache row with no base");
+  assert.equal(liveFromAhead({ mergeSha: null }, new Set(), "dep"), false);
+});
+
+test("#13684 P2/P3: an injected batch reads in rounds, gh only for misses, and the model matches gh alone", async () => {
+  const seq = await tmp(), bat = await tmp();
+  try {
+    const plain = fleet();
+    const a = collect(seq, { gh: plain.gh, now: NOW });
+    const via = fleet(); const rounds = [];
+    const batch = (ps) => { rounds.push(ps); return new Map(ps.filter((p) => !p.includes("/contents/")).map((p) => [p, via.gh(p)]).filter(([, j]) => !j?.error)); };
+    const viaGh = fleet();
+    const b = collect(bat, { gh: viaGh.gh, batch, now: NOW });
+    const pick = (m) => ({ live: m.tries.map((t) => [t.n, t.live, t.entries]), batches: m.batches, quiet: m.quietMerges, dep: m.deployedSha, tip: m.tipRun });
+    assert.deepEqual(pick(b), pick(a), "the same model either way");
+    assert.equal(rounds.length, 4, "heads, then comments + compare + misses, then fragments, then one per-PR compare round");
+    assert.ok(rounds[0].some((p) => p.includes("per_page=20")) && rounds[0].some((p) => p.includes("is%3Amerged")) && rounds[0].some((p) => p.includes("label%3Abatch")) && rounds[0].includes(`${R}/pulls?state=open&per_page=100`));
+    assert.ok(rounds[1].includes(`${R}/issues/50/comments?per_page=100`) && rounds[1].includes(`${R}/pulls/3`) && rounds[1].includes(`${R}/pulls/3/files?per_page=100&page=1`) && rounds[1].some((p) => p.includes(`/compare/dep...`)));
+    assert.deepEqual(rounds[2], [`${R}/contents/${FRAG}?ref=m1`]);
+    assert.deepEqual(viaGh.asked, [`${R}/contents/${FRAG}?ref=m1`], "gh alone reads only what a round missed");
+    assert.deepEqual(rounds[3], [`${R}/compare/m3...dep?per_page=1`]);
+  } finally { for (const d of [seq, bat]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test("#13684: batchPaths maps API paths to urls and keeps only the answered ones; null when the batch cannot run", () => {
+  const seen = [];
+  const get = (urls, opts) => { seen.push([urls, opts.pool]); return new Map([[urls[0], { json: { a: 1 } }]]); };
+  const out = batchPaths(["repos/x/y/pulls/1", "search/issues?q=a"], { get, pool: 4 });
+  assert.deepEqual(seen, [[["https://api.github.com/repos/x/y/pulls/1", "https://api.github.com/search/issues?q=a"], 4]]);
+  assert.deepEqual([...out], [["repos/x/y/pulls/1", { a: 1 }]]);
+  assert.equal(batchPaths(["a"], { get: () => null }), null);
 });
 
 // #13328: the status card (TRAIN · BLOCKER · NEXT, asks, stale inputs).
