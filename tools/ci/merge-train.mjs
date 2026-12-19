@@ -573,18 +573,20 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
     if (prev && tipWideSpecRed(reds[i], prev)) { skip.add(reds[i]); skip.add(prev); }
   }
   for (const t of recent) if (carRed(t) && t.cars.length === 1 && !skip.has(t)) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
-  // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A MERGED train ends it only
-  // when it carried one of the red train's cars (the bisect half went green: the rest ride at full size, as before). A
-  // merged train with none of them (a stacked train rebuilt on the tip, `rebased`, or one promoted from a stack) proves
-  // nothing about the suspects: the train after it still takes half the red train's cars. 2026-12-03: #8488 (2 cars,
-  // neither a suspect, not `rebased`) merged, ended red #8484's bisect, and #8500 took all 11 suspects un-halved.
-  const at = recent.findIndex((t) => ["red", "stale"].includes(t.outcome));
-  const last = at < 0 ? null : recent[at];
-  const sus = new Set(last && carRed(last) ? last.cars.map((c) => c.pr) : []);
+  // BISECT MEMORY (2026-12-19, merge-train analysis P1). The suspects are the cars of the newest CAR red. A stale close
+  // (owner push, tip red, cause-red) proves nothing about them, so it no longer ends the bisect (#13743 wiped one). A
+  // merged train clears only the suspects it carried; the rest stay suspects at half their number. Before this, the
+  // innocent half merging set the culprit loose at full size (#13781 → #13792 merged → #13799 and #13800 red again).
+  // A merged train with none of them proves nothing (2026-12-03: #8488 → #8500). Exclusions stay tied to proven red
+  // lone-car heads.
+  const last = recent.find(carRed) || null;
+  const at = last ? recent.indexOf(last) : -1;
+  const cleared = new Set(recent.slice(0, Math.max(at, 0)).filter((t) => t.outcome === "merged").flatMap((t) => t.cars.map((c) => c.pr)));
+  const left = last ? last.cars.filter((c) => !cleared.has(c.pr)) : [];
+  const sus = new Set(left.map((c) => c.pr));
   const moved = (c) => { const h = heads?.get(c.pr); return Boolean(h && c.head) && String(h).toLowerCase() !== String(c.head).toLowerCase(); };
-  const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)))
-    && !last.cars.every(moved); // #12736: every suspect pushed a new head since the red train
-  const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
+  const red = sus.size > 0 && !left.every(moved); // #12736: every remaining suspect pushed a new head since the red train
+  const cap = red ? Math.max(1, Math.floor(Math.min(left.length, last.cars.length) / 2)) : max;
   return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
 }
 
@@ -606,9 +608,10 @@ export const MATCH_TIERS = Object.freeze([
   ["touches a tools/ file the test names", (f, t, text) => f.startsWith("tools/") && text.includes(f)],
   ["touches a js/ file the test names", (f, t, text) => f.startsWith("js/") && text.includes(f)],
 ]);
-/** The newest red or stale close in the window, as trainHistory picks it: the train whose cars are the suspects. Pure. */
+/** The newest car red (red, no `cause`) in the window, as trainHistory picks it: the train whose cars are the
+ *  suspects (BISECT MEMORY: a stale close no longer replaces it). Pure. */
 export function lastClose(closed, { now = Date.now(), hours = HISTORY_H } = {}) {
-  return (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000 && ["red", "stale"].includes(t.outcome))
+  return (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000 && t.outcome === "red" && !t.cause)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
 }
 /** A car's diff (`files`) against the failing tests (`texts`: Map test → source) → the strongest hit
@@ -1825,7 +1828,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, fo
     const probed = past.filter((t) => t.probe && t.outcome === "red" && now - Date.parse(t.closed) <= HISTORY_H * 3600_000)
       .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed)).slice(0, PROBE_REDS);
     for (const red of probed) {
-      const live = red === current && red.cars.every((c) => hist.suspects.has(c.pr));
+      const live = red === current && red.cars.some((c) => hist.suspects.has(c.pr)); // BISECT MEMORY: a merged half leaves a subset
       const po = readProbes({ red, request, runFailed, now });
       if (po.state === "culprit") {
         for (const c of po.culprits) if (!held.has(c.pr)) held.set(c.pr, { head: c.head, why: `probe: ${c.why}: the culprit of red train #${red.number}, left out until its head changes` });
