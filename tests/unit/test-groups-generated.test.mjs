@@ -107,6 +107,21 @@ test("shared benchmark policy generates wrappers only for affected Node groups a
     "a group with no file list keeps its literal line: nothing in it moves");
   assert.equal(commandFor({ kind: "command", cmd: "unchanged" }, "test:c"), "unchanged");
   assert.deepEqual(nodeGroupPhases({ kind: "node", files: ["bench-a"] }, isolated), [["--test", `--test-timeout=${NODE_TEST_TIMEOUT_MS}`, "bench-a"]], "no empty pool may trigger Node test discovery");
+  // #13901 m2: a pool-head file leads the pool (one slot from t=0, the rest beside it) instead of a serial phase.
+  assert.deepEqual(nodeGroupPhases(def, ["bench-a"], [], ["bench-b"]), [
+    ["--test", ...nodeFlags(def), "bench-a"], ["--test", ...nodeFlags(def), "bench-b", "ordinary-a", "ordinary-b"],
+  ]);
+  assert.deepEqual(nodeGroupPhases(def, [], [], []).length, 1, "no roster: one pool, file order kept");
+  assert.deepEqual(nodeGroupPhases(def, [], [], [])[0].slice(-4), def.files);
+  // The live roster: the full-distance race leads vm-b1's pool and is no longer a serial phase.
+  const heads = doc.poolHeadFiles || [];
+  assert.equal(new Set(heads).size, heads.length);
+  for (const file of heads) {
+    assert.ok(!doc.isolatedFiles.includes(file), `${file} is both isolated and a pool head`);
+    assert.ok(nodeGroupHas(file), `${file} is a pool head but no node group runs it`);
+  }
+  const b1 = nodeGroupPhases(doc.groups["test:game-vm-b1"], doc.isolatedFiles);
+  assert.equal(b1.at(-1).find((a) => !a.startsWith("--")), "tests/unit/ai-field-spread-full-vm.test.mjs");
 });
 
 function nodeGroupFixture(t) {
