@@ -29,7 +29,8 @@
 // `codex:<task>` claims to their task status.
 //
 // GitHub writes go through `gh api` REST (D-063); `$GH_BIN` and `$CODEX_BIN` name the binaries (tests use stubs).
-// It never reads, echoes or writes the Codex login (tools/env/codex-login.mjs owns it).
+// It never reads, echoes or writes the Codex login (tools/env/codex-login.mjs owns it); every `codex` call runs with
+// CODEX_HOME set to the environment's saved sign-in home when there is one (vendor-doctor.mjs codexHome).
 // Exit: 0 launched (or printed), 1 refused / usage, 3 a gh or codex error.
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -41,6 +42,7 @@ import { claimState, refsIssue } from "./open-pr.mjs";
 import { admitArg } from "./brief.mjs";
 import { labelsOf } from "./lib/gh-rows.mjs";
 import { withFooter } from "./lib/write-guard.mjs";
+import { codexHome } from "./vendor-doctor.mjs";
 
 export const PENDING = "codex:pending";
 export const USAGE = "usage: node tools/ci/codex-launch.mjs --issue <n> --env <id> [--base <branch>] [--admit N] [--brief-file <f>] [--attempts N] [--dry-run]\n"
@@ -147,8 +149,9 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
   const GH = env.GH_BIN || "gh", CODEX = env.CODEX_BIN || "codex";
   const n = v["--issue"];
   if (n != null && !/^\d{1,7}$/.test(n)) { log(`codex-launch: --issue ${n} is not an issue number\n${USAGE}`); return 1; }
+  const home = codexHome(env), codexEnv = home ? { ...env, CODEX_HOME: home } : env;
   const step = (bin, args, what) => {
-    const r = run(bin, args, env);
+    const r = run(bin, args, bin === CODEX ? codexEnv : env);
     if (r.status !== 0) throw new StepError(`${what} failed (exit ${r.status}): ${firstLine(r.stderr || r.stdout)}`);
     return r.stdout;
   };
@@ -204,7 +207,7 @@ export function main(argv, { env = process.env, run = spawnRun, log = console.lo
     if (!claim?.id) { claim = null; throw new StepError(`claim on #${n} returned no comment id: check #${n} for a stray claim`); }
     log(`claimed #${n}: ${claim.html_url || "(no url)"}`);
     gh(calls.addLabel(n), `label claimed on #${n}`);
-    const r = run(CODEX, calls.exec({ env: v["--env"], base, attempts, brief: brief ?? defaultBrief(issue) }), env);
+    const r = run(CODEX, calls.exec({ env: v["--env"], base, attempts, brief: brief ?? defaultBrief(issue) }), codexEnv);
     const url = r.status === 0 ? taskUrlOf(r.stdout) : "";
     if (!url) {
       const err = r.status !== 0 ? `codex cloud exec exit ${r.status}: ${firstLine(r.stderr)}` : "codex cloud exec printed no task URL";
