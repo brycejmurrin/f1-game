@@ -77,7 +77,11 @@ live?" curl is the only option that works, because the answer is a `<meta
 name="apex-sha">` in the shell and the fetch tool drops every meta tag:
 `curl -sS <site>/index.html | grep -oE '<meta name="apex-sha"[^>]*>'`. Publish timings: AGENTS.md §Git branch & deploy and `docs/TESTING.md` §Release train (their one home). A NEWER push to the
 deploy branch CANCELS the pending run (concurrency group) —
-`gh run list --workflow pages.yml` when a build seems missing. A user reporting
+`gh run list --workflow pages.yml` when a build seems missing. Once `verify-live` passes after a deploy, `pages.yml`'s non-blocking
+`notify-ui-archive` job sends a `f1-game-pages-deployed` `repository_dispatch`
+(`sha`, `previous_sha`, `build`, `run_id`) to `brycejmurrin/f1-game-ui-archive` using the
+`UI_ARCHIVE_DISPATCH_TOKEN` secret; it skips cleanly when that secret is unset
+and never fails the deploy. A user reporting
 a just-fixed bug is usually on the previous build: check live version FIRST.
 
 ### Sharp edges

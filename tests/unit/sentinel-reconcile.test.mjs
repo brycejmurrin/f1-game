@@ -2,7 +2,7 @@
 // shapes `pulls/<n>`, `issues/<n>/events`, `actions/runs?head_sha=` and `actions/runs/<id>/jobs` return).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty } from "../../tools/ci/sentinel-reconcile.mjs";
+import { watchFileNumbers, ciWord, row, main, statusReds, recentStamp, stampPath, boardActs, sentDrafts, reportLine, mergedReports, boardEmpty, memoRequest } from "../../tools/ci/sentinel-reconcile.mjs";
 import { DEPLOY, REPO } from "../../tools/ci/ci-watch.mjs";
 
 const sha = (p) => p.padEnd(40, "0");
@@ -247,4 +247,34 @@ test("#13550: a pending `gate` status is no red; a merged PR reads no status; an
   assert.equal(bad.code, 3);
   assert.equal(bad.out[0], `= status unknown #10211 — commit status: HTTP 404`);
   assert.deepEqual(statusReds({ statuses: [{ context: "a", state: "success" }, { context: "b", state: "pending" }] }), []);
+});
+
+test("#13685 2: the reads come in three parallel rounds; rows and order match the serial pass", async () => {
+  const urlPath = (u) => u.replace(`https://api.github.com/repos/${REPO}/`, "");
+  const rounds = [];
+  const batch = (urls) => { rounds.push(urls.map(urlPath)); return new Map(urls.filter((u) => urlPath(u) in FIXTURES).map((u) => [u, { json: FIXTURES[urlPath(u)] }])); };
+  const argv = ["10211,10198", "#10200", "--json"];
+  const serial = await run(argv);
+  const batched = await run(argv, FIXTURES, undefined, { batch });
+  assert.equal(batched.code, serial.code);
+  assert.deepEqual(batched.out, serial.out, "same rows, input order");
+  assert.deepEqual(rounds, [
+    ["pulls/10211", "pulls/10198", "pulls/10200"],
+    ["issues/10211/events?per_page=100&page=1", `actions/runs?head_sha=${GREEN}&per_page=50`, `commits/${GREEN}/status`,
+      "issues/10198/events?per_page=100&page=1", `actions/runs?head_sha=${RED}&per_page=50`, `commits/${RED}/status`],
+    ["actions/runs/502/jobs?per_page=100", "actions/runs/501/jobs?per_page=100"],
+  ]);
+  assert.deepEqual(batched.calls, [], "every read answered from the rounds");
+});
+
+test("#13685 2: memoRequest falls through to the serial request for a miss, a failed round or no batch", () => {
+  const calls = [];
+  const request = (p) => { calls.push(p); return { json: `serial ${p}` }; };
+  const get = memoRequest(request, (urls) => new Map([[urls[0], { json: "batched" }]]));
+  get.prefetch(["a", "b"]);
+  assert.deepEqual([get("a").json, get("b").json, calls], ["batched", "serial b", ["b"]]);
+  const none = memoRequest(request, () => null);
+  none.prefetch(["c"]);
+  assert.equal(none("c").json, "serial c");
+  assert.equal(memoRequest(request).prefetch(["d"]), 0, "no batch: a no-op");
 });
