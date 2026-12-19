@@ -886,6 +886,7 @@ async function precacheAssetLists() {
     "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
+    "js/race/pit-delta.js",
     "js/race/radio-lines.js",
     "js/race/race-facts.js",
     "js/race/spotter.js",
@@ -1221,6 +1222,7 @@ async function precacheAssetLists() {
     "js/ui/results-coach.js",
     "js/career/career-media.js",
     "js/career/career-media-ui.js",
+    "js/race/daily-grid.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2

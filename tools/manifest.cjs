@@ -1263,6 +1263,7 @@ const LAZY_RACE_SESSION = [
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
+  "js/race/pit-delta.js",      // PitDelta (#13582): STRATEGY panel undercut/overcut seconds + BOX/STAY OUT/COVER; HudStrategy reads it at call time
   "js/race/radio-lines.js",
   "js/race/race-facts.js",
   "js/race/spotter.js",
@@ -1588,6 +1589,7 @@ const LAZY_RESULTS_SHEET = [
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
+  "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
