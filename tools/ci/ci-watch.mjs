@@ -80,6 +80,7 @@ import { failingTests } from "./tip-alarm.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { loadQuarantine, QUARANTINE } from "../../tests/helpers/flaky-policy.mjs";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
+import { dropStuckRuns } from "./lib/gh-rows.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export { REPO, DEPLOY };
@@ -105,7 +106,8 @@ export function api(pathQs, opts = {}) {
 }
 
 /** Every run on `sha` (up to 5 pages of 50) as a `{json:{workflow_runs}}` | `{error}`; page 1 keeps the
- *  historical URL. A later page's failure is ignored: page 1 already answers most heads. */
+ *  historical URL. A later page's failure is ignored: page 1 already answers most heads.
+ *  A run on the stuck-run deny-list (tests/data/stuck-runs.json, #13805) is dropped: it never leaves queued. */
 export function runsForSha(request, sha) {
   const url = (page) => `actions/runs?head_sha=${sha}&per_page=50${page > 1 ? `&page=${page}` : ""}`;
   const first = request(url(1));
@@ -117,7 +119,7 @@ export function runsForSha(request, sha) {
     if (r?.error || !Array.isArray(r?.json?.workflow_runs) || !r.json.workflow_runs.length) break;
     runs.push(...r.json.workflow_runs);
   }
-  return { json: { ...first.json, workflow_runs: runs } };
+  return { json: { ...first.json, workflow_runs: dropStuckRuns(runs) } };
 }
 
 /** One run per workflow: the NEWEST by creation. A push run the PR run on the

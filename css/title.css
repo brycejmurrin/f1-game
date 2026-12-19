@@ -85,6 +85,15 @@
 :root[data-menu-wash="medium"] { --menu-wash-pct: 18%; --grain-opacity: 0.0375; }
 :root[data-menu-wash="soft"] { --menu-wash-pct: 12%; --grain-opacity: 0.025; }
 :root[data-menu-wash="off"]  { --menu-wash-pct: 0%;  --grain-opacity: 0; }
+/* LICENCE CHIP (#13595). It sits in #menu-meta inside the title brand, which
+   zooms by TITLE SIZE x fit (see #soundbtn, css/menu-destinations.css), so the
+   44 px PAINTED tap floor divides by that zoom: a bare .minibtn painted 39.8 px
+   at UI SIZE 109 (bryce-phone-paint, run 50431596489). */
+#licence-chip { letter-spacing: 0.04em; min-height: calc(var(--tap, 44px) / (var(--tl-title-size, 1) * var(--tf, 1))); }
+#licence-chip[data-tier="club"],
+#licence-chip[data-tier="national"],
+#licence-chip[data-tier="super"],
+#licence-chip[data-tier="legend"] { outline: 1px solid var(--plate-line); outline-offset: 2px; }
 /* THE TITLE CAR. Decorative and NOT a grid item: an in-flow child of the
    #overlay grid would open a third row and move the composition.
    zoom: normal is LOAD-BEARING — `#overlay > *` zooms by --ui-scale, and zoom

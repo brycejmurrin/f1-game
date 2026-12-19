@@ -61,7 +61,24 @@ export function installPickerReceipt(id) {
   const gfx = typeof GLX === "undefined" ? null : GLX;
   const recs = Log.records();
   const receipt = window.__pickerPresentation = { id, after: recs.at(-1)?.id ?? -1,
-    built: null, warm: null, target: null, mode: null, error: null };
+    built: null, warm: null, target: null, mode: null, error: null,
+    // A final warm draw that submits nothing (software-GL readback deferral, backpressure) waits this long for the
+    // same build's next submission; train #12737 went red with base and every probe green on the instant verdict.
+    awaitSince: null, awaitMs: 15000,
+    // #13813: a Metal visit sat 180 s in waitUntilDrawn and died on the caller's wall deadline with no reason.
+    // The status poll fails first, after budgetMs from its first poll (under waitUntilDrawn's 180 s), naming the
+    // stage it stuck in, the present() calls and whether the page's rAF still ran (occluded/throttled window).
+    installedAt: Date.now(), firstPolledAt: null, budgetMs: 150000,
+    presents: 0, lastPresentAt: null, rafTicks: 0, lastRafAt: null, rafHandle: null };
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
+  if (raf) {
+    const tick = () => { receipt.rafTicks++; receipt.lastRafAt = Date.now(); receipt.rafHandle = raf(tick); };
+    receipt.rafHandle = raf(tick);
+  }
+  receipt.restore = () => {
+    if (receipt.rafHandle != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(receipt.rafHandle);
+    receipt.rafHandle = null;
+  };
   if (!gfx?.present || !gfx.softPresentState) { receipt.error = "missing presentation observer API"; return; }
   const present = gfx.present;
   const first = gfx.softPresentState();
@@ -74,6 +91,7 @@ export function installPickerReceipt(id) {
     receipt.sceneGen = gfx.softPresentState().sceneGen;
   }
   const wrapped = function (...args) {
+    receipt.presents++; receipt.lastPresentAt = Date.now();
     const logs = Log.records().filter((r) => r.id > receipt.after);
     const builds = logs.filter((r) => String(r.msg).startsWith("build done "));
     const built = builds.at(-1);
@@ -116,7 +134,7 @@ export function installPickerReceipt(id) {
       else if (Number.isFinite(before.gen) && after.gen > before.gen)
         observed = { mode: "synchronous-generation", target: after.gen };
       if (observed) receipt.candidate = { ...observed, built: built.id,
-        phase: warm ? "final-warm" : "earlier-warm", epoch: after.epoch ?? null,
+        phase: receipt.awaitSince != null ? "after-final-warm" : warm ? "final-warm" : "earlier-warm", epoch: after.epoch ?? null,
         display: after.display ? [...after.display] : null };
     }
     if (native) {
@@ -141,12 +159,17 @@ export function installPickerReceipt(id) {
       } else if (!gfx.softPresent?.() && result === true) {
         receipt.mode = "native-return"; receipt.target = 1;
         receipt.epoch = after.epoch ?? null; receipt.display = after.display ? [...after.display] : null;
-      } else receipt.error = "final warm present has no proven submission; presentation incomplete";
+      } else if (receipt.awaitSince == null) {
+        // No submission observed after THIS build yet: never adopt an older read, but wait (bounded, see
+        // pickerReceiptStatus) for this build's next submission rather than failing the visit at once.
+        receipt.awaitSince = Date.now(); receipt.phase = "awaiting-submission";
+      }
     }
     return result;
   };
   gfx.present = wrapped;
-  receipt.restore = () => { if (gfx.present === wrapped) gfx.present = present; };
+  const stopRaf = receipt.restore;
+  receipt.restore = () => { stopRaf(); if (gfx.present === wrapped) gfx.present = present; };
   receipt.renderer = gfx;
   receipt.present = wrapped;
   receipt.tlx = gfx.__tlx;
@@ -164,16 +187,34 @@ export function pickerReceiptStatus(id) {
   if (gfx !== r.renderer || gfx?.present !== r.present || gfx?.__tlx !== r.tlx
       || gfx?.__tlx?.renderer !== r.tlxRenderer || gfx?.backendState !== r.backendState
       || gfx?.__tlx?.backendState !== r.tlxBackendState) error = "renderer replaced";
+  if (!error && r.target == null && r.awaitSince != null && Date.now() - r.awaitSince > r.awaitMs)
+    error = `final warm present has no proven submission; presentation incomplete (none within ${r.awaitMs} ms)`;
   if (s.hold) error = "presentation held";
   if (r.target != null && r.epoch != null && s.epoch !== r.epoch) error = "display epoch changed";
   if (r.target != null && r.display && JSON.stringify(r.display) !== JSON.stringify(s.display)) error = "display resized";
   const builds = Log.records().filter((v) => v.id > r.after && String(v.msg).startsWith("build done "));
   if (r.built != null && builds.at(-1)?.id !== r.built) error = "conflicting build identity";
   const shown = r.mode === "native-frame" ? r.nativeShown : r.mode === "native-return" ? 1 : r.mode === "synchronous-generation" ? s.gen : s.shownGen;
-  const ok = !error && r.target != null && Number.isFinite(shown) && shown >= r.target
+  const complete = r.target != null && Number.isFinite(shown) && shown >= r.target
     && (r.mode !== "scene-generation" || (Number.isFinite(s.shown) && s.shown >= r.requiredSeq));
-  return { ok, error, id, built: r.built, warm: r.warm, mode: r.mode, target: r.target, requiredSeq: r.requiredSeq ?? null, shown,
-    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, candidate: r.candidate ?? null, finalPresent: r.finalPresent ?? null,
+  const now = Date.now();
+  if (r.firstPolledAt == null) r.firstPolledAt = now;
+  const builtLog = builds.filter((v) => String(v.msg).startsWith("build done " + id + " ")).at(-1);
+  const warmLog = builtLog && Log.records().find((v) => v.id > builtLog.id && v.msg === "menu warm drawn " + id);
+  const stage = complete ? "complete" : r.target != null ? "awaiting-shown" : r.awaitSince != null ? "awaiting-submission"
+    : warmLog ? "warm-logged-no-present" : builtLog ? "awaiting-warm" : "awaiting-build";
+  const ago = (t) => (t == null ? null : now - t);
+  const timing = { stage, pollMs: now - r.firstPolledAt, sinceInstallMs: now - r.installedAt, presents: r.presents ?? 0,
+    lastPresentAgoMs: ago(r.lastPresentAt), rafTicks: r.rafTicks ?? 0, lastRafAgoMs: ago(r.lastRafAt),
+    visibility: typeof document === "undefined" ? null : document.visibilityState };
+  if (!error && !complete && timing.pollMs > r.budgetMs) {
+    const raf = r.lastRafAt == null ? "rAF never ran" : timing.lastRafAgoMs > 1000 ? `rAF stalled ${timing.lastRafAgoMs} ms` : "rAF running";
+    error = `picker presentation incomplete after ${timing.pollMs} ms in stage ${stage}: ${timing.presents} present() calls`
+      + `, last ${timing.lastPresentAgoMs ?? "never"} ms ago; ${raf} (${timing.rafTicks} ticks); page ${timing.visibility ?? "unknown"}`;
+  }
+  const ok = !error && complete;
+  return { ok, error, id, timing, built: r.built, warm: r.warm, mode: r.mode, target: r.target, requiredSeq: r.requiredSeq ?? null, shown,
+    submissionBuilt: r.submissionBuilt ?? null, phase: r.phase ?? null, awaitSince: r.awaitSince ?? null, candidate: r.candidate ?? null, finalPresent: r.finalPresent ?? null,
     boundary: "renderer display completion; not physical scanout",
     backend: gfx?.__tlx?.backendState?.() || gfx?.backendState?.() || null, state: s };
 }

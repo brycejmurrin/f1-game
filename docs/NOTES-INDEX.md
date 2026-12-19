@@ -28,8 +28,9 @@ row comes from its own header lines: `Kind:`, `Re-measure-by:` and an optional
 
 ## `research/` — cited from source, not a description of behaviour
 
-What survives here is cited **by path from `js/`, `tests/` or `tools/`** — that
-citation is what keeps it live and at this path. Dated by design: when a path a
+Research docs are kept for the code that cites them, but nothing checks that: the
+`Cited from` column is hand-kept and partly stale (an audit on 2026-12-18 found eleven docs
+with no citer outside `docs/`), so grep before you rely on it. Dated by design: when a path a
 research doc cites has since moved, add a one-line `> Errata:` under its title
 rather than rewriting the record.
 
@@ -87,12 +88,12 @@ ledger lists.
 | [archive/research/](archive/research) | Provenance investigations — the 2026-08 audit records, the UI campaign set, the browser-graphics survey, the cleanup sweep, the parallel fleet survey and the 2026-09 code survey (dead code / bugs / perf). |
 | [archive/research/raw/](archive/research/raw) | The six workflows' verbatim per-agent output. Read when a summary's wording is doing too much work. |
 | [archive/superpowers/](archive/superpowers) | The plans and specs, both batches. 2026-08: apex-tools MCP weeks 1-4, release safety, audit remediation, perf-hunt fixes. 2026-09: livery open gaps, logo-only mark colours, the paint-sheet redesign, spatial upscale across all three backends (and its parentless follow-ups spec), the performance-regression repair, the spine design pass and spine zones bind. All verified shipped against the tree before archiving on 2026-09-16 — but **the spine-zones-bind spec outlived two of its fields**: `ridgeTint` and `airboxTint` shipped, then were retired a day later by `Liveries.migratePaint` (`js/car/liveries.js`), which folds `ridgeTint` into `spineTint` and drops `airboxTint`. Only `saddleTint` is still authorable. |
-| [archive/slider-effect/](archive/slider-effect) | 20 before/after slider-effect PNG pairs from the lighting classifier. |
+| [archive/slider-effect/](archive/slider-effect) | A README pointing at the slider-effect PNG pairs, which moved to the `track-survey-assets` branch. |
 | [archive/manual-probes/](archive/manual-probes) | Four single-incident diagnostic instruments (banking, throttle-rescue, skid, act) — bugs resolved, kept as reusable probe patterns. |
 | [archive/webgpu/](archive/webgpu) | The WebGPU migration plan and maintainability review (still cited by `spike/README.md`). |
 | [archive/tracks/](archive/tracks) | Spent track-campaign notes. |
 | [archive/workflows/](archive/workflows) | Spent multi-agent orchestration scripts. Live workflows remain under `.claude/workflows/`; the run-once `test-semantics-audit.js` and `redesign-judge-panel.js` are in [archive/research/workflows/](archive/research/workflows). |
-| [archive/notes/](archive/notes) | Notes archived 2026-10-26 (system audit): 149 dated notes nothing outside `docs/notes/` cited, and the raw `test-review-2026-10-19/` output. Their links still resolve; read them for provenance only. |
+| [archive/notes/](archive/notes) | Notes archived 2026-10-26 (system audit): 149 dated notes (the nightly gc has added more since) nothing outside `docs/notes/` cited, and the raw `test-review-2026-10-19/` output. Their links still resolve; read them for provenance only. |
 | [archive/notes/AGENT-WORK-TRACKING-2026-10-14.md](archive/notes/AGENT-WORK-TRACKING-2026-10-14.md) | Where the fleet's backlog lives and why: GitHub Issues + sub-issues vs Linear, Jira, Plane, Notion, Beads, Backlog.md, Taskmaster, Claude Tasks, Obsidian and the agent orchestrators, scored on free / headless / phone / PR tie-in / atomic claim; the four-layer setup behind AGENTS.md §Backlog. |
 | [archive/notes/FLEET-B-TRANSCRIPT-AUDIT-2026-10-26.md](archive/notes/FLEET-B-TRANSCRIPT-AUDIT-2026-10-26.md) | Fleet B Claude transcripts, 2026-10-25/26 (30 sessions, $91.61): orchestrator boot uses ~65 % of its 200k cap (7 orchestrators in 4.5 h), base context ~100k, cross-fleet env-name drift, a lost staged tool change, lent-PR re-conflicts; 17 ranked findings and the `.claude/**` proposals that need Bryce |
 | [archive/notes/SHARED-BRANCH-COORDINATION.md](archive/notes/SHARED-BRANCH-COORDINATION.md) | (Superseded in part: work lands via PR only.) `who-is-on-it.mjs` claims and the stand-down rule when another session already pushed a fix or holds a claim on your paths. |
@@ -109,7 +110,7 @@ ledger lists.
 ## Orchestration
 
 - [Review fix plan, 2026-10-27](plans/2026-10-27-review-fix-plan.md): OPEN — every finding from the whole-surface Opus review as PR-sized work packages (landing safety first, then game bugs, skills, rulebook); evidence in [notes/review-2026-10-27/](notes/review-2026-10-27/README.md).
-- [Orchestration redesign: GitHub is the orchestrator](plans/2026-10-27-orchestration-redesign.md): shipped in #3895 on 2026-10-27 — labels, `land.yml` and the dispatcher replace the bus, claims board and orchestrators (the contract: [WORKERS.md](WORKERS.md)); evidence in [notes/orchestration-redesign-2026-10-27/](archive/notes/orchestration-redesign-2026-10-27/README.md).
+- [Orchestration redesign: GitHub is the orchestrator](plans/2026-10-27-orchestration-redesign.md): shipped in #3895 on 2026-10-27 — labels, `land.yml` and the dispatcher replace the bus, claims board and orchestrators (the lane contract is now skill `steward`; [WORKERS.md](WORKERS.md) is a retired stub); evidence in [archive/notes/orchestration-redesign-2026-10-27/](archive/notes/orchestration-redesign-2026-10-27/README.md).
 - [Fleet redesign, 2026-10-19](plans/2026-10-19-fleet-redesign.md): superseded by the 2026-10-27 redesign; history only.
 
 ## Deferred repository maintenance
@@ -125,7 +126,7 @@ ledger lists.
 - [Loading-screen flyby improvements](plans/2026-09-24-flyby-improvements.md): the fleet audit of the pre-race flyby (52 circuits, headless), what the follow-up branch fixed (pops, cranes, landmark overshoot, grid sightlines, whip pans, corner roles) and the phased plan beyond it.
 - [Refactor readability plan](plans/2026-09-24-refactor-readability.md): ranked hotspots (game.js, tracks buildProps, WGX, presets, …), Phase 0–2 sequence, explicit non-goals; supersedes [CLEANUP-ROADMAP](archive/plans/CLEANUP-ROADMAP.md) as the backlog.
 - [Feature roadmap, 2026-10-04](plans/2026-10-04-feature-roadmap.md): what is still missing after a six-angle brainstorm (competitors, web platform, engagement, F1 2026 content, presentation, inventory), ranked in three tiers, with the trademark and data-terms constraints and which sources to trust.
-- [Cooldown lap, parc fermé and podium flow](plans/2026-10-27-cooldown-podium.md): plan-only (#1584) — phases/triggers, ResultsCam reuse, ResultsStory podium, phone 844×390, `__apex.ceremony`, build slices 1–5.
+- [Cooldown lap, parc fermé and podium flow](plans/2026-10-27-cooldown-podium.md): shipped (js/race/ceremony.js, js/race/parc-ferme.js; #1584) — phases/triggers, ResultsCam reuse, ResultsStory podium, phone 844×390, `__apex.ceremony`, build slices 1–5.
 - [Share image cards](archive/plans/2026-10-04-share-cards.md): one card renderer for race, daily-challenge, ghost-lap and career results, shared as a PNG with a download fallback.
 - [Stream overlay mode](archive/plans/2026-10-04-stream-overlay.md): a transparent broadcast-graphics page for OBS that joins the game as a spectator, because an OBS source cannot see the player's browser tab.
 - [Highlight reel and clip export](plans/2026-10-04-highlight-reel-clip-export.md): scored race events stitched into a reel, exported as video with WebCodecs, with a MediaRecorder fallback.

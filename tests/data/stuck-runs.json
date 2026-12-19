@@ -1,0 +1,16 @@
+{
+  "_doc": [
+    "GitHub Actions runs that stay queued and cannot be cancelled: REST POST actions/runs/{id}/cancel answers 409, and the UI cannot delete them (#13805).",
+    "pr-board, land-stall and ci-watch skip every run listed here (tools/ci/lib/gh-rows.mjs dropStuckRuns), so the fleet stops counting them as live work.",
+    "Add a row only for a run whose cancel answered 409; never force-cancel and never retry a cancel in a loop. Remove a row once GitHub Support purges the run.",
+    "firstSeen is the run's created_at (UTC); reason names what was tried."
+  ],
+  "runs": [
+    { "id": 47587260652, "firstSeen": "2026-12-06T00:20:50Z", "workflow": "Land", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" },
+    { "id": 47899978600, "firstSeen": "2026-12-07T19:18:32Z", "workflow": "PR CI relay", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" },
+    { "id": 47900321427, "firstSeen": "2026-12-07T19:23:24Z", "workflow": "Land", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" },
+    { "id": 47900716196, "firstSeen": "2026-12-07T19:28:44Z", "workflow": "CI", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" },
+    { "id": 47900797736, "firstSeen": "2026-12-07T19:29:50Z", "workflow": "Land", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" },
+    { "id": 47900874781, "firstSeen": "2026-12-07T19:30:33Z", "workflow": "Land", "reason": "queued since creation; cancel 409, UI delete failed (#13805)" }
+  ]
+}

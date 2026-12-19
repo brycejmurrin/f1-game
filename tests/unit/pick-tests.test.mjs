@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, pick, pickSteps, specOwners, stripSpecOwner, STEP_RULES } from "../../tools/ci/pick-tests.mjs";
+import { ALWAYS_RULES, COMMENT_ONLY_REASON, TOOLS_HELP_RATCHET, coupledTests, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, blanketOnly, commentOnlyDiff, jsDiffs, jsDiffsPerFile, pick, pickSteps, specOwners, stripSpecOwner, STEP_RULES } from "../../tools/ci/pick-tests.mjs";
 import { parse as parseYAML } from "yaml";
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
@@ -458,6 +458,23 @@ test("jsDiffs builds nothing without a base, and skips non-JS paths (#10604)", (
   assert.deepEqual(jsDiffs(["js/ui/hud.js"], null), {});
   assert.deepEqual(jsDiffs(["js/ui/hud.js"]), {});
   assert.deepEqual(jsDiffs(["docs/PHYSICS.md"], ["HEAD"]), {});
+});
+
+test("jsDiffs: one batched git diff equals the one-spawn-per-file form (#13690)", () => {
+  const base = execFileSync("git", ["rev-parse", "HEAD~15"], { cwd: ROOT, encoding: "utf8" }).trim();
+  const changed = execFileSync("git", ["diff", "--name-only", base, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+  const files = [...changed.slice(0, 80), ["js", "no", "such-file.js"].join("/"), "docs/PHYSICS.md"];
+  const batched = jsDiffs(files, [base]);
+  assert.ok(Object.keys(batched).length > 0, "the fixture range has JS diffs");
+  assert.deepEqual(batched, jsDiffsPerFile(files, [base]));
+});
+
+test("--json over piped stdout is whole: no process.exit cut at 64 KiB (#4943, #13690)", () => {
+  const all = execFileSync("git", ["ls-files", "js"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools/ci/pick-tests.mjs"), "--json", ...all], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.length > 65536, `the fixture output passes one pipe buffer (${r.stdout.length} bytes)`);
+  assert.equal(JSON.parse(r.stdout).files.length, all.length);
 });
 
 test("commentOnlyDiff is conservative: code after a comment close, no hunks, non-JS paths (#10572)", () => {

@@ -42,3 +42,20 @@ test("zeroRefModules' roster is every manifest file list: FULL, DEFERRED and eve
   const zero = new Set(zeroRefModulesReport("").map((r) => r.file));
   assert.deepEqual(race.filter((f) => !zero.has(f)), []);
 });
+
+test("zeroRefModulesReport's one-pass basename scan matches the per-module rule (#13689)", () => {
+  // A basename that ends another (foo.js inside bar-foo.js) is hidden by the alternation's longer match;
+  // the per-module fallback must still find it, exactly as the old includes() rule did.
+  const all = zeroRefModulesReport("").map((r) => r.file);
+  const base = (f) => f.slice(f.lastIndexOf("/") + 1);
+  let pair = null;
+  for (const a of all) for (const b of all) if (!pair && a !== b && base(a) !== base(b) && base(a).endsWith(base(b))) pair = [a, b];
+  if (pair) {
+    const left = new Set(zeroRefModulesReport(`see ${base(pair[0])} here`).map((r) => r.file));
+    assert.ok(!left.has(pair[0]) && !left.has(pair[1]), `${pair[0]} names ${pair[1]} by its basename`);
+  }
+  const one = all[0];
+  const left = new Set(zeroRefModulesReport(`x ${one} x`).map((r) => r.file));
+  assert.ok(!left.has(one), `${one} named by path`);
+  assert.equal(left.size, all.length - 1 - all.filter((f) => f !== one && `x ${one} x`.includes(base(f))).length);
+});

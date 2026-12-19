@@ -3152,7 +3152,7 @@ test("TextureNode clones share the BASE node's flipY / uv-matrix uniforms (patch
 test("shadow-bug batch: lamp/car targets warmed, caster key from the cast matrix, thrown-pass recovery", () => {
   const sh = code("js/render/three/tlx-shadow.js");
   const warm = sh.slice(sh.indexOf("async warm(sources)"), sh.indexOf("async warm(sources)") + 1500);
-  assert.match(warm, /for \(const rt of \[lampRT, lampStaticRT, carRT\]\)/, "warm() must compile the lamp/car targets' pipelines too");
+  assert.match(warm, /for \(const rt of \[sunRT, lampRT, lampStaticRT, carRT\]\.concat\(/, "warm() must compile the lamp/car targets' pipelines too");
   assert.match(sh, /_lampStaticValid = _lastPassOk;/, "lampStaticEnd judges its own render, not the sticky S.enabled");
   const begin = fnBody(sh, "beginPass");
   assert.match(begin, /_passKeepsDepth = false;/, "a thrown car-only pass must not skip the next target's clear");
@@ -8315,6 +8315,42 @@ test("the first frame after the PiP comes back on at a matching size draws a fre
   h.mp.setPipMode("on"); h.render();   // PiP frame 2: a skip frame on the every-3 rung, same target size
   assert.equal(h.mp.state().pip.shown, true);
   assert.equal(begins(), 2, "the PiP's first frame back runs mirrorBegin");
+});
+
+// #13704: the warm repeats no compile the cache holds. Slices of the live source run on stubs.
+const warmSlice = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a >= 0 && b > a, from + " moved"); return src.slice(a, b); };
+test("startProgramWarm skips the noEnv garage pass on WebGL2 only when its program signature repeats the full pass's (#13704)", async () => {
+  // The slice opens `if (noEnvGarage) {` and stops before its `} else {`: the template closes it.
+  const src = warmSlice(code("js/render/three/tlx.js"), "if (noEnvGarage) {", "} else {");
+  const run = new Function("ctx", `return (async () => { with (ctx) { ${src} } } })();`);
+  const rt = (n, cs = "") => ({ textures: Array(n).fill(0), texture: { colorSpace: cs } });
+  for (const [webgl, tag, scene, soft, passes] of [[true, false, rt(1), rt(1), 1], [true, true, rt(2), rt(1), 2], [true, false, rt(1), null, 2],
+    [true, false, rt(1, "srgb"), rt(1), 2], [false, false, rt(1), rt(1), 2]]) {
+    const calls = [];
+    const ctx = { noEnvGarage: true, postCapable: true, opts: {}, performance, _warmStages: { garageScene: null },
+      post: { tagOn: () => tag, sceneTarget: () => scene }, softOutRT: () => soft,
+      isWebGPU: () => !webgl,
+      runProgramWarmStages: async (...a) => { calls.push(a[3]); } };
+    await run(ctx);
+    assert.deepEqual(calls, passes === 1 ? [false] : [false, true], `webgl=${webgl} tag=${tag}`);
+    assert.ok(Number.isFinite(ctx._warmStages.garageScene), "garageScene stays a number for _warmHistory");
+  }
+});
+test("shadowSys.warm compiles once per WebGL2 attachment signature and once per WebGPU target (#13704)", async () => {
+  const src = warmSlice(code("js/render/three/tlx-shadow.js"), "const glKey =", "if (blockerQuad && blockerRT)");
+  const run = new Function("ctx", `return (async () => { with (ctx) { ${src} } })();`);
+  const depth = (n) => ({ n, textures: [] }), sun = { n: "sun", textures: [{ format: "red", type: "float" }] };
+  const go = async (webgl, rts) => {
+    const out = [], ctx = { castScene: {}, shadowCam: {}, _rt: null, ...rts, isWebGPU: !webgl,
+      renderer: { setRenderTarget(r) { ctx._rt = r; }, compileAsync: async () => { out.push(ctx._rt.n); } } };
+    await run(ctx); return out;
+  };
+  const lamp = depth("lamp"), full = { sunRT: sun, lampRT: lamp, lampStaticRT: depth("lampS"), carRT: depth("car"),
+    csmRT: [depth("csm0"), depth("csm1")], lampXRT: [depth("lx")], csmStaticRT: [], lampXStaticRT: [] };
+  assert.deepEqual(await go(true, full), ["sun", "lamp"], "WebGL2: the colour (PCSS) sun map and ONE depth-only map");
+  assert.deepEqual(await go(false, full), ["sun", "lamp", "lampS", "car", "csm0", "csm1", "lx"], "WebGPU: every target");
+  assert.deepEqual(await go(true, { ...full, sunRT: depth("sun") }), ["sun"], "WebGL2 with a depth-only sun map: one compile");
+  assert.deepEqual(await go(false, { ...full, sunRT: null, lampRT: lamp, carRT: lamp, csmRT: [] }), ["lamp", "lampS", "lx"], "a shared target compiles once");
 });
 
 // js-render-core-03: the three lens-flare ghost discs called smoothstep(edge0 > edge1), undefined in GLSL ES 3.00

@@ -1524,6 +1524,7 @@ const LAZY_CAREER = [
   "js/career/ai-dev.js",
   "js/career/experience.js",
   "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
+  "js/career/licence.js", // DriverLicence: rating, Super Licence tiers, trophy cabinet (#13595)
 ];
 const LAZY_CAREER_EDGES = [];
 

@@ -84,16 +84,55 @@ function stripJsComments(src) {
   return out;
 }
 
+/** Program-level globals each js/ file assigns (the IIFE idiom: `const TrackSurface = (function () {` at column 0, or
+ *  `window.PhysicsConsts = …`), as Map name → [file]. A test that reaches a module through a VM context
+ *  (`ctx.TrackSurface`, `Tracks._vmContext.TrackSurface`) names no path, so without this an edit to
+ *  js/track/core/surface.js selected none of kerb-by-corner, terrain-falloff or terrain-normals. */
+const GLOBAL_DEF_RE = /^(?:(?:const|let|var)\s+|window\.)([A-Z][\w$]*)\s*=/gm;
+function moduleGlobals(root = ROOT) {
+  const out = new Map();
+  const walk = (rel) => {
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) { walk(r); continue; }
+      if (!e.name.endsWith(".js")) continue;
+      let src = "";
+      try { src = fs.readFileSync(path.join(root, r), "utf8"); } catch (_) { continue; }
+      GLOBAL_DEF_RE.lastIndex = 0;
+      for (let m; (m = GLOBAL_DEF_RE.exec(src));) {
+        // PascalCase only: an ALL_CAPS or one-letter name at column 0 is a file constant (game.js's FLAG, GAME_LAPS,
+        // G) that tests spell for their own reasons; matching those took a game.js selection from 229 to 548 files.
+        if (!/[a-z]/.test(m[1])) continue;
+        if (!out.has(m[1])) out.set(m[1], []);
+        if (!out.get(m[1]).includes(r)) out.get(m[1]).push(r);
+      }
+    }
+  };
+  walk("js");
+  return out;
+}
+
 /** One source file's pins: its path literals and its relative imports resolved against its own directory.
- *  `code`: scan with comments stripped (helpers reached through a test's imports). */
-function sourcePins(f, root, cache, code = false) {
+ *  `code`: scan with comments stripped (helpers reached through a test's imports). `globals` (moduleGlobals):
+ *  each module global the code names adds its defining js/ file to `globalPaths`. */
+function sourcePins(f, root, cache, code = false, globals = null) {
   const norm = f.replace(/\\/g, "/");
   const key = (code ? "code:" : "") + norm;
   if (cache.has(key)) return cache.get(key);
-  const out = { paths: [], rels: [] };
+  const out = { paths: [], rels: [], globalPaths: [] };
   cache.set(key, out);
   let src = "";
   try { src = fs.readFileSync(path.join(root, norm), "utf8"); } catch (_) { return out; }
+  if (globals?.size) {
+    const seen = new Set();
+    for (const m of stripJsComments(src).matchAll(/\b[A-Z][\w$]*\b/g)) {
+      if (seen.has(m[0])) continue;
+      seen.add(m[0]);
+      for (const file of globals.get(m[0]) || []) out.globalPaths.push(file);
+    }
+  }
   if (code) src = stripJsComments(src);
   PATH_PIN_RE.lastIndex = 0;
   let m;
@@ -113,13 +152,15 @@ const TEST_HELPER_RE = /^tests\/helpers\/.+\.(m?js|cjs)$/;
  *  tests/helpers/editor-vm.mjs, so #9546's generate() change selected 84 tests and not the one pinning its hashes
  *  (train #9558, run 48180948854). Helper paths are indexed exactly, like any relative import; a helper's own pins
  *  are read from its code, not its comments, and indexed exactly too. */
-export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT) {
+export function buildToolingFastPinIndex(files = TOOLING_FAST_FILES, root = ROOT, { globals = moduleGlobals(root) } = {}) {
   const map = new Map();
   const cache = new Map();
   for (const f of files) {
     if (f.startsWith("//")) continue;
-    const own = sourcePins(f, root, cache);
+    const own = sourcePins(f, root, cache, false, globals);
     for (const p of own.paths) indexPathKey(map, p, f);
+    // Exact, like a helper's load: naming `TrackSurface` is a use of js/track/core/surface.js, not of js/track/.
+    for (const p of own.globalPaths) indexPathKey(map, p, f, true);
     const seen = new Set();
     for (const queue = [...own.rels]; queue.length;) {
       const rel = queue.shift();
@@ -162,6 +203,9 @@ function pinIndex() {
   if (!_pinIndex) _pinIndex = buildToolingFastPinIndex([...TOOLING_FAST_FILES, ...topicalPool()]);
   return _pinIndex;
 }
+
+/** The floor and topical tests that name exactly `file` (its own pin-index key, no parent directory). */
+export const testsPinning = (file) => [...(pinIndex().get(String(file).replace(/\\/g, "/")) || [])];
 
 /** The tooling-fast files ci.yml's four Structural guards shards ran for this diff: the whole floor when
  *  guardsScope says full, else exactly the `--changed` selection (sync-merge shortcut included). run-group.mjs
@@ -567,6 +611,22 @@ function readPackagePair(opts = {}) {
   } catch (_) {
     return null;
   }
+}
+
+/** Source directories a VM-build test reads through a builder it imports, never by name, so no path pin links them
+ *  (#13782: tests/unit/scenery-baked-models-pin.test.mjs builds circuits through tools/lib/track-build-vm.cjs; PR #13742
+ *  changed js/track/scenery/ and its shards skipped the pin, train #13773 went red on it). A path under a key selects
+ *  its tests in `--changed`, and so in the CI guards shards that run the same selection (guardsRanFiles). */
+const VM_BUILD_ROUTES = Object.freeze({
+  "js/track/scenery/": Object.freeze(["tests/unit/scenery-baked-models-pin.test.mjs"]),
+});
+
+/** The VM_BUILD_ROUTES tests one changed path selects. */
+function vmBuildRouteTests(file, routes = VM_BUILD_ROUTES) {
+  const norm = String(file).replace(/\\/g, "/");
+  const out = [];
+  for (const [dir, tests] of Object.entries(routes)) if (norm.startsWith(dir)) out.push(...tests);
+  return out;
 }
 
 /** tests/groups.json, the one RUN_ALL path most PRs touch: every new unit test registers there (46 of 237 merged
@@ -1027,6 +1087,17 @@ function withCoupled(sel, changed, opts) {
     ...(rows.skipped?.length ? { coupledSkipped: rows.skipped } : {}) };
 }
 
+/** The test files (of `files`) whose source quotes `name` exactly ("AGENTS.md", 'README.md'). `texts` caches the
+ *  reads across calls; an unreadable file is skipped. */
+function quotedReaders(name, files, root, texts = new Map()) {
+  const lit = new RegExp(`["'\`]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`);
+  const text = (f) => {
+    if (!texts.has(f)) { try { texts.set(f, fs.readFileSync(path.join(root, f), "utf8")); } catch { texts.set(f, ""); } }
+    return texts.get(f);
+  };
+  return files.filter((f) => lit.test(text(f)));
+}
+
 function selectFloorChanged(changed, opts = {}) {
   const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   const tfSet = new Set(allFiles);
@@ -1110,7 +1181,21 @@ function selectFloorChanged(changed, opts = {}) {
 
   if (isDocsOnly(changed)) {
     const docsTests = allFiles.filter((f) => DOCS_FAST_TESTS.has(f));
-    const files = docsTests.length ? docsTests : allFiles;
+    // Plus every test that names a changed prose path (x-test-selection F1): the list holds the tests that read ALL
+    // prose; a test pinned to AGENTS.md or docs/PHYSICS.md is found by its pin, its own key first (a top-level file
+    // has no directory for walkPins), then each parent directory.
+    const index = opts.pinIndex || pinIndex();
+    const pinned = new Set();
+    const universe = [...allFiles, ...pool], texts = new Map();
+    for (const f of changed) {
+      const norm = String(f).replace(/\\/g, "/");
+      for (const t of index.get(norm) || []) pinned.add(t);
+      walkPins(norm, index, (t) => pinned.add(t));
+      // PATH_PIN_RE needs a character after AGENTS.md / README.md and knows no assets/ root, so a test reading such a
+      // file is in no index key: find it by the quoted literal too.
+      for (const t of quotedReaders(norm, universe, opts.root || ROOT, texts)) pinned.add(t);
+    }
+    const files = docsTests.length ? [...allFiles, ...pool].filter((f) => DOCS_FAST_TESTS.has(f) || pinned.has(f)) : allFiles;
     return { files, reason: "docs-only", shards: shardsCoveringFiles(files, allFiles), changed: changed.length };
   }
 
@@ -1236,6 +1321,7 @@ function selectFloorChanged(changed, opts = {}) {
     walkPins(norm, index, (t) => selected.add(t));
     for (const t of impactUnitPins([norm], opts.impactPins)) selected.add(t);
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
+    for (const t of vmBuildRouteTests(norm)) selected.add(t);
   }
 
   if (!selected.size) return full("no-pin-match");

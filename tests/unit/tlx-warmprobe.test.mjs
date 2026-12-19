@@ -30,8 +30,9 @@ class BufferAttribute {
 }
 const THREE = { Mesh, BufferAttribute };
 
-function rig() {
-  const dropped = [];
+function rig({ capMs } = {}) {
+  const dropped = [], warned = [];
+  const Log = { warn: (ns, msg) => warned.push([ns, msg]) };
   const TLXUtil = { dropRenderObject: (m) => dropped.push(m) };
   const compiles = [];
   let gate = null, reject = false;
@@ -47,11 +48,11 @@ function rig() {
     };
   };
   const rel = "js/render/three/tlx-warmprobe.js";
-  const ctx = vm.createContext({ TLXUtil, Math, Object, Map, WeakMap, Uint16Array, Uint32Array });
+  const ctx = vm.createContext({ TLXUtil, Log, Math, Object, Map, WeakMap, Uint16Array, Uint32Array, setTimeout, clearTimeout });
   vm.runInContext(read(rel) + "\nglobalThis.TLXWarmProbe = TLXWarmProbe;", ctx, { filename: absSrc(rel) });
-  const h = ctx.TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene });
+  const h = ctx.TLXWarmProbe.create({ THREE, renderer: () => renderer, camera, scene, capMs });
   setRenderer();
-  return { ...h, compiles, dropped, camera, scene, hold: (p) => { gate = p; }, reject: (on) => { reject = on; } };
+  return { ...h, compiles, dropped, warned, camera, scene, hold: (p) => { gate = p; }, reject: (on) => { reject = on; } };
 }
 
 test("compileWarmProbe: one probe mesh per (geo, mat, sx), cached, unculled, scaled, compiled on camera+scene", async () => {
@@ -105,6 +106,35 @@ test("compileWarmProbe: a dispose during a compile waits for it; pending stays b
   await assert.rejects(p2, /injected/);
   assert.equal(r.dropped.length, 1, "released once, after the last compile settled");
   assert.equal(r.compiles[0].m.geometry, null);
+});
+
+test("compileWarmProbe: a compile that never settles releases the warm after capMs as false, logs once, and keeps the probe pending", async () => {
+  const r = rig({ capMs: 20 });
+  const geo = new Emitter(), mat = new Emitter();
+  mat.name = "rigMat";
+  let open; r.hold(new Promise((res) => { open = res; }));
+  const t0 = Date.now();
+  const done = await r.compileWarmProbe(geo, mat);   // resolves at the cap although the compile is still held
+  assert.equal(Date.now() - t0 >= 15, true, "it waited for the cap, not less");
+  assert.equal(done, false, "a capped probe reports not-compiled, so the rig warm does not mark it warm");
+  assert.equal(await r.compileWarmProbe(new Emitter(), new Emitter()), false, "a second held probe caps too");
+  assert.equal(r.warned.length, 1, "only the first cap logs");
+  assert.deepEqual(r.warned.map(([ns]) => ns), ["gfx"]);
+  assert.equal(r.warned[0][1].split("rigMat").length, 2, "the log names the material");
+  geo.dispatch("dispose");
+  assert.equal(r.dropped.length, 0, "the timed-out compile still holds its probe: no drop under the compiler");
+  r.reject(true);
+  open();   // a rejection after the cap has no awaiter left and must not surface as unhandled
+  await new Promise((res) => setTimeout(res, 0));
+  assert.equal(r.dropped.length, 1, "released once the compile itself settled");
+  assert.equal(r.warned.length, 1);
+});
+
+test("compileWarmProbe: a compile inside the cap logs nothing and clears its timer", async () => {
+  const r = rig({ capMs: 20 });
+  assert.equal(await r.compileWarmProbe(new Emitter(), new Emitter()), true);
+  await new Promise((res) => setTimeout(res, 40));
+  assert.deepEqual(r.warned, []);
 });
 
 test("lineIndex: (i, i+1, i+2) triples at full capacity, Uint16 up to cap 65535, Uint32 above", () => {
