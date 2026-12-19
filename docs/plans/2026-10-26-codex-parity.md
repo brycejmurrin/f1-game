@@ -2,6 +2,9 @@
 
 Date: 2026-10-26  
 Status: **PLAN** — docs-only; each workstream lands as its own draft PR against `claude/f1-game-project-26h3ng`.  
+Re-checked 2026-12-18: W0's hook items shipped (`.codex/hooks.json` connector matcher incl. `update_ref` /
+`create_commit` / `create_blob`, the `apply_patch` edit guard) though their boxes are unticked, and
+`.claude/rules/fleet-core.md` no longer exists. Re-audit every box against the tip before acting on it.  
 Evidence: [CODEX-ARCHIVE-MINING-2026-10-26](../notes/CODEX-ARCHIVE-MINING-2026-10-26.md) (round 1 findings 1–12,
 round 2 §R2-1…R2-8). Ask: Bryce, 2026-10-26 PT — "go deeper into these codex transcripts vs Claude and our skills
 and agent orchestration systems and prompts", then "Yes start planning".

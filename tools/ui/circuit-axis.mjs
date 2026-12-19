@@ -56,13 +56,25 @@ export const circuitTag = (id) => (id == null ? "" : `#${id}`);
 // A name that matches nothing is deliberately NOT thrown: the cell then measures
 // whatever was selected and says which circuit it asked for in its own id, which
 // is a better failure than losing the column to a typo.
+//
+// The rows are js/ui/select-screen.js trackTile()'s `.track-row` buttons: no
+// role and no id, but `data-track-idx` (the index into Tracks.LIST) and
+// `aria-label` (the circuit NAME). So the id is resolved to its Tracks.LIST
+// index in the page, with the name as the fallback for a renamed roster.
 export async function pickCircuit(page, id) {
   if (!id) return false;
   const norm = String(id).toLowerCase().replace(/[^a-z]/g, "");
   const hit = await page.evaluate((want) => {
-    const rows = [...document.querySelectorAll('#sel-tracks [role="option"]')];
-    const match = rows.find((r) => (r.dataset.track || r.textContent || "")
-      .toLowerCase().replace(/[^a-z]/g, "").includes(want));
+    const flat = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
+    const strip = document.getElementById("sel-tracks");
+    const rows = strip ? [...strip.querySelectorAll(".track-row")] : [];
+    // @ts-ignore -- runs in the page: Tracks is the game's script-level global, not this module's
+    const list = (typeof Tracks !== "undefined" && Tracks.LIST) || [];
+    const idx = list.findIndex((t) => flat(t.id) === want);
+    const label = (r) => flat(r.getAttribute("aria-label"));
+    const match = (idx >= 0 && rows.find((r) => r.dataset.trackIdx === String(idx)))
+      || rows.find((r) => label(r) === want || (idx >= 0 && label(r) === flat(list[idx].name)))
+      || rows.find((r) => label(r).includes(want));
     if (match) { match.click(); return true; }
     return false;
   }, norm);

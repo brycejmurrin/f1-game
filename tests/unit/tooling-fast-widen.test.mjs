@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { helperRoute, groupsRowDelta, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
+import { helperRoute, groupsRowDelta, guardsRanFiles, GROUPS_READER_KEYS, HELPER_ROUTE_MAX, buildToolingFastPinIndex,
   selectToolingFastChanged, selectAlwaysForChanged, TOOLING_FAST_ALWAYS_TESTS, filterAlwaysFiles, guardsSeedRoster } from "../../tools/ci/tooling-fast-select.mjs";
 import { readImpactPins } from "../../tools/lib/impact-map.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -410,4 +410,19 @@ test("retro R10 A5: a tests/data file only a tools/ reader names selects that re
   assert.notEqual(r.reason, "tests-data-unpinned", "no longer the whole floor");
   assert.ok(r.files.includes(`${U}tolerance-diff.test.mjs`), "the reader's own test runs");
   assert.ok(r.files.length < 60, `a narrow selection, got ${r.files.length}`);
+});
+
+test("#13782: a js/track/scenery/ engine edit selects the baked-models pin in --changed and the guards shards", () => {
+  // The pin builds circuits through tools/lib/track-build-vm.cjs and names no scenery path: PR #13742 edited
+  // build-props.js + graph.js, its shards skipped the pin, and train #13773 went red on it.
+  const pin = U + "scenery-baked-models-pin.test.mjs";
+  const sc = "js/track/" + "scenery/";
+  const changed = [sc + "build-props.js", sc + "graph.js"];
+  const sel = selectToolingFastChanged(changed);
+  assert.equal(sel.reason, "matched");
+  assert.deepEqual(sel.files.filter((f) => f === pin), [pin], "tooling-fast --changed selects the pin");
+  const ran = guardsRanFiles(changed, "pull_request");
+  assert.deepEqual(ran.files.filter((f) => f === pin), [pin], `guards (${ran.mode}) run the pin`);
+  // A track-engine file outside scenery/ takes no such route.
+  assert.deepEqual(selectToolingFastChanged(["js/track/" + "kerbs.js"]).files.filter((f) => f === pin), []);
 });

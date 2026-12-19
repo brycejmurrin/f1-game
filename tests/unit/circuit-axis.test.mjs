@@ -9,7 +9,8 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CIRCUITS, parseCircuits, circuitTag } from "../../tools/ui/circuit-axis.mjs";
+import { CIRCUITS, parseCircuits, circuitTag, pickCircuit } from "../../tools/ui/circuit-axis.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -85,4 +86,46 @@ test("a tagged cell id stays parseable back into screen and circuit", () => {
   const [screen, circuit] = id.split("#");
   assert.equal(screen, "select");
   assert.equal(circuit, "jeddah");
+});
+
+// tools-visual-03 F7: pickCircuit once targeted `#sel-tracks [role="option"]`, which the strip never has, so every
+// `--circuits` cell measured the default circuit under another circuit's id. The fixture is the picker's real markup:
+// index.html's `<div id="sel-tracks" role="group">` holding one select-screen.js trackTile() per Tracks.LIST entry
+// (a button.track-row with data-track-idx and aria-label = the circuit name; no role, no id).
+test("pickCircuit clicks the circuit's own .track-row in #sel-tracks, by id, through a serialised page.evaluate", async () => {
+  const vm = await import("node:vm");
+  const { createRequire } = await import("node:module");
+  const Tracks = createRequire(import.meta.url)("../../tools/track/verify-track.cjs").buildContext();
+  const dom = makeDom();
+  const strip = dom.byId("sel-tracks");
+  strip.setAttribute("role", "group");
+  const clicked = [];
+  Tracks.LIST.forEach((t, i) => {
+    const row = dom.makeElement("button");
+    row.type = "button";
+    row.className = "track-row" + (i === 0 ? " active" : "");
+    row.dataset.trackIdx = String(i);
+    row.setAttribute("aria-label", t.name);
+    const nm = dom.makeElement("span");
+    nm.className = "track-row-name";
+    nm.textContent = t.name;
+    row.appendChild(nm);
+    row.onclick = () => clicked.push(t.id);
+    strip.appendChild(row);
+  });
+  // Playwright serialises the function: it runs in the page's globals, never closing over the caller's.
+  const page = {
+    async evaluate(fn, arg) {
+      const globals = { document: dom.document, Tracks: { LIST: Tracks.LIST } };
+      return vm.runInNewContext(`(${fn})(${JSON.stringify(arg)})`, globals, { filename: absSrc("tools/ui/circuit-axis.mjs") });
+    },
+    waitForTimeout: async () => {},
+  };
+  for (const [id] of CIRCUITS) {
+    assert.equal(await pickCircuit(page, id), true, `${id}: no .track-row matched`);
+    assert.equal(clicked.at(-1), id, `${id}: clicked ${clicked.at(-1)}`);
+  }
+  assert.equal(clicked.length, CIRCUITS.length, "one click per pick");
+  assert.equal(await pickCircuit(page, "no-such-circuit"), false, "a typo matches nothing and clicks nothing");
+  assert.equal(clicked.length, CIRCUITS.length);
 });

@@ -219,6 +219,25 @@ test("a brand-new unit file selects guards only, not every slice", () => {
   assert.deepEqual([...r.slices.keys()], ["guards"]);
 });
 
+// gap-ci-scripts F1: a tooling or fixture edit puts the guards shards in FULL scope, which runs the floor only, so
+// the topical test that names the edited file (what `tooling-fast --changed` selects for it) must run on its slice.
+test("a guards-full edit schedules the slice owning each test that pins the edited file (gap-ci-scripts F1)", () => {
+  const owners = testFileOwners();
+  for (const [file, test] of [
+    ["tools/gen/settings-defaults.mjs", "tests/unit/settings-defaults.test.mjs"],
+    ["tools/gen/voicepack.mjs", "tests/unit/voice-pack.test.mjs"],
+    ["tools/ci/bump-cache.mjs", "tests/unit/offline-precache-check.test.mjs"],
+    ["tests/unit/fixtures/announcer-script-pin.json", "tests/unit/announcer.test.mjs"],
+  ]) {
+    const want = [...(owners.get(test) || [])];
+    assert.ok(want.length, `${test} is owned by a node slice`);
+    const sel = new Set(pick([file], { dropped: [] }).slices.keys());
+    assert.ok(want.some((s) => sel.has(s)), `${file}: ${test} runs on ${want.join("/")}, scheduled ${[...sel].join(",")}`);
+  }
+  // A changed-scope diff is unchanged: guards runs its pins itself, so no slice is added for them.
+  assert.deepEqual([...pick(["js/render/three/tlx.js"], { dropped: [] }).slices.keys()], ["guards"]);
+});
+
 test("SLICE_COST_P50_SEC covers every slice", () => {
   for (const s of SLICES) assert.ok(SLICE_COST_P50_SEC[s] > 0, s);
 });
@@ -324,6 +343,18 @@ test("15-F1: every other source an ADAPTED spec reads schedules the page slice (
   const rulesOnly = pick(["js/track/core/mesh.js"], { dropped: [] }).slices;
   assert.ok(!rulesOnly.has("page-a") && !rulesOnly.has("page-b"), "the path rule alone still leaves mesh.js off the page slices");
   assert.ok(slices("js/track/core/mesh.js").has("page-a") && slices("js/track/core/mesh.js").has("page-b"));
+});
+
+test("a track-engine diff runs every vm-b twin, car-fields-lifetimes-vm's shard included (train #13799, 2026-12-18)", () => {
+  // Premise: js/track/ routed to guards + vm-a only, so a surface.js/mesh.js PR never ran the vm-b3 car-fields twin
+  // and the train caught its red instead.
+  const owners = testFileOwners();
+  const carFields = [...(owners.get("tests/unit/car-fields-lifetimes-vm.test.mjs") || [])];
+  assert.ok(carFields.length, "car-fields-lifetimes-vm has a slice");
+  for (const f of ["js/track/core/surface.js", "js/track/core/mesh.js", "js/track/tracks.js"]) {
+    const s = new Set(pick([f], { dropped: [] }).slices.keys());
+    for (const sl of ["vm-b1", "vm-b2", "vm-b3", ...carFields]) assert.ok(s.has(sl), `${f} must schedule ${sl}: ${[...s].join(",")}`);
+  }
 });
 
 test("--needed-only (a pull request) lists only the needed rows; a deploy push keeps every slice name", () => {

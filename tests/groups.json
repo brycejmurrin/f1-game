@@ -3593,6 +3593,7 @@
         "tests/unit/garage-file-mirror-export.test.mjs",
         "tests/unit/help-rules-facts.test.mjs",
         "tests/unit/hud-announce-lane-cache.test.mjs",
+        "tests/unit/hud-clear-memo.test.mjs",
         "tests/unit/hud-control-clearance.test.mjs",
         "tests/unit/hud-dock-btn-cache.test.mjs",
         "tests/unit/hud-dock-pack.test.mjs",
