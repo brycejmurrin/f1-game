@@ -153,7 +153,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
-import { api as ghApi } from "./github-api.mjs";
+import { api as ghApi, urlFor } from "./github-api.mjs";
+import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { gitRun } from "../lib/git-run.mjs";
 import { argReader } from "../lib/cli-args.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
@@ -1258,17 +1259,34 @@ const BOARD_READ_TRIES = 3;
  * NEWEST BOARD_MAX_PAGES pages are read and `warning` says how many comments were left unread, never a silent cut.
  * A page whose request errors is asked once more; a read the Board outgrew mid-way (an incomplete page, a changed
  * count) starts over, at most BOARD_READ_TRIES times, and the last error is returned (#11616 m2). */
-export function fetchBoardTexts({ api = ghApi } = {}) {
+export function fetchBoardTexts({ api = ghApi, prefetch = api === ghApi ? boardPrefetch : null } = {}) {
   let r;
   for (let i = 0; i < BOARD_READ_TRIES; i++) {
-    r = readBoardOnce(api);
+    r = readBoardOnce(api, prefetch);
     if (!r.error || r.final) break;
   }
   return r.error ? { error: r.error } : r;
 }
 
-/** One whole Board read; `final` marks an error a re-read cannot cure (no issue, a bad count, a page that errored twice). */
-function readBoardOnce(api) {
+/** The Board pages' own ETag store (#13685 1): pages past the newest are immutable, so each revalidates as a free 304;
+ *  kept apart from pr-snapshot's store so ~20 large Board pages never evict the PR rows. */
+export const BOARD_ETAGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts/pr-snapshot/board-etags.json");
+
+/** The live prefetch (#13685 1): every comment page in ONE `curl --parallel` round with the Board ETag store, where the
+ *  serial read was 20 round trips (11.8 s per `send orchestrator`). Map(path → { json }) of the 200/304 answers only;
+ *  null when it cannot run. A page it misses is read serially by readBoardOnce, with the same checks. */
+export function boardPrefetch(paths, { batch = batchGet, file = BOARD_ETAGS, load = loadStore, save = saveStore } = {}) {
+  const store = load(file);
+  const got = batch(paths.map(urlFor), { store });
+  if (!got) return null;
+  save(store, file);
+  return new Map(paths.filter((p) => got.has(urlFor(p))).map((p) => [p, got.get(urlFor(p))]));
+}
+
+/** One whole Board read; `final` marks an error a re-read cannot cure (no issue, a bad count, a page that errored twice).
+ *  `prefetch(paths)` (boardPrefetch live) answers the pages up front; every page still passes the same checks, so a
+ *  stale or short prefetched page reads as incomplete and starts the read over, as a serial one would. */
+function readBoardOnce(api, prefetch = null) {
   const issuePath = `issues/${ORCH_ISSUE}`;
   const issue = api(issuePath);
   if (issue.error) return { error: issue.error, final: true };
@@ -1278,9 +1296,14 @@ function readBoardOnce(api) {
   const first = Math.max(1, pages - BOARD_MAX_PAGES + 1);
   const texts = [], authors = [];
   let lastId = 0;
+  const pageUrl = (page) => `${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`;
+  let pre = null;
+  if (prefetch && pages >= first) {
+    try { pre = prefetch(Array.from({ length: pages - first + 1 }, (_, i) => pageUrl(first + i))); } catch { pre = null; }
+  }
   for (let page = first; page <= pages; page++) {
-    const url = `${issuePath}/comments?per_page=${BOARD_PAGE_SIZE}&page=${page}`;
-    let r = api(url);
+    const url = pageUrl(page);
+    let r = pre?.get(url) || api(url);
     if (r.error) r = api(url);
     if (r.error) return { error: `Board comment page ${page}: ${r.error}`, final: true };
     if (!Array.isArray(r.json) || r.json.length !== Math.min(BOARD_PAGE_SIZE, count - (page - 1) * BOARD_PAGE_SIZE))
@@ -1314,11 +1337,11 @@ function rotationVerdict(texts, authors = null, scope = null) {
 
 /** The Board texts for a router: the --blocks file's bodies, else the live read; `notes` (the read's warning and the
  *  skipped blocks) are printed AFTER the verdict lines, so line 1 stays the id or the JSON a script reads. */
-function boardFor(bf, { read, api }) {
+function boardFor(bf, { read, api, prefetch }) {
   if (bf) {
     try { return { texts: blockTexts(read(bf)), authors: null }; } catch (e) { return { error: e.message }; }
   }
-  const r = fetchBoardTexts({ api });
+  const r = fetchBoardTexts({ api, ...(prefetch !== undefined ? { prefetch } : {}) });
   if (r.error) return { error: `#${ORCH_ISSUE} comments: ${r.error}` };
   return r;
 }
@@ -1480,7 +1503,7 @@ export function lintBlockText(text, roles = null) {
   return [...problems, ...blocks.flatMap((b, i) => blockLint(b, fences[i]).map((x) => `block ${i}: ${x}`))];
 }
 
-export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body) } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env, readSync = (n) => liveSync(n, { api }), postComment = (n, body) => ghComment(n, body), prefetch = undefined } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -1574,7 +1597,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
       if (sf) { const sj = JSON.parse(read(sf)); sessions = Array.isArray(sj) ? sj : sj.data || sj.sessions || []; }
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = boardFor(null, { read, api });
+      const r = boardFor(null, { read, api, prefetch });
       if (r.error) { log(`= brief cannot-judge — ${r.error}`); return 3; }
       if (r.warning) log(`warning: ${r.warning}`);
       // #10511 H5-1: a block by a non-Board login names no trigger to reap.
@@ -1616,7 +1639,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     const [to, ...msg] = words;
     const message = msg.join(" ").trim();
     if (!to || !message) { log(USAGE); return 2; }
-    const board = boardFor(bf, { read, api });
+    const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }
@@ -1651,7 +1674,7 @@ export function main(argv, { readDoneTip = null, log = console.log, read = (f) =
     }
     let sessions = [];
     try { if (sf) sessions = readSessionsText(read(sf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
-    const board = boardFor(bf, { read, api });
+    const board = boardFor(bf, { read, api, prefetch });
     if (board.error) { log(`= brief cannot-judge — ${board.error}`); return 3; }
     const scope = scopeFor(account, env);
     if (scope.error) { log(`= brief cannot-judge — ${scope.error}`); return 3; }

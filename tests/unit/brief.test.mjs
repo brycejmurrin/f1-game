@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
+import { main, RELAUNCH_CAP, priorLaunches, relaunchRefusal, SENTINEL_STOP_AT, SENTINEL_STOP_MIN_K, SENTINEL_STOP_MAX_K, sentinelStopProblem, NO_MODEL, INHERITED_WHY, DOCS_MODEL_WHY, modelLine, isDocsPath, proposeModel, orchSessionLiterals, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, MESSAGE_TARGET, NO_PARENT, messageTarget, withRenderFlags, ORCH_ISSUE, fetchBoardTexts, boardPrefetch, blockTriggers, fleetKept, REAP_SESSIONS, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, FLEET_FIRST, briefHeader, accountNote, ATTENDED_HEADER, STEWARD_LINE, SURVEY_LINE, LEDGER_END, SHEPHERD_LINE, groomerScopeProblem, SENTINEL_LINE, SHIP_LINE, surveyLine, SURVEY_OUTPUT, WRITE_PROBE_LINE, isSurvey, isSentinel, isShepherd, roleTitle, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient, briefLoadSkills, workerSkillLoadRefusal, workerSkillLoadProblems,
   REPO_URL, EXTRA_ALLOWED_TOOLS, launchArgs, sourceRevision, continueFetch, admitArg, admitRefusal, isIntakeTask, overrideCount, OVERRIDE_UNCOUNTED, attendedPaths, syncMessage, liveSync, watchLine, fallbackOrchestrator, roleEnv, modelOf, SYNC_TAG, STANDING_LINE, carveTests, expandOwned, carveRatchetProblem, fitStopAt, capRole, stopAtK, contextCaps, stopAtAdvice, zeroTurnLines } from "../../tools/ci/brief.mjs";
@@ -2226,6 +2226,45 @@ test("routinesArmed: k of ROUTINE_TRIGGERS from the enabled page; reap prints it
   const ex = parseOrchestratorBlocks([docs]).blocks.at(-1);
   assert.equal(ex.triggers.length, ROUTINE_TRIGGERS, "rotation.md's example block lists every routine");
   assert.deepEqual(lintBlockText(docs), [], "the docs' example block passes the block lint");
+});
+
+test("#13685 1: the Board pages come in one prefetch round; send orchestrator routes the same with a block on an older page", () => {
+  const count = 250, newer = "session_newerAAA", older = "session_olderBBB";
+  const pages = [null, ...[1, 2, 3].map((p) => Array.from({ length: Math.min(100, count - (p - 1) * 100) }, (_, i) => ({ id: (p - 1) * 100 + i + 1, body: "chat", user: { login: "brycejmurrin" } })))];
+  // The newest declared rotation sits on page 1; page 3 (the newest page) holds an older-declared block.
+  pages[1][5].body = fullBlock(newer, "2026-12-18T12:00:00Z");
+  pages[3][10].body = fullBlock(older, "2026-12-18T09:00:00Z");
+  const pageOf = (p) => Number(/page=(\d+)$/.exec(p)?.[1]);
+  const serial = [];
+  const api = (p) => { serial.push(p); return pageOf(p) ? { json: pages[pageOf(p)] } : { json: { comments: count } }; };
+  const rounds = [];
+  const prefetch = (paths) => { rounds.push(paths); return new Map(paths.map((p) => [p, { json: pages[pageOf(p)] }])); };
+  const send = (o) => { serial.length = 0; const out = []; assert.equal(main(["send", "orchestrator", "m", "--json"], { api, log: (l) => out.push(l), env: {}, ...o }), 0, out.join("\n")); return JSON.parse(out[0]).session_id; };
+  assert.equal(send({ prefetch: null }), newer, "the serial read routes to the newest declared block");
+  assert.equal(serial.filter(pageOf).length, 3);
+  assert.equal(send({ prefetch }), newer, "the prefetched read routes to the same session");
+  assert.deepEqual(rounds, [[1, 2, 3].map((p) => `issues/${ORCH_ISSUE}/comments?per_page=100&page=${p}`)], "one round, every page");
+  assert.deepEqual(serial, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}`], "only the count reads stay serial");
+  // A round that misses a page leaves it to the serial read; a short prefetched page restarts the read like a serial one.
+  const miss = (paths) => new Map(paths.filter((p) => pageOf(p) !== 2).map((p) => [p, { json: pages[pageOf(p)] }]));
+  assert.equal(send({ prefetch: miss }), newer);
+  assert.deepEqual(serial.filter(pageOf).map(pageOf), [2]);
+  let short = 1;
+  const stale = (paths) => new Map(paths.map((p) => [p, { json: pageOf(p) === 3 && short-- > 0 ? pages[3].slice(0, 40) : pages[pageOf(p)] }]));
+  const r = fetchBoardTexts({ api, prefetch: stale });
+  assert.equal(r.error, undefined, "the stale round is re-read whole");
+  assert.equal(r.texts.length, count);
+  assert.equal(fetchBoardTexts({ api, prefetch: () => null }).texts.length, count, "a round that cannot run falls back to serial");
+});
+
+test("#13685 1: boardPrefetch sends full URLs with the Board ETag store and maps answers back to paths", () => {
+  const store = new Map(), saved = [];
+  const paths = [`issues/${ORCH_ISSUE}/comments?per_page=100&page=1`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=2`];
+  const got = boardPrefetch(paths, { file: "f", load: () => store, save: (s, f) => saved.push([s, f]),
+    batch: (urls, o) => { assert.equal(o.store, store); assert.ok(urls.every((u) => u.startsWith("https://api.github.com/repos/"))); return new Map([[urls[0], { json: [1], cached: true }]]); } });
+  assert.deepEqual([...got.keys()], [paths[0]], "a page the round missed is absent, for the serial read");
+  assert.deepEqual(saved, [[store, "f"]]);
+  assert.equal(boardPrefetch(paths, { file: "f", load: () => store, save: () => assert.fail("no save"), batch: () => null }), null);
 });
 
 // #13288 R10 (issue #13611): `dup` reports a session on the address that never ran a turn; it stays information.

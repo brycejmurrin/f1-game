@@ -33,7 +33,8 @@
  * `brief.mjs lint --routine` refuses a routine prompt or hand-off naming a scratch/ path outside ORCH_WRITES.
  * Read-only on GitHub (`gh api` GETs). Exit: 0 written, 2 bad args or unreadable input, 3 a GitHub read failed.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { batchGet, loadStore, saveStore } from "../lib/pr-snapshot.mjs";
 import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -302,6 +303,62 @@ export function issueComments(n, { days = 7, get = ghGet, now = Date.now() } = {
   throw new Error(`#${n} comment history exceeds the page limit`);
 }
 
+/** The bus's own ETag store (#13685 3): its full pages never change, so each revalidates as a 304. */
+export const BUS_ETAGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts/pr-snapshot/bus-etags.json");
+
+/** The bus's full comment history (#13685 3): every page in ONE `curl --parallel` round with the bus ETag store, where
+ *  the serial read was a page per round trip each run. `count` is the issue's comment count; a page the round missed,
+ *  or any round that cannot run, falls back to issueComments' serial read. */
+export function busHistory({ get = ghGet, batch = batchGet, file = BUS_ETAGS, load = loadStore, save = saveStore, now = Date.now() } = {}) {
+  const count = get(`repos/${REPO}/issues/${BUS_ISSUE}`)?.comments;
+  const pages = Number.isSafeInteger(count) && count >= 0 ? Math.max(1, Math.ceil(count / 100)) : 0;
+  if (pages && pages <= 30) {
+    const urls = Array.from({ length: pages }, (_, i) => `https://api.github.com/repos/${REPO}/issues/${BUS_ISSUE}/comments?per_page=100&page=${i + 1}`);
+    const store = load(file);
+    let got = null;
+    try { got = batch(urls, { store }); } catch { got = null; }
+    if (got) {
+      save(store, file);
+      const rows = urls.map((u) => got.get(u)?.json);
+      // Full pages, a short last one, ids ascending; else the round missed a page or raced a post: read it serially.
+      const whole = rows.every((r, i) => Array.isArray(r) && (i < pages - 1 ? r.length === 100 : r.length < 100));
+      const flat = whole ? rows.flat() : [];
+      if (whole && flat.every((c, i) => Number.isSafeInteger(c?.id) && (i === 0 || c.id > flat[i - 1].id))) return flat;
+    }
+  }
+  return issueComments(BUS_ISSUE, { days: null, get, now });
+}
+
+/** pr-board.mjs --json started in the background (#13685 3), so it runs while the Board, Needs and Bus reads do.
+ *  stdout/stderr go to files (a pipe would stall a large board); `wait()` blocks until its exit and returns stdout,
+ *  or throws like execFileSync (`e.stdout` kept for the degraded-rows exit 4); `cancel()` stops it. */
+export function startBoard(dir, { timeoutMs = 600000, script = path.join(path.dirname(fileURLToPath(import.meta.url)), "pr-board.mjs") } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(dir, `.pr-board.${process.pid}`);
+  const [out, err, code] = [`${base}.out`, `${base}.err`, `${base}.code`];
+  fs.rmSync(code, { force: true });
+  const child = spawn("sh", ["-c", '"$0" "$1" --json > "$2" 2> "$3"; echo $? > "$4.tmp" && mv "$4.tmp" "$4"', process.execPath, script, out, err, code],
+    { stdio: "ignore" });
+  child.on("error", () => {});
+  const clean = () => [out, err, code, `${code}.tmp`].forEach((f) => fs.rmSync(f, { force: true }));
+  const sleep = new Int32Array(new SharedArrayBuffer(4));
+  return {
+    wait() {
+      const until = Date.now() + timeoutMs;
+      while (!fs.existsSync(code)) {
+        if (Date.now() > until) { try { child.kill(); } catch { /* gone */ } clean(); throw new Error(`pr-board.mjs --json timed out after ${timeoutMs} ms`); }
+        Atomics.wait(sleep, 0, 0, 100);
+      }
+      const status = Number(fs.readFileSync(code, "utf8").trim());
+      const stdout = fs.readFileSync(out, "utf8"), stderr = fs.existsSync(err) ? fs.readFileSync(err, "utf8") : "";
+      clean();
+      if (status !== 0) throw Object.assign(new Error(`pr-board.mjs --json exited ${status}: ${stderr.split("\n")[0]}`), { stdout, status });
+      return stdout;
+    },
+    cancel() { try { child.kill(); } catch { /* gone */ } clean(); },
+  };
+}
+
 /** Who reads the bus: for `--host codex` APEX_CODEX_SESSION (a `codex:<id>`), else the newest Codex block on the Board
  *  (read here when --bus-only skipped it), else the bare host `codex`; otherwise the Claude session env, else the newest
  *  Claude block. */
@@ -368,7 +425,8 @@ const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "
 const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--bus <bus comments.json>] [--bus-only] [--host claude|codex] [--needs-only] [--asks [--taps <file>] [--carry <file>]] [--list]
 Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
 
-export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env } = {}) {
+export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now(), env = process.env,
+  bgBoard = runBoard ? null : startBoard, busRead = get === ghGet ? busHistory : null } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   if (argv.includes("--list")) { ORCH_WRITES.forEach((p) => log(p)); return 0; }
   const opt = { dir: path.join("scratch", "orch"), sessions: [], board: null, noBoard: false, offline: null };
@@ -422,15 +480,17 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
     if (opt.sessions.length) sessions = opt.sessions.flatMap((f) => sessionsFrom(fs.readFileSync(f, "utf8")));
     if (opt.bus) busComments = JSON.parse(fs.readFileSync(opt.bus, "utf8"));
   } catch (e) { warn(`orch-restore: ${e.message}`); return 2; }
+  // #13685 3: pr-board (the slowest read) starts first and runs beside the Board, Needs and Bus reads.
+  const bg = !opt.busOnly && !opt.board && !opt.noBoard && bgBoard ? bgBoard(opt.dir) : null;
   try {
     if (!opt.offline && !opt.busOnly) {
       boardComments = issueComments(BOARD_ISSUE, { get, now });
       needsComments = issueComments(NEEDS_ISSUE, { get, now });
     }
-    if (!opt.offline && !opt.bus) busComments = issueComments(BUS_ISSUE, { days: null, get, now });
+    if (!opt.offline && !opt.bus) busComments = busRead ? busRead({ get, now }) : issueComments(BUS_ISSUE, { days: null, get, now });
     if (busComments !== undefined) bus = restoreBus(busComments, busReader(opt.host, { env, boardComments, get, now }), now);
-  } catch (e) { warn(`orch-restore: bus or GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
-  if (opt.busOnly && !bus) { warn("orch-restore: --bus-only needs --bus when offline"); return 2; }
+  } catch (e) { bg?.cancel(); warn(`orch-restore: bus or GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
+  if (opt.busOnly && !bus) { bg?.cancel(); warn("orch-restore: --bus-only needs --bus when offline"); return 2; }
 
   fs.mkdirSync(opt.dir, { recursive: true });
   const at = (f) => path.join(opt.dir, f);
@@ -464,7 +524,7 @@ export function main(argv, { log = console.log, warn = console.error, get = ghGe
   if (opt.board) { fs.copyFileSync(opt.board, at("pr-board.json")); wrote.push("pr-board.json (copied)"); }
   else if (!opt.noBoard) {
     try {
-      const out = runBoard ? runBoard() : execFileSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "pr-board.mjs"), "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600000 });
+      const out = runBoard ? runBoard() : bg ? bg.wait() : execFileSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "pr-board.mjs"), "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600000 });
       fs.writeFileSync(at("pr-board.json"), out); wrote.push("pr-board.json");
     } catch (e) {
       // pr-board exits 4 with every row printed when one PR's read degraded: keep that output.
