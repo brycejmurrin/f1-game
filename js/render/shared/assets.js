@@ -14,6 +14,34 @@ const Assets = (function () {
     return Number.isSafeInteger(b) && b > 0 ? MANIFEST + "?b=" + b : MANIFEST;
   }
   const MAT_LAYERS = 17;                 // MAT.FLAT(0) … MAT.ASPHALT(16)
+  // GPU array slot per MAT id (#13669): FLAT 0, GLASS 3 and FLAG 15 never get a
+  // baked layer, so the arrays hold 14 slots, not 17 (3 resident-zero layers of
+  // VRAM). Every shader computes the same map: slot = mid-1-(mid>3)-(mid>15)
+  // (tests/unit/mat-pack-parity.test.mjs pins GLSL, WGSL and TSL to it).
+  const MAT_SLOT = Object.freeze(Array.from({ length: MAT_LAYERS },
+    (_, m) => (m === 0 || m === 3 || m === 15) ? -1 : m - 1 - (m > 3 ? 1 : 0) - (m > 15 ? 1 : 0)));
+  const MAT_SLOTS = MAT_LAYERS - 3;
+  // A sparse by-MAT-id layer list → the by-slot list the backends upload.
+  // `own` (load()'s fresh strip): a packPix byte strip moves its pages down in
+  // place (slot < mid, ascending: no source is overwritten before its read),
+  // keeping TLX's zero-copy path. adopt()'s caller arrays are never moved.
+  function _toSlots(imgs, size, own) {
+    if (!imgs) return imgs;
+    const out = new Array(MAT_SLOTS);
+    const pp = imgs.packPix, page = size * size * 4;
+    own = own && pp && ArrayBuffer.isView(pp) && imgs.every((v, i) =>
+      !v || (v.buffer === pp.buffer && v.byteOffset === pp.byteOffset + i * page));
+    for (let m = 0; m < MAT_LAYERS; m++) {
+      const v = imgs[m], s = MAT_SLOT[m];
+      if (!v || s < 0) continue;
+      if (own) {
+        pp.copyWithin(s * page, m * page, (m + 1) * page);
+        out[s] = pp.subarray(s * page, (s + 1) * page);
+      } else out[s] = v;
+    }
+    if (own) out.packPix = pp;
+    return out;
+  }
 
   let _gfx = null;
   let _manifest = null;
@@ -609,7 +637,7 @@ const Assets = (function () {
     const scales = new Float32Array(MAT_LAYERS);
     for (const L of (variant.layers || [])) {
       const id = L.mat | 0;
-      if (id <= 0 || id >= MAT_LAYERS) continue;
+      if (id <= 0 || id >= MAT_LAYERS || MAT_SLOT[id] < 0) continue;
       if (!(L.scale > 0)) continue;
       present[id] = true;
       scales[id] = L.scale;
@@ -630,7 +658,7 @@ const Assets = (function () {
         variant.normal ? _fetchStrip(variant.normal, variant.normalMd5, generation).catch(() => null) : null,
       ]);
       if (generation !== _loadGeneration || !albedoBlob) return false;
-      albedo = await _decodeStrip(albedoBlob, size, present, () => generation === _loadGeneration);
+      albedo = _toSlots(await _decodeStrip(albedoBlob, size, present, () => generation === _loadGeneration), size, true);
       if (generation !== _loadGeneration) {
         _discardLoad(albedo, normal, albedoTex, normalTex);
         return false;
@@ -640,9 +668,9 @@ const Assets = (function () {
       // still leaves albedo live.
       if (normalBlob) {
         normalP = _decodeStrip(normalBlob, size, present, () => generation === _loadGeneration)
-          .then((v) => v, (error) => { if (error === DECODE_CANCELED) throw error; return null; });
+          .then((v) => _toSlots(v, size, true), (error) => { if (error === DECODE_CANCELED) throw error; return null; });
       }
-      albedoTex = _gfx.createTextureArray(size, albedo, MAT_LAYERS);
+      albedoTex = _gfx.createTextureArray(size, albedo, MAT_SLOTS);
       if (!albedoTex) throw new Error("albedo-upload");
       // P4: a backend that fills its arrays asynchronously (WGX's readLayerBytesAsync
       // path) hands back a token with `ready`; load() waits for that fill
@@ -656,7 +684,7 @@ const Assets = (function () {
           _discardLoad(albedo, normal, albedoTex, normalTex);
           return false;
         }
-        if (normal) normalTex = _gfx.createTextureArray(size, normal, MAT_LAYERS);
+        if (normal) normalTex = _gfx.createTextureArray(size, normal, MAT_SLOTS);
         // A missing normal array is survivable — albedo alone still helps.
       }
       if (normalTex && normalTex.ready && !(await normalTex.ready)) { _freeTexture(normalTex); normalTex = null; }
@@ -706,9 +734,9 @@ const Assets = (function () {
     _supersede();
     let a = null, n = null;
     try {
-      a = _gfx.createTextureArray(size, albedoImgs, MAT_LAYERS);
+      a = _gfx.createTextureArray(size, _toSlots(albedoImgs, size), MAT_SLOTS);
       if (!a) throw new Error("albedo-upload");
-      if (normalImgs) n = _gfx.createTextureArray(size, normalImgs, MAT_LAYERS);
+      if (normalImgs) n = _gfx.createTextureArray(size, _toSlots(normalImgs, size), MAT_SLOTS);
     } catch (e) {
       if (a && _gfx.freeTexture) _gfx.freeTexture(a);
       if (n && _gfx.freeTexture) _gfx.freeTexture(n);
@@ -716,7 +744,7 @@ const Assets = (function () {
       return state();
     }
     const sc = new Float32Array(MAT_LAYERS);
-    for (let i = 0; i < MAT_LAYERS; i++) sc[i] = scales && scales[i] > 0 ? scales[i] : 0;
+    for (let i = 0; i < MAT_LAYERS; i++) sc[i] = MAT_SLOT[i] >= 0 && scales && scales[i] > 0 ? scales[i] : 0;
     _gfx.setMaterialMaps({ albedo: a, normal: n, scales: sc });
     _uploaded = true; _tier = "browser-bake"; _err = null;
     return state();
@@ -1060,7 +1088,7 @@ const Assets = (function () {
   }
 
   return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync, _classifyLayers,
-           model, modelSync, seedModels, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, matScale, mipCount };
+           model, modelSync, seedModels, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, MAT_SLOT, MAT_SLOTS, matScale, mipCount, _toSlots };
 })();
 
 // No-build global export.

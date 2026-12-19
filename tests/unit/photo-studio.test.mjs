@@ -42,7 +42,7 @@ function boot(options = {}) {
   const ltProfiles = { value: options.profiles || {} };
   const LT = options.LT || { exposureMul: 1, contrast: 1, sunElev: 12 };
   const photoState = { mode: !!options.priorPhoto, cam: { pos: [1, 2, 3], yaw: 1, pitch: 0.3, fov: 60 } };
-  const G = { $: dom.byId, canvas: dom.byId("game"), track: { name: "Monza", total: 1000 },
+  const G = { $: dom.byId, canvas: dom.byId("game"), track: { total: 1000, def: { id: "monza", name: "Monza" } },   // as built: the name and id live on def
     player: options.player || null, raceTimeOfDay: "day", raceWeather: "dry", weatherArc: options.arc || null,
     setTimeOfDay(v) { if (v !== undefined) G.raceTimeOfDay = v; return G.raceTimeOfDay; },
     weather(v) { if (v !== undefined) { G.weatherArc = null; G.raceWeather = v; } return G.raceWeather; },
@@ -996,6 +996,16 @@ test("Done frees an instant read before the next capture, even without another p
   queued.resolve(pixels);
   assert.equal(await third, true);
 });
+// The built track has no name or id of its own: both live on its def. A race photo read G.track.name, so its
+// heading fell back to "Race photo" and its postcard title to "GARAGE".
+test("a race photo is headed with the circuit's name", async () => {
+  const b = boot();
+  b.api.open(); await turn();
+  assert.equal(b.dom.byId("ps-context").textContent, "Monza");
+  b.G.track = { total: 1000, def: { id: "spa" } };
+  b.api.close(false); b.api.open(); await turn();
+  assert.equal(b.dom.byId("ps-context").textContent, "spa", "a def with no name falls back to its id");
+});
 test("a delayed save retains its original photo and cannot clear a reopened capture's busy state", async () => {
   let encode, read;
   const b = boot({ encode: (cb) => { encode = cb; } });
@@ -1817,6 +1827,23 @@ test("PHOTO LIGHTING sliders are this photo only: no latch clear, no saved-tune 
   b.api.close(false);
   assert.equal(b.G._ltStore, original, "the saved profiles come back untouched");
   assert.deepEqual(original, { "test|day|dry": { carEnvCube: 0 } });
+});
+
+// The lighting tabs handed Dom.rovingStep a bare key, which skips its modifier check, then preventDefaulted:
+// Alt+ArrowLeft (browser Back) died on the row. A plain arrow still moves to the next tab.
+test("Photo Lighting tabs leave Alt+Arrow to the browser and still rove on a plain arrow", () => {
+  const b = boot();
+  assert.equal(b.api.open({ source: "race" }), true);
+  const tabs = b.dom.byId("ps-lt-tabs").children, first = tabs[0];
+  const press = (extra) => { let prevented = false; first.dispatchEvent({ type: "keydown", key: "ArrowRight", isTrusted: true, preventDefault: () => { prevented = true; }, ...extra }); return prevented; };
+  const selected = () => Array.from(tabs).findIndex((t) => t.getAttribute("aria-selected") === "true");
+  const before = selected();
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) {
+    assert.equal(press({ [mod]: true }), false, mod + "+ArrowRight is the browser's");
+    assert.equal(selected(), before, mod + "+ArrowRight changes no tab");
+  }
+  assert.equal(press({}), true, "a plain arrow is consumed");
+  assert.equal(selected(), (before + 1) % tabs.length, "and selects the next tab");
 });
 
 test("Photo Lighting clones the profile store, writes via the light store, and restores the exact original reference on close", () => {

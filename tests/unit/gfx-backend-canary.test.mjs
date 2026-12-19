@@ -3497,8 +3497,8 @@ test("TLX pack sampling skips car surface ids, matching GLX matTexUV", () => {
     "TLX must name the 1..16 pack gate so car ids cannot enable a live sample");
   assert.match(src, /lessThanEqual\(16\.0\)/,
     "the pack gate must refuse mid>16 (car surfaces 20-27)");
-  assert.match(src, /depth\(int\(matTexLayer\(mid\)\)\)/,
-    "the hoisted array sample must clamp the layer, not pass raw mid");
+  assert.match(src, /depth\(int\(matTexSlot\(mid\)\)\)/,
+    "the hoisted array sample must clamp the layer and map it to its slot (#13669), not pass raw mid");
 });
 
 test("TLX pooled meshes write matrixWorld — scene auto-update is off", () => {
@@ -4716,9 +4716,9 @@ test("WGX hoists every pack layer with textureSample so walls match GLX aniso", 
   // non-uniform layer/UV expressions; only the CALL must sit in uniform CF —
   // GLX's texture() path exactly). The invariant that matters is unchanged:
   // implicit-LOD textureSample, never SampleLevel, so walls keep aniso.
-  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matAlbedoTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack albedo must use implicit-LOD textureSample, not SampleLevel");
-  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, midClamp\)/,
+  assert.match(chunks, /textureSample\(matNormalTex, matSamp, uvSel, matTexSlot\(midClamp\)\)/,
     "pack normal must use implicit-LOD textureSample, not SampleLevel");
   assert.match(chunks, /let uvSel = matUvLit\(midClamp, topNgeo, in\.wpos\)/,
     "the tap's UV keeps matUvLit's wall-vs-ground plane selection");

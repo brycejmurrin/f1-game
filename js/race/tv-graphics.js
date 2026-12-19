@@ -93,7 +93,7 @@ const TvGraphics = (function () {
       wait = TICK_S;
       const ranked = typeof field === "function" ? field() : Array.isArray(field) ? field : [];
       const frame = OverlayFeed.frame({
-        seq: ++seq, t: Number(G.raceT) || 0, state: G.state, track: G.track && G.track.id,
+        seq: ++seq, t: Number(G.raceT) || 0, state: G.state, track: G.track && G.track.def && G.track.def.id,
         lap: G.player && G.player.lap, laps: G.lapsTarget,
         flag: flagOf(G), ranked, sectorLast: G.sectorLast, sectorBests: G.sectorBests,
         fieldSectorBests: G.fieldSectorBests,
