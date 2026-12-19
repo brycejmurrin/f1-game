@@ -8,6 +8,7 @@ const Paddock = (function () {
   const MAX_NAME = 32;
   const MAX_TAG = 8;
   const CORRUPT = Object.freeze({ ok: false, reason: "corrupt" });
+  const NOT_JOINED = Object.freeze({ ok: false, reason: "not-joined" });
 
   const MEDAL_TO = Object.freeze({ gold: "g", silver: "s", bronze: "b", platinum: "p" });
   const MEDAL_FROM = Object.freeze({ g: "gold", s: "silver", b: "bronze", p: "platinum" });
@@ -189,11 +190,10 @@ const Paddock = (function () {
   function applyResult(store, resultDecoded) {
     if (!resultDecoded || !resultDecoded.ok || resultDecoded.kind !== "result") return resultDecoded || CORRUPT;
     const root = read(store);
-    let league = root.leagues[resultDecoded.leagueId];
-    if (!league) {
-      league = normalizeLeague({ name: "Paddock " + resultDecoded.leagueId, posts: {}, members: {} }, resultDecoded.leagueId);
-      root.leagues[resultDecoded.leagueId] = league;
-    }
+    const league = root.leagues[resultDecoded.leagueId];
+    // Only a league this player joined takes results: a stranger's code must not add a stub league
+    // (selfId null) or replace the active one (#13763 review).
+    if (!league || !league.selfId) return NOT_JOINED;
     if (!league.members[resultDecoded.memberId]) {
       ensureMember(league, resultDecoded.memberId, resultDecoded.nameTag || "Driver");
     }
@@ -430,7 +430,8 @@ const Paddock = (function () {
       importStatus.setAttribute("role", "status");
       importBtn.onclick = () => {
         const res = paddock.importCode(importIn.value);
-        importStatus.textContent = res.ok ? "Table updated." : "That code is incomplete or invalid.";
+        importStatus.textContent = res.ok ? "Table updated."
+          : res.reason === "not-joined" ? "Join that league first: open its invite link." : "That code is incomplete or invalid.";
         if (res.ok) paint(G, paddock);
       };
       dlg.append(importIn, importBtn, importStatus);

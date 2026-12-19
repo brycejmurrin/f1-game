@@ -68,3 +68,17 @@ test("buildDaily post applies result locally", () => {
   const again = Paddock.create(store).activeLeague();
   assert.equal(again.posts["2026-12-18"][league.selfId].time, 88.5);
 });
+
+test("a result for an unjoined league is refused and never becomes active", () => {
+  const { Paddock, store } = harness();
+  const mine = Paddock.createLeague(store, "Mine", "Ana").league;
+  const res = Paddock.applyResult(store, Paddock.decodeResult(Paddock.encodeResult({
+    day: "2026-12-18", leagueId: "zz999", memberId: "abcd12", memberName: "Eve", time: 70, medal: "gold", ghostHash: "ee",
+  }).code));
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, "not-joined");
+  const pad = Paddock.create(store);
+  assert.equal(pad.activeLeague().id, mine.id);
+  assert.equal(pad.activeLeague().selfId != null, true);
+  assert.deepEqual(Object.keys(pad.read().leagues), [mine.id]);
+});
