@@ -10,7 +10,28 @@
 // (needs-sync, open-pr, prepush-live-run, queue-depth, remote-group, session-status, deploy).
 // pr-snapshot keeps its own copy: tools/lib cannot import this file (tools-lib-layering).
 // Every function is pure except getAll, which takes the GitHub client (tools/ci/github-api.mjs `api`) as an argument.
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { REPO } from "../github-api.mjs";
+
+/** The stuck-run deny-list: Actions runs whose cancel answers 409 and that never leave `queued` (#13805). */
+export const STUCK_RUNS_FILE = fileURLToPath(new URL("../../../tests/data/stuck-runs.json", import.meta.url));
+let stuckCache = null;
+/** The listed run ids as a Set of numbers. A missing or unreadable file lists none (the tools then count every run). */
+export function stuckRunIds(file = STUCK_RUNS_FILE) {
+  if (file === STUCK_RUNS_FILE && stuckCache) return stuckCache;
+  let ids = new Set();
+  try {
+    const rows = JSON.parse(fs.readFileSync(file, "utf8"))?.runs;
+    if (Array.isArray(rows)) ids = new Set(rows.map((r) => Number(r?.id)).filter((n) => Number.isSafeInteger(n) && n > 0));
+  } catch { /* no list: skip nothing */ }
+  if (file === STUCK_RUNS_FILE) stuckCache = ids;
+  return ids;
+}
+/** `runs` without the deny-listed ones (rows are workflow runs `{id}`; a non-array passes through). Pure given `ids`. */
+export function dropStuckRuns(runs, ids = stuckRunIds()) {
+  return Array.isArray(runs) && ids.size ? runs.filter((r) => !ids.has(Number(r?.id))) : runs;
+}
 
 /** Rows per list page; a page shorter than this is the last one (GitHub REST pagination). */
 export const PAGE_SIZE = 100;
