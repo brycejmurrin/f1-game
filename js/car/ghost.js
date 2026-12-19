@@ -92,6 +92,7 @@ const Ghost = (function () {
     return true;
   }
   function trimStore(store, detachTrace = false) {
+    // The result is write()'s options; with no whole-store `json` here, write() serialises once (#13723).
     // Each entry is stringified once per call, not the whole store per step (#13695).
     const sizes = new Map(), k = typeof TextEncoder === "function" ? 1 : 2;
     // byteLength(JSON.stringify(store)): entries, n - 1 commas and the braces (short by one brace when empty).
@@ -128,7 +129,7 @@ const Ghost = (function () {
       needsBudgetCheck = false;
       const repaired = trimStore(store);
       if (!repaired.changed) return;
-      const result = GameStore.store.write(STORE_KEY, store);
+      const result = GameStore.store.write(STORE_KEY, store, repaired);
       if (!result.durable) Log.warn("car", "ghost budget repair is session-only");
     };
     // loadTrack selects the plain circuit first; time-trial records.begin()
@@ -185,10 +186,8 @@ const Ghost = (function () {
   if (typeof GameStore.store.subscribe === "function") GameStore.store.subscribe(onStoreChange);
   function saveStore(store) {
     storeCache = store;
-    trimStore(store);
     needsBudgetCheck = false;
-    const result = GameStore.store.write(STORE_KEY, store);
-    return result;
+    return GameStore.store.write(STORE_KEY, store, trimStore(store));
   }
 
   // Canonical JSON is collision-free and stable across object insertion order.
@@ -407,8 +406,7 @@ const Ghost = (function () {
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
     const next = id == null ? {} : { ...storeForWrite() };
     for (const key of Object.keys(next)) if (matches(key)) delete next[key];
-    trimStore(next, true);
-    if (!GameStore.store.write(STORE_KEY, next, { requireDurable: true }).durable) return false;
+    if (!GameStore.store.write(STORE_KEY, next, { ...trimStore(next, true), requireDurable: true }).durable) return false;
     storeCache = next;
     for (const key of pending.keys()) if (matches(key)) pending.delete(key);
     if (id == null || (storageId != null && matches(storageId))) best = null;
