@@ -538,6 +538,12 @@
       // ── Foro Sol entry/exit apertures — grounded portals with footing pads
       // so white bits no longer float at the corridor ends. String-literal
       // modelGroup ids (BATCH-01 requiredLandmark source gate).
+      // The exit portal stands where the lap leaves the stadium: after T14
+      // (0.8821, the last corner inside the bowl), before the T15 flick
+      // (0.8909) and the park trees from 0.89. K(0.875) sat inside the
+      // T13-T14 bend, 6 m from the 0.859 road, and the guard skipped it.
+      // No comment between the two blocks: corner-frames measures them as
+      // one kit under this heading.
       {
         const a = anchor(K(0.72), -1, 22);
         if (!onTrack(a.c[0], a.c[2], 10)) {
@@ -558,10 +564,6 @@
           }, { required: true });
         }
       }
-      // Exit portal where the lap leaves the stadium: after T14 (0.8821, the
-      // last corner inside the bowl), before the T15 flick (0.8909) and the
-      // park trees from 0.89. K(0.875) sat inside the T13-T14 bend, 6 m from
-      // the 0.859 road, and the guard skipped it.
       {
         const a = anchor(K(0.885), -1, 22);
         if (!onTrack(a.c[0], a.c[2], 10)) {
