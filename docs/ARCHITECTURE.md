@@ -470,6 +470,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
 | `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
+| `daily-grid.js` | `DailyGrid` | LAZY_RESULTS_SHEET | DAILY RESULT GRID (#13568): a spoiler-light, Wordle-style text result for the Daily. |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |

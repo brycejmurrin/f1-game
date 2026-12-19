@@ -32,16 +32,18 @@ const DailyChallenge = (function () {
 
   // The plan is a pure function of the day. Circuits are drawn from the
   // championship calendar BY ID (Tracks.SEASON), never by list index.
-  function plan(day = dayKey()) {
-    const pool = Tracks.SEASON;
-    const track = pool[pick(day, "track", pool.length)];
+  // One builder for the Daily and the Weekly Cup: hash keys "<prefix>:<key>[:<field>]", unchanged since daily.v1.
+  function planOf(prefix, key) {
+    const h = (field, n) => Hash32.mix(Hash32.fnv1a(prefix + ":" + key + ":" + field)) % n;
+    const pool = Tracks.SEASON, track = pool[h("track", pool.length)];
     return {
-      day, trackId: track.id, trackName: track.name || track.id,
-      weather: WEATHER[pick(day, "wx", WEATHER.length)],
-      tod: TOD[pick(day, "tod", TOD.length)],
-      seed: Hash32.mix(Hash32.fnv1a("daily:" + day)) || 1,
+      day: key, trackId: track.id, trackName: track.name || track.id,
+      weather: WEATHER[h("wx", WEATHER.length)],
+      tod: TOD[h("tod", TOD.length)],
+      seed: Hash32.mix(Hash32.fnv1a(prefix + ":" + key)) || 1,
     };
   }
+  function plan(day = dayKey()) { return planOf("daily", day); }
   // The same day's circuit and weather at dusk or night over EVENING_LAPS, its own seed.
   function eveningPlan(day = dayKey()) {
     return { ...plan(day), tod: EVENING_TOD[pick(day, "evening", EVENING_TOD.length)],
@@ -76,18 +78,9 @@ const DailyChallenge = (function () {
     th.setUTCDate(jan4.getUTCDate() + (4 - dow) + (+m[2] - 1) * 7 + delta * 7);
     return weekKey(new Date(th.getUTCFullYear(), th.getUTCMonth(), th.getUTCDate()));
   }
-  function pickWeek(week, field, n) { return Hash32.mix(Hash32.fnv1a("weekly:" + week + ":" + field)) % n; }
   function weeklyPlan(week = weekKey()) {
     week = asWeek(week);
-    const pool = Tracks.SEASON;
-    const track = pool[pickWeek(week, "track", pool.length)];
-    return {
-      day: week, week, trackId: track.id, trackName: track.name || track.id,
-      weather: WEATHER[pickWeek(week, "wx", WEATHER.length)],
-      tod: TOD[pickWeek(week, "tod", TOD.length)],
-      seed: Hash32.mix(Hash32.fnv1a("weekly:" + week)) || 1,
-      weekly: true,
-    };
+    return { ...planOf("weekly", week), week, weekly: true };
   }
 
   function validLap(t) { return Number.isFinite(t) && t > 0; }
@@ -157,6 +150,7 @@ const DailyChallenge = (function () {
     Log.info("game", "DailyChallenge.create");
     const { store } = G, { ttDistance } = deps;
     let active = null;   // the plan of the session being driven, else null
+    let lapSectors = null;   // the fastest lap's own splits (#13568)
     let savedSeed, savedStream, savedLaps;   // G.seed, the sim stream's position and G.raceLaps from before the Daily (restored by stop)
 
     function data(key = KEY) {
@@ -169,8 +163,7 @@ const DailyChallenge = (function () {
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
     const keyOf = (p) => (p && p.weekly ? WEEKLY_KEY : p && p.evening ? EVENING_KEY : KEY);
 
-    // Stage the plan as a TIME TRIAL without starting it: the picker's DAILY follows the select →
-    // NEXT → RACE SETTINGS → RACE! contract; open() is the direct start (title door, hooks).
+    // Stage the plan as a TIME TRIAL without starting it (picker: select → NEXT → RACE!); open() starts it.
     function select(day, mode = "standard", variant) {
       const p = variant === "weekly" ? weeklyPlan(day) : variant === "evening" ? eveningPlan(day) : plan(day);
       const idx = Tracks.LIST.findIndex((t) => t.id === p.trackId);
@@ -181,9 +174,7 @@ const DailyChallenge = (function () {
       G.raceWeather = p.weather; G.raceTimeOfDay = p.tod;
       if (!active) savedLaps = G.raceLaps;
       G.raceLaps = p.laps || ttDistance;
-      // The day's seed replaces the session's for this run only: quali-model,
-      // reliability and the launch hash draw from G.simSeed(), so leaving it
-      // set made every later one-off GP grid depend on having played the Daily.
+      // The day's seed is for this run only: G.simSeed() feeds later GP grids too.
       if (!active) { savedSeed = G.seed; savedStream = G.simSeed ? G.simSeed(undefined, true) : undefined; }
       if (G.resetRaceDraft) G.resetRaceDraft();   // not a draft RACE SETTINGS should keep for this track
       G.seed = p.seed;
@@ -207,6 +198,8 @@ const DailyChallenge = (function () {
     function record(lapTime, context = null, p = active) {
       if (!p || !validLap(lapTime)) return null;
       const key = keyOf(p);
+      // G.sectorLast is written at the line, before onTTLap.
+      if (lapSectors?.p !== p || lapTime < lapSectors.t) lapSectors = { p, t: lapTime, s: G.sectorLast?.slice(0, 3) };
       store.refreshLaps?.(key);
       const d = data(key), day = p.day;
       if (key === WEEKLY_KEY) {
@@ -252,9 +245,7 @@ const DailyChallenge = (function () {
       const parts = [(p.weekly ? "APEX 26 WEEKLY CUP " : p.evening ? "APEX 26 EVENING RUN " : "APEX 26 DAILY ") + p.day, p.trackName.toUpperCase(),
         result.best != null ? G.fmtTime(result.best) : "NO LAP"];
       if (context) parts.push((p.class === "standard" ? "STANDARD CLASS " : "OPEN CLASS ") + Hash32.fnv1a(context).toString(16));
-      // No medal passed: TODAY's, from today's class best. The stored ghost's medal
-      // (Ghost.medal()) belongs to the records context, which has no day in it, so
-      // a later Daily on the same circuit and conditions read another day's GOLD.
+      // No medal passed: TODAY's class best, never Ghost.medal() (no day in its context).
       if (medal === undefined) medal = result.medal;
       if (medal) parts.push(medal.toUpperCase());
       if (result.streak > 0) parts.push("STREAK " + result.streak);
@@ -281,7 +272,8 @@ const DailyChallenge = (function () {
     }
     async function shareCard(medal) {
       // ShareCard rides LAZY_RESULTS_SHEET (off the boot wall): load it before the first card.
-      if (typeof ShareCard === "undefined" && typeof GameResults !== "undefined" && GameResults.ensureLoaded) await GameResults.ensureLoaded();
+      // GameResults (results-boot.js) loads eagerly before this file: no guard.
+      if (typeof ShareCard === "undefined" && GameResults.ensureLoaded) await GameResults.ensureLoaded();
       if (typeof ShareCard === "undefined") throw new Error("Share cards are unavailable");
       const c = card(medal), blob = await ShareCard.render(c.model, "portrait");
       const title = active && active.weekly ? "APEX 26 WEEKLY CUP" : active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY";
@@ -294,23 +286,17 @@ const DailyChallenge = (function () {
 
     function stop() {
       if (G.records) G.records.restoreDaily();
-      // The seed setter ALSO rewinds the draw stream to its start, so "race, Daily, race" repeated the
-      // first race's grid jitter and lights-out hold: resume the stream where the Daily found it.
+      // The seed setter rewinds the draw stream: resume it where the Daily found it.
       if (active && savedSeed !== undefined) { if (savedStream !== undefined) G.simSeed(savedSeed, savedStream); else G.seed = savedSeed; }
       if (active && savedLaps !== undefined) G.raceLaps = savedLaps;
-      savedSeed = savedStream = savedLaps = undefined; active = null;
+      savedSeed = savedStream = savedLaps = undefined; active = null; lapSectors = null;
     }
     function isActive() { return !!active; }
     function current() { return active; }
-    // The streak as it STANDS today: a lap today or yesterday keeps it alive, an
-    // older one has already broken it. data().streak keeps its count until the
-    // next lap resets it, so reading it raw shows "STREAK 12" after the chain broke.
-    function liveStreak() {
-      const st = data().streak, day = dayKey();
-      return st.count > 0 && (st.last === day || st.last === prevDay(day)) ? st.count : 0;
-    }
+    // The streak as it STANDS today: a lap today or yesterday keeps it alive (raw data().streak outlives a break).
+    function liveStreak() { return shareStreak({ day: dayKey() }); }
 
-    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
+    return { plan, eveningPlan, weeklyPlan, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, bestLapSectors: () => (active && lapSectors?.p === active && lapSectors.s?.slice()) || null, current, data, today, liveStreak };
   }
 
   return { create, plan, eveningPlan, weeklyPlan, dayKey, weekKey, prevDay, EVENING_KEY, WEEKLY_KEY };

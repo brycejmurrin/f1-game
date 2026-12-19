@@ -1588,6 +1588,7 @@ const LAZY_RESULTS_SHEET = [
   "js/ui/results-coach.js",        // ResultsCoach: STEWARDS / COACH INSIGHT cards results-sheet destructures at eval
   "js/career/career-media.js",   // CareerMedia: post-race press rules (#13577)
   "js/career/career-media-ui.js", // CareerMediaUi: post-race press card (#13577)
+  "js/race/daily-grid.js",        // DailyGrid: COPY RESULT GRID text + chips, read at tap time (#13568)
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
