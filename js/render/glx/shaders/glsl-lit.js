@@ -365,6 +365,9 @@ float matBumpHeight(int mid, vec2 uv) {
 bool matWallLike(int mid) {
   return mid == 1 || mid == 2 || mid == 4 || mid == 5 || mid == 7 || mid == 12 || mid == 13 || mid == 14;
 }
+// Array slot of a pack MAT id (#13669): FLAT 0, GLASS 3, FLAG 15 hold no layer,
+// so the arrays are 14 deep. Assets.MAT_SLOT is the table; matTexUV gates the rest.
+float matTexSlot(int mid) { return float(max(mid - 1 - int(mid > 3) - int(mid > 15), 0)); }
 // Triplanar tile coordinate for a baked material layer. Returns false when the
 // feature is off (uMatTexMix 0), the id is out of range, or this MAT simply has
 // no baked layer in the pack (scale 0) — in every one of those cases the caller
@@ -395,7 +398,7 @@ void applyMaterialTexNormal(int mid, inout vec3 N, float vd) {
   float fp = max(fwidth(uv.x), fwidth(uv.y));
   float aa = clamp(1.0 - (fp - 0.02) / 0.30, 0.0, 1.0);
   if (aa <= 0.005) return;
-  vec2 dxy = (texture(uMatNormalTex, vec3(uv, float(mid))).xy - 0.5) * 2.0;
+  vec2 dxy = (texture(uMatNormalTex, vec3(uv, matTexSlot(mid))).xy - 0.5) * 2.0;
   // Tangent frame = the WORLD AXES the tile coordinate maps to (matTexUV, same
   // vNrm plane pick): wall-like (hc, y) -> T along hc's axis, B = up; ground
   // (x, z) -> T = +x, B = +z. The old up-cross-N frame was degenerate on the
@@ -619,7 +622,7 @@ void applyMaterial(int mid, inout vec3 albedo, inout float rough, float vd) {
   // The 2.0 recentres a mid-grey (0.5) scan on "changes nothing".
   vec2 tuv;
   if (matTexUV(mid, tuv)) {
-    vec4 t = texture(uMatAlbedoTex, vec3(tuv, float(mid)));
+    vec4 t = texture(uMatAlbedoTex, vec3(tuv, matTexSlot(mid)));
     float k = uMatTexMix * far;                 // reuse the existing distance fade
     albedo = mix(albedo, albedo * t.rgb * 2.0, k);
     rough  = clamp(mix(rough, t.a, k * 0.8), 0.04, 1.0);

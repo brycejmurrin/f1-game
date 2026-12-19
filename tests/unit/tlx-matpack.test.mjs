@@ -35,13 +35,13 @@ test("surface: create(), frozen; the instance's members", () => {
   assert.deepEqual(Object.keys(rig().mp).sort(), ["createTextureArray", "maps", "materialMapState", "ownedAlbedo", "setMaterialMaps"]);
 });
 
-test("placeholders: 1×1×17 mid-grey albedo / flat normal, sampled like createTextureArray (repeat, trilinear, anisotropy)", () => {
+test("placeholders: 1×1×14 (one per MAT slot, #13669) mid-grey albedo / flat normal, sampled like createTextureArray (repeat, trilinear, anisotropy)", () => {
   const { mp } = rig();
   const { albedo, normal } = mp.maps;
   assert.ok(albedo.isDataArrayTexture && normal.isDataArrayTexture);
-  assert.deepEqual([albedo.image.width, albedo.image.height, albedo.image.depth], [1, 1, 17]);
+  assert.deepEqual([albedo.image.width, albedo.image.height, albedo.image.depth], [1, 1, 14]);
   assert.deepEqual([...albedo.image.data.subarray(0, 4)], [128, 128, 128, 255]);
-  assert.deepEqual([...normal.image.data.subarray(64, 68)], [128, 128, 255, 255]);
+  assert.deepEqual([...normal.image.data.subarray(52, 56)], [128, 128, 255, 255]);
   assert.equal(albedo.colorSpace, THREE.NoColorSpace);
   assert.equal(albedo.wrapS, THREE.RepeatWrapping);
   assert.equal(albedo.minFilter, THREE.LinearMipmapLinearFilter);
