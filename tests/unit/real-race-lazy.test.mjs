@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { read } from "../helpers/root.mjs";
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
-const BODY = ["js/race/tv-graphics.js", "js/race/replay-broadcast.js", "js/ui/watch-transport.js", "js/race/real-replay.js", "js/race/real-race-pace.js", "js/race/real-race.js"];
+const BODY = ["js/race/tv-graphics.js", "js/race/replay-broadcast.js", "js/ui/watch-transport.js", "js/race/real-replay.js", "js/race/real-race-pace.js", "js/race/real-race.js", "js/race/real-weekend.js"];
 
 test("the real-race body is LAZY_REAL_RACE, not on the boot wall; the stub is", () => {
   assert.deepEqual(manifest.LAZY_REAL_RACE, BODY);
