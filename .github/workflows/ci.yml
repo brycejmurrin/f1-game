@@ -436,6 +436,32 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
+      # PREFETCH THE BASE TREES' BLOBS (#13838). The blob-less clone above fetches an old
+      # blob on its first read, mid-test, and a promisor fetch stalled 300 s there redded
+      # ratchets.test.mjs in trains #13761 and #13823. The history readers in these shards
+      # (ratchets.mjs, tolerance-diff.mjs, ratchetMode in ratchets.test.mjs) read the tree
+      # of the merge ref's first parent, the PR base, the deploy tip or its merge-base with
+      # HEAD. List those trees' missing blobs without fetching (--missing=print), then
+      # fetch them in ONE batched request, retried. HEAD's own blobs are already here, so
+      # the batch is only the files the PR or the tip changed. Still failing after 3 tries
+      # warns and leaves the lazy fetch as before; the log line names blobs, trees, seconds.
+      - name: Prefetch the base trees' blobs (#13838)
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          t0=$SECONDS; deploy=origin/claude/f1-game-project-26h3ng; list="$RUNNER_TEMP/base-blobs"
+          refs="$({ for r in HEAD^1 "$PR_BASE" "$deploy" "$(git merge-base HEAD "$deploy" 2>/dev/null)"; do
+            [ -n "$r" ] && git rev-parse -q --verify "$r^{commit}"; done; true; } | sort -u)"
+          missing() { [ -z "$refs" ] || git rev-list --objects --no-walk --missing=print $refs | sed -n 's/^?//p'; }
+          missing > "$list"; n=$(wc -l < "$list")
+          for i in 1 2 3; do
+            [ "$n" = 0 ] && break
+            timeout 120 git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head \
+              --recurse-submodules=no --filter=blob:none origin --stdin < "$list" && break
+            echo "::warning::base blob prefetch try $i failed"; sleep $((i * 10))
+          done
+          echo "base blob prefetch: $n blobs of $(echo $refs | wc -w) trees in $((SECONDS - t0)) s; still missing: $(missing | wc -l)"
       # GUARDS SCOPE (#3951, #8526): a pull request runs `tooling-fast --changed`
       # (still sharded here) unless a path decides what every test sees
       # (GUARDS_HARD_FULL: tests/helpers, tools/lib, tools/ci, tools/hooks,
@@ -598,6 +624,24 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
+      # The base trees' blobs in one batched fetch, as guards-a (#13838).
+      - name: Prefetch the base trees' blobs (#13838)
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          t0=$SECONDS; deploy=origin/claude/f1-game-project-26h3ng; list="$RUNNER_TEMP/base-blobs"
+          refs="$({ for r in HEAD^1 "$PR_BASE" "$deploy" "$(git merge-base HEAD "$deploy" 2>/dev/null)"; do
+            [ -n "$r" ] && git rev-parse -q --verify "$r^{commit}"; done; true; } | sort -u)"
+          missing() { [ -z "$refs" ] || git rev-list --objects --no-walk --missing=print $refs | sed -n 's/^?//p'; }
+          missing > "$list"; n=$(wc -l < "$list")
+          for i in 1 2 3; do
+            [ "$n" = 0 ] && break
+            timeout 120 git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head \
+              --recurse-submodules=no --filter=blob:none origin --stdin < "$list" && break
+            echo "::warning::base blob prefetch try $i failed"; sleep $((i * 10))
+          done
+          echo "base blob prefetch: $n blobs of $(echo $refs | wc -w) trees in $((SECONDS - t0)) s; still missing: $(missing | wc -l)"
       # GUARDS SCOPE (#3951): see guards-a.
       - name: Guards scope
         id: scope
@@ -744,6 +788,24 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
+      # The base trees' blobs in one batched fetch, as guards-a (#13838).
+      - name: Prefetch the base trees' blobs (#13838)
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          t0=$SECONDS; deploy=origin/claude/f1-game-project-26h3ng; list="$RUNNER_TEMP/base-blobs"
+          refs="$({ for r in HEAD^1 "$PR_BASE" "$deploy" "$(git merge-base HEAD "$deploy" 2>/dev/null)"; do
+            [ -n "$r" ] && git rev-parse -q --verify "$r^{commit}"; done; true; } | sort -u)"
+          missing() { [ -z "$refs" ] || git rev-list --objects --no-walk --missing=print $refs | sed -n 's/^?//p'; }
+          missing > "$list"; n=$(wc -l < "$list")
+          for i in 1 2 3; do
+            [ "$n" = 0 ] && break
+            timeout 120 git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head \
+              --recurse-submodules=no --filter=blob:none origin --stdin < "$list" && break
+            echo "::warning::base blob prefetch try $i failed"; sleep $((i * 10))
+          done
+          echo "base blob prefetch: $n blobs of $(echo $refs | wc -w) trees in $((SECONDS - t0)) s; still missing: $(missing | wc -l)"
       # GUARDS SCOPE (#3951): see guards-a.
       - name: Guards scope
         id: scope
@@ -844,6 +906,24 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
+      # The base trees' blobs in one batched fetch, as guards-a (#13838).
+      - name: Prefetch the base trees' blobs (#13838)
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          t0=$SECONDS; deploy=origin/claude/f1-game-project-26h3ng; list="$RUNNER_TEMP/base-blobs"
+          refs="$({ for r in HEAD^1 "$PR_BASE" "$deploy" "$(git merge-base HEAD "$deploy" 2>/dev/null)"; do
+            [ -n "$r" ] && git rev-parse -q --verify "$r^{commit}"; done; true; } | sort -u)"
+          missing() { [ -z "$refs" ] || git rev-list --objects --no-walk --missing=print $refs | sed -n 's/^?//p'; }
+          missing > "$list"; n=$(wc -l < "$list")
+          for i in 1 2 3; do
+            [ "$n" = 0 ] && break
+            timeout 120 git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head \
+              --recurse-submodules=no --filter=blob:none origin --stdin < "$list" && break
+            echo "::warning::base blob prefetch try $i failed"; sleep $((i * 10))
+          done
+          echo "base blob prefetch: $n blobs of $(echo $refs | wc -w) trees in $((SECONDS - t0)) s; still missing: $(missing | wc -l)"
       # GUARDS SCOPE (#3951): see guards-a.
       - name: Guards scope
         id: scope
