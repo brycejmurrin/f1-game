@@ -2040,3 +2040,147 @@ test("live cursor parses each candidate once and keeps the first spelling of a p
     assert.equal(parses, dates.length, method);
   }
 });
+
+test("#13721: a parsed disk cache hit is promoted into memCache so revisits skip localStorage", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=100";
+  const key = "apex26.api." + url;
+  let now = 1_000_000, diskReads = 0;
+  class Clock extends Date { static now() { return now; } }
+  const payload = JSON.stringify({ t: now - 60_000, data: [{ Position: "1" }] });
+  const context = vm.createContext({
+    Date: Clock, AbortController, setTimeout, clearTimeout,
+    fetch() { return Promise.reject(new Error("network must not run on a fresh cache hit")); },
+    localStorage: {
+      length: 1, key: () => key,
+      getItem(k) { if (k === key) { diskReads++; return payload; } return null; },
+      setItem() {}, removeItem() {},
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const transport = context.__transport;
+  assert.equal((await transport.request(url, 604800000))[0].Position, "1");
+  assert.equal(diskReads, 1);
+  assert.equal((await transport.request(url, 604800000))[0].Position, "1");
+  assert.equal(diskReads, 1, "the second hit is served from memCache");
+});
+
+test("#13721: disk sweeps reuse the metadata index instead of re-reading every cached body", async () => {
+  let now = 1_000_000, diskReads = 0;
+  const store = new Map();
+  const pad = "y".repeat(25_000);
+  for (let i = 0; i < 200; i++) {
+    const k = "apex26.api.https://api.jolpi.ca/ergast/f1/2026/standing" + i + ".json";
+    store.set(k, JSON.stringify({ t: now - i * 1000, data: pad + i }));
+  }
+  class Clock extends Date { static now() { return now; } }
+  const context = vm.createContext({
+    Date: Clock, AbortController, setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => [{ rain: 1 }] }),
+    localStorage: {
+      get length() { return store.size; },
+      key: (i) => [...store.keys()][i] ?? null,
+      getItem(k) { if (store.has(k)) diskReads++; return store.get(k) ?? null; },
+      setItem(k, v) { store.set(k, String(v)); },
+      removeItem(k) { store.delete(k); },
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  await context.__api.weather(42, 604800000);
+  diskReads = 0;
+  now += 5 * 60 * 1000 + 1;
+  await context.__api.weather(43, 604800000);
+  assert.ok(diskReads < 40, "indexed purgeExpiredCache read " + diskReads + " bodies, not all 200");
+});
+
+test("#13721: Jolpica retries use a 2 s base while Retry-After still wins", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=30";
+  let now = 1_000_000, nextId = 0, calls = 0;
+  const timers = new Map();
+  class Clock extends Date { static now() { return now; } }
+  const flush = () => new Promise((r) => setImmediate(r));
+  async function advance(ms) {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn(); await flush();
+    }
+    now = target; await flush();
+  }
+  const context = vm.createContext({
+    Date: Clock, AbortController,
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} },
+    fetch: async () => {
+      calls++;
+      return { ok: false, status: 503, headers: { get: (h) => (/retry-after/i.test(h) ? "7" : null) }, text: async () => "" };
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const pending = context.__transport.request(url, 0, { cache: false }).catch((e) => e);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal([...timers.values()][0].at - now, 7000, "Retry-After beats the shorter lane base");
+  await advance(7000);
+  while ([...timers.values()].some((t) => t.at <= now + 500)) {
+    const id = [...timers].find(([, t]) => t.at <= now + 500)[0];
+    const t = timers.get(id); timers.delete(id); now = t.at; t.fn(); await flush();
+  }
+  assert.equal(calls, 2);
+  assert.equal([...timers.values()][0].at - now, 7000, "the second retry still honours Retry-After");
+  timers.forEach((t) => { now = t.at; t.fn(); });
+  await flush();
+  while (timers.size) { const t = [...timers.values()][0]; timers.delete([...timers.keys()][0]); now = t.at; t.fn(); await flush(); }
+  const err = await pending;
+  assert.equal(calls, 3);
+  assert.equal(err.status, 503);
+});
+
+test("#13721: Jolpica 503 backoff uses 2s then 4s when Retry-After is absent", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=30";
+  let now = 1_000_000, nextId = 0, calls = 0;
+  const timers = new Map();
+  class Clock extends Date { static now() { return now; } }
+  const flush = () => new Promise((r) => setImmediate(r));
+  async function advance(ms) {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn(); await flush();
+    }
+    now = target; await flush();
+  }
+  const context = vm.createContext({
+    Date: Clock, AbortController,
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} },
+    fetch: async () => {
+      calls++;
+      return { ok: false, status: 503, headers: { get: () => null }, text: async () => "" };
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const pending = context.__transport.request(url, 0, { cache: false }).catch((e) => e);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal([...timers.values()][0].at - now, 2000);
+  await advance(2000);
+  while ([...timers.values()].some((t) => t.at <= now + 500)) {
+    const id = [...timers].find(([, t]) => t.at <= now + 500)[0];
+    const t = timers.get(id); timers.delete(id); now = t.at; t.fn(); await flush();
+  }
+  assert.equal(calls, 2);
+  assert.equal([...timers.values()][0].at - now, 4000);
+  await advance(4000);
+  while (timers.size) { const t = [...timers.values()][0]; timers.delete([...timers.keys()][0]); now = t.at; t.fn(); await flush(); }
+  const err = await pending;
+  assert.equal(calls, 3);
+  assert.equal(err.status, 503);
+});

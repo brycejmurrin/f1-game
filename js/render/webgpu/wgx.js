@@ -5014,7 +5014,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     // superseded load) nulls the view and the remaining writes are dropped.
     function createTextureArray(size, images, layers) {
       if (!size || !images) return null;
-      const n = layers || MAT_TEX_LAYERS;
+      const n = layers || Assets.MAT_SLOTS;
       let tex = null;
       try {
         const mips = Assets.mipCount(size);

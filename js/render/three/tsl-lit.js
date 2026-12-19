@@ -954,7 +954,7 @@
      * noise above uses — so a baked scan lands exactly where the noise it
      * augments lands, with no UV channel anywhere in the pipeline.
      *
-     * The nodes bind DUMMY 1×1×17 arrays at factory time and tlx.js swaps
+     * The nodes bind DUMMY 1×1×MAT_SLOTS arrays at factory time and tlx.js swaps
      * `.value` when a pack finishes loading. That is the same shared-node trick
      * ENV_CUBE uses above, and it is required here for the same reason: the
      * material variants are compiled once at init, the pack arrives
@@ -1093,6 +1093,9 @@
     // derivatives, and a compile error on Firefox where r187 keeps the check)
     // and keep the apply-gate on the REAL id so cars stay procedural.
     const matTexLayer = (mid) => clamp(mid, float(0.0), float(16.0));
+    // Array slot of a pack MAT id (#13669): FLAT 0, GLASS 3, FLAG 15 hold no layer, so the arrays are 14 deep.
+    // Assets.MAT_SLOT is the table; the scale gate (0 on those ids) keeps them procedural.
+    const matTexSlot = (mid) => { const m = matTexLayer(mid); return max(m.sub(1.0).sub(step(3.5, m)).sub(step(15.5, m)), float(0.0)); };
     const matTexInPack = (mid) => mid.greaterThanEqual(1.0).and(mid.lessThanEqual(16.0));
     const matTexScaleOf = (mid) => U.matTexScale.element(int(matTexLayer(mid)));
     const matTexUV = (mid, N, wp) => select(matWallLike(matTexLayer(mid)),
@@ -1119,7 +1122,7 @@
       // gates, so the tap has no implicit derivative in non-uniform control flow.
       // Layer clamped: car ids 20-27.
       const uvDx = dFdx(uv).toVar(), uvDy = dFdy(uv).toVar();
-      const nt = matNormalNode.sample(uv).grad(uvDx, uvDy).depth(int(matTexLayer(mid)));
+      const nt = matNormalNode.sample(uv).grad(uvDx, uvDy).depth(int(matTexSlot(mid)));
       If(live.and(fade.greaterThan(0.005)), () => {
         If(aa.greaterThan(0.005), () => {
           const dxy = nt.xy.sub(0.5).mul(2.0).toVar();
@@ -1154,7 +1157,7 @@
       // UV before the gate; the un-var'd tap is emitted inside it (first use).
       const uv = matTexUV(mid, normalize(vec3(nrmIn)), wp).toVar();
       const uvDx = dFdx(uv).toVar(), uvDy = dFdy(uv).toVar();   // before the gate: explicit gradients
-      const t = matAlbedoNode.sample(uv).grad(uvDx, uvDy).depth(int(matTexLayer(mid)));
+      const t = matAlbedoNode.sample(uv).grad(uvDx, uvDy).depth(int(matTexSlot(mid)));
       If(live.and(far.greaterThan(0.001)), () => {
         // Multiplicative, exactly as GLX: the per-track tarmac tint, the
         // racing-line rubber wear and the per-vertex grain all have to survive.
@@ -1222,7 +1225,7 @@
       const f = clamp(vd.sub(4.0).div(16.0).oneMinus(), 0.0, 1.0).mul(smoothstep(0.55, 0.85, normalize(vec3(nGeoIn)).y)).toVar();
       If(mdLive(mid).and(mid.equal(10.0)).and(f.greaterThan(0.005)), () => {
         const sc = max(matTexScaleOf(mid), float(0.0001));
-        const layer = int(matTexLayer(mid));
+        const layer = int(matTexSlot(mid));
         const dir = V.xz.negate().div(max(V.y, 0.25)).mul(f.mul(MD_POM_DEPTH)).toVar();
         const gx = dpx.xz.div(sc), gy = dpy.xz.div(sc);
         const hit = float(1.0).toVar(), done = float(0.0).toVar();
@@ -1245,7 +1248,7 @@
       const nGeo = normalize(vec3(nGeoIn)).toVar();
       const fade = clamp(vd.sub(44.0).div(116.0).oneMinus(), 0.0, 1.0).toVar();
       const sc = max(matTexScaleOf(mid), float(0.0001)).toVar();
-      const layer = int(matTexLayer(mid));
+      const layer = int(matTexSlot(mid));
       const an = abs(nGeo);
       const wall = matWallLike(matTexLayer(mid));
       const xMajor = an.x.greaterThan(an.z);
@@ -1304,7 +1307,7 @@
       const far = clamp(vd.sub(180.0).div(340.0).oneMinus(), 0.0, 1.0).toVar();
       If(mdLive(mid).and(far.greaterThan(0.001)), () => {
         const sc = max(matTexScaleOf(mid), float(0.0001)).toVar();
-        const layer = int(matTexLayer(mid));
+        const layer = int(matTexSlot(mid));
         const t = vec4(0.5).toVar();
         If(matWallLike(matTexLayer(mid)), () => {
           if (ctx.detail.wallBlend === false) {
