@@ -115,8 +115,10 @@ test("pickCircuit clicks the circuit's own .track-row in #sel-tracks, by id, thr
   });
   // Playwright serialises the function: it runs in the page's globals, never closing over the caller's.
   const page = {
-    evaluate: async (fn, arg) => vm.runInNewContext(`(${fn})(${JSON.stringify(arg)})`, { document: dom.document, Tracks: { LIST: Tracks.LIST } },
-      { filename: absSrc("tools/ui/circuit-axis.mjs") }),
+    async evaluate(fn, arg) {
+      const globals = { document: dom.document, Tracks: { LIST: Tracks.LIST } };
+      return vm.runInNewContext(`(${fn})(${JSON.stringify(arg)})`, globals, { filename: absSrc("tools/ui/circuit-axis.mjs") });
+    },
     waitForTimeout: async () => {},
   };
   for (const [id] of CIRCUITS) {
