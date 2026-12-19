@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 const KEY = "apex26.gfxBackend";
@@ -46,9 +48,12 @@ function baseCtx(ls, extra) {
     ApexRoster: { DEFERRED: { webgpu: ["wgx.js"], three: ["tlx.js"], webgl2: ["glx.js"] } },
     navigator: { gpu: {} },
     document: {
+      readyState: "loading",
+      addEventListener() {},
       createElement: () => ({ rel: "", href: "", crossOrigin: "", setAttribute() {} }),
       head: { appendChild() {} },
       querySelector: () => null,
+      getElementById: () => null,
     },
     Object, Array, String, Number, Math, Promise,
     setTimeout: (fn) => { fn(); return 1; },
@@ -96,13 +101,28 @@ test("both readers observe the same raw stored value for null, three, webgl2, we
   }
 });
 
+test("boot repair of an unknown value logs once and persists three", () => {
+  const warns = [];
+  const ls = storage("bogus");
+  const ctx = baseCtx(ls);
+  const log = ctx.Log;
+  ctx.Log = { ...log, warn(tag, msg) { warns.push([tag, msg]); log.warn(tag, msg); } };
+  loadGfx(ctx);
+  const boot = loadBoot(ctx);
+  boot.api.storedBackendPreference();
+  boot.api.storedBackendPreference();
+  assert.equal(ls.get(KEY), "three");
+  assert.equal(warns.length, 1);
+  assert.match(warns[0][1], /Invalid apex26\.gfxBackend bogus/);
+});
+
 test("boot keeps its default and repair policy on top of the raw read", () => {
   const cases = [
     [null, "three", true, null],
     ["three", "three", false, "three"],
     ["webgl2", "webgl2", false, "webgl2"],
     ["webgpu", "webgpu", false, "webgpu"],
-    ["unknown", "webgl2", false, "webgl2"],
+    ["unknown", "three", false, "three"],
   ];
   for (const [stored, pref, unset, left] of cases) {
     const ls = storage(stored);
@@ -137,6 +157,24 @@ test("Gfx.create keeps its opts and null-default policy and does not repair an u
   const skipped = await bind("three", { backend: "webgl2" });
   assert.equal(skipped.name, null);
   assert.deepEqual(skipped.reads, [], "an explicit opts.backend does not read storage");
+});
+
+test("boot storedBackendPreference and RendererPicker.readBackend agree after invalid repair", () => {
+  const backends = {
+    TLX: { async create() { return { name: "tlx" }; } },
+    WGX: { async create() { return { name: "wgx" }; } },
+  };
+  const ls = storage("garbage");
+  const ctx = baseCtx(ls, backends);
+  seedStore(ctx);
+  loadGfx(ctx);
+  const boot = loadBoot(ctx);
+  loadJs(ctx, "js/perf/gfx-escalation.js");
+  loadJs(ctx, "js/perf/renderer-picker.js", { constToVar: true });
+  const G = ctx.RendererPicker;
+  assert.equal(boot.api.storedBackendPreference().pref, "three");
+  assert.equal(G.readBackend(), "three");
+  assert.equal(ls.get(KEY), "three");
 });
 
 test("a Gfx.create stub still lets the boot reader see the same raw value", () => {
