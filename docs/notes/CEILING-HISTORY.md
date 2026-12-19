@@ -4794,3 +4794,7 @@ Fragment: `ratchets.d/claude--r10-lane-contract.json`.
 
 `(tree) pureScanFiles` new → **80** (slack 0, no absorb). tests/unit files that read js/ or css/ text and run none of it (`node tools/check/tree-counts.mjs --offenders`).
 `(tree) jsSourcePins` new → **3140** (slack 0, no absorb). Pin-shaped asserts whose subject is a js/ read. Both shrink-only; `assertPinsAll` stays for history. The daily fold now runs `--update --lower-only` after `--fold`, so a drop locks in (Retro H2).
+
+## 2026-12-19 — PR #13914 (claude/monaco-tunnel-audio-13572): #13572 Monaco tunnel send
+
+`(tree) eagerCodeBytes` 4160753 → **4160880** (+127). The generated boot roster lists the new lazy module `js/audio/tunnel-send.js` (+80; no extraction removes a roster path) and `js/core/lazy-bundles.js` gains its one-line live-G bind (+47). Orchestrator pick A under Bryce's grant, with `ratchet-raise` (#13572 comment 7866149775).
