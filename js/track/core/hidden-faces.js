@@ -50,6 +50,17 @@ const TrackHiddenFaces = (function () {
   const MAT_GLASS = 3, MAT_FLAG = 15;
   const CLASSIFY_SLICE = 4096;   // triangles per stripSteps yield in the classify pass (any size: same keep[])
 
+  // MEMO-2. The strip scan is pure CPU over sealed props + terrainY; rebuilding
+  // after A→B→A repeats the same keep[] and idx (~631 ms over four cold builds).
+  // Only the compact kept index buffer and stats are cached, keyed like line.js.
+  const STRIP_MEMO_MAX = 2;
+  const _stripMemo = [];
+  const cloneIdx = (src, like) => {
+    const s = arr(src);
+    if (Array.isArray(like)) return s.slice();
+    return new like.constructor(s);
+  };
+
   const now = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
   const arr = (a) => (a && a._data) ? a._data : a;
 
@@ -528,6 +539,19 @@ const TrackHiddenFaces = (function () {
     const V = (pos.length / 3) | 0, T = (idx.length / 3) | 0;
     stats.trisBefore = stats.trisAfter = T;
     if (!T || !nrm || nrm.length !== pos.length) return stats;
+    const memoKey = opts && opts.buildMemoKey;
+    const memoCache = opts && opts.buildMemoCache;
+    if (memoKey && memoCache) {
+      const hit = _stripMemo.findIndex((m) => m.key === memoKey && m.tris === T);
+      if (hit >= 0) {
+        const row = _stripMemo.splice(hit, 1)[0];
+        _stripMemo.unshift(row);
+        geo.idx = cloneIdx(row.idxOut, geo.idx);
+        Object.assign(stats, row.stats);
+        stats.ms = 0;
+        return stats;
+      }
+    }
     const groundY = opts && opts.groundY;
     const ceil = groundY ? terrainCeil(opts.terrain) : null;
 
@@ -550,6 +574,14 @@ const TrackHiddenFaces = (function () {
     if (kept !== T) geo.idx = keptIndices(idx, keep, kept, T);
     stats.trisAfter = kept;
     stats.ms = active + (now() - t0);
+    if (memoKey) {
+      _stripMemo.unshift({
+        key: memoKey, tris: T, idxOut: cloneIdx(geo.idx, geo.idx),
+        stats: { trisBefore: stats.trisBefore, trisAfter: stats.trisAfter, enclosed: stats.enclosed,
+          buried: stats.buried, bottom: stats.bottom, boxes: stats.boxes },
+      });
+      _stripMemo.length = Math.min(_stripMemo.length, STRIP_MEMO_MAX);
+    }
     return stats;
   }
   function strip(geo, opts) {

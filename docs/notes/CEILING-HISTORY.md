@@ -24,6 +24,11 @@ Fragment: `ratchets.d/cursor--retro-13754-fix3-490a.json`.
 ## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
 
 `raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
+## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
+
+`js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
+`(tree) eagerCodeBytes` 4137326 → **4137892** (+566). Deliberate raise past the absorb: MEMO-2 caches in `terrain-query.js` and `hidden-faces.js` (#13674).
+Fragment: `ratchets.d/cursor--cache-memo2-terrain-hidden-16cd.json`.
 
 ## 2026-12-18 — PR #13632 (cursor/energy-chess-hud-f583): issue 13574 rival energy HUD pips
 
