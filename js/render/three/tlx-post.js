@@ -634,20 +634,7 @@
       return !!photoGi;
     }
     const _prevVP = new Float32Array(16);
-    // Free Camera's DoF FOCUS / BLUR sliders (o.photoDof = dbgCam.dof, 0..1 each; #6908). free-cam.js writes it only
-    // with Depth focus On (#6445). Focus maps log-evenly onto 1 m .. FOCUS_MAX; blur scales the shipped aperture
-    // (0.5 = the CINEMA look, 1 = twice it). Under 2% blur, as the CSS preview, there is no pass. A Photo Studio
-    // focus (photoFocus defined) wins. One reused object: this is read every frame.
-    const _slider = { focusM: 0, aperture: 0 }, SLIDER_NEAR = 1;
-    function sliderOptics(o) {
-      const d = o && o.photoFocus === undefined ? o.photoDof : null;
-      if (!d || !GIM) return null;
-      const f = +d.focus, b = +d.blur;
-      if (!(f >= 0 && f <= 1) || !(b >= 0.02 && b <= 1)) return null;
-      _slider.focusM = SLIDER_NEAR * Math.pow(GIM.FOCUS_MAX / SLIDER_NEAR, f);
-      _slider.aperture = GIM.DOF.aperture * 2 * b;
-      return _slider;
-    }
+    const sliderOptics = window.TLXShaders.postDiscard.sliderOptics(GIM);   // Free Camera DoF sliders (#6908): tlx-post-discard.js
     function releaseCine() {
       const G = P.gi;
       if (G && G.motionBlur) unbind(G.motionBlur.src, blackTex);
@@ -1780,25 +1767,10 @@
       }
       return _warmCompiles.then(() => n);
     }
-    // #13908 m1: a governor shed drops SHED_ORDER from its END (gtao -> ssaoHi -> P.ssao; raysHi -> P.godray), and the
-    // lo twin compiled on that already-slow frame: present() queued only the hi pass. Queue every step down.
-    function queueLoTwins(jobs) {
-      const has = (m) => jobs.some((j) => j.mat === m), add = (m, t) => { if (m && !has(m)) jobs.push({ mat: m, target: t }); };
-      if (P.godrayHi && has(P.godrayHi.mat)) add(P.godray.mat, godrayRT);
-      const gt = !!(P.gi?.gtao && has(P.gi.gtao.mat)), fx = _fixedMats && P.blurAOH;
-      if (!gt && !(P.ssaoHi && has(P.ssaoHi.mat))) return;
-      if (gt) { add(P.ssaoHi?.mat, ssaoRT); add(fx ? P.blurAOH.mat : P.blurAO.mat, ssaoBlurRT); if (fx) add(P.blurAOV.mat, ssaoRT); }
-      add(P.ssao.mat, ssaoRT);
-    }
-    // #13908 m2: the photo-focus graph and its 2 programs, built here, not on the first Photo Studio / Free Camera DoF
-    // frame. 1x1 targets of the right formats (a compile keys on format), owned for the chain's life: releaseCine
-    // drops the real cine / focus targets, which a deadline-deferred job (#13708 finishWarm) could still hold.
-    let _photoWarmRT = null;
-    function warmPhotoFocus(jobs) {
-      if (P.gi?.dof || !photoFocusAvailable() || !ensurePhotoGi()) return;
-      _photoWarmRT = _photoWarmRT || [makeRT(1, 1, hdrType), makeRT(1, 1, ldrRT.texture.type)];
-      jobs.push({ mat: photoGi.focus.mat, target: _photoWarmRT[0] }, { mat: photoGi.dof.mat, target: _photoWarmRT[1] });
-    }
+    // #13908 m1 lo twins + m2 photo-focus graph: TLXShaders.postDiscard.warmTwins (tlx-post-discard.js)
+    const warmTwins = window.TLXShaders.postDiscard.warmTwins({
+      P, fixedMats: _fixedMats, rts: () => ({ godrayRT, ssaoRT, ssaoBlurRT }), warmRTs: () => [makeRT(1, 1, hdrType), makeRT(1, 1, ldrRT.texture.type)],
+      photoGi: () => (!P.gi?.dof && photoFocusAvailable() && ensurePhotoGi() ? photoGi : null) });
     async function warm(opts, frame, report = { total: 0, completed: 0, deadlineJob: null }) {
       if (disposed) return;
       _lateJobs = null;   // a new warm re-collects every job
@@ -1808,7 +1780,7 @@
       try {
         compileJobs = jobs;
         try { present(opts, frame); } finally { compileJobs = null; }
-        queueLoTwins(jobs); warmPhotoFocus(jobs); report.total = jobs.length;   // #13908: last, so a deadline drops these first
+        warmTwins(jobs); report.total = jobs.length;   // #13908: last, so a deadline drops these first
         // The caller's MRT is the LIVE one: present() runs the post chain with
         // the scene pass's ssrTag MRT node still set, so compiling these quads
         // under a null MRT built sixteen programs the race never used

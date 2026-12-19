@@ -2,8 +2,8 @@
  *   m1  a governor shed flips a hi pass (godrayHi, ssaoHi, GTAO) to its lo twin; warm() queues the twin too.
  *   m2  Photo Studio / Free Camera DoF: warm() builds photoGi and queues its focus + DoF programs when
  *       photoFocusAvailable() and no CINEMA dof graph serves it; nothing is built when unavailable.
- * Runs the REAL warm / queueLoTwins / warmPhotoFocus source in a VM over a mocked renderer and present();
- * no GPU, no compile evidence. */
+ * Runs the REAL warm source (tlx-post.js) and its warmTwins helper (tlx-post-discard.js) in a VM over a mocked
+ * renderer and present(); no GPU, no compile evidence. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -11,13 +11,14 @@ import { read } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = read("js/render/three/tlx-post.js");
+const DISCARD = read("js/render/three/tlx-post-discard.js");
 function section(start, end) {
   const a = SRC.indexOf(start), b = SRC.indexOf(end, a);
   assert.ok(a >= 0 && b > a, `missing source section ${start}`);
   return SRC.slice(a, b);
 }
 const BODY = section("    function ensurePhotoGi()", "    const _prevVP") +
-  section("    // #13908 m1: a governor shed", "    // A-W1: present() itself");
+  section("    // #13908 m1 lo twins", "    // A-W1: present() itself");
 
 const mat = (name) => ({ name });
 const rt = (name) => ({ name });
@@ -50,7 +51,9 @@ function harness({ plan = {}, fixedMats = true, photoAvail = false, cinemaDof = 
     quad: { material: null, camera: {} },
     plan, fixedMats, photoAvail,
   };
+  ctx.window = ctx;
   vm.createContext(ctx);
+  vm.runInContext(DISCARD, ctx, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   const api = vm.runInContext(`(() => {
     "use strict";
     const _fixedMats = fixedMats;
