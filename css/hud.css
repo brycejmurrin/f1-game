@@ -2400,6 +2400,13 @@ body:not([data-hud-arrange]) #hud-rel[data-fit-drop]:not([data-hl-user]) { displ
 #hud-strat [data-k="uc"] > span { color: inherit; }
 #hud-strat [data-k="cov"] { color: var(--slower-ink); font-weight: 800; }
 #hud-strat [data-k="cov"] > span { color: inherit; }
+/* PIT-WALL REPLY (#13582): BOX / STAY OUT / COVER in one row. The panel is zoomed by --hud-z, so the 44px
+   floor divides by it; #hud is pointer-events: none, the strip alone takes taps. Compact layouts hide it. */
+#hud-strat > [data-k="reply"] { pointer-events: auto; column-gap: calc(var(--gap) / 2); padding-top: calc(var(--gap) / 4); }
+#hud-strat > [data-k="reply"] > button { flex: 1 1 0; min-width: calc(44px / var(--hud-z, 1)); min-height: calc(44px / var(--hud-z, 1));
+  padding: 0 calc(var(--gap) / 2); font: inherit; font-weight: 800; color: var(--text); background: var(--hud-strip-bg);
+  border: 1px solid var(--plate-line); border-radius: var(--r-xs); touch-action: manipulation; cursor: pointer; }
+#hud-strat > [data-k="reply"] > button[data-act="box"] { border-color: var(--faster); }
 #hud-inputs {
   left: calc(10px + var(--sal) / var(--hud-z));
   bottom: calc(22svh / var(--hud-z));

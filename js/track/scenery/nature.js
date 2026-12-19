@@ -512,9 +512,13 @@ const SceneryNature = (function () {
         }
         return parts;
       };
+      // clearAt keeps the anchor's parts and footprints (all of them once it
+      // passes) so the placed tree reuses them instead of rebuilding (#13717).
+      let apFoot = [];
       const clearAt = (p, relocated = false) => !onTrack(p.c[0], p.c[2], 4, Math.max(0.5, h * 0.3 * sp)) &&
-        partsAt(p).every((part) => {
+        (apFoot = []) && partsAt(p).every((part) => {
           const f = palmFootprint(part);
+          apFoot.push(f);
           return !ctx.massBlocked(f.c, f.w, f.d, f.b, 1) &&
             !treeOccupied(f, relocated) &&
             ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2) &&
@@ -543,10 +547,9 @@ const SceneryNature = (function () {
         ctx.noteSuppressed("tree", `tree SUPPRESSED by a taken spot at k=${k} side=${side}: dist=${dist}`);
         return;
       }
-      const ap = partsAt(a);
       const reserve = () => {
         spotTaken(a.c[0], a.c[2]);
-        const parts = ap.map(palmFootprint);
+        const parts = apFoot;
         const minX = Math.min(...parts.map((f) => f.c[0] - f.ex)), maxX = Math.max(...parts.map((f) => f.c[0] + f.ex));
         const minZ = Math.min(...parts.map((f) => f.c[2] - f.ez)), maxZ = Math.max(...parts.map((f) => f.c[2] + f.ez));
         const site = { parts, relocated: dist !== initialDist, c: [(minX + maxX) / 2, 0, (minZ + maxZ) / 2],
@@ -657,7 +660,27 @@ const SceneryNature = (function () {
       out._mat = 0; swayOff();
     };
     // Palm: tall thin trunk + a crown of drooping frond prisms.
-    const placedPalms = [];
+    // Placed palms in a PALM_CELL grid, as placedTrees (#13717): a flat list made
+    // footprintsClear O(P²). Cells are padded by PALM_PAD so a closed-interval
+    // palmBoundsOverlap hit is never lost to float rounding at a cell edge.
+    const PALM_CELL = 24, PALM_PAD = 0.01, placedPalms = new Map(), _palmSeen = new Set();
+    const palmCells = (c, ex, ez, visit) => {
+      for (let x = Math.floor((c[0] - ex - PALM_PAD) / PALM_CELL); x <= Math.floor((c[0] + ex + PALM_PAD) / PALM_CELL); x++)
+        for (let z = Math.floor((c[2] - ez - PALM_PAD) / PALM_CELL); z <= Math.floor((c[2] + ez + PALM_PAD) / PALM_CELL); z++)
+          if (visit(treeKey(x, z)) === true) return true;
+      return false;
+    };
+    const palmOccupied = (f, barriers) => {
+      _palmSeen.clear();
+      return palmCells(f.c, f.ex, f.ez, (key) => {
+        for (const p of placedPalms.get(key) || []) {
+          if (_palmSeen.has(p) || !(barriers || p.relocated)) continue;
+          _palmSeen.add(p);
+          if (palmBoundsOverlap(f, p) && p.parts.some((q) => palmOverlaps(f, q))) return true;
+        }
+        return false;
+      });
+    };
     // ctx.terrainYAt wraps the live sampler on a real build and is the fixture
     // sampler when Tracks is absent. Those two agreed whenever both existed.
     const foliageGround = (x, z) => terrainYAt(x, z);
@@ -719,8 +742,7 @@ const SceneryNature = (function () {
       const footprintsClear = (parts, barriers) => parts.every((part) => {
         const f = palmFootprint(part);
         return !ctx.massBlocked(f.c, f.w, f.d, f.b, 1) &&
-          !placedPalms.some((p) => (barriers || p.relocated) && palmBoundsOverlap(f, p) &&
-            p.parts.some((q) => palmOverlaps(f, q))) &&
+          !palmOccupied(f, barriers) &&
           (!barriers || ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2));
       });
       const foliageClear = (parts) => parts.slice(3).every((part) => palmVertices(part).every((v) => {
@@ -765,9 +787,13 @@ const SceneryNature = (function () {
       const footprints = assembly.parts.map(palmFootprint);
       const minX = Math.min(...footprints.map((f) => f.c[0] - f.ex)), maxX = Math.max(...footprints.map((f) => f.c[0] + f.ex));
       const minZ = Math.min(...footprints.map((f) => f.c[2] - f.ez)), maxZ = Math.max(...footprints.map((f) => f.c[2] + f.ez));
-      placedPalms.push({ parts: footprints, relocated: dist !== initialDist,
+      const site = { parts: footprints, relocated: dist !== initialDist,
         c: [(minX + maxX) / 2, 0, (minZ + maxZ) / 2], ex: (maxX - minX) / 2, ez: (maxZ - minZ) / 2,
-        minY: Math.min(...footprints.map((f) => f.minY)), maxY: Math.max(...footprints.map((f) => f.maxY)) });
+        minY: Math.min(...footprints.map((f) => f.minY)), maxY: Math.max(...footprints.map((f) => f.maxY)) };
+      palmCells(site.c, site.ex, site.ez, (key) => {
+        if (!placedPalms.has(key)) placedPalms.set(key, []);
+        placedPalms.get(key).push(site);
+      });
       out._mat = 0;
     };
     const conifer = (k, side, dist, h, col) => {

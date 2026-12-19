@@ -302,20 +302,23 @@ const DriverLicence = (function () {
   }
 
   // ---- UI (no-ops without a document) ----
-  let dialog = null;
+  let dialog = null, opener = null;
 
-  function paintTitle(doc, meta) {
+  // The one-line rating chip lives in the CAREER MODES header, after #cr-titlebar
+  // (#13892: Bryce wanted it off the title screen). `after` is that titlebar;
+  // without it only an existing chip repaints.
+  function paintChip(doc, after) {
     doc = doc || (typeof document !== "undefined" ? document : null);
     if (!doc) return;
-    let chip = doc.getElementById("licence-chip");
+    let chip = doc.getElementById("cr-licence");
     if (!chip) {
-      if (!meta) return;
+      if (!after || !after.parentNode) return;
       chip = doc.createElement("button");
-      chip.id = "licence-chip";
+      chip.id = "cr-licence";
       chip.type = "button";
       chip.className = "minibtn";
       chip.addEventListener("click", () => openCabinet(doc));
-      meta.insertBefore(chip, meta.firstChild);
+      after.parentNode.insertBefore(chip, after.nextSibling);
     }
     const snap = snapshot();
     stamp(null, snap);
@@ -454,8 +457,10 @@ const DriverLicence = (function () {
       close.autofocus = true;
       close.addEventListener("click", () => {
         dialog.hidden = true;
-        const chip = doc.getElementById("licence-chip");
-        if (chip) chip.focus();
+        // Back to the door that opened it (career chip or garage TROPHIES).
+        const back = opener && opener.isConnected ? opener : doc.getElementById("cr-licence");
+        opener = null;
+        if (back) back.focus();
       });
       foot.append(share, close);
       sheet.append(head, body, foot);
@@ -465,13 +470,15 @@ const DriverLicence = (function () {
       if (TM && TM.wire) TM.wire(dialog);
     }
     fillCabinet(doc, doc.getElementById("trophy-cabinet-body"));
+    const was = doc.activeElement;
+    if (dialog.hidden && was && was !== doc.body && !dialog.contains(was)) opener = was;
     dialog.hidden = false;
     const heading = doc.getElementById("trophy-cabinet-title");
     if (heading) heading.focus();
   }
 
   function mount(doc) {
-    paintTitle(doc);
+    paintChip(doc);
   }
 
   if (typeof document !== "undefined") {
@@ -485,7 +492,7 @@ const DriverLicence = (function () {
     TIERS, TIER_LABEL, COSMETICS, KEY,
     collect, ratingOf, tierOf, checksFor, cosmeticsOf, snapshot, cabinetList,
     extraTrophies, readSave, stamp, migrateBlob,
-    paintTitle, paintGarage, openCabinet, mount,
+    paintChip, paintGarage, openCabinet, mount,
   };
 })();
 Object.freeze(DriverLicence);

@@ -41,6 +41,82 @@ const DEFAULT_OUT = path.join(ROOT, "artifacts", "layout-audit", "gallery");
 
 export { SCREENS, VIEWPORTS, OVERLAY_IDS, listScreenIds, getScreen, pickScreens, pickViewports };
 
+// ── The UI archive profile (#13770): `layout-audit --gallery --archive`. The off-repo archive
+// (brycejmurrin/f1-game-ui-archive) names its shots in kebab case; this map is the one bridge from a SCREENS id.
+// The issue verified camera-tuner, settings-a11y and datahub-telemetry; the rest follow the same word split.
+export const ARCHIVE_NAMES = Object.freeze({
+  photostudio: "photo-studio", photostudiocircuit: "photo-studio-circuit", title: "title", select: "circuit-select",
+  garage: "garage", "season-setup": "season-setup", career: "career", datahub: "datahub",
+  trackdesigner: "track-designer", howtoplay: "how-to-play", settings: "settings",
+  settingscontrols: "settings-controls", settingsdriving: "settings-driving", settingsdisplay: "settings-display",
+  settingsgraphics: "settings-graphics", settingsvisual: "settings-visual", settingsprogress: "settings-progress",
+  settingscredits: "settings-credits", settingsfiles: "settings-files", settingspractice: "settings-practice",
+  settingsstrategy: "settings-strategy", settingsreview: "settings-review", settingsappearance: "settings-appearance",
+  settingsa11y: "settings-a11y", vsfriend: "vs-friend", teampicker: "team-picker", racesettings: "race-settings",
+  duelpicker: "duel-picker", results: "results", pause: "pause", hud: "hud", hudpause: "hud-pause",
+  trackdetail: "track-detail", quali: "quali", standings: "standings", customize: "customize", advanced: "advanced",
+  audioset: "audio-settings", spotify: "spotify", loading: "loading", careerguide: "career-guide", bench: "bench",
+  careerhub: "career-hub", careerhistory: "career-history", careeroffers: "career-offers",
+  garagelivery: "garage-livery", garageteam: "garage-team", datatelemetry: "datahub-telemetry",
+  dataschedule: "datahub-schedule", lightingtuner: "lighting-tuner", cameratuner: "camera-tuner",
+  flybyeditor: "flyby-editor", lightingtunerfly: "lighting-tuner-fly", photocontrols: "photo-controls",
+  datastandings: "datahub-standings", dataresults: "datahub-results", datalive: "datahub-live",
+  dataexport: "datahub-export", resultsseason: "results-season", hudtouch: "hud-touch", hudbuttons: "hud-buttons",
+  garagewheels: "garage-wheels", hudmanual: "hud-manual",
+});
+// Archive shots no SCREENS entry opens yet: listed in the plan so the gap is visible, never silently dropped.
+export const ARCHIVE_UNMAPPED = Object.freeze(["pause-quit-confirm"]);
+// The axes {default, bryce} × {portrait, landscape, desktop}. bryce-* phone cells boot on his live settings export
+// (seedOwnerProfile); his desktop is the 16-inch MacBook Pro cell.
+export const ARCHIVE_VIEWPORTS = Object.freeze({
+  default: Object.freeze({ portrait: "ios-iphone-portrait", landscape: "ios-iphone-landscape", desktop: "desktop-1440x900" }),
+  bryce: Object.freeze({ portrait: "bryce-portrait", landscape: "bryce-standalone", desktop: "desktop-macbook-pro-16-m4" }),
+});
+
+/** The archive name for a SCREENS id; throws on an id the map does not cover (a new screen must be named here). */
+export function archiveName(id) {
+  const name = ARCHIVE_NAMES[id];
+  if (!name) throw new Error(`no archive name for screen "${id}": add it to ARCHIVE_NAMES in tools/ui/menu-capture.mjs`);
+  return name;
+}
+
+/** The archive VIEWPORTS entries, in profile × form order. */
+export function archiveViewports() {
+  return Object.values(ARCHIVE_VIEWPORTS).flatMap((forms) => pickViewports(VIEWPORTS, Object.values(forms).join(",")));
+}
+
+/** Browser-free plan of the archive matrix: one row per screen × profile × form, with the archive name. */
+export function archivePlan(screens = SCREENS) {
+  const rows = [];
+  for (const [profile, forms] of Object.entries(ARCHIVE_VIEWPORTS)) {
+    for (const [form, viewport] of Object.entries(forms)) {
+      for (const s of screens) rows.push({ archive: archiveName(s.id), screen: s.id, profile, form, viewport });
+    }
+  }
+  return rows;
+}
+
+/** A gallery row's archive fields (manifest.json under --archive); a non-archive viewport gets nulls. */
+export function archiveCell(row) {
+  for (const [profile, forms] of Object.entries(ARCHIVE_VIEWPORTS)) {
+    for (const [form, viewport] of Object.entries(forms)) {
+      if (row.viewport === viewport || row.viewport.startsWith(`${viewport}@`)) {
+        return { archive: ARCHIVE_NAMES[row.screen] || null, profile, form };
+      }
+    }
+  }
+  return { archive: ARCHIVE_NAMES[row.screen] || null, profile: null, form: null };
+}
+
+export function printArchivePlan(screens = SCREENS, log = console.log) {
+  const rows = archivePlan(screens);
+  log(rows.map((r) => `${r.archive.padEnd(22)} ${r.screen.padEnd(19)} ${r.profile.padEnd(8)} ${r.form.padEnd(10)} ${r.viewport}`).join("\n"));
+  log(`\n${rows.length} cells = ${screens.length} screens x ${Object.keys(ARCHIVE_VIEWPORTS).length} profiles x 3 forms` +
+    ` (dry run: no browser)`);
+  log(`archive shots with no SCREENS id: ${ARCHIVE_UNMAPPED.join(", ")}`);
+  return rows;
+}
+
 export function listViewports() {
   return VIEWPORTS.map(([name, , why]) => ({ name, why }));
 }
@@ -417,8 +493,10 @@ export async function runMenuGallery(opts = {}) {
     lang: opts.lang || null,
     viewports: viewports.map(([n, , w]) => ({ name: n, why: w })),
     screens: screens.map((s) => ({ id: s.id, name: s.name, root: s.root })),
+    archive: !!opts.archive,
     cells: rows.map((r) => ({
       screen: r.screen,
+      ...(opts.archive ? archiveCell(r) : {}),
       viewport: r.viewport,
       shot: r.shot || null,
       dom: r.dom || null,

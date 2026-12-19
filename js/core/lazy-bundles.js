@@ -876,6 +876,7 @@ function ensureAudio() {
       if (typeof CrowdAudio !== "undefined" && CrowdAudio && CrowdAudio.bind) {
         CrowdAudio.bind(ctxOrNull(), deps.photoState);
       }
+      globalThis.GameAudioTunnel?.bind(ctxOrNull());   // Monaco tunnel send (#13572)
     } catch (e) { Log.warn("audio", "CrowdAudio.bind failed: " + (e && e.message)); }
     audioHooked = true;
     audioMark("apex:audio:ready");

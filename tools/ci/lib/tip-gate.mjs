@@ -63,15 +63,20 @@ export function failedTests(out) {
  * Run TIP_GATE_TESTS on `sha` (the deploy tip). → { state: "green"|"code-red", sha, jobs, evidence, ms } | { error }.
  * Fetches `base` when the sha is not in this clone; builds BUILT_PATHS in the worktree (ensure-built, node only);
  * caches the verdict per sha and test list under artifacts/merge-gate/tip-gate/ so one gate job pays it once.
+ * UNIT PROBES (#13839, merge-train's screen job, never a job holding a write token: a probe's sha is a car folded onto
+ * the base, so it runs PR code): `commands` [{ name, argv }] are guard scripts run with node in the same worktree after
+ * the tests (exit 1 is the job `guard <name>`, another exit no verdict); `emptyOk` runs no `node --test` when no test
+ * file is present at the sha (a bare `node --test` discovers every test; a file the sha lacks cannot fail there); and
+ * `cache: false` reads no cached verdict (a red probe's retry must run again; the verdict is still written).
  */
-export function runTipGate({ sha, base, root, run = spawnSync, tests = TIP_GATE_TESTS, now = Date.now, runId = RUN_ID } = {}) {
+export function runTipGate({ sha, base, root, run = spawnSync, tests = TIP_GATE_TESTS, commands = [], emptyOk = false, cache = true, now = Date.now, runId = RUN_ID } = {}) {
   const full = String(sha || "").toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(full)) return { error: `tip gate: not a commit sha: ${sha || "(none)"}` };
   const dir = path.join(root, "artifacts", "merge-gate", "tip-gate");
   const cacheFile = path.join(dir, `${full}.json`);
   try {
     const c = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
-    if (c?.sha === full && JSON.stringify(c.tests) === JSON.stringify(tests) && (c.state === "green" || c.state === "code-red")) return { ...c, cached: true };
+    if (cache && c?.sha === full && JSON.stringify(c.tests) === JSON.stringify(tests) && JSON.stringify(c.commands || []) === JSON.stringify(commands) && (c.state === "green" || c.state === "code-red")) return { ...c, cached: true };
   } catch { /* no cache yet */ }
   if (git(run, ["cat-file", "-e", `${full}^{commit}`], root).status !== 0) {
     git(run, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], root);
@@ -89,16 +94,25 @@ export function runTipGate({ sha, base, root, run = spawnSync, tests = TIP_GATE_
   const built = run(process.execPath, ["tools/gen/ensure-built.mjs", "--quiet"], { cwd: wt, env, encoding: "utf8", timeout: TIP_GATE_TIMEOUT_MS });
   if (built.error || built.status !== 0) { cleanup(); return { error: `tip gate: ensure-built failed on ${short(full)}: ${built.error?.message || String(built.stderr || built.stdout || "").trim().split("\n").pop()}` }; }
   const present = tests.filter((f) => fs.existsSync(path.join(wt, f)));
-  const r = run(process.execPath, ["--test", ...present], { cwd: wt, env, encoding: "utf8", timeout: TIP_GATE_TIMEOUT_MS, maxBuffer: 16 << 20 });
+  const r = present.length || !(emptyOk || commands.length)
+    ? run(process.execPath, ["--test", ...present], { cwd: wt, env, encoding: "utf8", timeout: TIP_GATE_TIMEOUT_MS, maxBuffer: 16 << 20 })
+    : { status: 0, stdout: "" };
+  const guards = [];
+  for (const c of r.error ? [] : commands) {
+    const g = run(process.execPath, c.argv, { cwd: wt, env, encoding: "utf8", timeout: TIP_GATE_TIMEOUT_MS, maxBuffer: 16 << 20 });
+    // Exit 1 is the guard's finding; any other failure (exit 2: it could not read its diff) is no verdict.
+    if (g.error || (g.status !== 0 && g.status !== 1)) { cleanup(); return { error: `tip gate on ${short(full)}: guard ${c.name}: ${g.error?.message || `exit ${g.status}: ${String(g.stderr || "").trim().split("\n").pop()}`}` }; }
+    if (g.status === 1) guards.push(`guard ${c.name}`);
+  }
   cleanup();
   const ms = now() - t0;
   if (r.error) return { error: `tip gate on ${short(full)}: ${r.error.message}` };
-  const failed = failedTests(r.stdout);
-  if (r.status !== 0 && !failed.length) return { error: `tip gate on ${short(full)}: node --test exit ${r.status} with no failing test named` };
-  const v = r.status === 0
-    ? { state: "green", sha: full, jobs: [], evidence: `the tip ${short(full)}'s own unit gate passed (${present.length} file(s), ${(ms / 1000).toFixed(1)} s)` }
+  const named = r.status === 0 ? [] : failedTests(r.stdout), failed = [...named, ...guards];
+  if (r.status !== 0 && !named.length) return { error: `tip gate on ${short(full)}: node --test exit ${r.status} with no failing test named` };
+  const v = !failed.length
+    ? { state: "green", sha: full, jobs: [], evidence: `the tip ${short(full)}'s own unit gate passed (${present.length} file(s)${commands.length ? `, ${commands.length} guard(s)` : ""}, ${(ms / 1000).toFixed(1)} s)` }
     : { state: "code-red", sha: full, jobs: failed, evidence: `the tip ${short(full)}'s own unit gate fails: ${failed.slice(0, 2).map((n) => `"${n}"`).join(", ")}${failed.length > 2 ? ` and ${failed.length - 2} more` : ""}` };
-  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify({ ...v, tests, ms }) + "\n"); } catch { /* the cache is an optimisation */ }
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(cacheFile, JSON.stringify({ ...v, tests, ...(commands.length ? { commands } : {}), ms }) + "\n"); } catch { /* the cache is an optimisation */ }
   return { ...v, ms };
 }
 
