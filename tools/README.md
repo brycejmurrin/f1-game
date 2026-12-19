@@ -176,6 +176,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | steward |
 | **ci/ctx-baseline.mjs** | A transcript's first-turn context by part: system prompt, tool schemas per server, listings, brief. | dispatcher |
 | **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | steward |
+| **ci/decisions-fold.mjs** | Validates `docs/decisions.d` fragments (`--check`); `--fold` appends them into `docs/DECISIONS.md` and deletes them. | — |
 | **ci/deploy-child.mjs** | Bounded deploy child supervision, including descendants and cooperative shutdown. | — |
 | **ci/deploy.mjs** | The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`. | — |
 | **ci/docs-fast-tests.mjs** | The unit files a docs-only change runs: read by the pre-commit hook and tooling-fast's docs-only mode; prints them. | — |
@@ -939,7 +940,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/test-coverage-audit.mjs** | Coverage guard (`npm run test:audit`): every spec / unit file must be reachable from a topical `test:<group>` script. |
 | **ci/test-honesty.mjs** | Finds tests that pass by not testing: unexplained skip/todo, a focused .only, empty bodies, an early bare return. |
 | **ci/test-observed.mjs** | Which tests have I never seen run? Declared spec titles (espree) vs every title any `artifacts/logs/` run reported. |
-| **ci/tooling-fast-select.mjs** | tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index. |
+| **ci/tooling-fast-select.mjs** | tooling-fast --changed: selectToolingFastChanged, selectAlwaysForChanged, guardsScope, pin index. |
 | **ci/tooling-fast.mjs** | Structural floor or `--changed` edit loop, `--jobs=N`; `--bg` detaches, prints a waiter; `--last` re-reads; exports it. |
 | **ci/tooling-timings.mjs** | Refresh tests/data/tooling-fast-timings.json from CI: median per-file durations out of green guards-shard logs. |
 | **ci/transcript-digest.mjs** | Fetch-many digest: a manifest of sessions and their saved `list_events` pages → redacted numbers-only digests. |

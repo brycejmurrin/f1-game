@@ -365,6 +365,7 @@ const RaceControl = (function () {
       get _s8Stamp() { return G._s8Stamp; },
       get raceT() { return G.raceT; }, get raceWeather() { return G.raceWeather; },
       get leaderLap() { const leader = G.ranked && G.ranked[0]; return leader ? leader.lap : null; },
+      seed: () => (typeof G.simSeed === "function" ? G.simSeed() : (G.seed || 1)),
       readCaution: () => store.get("caution", false), writeCaution: (on) => { store.set("caution", on); },
       networkActive: () => G.netPlay.active(), ownsRaceControl: () => G.netPlay.ownsRaceControl(),
       reportCaution: (d) => G.netPlay.reportCaution(d),
@@ -464,6 +465,7 @@ const RaceControl = (function () {
     function reset() {
       st = blankState();
       neutralNow = false; neutralSeq = 0;   // fixed, not ++: a replay must stamp the same _glSeq (CarFields clears it on newRace)
+      clearScLive();
       port.stoppedReset?.();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
@@ -520,7 +522,7 @@ const RaceControl = (function () {
       const key = st.caution.level + "|" + st.caution.sector + "|" + st.caution.cause + "|" + st.caution.phase +
         "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "") +
         "|" + (st.stormSince == null ? "" : st.stormSince) + "|" + (st.stormAtStart ? 1 : 0) +
-        "|" + st.wxHeld + "|" + st.capHoldLevel;
+        "|" + st.wxHeld + "|" + st.capHoldLevel + "|" + (st.caution.endCued ? 1 : 0) + "|" + st.wxR;
       if (key === st.sent) return;
       st.sent = key;
       port.reportCaution({
@@ -531,6 +533,7 @@ const RaceControl = (function () {
         // peer that takes race control over does not seed them again in stormTick.
         stormSince: st.stormSince, stormAtStart: st.stormAtStart, stormLastT: st.stormLastT,
         wxHeld: st.wxHeld, capHoldT: st.capHoldT, capHoldLevel: st.capHoldLevel,
+        endCued: !!st.caution.endCued, wxR: st.wxR,
       });
     }
 
@@ -542,6 +545,7 @@ const RaceControl = (function () {
       st.caution.cause = ""; st.caution.sinceT = 0; st.caution.phase = "";
       st.flagAgeT = 0; st.flagPeak = 0;
       st.stopOwned = false; st.holdOwned = false;
+      clearScLive();
       flag(prev, 0);
     }
 
@@ -558,6 +562,7 @@ const RaceControl = (function () {
       if (st.caution.endCued) return;
       port.announce(lv === LEVEL.SC ? "SAFETY CAR IN THIS LAP" : "VSC ENDING", 3, "info");
       st.caution.endCued = true; st.caution.endNotBefore = notBefore;
+      publish();
     }
     function preemptEnd(desired) {
       const lv = st.caution.level;
@@ -648,11 +653,13 @@ const RaceControl = (function () {
         st.capHoldT = Math.max(0, st.capHoldT - dt);
         if (st.capHoldT === 0) st.capHoldLevel = 0;
       }
+      syncScSkill();   // every peer: guests still run scQueueFrac/holdCap
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
       // resets wxHeld; this keeps a storm from raising it again.
       if (enabled) stormTick();
+      else clearScLive();
       // A SCRIPTED held flag flies whether or not the hazard loop is switched
       // on: the player's CAUTIONS setting governs the sim, not a race replayed by script.
       if (st.held > st.caution.level && !isRed(st.caution.level)) {
@@ -664,6 +671,8 @@ const RaceControl = (function () {
         flag(prev, st.held);
         publish();
       }
+      // After the hold can raise the SC, so the first flying tick already arms.
+      syncScSkill();
       // A RED FLAG RUNS ITS PROCEDURE WHATEVER THE SWITCH SAYS: apply() can land
       // one with CAUTIONS off, and a red that never ages never restarts.
       if (isRed(st.caution.level)) {
@@ -756,6 +765,7 @@ const RaceControl = (function () {
       }
       st.holdOwned = lifted && st.caution.level <= st.held;
       publish();
+      syncScSkill();
     }
 
     // The host's word, off the wire: every field is coerced, because info()
@@ -797,6 +807,9 @@ const RaceControl = (function () {
       }
       if ("capHoldT" in d) st.capHoldT = Math.max(0, Math.min(CAP_REARM_HOLD, Number.isFinite(+d.capHoldT) ? +d.capHoldT : 0));
       if ("capHoldLevel" in d) st.capHoldLevel = Math.max(0, Math.min(LEVEL.RED, d.capHoldLevel | 0));
+      if ("endCued" in d) st.caution.endCued = !!d.endCued;   // after flag()
+      if ("wxR" in d) st.wxR = Number.isFinite(+d.wxR) ? +d.wxR : 0;
+      syncScSkill();
       return true;
     }
 
@@ -892,7 +905,7 @@ const RaceControl = (function () {
     // Would letting the storm hold go bring the SC in? rehold()'s step-down
     // rule for the storm holder: an owned storm SC no script hold carries.
     const wxCarries = () => st.holdOwned && st.wxHeld >= SC && st.caution.level === SC && st.scriptHeld < SC;
-    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+    function wxCue(r) { st.wxR = r; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); publish(); }
     // Drop the storm hold. Uncued while another holder keeps the SC: owe the cue (-1).
     function wxRelease() { const owe = !(st.wxR > 0); st.wxHeld = 0; rehold(); st.wxR = owe && st.caution.level === SC ? -1 : 0; }
 
@@ -963,6 +976,28 @@ const RaceControl = (function () {
       };
     }
 
+    // SC restart / unlap flags (#13593). The machine never sees the grid: queue
+    // and hold (already handed cars by game.js) read scLive. CAUTIONS off clears.
+    function syncScSkill() {
+      if (!enabled || !isSC(st.caution.level)) { if (scLive.on) clearScLive(); return; }
+      scLive.on = true;
+      scLive.seed = (typeof port.seed === "function" ? port.seed() : 1) >>> 0 || 1;
+      const restart = !!(st.caution.endCued || st.wxR > 0);
+      if (restart && !scLive.restart) { scLive.restartU = restartU(scLive.seed); scLive.cueSet = false; }
+      scLive.restart = restart;
+      if (!scLive.unlap && st.caution.sinceT >= UNLAP_AFTER_S) {
+        scLive.unlap = true;
+        if (!scLive.unlapCued) {
+          port.announce("LAPPED CARS MAY NOW OVERTAKE", 3, "info");
+          scLive.unlapCued = true;
+        }
+      }
+      if (!scLive.tyreCued) {
+        port.announce("TYRES COOLING, WEAVE", 3, "info");
+        scLive.tyreCued = true;
+      }
+    }
+
     return {
       update, apply, reset, snapshot, load, setEnabled, otEnabled, otDetectOpen, lowGrip, stepGrip, info, hold,
       get level() { return st.caution.level; },
@@ -979,6 +1014,64 @@ const RaceControl = (function () {
   // it has closed, blended over the next second so the cap never chatters.
   // Returns a FRACTION of vTop() — the caller multiplies, so it rides PACE.
   const SC_PACE = 0.45, SC_CATCH = 0.6, SC_QUEUE_GAP = 1.0;
+  // Restart window (#13593): after "SAFETY CAR IN THIS LAP" the leader sets
+  // pace inside [RESTART_LO, RESTART_HI] until the control line. An AI leader
+  // draws the punch-it point from the race seed, never simRnd (draw-count
+  // contract). Punch-it is a fraction of the 15 s cue at SC pace. Unlapping
+  // lets a car a lap down run UNLAP_PACE past the queue.
+  const RESTART_LO = 0.38, RESTART_HI = 0.58, UNLAP_PACE = 0.72, UNLAP_AFTER_S = 8, RESTART_LEAD_S = 15;
+  const WEAVE_STEER = 0.22, AI_WEAVE = 0.65;
+  // Live SC-skill flags for the module-level queue/hold rules. A const bag, not
+  // a `let`: the SimState census counts lets, and reset()/dropToGreen clear it.
+  const scLive = {
+    on: false, restart: false, unlap: false, playerLeads: false,
+    aiPace: SC_PACE, seed: 1, restartU: 0, cueProg: 0,
+    unlapCued: false, tyreCued: false, leaderLap: 0, cueSet: false,
+  };
+  function hash32(str) {
+    let h = 0x811c9dc5;
+    const s = String(str);
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+  }
+  function restartU(seed) { return hash32(String(seed >>> 0) + ":sc-restart") / 4294967296; }
+  function clampLeaderPace(frac) {
+    const f = typeof frac === "number" && isFinite(frac) ? frac : SC_PACE;
+    return Math.min(RESTART_HI, Math.max(RESTART_LO, f));
+  }
+  function lappedOf(c, leader) {
+    return !!(c && leader && c !== leader && (leader.lap || 0) > (c.lap || 0));
+  }
+  function unlapOrder(cars, leader) {
+    const live = [];
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
+      const c = cars[i]; if (c && !isOut(c)) live.push(c);
+    }
+    const lead = [], lapd = [];
+    for (const c of live) (lappedOf(c, leader) ? lapd : lead).push(c);
+    const byProg = (a, b) => (b.prog || 0) - (a.prog || 0);
+    lead.sort(byProg); lapd.sort(byProg);
+    return lead.concat(lapd);
+  }
+  function clearScLive() {
+    const cars = scLive.cars;
+    scLive.on = false; scLive.restart = false; scLive.unlap = false;
+    scLive.playerLeads = false; scLive.aiPace = SC_PACE;
+    scLive.restartU = 0; scLive.cueProg = 0;
+    scLive.unlapCued = false; scLive.tyreCued = false; scLive.leaderLap = 0;
+    scLive.cueSet = false;
+    scLive.cars = null;
+    if (cars) for (let i = 0; i < cars.length; i++) if (cars[i]) cars[i]._scWeave = 0;
+  }
+  function aiRestartPace(leader, vTop) {
+    const point = 0.22 + 0.56 * scLive.restartU;
+    const gone = Math.max(0, (leader.prog || 0) - scLive.cueProg);
+    const window = Math.max(80, (vTop > 0 ? vTop : 90) * SC_PACE * RESTART_LEAD_S);
+    const need = window * point;
+    if (gone < need) return SC_PACE;
+    const t = Math.min(1, (gone - need) / Math.max(1, window * 0.12));
+    return SC_PACE + (RESTART_HI - SC_PACE) * t;
+  }
   // Other cars' pose from the per-tick traffic snapshot game.js stamps on every car
   // before any updateCar runs (as ai-corridor.js does), so a rival already moved this
   // tick does not shift the verdict with its place in cars[]. Live when unstamped.
@@ -1026,7 +1119,28 @@ const RaceControl = (function () {
       leader = null;
       for (const o of cars) if (!outOr(o, skip) && (!leader || snapProg(o) > snapProg(leader))) leader = o;
     }
-    if (!c || c === leader || !(total > 0)) return SC_PACE;
+    if (!c || !(total > 0)) return SC_PACE;
+    if (scLive.on && cars) {
+      scLive.cars = cars;
+      for (let i = 0; i < cars.length; i++) {
+        const o = cars[i];
+        if (!o || isOut(o)) { if (o) o._scWeave = 0; continue; }
+        if (o.human) {
+          const steer = Math.abs(o.steerCommand || 0);
+          o._scWeave = steer >= WEAVE_STEER ? Math.min(1, steer) : 0;
+        } else o._scWeave = AI_WEAVE;
+      }
+    }
+    if (c === leader) {
+      if (scLive.restart) {
+        if (!scLive.cueSet) { scLive.cueProg = leader.prog || 0; scLive.cueSet = true; }
+        if (c.human) return RESTART_HI;
+        scLive.aiPace = aiRestartPace(leader, vTop);
+        return scLive.aiPace;
+      }
+      return SC_PACE;
+    }
+    if (scLive.unlap && lappedOf(c, leader)) return UNLAP_PACE;
     let gap = Infinity;
     if (ringFor(cars, total)) {
       const n = ring.length, kc = lapPlace(c.prog, total), from = kc - RING_EPS;
@@ -1037,13 +1151,13 @@ const RaceControl = (function () {
         const w = ringKey[j] - kc + (lo + m < n ? 0 : total);   // non-decreasing along the walk
         if (w - RING_EPS >= gap) break;
         const o = ring[j];
-        if (o === c || outOr(o, skip)) continue;
+        if (o === c || outOr(o, skip) || (scLive.unlap && lappedOf(o, leader))) continue;
         const d = ((snapProg(o) - c.prog) % total + total) % total;   // forward, on the road
         if (d > 0 && d < gap) gap = d;
       }
     } else {
       for (const o of cars) {
-        if (o === c || outOr(o, skip)) continue;
+        if (o === c || outOr(o, skip) || (scLive.unlap && lappedOf(o, leader))) continue;
         const d = ((snapProg(o) - c.prog) % total + total) % total;   // forward, on the road
         if (d > 0 && d < gap) gap = d;
       }
@@ -1065,11 +1179,15 @@ const RaceControl = (function () {
   // next one. Infinity = no car to hold behind.
   const HOLD_M = 12;
   function holdCap(c, ranked, fair) {
+    // Unlapping (#13593): a car a lap down may pass the queue; lead-lap cars
+    // look past those lapped cars so the train stays closed.
+    const leader = ranked && ranked[0];
+    if (scLive.unlap && lappedOf(c, leader)) return Infinity;
     // c.rank is its slot in `ranked` this step (game.js stamps it); indexOf only when it is not (#3109 row 12).
     const i = !ranked ? -1 : ranked[c.rank - 1] === c ? c.rank - 1 : ranked.indexOf(c);
     for (let j = i - 1; j >= 0; j--) {
       const o = ranked[j];
-      if (isOut(o) || (fair && fair(o))) continue;
+      if (isOut(o) || (fair && fair(o)) || (scLive.unlap && lappedOf(o, leader))) continue;
       const gap = snapProg(o) - c.prog;
       if (!(gap < HOLD_M)) return Infinity;
       return Math.max(0, (snapSpeed(o) || 0) * (gap < HOLD_M / 2 ? 0.9 : 1));
@@ -1079,6 +1197,12 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  const scSkill = Object.freeze({
+    SC_PACE, RESTART_LO, RESTART_HI, UNLAP_PACE, UNLAP_AFTER_S,
+    clampLeaderPace, restartU, unlapOrder, lappedOf,
+    live: () => ({ on: scLive.on, restart: scLive.restart, unlap: scLive.unlap,
+      playerLeads: scLive.playerLeads, aiPace: scLive.aiPace, restartU: scLive.restartU }),
+  });
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap, scSkill };
 })();
 Object.freeze(RaceControl);

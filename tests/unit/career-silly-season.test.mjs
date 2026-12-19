@@ -185,6 +185,31 @@ test("declining a locked talks offer costs 2 reputation", () => {
   assert.equal(career.talks, null);
 });
 
+// Open talks are a WINTER call: with seasons still to run there is no offer list this
+// winter, so the choice could not be honoured and used to outlive its season — the next
+// PADDOCK offered nothing and the stale team surfaced (−2 rep) when the deal expired.
+test("open talks are offered only in the winter the contract expires, and a stale one clears", () => {
+  const { Career } = loadCareer({ rounds: 24 });
+  const career = startDriver(Career);
+  career.deal.left = 2;
+  career.season.round = 16;
+  const news = Career.paddock();
+  assert.equal(news.canChoose, true, "STAY LOYAL is still a call mid-contract");
+  assert.equal(news.interested.length, 0, "no OPEN TALKS while the contract runs past this winter");
+  const rumoured = news.rumours.find((r) => r.teamId);
+  assert.ok(rumoured, "need a rumoured team to try");
+  assert.equal(Career.chooseTalks("open", rumoured.teamId), false);
+  // A save already holding such a talk: the winter without offers lets it go.
+  career.talks = { year: career.year, choice: "open", teamId: rumoured.teamId };
+  career.season.round = 24;
+  assert.ok(Career.rollover());
+  assert.equal(career.deal.left, 1);
+  assert.equal(career.offers.length, 0);
+  assert.equal(career.talks, null, "the talk does not outlive its season");
+  career.season.round = 16;
+  assert.equal(Career.paddock().canChoose, true, "the next PADDOCK offers a call again");
+});
+
 test("MY TEAM poach rumours follow rolloverHire's outperform gate", () => {
   const { Career } = loadCareer({ rounds: 24 });
   Career.start({ flavour: "myteam", teamId: "custom", seed: 7, hire: "OKO" });
