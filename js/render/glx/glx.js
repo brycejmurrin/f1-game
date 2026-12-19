@@ -118,7 +118,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   let lineProg = null, lineU = null, lineK = null, lineVAO = null, lineVBO = null, lineCap = 0;   // DRIVING LINE ribbon
   let glowData = null;   // CPU-side dynamic vertex buffer for light-glow billboards
   let glowUpVBO = null;  // the glowVBO glowData was last uploaded to (#6577 row 6: a restored context re-uploads)
-  let particleProg = null, particleU = null, particleVAO = [], particleVBO = [], particleCap = [0, 0];
+  let particleProg = null, particleU = null, particleVAO = [], particleVBO = [], particleCap = [0, 0, 0];
   let _partEpochs = new WeakMap(), _partEpoch = 0, _partResident = [];
   let skyVAO = null;     // empty VAO (WebGL2 still needs one bound)
   let shadowVAO = null;
@@ -898,8 +898,8 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       particleU = locs(particleProg, ["uViewProj", "uEye", "uAdditive", "uSunColor", "uAmbSky", "uAmbGround", "uFogColor", "uFogDensity"]);
       // Dynamic interleaved buffer: [cornerX, cornerY, cx, cy, cz, r, g, b,
       // size, alpha] ×6 verts/particle (filled by js/fx/particles.js).
-      _partEpochs = new WeakMap(); _partResident = []; particleCap = [0, 0];
-      for (let i = 0; i < 2; i++) {
+      _partEpochs = new WeakMap(); _partResident = []; particleCap = [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
       particleVAO[i] = gl.createVertexArray();
       gl.bindVertexArray(particleVAO[i]);
       particleVBO[i] = gl.createBuffer();
@@ -2425,7 +2425,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // particles tone-map and bloom with the scene.
   // Each blend stream owns a VBO. Identity, content epoch and count establish
   // residency; dirty=false alone never proves the selected buffer is current.
-  function drawParticles(data, floatCount, additive, dirty) {
+  function drawParticles(data, floatCount, additive, dirty, stream) {
     if (ctxGone() || !particleProg || !(floatCount > 0) || !frameEye) return;
     frontCCW();
     if (dirty !== false && !data) return;
@@ -2439,7 +2439,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
     gl.uniform3fv(particleU.uAmbGround, frameAmbGround);
     gl.uniform3fv(particleU.uFogColor, _particleFog.color);
     gl.uniform1f(particleU.uFogDensity, _particleFog.density);
-    const addBit = additive ? 1 : 0;
+    const addBit = stream === 2 ? 2 : additive ? 1 : 0;   // slot; 2 = rain (#13905)
     if (!data) return;
     let epoch = _partEpochs.get(data);
     if (!epoch || dirty !== false) { epoch = ++_partEpoch; _partEpochs.set(data, epoch); }

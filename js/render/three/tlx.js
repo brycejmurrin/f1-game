@@ -3183,10 +3183,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       _wrapPart = TLXUtil.latchOn("apex26.tlxPartWrap");
       const PART_ATTRS = [["fxCorner", 2, 0], ["position", 3, 2], ["fxColor", 3, 5], ["fxSize", 1, 8], ["fxAlpha", 1, 9]];
       const _partEpochs = new WeakMap(); let _partEpoch = 0;
-      const partStreams = [
-        { geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS },   // alpha group
-        { geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS },   // additive group
-      ];
+      const partStreams = [0, 1, 2].map(() => ({ geo: null, ib: null, cap: 0, min: 256 * 6, stride: 10, attrs: PART_ATTRS }));   // alpha, additive, rain (#13905)
       // GLX _glowCorners with the GLOW_VS y*2-1 remap pre-baked (y 0..1 -> ±1).
       const _glowCorners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
       let frameEye = null; const _lodView = { hPx: 0, tanHalf: 0 };   // frame.eye (glow fade origin); LodSelect's view (begin)
@@ -6046,10 +6043,10 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
         // particles.js interleaved stream. `dirty===false` skips set/uploadStream
         // when the slot still holds this blend group's last payload (skidmarks
         // pattern; audit 2026-10-05 #4).
-        drawParticles(data, floatCount, additive, dirty) {
+        drawParticles(data, floatCount, additive, dirty, stream) {
           if (!fx || !(floatCount > 0) || !frameEye) return;
           if (dirty !== false && !data) return;
-          const slot = partStreams[additive ? 1 : 0];
+          const slot = partStreams[stream === 2 ? 2 : additive ? 1 : 0];   // stream 2 = rain, alpha blend (#13905)
           const verts = (floatCount / 10) | 0;
           // R9: wrap the producer's own Float32Array when it can be the vertex buffer (a whole
           // number of 10-float vertices, holding the payload); anything else is copied as before.
