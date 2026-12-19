@@ -71,7 +71,7 @@
 // Playwright run (check /proc/loadavg < 3).
 import fs from "node:fs";
 import path from "node:path";
-import { BRYCE_DPR, OWNER_EXPORT, openBrycePhone } from "../lib/bryce-phone.mjs";
+import { BRYCE_DPR, OWNER_EXPORT, importSeed, openBrycePhone, storeEntries } from "../lib/bryce-phone.mjs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -129,8 +129,8 @@ export function parseArgs(argv, { now = new Date(), readFile = (p) => fs.readFil
   const out = path.resolve(ROOT, F.flag("--out", path.join("artifacts", "hud-survey", stamp)));
   if (!insideOutput(out)) throw new CliArgError(`--out must stay under artifacts/ or scratch/ (got ${out})`);
   // --settings: a LOAD SETTINGS export (an owner device with no --settings reads tools/lib/bryce-phone.mjs
-  // OWNER_EXPORT, his phone today) imported once per boot through SettingsExport.applySettings, then a reload, the way
-  // tools/ui/explorer.mjs seeds one. Every knob a cell names still wins; the rest is the file's.
+  // OWNER_EXPORT, his phone today) seeded by the boot group's init script as LOAD SETTINGS would leave it (groupSeed,
+  // #13907), so the group boots once. Every knob a cell names still wins; the rest is the file's.
   let settings = null;
   if (F.has("--settings")) {
     const sf = F.flag("--settings", "");
@@ -429,14 +429,27 @@ export async function waitForHudShotFrame(page, remaining, nap = sleep) {
   }
 }
 
-async function cdpShot(page, file, dpr = 1, remaining) {
+/** One CDP session per page (#13907 m3), opened on first use and detached when the page closes. */
+const cdpSessions = new WeakMap();
+export function pageCdp(page) {
+  let s = cdpSessions.get(page);
+  if (!s) {
+    s = page.context().newCDPSession(page);
+    cdpSessions.set(page, s);
+    s.catch(() => cdpSessions.delete(page));
+    page.once?.("close", () => { cdpSessions.delete(page); s.then((x) => x.detach()).catch(() => { /* closed */ }); });
+  }
+  return s;
+}
+
+export async function cdpShot(page, file, dpr = 1, remaining) {
   // CDP directly, not page.screenshot(): Playwright's path waits on
   // document.fonts.ready, which hung GHA smoke shards (probe-page.mjs).
   // file null: a 1x1 capture whose only job is to PRODUCE a frame (see the
   // measure step) — measure-only runs need the frame, not the pixels.
   remaining?.("open-cdp");
-  const session = await page.context().newCDPSession(page);
-  try {
+  const session = await pageCdp(page);
+  {
     const opts = { format: "png", captureBeyondViewport: false };
     if (!file) opts.clip = { x: 0, y: 0, width: 1, height: 1, scale: 1 };
     remaining?.(file ? "capture-png" : "layout-flush");
@@ -457,7 +470,7 @@ async function cdpShot(page, file, dpr = 1, remaining) {
       remaining?.("write-png");
       fs.writeFileSync(file, Buffer.from(data, "base64"));
     }
-  } finally { try { await session.detach(); } catch { /* closed */ } }
+  }
 }
 
 /** The store keys a boot group's init script writes. json: JSON.stringify'd like the game's own
@@ -466,6 +479,25 @@ export function bootStore(c) {
   const json = { hudProfile: c.profile, hudMetricsLayout: c.layout, ...(c.steer !== "default" ? { steerMode: c.steer } : {}) };
   const raw = c.portrait === "race" && portraitBlocked(DEVICES[c.device]) ? { portraitOk: "1" } : {};
   return { json, raw };
+}
+
+/** The localStorage a boot group's init script writes (#13907 m2): the settings file (--settings, else his live export
+ *  on an owner device) as LOAD SETTINGS leaves it on this device class, then the cell's boot keys, which win. Pure. */
+export function groupSeed(plan, dev, c0, ua = "") {
+  const file = plan.settings || (dev.owner ? null : undefined);
+  const phoneUa = /iPhone|iPad|iPod|Android/i.test(ua);
+  const seed = file === undefined ? null : importSeed({ exportJson: plan.settings || null, desktop: !dev.touch,
+    buttonProfileDesktop: dev.window || phoneUa ? false : !(dev.touch && /Mac/.test(ua)) });
+  return { seed, entries: { ...(seed ? seed.entries : {}), ...storeEntries(bootStore(c0)) } };
+}
+
+/** Boot a group's page once: init script, goto, the __apex.race wait. Never a reload (#13907). */
+export async function bootGroupPage(page, plan, entries) {
+  await page.addInitScript((e) => {
+    try { for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v); } catch { /* storage off */ }
+  }, entries);
+  await page.goto(plan.url, { waitUntil: "domcontentloaded", timeout: plan.waitMs });
+  await page.waitForFunction(() => window.__apex != null && window.__apex.race, null, { polling: 100, timeout: plan.waitMs });
 }
 
 async function runGroup(browser, group, plan, log) {
@@ -485,28 +517,13 @@ async function runGroup(browser, group, plan, log) {
   const errs = [];
   page.on("pageerror", (e) => errs.push({ cell: current, msg: String(e && e.message || e).slice(0, 300) }));
   await installProbeInit(page, { backend: plan.backend });
-  await page.addInitScript(({ json, raw }) => {
-    try {
-      for (const [k, v] of Object.entries(json)) localStorage.setItem("apex26." + k, JSON.stringify(v));
-      for (const [k, v] of Object.entries(raw)) localStorage.setItem("apex26." + k, v);
-    } catch { /* storage off */ }
-  }, bootStore(c0));
+  // An owner device (bryce-*) boots on his live settings export unless --settings named another file.
+  const { seed, entries } = groupSeed(plan, dev, c0, await page.evaluate(() => navigator.userAgent).catch(() => ""));
+  if (seed) log(`settings: ${plan.settings ? "--settings" : `owner device ${c0.device} → ${OWNER_EXPORT}`}: ${Object.keys(seed.entries).length} keys seeded, ${seed.dropped} kept this device's`);
   const results = [];
   try {
     const t0 = Date.now();
-    await page.goto(plan.url, { waitUntil: "domcontentloaded", timeout: plan.waitMs });
-    await page.waitForFunction(() => window.__apex != null && window.__apex.race, null, { polling: 100, timeout: plan.waitMs });
-    // An owner device (bryce-*) boots on his live settings export unless --settings named another file.
-    const settings = plan.settings || (dev.owner ? JSON.parse(fs.readFileSync(path.join(ROOT, OWNER_EXPORT), "utf8")) : null);
-    if (settings) {
-      if (!plan.settings) log(`settings: owner device ${c0.device} → ${OWNER_EXPORT}`);
-      const imp = await page.evaluate((data) => SettingsExport.applySettings(data, {}), settings);
-      if (!imp.ok || imp.failed) throw new Error(`--settings import incomplete: ${JSON.stringify(imp)}`);
-      log(`settings: ${imp.applied} applied, ${imp.skipped} skipped`);
-      // The boot-group init script runs again on reload, so the cell's boot keys win over the file's.
-      await page.reload({ waitUntil: "domcontentloaded", timeout: plan.waitMs });
-      await page.waitForFunction(() => window.__apex != null && window.__apex.race, null, { polling: 100, timeout: plan.waitMs });
-    }
+    await bootGroupPage(page, plan, entries);
     await loadAllModels(page);
     const ins = dev.ins;
     if (!dev.window && (ins.sal || ins.sar || ins.sat || ins.sab)) {
