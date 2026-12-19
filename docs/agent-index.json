@@ -1936,6 +1936,7 @@
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
+        "tests/unit/licence.test.mjs",
         "tests/unit/overlay-feed.test.mjs",
         "tests/unit/overlay-publisher.test.mjs",
         "tests/unit/overlay-render.test.mjs",
@@ -3151,6 +3152,11 @@
     {
       "path": "js/career/experience.js",
       "global": "CareerExperience",
+      "roster": "LAZY_CAREER"
+    },
+    {
+      "path": "js/career/licence.js",
+      "global": "DriverLicence",
       "roster": "LAZY_CAREER"
     },
     {

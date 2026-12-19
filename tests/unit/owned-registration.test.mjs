@@ -90,3 +90,49 @@ test("dogfood: this module and its test need the rows this PR adds", () => {
   const r = registrationPaths(["tools/ci/owned-registration.mjs", "tests/unit/owned-registration.test.mjs"], { tracked: notNew(["tools/ci/owned-registration.mjs", "tests/unit/owned-registration.test.mjs"]) });
   assert.deepEqual(paths(r), [...TOOL, ...TEST].sort());
 });
+
+// #13333: a new skill implies its Codex mirror link and, when user-only, the USER_ONLY_SKILLS line; a new skill
+// reference implies one link line in its SKILL.md. Fixture: #13328's OWNED as first filed (4 new skills).
+const skill = (n) => `.claude/skills/${n}/SKILL.md`;
+const PHONE = ["train", "needs", "seat", "new-orch"];
+const GRANTED = [...PHONE.map((n) => `.agents/skills/${n}`), "tests/unit/agent-surface.test.mjs", skill("dispatcher")];
+
+test("#13328: four new user-only skills + a dispatcher reference add exactly the three granted registrations", () => {
+  const fresh = [...PHONE.map(skill), ".claude/skills/dispatcher/references/commands.md", ci("orch-successor"), unit("orch-successor")];
+  const owned = [...fresh, ".claude/skills/dispatcher/references/orchestrator-brief.md", ".claude/skills/README.md",
+    "tests/data/skill-routing/phone.json", "tools/ci/orch-cycle.mjs", "docs/DECISIONS.md", "tests/groups.json", "docs/TESTING.md",
+    "docs/agent-output/policies.json", "package.json", "tools/README.md", "docs/agent-output/catalog.json"];
+  const r = registrationPaths(owned, { tracked: notNew(fresh), readText: () => null });
+  assert.deepEqual(paths(r), [...GRANTED].sort());
+  assert.deepEqual([...new Set(r.add.map((a) => a.rule))].sort(), ["skill-mirror", "skill-reference", "skill-user-only"]);
+  assert.deepEqual(r.protected, []);
+  const byPath = Object.fromEntries(r.add.map((a) => [a.path, a]));
+  assert.equal(byPath[".agents/skills/train"].kind, "generated");
+  assert.equal(byPath["tests/unit/agent-surface.test.mjs"].kind, "hand");
+  assert.equal(byPath[skill("dispatcher")].kind, "hand");
+  assert.equal(ownedSuffix([byPath[".agents/skills/needs"], byPath["tests/unit/agent-surface.test.mjs"], byPath[skill("dispatcher")]]),
+    ".agents/skills/needs (mirror-skills.sh output only), tests/unit/agent-surface.test.mjs (USER_ONLY_SKILLS line only), "
+    + `${skill("dispatcher")} (one link line only)`);
+});
+
+test("a new model-invokable skill gets only its mirror; the frontmatter flag decides USER_ONLY_SKILLS", () => {
+  const fm = (extra) => `---\nname: x\ndescription: d\n${extra}---\n# x\ndisable-model-invocation: true\n`;
+  const plain = registrationPaths([skill("x")], { tracked: () => false, readText: () => fm("") });
+  assert.deepEqual(paths(plain), [".agents/skills/x"]);
+  const userOnly = registrationPaths([skill("x")], { tracked: () => false, readText: () => fm("disable-model-invocation: true\n") });
+  assert.deepEqual(paths(userOnly), [".agents/skills/x", "tests/unit/agent-surface.test.mjs"]);
+});
+
+test("existing skills, a new reference under a new skill, and non-skill .md files add no skill rows", () => {
+  assert.deepEqual(registrationPaths([skill("steward"), ".claude/skills/steward/references/push.md"], { tracked: () => true }).add, []);
+  // The new skill's SKILL.md is in OWNED already, so its reference adds no link row (only the skill's own rows).
+  const r = registrationPaths([skill("y"), ".claude/skills/y/references/a.md"], { tracked: () => false, readText: () => "---\nname: y\n---\n" });
+  assert.deepEqual(paths(r), [".agents/skills/y"]);
+  const other = [".claude/skills/README.md", ".claude/skills/y/notes.md", ".claude/skills/y/references/deep/b.md", ".claude/agents/z.md"];
+  assert.deepEqual(registrationPaths(other, { tracked: () => false, readText: () => null }).add, []);
+});
+
+test("the skill rows' registration paths are not PROTECTED", async () => {
+  const merge = await import("../../tools/ci/merge-gate.mjs");
+  for (const p of GRANTED) assert.equal(merge.isProtectedConfigPath(p), false, p);
+});

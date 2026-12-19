@@ -327,6 +327,8 @@ const TitleMenu = (function () {
     const doc = typeof document !== "undefined" ? document : null;
     wireLearn(G, openDataHub, launchDrill, previewControls);
     organize(doc);
+    paintLicence();
+    try { LazyBundles.live().ensureCareerBody().then(paintLicence); } catch (_) { /* no bundle yet */ }
     // The doors paint from the shell seconds before game.js wires them (Slow 4G:
     // ~2.5 s vs ~15 s). html[data-booted] is css/title.css's cue that a tap now
     // does something; game.js wires the handlers in this same task.
@@ -343,8 +345,11 @@ const TitleMenu = (function () {
       if (!rows.length) { const li = doc.createElement("li"); li.textContent = "No saved Daily laps yet. Complete a valid Daily lap to start your history."; historyList.appendChild(li); }
     }
 
+    function paintLicence() { try { DriverLicence.paintTitle(doc, $("menu-meta")); } catch (_) { /* LAZY_CAREER */ } }
+
     function refresh() {
       if (history && history.open) paintHistory();
+      paintLicence();
       const btn = $("mb-career");
       // Paint must not Career.load(): that migrates and may write the slot
       // pointer. Boot and the career store subscriber already load first.
