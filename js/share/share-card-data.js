@@ -244,9 +244,36 @@ const ShareCardData = (function () {
     return freezeModel(Object.assign(model, common(opts)));
   }
 
+  function fromCabinet(snap, items, opts) {
+    snap = snap && typeof snap === "object" ? snap : {};
+    items = Array.isArray(items) ? items : [];
+    opts = obj(opts);
+    const rows = items.slice(0, MAX_ROWS).map((item, i) => row(i + 1, "", item && item.label, null, item && item.kind, false));
+    const model = {
+      v: 1,
+      kind: "cabinet",
+      title: "TROPHY CABINET",
+      subtitle: text((snap.tierLabel || "ROOKIE")
+        + (snap.frame && snap.frame !== "rookie" ? " · PROFILE FRAME" : "")
+        + " · COSMETIC REWARDS", 48).toUpperCase(),
+      trackId: "",
+      trackName: "DRIVER RATING",
+      dayKey: null,
+      weather: null,
+      rows,
+      hero: { label: "RATING", value: String(clampRating(snap.rating)), medal: null, streak: null },
+      chart: null,
+    };
+    return freezeModel(Object.assign(model, common(opts)));
+  }
+  function clampRating(n) {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.max(0, Math.min(99, Math.round(v))) : 0;
+  }
+
   // MAX_ROWS / CHART_POINTS / MODEL_KEYS are internal caps; tests read them through _test (#13507 m1).
   return Object.freeze({
-    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear,
+    lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear, fromCabinet,
     _test: Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS }),
   });
 })();
