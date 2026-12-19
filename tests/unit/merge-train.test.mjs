@@ -2484,6 +2484,52 @@ test("train-shrink: a red whose only failed step is set-up (checkout, no test ra
   assert.equal(trainHistory(past, { now: Date.parse("2026-12-01T22:30:00Z") }).cap, TRAIN_MAX);
 });
 
+// #13838 part B: train #13823 (run 50427323337, job 155592043824, "Structural guards (tooling A)") went red only on a
+// lazy blob fetch under `filter: blob:none`; ratchets.test.mjs passed 45/45 on that base. The job log, verbatim.
+const PROMISOR_LOG = [
+  "2026-12-19T01:53:48.3425377Z [tooling-fast] FAIL  137/360 tests/unit/ratchets.test.mjs duration=391.6s exit=1 loadavg=1.57 3.31 1.93",
+  "2026-12-19T01:53:48.3426329Z [tooling-fast]   | failed 1 subtest(s):",
+  "2026-12-19T01:53:48.3428411Z [tooling-fast]   | not ok 3 - every ratcheted metric is at or under its ceiling",
+  "2026-12-19T01:53:48.3430124Z [tooling-fast]   |   error: |-",
+  "2026-12-19T01:53:48.3430629Z [tooling-fast]   |     Command failed: git cat-file --batch",
+  "2026-12-19T01:53:48.3431610Z [tooling-fast]   |     fatal: unable to access 'https://github.com/brycejmurrin/f1-game/': Connection timed out after 300014 milliseconds",
+  "2026-12-19T01:53:48.3432621Z [tooling-fast]   |     fatal: could not fetch 730311996300c4b0c9fd9f52536dfc3f66149061 from promisor remote",
+  "2026-12-19T01:53:48.3433238Z [tooling-fast]   | ",
+  "2026-12-19T01:53:48.3433840Z [tooling-fast] suite end at=2026-12-19T01:53:48.343Z duration=441.8s passed=359 failed=1 loadavg=1.57 3.31 1.93",
+].join("\n");
+
+test("promisor timeout (#13838 B): a red whose only failure is a lazy git fetch is infra: closed stale, no bisect, a lone car not excluded", async () => {
+  const { toolingFails, classifyRed, pastTrains } = await import("../../tools/ci/merge-train.mjs");
+  const fails = toolingFails(PROMISOR_LOG);
+  assert.deepEqual([...fails.keys()], [UT("ratchets")]);
+  const c = classifyRed({ fails, tipNames: () => { throw new Error("no tip run for a fetch timeout"); } });
+  assert.deepEqual([c.cause, c.sig], ["infra", [UT("ratchets")]]);
+  const d = redOnRedTip({ close: true, outcome: "red", why: "CI failure on the train head" }, null, c);
+  assert.deepEqual([d.outcome, d.cause], ["stale", "infra"]);
+  // A lone car (#13761 rode alone): the infra close neither excludes it nor halves anything; a car red does.
+  const at = "2026-12-19T01:53:00Z", now = Date.parse("2026-12-19T02:30:00Z");
+  const lone = (r) => pastTrains([{ head: { ref: "train/t-13823", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: at, merged_at: null,
+    body: `${renderManifest({ base: sha("a"), cars: [{ pr: 13601, head: sha("1") }] })}\n<!-- merge-train-result ${JSON.stringify(r)} -->` }]);
+  const h = trainHistory(lone({ outcome: d.outcome, why: d.why, cause: d.cause, sig: d.sig }), { now });
+  assert.deepEqual([h.cap, h.suspects.size, h.exclude.size], [TRAIN_MAX, 0, 0]);
+  assert.equal(trainHistory(lone({ outcome: "red", why: "w" }), { now }).exclude.size, 1, "a lone car's own red still excludes it");
+});
+
+test("promisor timeout (#13838 B): a real ratchets assertion red, or a fetch timeout beside a second failure, stays the cars' red", async () => {
+  const { toolingFails, classifyRed } = await import("../../tools/ci/merge-train.mjs");
+  const block = (detail, names = ["every ratcheted metric is at or under its ceiling"]) => toolingFails(LOG([`FAIL  137/360 ${UT("ratchets")} duration=2s exit=1`,
+    `  | failed ${names.length} subtest(s):`, ...names.map((n, i) => `  | not ok ${i + 3} - ${n}`), ...detail.map((l) => `  | ${l}`)]));
+  const assertion = block(["  error: 'js/game.js: baseline 4100, now 4180'", "  expected: 4100", "  actual: 4180"]);
+  assert.equal(classifyRed({ fails: assertion, tipNames: () => [] }), null, "a ceiling breach with no fetch text is the cars' red");
+  const fetchOnly = PROMISOR_LOG.split("\n").filter((l) => /promisor|timed out/.test(l)).map((l) => l.replace(/^.*\|\s{0,4}/, ""));
+  const two = block(fetchOnly, ["every ratcheted metric is at or under its ceiling", "the registry names every metric"]);
+  assert.equal(classifyRed({ fails: two, tipNames: () => [] }), null, "one fetch failure cannot cover two failed tests");
+  const growth = block([...fetchOnly, "  error: 'js/game.js: baseline 4100, now 4180'"]);
+  assert.equal(classifyRed({ fails: growth, tipNames: () => [] }), null, "a growth row beside a fetch failure stays the cars' red");
+  const mixed = new Map([...toolingFails(PROMISOR_LOG), ...block(["  error: 'expected 3, got 4'"], ["x"]).entries()].map(([k, v], i) => [i ? UT("other") : k, v]));
+  assert.equal(classifyRed({ fails: mixed, tipNames: () => [] }), null, "a second file with a real failure keeps the red");
+});
+
 // ---- merge-train-throughput: fail-fast close (#8075 row 5), quarantine-aware cause (#8075 row 4) ------------------
 
 const QX = "tests/specs/track-switch-memory.spec.js";

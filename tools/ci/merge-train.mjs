@@ -2323,6 +2323,15 @@ export function baselineRow(line) {
   if (m) return Number(m[2]) < Number(m[1]) ? "stale" : Number(m[2]) > Number(m[1]) ? "growth" : "";
   return /\bstale baseline\b|\blower (?:it|the (?:ceiling|baseline|cap))\b/i.test(line) ? "stale" : "";
 }
+/* PROMISOR TIMEOUT (#13838 part B). CI checks out with `filter: blob:none`, so a test that reads an old blob fetches
+ * it lazily; train #13823 (run 50427323337) went red on ratchets.test.mjs with "Connection timed out after 300014
+ * milliseconds … could not fetch <sha> from promisor remote" and nothing else, and #13761's lone car was excluded 24 h
+ * for the same network drop. A failed file whose detail lines carry at least one such fetch failure per failed test
+ * (and no growth row) is no car's red: `infra`, closed stale, no bisect, no exclusion. */
+const FETCH_FAIL = [/\bfrom promisor remote\b/i, /\bConnection timed out after \d+ milliseconds\b/i];
+/** A tooling block failed only on a lazy git fetch: its fetch-failure lines cover every `not ok` name. Pure. */
+export const fetchFailOnly = (r) => !r.lines.some((l) => baselineRow(l) === "growth")
+  && Math.max(...FETCH_FAIL.map((re) => r.lines.filter((l) => re.test(l)).length)) >= Math.max(1, r.names.length);
 /** → { cause, sig, why } when no car caused the red, else null. `fails`: toolingFails of every failed job (null: a
  *  failed job had none, unknown); `specs`: the run's failed spec files; `prev`: the newest closed train before it;
  *  `tipNames(files)`: the failing test names of `files` on the train's base (null: unread). Pure but for tipNames. */
@@ -2331,6 +2340,7 @@ export function classifyRed({ fails, specs = [], prev = null, tipNames = () => n
   const sig = cleanSig([...fails.keys()]);
   if (sig.length !== fails.size) return null;
   const rows = [...fails.values()];
+  if (rows.every(fetchFailOnly)) return { cause: "infra", sig, why: `every failure is a git promisor fetch timeout (${sig.join(", ")}): no car's code failed` };
   const stale = rows.every((r) => { const k = r.lines.map(baselineRow); return !k.includes("growth") && k.filter((x) => x === "stale").length >= Math.max(1, r.names.length); });
   const repeat = prev?.cause === "stale-baseline" && JSON.stringify(prev.sig || []) === JSON.stringify(sig);
   if (stale && !repeat) return { cause: "stale-baseline", sig, why: `every failure is a stale baseline row to lower (${sig.join(", ")})` };
