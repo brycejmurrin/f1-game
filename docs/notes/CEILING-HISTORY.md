@@ -1,5 +1,8 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-18 — PR (cursor/drop-spec-boots-13679-5bfa): #13679 drop needless spec boots
+
+`raw waitForFunction on window.__apex in a spec` 301 → **300** (−1). Migration shrink: `hud-layout.spec.js` `race()` dropped the post-seed reload wait (#13679).
 ## 2026-12-18 — PR (cursor/cache-memo2-terrain-hidden-16cd): #13674 MEMO-2 terrainGrid + hidden-faces cache
 
 `js/track/tracks.js lines` 570 → **586** (+16). Deliberate raise past the absorb: `buildMemoKey`, circuit-switch gate (`_buildMemoCache`), and worker-safe grid attach (#13674).
