@@ -77,6 +77,29 @@ const ShareCardLayout = (function () {
       c.d[c.d.length - 1] <= 0 ? PALETTE.faster : PALETTE.accent, 3));
   }
 
+  // Design card (#13596): a flat side-on car and a helmet in the livery's colours,
+  // drawn from rects only (the painter's ops) inside `box`, ids "car-*" / "helmet-*".
+  function livery(ops, v, box) {
+    const rect = (id, fx, fy, fw, fh, color) => ops.push({ op: "rect", id, color,
+      x: Math.round(box.x + box.width * fx), y: Math.round(box.y + box.height * fy),
+      width: Math.max(1, Math.round(box.width * fw)), height: Math.max(1, Math.round(box.height * fh)) });
+    const tyre = "#121418", visor = "#1a1d26";
+    // The car takes the left 70 % of the box, the helmet a square-ish cell on the right.
+    rect("car-rear-wing", 0.02, 0.18, 0.05, 0.34, v.accent);
+    rect("car-engine", 0.05, 0.36, 0.2, 0.2, v.body);
+    rect("car-body", 0.07, 0.46, 0.5, 0.2, v.body);
+    rect("car-stripe", 0.1, 0.52, 0.44, 0.06, v.design);
+    rect("car-cockpit", 0.3, 0.4, 0.08, 0.06, visor);
+    rect("car-nose", 0.55, 0.52, 0.11, 0.1, v.body);
+    rect("car-front-wing", 0.6, 0.66, 0.09, 0.05, v.accent);
+    rect("car-wheel-rear", 0.08, 0.52, 0.12, 0.3, tyre);
+    rect("car-wheel-front", 0.46, 0.55, 0.1, 0.27, tyre);
+    rect("helmet-shell", 0.76, 0.2, 0.2, 0.6, v.helmetBase);
+    rect("helmet-stripe", 0.76, 0.28, 0.2, 0.08, v.helmetAccent);
+    rect("helmet-visor", 0.8, 0.42, 0.16, 0.14, visor);
+    rect("helmet-chin", 0.76, 0.68, 0.2, 0.06, v.helmetAccent);
+  }
+
   function layout(model, specName, measure) {
     const spec = typeof specName === "string" ? SPECS[specName] : specName;
     if (!spec || !(spec.width > 0) || !(spec.height > 0)) throw new Error("Unknown share-card spec");
@@ -99,7 +122,15 @@ const ShareCardLayout = (function () {
       textOp("track", model.trackName, pad, Math.round(h * 0.25), w - pad * 2, Math.round(h * 0.065), 24, PALETTE.text, "left", measure),
     ];
     const plot = model.chart && Array.isArray(model.chart.s) && model.chart.s.length > 1 ? model.chart : null;
-    if (plot) {
+    const visual = model.visual && typeof model.visual === "object" ? model.visual : null;
+    if (visual) {
+      // Design card: the car + helmet across the panel's top, the rows under it
+      // (stopping short of a linked QR tile, which sits in the panel's corner).
+      const artH = Math.round(panelH * 0.5), gap = Math.round(pad * 0.4);
+      livery(ops, visual, { x: pad + gap, y: panelY + gap, width: w - pad * 2 - gap * 2, height: artH - gap });
+      const right = model.link ? w - pad - qrSize - Math.round(pad * 0.5) : w - pad;
+      table(ops, rows, { x: pad, y: panelY + artH, width: right - pad, height: panelH - artH }, h, measure);
+    } else if (plot) {
       // Ghost card: the lap times and delta in a strip, the chart filling the rest.
       const right = model.link ? w - pad - qrSize - Math.round(pad * 0.5) : w - pad, inner = right - pad;
       const stripH = Math.round(panelH * 0.34), gap = Math.round(pad * 0.4);

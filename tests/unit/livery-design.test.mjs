@@ -917,3 +917,29 @@ test("the SHARE CODE block builds its row with ShareCode loaded (#12522)", () =>
   assert.ok(row, "#cs-share-code-row built");
   assert.deepEqual(row.children.map((b) => b.id), ["cs-share-setup", "cs-share-livery"]);
 });
+
+// #13596: SHARE DESIGN CARD sits in the QUICK START pane (the tab pass drops REVIEW & SAVE
+// extras left outside a pane) and its tap builds the design card from the live draft.
+test("SHARE DESIGN CARD survives the tab pass and builds the card from the draft", async () => {
+  const { root, draft, ctx } = editorFixture();
+  const chip = root.querySelectorAll("button").find((b) => b.id === "cs-liv-design-card");
+  assert.ok(chip, "the chip is built");
+  let node = chip;
+  while (node && node.id !== "cs-liv-pane-quick") node = node.parentNode;
+  assert.ok(node, "the chip lives in the QUICK START pane");
+  const seen = [];
+  Object.assign(ctx, {
+    Teams: { LIST: [{ id: "mclaren", name: "Papaya" }] },
+    ShareCode: { encode: (kind, p) => ({ ok: kind === "livery", code: "APXL1.p.abc", url: "https://x.test/#share=APXL1.p.abc", p }) },
+    ShareCardData: { designOf: (team, liv, code) => ({ team: team.name, name: liv.name, code }), fromDesign: (d, o) => ({ d, o }) },
+    GameResults: { ensureLoaded: () => Promise.resolve(true) },
+    ShareCardChips: { preview: (build, name, text) => { seen.push({ model: build(), name: name(), text: text() }); } },
+  });
+  draft.name = "Late Name";
+  chip.onclick();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(seen.length, 1);
+  assert.deepEqual(plain(seen[0].model), { d: { team: "Papaya", name: "Late Name", code: "APXL1.p.abc" }, o: { link: "https://x.test/#share=APXL1.p.abc" } });
+  assert.equal(seen[0].name, "livery-Late Name", "the file name reads the draft at tap time");
+  assert.equal(seen[0].text, "My APEX 26 livery, remix it: APXL1.p.abc", "the share text carries the whole code");
+});
