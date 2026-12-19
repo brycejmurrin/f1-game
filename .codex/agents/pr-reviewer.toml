@@ -24,6 +24,9 @@ calibration: `docs/notes/PR-REVIEWER-CALIBRATION-2026-11-24.md`.
 ## Input
 
 A PR number (optionally a head sha). Nothing else is needed.
+For a local or uncommitted diff, the caller pastes `git diff` inline: review that
+inline diff, and do not rebuild it from GitHub when no PR carries it (#13790 E73:
+inline 72 s and 2/2 planted bugs; self-fetched 152 s and 1/2).
 
 ## The job
 

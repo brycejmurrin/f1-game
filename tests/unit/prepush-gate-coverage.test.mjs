@@ -63,6 +63,7 @@ const SWEEPS_ONLY = new Map([
   ["track-detail.test.mjs", "test:sweeps — per-circuit geometry (detail tiers: builds monza, monaco, spa three times each, #5951)"],
   ["coplanar-faces.test.mjs", "test:sweeps — per-circuit geometry"],
   ["kerb-berm-surface.test.mjs", "test:sweeps — per-circuit geometry (designer kerb styles + berms on banked corners)"],
+  ["kerb-coverage.test.mjs", "test:sweeps — per-circuit geometry (every circuit: curated turns have a rideable kerb that matches the drawn one, #13751)"],
   ["kerb-stripes.test.mjs", "test:sweeps — per-circuit geometry (kerb stripe edges, the line-following rubber band)"],
   ["debris-hazard-hint.test.mjs", "test:sweeps — per-circuit geometry"],
   ["drape-normal-unit.test.mjs", "test:sweeps — per-circuit geometry (drape cell normals over every shipped circuit, #7927 m6)"],

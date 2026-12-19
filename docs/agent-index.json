@@ -2089,6 +2089,7 @@
         "tests/unit/grid-boxes.test.mjs",
         "tests/unit/ground-fallback-baseline.test.mjs",
         "tests/unit/kerb-berm-surface.test.mjs",
+        "tests/unit/kerb-coverage.test.mjs",
         "tests/unit/kerb-stripes.test.mjs",
         "tests/unit/lamp-fixture-anchor.test.mjs",
         "tests/unit/lamp-mast-placement.test.mjs",
