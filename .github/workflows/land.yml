@@ -895,7 +895,9 @@ jobs:
           mkdir -p verdict
           cache=(); [ -f local-cache/local-rows.json ] && cache=(--local-cache local-cache/local-rows.json)
           # Actions runs `bash -e`: a bare `out=$(…); code=$?` aborts on a refused/waiting gate (exit 2/3) before the verdict is written.
-          code=0; out=$(node tools/ci/merge-gate.mjs --pr "$N" --sha "$HEAD_SHA" --check "${cache[@]}" 2>&1) || code=$?
+          # #13193: a refused retest keeps its failing subtests and assertions in verdict/, uploaded as land-verdict-<n> below.
+          code=0; out=$(node tools/ci/merge-gate.mjs --pr "$N" --sha "$HEAD_SHA" --check "${cache[@]}" \
+            --retest-out "verdict/$N-retest.txt" --retest-artifact "land-verdict-$N" 2>&1) || code=$?
           echo "$out"
           line=$(grep -E '^= merge-gate ' <<<"$out" | tail -n 1)
           tip=$(sed -n 's/.* tip=\([0-9a-f]*\).*/\1/p' <<<"$line")

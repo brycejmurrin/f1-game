@@ -3098,6 +3098,16 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/career-media-ui.js",
+      "global": "CareerMediaUi",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
+      "path": "js/career/career-media.js",
+      "global": "CareerMedia",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/career/career-objectives.js",
       "global": "CareerObjectives",
       "roster": "LAZY_CAREER"
