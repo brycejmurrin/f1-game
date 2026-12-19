@@ -75,3 +75,12 @@ test("custom cards carry no delete chip beside ✎ (DELETE lives in the editor)"
     "no grid card rule styles a delete chip");
   assert.equal(decl(rules, ".cs-liv-del.armed", "background"), "var(--armed-fill)");
 });
+
+// #13927: the swatch clips (overflow: hidden), so CHAMELEON (88px) lost 7-10px in a 79-82px swatch on Bryce's
+// profile. Probe 2026-12-19: 77px tag, 1-4px to spare at 852x393 / 1280x800 / 1728x1117. Fit, never unclip.
+test("LIVERY finish tags fit inside the clipping swatch (#13927)", () => {
+  assert.equal(decl(rules, TAG, "padding-inline"), "calc(var(--gap) / 6)", "~2px, a token (no rawSpacing)");
+  assert.equal(decl(rules, TAG, "font-size"), "max(var(--fs-floor), calc(var(--fs-micro) * 0.93))",
+    "one step down, never under the 12-painted-px floor");
+  assert.equal(decl(rules, ".cs-liv-swatch", "overflow"), "hidden", "the swatch keeps its clip");
+});

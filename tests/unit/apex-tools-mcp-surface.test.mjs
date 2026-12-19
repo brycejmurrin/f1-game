@@ -1406,3 +1406,25 @@ test("#13911: every router's no-variant apex_help fits NATIVE_MAX and names ever
   const capture = JSON.stringify(routers.find((m) => m.id === "apex_capture").result.structuredContent).length;
   assert.ok(capture < 4000, `apex_capture help is ${capture} B (was 25,152)`);
 });
+
+// #13910: ui-tools.mjs needs only the screen-id enum; menu-screens.mjs loads playwright (~290 ms) for its
+// device descriptors. A resolve hook that refuses `playwright` proves neither ui-tools nor the apex-tools server
+// reaches it at import, and the enum is still the full SCREENS list.
+test("ui-tools.mjs and apex-tools-mcp.mjs import no playwright; the screen enum matches SCREENS", async () => {
+  // Both doors: an ESM resolve hook (import) and Module._load (createRequire's require, as menu-screens uses).
+  const hook = "data:text/javascript," + encodeURIComponent(
+    "export async function resolve(s, c, next) { if (/^playwright(-core)?($|\\/)/.test(s)) throw new Error('playwright imported via ' + c.parentURL); return next(s, c); }");
+  const probe = (file) => `import M, { register } from "node:module"; register(${JSON.stringify(hook)});
+const load = M._load; M._load = function (r, ...a) { if (/^playwright(-core)?($|\\/)/.test(r)) throw new Error("playwright required"); return load.call(this, r, ...a); };
+await import(${JSON.stringify(path.join(ROOT, file))});`;
+  for (const file of ["tools/mcp/ui-tools.mjs", "tools/mcp/apex-tools-mcp.mjs"]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", probe(file)],
+      { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 30000 });
+    assert.equal(r.status, 0, `${file} import closure reached playwright:\n${r.stderr}`);
+  }
+  assert.notEqual(spawnSync(process.execPath, ["--input-type=module", "-e", probe("tools/ui/menu-screens.mjs")],
+    { cwd: ROOT, encoding: "utf8", env: cleanEnv(), timeout: 30000 }).status, 0, "the probe must catch menu-screens' own require");
+  const { UI_INSPECT_SCHEMA } = await import("../../tools/mcp/ui-tools.mjs");
+  const { SCREENS } = await import("../../tools/ui/menu-screens.mjs");
+  assert.deepEqual(UI_INSPECT_SCHEMA.properties.screen.enum, SCREENS.map((s) => s.id));
+});

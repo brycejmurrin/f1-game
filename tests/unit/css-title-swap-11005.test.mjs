@@ -63,8 +63,10 @@ test("SWAP puts the Home buttons in column 1 at height >= 520 (G311)", () => {
 test("WIDTH's centring margin goes wherever a later layer replaces its width (G312)", () => {
   const widthRule = ALL.find((r) => r.sel === ":root[data-title-btnw] #menu-buttons");
   assert.notEqual(prop(widthRule, "margin-inline"), null, "WIDTH centres with a margin");
-  // js/ui/title-layout.js sets data-title-btnw only alongside data-title-layout, so a :not([data-title-layout]) rule never meets WIDTH.
-  const overrides = ALL.filter((r) => /#menu-buttons$/.test(r.sel) && prop(r, "width") && beats(r, widthRule) && !/:not\(\[data-title-layout\]\)/.test(r.sel)
+  // js/ui/title-layout.js sets data-title-btnw only alongside data-title-layout, so a :not([data-title-layout]) rule never
+  // meets WIDTH; nor does one that names :not([... data-title-btnw ...]) itself (#13931's desktop tier).
+  const overrides = ALL.filter((r) => /#menu-buttons$/.test(r.sel) && prop(r, "width") && beats(r, widthRule)
+    && !/:not\(\[data-title-layout\]\)|:not\([^)]*\[data-title-btnw\]/.test(r.sel)
     && !/data-density="compact"\]/.test(r.sel.replace(/:not\(\[data-density="compact"\]\)/g, "")) && !/max-height: 519px/.test(r.at));
   assert.ok(overrides.length >= 2, "the 1680 and 1920 width rules are found");
   for (const o of overrides) {
