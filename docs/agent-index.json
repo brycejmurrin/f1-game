@@ -4179,7 +4179,7 @@
     {
       "path": "js/garage/livery-design-editor.js",
       "global": "GarageLiveryDesignEditor",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/pit-crew.js",
@@ -4239,7 +4239,7 @@
     {
       "path": "js/garage/setup-experiments.js",
       "global": "SetupExperiments",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-presets.js",
@@ -4249,12 +4249,12 @@
     {
       "path": "js/garage/setup-sheet.js",
       "global": "SetupUI",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-trials.js",
       "global": "SetupTrials",
-      "roster": "tag"
+      "roster": "LAZY_GARAGE_SETUP"
     },
     {
       "path": "js/garage/setup-tune.js",
