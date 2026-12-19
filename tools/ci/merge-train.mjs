@@ -2598,14 +2598,20 @@ export function probeCarsOf(cars) {
  *  ONLY THE TRAIN'S OWN TESTS FRAME A CAR (#13662): train #13659 failed career.spec.js on one test (a real culprit),
  *  and four innocent cars' probes failed the same spec on another test the train head PASSED (the race-start hang,
  *  #13643, in the probe's fresh sweep). A probe red only on tests the train head passed is a base or probe fault:
- *  "unknown" (no culprit), so the outcome waits or halves, never holds that car. */
-export function probeVerdict({ specs, at, run = null, failed = null, tests = null, failedTests = null, now = Date.now(), maxMin = BASE_RUN_MAX_MIN }) {
+ *  "unknown" (no culprit), so the outcome waits or halves, never holds that car.
+ *  NOR DOES A SPEC RED ON THE TRAIN'S OWN BASE (#13960): train #13949's base run was red on menu-baseline (a tip-wide
+ *  golden) and green on ui-scale; all seven probes failed menu-baseline and seven innocent cars were held. `baseFailed`
+ *  is that base run's failed specs (null: unread or green → no filter); they are dropped before matching `hit`, so a
+ *  probe red only on base-red specs is "unknown" (no culprit). */
+export function probeVerdict({ specs, at, run = null, failed = null, tests = null, failedTests = null, baseFailed = null, now = Date.now(), maxMin = BASE_RUN_MAX_MIN }) {
   const min = Math.round((now - Date.parse(at)) / 60_000);
   if (!run || run.status !== "completed") return now - Date.parse(at) > maxMin * 60_000 ? { state: "unknown", why: `no verdict ${min} min after the request (cap ${maxMin} min)` } : { state: "pending", why: `run ${run?.id || "not listed yet"} ${run?.status || ""}`.trim() };
   if (run.conclusion === "success") return { state: "clear", why: `the failed specs pass with it alone (run ${run.id})` };
   if (!RED_CONCLUSIONS.has(run.conclusion) || run.conclusion === "cancelled") return { state: "unknown", why: `run ${run.id} concluded ${run.conclusion || "?"}` };
-  const hit = cleanFailed(failed || []).filter((f) => (specs || []).includes(f));
-  const known = cleanFailedTests(tests), seen = cleanFailedTests(failedTests);
+  const onBase = new Set(cleanFailed(baseFailed || [])), offBase = (t) => !onBase.has(t.slice(0, t.indexOf(" › ")));
+  const hit = cleanFailed(failed || []).filter((f) => (specs || []).includes(f) && !onBase.has(f));
+  const known = cleanFailedTests(tests).filter(offBase), seen = cleanFailedTests(failedTests).filter(offBase);
+  if (!hit.length && onBase.size && cleanFailed(failed || []).some((f) => onBase.has(f))) return { state: "unknown", why: `run ${run.id} is red only on spec(s) the train's base also failed (${[...onBase].join(" ")}): not this car's red, no culprit` };
   if (hit.length && known.length && seen.length && !seen.some((t) => known.includes(t))) return { state: "unknown", why: `run ${run.id} is red only on test(s) the train head passed (${seen.slice(0, 3).join("; ")}): a base or probe fault, no culprit` };
   return hit.length ? { state: "culprit", why: `red alone on the base on ${hit.join(" ")} (run ${run.id})` } : { state: "unknown", why: `run ${run.id} is red with no failed spec of the red train read (a conflicting fold or a set-up failure)` };
 }
@@ -2629,6 +2635,10 @@ export function readProbes({ red, request, runFailed, runFailedTests = () => nul
     const wr = request(`actions/workflows/${BASE_RUN_WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(DEPLOY)}&per_page=100`);
     if (wr.error) return { state: "fallback", why: `probe runs unread (${wr.error})` };
     const since = Date.parse(p.at) - 60_000, runs = (wr.json?.workflow_runs || []).filter((r) => Date.parse(r?.created_at) >= since);
+    // #13960: the train's own base run (same list, no `car #`): its failed specs frame no car.
+    const baseRun = runs.filter((r) => r?.display_title === baseRunTitle(p.base, red.number)).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+    let baseFailed = null;
+    if (baseRun?.status === "completed" && RED_CONCLUSIONS.has(baseRun.conclusion) && baseRun.conclusion !== "cancelled") { try { baseFailed = runFailed(baseRun.id); } catch { baseFailed = null; } }
     const verdicts = new Map();
     for (const c of p.cars) {
       const run = runs.filter((r) => r?.display_title === probeTitle(p.base, red.number, c.pr)).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
@@ -2637,7 +2647,7 @@ export function readProbes({ red, request, runFailed, runFailedTests = () => nul
         try { failed = runFailed(run.id); } catch { failed = null; }
         if (p.tests?.length) { try { failedTests = runFailedTests(run.id); } catch { failedTests = null; } }
       }
-      verdicts.set(c.pr, probeVerdict({ specs: p.specs, at: p.at, run, failed, tests: p.tests, failedTests, now }));
+      verdicts.set(c.pr, probeVerdict({ specs: p.specs, at: p.at, run, failed, tests: p.tests, failedTests, baseFailed, now }));
     }
     return { ...probeOutcome({ cars: p.cars, verdicts }), verdicts };
   } catch (e) { return { state: "fallback", why: `probes unread (${String(e?.message || e).split("\n")[0]})` }; }
