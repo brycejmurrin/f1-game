@@ -53,6 +53,7 @@ import fs from "node:fs";
 import cp from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DATA = path.join(ROOT, "tests/data/ratchets.json");
@@ -117,6 +118,9 @@ export const TREE_METRICS = {
   sourceSliceTests: async () => (await import("./tree-counts.mjs")).sourceSliceTests(),
   typeofGuards: async () => (await import("./tree-counts.mjs")).typeofGuards(),
   gWrites: async () => (await import("./tree-counts.mjs")).gWrites(),
+  // Subject, not shape (#13547, Retro H5): pure js/css scans and pins on js/ text; shrink-only, slack 0.
+  pureScanFiles: async () => (await import("./tree-counts.mjs")).pureScanFiles(),
+  jsSourcePins: async () => (await import("./tree-counts.mjs")).jsSourcePins(),
   // The boot wall (tools/check/boot-wall.mjs; tests/unit/boot-load-budget.test.mjs asserts it): every visit parses
   // these before the title. They left that test's hand-written MAX_EAGER_* constants (2026-11-19,
   // docs/notes/BUDGET-RATCHETS-2026-11-19.md): each PR re-measured them on its own old tip, so two fixers'
@@ -126,9 +130,9 @@ export const TREE_METRICS = {
   // wall with comments and spare whitespace stripped (tools/lib/js-strip.mjs), because Pages ships minified code and
   // a comment trim saved a player nothing. Its entry carries `absorb`: a branch's own growth up to that many bytes is
   // the commit hook's fragment, no label; past it the raise is Bryce's `ratchet-raise` as before.
-  eagerScripts: async () => (await import("./boot-wall.mjs")).wallNow().scripts,
-  eagerCodeBytes: async () => (await import("./boot-wall.mjs")).wallNow().codeBytes,
-  eagerBytes: async () => (await import("./boot-wall.mjs")).wallNow().bytes,   // retired (RETIRED_TREE)
+  eagerScripts: async () => (await sessionWall()).scripts,
+  eagerCodeBytes: async () => (await sessionWall()).codeBytes,
+  eagerBytes: async () => (await sessionWall()).bytes,   // retired (RETIRED_TREE)
   implicitAsserts: async () => (await import("./tree-counts.mjs")).implicitAssertsNow(),
   twinDebt: async () => (await (await import("../ci/twinned-specs.mjs")).twinDebt()).length,
   assertPins: async () => pinCount("assertPins"),
@@ -320,6 +324,13 @@ export async function pinSnapshot(name, { env = process.env } = {}) {
   const m = PIN_METRICS[name];
   if (!m) throw new Error(`ratchets: unknown pin metric "${name}"`);
   const indexOnly = pinIndexOnly(env);
+  if (!session) return takePinSnapshot(m, name, indexOnly);
+  // One measure session counts each pin metric once (#13689): measure() and relativize()'s pinVerdict share it.
+  const key = `${name}\0${indexOnly}`;
+  if (!session.snaps.has(key)) session.snaps.set(key, takePinSnapshot(m, name, indexOnly));
+  return session.snaps.get(key);
+}
+async function takePinSnapshot(m, name, indexOnly) {
   const counts = new Map();
   if (indexOnly) {
     const rels = [...new Set(pinGit("ls-files", "-z", "--cached", "--", ...m.dirs).split("\0").filter((f) => f && pinFile(m, f)))];
@@ -835,16 +846,118 @@ export async function foldIfDue(min = 1) {
   return fold();
 }
 
-export async function measure(data = load()) {
+// MEASURE CACHE (#13688). The commit hook's `--auto-raise` and the guards' ratchets.test.mjs measured the
+// same tree twice per commit (17-42 s each), and autoRaise measures twice in one process. A metric's value is
+// a function of the working tree alone (ceilings come from `data`, applied per call), so values are kept in
+// artifacts/ratchets-measure/<key>.json, keyed by measureKey(): the `git write-tree` of a TEMP index after
+// `git add -A` (every tracked and untracked, non-ignored file: a staged or unstaged edit, ratchets.json, a
+// ratchets.d fragment and tools/check/*.mjs all change it), plus the content of the ignored .js/.mjs/.cjs/
+// .css/.html files the metrics' fs walks can read (the BUILT_PATHS), plus pinIndexOnly(env). A metric not
+// yet in the file is measured live and added. APEX_RATCHETS_NO_CACHE=1 or `{ cache: false }` measures live.
+export const MEASURE_CACHE_DIR = path.join(ROOT, "artifacts/ratchets-measure");
+const MEASURE_CACHE_V = 1;
+const MEASURE_CACHE_KEEP = 8;
+const valueKey = (file, metric) => `${file}\u0000${metric}`;
+
+/** The content key of the working tree as measure() sees it, or null when git cannot give one. */
+export function measureKey({ env = process.env, root = ROOT, dir = MEASURE_CACHE_DIR } = {}) {
+  const run = (args, e = env) => cp.execFileSync("git", args, { cwd: root, env: e, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }).trim();
+  let tmp = null;
+  try {
+    const real = env.GIT_INDEX_FILE ? path.resolve(root, env.GIT_INDEX_FILE) : path.resolve(root, run(["rev-parse", "--git-path", "index"]));
+    fs.mkdirSync(dir, { recursive: true });
+    tmp = path.join(dir, `.index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    if (fs.existsSync(real)) {
+      fs.copyFileSync(real, tmp);   // the real index's stat cache: add -A re-hashes only changed files
+      // ...and its mtime: git judges an entry "racy" (re-hashes it) when the file is not older than the INDEX FILE.
+      // A fresh copy's mtime is now, so a same-size edit in the index's second kept its stale blob (CI run 50475847716).
+      const st = fs.statSync(real);
+      fs.utimesSync(tmp, st.atime, st.mtime);
+    }
+    const tenv = { ...env, GIT_INDEX_FILE: tmp };
+    run(["add", "-A", "--", "."], tenv);
+    const tree = run(["write-tree"], tenv);
+    const ignored = run(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", "js", "css", "tests", "index.html"])
+      .split("\0").filter((f) => /\.(m?js|cjs|css|html)$/.test(f)).sort();
+    const hash = createHash("sha256").update(`v${MEASURE_CACHE_V}\n${tree}\nindexOnly=${pinIndexOnly(env)}\n`);
+    for (const f of ignored) { try { hash.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))); } catch { hash.update(`${f}\0gone`); } }
+    return hash.digest("hex").slice(0, 40);
+  } catch { return null; }
+  finally { if (tmp) for (const f of [tmp, `${tmp}.lock`]) fs.rmSync(f, { force: true }); }
+}
+
+function readMeasureCache(key, dir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, `${key}.json`), "utf8"));
+    return j && j.v === MEASURE_CACHE_V && j.key === key && j.values && typeof j.values === "object" ? new Map(Object.entries(j.values)) : new Map();
+  } catch { return new Map(); }
+}
+
+function writeMeasureCache(key, values, dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${key}.json`);
+    const tmp = `${file}.${process.pid}.tmp`;   // write-then-rename: a parallel reader never sees half a file
+    fs.writeFileSync(tmp, `${JSON.stringify({ v: MEASURE_CACHE_V, key, values: Object.fromEntries(values) })}\n`);
+    fs.renameSync(tmp, file);
+    const old = fs.readdirSync(dir).filter((f) => /^[0-9a-f]{40}\.json$/.test(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t).slice(MEASURE_CACHE_KEEP);
+    for (const { f } of old) fs.rmSync(path.join(dir, f), { force: true });
+  } catch { /* a cache that cannot be written only costs the next run its time */ }
+}
+
+
+/* ---- the measure session (#13689) ----
+ * One measure() reads ~9.7 k distinct files ~71 k times across its metric modules (most not in this file), counts
+ * each pin metric twice (measure, then relativize's pinVerdict) and walks the boot wall twice. Inside
+ * withMeasureCache() a utf8 fs.readFileSync of the same path returns the first read, each pin snapshot and the boot
+ * wall are taken once, and any fs.writeFileSync drops the cache. Values are byte-identical; the session ends with
+ * the call, so nothing outlives it (a later run, or a test that edits a file, reads fresh). */
+let session = null;
+const utf8Of = (opt) => (typeof opt === "string" ? opt : opt && typeof opt === "object" && !opt.flag ? opt.encoding : undefined);
+export async function withMeasureCache(fn) {
+  if (session) return fn();
+  const s = session = { reads: new Map(), snaps: new Map(), wall: null };
+  const { readFileSync, writeFileSync } = fs;
+  fs.readFileSync = function cachedRead(p, opt) {
+    const enc = utf8Of(opt);
+    if (session !== s || typeof p !== "string" || (enc !== "utf8" && enc !== "utf-8")) return readFileSync.apply(fs, arguments);
+    const key = path.resolve(p);
+    let text = s.reads.get(key);
+    if (text === undefined) { text = readFileSync.call(fs, p, opt); s.reads.set(key, text); }
+    return text;
+  };
+  fs.writeFileSync = function invalidatingWrite() { s.reads.clear(); s.snaps.clear(); s.wall = null; return writeFileSync.apply(fs, arguments); };
+  try { return await fn(); } finally { fs.readFileSync = readFileSync; fs.writeFileSync = writeFileSync; session = null; }
+}
+async function sessionWall() {
+  const { wallNow } = await import("./boot-wall.mjs");
+  if (!session) return wallNow();
+  return (session.wall ??= wallNow());
+}
+
+export async function measure(data = load(), opts = {}) {
+  return withMeasureCache(() => measureRows(data, opts));
+}
+async function measureRows(data, { cache = process.env.APEX_RATCHETS_NO_CACHE !== "1", env = process.env, cacheDir = MEASURE_CACHE_DIR } = {}) {
+  const key = cache ? measureKey({ env, dir: cacheDir }) : null;
+  const values = key ? readMeasureCache(key, cacheDir) : new Map();
+  let added = 0;
+  const cached = async (k, live) => {
+    if (values.has(k)) return values.get(k);
+    const v = await live();
+    if (typeof v === "number" && Number.isFinite(v)) { values.set(k, v); added++; }
+    return v;
+  };
   const rows = [];
   for (const [file, metrics] of Object.entries(data.files)) {
     const abs = path.join(ROOT, file);
     if (!fs.existsSync(abs)) { rows.push({ file, metric: "exists", value: 0, ceiling: 1, over: 1, slack: 0, missing: true }); continue; }
-    const text = fs.readFileSync(abs, "utf8");
+    let text = null;
     for (const [metric, raw] of Object.entries(metrics)) {
       const fn = Object.hasOwn(METRICS, metric) ? METRICS[metric] : null;
       if (!fn) throw new Error(`${file}: unknown metric "${metric}" (known: ${Object.keys(METRICS).join(", ")})`);
-      const value = await fn(file, text);
+      const value = await cached(valueKey(file, metric), () => fn(file, text ??= fs.readFileSync(abs, "utf8")));
       const { ceiling, slackMax, slackRule } = entry(raw, `${file} ${metric}`);
       rows.push({ file, metric, value, ceiling, over: Math.max(0, value - ceiling), slack: ceiling - value, slackMax, slackRule });
     }
@@ -852,10 +965,11 @@ export async function measure(data = load()) {
   for (const [metric, raw] of Object.entries(data.tree || {})) {
     const fn = Object.hasOwn(TREE_METRICS, metric) ? TREE_METRICS[metric] : null;
     if (!fn) throw new Error(`tree: unknown metric "${metric}" (known: ${Object.keys(TREE_METRICS).join(", ")})`);
-    const value = await fn();
+    const value = await cached(valueKey("(tree)", metric), fn);
     const { ceiling, slackMax, slackRule, absorb } = entry(raw, `tree ${metric}`);
     rows.push({ file: "(tree)", metric, value, ceiling, over: Math.max(0, value - ceiling), slack: ceiling - value, slackMax, slackRule, tree: true, ...(absorb ? { absorb } : {}) });
   }
+  if (key && added) writeMeasureCache(key, values, cacheDir);
   return rows;
 }
 
@@ -987,7 +1101,7 @@ export async function updateCli({ dryRun = false, lowerOnly = false, absolute = 
   if (!name || dryRun) return { rows: await update(load(), { dryRun, lowerOnly }), fragment: null };
   const attributed = await attributeTree(await measure(load()), { name });
   // BOOK-OWN (#6819): a plain --update books the branch's pins like the hook does; --lower-only never raises.
-  const rows = lowerOnly ? attributed : bookPins(attributed, await relativize(await measure(load()), { data: load() }));
+  const rows = lowerOnly ? attributed : bookPins(attributed, await withMeasureCache(async () => relativize(await measure(load()), { data: load() })));
   const scoped = scopeToBranch(updateReceipt(rows, { lowerOnly }).changes);
   await writeFragment(name, scoped);
   return { rows, fragment: `${FRAG_REL}/${name}`, scoped };
@@ -1000,7 +1114,7 @@ export async function updateCli({ dryRun = false, lowerOnly = false, absolute = 
 export async function updateFragment(data = load(), { branch } = {}) {
   const name = fragmentName(branch === undefined ? currentBranch() : branch);
   if (!name) throw new Error("--fragment needs a topic branch (not the deploy branch or a detached HEAD)");
-  const rows = bookPins(await attributeTree(await measure(data), { name }), await relativize(await measure(data), { data }));
+  const rows = bookPins(await attributeTree(await measure(data), { name }), await withMeasureCache(async () => relativize(await measure(data), { data })));
   await writeFragment(name, scopeToBranch(updateReceipt(rows).changes));
   return rows;
 }
@@ -1081,7 +1195,7 @@ export async function autoRaise({ maxRaise = 40, dryRun = false, data = load(), 
   // On a topic branch the fragment (FRAG_DIR) takes the change; the deploy
   // branch or a detached HEAD snaps the absolutes as before.
   const name = fragmentName(branch === undefined ? currentBranch() : branch);
-  const v = verdict(await attributeTree(await relativize(await measure(data), { data }), { name }));
+  const v = verdict(await attributeTree(await withMeasureCache(async () => relativize(await measure(data), { data })), { name }));
   await ownGrowth(v.over);
   const big = v.over.map((r) => ({ ...r, reason: autoRaiseBlockReason(r, maxRaise) })).filter((r) => r.reason);
   if (big.length) return { ok: false, raised: [], lowered: [], blocked: big };
@@ -1461,7 +1575,7 @@ async function main() {
     return;
   }
   let v;
-  try { v = verdict(await relativize(await measure()), { looseAdvisory: looseAdvisory() }); }
+  try { v = verdict(await withMeasureCache(async () => relativize(await measure())), { looseAdvisory: looseAdvisory() }); }
   catch (e) { console.error(`ratchets: ${e.message}`); process.exitCode = 2; return; }
   if (argv.includes("--explain")) {
     console.log(explain(v, { branch: currentBranch(), frags: readFragments() }).join("\n"));

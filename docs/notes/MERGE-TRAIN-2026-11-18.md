@@ -70,6 +70,14 @@ that is not a clean merge of the named heads onto a deploy-branch commit refuses
 - Bisect: a red train of n cars caps the next at floor(n/2). A car alone in a red train is left out until its head
   changes. A merged train resets the cap to `TRAIN_MAX`, 10 (5 until Bryce's 2026-11-18 ~19:50Z "Bigger trains 5→10"): a red
   train of 10 bisects to 5, 2, then 1. The window is 24 h of closed trains. `TRAIN_MAX` is 12 since #6528 (§Cap).
+- Suspect probes blame only the train's own failed tests (#13662, 2026-12-19). A red close records the train head's
+  failed test ids (`tests/specs/<id>.spec.js › <name>`, from its junit) in the result mark's `probe.tests`. A car's
+  probe that is red only on tests the train head passed is a base or probe fault, not that car's red: it names no
+  culprit (`probeVerdict` → `unknown`), so the suspects wait or the bisect halves. Train #13659 held four innocent
+  cars (#13621, #13627, #13636, #13648) because their probes hit the race-start hang (#13643) in
+  `career.spec.js` on a test the train head passed, and the spec-level match blamed them. With no test ids read (an
+  older mark, an unread junit) the probe falls back to the spec-level match. Pinned by
+  `tests/unit/merge-train-base-run.test.mjs` ("a probe red only on a test the train head passed names no culprit").
 
 ## Orphans and the default lane (#6528, 2026-11-25)
 

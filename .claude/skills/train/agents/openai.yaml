@@ -1,0 +1,9 @@
+# Codex reads this file (agents/openai.yaml); Claude Code ignores it. It mirrors
+# `disable-model-invocation: true` in ../SKILL.md: Codex leaves the skill out of
+# the implicit list and an explicit `$train` still works. Parity test:
+# tests/unit/f1-dev-tools-codex.test.mjs.
+interface:
+  display_name: "Train"
+  short_description: "Show the merge train and its blocker"
+policy:
+  allow_implicit_invocation: false

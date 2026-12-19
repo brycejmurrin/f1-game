@@ -409,3 +409,42 @@ test("every fetch-depth: 0 checkout in ci.yml is blob-less (C6), and merge_group
   assert.doesNotMatch(onBlock, /^  merge_group:/m, "merge queues need an organisation-owned repo; the trigger never fired");
   assert.doesNotMatch(ciWorkflow.replace(/^\s*#.*$/gm, ""), /merge_group/, "no expression still branches on merge_group");
 });
+
+/* BASE-TREE BLOB PREFETCH (#13838). A blob-less shard fetched an old blob lazily mid-test, and a 300 s promisor
+ * stall redded ratchets.test.mjs in trains #13761 and #13823. Each guard shard now prefetches the base trees'
+ * missing blobs in one batched, retried fetch before any test runs. The fixture is a real partial clone: the
+ * step's own script must find the base's missing blob without fetching it, then leave nothing missing. */
+test("#13838: every guard shard prefetches the base trees' blobs before its tests, in one batched fetch", (t) => {
+  const jobs = parseYAML(ciWorkflow).jobs;
+  const scripts = [];
+  for (const id of ["guards-a", "guards-b", "guards-c", "guards-d"]) {
+    const steps = jobs[id].steps;
+    const at = steps.findIndex((st) => /^Prefetch the base trees' blobs/.test(st.name || ""));
+    assert.ok(at > 0, `${id} has the prefetch step`);
+    assert.ok(at > steps.findIndex((st) => /^actions\/checkout@/.test(st.uses || "")), `${id}: prefetch after the checkout`);
+    const firstTest = steps.findIndex((st) => /tooling-fast\.mjs .*--shard=|ratchets\.mjs --base/.test(st.run || ""));
+    assert.ok(firstTest < 0 || at < firstTest, `${id}: prefetch before the first test step`);
+    const run = steps[at].run;
+    assert.match(run, /--missing=print/, `${id}: listing the missing blobs must not itself fetch them`);
+    assert.match(run, /fetch .*\\\n.*--filter=blob:none origin --stdin/, `${id}: ONE batched fetch from a list`);
+    assert.match(run, /for i in 1 2 3/, `${id}: the fetch is retried`);
+    scripts.push(run);
+  }
+  assert.equal(new Set(scripts).size, 1, "the four shards run the same prefetch script");
+
+  const deploy = "claude/f1-game-project-26h3ng";
+  const root = mkTmpDir("prefetch-");
+  const origin = path.join(root, "origin"), clone = path.join(root, "clone"), tmp = path.join(root, "tmp");
+  fs.mkdirSync(origin); fs.mkdirSync(tmp);
+  const og = initRepo(origin, { branch: deploy });
+  og("config", "uploadpack.allowfilter", "true"); og("config", "uploadpack.allowanysha1inwant", "true");
+  fs.writeFileSync(path.join(origin, "a.txt"), "old\n");
+  og("add", "-A"); og("commit", "-qm", "base");
+  fs.writeFileSync(path.join(origin, "a.txt"), "new\n"); fs.writeFileSync(path.join(origin, "b.txt"), "b\n");
+  og("add", "-A"); og("commit", "-qm", "head");
+  const env = cleanEnv({ RUNNER_TEMP: tmp, PR_BASE: "", GIT_TERMINAL_PROMPT: "0" });
+  cp.execFileSync("git", ["clone", "-q", "--filter=blob:none", `file://${origin}`, clone], { env, stdio: "pipe" });
+  const out = cp.execFileSync("bash", ["-eo", "pipefail", "-c", scripts[0]], { cwd: clone, env, encoding: "utf8", timeout: 60_000 });
+  assert.match(out, /base blob prefetch: 1 blobs of 2 trees in \d+ s; still missing: 0/, out);
+  assert.equal(fs.readFileSync(path.join(tmp, "base-blobs"), "utf8").trim().length, 40, "the list held the base's one old blob");
+});

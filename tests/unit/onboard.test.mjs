@@ -273,6 +273,33 @@ test("the module reads reports only — no Tracks, no curvature, no car writes",
   assert.doesNotMatch(SRC, /G\.player\.[a-zA-Z]+\s*=[^=]/, "…through any spelling");
 });
 
+// Behaviour, not spelling: the regexes above miss `const car = G.player; car.speed *= 0.5`. Run every mark's path
+// with the car behind a Proxy that records any write, whatever alias the module holds it by.
+test("ticking every mark's path writes nothing to the car, through any alias", () => {
+  const writes = [];
+  const guard = (car) => new Proxy(car, {
+    set(t, k, v) { writes.push(String(k)); t[k] = v; return true; },
+    defineProperty(t, k, d) { writes.push(String(k)); return Reflect.defineProperty(t, k, d); },
+    deleteProperty(t, k) { writes.push(String(k)); return Reflect.deleteProperty(t, k); },
+  });
+  const car = { s: 0, otArmed: false, otT: 0, xOn: false, aeroX: 0, xArmed: false, energy: 0.5, deploying: false,
+    speed: 70, throttleDemand: 0.4, brakeDemand: 0 };
+  const said = [];
+  for (const opts of [{ urgency: 0.9 }, {}, { aeroArmed: true }, { stored: { onboarded: 7 } }, { touch: true }, { pad: true }]) {
+    const h = load(opts);
+    h.G.vTop = () => 90;
+    h.G.player = guard({ ...car, xArmed: !!opts.aeroArmed });
+    step(h.on, 30);
+    h.G.player = guard({ ...car, otArmed: true });
+    step(h.on, 30, 4);
+    h.G.player = guard({ ...car, energy: 0.99 });
+    step(h.on, 30, 4);
+    said.push(...h.said);
+  }
+  assert.ok(said.length >= 4, `the brake, overtake, aero and harvest paths ran (${said.length} marks)`);
+  assert.deepEqual(writes, [], "the coach marks wrote to the car");
+});
+
 // THE TWO-RACE BUDGET OUTLIVES THE PAGE. `races` was session memory while the
 // bitmask persisted, so RACES_MAX restarted at every load and an unseen mark
 // could still appear many sessions in. It is stored beside the bitmask now.

@@ -742,6 +742,7 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       // Tracked GL state, read instead of gl.getParameter (#9038).
       activeProg: () => _activeProg, cullOn: () => _cullOn, blendOn: () => _blendOn, depthWriteOn: () => _depthWrite,
       compile, link, locs, beginLinks, resolveLinks,
+      spatialRequested: () => spatialUpscale,   // GLXPost.setup links SGSR in its batch when asked at boot (#13706)
       toF32, createMesh, litMaterial,
       // ARITY 3 ON PURPOSE — a REVERT, not an oversight (decision record).
       //
@@ -798,7 +799,6 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
       post: null, shadow: null,
     };
     PST = GLXPost.init(core);   core.post = PST;    // post chain (best-effort; disabled -> render straight to screen)
-    if (spatialUpscale && PST.ensureSpatial) PST.ensureSpatial();
     SHD = GLXShadow.init(core); core.shadow = SHD;  // sun/car/lamp shadow maps + PCSS blocker
     CHK = GLXChunked.init(core);                    // frustum-culled chunked city/props meshes
     // OCCLUSION CULLING, opt-in. Ships off: the saving is measured (56-85 % of
@@ -1200,14 +1200,14 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
   // texture every surface in the game from the per-vertex material id it already
   // carries — no UV channel, no new vertex attribute, no per-material draw call.
   //
-  // `images` is a sparse array indexed by MAT id (holes = that material has no
-  // baked map and keeps its procedural look). Every image must already be
+  // `images` is a sparse array indexed by array SLOT (Assets.MAT_SLOT maps a MAT
+  // id to its slot, #13669; holes = that material has no baked map and keeps its procedural look). Every image must already be
   // size×size; the caller (js/render/shared/assets.js) guarantees that from the pack
   // manifest. Returns null rather than throwing on any failure — a missing or
   // malformed pack must degrade to the shipping look, never break the render.
   function createTextureArray(size, images, layers) {
     if (ctxGone() || !size || !images) return null;
-    const n = layers || MAT_TEX_LAYERS;
+    const n = layers || Assets.MAT_SLOTS;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
     // texStorage3D allocates the whole mip chain immutably up front (layers arrive one at a time; an unfilled one is zero).

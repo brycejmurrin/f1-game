@@ -240,7 +240,10 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
 | `career-objectives.js` | `CareerObjectives` | LAZY_CAREER | CareerObjectives: the round brief (#9277 m2, out of career.js). |
+| `licence.js` | `DriverLicence` | LAZY_CAREER | DRIVER RATING and SUPER LICENCE (#13595). |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
+| `career-media.js` | `CareerMedia` | LAZY_RESULTS_SHEET | CareerMedia: post-race press — one question, three answers (#13577). |
+| `career-media-ui.js` | `CareerMediaUi` | LAZY_RESULTS_SHEET | CareerMediaUi: post-race press card on the results sheet (#13577). |
 
 **`js/ui/`**
 
@@ -447,6 +450,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): the race state the stint planner reads and the weather call. rivalsOf, wetLapsToStop, replan and think are AiPitWall (#7930 m6);… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
+| `pit-delta.js` | `PitDelta` | LAZY_RACE_SESSION | PIT-WALL DELTA (#13582): the signed seconds behind the STRATEGY panel's UNDERCUT and COVER cues, and the three radio replies that answer them. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |
 | `race-facts.js` | `RaceFacts` | LAZY_RACE_SESSION | RACE FACTS: what is happening in the race, as numbers and events a radio can talk about (js/race/race-radio.js is the only reader). |
 | `spotter.js` | `Spotter` | LAZY_RACE_SESSION | Spotter — "car left", "car right", "clear": the call a driver gets when a car is alongside, which a mirror at 300 km/h does not give you. |
@@ -467,6 +471,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `coach-lap-tracker.js` | `CoachLapTracker` | LAZY_RACE_SESSION | The coach's lap-loss tracker (CoachLapTracker, LAZY_RACE_SESSION, #9661 m2): where a lap lost time, corner by corner. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
 | `stewards-report.js` | `StewardsReport` | LAZY_RESULTS_SHEET | stewards rows for the results sheet and the career clean-racing tally (#13575). |
+| `daily-grid.js` | `DailyGrid` | LAZY_RESULTS_SHEET | DAILY RESULT GRID (#13568): a spoiler-light, Wordle-style text result for the Daily. |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
 | `real-replay.js` | `RealReplay` | LAZY_REAL_RACE | REAL REPLAY (RealReplay.create(G)) Recreates a real Grand Prix from OpenF1's car positions: every car posed each frame where it really was (x/y traces fitted… |
@@ -751,6 +756,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `xr-session.js` | `XrSession` | LAZY_XR | WebXR immersive-vr session owner. |
 | `apex-xr.js` | `ApexXR` | LAZY_XR | ApexXR: thin façade over XRPlan + XrSession for boot / settings. |
 | `xr-ui.js` | `XrUi` | LAZY_XR | ENTER VR button. |
+| `xr-hud.js` | `XrHud` | LAZY_XR | XR cockpit HUD texture + comfort vignette. |
 
 **`js/render/glx/shaders/`**
 
@@ -1818,8 +1824,8 @@ spent as a full-taper-free deploy while toggled on — a full allowance lasts
 from the battery and fires on a flat one; the allowance is the only limiter. Grass (|x| > hw) = heavy drag.
 Walls sit at the per-node barrier limit from `Tracks.wallAt`: a hard per-tick lateral clamp (`WallClamp`, `js/physics/wall-clamp.js`) with slide-along and a speed scrub; `Collide` keeps a soft post-contact barrier clamp after car-to-car resolution.
 Cars collide as ~4.8 × 2.0 m oriented boxes: lateral push + small speed loss.
-AI: follow racing-line offset = -curvatureAhead * k, brake by curvature, tier
-speed + rubber-band by difficulty (EASY/NORMAL/HARD). Start: the full grid (`gridUp()`), five red lights
+AI: `AiDrive` (`js/physics/ai-drive.js`) drives the baked `TrackLine`; pace is tier × skill × `DIFF.ai`
+(`AiBand`, scripted by default; the catch-up band is opt-in). Start: the full grid (`gridUp()`), five red lights
 (1 s apart) then out. A one-off race defaults to `raceGrid = "quali"`. A scripted start without a qualifying
 result can use `tier` for that start and restore the saved rule. Network play substitutes `tier` specifically
 for the `random` rule so peers agree on the grid. Race =
@@ -2511,11 +2517,11 @@ nothing closer than several metres, so it can afford a much larger near plane
 (`_nearM` in game.js's `render()`):
 
 ```js
-const _nearM = (_projMode === "cockpit" || _projMode === "hood" || _projMode === "helmet") ? 0.3 : 0.9;
+const _nearM = (_projMode === "cockpit" || _projMode === "helmet") ? 0.09 : _projMode === "hood" ? 0.3 : 0.9;
 ```
 
-`0.3 → 0.9` is a **3× reduction in depth error** everywhere it is applied, for
-one comparison per frame and no geometry change. Implemented in `render()`.
+`0.3 → 0.9` is a **3× reduction in depth error** for the outside views. The seat views
+now take 0.09 (#11237: probed z-fight-neutral on TLX/GLX/WGX, no clip); the hood keeps 0.3. Implemented in `render()`.
 The debug free camera (`__apex.view`) keeps 0.3 so close-up scenery inspection
 is unaffected.
 

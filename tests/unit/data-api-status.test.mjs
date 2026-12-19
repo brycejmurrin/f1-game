@@ -588,7 +588,7 @@ for (const delay of [100, 2000]) test(`four-driver dependent telemetry graph wit
   const h = overlapHarness(url => {
     const endpoint = new URL(url).pathname;
     const rows = endpoint.endsWith("/laps")
-      ? [{ lap_number: 4, lap_duration: 90, date_start: new Date(t0).toISOString(), is_pit_out_lap: false }]
+      ? [1, 4, 16, 44].map(driver_number => ({ driver_number, lap_number: 4, lap_duration: 90, date_start: new Date(t0).toISOString(), is_pit_out_lap: false }))
       : endpoint.endsWith("/car_data") ? Array.from({ length: 4 }, (_, i) => ({ date: new Date(t0 + i * 270).toISOString(),
         speed: 250, throttle: 100, brake: 0, n_gear: 8, rpm: 10000, drs: 12 }))
       : endpoint.endsWith("/location") ? Array.from({ length: 4 }, (_, i) => ({ date: new Date(t0 + i * 270).toISOString(), x: 100 + i, y: 200 + i })) : [];
@@ -603,14 +603,17 @@ for (const delay of [100, 2000]) test(`four-driver dependent telemetry graph wit
   }
   const controller = vm.runInContext("DataTelemetry.create({})", h.context);
   const values = await h.finish(Promise.all([1, 4, 16, 44].map((num, i) => controller.fetchDriverTel(123, { num }, i === 0))));
-  assert.equal(h.calls.length, 14);
+  // #13720: one session-wide /laps for all four lanes (was one per driver: 14 calls).
+  const laps = h.calls.filter(c => new URL(c.url).pathname.endsWith("/laps"));
+  assert.equal(laps.length, 1, "four lanes share one /laps request");
+  assert.equal(new URL(laps[0].url).searchParams.get("driver_number"), null);
+  assert.equal(h.calls.length, 11);
   assert.ok(values.every(value => value.car.length === 4 && value.loc.length === 4));
   for (const num of [1, 4, 16, 44]) {
     const driver = h.calls.filter(c => new URL(c.url).searchParams.get("driver_number") === String(num));
-    assert.ok(driver[0].url.includes("/laps?"));
-    assert.ok(driver.slice(1).every(c => c.at >= driver[0].at + delay), "lap metadata settles before its dependent time-window requests start");
+    assert.ok(driver.length >= 2 && driver.every(c => c.at >= laps[0].at + delay), "lap metadata settles before its dependent time-window requests start");
   }
-  assert.equal(h.now - 1_000_000, delay === 100 ? 5300 : 14400,
+  assert.equal(h.now - 1_000_000, delay === 100 ? 4100 : 12400,   // #13720: 5300 / 14400 with a /laps per lane
     "fast bodies stay pacing-bound; slow bodies overlap within the two-request cap");
   assert.equal(h.peak.openf1, delay === 100 ? 1 : 2);
   assert.equal(h.timers.size, 0);
@@ -1991,7 +1994,7 @@ test("#12554 A1: positions and intervals parse each row's stamp once and keep th
 });
 
 test("G277: a 0-second or negative lap is not the fastest lap", async () => {
-  const lap = (n, d) => ({ lap_number: n, lap_duration: d, date_start: "2026-10-04T13:0" + n + ":00Z", is_pit_out_lap: false });
+  const lap = (n, d) => ({ driver_number: 1, lap_number: n, lap_duration: d, date_start: "2026-10-04T13:0" + n + ":00Z", is_pit_out_lap: false });
   const h = cacheTsHarness(() => [lap(1, 0), lap(2, -3), lap(3, 92.5), lap(4, 91.25)]);
   const best = await h.api.fastestLap(9, 1);
   assert.equal(best.lapNumber, 4);
@@ -2039,4 +2042,148 @@ test("live cursor parses each candidate once and keeps the first spelling of a p
     assert.equal(out.cursor, dates[0], method);
     assert.equal(parses, dates.length, method);
   }
+});
+
+test("#13721: a parsed disk cache hit is promoted into memCache so revisits skip localStorage", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=100";
+  const key = "apex26.api." + url;
+  let now = 1_000_000, diskReads = 0;
+  class Clock extends Date { static now() { return now; } }
+  const payload = JSON.stringify({ t: now - 60_000, data: [{ Position: "1" }] });
+  const context = vm.createContext({
+    Date: Clock, AbortController, setTimeout, clearTimeout,
+    fetch() { return Promise.reject(new Error("network must not run on a fresh cache hit")); },
+    localStorage: {
+      length: 1, key: () => key,
+      getItem(k) { if (k === key) { diskReads++; return payload; } return null; },
+      setItem() {}, removeItem() {},
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const transport = context.__transport;
+  assert.equal((await transport.request(url, 604800000))[0].Position, "1");
+  assert.equal(diskReads, 1);
+  assert.equal((await transport.request(url, 604800000))[0].Position, "1");
+  assert.equal(diskReads, 1, "the second hit is served from memCache");
+});
+
+test("#13721: disk sweeps reuse the metadata index instead of re-reading every cached body", async () => {
+  let now = 1_000_000, diskReads = 0;
+  const store = new Map();
+  const pad = "y".repeat(25_000);
+  for (let i = 0; i < 200; i++) {
+    const k = "apex26.api.https://api.jolpi.ca/ergast/f1/2026/standing" + i + ".json";
+    store.set(k, JSON.stringify({ t: now - i * 1000, data: pad + i }));
+  }
+  class Clock extends Date { static now() { return now; } }
+  const context = vm.createContext({
+    Date: Clock, AbortController, setTimeout, clearTimeout,
+    fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => [{ rain: 1 }] }),
+    localStorage: {
+      get length() { return store.size; },
+      key: (i) => [...store.keys()][i] ?? null,
+      getItem(k) { if (store.has(k)) diskReads++; return store.get(k) ?? null; },
+      setItem(k, v) { store.set(k, String(v)); },
+      removeItem(k) { store.delete(k); },
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  await context.__api.weather(42, 604800000);
+  diskReads = 0;
+  now += 5 * 60 * 1000 + 1;
+  await context.__api.weather(43, 604800000);
+  assert.ok(diskReads < 40, "indexed purgeExpiredCache read " + diskReads + " bodies, not all 200");
+});
+
+test("#13721: Jolpica retries use a 2 s base while Retry-After still wins", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=30";
+  let now = 1_000_000, nextId = 0, calls = 0;
+  const timers = new Map();
+  class Clock extends Date { static now() { return now; } }
+  const flush = () => new Promise((r) => setImmediate(r));
+  async function advance(ms) {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn(); await flush();
+    }
+    now = target; await flush();
+  }
+  const context = vm.createContext({
+    Date: Clock, AbortController,
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} },
+    fetch: async () => {
+      calls++;
+      return { ok: false, status: 503, headers: { get: (h) => (/retry-after/i.test(h) ? "7" : null) }, text: async () => "" };
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const pending = context.__transport.request(url, 0, { cache: false }).catch((e) => e);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal([...timers.values()][0].at - now, 7000, "Retry-After beats the shorter lane base");
+  await advance(7000);
+  while ([...timers.values()].some((t) => t.at <= now + 500)) {
+    const id = [...timers].find(([, t]) => t.at <= now + 500)[0];
+    const t = timers.get(id); timers.delete(id); now = t.at; t.fn(); await flush();
+  }
+  assert.equal(calls, 2);
+  assert.equal([...timers.values()][0].at - now, 7000, "the second retry still honours Retry-After");
+  timers.forEach((t) => { now = t.at; t.fn(); });
+  await flush();
+  while (timers.size) { const t = [...timers.values()][0]; timers.delete([...timers.keys()][0]); now = t.at; t.fn(); await flush(); }
+  const err = await pending;
+  assert.equal(calls, 3);
+  assert.equal(err.status, 503);
+});
+
+test("#13721: Jolpica 503 backoff uses 2s then 4s when Retry-After is absent", async () => {
+  const url = "https://api.jolpi.ca/ergast/f1/2026/driverstandings.json?limit=30";
+  let now = 1_000_000, nextId = 0, calls = 0;
+  const timers = new Map();
+  class Clock extends Date { static now() { return now; } }
+  const flush = () => new Promise((r) => setImmediate(r));
+  async function advance(ms) {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn(); await flush();
+    }
+    now = target; await flush();
+  }
+  const context = vm.createContext({
+    Date: Clock, AbortController,
+    setTimeout(fn, ms) { const id = ++nextId; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    localStorage: { length: 0, getItem: () => null, setItem() {}, key: () => null, removeItem() {} },
+    fetch: async () => {
+      calls++;
+      return { ok: false, status: 503, headers: { get: () => null }, text: async () => "" };
+    },
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const pending = context.__transport.request(url, 0, { cache: false }).catch((e) => e);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal([...timers.values()][0].at - now, 2000);
+  await advance(2000);
+  while ([...timers.values()].some((t) => t.at <= now + 500)) {
+    const id = [...timers].find(([, t]) => t.at <= now + 500)[0];
+    const t = timers.get(id); timers.delete(id); now = t.at; t.fn(); await flush();
+  }
+  assert.equal(calls, 2);
+  assert.equal([...timers.values()][0].at - now, 4000);
+  await advance(4000);
+  while (timers.size) { const t = [...timers.values()][0]; timers.delete([...timers.keys()][0]); now = t.at; t.fn(); await flush(); }
+  const err = await pending;
+  assert.equal(calls, 3);
+  assert.equal(err.status, 503);
 });

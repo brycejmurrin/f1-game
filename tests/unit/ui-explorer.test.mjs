@@ -1048,3 +1048,58 @@ test("a .json out is refused, and ui_diff names a non-JSON file", async () => {
     assert.equal(text.message, INSPECTION_JSON);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("--settings imports once per run: later sessions seed the post-import storage and boot once (#13768)", async () => {
+  const { openSession, seedSettingsInPage } = await import("../../tools/ui/explorer/browser.mjs");
+  const report = { ok: true, applied: 3, failed: 0, skipped: 0 };
+  const storage = { "apex26.uiScale": "70", "apex26.uiTheme": "dark" };
+  const pages = [];
+  const browser = {
+    browserType: () => ({ name: () => "chromium" }),
+    newContext: async () => ({
+      close: async () => {},
+      newPage: async () => {
+        const page = { gotos: 0, inits: [], applies: 0,
+          on() {}, setDefaultTimeout() {},
+          addInitScript: async (fn, arg) => { page.inits.push({ fn, arg }); },
+          goto: async () => { page.gotos++; },
+          waitForFunction: async () => true,
+          locator: () => ({ waitFor: async () => {} }),
+          evaluate: async (fn) => {
+            const src = String(fn);
+            if (src.includes("applySettings")) { page.applies++; return report; }
+            if (src.includes("localStorage.key")) return { ...storage };
+            return {};
+          } };
+        pages.push(page); return page;
+      } }),
+  };
+  const settings = { format: "apex26-settings-v1", settings: {} };
+  const sessions = [];
+  for (let i = 0; i < 3; i++) sessions.push(await openSession(browser, "http://127.0.0.1:3456/", { settings, timeout: 1000 }));
+  assert.deepEqual(pages.map(p => p.gotos), [2, 1, 1], "only the first session boots twice");
+  assert.deepEqual(pages.map(p => p.applies), [1, 0, 0], "the export is applied once");
+  for (const s of sessions) assert.equal(s.settingsImport, report, "every session carries the first import's report");
+  assert.equal(pages[0].inits.some(i => i.fn === seedSettingsInPage), false);
+  for (const p of pages.slice(1)) assert.deepEqual(p.inits.find(i => i.fn === seedSettingsInPage)?.arg.entries, storage);
+  const fresh = await openSession(browser, "http://127.0.0.1:3456/", { timeout: 1000 });
+  assert.equal(pages.at(-1).gotos, 1); assert.equal(fresh.settingsImport, null);
+  const other = await openSession(browser, "http://127.0.0.1:3456/", { settings: { ...settings }, timeout: 1000 });
+  assert.equal(pages.at(-1).gotos, 2, "a different export object imports again"); assert.equal(other.settingsImport, report);
+});
+
+test("the settings seed runs once per tab, so a reload keeps the player's change (#13768)", async () => {
+  const { seedSettingsInPage } = await import("../../tools/ui/explorer/browser.mjs");
+  const mk = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), m }; };
+  const localStorage = mk(), sessionStorage = mk();
+  const saved = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage };
+  Object.assign(globalThis, { localStorage, sessionStorage });
+  const run = seedSettingsInPage;
+  try {
+  run({ entries: { "apex26.uiTheme": "dark" }, mark: "seeded" });
+  assert.equal(localStorage.getItem("apex26.uiTheme"), "dark");
+  localStorage.setItem("apex26.uiTheme", "light");
+  run({ entries: { "apex26.uiTheme": "dark" }, mark: "seeded" });
+  assert.equal(localStorage.getItem("apex26.uiTheme"), "light");
+  } finally { Object.assign(globalThis, saved); }
+});

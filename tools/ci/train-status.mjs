@@ -2,7 +2,6 @@
 // train-status.mjs — the merge train in one call: the open (or last) train PR, its cars, CI on its head, the gate,
 // land.yml's screen + build jobs with their `= merge-train` result lines, and why a closed train closed (#8055 S3).
 // @doc Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason.
-// @skill steward
 //
 //   node tools/ci/train-status.mjs            # the open train, else the newest closed one
 //   node tools/ci/train-status.mjs --last     # the newest CLOSED train (merged or closed), even while one is open

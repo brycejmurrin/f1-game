@@ -50,7 +50,7 @@ const SaveSchemaRegistry = (function () {
   const SECTIONS = Object.freeze({
     settings: Object.freeze({ v: 1, health: OTHER }),   // SettingsExport.SPEC rows
     garage: Object.freeze({ v: 1, health: "Garage work", mirror: "authored" }),
-    career: Object.freeze({ v: 4, health: "Career saves", mirror: "career", writerLock: true }),   // v = SaveMigrate.CAREER_V
+    career: Object.freeze({ v: 5, health: "Career saves", mirror: "career", writerLock: true }),   // v = SaveMigrate.CAREER_V
     progress: Object.freeze({ v: 1, health: "Laps and ghosts" }),
     cache: Object.freeze({ v: 1, health: "Downloaded response caches", disposable: true }),
     device: Object.freeze({ v: 1, health: OTHER, exported: false }),   // dev flags, renderer latches, device-local prefs, tokens
@@ -75,7 +75,7 @@ const SaveSchemaRegistry = (function () {
     // setup.* consumer; the write-site scan used to skip *presets.js entirely.
     { re: /^setupPresets\./, section: "garage", mirrorRe: new RegExp("^setupPresets\\." + AUTHORED_ID), owner: "js/garage/setup-presets.js", lane: "json", v: 1, validate: validators.json },
     { re: /^ttlb\./, section: "progress", owner: "js/core/store.js", lane: "json", v: 2, validate: validators.ttlb },
-    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 4, validate: validators.career },
+    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 5, validate: validators.career },
     { re: /^api\./, section: "cache", owner: "js/data/api-transport.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^realrace\./, section: "cache", owner: "js/data/real-race-fetch.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
@@ -94,7 +94,7 @@ const SaveSchemaRegistry = (function () {
     "carWarmSlice": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "crewLook": entry("js/garage/scene-crew.js", "raw", 1, "rawScalar"),
     "crewVisit": entry("js/garage/arrival.js", "raw", 1, "rawScalar"),
-    "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 4, "career"),
+    "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 5, "career"),
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
     "circuitMastery": entry("js/race/mastery-store.js", "json", 1, "json"),
@@ -139,6 +139,7 @@ const SaveSchemaRegistry = (function () {
     "grLite": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "homeVisit": entry("js/ui/experience.js", "json", 1, "json"),
     "lang": entry("js/core/i18n.js (active locale; picker/export deferred until shipped languages land)", "json", 1, "string"),
+    "licence.v1": entry("js/career/licence.js", "json", 1, "json"),
     "iceRelayOnly": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "inputDebug": entry(DEV_FLAG, "raw", 1, "rawScalar"),
     "instCellCache": entry(DEV_FLAG, "raw", 1, "rawScalar"),
@@ -272,7 +273,7 @@ const SaveSchemaRegistry = (function () {
   // today-behaviour differs from its section default (pinned, see SECTIONS).
   const EXACT_SECTIONS = {
     garage: ["customTeam", "customLogo", "team", "driver"],
-    career: ["career", "career.freeMoney", "careerSlot", "season", "badges", "daily.v1", "records"],
+    career: ["career", "career.freeMoney", "careerSlot", "season", "badges", "daily.v1", "records", "licence.v1"],
     // inputGhost.v1 is the one progress row the settings file does NOT carry: ProgressBackup.EXCLUDED says why
     // (#13123); every other row here is in ProgressBackup.CARRIED (tests/unit/progress-backup.test.mjs pins both).
     progress: ["inputGhost.v1", "circuitMastery", "learnMedals.v1", "ttMedals.v1", "onboarded", "onboardRaces", "pitTaught", "seasonCfg", "customTracks"],
@@ -280,7 +281,7 @@ const SaveSchemaRegistry = (function () {
   const EXACT_FAM = {
     team: { health: OTHER, mirror: null }, driver: { health: OTHER, mirror: null },
     season: { health: "Season saves", writerLock: false },
-    badges: CAREER_META, "daily.v1": CAREER_META, records: CAREER_META,
+    badges: CAREER_META, "daily.v1": CAREER_META, records: CAREER_META, "licence.v1": CAREER_META,
     circuitMastery: { health: OTHER }, "learnMedals.v1": { health: OTHER }, "ttMedals.v1": { health: OTHER }, onboarded: { health: OTHER }, onboardRaces: { health: OTHER }, pitTaught: { health: OTHER },
     seasonCfg: { health: "Season saves", mirror: "career" },
     customTracks: { health: "Authored circuits" },

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // @doc Grok Bot client, READ ONLY, per account: list bots, a bot's setup, its chat, or export everything to artifacts/.
-// @skill steward
 //
 // Grok Bot (xAI's assistant app) runs its bots on Grok Build (formerly Cursor). One Grok Build API key per account,
 // bound as CURSOR_API_TOKEN_<ALIAS> or CURSOR_API_KEY_<ALIAS> (accounts A and B: --account a / --account b), exchanges

@@ -66,7 +66,7 @@ state = os.environ.get("APEX_STATE_DIR") or os.path.join(os.getcwd(), ".cursor/s
 # bare grok-4.7 is NOT listed: launch-a-cloud-agent asks for model "grok-4.7" on pr-reviewer
 if re.search(r"(^|[^A-Za-z0-9])(sonnet|haiku|opus)([^A-Za-z0-9]|$)", m, re.I):
     print("Invalid Cursor subagent model slug %s; omit model or use composer-2.5 / grok-4.7." % m)
-elif t in ("worker", "generalPurpose") and os.path.exists(os.path.join(state, "cursor-parent-guard-block")):
+elif t in ("worker", "generalPurpose", "general-purpose") and os.path.exists(os.path.join(state, "cursor-parent-guard-block")):
     print("Parent hit a guard or ledger block; do not hand the edit to a writing child. Quote the refusal and stop.")
 ')
   if [ -n "$DENY" ]; then

@@ -289,8 +289,7 @@ Vertex budget is incremental — shipped circuits ~400k–900k prop verts; Vegas
 
 ```sh
 node tools/track/verify-track.cjs <id>          # must print OK (throws / required models)
-TRACK=<id> npm test -- tests/specs/props-over-road.spec.js   # optional footprint
-node tools/ci/pick-tests.mjs                    # which browser groups
+node tools/ci/pick-tests.mjs                    # which browser groups (props-over-road runs there, on CI)
 # Visual: playwright-probe shot.mjs / __apex.view survey camera
 ```
 

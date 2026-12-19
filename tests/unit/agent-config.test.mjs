@@ -991,20 +991,9 @@ test("J1: conflict-resolver is a sonnet worktree card with the RESOLVED / HANDBA
 
 // Retro I10 (#13550): `@skill X` in a tools/ci header claims skill X routes to the tool, yet 36 of 76 tagged tools
 // were named nowhere under .claude/skills/X/. A tag says `@skill none`, or the tool's basename appears in X's files.
-// SKILL_TAG_GAPS is the measured backlog (2026-12-18); shrink-only: fix a tag or wire the tool into its skill, then
-// delete its row here (a row that now passes fails as stale). Never add a row: a new tool's tag names a skill that
-// names it.
-const SKILL_TAG_GAPS = new Set([
-  "behind-ship check-changes", "bless-artifacts check-changes", "branch-audit check-changes", "closing-refs ship",
-  "config-paths steward", "cursor-agents steward", "debug-unit check-changes", "dropped-group-runs steward",
-  "flake-tally check-changes", "github-api steward", "github-token check-changes", "grok-bot steward",
-  "guards-verdict check-changes", "issue-labels dispatcher", "land-stall steward", "leg-early-exit steward",
-  "live-run-check check-changes", "path-overlap steward", "playwright-occupancy check-changes", "pool-share steward",
-  "pr-ci-relay steward", "pr-wait steward", "prepush-live-run steward", "process-dashboard check-changes",
-  "prune-branches check-changes", "queue-depth steward", "rate-limit dispatcher", "reuse-draft-selected steward",
-  "session-transcript steward", "tooling-timings check-changes", "train-status steward", "transcript-digest dispatcher",
-  "unowned-check dispatcher",
-]);
+// SKILL_TAG_GAPS is empty since #13640 (every gap retagged to the skill that names the tool, or its tag dropped).
+// Never add a row: a new tool's tag names a skill that names it.
+const SKILL_TAG_GAPS = new Set([]);
 
 test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that skill X names", () => {
   const skillText = new Map();
@@ -1039,3 +1028,17 @@ test("#13550 I10: each tools/ci `@skill X` tag is `none` or names a tool that sk
   assert.deepEqual(unwired, [], "a tool the skill must name, by its tools/ci path");
 });
 
+
+// #13793: the worker card names protect-files.py's real SHARED tuple (groups.json is not in it) and the
+// registration helper a NEW tools/ or tests/ file needs, so a worker learns both before the floor, not from a red.
+test("worker card: the SHARED list matches protect-files.py and names owned-registration.mjs", () => {
+  const hook = read(".claude/hooks/protect-files.py");
+  const tuple = hook.match(/^SHARED = \(([\s\S]*?)\)/m);
+  assert.ok(tuple, "protect-files.py defines SHARED = (...)");
+  const shared = [...tuple[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(shared.length >= 5, "SHARED parsed");
+  const card = read(".claude/agents/worker.md");
+  // One computed list: each SHARED path in backticks, the OWNED-is-editable split, and the registration helper.
+  const want = [...shared.map((p) => `\`${p}\``), "(`tests/groups.json` included) is yours to edit", "node tools/ci/owned-registration.mjs"];
+  assert.deepEqual(want.filter((w) => !card.includes(w)), [], "worker card misses these (#13793)");
+});

@@ -29,11 +29,22 @@ geometry; `eyeAt()`/`orbit()`/`view()` for reproducible camera framing. Assert
 *behaviour and relative/geometric facts* ("tarmac faster than grass", "no terrain
 above the racing line", "heading barely changes off-track") rather than brittle
 absolute magnitudes, which go stale as physics is retuned. The older
-`tests/manual/blank-scan.spec.js` (PNG byte-size) and `tracks-visual.spec.js`
-(per-circuit pixel-diff) specs are coarser rendering heuristics — keep them, but
-write new checks against hooks. Read `__apex.logs({ns})` rather than scraping
+`tests/manual/blank-scan.spec.js` (PNG byte-size) spec is a coarser rendering
+heuristic (`tracks-visual.spec.js` is a retired skip stub) — write new checks
+against hooks. Read `__apex.logs({ns})` rather than scraping
 console text: a scraped message ties the spec to its exact wording and misses
 anything below the print threshold.
+
+### UI screenshots: use the archive before shooting
+Every screen of the live game is already captured after each UI-changing deploy (default + Bryce's settings x portrait / landscape / desktop, plus the race HUD mock). Before you boot the game to take a screenshot, fetch it:
+- Manifest: https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json — `screens[]` / `hud[]` -> `cells["<profile>/<form>"].url` (WebP, full res), `thumb_url`, `width`, `height`. Profiles default|bryce; forms portrait|landscape|desktop. Bryce plays on bryce/landscape.
+- One screen: https://brycejmurrin.github.io/f1-game-ui-archive/latest/screens/<screen-id>.json (ids are the gallery ids in tools/ui/menu-screens.mjs).
+- Usage and fields: https://brycejmurrin.github.io/f1-game-ui-archive/latest/AGENTS.md
+  curl -s https://brycejmurrin.github.io/f1-game-ui-archive/latest/index.json | jq -r '.screens[] | select(.id=="settings") | .cells["bryce/landscape"].url'
+Freshness: the images show f1-game at `sha.full`. If your change is newer and touches UI (not deployed or not captured yet), or the screen or cell is missing (`not_captured`, `skipped`, or not listed), shoot it yourself or ask for a candidate capture in f1-game-ui-archive.
+
+#### Archive capture inputs
+These paths feed the f1-game-ui-archive captures: `tools/ui/menu-screens.mjs`, `tools/ui/layout-audit.mjs`, `tools/ui/ui-reset.mjs`, `tools/lib/bryce-phone.mjs`, `tools/lib/harness.mjs`, `tools/shot/hud-mock.mjs`, `tests/data/settings-live-export-*.json`. A rename or reshape can break captures, and any change forces a full capture, so comment on https://github.com/brycejmurrin/f1-game-ui-archive/issues/66 before changing one. Captures are triggered by pages.yml's `f1-game-pages-deployed` repository_dispatch (full sha in the payload).
 
 <!-- GENERATED: hooks-table -->
 ## Hook index

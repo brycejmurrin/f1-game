@@ -140,6 +140,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/stats.mjs** | One owner for the copied median/quantile/mean helpers; an empty input answers null (tools/perf/lib keeps NaN). | — |
 | **lib/stuck-census.mjs** | Per-car AI stuck / rescue event tracker (pure; the VM loop lives in tools/check/ai-stuck.mjs). | ai-racecraft |
 | **lib/survey-scenarios.mjs** | Named survey locations, camera recipes and bounded reproducible scenario plans. | — |
+| **lib/sw-stamped.mjs** | Parse sw.js's `const STAMPED_LAZY = [...]` JSON block, LF or CRLF line endings; throws when it is missing. | — |
 | **lib/track-build-vm.cjs** | The shared "run the REAL track build headless in a Node VM" harness the audits and VM tests load the engine through. | agent-view |
 | **lib/track-shot-survey.mjs** | Shot-survey plans: presets, resume filters, findings/progress JSON, HTML galleries (apex-extras / shot-survey). | survey-track |
 | **lib/tumftm.mjs** | Pure TUMFTM racetrack-database CSV parse/decimate → track-designer design + LGPL attribution envelope. | new-track |
@@ -160,9 +161,9 @@ The test runner and the release pipeline: what to run, how to run it in the back
 |---|---|---|
 | **ci/apt-cached-install.sh** | Installs CI apt packages without the mirror when it can: none if dpkg has them, cached .debs, then bounded apt. | — |
 | **ci/auto-sync.mjs** | auto-sync.yml's logic: plan (needs-sync sweep + scope), sync (sync-pr, no push), act (validate, push, label). | steward |
-| **ci/bless-artifacts.mjs** | Bless route output: --stage keeps only the baselines a shard rewrote; --merge makes one blessed-baselines artifact. | check-changes |
+| **ci/bless-artifacts.mjs** | Bless route output: --stage keeps only the baselines a shard rewrote; --merge makes one blessed-baselines artifact. | steward |
 | **ci/bot-pr-body.mjs** | Wrap a scheduled bot's one-line PR summary in the PR template (Goal, closed Plan, land item) the merge gate reads. | — |
-| **ci/branch-audit.mjs** | Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch). | check-changes |
+| **ci/branch-audit.mjs** | Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch). | — |
 | **ci/brief.mjs** | Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch. | — |
 | **ci/bump-cache.mjs** | Deploy-time content hashing of a STAGED shell (`--apply --at N --root _site`); `--check` in the repo asserts `?v=dev`. | check-changes |
 | **ci/carve-gate.mjs** | Gardener carve gate: deploy tip green, ≤10 ready/land PRs, no other Gardener PR, open-PR file overlap. | gardener |
@@ -172,18 +173,19 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/ci-freeze.mjs** | CI freeze (#13305): pause draft CI while the tip is red, or all PR CI on dispatch:ci-pause; resume by re-run. | — |
 | **ci/ci-watch.mjs** | Watches a SHA's or `--pr N`'s CI (`--pages` too); a line per job, `--tests` a red's tests + tail; `= ci <verdict>`. | steward |
 | **ci/claude-agents.mjs** | Claude Code CLI adapter, reads only: auth status, the remembered cloud-address registry and local session reads. | — |
-| **ci/closing-refs.mjs** | Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929). | ship |
-| **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | steward |
+| **ci/closing-refs.mjs** | Lists closing keywords (fix/close/resolve #N) in a PR body whose target is an open PR; ship-pr refuses on any (#5929). | steward |
+| **ci/config-paths.mjs** | Classifies files (or a PR's) as protected / routine / plain config paths and names the `config-ok` the PR needs. | — |
 | **ci/ctx-baseline.mjs** | A transcript's first-turn context by part: system prompt, tool schemas per server, listings, brief. | dispatcher |
-| **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | steward |
+| **ci/cursor-agents.mjs** | Cursor agents client: read, wait, artifacts, usage; launch/followup/cancel/archive/delete of agents it launched. | — |
+| **ci/decisions-fold.mjs** | Validates `docs/decisions.d` fragments (`--check`); `--fold` appends them into `docs/DECISIONS.md` and deletes them. | — |
 | **ci/deploy-child.mjs** | Bounded deploy child supervision, including descendants and cooperative shutdown. | — |
 | **ci/deploy.mjs** | The ONE deploy: fetch, merge, tooling-fast, gate node suites, sweeps if geometry moves, verify-track, then `--pr`. | — |
 | **ci/docs-fast-tests.mjs** | The unit files a docs-only change runs: read by the pre-commit hook and tooling-fast's docs-only mode; prints them. | — |
 | **ci/geometry-paths.mjs** | Single source for "which sweeps does this diff need?": the fleet trigger (from TRACK_VM) and the targeted-suite table. | — |
 | **ci/gh-comments.mjs** | Issue reader: title, labels, body, the K newest comments, linked PRs; or comments since T (`--decision`: Bryce's). | steward |
-| **ci/grok-bot.mjs** | Grok Bot client, READ ONLY, per account: list bots, a bot's setup, its chat, or export everything to artifacts/. | steward |
+| **ci/grok-bot.mjs** | Grok Bot client, READ ONLY, per account: list bots, a bot's setup, its chat, or export everything to artifacts/. | — |
 | **ci/guards-report.mjs** | Names EVERY failing guard in a `node --test` TAP log with its fix command (efficiency review 2026-10-30, finding 4). | — |
-| **ci/guards-verdict.mjs** | Commit-gate verdict cache for test:guards (#2889 slice 1). | check-changes |
+| **ci/guards-verdict.mjs** | Commit-gate verdict cache for test:guards (#2889 slice 1). | — |
 | **ci/handoff-check.mjs** | Handoff pre-check: origin branch head == local HEAD, and the PR body's one handoff fence names that head. | handoff |
 | **ci/job-log.mjs** | Reads job logs by job id or `--run <id>`: failing tests + tail, or `--grep <re>` lines, timestamps stripped. | steward |
 | **ci/lib/arg-hint.mjs** | Shared unknown-flag helper: did-you-mean plus a canonical one-line usage; no CLI of its own. | check-changes |
@@ -197,27 +199,27 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/lib/land-ci-evidence.mjs** | Read and bind Land's CI evidence to a PR, run, suite and attempt. | — |
 | **ci/lib/lease.mjs** | The Hand-off `owner:` lease: its parser, the seven lease states and the adopted-unleased check. | — |
 | **ci/lib/merge-status.mjs** | The merge-gate `gate` commit status (land.yml): its state, age, measured tip and the STALE / REFUSED / ARM-RACE flags. | — |
-| **ci/live-run-check.mjs** | Prints WARN if this branch has in-progress ci.yml runs (3 s API lookup); exit 0 always. | check-changes |
+| **ci/live-run-check.mjs** | Prints WARN if this branch has in-progress ci.yml runs (3 s API lookup); exit 0 always. | — |
 | **ci/merge-priority.mjs** | Merge priority tiers (red-fix > priority > normal > docs) and the docs\|code train lane; pure, no I/O. | — |
 | **ci/nightly-group.mjs** | Pick the browser GROUP tonight's scheduled ci.yml run should cover. | — |
 | **ci/orch-cycle.mjs** | Cycle reads in parallel: one log per step, one filtered summary when all are done. | dispatcher |
 | **ci/orch-launch.mjs** | Launch/archive/notifications: `prep` writes args, `archive` lists session ids, `digest` one line each. | dispatcher |
 | **ci/owned-registration.mjs** | New tool/test in OWNED → the registration files the guards demand (hand or generated); `--json`. | dispatcher |
 | **ci/pages-rearm.mjs** | Re-arm the Pages train when its queue dropped the deploy tip's own run (#5530). | — |
-| **ci/path-overlap.mjs** | Advisory delegation overlap against open-PR diffs and supplied sibling briefs; GET-only, never a reservation. | steward |
-| **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | check-changes |
+| **ci/path-overlap.mjs** | Advisory delegation overlap against open-PR diffs and supplied sibling briefs; GET-only, never a reservation. | — |
+| **ci/playwright-occupancy.mjs** | Classifies process-table lines for Playwright occupancy — the MCP lock oracle; an idle server is not busy. | — |
 | **ci/poll-live-shell.mjs** | Poll github.io until the live shell matches this deploy, a newer train | — |
 | **ci/pr-line.mjs** | One line per PR in any state (head, draft/ready/merged/closed, mergeable, labels, merged_at), `--files` its paths. | steward |
 | **ci/pr-review-read.mjs** | Reviewer's one-call PR read: head sha, state, labels, changed files, check-run tally (failed names) and the body. | challenge |
-| **ci/pr-wait.mjs** | Explain one PR's current wait from bounded GET evidence, without polling or changing GitHub. | steward |
-| **ci/prune-branches.mjs** | Lists or deletes merged/absorbed branches with no open PR; --also verdicts are archived to refs/archive/* first. | check-changes |
+| **ci/pr-wait.mjs** | Explain one PR's current wait from bounded GET evidence, without polling or changing GitHub. | check |
+| **ci/prune-branches.mjs** | Lists or deletes merged/absorbed branches with no open PR; --also verdicts are archived to refs/archive/* first. | steward |
 | **ci/ready-gate.mjs** | Pre-flip gate: open draft, Plan closed, Structural guards or the local tooling-fast stamp green on the tip, memory ok. | steward |
 | **ci/rebless-baseline.mjs** | Re-bless menu-baseline goldens from a CI run: list moved -actual/-diff to review, --apply copies them. | css-play |
 | **ci/remote-group.mjs** | One test:* browser group on 4 llvmpipe runners (browser-group.yml), time-packed shards; line per shard, then `= group`. | check-changes |
 | **ci/run-group.mjs** | Runs every node `npm run test:<group>` from tests/groups.json; `--skip-tf` drops what the guards shards ran. | — |
 | **ci/sentinel-reconcile.mjs** | PR sentinel reconcile: one line per PR (head, state, labels, CI verdict, merged_at) from one pull GET + ci-watch. | fleet |
 | **ci/session-status.mjs** | Prints the branch's handoff block (sessions, commits, dirty/unpushed, verdicts, live run); `--pr` adds live PR state. | check-changes |
-| **ci/session-transcript.mjs** | Digest saved `list_events` pages into a timeline: prompts, replies, commands, MCP calls, subagents, errors. | steward |
+| **ci/session-transcript.mjs** | Digest saved `list_events` pages into a timeline: prompts, replies, commands, MCP calls, subagents, errors. | fleet |
 | **ci/shepherd-state.mjs** | PR shepherd cycle helper: unreviewed green drafts, record a reviewed head, gate one PR (ready-gate + merge-gate). | fleet |
 | **ci/ship-pr.mjs** | Runs ready-gate on a draft PR; on a pass prints the two `gh api` REST calls that land it, or makes them (--apply). | steward |
 | **ci/sweep-shards.mjs** | Deterministic measured-time packing for the geometry sweep CI matrix. | — |
@@ -228,9 +230,9 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/token-burn.mjs** | Land's GITHUB_TOKEN core.used lines per UTC hour (peak, low remaining) and per event (a step estimate). | — |
 | **ci/train-replay.mjs** | Merge-train replay: fetch closed trains + cars, the Step 0 table, simulated merges/h and time-to-land per policy. | dispatcher |
 | **ci/train-size.mjs** | Merge-train sizing: per-car red risk, risk-budget packing, stacked trains with rebuild-above-red, eject+continue. | dispatcher |
-| **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | steward |
+| **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | — |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
-| **ci/unowned-check.mjs** | One line per PR: head sha, draft, labels, and non-plain config paths. Read-only. | dispatcher |
+| **ci/unowned-check.mjs** | One line per PR: head sha, draft, labels, and non-plain config paths. Read-only. | fleet |
 | **ci/vendor-doctor.mjs** | Vendor doctor, reads only: per vendor (Claude, Cursor, Codex, Grok) CLI, sign-in, key state and the next fix. | — |
 | **ci/verification-receipt.mjs** | Source-bound evidence for ordinary local verification; never a landing permission. | — |
 | **ci/verify-live.mjs** | Post-deploy byte and SHA-256 verification for the shell, secondary pages, service worker, and eager and lazy assets. | — |
@@ -904,6 +906,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/node-plan.mjs** | Per-PR plan for ci.yml's node-suites job: slow VM scripts run only when pick-tests routes the diff to their group. |
 | **ci/open-pr.mjs** | Opens the draft PR into the deploy branch, adds lane:claude, claims the issue; idempotent per branch. |
 | **ci/orch-restore.mjs** | Rebuild scratch/orch/ (playbook, Needs, state, sessions, PR board) from #1780, #7148 and saved MCP pages. |
+| **ci/orch-successor.mjs** | The standard orchestrator successor prompt, built from the live Board block (Bryce's /new-orch and /seat). |
 | **ci/pages-live-sha.sh** | Prints the live site's `apex-sha` (the commit stamped into index.html), or nothing if unreadable; never fails. |
 | **ci/pages-publishable.sh** | Pages monotonic guard: true when the live apex-sha is an ancestor of the given commit, else false. |
 | **ci/pages-reuse-verdict.sh** | Pages gate reuse: prints `reuse=true` (+source/run) when this tree passed CI as this commit, a parent or a merge ref. |
@@ -938,7 +941,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/test-coverage-audit.mjs** | Coverage guard (`npm run test:audit`): every spec / unit file must be reachable from a topical `test:<group>` script. |
 | **ci/test-honesty.mjs** | Finds tests that pass by not testing: unexplained skip/todo, a focused .only, empty bodies, an early bare return. |
 | **ci/test-observed.mjs** | Which tests have I never seen run? Declared spec titles (espree) vs every title any `artifacts/logs/` run reported. |
-| **ci/tooling-fast-select.mjs** | tooling-fast's `--changed` selection: selectToolingFastChanged, selectSyncMerge, guardsScope, the pin index. |
+| **ci/tooling-fast-select.mjs** | tooling-fast --changed: selectToolingFastChanged, selectAlwaysForChanged, guardsScope, pin index. |
 | **ci/tooling-fast.mjs** | Structural floor or `--changed` edit loop, `--jobs=N`; `--bg` detaches, prints a waiter; `--last` re-reads; exports it. |
 | **ci/tooling-timings.mjs** | Refresh tests/data/tooling-fast-timings.json from CI: median per-file durations out of green guards-shard logs. |
 | **ci/transcript-digest.mjs** | Fetch-many digest: a manifest of sessions and their saved `list_events` pages → redacted numbers-only digests. |

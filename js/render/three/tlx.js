@@ -3823,9 +3823,9 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             if (noEnvGarage) {
               const useTagPost = postCapable && (!post.tagOn || post.tagOn());
               await runProgramWarmStages(true, useTagPost, opts, false);
-              const tGarage = performance.now();
-              await runProgramWarmStages(false, false, opts, true);
-              _warmStages.garageScene = Math.round(performance.now() - tGarage);
+              // #13704: a WebGL2 program keys on the MRT/tag variant and the target's attachments and colour space, not its format.
+              const glSig = (rt) => rt && rt.textures.length + rt.texture.colorSpace, sig = glSig(softOutRT()), tGarage = performance.now();
+              if (useTagPost || isWebGPU() || !sig || sig !== glSig(post.sceneTarget())) await runProgramWarmStages(false, false, opts, true); _warmStages.garageScene = Math.round(performance.now() - tGarage);
             } else {
               await runProgramWarmStages(usePost, useTag, opts, false);
             }
@@ -3974,19 +3974,19 @@ function leaveOk() { if (typeof PlatformSession === "object") PlatformSession.al
             for (const r of job.recs) {
               const key = _rigKey(r), both = r.mat.side === THREE.DoubleSide;
               const pair = both ? r.mat.id : key;
-              let seen = compiled.get(r.geo);
-              if (!seen) compiled.set(r.geo, seen = new Set());
+              const seen = compiled.get(r.geo) || compiled.set(r.geo, new Map()).get(r.geo);   // pair -> warm (false: capped)
               if (!seen.has(pair)) {
                 // Menu path: yield every other compiled pair so the title stays live (#3279).
                 const i = sp.worst.length;
                 if (i && typeof warmIdleChunks === "function" && warmIdleChunks() && (i & 1) === 0) await _idleYield(32);
                 const tp = performance.now();
-                await compileWarmProbe(r.geo, r.mat, r.sx); sp.probes++;
+                let done = (await compileWarmProbe(r.geo, r.mat, r.sx)) !== false; sp.probes++;
                 // A·W50: the mirrored DoubleSide pipeline must also be ready under the cover.
-                if (both) { await compileWarmProbe(r.geo, r.mat, -r.sx); sp.probes++; }
-                seen.add(pair);
+                if (both) { done = (await compileWarmProbe(r.geo, r.mat, -r.sx)) !== false && done; sp.probes++; }
+                seen.set(pair, done);
                 sp.worst.push([Math.round(performance.now() - tp), r.mat.id, r.key, r.geo.attributes.position ? r.geo.attributes.position.count : 0, r.sx]);
               }
+              if (seen.get(pair) === false) continue;   // capped: not warm, so the next warm retries it
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
               s.add(key); if (both) s.add(key - (r.sx < 0 ? 0.5 : -0.5));   // DoubleSide: both windings compiled (#10301 m2)

@@ -15,6 +15,10 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
   the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt
   had a red job ([`land.md`](../../steward/references/land.md)).
+  **Canary first** (retro #13753 R2: 8 re-runs fired into a live checkout outage and 6 re-failed): before a wave of
+  infra re-runs, re-run ONE run (the oldest red) and fan out to the rest only after its re-run is green; while the
+  canary re-fails at the same step, the outage is on: re-run nothing else and try one canary again after ~10 min.
+  One `INFRA #<n>` line per PR is the worker's whole ask (skill `steward` §Red 4); the worker has handed off by then.
 - **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
   (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
 - **Pause** (#13305, Bryce 2026-12-17): add `dispatch:ci-pause` to the open `Dispatch` issue (one-label call) to pause
@@ -22,6 +26,9 @@ the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuse
   train, schedule or dispatch. Remove the label to resume: `ci-resume.yml` re-runs each paused head's newest run (capped
   per pass; dispatch it with `dry_run` to preview). The orchestrator or Bryce flips it, never a worker. Tip-red drafts
   pause and resume on their own. A paused run reads `paused` on pr-board (not green, nothing to fix).
+- **409 on cancel** (#13805): a run whose cancel answers 409 and stays `queued` is stuck on GitHub's side. Add it to
+  `tests/data/stuck-runs.json` (id, firstSeen, reason), so pr-board, land-stall and ci-watch skip it; Bryce asks
+  GitHub Support to purge it. Never force-cancel, and never retry the cancel in a loop.
 - **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
 
 How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce

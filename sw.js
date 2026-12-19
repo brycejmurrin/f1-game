@@ -100,11 +100,14 @@ const STAMPED_LAZY = [
   "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
   "js/career/career-guide.js",
+  "js/career/career-media-ui.js",
+  "js/career/career-media.js",
   "js/career/career-objectives.js",
   "js/career/career-planning-ui.js",
   "js/career/career-setup-ui.js",
   "js/career/career-ui.js",
   "js/career/experience.js",
+  "js/career/licence.js",
   "js/career/regulations.js",
   "js/career/save-file.js",
   "js/circuits/",
@@ -208,7 +211,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-guide.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js","js/career/career-objectives.js","js/career/licence.js"];
 const REQUIRED_RENDER = ["js/render/glx/shaders/glsl-chunks.js","js/render/glx/shaders/glsl-lit.js","js/render/glx/shaders/glsl-sky.js","js/render/glx/shaders/glsl-fx.js","js/render/glx/shaders/glsl-post.js","js/render/glx/post.js","js/render/glx/shadow.js","js/render/glx/chunked.js","js/render/glx/soft.js","js/render/glx/materials.js","js/render/glx/gpu-timer.js","js/render/glx/texledger.js","js/render/shared/lod-select.js","js/render/glx/glx.js","js/render/shared/soft-waiters.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
@@ -883,6 +886,7 @@ async function precacheAssetLists() {
     "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
+    "js/race/pit-delta.js",
     "js/race/radio-lines.js",
     "js/race/race-facts.js",
     "js/race/spotter.js",
@@ -1165,6 +1169,7 @@ async function precacheAssetLists() {
     "js/xr/xr-session.js",
     "js/xr/apex-xr.js",
     "js/xr/xr-ui.js",
+    "js/xr/xr-hud.js",
     // LAZY_CAM_EDITOR — camera tuner + flyby shot editor panels
     "js/lighting/tuner-panel.js",
     "js/camera/tuner-panel.js",
@@ -1182,6 +1187,7 @@ async function precacheAssetLists() {
     "js/career/ai-dev.js",
     "js/career/experience.js",
     "js/career/career-objectives.js",
+    "js/career/licence.js",
     // LAZY_UI_PRESETS — APPEARANCE LAYOUT PRESET row behind the first APPEARANCE enter
     "js/ui/desktop-graphics.js",
     "js/ui/screen-regions.js",
@@ -1214,6 +1220,9 @@ async function precacheAssetLists() {
     "js/share/share-card-chips.js",
     "js/race/stewards-report.js",
     "js/ui/results-coach.js",
+    "js/career/career-media.js",
+    "js/career/career-media-ui.js",
+    "js/race/daily-grid.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
@@ -2120,6 +2129,16 @@ async function evictOldestOtherVoice(cache, keepId) {
 function matchFixed(req, cacheName) {
   return caches.match(req, { cacheName }).catch(() => undefined);
 }
+// Two responses carry the same bytes when their ETags match, or, with no ETag on
+// either, their Last-Modified dates do (and their Content-Lengths, when both have
+// one: Last-Modified is only to the second). No validator: assume changed.
+function sameValidator(a, b) {
+  const ea = a.headers.get("etag"), eb = b.headers.get("etag");
+  if (ea || eb) return !!ea && ea === eb;
+  const la = a.headers.get("last-modified"), lb = b.headers.get("last-modified");
+  const ca = a.headers.get("content-length"), cb = b.headers.get("content-length");
+  return !!la && la === lb && (!ca || !cb || ca === cb);
+}
 // `staleFirst` (the build-keyed pack manifest, isBuildKeyedManifest): a cached
 // copy answers at once and the network revalidates behind it.
 function packNetworkFirst(event, req, fixedCache, staleFirst) {
@@ -2132,13 +2151,20 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
       cacheWrite = (async () => {
         // A forced reload (voice-pack.js after a digest failure) must replace a bad
         // copy that shares the network's ETag (#13064 R10).
+        const unchanged = () => { if (copy.body) copy.body.cancel().catch(() => {}); };
         if (fixedCache && req.cache !== "reload") {
-          const tag = copy.headers.get("etag");
-          const had = tag && await matchFixed(req, fixedCache);
-          if (had && had.headers.get("etag") === tag) return;
+          const had = copy.headers.get("etag") && await matchFixed(req, fixedCache);
+          if (had && sameValidator(had, copy)) return unchanged();
         }
         const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
-        if (!cache) return;
+        if (!cache) return unchanged();
+        // Pack (#13722): the generation this put would land in already holds these
+        // bytes (same ETag / Last-Modified, a 304-backed 200): skip the full-body
+        // put. Only that generation counts; an older one's copy is swept with it.
+        if (!fixedCache && req.cache !== "reload") {
+          const had = await cache.match(req).catch(() => undefined);
+          if (had && sameValidator(had, copy)) return unchanged();
+        }
         // Voice only. Other caches still put once; a quota error there is still
         // swallowed by noteCacheWriteFail, and nothing is evicted. A voice put
         // that still exceeds the quota evicts one other persona and retries

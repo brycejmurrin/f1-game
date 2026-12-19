@@ -721,6 +721,11 @@
       "presentation": "native",
       "preserve": "One = orch-restore line naming every file written; each warning (no --sessions, missing comment, mirror over 8 KB); read-only on GitHub"
     },
+    "tools/ci/orch-successor.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One ```text paste block (ROLE, HAND-OFF, LINEAGE, CARRY, GRANTS, NEVER) or --json; read-only on GitHub; exit 3 when no block"
+    },
     "tools/ci/status-board.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -820,6 +825,11 @@
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "Running versus terminal; gate-only/plan/PR receipts; exact SHA; child exits"
+    },
+    "tools/ci/decisions-fold.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "@c4"
     },
     "tools/ci/docs-fast-tests.mjs": {
       "action": "keep-native",
@@ -2302,6 +2312,11 @@
       "preserve": "@c3"
     },
     "tools/lib/survey-scenarios.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/sw-stamped.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"

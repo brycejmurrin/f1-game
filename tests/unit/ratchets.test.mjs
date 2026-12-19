@@ -13,7 +13,7 @@ import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule, cureCommand, explain, readFragments, RAISE_CURE, autoRaiseBlockReason } from "../../tools/check/ratchets.mjs";
+import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine, defaultSlackRule, cureCommand, explain, readFragments, RAISE_CURE, autoRaiseBlockReason, measureKey } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -206,21 +206,21 @@ test("the commit hook's auto-raise absorbs small growth and blocks big growth", 
   // The bound is the whole contract: ≤ maxRaise lines over → raised (and the
   // raise is in the diff the hook stages); more → blocked, exactly as before.
   const { autoRaise } = await import("../../tools/check/ratchets.mjs");
-  const rows = await measure();
-  const worst = Math.max(0, ...rows.map((r) => r.over));
+  // Synthetic data throughout: a real file whose line ceiling is set relative to its measured count. The live
+  // tree's own ceilings are "every ratcheted metric is at or under its ceiling" (above); reading them here made
+  // this test red whenever any branch grew a tree metric it had not booked yet.
+  const file = "tools/check/ratchets.mjs";
+  const lines = (await measure({ files: { [file]: { lines: 1 } }, tree: {} }))[0].value;
   // On a green tree nothing moves.
   // dryRun: this test must NOT write tests/data/ratchets.json. Without it the
   // suite raised a ceiling as a side effect — red on the first run, green on
   // the second, and a raise nobody reviewed riding into the next commit.
-  const quiet = await autoRaise({ maxRaise: 40, dryRun: true });
+  const quiet = await autoRaise({ maxRaise: 40, dryRun: true, data: { files: { [file]: { lines } }, tree: {} } });
   assert.equal(quiet.ok, true);
   assert.deepEqual(quiet.blocked, []);
-  if (worst === 0) assert.deepEqual(quiet.raised, [], "a green tree is not raised");
-  // A ceiling that is over by more than the bound is refused, never written.
-  // Synthetic data, so this runs on a green tree too: a real file whose line
-  // ceiling sits 1 below its measured count.
-  const file = "tools/check/ratchets.mjs";
-  const lines = (await measure({ files: { [file]: { lines: 1 } }, tree: {} }))[0].value;
+  assert.deepEqual(quiet.raised, [], "a green tree is not raised");
+  // A ceiling that is over by more than the bound is refused, never written:
+  // the same file with its line ceiling 1 below its measured count.
   const data = { files: { [file]: { lines: lines - 1 } }, tree: {} };
   const tight = await autoRaise({ maxRaise: 0, dryRun: true, data });
   assert.equal(tight.ok, false, "1 line over a 0-line bound is refused");
@@ -621,12 +621,14 @@ test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts t
   const dirty = (paths) => cp.execFileSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" }).trim();
   const reads = (metric) => (metric.startsWith("eager") ? wallPaths : metric === "typeofGuards" ? ["js/"]   // typeofGuards scans js/, not css/ (a staged js edit made the pre-commit run red)
     : metric === "gWrites" ? ["js/", "tools/check/g-owners.json"]   // gWrites: js/ writes and the owner map (#9281 m2)
-    : metric === "sourceSliceTests" || metric === "implicitAsserts" ? ["tests/"]   // the per-file test counters read tests/ (friction r2 row 1)
+    : ["sourceSliceTests", "implicitAsserts", "pureScanFiles", "jsSourcePins"].includes(metric) ? ["tests/", "tools/"]   // per-file test counters (friction r2 row 1); pureScanFiles follows imports into tools/ (#13547)   // the per-file test counters read tests/ (friction r2 row 1)
     : metric === "shellNodes" ? ["index.html"] : ["css/"]);   // shellNodes counts index.html alone (a staged shell node made pre-commit red, #13203)
+  // The live side reads measure()'s tree-keyed cache (#13688) where ratchets.json names the metric: the same scan.
+  const live = new Map((await measure()).filter((r) => r.tree).map((r) => [r.metric, r.value]));
   let compared = 0;
   for (const [metric, fn] of Object.entries(AT_REF)) {
     if (dirty(reads(metric))) continue;
-    assert.equal(await fn("HEAD"), await TREE_METRICS[metric](), metric);   // gWrites and the per-file counters measure async
+    assert.equal(await fn("HEAD"), live.has(metric) ? live.get(metric) : await TREE_METRICS[metric](), metric);   // gWrites and the per-file counters measure async
     compared++;
   }
   if (!compared) t.skip("every path AT_REF reads differs from HEAD in this checkout");
@@ -647,7 +649,7 @@ test("historyEntry: the CEILING-HISTORY.md entry --update --fragment prints and 
 });
 
 // #6944: the three U0 counters are registered tree ratchets (measure() throws on an unknown tree key).
-for (const m of ["sourceSliceTests", "typeofGuards", "gWrites"]) {
+for (const m of ["sourceSliceTests", "typeofGuards", "gWrites", "pureScanFiles", "jsSourcePins"]) {
   test(`#6944: ${m} is a measurable tree ratchet`, async () => {
     const { measure } = await import("../../tools/check/ratchets.mjs");
     const rows = await measure({ files: {}, tree: { [m]: { ceiling: 0, slack: 0 } } });
@@ -800,4 +802,94 @@ test("#11486 P3: --max-raise=0 / --auto-raise=0 keep 0; a non-number falls back 
   assert.equal(raiseArg("--max-raise=25"), 25);
   assert.equal(raiseArg("--max-raise=abc"), 40);
   assert.equal(raiseArg("--max-raise="), 40);
+});
+
+test("#13688: measureKey keys the working tree — an unchanged tree hits; a staged, unstaged, ratchets.json, tools/check or ignored built-file edit misses", (t) => {
+  const dir = mkTmpDir("apex-mkey-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const git = initRepo(dir, { branch: "main" });
+  put(".gitignore", "/js/built.js\n/artifacts/\n");
+  put("js/a.js", "var A = 1;\n");
+  put("js/built.js", "var B = 1;\n");
+  put("tests/data/ratchets.json", "{\"files\":{},\"tree\":{}}\n");
+  put("tools/check/m.mjs", "export const x = 1;\n");
+  commitAll(dir, "base");
+  const env = { ...cleanEnv(), GITHUB_ACTIONS: "", CI: "" };
+  const key = () => measureKey({ env, root: dir, dir: path.join(dir, "artifacts/ratchets-measure") });
+  const k0 = key();
+  assert.equal(typeof k0 === "string" && k0.length, 40, "a 40-hex key");
+  assert.equal(key(), k0, "an unchanged tree keys the same");
+  assert.equal(git("status", "--porcelain").trim(), "", "the key never touches the real index");
+  const seen = new Set([k0]);
+  const fresh = (what) => { const k = key(); assert.ok(!seen.has(k), `${what} must miss the key`); seen.add(k); };
+  put("js/a.js", "var A = 2;\n"); fresh("an unstaged edit");
+  git("add", "js/a.js"); assert.equal(key(), [...seen].pop(), "staging the same bytes keys the same tree");
+  put("js/a.js", "var A = 3;\n"); git("add", "js/a.js"); fresh("a staged edit");
+  put("tests/data/ratchets.json", "{\"files\":{},\"tree\":{\"bareCatches\":1}}\n"); fresh("a ratchets.json edit");
+  put("tests/data/ratchets.d/x.json", "{}\n"); fresh("a new ratchets.d fragment");
+  put("tools/check/m.mjs", "export const x = 2;\n"); fresh("a tools/check edit");
+  put("js/built.js", "var B = 2;\n"); fresh("an ignored built js file the metrics' walks read");
+  const ci = measureKey({ env: { ...env, CI: "true" }, root: dir, dir: path.join(dir, "artifacts/ratchets-measure") });
+  assert.ok(!seen.has(ci), "the CI (index-only pin) form keys apart from the local one");
+  put("artifacts/log.txt", "noise\n"); assert.equal(key(), [...seen].pop(), "an ignored log outside the scanned roots never misses");
+});
+
+test("#13688: measureKey re-hashes a racy entry — a same-size edit that keeps the indexed mtime still misses", (t) => {
+  const dir = mkTmpDir("apex-mkey-racy-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = initRepo(dir, { branch: "main" });
+  // A coarse-stat box (whole-second mtime, no ctime): what made the CI runner differ from a local one.
+  git("config", "core.checkStat", "minimal");
+  git("config", "core.trustctime", "false");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "/artifacts/\n");
+  fs.mkdirSync(path.join(dir, "js"));
+  const file = path.join(dir, "js/a.js");
+  fs.writeFileSync(file, "var A = 1;\n");
+  commitAll(dir, "base");
+  // The racy case git guards: the index was written no later than the file it stats (same second, or a clock step).
+  const st = fs.statSync(file);
+  fs.utimesSync(path.join(dir, ".git/index"), st.atime, new Date(st.mtimeMs - 5000));
+  const key = () => measureKey({ env: { ...cleanEnv(), GITHUB_ACTIONS: "", CI: "" }, root: dir, dir: path.join(dir, "artifacts/m") });
+  const k0 = key();
+  fs.writeFileSync(file, "var A = 2;\n");   // same size ...
+  fs.utimesSync(file, st.atime, st.mtime);   // ... same mtime: only the bytes say it changed
+  assert.notEqual(key(), k0, "the edit misses the key although its stat matches the index entry");
+});
+
+test("#13688: measure() serves a metric from the tree-keyed cache, applies the CALLER's ceilings, and { cache: false } measures live", async (t) => {
+  const cacheDir = mkTmpDir("apex-mcache-");
+  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const real = TREE_METRICS.bareCatches;
+  let calls = 0;
+  TREE_METRICS.bareCatches = async () => { calls++; return real(); };
+  t.after(() => { TREE_METRICS.bareCatches = real; });
+  const a = (await measure({ files: {}, tree: { bareCatches: 1 } }, { cacheDir }))[0];
+  assert.equal(calls, 1, "the first run measures");
+  assert.ok(fs.readdirSync(cacheDir).some((f) => /^[0-9a-f]{40}\.json$/.test(f)), "and writes the key file");
+  const b = (await measure({ files: {}, tree: { bareCatches: { ceiling: a.value + 1, slack: 0 } } }, { cacheDir }))[0];
+  assert.equal(calls, 1, "the second run on the same tree reads the cache");
+  assert.deepEqual([b.value, b.ceiling, b.over, b.slack, b.slackMax], [a.value, a.value + 1, 0, 1, 0], "ceilings come from the caller's data");
+  await measure({ files: {}, tree: { bareCatches: 1 } }, { cacheDir, cache: false });
+  assert.equal(calls, 2, "{ cache: false } measures live");
+});
+
+test("withMeasureCache: one read per path, a write drops it, fs restored after (#13689)", async () => {
+  const { withMeasureCache } = await import("../../tools/check/ratchets.mjs");
+  const dir = mkTmpDir("ratchet-session-");
+  const f = path.join(dir, "a.txt");
+  fs.writeFileSync(f, "one");
+  const { readFileSync, writeFileSync } = fs;
+  const seen = await withMeasureCache(async () => {
+    const first = fs.readFileSync(f, "utf8");
+    writeFileSync.call(fs, f, "two"); // behind the session's back: the cache still answers
+    const cached = fs.readFileSync(f, "utf8");
+    const buf = fs.readFileSync(f).toString(); // a Buffer read is never cached
+    fs.writeFileSync(f, "three"); // a write through fs drops the cache
+    return [first, cached, buf, fs.readFileSync(f, { encoding: "utf8" })];
+  });
+  assert.deepEqual(seen, ["one", "one", "two", "three"]);
+  assert.equal(fs.readFileSync, readFileSync);
+  assert.equal(fs.writeFileSync, writeFileSync);
+  assert.equal(fs.readFileSync(f, "utf8"), "three");
 });

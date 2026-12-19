@@ -26,6 +26,10 @@ const RacePodium = (function () {
     let options = null;
     let doneCb = null;
     let built = false;
+    let celebLive = false;
+    let celebAge = 0;
+    let celebShots = 0;
+    let celebPlan = null;
 
     function resultsEl() {
       if (d.els && d.els.results) return d.els.results;
@@ -38,9 +42,80 @@ const RacePodium = (function () {
     function aimWinner() {
       const cam = d.resultsCam;
       if (!cam) return false;
+      // Podium camera first: it stays live on phones, where ResultsCam's finish cut is off.
+      if (cam.startPodium) return !!cam.startPodium();
       // subject() already prefers lowest finPos (winner); orbit keeps that framing.
-      if (typeof cam.startOrbit === "function") return !!cam.startOrbit();
+      if (cam.startOrbit) return !!cam.startOrbit();
       return false;
+    }
+
+    function motionReduced() {
+      try {
+        if (typeof TitleFx !== "undefined" && TitleFx.mode) return TitleFx.mode() === "reduce";
+      } catch (_) { /* unit boot */ }
+      try {
+        return !!(globalThis.matchMedia && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      } catch (_) { return false; }
+    }
+    function nightRace() {
+      if (typeof M4 !== "undefined" && M4.isNight) return !!M4.isNight(G && G.raceTimeOfDay, G && G.track && G.track.def);
+      return !!(G && (G.raceTimeOfDay === "night" || (G.raceTimeOfDay === "default" && G.track && G.track.def && G.track.def.night)));
+    }
+    function teamColours(classification) {
+      const cols = [];
+      const list = classification || [];
+      for (let i = 0; i < list.length && cols.length < 3; i++) {
+        const c = list[i];
+        if (c && c.team && c.team.color) cols.push(c.team.color);
+      }
+      return cols;
+    }
+    function winnerPose(classification) {
+      const list = classification || (G && G.cars) || [];
+      let best = (G && G.player) || list[0] || null;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c || c.retired) continue;
+        if (!best || (c.finPos > 0 && (!best.finPos || c.finPos < best.finPos))) best = c;
+      }
+      return best;
+    }
+    function stopCelebration() {
+      // Race start/finish/quit call RaceCeremony.resetLive() even when the
+      // podium never ran. Clearing the shared pool there would wipe tyre
+      // smoke and spray and rewrite the transition-order golden. Skip and
+      // CONTINUE still clear, because those paths stop a live celebration.
+      const had = celebLive;
+      celebLive = false;
+      celebAge = 0;
+      celebShots = 0;
+      celebPlan = null;
+      if (had && typeof Particles !== "undefined" && Particles.clear) Particles.clear();
+    }
+    function startCelebration() {
+      if (typeof Particles === "undefined" || !Particles.celebratePlan) return;
+      const mobile = !!(G && G.gfx && (G.gfx.isMobile || G.gfx.mobileTier));
+      celebPlan = Particles.celebratePlan({ mobile, reducedMotion: motionReduced(), night: nightRace() });
+      celebLive = true;
+      celebAge = 0;
+      celebShots = 0;
+      fireCelebration(true);
+      if (typeof CrowdAudio !== "undefined" && CrowdAudio.swell) CrowdAudio.swell(0.1, 2.6);
+    }
+    function fireCelebration(opening) {
+      if (typeof Particles === "undefined" || !celebPlan || celebPlan.reduce) return;
+      const car = winnerPose(order);
+      const x = car && car.px != null ? car.px : 0;
+      const y = car && car.py != null ? car.py : 0;
+      const z = car && car.pz != null ? car.pz : 0;
+      const hx = car && car.head != null ? Math.sin(car.head) : 0;
+      const hz = car && car.head != null ? Math.cos(car.head) : 1;
+      if (Particles.confetti) Particles.confetti(x, y, z, teamColours(order), celebPlan.confetti);
+      if (Particles.champagne) Particles.champagne(x, y, z, hx, hz, celebPlan.champagne);
+      if (opening && celebPlan.fireworks > 0 && Particles.firework) {
+        Particles.firework(x, y + 18, z, celebPlan.burst);
+        celebShots = 1;
+      }
     }
 
     function showResults() {
@@ -55,6 +130,7 @@ const RacePodium = (function () {
     function finish(reason) {
       if (!live) return false;
       live = false;
+      stopCelebration();
       if (typeof PodiumBeat !== "undefined") PodiumBeat.dismount();
       showResults();
       const cb = doneCb;
@@ -83,12 +159,28 @@ const RacePodium = (function () {
       age = 0;
       live = true;
       PodiumBeat.mount(G, order, options, { onContinue: () => finish("continue") });
+      startCelebration();
       return true;
     }
 
     function tick(dt) {
       if (!live) return;
-      age += dt > 0 ? dt : 0;
+      const step = dt > 0 ? dt : 0;
+      age += step;
+      if (celebLive && celebPlan && !celebPlan.reduce) {
+        celebAge += step;
+        if (celebAge >= 0.45) {
+          celebAge = 0;
+          fireCelebration(false);
+        }
+        if (celebPlan.fireworks > celebShots && age >= celebShots * 1.15) {
+          const car = winnerPose(order);
+          if (typeof Particles !== "undefined" && Particles.firework) {
+            Particles.firework((car && car.px) || 0, ((car && car.py) || 0) + 18, (car && car.pz) || 0, celebPlan.burst);
+          }
+          celebShots++;
+        }
+      }
       if (age >= PODIUM_S) finish("timer");
     }
 
@@ -108,11 +200,13 @@ const RacePodium = (function () {
       options = null;
       doneCb = null;
       built = false;
+      stopCelebration();
       if (typeof PodiumBeat !== "undefined") PodiumBeat.dismount();
     }
 
     return {
       start, tick, finish, status, reset, aimWinner, showResults,
+      celebration: () => ({ live: celebLive, plan: celebPlan, shots: celebShots }),
       get PODIUM_S() { return PODIUM_S; },
     };
   }

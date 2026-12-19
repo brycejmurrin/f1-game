@@ -2,7 +2,6 @@
 /**
  * @doc Print how many commits a PR head is behind the ship branch; warn over 10, never fail.
  * @section runner
- * @skill check-changes
  *
  * Non-blocking advisory for concurrent PRs (AGENTS.md §Coordination). A PR
  * that sits far behind ship is more likely to conflict or inherit tip reds;

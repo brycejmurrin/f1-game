@@ -64,6 +64,21 @@ const ROWS = [
   ["js/render/glx/glx.js", "GLX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
   ["js/render/webgpu/wgx.js", "WGX layer count", String.raw`const MAT_TEX_LAYERS = ${N};`, () => [TABLE.layers]],
   ["js/render/shared/assets.js", "pack loader layer count", String.raw`const MAT_LAYERS = ${N};`, () => [TABLE.layers]],
+
+  // #13669: the arrays hold one SLOT per baked id (FLAT 0 and the two flat ids have none). Each dialect computes
+  // slot = mid - 1 - (mid > flat[0]) - (mid > flat[1]), and every tap indexes by it (a raw-id tap drops a count).
+  [GLSL, "matTexSlot", String.raw`float matTexSlot\(int mid\) \{ return float\(max\(mid - ${N} - int\(mid > ${N}\) - int\(mid > ${N}\), 0\)\); \}`,
+    () => [TABLE.packMin, ...TABLE.flat]],
+  [WGSL, "matTexSlot", String.raw`return max\(mid - ${N} - select\(0, 1, mid > ${N}\) - select\(0, 1, mid > ${N}\), 0\);`,
+    () => [TABLE.packMin, ...TABLE.flat]],
+  [TSL, "matTexSlot", String.raw`max\(m\.sub\(${N}\)\.sub\(step\(${N}, m\)\)\.sub\(step\(${N}, m\)\), float\(0\.0\)\)`,
+    () => [TABLE.packMin, TABLE.flat[0] + 0.5, TABLE.flat[1] + 0.5]],
+  ["js/render/shared/assets.js", "slot table", String.raw`\(m === 0 \|\| m === ${N} \|\| m === ${N}\) \? -1 : m - ${N} - \(m > ${N} \? 1 : 0\) - \(m > ${N} \? 1 : 0\)`,
+    () => [...TABLE.flat, TABLE.packMin, ...TABLE.flat]],
+  ["js/render/shared/assets.js", "slot count", String.raw`const MAT_SLOTS = MAT_LAYERS - ${N};`, () => [TABLE.packMin + TABLE.flat.length]],
+  [GLSL, "slot taps", String.raw`texture\(uMat(?:Albedo|Normal)Tex, vec3\(\w+, matTexSlot\(mid\)\)\)`, () => [], 2],
+  [WGSL, "slot taps", String.raw`textureSample(?:Level)?\(mat(?:Albedo|Normal)Tex, matSamp, \w+, matTexSlot\(`, () => [], 4],
+  [TSL, "slot taps", String.raw`(?:\.depth\(|const layer = )int\(matTexSlot\(mid\)\)`, () => [], 5],
 ];
 
 test("the table is self-consistent", () => {

@@ -512,6 +512,7 @@ test("GLX links SGSR only after spatial upscaling is requested", () => {
   const setup = post.slice(post.indexOf("function setup()"), post.indexOf("function createTargets"));
   assert.doesNotMatch(setup, /sgsrProg\s*=\s*link\(/,
     "the disabled-by-default path must not compile SGSR during post setup");
+  // #13706: a boot request joins SGSR to setup's batch — behaviour-tested in glx-failure-paths.test.mjs.
   const ensure = post.slice(post.indexOf("function ensureSpatial()"), post.indexOf("function setup()"));
   assert.match(ensure, /sgsrProg\s*=\s*link\(POST_VS,\s*SGSR_FS\)/);
   assert.match(post, /ensureSpatial,\s*spatialOk/);

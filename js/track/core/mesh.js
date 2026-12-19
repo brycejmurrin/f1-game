@@ -273,13 +273,16 @@ const TrackMesh = (function () {
       }
     };
     const corners = TrackSurface.findCorners(track, .006); // core/surface.js, with the banking profile (#9330)
-    for (const c of corners) {
+    const lay = (c) => {
       const sp = cornerKerbSpans(c);
       cover(sp.apex.k0, sp.apex.k1, sp.apex.side);
       markKerb(sp.apex.k0, sp.apex.k1, sp.apex.side);
       cover(sp.exit.k0, sp.exit.k1, sp.exit.side);
       markKerb(sp.exit.k0, sp.exit.k1, sp.exit.side);
-    }
+    };
+    corners.forEach(lay);
+    // Curated turns the threshold leaves bare get their own pair (surface.js turnCorners); def.kerbs binds as before.
+    TrackSurface.turnCorners(track, (k, side) => quad[side][k]).forEach(lay);
     const sty = kerbTurnStyles(track, corners, quad);
     for (const side of [-1, 1]) {
       const q = quad[side], st = sty ? sty[side] : null;

@@ -2,7 +2,6 @@
 /**
  * @doc One `= rate_limit` line: REST core / search / graphql remaining for the calling token; hourly JSONL log.
  * @section runner
- * @skill dispatcher
  *
  * #13184 D5: the REST quota ran out on 2026-12-16 (10- and 15-minute routines) and the search quota blocked a groomer
  * (#12978), and no record showed how close the fleet ran before that. `gh api rate_limit` costs no quota, so a

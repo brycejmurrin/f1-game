@@ -98,21 +98,22 @@ test("G072: the WGX SGSR uniform uses the aa texture size during a deferred grow
   assert.equal(line, "s[0] = 1 / _aaW; s[1] = 1 / _aaH; s[2] = _aaW; s[3] = _aaH;");
 });
 
-function fresAt(src, dotNV) {
-  const m = src.match(/fres = pow\(([\s\S]*?), 3\.0\)/);
+// Evaluate the shader's own Fresnel expression with GLSL/WGSL semantics: pow() of a negative base is undefined
+// (NaN here), clamp/max/min are the built-ins, and dot(Nr, V) is the angle under test.
+function fresAt(file, dotNV) {
+  const m = read(file).match(/fres = (pow\([^;]*\));/);
   assert.ok(m, "Fresnel pow moved");
-  const dot = Math.max(dotNV, 0);
-  const base = m[1].startsWith("clamp(") ? Math.min(1, Math.max(0, 1 - dot)) : 1 - dot;
-  return Math.pow(base, 3);
+  // Only these names exist in the context: any other identifier in the expression throws a ReferenceError.
+  const pow = (x, y) => (x < 0 ? NaN : Math.pow(x, y));
+  const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
+  return vm.runInNewContext(m[1], { pow, clamp, max: Math.max, min: Math.min, dot: () => dotNV, Nr: null, V: null }, { filename: absSrc(file) });
 }
 
 test("G122: GLX and WGX clamp the Fresnel pow base to [0,1]", () => {
-  const gl = read("js/render/glx/shaders/glsl-post.js");
-  const wg = read("js/render/webgpu/wgsl-post.js");
-  for (const src of [gl, wg]) {
-    assert.equal(fresAt(src, 1.5), 0, "a dot above 1 used to make the pow base negative");
-    assert.equal(fresAt(src, 0), 1);
-    assert.ok(Math.abs(fresAt(src, 0.25) - Math.pow(0.75, 3)) < 1e-12, "angles inside [0,1] keep the old Fresnel");
+  for (const file of ["js/render/glx/shaders/glsl-post.js", "js/render/webgpu/wgsl-post.js"]) {
+    assert.equal(fresAt(file, 1.5), 0, "a dot above 1 used to make the pow base negative");
+    assert.equal(fresAt(file, 0), 1);
+    assert.ok(Math.abs(fresAt(file, 0.25) - Math.pow(0.75, 3)) < 1e-12, "angles inside [0,1] keep the old Fresnel");
   }
 });
 

@@ -47,6 +47,7 @@ Session rules (numbers are cited repo-wide; a (hook) rule's refusal says what to
     End at `land`. See [host-watch](.claude/skills/steward/references/host-watch.md) for Codex and Cursor.
 
 ## Seeing the game (cheapest first)
+0. A UI screenshot: fetch the archive first (`docs/DEBUG-HOOKS.md` §UI screenshots; manifest `brycejmurrin.github.io/f1-game-ui-archive/latest/index.json`).
 1. `__apex` hooks, then `render({what:"view"|"map"|"circuit"|"car"})` (`docs/DEBUG-HOOKS.md`; skill `agent-view`).
 2. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion; Bryce is on a phone:
    send a gallery URL, not a local path.
@@ -104,7 +105,7 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may claim (`claimed` + commen
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
-(`.claude/agents/`; `.cursor/agents/` `pre-push-checker`/`test-triage`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
+(`.claude/agents/`; Cursor overrides: `ls .cursor/agents`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
 Cursor: `GetDynamicTools`, not `get_mcp_tools`. A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.

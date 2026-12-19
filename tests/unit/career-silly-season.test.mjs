@@ -32,7 +32,7 @@ function loadCareer(opts = {}) {
   const ctx = vm.createContext({
     Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
     GameStore: {
-      CAREER_V: 4,
+      CAREER_V: 5,
       store: {
         get: (k, d) => (stored.has(k) ? stored.get(k) : d),
         set: (k, v) => stored.set(k, v),
@@ -227,19 +227,20 @@ test("MY TEAM poach rumours follow rolloverHire's outperform gate", () => {
   assert.ok(hot[0].text.length > 0);
 });
 
-test("SaveMigrate climbs a v3 save to CAREER_V 4 with talks null, and sanitises junk", () => {
+test("SaveMigrate climbs a v3 save to CAREER_V 5 with talks and mediaRound null, and sanitises junk", () => {
   const SM = loadMigrate();
-  assert.equal(SM.CAREER_V, 4);
+  assert.equal(SM.CAREER_V, 5);
   const climbed = SM.migrateCareer({ v: 3, flavour: "driver", team: "haas", money: 1 });
-  assert.equal(climbed.v, 4);
+  assert.equal(climbed.v, 5);
   assert.equal(climbed.talks, null);
+  assert.equal(climbed.mediaRound, null);
   const kept = SM.migrateCareer({
-    v: 4, flavour: "driver", team: "haas", money: 1,
+    v: 5, flavour: "driver", team: "haas", money: 1,
     talks: { year: 2026, choice: "open", teamId: "apex" },
   });
   assert.deepEqual(JSON.parse(JSON.stringify(kept.talks)), { year: 2026, choice: "open", teamId: "apex" });
   const junk = SM.migrateCareer({
-    v: 4, flavour: "driver", team: "haas", money: 1,
+    v: 5, flavour: "driver", team: "haas", money: 1,
     talks: { choice: "maybe", teamId: 9 },
   });
   assert.equal(junk.talks, null);

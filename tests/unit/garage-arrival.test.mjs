@@ -464,7 +464,7 @@ test('a circuit already raced opens RACE! on the garage: its programs are not wa
   const game = readFileSync(new URL('../../js/game.js', import.meta.url), 'utf8');
   const src = game.slice(game.indexOf('const _warmed = new Set();'), game.indexOf('async function menuFinish('));
   const calls = [];
-  const ctx = { gfx: { warm: () => calls.push('warm') }, trackIdx: 3, menuKey: (i) => 'k' + i, _warmKey: '' };
+  const ctx = { gfx: { warm: () => calls.push('warm') }, trackIdx: 3, menuKey: (i) => 'k' + i, buildKey: (i) => 'b' + i, _warmKey: '' };   // the dedupe keys on the build (#13704)
   const run = new Function('ctx', 'with (ctx) {' + src + '; return { warmPrograms, key: () => ctx._warmKey }; }');
   const { warmPrograms, key } = run(ctx);
   warmPrograms(); warmPrograms();

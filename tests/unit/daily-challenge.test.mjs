@@ -272,6 +272,21 @@ test("record() keeps the day's best and counts a streak of consecutive days", ()
   assert.equal(d.data().days["2026-09-04"].best, 70, "earlier days are kept");
 });
 
+test("bestLapSectors() keeps the fastest lap's own splits, never stitched per-sector bests (#13568)", () => {
+  const { d, G } = load();
+  assert.equal(d.bestLapSectors(), null, "no active plan");
+  d.select("2026-09-03", "open");
+  assert.equal(d.bestLapSectors(), null, "no lap yet");
+  G.sectorLast = [30, 31, 32]; d.record(93);
+  G.sectorLast = [29, 33, 30]; d.record(92);   // faster lap: its splits replace the first lap's
+  G.sectorLast = [28, 40, 40]; d.record(108);  // slower lap with a faster S1: ignored
+  assert.deepEqual(host(d.bestLapSectors()), [29, 33, 30]);
+  d.select("2026-09-04", "open");
+  assert.equal(d.bestLapSectors(), null, "another plan starts clean");
+  d.stop();
+  assert.equal(d.bestLapSectors(), null);
+});
+
 // #5010: in Los Angeles (PST) the UTC day rolls at 4 pm, so a 3 pm lap and a 6 pm lap on the next
 // local day were UTC days N and N+2 and the streak reset to 1; two laps one evening counted two days.
 test("the streak counts the player's local days: LA 3 pm then 6 pm the next day is a streak of 2", () => {
@@ -886,3 +901,4 @@ test("a delayed lap targets the captured challenge even after switching or stopp
     assert.equal(d.record(82, "wet"), null);
   }
 });
+

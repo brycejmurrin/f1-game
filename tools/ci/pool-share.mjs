@@ -2,7 +2,6 @@
 /**
  * @doc Read-only runner-pool census: who held the 40 Linux slots while land.yml jobs queued (#5848).
  * @section runner
- * @skill steward
  *
  *   node tools/ci/pool-share.mjs                       # last 7 days, one table
  *   node tools/ci/pool-share.mjs --days 3 --json       # the same, as data
