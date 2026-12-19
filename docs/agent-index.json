@@ -2058,6 +2058,7 @@
         "tests/unit/touch-drag-anchor.test.mjs",
         "tests/unit/touch-drag-speed.test.mjs",
         "tests/unit/visual-shift-cues.test.mjs",
+        "tests/unit/xr-hud.test.mjs",
         "tests/unit/xr-opts.test.mjs",
         "tests/unit/xr-phase0.test.mjs",
         "tests/unit/xr-plan.test.mjs"
@@ -3094,6 +3095,16 @@
       "path": "js/career/career-market.js",
       "global": "CareerMarket",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/career-media-ui.js",
+      "global": "CareerMediaUi",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
+      "path": "js/career/career-media.js",
+      "global": "CareerMedia",
+      "roster": "LAZY_RESULTS_SHEET"
     },
     {
       "path": "js/career/career-objectives.js",
@@ -6299,6 +6310,11 @@
       "path": "js/xr/xr-boot.js",
       "global": "XrBoot",
       "roster": "tag"
+    },
+    {
+      "path": "js/xr/xr-hud.js",
+      "global": "XrHud",
+      "roster": "LAZY_XR"
     },
     {
       "path": "js/xr/xr-input.js",
